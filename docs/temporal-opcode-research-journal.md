@@ -104731,3 +104731,50 @@ parser and policy succeeded. The lower-cap result warranted no production
 change. Complete local pin 3514e1aa and installer 69d00e52 descend from the
 tested freeze. The evidence packet e682cc5a records exact object hashes, CPU
 and RSS samples, source ancestry, and the runnable offline verification.
+
+## Adoption check for the combined Linux development package
+
+On Host 4, merge b1bafd84 joins public 53faba7a and installer 69d00e52.
+Before documentation its tree was 4e65267cdc561b703cc794d70b0fae702d24eccb.
+The original qualification journal a9b91513 enters through a separate merge.
+The native compiler source remains 8e9d2772, with package 3514e1aa and the
+9f6881af installer blob. The prior e682cc5a evidence archive matched its
+recorded SHA-256 of 68e6db087cba4d4653f4ab695b2acb23f650ea0033be6c70dfe6189194c8f25b.
+
+On Ubuntu 24.04.5 x86-64 with LLVM 19.1.1 the documented default selector
+returned the checked-in a9e5426b compiler. A new native cache built on CPUs
+0,2,4,6 with four outer jobs and one inner job. All 39 products, 40 direct
+and 40 transformed depfiles, and all 456 production prerequisite hashes
+matched the qualified successor. The build took 28.23 seconds wall and 84.25
+seconds CPU. Individual and sampled tree RSS peaked at 775480 and 2028356 KiB.
+A second Ninja invocation found no work. The independently regenerated archive
+has SHA-256 324235b19b12e53bfee17678f92f1b1c24c7cbb1101feab66317ebd852daa992.
+
+The current project inventory has one edited retained execution fixture and two
+new target-width sources relative to the package's 1,307 source entries. The
+Jenkins script added threaded browser gates. Its native commands stayed the
+same. Rebuilding the native test products changed only tower-execution-tests
+among the registered file arguments. All 13 affected registrations ran.
+CTest passed 22 cases with their prerequisites and selected query, type and
+formatting controls. The other 158 use the earlier matching acceptance evidence.
+The direct type selector, native core's 15 tests, development-package verifier
+and 29 post-pin bootstrap object and optimized IR comparisons passed. Fresh
+interpretation of the target fixture gave 4/12/135/8 and 8/24/147/8, matching
+the retained environment's alternating guest widths.
+
+The minimal build image lacked curl and returned 127 on the initial installer
+attempt. The existing Ubuntu installer receiver supplied that prerequisite.
+Real curl over the loopback HTTPS mirror fetched the exact installer, checksum
+list and 57 payloads. The README's two commands printed 42. Fresh and repeat
+installation succeeded. An occupied be41c755 prefix, a modified checksum list
+and a modified types.tower each returned 1. The prior installation was intact
+and both fresh corrupt destinations were empty.
+
+The Linux-only overlay of Pages 5b34c054 retains downloads/install.sh, changes
+the source-qualified archive name and updates the two asset hashes and three
+Linux provenance fields. All 104 other asset bytes and modes matched. The
+public manifest, archive and installer still matched the preceding release;
+the new immutable blob and checksum list returned HTTP 404 before publication.
+Host 4 tested the native package and local overlay. The independent browser
+release keeps its original compiler and packager identities. Exact receipts,
+replay inputs and named refs are in assignment 915bcc1e.
