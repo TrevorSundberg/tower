@@ -104127,3 +104127,64 @@ host policy denied its personality call. Host 4 packet
 `56417dd4-fcf0-40cf-89bb-6e93449933b9` contains the exact inputs, commands,
 per-call ledgers, canonical Foundation, guest bytes, diagnostics, allocator
 and worker link maps, and separate receipts for every invocation.
+
+## Fresh worlds and the first imported grammar on Ubuntu
+
+Host 4 tested the import-version loan on integrated commit
+`729fa926f70cde6d12a4defbf0c7c759b11d4958`, tree
+`f634dede7c2ae2b5d765a1bc04c47e013d55cc88`. It merges `f59b87e4` on
+public `bfb77207`. In the earlier sealed packet the two-worker six-fresh-world
+sequence took 1.750 s wall and 1.860 s CPU on stock. The trial took 1.700 s
+wall and 1.810 s CPU. Reading across one revision's two measurement columns
+had suggested a regression.
+
+On the integrated source, eight counterbalanced observer-off pairs used the
+same four physical cores (0,2,4,6) of the Ryzen 7 5800H, Ubuntu 24.04.5 and
+LLVM 19.1.1. At two workers the fresh sequence went from 1.775 to 1.720 s
+median wall and 1.890 to 1.830 s CPU. Seven pairs improved. One took 70 ms
+more wall and 80 ms more CPU. All six request medians improved. At one worker
+fresh wall went from 1.450 to 1.420 s. The production CLI sample printed 42
+and took 0.220 s at one worker and 0.240 s at two in both arms. These are
+cold processes with warm host files. The effective CPU quota was 15.36 CPUs.
+
+Inside each fresh compile, four first-import loans replaced two local builds
+and two local hits. The left module had previously populated its local cache
+on its first import. On its next import it now built the version locally.
+Across all fourteen imports the local build count therefore fell from eight
+to seven. The two-worker scoped lookup totals ranged from 13.2 to 14.3 µs
+per request. The ordinary semantic kernel reached widths one and two. On a
+retained unrelated edit the trial avoided the only import build. Median wall
+fell from 17.43 to 7.00 ms at one worker and from 21.78 to 7.52 ms at two.
+The ledger held 26,107 fewer bytes and five fewer reservations at both widths.
+
+The normal production build reproduced the checkout package on stock. The
+integrated compiler's SHA-256 is
+`afb03134767d6882f33632aa873a85d48c34ff5ca13b9a9c911036289a0dbb0b`.
+The check used the checked-in utility with the Jenkins 38 fix. All 29
+bootstrap target/unit pairs agreed on exact object and optimized IR bytes,
+including the Linux Semantics import provided by Entities. The retained
+and fresh measurements support keeping the existing first-import admission.
+
+Re-running the two archived executables gave 1.760 to 1.715 s at two
+workers. Relinking the integrated harness and parser in the opposite order
+gave 1.755 to 1.720 s. Each had four pairs and every pair improved. A
+same-binary control ranged from −40 to +20 ms. None of the 152 scored
+processes observed cgroup throttling. The slow primary pair's cause remains
+open. It did not reproduce as a fresh-workload median regression.
+
+All 180 native registrations ran. The five expected failures returned 1 and
+there were no skips. All 23 special-policy registrations ran directly. Both
+instrumented parser builds passed module, retained and active-cancellation
+tests. TSan had three failed personality startup attempts before successful
+runs. A root-only lookup redirect, with whitespace added to force a child
+reparse, missed the old loan while the child's resolved provider stayed fixed.
+The ordered guest effects, conflicts and repaired Foundation matched fresh
+entries. Raw commands, exact products, link placement, counters and startup
+exits are in host 4 packet `d3f10959-3c2d-457d-8329-4c3184c3697a`.
+
+The 32 additional holdout processes also saw zero throttling. With five
+mostly-unique grammar edits, two-worker wall went from 2.410 to 2.320 s.
+When every loan missed, the medians were 2.435 and 2.440 s at two workers
+and 1.925 s for both roles at one worker. The earlier two-worker all-miss
+medians were equal. No broad fresh-world speedup is inferred from that
+holdout.
