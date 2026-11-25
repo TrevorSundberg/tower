@@ -34,6 +34,28 @@ targets, limitations, build commands and deployment checks.
 
 On Ubuntu 24.04 x86-64, the prerequisites are Bash, curl, CA certificates, GNU
 coreutils and the packages `llvm-19-dev`, `clang-19`, `libc6-dev` and `binutils`.
+
+After the manager publishes package commit `20c3031d4d5688ba31d0c7ac96fa3268484cede2`, this command
+installs the compiler built from `4a3aa2d6` into its own prefix.
+
+```sh
+installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/1d6ce635a6dc3facbce8057d2024379e34e8ed0a) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 4a3aa2d6"
+```
+
+Host 4 verified a fresh install and a repeat from an HTTPS loopback mirror
+of these Git bytes on Ubuntu 24.04.5. To run the [example program](scaffolding/tests/distribution_program.tower)
+from a fresh directory, save it as `example.tower` and run the following commands.
+Each prints `42`.
+
+```sh
+"$HOME/.local/Tower Dev 4a3aa2d6/linux-x64/towerc" example.tower --interpret
+"$HOME/.local/Tower Dev 4a3aa2d6/linux-x64/towerc" example.tower --cc clang-19 -o example && ./example
+```
+
+### cd77 compiler
+
 After publication of the cd77 candidate, use this command to install the compiler
 built at `cd77a1f7` and the verified package from `a77dbf9f`. The versioned
 prefix lets you keep an earlier installation alongside it.
