@@ -104677,3 +104677,57 @@ host policy denied its personality call. Host 4 packet
 `56417dd4-fcf0-40cf-89bb-6e93449933b9` contains the exact inputs, commands,
 per-call ledgers, canonical Foundation, guest bytes, diagnostics, allocator
 and worker link maps, and separate receipts for every invocation.
+
+## Combined import-version loan and executable frontend release on Ubuntu
+
+Host 4 froze the two production changes on 2905a701 for assignment e682cc5a.
+The first merge, fea4fb69, includes the original 729fa926 parser parent.
+The second, 8e9d2772, adds the original 76c5ce5d backend parent and yields tree
+dcdd4e203869a03932300943ee072755518a45a2. The frozen source uses the public
+be41c755 bootstrap and the symbol contract from 718d0d3e. The incoming archive
+and all 4,638 checksums in Host 1's packet passed. Re-fetching reachable Git
+objects supplied 9,195 absent historical blobs before the first build. An empty
+repository imported the full-history source bundle and passed git fsck.
+
+The documented build selected the public executable a3f76faf without a private
+override. Each successor used the immediately preceding package on a fresh cache
+with the same /source and /native paths, LLVM 19.1.1, four Ninja jobs and one
+compiler job per command. All three executables have SHA-256
+a9e5426b61e550530857feb5f1b9f0a8f21c76021dfb65f8b66838169b7c14d6.
+Generations two and three agree on 39 native products, 40 direct and 40
+transformed depfiles and the complete 57-file package payload. Against the
+retained parser candidate only the frontend-units, native backend and driver
+objects and the resulting executable changed. The unfiltered bootstrap-symbol
+gate passed, including all 29 optimized IR pairs and all 29 object pairs.
+
+All 180 native registrations passed, with five direct expected failures and
+zero skips. Address/leak and thread instrumentation covered the bound grammar
+loan, retained session, backend and admission path, and both ordinary four-worker
+CLI shapes. Fifteen TSan startups hit the host personality restriction before
+the successful executions. Direct loader CLI runs required the loader beside
+the matching resource tree. An isolated system CRT substitution reproduced the
+Host 1 invoice executable byte-for-byte, explaining the canonical Ubuntu
+startup sequence difference. The installed CLI matched serial output, exports,
+depfiles and objects. Four capped invoice links printed 50745 and 1685.
+
+Four independent executable worlds each borrowed the common module's 109-rule
+Tower grammar at byte 13. An open view retained the first frontend program
+through backend publication. Link-only publication released the other three
+programs. All four 520-byte objects matched serial inspection. The diagnostic
+four-worker run retained 7,858,032 bytes at join and peaked at 63,361,627.
+Keeping all four programs for inspection retained 12,494,754 bytes at join
+and peaked at 64,620,233. Both closed with zero used lanes, bytes and owners.
+The retained-side edit from 71 to 73 preserved its grammar entity. Aliased
+grammar replacement changed the version; redirected lookup missed. A suspended
+reader remained usable across donor eviction.
+
+At 64 MiB the first extra inspection witness asserted on a resource refusal.
+A diagnostic witness returned the frontend error and closed both owners.
+With the same backend and alternate parser objects, original and combined
+inspection both succeeded 5/8 times. Link-only succeeded 4/8 original and
+7/8 combined. All denials reported semantic memory exhaustion and closed to
+zero. At the requested 86,506,087 bytes all three additional repetitions per
+parser and policy succeeded. The lower-cap result warranted no production
+change. Complete local pin 3514e1aa and installer 69d00e52 descend from the
+tested freeze. The evidence packet e682cc5a records exact object hashes, CPU
+and RSS samples, source ancestry, and the runnable offline verification.
