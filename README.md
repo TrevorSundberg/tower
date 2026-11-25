@@ -32,16 +32,23 @@ targets, limitations, build commands and deployment checks.
 
 ## Install the Linux x64 development compiler
 
-On Ubuntu 24.04 x86-64, the prerequisites are Bash, curl, CA certificates, GNU
-coreutils and the packages `llvm-19-dev`, `clang-19`, `libc6-dev` and `binutils`.
-After this candidate is published, use this command to install the compiler
-built at `be41c755` from package commit `a1315eca`. The versioned
-prefix lets you keep an earlier installation alongside it.
+Use Linux x86-64 with Bash, curl, CA certificates, GNU coreutils and procfs
+mounted at `/proc`. On Ubuntu 24.04 install `llvm-19-dev`, `clang-19`,
+`libc6-dev` and `binutils`. The packed-index compiler was built from
+`670b7b89` with LLVM/Clang 19.1.1. An independent receiver rebuilt it on
+Ubuntu 24.04.5 and ran the relocated package on Ubuntu and on Debian 12 with
+LLVM 19.1.7.
+
+After publication, run this command to install package `23788c5b` in a
+user-owned prefix. Its executable SHA-256 is
+`54f20d1cb6f67ec9efb214625d20fd133515e5a02601efec3dab57db3185e856`.
+The [bootstrap record](bootstrap/README.md) gives the archive, manifest and
+checksum-list hashes.
 
 ```sh
 installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/7efb6d68a294e8e46b8143a6aac93ab129bbadd8) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev be41c755"
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/4bb2d031f142f9cc8d3bfbe194067ede5d63cddb) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 670b7b89"
 ```
 
 The installer prints the executable path. Repeating the command verifies the
@@ -51,14 +58,14 @@ as `example.tower` in a new directory. Run these commands from that directory.
 Each prints `42`.
 
 ```sh
-"$HOME/.local/Tower Dev be41c755/linux-x64/towerc" example.tower --interpret
-"$HOME/.local/Tower Dev be41c755/linux-x64/towerc" example.tower --cc clang-19 -o example && ./example
+"$HOME/.local/Tower Dev 670b7b89/linux-x64/towerc" example.tower --interpret
+"$HOME/.local/Tower Dev 670b7b89/linux-x64/towerc" example.tower --cc clang-19 -o example && ./example
 ```
 
-The installer passed fresh and repeat installation on Ubuntu 24.04.5 x86-64
-against a local HTTPS mirror of the exact Git blobs. The installed compiler
-interpreted and linked the grammar fixture, and each execution printed `42`. Execution against
-GitHub remains a post-publication check.
+Concurrent invocations can share the prefix. Each verifies the checksum list
+and all 57 payloads before returning the executable path. The documented
+command passed on Ubuntu 24.04.5 against a local HTTPS mirror of the candidate
+Git bytes.
 
 ### Previously published compiler
 

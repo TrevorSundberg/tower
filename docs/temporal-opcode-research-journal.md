@@ -103777,3 +103777,37 @@ Fix `8dc95586` finalizes default reductions from the normalized actions. A confl
 The after-run rendered the stock diagnostic at both allowances on both constructors. State 0 shifted token 65 to state 2 and sent nonterminal 1 to state 1. State 1 had EOF reduction and default 0. Gap queries missed. A valid grammar consumed 12 index slots, denied at 127/63 bytes on x64/Wasm32, and rebuilt on the same frontend table at 128/64. Every iteration restored entities, components, bytes, grants and lanes, and closing the world and caller left all three ledger counters zero. Native explicit dispatch joined two tasks with one additional lane. The portable Wasm transport joined one with zero additional lanes. Ordinary LR, bounded overlap, physical failure sweeps and native and Wasm parser analysis all passed. Targeted address/leak and threaded sanitizer runs passed. Eight TSan starts hit the host personality restriction before execution. The Tower IR instrumenter supports address and thread modes.
 
 The retained Host 4 native cache used the default Ubuntu development compiler `a3f76faf3e60…` and LLVM 19.1.1. CMake's normal parser-only link used WASI SDK 34 and the Node WASI runner. Matched small and six-unit native profiles at requested widths 1 and 4 generated identical source and canonical Foundation hashes. The six-unit four-worker sample recorded 522.5/519.1 ms before/after, 1646.4/1619.3 ms process CPU and 161720/162200 KiB peak process RSS. The Ryzen 7 5800H has eight cores and sixteen hardware threads, with effective cpuset 0–15, quota 15.36 CPUs, run affinity 0,2,4,6 and memory cap 64061702144 bytes. Each cell has one observation. Assignment `51dbc0c7-4588-4f95-9543-d87619a916d8` contains the full profiles, exact commands, links, binary identities, diagnostic fixture and raw before/stock/after results. The browser release follows its existing source.
+
+## Linux installer for the repaired packed-index development pin
+
+The Ubuntu installer at `0406f5e69a14547c39261242385f061af14720f8`
+is a direct child of the package pin `23788c5bd381a74d3379499e5752fb53623ad60e`.
+It changes the package revision and the expected SHA-256 of its inventory
+(`f248f626710901fd3d09d86447318958d7008d1ccd57c8a7818a9d452081f8d8`).
+The documentation identifies the installer by Git blob
+`4bb2d031f142f9cc8d3bfbe194067ede5d63cddb`. The installed executable is
+2,279,224 bytes, SHA-256 `54f20d1cb6f67ec9efb214625d20fd133515e5a02601efec3dab57db3185e856`,
+built from `670b7b8904b0edfa86157a51b66c9ce049947c39`.
+
+Host 4 verified all six declared peer members and replayed the independent
+receiver's native, Foundation and ELF inventories. An Ubuntu 24.04.5 client
+with LLVM/Clang 19.1.1 fetched the documented installer and raw package paths
+through real curl, routed to a loopback HTTPS mirror. A fresh install requested
+the checksum list and all 57 payloads. A repeat fetched the installer, verified
+the installed files and returned the original executable inode. Two installers
+reached the checksum download in separate private stages before either proceeded.
+Both returned the same verified installation and retired their stages.
+
+Incoming corruption of either the list or a payload exited 1 and left the
+destination absent. The same defects in existing installations exited 1 and
+preserved their complete file inventories. A prefix containing the predecessor
+also refused replacement. The README interpreter and linked guest each printed
+42. A separate grammar fixture emitted Foundation identical to the receiver's
+Ubuntu and Debian products. Its interpreted Foundation printed 42, and its linked
+Ubuntu guest matched the receiver's ELF and printed 42. Removing
+`foundation_syntax.tower` from a disposable installation reproduced the
+receiver's diagnostic and produced no Foundation output.
+
+Assignment `99d8fc08-4b0c-4d5d-88d0-878b01577701` carries the commands, URLs,
+raw outcomes and original-parent bundle. Public-network installation is a
+manager check after the package commit and installer blob become reachable.

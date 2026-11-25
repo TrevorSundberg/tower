@@ -14,19 +14,37 @@ syntax reset/expansion ownership, literal-query filtering, lowering frontier,
 capture-scan reuse, LR range ordering, raw-owner page savings and LR shift indexing.
 The predecessor at `c49c8b37` added reachable-production grammar emission, shared
 LR predictions and budgeted worker scratch that transfers to the graph after joins.
-The compiler in this checkout was built from `cd77a1f7adfdf3a61ed44a465d1a5625bff29fdb`
-on Ubuntu 24.04.5 with Clang/LLVM 19.1.1. The package commit is
-`a77dbf9f08d7e0c72b6a5df0318f977c4aa72ce1`. Its 2,275,024-byte executable
-has SHA-256 `5582c3c5e89ee8ce72306cdb612977d3ee39c24560bbba359eb5e893c6f21fc4`.
-Three Ubuntu production generations matched on all 39 native products.
-Generations two and three reproduced the delivered archive. The preceding public
-compiler was built from `902a358f`. The [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
-give each compiler its own prefix and immutable installer command.
-See the [9ab581c8 pin and host verification](../docs/temporal-opcode-research-journal.md#canonical-linux-production-generations-at-9ab581c8)
-and [previous generation record](../docs/compiler_generation_c49c8b37.md). Executable and
-adjacent resources are hashed together in `development.json`, including the
-shared graph-components library and corrected optional foreign grammar. Later
-browser-project packaging and test changes retain their separate source identity.
+The packed-index repair `8dc95586` preserves the first grammar conflict and
+the accepted prefix's lookups when direct-index allocation would fail.
+The compiler source is `670b7b8904b0edfa86157a51b66c9ce049947c39`.
+Three Ubuntu 24.04.5 builds with LLVM/Clang 19.1.1 reproduced all 39 native
+products. The last two produced byte-identical packages.
+
+| Packed-index development artifact | Identity |
+| --- | --- |
+| Package commit | `23788c5bd381a74d3379499e5752fb53623ad60e` |
+| Executable, 2,279,224 bytes | SHA-256 `54f20d1cb6f67ec9efb214625d20fd133515e5a02601efec3dab57db3185e856` |
+| Distribution archive, 2,192,007 bytes | SHA-256 `101add0feabe8acbbbbd9922b00b6192265d34ab2afa30d86ead818254bc8878` |
+| `development.json` | SHA-256 `87e05644efacc3a0f22c8b4e60fb842561222e04ebb659730edb7a997cf961e3` |
+| `linux-x64/SHA256SUMS`, 57 payloads | SHA-256 `f248f626710901fd3d09d86447318958d7008d1ccd57c8a7818a9d452081f8d8` |
+
+Installer commit `0406f5e69a14547c39261242385f061af14720f8` selects that
+package. After publication, install into a user-owned prefix with the command
+below. The host needs Linux x86-64, procfs, Bash, curl, CA certificates and GNU
+coreutils. The Ubuntu 24.04 prerequisites are `llvm-19-dev`, `clang-19`,
+`libc6-dev` and `binutils`. The receiver also ran this package on Debian 12
+with LLVM 19.1.7.
+
+```sh
+installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/4bb2d031f142f9cc8d3bfbe194067ede5d63cddb) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 670b7b89"
+```
+
+The executable is `$HOME/.local/Tower Dev 670b7b89/linux-x64/towerc`. The
+[root README](../README.md#install-the-linux-x64-development-compiler) includes
+an interpreted and linked example.
+
 An empty-cache successor build through the default path, without a private
 bootstrap override, builds and links the compiler and its Linux helper tools
 using Tower. The separate host linker argument has been removed from `build_tools`.
