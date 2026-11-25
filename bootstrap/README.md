@@ -14,13 +14,13 @@ syntax reset/expansion ownership, literal-query filtering, lowering frontier,
 capture-scan reuse, LR range ordering, raw-owner page savings and LR shift indexing.
 The predecessor at `c49c8b37` added reachable-production grammar emission, shared
 LR predictions and budgeted worker scratch that transfers to the graph after joins.
-The compiler in this checkout was built from `cd77a1f7adfdf3a61ed44a465d1a5625bff29fdb`
+The compiler in this checkout was built from `be4bc2d69667cf634add28ed1da7cdafa67efa9a`
 on Ubuntu 24.04.5 with Clang/LLVM 19.1.1. The package commit is
-`a77dbf9f08d7e0c72b6a5df0318f977c4aa72ce1`. Its 2,275,024-byte executable
-has SHA-256 `5582c3c5e89ee8ce72306cdb612977d3ee39c24560bbba359eb5e893c6f21fc4`.
+`3f5bb3ce7b41ebb5bf18e524156d8aad6d6adfcc`. Its 2,279,168-byte executable
+has SHA-256 `5dc7ee817b6cf8821c1a6c01a3662610f43d97bbd9fdb096b689a4b9a816ed0f`.
 Three Ubuntu production generations matched on all 39 native products.
-Generations two and three reproduced the delivered archive. The preceding public
-compiler was built from `902a358f`. The [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
+Generations two and three reproduced every package payload and the manifest. The preceding checked-in
+compiler was built from `cd77a1f7`. The [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
 give each compiler its own prefix and immutable installer command.
 See the [9ab581c8 pin and host verification](../docs/temporal-opcode-research-journal.md#canonical-linux-production-generations-at-9ab581c8)
 and [previous generation record](../docs/compiler_generation_c49c8b37.md). Executable and

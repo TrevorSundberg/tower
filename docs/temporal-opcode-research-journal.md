@@ -102831,3 +102831,11 @@ source bundle, allocator traces, failing runs, registration rows, ELF hashes,
 per-invocation CPU/RSS and comparison bytes. The local candidate awaits manager
 review. The allocator sweep covers unchecked inspection, alongside the checked
 mode's existing registered coverage.
+
+### Host 4 Ubuntu receiver for the inspection rollback repair
+
+The receiver built be4bc2d69667cf634add28ed1da7cdafa67efa9a on Ubuntu 24.04.5 with LLVM 19.1.1. The untouched registered storage test passed and its 3,357 output bytes matched host 5. The Synthetic and Read admission trials exercised pooled first-child reuse and second-child growth. Unchecked Inspect required 13 allocations. The existing rollback, terminal retry and teardown assertions passed at each injected failure from 0 to 12. Allowances 13 and 14 completed successfully.
+
+Three clean generations through build-native.sh installation produced identical bytes for 39 native products, 40 raw and 40 transformed depfiles and 56 installed files. Gen1 selected the checked-in cd77 executable. Gen2 and Gen3 selected the preceding complete package. Against the retained 4a3aa2d6 generation, the Entities and Semantics objects and linked compiler changed. The changed source prerequisites were entity_stage.tower and semantic_generic_info.tower. The packaged entity_stage.tower matched the repaired source.
+
+The relocated compiler interpreted and linked a guest that printed 42. Its ELF matched the retained oracle. A loopback HTTPS mirror served the exact installer and package Git bytes. Fresh and repeat installs passed. The installer refused an occupied predecessor prefix and preserved its files. The archive's linux-x64 and resource directories were 0755. The installed linux-x64 directory was 0700 and its resource directories were 0750. Both layouts had towerc at 0755 and ordinary files at 0644. The source, byte inventories, process and sampled tree RSS, isolated checks and receiver replay are in host 4 evidence packet 6dcc6bb3-c2d4-4994-b51a-e78461eaf202.

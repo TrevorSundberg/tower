@@ -107,9 +107,9 @@ Keep explicit prerequisites for generated inputs that must exist before compilat
 ### Install the Linux x64 development compiler as a normal user
 
 The [one-command installer and first program](../README.md#install-the-linux-x64-development-compiler)
-cover the cd77 candidate for use after publication and the previously published
-902a compiler. Use the versioned cd77 prefix to keep both installations. The
-candidate installer verifies the checksum list from package commit `a77dbf9f`
+cover the be4bc2d6 candidate for use after publication and preserve the earlier
+commands. Each compiler has a versioned prefix. The candidate installer
+verifies the checksum list from package commit `3f5bb3ce`
 before fetching its 57 payloads.
 
 ### Historical checkout installation at e06aa12e
