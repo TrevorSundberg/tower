@@ -100536,3 +100536,21 @@ Observer-off comparisons used the default pin, release x86_64-pc-linux-gnu objec
 One-core large saved 3.55–15.09 ms in all 12 pairs. Four-core large improved wall in 7/8. Small was 0.70 ms slower on average. Sparse wall split 3/6. Four identical-stock large pairs gave a 2.60 ms mean difference between labels. Whole-compile Callgrind instructions fell from 2,886,953,949 to 2,776,112,542 on large and from 1,420,646,203 to 1,420,362,319 on small. A clean `env -u TOWER_BOOTSTRAP_COMPILER TOWER_BUILD_JOBS=3 TOWER_NATIVE_BUILD=... bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1` reproduced the measured candidate ELF, SHA-256 `886ca2b9e3ebdb1059f06c32ac4ee3945afefed83a424d2fa59f2816c24265f1`.
 
 Object, canonical Foundation, canonical-to-object, linked executable and guest checks passed at all three sizes. An extra-unit budget control measured identical peaks of 68,426,986 and 92,942,933 bytes at one job and 96,609,091 on four-job large. One-job peak-minus-one failures preserved their diagnostics. Ordinary single-unit worlds had no ledger. Two source orders with competing invalid names retained the expected first diagnostic at both job counts. Native, ASan/LSan and TSan passed query-smoke and a serial Tower differential of the two predicates with 254,126 comparisons per mode, including 14 induced allocator failures, stale receipts, revision/profile reset, redemand, cycle and cancellation. Six TSan process starts failed the host personality check before successful retries. Source-language UBSan is unavailable. The raw packet records commands, phase and producer traces, disassembly, checked outputs and repetitions. The first diagnostic writer emitted an extra field and the first dependency trace combined two event labels. Both observers were corrected and rerun. Production timings used observer-free binaries. Browser and generation-wide validation remain publication checks.
+### 2026-11-25 — Foundation pointer alias initializer
+
+Host 5 reproduced the failure from receipt `507b4739` on the 902a358f Linux
+development pin. All three retained emissions matched. A bare trailing star in
+a module alias initializer reaches the binary expression grammar. In a type
+argument the same star is legal. Replacing just line 223 with
+`var ConstructedPointer: type = pointer_type(ConstructedRecord);` let the
+entire 19,255-byte fixture emission reparse and print 0. The nested pointer
+argument in the later array alias already reparses. The standalone
+`type_value(ConstructedRecord*)` expression is supported in an ordinary value
+binding, but the module alias checker diagnoses it as an unknown constructor.
+The existing pointer constructor resolves its operand as a type.
+
+The body continuation fixture now binds its existing recursive record pointer
+through a module alias. The retained native type-smoke runner failed on the
+canonical reparse with the original missing-operand diagnostic. The formatter
+now prints the outermost pointer constructor only at this alias boundary and
+passes the pointee descriptor to its usual type formatter.
