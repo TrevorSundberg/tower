@@ -14,14 +14,11 @@ syntax reset/expansion ownership, literal-query filtering, lowering frontier,
 capture-scan reuse, LR range ordering, raw-owner page savings and LR shift indexing.
 The predecessor at `c49c8b37` added reachable-production grammar emission, shared
 LR predictions and budgeted worker scratch that transfers to the graph after joins.
-The current compiler source is `902a358f`. It copies sorted LR ranges directly
-into empty destinations, avoids allocating empty grammar capture storage, and
-retires joined grammar baselines in one-shot executable builds. The Linux x64
-compiler built on Ubuntu 24.04.5 with Clang/LLVM 19.1.1 is 2,274,560 bytes
-with SHA-256 `509557309b941160cdb55eb7ea407c1e329e6ebd8ef126340552e857208cf42f`.
-Three Ubuntu production builds matched on all 39 native products. Generations
-two and three also matched on all 57 payloads and the package archive.
-The previous public pin was built from `fb019f61`.
+The current compiler source is `6f7ed3fe`. The build used Ubuntu 24.04.5
+with LLVM 19.1.1. Gen2 and Gen3 reproduced the complete development package.
+The Linux x64 compiler is 2,274,976 bytes with SHA-256
+`84e55bc7716b66c6a1a863769f5d8ee8d4b31e9e403399b92eded400ce66c84e`.
+The previous public pin was built from `902a358f`.
 See the [9ab581c8 pin and host verification](../docs/temporal-opcode-research-journal.md#canonical-linux-production-generations-at-9ab581c8)
 and [previous generation record](../docs/compiler_generation_c49c8b37.md). Executable and
 adjacent resources are hashed together in `development.json`, including the
