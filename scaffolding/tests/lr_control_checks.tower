@@ -81,14 +81,17 @@ fn lr_check_runtime(actual: void*, oracle: OracleStates*, nonterminals: usize, c
     var left = lr_runtime_create(actual); utility_check(left is not null, "LR runtime creation"); defer lr_runtime_destroy(left);
     var right = oracle_runtime_create(oracle, current_contract); defer oracle_runtime_destroy(right);
     var conflict: LRConflict;
+    var published = lr_states_count(actual);
     utility_check(lr_runtime_conflict(left, &conflict) == (right.conflict.state != oracle_none()) && conflict.state == right.conflict.state,
         "LR exact first conflicting state");
     if conflict.state != oracle_none() {
-        lr_check_action(&conflict.left, &right.conflict.left); lr_check_action(&conflict.right, &right.conflict.right); return;
+        lr_check_action(&conflict.left, &right.conflict.left); lr_check_action(&conflict.right, &right.conflict.right);
+        published = conflict.state;
+    } else {
+        lr_runtime_specialize(left, actual); oracle_runtime_specialize(right, oracle);
+        utility_check(lr_runtime_sequence(left) == right.sequence_rule && lr_runtime_row_count(left) == right.rows, "LR sequence eligibility and shared row count");
     }
-    lr_runtime_specialize(left, actual); oracle_runtime_specialize(right, oracle);
-    utility_check(lr_runtime_sequence(left) == right.sequence_rule && lr_runtime_row_count(left) == right.rows, "LR sequence eligibility and shared row count");
-    for (var state: usize = 0; state < lr_states_count(actual); ++state) {
+    for (var state: usize = 0; state < published; ++state) {
         var row = right.states.data[state];
         utility_check(lr_runtime_default(left, state) == row.reduction, "LR default reduction");
         var count = lr_runtime_action_count(left, state); var actions = lr_runtime_actions(left, state);
@@ -118,6 +121,7 @@ fn lr_check_runtime(actual: void*, oracle: OracleStates*, nonterminals: usize, c
                 "LR exact ordered goto records");
         }
     }
+    if conflict.state != oracle_none() { return; }
     var walk: vector(u32); vector_init(&walk); defer vector_dispose(&walk); var state: usize = 0;
     for (var index: usize = 0; index < 20; ++index) {
         var count = lr_runtime_action_count(left, state); var actions = lr_runtime_actions(left, state); var shift: usize = 0;
