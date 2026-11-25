@@ -196,9 +196,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
         }
         if result.conflict.state != lr_none() {
             copy(&value.conflict, &result.conflict, sizeof(LRConflict));
-            var published = value;
-            value = null;
-            return published;
+            break;
         }
         var row = result.row;
         var bucket = row.hash % buckets.length;
@@ -213,7 +211,6 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
             existing = other.next;
         }
         if existing == lr_none() {
-            if !lr_row_index(row, error) { return null; }
             *error = work_vector_push_result(&value.rows, budget, row);
             if *error != WorkBudgetError.None { return null; }
             row.next = buckets.data[bucket];
@@ -224,6 +221,7 @@ export fn lr_runtime_create_work_result(source: LRStates*, anchor: void*, count:
         state.row = row;
         work_vector_move(&state.gotos, &result.state.gotos);
     }
+    if !lr_runtime_index(value, error) { return null; }
     var published = value;
     value = null;
     return published;

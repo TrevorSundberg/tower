@@ -260,7 +260,7 @@ fn lr_runtime_work_equal(a: LRRuntime*, b: LRRuntime*): bool {
         var x = &a.states.data[i];
         var y = &b.states.data[i];
         if x.row.actions.length != y.row.actions.length || x.gotos.length != y.gotos.length
-        || x.row.reduction != y.row.reduction || x.row.direct.length != y.row.direct.length {
+        || x.row.reduction != y.row.reduction || x.row.direct_length != y.row.direct_length {
             return false;
         }
         for(var j: usize = 0; j < x.row.actions.length; j++) {
@@ -270,8 +270,10 @@ fn lr_runtime_work_equal(a: LRRuntime*, b: LRRuntime*): bool {
                 return false;
             }
         }
-        for(var j: usize = 0; j < x.row.direct.length; j++) {
-            if x.row.direct.data[j] != y.row.direct.data[j] {
+        var left_slots = bits(usize*, a.direct.data) + x.row.direct_begin;
+        var right_slots = bits(usize*, b.direct.data) + y.row.direct_begin;
+        for(var j: usize = 0; j < x.row.direct_length; j++) {
+            if left_slots[j] != right_slots[j] {
                 return false;
             }
         }
@@ -1240,6 +1242,37 @@ fn lr_ordered_row_budget_trial(): bool {
     return entries[0].last == 0 && input.length == count;
 }
 
+// One empty row needs one slot, and a singleton needs four. Neither pays a
+// vector minimum. A one-byte denial must leave no part of the index allocated.
+fn lr_direct_index_budget_trial(): bool {
+    var empty: LRRow = default;
+    var single: LRRow = default;
+    var action: LRAction = {first: LRTokenEnd, last: LRTokenEnd, rule: 7, state: lr_none()};
+    single.actions.data = &action;
+    single.actions.length = 1;
+    var rows: LRRow*[2];
+    rows[0] = &empty;
+    rows[1] = &single;
+    var budget: WorkBudget = default;
+    var charge = compiler_buffer_allocation_size(5 * sizeof(usize));
+    if !work_budget_init(&budget, 1, charge, 1) { return false; }
+    defer { if !work_budget_dispose(&budget) { trap("Direct index budget did not close", 0); } }
+    var runtime: LRRuntime = {budget: &budget, ..default};
+    runtime.rows.data = &rows[0];
+    runtime.rows.length = sizeof(decltype(rows)) / sizeof(LRRow*);
+    defer work_buffer_dispose(&runtime.direct);
+    var held: WorkReservation = default;
+    if !work_budget_reserve(&budget, 0, 0, 1, &held) { return false; }
+    var error = WorkBudgetError.None;
+    var denied = !lr_runtime_index(&runtime, &error) && error == WorkBudgetError.Capacity
+        && runtime.direct.data == null && !runtime.direct.reservation.active && budget.live == 1;
+    if !work_budget_release(&budget, &held) || !denied { return false; }
+    if !lr_runtime_index(&runtime, &error) || error != WorkBudgetError.None { return false; }
+    return budget.live == 1 && runtime.direct.reservation.bytes == charge
+        && empty.direct_begin == 0 && empty.direct_length == 1 && empty.reduction == lr_none()
+        && single.direct_begin == 1 && single.direct_length == 4 && single.reduction == action.rule;
+}
+
 export fn lr_work_tests(): u32 {
     var world = compiler_world_create();
     var store = compiler_world_store(world);
@@ -1247,6 +1280,7 @@ export fn lr_work_tests(): u32 {
     var entities = entity_store_count(store);
     var components = entity_store_component_count(store);
     var failures: u32 = 0;
+    if !lr_direct_index_budget_trial() { puts("Direct LR index sizing or denial failed"); failures++; }
     if !lr_ordered_row_budget_trial() { puts("Ordered LR row budget, retry or borrowed input failed"); failures++; }
     if !lr_action_owner_trial(false) || !lr_action_owner_trial(true) {
         puts("LR action private owner, denial, transfer or stable reuse failed");

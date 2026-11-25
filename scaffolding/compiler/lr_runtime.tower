@@ -16,7 +16,8 @@ struct LRRow {
     storage: WorkBuffer;
     budget: WorkBudget*;
     actions: work_vector(LRAction);
-    direct: work_vector(usize);
+    direct_begin: usize;
+    direct_length: usize;
     hash: usize;
     next: usize;
     reduction: usize;
@@ -32,6 +33,7 @@ struct LRRuntime {
     budget: WorkBudget*;
     states: work_vector(LRRuntimeState);
     rows: work_vector(LRRow*);
+    direct: WorkBuffer;
     rules: work_vector(LRProduction);
     sequence: SymbolSequence*;
     sequence_states: work_vector(usize);
@@ -124,7 +126,6 @@ fn lr_row_create(budget: WorkBudget*, error: WorkBudgetError*): LRRow* {
 
 fn lr_row_destroy(value: LRRow*): void {
     work_vector_dispose(&value.actions);
-    work_vector_dispose(&value.direct);
     var storage = value.storage;
     work_buffer_dispose(&storage);
 }
@@ -143,6 +144,7 @@ export fn lr_runtime_destroy(value: LRRuntime*): void {
     }
     work_vector_dispose(&value.states);
     work_vector_dispose(&value.rows);
+    work_buffer_dispose(&value.direct);
     work_vector_dispose(&value.rules);
     work_vector_dispose(&value.sequence_states);
     symbol_sequence_destroy(value.sequence);
@@ -355,7 +357,7 @@ fn lr_row_hash(row: LRRow*): usize {
 
 // Singleton tokens have a direct hash index; arbitrary character ranges use
 // binary search. The grammar size determines table size, not source length.
-fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
+fn lr_row_index_size(row: LRRow*): usize {
     var singles: usize = 0;
     var index: usize = 0;
     row.reduction = lr_none();
@@ -370,27 +372,22 @@ fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
         }
     }
     var maximum = ~convert(usize, 0);
-    if singles > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
+    if singles > maximum / 2 { return 0; }
     var needed = singles *2;
     var size: usize = 1;
     loop {
         if size > needed {
             break;
         }
-        if size > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
+        if size > maximum / 2 { return 0; }
         size = size * 2;
     }
-    *error = work_vector_reserve_result(&row.direct, row.budget, size);
-    if *error != WorkBudgetError.None { return false; }
-    row.direct.length = size;
-    var bytes = size *sizeof(usize);
-    fill(row.direct.data, 255, bytes);
-    var mask = size -1;
-    index = 0;
-    loop {
-        if index == row.actions.length {
-            return true;
-        }
+    return size;
+}
+
+fn lr_row_index_fill(row: LRRow*, direct: usize*): void {
+    var mask = row.direct_length - 1;
+    for(var index: usize = 0; index < row.actions.length; index++) {
         var action = &row.actions.data[index];
         if action.rule != row.reduction {
             row.reduction = lr_none();
@@ -401,16 +398,39 @@ fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
             bucket = bucket * 16777619;
             bucket = bucket & mask;
             loop {
-                if row.direct.data[bucket] == lr_none() {
+                if direct[bucket] == lr_none() {
                     break;
                 }
                 bucket++;
                 bucket = bucket & mask;
             }
-            row.direct.data[bucket] = index;
+            direct[bucket] = index;
         }
-        index++;
     }
+}
+
+// Only interned rows own ranges. Finalize after their order is frozen. The
+// checked prefix makes every slot reachable from exactly one row's lookup.
+fn lr_runtime_index(value: LRRuntime*, error: WorkBudgetError*): bool {
+    var limit = ~convert(usize, 0) / sizeof(usize);
+    var slots: usize = 0;
+    foreach(var row in &value.rows) {
+        var size = lr_row_index_size(row);
+        if size == 0 || size > limit - slots { *error = WorkBudgetError.Invalid; return false; }
+        row.direct_begin = slots;
+        row.direct_length = size;
+        slots += size;
+    }
+    if slots == 0 { return true; }
+    var bytes = slots * sizeof(usize);
+    *error = work_buffer_resize(&value.direct, value.budget, bytes, 0);
+    if *error != WorkBudgetError.None { return false; }
+    var direct = bits(usize*, value.direct.data);
+    fill(direct, 255, bytes);
+    foreach(var row in &value.rows) {
+        lr_row_index_fill(row, direct + row.direct_begin);
+    }
+    return true;
 }
 
 fn lr_runtime_gotos(state: LRRuntimeState*, input: LRState*, analysis: LRAnalysis*, budget: WorkBudget*, error: WorkBudgetError*): bool {
@@ -514,12 +534,8 @@ fn lr_runtime_build(value: LRRuntime*, source: LRStates*, buckets: work_vector(u
             existing = other.next;
         }
         if !shared {
-            var ok = lr_row_index(row, error);
-            if ok {
-                *error = work_vector_push_result(&value.rows, value.budget, row);
-                ok = *error == WorkBudgetError.None;
-            }
-            if !ok {
+            *error = work_vector_push_result(&value.rows, value.budget, row);
+            if *error != WorkBudgetError.None {
                 lr_row_destroy(row);
                 return false;
             }
@@ -566,7 +582,7 @@ export fn lr_runtime_create_owned_result(source: LRStates*, budget: WorkBudget*,
     var buckets: work_vector(usize) = default;
     var ok = lr_runtime_build(value, source, &buckets, error);
     work_vector_dispose(&buckets);
-    if ok {
+    if ok && lr_runtime_index(value, error) {
         return value;
     }
     lr_runtime_destroy(value);
@@ -632,12 +648,13 @@ export fn lr_runtime_goto(value: LRRuntime*, state: usize, nonterminal: usize): 
 
 export fn lr_runtime_action(value: LRRuntime*, state: usize, id: u32, result: LRAction*): bool {
     var row = value.states.data[state].row;
-    var mask = row.direct.length -1;
+    var direct = bits(usize*, value.direct.data) + row.direct_begin;
+    var mask = row.direct_length - 1;
     var bucket = convert(usize, id);
     bucket = bucket * 16777619;
     bucket = bucket & mask;
     loop {
-        var index = row.direct.data[bucket];
+        var index = direct[bucket];
         if index == lr_none() {
             break;
         }
