@@ -100763,3 +100763,24 @@ with the matching transport. The public 902a clean Ubuntu verification in
 457e26aa reproduced all 39 native products, 80 depfiles and 57 package
 payloads, including byte identity of the rebuilt archive. Its relocated
 guests at one and four jobs returned 42 and the invoice values 1666, 1685.
+
+### Linux x64 bootstrap candidate and clean adoption at 8b7878c8
+
+Host 4 reconstructed source `8b7878c8bcdc14f2b3add21e633f61b366973550`, tree `1fa8a229ea57eaa3e0b21b74bcdfcfbc07649f49`, from public e06aa12e. Assignment `20d041c7-39ad-457a-aeb2-d73bef1576e9` verified five archives, twenty declared members, eleven bundle tips and four raw manager merges. The exact source tree is available offline in the receipt. The public compiler selected by the clean default build was the checked-in 902a358f binary, SHA-256 `509557309b941160cdb55eb7ea407c1e329e6ebd8ef126340552e857208cf42f`.
+
+All three clean Release generations matched on 39 native products, 40 raw compiler depfiles, 40 Ninja-transformed depfiles, full external symbols, ELF dynamic sections, 57 payloads and modes. Gen2 and Gen3 also matched on the complete development manifest and deterministic package. The Linux x64 compiler is 2,274,776 bytes, SHA-256 `90e091f199db9a9dc6b58dcf08ec57fb677d4308b1e9c0fffeba40feaf251395`. The archive is 2,189,622 bytes, SHA-256 `2893f1c6c180da2efb4bd64d4a326cff734379609b68cbd315efc661fe00c80f`. The manifest attests 1,296 build-source paths. All 46 authored resources match their frozen blobs. The nine generated IR payloads match their corresponding native build outputs. The previous bbb01f5e receipt remains intact. Relative to bbb, 15 native products changed, the 80 depfiles stayed byte-identical, and only towerc and the installed work_pool.tower changed among the payloads.
+
+A new source build of the strict checker passed all ten production Linux policies. Eight production objects import work_thread_pool_capacity. One standalone object, tower_work_host.o, supplies it. The archive member and final compiler both contain that definition. Entities, ParserNodes and Semantics accept the exact name, the other seven policies reject it, and all ten reject a suffixed name. The type and query smoke selectors passed. The test-profile query-checks object imports the new name and its executable supplies it. Applying the production ParserNodes policy to the work-test variant rejected the fixture-only work_arena_snapshot import, consistent with the explicit Linux negative in bootstrap_symbols_checks.tower. The initial focus invocation used an unregistered object name. The receipt preserves that refusal and the successful run against the registered target.
+
+The relocated development verifier passed 21 checks. The restricted profile reached its expected missing-Clang denial. At one and four jobs the 13-unit invoice reproduced the bbb ELF, depfile and twelve exports and printed 1666 and 1685. The recursive-record pointer fixture reproduced receipt 6471ecb2's 19,268 Foundation bytes and Linux object. Source and reparse produced identical Foundation, objects and executables at both widths. Graph, fast interpreter and native execution each printed 0. The package ran with the build-source, native cache and predecessor paths absent.
+
+Local staged pin `20dc3cbb15ff31e11cab2183e30fa69539c13bbd` is a direct child of the build source. A separate empty cache used the ordinary selector with the override unset. All native products, both sets of depfiles, symbol tables, installed resources and package bytes reproduced Gen3. Changing one adjacent Bedrock byte caused the selector and build to exit 1 before cache admission. The damaged input lived in a disposable independent checkout.
+
+| Build output | Wall s | User s | System s | Max RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Gen1, 39 products | 42.18 | 70.57 | 7.72 | 778652 |
+| Gen2, 39 products | 41.36 | 70.27 | 6.53 | 771224 |
+| Gen3, 39 products | 41.35 | 70.56 | 6.63 | 770640 |
+| Checked-in candidate adoption, 39 products | 41.08 | 69.52 | 6.77 | 765440 |
+
+All four runs used the exclusive host lock, AMD Ryzen 7 5800H, eight physical cores, CPUs 0–15, 15.36-CPU cgroup quota, Ubuntu 24.04.5 under PRoot, LLVM/Clang 19.1.1, two build jobs and one compiler worker. Each row is one build with uncontrolled filesystem page cache. Max RSS is the GNU time process maximum. Sampled tree RSS for the three generations is retained separately. This receipt covers native Linux development packaging. Sanitizer results from the contributing source receipts and browser-specific checks retain their original scope. Independent acceptance and publication belong to the manager.
