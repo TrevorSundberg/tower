@@ -100680,3 +100680,78 @@ All six native FIRST sweeps in both imported versions matched the retained eight
 The exported API permits a coordinator to hold two separately owned pending batches. Opening a second two-unit batch changed the four-slot vector from [2,2,1,1] to [2,2,2,2]. The first world's immutable ceiling remained two. With the peer held, both the exact merged and correction-alone reactors reached a bounded assertion on the next actual spawn, before waiting. The ordinary driver opens only one such batch. The experimental fix is 53bbbc8ef8e57fb57020cfbb4304f07a2bdfa643, tree 6605deabac63311e56525fa8455bde9aadc07825. It reads the fixed transport's ready slots at each new pool open, preserves existing grants and takes the inline path when fewer than two are available. The pending peer stayed alive through compilation and all four slots returned ready on close. The original 677 checks, independent three-outer control, serial bytes, available nested LR overlap and three-child single-unit overlap were preserved. The option requires coordinated transport/Wasms and remains private for manager review. The first mutable library-global prototype failed to compile and is retained as a negative result.
 
 On Ryzen 5 3600 CPUs 0–3, quota 11.52 CPUs, matched warm-filesystem jobs ran one at a time. Three-sample four-slot command wall medians for 902a and merged were 2.45/2.44 s for the ordinary heavy browser unit and 4.33/4.39 s for three adaptive units. Native packaged heavy and multi medians were 0.81/0.82 and 1.00/0.98 s. Both native ELFs, depfiles, canonical text and guest output matched. Four-slot experimental multi-unit browser request median was 2.885 s vs 2.586 s merged in the three-arm follow-up; the other integrated block took 3.141 s. Keep the progress result separate from throughput under these small sample counts. All nine Chromium lifecycle modes passed at two and four slots on both sources. Experimental native units passed ASan/LSan and initialized TSan in 54.02/137.77 s. The fixed transport ran in real Chromium without a Wasm sanitizer. The packet contains exact revisions, ordinary/observed artifacts, bytewise comparisons, worker events, CPU/RSS/Wasm measurements, setup failures and the reproduction commands.
+### Host 4 · Close joined multi-unit owners before the runtime compiler starts
+
+Receipt `cb46a7db-8d90-4a90-937b-737aadddef6c` compares the ordinary Ubuntu
+LLVM 19.1.1 package from source `902a358f`, checked-in pin `217f0631`,
+with a clean default-pin build changing the driver only. Both input archives
+and all ten requested members matched their recipient SHA-256 values. The
+earlier `24752653` measurements used a different compiler. This comparison
+reuses its 13-unit invoice, four physical cores and /proc sampler.
+
+After the join the driver still needs the unit worlds for diagnostics, semantic
+function flags and dependency output. It copies import text and allocates each
+export and input argument independently. Additional object files still have to
+exist when the linker opens them. The entry source text belongs to DriverRequest.
+The emitted entry object belongs to the backend LLVM memory buffer. Closing the
+batch while retaining its byte pointer would leave a dangling linker input.
+
+The driver now prepares the existing generated entry in the internal linker's
+owned input table, or writes the external linker's existing temporary file.
+It can then close the backend and its frontend lease, dispose the extra source
+snapshots and run the runtime compiler. Temporary object files stay with the
+driver until link return. Moving the generated table into the linker clears
+the old owner. A runtime compiler failure releases the prepared table from
+the link owner instead. The successful path adds no entry copy or temporary.
+The existing linker allocation is outside WorkBudget in both builds. The
+backend's length-based object reservation remains live until backend close.
+
+The first candidate build rejected an unsupported else-if spelling. The corrected
+driver unit compiled independently, then a new empty native cache built the
+packaged CLI with the bootstrap override unset. The original cache and error
+log are separate. One/four-job stock and candidate invoices all matched the
+sealed 32,504-byte ELF, its 12 exported invoice functions and complete depfile.
+
+Four paired blocks at each width alternated stock/candidate and candidate/stock.
+On host 4 (Ryzen 7 5800H, Ubuntu 24.04.5 PRoot, CPUs 0,2,4,6, 15.36-CPU
+quota, zero observed throttling) the four-job median simultaneous tree RSS fell
+from 512,030 to 417,860 KiB, and PSS from 454,485 to 417,139 KiB. The serial
+medians were 287,628 to 283,788 KiB RSS and 230,024 to 225,654 KiB PSS.
+At four jobs all four stock peak samples included the runtime Clang child.
+All four candidate peak samples saw the driver alone. In the phase diagnostic,
+the candidate's 419,624 KiB highest sample ended 14 ms before the final join.
+After preparation, frontend close reduced parent RSS from 409,644 to 276,248
+KiB before fork. The previous compile peak is a floor for this change. Sampled
+sums are lower bounds, and RSS double-counts shared pages at fork. Independent
+child wait4 highs include pre-exec residency and cannot be added to parent highs.
+
+The joined ledger held 42,821,962 / 42,825,458 bytes at 1 / 4 jobs in both
+builds. Historical peaks were 105,104,073 at one job and 224,263,651 stock /
+222,344,751 candidate at four in the instrumented runs. In both builds the
+peak reservation preceded close. After frontend close the ledger is destroyed.
+Separate unobserved four-pair timing medians were 2.985 / 2.970 s wall and
+2.875 / 2.865 s CPU serial, and 1.880 / 1.850 s wall and 4.230 / 4.215 s CPU
+at four jobs. Unobserved four-job wait4 high-water medians were 424,096 /
+428,064 KiB. The improvement belongs to simultaneous tree residency.
+
+All 13 emitted objects, ELF, exports, guest output and all dependency rules
+matched. Both four-job uneven pairs reduced the sampled tree maximum, as did
+the two-unit controls. A 1,101,368-byte entry remained identical to the
+standalone object. Its existing link byte vector requests 1,101,369 bytes
+including termination. Additional entry bytes copied by this change are zero.
+Independent one-job and four-job large-entry links both printed 107. Missing
+inputs, runtime compiler and linker failures, an invalid object, a source
+diagnostic and a lexical output alias preserved the stock diagnostics, output
+and depfile behavior; every temporary directory emptied. A user object named
+tower-input.o survived. ELF (internal and external), PE, Mach-O and Wasm
+(internal and external) matched their stock images. The reader fixture passed
+its aliased replacement, borrowed input release, failure/retry and overlap cases.
+
+Fully instrumented ASan/LSan and TSan compilers each passed six focused positive
+and expected-failure controls. Five TSan startup attempts failed across the
+six cases due to the container's personality restriction; all six reached the test. Instrumented negative
+controls reported the expected heap overflow and data race. UBSan is outside
+the supported Tower object instrumentation. Raw series, bracketed PSS, guest
+wait4, dependency files, code review, limitations and reproduction commands
+travel with the receipt. This is a native host-specific measurement for manager
+integration; release validation and publication remain with the manager.
