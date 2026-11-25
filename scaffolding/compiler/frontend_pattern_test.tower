@@ -1,0 +1,91 @@
+import library.testing;
+
+// The browser session returns owned, NUL-terminated UTF-8 fields to this guest.
+extern fn scanner_parse(source: u8*, bedrock: bool): u8*;
+extern fn scanner_format(): u8*;
+extern fn scanner_node_count(): usize;
+extern fn scanner_node_label(index: usize): u8*;
+extern fn scanner_execute(source: u8*): u8*;
+
+fn scanner_length(text: u8*): usize {
+    var n: usize = 0;
+    while text[n] != 0 { n++; }
+    return n;
+}
+
+fn scanner_equal(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] != 0 && a[i] == b[i] { i++; }
+    return a[i] == b[i];
+}
+
+fn scanner_contains(text: u8*, fragment: u8*): bool {
+    for (var i: usize = 0; text[i] != 0; i++) {
+        var j: usize = 0;
+        while fragment[j] != 0 && fragment[j] == text[i + j] { j++; }
+        if fragment[j] == 0 { return true; }
+    }
+    return false;
+}
+
+fn scanner_join(a: u8*, b: u8*): u8* {
+    var first = scanner_length(a);
+    var last = scanner_length(b) + 1;
+    var joined = alloc(u8, first + last);
+    if joined == null { trap("Cannot allocate scanner fixture", 0); }
+    copy(joined, a, first);
+    copy(joined + first, b, last);
+    return joined;
+}
+
+fn scanner_result_is(actual: u8*, wanted: u8*): bool {
+    defer free(actual);
+    return scanner_equal(actual, wanted);
+}
+
+test() {
+    var rule = "token GrammarPattern = /#[^#]+#/ when expected as pattern;";
+    var prefix = scanner_join("import foundation;\n", rule);
+    defer free(prefix);
+    var source = scanner_join(prefix, "token Number = #[0-9]+#;print(42);");
+    defer free(source);
+    assert(scanner_result_is(scanner_parse(source, false), "done"), "Foundation pattern override");
+    assert(scanner_result_is(scanner_execute(source), "42\n"), "Overridden Number output");
+    var accepted = scanner_join(rule, "token Extra = #x+#;");
+    defer free(accepted);
+    assert(scanner_result_is(scanner_parse(accepted, true), "done"), "Bedrock accepts new delimiter");
+    var rejected = scanner_join(rule, "token Extra = /x+/;");
+    defer free(rejected);
+    assert(scanner_result_is(scanner_parse(rejected, true), "error"), "Bedrock rejects previous delimiter");
+    assert(scanner_result_is(scanner_parse("token Extra = /x+/;", true), "done"), "Bedrock seed retains slash delimiter");
+}
+
+test() {
+    var source = "import foundation;\nparse GrammarTemplateItem = GrammarTemplate | [^'{' '}' '(' ')'] | GrammarCharacter;parse GrammarTemplate = '(' GrammarTemplateItems ')';parse Statement |= 'show' $v:CoreOperand ';' => replace ( /* braces } { */ print($v); );show 42;";
+    assert(scanner_result_is(scanner_parse(source, false), "done"), "Recursive grammar template parses");
+    assert(scanner_result_is(scanner_execute(source), "42\n"), "Recursive grammar template output");
+    var found = false;
+    var count = scanner_node_count();
+    for (var index: usize = 0; index < count; index++) {
+        var label = scanner_node_label(index);
+        defer free(label);
+        if scanner_equal(label, "GrammarTemplateItems") { found = true; break; }
+    }
+    assert(found, "Missing GrammarTemplateItems parse event");
+}
+
+test() {
+    var declarations = "import foundation;\ntoken Digit = /[0-9]+/ when expected as number;parse Special = 'special' Digit ';';parse Statement |= Special;";
+    var source = scanner_join(declarations, "special 12;print(42);");
+    defer free(source);
+    assert(scanner_result_is(scanner_parse(source, false), "done"), "Contextual digit parses");
+    assert(scanner_result_is(scanner_parse(declarations, false), "done"), "Contextual digit declarations");
+    var formatted = scanner_format();
+    defer free(formatted);
+    assert(scanner_contains(formatted, "when expected"), "Formatted token lost context");
+    var round = scanner_join(formatted, "special 12;");
+    defer free(round);
+    assert(scanner_result_is(scanner_parse(round, false), "done"), "Formatted contextual token parses");
+    assert(scanner_result_is(scanner_parse("import foundation;\nvar a: i32 = 8; var b: i32 = a / 2; var c: i32 = b / 2; print(c);", false), "done"), "Ordinary division parses");
+    assert(scanner_result_is(scanner_parse("import foundation;\n@", false), "error"), "Template fallback stays inactive");
+}
