@@ -252,33 +252,44 @@ fn lr_work_equal(a: LRStates*, b: LRStates*): bool {
 // Both paths derive independent analyses from the same immutable grammar. Compare
 // every item, transition and action, including conflict-bearing tables; verify
 // transient ECS jobs leave neither entities nor components behind.
-fn lr_runtime_work_equal(a: LRRuntime*, b: LRRuntime*): bool {
-    if a.states.length != b.states.length || a.rows.length != b.rows.length {
+fn lr_work_action_is(runtime: LRRuntime*, state: usize, id: u32, wanted: LRAction*): bool {
+    var found: LRAction;
+    return lr_runtime_action(runtime, state, id, &found) && found.first == wanted.first
+        && found.last == wanted.last && found.rule == wanted.rule && found.state == wanted.state;
+}
+
+fn lr_runtime_work_equal(a: LRRuntime*, b: LRRuntime*, prefix: usize): bool {
+    if prefix > a.states.length || a.states.length != b.states.length || a.rows.length != b.rows.length {
         return false;
     }
-    for(var i: usize = 0; i < a.states.length; i++) {
+    for(var i: usize = 0; i < prefix; i++) {
         var x = &a.states.data[i];
         var y = &b.states.data[i];
         if x.row.actions.length != y.row.actions.length || x.gotos.length != y.gotos.length
-        || x.row.reduction != y.row.reduction || x.row.direct_length != y.row.direct_length {
+        || lr_runtime_default(a, i) != lr_runtime_default(b, i) || x.row.direct_length != y.row.direct_length {
             return false;
         }
         for(var j: usize = 0; j < x.row.actions.length; j++) {
             var left = &x.row.actions.data[j];
             var right = &y.row.actions.data[j];
-            if left.first != right.first || left.last != right.last || left.rule != right.rule || left.state != right.state {
+            if !lr_work_action_is(a, i, left.first, left) || !lr_work_action_is(b, i, left.last, left)
+            || left.first != right.first || left.last != right.last || left.rule != right.rule || left.state != right.state {
                 return false;
             }
         }
-        var left_slots = bits(usize*, a.direct.data) + x.row.direct_begin;
-        var right_slots = bits(usize*, b.direct.data) + y.row.direct_begin;
-        for(var j: usize = 0; j < x.row.direct_length; j++) {
-            if left_slots[j] != right_slots[j] {
-                return false;
+        if x.row.direct_length != 0 {
+            var left_slots = bits(usize*, a.direct.data) + x.row.direct_begin;
+            var right_slots = bits(usize*, b.direct.data) + y.row.direct_begin;
+            for(var j: usize = 0; j < x.row.direct_length; j++) {
+                if left_slots[j] != right_slots[j] {
+                    return false;
+                }
             }
         }
         for(var j: usize = 0; j < x.gotos.length; j++) {
-            if x.gotos.data[j].nonterminal != y.gotos.data[j].nonterminal || x.gotos.data[j].state != y.gotos.data[j].state {
+            var edge = &x.gotos.data[j];
+            if lr_runtime_goto(a, i, edge.nonterminal) != edge.state || lr_runtime_goto(b, i, edge.nonterminal) != edge.state
+            || x.gotos.data[j].nonterminal != y.gotos.data[j].nonterminal || x.gotos.data[j].state != y.gotos.data[j].state {
                 return false;
             }
         }
@@ -577,8 +588,8 @@ symbols: LRSymbol*, length: usize, names: usize): bool {
                     && x.left.last == y.left.last && x.right.last == y.right.last
                     && x.left.state == y.left.state && x.right.state == y.right.state;
                 }
-                if !conflict && ok {
-                    ok = lr_runtime_work_equal(a, b);
+                if ok {
+                    ok = lr_runtime_work_equal(a, b, conflict ? x.state : a.states.length);
                 }
             }
             lr_runtime_destroy(a);
@@ -1258,6 +1269,7 @@ fn lr_direct_index_budget_trial(): bool {
     if !work_budget_init(&budget, 1, charge, 1) { return false; }
     defer { if !work_budget_dispose(&budget) { trap("Direct index budget did not close", 0); } }
     var runtime: LRRuntime = {budget: &budget, ..default};
+    runtime.conflict.state = lr_none();
     runtime.rows.data = &rows[0];
     runtime.rows.length = sizeof(decltype(rows)) / sizeof(LRRow*);
     defer work_buffer_dispose(&runtime.direct);
@@ -1273,6 +1285,53 @@ fn lr_direct_index_budget_trial(): bool {
         && single.direct_begin == 1 && single.direct_length == 4 && single.reduction == action.rule;
 }
 
+// After state two has selected a conflict, a competing reservation may
+// leave the shared eight-slot grant one byte short. Both published rows still answer queries.
+fn lr_conflict_prefix_budget_trial(): bool {
+    var actions: LRAction[3];
+    actions[0] = {first: 65, last: 65, rule: lr_none(), state: 2};
+    actions[1] = {first: 67, last: 70, rule: lr_none(), state: 2};
+    actions[2] = {first: LRTokenEnd, last: LRTokenEnd, rule: 0, state: lr_none()};
+    var shift: LRRow = default;
+    shift.actions.data = &actions[0];
+    shift.actions.length = 2;
+    var reduce: LRRow = default;
+    reduce.actions.data = &actions[2];
+    reduce.actions.length = 1;
+    var rows: LRRow*[2];
+    rows[0] = &shift;
+    rows[1] = &reduce;
+    var states: LRRuntimeState[2] = default;
+    states[0].row = &shift;
+    states[1].row = &reduce;
+    var edge: LRGoto = {nonterminal: 1, state: 1};
+    states[0].gotos.data = &edge;
+    states[0].gotos.length = 1;
+    var budget: WorkBudget = default;
+    var charge = compiler_buffer_allocation_size(8 * sizeof(usize));
+    if !work_budget_init(&budget, 1, charge, 1) { return false; }
+    defer { if !work_budget_dispose(&budget) { trap("Conflict prefix budget did not close", 0); } }
+    var held: WorkReservation = default;
+    if !work_budget_reserve(&budget, 0, 0, 1, &held) { return false; }
+    defer { if !work_budget_release(&budget, &held) { trap("Conflict prefix reservation did not close", 0); } }
+    var runtime: LRRuntime = {budget: &budget, ..default};
+    runtime.rows.data = &rows[0];
+    runtime.rows.length = sizeof(decltype(rows)) / sizeof(LRRow*);
+    runtime.states.data = &states[0];
+    runtime.states.length = sizeof(decltype(states)) / sizeof(LRRuntimeState);
+    runtime.conflict.state = runtime.states.length;
+    var error = WorkBudgetError.None;
+    var action: LRAction;
+    defer work_buffer_dispose(&runtime.direct);
+    return lr_runtime_index(&runtime, &error) && error == WorkBudgetError.None
+        && lr_runtime_action(&runtime, 0, 65, &action) && action.state == 2
+        && lr_runtime_action(&runtime, 0, 69, &action) && action.first == 67 && action.last == 70
+        && !lr_runtime_action(&runtime, 0, 66, &action) && lr_runtime_goto(&runtime, 0, 1) == 1
+        && lr_runtime_action(&runtime, 1, LRTokenEnd, &action) && action.rule == 0
+        && lr_runtime_goto(&runtime, 1, 1) == lr_none() && lr_runtime_default(&runtime, 0) == lr_none()
+        && lr_runtime_default(&runtime, 1) == 0 && budget.live == 1;
+}
+
 export fn lr_work_tests(): u32 {
     var world = compiler_world_create();
     var store = compiler_world_store(world);
@@ -1280,6 +1339,7 @@ export fn lr_work_tests(): u32 {
     var entities = entity_store_count(store);
     var components = entity_store_component_count(store);
     var failures: u32 = 0;
+    if !lr_conflict_prefix_budget_trial() { puts("Conflict prefix lost its diagnostic or lookups under pressure"); failures++; }
     if !lr_direct_index_budget_trial() { puts("Direct LR index sizing or denial failed"); failures++; }
     if !lr_ordered_row_budget_trial() { puts("Ordered LR row budget, retry or borrowed input failed"); failures++; }
     if !lr_action_owner_trial(false) || !lr_action_owner_trial(true) {

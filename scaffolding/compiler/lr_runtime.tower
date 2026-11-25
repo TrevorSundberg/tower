@@ -357,20 +357,22 @@ fn lr_row_hash(row: LRRow*): usize {
 
 // Singleton tokens have a direct hash index; arbitrary character ranges use
 // binary search. The grammar size determines table size, not source length.
-fn lr_row_index_size(row: LRRow*): usize {
+fn lr_row_singletons(row: LRRow*): usize {
     var singles: usize = 0;
-    var index: usize = 0;
-    row.reduction = lr_none();
-    for(; index != row.actions.length; index++) {
-        var action = &row.actions.data[index];
-        var single = action.first == action.last;
-        if single {
+    var has_end = false;
+    var rule = row.actions.length != 0 ? row.actions.data[0].rule : lr_none();
+    foreach(var &action in &row.actions) {
+        if action.rule != rule { rule = lr_none(); }
+        if action.first == action.last {
             singles++;
-            if action.first == LRTokenEnd {
-                row.reduction = action.rule;
-            }
+            if action.first == LRTokenEnd { has_end = true; }
         }
     }
+    row.reduction = has_end ? rule : lr_none();
+    return singles;
+}
+
+fn lr_row_index_size(singles: usize): usize {
     var maximum = ~convert(usize, 0);
     if singles > maximum / 2 { return 0; }
     var needed = singles *2;
@@ -389,9 +391,6 @@ fn lr_row_index_fill(row: LRRow*, direct: usize*): void {
     var mask = row.direct_length - 1;
     for(var index: usize = 0; index < row.actions.length; index++) {
         var action = &row.actions.data[index];
-        if action.rule != row.reduction {
-            row.reduction = lr_none();
-        }
         var single = action.first == action.last;
         if single {
             var bucket = convert(usize, action.first);
@@ -412,10 +411,16 @@ fn lr_row_index_fill(row: LRRow*, direct: usize*): void {
 // Only interned rows own ranges. Finalize after their order is frozen. The
 // checked prefix makes every slot reachable from exactly one row's lookup.
 fn lr_runtime_index(value: LRRuntime*, error: WorkBudgetError*): bool {
+    // The ordered conflict is already the outcome. Its prefix can use the
+    // normalized actions directly, including the same default reductions.
+    if value.conflict.state != lr_none() {
+        foreach(var row in &value.rows) { lr_row_singletons(row); }
+        return true;
+    }
     var limit = ~convert(usize, 0) / sizeof(usize);
     var slots: usize = 0;
     foreach(var row in &value.rows) {
-        var size = lr_row_index_size(row);
+        var size = lr_row_index_size(lr_row_singletons(row));
         if size == 0 || size > limit - slots { *error = WorkBudgetError.Invalid; return false; }
         row.direct_begin = slots;
         row.direct_length = size;
@@ -648,23 +653,25 @@ export fn lr_runtime_goto(value: LRRuntime*, state: usize, nonterminal: usize): 
 
 export fn lr_runtime_action(value: LRRuntime*, state: usize, id: u32, result: LRAction*): bool {
     var row = value.states.data[state].row;
-    var direct = bits(usize*, value.direct.data) + row.direct_begin;
-    var mask = row.direct_length - 1;
-    var bucket = convert(usize, id);
-    bucket = bucket * 16777619;
-    bucket = bucket & mask;
-    loop {
-        var index = direct[bucket];
-        if index == lr_none() {
-            break;
-        }
-        var action = &row.actions.data[index];
-        if action.first == id {
-            copy(result, action, sizeof(LRAction));
-            return true;
-        }
-        bucket++;
+    if row.direct_length != 0 {
+        var direct = bits(usize*, value.direct.data) + row.direct_begin;
+        var mask = row.direct_length - 1;
+        var bucket = convert(usize, id);
+        bucket = bucket * 16777619;
         bucket = bucket & mask;
+        loop {
+            var index = direct[bucket];
+            if index == lr_none() {
+                break;
+            }
+            var action = &row.actions.data[index];
+            if action.first == id {
+                copy(result, action, sizeof(LRAction));
+                return true;
+            }
+            bucket++;
+            bucket = bucket & mask;
+        }
     }
     var low: usize = 0;
     var high = row.actions.length;
