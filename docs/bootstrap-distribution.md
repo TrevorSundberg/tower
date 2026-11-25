@@ -112,11 +112,17 @@ Keep explicit prerequisites for generated inputs that must exist before compilat
 
 ### Install the Linux x64 development compiler as a normal user
 
-The [one-command installer and first program](../README.md#install-the-linux-x64-development-compiler)
-cover the be41c755 candidate for use after publication and the previously published
-902a compiler. Use the versioned be41c755 prefix to keep both installations. The
-candidate installer verifies the checksum list from package commit `a1315eca`
-before fetching its 57 payloads.
+The Linux install guide includes the current candidate and the published
+`be41c755` and `902a358f` installers. Each has a separate prefix.
+[One-command installer and first program](../README.md#install-the-linux-x64-development-compiler)
+
+The candidate installer from `69d00e52` verifies the checksum list from package
+`3514e1aa14a50c8618dd1541a9258b666ff65448` before fetching its 57 payloads.
+The package records `8e9d277263310ef661f2aea535a81e311eb73a0c` as the native
+compiler source. A clean build using this pin on Ubuntu 24.04.5 x86-64 with
+LLVM 19.1.1 reproduced all 39 native products. The installed compiler interpreted
+and linked the sample using the versioned prefix from the guide. This receipt
+used a local HTTPS mirror of the candidate Git objects.
 
 ### Historical checkout installation at e06aa12e
 

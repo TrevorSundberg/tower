@@ -34,14 +34,14 @@ targets, limitations, build commands and deployment checks.
 
 On Ubuntu 24.04 x86-64, the prerequisites are Bash, curl, CA certificates, GNU
 coreutils and the packages `llvm-19-dev`, `clang-19`, `libc6-dev` and `binutils`.
-Use this command to install the compiler
-built at `be41c755` from package commit `a1315eca`. The versioned
-prefix lets you keep an earlier installation alongside it.
+The checkout pins the compiler built at `8e9d2772` in package commit
+`3514e1aa`. Once that package is published, use the immutable installer below.
+The versioned prefix lets you keep an earlier installation alongside it.
 
 ```sh
 installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
-  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/7efb6d68a294e8e46b8143a6aac93ab129bbadd8) &&
-  bash -c "$installer" -- "$HOME/.local/Tower Dev be41c755"
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/9f6881af90b4c6358ed4eeb4919fd73d3d35e2d3) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev 8e9d2772"
 ```
 
 The installer prints the executable path. Repeating the command verifies the
@@ -51,17 +51,29 @@ as `example.tower` in a new directory. Run these commands from that directory.
 Each prints `42`.
 
 ```sh
-"$HOME/.local/Tower Dev be41c755/linux-x64/towerc" example.tower --interpret
-"$HOME/.local/Tower Dev be41c755/linux-x64/towerc" example.tower --cc clang-19 -o example && ./example
+"$HOME/.local/Tower Dev 8e9d2772/linux-x64/towerc" example.tower --interpret
+"$HOME/.local/Tower Dev 8e9d2772/linux-x64/towerc" example.tower --cc clang-19 -o example && ./example
 ```
 
-The installer passed fresh and repeat installation from public GitHub on Debian
+On Ubuntu 24.04.5 x86-64 with LLVM/Clang 19.1.1, a local HTTPS mirror served
+the immutable installer and all 57 package payloads. Fresh and repeat installs
+passed, and both sample commands printed `42`.
+
+### Previously published compilers
+
+The preceding `be41c755` compiler is available from package `a1315eca`.
+
+```sh
+installer=$(curl -qfsS -H 'Accept: application/vnd.github.raw+json' \
+  https://api.github.com/repos/TrevorSundberg/tower/git/blobs/7efb6d68a294e8e46b8143a6aac93ab129bbadd8) &&
+  bash -c "$installer" -- "$HOME/.local/Tower Dev be41c755"
+```
+
+That installer passed fresh and repeat installation from public GitHub on Debian
 12 x86-64 with LLVM/Clang 19.1.7. All 57 installed payloads matched the package
 commit. The installed compiler and the site download both interpreted the example
 and linked a native executable that printed `42`. The Ubuntu 24.04.5 x86-64
 check used a local HTTPS mirror of the same Git blobs.
-
-### Previously published compiler
 
 To install or verify the published `902a358f` compiler and its resources from
 `93210484`, use its original command and prefix.

@@ -14,11 +14,19 @@ syntax reset/expansion ownership, literal-query filtering, lowering frontier,
 capture-scan reuse, LR range ordering, raw-owner page savings and LR shift indexing.
 The predecessor at `c49c8b37` added reachable-production grammar emission, shared
 LR predictions and budgeted worker scratch that transfers to the graph after joins.
-The checked-in Linux x64 compiler was built from `be41c7556554acdb9eed63f2075a643b64f6e0b9`.
-Package commit `a1315ecaf04b2cda881bffcd87e6431e8b42cf61` holds the
-2,279,168-byte executable and its adjacent resources. The executable SHA-256 is
-`a3f76faf3e602f27420d9b42497166b98e345252f5e4dc1b1eaea6ee294b83fd`.
-The release archive and installer select this same compiler and verify the payloads.
+The checked-in Linux x64 compiler was built from `8e9d277263310ef661f2aea535a81e311eb73a0c`.
+It can reuse an imported grammar version in the same bound environment and release
+an executable unit’s completed frontend program after the backend publishes its result.
+Package commit `3514e1aa14a50c8618dd1541a9258b666ff65448` holds the
+2,279,432-byte executable and its adjacent resources. The executable SHA-256 is
+`a9e5426b61e550530857feb5f1b9f0a8f21c76021dfb65f8b66838169b7c14d6`.
+The candidate archive `8e9d2772-linux-x64.tar.gz` has SHA-256
+`324235b19b12e53bfee17678f92f1b1c24c7cbb1101feab66317ebd852daa992`.
+The immutable installer verifies the checksum list before downloading its 57 payloads.
+
+The preceding package `a1315ecaf04b2cda881bffcd87e6431e8b42cf61` holds
+the 2,279,168-byte compiler built at `be41c7556554acdb9eed63f2075a643b64f6e0b9`,
+with SHA-256 `a3f76faf3e602f27420d9b42497166b98e345252f5e4dc1b1eaea6ee294b83fd`.
 The [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
 give each compiler its own prefix and immutable installer command.
 See the [9ab581c8 pin and host verification](../docs/temporal-opcode-research-journal.md#canonical-linux-production-generations-at-9ab581c8)
