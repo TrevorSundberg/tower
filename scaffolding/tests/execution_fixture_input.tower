@@ -1,4 +1,7 @@
 import tower;
+import .host.syntax_baseline_api;
+import .compiler.syntax_version_types;
+import .host.driver_types;
 import execution_support;
 import .host.driver_request;
 import .library.bytes_types;
@@ -10,4 +13,16 @@ fn execution_fixture_input(request: DriverRequest*, name: u8*): void {
     // Buffered text gets its own entry beside the resources, after bootstrap.
     execution_check(driver_request_path(&entry, "", request.root, name), "fixture entry path");
     frontend_modules_configure(request.modules, entry.data, request.root);
+}
+
+fn execution_fixture_open(request: DriverRequest*, options: DriverOptions*, source: u8*, root: u8*): void {
+    options.source = source;
+    options.bedrock = "";
+    options.foundation = "";
+    execution_check(driver_request_open(request, options, root), "bootstrap snapshots");
+    driver_request_bind(request, syntax_host_environment(compiler_host_world()));
+    var result: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&result);
+    execution_check(syntax_host_install(compiler_host_world(), request.text[DriverBedrockText].data, false, &result), "install Bedrock");
+    execution_check(syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &result), "install Foundation");
 }
