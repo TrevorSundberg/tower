@@ -123345,3 +123345,34 @@ page. Each 128-command native batch took 0.07 s with matching stdout.
 The packet includes user/system CPU, peak RSS and checked output by sample.
 These timings include host startup. Guest allocator grant counts and broad
 compiler or parallel execution scaling were outside the measured paths.
+
+### S270–272 floating execution on public 80376d0d
+
+Host 4 verified the f68f840b archive (SHA-256
+58c63ebfc329bbff1341ac57bc7274c2d0abd7c890244408ca048cd8110556ce),
+nine declared members and the internal inventory. Bundle 5a78f54e supplies
+the original package, trap and execution bodies. Those three move together
+and remain callable by the original floating, functions and narrow suites.
+The scalar fixture checks the exact signed-zero and NaN payload outputs.
+
+The public installed CLI (7430bdb3, validated with bootstrap/install.sh),
+native guest runtime and execution-services provider ran both direct and
+owner selections at jobs 1 and 4. The direct selection ran one declaration.
+The owner now discovers seven including semantic lifecycle and five budget
+checks. Both guest widths and all four inner worker counts still run.
+Changing the re-encoded package equality and separately changing the
+expected NaN payload bit failed their own assertions. The restored direct
+test passed. Ordinary floating, functions and narrow stdout and stderr
+matched the public executable. The producer packet also contains matching
+source, Foundation, graph, fast, package and diagnostic traces and its
+address/thread instrumented runs.
+
+One observer-off sample per selector, same host, LLVM 19 Release, one
+compiler job per object, warm filesystem, sequential processes. The rows
+give before/after wall seconds, user plus system seconds and peak KiB.
+Floating 2.26/2.26, 2.50/2.50, 127768/132220. Functions 2.08/2.07,
+2.24/2.23, 116716/122200. Narrow 4.09/4.10, 4.48/4.46,
+140936/139128. These are execution-suite measurements. Allocation counts
+were not instrumented. Exact host affinity, quota, commands, traces,
+controls and return statuses are in packet 907228b8-ebbc-4703-9fc1-761e1d7f6e29.
+This commit leaves S273 on its original entry point for separate review.
