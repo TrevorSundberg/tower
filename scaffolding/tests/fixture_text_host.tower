@@ -1,0 +1,110 @@
+import tower;
+import .compiler.execution_session;
+import .compiler.foundation_tags;
+import .host.driver_request;
+import .host.driver_support;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .compiler.foundation_types;
+import .library.vector;
+import execution_support;
+
+extern fn frontend_modules_sibling_text(modules: void*, owner: u8*, leaf: u8*,
+path: vector(u8)*, text: vector(u8)*): u8*;
+
+// Each host-selected companion receives exactly these two leaf grants. The
+// guest supplies no directories. The child environment has its own source map.
+struct FixtureTextHost {
+    session: ExecutionSession;
+    modules: void*;
+    child_modules: void*;
+    child: ExecutionSession;
+    library_root: u8*;
+    owner: u8*;
+    source: u8*;
+    oracle: u8*;
+}
+
+fn fixture_host_load(session: ExecutionSession*, node: void*, args: u64*, count: usize): u64 {
+    var symbol = sem_get(node).name;
+    if !execution_bytes_equal(symbol.data, symbol.length, "test_fixture_load", strlen("test_fixture_load")) {
+        im_missing_foreign(&session.machine, node, 0);
+        return 0;
+    }
+    // Installed only on the embedded session of the live fixture host.
+    var host = bits(FixtureTextHost*, session);
+    if !session.program.test_mode || count != 5 {
+        execution_session_fail(session, "Fixture access requires a selected test host", 0);
+        return 0;
+    }
+    var at = convert(usize, args[2]);
+    var line: usize = 0;
+    var column: usize = 0;
+    var owner = frontend_modules_location(host.modules, at, &line, &column);
+    var run = args[3] != 0;
+    var leaf = host.source;
+    var length = convert(usize, args[1]);
+    var name = interpreter_bytes(&session.machine, args[0], length, at);
+    if name == null {
+        return 0;
+    }
+    if !execution_bytes_equal(name, length, leaf, strlen(leaf)) {
+        leaf = host.oracle;
+    }
+    if strcmp(host.owner, owner) != 0 || !execution_bytes_equal(name, length, leaf, strlen(leaf))
+    ||(run && strcmp(leaf, host.source) != 0) {
+        execution_session_fail(session, "Fixture was not granted for this module", at);
+        return 0;
+    }
+    var path: vector(u8) = default;
+    var text: vector(u8) = default;
+    defer vector_dispose(&path);
+    defer vector_dispose(&text);
+    var error = frontend_modules_sibling_text(host.modules, owner, leaf, &path, &text);
+    if error != null {
+        var message: ByteBuffer = default;
+        defer bytes_dispose(&message);
+        if driver_text(&message, error) && driver_text(&message, ": ")
+        && driver_text(&message, path.data ?? leaf) && host_text_terminate(&message) {
+            error = message.data;
+        }
+        execution_session_fail(session, error, at);
+        return 0;
+    }
+    var data = text.data;
+    var size = text.length;
+    var child = &host.child;
+    if run {
+        frontend_modules_configure(host.child_modules, path.data, host.library_root);
+        if execution_session_compile(child, data, size, session.program.pointer_bytes, host.child_modules) {
+            execution_run(child, 1000, 100000);
+        }
+        if child.machine.failed || !child.machine.done || child.machine.output_truncated {
+            if child.machine.failed {
+                driver_report(child.error.data ?? "Fixture failed without diagnostic storage", child.machine.error_offset, data, size, path.data, host.child_modules);
+            }
+            execution_session_fail(session, "Incomplete fixture execution", at);
+            return 0;
+        }
+        data = child.output.data;
+        size = child.output.length;
+    }
+    // Allocation may move guest memory. Reacquire addresses after allocating.
+    var address = interpreter_allocate(&session.machine, size);
+    if address == 0 {
+        execution_session_fail(session, "Cannot allocate fixture bytes", at);
+        return 0;
+    }
+    var target = interpreter_bytes(&session.machine, address, size, at);
+    if target == null {
+        return 0;
+    }
+    if size != 0 {
+        copy(target, data, size);
+    }
+    var word: FoundationType = {
+        scalar: SUSize, pointer_bytes: session.program.pointer_bytes, .. default
+    };
+    interpreter_write(&session.machine, args[4], convert(u64, size), &word, at);
+    return address;
+}

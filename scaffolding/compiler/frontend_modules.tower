@@ -506,18 +506,9 @@ fn module_complete_result(module: FrontendModule*): bool {
         module_clone_memory(graph);
         return false;
     }
-    if graph.tracked {
-        if !vector_reserve(&graph.environment.used, graph.environment.used.length + 1) {
-            module_clone_memory(graph);
-            return false;
-        }
-        var name = module.source.name.data;
-        var length = syntax_text_length(name);
-        var needed = length + 1;
-        var dependency = alloc(u8, needed);
-        if dependency == null { module_clone_memory(graph); return false; }
-        copy(dependency, name, needed);
-        graph.environment.used.data[graph.environment.used.length++] = dependency;
+    if graph.tracked && !module_record_used(graph.environment, module.source.name.data) {
+        module_clone_memory(graph);
+        return false;
     }
     graph.order.data[graph.order.length++] = module;
     module.state = ModuleLoaded;
@@ -736,6 +727,46 @@ export fn frontend_module_grammar(module: FrontendModule*): ModuleGrammar* {
     return &module.grammar;
 }
 
+fn module_record_used(environment: ModuleEnvironment*, name: u8*): bool {
+    if !vector_reserve(&environment.used, environment.used.length + 1) { return false; }
+    var needed = syntax_text_length(name) + 1;
+    var dependency = alloc(u8, needed);
+    if dependency == null { return false; }
+    copy(dependency, name, needed);
+    environment.used.data[environment.used.length++] = dependency;
+    return true;
+}
+
+fn module_parent_length(path: u8*, length: usize): usize {
+    while length != 0 && path[length - 1] != 47 { --length; }
+    return length;
+}
+
+// Only the named sibling is eligible, including on a miss. Read through the
+// same project overlay and disk provider as imports, without parsing the text.
+export fn frontend_modules_sibling_text(environment: ModuleEnvironment*, owner: u8*, leaf: u8*,
+    path: vector(u8)*, text: vector(u8)*): u8* {
+    if leaf[0] == 0 || module_equal(leaf, ".") || module_equal(leaf, "..") { return "Invalid sibling name"; }
+    for(var i: usize = 0; leaf[i] != 0; i++) {
+        if leaf[i] == 47 || leaf[i] == 92 || leaf[i] == 58 { return "Invalid sibling name"; }
+    }
+    var base: vector(u8) = default;
+    defer vector_dispose(&base);
+    if !bytes_assign_text(&base, owner, module_parent_length(owner, syntax_text_length(owner)))
+        || !module_candidate(base.data, leaf, true, path) { return "Cannot resolve sibling"; }
+    text.length = 0;
+    var status = module_read(environment, path.data, text);
+    if status == ModuleReady {
+        if !module_record_used(environment, path.data) { return "Cannot record fixture dependency"; }
+        return null;
+    }
+    if status == ModulePathCase { return "Fixture path case mismatch"; }
+    if status == ModuleInvalidSource { return "Fixture must be UTF-8 without NUL bytes"; }
+    if status == ModuleSourceLimit { return "Fixture exceeds module size limit"; }
+    if status == ModuleMissing { return "Cannot open fixture"; }
+    return "Cannot read fixture";
+}
+
 fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*): bool {
     var path: vector(u8);
     vector_init(&path);
@@ -795,18 +826,7 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
     }
     var base: vector(u8);
     vector_init(&base);
-    var length = parent.source.name.length;
-    loop {
-        var done = length == 0;
-        if done {
-            break;
-        }
-        var last = length -1;
-        if parent.source.name.data[last] == 47 {
-            break;
-        }
-        length = last;
-    }
+    var length = module_parent_length(parent.source.name.data, parent.source.name.length);
     module_require(bytes_assign_text(&base, parent.source.name.data, length));
     var ok = module_candidate(base.data, name, literal, path);
     var status = ModuleMissing;

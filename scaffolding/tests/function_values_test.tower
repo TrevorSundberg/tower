@@ -1,0 +1,9 @@
+import library.test_fixtures;
+
+test() {
+    var actual = fixture_stdout("function_values.tower", source_offset());
+    defer free(actual.data);
+    var wanted = fixture_text("function_values.expected", source_offset());
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "Function values stdout differs from function_values.expected");
+}

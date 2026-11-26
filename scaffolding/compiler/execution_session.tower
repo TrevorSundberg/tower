@@ -20,6 +20,8 @@ struct ExecutionSession {
     error: work_vector(u8);
     output: work_vector(u8);
     started: bool;
+    // An embedding host may handle foreign calls on this session while stepping.
+    foreign_call: function(u64, ExecutionSession*, void*, u64*, usize);
 }
 
 extern fn compiler_node_world(node: void*): void*;

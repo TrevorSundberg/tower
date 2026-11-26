@@ -33,6 +33,21 @@ or bodies, a Foundation identifier, and formatting idempotence. The positive
 output file alone covers only part of this suite. [Loop suite](../../playground/tests/for-loops.test.mjs)
 and [expected output](for_loops.expected.txt).
 
+With the test collector from `1b8b20cb`, the native execution suite can select
+[function_values_test.tower](function_values_test.tower) directly. Run
+`tower-execution-tests RESOURCE_ROOT fixture-files 1` or use `4` for the
+four-worker world. The selector writes the interpreted fixture's stdout on
+success. Set `TOWER_FIXTURE_DEPFILE` to save the selected module dependencies,
+successful fixture reads and the interpreted source's imports.
+
+The test host grants this companion its two named siblings. `fixture_text`
+returns their UTF-8 text bytes and length. `fixture_stdout` runs the granted
+source as an ordinary Graph entry and returns counted output. Pass
+`source_offset()` at the read site and free each returned guest allocation.
+The text provider preserves line endings and rejects embedded NUL bytes.
+An optional project directory after the worker count installs the three real
+files under `memory/tests/` for an in-memory library run.
+
 ## Generic body demand fixtures
 
 `generic_body_cases.tower` supplies the shared syntax for `generic_body_lazy.tower`

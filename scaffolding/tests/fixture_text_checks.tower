@@ -1,0 +1,96 @@
+import tower;
+import fixture_text_host;
+import .compiler.execution_session;
+import execution_support;
+import .host.driver_request;
+import .host.driver_support;
+import .library.bytes_types;
+import .library.bytes_interface;
+import execution_world;
+
+extern fn frontend_modules_depfile_append(modules: void*, output: u8*, path: u8*, append: bool): bool;
+
+extern fn frontend_modules_source(modules: void*, name: u8*, text: u8*, length: usize): bool;
+
+extern fn driver_platform_write_result(fd: i32, data: u8*, length: usize): bool;
+
+// Populate the same library keys an editor supplies, using the real files in
+// the supplied project directory. The ordinary disk library stays available.
+fn fixture_project_file(host: FixtureTextHost*, project: u8*, name: u8*): void {
+    var path: ByteBuffer = default;
+    var key: ByteBuffer = default;
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    defer bytes_dispose(&key);
+    defer bytes_dispose(&bytes);
+    execution_check(driver_request_path(&path, "", project, name)
+    && driver_request_path(&key, "", "memory/tests", name)
+    && driver_read_file(path.data, &bytes)
+    && frontend_modules_source(host.modules, key.data, bytes.data, bytes.length)
+    && frontend_modules_source(host.child_modules, key.data, bytes.data, bytes.length), name);
+}
+
+fn fixture_text_checks(request: DriverRequest*, project: u8*, ordinary: bool, workers: usize): i32 {
+    var world = compiler_world_create_workers(workers);
+    execution_check(world != null, "create fixture world");
+    defer execution_check(frontend_world_clear(world) && compiler_world_dispose(world), "fixture world drains");
+    var modules = frontend_modules_create();
+    execution_check(modules != null && frontend_modules_bind_world(modules, world), "fixture project environment");
+    defer frontend_modules_destroy(modules);
+    execution_world_prepare(world, modules, request);
+    var root = request.root;
+    var library = project == null ? root: "memory";
+    var companion = "tests/function_values_test.tower";
+    var owner: ByteBuffer = default;
+    defer bytes_dispose(&owner);
+    execution_check(driver_request_path(&owner, "", library, companion), "companion identity");
+    var child_modules = frontend_modules_create();
+    execution_check(child_modules != null && frontend_modules_bind_world(child_modules, world), "fixture environment");
+    defer frontend_modules_destroy(child_modules);
+    var host: FixtureTextHost = {
+        modules: modules, child_modules: child_modules, library_root: library,
+        owner: owner.data, source: "function_values.tower", oracle: "function_values.expected", .. default
+    };
+    defer execution_session_close(&host.child);
+    var entry: ByteBuffer = default;
+    defer bytes_dispose(&entry);
+    execution_check(driver_request_path(&entry, "", root, "checks/selection.tower"), "selection identity");
+    frontend_modules_configure(modules, entry.data, library);
+    if project != null {
+        frontend_modules_fallback(modules, root);
+        frontend_modules_fallback(child_modules, root);
+        fixture_project_file(&host, project, "function_values_test.tower");
+        fixture_project_file(&host, project, host.source);
+        fixture_project_file(&host, project, host.oracle);
+    }
+    var selection = "import tests.function_values_test;";
+    var test_session = &host.session;
+    defer execution_session_close(test_session);
+    var ok = ordinary ? execution_session_compile(test_session, selection, strlen(selection), 8, modules)
+    : execution_session_compile_tests(test_session, selection, strlen(selection), 8, modules);
+    if ok {
+        execution_check(test_session.program.test_count ==(ordinary ? 0: 1), "selected test count");
+        if !ordinary {
+            test_session.foreign_call = fixture_host_load;
+        }
+        execution_run(test_session, 1000, 100000);
+    }
+    var depfile = getenv("TOWER_FIXTURE_DEPFILE");
+    if depfile != null {
+        execution_check(frontend_modules_depfile_append(modules, "fixture-check", depfile, false), "write fixture dependencies");
+        if host.child.program.root != null {
+            execution_check(frontend_modules_depfile_append(child_modules, "fixture-check", depfile, true), "write guest imports");
+        }
+    }
+    if !ok || test_session.machine.failed {
+        driver_report(test_session.error.data ?? "Selection failed without diagnostic storage", test_session.machine.error_offset, selection, strlen(selection), "selection", modules);
+        return 1;
+    }
+    execution_check(test_session.machine.done && test_session.output.length == 0, "companion completed");
+    if ordinary {
+        return 0;
+    }
+    execution_check(host.child.machine.done && !host.child.machine.failed, "fixture completed");
+    execution_check(driver_platform_write_result(1, host.child.output.data, host.child.output.length), "write fixture stdout");
+    return 0;
+}

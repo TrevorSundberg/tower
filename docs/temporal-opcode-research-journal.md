@@ -105369,3 +105369,70 @@ Host 5 used the verified Linux x64 bootstrap, native LLVM 19.1.7 and Ryzen 9 590
 The initial file split broke an external qualified use of the existing layout work type. Keeping its original declaration fixed that source-compatibility regression; the same client emitted an identical object before/after. The corrected candidate was rebuilt and profiled on the assignment base. A clean documented native build on public `6c31f333` plus the scoped changes passed type-smoke, four registered tests and the adjacent qualified-type test at jobs 1/4. Its pre-dispatch cancellation control observed zero publication and completed teardown. Its ordinary instrumented-by-timestamps layout profile reached three concurrent kernels; ASan/LSan and TSan each reached four. The final TSan executable completed on launch 20 after 19 host personality failures. The evidence includes the integrated occurrence index, failed split, corrected mismatch and exact paired measurements.
 
 The manager checked every occurrence against the bytes of all 1,302 frozen Git blobs and verified the 260 evidence checksums. The timing process was bound to four physical cores, with a cgroup ceiling of 3,071,999 µs CPU per 100,000 µs period. The public bootstrap executed the qualified-type companion from the integrated source with empty output at one and four workers. Substituting a WorkTicket for its layout result failed type inference at the vector insertion at both widths. The native CTest registrations `tower-semantic-layout-registry-1` and `tower-semantic-layout-registry-4` keep the adjacent fixture active during migration to language-level test discovery. Both generated registrations also passed using the public bootstrap executable in the manager's isolated CTest configuration.
+
+### Owner-relative text fixtures for selected tests
+
+Host 4 joined public `773e9b85` with the verified producer at `1b8b20cb`
+in a local checkout. The input bundle was 17,959 bytes, SHA-256
+`054069f46abb938e61adc1b0b0b45d2901f77343b0db15e89f006aac1120e01f`.
+The retained A–M inventory identifies `function_values.expected` as the stdout
+of the 3,367-byte `tests/function_values.tower` entry under `--interpret`.
+The public Linux x64 pin produced exactly hex `30 0a`, empty stderr and exit
+zero at one and four workers. The existing functions suite also compares Graph
+and Fast with its own literal and exercises other targets and round trips.
+
+The [companion](../scaffolding/tests/function_values_test.tower) names the
+source and the expected text explicitly. The native execution test host grants
+that owner those two leaves. It uses the collector's source offset to find the
+owner, checks the grant and reads the exact sibling through the module input
+overlay or disk reader. File text follows the existing UTF-8, NUL-free and size
+contracts. A second module environment preserves the outer test's source map
+while the existing Graph session compiles and runs the source as an entry.
+Each call returns an owned guest copy and byte count. The language assertion
+checks both length and content. Ordinary compilation of the source records
+only its normal dependencies. The test host writes the outer dependencies and
+child imports through the existing depfile writer when requested.
+
+Run `tower-execution-tests RESOURCE_ROOT fixture-files 1` or select four
+workers. Passing returned two bytes and empty stderr. Replacing the LF with
+CR preserved length and failed at `tests/function_values_test.tower:8:5` at
+both widths. Removing the expected sibling failed at line 6, column 59 despite
+a same-named file in the library root. Restoring it passed. The ordinary-mode
+control compiled the companion and ran zero tests with both siblings absent.
+Its dependency list gained exactly the two granted paths during a successful
+selected run. The absent-expected run recorded only the successful source
+read. The disk library produced `0\n` while the edited in-memory library
+produced `1\n`. Giving the in-memory owner the disk oracle failed at
+`memory/tests/function_values_test.tower:8:5`. Each trial used a fresh world.
+These receipts cover selection and resolution. There is no fixture-read
+binding in the public CLI or browser host.
+
+The first host compile caught a reserved field name, missing direct import,
+incomplete initializer and pointer conversion. Executing the first companion
+caught a mismatch between `source_offset()`'s u32 and the guest API's usize.
+A byte comparison caught an extra suite running when the selector took an
+optional argument. Dispatch now retains the named selector at every accepted
+argument count. The changed files, failed attempts and raw results are in
+coordinator packet `aca2984a-9f86-4516-af24-f20199dbcdf0`.
+
+On an AMD Ryzen 7 5800H, Linux x64, LLVM 19, affinity 0–3, each timing used
+a fresh process after one warm-up. Three serially launched samples at one
+worker averaged 0.200 s wall, 0.197 s CPU and 83,136 KiB maximum RSS for
+direct interpretation, versus 0.510 s, 0.507 s and 94,579 KiB for selection
+plus nested execution. At four workers the corresponding values were
+0.230/0.243 s and 89,631 KiB versus 0.623/0.690 s and 106,288 KiB. The
+unchanged producer selection, which exercises both widths, averaged
+1.287/1.453 s and 102,931 KiB before the patch and 1.283/1.453 s and
+102,705 KiB after it. That selection checked world and budget retirement.
+
+All four new Tower files passed the collector build's source-format check.
+The Linux x64 ASan/LSan executable ran both providers at one and four workers
+and reported the deliberately invalid source at its own line 69, column 7.
+TSan ran the disk test at both widths and the distinct in-memory project at
+four workers with matching output. Fourteen other TSan launches failed the
+host personality check before execution. The packet retains those launches,
+the link maps and instrumentation in the sibling reader and host callback.
+The link used the runtime allocator and Linux pthread worker transport. The
+Tower LLVM instrumentation tool has no UBSan mode. Public test discovery,
+CLI/browser fixture bindings and replacement of legacy registrations remain
+separate work.

@@ -169,6 +169,8 @@ export fn im_foreign(machine: IMState*, node: void*, args: u64*, count: usize): 
         interpreter_deallocate(machine, address);
         return convert(u64, value);
     }
+    var session = bits(ExecutionSession*, machine);
+    if session.foreign_call != null { return session.foreign_call(session, node, args, count); }
     im_missing_foreign(machine, node, 0);
     return 0;
 }
