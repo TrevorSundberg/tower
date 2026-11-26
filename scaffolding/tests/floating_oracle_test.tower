@@ -1,0 +1,206 @@
+import library.testing;
+import execution_fixture_input;
+import .host.driver_types;
+import .host.driver_request;
+import execution_support;
+import execution_graph;
+import frontend_units;
+import .library.vector;
+import execution_semantic_cases;
+import .compiler.execution_session;
+import .compiler.semantic_program_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+
+fn floating_oracle_number(value: u64): void {
+    var text: ByteBuffer = default;
+    execution_check(host_json_unsigned(&text, value), "Oracle decimal text");
+    var nul: u8 = 0;
+    execution_check(bytes_append(&text, &nul, 1), "Oracle terminator");
+    puts(text.data);
+    bytes_dispose(&text);
+}
+
+// Historical words use decimal u64s and Z for a run of zero words. F reads
+// a function by its old registry ordinal. T resolves a named scalar by its
+// representation. Both supply the live kind, operation, name and type prefix.
+// C translates each live direct user call binding back to its historical
+// function ID. Other words retain the original ownership IDs, spans and slots.
+enum HistoryToken: u8 { End = 10, Space = 32, Zero = 48, Nine = 57, Call = 67, Function = 70, Scalar = 84, Zeros = 90 }
+
+var FloatingPreludeFunctions: usize = 2;
+var HistoryLongestZeroRun: u64 = 12;
+
+fn history_digit(byte: u8): bool {
+    return byte >= convert(u8, HistoryToken.Zero) && byte <= convert(u8, HistoryToken.Nine);
+}
+
+fn floating_history_declaration(program: SemanticProgram*, tag: u8, key: u64): FoundationNode* {
+    if tag == convert(u8, HistoryToken.Function) {
+        execution_check(key < convert(u64, program.functions.length - FloatingPreludeFunctions), "Historical function ordinal");
+        var ordinal = convert(usize, key);
+        if key != 0 { ordinal += FloatingPreludeFunctions; }
+        return sem_get(program.functions.data[ordinal]);
+    }
+    foreach(var entity in &program.types) {
+        var node = sem_get(entity);
+        if node != null && node.kind == KType && node.type.record == null && node.type.pointers == 0 && convert(u64, node.type.scalar) == key { return node; }
+    }
+    execution_check(false, "Historical scalar declaration still present");
+    return null;
+}
+
+
+
+fn floating_history_hash(program: SemanticProgram*, calls: vector(usize)*, words: vector(u8)*, at: usize*): u64 {
+    var functions: vector(u64) = default;
+    defer vector_dispose(&functions);
+    var call: usize = 0;
+    var user_count = program.functions.length - FloatingPreludeFunctions;
+
+    var hash: u64 = 14695981039346656037;
+    execution_graph_word(&hash, convert(u64, program.pointer_bytes));
+    execution_graph_word(&hash, convert(u64, program.error_offset));
+    execution_graph_text(&hash, program.error.data, program.error.length);
+    execution_graph_word(&hash, convert(u64, user_count));
+    loop {
+        execution_check(*at < words.length, "Historical graph word expected");
+        var tag = words.data[*at];
+        if !history_digit(tag) { *at += 1; }
+        execution_check(*at < words.length && history_digit(words.data[*at]), "Historical graph number expected");
+        var value: u64 = 0;
+        while *at < words.length && history_digit(words.data[*at]) {
+            var digit = convert(u64, words.data[*at] - convert(u8, HistoryToken.Zero));
+            execution_check(value <= (~convert(u64, 0) - digit) / 10, "Historical graph word in u64 range");
+            value = value * 10 + digit;
+            *at += 1;
+        }
+        if functions.length < user_count {
+            execution_check(history_digit(tag) && vector_push(&functions, value), "Historical function registry IDs");
+        }
+        if tag == convert(u8, HistoryToken.Call) {
+            execution_check(call < calls.length && convert(u64, call) == value, "Historical direct call order");
+            value = functions.data[calls.data[call]];
+            call++;
+            tag = convert(u8, HistoryToken.Zero);
+        }
+        if history_digit(tag) { execution_graph_word(&hash, value); }
+        else {
+            if tag == convert(u8, HistoryToken.Zeros) {
+                // Longest run in the original serializers' word streams.
+                execution_check(value <= HistoryLongestZeroRun, "Historical zero run length");
+                for(var i: u64 = 0; i < value; i++) { execution_graph_word(&hash, 0); }
+            } else {
+                execution_check(tag == convert(u8, HistoryToken.Function) || tag == convert(u8, HistoryToken.Scalar), "Historical graph reference tag");
+                var node = floating_history_declaration(program, tag, value);
+                execution_check(node != null, "Historical declaration has a semantic component");
+                execution_graph_word(&hash, convert(u64, node.kind));
+                execution_graph_word(&hash, convert(u64, node.op));
+                execution_graph_text(&hash, node.name.data, node.name.length);
+                execution_graph_word(&hash, convert(u64, node.type.scalar));
+                execution_graph_word(&hash, convert(u64, node.type.pointers));
+                execution_graph_word(&hash, convert(u64, node.type.pointer_bytes));
+            }
+        }
+        execution_check(*at < words.length, "Historical graph ends at a line boundary");
+        var separator = words.data[*at];
+        *at += 1;
+        if separator == convert(u8, HistoryToken.End) {
+            execution_check(call == calls.length, "Every direct call to a user function has a historical binding");
+            return hash;
+        }
+        execution_check(separator == convert(u8, HistoryToken.Space), "Historical graph word separator");
+    }
+    return hash;
+}
+
+// Public c49c8b37, using this suite's language resources. Each digest covers
+// the complete ownership traversal, both registries and all node fields.
+fn floating_reference_hash(index: usize, width: u32): u64 {
+    if index == 0 { return width == 4 ? 1351559754208581774 : 3304264829891758046; }
+    if index == 1 { return width == 4 ? 17187745851487162736 : 12301633683952428180; }
+    if index == 2 { return width == 4 ? 4999770632538435261 : 14331834169587067317; }
+    if index == 3 { return width == 4 ? 11804707113047532949 : 11253875613299577421; }
+    if index == 4 { return width == 4 ? 7846370939093319651 : 5721321762242759467; }
+    if index == 5 { return width == 4 ? 4557685601079830726 : 1860131998286189070; }
+    if index == 6 { return width == 4 ? 12876470226710894918 : 10218156650347041674; }
+    if index == 7 { return width == 4 ? 14675445525702866970 : 17698016002885088006; }
+    if index == 8 { return width == 4 ? 13202675001424383781 : 5538690640198177337; }
+    if index == 9 { return width == 4 ? 13278504909834244676 : 6883313204032077316; }
+    if index == 10 { return width == 4 ? 12098572605032807278 : 14292124515386042510; }
+    if index == 11 { return width == 4 ? 102504414722595666 : 14488713450892765542; }
+    if index == 12 { return width == 4 ? 11204662257586824130 : 1295084059711432898; }
+    execution_check(false, "Missing current graph reference");
+    return 0;
+}
+
+fn floating_oracle_compare(session: ExecutionSession*, index: usize, width: u32, history: vector(u8)*, at: usize*,
+    integer_hash: u64, float_hash: u64): void {
+    var nodes: vector(void*) = default;
+    defer vector_dispose(&nodes);
+    execution_graph_nodes(&session.program, &nodes);
+    var observed = execution_graph_hash_nodes(&session.program, &nodes);
+    var calls: vector(usize) = default;
+    defer vector_dispose(&calls);
+    var functions = &session.program.functions;
+    execution_check(functions.length > FloatingPreludeFunctions && functions.data[0] == session.program.root, "Program owns the function registry root");
+    var signed_helper = sem_get(functions.data[1]); var unsigned_helper = sem_get(functions.data[2]);
+    execution_check(signed_helper != null && unsigned_helper != null
+        && signed_helper.name.length == strlen("signed_integer") && memcmp(signed_helper.name.data, "signed_integer", signed_helper.name.length) == 0
+        && unsigned_helper.name.length == strlen("unsigned_integer") && memcmp(unsigned_helper.name.data, "unsigned_integer", unsigned_helper.name.length) == 0,
+        "Source type constructors precede the user functions");
+    foreach(var entity in &nodes) {
+        var node = sem_get(entity);
+        if node == null || node.kind != KCall { continue; }
+        for(var i = FloatingPreludeFunctions + 1; i < functions.length; i++) {
+            if node.binding == functions.data[i] { execution_check(vector_push(&calls, i - FloatingPreludeFunctions), "Direct call binding storage"); }
+        }
+    }
+    execution_check(floating_history_hash(&session.program, &calls, history, at) == integer_hash, "Historical integer graph fields and edges");
+    execution_check(floating_history_hash(&session.program, &calls, history, at) == float_hash, "Historical floating graph fields and edges");
+    execution_check(observed == floating_reference_hash(index, width), "Current graph fields and edges match the source-prelude reference");
+    floating_oracle_number(observed);
+}
+
+fn floating_oracle_tests(modules: void*, root: u8*): void {
+    var history: vector(u8) = default;
+    defer vector_dispose(&history);
+    units_read(root, "/tests/floating_oracle_history.expected", &history);
+    var at: usize = 0;
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        floating_oracle_number(convert(u64, width));
+        var index: usize = 0;
+        while execution_semantic_valid(index) != null {
+            var session: ExecutionSession = default;
+            defer execution_session_close(&session);
+            execution_compile(&session, execution_semantic_valid(index), width, modules);
+            floating_oracle_compare(&session, index, width, &history, &at,
+                execution_semantic_integer_hash(index, width), execution_semantic_float_hash(index, width));
+            index++;
+        }
+        var inputs: FrontendSource[2];
+        inputs[0].data = "import tower; b = 0; var a = b; fn f(): i32 { return a; }";
+        inputs[1].data = "import tower; var b: i32 = 42; print(f());";
+        inputs[0].length = strlen(inputs[0].data); inputs[1].length = strlen(inputs[1].data);
+        var session: ExecutionSession = default;
+        defer execution_session_close(&session);
+        execution_check(execution_session_compile_sources(&session, &inputs[0], 2, width, modules), "Multifile oracle compilation");
+        floating_oracle_compare(&session, index, width, &history, &at,
+            width == 4 ? 2510591834063832804 : 17056953736380698224,
+            width == 4 ? 6641099657036002744 : 10990785931555110124);
+    }
+    execution_check(at == history.length, "Consumed every historical graph");
+}
+
+test() {
+    var request: DriverRequest = default;
+    var options: DriverOptions = default;
+    execution_fixture_open(&request, &options, "./foundation.tower", ".");
+    defer driver_request_close(&request);
+    execution_fixture_input(&request, "named_initialization_input.tower");
+    floating_oracle_tests(request.modules, request.root);
+}

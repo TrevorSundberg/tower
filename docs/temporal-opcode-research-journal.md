@@ -123376,3 +123376,117 @@ Floating 2.26/2.26, 2.50/2.50, 127768/132220. Functions 2.08/2.07,
 were not instrumented. Exact host affinity, quota, commands, traces,
 controls and return statuses are in packet 907228b8-ebbc-4703-9fc1-761e1d7f6e29.
 This commit leaves S273 on its original entry point for separate review.
+
+### S273 floating graph references across the source-type prelude
+
+On public 80376d0d both the original and f68f840b entries stopped before the
+first integer comparison. The retained 1,172-byte prefix and the live public
+failure agree. The scalar filter discards i8 while root.items still refers
+to the declaration. Applying the received items filter reproduced
+8147862072423240016 against 9907626596609923109. A full ownership walk
+now checks every edge and list, including source types and generated nodes.
+
+**Historical controls.** Host 4 built the original 95a65f1c integer,
+aac9df1d floating and 6c03edd9 narrow compiler sources with their published
+bootstraps. The 92da8746 serializer is byte-identical to 95a65f1c's. The
+observer writes each original u64 argument before the multiply and marks
+node and program boundaries separately. On the original twelve inputs and
+the ordered two-file input at widths 4 and 8, all 26 integer streams matched
+the corresponding floating-build projections word for word. The narrow
+build reproduced those streams and all 26 complete floating-era streams.
+All 52 original hash comparisons retain their numbers. For fixture zero
+the integer and floating graphs own 690 and 692 entities. The first change
+in the hash input is the ID of twice in functions[1], 87 to 89. The original
+two new scalar children precede the user functions in breadth-first order.
+
+**The first current difference is the length of program.functions.** At
+both widths the original list is the root, twice, choose and identity(i32).
+The modern list inserts signed_integer and unsigned_integer after the root.
+For the retained items-filter trial the first user function is now ID 188
+in the integer projection and 190 in the floating projection. Both differ
+before reaching program.types or root.items. The unfiltered graph has
+1,318 owned entities, including source type declarations, their evaluation
+and the lowered function bodies.
+
+| Fields and edges | Evidence on the four-byte guest |
+| --- | --- |
+| Type registry, item order, flags and source ranges | Commit 0832c5bb moved standard scalars into Tower source. The current registry starts i8, u8, i16, u16, i32 in declaration order. The registered i32 moves from 2 to 179, keeps KType, size 4 and alignment 4, and gains global=1 and the source range 9232..9267. Root items reference the actual source declarations. |
+| Function index, body, parameters, locals, frame and locations | Twice moves from 87 to 193, index 1 to 3, body 143 to 358 and parameter 329 to 598. The lowered body has six locals including four generated temporaries, against two originally. Frame size moves from 8 to 24. The same function text moves from 171..253 to 20041..20123 after imported sources. |
+| User-call bindings and argument edges | The first call of twice moves from entity 322 at 99..111, binding 87, argument 625, to entity 743 at 19969..19981, binding 193, argument 73. The new argument is a read of a generated control value. The call still binds the declaration of twice. |
+| Value, operand and storage edges | In the escaped-name fixture the original print (28) reads operand 42. The current print (286) reads operand 41 bound to generated local 40, whose value is 527 and frame offset is 4. The root frame grows from 4 to 8. Both graphs retain the source declaration. The control lowering creates named operands and binds reads in semantic_control.tower. |
+| Kind, operation, signed literal and bits | In case 10 the historical i64 minimum is a constant KOperand. The current graph contains KBinary/OSub with explicit left/right edges at 19932..19952 and the unsigned magnitude with bits 9223372036854775808. This matches Tower's ordinary unary-minus contract. |
+| Other per-node fields | The complete independent word comparison includes type and element record references, offsets, length, size/alignment, target/otherwise, every ordered list and constant/indirect/external/exported/global flags. Each record and its two type widths are named in the decoded traces. No field is masked in the current comparison. |
+
+**Independent current reference.** The published c49c8b37 source build
+first ran with its own grammar. Substituting the exact 80376d0d language
+resources changed only start/end in the decoded graphs. The second c49
+trace matched the live public graph in every byte (3,050,944 bytes,
+SHA-256 53946628a78ee7371ddfdccce385bf72c4331f5710befe74deed4651f7432d1e).
+The current fingerprints come from that c49 run. Source positions are
+deliberately part of them. An edit to the grammar resources can move
+positions even when the user's program stays the same. Before compiling,
+the historical and current valid source providers compare exactly after
+accounting for the language import. Case zero reuses its reserved 13
+bytes. Other cases and both multifile fragments add a 14-byte prefix.
+The unmodified historical bytes on the current frontend diagnose the
+required language import in all 26 runs.
+
+The text fixture holds original serializer words with live substitutions.
+Each line starts with the old function IDs. F and T insert the current
+declaration kind, operation, name and type prefix for a historical function
+ordinal or scalar tag. C takes a live direct user call in traversal order
+and maps its binding through that registry to its historical ID. Z counts
+consecutive zero words. The source prelude's two named constructors, root,
+width and diagnostic fields are checked from the live graph. Each history
+comparison and the independent full current comparison run for every
+fixture. The captured historical words are test evidence. The compiler
+continues to exchange Foundation text.
+
+Changing one integer hash bit and one floating hash bit failed their own
+assertions. Rebinding the first real twice call to the signature-compatible
+choose failed the integer comparison through its translated call edge.
+Replacing the owned i8 entry in root.items with the owned u8 entry passed
+both historical controls and failed the full current reference. Replacing
+an item with a live entity outside the root failed the ownership assertion.
+Each control ran in an isolated source copy. Restoration reproduced the
+entire reference output.
+
+The installed public CLI ran direct/owner selections at jobs 1 and 4.
+S273 reports 1/6 and S270–272 reports 1/7. The ten registered CTest rows,
+including the ordinary default from the build directory, passed. A fresh
+direct S270–272 trace matched all 128,467 bytes of the received graph, fast,
+package, source, worker and diagnostic trace.
+
+The independent selected old/new floating package probes also recorded
+the first encode and the re-encode of the loaded program at each width.
+The two complete 333,439-byte streams matched. This comparison used the
+80376d0d original bodies at one CLI job and the migrated bodies at four.
+
+Host 4 is a Ryzen 7 5800H (eight cores, 16 logical CPUs, affinity 0–15,
+15.36 CPUs of cgroup quota). Linux x64, Clang/LLVM 19.1.7, Release, warm
+filesystem, fresh process per sample. The uninstrumented ordinary S273
+failure took 0.23 s wall, 0.23 s CPU and 80,024 KiB process peak. The
+complete repaired selector took 0.34 s, 0.39 s and 78,132 KiB. Their
+completed workloads differ. For a matched 26-graph comparison, the public
+installed CLI compiled and ran a full-hash observer and the repaired direct
+test using the same source location, provider and fixture bytes. Each pair
+produced the full reference stdout. Sequential order was observer, repair,
+repair, observer per job count. At one job the observer took 1.31/1.29 s,
+the repair 1.69/1.68 s. At four jobs they took 1.36/1.36 and 1.69/1.72 s.
+Peak RSS ranged from 159,148 to 167,808 KiB for the observer and 184,512 to
+193,352 KiB for the repair. The repair compiles the additional reference
+reader and verifies two more profiles. These CLI samples include native
+test compilation. They do not isolate each added cost or measure production
+compiler scaling. Individual user/system times are in the packet.
+
+Both ordinary selectors passed with leak detection in address mode and
+in thread mode. The instrumented builds used the same isolated native
+cache in sequence after Release validation. Link maps identify
+runtime-allocate.o and tower_work_host.o. The changed history reader
+contains sanitizer instrumentation. Address-mode S273 took 2.15 s and
+thread-mode S273 took 6.22 s. TSan had eight pre-main personality failures
+for S273 and three for floating before their successful processes.
+This CMake configuration supports address and thread instrumentation.
+There is no Tower undefined-behavior profile. The evidence packet contains
+the unsuccessful probes, successful controls, full traces, build logs and
+instrumented-function IR. No production compiler or bootstrap changed.

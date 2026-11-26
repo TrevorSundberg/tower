@@ -3,7 +3,6 @@ import execution_support;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.vector;
-import .compiler.foundation_tags;
 
 extern fn entity_child_count(node: void*): usize;
 extern fn entity_child_at(node: void*, index: usize): void*;
@@ -35,57 +34,41 @@ fn execution_graph_text(hash: u64*, text: u8*, length: usize): void {
     execution_graph_word(hash, convert(u64, length));
     for (var i: usize = 0; i < length; i++) { execution_graph_word(hash, convert(u64, text[i])); }
 }
-fn execution_graph_new_builtin(entity: void*, first_omitted_scalar: u32): bool {
-    var node = sem_get(entity);
-    return node != null && node.kind == KType && node.type.pointers == 0 && node.type.record == null &&
-        node.type.scalar >= first_omitted_scalar;
-}
-
-fn execution_graph_hash_builtins(program: SemanticProgram*, first_omitted_scalar: u32): u64 {
-    var nodes: vector(void*);
-    vector_init(void*, &nodes);
-    defer vector_dispose(void*, &nodes);
-    execution_check(vector_push(void*, &nodes, program.root), "graph evidence storage");
+fn execution_graph_nodes(program: SemanticProgram*, nodes: vector(void*)*): void {
+    execution_check(vector_push(nodes, program.root), "graph evidence storage");
     for (var i: usize = 0; i < nodes.length; i++) {
         for (var j: usize = 0; j < entity_child_count(nodes.data[i]); j++) {
-            var child = entity_child_at(nodes.data[i], j);
-            if !execution_graph_new_builtin(child, first_omitted_scalar) {
-                execution_check(vector_push(&nodes, child), "graph evidence storage");
-            }
+            execution_check(vector_push(nodes, entity_child_at(nodes.data[i], j)), "graph evidence storage");
         }
     }
+}
+
+fn execution_graph_hash_nodes(program: SemanticProgram*, nodes: vector(void*)*): u64 {
     var hash: u64 = 14695981039346656037;
     execution_graph_word(&hash, convert(u64, program.pointer_bytes));
     execution_graph_word(&hash, convert(u64, program.error_offset));
     execution_graph_text(&hash, program.error.data, program.error.length);
-    execution_graph_list(&hash, &nodes, &program.functions);
-    var types: vector(void*) = default;
-    defer vector_dispose(&types);
-    foreach(var type in &program.types) {
-        if !execution_graph_new_builtin(type, first_omitted_scalar) {
-            execution_check(vector_push(&types, type), "graph registry evidence storage");
-        }
-    }
-    execution_graph_list(&hash, &nodes, &types);
+    execution_graph_list(&hash, nodes, &program.functions);
+    execution_graph_list(&hash, nodes, &program.types);
     for (var i: usize = 0; i < nodes.length; i++) {
         var node = sem_get(nodes.data[i]);
         if node == null { continue; }
-        execution_graph_edge(&hash, &nodes, nodes.data[i]);
+        execution_graph_edge(&hash, nodes, nodes.data[i]);
         execution_graph_word(&hash, convert(u64, node.kind));
         execution_graph_word(&hash, convert(u64, node.op));
         execution_graph_text(&hash, node.name.data, node.name.length);
-        execution_graph_type(&hash, &nodes, &node.type);
-        execution_graph_type(&hash, &nodes, &node.element);
-        execution_graph_edge(&hash, &nodes, node.binding);
-        execution_graph_edge(&hash, &nodes, node.left);
-        execution_graph_edge(&hash, &nodes, node.right);
-        execution_graph_edge(&hash, &nodes, node.value);
-        execution_graph_edge(&hash, &nodes, node.target);
-        execution_graph_edge(&hash, &nodes, node.body);
-        execution_graph_edge(&hash, &nodes, node.otherwise);
-        execution_graph_list(&hash, &nodes, &node.items);
-        execution_graph_list(&hash, &nodes, &node.locals);
-        execution_graph_list(&hash, &nodes, &node.parameters);
+        execution_graph_type(&hash, nodes, &node.type);
+        execution_graph_type(&hash, nodes, &node.element);
+        execution_graph_edge(&hash, nodes, node.binding);
+        execution_graph_edge(&hash, nodes, node.left);
+        execution_graph_edge(&hash, nodes, node.right);
+        execution_graph_edge(&hash, nodes, node.value);
+        execution_graph_edge(&hash, nodes, node.target);
+        execution_graph_edge(&hash, nodes, node.body);
+        execution_graph_edge(&hash, nodes, node.otherwise);
+        execution_graph_list(&hash, nodes, &node.items);
+        execution_graph_list(&hash, nodes, &node.locals);
+        execution_graph_list(&hash, nodes, &node.parameters);
         execution_graph_word(&hash, convert(u64, node.size));
         execution_graph_word(&hash, convert(u64, node.alignment));
         execution_graph_word(&hash, convert(u64, node.length));
@@ -105,9 +88,8 @@ fn execution_graph_hash_builtins(program: SemanticProgram*, first_omitted_scalar
 }
 
 fn execution_graph_hash(program: SemanticProgram*): u64 {
-    return execution_graph_hash_builtins(program, FoundationScalarLimit);
-}
-
-fn execution_graph_hash_projection(program: SemanticProgram*, omit_float_registry: bool): u64 {
-    return execution_graph_hash_builtins(program, omit_float_registry ? SF32 : FoundationScalarLimit);
+    var nodes: vector(void*) = default;
+    defer vector_dispose(&nodes);
+    execution_graph_nodes(program, &nodes);
+    return execution_graph_hash_nodes(program, &nodes);
 }
