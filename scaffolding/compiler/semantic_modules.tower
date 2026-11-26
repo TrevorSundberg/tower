@@ -15,7 +15,7 @@ import semantic_evaluation;
 // Text is owned by ordinary entity relationship names; no context allocation
 // escapes into a retained component. Foundation output encodes resolved bindings.
 import semantic_program_types;
-import test_file_rule;
+import module_test_role;
 
 struct SemanticModuleLink {
     module: void*;

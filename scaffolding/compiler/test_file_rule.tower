@@ -159,8 +159,6 @@ struct TestFileDiscovery {
     probe: function(TestFilePresence, void*, vector(u8)*);
 }
 
-enum ModuleTestRole: u8 { Owner, Companion, Dependency }
-
 struct TestFileCompanion {
     owner: void*;
     module: void*;

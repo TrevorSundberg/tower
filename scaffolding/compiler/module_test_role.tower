@@ -1,0 +1,3 @@
+import tower;
+
+enum ModuleTestRole: u8 { Owner, Companion, Dependency }

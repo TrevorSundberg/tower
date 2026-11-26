@@ -99,14 +99,15 @@ fn execution_fixture_load(session: ExecutionSession*, args: u64*, count: usize):
     }
     var data = text.data;
     var size = text.length;
+    var inputs: void* = null;
+    defer { if inputs != null { frontend_modules_destroy(inputs); } }
     var child: ExecutionSession = default;
     defer execution_session_close(&child);
     if run {
-        var inputs = frontend_fixture_child(modules, path);
+        inputs = frontend_fixture_child(modules, path);
         if inputs == null {
             return execution_fixture_fail(session, "Cannot open fixture environment", path, at);
         }
-        defer frontend_modules_destroy(inputs);
         if execution_session_compile(&child, data, size, session.program.pointer_bytes, inputs) {
             child.fixtures = session.fixtures;
             execution_session_step(&child, FixtureStepLimit);

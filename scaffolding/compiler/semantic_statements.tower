@@ -12,7 +12,7 @@ import semantic_definitions;
 import semantic_enums;
 import semantic_layout;
 import semantic_modules;
-import test_file_rule;
+import module_test_role;
 import semantic_support;
 import semantic_types;
 import semantic_values;
