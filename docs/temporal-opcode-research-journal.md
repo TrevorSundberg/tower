@@ -123587,3 +123587,22 @@ from c01c60a5 fast-forwarded the code bundle to tree
 journal entry are ready for manager integration. Host evidence is assignment
 `b604741d-9677-40ab-ae49-462819ec14b3.tar.gz`, including the per-case and
 per-route tables in `accepted/`.
+
+The final shared-checkout pull fast-forwarded the published base to
+`80376d0dbe635bed0dee35ed15e83cc63dec5ecd`, which already included the C
+backend/profile handoff. The local reconciliation retained its C selector
+arms and CMake registrations, used the single published fork/exec/wait
+implementation and added the three remaining POSIX file operations. The
+six linking, mounted-path and POSIX source files matched the exact-parent
+candidate byte-for-byte. The independent integration code commit is
+`48583cff702fc8df65e06dda3762b9cebb3266e0` on 80376d0d. Its fresh native
+build passed the 15 ordinary, formatting and F13 registrations and both
+complete C backend registrations. The first two C profile invocations
+exposed missing system multilib development headers and startup objects.
+Three digest-checked Debian development packages extracted to an
+assignment-local directory supplied the headers and linker inputs to the
+same Clang/GCC C and C++ drivers. All four real 32-bit probe executables
+ran and printed the same bytes. Both original and direct profile CTests
+then passed. Generated profile C hashes and the two complete backend JSON
+outputs matched across original and direct invocations. The initial failures,
+retry and both source bundles are in the evidence packet.
