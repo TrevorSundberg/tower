@@ -110218,3 +110218,110 @@ the destroy/invalid-handle/refusal/recovery sequence. Browser timings and
 checks from that revision were reused. The fe325b8e evidence contains raw
 commands, process outputs, exact inputs, selection inventories, dependency
 files, result records and the integration bundle on the cd21d55c ancestry.
+
+### Default formatter discovery reaches unrelated editable compiler owners
+
+Host 4 qualified fe325b8e for assignment c7540b66 on 2026-11-26. The public
+parents were main `2d06aeddd2713ba3813af5e8a798b12d2e09721d` and Pages
+`f2214133fc9552343dfd40d509c4ea3dae571bb9`. The 5,312,015-byte archive
+and all five named members passed SHA-256 and size verification, including
+the staged member copies. Merging the original follow-up
+`22d51ca5089dcef1bf72441aae78687ec05e3829` with its `437d50cf` parent
+produced `c922f4ba5cac405a4a086226389bccf3036f0c1b`, tree
+`4f2da6326b29cf1c63e9a5de872bae871582a81f`. A second main replayed the
+bundle from the public base and verified both parents and the tree.
+
+The native formatter owner passed. With the checked-in Linux x64 driver and
+the three byte-verified linked providers from 93187178, default discovery
+at jobs 1 and 4 matched the peer's 22 ordered source locations. Five belong
+to the formatter at lines 4, 6, 8, 10 and 12 of
+`compiler/syntax_session_format_cases_test.tower`. The dependencies comprise
+five work-budget tests, four LR runtime tests and eight WorkGraph tests.
+The registered `tower-format-owner` CTest ran the same IDs. The independent
+WorkGraph owner ran its original 13. The optional module-cache CTest passed
+its in-memory selection, key, lease and session checks on newly built native
+test objects. The caller has an undefined reference to `test_file_rule_checks`
+and the optional parser-nodes object supplies the definition.
+
+Replacing the 87 bytes of `compiler/syntax_session_format_inputs/refusal.expected`
+with the peer's 45 incorrect bytes failed at
+`compiler/syntax_session_format_cases.tower:79:5`. Restoring the original
+bytes reproduced the complete successful stderr. The formatter provider
+hashes matched before and after. The ordinary formatter object and normalized
+depfile matched the retained release evidence. All 108 depfile inputs matched
+public Git blobs. The ordinary native parser-nodes entry, normalized depfile,
+symbols and object matched a build from the public base. Its object SHA-256
+was `a0308170d156b62e2af026302e8a69796f5d6bbe92da6615192284af91295e6b`.
+Both ordinary paths excluded the formatter companions, golden files and typed
+test companion. The module-test configuration imports its separate
+`compiler.units.parser_modules_work` and includes the typed test companion.
+The two ordinary compiler link queries matched under the same backend options.
+
+The normal project packager reproduced the executable digest recorded by
+f2214133, `6d219abb354cdd42783deab791a6823d3f2a984ac6c27a43a4d3b84cb013b3f5`.
+After collecting the editable sources, it failed at the Ninja final-command
+lookup for `tower.wasm`. The installed image directory lacks `build.ninja`.
+A debugger read the completed source table at entry to the first
+`compiler_project_reactor` call on each source tree. It yielded 734 rows
+on the shipped project source, 766 on public main and 767 on the merge.
+Retaining the 26 published generated rows and 16 other dependency rows
+reproduced the entire 776-file published JSON byte for byte. The 16 dependency
+texts also matched the merged checkout. This source-only comparison preserves
+the three published reactor recipes and all 25 unit records. A fresh production
+link-input packaging run requires the original parser and cross/LLVM Ninja
+build directories.
+
+The 809-row merged drive changed exactly one existing public row,
+`compiler/test_file_rule_test.tower`, and added 33. Public main already
+supplied 32 additions. The new marker is `compiler/syntax_session_format_test.tower`.
+The packager includes the five named companions, the aggregate companion, their
+case source and all seven Tower files under `syntax_session_format_inputs`,
+including the native provider's source. The six sibling golden files are
+absent, along with `examples/increment.tower` and
+`tests/increment_builtin.tower` at the paths the tests read. The merged
+drive SHA-256 was `b35dc84d47be51c51f2603d892227d45416c1f4696c2501aa66cde3ede5a7647`.
+
+Chromium ran the stock Pages app and execution worker through their
+ordinary editor buttons on the four-byte Graph interpreter. WorkGraph
+passed 13 on both drives. Both generic-call inference and semantic modules
+passed 60 on the shipped drive and the 808-row pre-follow-up drive. Both
+selected 69 on the merge and failed before guest execution at
+`compiler/syntax_session_scan.tower:157:1`, byte 6384. The incompatible
+foreign symbol was `syntax_capture_comments`. Keeping the marker alone
+preserved the 60 inference passes. Keeping the typed import alone selected 64
+and reproduced the conflict. The typed companion imports `frontend_modules`,
+which imports `frontend_world`, which imports `syntax_session_format`.
+An independent native execution of the inference owner using the checked-in
+driver, the checkout grammar roots and unchanged providers also passed 60
+at the public base, then failed at the same declaration on the merge. Native
+discovery listed 23 companion paths before and 26 after. The declarations use `void*` in `frontend_compilation.tower:79` and
+`FrontendModule*` in `frontend_modules.tower:48` and the definition at
+`syntax_session_scan.tower:157`.
+
+The typed change alone let the formatter owner's 17 dependencies run. The
+combined formatter owner and the test-file-rule owner each selected 22 and
+stopped at the unregistered `format_case_read` external after 4,735,270
+interpreter steps. The first fixture argument in the declaration case is
+`compiler/syntax_session_format_inputs/declarations.tower`, present on the
+drive. The provider lookup fails before that read can return. The linked
+native test kit implements read, format and Foundation services. Shipping the
+Tower source of the native provider does not register those services on this
+editor worker. After the failure, an ordinary request on the same worker
+finished in 14 steps with the exact output `42\n`. The zero selections on
+the published test-file-rule owner were recorded as “No tests found.”
+
+The AMD Ryzen 7 5800H host allowed CPUs 0–15, with a quota of 1,536,000 µs
+per 100,000 µs. Commands were pinned to 0, 2, 4 and 6 and ran one at a time.
+Native default jobs 1/4 took 13.12/11.67 s wall, 12.47/12.97 s user,
+0.66/0.77 s system and 657,244/683,224 KiB peak RSS. Chromium sessions
+running the same six requests on public/combined took 34.76/34.63 s wall,
+52.36/54.17 s user, 2.96/3.25 s system and 1,442,736/1,450,508 KiB maximum
+process RSS with orphan descendants reaped. Simultaneous summed RSS sampled
+every 50 ms peaked at 1,951,676/1,961,940 KiB and includes shared pages.
+These sessions have different terminal outcomes. The public stock portable
+image SHA-256 was `41bb9b1164da536eaabf57957d08e131b3472a1463931c5bc41110d85f130a3f`.
+
+The existing editable owners' 60-pass contract fails on this follow-up.
+The native formatter result qualifies only the linked-provider path.
+The assignment packet contains the byte mutations, all native IDs, editor
+request/reply records, source inventories, timings and public-base bundle.
