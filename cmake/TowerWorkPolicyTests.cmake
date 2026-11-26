@@ -51,6 +51,8 @@ if(policy_triple MATCHES "^x86_64-.*linux")
     add_test(NAME tower-${name}-tests COMMAND tower-${name}-tests)
     set_tests_properties(tower-${name}-tests PROPERTIES TIMEOUT 30)
   endforeach()
+  add_test(NAME tower-entity-component-faults-inline COMMAND tower-entity-component-faults-tests inline)
+  set_tests_properties(tower-entity-component-faults-inline PROPERTIES TIMEOUT 30)
 endif()
 
 # The bootstrap's selected-test guest uses the ordinary native linker. The
@@ -76,6 +78,34 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND policy_triple MATCHES "^
         "${TOWER_BOOTSTRAP_COMPILER}" --test "${entry}" --jobs "${jobs}" --test-details
         --test-native-runtime "${constructor_guest}" --link "${policy_runtime}" --link "${constructor_transport}")
       set_tests_properties("${name}" PROPERTIES LABELS "native;focused" TIMEOUT 60)
+    endforeach()
+  endforeach()
+
+  # Each guest owns its suite's tower_entity_finalize and serial allocator state.
+  foreach(suite IN ITEMS entity_component_faults entity_stage_result_faults)
+    string(REPLACE "_" "-" target "tower-${suite}")
+    add_dependencies(${target}-tests tower-guest-native-test tower-selected-test-count)
+    if(suite STREQUAL "entity_component_faults")
+      set(case_count 7)
+    else()
+      set(case_count 4)
+    endif()
+    foreach(selection IN ITEMS owner direct)
+      set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${suite}_fixture")
+      set(count ${case_count})
+      if(selection STREQUAL "owner")
+        math(EXPR count "${count} + 5") # work_budget_test.tower
+      else()
+        string(APPEND entry "_test")
+      endif()
+      string(APPEND entry ".tower")
+      foreach(jobs IN ITEMS 1 4)
+        set(name "${target}-${selection}-jobs-${jobs}")
+        add_test(NAME "${name}" COMMAND tower-selected-test-count "${count} tests passed for ${entry}"
+          "${TOWER_BOOTSTRAP_COMPILER}" --test "${entry}" --jobs "${jobs}" --test-details
+          --test-native-runtime "${constructor_guest}" --link "${policy_runtime}" --link "${constructor_transport}")
+        set_tests_properties("${name}" PROPERTIES LABELS "native;focused" TIMEOUT 60)
+      endforeach()
     endforeach()
   endforeach()
 endif()
