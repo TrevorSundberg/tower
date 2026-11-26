@@ -110325,3 +110325,59 @@ The existing editable owners' 60-pass contract fails on this follow-up.
 The native formatter result qualifies only the linked-provider path.
 The assignment packet contains the byte mutations, all native IDs, editor
 request/reply records, source inventories, timings and public-base bundle.
+
+### Direct formatter companion selection on the host 4 integration
+
+The follow-up for c7540b66 exercised three distinct file entries on
+`c922f4ba5cac405a4a086226389bccf3036f0c1b`, tree
+`4f2da6326b29cf1c63e9a5de872bae871582a81f`. Host 4 rechecked the
+producer archive, all five named members and the native provider hashes.
+The release driver used its default suffix, `--test-details --jobs 1`
+and the same linked 93187178 providers. All three commands returned 0
+with empty stdout. The following IDs are relative to scaffolding and
+each has column 1.
+
+| Requested compiler file | Executed declaration IDs in order |
+| --- | --- |
+| syntax_session_format.tower | library/work_budget_test.tower lines 6, 7, 8, 9, 10<br>compiler/lr_runtime_test.tower lines 10, 16, 19, 22<br>library/work_graph_test.tower lines 13, 67, 100, 150, 185, 224, 245, 273<br>compiler/syntax_session_format_cases_test.tower lines 4, 6, 8, 10, 12 |
+| syntax_session_format_test.tower | Empty |
+| syntax_session_format_cases_test.tower | compiler/syntax_session_format_cases_test.tower lines 4, 6, 8, 10, 12 |
+
+The stderr summaries reported 22 tests passed, 0 tests selected, and
+5 tests passed respectively. The direct marker and aggregate outputs matched
+the producer's explicit logs after removing the absolute source prefix.
+The ordinary CLI without linked providers also reported zero for the marker.
+The independent helper `compiler/test_file_rule_test.tower` selected zero.
+Selecting the formatter owner with its prior explicit `_cases_test.tower`
+suffix ran exactly the five aggregate IDs. Only the two positive default-suffix
+entries supply evidence that the formatter assertions ran.
+
+With one host-4 process at a time on CPUs 0, 2, 4 and 6, the three entries
+took 13.20, 5.89 and 1.24 s wall, 12.55, 5.44 and 1.14 s user, and 0.66,
+0.45 and 0.11 s system. Peak process RSS was 657,576, 591,784 and 98,628 KiB
+respectively. The 5800H allocation allowed CPUs 0–15 and 15.36 CPU equivalents
+of quota. The zero-count run still incurred discovery and compilation cost.
+
+On a disposable copy, adding the five aggregate registrations to the marker
+made the ordinary owner pass 27. It executed each formatting check at both
+file coordinates. Moving the registrations to the default file and replacing
+the old aggregate with an import restored the owner count to 22 and made
+the direct aggregate select zero. The direct-entry rule visits only the
+requested companion for test selection, even when it imports another one.
+
+A separate experiment placed the five existing check implementations in
+`syntax_session_format_checks.tower`, which has no companion. Its contents
+matched the original implementation module byte for byte. The default and
+aggregate companions each had five thin test declarations calling those
+functions. An initial pass left the aggregate relying on a transitive import
+and failed at line 4, column 10 with unknown function `check_format_declarations`.
+Importing the defining helper directly from each companion let the ordinary
+owner pass 22, the direct default pass five, and the direct aggregate pass
+five at its original coordinates. The explicit aggregate suffix still ran
+those same five, and each named suffix ran its single original ID. Intentional
+empty direct selection still returned zero. This layout shares the assertions
+and executes them once per ordinary owner run. Each of the two direct paths
+requires local registrations to report five distinct IDs. The experiment
+patches and CLI receipts are in the packet's direct directory. The source
+bundle remains the previously qualified merge, including its separately
+recorded unrelated-owner regression.
