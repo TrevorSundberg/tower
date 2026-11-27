@@ -1,0 +1,19 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+
+test() {
+    assert(observed_number("scrollWidth") <= observed_number("innerWidth"), "Horizontal overflow");
+    assert(observed_number("scrollHeight") <= observed_number("innerHeight"), "Vertical overflow");
+    assert(observed_number("treeHeight") > 40, "Compiler file tree height");
+    var count = observed_number("widths.length");
+    assert(count > 0, "No visible execution columns");
+    var minimum = item_width(0);
+    var maximum = minimum;
+    for (var i: i32 = 1; i < count; ++i) {
+        var width = item_width(i);
+        if width < minimum { minimum = width; }
+        if width > maximum { maximum = width; }
+    }
+    assert(maximum - minimum < 2.0, "Visible column widths differ by at least two pixels");
+}

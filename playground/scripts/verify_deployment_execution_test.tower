@@ -1,0 +1,49 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+import .tests.node_cases.text_patterns;
+
+fn backend_outputs(wanted: u8*): void {
+    expect_text("output", wanted);
+    expect_text("llvm", wanted);
+}
+
+test() {
+    var example = observed_text("example");
+    defer free(example);
+    if backend_equal(example, "startup") {
+        backend_outputs("42\n");
+        expect_text("fast", "42\n");
+        expect_contains("core", "fn answer");
+        return;
+    }
+    if backend_equal(example, "increment") {
+        backend_outputs("5\n6\n7\n7\n9\n");
+        expect_contains("core", " = post_increment(&value);");
+        expect_contains("core", " = pre_increment(&value);");
+        expect_contains("core", " + 1;");
+        expect_absent("optimized", "post_increment");
+        assert(observed_number("errors") == 0, "Unexpected increment diagnostic");
+        return;
+    }
+    if backend_equal(example, "inference") {
+        backend_outputs("42\ntrue\n43\n42\n");
+        var core = observed_text("core");
+        defer free(core);
+        var declaration = "var i32: type = integer_type(32, 1);";
+        var found = false;
+        for (var line = core; *line != 0; line = next_line(line)) {
+            if backend_prefix(line, declaration) && line_end(line + backend_length(declaration)) { found = true; break; }
+        }
+        assert(found, declaration);
+        expect_contains("core", "var answer: i32 = ");
+        expect_contains("core", " = add_one(41);");
+        expect_contains("core", "var pointer: i32* = ");
+        expect_contains("core", " = &answer;");
+        return;
+    }
+    assert(backend_equal(example, "templates"), example);
+    backend_outputs("20\n10\n");
+    expect_contains("core", "struct `buffer(i32, 4)`");
+}

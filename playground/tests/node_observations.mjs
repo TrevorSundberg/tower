@@ -2,12 +2,11 @@
 import {moduleText, selectedCases} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
 
-export function observationSuite(bindings = () => ({}), support = [], settle) {
-  let current;
+export function observationImports(current) {
   function field(ctx, path) {
-    return guestString(ctx, path).split('.').reduce((value, key) => value[key], current);
+    return guestString(ctx, path).split('.').reduce((value, key) => value[key], current());
   }
-  const check = selectedCases('node_cases', {
+  return {
     observed_text:(ctx, key) => moduleText(ctx, field(ctx, key)),
     observed_number(ctx, key) {
       const value = field(ctx, key);
@@ -22,6 +21,13 @@ export function observationSuite(bindings = () => ({}), support = [], settle) {
     },
     observed_null:(ctx, key) => field(ctx, key) === null,
     observed_missing:(ctx, key) => field(ctx, key) === undefined,
+  };
+}
+
+export function observationSuite(bindings = () => ({}), support = [], settle) {
+  let current;
+  const check = selectedCases('node_cases', {
+    ...observationImports(() => current),
     ...bindings(value => { current = value; }),
   }, settle, ['observations.tower', 'text_patterns.tower', ...support]);
   return async (name, value) => {

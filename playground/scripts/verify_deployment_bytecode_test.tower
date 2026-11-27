@@ -1,0 +1,30 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+fn header_word(offset: usize): u32 {
+    var word: u32 = 0;
+    for (var i: usize = 0; i < sizeof(u32); ++i) {
+        word |= convert(u32, header_byte(offset + i)) << convert(u32, 8 * i);
+    }
+    return word;
+}
+
+test() {
+    expect_contains("fast", "label(");
+    expect_contains("before", "define");
+    expect_contains("after", "define");
+    var filename = observed_text("filename");
+    defer free(filename);
+    assert(deployment_suffix(filename, ".towerbc"), filename);
+    assert(observed_number("bytes.length") >= 28, "Truncated Tower bytecode header");
+    var magic = "TOWERBC";
+    for (var i: usize = 0; i < backend_length(magic); ++i) {
+        assert(header_byte(i) == magic[i], "Bytecode magic");
+    }
+    assert(header_word(8) == 1, "Bytecode container version");
+    assert(header_word(12) == 9, "Bytecode semantics version");
+    assert(header_word(16) == 6, "Bytecode execution cache version");
+    assert(header_word(24) == 1, "Bytecode optimization profile");
+}

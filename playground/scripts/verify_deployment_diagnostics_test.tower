@@ -1,0 +1,28 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+test() {
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "bedrock") {
+        expect_contains("message", "No token rule matches source");
+        assert(observed_bool("outline"), "Visible Bedrock diagnostic outline");
+        return;
+    }
+    if backend_equal(phase, "empty") {
+        expect_text("message", "Token literal is empty. Expected at least one character between the quotes.");
+        expect_text("range", "''");
+        return;
+    }
+    if backend_equal(phase, "missing") {
+        expect_contains("message", "Missing ';' before 'var'.");
+        expect_contains("message", "foundation_syntax.tower:");
+        assert(observed_number("points") == 1, "Missing semicolon marker");
+        return;
+    }
+    assert(backend_equal(phase, "extra"), phase);
+    expect_text("message", "Unexpected ';'. Expected a statement or grammar declaration.");
+    expect_text("range", ";");
+}

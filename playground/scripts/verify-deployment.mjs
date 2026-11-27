@@ -1,3 +1,4 @@
+import {openDeploymentChecks} from './deployment_observations.mjs';
 import assert from 'node:assert/strict';
 import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {newProject} from '../src/projects.mjs';
@@ -13,7 +14,13 @@ if (!base.pathname.endsWith('/')) throw new Error('Deployment URL must end in /'
 const output = new URL('../../build/deployment-verification/', import.meta.url);
 await mkdir(output, {recursive:true});
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const bytecodeContainerVersion = 1, bytecodeSemanticsVersion = 9, bytecodeExecutionCacheVersion = 6;
+// A fresh blob URL is installed in the same browser task as the completed pane.
+async function waitForDownload(link, previous) {
+  if (previous) await expect(link).not.toHaveAttribute('href',previous,compilerResponseDeadline);
+  await expect(link).toHaveAttribute('href',/^blob:/,compilerResponseDeadline);
+}
+const checkedTargets = page => page.locator('#target-options input:checked').evaluateAll(inputs => inputs.map(input => input.id));
+
 // Completion runs asynchronous compiler work, like execution below.
 // Its language-service deadline already exceeds Playwright's default five seconds.
 const compilerResponseDeadline = {timeout:60000};
@@ -21,25 +28,36 @@ const report = {url:base.href, assets:[], browsers:[]};
 const manifest = JSON.parse(await readFile(new URL('../dist/deployment-manifest.json', import.meta.url), 'utf8'));
 // .nojekyll is a hosting marker; GitHub Pages does not serve dotfiles.
 const assets = ['deployment-manifest.json', ...Object.keys(manifest.assets).filter(name => name !== '.nojekyll')];
+const observations = [];
 for (const name of assets) {
   const response = await fetch(new URL(name, base));
-  assert.equal(response.status, 200, name);
   const remote = Buffer.from(await response.arrayBuffer());
   const local = await readFile(new URL('../dist/' + name, import.meta.url));
-  if (name !== 'deployment-manifest.json') assert.equal(digest(local), manifest.assets[name], name + ' local manifest');
-  assert.equal(digest(remote), digest(local), name + ' must match the tested local build');
-  if (name.endsWith('.wasm')) assert.match(response.headers.get('content-type'), /application\/wasm/);
-  report.assets.push({name,bytes:remote.length,sha256:digest(remote)});
+  const served = digest(remote);
+  observations.push({name,status:response.status,mime:response.headers.get('content-type'),
+    local:digest(local), manifest:manifest.assets[name], served});
+  report.assets.push({name,bytes:remote.length,sha256:served});
 }
-console.log(`All ${assets.length} deployed assets match the local build.`);
-const builtinNames = JSON.parse(await readFile(new URL('../dist/builtins.json', import.meta.url), 'utf8'));
-const builtins = Object.fromEntries(await Promise.all(builtinNames.map(async name =>
-  [name, await readFile(new URL('../dist/' + name + '.tower', import.meta.url), 'utf8')])));
-const {foundation, bedrock} = builtins;
-const legacy = await readFile(new URL('../tests/fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
-const program = 'import foundation; import types;\n// deployment C comment\nfn answer(): i32 { return state.value; }\nvar state: Later;\nstate.value = add(20, 22);\nvar result: i32 = answer();\nprint(result);\nstruct Later { value: i32; }\nfn add(a: i32, b: i32): i32 { var sum: i32 = a + b; return sum; }';
-const browser = await chromium.launch();
+const checks = await openDeploymentChecks();
+async function eventually(group, observe, timeout = 5000) {
+  let snapshot;
+  await expect(async () => {
+    snapshot = await observe();
+    checks.run(group, snapshot);
+  }).toPass({timeout});
+  return snapshot;
+}
+let browser;
 try {
+  checks.run('assets', {assets:observations});
+  console.log(`All ${assets.length} deployed assets match the local build.`);
+  const builtinNames = JSON.parse(await readFile(new URL('../dist/builtins.json', import.meta.url), 'utf8'));
+  const builtins = Object.fromEntries(await Promise.all(builtinNames.map(async name =>
+    [name, await readFile(new URL('../dist/' + name + '.tower', import.meta.url), 'utf8')])));
+  const {foundation, bedrock} = builtins;
+  const legacy = await readFile(new URL('../tests/fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
+  const program = 'import foundation; import types;\n// deployment C comment\nfn answer(): i32 { return state.value; }\nvar state: Later;\nstate.value = add(20, 22);\nvar result: i32 = answer();\nprint(result);\nstruct Later { value: i32; }\nfn add(a: i32, b: i32): i32 { var sum: i32 = a + b; return sum; }';
+  browser = await chromium.launch();
   for (const [name, options] of [
     ['desktop',{...devices['Desktop Chrome'],viewport:{width:1440,height:1000}}],
     ['mobile',{...devices['Pixel 7'],viewport:{width:393,height:851}}],
@@ -58,76 +76,54 @@ try {
     }, {foundation,legacy,program});
     await page.goto(base.href);
     await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match',{timeout:60000});
-    await expect(page.locator('#execution-output')).toHaveText('42\n');
-    await expect(page.locator('#llvm-output')).toHaveText('42\n');
-    await expect(page.locator('#fast-output')).toHaveText('42\n');
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn answer');
+    const guestOutput = () => page.locator('#execution-output').textContent();
+    const example = async name => ({example:name, output:await guestOutput(), llvm:await page.locator('#llvm-output').textContent(),
+      core:await outputText(page,'core-instructions')});
+    const startup = await eventually('execution', async () => ({...await example('startup'), fast:await page.locator('#fast-output').textContent()}));
     await page.locator('#build-targets summary').click();
-    await expect(page.locator('#target-c')).not.toBeChecked();
+    const cSelected = await page.locator('#target-c').isChecked();
     await page.locator('#optimize').uncheck();
     await page.locator('#target-c').check();
-    await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
-    await expect.poll(()=>outputText(page,'c-disassembly')).toContain('deployment C comment');
+    const cLink = page.locator('#c-download'), rokuLink = page.locator('#roku-download');
+    await waitForDownload(cLink);
     await expect(page.locator('#c-disassembly .tw-keyword').first()).toBeVisible();
-    const paneOrder=await page.locator('.execution-column').evaluateAll(nodes=>nodes.map(node=>node.id));
-    assert.equal(paneOrder.indexOf('c-column'),paneOrder.indexOf('llvm-optimized-column')+1);
-    assert.equal(paneOrder.indexOf('roku-column'),paneOrder.indexOf('c-column')+1);
-    assert.equal(paneOrder.indexOf('fast-disassembly-column'),paneOrder.indexOf('roku-column')+1);
+    const rawPane = await outputText(page,'c-disassembly');
+    const rawURL = await cLink.getAttribute('href');
+    const panes = await page.locator('.execution-column').evaluateAll(nodes=>nodes.map(node=>node.id));
     const cDownload=page.waitForEvent('download'); await page.locator('#c-download').click();
-    const cArtifact=await cDownload, rawC=await readFile(await cArtifact.path(),'utf8');
-    assert.match(rawC,/int main\(void\)/);
-    assert.match(cArtifact.suggestedFilename(),/\.c$/);
-    await writeFile(new URL(name+'-c-raw.c',output),rawC);
+    const cArtifact = await cDownload, rawBytes = await readFile(await cArtifact.path());
+    await writeFile(new URL(name+'-c-raw.c',output),rawBytes);
+    const rawC = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(rawBytes);
     await page.screenshot({path:new URL(name+'-c-source.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await page.locator('#build-targets summary').click();
     await page.locator('#optimize').check();
-    // Clearing the old pane also differs from rawC. Wait for a complete new
-    // result, including cold hosted worker/compiler loading, before downloading.
-    await expect.poll(async()=>{
-      const source=await outputText(page,'c-disassembly');
-      return source.includes('int main(void)') && source!==rawC;
-    },{timeout:60000}).toBe(true);
-    await expect.poll(()=>outputText(page,'c-disassembly'),{timeout:60000}).toContain('deployment C comment');
-    await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
-    const optimizedC=await page.locator('#c-download').evaluate(link=>fetch(link.href).then(response=>response.text()));
-    assert.equal(optimizedC,await outputText(page,'c-disassembly'));
+    await waitForDownload(cLink, rawURL);
+    const optimizedC = await cLink.evaluate(link=>fetch(link.href).then(response=>response.text()));
+    const optimizedPane = await outputText(page,'c-disassembly');
     await writeFile(new URL(name+'-c-optimized.c',output),optimizedC);
     await page.locator('#target-roku').check();
-    await expect(page.locator('#roku-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
-    const rokuSource=await page.locator('#roku-download').evaluate(link=>fetch(link.href).then(response=>response.text()));
-    assert.match(rokuSource,/function TowerRun\(/);
-    assert.match(rokuSource,/deployment C comment/);
-    assert.match(rokuSource,/32-bit byte addresses/);
+    await waitForDownload(rokuLink);
+    const rokuSource = await rokuLink.evaluate(link=>fetch(link.href).then(response=>response.text()));
+    const previousC = await cLink.getAttribute('href'), previousRoku = await rokuLink.getAttribute('href');
     await writeFile(new URL(name+'-roku.brs',output),rokuSource);
     await page.locator('#preserve-comments').uncheck();
-    await expect.poll(async()=>{
-      const source=await outputText(page,'c-disassembly');
-      return source.includes('int main(void)') && !source.includes('deployment C comment');
-    },{timeout:60000}).toBe(true);
-    await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
-    assert.ok(!(await outputText(page,'c-disassembly')).includes('deployment C comment'));
-    await expect.poll(async()=>{
-      const source=await outputText(page,'roku-disassembly');
-      return source.includes('function TowerRun(') && !source.includes('deployment C comment');
-    },{timeout:60000}).toBe(true);
-    await expect.poll(()=>outputText(page,'core-instructions')).not.toContain('deployment C comment');
+    await waitForDownload(cLink, previousC);
+    await waitForDownload(rokuLink, previousRoku);
+    const source = {cSelected, panes, cName:cArtifact.suggestedFilename(), rawC, rawPane, optimizedC,
+      optimizedPane, rokuSource, strippedC:await outputText(page,'c-disassembly'),
+      strippedRoku:await outputText(page,'roku-disassembly')};
+    // The Foundation pane is published by an independent backend.
+    await eventually('source', async () => ({...source, strippedFoundation:await outputText(page,'core-instructions')}));
     await page.locator('#preserve-comments').check();
     await page.locator('#target-c').uncheck();
     await page.locator('#target-roku').uncheck();
     await page.locator('#build-targets summary').click();
     await expect(page.locator('#execution-status')).toHaveText('Finished · backends match',{timeout:60000});
-    await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('label(');
     const bytecodeDownload = page.waitForEvent('download'); await page.locator('#fast-download').click();
     const bytecodeArtifact = await bytecodeDownload;
-    assert.match(bytecodeArtifact.suggestedFilename(), /\.towerbc$/);
-    const bytecodeBytes = await readFile(await bytecodeArtifact.path());
-    assert.equal(bytecodeBytes.subarray(0,7).toString(),'TOWERBC');
-    assert.equal(bytecodeBytes.readUInt32LE(8),bytecodeContainerVersion);
-    assert.equal(bytecodeBytes.readUInt32LE(12),bytecodeSemanticsVersion);
-    assert.equal(bytecodeBytes.readUInt32LE(16),bytecodeExecutionCacheVersion);
-    assert.equal(bytecodeBytes.readUInt32LE(24),1);
-    await expect.poll(()=>outputText(page,'llvm-before')).toContain('define');
-    await expect.poll(()=>outputText(page,'llvm-after')).toContain('define');
+    const bytes = await readFile(await bytecodeArtifact.path());
+    await eventually('bytecode', async () => ({filename:bytecodeArtifact.suggestedFilename(), bytes,
+      fast:await outputText(page,'fast-disassembly'), before:await outputText(page,'llvm-before'), after:await outputText(page,'llvm-after')}));
     await page.screenshot({path:new URL(name+'-execution.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await expect(page.locator('#example-kind')).toHaveCount(0);
     await expect(page.locator('#file-tree button[data-path=".tower/bedrock.tower"]')).toBeVisible();
@@ -140,23 +136,24 @@ try {
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button',{name:'Save',exact:true}).click();
     const saved = await downloadedProject(await downloadPromise);
-    assert.equal(saved.builtins.foundation, foundation);
-    assert.equal(await page.evaluate(()=>localStorage.getItem('tower-playground-foundation-v1')),legacy);
+    const storedLegacy = await page.evaluate(()=>localStorage.getItem('tower-playground-foundation-v1'));
     await page.screenshot({path:new URL(name+'-foundation.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'bedrock.tower');
     await expect(page.locator('#status')).toContainText('Complete');
     await expect(page.locator('#execution-panel')).toBeVisible();
     await expect.poll(()=>outputText(page,'core-instructions')).toBe('');
     await expect(page.locator('#tree')).toContainText('Whitespace');
-    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight),true);
+    const viewport = await page.evaluate(()=>({scrollWidth:document.documentElement.scrollWidth,
+      scrollHeight:document.documentElement.scrollHeight, innerWidth, innerHeight}));
     await page.locator('#editor').click({position:{x:80,y:20}});
     await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
     await page.keyboard.insertText(bedrock.replace('[A-Za-z_][A-Za-z0-9_]*', 'ffff[A-Za-z_][A-Za-z0-9_]*'));
     await revealDiagnostics(page);
     await expect(page.locator('#status')).toContainText('Stopped');
     await page.locator('#editor-error').click();
-    await expect(page.locator('.tw-inline-error-message')).toContainText('No token rule matches source');
-    await expect(page.locator('.has-bubble-outline')).toBeVisible();
+    const diagnostic = async phase => ({phase, message:await page.locator('.tw-inline-error-message').textContent({timeout:5000})});
+    await eventually('diagnostics', async () => ({...await diagnostic('bedrock'),
+      outline:await page.locator('.has-bubble-outline').isVisible()}));
     const badLine = bedrock.slice(0,bedrock.indexOf('token String')).split('\n').length;
     await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:${badLine}:2`);
     await page.screenshot({path:new URL(name+'-bedrock-identifier.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
@@ -166,7 +163,7 @@ try {
     await expect(page.locator('#filename')).toHaveText('bedrock.tower');
     await expect(page.locator('#status')).toContainText('Complete');
     await expect(page.locator('#execution-panel')).toBeVisible();
-    assert.equal((await savedProject(page)).builtins.foundation,foundation);
+    const reloadedFoundation = (await savedProject(page)).builtins.foundation;
     await selectDocument(page, 'foreach.tower');
     await expect(page.locator('#status')).toContainText('Complete',{timeout:60000});
     await expect(page.getByRole('button',{name:'Example',exact:true})).toHaveCount(0);
@@ -174,17 +171,16 @@ try {
     await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
     await page.keyboard.insertText("parse Statement = '';\n");
     await revealDiagnostics(page);
-    await expect(page.locator('.tw-inline-error-message')).toHaveText('Token literal is empty. Expected at least one character between the quotes.');
-    await expect(page.locator('.tw-error-range')).toHaveText("''");
+    const rangeDiagnostic = phase => eventually('diagnostics', async () => ({...await diagnostic(phase),
+      range:await page.locator('.tw-error-range').textContent({timeout:5000})}));
+    await rangeDiagnostic('empty');
     await page.screenshot({path:new URL(name+'-empty-literal.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await page.locator('#editor').click({position:{x:80,y:20}});
     await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
     await page.keyboard.insertText('import foundation;\nprint(42)\nvar answer: i32;');
     await revealDiagnostics(page);
-    await expect(page.locator('.tw-inline-error-message')).toContainText("Missing ';' before 'var'.");
-    await expect(page.locator('.tw-inline-error-message')).toContainText('foundation_syntax.tower:');
+    await eventually('diagnostics', async () => ({...await diagnostic('missing'), points:await page.locator('.tw-error-point').count()}));
     await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:10`);
-    await expect(page.locator('.tw-error-point')).toHaveCount(1);
     await page.screenshot({path:new URL(name+'-missing-semicolon.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await page.getByRole('button',{name:'Restore',exact:true}).click();
     await expect(page.locator('#status')).toContainText('Complete');
@@ -195,34 +191,20 @@ try {
     await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
     await page.keyboard.insertText('import foundation; var alias: i32*;;');
     await revealDiagnostics(page);
-    await expect(page.locator('.tw-inline-error-message')).toHaveText("Unexpected ';'. Expected a statement or grammar declaration.");
-    await expect(page.locator('.tw-error-range')).toHaveText(';');
+    await rangeDiagnostic('extra');
     await page.screenshot({path:new URL(name+'-extra-semicolon.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'increment.tower');
     await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
-    await expect(page.locator('#execution-output')).toHaveText('5\n6\n7\n7\n9\n');
-    await expect(page.locator('#llvm-output')).toHaveText('5\n6\n7\n7\n9\n');
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain(' = post_increment(&value);');
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain(' = pre_increment(&value);');
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain(' + 1;');
-    await expect.poll(()=>outputText(page,'llvm-after')).not.toContain('post_increment');
-    await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+    const increment = await eventually('execution', async () => ({...await example('increment'), optimized:await outputText(page,'llvm-after'),
+      errors:await page.locator('.tw-inline-error').count()}));
     await page.screenshot({path:new URL(name+'-increment.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'inference.tower');
     await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
-    await expect(page.locator('#execution-output')).toHaveText('42\ntrue\n43\n42\n');
-    await expect(page.locator('#llvm-output')).toHaveText('42\ntrue\n43\n42\n');
-    await expect.poll(()=>outputText(page,'core-instructions')).toMatch(/^var i32: type = integer_type\(32, 1\);$/m);
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain('var answer: i32 = ');
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain(' = add_one(41);');
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain('var pointer: i32* = ');
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain(' = &answer;');
+    await eventually('execution', () => example('inference'));
     await page.screenshot({path:new URL(name+'-inference.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'templates.tower');
-    await expect(page.locator('#execution-output')).toHaveText('20\n10\n',{timeout:60000});
-    await expect(page.locator('#llvm-output')).toHaveText('20\n10\n',{timeout:60000});
-    await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
-    await expect.poll(()=>outputText(page,'core-instructions')).toContain('struct `buffer(i32, 4)`');
+    await expect(page.locator('#execution-status')).toContainText('backends match',compilerResponseDeadline);
+    await eventually('execution', () => example('templates'), compilerResponseDeadline.timeout);
     await page.screenshot({path:new URL(name+'-templates.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await selectDocument(page, 'execution.tower');
     await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
@@ -252,17 +234,19 @@ try {
     await expect(page.locator('#execution-output')).toHaveText('42\n',{timeout:60000});
     await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
     await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
-    await expect(page.locator('#editor .tw-identifier').filter({hasText:/^foundation$/})).toHaveCount(1);
-    await expect(page.locator('#editor .tw-identifier').filter({hasText:/^lib$/})).toHaveCount(2);
-    await expect(page.locator('#editor .tw-keyword').filter({hasText:/^as$/})).toHaveCount(3);
-    await expect(page.locator('#editor .tw-keyword,#editor .tw-rule').filter({hasText:/^(foundation|lib|answer)$/})).toHaveCount(0);
+    await eventually('highlighting', async () => ({
+      identifiers:await page.locator('#editor .tw-identifier').allTextContents(),
+      keywords:await page.locator('#editor .tw-keyword').allTextContents(),
+      reserved:await page.locator('#editor .tw-keyword,#editor .tw-rule').allTextContents(),
+    }));
     await page.reload();
     await expect(page.locator('#project-kind option:checked')).toHaveText('Deployment project');
     await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
-    assert.deepEqual((await savedProject(page)).files, project.files);
+    const stored = (await savedProject(page)).files;
     const projectDownload = page.waitForEvent('download');
     await page.locator('#save').click();
-    assert.deepEqual((await downloadedProject(await projectDownload)).files, project.files);
+    checks.run('persistence', {foundation, legacy, savedFoundation:saved.builtins.foundation, storedLegacy,
+      reloadedFoundation, original:project.files, stored, downloaded:(await downloadedProject(await projectDownload)).files});
     await selectDocument(page,'memory.tower');
     await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:60000});
     await page.locator('#auto-execute').uncheck();
@@ -272,13 +256,12 @@ try {
     await page.locator('#build-targets summary').click();
     await page.locator('#auto-execute').check();
     await expect(page.locator('#mac-arm-downloads a')).toHaveCount(1,{timeout:120000});
-    await expect(page.locator('#wasm-column')).toBeHidden();
-    await expect(page.locator('#execution-output')).toHaveText('5\n84\n42\n');
+    const nativeTargets = Object.entries(targets).filter(([key]) => key !== 'wasm');
+    await eventually('native', async () => ({output:await guestOutput(), wasmVisible:await page.locator('#wasm-column').isVisible(),
+      panes:await Promise.all(nativeTargets.map(async ([key, target]) => ({label:target.label,
+        assembly:await outputText(page,key+'-disassembly'), heading:await page.locator('#'+key+'-column h2').textContent()})))}));
     const widths=await page.locator('.execution-column:visible').evaluateAll(items=>items.map(x=>x.getBoundingClientRect().width));
-    assert.ok(Math.max(...widths)-Math.min(...widths)<2);
-    for(const [key,target] of Object.entries(targets).filter(([key])=>key!=='wasm')){
-      await expect.poll(()=>outputText(page,key+'-disassembly')).toContain('ret');
-      await expect(page.locator('#'+key+'-column h2')).toHaveText(target.label+' disassembly');
+    for(const [key,target] of nativeTargets){
       await page.locator('#'+key+'-disassembly').scrollIntoViewIfNeeded();
       await expect(page.locator('#'+key+'-disassembly .tw-keyword').first()).toBeVisible();
       const download=page.waitForEvent('download');await page.locator('#'+key+'-downloads').getByRole('link',{name:target.label,exact:true}).click();
@@ -295,23 +278,22 @@ try {
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText('import tower; struct Point { x: i32; y: i32; } var point: Point; point.');
     await page.keyboard.press('Control+Space');
-    await expect(page.locator('.cm-tooltip-autocomplete [role=option]')).toHaveCount(2,compilerResponseDeadline);
+    const optionsList = page.locator('.cm-tooltip-autocomplete [role=option]');
+    const complete = (phase, locator = optionsList) => eventually('editor', async () =>
+      ({phase, options:await locator.allTextContents()}), compilerResponseDeadline.timeout);
+    await complete('fields');
     await page.screenshot({path:new URL(name+'-completion.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await page.keyboard.press('Escape');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText('import tower; var value: i32 = 1; print(va');
     await page.keyboard.press('Control+Space');
-    const contextualOptions = page.locator('.cm-tooltip-autocomplete [role=option]');
-    await expect(contextualOptions).toHaveCount(1,compilerResponseDeadline);
-    await expect(contextualOptions).toContainText('value');
-    await expect(contextualOptions).not.toContainText('active grammar');
+    await complete('contextual');
     await page.screenshot({path:new URL(name+'-context-completion.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     await page.keyboard.press('Escape');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.insertText('import tower; var value: i32 = 1; var valid: bool = true; fn check(flag: bool): void {} check(va');
     await page.keyboard.press('Control+Space');
-    await expect(contextualOptions).toHaveCount(1,compilerResponseDeadline);
-    await expect(contextualOptions).toContainText('valid');
+    await complete('typed');
     await page.keyboard.press('Escape');await page.keyboard.press('ControlOrMeta+a');
     // Selecting all reveals the preceding fixture's pending error. Start from
     // valid source to distinguish a new hidden error from that retained one.
@@ -329,14 +311,14 @@ try {
     await page.keyboard.insertText('import tower; struct Point { instant:i32; } var point:Point; point');
     await page.keyboard.press('Escape');await page.waitForTimeout(200);
     await page.keyboard.press('.');
-    await expect(page.locator('.cm-completionLabel')).toHaveText(['instant'],compilerResponseDeadline);
+    await complete('dot', page.locator('.cm-completionLabel'));
     await page.locator('#project-kind').selectOption('tower:compiler');
     await expect(page.locator('#compiler-controls')).toBeVisible();
     await expect(page.locator('#status')).toContainText('Complete',{timeout:65000});
     await expect(page.locator('#editor .cm-content')).toContainText('import tower resolves the project file tower.tower');
     await expect(page.locator('button[data-path="tower.tower"]')).toBeVisible();
     await expect(page.locator('button[data-path=".tower/tower.tower"]')).toHaveCount(0);
-    assert.ok(await page.locator('#file-tree').evaluate(el=>el.clientHeight > 40));
+    checks.run('geometry', {...viewport, widths, treeHeight:await page.locator('#file-tree').evaluate(el=>el.clientHeight)});
     await page.locator('#rebuild-compiler').click();
     await expect(page.locator('#cancel-compiler-build')).toBeEnabled();
     await page.locator('#cancel-compiler-build').click();
@@ -344,7 +326,7 @@ try {
     await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
     await page.screenshot({path:new URL(name+'-compiler-project.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     assert.deepEqual(errors, []);
-    report.browsers.push({name,output:'42\n',incrementOutput:'5\n6\n7\n7\n9\n',extraSemicolonDiagnostic:true,forwardModuleBindings:true,multiFileProject:true,projectArchive:true,migration:true,uniformExecutionUI:true,incrementalBedrock:true,emptyLiteralDiagnostic:true,restore:true,reload:true,nativeTargets:Object.entries(targets).filter(([key])=>key!=='wasm').map(([,target])=>target.label),equalColumns:true,errors});
+    report.browsers.push({name,output:startup.output,incrementOutput:increment.output,extraSemicolonDiagnostic:true,forwardModuleBindings:true,multiFileProject:true,projectArchive:true,migration:true,uniformExecutionUI:true,incrementalBedrock:true,emptyLiteralDiagnostic:true,restore:true,reload:true,nativeTargets:Object.entries(targets).filter(([key])=>key!=='wasm').map(([,target])=>target.label),equalColumns:true,errors});
     console.log(name + ': backends agree; forward module bindings, editable grammar, persistence, native builds/downloads and equal columns verified.');
     report.browsers.at(-1).completion = true;
     report.browsers.at(-1).contextualCompletion = true;
@@ -372,13 +354,11 @@ try {
     await expect(detectionPage.locator('#status')).toContainText('Complete',{timeout:60000});
     await detectionPage.locator('#build-targets summary').click();
     const detectedKey=name==='mobile'?'wasm':'windows';
-    await expect(detectionPage.locator('#target-options input:checked')).toHaveCount(detectedKey==='wasm'?3:4);
-    await expect(detectionPage.locator('#target-wasm')).toBeChecked();
-    await expect(detectionPage.locator('#wasm-column')).toBeVisible();
-    await expect(detectionPage.locator('#target-'+detectedKey)).toBeChecked();
-    await expect(detectionPage.locator('#target-default')).toHaveCount(0);
-    if(name==='mobile') await expect(detectionPage.locator('#target-options')).not.toContainText('(detected)');
-    else await expect(detectionPage.locator('#target-label-windows')).toContainText('Windows x64 (detected)');
+    await eventually('targets', async () => ({platform:name, checked:await checkedTargets(detectionPage),
+      wasmVisible:await detectionPage.locator('#wasm-column').isVisible(),
+      defaultCount:await detectionPage.locator('#target-default').count(),
+      options:await detectionPage.locator('#target-options').textContent(),
+      windowsLabel:name === 'desktop' ? await detectionPage.locator('#target-label-windows').textContent() : undefined}));
     await detectionPage.screenshot({path:new URL(name+'-target-default.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
     assert.deepEqual(errors,[]);
     report.browsers.at(-1).defaultTargets=[...new Set(['interpreter','fast','wasm',detectedKey])];
@@ -394,21 +374,22 @@ try {
       await page.goto(base.href);
       await expect(page.locator('#status')).toContainText('Complete',{timeout:60000});
       const key = process.arch === 'arm64' ? 'linux-arm' : 'linux';
-      await expect(page.locator('#target-options input:checked')).toHaveCount(4);
-      await expect(page.locator('#target-wasm')).toBeChecked();
-      await expect(page.locator('#target-'+key)).toBeChecked();
+      await eventually('targets', async () => ({platform:process.platform, architecture:process.arch,
+        checked:await checkedTargets(page)}));
       report.host = {platform:process.platform, architecture:process.arch, defaultTargets:['wasm',key]};
       console.log('Real Linux browser: Wasm and ' + targets[key].label + ' selected by default.');
     } finally { await context.close(); }
   }
 } catch (error) {
   const failures=[];
-  for (const context of browser.contexts()) for (const page of context.pages()) {
+  for (const context of browser?.contexts() ?? []) for (const page of context.pages()) {
     failures.push({url:page.url(),status:await page.locator('#execution-status').textContent().catch(()=>null),
       errors:await page.locator('.runner-error').allTextContents(),
       diagnostic:await page.locator('#error-message').textContent().catch(()=>null)});
   }
   await writeFile(new URL('failure.json',output),JSON.stringify(failures,null,2)+'\n');
   throw error;
-} finally { await browser.close(); }
+} finally {
+  try { await browser?.close(); } finally { checks.close(); }
+}
 await writeFile(new URL('report.json',output),JSON.stringify(report,null,2)+'\n');

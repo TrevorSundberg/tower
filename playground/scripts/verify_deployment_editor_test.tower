@@ -1,0 +1,26 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+test() {
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "fields") {
+        assert(observed_number("options.length") == 2, "Point field completions");
+        return;
+    }
+    assert(observed_number("options.length") == 1, phase);
+    var label = item_text("options", 0);
+    defer free(label);
+    if backend_equal(phase, "contextual") {
+        assert(backend_contains(label, "value"), label);
+        assert(!backend_contains(label, "active grammar"), label);
+        return;
+    }
+    if backend_equal(phase, "typed") {
+        assert(backend_contains(label, "valid"), label);
+        return;
+    }
+    assert(backend_equal(phase, "dot") && backend_equal(label, "instant"), label);
+}

@@ -123983,3 +123983,60 @@ line-by-line assertion map, exact commands, original failures, timings,
 environment and source bundle. The prebuilt browser and Wasm images ran
 without native sanitizer instrumentation. No compiler build or release was
 part of this host assignment.
+
+### Live deployment verifier verdicts in Tower, host 2
+
+Assignment `f92d4de4-1e85-4b85-a7d2-7fae6d1d517e` started at
+`b146e1c200cfc9db280ba6fdaae174666802cd10`. The original verifier blob
+was `80d1467445c2e85c612813496d20aab5341ed249`. The C emitter, target and
+ZIP unit fixtures have different entry points. The release verifier still
+visits the supplied URL, hashes each HTTP body, drives Chromium, reloads
+IndexedDB projects and reads the actual browser downloads.
+
+Eleven adjacent Tower companions now compare the asset rows, C/Roku and pane
+order, bytecode, project persistence, native panes, geometry, target defaults,
+example executions, highlighting, completions and inline diagnostics. They
+use the selected-test runner and the existing node_cases observation and
+text helpers. One local assertion reactor serves the entire verifier. The
+site runs its own compiler. New blob URLs identify newly published source
+panes. Where language services settle independently, Playwright retries a
+group with fresh observations. The host retains the cache timing threshold,
+page-error checks, status/visibility waits, position-bearing headings,
+restore/reload UI, print/Tab, deferred diagnostics and build cancellation.
+The packet maps original line ranges to companions and retained checks.
+
+The stock and final CLIs ran against `http://127.0.0.1:43823/` with retained
+local manifest SHA-256 `e488d80abac542de1dadc3027b59a60b47dab32d46b332e46d4e278c8bd6b62c`.
+The preinstalled assertion Wasm SHA-256 was
+`eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`.
+An initial selection failed to compile an indirectly imported text helper.
+Adding direct imports let the verifier finish. The expanded checker passed
+with the explicit installed reactor. The final ordinary invocation with the
+override unset used the byte-identical local packaged reactor. Both viewports
+and the real Linux selection passed. All 109 served responses, the complete
+JSON report including its URL and all sixteen delivered products matched stock.
+A separate receipt capture recorded forty successful selections, including
+the two 1,331-byte bytecode downloads. The existing formatting caller of the
+shared observation bridge passed five of five tests.
+
+| One sequential run per version | Wall seconds | User + system seconds | Maximum RSS KiB |
+| --- | ---: | ---: | ---: |
+| Original verifier | 54.93 | 16.09 + 7.36 | 320724 |
+| Final verifier, recording hook off | 59.78 | 22.27 + 7.24 | 365212 |
+
+These are fresh CLI processes with the warm installed browser, fixed release
+files, desktop and mobile run in sequence and the same host timing lock.
+Host 2 has a Ryzen 5 3600, 6 cores / 12 threads, affinity 0–11, CPU quota
+11.52, Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6. One sample
+includes browser timing variation, assertion VM startup, compilation of
+selected groups and observation copies. GNU time measures process max RSS.
+Guest allocation peaks, aggregate browser memory and scaling were not measured.
+
+On port 43824 the same server returned HTTP 200 with one appended ASCII X
+in its private copy of CNAME. Local and manifest hashes remained `98b2dc87`,
+and the served hash became `830d0487`. The CLI exited 1 before browser launch
+at the [served digest assertion](../playground/scripts/verify_deployment_assets_test.tower),
+line 22, byte 774, identifying CNAME and both full hashes. The packet includes
+commands, timings, observations, reports, artifact checks, failure log and
+source diff. This local verification used the prebuilt release and browser
+without sanitizer instrumentation. Publication is reserved for the manager.

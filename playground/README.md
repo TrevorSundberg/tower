@@ -1121,7 +1121,12 @@ The domain configuration is:
 5. Verify the exact hosted build with
    `node scripts/verify-deployment.mjs https://tower-lang.org/`, and verify that
    HTTP, `https://www.tower-lang.org/` and the old GitHub Pages URL redirect to
-   the HTTPS apex.
+   the HTTPS apex. The verifier checks network and Chromium observations with
+   adjacent Tower tests. To check an older site, point `TOWER_TEST_WASM` at an
+   installed assertion reactor compatible with the verifier checkout. The
+   default uses `build/browser-wasi/tower.wasm` if present, then the local
+   `playground/dist/tower.wasm`. The site's own compiler still runs its guest
+   programs. Use the matching local release files in `playground/dist/`.
 
 DNS can be managed through the signed-in Cloudflare dashboard or an API token
 scoped to `tower-lang.org` with **Zone:DNS:Edit** and **Zone:Zone:Read**. Keep

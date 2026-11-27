@@ -1,0 +1,36 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+test() {
+    assert(!observed_bool("cSelected"), "C should be optional");
+    var count = observed_number("panes.length");
+    var llvm = item_index("panes", count, "llvm-optimized-column");
+    assert(llvm >= 0, "Missing optimized LLVM pane");
+    assert(item_index("panes", count, "c-column") == llvm + 1, "C pane order");
+    assert(item_index("panes", count, "roku-column") == llvm + 2, "Roku pane order");
+    assert(item_index("panes", count, "fast-disassembly-column") == llvm + 3, "Fast pane order");
+    var filename = observed_text("cName");
+    defer free(filename);
+    assert(deployment_suffix(filename, ".c"), filename);
+    var comment = "deployment C comment";
+    expect_contains("rawPane", comment);
+    expect_contains("rawC", "int main(void)");
+    expect_contains("optimizedPane", "int main(void)");
+    expect_contains("optimizedPane", comment);
+    expect_equal_text("optimizedC", "optimizedPane");
+    var raw = observed_text("rawC");
+    defer free(raw);
+    var optimized = observed_text("optimizedC");
+    defer free(optimized);
+    assert(!backend_equal(raw, optimized), "Optimization left C unchanged");
+    expect_contains("rokuSource", "function TowerRun(");
+    expect_contains("rokuSource", comment);
+    expect_contains("rokuSource", "32-bit byte addresses");
+    expect_contains("strippedC", "int main(void)");
+    expect_absent("strippedC", comment);
+    expect_contains("strippedRoku", "function TowerRun(");
+    expect_absent("strippedRoku", comment);
+    expect_absent("strippedFoundation", comment);
+}

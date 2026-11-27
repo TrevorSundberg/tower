@@ -1,0 +1,27 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+
+fn check_files(group: u8*, count: i32): void {
+    assert(array_length(group) == count && field_count(group) == count, group);
+    for (var i: i32 = 0; i < count; ++i) {
+        select_row("original", i);
+        var path = observed_text("path");
+        defer free(path);
+        var source = observed_text("text");
+        defer free(source);
+        select_row(group, i);
+        assert(field_count("") == 2, path);
+        expect_text("path", path);
+        expect_text("text", source);
+    }
+}
+
+test() {
+    expect_equal_text("savedFoundation", "foundation");
+    expect_equal_text("storedLegacy", "legacy");
+    expect_equal_text("reloadedFoundation", "foundation");
+    var count = array_length("original");
+    check_files("stored", count);
+    check_files("downloaded", count);
+}

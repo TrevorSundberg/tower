@@ -1,0 +1,19 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+test() {
+    expect_text("output", "5\n84\n42\n");
+    assert(!observed_bool("wasmVisible"), "Unselected Wasm column");
+    var count = observed_number("panes.length");
+    for (var i: i32 = 0; i < count; ++i) {
+        select_row("panes", i);
+        var label = observed_text("label");
+        defer free(label);
+        var heading = observed_text("heading");
+        defer free(heading);
+        assert(backend_prefix(heading, label) && backend_equal(heading + backend_length(label), " disassembly"), label);
+        expect_contains("assembly", "ret");
+    }
+}

@@ -1,0 +1,25 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+fn tokens(group: u8*, count: i32, spelling: u8*): i32 {
+    var matches = 0;
+    for (var i = 0; i < count; ++i) {
+        var text = item_text(group, i);
+        defer free(text);
+        if backend_equal(text, spelling) { ++matches; }
+    }
+    return matches;
+}
+
+test() {
+    var identifiers = observed_number("identifiers.length");
+    assert(tokens("identifiers", identifiers, "foundation") == 1, "foundation identifier count");
+    assert(tokens("identifiers", identifiers, "lib") == 2, "lib identifier count");
+    assert(tokens("keywords", observed_number("keywords.length"), "as") == 3, "as keyword count");
+    var reserved = observed_number("reserved.length");
+    assert(item_index("reserved", reserved, "foundation") < 0, "foundation highlighted as keyword or rule");
+    assert(item_index("reserved", reserved, "lib") < 0, "lib highlighted as keyword or rule");
+    assert(item_index("reserved", reserved, "answer") < 0, "answer highlighted as keyword or rule");
+}

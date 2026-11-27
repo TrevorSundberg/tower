@@ -1,0 +1,25 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+test() {
+    var count = observed_number("assets.length");
+    for (var i: i32 = 0; i < count; ++i) {
+        select_row("assets", i);
+        var name = observed_text("name");
+        defer free(name);
+        assert(observed_number("status") == 200, name);
+        var local = observed_text("local");
+        defer free(local);
+        if !backend_equal(name, "deployment-manifest.json") {
+            var manifest = observed_text("manifest");
+            defer free(manifest);
+            assert(backend_equal(local, manifest), "Local SHA-256 differs from manifest");
+        }
+        var served = observed_text("served");
+        defer free(served);
+        assert(backend_equal(served, local), "Served SHA-256 differs from tested local bytes");
+        if deployment_suffix(name, ".wasm") { expect_contains("mime", "application/wasm"); }
+    }
+}

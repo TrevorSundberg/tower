@@ -1,0 +1,28 @@
+import verify_deployment;
+import library.testing;
+import .tests.node_cases.observations;
+import backend.text;
+
+test() {
+    var count = observed_number("checked.length");
+    assert(item_index("checked", count, "target-wasm") >= 0, "Wasm checkbox");
+    var platform = observed_text("platform");
+    defer free(platform);
+    var mobile = backend_equal(platform, "mobile");
+    assert(count == (mobile ? 3 : 4), "Default checked target count");
+    if backend_equal(platform, "linux") {
+        var arch = observed_text("architecture");
+        defer free(arch);
+        var target = backend_equal(arch, "arm64") ? "target-linux-arm" : "target-linux";
+        assert(item_index("checked", count, target) >= 0, target);
+        return;
+    }
+    assert(observed_bool("wasmVisible"), "Visible Wasm pane");
+    assert(observed_number("defaultCount") == 0, "Obsolete default selector");
+    if mobile {
+        expect_absent("options", "(detected)");
+    } else {
+        assert(item_index("checked", count, "target-windows") >= 0, "Windows checkbox");
+        expect_contains("windowsLabel", "Windows x64 (detected)");
+    }
+}
