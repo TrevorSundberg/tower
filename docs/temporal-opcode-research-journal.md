@@ -124813,3 +124813,66 @@ single-handle signed-result signature, reset and begin flags, error order,
 C diagnostic behavior and ownership confirmed by Draw at `30b66f59`.
 The comparison can reuse the frozen run if its source, C entry and inputs
 match. Worker acknowledgment and the tested candidate revision are pending.
+
+### Windows graphics DLL and Draw combined end/submit progress
+
+Rendering accepted slot 11 receipt `b0757601-2785-4a65-bae3-d37a7a6aeb8e`
+at `1db528e8505d4cd416f1c5f8aa6edf798b944e07`, based on `edb8c333`.
+The source bundle SHA-256 was
+`de4c0a034f207a2d4a88f29eeb0f5c91273fd2f83e14c4e0f8201dfe0cf579ee`;
+all 408 manifest entries verified in the archive
+`fd05ae1eb1d6e0da9a4b222e7cb329fdbba0bc887cc5b367def4e77ff96f8204`.
+The submit source and header matched their published blobs at `525c4d25`.
+The shader implementation matched `edb8c333`. The new build command, with
+the scoped SDK settings from the linked guide, is:
+
+```sh
+scaffolding/library/graphics/vulkan/build_graphics_dll.sh "$PWD/out" --with-consumer
+```
+
+The manager parsed the actual AMD64 PE import and export directories. The
+DLL exports `tower_vk_try_create_shader_module` and
+`tower_vk_queue_submit_one_v1`, importing just `vkCreateShaderModule` and
+`vkQueueSubmit` from `vulkan-1.dll`. Both the checked-in C example and
+the counted executable imported both public names from the Tower DLL.
+The clean replay reproduced the 2,560-byte DLL SHA-256
+`d29a2d9345e7dae3c8894f5c6db4058f68d4c59fb26357c57b1470f7e96359e4`,
+import library `b26ac6c4963afc421b1b33cb071ff8f6b5caae16a365937b98d399ec75221fbd`
+and C example `68454db46a63f2996fc2fae9d2241075a095b183c7bb7099e10735b48279b539`.
+
+On Wine 8, the Quadro RTX 6000, driver 615.71.10, device API 1.4.351,
+ran the counted core-1.3 fixture. Rendering verified the trace of three
+creates, three destructions on the creating device and one queue submission.
+The direct and DLL raw files matched the independently reconstructed
+112-byte oracle `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+Gated submissions returned with their fence pending; the subject and binary
+consumer fences and GPU event completed after release. The checked C example
+also observed its submitted GPU event after fence retirement. Host validation
+was inserted and the counted and gated callbacks reported zero warnings/errors.
+The extra wait after injected −4 exited 9. Linux ASan/LSan and PE C trapping
+UBSan passed. Linux TSan exited 139 at startup. Native Windows and Draw WSI
+remain open. The registered reader fetched main at `a580e70a`, the fresh-ref
+checks returned 2 before and after dry-run, and dry-run, push and readback of
+`refs/heads/rendering/vulkan-windows-graphics-dll-1db528e8` each returned 0.
+[Build and link guide](https://github.com/TrevorSundberg/tower/blob/1db528e8505d4cd416f1c5f8aa6edf798b944e07/scaffolding/library/graphics/vulkan/graphics_dll_windows.md)
+
+Draw separately reported slot 10 Vulkan 1.4 hardware progress from
+`b1d09e31` on Draw `070268feb3db189045313bae71753d8fa2703439` and Tower
+`2477ba669536173b407fdee6c4a8324c2d058f37`. The 1,240-byte provider
+`e6cb394b` was linked once in optimized ELF
+`e620b4af6193ece89ff3dc7ebda7d64b9a4ebabab69d5a840fd78491be50eabe`.
+Both asynchronous production callers used the exports. On the RTX 5060 Ti
+with NVIDIA 570.169, the worker observed three submissions with pending
+fences, later completion, and the expected bytes and guards. It reported
+47 passes in each ABI suite, protected output intact for signed −4, −1 and
++1, and four frame-failure controls exiting 1 before history commit. One
+separate run diagnosed an injected pre-driver −4 in guarded clear and
+exited 139 during teardown. Draw verified 1,821 entries of an earlier
+archive. These later results remain attributed to the worker, pending
+Draw's review of the matching supplement from job `43424190`.
+
+Rendering acknowledged the coverage to Draw and assigned slot 11
+`a2c7f8e1-5cec-4270-b126-2397c05902bf` to expose the existing
+indexed-indirect counted record helper through a native C boundary, using
+Draw's actual buffer offsets, stride and count cap. Slot 12 retains reset
+and begin. Neither assignment changes fleet capacity.
