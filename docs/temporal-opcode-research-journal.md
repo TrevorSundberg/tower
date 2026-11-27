@@ -124059,3 +124059,74 @@ The migrated source imports the companion and test grammar; the native
 and Wasm products remained byte-identical. The grouped native selection
 took 4.09 s wall, 4.10 s CPU and 299,124 KiB RSS. These are single samples.
 Allocator totals and scaling were unmeasured. All assigned cases completed.
+
+## On-disk DEFLATE, gzip and SHA-256 suites on host 4
+
+Assignment `634600e9-af19-42bc-9aca-fab1486debfd` used local main
+`9b782a063953a6c86ee5918ddef3180207df1fdc`. The original DEFLATE, gzip
+and SHA-256 CLI blobs matched `0ab873249bacfd17d1472f2b077f518d0308e019`,
+`9eab76c7dc504e3ec2786348da8578142c885513` and
+`5ce5f4f1e9888550e2f0a153c5cea9f7fd0ce367`. The existing three portable
+gzip declarations share the six fixed inputs, 32 seeded inputs and three
+publication predicates with the on-disk suite. The seven portable SHA tests
+already check the four published vectors at every split, the 260-prefix
+aggregate, bit-length refusal and the million-byte stream. The CLI now calls
+the same vector and rejection checks, including overflow on the populated
+million-byte state. The disk writer retains its original per-prefix replay
+and intermediate finishes. The CLI entries retain their arguments and output.
+
+The [disk group](../scaffolding/tests/README.md#select-the-on-disk-deflate-gzip-and-sha-256-suites-on-linux-x64)
+selects two DEFLATE, three gzip and one SHA declaration. A first inventory
+with imported test files alone found zero disk companions. Grouping the CLI
+owners found the files but compilation rejected their duplicate exported
+`main`. The final group imports the three library owners and selects their
+adjacent disk companions with an explicit suffix. An initial syntax check
+rejected an unbraced `else if` while simplifying the DEFLATE generator.
+The four patterns and all 14 sizes reproduce the original ZIP bytes.
+
+Reused the native tool scratch area, the installed x64 kit from the
+preceding tool assignment (compiler SHA-256
+`a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`),
+its native runtime objects, and its 424,158-byte support archive.
+The host lacked unzip. Its Debian package 6.0-28+deb12u1 matched the
+local APT index SHA-256 before extraction in scratch. Three original and
+three migrated library objects were compiled with explicit checkout
+Foundation and one job, linked with Clang 19 and guest-host-library.o,
+and executed with the same absolute paths and input bytes. The grouped
+guest used guest-native-test-libc.o. The disk group passed 6 declarations
+and the default group passed 12 (2 byte-buffer, 3 gzip, 7 SHA). In a copy
+of the installed kit with the edited SHA companion, all four existing
+gzip and SHA CTests passed at jobs 1 and 4 with their original counts.
+
+| Independent check on each original CLI, migrated CLI and disk-selection output tree | Result per route |
+| --- | --- |
+| Info-ZIP test and extraction, recursive byte comparison | 161 OK, comprising 56 pattern/size fixtures, 49 length edges and 56 distance edges. Directory diff exited 0. ZIP SHA-256 `e69c5e83922aacdf254b29da9980597a96938625cb9787203e452c9f37c0577d`. |
+| GNU gzip | All 39 paired members decoded and matched, plus the recovered nine-byte digit string. Total decoded bytes 723,770. The suite also observed 29 unexpected-EOF refusals, one reserved-block refusal and one checksum refusal before recovery. |
+| GNU sha256sum --strict -c | 260 OK, prefixes of lengths 0 through 259 inclusive. Manifest and every input byte agreed with the baseline. |
+
+All 502 generated files matched by pathname and SHA-256 across the three
+routes. The normal CLI streams and statuses matched, as did all three
+usage errors (status 2). Without a payload, both gzip CLIs and the three
+direct gzip disk declarations produced the same 38 pairs and repaired
+member. In a private source copy, changing one hex digit of the checksum
+for length 3 left the 260 files intact. GNU sha256sum reported 259 OK
+and one FAILED. The selected guest reported the failing prefix and the
+manifest assertion, and the driver returned 1. An earlier version of the
+new oracle used utility_check and produced a generic aborted-guest report.
+The final external ZIP and SHA assertions carry their test source locations.
+
+Single warm-filesystem samples on the Ryzen 7 5800H (8 cores, 16 threads,
+affinity 0–15, quota 15.36 CPUs), serialized under the host timing lock.
+The three CLI object compiles totaled 1.67 s wall / 1.66 s CPU before
+and 2.00 / 1.99 s after, with maximum RSS of 117,196 and 122,664 KiB.
+The migrated entries import test companions and their test support. Prebuilt
+executions totaled 0.35 s wall / 0.33 s CPU in both cases, with maximum
+RSS of 5,468 and 5,444 KiB. The linked disk selection including compilation
+and external comparisons took 1.54 s wall / 1.53 s CPU and 139,216 KiB
+peak RSS. These serial fixtures have no worker scaling or guest allocation
+measurements. AddressSanitizer with leak detection passed the three migrated
+CLIs and their complete output tree matched the original. The objects and
+their shared runtime were instrumented. The compiler and external tools
+ran uninstrumented. The Tower instrumenter lacks a UBSan mode and these
+suites introduce no threaded worker path. Compiler build and publication
+remain outside this local handoff.

@@ -1,0 +1,60 @@
+import library.testing;
+import .tests.native_tool_fixture;
+import test_data;
+import .tools.tool_process_linux;
+import .tests.utility_checks;
+import sha256;
+import bytes;
+import bytes_types;
+import .compiler.host_text;
+import .host.driver_files;
+import .tools.tool_files_posix;
+
+extern fn strlen(text: u8*): usize;
+
+fn sha256_write_prefixes(directory: u8*): void {
+    var source: ByteBuffer = default;
+    var sums: ByteBuffer = default;
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    defer bytes_dispose(&sums);
+    defer bytes_dispose(&path);
+    var cases: usize = 260;
+    var random: u32 = 1789;
+    for (var length: usize = 0; length < cases; length++) {
+        var state: Sha256;
+        sha256_init(&state);
+        utility_check(sha256_update(&state, source.data, source.length), "boundary whole update");
+        var digest = sha256_finish(&state);
+        var hex: u8[65];
+        sha256_hex(&digest, &hex[0]);
+        var incremental: Sha256 = default;
+        sha256_init(&incremental);
+        for (var at: usize = 0; at < source.length; at++) {
+            utility_check(sha256_update(&incremental, source.data + at, 1), "single-byte update");
+            // The next update must still extend the same stream after finish.
+            sha256_finish(&incremental);
+        }
+        var streaming = sha256_finish(&incremental);
+        utility_check(test_bytes_equal(&digest.bytes[0], &streaming.bytes[0], Sha256DigestBytes), "finish is non-consuming");
+        utility_check(tool_join(&path, directory, "case_")
+            && host_json_unsigned(&path, convert(u64, length)) && bytes_append(&path, ".bin", strlen(".bin"))
+            && host_text_terminate(&path) && tool_output_parents(path.data)
+            && driver_write_file(path.data, source.data, source.length), "write independent hash fixture");
+        utility_check(bytes_append(&sums, &hex[0], sizeof(decltype(hex)) - 1) && bytes_append(&sums, "  ", 2)
+            && bytes_append(&sums, path.data, path.length) && bytes_push(&sums, 10), "append checksum line");
+        utility_check(bytes_push(&source, convert(u8, test_xorshift32(&random) & convert(u32, ~convert(u8, 0)))), "grow binary fixture");
+    }
+    utility_check(tool_join(&path, directory, "checksums.txt")
+        && driver_write_file(path.data, sums.data, sums.length), "write sha256sum manifest");
+}
+
+test() {
+    var directory = native_tool_path("sha256");
+    var manifest = native_tool_path("sha256/checksums.txt");
+    defer bytes_dispose(&directory);
+    defer bytes_dispose(&manifest);
+    sha256_write_prefixes(directory.data);
+    var args: u8*[6] = {"/usr/bin/sha256sum", "--quiet", "--strict", "-c", manifest.data, null};
+    assert(tool_process_status(tool_process(args[0], &args[0])) == 0, "sha256sum verifies all binary prefixes");
+}
