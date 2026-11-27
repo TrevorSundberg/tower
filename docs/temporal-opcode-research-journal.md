@@ -124130,3 +124130,50 @@ their shared runtime were instrumented. The compiler and external tools
 ran uninstrumented. The Tower instrumenter lacks a UBSan mode and these
 suites introduce no threaded worker path. Compiler build and publication
 remain outside this local handoff.
+
+### Shared browser worker lifecycle assertions on host 4
+
+Assignment `a17ecd7f-12b3-479c-a49a-f14414d71d81` started on local main
+`86af8d73`. The automatic fixture and checker provider matched the Git blobs
+at `e5b61136`. Four spec files use the fixture, covering seven authored cases.
+One new `worker_lifecycle_test.tower` selection checks the initial CDP worker
+count before the case, the number of observed IDs still live when the wait
+ends, and the count from a fresh target query after teardown. The case and
+fixture share the test's existing one-lane reactor. Each selection keeps its
+own interpreter handle, pending phase and observations. The fixture compiles
+its companion once per registration and sends no polling samples to Tower.
+
+CDP destruction events wake the wait when the last ID retires. At 30 seconds
+the waiter takes a snapshot of the outstanding IDs. Teardown queries targets
+and attaches the timeline even if a Tower assertion fails. The fixture has a
+45-second timeout so expiry of the 30-second retirement wait leaves time to
+write evidence and detach. An initial implementation checked both final counts
+after the fresh query. The final sequence checks retirement first, so a query
+error cannot hide a missed deadline. The independent target query still runs
+on that failure path.
+
+The comparison used the previous batch's 101 verified Pages files from
+`8417c9ae`, the same headless Chromium 159.0.8154.6, Node 24.22.3 and
+Playwright 1.65.1. The portable checker SHA-256 starts with `eb6c4878`.
+On the Ryzen 7 5800H (8 cores, 16 threads, CPU quota 15.36), GNU time measured
+one sequential sample per version with the host timing lock, warm local
+assets, fresh browser processes, one desktop worker and zero retries. From
+playground the selection was `node node_modules/playwright/cli.js test
+module-input-errors.spec.mjs --project=desktop --grep 'tower\.wasm'
+--workers=1 --retries=0`. Both runs passed 1/1 with one creation, one
+destruction and zero final targets. Wall time, user plus system CPU and
+maximum RSS were 2.65 s, 3.17 s and 257776 KiB before, then 2.58 s, 2.97 s
+and 264728 KiB after. These single samples cover the browser harness.
+Guest allocator counts and native sanitizer instrumentation are unavailable
+on the reused site.
+
+A separate Playwright control kept one real Blob worker alive on a page
+owned by a beforeAll context until after fixture teardown. Its initial
+query was empty. The run failed 1/1 with exit 1 at byte 156 of the new
+companion, “Every observed worker target must retire”. The attached timeline
+covered 30029.993 ms and recorded one created target and zero destructions.
+The unretired set and fresh target query recorded the same ID. The packet
+includes the control source, both passing runs, the failure report, CDP
+attachments, trace, site hashes and timing logs. The scope was one existing
+registration and one leak control. The broader suite and manager publication
+remain outside this qualification.

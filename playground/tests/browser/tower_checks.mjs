@@ -67,25 +67,28 @@ export const test = base.extend({
     });
   },
   checks: async ({request}, use, testInfo) => {
-    let pending, values, steps, matched, agrees;
+    // Only the synchronously executing guest owns the host imports. A fixture
+    // may be suspended at a phase while the case runs on the same reactor.
+    let active;
+    const selections = new Set();
     const get = (ctx, key) => {
       const name = guestString(ctx, key);
-      if (!Object.hasOwn(values, name)) throw new Error('Missing browser observation ' + name);
-      return values[name];
+      if (!Object.hasOwn(active.values, name)) throw new Error('Missing browser observation ' + name);
+      return active.values[name];
     };
     const bytes = process.env.TOWER_TEST_WASM ? await readFile(process.env.TOWER_TEST_WASM) :
       await (await request.get('/tower.wasm', {failOnStatusCode:true})).body();
     const host = await loadTowerBytes(bytes, undefined, builtins.foundation, undefined, undefined, {
       threads:{capacity:1}, imports:{
-        ui_phase(ctx, name) { pending = {phase:guestString(ctx, name)}; },
-        ui_peek(ctx, name) { pending = {peek:guestString(ctx, name)}; },
-        ui_agrees: () => agrees,
+        ui_phase(ctx, name) { active.pending = {phase:guestString(ctx, name)}; },
+        ui_peek(ctx, name) { active.pending = {peek:guestString(ctx, name)}; },
+        ui_agrees: () => active.agrees,
         ui_expect(ctx, method, format, argument, property) {
-          pending = {method:guestString(ctx, method), format:guestString(ctx, format),
+          active.pending = {method:guestString(ctx, method), format:guestString(ctx, format),
             argument:guestString(ctx, argument), property:guestString(ctx, property)};
         },
         ui_expect_number(ctx, method, argument) {
-          pending = {method:guestString(ctx, method), format:'number', argument};
+          active.pending = {method:guestString(ctx, method), format:'number', argument};
         },
         ui_boolean(ctx, key) {
           const value = get(ctx, key);
@@ -93,10 +96,10 @@ export const test = base.extend({
           return value;
         },
         ui_match(ctx, key, kind, value) {
-          pending = {locator:get(ctx, key), operation:guestString(ctx, kind), value:guestString(ctx, value)};
+          active.pending = {locator:get(ctx, key), operation:guestString(ctx, kind), value:guestString(ctx, value)};
         },
-        ui_ready: () => !pending,
-        ui_matched: () => matched,
+        ui_ready: () => !active.pending,
+        ui_matched: () => active.matched,
         ui_number: (ctx, key) => get(ctx, key),
         ui_coordinate(ctx, key) {
           const value = get(ctx, key);
@@ -107,55 +110,60 @@ export const test = base.extend({
         ui_string_bytes: (ctx, key) => Buffer.byteLength(get(ctx, key)),
       },
     });
-    const advance = () => {
-      while (!steps.next().done) {
-        if (pending) return;
+    const advance = selection => {
+      active = selection;
+      while (!selection.steps.next().done) {
+        if (selection.pending) return;
       }
-      steps = undefined;
+      selections.delete(selection);
     };
-    const supplyPhase = name => {
-      while (pending?.peek !== undefined) {
-        agrees = pending.peek === name;
-        pending = undefined;
-        advance();
+    const supplyPhase = (selection, name) => {
+      while (selection.pending?.peek !== undefined) {
+        selection.agrees = selection.pending.peek === name;
+        selection.pending = undefined;
+        advance(selection);
       }
     };
     try {
       await use(entry => {
-        if (steps) throw new Error('Unfinished Tower selection');
-        steps = selectedTestSteps(host, '.tower/tests/editor_browser/' + entry + '_test.tower',
+        const selection = {};
+        selection.steps = selectedTestSteps(host, '.tower/tests/editor_browser/' + entry + '_test.tower',
           100000, {suffix:'_browser_test.tower'}, 256);
-        advance();
+        selections.add(selection);
+        advance(selection);
         return async (phase, observations) => {
-          supplyPhase(phase);
-          expect(pending?.phase, entry).toBe(phase);
-          values = observations;
-          pending = undefined;
-          advance();
-          while (pending && !pending.phase && pending.peek === undefined) {
+          supplyPhase(selection, phase);
+          expect(selection.pending?.phase, entry).toBe(phase);
+          selection.values = observations;
+          selection.pending = undefined;
+          advance(selection);
+          while (selection.pending && !selection.pending.phase && selection.pending.peek === undefined) {
+            const pending = selection.pending;
             let failure;
             try {
-              if (pending.method) await compare(values, pending);
+              if (pending.method) await compare(observations, pending);
               else await match(pending.locator, pending.operation, pending.value);
-              matched = true;
+              selection.matched = true;
             }
-            catch (error) { failure = error; matched = false; }
-            pending = undefined;
-            try { advance(); }
+            catch (error) { failure = error; selection.matched = false; }
+            selection.pending = undefined;
+            try { advance(selection); }
             catch (error) {
               if (failure) throw new AggregateError([error, failure], error.message + '\n' + failure.message);
               throw error;
             }
           }
-          values = undefined;
+          selection.values = undefined;
         };
       });
       if (testInfo.status === 'passed') {
-        supplyPhase(undefined);
-        if (steps) throw new Error('Missing browser phase ' + pending?.phase);
+        for (const selection of selections) {
+          supplyPhase(selection, undefined);
+          if (selections.has(selection)) throw new Error('Missing browser phase ' + selection.pending?.phase);
+        }
       }
     } finally {
-      steps?.return();
+      for (const selection of selections) selection.steps.return();
       host.close();
     }
   },
