@@ -833,6 +833,35 @@ argument decoding and captured Clang diagnostics; optional build-directory and
 binary arguments inspect a real final Ninja recipe. These checks link the same
 guest host object as the other tooling fixtures.
 
+
+#### Select the on-disk DEFLATE, gzip and SHA-256 suites on Linux x64
+
+From the repository root, set `TC` to the installed compiler and `B` to the
+directory containing the prepared native guest objects. The three original
+CLI entries still take an output directory. The gzip CLI accepts a second
+argument for a real payload. The selected tests use the same corpus writers.
+
+```sh
+export TOWER_TOOL_FIXTURE_ROOT="$(mktemp -d)"
+S="$PWD/scaffolding"
+"$TC" --test "$S/tests/codec_disk_suite.tower" --test-suffix _disk_test.tower \
+  --jobs 1 --test-details --foundation "$S/foundation.tower" \
+  --test-native-runtime "$B/guest-native-test-libc.o"
+```
+
+The six declarations check the lazy match and all 161 extracted ZIP members,
+decode six fixed and 32 seeded gzip members, reject every truncation and both
+corruptions, verify recovery, and replay all 260 SHA prefixes before checking
+their manifest with GNU sha256sum. The output directories are `deflate`,
+`gzip` and `sha256` under the fresh fixture root. Set `TOWER_GZIP_PAYLOAD` to
+include the optional support member. The ZIP test uses `/usr/bin/unzip` by
+default and accepts an absolute executable path in `TOWER_UNZIP`.
+
+Running the same group with the default suffix selects the two byte-buffer,
+three gzip and seven SHA-256 portable declarations. Passing one
+`library/*_disk_test.tower` entry with the disk suffix selects just that
+file's declarations.
+
 #### Select the six native tooling suites on Linux x64
 
 The six CLI entries in the table share their checks with the adjacent

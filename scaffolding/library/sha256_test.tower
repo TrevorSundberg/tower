@@ -32,26 +32,34 @@ fn sha256_test_vector(message: u8*, wanted: u8*): void {
 }
 
 // Empty message, including two empty updates.
-test() {
+fn sha256_empty_vector(): void {
     sha256_test_vector("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
 
+test() { sha256_empty_vector(); }
+
 // Three-byte message, split before and after each byte.
-test() {
+fn sha256_abc_vector(): void {
     sha256_test_vector("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
+test() { sha256_abc_vector(); }
+
 // The 56-byte vector needs a second padding block.
-test() {
+fn sha256_two_padding_blocks(): void {
     sha256_test_vector("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
         "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
 }
 
+test() { sha256_two_padding_blocks(); }
+
 // The 112-byte vector spans two message blocks.
-test() {
+fn sha256_two_message_blocks(): void {
     sha256_test_vector("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
         "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1");
 }
+
+test() { sha256_two_message_blocks(); }
 
 // Compare every binary prefix with its live stream and the independent file oracle.
 test() {
@@ -77,15 +85,19 @@ test() {
 }
 
 // One more byte at the maximum encodable bit length must be rejected.
+fn sha256_check_bit_length_limit(state: Sha256*): void {
+    state.bytes = (~convert(u64, 0)) / convert(u64, Sha256ByteBits);
+    assert(!sha256_update(state, "a", 1));
+}
+
 test() {
     var state: Sha256;
     sha256_init(&state);
-    state.bytes = (~convert(u64, 0)) / convert(u64, Sha256ByteBits);
-    assert(!sha256_update(&state, "a", 1));
+    sha256_check_bit_length_limit(&state);
 }
 
 // One million 'a' bytes, followed by a rejected update on the same state.
-test() {
+fn sha256_million_a(): void {
     var chunk: u8[1000];
     var size = sizeof(decltype(chunk));
     var chunks: usize = 1000;
@@ -100,4 +112,7 @@ test() {
     assert(!sha256_update(&state, null, 1));
     var after = sha256_finish(&state);
     assert(test_bytes_equal(&before.bytes[0], &after.bytes[0], Sha256DigestBytes));
+    sha256_check_bit_length_limit(&state);
 }
+
+test() { sha256_million_a(); }
