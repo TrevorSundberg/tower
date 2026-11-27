@@ -1,27 +1,42 @@
 import browser;
+import ui;
+import scenario_helpers;
 
 test() {
+    interact("set fixture", "inputs/execution/extra_semicolon.tower");
     text_is(".tw-inline-error-message", "Unexpected ';'. Expected a statement or grammar declaration.");
-    matches_reference(".tw-inline-error-heading", "toHaveText");
+    diagnostic_heading(":2:17");
     text_is(".tw-error-range", ";");
-    boolean_is("el.scrollWidth", true);
+    ui_phase_options(".tw-inline-error-card", 0);
+    boolean_is("fits width", true);
+    interact("editor screenshot", "extra-semicolon");
+    interact("set fixture", "inputs/execution/missing_semicolon.tower");
     contains_text(".tw-inline-error-message", "Possible missing ';' before 'print'.");
     element_count(".tw-error-point", 1);
+    interact("select document", "increment.tower");
     text_is("#filename", "increment.tower");
+    within(30000);
     text_is("#execution-status", "Finished · backends match");
     text_is("#execution-output", "5\n6\n7\n7\n9\n");
     text_is("#llvm-output", "5\n6\n7\n7\n9\n");
     element_count(".tw-inline-error", 0);
-    poll_contains("core-instructions", " + 1;");
-    poll_excludes("llvm-after", "post_increment");
+    pane_contains("core-instructions", " + 1;");
+    ui_phase_options("llvm-after", 0);
+    poll_excludes("poll output", "post_increment");
     contains_text("#tree", "post_increment");
+    interact("screenshot", "increment");
+    phase("remember source");
     contains_value("source", "var after: i32 = ++value;");
     contains_value("source", "var before: i32 = value++;");
     compare("source", "not.toMatch", "regex:", "\\+\\+ value|value \\+\\+", "");
+    interact("append fixture to remembered source", "inputs/execution/increment_edit.tower");
     text_is("#execution-output", "5\n6\n7\n7\n9\n11\n");
     text_is("#execution-status", "Finished · backends match");
-    poll_contains("core-instructions", "print(forever());");
+    interact("set fixture", "inputs/execution/infinite_function.tower");
+    pane_contains("core-instructions", "print(forever());");
     contains_text("#execution-status", "Updating");
+    interact("click", "#cancel-execution");
     text_is("#execution-status", "Cancelled");
+    interact("set fixture", "../module_resolution_cases/inputs/print_answer.tower");
     text_is("#execution-status", "Finished · backends match");
 }

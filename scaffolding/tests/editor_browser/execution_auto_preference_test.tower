@@ -1,14 +1,22 @@
 import browser;
+import ui;
 
 test() {
+    interact("uncheck", "#auto-execute");
+    interact("set fixture", "inputs/execution/print_12.tower");
     contains_text("#status", "Complete");
     text_is("#execution-output", "");
+    interact("click", "#execute");
     text_is("#execution-output", "12\n");
+    phase("reload");
     unchecked("#auto-execute");
     contains_text("#status", "Complete");
     text_is("#execution-output", "");
+    interact("check", "#auto-execute");
     text_is("#execution-output", "12\n");
+    interact("set fixture", "../execution_cases/inputs/division_zero.tower");
     contains_text(".tw-inline-error-message", "Division by zero");
+    interact("set fixture", "inputs/execution/print_13.tower");
     text_is("#execution-output", "13\n");
     element_count(".tw-inline-error", 0);
 }

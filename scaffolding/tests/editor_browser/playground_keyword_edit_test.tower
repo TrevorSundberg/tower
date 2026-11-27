@@ -1,14 +1,32 @@
 import browser;
+import playground_checks;
 
 test() {
+    lesson_fixture("inputs/playground/redefine_keyword.tower");
     contains_text("#status", "Complete");
-    element_count(".cm-content .tw-keyword", 1);
-    element_count(".cm-content .tw-keyword", 1);
-    element_count(".cm-content .tw-identifier", 2);
-    element_count(".cm-content .tw-identifier", 1);
-    element_count("#keywords code", 1);
-    element_count("#keywords code", 0);
+    interact("filter selector", ".cm-content .tw-keyword");
+    ui_phase_options("^walk$", 0);
+    element_count("filtered elements", 1);
+    interact("filter selector", ".cm-content .tw-keyword");
+    ui_phase_options("^for$", 0);
+    element_count("filtered elements", 1);
+    interact("filter selector", ".cm-content .tw-identifier");
+    ui_phase_options("^for$", 0);
+    element_count("filtered elements", 2);
+    interact("filter selector", ".cm-content .tw-identifier");
+    ui_phase_options("^forest$", 0);
+    element_count("filtered elements", 1);
+    interact("open tab", "Active grammar");
+    interact("filter selector", "#keywords code");
+    ui_phase_options("^walk$", 0);
+    element_count("filtered elements", 1);
+    interact("filter selector", "#keywords code");
+    ui_phase_options("^for$", 0);
+    element_count("filtered elements", 0);
+    lesson_fixture("inputs/playground/unicode_string.tower");
     contains_text("#status", "Complete");
     text_is(".tw-comment", "// 🚀 café");
-    text_is(".tw-string", "\"雪🚀 ; // }\"");
+    interact("filter selector", ".tw-string");
+    ui_phase_options("雪", 0);
+    text_is("filtered elements", "\"雪🚀 ; // }\"");
 }

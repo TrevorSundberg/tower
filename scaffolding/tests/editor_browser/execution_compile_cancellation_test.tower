@@ -1,8 +1,16 @@
 import browser;
+import ui;
 
 test() {
+    interact("uncheck", "#auto-execute");
+    phase("hold backend requests");
+    interact("click", "#execute");
     text_is("#execution-status", "Updating…");
+    interact("click", "#cancel-execution");
     text_is("#execution-status", "Cancelled");
     enabled("#execute");
+    phase("release backend requests");
+    interact("set fixture", "inputs/execution/print_2.tower");
+    interact("click", "#execute");
     text_is("#execution-output", "2\n");
 }

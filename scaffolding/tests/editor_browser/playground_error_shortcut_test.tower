@@ -1,9 +1,13 @@
 import browser;
+import playground_checks;
 
 test() {
+    lesson_fixture("inputs/playground/rejected_declaration.tower");
     contains_text("#status", "Stopped");
     text_is("#editor-error", "Error · foreach.tower:2:1");
+    ui_phase_options(".cm-scroller", 0);
     greater_than("el.scrollTop", 500);
+    interact("click", "#editor-error");
     contains_text(".tw-inline-error-message", "must not match empty input");
     text_is(".tw-error-range", "token");
     has_state("textbox", "toBeFocused");

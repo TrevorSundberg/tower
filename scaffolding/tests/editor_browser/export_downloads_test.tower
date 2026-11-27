@@ -1,35 +1,59 @@
 import browser;
+import ui;
+import scenario_helpers;
 
-fn reuse_checks(): void {
+fn reuse_checks(file: u8*, filename: u8*): void {
     hidden("#mac-arm-phase");
+    interact("remember target workers", "target-worker");
     length_is("workers", 1);
-    compare("#mac-arm-downloads a", "toHaveAttribute", "reference", "", "download");
+    phase("clear requests");
+    phase("record requests");
+    interact("select document", file);
+    attribute_is("#mac-arm-downloads a", "download", filename);
     hidden("#mac-arm-phase");
-    matches_reference("workers", "toEqual");
-    boolean_is("requests", false);
+    matches_reference("same target workers", "toEqual");
+    ui_phase_options("tower-cross\\.wasm", 0);
+    length_is("matching requests", 0);
+    phase("stop recording requests");
 }
 
-fn target_download(heading: u8*, filename: u8*, magic: u8*): void {
+fn target_download(key: u8*, label: u8*, extension: u8*, heading: u8*, filename: u8*, magic: u8*): void {
+    interact("target elements", key);
     hidden("#key-error");
     hidden("#key-column > h2 > .output-phase");
     visible("#key-column > .target-downloads");
     text_is("#key-column h2", heading);
     poll_contains("key-disassembly", "ret");
+    interact("download target link", label);
+    interact("save browser export", extension);
     string_is("suggestedFilename", filename);
-    compare("executable magic", "toMatch", "regex:", magic, "");
+    phase("read download");
+    compare("download magic", "toMatch", "regex:", magic, "");
+    phase("scroll target disassembly");
     visible("#key-disassembly .tw-keyword");
 }
 
 test() {
+    within(30000);
     contains_text("#execution-status", "backends match");
+    choose_target("#target-wasm", false);
+    interact("uncheck", "#auto-execute");
+    choose_target("#target-windows", true);
+    choose_target("#target-linux", true);
+    choose_target("#target-mac", true);
+    choose_target("#target-linux-arm", true);
+    choose_target("#target-mac-arm", true);
+    interact("check", "#auto-execute");
+    within(120000);
     element_count("#mac-arm-downloads a", 1);
     visible("#llvm-raw-column");
     hidden("#wasm-column");
-    target_download("Windows x64 disassembly", "memory-windows.exe", "^4d5a");
-    target_download("Linux x64 disassembly", "memory-linux.elf", "^7f454c46");
-    target_download("macOS x64 disassembly", "memory-mac.macho", "^cffaedfe");
-    target_download("Linux ARM64 disassembly", "memory-linux-arm.elf", "^7f454c46");
-    target_download("macOS ARM64 disassembly", "memory-mac-arm.macho", "^cffaedfe");
-    reuse_checks();
-    reuse_checks();
+    target_download("windows", "Windows x64", "exe", "Windows x64 disassembly", "memory-windows.exe", "^4d5a");
+    target_download("linux", "Linux x64", "elf", "Linux x64 disassembly", "memory-linux.elf", "^7f454c46");
+    target_download("mac", "macOS x64", "macho", "macOS x64 disassembly", "memory-mac.macho", "^cffaedfe");
+    target_download("linux-arm", "Linux ARM64", "elf", "Linux ARM64 disassembly", "memory-linux-arm.elf", "^7f454c46");
+    target_download("mac-arm", "macOS ARM64", "macho", "macOS ARM64 disassembly", "memory-mac-arm.macho", "^cffaedfe");
+    reuse_checks("functions.tower", "functions-mac-arm.macho");
+    reuse_checks("memory.tower", "memory-mac-arm.macho");
+    interact("full screenshot", "targets-arm");
 }

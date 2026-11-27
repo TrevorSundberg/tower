@@ -1,16 +1,30 @@
 import browser;
+import ui;
 
 test() {
+    interact("select document", "functions.tower");
     contains_text("#execution-status", "backends match");
-    while next_is("__readyIds.length") {
+    phase("remember execution workers");
+    phase("hold first ready replies");
+    interact("press in source", "ControlOrMeta+End");
+    interact("insert text", "\n// pending");
+    phase("worker count");
+    var count = ui_number("actual");
+    for (var i: i32 = 0; i < count; ++i) {
+        phase("next worker");
         compare("__readyIds.length", "poll.toBeGreaterThan", "json", "0", "");
     }
+    phase("remember obsolete ids");
+    interact("insert text", " newest");
+    phase("send held replies");
     contains_text("#execution-status", "backends match");
-    matches_reference("workers", "toEqual");
-    while next_is("__executedIds") {
+    matches_reference("same execution workers", "toEqual");
+    phase("rewind workers");
+    for (var i: i32 = 0; i < count; ++i) {
+        phase("next worker");
         matches_reference("__executedIds", "not.toContain");
     }
-    for (var item: usize = 0; item < 3; ++item) {
-        text_is("runner output", "720\n721\n");
-    }
+    text_is("#execution-output", "720\n721\n");
+    text_is("#fast-output", "720\n721\n");
+    text_is("#llvm-output", "720\n721\n");
 }

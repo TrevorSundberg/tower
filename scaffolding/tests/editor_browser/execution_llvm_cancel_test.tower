@@ -1,12 +1,22 @@
 import browser;
 
 test() {
+    interact("set fixture", "inputs/execution/printing_loop.tower");
+    within(30000);
     contains_text("#execution-output", "7");
+    interact("open tab", "Active grammar");
     visible("#grammar-pane");
+    interact("click", "#cancel-execution");
     text_is("#execution-status", "Cancelled");
+    interact("set fixture", "../execution_cases/inputs/division_zero.tower");
+    within(30000);
     contains_text(".tw-inline-error-message", "Division by zero");
+    interact("set fixture", "inputs/execution/empty_loop.tower");
+    within(30000);
     text_is("#llvm-phase", "Executing…");
+    interact("set fixture", "../../../scaffolding/tests/forward_inputs/pinned.tower");
+    within(30000);
     text_is("#execution-output", "42\n");
     text_is("#execution-status", "Finished · backends match");
-    poll_string("savedSource", "import foundation;\nprint(42);");
+    poll_string("saved source", "import foundation;\nprint(42);");
 }

@@ -1,14 +1,25 @@
 import browser;
 import playground_checks;
+import scenario_helpers;
+import editor_text;
+import library.vector;
 
 test() {
+    var original = read_text("fetch text", "/foreach.tower"); defer free(original);
+    var edited = replace_source(original, "parse Statement |= ForEach;", "parse Statement |= ForEach | 'for';", false); defer vector_dispose(&edited);
+    lesson_source(edited.data);
     contains_text("#status", "Complete");
     element_count(".document-children > li", 10);
-    check_lesson_number_checks();
+    check_lesson_number("foreach.tower", edited.data, "[number]\ntoken Number = /[0-9]+/;");
     element_count(".tw-inline-error", 0);
     contains_text("#tree", "ForEach");
-    element_count("Define the syntax. Then use it.", 0);
-    element_count("button", 0);
+    ui_phase_options("Define the syntax. Then use it.", 0);
+    element_count("exact text", 0);
+    ui_phase_options("How to explore", 0);
+    element_count("named button", 0);
+    lesson_fixture("inputs/playground/ambiguous_boundary.tower");
     contains_text(".tw-inline-error-message", "shift/reduce");
     text_is("#revision", "Revision 1");
+    interact("click", "#editor-error");
+    interact("editor screenshot", "playground-conflict");
 }

@@ -1,20 +1,37 @@
 import browser;
+import ui;
+import scenario_helpers;
 
 test() {
+    within(30000);
     contains_text("#execution-status", "backends match");
+    choose_target("#target-c", true);
     compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
     text_is("#execution-status", "Finished · backends match");
+    interact("remember target workers", "/target-worker.js");
     length_is("workers", 1);
+    phase("hold cross response");
+    choose_target("#target-windows", true);
     compare("__crossResponseStatus", "poll.toBe", "json", "200", "");
     text_is("#windows-phase", "Loading…");
+    phase("arm worker close");
+    interact("click", "#cancel-execution");
+    phase("await worker close");
     text_is("#execution-status", "Cancelled");
     text_is("#windows-column > h2 > .output-phase", "Cancelled");
     element_count("#windows-downloads a", 0);
+    insert_fixture("inputs/shared/foundation_inline_print_42.tower");
     raw_text_is("#execution-output", "42\n");
-    compare("download", "toHaveAttribute", "regex:", "^blob:", "href");
+    compare("#windows-downloads a", "toHaveAttribute", "regex:", "^blob:", "href");
+    interact("remember href", "#windows-downloads a");
+    interact("press in source", "ControlOrMeta+a");
+    interact("insert fixture", "inputs/export/missing_value.tower");
     text_is("#windows-phase", "Failed");
-    element_count("download", 0);
+    element_count("#windows-downloads a", 0);
     boolean_is("browser state", false);
+    choose_target("#target-windows", false);
+    interact("press in source", "ControlOrMeta+a");
+    interact("insert fixture", "inputs/shared/foundation_inline_print_42.tower");
     raw_text_is("#execution-output", "42\n");
     element_count("#windows-downloads a", 0);
 }

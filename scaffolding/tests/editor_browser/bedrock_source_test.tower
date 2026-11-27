@@ -1,34 +1,55 @@
 import browser;
+import scenario_helpers;
+import bedrock_checks;
 
 test() {
+    var bedrock = read_text("fetch text", "/bedrock.tower"); defer free(bedrock);
+    var foundation = read_text("fetch text", "/foundation.tower"); defer free(foundation);
     attribute_is("#file-tree button", "data-path", ".tower/bedrock.tower");
+    interact("select document", "bedrock.tower");
     text_is("#filename", "bedrock.tower");
     contains_text("#status", "Complete");
     text_is("#execution-status", "Syntax only");
     visible("#execution-panel");
-    poll_string("core-instructions", "");
+    ui_phase_options("core-instructions", 0);
+    poll_string("poll output", "");
     contains_text("#tree", "GrammarDeclaration");
     enabled("#execute");
-    matches_reference("downloadSource", "toBe");
-    boolean_is("document.documentElement.scrollWidth", true);
+    downloaded_builtin("bedrock", bedrock);
+    interact("screenshot", "playground-bedrock");
+    boolean_is("fits viewport", true);
+    interact("select document", "foreach.tower");
+    interact("set fixture", "../../../scaffolding/tests/forward_inputs/pinned.tower");
+    interact("click", "#file-tree button[data-path=\".tower/foundation.tower\"]");
     text_is("#filename", "foundation.tower");
     contains_text("#status", "Complete");
     visible("#execution-panel");
-    poll_string("core-instructions", "");
-    matches_reference("downloadSource", "toBe");
+    ui_phase_options("core-instructions", 0);
+    poll_string("poll output", "");
+    downloaded_builtin("foundation", foundation);
     contains_text("#tree", "import foundation_syntax");
     contains_text("#tree", "import types");
+    interact("click", "#execute");
     text_is("#execution-status", "Finished · backends match");
-    poll_contains("core-instructions", "import foundation_syntax;");
+    pane_contains("core-instructions", "import foundation_syntax;");
     empty_element("#execution-output");
     empty_element("#llvm-output");
+    interact("select document", "foreach.tower");
     visible("#execution-panel");
     text_is("#execution-status", "Finished · backends match");
-    poll_contains("core-instructions", "print(42);");
+    pane_contains("core-instructions", "print(42);");
     text_is("#execution-output", "42\n");
     text_is("#llvm-output", "42\n");
+    interact("select document", "bedrock.tower");
     visible("#execution-panel");
-    for (var item: usize = 0; item < 5; ++item) {
-        poll_string("syntax-only pane", "");
-    }
+    ui_phase_options("core-instructions", 0);
+    poll_string("poll output", "");
+    ui_phase_options("llvm-before", 0);
+    poll_string("poll output", "");
+    ui_phase_options("llvm-after", 0);
+    poll_string("poll output", "");
+    ui_phase_options("#execution-output", 0);
+    poll_string("poll text content", "");
+    ui_phase_options("#llvm-output", 0);
+    poll_string("poll text content", "");
 }

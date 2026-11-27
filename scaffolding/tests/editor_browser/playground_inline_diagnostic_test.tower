@@ -1,19 +1,32 @@
 import browser;
+import ui;
+import scenario_helpers;
+import playground_checks;
 
 test() {
+    phase("record page errors");
+    var source = read_text("read fixture", "inputs/playground/malformed_loop.tower"); defer free(source);
+    lesson_source(source);
     contains_text("#status", "Stopped");
     text_is(".tw-error-line .tw-error-range", ")");
-    matches_reference(".tw-inline-error-heading", "toHaveText");
+    diagnostic_heading(":9:9");
     contains_text(".tw-inline-error-message", "Unexpected ')'. Expected ';'.");
     hidden("#diagnostic");
     has_state("textbox", "toBeFocused");
+    interact("click button", "Go to error at foreach.tower:9:9");
     in_viewport("marker");
+    phase("sample error boxes");
     matches_reference("card.top", "toBeGreaterThanOrEqual");
     matches_reference("mark.top", "toBeGreaterThanOrEqual");
     matches_reference("mark.bottom", "toBeLessThanOrEqual");
-    boolean_is("el.scrollWidth", true);
-    boolean_is("document.documentElement.scrollWidth", false);
-    matches_reference("0 in downloadedProject.files.text", "toBe");
+    ui_phase_options(".cm-scroller", 0);
+    boolean_is("fits width", true);
+    boolean_is("horizontal overflow", false);
+    interact("full screenshot", "playground-error");
+    interact("editor screenshot", "playground-error-editor");
+    interact("download", "#save");
+    string_is("downloaded first source", source);
+    lesson_fixture("inputs/playground/repaired_loop.tower");
     contains_text("#status", "Complete");
     element_count("marker", 0);
     element_count(".tw-inline-error", 0);

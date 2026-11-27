@@ -1,11 +1,30 @@
 import browser;
+import ui;
+import scenario_helpers;
+import foundation_checks;
+import backend.text;
+import library.testing;
+import library.vector;
 
 test() {
+    var foundation = read_text("fetch text", "/foundation.tower"); defer free(foundation);
+    var rule = read_text("read fixture", "inputs/foundation_upgrade/say_rule_edit.tower"); defer free(rule);
+    var custom = joined_text("// My grammar\n", foundation); defer vector_dispose(&custom);
+    assert(backend_text(&custom, rule));
+    interact("legacy document", custom.data);
+    interact("legacy baseline", foundation);
+    var source = read_text("read fixture", "inputs/foundation_upgrade/say_17.tower"); defer free(source);
+    interact("seed legacy source", source);
+    interact("goto", "/");
     for (var item: usize = 0; item < 2; ++item) {
+        if item == 1 { phase("reload"); }
         text_is("#execution-status", "Finished · backends match");
         text_is("#execution-output", "17\n");
         text_is("#llvm-output", "17\n");
-        matches_reference("savedProject.builtins.foundation", "toBe");
+        phase("read saved project");
+        ui_phase_options("foundation", 0);
+        string_is("saved builtin", custom.data);
     }
-    matches_reference("editor", "poll.toBe");
+    interact("select document", "foundation.tower");
+    editor_equals(custom.data);
 }

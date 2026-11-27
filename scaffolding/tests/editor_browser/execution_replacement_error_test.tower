@@ -1,12 +1,19 @@
 import browser;
+import scenario_helpers;
 
 test() {
+    interact("set fixture", "inputs/execution/replacement.tower");
     contains_text(".tw-inline-error-message", "Replacement for Statement must produce a valid Statement.");
     contains_text(".tw-inline-error-message", "\"$name - $name;\" is not a valid Statement.");
     text_is(".tw-error-range", "-");
-    matches_reference(".tw-inline-error-heading", "toHaveText");
-    boolean_is("el.scrollWidth", true);
+    diagnostic_heading(":2:24");
+    interact("click", "#editor-error");
+    ui_phase_options(".tw-inline-error-card", 0);
+    boolean_is("fits width", true);
+    interact("screenshot", "playground-replacement-error");
+    interact("set fixture", "inputs/execution/repaired_replacement.tower");
     element_count(".tw-inline-error", 0);
     text_is("#execution-output", "0\n");
+    within(30000);
     text_is("#execution-status", "Finished · backends match");
 }

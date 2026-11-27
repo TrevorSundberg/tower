@@ -1,10 +1,35 @@
 import browser;
+import ui;
+import scenario_helpers;
+import projects_checks;
 
-fn check_lesson_number_checks(): void {
-    matches_reference("#filename", "toHaveText");
-    matches_reference("savedSource", "poll.toBe");
-    at_least("offset", 0);
-    attribute_is(":scope > details > summary", "title", "ImportDeclaration | bytes [0, 15)");
-    compare("token", "toHaveAttribute", "reference", "", "title");
-    matches_reference("#editor .tw-selected", "toHaveText");
+fn lesson_source(source: u8*): void {
+    project_edit(source);
+    phase("reveal diagnostics");
+}
+
+fn lesson_fixture(path: u8*): void {
+    var source = read_text("read fixture", path); defer free(source);
+    lesson_source(source);
+}
+
+fn check_lesson_number(filename: u8*, source: u8*, declaration: u8*): void {
+    text_is("#filename", filename);
+    poll_string("saved source", source);
+    interact("locate bytes in", source);
+    ui_phase_options(declaration, 0);
+    at_least("byte offset", 0);
+    attribute_is(".document-children > li:first-child > details > summary", "title", "ImportDeclaration | bytes [0, 15)");
+    ui_phase_options("GrammarTokenDeclaration | bytes", 0);
+    compare("token range", "toHaveAttribute", "reference", "", "title");
+    interact("click", ".document-children > li:nth-child(2) > details > summary");
+    ui_phase_options(declaration, 0);
+    matches_reference("selected lines", "toHaveText");
+}
+
+fn expand_tree(): void {
+    for (var pass: i32 = 0; pass < 12; ++pass) {
+        interact("open all details", "#tree details");
+        interact("wait milliseconds", "10");
+    }
 }

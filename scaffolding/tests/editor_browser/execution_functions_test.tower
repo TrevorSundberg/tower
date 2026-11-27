@@ -1,24 +1,43 @@
 import browser;
+import ui;
+import scenario_helpers;
+
+fn check_highlighting(id: u8*): void {
+    interact("scroll output", id);
+    ui_phase_options(id, 0);
+    visible("first output keyword");
+    ui_phase_options(id, 0);
+    greater_than("output length", 10);
+}
 
 test() {
+    phase("record page errors");
+    phase("monitor UI thread");
+    interact("uncheck", "#auto-execute");
+    interact("select document", "functions.tower");
     contains_text("#status", "Complete");
+    interact("click button", "Execute");
     visible("#llvm-download");
     attribute_is("#llvm-download", "download", "functions-wasm.wasm");
+    within(30000);
     text_is("#execution-status", "Finished · backends match");
-    for (var item: usize = 0; item < 3; ++item) {
-        raw_text_is("runner output", "720\n721\n");
-    }
-    poll_contains("core-instructions", "fn factorial(n: i32): i32");
-    poll_contains("llvm-before", "alloca");
-    poll_contains("llvm-after", "define void @tower_main");
-    poll_excludes("llvm-after", "alloca");
+    runner_outputs("720\n721\n");
+    pane_contains("core-instructions", "fn factorial(n: i32): i32");
+    pane_contains("llvm-before", "alloca");
+    pane_contains("llvm-after", "define void @tower_main");
+    ui_phase_options("llvm-after", 0);
+    poll_excludes("poll output", "alloca");
     contains_text("#steps", "steps");
     contains_text("#timings", "LLVM optimize");
     greater_than("__ticks", 5);
-    for (var item: usize = 0; item < 5; ++item) {
-        visible("#id .tw-keyword");
-        greater_than("id.length", 10);
-    }
+    check_highlighting("core-instructions");
+    check_highlighting("fast-disassembly");
+    check_highlighting("llvm-before");
+    check_highlighting("llvm-after");
+    check_highlighting("wasm-disassembly");
     equals_json("errors", "[]");
-    boolean_is("document.documentElement.scrollHeight", true);
+    interact("click editor at", "{\"x\":80,\"y\":20}");
+    interact("press in source", "ControlOrMeta+End");
+    interact("screenshot", "playground-functions");
+    boolean_is("fits viewport", true);
 }

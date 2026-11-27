@@ -1,11 +1,23 @@
 import browser;
+import scenario_helpers;
 
 test() {
+    interact("uncheck", "#auto-execute");
+    choose_target("#target-wasm", false);
+    interact("set fixture", "inputs/execution/print_12.tower");
+    interact("hold route", "**/tower-llvm.wasm.gz");
+    interact("click", "#build-targets summary");
+    interact("check", "#target-wasm");
+    interact("click", "#execute");
     text_is("#llvm-phase", "Loading…");
     text_is("#execution-output", "12\n");
     hidden("#interpreter-phase");
     enabled("#cancel-execution");
+    interact("click", "#cancel-execution");
     text_is("#execution-status", "Cancelled");
+    interact("release route", "**/tower-llvm.wasm.gz");
+    interact("set fixture", "inputs/execution/print_34.tower");
+    interact("click", "#execute");
     text_is("#execution-output", "34\n");
     text_is("#execution-status", "Finished · backends match");
     text_is("#llvm-output", "34\n");

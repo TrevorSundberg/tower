@@ -1,12 +1,27 @@
 import browser;
+import ui;
+import scenario_helpers;
 
 test() {
+    phase("record page errors");
+    phase("record requests");
+    interact("goto", "/");
+    within(90000);
     contains_text("#status", "Complete");
     boolean_is("crossOriginIsolated", true);
-    contains_value("requests", "tower-threads.wasm");
-    compare("workers.length", "poll.toBeGreaterThan", "json", "1", "");
+    contains_value("request filenames", "tower-threads.wasm");
+    ui_phase_options("/compiler-thread-worker.js", 0);
+    compare("poll worker count", "poll.toBeGreaterThan", "json", "1", "");
     equals_json("errors", "[]");
+    interact("uncheck", "#auto-execute");
+    choose_target("#target-wasm", false);
+    insert_fixture("inputs/compiler_threads/comptime_twice.tower");
+    interact("click", "#execute");
+    within(60000);
     text_is("#execution-output", "42\n");
+    interact("attach staged output", "#execution-output");
+    phase("reload");
+    within(90000);
     contains_text("#status", "Complete");
     boolean_is("crossOriginIsolated", true);
     equals_json("errors", "[]");

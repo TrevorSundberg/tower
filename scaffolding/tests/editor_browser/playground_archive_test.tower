@@ -1,18 +1,32 @@
 import browser;
+import ui;
+import playground_checks;
 
 test() {
+    lesson_fixture("inputs/playground/empty_literal.tower");
     text_is(".tw-inline-error-message", "Token literal is empty. Expected at least one character between the quotes.");
     text_is(".tw-error-range", "''");
     text_is(".tw-inline-error-heading", "Errorforeach.tower:2:19");
+    interact("click button", "Go to error at foreach.tower:2:19");
     in_viewport(".tw-inline-error");
+    interact("screenshot", "playground-empty-literal");
+    lesson_fixture("inputs/playground/duplicate_statement.tower");
     contains_text("alert", "Grammar conflict");
     text_is("#revision", "Revision 4");
+    interact("click", "#editor-error");
     visible(".tw-inline-error");
-    boolean_is("el.scrollWidth", true);
+    ui_phase_options(".tw-inline-error-card", 0);
+    boolean_is("fits width", true);
+    interact("editor screenshot", "playground-error-conflict");
+    lesson_fixture("inputs/playground/number_statement.tower");
     contains_text("#status", "Complete");
     hidden("alert");
+    interact("download", "#save");
     string_is("suggestedFilename", "ForEach.zip");
+    phase("reload");
     contains_text("#status", "Complete");
-    element_count("button", 0);
+    ui_phase_options("Example", 0);
+    element_count("exact button", 0);
+    interact("click button", "Restore");
     contains_text("#status", "Complete");
 }

@@ -1,10 +1,19 @@
 import browser;
 
 test() {
+    interact("uncheck", "#auto-execute");
+    interact("set fixture", "inputs/execution/mismatched_integers.tower");
+    interact("click", "#execute");
     contains_text("#execution-status", "Failed");
     contains_text(".tw-inline-error-message", "Expected i32, got u32");
+    interact("click", "#editor-error");
+    interact("editor screenshot", "playground-execution-error");
+    interact("set fixture", "../execution_cases/inputs/division_zero.tower");
     contains_text("#execution-error", "Expected i32, got u32");
+    interact("click", "#execute");
     contains_text(".tw-inline-error-message", "Division by zero");
+    interact("set fixture", "../../../scaffolding/tests/bedrock_cases/inputs/install_retained.tower");
     element_count(".tw-inline-error", 0);
+    interact("click", "#execute");
     text_is("#execution-output", "1\n");
 }

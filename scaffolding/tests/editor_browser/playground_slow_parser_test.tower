@@ -1,16 +1,37 @@
 import browser;
+import ui;
+import scenario_helpers;
+import playground_checks;
 
 test() {
+    interact("uncheck", "#auto-execute");
+    phase("remember parser");
+    interact("delay marked requests", "// slow-parser-fixture");
+    lesson_fixture("inputs/playground/slow_1.tower");
     contains_text("#status", "Tower is parsing");
+    within(20000);
     contains_text("#status", "Complete");
+    lesson_fixture("inputs/playground/slow_2.tower");
     contains_text("#status", "Tower is parsing");
-    matches_reference("lastSlowSource", "poll.toBe");
+    var second = read_text("read fixture", "inputs/playground/slow_2.tower"); defer free(second);
+    poll_string("last slow source", second);
+    phase("arm parser close");
+    interact("click", "#cancel-execution");
     text_is("#status", "Parsing cancelled");
+    phase("await parser close");
+    lesson_fixture("inputs/playground/print_0.tower");
     contains_text("#status", "Complete");
+    phase("remember parser");
+    interact("delay marked requests", "// slow-parser-fixture");
+    lesson_fixture("inputs/playground/slow_3.tower");
     contains_text("#status", "Tower is parsing");
-    matches_reference("lastSlowSource", "poll.toBe");
+    var third = read_text("read fixture", "inputs/playground/slow_3.tower"); defer free(third);
+    poll_string("last slow source", third);
+    lesson_fixture("inputs/playground/print_4.tower");
+    within(20000);
     contains_text("#status", "Complete");
     text_is("#tree .node-preview", "print(4);");
     matches_reference("parser", "toBe");
-    matches_reference("savedSource", "poll.toBe");
+    var latest = read_text("read fixture", "inputs/playground/print_4.tower"); defer free(latest);
+    poll_string("saved source", latest);
 }

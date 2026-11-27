@@ -1,16 +1,45 @@
 import browser;
+import ui;
 import bedrock_checks;
+import foundation_checks;
+import editor_text;
+import scenario_helpers;
+import library.vector;
+
+fn reject_identifier(filename: u8*, path: u8*, url: u8*, fixture: u8*, append: bool): void {
+    open_file(path, filename);
+    var original = read_text("fetch text", url); defer free(original);
+    var source: vector(u8) = default;
+    if fixture == null {
+        source = replace_source(original, "[A-Za-z_][A-Za-z0-9_]*", "ffff[A-Za-z_][A-Za-z0-9_]*", false);
+    } else {
+        var extra = read_text("read fixture", fixture); defer free(extra);
+        if append { source = joined_text(original, extra); } else { source = joined_text("", extra); }
+    }
+    defer vector_dispose(&source);
+    interact("set source", source.data);
+    contains_text("#status", "Stopped");
+    interact("click", "#editor-error");
+    contains_text(".tw-inline-error-message", "No token rule matches source");
+    interact("locate in source", source.data);
+    if fixture == null { ui_phase_options("[string] token String", 0); }
+    else { ui_phase_options("token String =", 0); }
+    greater_than("last marker offset", -1);
+    if fixture == null { ui_phase_options("[", 0); } else { ui_phase_options("token ", 0); }
+    phase("marker line and column");
+    var location = ui_string("actual");
+    defer free(location);
+    diagnostic_heading(location);
+    visible("#execution-panel");
+    if fixture == null { interact("screenshot", "playground-bedrock-identifier"); }
+    interact("click button", "Restore");
+    editor_equals(original);
+    contains_text("#status", "Complete");
+}
 
 test() {
     open_increment_checks();
-    for (var item: usize = 0; item < 3; ++item) {
-        open_file_checks();
-        contains_text("#status", "Stopped");
-        contains_text(".tw-inline-error-message", "No token rule matches source");
-        greater_than("start", -1);
-        matches_reference(".tw-inline-error-heading", "toHaveText");
-        visible("#execution-panel");
-        matches_reference("editor", "poll.toBe");
-        contains_text("#status", "Complete");
-    }
+    reject_identifier("bedrock.tower", ".tower/bedrock.tower", "/bedrock.tower", null, false);
+    reject_identifier("foundation.tower", ".tower/foundation.tower", "/foundation.tower", "inputs/bedrock/identifier_edit.tower", true);
+    reject_identifier("increment.tower", "increment.tower", "/increment.tower", "inputs/bedrock/identifier_guest.tower", false);
 }

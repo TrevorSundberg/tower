@@ -1,30 +1,97 @@
 import {readSource} from './read_source.mjs';
-import {selectDocument, downloadedProject, revealDiagnostics, savedSource} from './project-helpers.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
-const numberToken = readSource('inputs/playground/number_token.tower');
-async function setSource(page, text) {
-  const editor = page.getByRole('textbox', { name: 'Tower source' });
-  await editor.click();
-  // Use editor key bindings: Android CodeMirror defers DOM-only selections,
-  // which makes contenteditable.fill an unreliable way to replace its model.
-  await editor.press('ControlOrMeta+a');
-  await page.keyboard.insertText(text);
-  await revealDiagnostics(page);
-}
+import {editorOperations, pageObservations, downloadOperations} from './editor_scenario.mjs';
 
-async function checkLessonNumber(observe, page, filename, source, declaration) {
-  await observe.locator("#filename", {reference:filename});
-  await observe("savedSource", () => savedSource(page), {reference:source});
-  const offset = source.indexOf(declaration);
-  await observe("offset", offset);
-  const start = Buffer.byteLength(source.slice(0, offset));
-  const end = start + Buffer.byteLength(declaration);
-  const roots = page.locator('.document-children > li');
-  await observe(":scope > details > summary", roots.first().locator(':scope > details > summary'));
-  const token = roots.nth(1).locator(':scope > details > summary');
-  await observe("token", token, {reference:`GrammarTokenDeclaration | bytes [${start}, ${end})`});
-  await token.click();
-  await observe.locator("#editor .tw-selected", {reference:declaration.split('\n')});
+async function runPlayground(entry, scenario, page, info) {
+  const parser = () => page.workers().find(w => new URL(w.url()).pathname.endsWith('/worker.js'));
+  const marker = page.locator('#editor .tw-error-gutter .tw-error-marker:visible');
+  const downloads = downloadOperations(page);
+  const workers = [];
+  let worker, closed, replies, boxes, bytes, offset, length, selector;
+  const range = prefix => prefix+' ['+offset+', '+(offset+length)+')';
+  await scenario(entry, {
+    ...editorOperations(page, info), ...downloads, ...pageObservations(page),
+    'remember parser': () => { worker = parser(); },
+    'delay marked requests': prefix => worker.evaluate(prefix => {
+      const analyze = self.onmessage;
+      self.onmessage = async event => {
+        if (event.data.source?.startsWith(prefix)) {
+          self.lastSlowSource = event.data.source;
+          await new Promise(resolve => setTimeout(resolve, 11500));
+        }
+        return analyze(event);
+      };
+    }, prefix),
+    'last slow source': () => () => worker.evaluate(() => self.lastSlowSource),
+    'arm parser close': () => { closed = worker.waitForEvent('close'); },
+    'await parser close': () => closed,
+    'record parser starts': () => page.on('worker', w => {
+      if (new URL(w.url()).pathname.endsWith('/worker.js')) workers.push(w);
+    }),
+    workers: () => workers,
+    'record grammar builds': () => worker.evaluate(() => {
+      const send = self.postMessage.bind(self);
+      self.__grammarBuilds = [];
+      self.postMessage = (data, ...args) => {
+        self.__grammarBuilds.push(data.result?.snapshot.grammarBuilds);
+        return send(data, ...args);
+      };
+    }),
+    __grammarBuilds: () => worker.evaluate(() => self.__grammarBuilds),
+    'install clock': () => page.clock.install(),
+    'pause from page time': async time => page.clock.pauseAt(new Date(await page.evaluate(ms => Date.now()+ms, Number(time)))),
+    'last comment': () => page.getByRole('textbox', {name:'Tower source'}).locator('.cm-line').last().locator('.tw-comment'),
+    'record delayed parse replies': time => worker.evaluate(ms => {
+      const send = self.postMessage.bind(self);
+      self.__editReplies = [];
+      self.postMessage = (data, ...args) => {
+        self.__editReplies.push({ offset: data.result?.snapshot.offset, builds: data.result?.snapshot.grammarBuilds });
+        setTimeout(() => send(data, ...args), ms);
+      };
+    }, Number(time)),
+    'read parse replies': async () => { replies = await worker.evaluate(() => self.__editReplies); },
+    replies: () => replies,
+    'reply offset delta': () => replies[1].offset - replies[0].offset,
+    'all builds zero': () => replies.every(reply => reply.builds === 0),
+    'delay parser replies': time => worker.evaluate(ms => {
+      const send = self.postMessage.bind(self);
+      self.postMessage = (data, ...args) => setTimeout(() => send(data, ...args), ms);
+    }, Number(time)),
+    'open all details': selector => page.locator(selector).evaluateAll(items => items.forEach(item => item.open = true)),
+    'locate bytes in': text => { bytes = Buffer.from(text); },
+    'byte offset': text => { length = Buffer.byteLength(text); offset = bytes.indexOf(text); return offset; },
+    'trimmed fixture': path => readSource(path).trimEnd(),
+    'click first tree button': text => page.locator('#tree button').filter({hasText:text}).first().click(),
+    'click preview replacement': text => page.locator('.document-children > li')
+      .filter({has:page.locator('.node-preview', {hasText:text})}).locator('button.replacement').first().click(),
+    'expanded preview': index => page.locator('.expanded-code').nth(Number(index)),
+    'scroll to top': selector => page.locator(selector).evaluate(el => { el.scrollTop = 0; }),
+    'filter selector': name => { selector = name; },
+    'filtered elements': pattern => page.locator(selector).filter({hasText:new RegExp(pattern)}),
+    'exact text': text => page.getByText(text, {exact:true}),
+    'named button': name => page.getByRole('button', {name}),
+    'exact button': name => page.getByRole('button', {name, exact:true}),
+    alert: () => page.getByRole('alert'),
+    marker: () => marker,
+    'sample error boxes': async () => { boxes = await marker.evaluate(element => {
+    const editor = element.closest('#editor');
+    return {
+      line: editor.querySelector('.tw-error-line').getBoundingClientRect().toJSON(),
+      card: editor.querySelector('.tw-inline-error').getBoundingClientRect().toJSON(),
+      mark: element.getBoundingClientRect().toJSON(),
+    };
+  }); },
+    'el.scrollTop': selector => page.locator(selector).evaluate(el => el.scrollTop),
+    'downloaded first source': async () => (await downloads['downloaded project']()).files[0].text,
+  }, {
+    parser: () => ({actual:parser(), reference:worker}),
+    'token range': prefix => ({actual:page.locator('.document-children > li:nth-child(2) > details > summary'), reference:range(prefix)}),
+    'selected lines': declaration => ({actual:page.locator('#editor .tw-selected'), reference:declaration.split('\n')}),
+    'definition range': prefix => ({actual:page.locator('#node-info'), reference:range(prefix)}),
+    'card.top': () => ({actual:boxes.card.top, reference:boxes.line.bottom-1}),
+    'mark.top': () => ({actual:boxes.mark.top, reference:boxes.line.top}),
+    'mark.bottom': () => ({actual:boxes.mark.bottom, reference:boxes.line.bottom}),
+  });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -32,344 +99,47 @@ test.beforeEach(async ({ page }) => {
   await waitForPlaygroundReady(page);
 });
 
-test('slow parsing has no deadline and can be cancelled or superseded', async ({observations, page}) => {
+test('slow parsing has no deadline and can be cancelled or superseded', async ({scenario, page}, info) => {
   test.setTimeout(45000);
-  const observe = observations("playground_slow_parser", page);
-  await page.locator('#auto-execute').uncheck();
-  const parser = () => page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
-  async function delayMarkedRequests(worker) {
-    await worker.evaluate(() => {
-      const analyze = self.onmessage;
-      self.onmessage = async event => {
-        if (event.data.source?.startsWith('// slow-parser-fixture')) {
-          self.lastSlowSource = event.data.source;
-          await new Promise(resolve => setTimeout(resolve, 11500));
-        }
-        return analyze(event);
-      };
-    });
-  }
-  const first = parser();
-  await delayMarkedRequests(first);
-  await setSource(page, readSource('inputs/playground/slow_1.tower'));
-  await observe.locator("#status");
-  await observe.locator("#status", {timeout:20000});
-
-  await setSource(page, readSource('inputs/playground/slow_2.tower'));
-  await observe.locator("#status");
-  await observe("lastSlowSource", () => first.evaluate(() => self.lastSlowSource), {reference:readSource('inputs/playground/slow_2.tower')});
-  const closed = first.waitForEvent('close');
-  await page.locator('#cancel-execution').click();
-  await observe.locator("#status");
-  await closed;
-  await setSource(page, readSource('inputs/playground/print_0.tower'));
-  await observe.locator("#status");
-  const next = parser();
-  await delayMarkedRequests(next);
-  await setSource(page, readSource('inputs/playground/slow_3.tower'));
-  await observe.locator("#status");
-  await observe("lastSlowSource", () => next.evaluate(() => self.lastSlowSource), {reference:readSource('inputs/playground/slow_3.tower')});
-  await setSource(page, readSource('inputs/playground/print_4.tower'));
-  // The old reply is discarded, then the latest edit uses the same warm worker.
-  await observe.locator("#status", {timeout:20000});
-  await observe.locator("#tree .node-preview");
-  await observe("parser", parser(), {reference:next});
-  await observe("savedSource", () => savedSource(page), {reference:readSource('inputs/playground/print_4.tower')});
+  await runPlayground("playground_slow_parser", scenario, page, info);
 });
 
-test('whole-document tree selects roots, nested nodes and replacements', async ({observations, page }, info) => {
-  const observe = observations("playground_document_tree", page);
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
-  const lesson = readSource('../../../scaffolding/examples/foreach.tower');
-  await observe.locator(".document-children > li");
-  await checkLessonNumber(observe, page, 'foreach.tower', lesson, '[number]\ntoken Number = /[0-9]+/;');
-  await observe.locator(".document-root");
-  await observe.locator("#timeline, #run, #step, #reset");
-  const variable = page.locator('#tree button').filter({ hasText: '$Variable' }).first();
-  await variable.click();
-  await observe.locator(".tw-selected");
-  await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await observe.locator("#keywords");
-  await page.getByRole('tab', { name: 'Parse tree' }).click();
-  const last = page.locator('.document-children > li').last().locator(':scope > details > summary');
-  await last.click();
-  await observe.locator(".tw-selected");
-  await selectDocument(page, 'replacements.tower');
-  await observe.locator(".document-children > li");
-  const replacements = readSource('../../../scaffolding/examples/replacements.tower');
-  await checkLessonNumber(observe, page, 'replacements.tower', replacements, numberToken.trimEnd());
-  // Open lazy subtrees to expose previews at their actual replacement roots.
-  const expand = async () => { for (let i = 0; i < 12; ++i) { await page.locator('#tree details').evaluateAll(items => items.forEach(item => item.open = true)); await page.waitForTimeout(10); } };
-  await expand();
-  await observe.locator(".expanded-code");
-  await observe(".expanded-code", page.locator('.expanded-code').nth(0));
-  await observe(".expanded-code", page.locator('.expanded-code').nth(1));
-  await observe(".expanded-code", page.locator('.expanded-code').nth(3));
-  await observe(".expanded-code", page.locator('.expanded-code').nth(6));
-  await observe(".expanded-code", page.locator('.expanded-code').nth(7));
-  const foreach = page.locator('.document-children > li').filter({has:page.locator('.node-preview', {hasText:'foreach (item in items)'})});
-  const replacement = foreach.locator('button.replacement').first();
-  await replacement.click();
-  const template = ' loop ($item in $collection) $body ';
-  const definition = Buffer.from(replacements).indexOf(template);
-  await observe("definition", definition);
-  await observe.locator("#node-info", {reference:`definition bytes [${definition}, ${definition + Buffer.byteLength(template)})`});
-  await observe(".tw-selected", page.locator('.tw-selected').first());
-  await page.locator('#tokens').check(); await expand();
-  await observe.locator(".expanded-code");
-  await page.locator('#tree-pane').evaluate(element => { element.scrollTop = 0; });
-  await page.screenshot({ path: `../build/playground-document-${info.project.name}.png` });
-  await observe("document.documentElement.scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
-  await observe("errors", errors);
-  await setSource(page, readSource('inputs/playground/missing_capture.tower'));
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator("#node-info");
-  await observe.locator("#revision");
-  await observe.locator(".expanded-code");
+test('whole-document tree selects roots, nested nodes and replacements', async ({scenario, page}, info) => {
+  await runPlayground("playground_document_tree", scenario, page, info);
 });
 
-test('shared prefixes parse live and ambiguous boundaries show inline conflicts', async ({observations, page, request }, info) => {
-  const observe = observations("playground_conflict", page);
-  const example = await (await request.get('/foreach.tower')).text();
-  const edited = example.replace('parse Statement |= ForEach;', "parse Statement |= ForEach | 'for';");
-  await setSource(page, edited);
-  await observe.locator("#status");
-  await observe.locator(".document-children > li");
-  await checkLessonNumber(observe, page, 'foreach.tower', edited, '[number]\ntoken Number = /[0-9]+/;');
-  await observe.locator(".tw-inline-error");
-  await observe.locator("#tree");
-  await observe("Define the syntax. Then use it.", page.getByText('Define the syntax. Then use it.', { exact: true }));
-  await observe("button", page.getByRole('button', { name: 'How to explore' }));
-  await setSource(page, readSource('inputs/playground/ambiguous_boundary.tower'));
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator("#revision");
-  await page.locator('#editor-error').click();
-  await page.locator('#editor').screenshot({ path: `../build/playground-conflict-${info.project.name}.png` });
+test('shared prefixes parse live and ambiguous boundaries show inline conflicts', async ({scenario, page}, info) => {
+  await runPlayground("playground_conflict", scenario, page, info);
 });
 
-test('live edit installs new keywords; comments and quoted strings keep their classification', async ({observations, page }) => {
-  const observe = observations("playground_keyword_edit", page);
-  const source = readSource('inputs/playground/redefine_keyword.tower');
-  await setSource(page, source);
-  await observe.locator("#status");
-  await observe(".cm-content .tw-keyword", page.locator('.cm-content .tw-keyword').filter({ hasText: /^walk$/ }));
-  await observe(".cm-content .tw-keyword", page.locator('.cm-content .tw-keyword').filter({ hasText: /^for$/ }));
-  await observe(".cm-content .tw-identifier", page.locator('.cm-content .tw-identifier').filter({ hasText: /^for$/ }));
-  await observe(".cm-content .tw-identifier", page.locator('.cm-content .tw-identifier').filter({ hasText: /^forest$/ }));
-  await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await observe("#keywords code", page.locator('#keywords code').filter({ hasText: /^walk$/ }));
-  await observe("#keywords code", page.locator('#keywords code').filter({ hasText: /^for$/ }));
-  await setSource(page, readSource('inputs/playground/unicode_string.tower'));
-  await observe.locator("#status");
-  await observe.locator(".tw-comment");
-  await observe(".tw-string", page.locator('.tw-string').filter({ hasText: '雪' }));
-});
-test('diagnostics, corrected input, local persistence and source download work', async ({observations, page }, info) => {
-  const observe = observations("playground_archive", page);
-  await setSource(page, readSource('inputs/playground/empty_literal.tower'));
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator(".tw-error-range");
-  await observe.locator(".tw-inline-error-heading");
-  await page.getByRole('button', {name:'Go to error at foreach.tower:2:19'}).click();
-  await observe.locator(".tw-inline-error");
-  await page.screenshot({path:`../build/playground-empty-literal-${info.project.name}.png`});
-  await setSource(page, readSource('inputs/playground/duplicate_statement.tower'));
-  await observe("alert", page.getByRole('alert'));
-  await observe.locator("#revision");
-  await page.locator('#editor-error').click();
-  await observe.locator(".tw-inline-error");
-  await observe("el.scrollWidth", await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth));
-  await page.locator('#editor').screenshot({ path: `../build/playground-error-conflict-${info.project.name}.png` });
-  await setSource(page, readSource('inputs/playground/number_statement.tower'));
-  await observe.locator("#status");
-  await observe("alert", page.getByRole('alert'));
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const download = await downloadPromise;
-  await observe("suggestedFilename", download.suggestedFilename());
-  await page.reload();
-  await observe.locator("#status");
-  await observe("button", page.getByRole('button', { name: 'Example', exact: true }));
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await observe.locator("#status");
+test('live edit installs new keywords; comments and quoted strings keep their classification', async ({scenario, page}, info) => {
+  await runPlayground("playground_keyword_edit", scenario, page, info);
 });
 
-test('inline errors mark the source and preserve the saved document', async ({observations, page }, info) => {
-  const observe = observations("playground_inline_diagnostic", page);
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
-  const source = readSource('inputs/playground/malformed_loop.tower');
-  await setSource(page, source);
-  await observe.locator("#status");
-  await observe.locator(".tw-error-line .tw-error-range");
-  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:9:9`});
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator("#diagnostic");
-  await observe("textbox", page.getByRole('textbox', { name: 'Tower source' }));
-  await page.getByRole('button', { name: 'Go to error at foreach.tower:9:9' }).click();
-  const marker = page.locator('#editor .tw-error-gutter .tw-error-marker:visible');
-  await observe("marker", marker);
-  // Go to error can scroll between browser calls. Read all three boxes in one layout.
-  const { line, card, mark } = await marker.evaluate(element => {
-    const editor = element.closest('#editor');
-    return {
-      line: editor.querySelector('.tw-error-line').getBoundingClientRect().toJSON(),
-      card: editor.querySelector('.tw-inline-error').getBoundingClientRect().toJSON(),
-      mark: element.getBoundingClientRect().toJSON(),
-    };
-  });
-  await observe("card.top", card.top, {reference:line.bottom - 1});
-  await observe("mark.top", mark.top, {reference:line.top});
-  await observe("mark.bottom", mark.bottom, {reference:line.bottom});
-  await observe("el.scrollWidth", await page.locator('.cm-scroller').evaluate(el => el.scrollWidth <= el.clientWidth));
-  await observe("document.documentElement.scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
-  await page.screenshot({ path: `../build/playground-error-${info.project.name}.png`, fullPage: true });
-  await page.locator('#editor').screenshot({ path: `../build/playground-error-editor-${info.project.name}.png` });
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const download = await downloadPromise;
-  await observe("0 in downloadedProject.files.text", (await downloadedProject(download)).files[0].text, {reference:source});
-  await setSource(page, readSource('inputs/playground/repaired_loop.tower'));
-  await observe.locator("#status");
-  await observe("marker", marker);
-  await observe.locator(".tw-inline-error");
-  await observe.locator(".tw-error-range");
-  await observe.locator("#editor-error");
-  await observe("errors", errors);
+test('diagnostics, corrected input, local persistence and source download work', async ({scenario, page}, info) => {
+  await runPlayground("playground_archive", scenario, page, info);
 });
 
-test('inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive', async ({observations, page }, info) => {
-  const observe = observations("playground_unicode_diagnostic", page);
-  await setSource(page, readSource('inputs/playground/unicode_token.tower'));
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator(".tw-error-range");
-  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:4:1`});
-  const incomplete = readSource('inputs/playground/incomplete_number.tower');
-  await setSource(page, incomplete);
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:4:3`});
-  await observe.locator(".tw-error-range");
-  await observe.locator(".tw-error-point");
-  await page.locator('#editor').screenshot({ path: `../build/playground-error-eof-${info.project.name}.png` });
-  await page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js')).evaluate(() => {
-    const send = self.postMessage.bind(self);
-    self.postMessage = (data, ...args) => setTimeout(() => send(data, ...args), 1000);
-  });
-  await page.keyboard.insertText(';');
-  await observe.locator("#status");
-  await observe.locator(".tw-inline-error");
-  await observe.locator(".tw-error-point");
-  await observe.locator("#editor-error");
-  await observe.locator("#status");
-  await observe.locator(".tw-inline-error");
-  await observe.locator(".tw-error-point");
-  await observe.locator("#editor-error");
-  await setSource(page, readSource('inputs/playground/incomplete_number_newline.tower'));
-  // The missing semicolon belongs after the last token, before trailing trivia.
-  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:4:3`});
-  await observe.locator(".tw-error-point");
-
+test('inline errors mark the source and preserve the saved document', async ({scenario, page}, info) => {
+  await runPlayground("playground_inline_diagnostic", scenario, page, info);
 });
 
-test('the error shortcut reveals errors outside the editor viewport', async ({observations, page }) => {
-  const observe = observations("playground_error_shortcut", page);
-  await setSource(page, readSource('inputs/playground/rejected_declaration.tower'));
-  await observe.locator("#status");
-  await observe.locator("#editor-error");
-  await observe("el.scrollTop", await page.locator('.cm-scroller').evaluate(el => el.scrollTop));
-  await page.locator('#editor-error').click();
-  await observe.locator(".tw-inline-error-message");
-  await observe.locator(".tw-error-range");
-  await observe("textbox", page.getByRole('textbox', { name: 'Tower source' }));
-  await observe.locator(".tw-inline-error");
-  await observe.locator(".tw-error-range");
+test('inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive', async ({scenario, page}, info) => {
+  await runPlayground("playground_unicode_diagnostic", scenario, page, info);
 });
 
-
-test('continuous typing updates highlighting and reuses the WASM worker and grammar tables', async ({observations, page }) => {
-  const observe = observations("playground_continuous_typing", page);
-  const workers = []; page.on('worker', worker => { if (new URL(worker.url()).pathname.endsWith('/worker.js')) workers.push(worker); });
-  const worker = page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
-  const editor = page.getByRole('textbox', { name: 'Tower source' });
-  await editor.click(); await editor.press('ControlOrMeta+End');
-  await page.keyboard.insertText('\n// typing ');
-  await observe.locator("#status");
-  await worker.evaluate(() => {
-    const send = self.postMessage.bind(self);
-    self.__grammarBuilds = [];
-    self.postMessage = (data, ...args) => {
-      self.__grammarBuilds.push(data.result?.snapshot.grammarBuilds);
-      return send(data, ...args);
-    };
-  });
-  // Give each batch one editor frame. A real worker reply can then paint that
-  // revision before the next key invalidates it, even on a busy test host.
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
-  const comment = editor.locator('.cm-line').last().locator('.tw-comment');
-  let expected = '// typing ';
-  for (const keys of ['updates throughout', ' a continuous burst', ' of typing']) {
-    await page.keyboard.type(keys);
-    await page.clock.runFor(16);
-    expected += keys;
-    await observe("comment", comment, {reference:expected});
-  }
-  await observe.locator("#status");
-  await observe("workers", workers);
-  await observe("__grammarBuilds", await worker.evaluate(() => self.__grammarBuilds));
+test('the error shortcut reveals errors outside the editor viewport', async ({scenario, page}, info) => {
+  await runPlayground("playground_error_shortcut", scenario, page, info);
 });
 
-test('edits during a slow response coalesce and cannot display an obsolete parse', async ({observations, page }) => {
-  const observe = observations("playground_coalesced_parse", page);
-  const workers = []; page.on('worker', worker => { if (new URL(worker.url()).pathname.endsWith('/worker.js')) workers.push(worker); });
-  const worker = page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
-  await worker.evaluate(() => {
-    const send = self.postMessage.bind(self);
-    self.__editReplies = [];
-    self.postMessage = (data, ...args) => {
-      self.__editReplies.push({ offset: data.result?.snapshot.offset, builds: data.result?.snapshot.grammarBuilds });
-      setTimeout(() => send(data, ...args), 300);
-    };
-  });
-  const editor = page.getByRole('textbox', { name: 'Tower source' });
-  await editor.click(); await editor.press('ControlOrMeta+End');
-  await page.keyboard.insertText('\n// first');
-  await observe.locator("#status");
-  await page.keyboard.insertText(' second');
-  await page.keyboard.insertText(' newest');
-  await observe.locator("#status");
-  await observe("workers", workers);
-  const replies = await worker.evaluate(() => self.__editReplies);
-  await observe("replies", replies);
-  await observe("1 in replies.offset", replies[1].offset - replies[0].offset, {reference:' second newest'.length});
-  await observe("replies", replies.every(reply => reply.builds === 0));
-
+test('continuous typing updates highlighting and reuses the WASM worker and grammar tables', async ({scenario, page}, info) => {
+  await runPlayground("playground_continuous_typing", scenario, page, info);
 });
 
-test('editable token rules update parsing, highlighting and the grammar inspector', async ({observations, page, request }, info) => {
-  const observe = observations("playground_token_edit", page);
-  await selectDocument(page, 'tokens.tower');
-  await observe.locator("#status");
-  await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+End');
-  await observe(".tw-identifier", page.locator('.tw-identifier').filter({ hasText: /^player-name$/ }));
-  await observe(".tw-number", page.locator('.tw-number').filter({ hasText: /^3\.14$/ }));
-  await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await observe.locator("#token-rules");
-  await observe.locator("#token-rules");
-  const example = await (await request.get('/tokens.tower')).text();
-  await setSource(page, example.replaceAll('0x', '0y'));
-  await observe.locator("#status");
-  await observe.locator("#token-rules");
-  await setSource(page, readSource('inputs/playground/empty_identifier.tower'));
-  await observe("alert", page.getByRole('alert'));
-  await observe.locator("#revision");
-  await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await observe.locator("#status");
-  await page.screenshot({ path: `../build/playground-tokens-${info.project.name}.png`, fullPage: true });
-  await observe("document.documentElement.scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
-  await observe.locator("[data-path=\".tower/foundation.tower\"]");
-  await selectDocument(page, 'bedrock.tower');
-  await observe.locator("#status");
-  await observe.locator("#filename");
-  await observe.locator("#rules");
+test('edits during a slow response coalesce and cannot display an obsolete parse', async ({scenario, page}, info) => {
+  await runPlayground("playground_coalesced_parse", scenario, page, info);
+});
+
+test('editable token rules update parsing, highlighting and the grammar inspector', async ({scenario, page}, info) => {
+  await runPlayground("playground_token_edit", scenario, page, info);
 });

@@ -1,11 +1,34 @@
 import browser;
 
 test() {
+    var owner = "compiler/generic_body_types.tower";
+    var companion = "compiler/generic_body_types_test.tower";
+    interact("record worker starts", "/compiler-build-worker.js");
+    interact("goto", "/");
+    interact("select project", "tower:compiler");
+    interact("open folder", "compiler");
+    interact("select file", owner);
     text_is("#execute", "Rebuild compiler");
     checked("#auto-rebuild-compiler");
+    interact("click", "#run-tests");
+    within(45000);
     text_is("#execution-status", "1 test passed");
+    interact("select file", companion);
+    interact("click", "#run-tests");
+    within(45000);
     text_is("#execution-status", "1 test passed");
+    interact("select file", owner);
+    interact("click exact text", "Test settings");
+    interact("test suffix", "_spec.tower");
+    interact("click", "#run-tests");
+    within(45000);
     text_is("#execution-status", "No tests found");
+    interact("test suffix", "");
+    interact("select file", companion);
+    interact("edit run cancel and select", owner);
+    interact("click", "#run-tests");
+    within(45000);
     text_is("#execution-status", "1 test passed");
+    interact("wait milliseconds", "1200");
     equals_json("builds", "[]");
 }

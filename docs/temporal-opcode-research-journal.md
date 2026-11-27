@@ -125606,3 +125606,8 @@ tested tree. A separate applicability check removed the obsolete hover input
 from the index first. The retained site, package lock, checker, fixtures,
 tested sources and todo.txt verified after execution. Integration and
 publication belong to the manager.
+
+
+### Host 4 migration of 42 literal browser cases
+
+The retained 77b8401c checkout at 28cb076f matched all eight original spec digests and both shared adapter digests supplied for manager source d122f92c. The previous assignment’s prepare command restored its recorded 101 installed files from Pages 8417c9ae. The original selections use the portable eb6c4878 checker and the existing Playwright dependency installation. The migration keeps the original titles, timeouts and conditional skips. Its companions request browser actions and live observations. The two desktop compiler-generation cases retain their real rebuilds.

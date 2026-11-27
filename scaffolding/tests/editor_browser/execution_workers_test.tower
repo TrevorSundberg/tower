@@ -1,23 +1,40 @@
 import browser;
+import ui;
+import scenario_helpers;
 
 test() {
+    interact("select document", "functions.tower");
     contains_text("#execution-status", "backends match");
+    phase("remember execution workers");
     length_is("workers", 3);
+    phase("record worker frontends");
+    phase("record requests");
+    interact("select document", "memory.tower");
     text_is("#execution-output", "5\n84\n42\n");
     contains_text("#execution-status", "backends match");
-    matches_reference("nextWorkers", "toEqual");
+    matches_reference("same execution workers", "toEqual");
+    phase("read worker frontends");
     equals_json("frontends", "[\"interpreter\"]");
     equals_json("shared frontend backends", "[\"fast\",\"llvm\"]");
+    interact("set fixture", "inputs/shared/print_prefix.tower");
+    interact("press key", "Control+Space");
     visible("option");
+    interact("press key", "Escape");
+    phase("clear requests");
+    interact("set fixture", "inputs/execution/value_42.tower");
     text_is("#llvm-output", "42\n");
     contains_text("#execution-status", "backends match");
+    interact("set fixture", "inputs/execution/value_43.tower");
     text_is("#llvm-output", "43\n");
     contains_text("#execution-status", "backends match");
+    interact("press in source", "ControlOrMeta+End");
+    interact("insert text", "\nprint(");
+    interact("type text", "value + 1");
     text_is("#execution-status", "Waiting for valid source");
+    interact("insert text", ");");
     contains_text("#execution-status", "backends match");
-    for (var item: usize = 0; item < 3; ++item) {
-        raw_text_is("runner output", "43\n44\n");
-    }
-    matches_reference("workers", "toEqual");
-    equals_json("requests", "[]");
+    runner_outputs("43\n44\n");
+    matches_reference("same execution workers", "toEqual");
+    ui_phase_options("tower(?:-llvm)?\\.wasm", 0);
+    equals_json("matching requests", "[]");
 }

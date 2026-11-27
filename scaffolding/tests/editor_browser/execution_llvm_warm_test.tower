@@ -1,15 +1,26 @@
 import browser;
+import ui;
+import scenario_helpers;
 
 test() {
+    var foundation = read_text("fetch text", "/foundation.tower"); defer free(foundation);
+    interact("seed syntax document", foundation);
+    phase("reload");
     text_is("#execution-status", "Syntax only");
     checked("#target-wasm");
     visible("#wasm-column");
     compare("getEntriesByName.length", "poll.toBe", "json", "1", "");
     text_is("#execution-status", "Syntax only");
     empty_element("#llvm-output");
-    poll_string("core-instructions", "");
+    ui_phase_options("core-instructions", 0);
+    poll_string("poll output", "");
+    phase("remember warm worker");
+    phase("record requests");
+    interact("click", "#file-tree button[data-path=\"foundation.tower\"]");
+    interact("set fixture", "../module_resolution_cases/inputs/print_answer.tower");
     contains_text("#execution-status", "backends match");
-    matches_reference("workers", "toContain");
-    length_is("requests", 1);
+    matches_reference("all workers", "toContain");
+    ui_phase_options("tower-llvm\\.wasm", 0);
+    length_is("matching requests", 1);
     contains_text("#timings [data-label=\"LLVM load\"]", "(cached)");
 }

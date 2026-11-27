@@ -1,31 +1,51 @@
 import browser;
 import bedrock_checks;
+import ui;
+import scenario_helpers;
+import library.vector;
+import editor_text;
+import foundation_checks;
 
 test() {
+    var bedrock = read_text("fetch text", "/bedrock.tower"); defer free(bedrock);
+    var foundation = read_text("fetch text", "/foundation.tower"); defer free(foundation);
+    var guest = read_text("read fixture", "inputs/bedrock/print_29.tower"); defer free(guest);
+    var broken = replace_source(bedrock, "parse Attribute = '[' $name:", "parse Attribute = '[' $wrong:", false); defer vector_dispose(&broken);
     open_increment_checks();
-    backends_print("29\n");
-    open_file_checks();
+    interact("set source", guest);
+    finished_with("29\n");
+    open_file(".tower/bedrock.tower", "bedrock.tower");
+    interact("set source", broken.data);
+    interact("click", "#editor-error");
     text_is(".tw-inline-error-message", "Malformed bedrock tree: missing capture 'name'");
-    open_file_checks();
-    matches_reference("#error-message", "toContainText");
-    for (var item: usize = 0; item < 3; ++item) {
-        empty_element("runner output");
-    }
+    open_file("increment.tower", "increment.tower");
+    contains_text("#error-message", "bedrock.tower: Malformed bedrock tree: missing capture 'name'");
+    empty_element("#execution-output");
+    empty_element("#fast-output");
+    empty_element("#llvm-output");
     poll_string("savedProject.active", "increment.tower");
-    matches_reference("#error-message", "toContainText");
-    for (var item: usize = 0; item < 3; ++item) {
-        empty_element("runner output");
-    }
-    matches_reference("saved.builtins.bedrock", "toBe");
-    matches_reference("saved.builtins.foundation", "toBe");
-    matches_reference("saved.files", "toEqual");
-    open_file_checks();
-    matches_reference("editor", "poll.toBe");
+    phase("reload at commit");
+    contains_text("#error-message", "bedrock.tower: Malformed bedrock tree: missing capture 'name'");
+    empty_element("#execution-output");
+    empty_element("#fast-output");
+    empty_element("#llvm-output");
+    phase("read saved project");
+    ui_phase_options("bedrock", 0);
+    string_is("saved builtin", broken.data);
+    ui_phase_options("foundation", 0);
+    string_is("saved builtin", foundation);
+    interact("expected file path", "increment.tower");
+    ui_phase_options(guest, 0);
+    matches_reference("saved files", "toEqual");
+    open_file(".tower/bedrock.tower", "bedrock.tower");
+    editor_equals(broken.data);
+    interact("click", "#editor-error");
     text_is(".tw-inline-error-message", "Malformed bedrock tree: missing capture 'name'");
-    matches_reference("editor", "poll.toBe");
+    interact("click button", "Restore");
+    editor_equals(bedrock);
     contains_text("#status", "Complete");
-    open_file_checks();
+    open_file(".tower/foundation.tower", "foundation.tower");
     contains_text("#status", "Complete");
-    open_file_checks();
-    backends_print("29\n");
+    open_file("increment.tower", "increment.tower");
+    finished_with("29\n");
 }

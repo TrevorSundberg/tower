@@ -1,14 +1,23 @@
 import browser;
+import ui;
+import scenario_helpers;
+import playground_checks;
 
 test() {
+    lesson_fixture("inputs/playground/unicode_token.tower");
     text_is(".tw-inline-error-message", "No token rule matches source. Expected a statement or grammar declaration.");
     text_is(".tw-error-range", "🚀");
-    matches_reference(".tw-inline-error-heading", "toHaveText");
+    diagnostic_heading(":4:1");
+    lesson_fixture("inputs/playground/incomplete_number.tower");
     contains_text(".tw-inline-error-message", "Missing ';' before end of input.");
     excludes_text(".tw-inline-error-message", "at byte");
-    matches_reference(".tw-inline-error-heading", "toHaveText");
+    diagnostic_heading(":4:3");
     element_count(".tw-error-range", 0);
     element_count(".tw-error-point", 1);
+    interact("editor screenshot", "playground-error-eof");
+    phase("remember parser");
+    interact("delay parser replies", "1000");
+    interact("insert text", ";");
     contains_text("#status", "Tower is parsing");
     element_count(".tw-inline-error", 1);
     element_count(".tw-error-point", 1);
@@ -17,6 +26,7 @@ test() {
     element_count(".tw-inline-error", 0);
     element_count(".tw-error-point", 0);
     hidden("#editor-error");
-    matches_reference(".tw-inline-error-heading", "toHaveText");
+    lesson_fixture("inputs/playground/incomplete_number_newline.tower");
+    diagnostic_heading(":4:3");
     element_count(".tw-error-point", 1);
 }

@@ -1,10 +1,25 @@
 import browser;
+import ui;
+
+fn type_frame(keys: u8*, wanted: u8*): void {
+    interact("type text", keys);
+    interact("run clock", "16");
+    text_is("last comment", wanted);
+}
 
 test() {
+    phase("record parser starts");
+    phase("remember parser");
+    phase("click source");
+    interact("press in source", "ControlOrMeta+End");
+    interact("insert text", "\n// typing ");
     contains_text("#status", "Complete");
-    for (var item: usize = 0; item < 3; ++item) {
-        matches_reference("comment", "toHaveText");
-    }
+    phase("record grammar builds");
+    phase("install clock");
+    interact("pause from page time", "1000");
+    type_frame("updates throughout", "// typing updates throughout");
+    type_frame(" a continuous burst", "// typing updates throughout a continuous burst");
+    type_frame(" of typing", "// typing updates throughout a continuous burst of typing");
     contains_text("#status", "Complete");
     length_is("workers", 0);
     equals_json("__grammarBuilds", "[0,0,0]");

@@ -1,10 +1,21 @@
+import backend.text;
 import browser;
+import ui;
 
 test() {
+    phase("record parser starts");
+    phase("remember parser");
+    interact("record delayed parse replies", "300");
+    phase("click source");
+    interact("press in source", "ControlOrMeta+End");
+    interact("insert text", "\n// first");
     contains_text("#status", "Tower is parsing");
+    interact("insert text", " second");
+    interact("insert text", " newest");
     contains_text("#status", "Complete");
     length_is("workers", 0);
+    phase("read parse replies");
     length_is("replies", 2);
-    matches_reference("1 in replies.offset", "toBe");
-    boolean_is("replies", true);
+    number_is("reply offset delta", convert(f64, backend_length(" second newest")));
+    boolean_is("all builds zero", true);
 }

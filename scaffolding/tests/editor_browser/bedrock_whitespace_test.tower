@@ -1,17 +1,30 @@
 import browser;
 import bedrock_checks;
+import scenario_helpers;
+import library.vector;
+import editor_text;
+import foundation_checks;
 
 test() {
+    var bedrock = read_text("fetch text", "/bedrock.tower"); defer free(bedrock);
+    var foundation = read_text("fetch text", "/foundation.tower"); defer free(foundation);
+    ui_phase_options(foundation, 0);
     compare("foundation", "not.toMatch", "regex:", "(?:skip Whitespace|token Identifier)\\b", "");
     open_increment_checks();
-    open_file_checks();
+    open_file(".tower/bedrock.tower", "bedrock.tower");
+    var whitespace = replace_source(bedrock, "[ \\t\\r\\n]+", "[ ~\\t\\r\\n]+", false); defer vector_dispose(&whitespace);
+    var edited = replace_source(whitespace.data, "[A-Za-z0-9_]*", "[A-Za-z0-9_-]*", false); defer vector_dispose(&edited);
+    interact("set source", edited.data);
     contains_text("#status", "Complete");
-    open_file_checks();
-    backends_print("42\n");
-    open_file_checks();
+    open_file("increment.tower", "increment.tower");
+    interact("set fixture", "inputs/bedrock/tilde_whitespace.tower");
+    finished_with("42\n");
+    open_file(".tower/foundation.tower", "foundation.tower");
     contains_text("#status", "Complete");
-    matches_reference("downloadSource", "toBe");
+    downloaded_builtin("foundation", foundation);
+    interact("open tab", "Active grammar");
     contains_text("#rules", "GrammarAssignment");
     contains_text("#token-rules", "[ ~\\t\\r\\n]+");
     contains_text("#token-rules", "[A-Za-z0-9_-]*");
+    interact("screenshot", "playground-shared-foundation");
 }

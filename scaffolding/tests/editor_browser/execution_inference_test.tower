@@ -1,16 +1,21 @@
 import browser;
+import scenario_helpers;
 
 test() {
+    interact("select document", "inference.tower");
+    within(30000);
     text_is("#execution-status", "Finished · backends match");
-    for (var item: usize = 0; item < 3; ++item) {
-        raw_text_is("runner output", "42\ntrue\n43\n42\n");
-    }
+    runner_outputs("42\ntrue\n43\n42\n");
     contains_text("textbox", "var answer = add_one(41);");
-    poll_contains("core-instructions", "var i32: type = integer_type(32, 1);");
-    poll_contains("core-instructions", "var answer: i32 =");
-    poll_contains("core-instructions", "var pointer: i32* =");
+    pane_contains("core-instructions", "var i32: type = integer_type(32, 1);");
+    pane_contains("core-instructions", "var answer: i32 =");
+    pane_contains("core-instructions", "var pointer: i32* =");
+    interact("screenshot", "inference");
+    interact("set fixture", "inputs/execution/dependency_cycle.tower");
     text_is("#execution-status", "Failed · backends match");
     text_is(".tw-inline-error-message", "Cannot infer the type of 'a': initializer dependency cycle a -> b -> a; add an explicit type annotation");
+    interact("screenshot", "inference-cycle");
+    interact("set fixture", "inputs/execution/inferred_answer.tower");
     text_is("#execution-status", "Finished · backends match");
     element_count(".tw-inline-error", 0);
     raw_text_is("#execution-output", "42\n");

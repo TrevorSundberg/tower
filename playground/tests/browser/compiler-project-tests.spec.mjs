@@ -1,46 +1,32 @@
 import {test} from './worker-lifecycle.mjs';
+import {editorOperations} from './editor_scenario.mjs';
 
-test('Run tests uses the selected compiler file and leaves Rebuild idle', async ({observations, page, baseURL}) => {
-  test.setTimeout(90000);
-  const observe = observations("compiler_project_tests_selected_file", page);
+function projectTestOperations(page, info) {
   const builds = [];
-  page.on('worker', worker => {
-    if (worker.url().endsWith('/compiler-build-worker.js')) builds.push(worker.url());
-  });
-  await page.goto(baseURL);
-  await page.locator('#project-kind').selectOption('tower:compiler');
-  const folder = page.locator('.file-folder[data-path="compiler"]');
-  if (!await folder.evaluate(element => element.open)) await folder.locator(':scope > summary').click();
-  const owner = 'compiler/generic_body_types.tower';
-  const companion = 'compiler/generic_body_types_test.tower';
-  const select = path => page.locator('#file-tree button[data-path="' + path + '"]').click();
-  const run = async () => {
-    await page.locator('#run-tests').click();
-    await observe.locator("#execution-status", {timeout:45000});
+  return {
+    ...editorOperations(page, info),
+    'record worker starts': suffix => page.on('worker', worker => {
+      if (worker.url().endsWith(suffix)) builds.push(worker.url());
+    }),
+    'open folder': async path => {
+      const folder = page.locator('.file-folder[data-path="'+path+'"]');
+      if (!await folder.evaluate(element => element.open)) await folder.locator(':scope > summary').click();
+    },
+    'click exact text': text => page.getByText(text, {exact:true}).click(),
+    'test suffix': value => page.locator('#test-suffix').fill(value),
+    // Keep the pending edit, cancellation and owner selection in one event turn.
+    'edit run cancel and select': owner => page.evaluate(owner => {
+      const view = document.querySelector('#editor .cm-content').cmView.rootView.view;
+      view.dispatch({changes:{from:view.state.doc.length, insert:'\n'}});
+      document.getElementById('run-tests').click();
+      document.getElementById('cancel-execution').click();
+      document.querySelector('#file-tree button[data-path="' + owner + '"]').click();
+    }, owner),
+    builds: () => builds,
   };
-  await select(owner);
-  await observe.locator("#execute");
-  await observe.locator("#auto-rebuild-compiler");
-  await run();
-  await select(companion);
-  await run();
-  await select(owner);
-  await page.getByText('Test settings', {exact:true}).click();
-  await page.locator('#test-suffix').fill('_spec.tower');
-  await run();
-  await page.locator('#test-suffix').fill('');
-  await select(companion);
-  // Catch a pending edit timer and a new timer accidentally armed by selecting
-  // the owner after cancellation. Keep the actions in one browser event turn.
-  await page.evaluate(owner => {
-    const view = document.querySelector('#editor .cm-content').cmView.rootView.view;
-    view.dispatch({changes:{from:view.state.doc.length, insert:'\n'}});
-    document.getElementById('run-tests').click();
-    document.getElementById('cancel-execution').click();
-    document.querySelector('#file-tree button[data-path="' + owner + '"]').click();
-  }, owner);
-  await run();
-  // Wait past the editor's one-second rebuild debounce.
-  await page.waitForTimeout(1200);
-  await observe("builds", builds);
+}
+
+test('Run tests uses the selected compiler file and leaves Rebuild idle', async ({scenario, page}, info) => {
+  test.setTimeout(90000);
+  await scenario("compiler_project_tests_selected_file", projectTestOperations(page, info));
 });

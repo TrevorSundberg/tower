@@ -2,28 +2,48 @@ import browser;
 import ui;
 import library.testing;
 
+fn submit(build: u8*): void {
+    interact("post build", build);
+    number_is("bytes after postMessage", 0);
+    phase("receive build");
+}
+
+fn converged_objects(): void {
+    phase("converged objects");
+    assert(ui_boolean("present"), "Missing converged compiler objects");
+    var count = ui_number("actual");
+    assert(count > 0 && count == ui_number("units"), "Expected an object for each compiler unit");
+    assert(ui_coordinate("smallest") > 0, "Expected populated compiler object buffers");
+}
+
+fn warm_generation(build: u8*): void {
+    converged_objects();
+    submit(build);
+    phase("require successful build");
+    number_is("workers", 0);
+    matches_reference("cache hits", "toBe");
+    number_is("compiled units", 0);
+    matches_reference("hashes", "toEqual");
+    equals_json("receipt fields", "[\"compiles\",\"hashes\",\"hits\",\"workers\"]");
+}
+
 test() {
+    interact("goto", "/");
     contains_text("#status", "Complete");
-    number_is("bytes after postMessage", 0); // Stock build.
-    number_is("bytes after postMessage", 0); // First successor.
-    // Reuse at widths four and one, then submit the shadowing import.
-    for (var transfer: usize = 0; transfer < 3; ++transfer) {
-        phase("converged objects");
-        assert(ui_boolean("present"), "Missing converged compiler objects");
-        var count = ui_number("actual");
-        assert(count > 0 && count == ui_number("units"), "Expected an object for each compiler unit");
-        assert(ui_coordinate("smallest") > 0, "Expected populated compiler object buffers");
-        number_is("bytes after postMessage", 0);
-    }
-    matches_reference("receipt.stockLLVM", "toBe");
-    matches_reference("receipt.misses", "toBe");
-    for (var pass: usize = 0; pass < 2; ++pass) {
-        number_is("workers", 0);
-        matches_reference("cache hits", "toBe");
-        number_is("compiled units", 0);
-        matches_reference("hashes", "toEqual");
-        equals_json("receipt fields", "[\"compiles\",\"hashes\",\"hits\",\"workers\"]");
-    }
-    contains_value("receipt.error", "missing_shadow_dependency");
-    boolean_is("receipt.published", false);
+    interact("load build recipe", "./compiler/project.json");
+    submit("{}");
+    phase("require successful build");
+    phase("remember stock compiler");
+    matches_reference("stock LLVM", "toBe");
+    submit("{\"revision\":1}");
+    phase("require successful build");
+    matches_reference("compiled units", "toBe");
+    warm_generation("{\"revision\":2,\"buildWorkers\":\"4\"}");
+    warm_generation("{\"revision\":3,\"buildWorkers\":\"1\"}");
+    interact("shadow path", "units/tower.tower");
+    interact("shadow fixture", "inputs/compiler_project/shadow/units/tower.tower");
+    converged_objects();
+    submit("{\"revision\":4}");
+    contains_value("build error", "missing_shadow_dependency");
+    boolean_is("published", false);
 }

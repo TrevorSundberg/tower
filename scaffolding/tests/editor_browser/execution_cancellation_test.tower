@@ -1,15 +1,23 @@
 import browser;
 
 test() {
+    interact("uncheck", "#auto-execute");
+    interact("set fixture", "inputs/execution/printing_loop.tower");
+    interact("click", "#execute");
     text_is("#execution-status", "Updating…");
     contains_text("#execution-output", "7");
+    interact("open tab", "Active grammar");
     visible("#grammar-pane");
+    interact("click", "#cancel-execution");
     text_is("#execution-status", "Cancelled");
     enabled("#execute");
+    interact("click", "#execute");
     contains_text("#execution-output", "7");
+    interact("set fixture", "../../../scaffolding/tests/forward_inputs/pinned.tower");
     text_is("#execution-status", "Cancelled by edit");
     contains_text("#execution-output", "7");
     contains_text("#status", "Complete");
+    interact("click", "#execute");
     contains_text("#execution-status", "Finished");
     text_is("#execution-output", "42\n");
 }

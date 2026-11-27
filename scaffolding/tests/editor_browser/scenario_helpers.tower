@@ -43,3 +43,22 @@ fn replace_editor_text(text: u8*): void {
     interact("press in source", "ControlOrMeta+a");
     interact("insert text", text);
 }
+
+fn diagnostic_heading(location: u8*): void {
+    var filename = read_text("inner text", "#filename"); defer free(filename);
+    var heading = joined_text("Error", filename); defer vector_dispose(&heading);
+    assert(backend_text(&heading, location));
+    text_is(".tw-inline-error-heading", heading.data);
+}
+
+fn choose_target(selector: u8*, selected: bool): void {
+    interact("click", "#build-targets summary");
+    if selected { interact("check", selector); } else { interact("uncheck", selector); }
+    interact("click", "#build-targets summary");
+}
+
+fn insert_fixture(path: u8*): void {
+    interact("click editor at", "{\"x\":80,\"y\":20}");
+    interact("press in source", "ControlOrMeta+a");
+    interact("insert fixture", path);
+}

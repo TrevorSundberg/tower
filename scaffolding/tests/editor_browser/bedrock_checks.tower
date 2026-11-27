@@ -1,11 +1,19 @@
 import browser;
+import ui;
 
 fn open_increment_checks(): void {
+    interact("select project", "example:increment");
     text_is("#filename", "increment.tower");
     visible("#file-tree [data-path=\".tower/foundation.tower\"]");
 }
 
+fn open_file(path: u8*, filename: u8*): void {
+    interact("select file", path);
+    text_is("#filename", filename);
+}
 
-fn open_file_checks(): void {
-    matches_reference("#filename", "toHaveText");
+fn downloaded_builtin(name: u8*, wanted: u8*): void {
+    interact("download", "#save");
+    ui_phase_options(name, 0);
+    string_is("downloaded builtin", wanted);
 }

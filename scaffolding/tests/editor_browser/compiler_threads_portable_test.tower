@@ -1,9 +1,14 @@
 import browser;
+import ui;
 
 test() {
+    phase("record requests");
+    interact("goto", "/");
+    within(90000);
     contains_text("#status", "Complete");
     boolean_is("crossOriginIsolated", false);
-    contains_value("requests", "tower.wasm");
-    excludes_value("requests", "tower-threads.wasm");
-    length_is("workers", 0);
+    contains_value("request filenames", "tower.wasm");
+    excludes_value("request filenames", "tower-threads.wasm");
+    ui_phase_options("/compiler-thread-worker.js", 0);
+    length_is("workers ending with", 0);
 }
