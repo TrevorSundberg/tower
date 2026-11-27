@@ -1,7 +1,8 @@
 # draw-tower-command-begin/v1
 
 Draw confirmed this mapping at `draw.c:1841` in
-`30b66f597b33c6f88964779f0ab1b87e847dc839`. Draw's
+`30b66f597b33c6f88964779f0ab1b87e847dc839`, with its declaration and
+implementation in `tower/vulkan_commands.h` and `tower/vulkan_commands.tower`. Draw's
 `draw_vk_command_begin_v1` and the reusable Tower entry each take one
 primary command buffer handle by value and return a signed `VkResult`.
 Tower implements the entry in `command_begin.tower` with an `i32` result.
@@ -62,6 +63,22 @@ bootstrap/linux-x64/towerc "$v/command_end.tower" --library --jobs 1 -o command_
 x86_64-linux-gnu-ld -shared -z defs command_begin.o command_end.o "${vulkan_loader:?}" \
     -soname libtower_frame_submit.so -o libtower_frame_submit.so
 ```
+
+To link the standalone object directly to a Linux Draw caller that imports
+`draw_vk_command_begin_v1`, use the GNU linker to bind that name in the
+executable. Supply Draw's usual object and library arguments in the Bash
+arrays below, including its other command implementations. The begin
+definition comes from `command_begin.o` exactly once.
+
+```bash
+cc "${draw_objects[@]}" command_begin.o -Wl,--defsym,draw_vk_command_begin_v1=tower_vk_command_begin_v1 \
+    "${draw_libs[@]}" "${vulkan_loader:?}" -o draw
+```
+
+The checked expression in Draw stays `VK(draw_vk_command_begin_v1(cmd))`.
+Slot 12 exercised this link with a Vulkan-header C caller importing the Draw
+name and the offscreen counted fixture. Both names resolved to the same
+instruction address. The shared-library test uses the Tower symbol directly.
 
 | Product | SHA-256 on host 12 |
 | --- | --- |
@@ -158,3 +175,27 @@ verbatim. The observed bytes had the same SHA-256 in both runs,
 `ecabdc019adb56baf35e5cb30b8f787d22e735ace137710bb762ba0bb9d2e3da`
 for the three-frame text extract. Each process reported zero validation
 warnings or errors.
+
+### Exact Draw diagnostic and link confirmation
+
+Assignment `29adc0d6-1596-4a22-857b-45495a218a94` compared the finished
+receipt at `ba98cc4a` with the supplied Draw contract. The old linked
+fatal C test printed `tower_vk_command_begin_v1(cmd)` at line 22.
+Tower `7a3c6ada81158031f6277eb02bb65b8361abe6fd` corrects that test
+expression in `command_begin_checks.c`. The preprocessor preserves
+the Draw spelling for the diagnostic and the Tower name for the external call.
+The public header, implementation, object and DSO match the frozen pair.
+
+| Injected result | Raw C diagnostic expression | Linked C diagnostic expression | Observed trace and exit |
+| --- | --- | --- | --- |
+| Reset −1 | `vkResetCommandBuffer(cmd, 0)`, line 29 | `draw_vk_command_begin_v1(cmd)`, line 24 | R, exit 1 |
+| Begin −1 | `vkBeginCommandBuffer(cmd, &info)`, line 34 | `draw_vk_command_begin_v1(cmd)`, line 24 | RB, exit 1 |
+
+These are the Tower fixture's source line numbers. The returning controls
+also observed −4 at each stage. The clean rebuild reproduced all three
+guarded frames on the same RTX 3090 and the four live-device fatal controls
+exited 1. The prior intermittent shutdown signal remains open. Slot 12
+exercised Khronos synchronization validation on the Tower offscreen caller.
+Draw application linking, its validation output, displayed acquire/present,
+including OUT_OF_DATE, and its guarded-clear fence ordering still need
+Draw-side evidence.

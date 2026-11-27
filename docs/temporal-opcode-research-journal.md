@@ -123993,3 +123993,71 @@ only. The previous bounded performance and instrumentation results still
 describe those sources. The separate live-device immediate-exit finding
 and pending Draw slot 10 run remain open. [Bundle paths and repeat
 command](../scaffolding/library/graphics/vulkan/command_begin_v1.md#frozen-raw-and-linked-baseline-comparison)
+
+### Draw command-begin diagnostic spelling and executable link
+
+Host 12 assignment `29adc0d6-1596-4a22-857b-45495a218a94` compared Draw's
+supplied contract at `30b66f597b33c6f88964779f0ab1b87e847dc839`
+(`draw.c:1841`, `tower/vulkan_commands.h`, `tower/vulkan_commands.tower`)
+with the local finished Tower receipt `e576d09c-c639-4b78-aafb-bd90e2144800.ba98cc4a.tar.gz`.
+Its SHA-256 is `14fe575bb64b42ccd452e7c2ebb4001c6b6e0b02d9e1e665f473c693591657e1`.
+Verified its manifest, versioned bundle, source hashes, packaged ELF files,
+shaders, SDK headers and loader. Draw's source anchor comes from the
+manager. Its Git object and application were unavailable on this slot.
+
+The hardware pair at 06d47a5d and its documentation tip ba98cc4a agree on
+the one-handle signed export, short-circuit reset, local 32-byte begin
+descriptor and return from begin. Disassembly shows one relocation to each
+Vulkan function, a nonzero branch to return, and zeroing before stores of
+42 and 1. The two frozen fatal shared-caller logs both name
+`tower_vk_command_begin_v1(cmd)`. Draw checks `draw_vk_command_begin_v1(cmd)`.
+Correction 7a3c6ada changes only the private C test transport. Its macro
+stringifies the original expression and links the existing export. The
+public header and Tower implementation at ac283993 already match.
+
+From a clean detached checkout, the receipt's recheck.sh used the local
+Linux x64 bootstrap with --library --jobs 1, Clang 19 -O2, and the same
+Khronos headers, Vulkan loader, ICD and three SPIR-V binaries as the prior
+job. The earlier clean replay exit was 0. Rebuilt begin/end objects and
+frame DSO compare byte for byte with the original. Stripped raw and shared
+executables compare byte for byte across checkout paths. Original and
+rebuilt full ELF hashes are in their respective manifests.
+All three signed recording lanes passed. Both fatal linked diagnostics
+now name Draw's expression at line 24. The raw caller names reset at 29
+and begin at 34. All four recording exits and all four corresponding
+live-device immediate exits were 1. This repeat cannot settle the earlier
+intermittent live-device shutdown signal.
+
+Both offscreen lanes selected the discrete RTX 3090, Vulkan 1.3.289,
+NVIDIA 565.57.01, queue 0 of family 0. All three fences signaled before
+readback. The 12 count/pixel records matched the frozen results, including
+the reversed middle frame, with zero synchronization warnings or errors.
+Each returning injected fault stopped frame two before end or submit. A
+separate link used the GNU --defsym option to bind an undefined Draw
+reference to the standalone Tower object. Both symbols resolved to
+0x22b90. The resulting offscreen workload matched the captured stdout.
+The first Clang link lacked the host dynamic loader in the partial SDK
+search path. Supplying -Wl,-rpath-link,/lib64 resolved the SDK libc
+references. Both link logs are in the receipt.
+
+For the affected fatal expression, five sequential warm-file samples per
+fault at each revision used the same EPYC 7282 and one recording process
+at a time. The Tower timer includes a Bash child that checks exit 1.
+Each sample's diagnostic and trace were compared with its reference.
+The first measurement launcher passed a bare executable name to execv.
+The measured runs used /bin/bash. Median wall ms / CPU ms / peak KiB
+were 6.048 / 5.222 / 3100 before and 6.342 / 5.418 / 3112 after for reset,
+and 6.106 / 5.507 / 3096 before and 6.298 / 5.672 / 3104 after for begin.
+The changed operand feeds the existing diagnostic's string literal. These
+totals include process startup and exit. The library's machine code and
+allocation behavior compare identically. There is no worker dispatch in
+this call. No GPU performance claim follows from these measurements.
+
+The changed C recording caller passed its four ASan/LSan and C UBSan
+fault checks. TSan failed before main in all four at the container
+personality check (139). The previous GPU leak findings, pending Draw
+application and displayed WSI checks, and unavailable original
+compiler-manager fixture digest remain open. The source, replay commands,
+selected-device outputs, link maps, actual bytes and recorded failures
+are in the assignment receipt.
+[Direct Draw link and exact C diagnostics](../scaffolding/library/graphics/vulkan/command_begin_v1.md#linking-from-c-on-linux-x86-64)
