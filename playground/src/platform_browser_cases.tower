@@ -1,0 +1,15 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, replay: u8*): void;
+
+fn register_cases(): void {
+    var suffix = "_browser_test.tower";
+    register_node_case("platform_abort_test",
+        "platform abort preserves its exact foreign signature and terminates on invocation", 10, suffix, null);
+    register_node_case("platform_writes_test",
+        "platform writes share byte ordering and UTF-8 decoding across interpreter and Wasm", 10, suffix, null);
+    register_node_case("platform_wasm_imports_test",
+        "pure Wasm exports bind directly as external imports, and tables can supply the function", 10, suffix, null);
+    register_node_case("platform_calls_test",
+        "built-ins and ordinary functions share calls and typed argument validation", 32, suffix, "platform_calls_wasm_test");
+}

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {loadTower} from '../src/tower-host.mjs';
 import {loadLLVM, executeWasm} from '../src/llvm-host.mjs';
 import {guestString} from './guest_text.mjs';
-import {selectedTestSteps} from './selected_test.mjs';
+import {caseRoster, selectedTestSteps} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const source = path => readFile(new URL(path + '.tower', root), 'utf8');
@@ -19,7 +19,8 @@ function openTower(options) {
   return loadTower(wasm, undefined, builtins.foundation, undefined, builtins.bedrock,
     {...language, project:{files:subjectFiles}, ...options});
 }
-const tower = await openTower();
+const roster = caseRoster('../src/platform_browser_cases.tower');
+const tower = await openTower({imports:roster.imports});
 test.after(() => tower.close());
 const llvm = await loadLLVM(await readFile(process.env.TOWER_TEST_LLVM_WASM ||
   new URL('build/browser-wasi-llvm/tower-llvm.wasm', root)), undefined, builtins.foundation, undefined,
@@ -36,7 +37,7 @@ function fixture(name, encoding) {
   return readFileSync(new URL('scaffolding/tests/' + name, root), encoding);
 }
 
-async function runPlatformChecks(entry, {independent, canonical, chunks = 10} = {}) {
+async function runPlatformChecks(entry, chunks, suffix, {independent, canonical} = {}) {
   let built, exported, result, pending;
   function compile(text, name) {
     built = llvm.compile(text);
@@ -136,7 +137,7 @@ async function runPlatformChecks(entry, {independent, canonical, chunks = 10} = 
   }
   const checks = await openTower({project:{files}, threads:{capacity:1}, imports});
   try {
-    for (const _ of selectedTestSteps(checks, entry + '.tower', chunks, {suffix:'_browser_test.tower'})) {
+    for (const _ of selectedTestSteps(checks, entry + '.tower', chunks, {suffix})) {
       try { await pending; } finally { pending = undefined; }
     }
   } finally {
@@ -144,20 +145,15 @@ async function runPlatformChecks(entry, {independent, canonical, chunks = 10} = 
   }
 }
 
-test('platform abort preserves its exact foreign signature and terminates on invocation', () =>
-  runPlatformChecks('platform_abort_test'));
-test('platform writes share byte ordering and UTF-8 decoding across interpreter and Wasm', () =>
-  runPlatformChecks('platform_writes_test'));
-test('pure Wasm exports bind directly as external imports, and tables can supply the function', () =>
-  runPlatformChecks('platform_wasm_imports_test'));
-test('built-ins and ordinary functions share calls and typed argument validation', async () => {
+roster.register(tower, 'cases', async (entry, chunks, suffix, _context, replay) => {
+  if (!replay) return runPlatformChecks(entry, chunks, suffix);
   const canonical = new Map();
   const independent = await openTower();
   try {
-    await runPlatformChecks('platform_calls_test', {independent, canonical, chunks:32});
+    await runPlatformChecks(entry, chunks, suffix, {independent, canonical});
   } finally { independent.close(); }
 
-  await runPlatformChecks('platform_calls_wasm_test', {canonical});
+  await runPlatformChecks(replay, undefined, suffix, {canonical});
   if (process.env.TOWER_TEST_ARTIFACTS) {
     await mkdir(process.env.TOWER_TEST_ARTIFACTS, {recursive:true});
     for (const [width, foundation] of canonical)
