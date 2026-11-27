@@ -124177,3 +124177,58 @@ includes the control source, both passing runs, the failure report, CDP
 attachments, trace, site hashes and timing logs. The scope was one existing
 registration and one leak control. The broader suite and manager publication
 remain outside this qualification.
+
+### Entity accounting profile and finite-cap cases on host 4, 2026-11-27
+
+Assignment `1e9182c8-4f3d-4dc6-bb98-559da6f966e0` used local main
+`4a0664c09861936ea89197b3823b0e792be33a7b`. The original
+`scaffolding/tests/entity_accounting.tower` (SHA-256 `d90ec42c83c6eedc57978ad662e764a1dd6e4e3a5e1c651300d59e3153a27aee`)
+ran both CLI modes with the normal allocator. Its strict cap passed all 17
+fresh processes. The calibrated store held 2,368 charged bytes. Creation
+returned a null node and error 1 (`Capacity`), with the same charge and
+identity. The subsequent denial, retry and final retirement checks passed.
+
+The owner now collects the seven physical and payload fields. Its adjacent
+`entity_accounting_test.tower` reconciles each sample with the ledger,
+checks the query payload sum and lifecycle, and owns the cap and denial
+predicates. The installed grammar accepts `test()` with an empty parameter
+list. Each of three declarations calls its named case. The descriptor/index
+and stage phases operate on the same live store and entities before the
+removal and query checks, preserving the paid slots and finalizer counts.
+No fault allocator or additional budget is involved. A first split retained
+the CLI's exported main in the selected owner. Direct selection failed to
+link with “duplicate ELF symbol: main”. Only the executable entry now imports
+the companion and exports main. The existing CMake executable, measurement
+and strict cap targets all ran through that entry. The first source-format
+check requested reformatting. All three final Tower files pass the installed
+compiler's format check.
+
+The x64 test kit's compiler SHA-256 was
+`a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`.
+Each CLI comparison compiled a library object at one job with checkout Bedrock
+and Foundation, then linked with Clang 19.1.7 and the same POSIX libc guest.
+Profile stdout matched byte for byte (611 bytes), including all six records,
+zero omitted bytes at every sample and both 33,135-byte peaks. Cap stdout
+matched all 251 bytes, including both PASS lines. Both modes exited 0 with
+empty stderr. Missing, unknown and extra CLI arguments each retained the
+usage line and exit 2. Direct and owner native selections using
+`guest-native-test-libc.o` printed exactly the concatenated profile and cap
+streams. Direct ran three tests. Owner discovered the same three plus five
+shared work-budget tests. All four focused CTests passed at compiler widths
+one and four. Reversing just the null-node admission predicate in a scratch
+copy made the CLI emit its cleanup-passed failure and return 1. The direct
+guest failed at the cap assertion on line 432 and the driver returned 1.
+
+Host 4 was a Ryzen 7 5800H with 8 cores, 16 threads, affinity 0–15 and
+15.36 CPUs of quota. One process ran at a time under the host timing lock,
+with fresh outputs and a warm filesystem. The matched profile and cap
+executions each measured 0.00 s wall and CPU at GNU time's printed precision.
+Profile peak RSS was 1,420 KiB before and 1,272 KiB after. Cap peak RSS was
+1,244 and 1,372 KiB. Single-job object compilation measured 1.31 s wall,
+1.31 s CPU and 174,852 KiB before, then 1.42 s, 1.41 s and 181,432 KiB
+after. One sample per build gives no scaling estimate. Both modes passed
+AddressSanitizer with leak detection, instrumenting the fixture and the CMake
+POSIX guest runtime. Tower's LLVM instrumenter has no UBSan mode and this
+workload dispatches no threads. The packet records the original and migrated
+streams, commands, source hashes, control patch and selected test reports.
+Integration and publication belong to the manager.

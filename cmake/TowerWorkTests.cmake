@@ -39,7 +39,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       string(REPLACE "_" "-" target "tower-${unit}-tests")
       set(fixture_input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}.tower")
       set(fixture_mode)
-      if(unit MATCHES "^(work_ready|work_arena|work_arena_linkage|entity_component_layout|work_buffer|work_signal_observe|tool_output_identity)$")
+      if(unit MATCHES "^(work_ready|work_arena|work_arena_linkage|entity_accounting|entity_component_layout|work_buffer|work_signal_observe|tool_output_identity)$")
         set(fixture_input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}_main.tower")
       elseif(unit MATCHES "^work_linux_affinity(_faults)?$" OR unit STREQUAL "work_dispatch_result" OR unit STREQUAL "entity_attach_leases"
           OR unit MATCHES "^entity_page_(reuse|property)$")
@@ -95,8 +95,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endforeach()
     tower_work_fixture(work_buffer_profile ON budget 1)
     tower_work_fixture(work_arena_profile ON arena16 1 large)
-    # Explicitly requested accounting gate: current raw descriptors bypass the
-    # finite ledger. Keep that failure separate from the passing census/profile.
+    # Keep the strict finite-cap exit status observable independently of the census.
     tower_work_fixture(entity_accounting ON profile)
     tower_work_fixture(entity_locality ON layout mixed direct)
     add_custom_target(tower-check-entity-accounting-cap
@@ -152,10 +151,12 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Use the same guest libc allocator as the standalone work tests.
     tower_guest_runtime(native-test-libc "${work_triple}" posix ON UNINSTRUMENTED)
     get_property(libc_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
-    foreach(suite IN ITEMS target-once tool-output-identity)
+    foreach(suite IN ITEMS target-once tool-output-identity entity-accounting)
       add_dependencies(tower-${suite}-tests tower-guest-native-test-libc tower-selected-test-count)
     endforeach()
     tower_native_test_selections(tool-output-identity tool_output_identity "3 tests" "1 test"
+      --test-native-runtime "${libc_guest}")
+    tower_native_test_selections(entity-accounting entity_accounting "8 tests" "3 tests"
       --test-native-runtime "${libc_guest}")
     tower_native_test_selections(target-once target_once "6 tests" "1 test"
       --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/target_once.expected"

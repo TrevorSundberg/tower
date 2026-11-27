@@ -1,0 +1,437 @@
+import tower;
+import .library.entities;
+import .library.entity_types;
+import .library.entity_stage;
+import .library.work_buffer;
+import .library.work_budget;
+import .library.testing;
+import entity_accounting;
+
+extern fn puts(text: u8*): i32;
+
+extern fn fflush(stream: void*): i32;
+
+var AccountingBudgetBytes: usize = 1048576;
+var AccountingLifecycle: usize = 1;
+
+struct AccountingValue {
+    value: u64;
+    borrowed: Entity*;
+}
+
+struct AccountingState {
+    finalized: usize;
+}
+
+struct AccountingPeaks {
+    buffers: usize;
+    retained: usize;
+}
+
+fn accounting_label(text: u8*): void {
+    assert(puts(text) >= 0 && fflush(null) == 0, "Accounting output failed");
+}
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    assert(lifecycle == AccountingLifecycle, "Unexpected accounting lifecycle");
+    var state = bits(AccountingState*, entity_context(component.owner));
+    state.finalized++;
+    var value = bits(AccountingValue*, data);
+    if value.borrowed != null {
+        entity_release(value.borrowed);
+    }
+}
+
+fn accounting_cancel(context: void*): void {
+    bits(AccountingValue*, context).borrowed = null;
+}
+
+fn accounting_sample(label: u8*, store: EntityStore*, root: Entity*, kind: Entity*,
+nodes: Entity**, count: usize, stage: EntityStage*, view: EntityView*, peaks: AccountingPeaks*): void {
+    var sample = accounting_census(store, root, kind, nodes, count, stage, view);
+    var snapshot: WorkBudgetSnapshot;
+    assert(work_budget_snapshot(store.budget, &snapshot), "Accounting snapshot failed");
+    var retained = sample.buffers;
+    if sample.buffers > peaks.buffers {
+        peaks.buffers = sample.buffers;
+    }
+    if retained > peaks.retained {
+        peaks.retained = retained;
+    }
+    accounting_label(label);
+    print(sample.buffers);
+    print(sample.nodes);
+    print(sample.children);
+    print(sample.indexes);
+    print(sample.tables);
+    print(sample.queries);
+    print(sample.stages);
+    print(retained);
+    print(snapshot.used_bytes);
+    print(snapshot.peak_bytes);
+    print(snapshot.retained);
+    // Excludes ledger metadata, printed separately. The signed delta also makes
+    // a future overcharge visible rather than silently wrapping an unsigned sum.
+    print(convert(i64, retained) -convert(i64, snapshot.used_bytes));
+    assert(retained == snapshot.used_bytes, "Physical entity ownership omitted from budget");
+}
+
+fn accounting_query(root: Entity*, kind: Entity*, count: usize, wanted: u64): EntityView* {
+    var view = entity_view_open(root);
+    assert(view != null, "Accounting view failed");
+    var terms: Entity*[1];
+    terms[0] = kind;
+    var query = entity_view_tables(view, &terms[0], sizeof(decltype(terms)) / sizeof(Entity*));
+    assert(query != null && entity_table_query_count(query) == count, "Accounting query count mismatch");
+    var sum: u64 = 0;
+    for(var range: usize = 0; range < entity_table_query_ranges(query); range++) {
+        var column = entity_table_query_column(query, range, 0);
+        for(var row: usize = 0; row < entity_table_query_range_count(query, range); row++) {
+            sum += bits(AccountingValue*, column[row].data).value;
+        }
+    }
+    assert(sum == wanted, "Accounting canonical payload mismatch");
+    return view;
+}
+
+fn accounting_profile_ownership(): void {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, AccountingBudgetBytes, 1), "Accounting budget failed");
+    var store: EntityStore* = null;
+    assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None, "Accounting store failed");
+    var state: AccountingState = default;
+    assert(entity_store_set_context(store, bits(void*, &state)), "Accounting context failed");
+    var nodes: Entity*[32] = default;
+    var count = sizeof(decltype(nodes)) / sizeof(Entity*);
+    var peaks: AccountingPeaks = default;
+    accounting_label("fields: compiler_buffer_live,node_bytes,child_bytes,index_bytes,table_bytes,query_bytes,stage_bytes,world_retained,ledger_live,ledger_peak,ledger_metadata,omitted_bytes");
+    accounting_sample("store", store, null, null, &nodes[0], count, null, null, &peaks);
+    var root = entity_create(store);
+    var kind = entity_create(store);
+    assert(root != null && kind != null
+    && entity_register(kind, sizeof(AccountingValue), alignof(AccountingValue), AccountingLifecycle), "Accounting roots failed");
+    var wanted: u64 = 0;
+    for(var i: usize = 0; i < count; i++) {
+        nodes[i] = entity_create(store);
+        assert(nodes[i] != null && entity_attach(nodes[i], root, i == 0 ? "first": null), "Accounting attachment failed");
+        var component = entity_component_add(nodes[i], kind);
+        assert(component != null, "Accounting component failed");
+        var value = convert(u64, i) + 1;
+        *bits(AccountingValue*, component.data) = init(AccountingValue) {
+            value: value, borrowed: null
+        };
+        wanted += value;
+    }
+    var view = accounting_query(root, kind, count, wanted);
+    accounting_sample("created_query", store, root, kind, &nodes[0], count, null, view, &peaks);
+    entity_view_close(view);
+    for(var i: usize = 0; i < count; i += 2) {
+        assert(entity_component_remove(nodes[i], kind) && entity_attach(nodes[i], null, null), "Accounting detach failed");
+    }
+    accounting_sample("detached", store, root, kind, &nodes[0], count, null, null, &peaks);
+    for(var i: usize = 0; i < count; i += 2) {
+        assert(entity_attach(nodes[i], root, null), "Accounting reattach failed");
+        var component = entity_component_add(nodes[i], kind);
+        assert(component != null, "Accounting reuse failed");
+        *bits(AccountingValue*, component.data) = init(AccountingValue) {
+            value: convert(u64, i) + 1, borrowed: null
+        };
+    }
+    view = accounting_query(root, kind, count, wanted);
+    accounting_sample("reused_query", store, root, kind, &nodes[0], count, null, view, &peaks);
+    entity_view_close(view);
+
+    var stage = entity_stage_open(root);
+    assert(stage != null && entity_stage_lease(stage, nodes[0]), "Accounting stage lease failed");
+    var staged: Entity*[4] = default;
+    var staged_count = sizeof(decltype(staged)) / sizeof(Entity*);
+    for(var i: usize = 0; i < staged_count; i++) {
+        staged[i] = entity_stage_create(stage, root);
+        assert(staged[i] != null, "Accounting staged node failed");
+        var component = entity_component_add(staged[i], kind);
+        assert(component != null, "Accounting staged component failed");
+        var value = bits(AccountingValue*, component.data);
+        *value = default;
+        if i == 0 {
+            var references: Entity*[1];
+            references[0] = root;
+            assert(entity_stage_references_cancellable_result(stage, &references[0],
+            sizeof(decltype(references)) / sizeof(Entity*), accounting_cancel, bits(void*, value)) == WorkBudgetError.None,
+            "Accounting cancellable queue failed");
+            value.borrowed = root;
+        }
+    }
+    view = entity_view_open(root);
+    assert(view != null, "Accounting staged input pin failed");
+    accounting_sample("private_stage", store, root, kind, &nodes[0], count, stage, view, &peaks);
+    assert(entity_stage_discard_result(stage) == WorkBudgetError.None, "Accounting discard failed");
+    entity_view_close(view);
+    assert(root.references == 1 && nodes[0].stage == null, "Accounting stage ownership leaked");
+    for(var i: usize = 0; i < count; i++) {
+        assert(entity_attach(nodes[i], null, null), "Accounting final detach failed");
+        entity_release(nodes[i]);
+        nodes[i] = null;
+    }
+    assert(state.finalized == count +(count + 1) / 2 + staged_count, "Accounting finalizer count mismatch");
+    entity_release(kind);
+    entity_release(root);
+    assert(store.entity_count == 0 && store.component_count == 0 && store.storage.owned == null, "Accounting world retained entities");
+    accounting_sample("released", store, null, null, &nodes[0], count, null, null, &peaks);
+    assert(entity_store_dispose(store) && budget.used_bytes == 0 && budget.live == 0
+    && work_budget_dispose(&budget), "Accounting final ledger cleanup failed");
+    accounting_label("peaks: compiler_buffers,observed_world_retained; final_world_and_ledger=0");
+    print(peaks.buffers);
+    print(peaks.retained);
+}
+
+// Whole-store admission gate, independent of the physical ownership census.
+// No WILL_FAIL/skip conversion: exhausted admission must return Capacity.
+fn accounting_exhausted_store_cap(): i32 {
+    var calibration: WorkBudget = default;
+    assert(work_budget_init(&calibration, 1, AccountingBudgetBytes, 1), "Cap calibration failed");
+    var store: EntityStore* = null;
+    assert(entity_store_create_result(&calibration, &store) == WorkBudgetError.None, "Cap calibration store failed");
+    var limit = calibration.used_bytes;
+    assert(entity_store_dispose(store) && work_budget_dispose(&calibration), "Cap calibration cleanup failed");
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, limit, 1), "Finite cap initialization failed");
+    store = null;
+    assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None && budget.used_bytes == limit,
+    "Calibrated finite store footprint changed");
+    var buffer: WorkBuffer = default;
+    assert(work_buffer_resize(&buffer, &budget, sizeof(u8), 0) == WorkBudgetError.Capacity
+    && buffer.data == null, "Charged buffer must respect exhausted cap");
+    var identity = store.next_id;
+    var error = WorkBudgetError.None;
+    var node = entity_create_result(store, &error);
+    var accepted = node == null && error == WorkBudgetError.Capacity && store.next_id == identity
+    && store.entity_count == 0 && budget.used_bytes == limit;
+    accounting_label("cap: limit,ledger_after_create,raw_node_bytes,error,expected_error");
+    print(limit);
+    print(budget.used_bytes);
+    print(node == null ? 0: sizeof(Entity));
+    print(convert(u32, error));
+    print(convert(u32, WorkBudgetError.Capacity));
+    if node != null {
+        entity_release(node);
+    }
+    assert(entity_store_dispose(store) && budget.used_bytes == 0 && budget.live == 0
+    && work_budget_dispose(&budget), "Finite cap failure must still clean up");
+    if !accepted {
+        accounting_label("FAIL: raw entity creation bypassed the finite store budget; cleanup passed");
+        return 1;
+    }
+    accounting_label("PASS: exhausted store budget rejected entity creation without publication");
+    return 0;
+}
+
+fn accounting_stop(budget: WorkBudget*, grant: WorkReservation*): void {
+    assert(work_budget_reserve_result(budget, 0, 0, budget.bytes -budget.used_bytes, grant)
+    == WorkBudgetError.None, "Finite-cap owner reservation failed");
+}
+
+fn accounting_descriptor_and_index_denials(root: Entity*, kind: Entity*, child: Entity*): void {
+    var store = root.store;
+    var budget = store.budget;
+    var grant: WorkReservation = default;
+    accounting_stop(budget, &grant);
+    var error: WorkBudgetError;
+    var charged = budget.used_bytes;
+    var live = budget.live;
+    assert(entity_attach_result(kind, root, null) == WorkBudgetError.None
+    && root.children == &root.inline_children[0] && budget.used_bytes == charged && budget.live == live,
+    "First child reuses charged descriptor under exhausted cap");
+    assert(entity_attach_result(child, root, null) == WorkBudgetError.Capacity
+    && child.parent == null && child.references == 1 && root.child_count == 1
+    && root.children[0].entity == kind && kind.references == 2, "Child growth rollback");
+    assert(entity_attach_result(kind, null, null) == WorkBudgetError.None
+    && root.child_count == 0 && kind.references == 1, "Restore inline child fixture owner");
+    assert(entity_component_add_result(child, kind, &error) == null && error == WorkBudgetError.Capacity
+    && child.component_count == 0 && kind.instance_count == 0, "Component index denial");
+    assert(entity_stage_open_result(root, &error) == null && error == WorkBudgetError.Capacity
+    && root.references == 1, "Stage descriptor denial");
+
+    // Kind layouts can already own slots in the view's size class. Exhaust
+    // that paid capacity before requiring a new page to fail admission.
+    var views: EntityView*[EntityOwnedPageRows] = default;
+    var view_count: usize = 0;
+    loop {
+        var view = entity_view_open_result(root, &error);
+        if view == null {
+            assert(error == WorkBudgetError.Capacity && store.views == view_count,
+            "View page growth denial preserves existing pins");
+            break;
+        }
+        assert(view_count < sizeof(decltype(views)) / sizeof(EntityView*)
+        && error == WorkBudgetError.None && budget.used_bytes == charged && budget.live == live,
+        "View reuses already charged size-class capacity");
+        views[view_count++] = view;
+    }
+    while view_count != 0 {
+        entity_view_close(views[--view_count]);
+    }
+    assert(store.views == 0 && budget.used_bytes == charged && budget.live == live,
+    "View pins retire without losing the live layout owner");
+
+    var nodes: Entity*[64] = default;
+    var count: usize = 0;
+    var denied = false;
+    while count < sizeof(decltype(nodes)) / sizeof(Entity*) {
+        var identity = store.next_id;
+        var live = store.entity_count;
+        var node = entity_create_result(store, &error);
+        if node == null {
+            assert(error == WorkBudgetError.Capacity && store.next_id == identity
+            && store.entity_count == live, "Pooled descriptor growth rollback");
+            denied = true;
+            break;
+        }
+        nodes[count++] = node;
+    }
+    assert(denied && count != 0, "Descriptor page must fill without uncharged growth");
+
+    var reuse = nodes[--count];
+    entity_release(reuse);
+    var reused = entity_create_result(store, &error);
+    assert(reused == reuse && error == WorkBudgetError.None, "Charged slot reuse under finite cap");
+    entity_release(reused);
+    for(var i: usize = 0; i < count; i++) {
+        entity_release(nodes[i]);
+    }
+    assert(work_budget_release(budget, &grant), "Release descriptor cap");
+    assert(entity_reserve_components(store.budget, &child.components, &child.component_capacity,
+    child.component_count) == WorkBudgetError.None, "Warm component pointer index");
+    accounting_stop(budget, &grant);
+    assert(entity_component_add_result(child, kind, &error) == null && error == WorkBudgetError.Capacity
+    && child.component_count == 0 && kind.instances == null && kind.instance_count == 0, "Instance index rollback");
+    assert(entity_table_prepare_result(child, kind, null) == WorkBudgetError.Capacity
+    && child.pending_table == null && child.table == null, "Archetype admission rollback");
+    assert(work_budget_release(budget, &grant), "Release index cap");
+}
+
+fn accounting_stage_denials(root: Entity*, kind: Entity*, child: Entity*, state: AccountingState*): void {
+    var store = root.store;
+    var budget = store.budget;
+    var grant: WorkReservation = default;
+    var error: WorkBudgetError;
+    assert(entity_attach(child, root, null) && entity_attach(child, null, null), "Warm child index");
+
+    var stage = entity_stage_open(root);
+    assert(stage != null, "Warm stage owner");
+    accounting_stop(budget, &grant);
+    assert(entity_attach_result(child, root, "named") == WorkBudgetError.Capacity
+    && child.parent == null && child.references == 1 && root.child_count == 0, "Name growth rollback");
+    assert(entity_stage_lease_result(stage, child) == WorkBudgetError.Capacity
+    && child.stage == null && stage.leases.length == 0, "Lease growth rollback");
+    assert(entity_stage_create_result(stage, root, &error) == null && error == WorkBudgetError.Capacity
+    && stage.nodes.length == 0, "Private node index rollback");
+    var references: Entity*[1];
+    references[0] = root;
+    var borrowed: AccountingValue = default;
+    assert(entity_stage_references_cancellable_result(stage, &references[0],
+    sizeof(decltype(references)) / sizeof(Entity*), accounting_cancel, bits(void*, &borrowed)) == WorkBudgetError.Capacity
+    && stage.references.length == 0 && stage.cancellations.length == 0 && root.references == 2,
+    "Reference/cancellation growth rollback");
+    assert(work_budget_release(budget, &grant), "Release private cap");
+
+    var staged = entity_stage_create(stage, root);
+    assert(staged != null, "Retry private node");
+    var component = entity_component_add(staged, kind);
+    assert(component != null, "Retry private component");
+    var value = bits(AccountingValue*, component.data);
+    *value = default;
+    assert(entity_stage_references_cancellable_result(stage, &references[0],
+    sizeof(decltype(references)) / sizeof(Entity*), accounting_cancel, bits(void*, value)) == WorkBudgetError.None,
+    "Retry reference queue");
+    value.borrowed = root;
+    var view = entity_view_open(root);
+    assert(view != null && entity_stage_hold_result(stage) == WorkBudgetError.None, "Pinned checked hold");
+    entity_view_close(view);
+    var identity = store.next_id;
+    accounting_stop(budget, &grant);
+    assert(entity_stage_publish_result(stage) == WorkBudgetError.Capacity
+    && stage.nodes.length == 1 && staged.stage == bits(void*, stage)
+    && store.next_id == identity && root.child_count == 0 && kind.instance_count == 0, "Publication admission rollback");
+    assert(entity_stage_discard_result(stage) == WorkBudgetError.None
+    && root.references == 1 && state.finalized == 1, "Held cancellation under exhausted cap");
+    assert(work_budget_release(budget, &grant), "Release publication cap");
+}
+
+fn accounting_denial_rollback_and_reuse(): void {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, AccountingBudgetBytes, 1), "Denial budget");
+    var store: EntityStore* = null;
+    assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None, "Denial store");
+    var state: AccountingState = default;
+    assert(entity_store_set_context(store, bits(void*, &state)), "Denial lifecycle context");
+    var root = entity_create(store);
+    var kind = entity_create(store);
+    var child = entity_create(store);
+    assert(root != null && kind != null && child != null
+    && entity_register(kind, sizeof(AccountingValue), alignof(AccountingValue), AccountingLifecycle), "Denial roots");
+
+    accounting_descriptor_and_index_denials(root, kind, child);
+    accounting_stage_denials(root, kind, child, &state);
+
+    var grant: WorkReservation = default;
+    var error: WorkBudgetError;
+    var component = entity_component_add(child, kind);
+    assert(component != null, "Published component retry");
+    *bits(AccountingValue*, component.data) = default;
+    var other_kind = entity_create(store);
+    assert(other_kind != null && entity_register(other_kind, sizeof(usize), alignof(usize), 0)
+    && entity_component_add(child, other_kind) != null, "Removal destination setup");
+
+    var membership = child.table;
+    accounting_stop(&budget, &grant);
+    assert(entity_component_remove_result(child, kind) == WorkBudgetError.Capacity
+    && child.table == membership && child.component_count == 2 && kind.instance_count == 1
+    && state.finalized == 1, "Component removal preserves membership on destination denial");
+    assert(work_budget_release(&budget, &grant), "Release removal cap");
+
+    var table = child.table;
+    var rows = table.rows;
+    var columns = table.columns;
+    var capacity = table.capacity;
+    var terms: Entity*[1];
+    terms[0] = kind;
+    accounting_stop(&budget, &grant);
+    assert(entity_table_reserve(table, capacity + 1) == WorkBudgetError.Capacity
+    && table.rows == rows && table.columns == columns && table.capacity == capacity && table.length == 1,
+    "Combined table replacement rollback");
+    assert(work_budget_release(&budget, &grant), "Release table cap");
+    var view = entity_view_open(root);
+    assert(view != null, "Query view retry");
+    accounting_stop(&budget, &grant);
+    assert(entity_view_tables_result(view, &terms[0], sizeof(decltype(terms)) / sizeof(Entity*), &error) == null
+    && error == WorkBudgetError.Capacity && view.queries == null && store.views == 1, "Query plan rollback");
+    assert(work_budget_release(&budget, &grant), "Release query cap");
+    var query = entity_view_tables_result(view, &terms[0], sizeof(decltype(terms)) / sizeof(Entity*), &error);
+    assert(query != null && error == WorkBudgetError.None && query.length == 1, "Query retry");
+    accounting_stop(&budget, &grant);
+    assert(entity_view_tables_result(view, &terms[0], sizeof(decltype(terms)) / sizeof(Entity*), &error) == query
+    && error == WorkBudgetError.None, "Cached query reuses charged storage");
+    entity_release(child); // Descriptor/index grants remain pinned until close.
+    assert(store.deferred == child && child.references == 0, "Deferred physical owner");
+    entity_view_close(view);
+    assert(state.finalized == 2 && store.deferred == null, "Deferred finalizer retirement");
+    assert(work_budget_release(&budget, &grant), "Release final cap");
+    entity_release(kind);
+    entity_release(other_kind);
+    entity_release(root);
+    assert(entity_store_dispose(store) && budget.live == 0 && budget.used_bytes == 0
+    && work_budget_dispose(&budget), "All finite-cap owners and grants retire");
+    accounting_label("PASS: create/attach/index/query/stage cap rollback, reuse, pinned cancellation and final zero");
+}
+
+test() {
+    accounting_profile_ownership();
+}
+
+test() {
+    assert(accounting_exhausted_store_cap() == 0, "Exhausted store must reject entity creation");
+}
+
+test() {
+    accounting_denial_rollback_and_reuse();
+}
