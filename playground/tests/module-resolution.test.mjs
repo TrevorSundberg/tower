@@ -4,6 +4,7 @@ import {runToEnd} from '../src/tower-host.mjs';
 import {builtins as grammar} from './compiler-fixtures.mjs';
 import {moduleHost, selectedCases, truncationFlag, moduleText as copyText} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
+import {requireStatus} from './selected_test.mjs';
 
 const inputs = new URL('./module_resolution_cases/inputs/', import.meta.url);
 function fixture(name) {
@@ -63,35 +64,31 @@ const check = selectedCases('module_resolution_cases', {
   module_dependency: (ctx, index) => copyText(ctx, result.dependencies[index]),
 });
 
-const cases = [
-  ['replace_library', 'reused host replaces a complete project library without retaining removed capabilities'],
-  ['cold_wrapper', 'cold wrapper imports use the project files and restore the active entry after a failed install'],
-  ['renamed_language', 'Tower, Foundation and Bedrock work under ordinary renamed paths'],
-  ['nearest_edit', 'tower uses ordinary nearest-file lookup and invalidates cached resolutions after edits'],
-  ['missing_cycle', 'tower has no privileged fallback or exemption from import cycles'],
-  ['shared_identity', 'dotted and quoted paths share module identity, effects and imported bindings'],
-  ['relative_string', 'relative strings are anchored to their importer and normalize either separator'],
-  ['format_segments', 'import formatting preserves dotted segments and literal dots, with canonical slash paths'],
-  ['invalid_segments', 'dotted imports reject empty segments and report errors from the selected file'],
-  ['legacy_grammar', 'saved Bedrock grammars with direct identifier imports remain usable'],
-  ['parent_aliases', 'each leading dot moves up one directory, including aliases and cached grammars'],
-  ['parent_missing', 'leading-dot imports never fall back to library paths'],
-  ['exact_filename', 'quoted imports use the exact complete filename and case, including arbitrary user names'],
-  ['format_parents', 'parent import terms, comments and aliases survive repeated formatting'],
-];
-for (const [entry, name] of cases) test(name, async () => {
+const cases = [];
+const roster = await moduleHost({threads:{capacity:1}, imports:{
+  register_case(ctx, entry, name) {
+    return cases.push({entry:guestString(ctx, entry), name:guestString(ctx, name)}) - 1;
+  },
+  initial_project(ctx, id, entry, library, suffix) {
+    cases[id].project = {entry:guestString(ctx, entry), library:guestString(ctx, library), files:[]};
+    cases[id].suffix = guestString(ctx, suffix);
+  },
+  initial_file(ctx, id, path, input) {
+    cases[id].project.files.push({path:guestString(ctx, path), input:guestString(ctx, input)});
+  },
+}});
+try {
+  const source = readFileSync(new URL('./module_resolution_cases/roster.tower', import.meta.url), 'utf8');
+  const handle = roster.compile(source);
+  try { requireStatus(roster.execute(handle), 'done'); }
+  finally { roster.destroyExecution(handle); }
+} finally { roster.close(); }
+
+for (const {entry, name, project, suffix} of cases) test(name, async () => {
   files = new Map();
-  wrapper = grammar.foundation;
-  let project;
-  if (entry === 'cold_wrapper') {
-    wrapper += fixture('import_extension.tower');
-    project = {entry:'nested/main.tower', library:'.tower', files:[
-      file('.tower/extension.tower', fixture('extension.tower')),
-      file('nested/extension.tower', fixture('absent.tower')),
-      file('nested/sibling.tower', fixture('sibling.tower')),
-    ]};
-  }
-  host = await moduleHost({project, builtins:grammar}, wrapper);
+  wrapper = grammar.foundation + (suffix ? fixture(suffix) : '');
+  const initial = project && {...project, files:project.files.map(({path, input}) => file(path, fixture(input)))};
+  host = await moduleHost({project:initial, builtins:grammar}, wrapper);
   try { await check(entry, 30); }
   finally { host.close(); host = files = result = undefined; }
 });
