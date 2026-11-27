@@ -126411,3 +126411,51 @@ previous topic f5588623. Fresh refs/heads/rendering/access-draw-bound-object-e4e
 gave 2/0/2 for lookup, dry-run push and repeat lookup. Topic push and exact
 reader fetch of e4e3092dd63ac0b701f80c99cde6e40cb5fe129d succeeded.
 [Linux bound-view adoption](https://github.com/TrevorSundberg/tower/blob/e4e3092dd63ac0b701f80c99cde6e40cb5fe129d/scaffolding/library/graphics/vulkan/bound_image_view_v1.md#draw-constructor-adoption-on-linux)
+
+### Reviewed Linux preflight provider and downstream release handoff
+
+Slot 12 job 098ed838-0613-4ba0-9e4a-ee201427aeea returned the implementation
+at 745336fa3d19ee792c366bcf8f45d5c18159c12d, tested tip
+91737041ee7fe4cecbbb1a22c97327c73e842658. Verified 2,502 manifest entries,
+archive 9bc7361311cab1a8bcd508426241967d5689002a95f17a4b0450fbabc7f557c4
+and bounded bundle 6ce90868044ed2fc045573b0c2632353a04ffe727c0f244ae12623cb68fc910e.
+Compared source against the agreed ABI at 7e2683c2. The call uses the real
+physical device and the descriptor's six query arguments including that
+device, returns signed nonzero before either output write, copies the full
+properties on success, and writes the five inclusive bounds and sample-mask
+decision as a u32. Audited physical-device retention by both device selectors
+and the pre-create capacity and error diagnostics.
+
+Replayed all four worker recording executables on the manager (SDK, C/object,
+C/shared, Tower), 32 queries each, exit 0. The 1,192-byte object SHA-256 is
+37b926d98ee6c2dd66785e7f9e4c0d005990690bc235257df5fdf2895f3f1ebf.
+The 13,576-byte libtower_preflight.so SHA-256 is
+49d257ae9d80fad613e7ab8f4ac058f030637c9e1a1bba7af9c254e014237367.
+It runs beside the eleven-export libtower_graphics.so d926aabb. Rechecked
+the latter byte for byte against the independently held release. On the
+RTX 3090, API 1.3.289, NVIDIA 565.57.01, all three final paired-device
+links completed with zero sync-validation warnings/errors. Rendering directly
+compared every one of the 103,158,144 bytes in the three final clean captures
+with the retained raw SDK oracle, SHA-256
+140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b.
+Verified 189 event types for each arm, reran the lifetime verifier and checked
+704-byte query traces. Oversize width 4294967295 reported hardware width
+32768 with zero image creates in each arm. Five source textures remained
+live across sixteen reads. Earlier full-GPU LSan reported 4,187 bytes in
+15 allocations with validation enabled; GPU TSan did not complete. CPU and
+address-only sanitizer results have the original documented scope. Draw's
+shipping device/pack tests remain outstanding.
+[Public header, compile and link command, device results](https://github.com/TrevorSundberg/tower/blob/b68b1835c9c24171222eab85a695a77835c23e54/scaffolding/library/graphics/vulkan/image_format_preflight_v1.md#linux-x86-64-implementation-and-link)
+
+Reader fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd
+and verified the contract parent. Unique probe refs/heads/rendering/access-preflight-b68b1835c9
+gave 2/0/2 for first lookup, publisher dry run and repeat lookup. Normal push
+and exact reader fetch of the new rendering/vulkan-image-format-preflight-098ed838
+topic at b68b1835c9c24171222eab85a695a77835c23e54 succeeded. The release tip
+differs from the tested tip only in the consumer link instructions. The native
+Draw peer received this actual provider and the request for application adoption.
+Slot 11 acknowledged delivery of its priority switch to real Win64 ordinal 12
+in active job 5994bd8f. Slot 12 job a3a243ec-a83c-472e-b33a-e49241ac1273 is
+queued for twelve symbols in one Linux shared library. Existing checks and
+allocations remain in place. PR creation and compiler-owned main integration
+remain open.
