@@ -125030,3 +125030,53 @@ profiling and separate sanitizer configurations were outside this targeted
 run. The evidence archive contains exact image and source hashes, the
 command environment, raw TAP, phase receipts and patch. Manager integration
 and publication remain separate.
+
+### Four browser test suites select inference and parser scenarios in Tower
+
+On 2026-11-27 host 4 used the six-suite checkout at `2b96382e` as the
+read-only origin of a private main clone for assignment
+`a0626bc5-b424-43f3-9496-878a18803331`. Its 2,925 recorded test inputs
+verified. The three retained entity-stage working-file edits were copied
+as execution inputs. Their patch was identical after the test and is
+excluded from implementation commit `c8029366`.
+
+The two inference entries were the callers of the eager JS comparison
+helpers. Their Tower companions now read original golden bytes and choose
+source, width, interpreter, Foundation replay and LLVM links. Generic
+inference uses seven positive subjects, including the actual import of
+`tests.generic_pointer_alias`. Each runs graph and fast with four- and
+eight-byte pointers, then links its source and the last direct canonical
+text with the original LLVM defaults. Two independent graph compilations
+of the identity fixture still expose both specialization tables to the
+checker. Ordinary inference retains single-call execution, all seven
+positive subjects, both width goldens, the marked and plain rejection
+sources, unexecuted declaration-chain inspection and formatted replay.
+
+Precedence reads ordered event roles and byte spans from the live parser.
+Tower checks the three statement trees before and after formatting each
+of four inputs, checks six rejections, and resets one handle left, right,
+left before reading its cache hits. The forward-module companion requests
+the original direct execution and both linked executions. Its three sibling
+companions continue selecting their original scenarios. The inference
+suites follow the host's interpreter-only switch. The forward-module
+selection retains its original unconditional LLVM requirement.
+
+Zero-step preflight exposed missing direct imports in the precedence
+companions. After adding them, all four entries passed discovery and
+checking. The frozen test ran once with the retained portable reactor
+`eb6c4878`, LLVM reactor `d16b6e1f`, Node v24.22.3 and an exclusive host
+timing lock. The Ryzen 7 5800H exposed 8 cores and 16 hardware threads,
+with affinity 0–15 and a quota of 15.36 CPUs.
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap playground/tests/{forward-references,generic-inference,inference,precedence}.test.mjs
+```
+
+All 22 parent registration names matched the passing TAP lines in order
+(4, 7, 7 and 4). Exit was 0 with empty stderr and zero skipped or cancelled
+tests. GNU time measured 9.20 s wall, 12.56 s user CPU, 1.16 s system CPU
+and 309,552 KiB maximum RSS. All twenty original inference goldens matched
+the read-only checkout. The evidence packet includes the commands, raw TAP,
+preflight failure and repair, time report, touched-file and image hashes.
+The single default-profile run supplies no before/after timing or separate
+interpreter-only measurement. Manager integration and publication remain open.
