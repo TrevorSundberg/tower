@@ -1,0 +1,17 @@
+import tower;
+
+extern fn _Unwind_Backtrace(callback: function(i32, void*, void*), context: void*): i32;
+
+fn hosted_trace_frame(frame: void*, context: void*): i32 {
+    var count = bits(i32*, context);
+    *count += 1;
+    return 0;
+}
+
+export fn hosted_trace(): i32 {
+    var count: i32 = 0;
+    _Unwind_Backtrace(hosted_trace_frame, bits(void*, &count));
+    return count;
+}
+
+export fn hosted_answer(): i32 { return 42; }

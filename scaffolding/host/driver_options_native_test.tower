@@ -1,0 +1,52 @@
+import .library.testing;
+import driver_options;
+import driver_types;
+
+fn check_driver_unit_budget(): void {
+    var options: DriverOptions;
+    var arguments: u8*[6];
+    var argument_count = sizeof(decltype(arguments)) / sizeof(u8*);
+    arguments[0] = "towerc";
+    arguments[1] = "main.tower";
+    assert(driver_parse(&options, 2, &arguments[0], "target")
+        && options.unit_retained_bytes == DriverUnitRetainedByteLimit && !options.unit_retained_policy,
+        "Default retained-byte policy");
+    driver_dispose(&options);
+
+    arguments[2] = "--unit";
+    arguments[3] = "other.tower";
+    arguments[4] = "--unit-retained-bytes";
+    arguments[5] = "65536";
+    assert(driver_parse(&options, argument_count, &arguments[0], "target")
+        && options.unit_count == 1 && options.unit_retained_bytes == 65536 && options.unit_retained_policy,
+        "Explicit retained-byte policy");
+    driver_dispose(&options);
+    assert(!driver_parse(&options, argument_count - 1, &arguments[0], "target")
+        && options.error == convert(u32, DriverOptionError.MissingValue), "Missing retained-byte argument");
+    driver_dispose(&options);
+
+    var invalid: u8*[6];
+    invalid[0] = "0";
+    invalid[1] = "-1";
+    invalid[2] = "";
+    invalid[3] = "1MiB";
+    invalid[4] = "18446744073709551615";
+    invalid[5] = "184467440737095516160";
+    for (var i: usize = 0; i < sizeof(decltype(invalid)) / sizeof(u8*); i++) {
+        arguments[5] = invalid[i];
+        assert(!driver_parse(&options, argument_count, &arguments[0], "target")
+            && options.error == convert(u32, DriverOptionError.UnitRetainedBytes), "Invalid retained-byte argument");
+        driver_dispose(&options);
+    }
+
+    arguments[4] = "--jobs";
+    arguments[5] = "4";
+    assert(driver_parse(&options, argument_count, &arguments[0], "target") && options.jobs == 4, "Four jobs");
+    driver_dispose(&options);
+    arguments[5] = "0";
+    assert(!driver_parse(&options, argument_count, &arguments[0], "target")
+        && options.error == convert(u32, DriverOptionError.Jobs), "Zero jobs");
+    driver_dispose(&options);
+}
+
+test() { check_driver_unit_budget(); }

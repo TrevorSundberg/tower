@@ -98,6 +98,34 @@ The project fixture starts with an empty builtin table. The [host 2
 comparison](../../docs/temporal-opcode-research-journal.md#native-bootstrap-project-export-and-elf-selections-on-host-2)
 records the explicit grammar layout used to exercise it with a real object.
 
+### Driver byte policy and hosted ELF execution
+
+With `B` set to a native test build directory, run these commands from
+the source root. The driver case calls the option parser on each argument
+vector. Its standalone entry is `tests/driver_unit_budget.tower` under
+`scaffolding/`.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/host/driver_options.tower \
+  --test-suffix _native_test.tower --test-native-runtime "$B/guest-native-test-libc.o" \
+  --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower --test-details
+```
+
+Build the hosted image with the [hosted ELF workflow](../../.github/workflows/hosted_elf_linker.yml).
+On Linux x64, point `TOWER_HOSTED_IMAGE` at the resulting executable. The
+selected test launches it with the argument `hosted`, waits for exit and
+reads its stdout through the finalizer. The workflow runs the constructor, main and finalizer
+checks directly in each Tower- and LLD-linked image.
+
+```sh
+chmod +x build/hosted_images/tower-optimized
+TOWER_HOSTED_IMAGE="$PWD/build/hosted_images/tower-optimized" TOWER_HOSTED_CHECK=environment \
+  bootstrap/linux-x64/towerc --test scaffolding/tests/elf_hosted_abi.tower \
+  --test-suffix _native_test.tower --test-native-runtime "$B/guest-native-test-libc.o" \
+  --link /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 \
+  --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower --test-details
+```
+
 ### Optional allocator ABI benchmarks
 
 With `TOWER_NATIVE=ON` and `TOWER_ALLOCATOR_TESTS=ON` on native GNU/Linux,

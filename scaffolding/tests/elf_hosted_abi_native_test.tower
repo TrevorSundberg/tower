@@ -1,0 +1,95 @@
+import native_fixture_input;
+import .tools.tool_process_linux;
+
+extern fn puts(text: u8*): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+extern fn abort(): void;
+extern fn dlsym(handle: void*, name: u8*): void*;
+
+fn hosted_state(wanted: u8*): bool {
+    var value = getenv("TOWER_CTOR_ORDER");
+    return value != null && strcmp(value, wanted) == 0;
+}
+
+// glibc installs environ after preinit. Carry the first marker in writable argv.
+export fn hosted_preinit(argc: i32, argv: u8**, environment: u8**): void {
+    if argc != 2 || strcmp(argv[1], "hosted") != 0 { abort(); }
+    argv[1][0] = *"H";
+}
+
+export fn hosted_first(argc: i32, argv: u8**, environment: u8**): void {
+    if strcmp(argv[1], "Hosted") != 0 || setenv("TOWER_CTOR_ORDER", "first", 1) != 0 { abort(); }
+}
+
+export fn hosted_second(): void {
+    if !hosted_state("first") || setenv("TOWER_CTOR_ORDER", "constructed", 1) != 0 { abort(); }
+}
+
+export fn hosted_fini_second(): void {
+    if !hosted_state("constructed") || setenv("TOWER_CTOR_ORDER", "finalizing", 1) != 0 { abort(); }
+}
+
+export fn hosted_fini_first(): void {
+    if !hosted_state("finalizing") { abort(); }
+    puts("Tower hosted fini order passed");
+}
+
+fn hosted_startup(argc: i32, argv: u8**, environment: u8**): bool {
+    if !hosted_state("constructed") { puts("hosted constructor order failed"); return false; }
+    if argc != 2 || argv == null || environment == null || strcmp(argv[1], "Hosted") != 0 { return false; }
+    var value = getenv("TOWER_HOSTED_CHECK");
+    return value != null && strcmp(value, "environment") == 0;
+}
+
+fn hosted_reallocation(): bool {
+    var bytes = alloc(u8, 1);
+    if bytes == null { return false; }
+    bytes[0] = 42;
+    var grown: usize = 4096;
+    var resized = realloc(u8, bytes, grown);
+    if resized == null { free(bytes); return false; }
+    var preserved = resized[0] == 42;
+    free(resized);
+    return preserved;
+}
+
+var ElfHostedMinimumFrames: i32 = 3;
+
+fn hosted_finish(frames: i32): i32 {
+    if frames < ElfHostedMinimumFrames { puts("hosted unwind failed"); return 1; }
+    var address = dlsym(null, "hosted_answer");
+    if address == null { puts("hosted export failed"); return 1; }
+    var callback = bits(function(i32), address);
+    if callback() != 42 { return 1; }
+    puts("Tower hosted libc, unwind and dynamic export passed");
+    return 0;
+}
+
+extern fn tmpfile(): void*;
+extern fn fileno(file: void*): i32;
+extern fn fseek(file: void*, offset: i64, origin: i32): i32;
+extern fn fgetc(file: void*): i32;
+extern fn feof(file: void*): i32;
+extern fn fclose(file: void*): i32;
+
+test() {
+    var argv: u8*[3];
+    argv[0] = native_fixture_input("TOWER_HOSTED_IMAGE");
+    argv[1] = "hosted";
+    argv[2] = null;
+    var output = tmpfile();
+    assert(output != null, "Open hosted stdout capture");
+    defer fclose(output);
+    var descriptor = fileno(output);
+    assert(descriptor >= 0, "Hosted stdout descriptor");
+    var result = tool_process_output(argv[0], &argv[0], descriptor);
+    assert(result.kind == ToolProcessKind.Exited && result.exit_code == 0, "Hosted ELF process exit");
+
+    var wanted = "Tower hosted libc, unwind and dynamic export passed\nTower hosted fini order passed\n";
+    assert(fseek(output, 0, 0) == 0, "Rewind hosted stdout");
+    for (var i: usize = 0; wanted[i] != 0; i++) {
+        assert(fgetc(output) == convert(i32, wanted[i]), "Hosted main and finalizer output");
+    }
+    assert(fgetc(output) < 0 && feof(output) != 0, "End of hosted stdout");
+}

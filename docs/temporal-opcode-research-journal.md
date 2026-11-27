@@ -124625,3 +124625,64 @@ per-function instrumentation, link maps and the hash of the uninstrumented
 host guest-runtime object. The source UBSan profile is unavailable. The
 selected guest runs used the normal runtime. Validation covered these
 fixtures locally. The manager owns integration and publication.
+
+### Driver byte-policy parsing and hosted ELF execution on Linux x64
+
+Host 2 started assignment `74d87b00-3f64-46e3-a6ea-d22b841f7cbd` at
+`7d71b4826937f7e4eade565663c24e32c8d418c5`. The retained public compiler
+was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The source census listed proposed destinations. The driver fixture actually
+calls `host/driver_options` and has no tracked CMake registration. The
+hosted workflow links `tests/elf_hosted_program` into raw and optimized
+PIEs with Tower and LLD. Its array producer checks individual writes while
+constructing the relocatable input. The separate DSO reader case exercises
+the dynamic symbol table.
+
+The original x64 images all printed the main and finalizer lines in order.
+The driver CLI printed its original success line. An early hosted test
+paired with the program entry failed to link the selected guest because
+both define main. Pairing the test with the two callable ABI services
+(`hosted_trace` and `hosted_answer`) lets the guest launch the linked
+program through the existing Linux process helper. The workflow retains
+the original main entry and data-only array object. Main still calls
+`hosted_trace` directly so the test adds no intervening unwind frame.
+The selected parent checks both the exit status and the two complete
+lines through EOF. The driver CLI and its selected companion call the
+same parser cases.
+
+The two selected owners at jobs 1 and direct companions at jobs 4 each
+reported one passing declaration. The driver case also passed through the
+interpreter at jobs 1. It checks default policy, the 65536-byte override
+with one unit, missing value, all six original invalid strings and jobs
+4/0. The native images used the original x64 arrays, explicit CRT and DSO
+inputs and a runtime object compiled from the retained guest-host-library
+IR. The Tower link driver passed its internal ownership, worker-count
+and malformed-input checks. The four ported Tower/LLD images exited 0
+and matched the original stdout and empty stderr. With
+`TOWER_HOSTED_CHECK=wrong`, original and ported optimized Tower images
+exited 1, printed only the finalizer line and had empty stderr. Against
+that same image the selected runner exited 1 at its child-status check.
+Restoring the environment passed. Two development compiles also caught a
+reserved identifier and a missing direct import of the unwind service.
+
+One fresh timed process ran at a time under the host timing lock, pinned
+to CPUs 0–3 on an AMD Ryzen 5 3600 (6 cores, 12 threads, 11.52 CPU quota),
+Linux x86-64, LLVM 19.1.7, warm filesystem. The Tower image link requested
+4 workers. The raw and optimized links each reported 6 jobs, peak 4.
+All direct CLI runs measured 0.00 s wall/user/system at GNU time's
+centisecond precision. Peak RSS in KiB, original → ported, was
+1236 → 1288 for the driver, 1612 → 1704 for Tower raw, 1700 → 1600 for
+Tower optimized, 1628 → 1716 for LLD raw and 1636 → 1600 for LLD optimized.
+Native selection includes compilation, linking and execution. Wall/CPU
+seconds and RSS KiB at jobs 1/4 were 0.51/0.50/115872 and 0.58/0.66/124648
+for the driver, 0.38/0.37/97000 and 0.48/0.54/111184 for hosted execution.
+Each figure is one observation. The fixtures expose no allocation ledger.
+
+Both standalone translation units passed separate LLVM Address/Leak and
+ThreadSanitizer runs on the first launch, with exact stdout. The hosted
+sanitizer images used Clang/LLD, the real array object and the normal
+uninstrumented guest runtime. The ordinary Tower-linked images and
+selected runners used their normal runtimes. The packet includes the
+instrumented disassemblies and link maps. Source-level UBSan and native
+Arm64 execution remain unverified. Host 2 has no native Arm64 runner and
+the workflow's Arm64 CRT directory is absent. The manager owns publication.
