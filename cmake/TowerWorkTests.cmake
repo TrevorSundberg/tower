@@ -176,6 +176,11 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_native_test_selections(work-pool work_pool_fixture "8 tests" "3 tests"
       ${work_guest_args} --link "${work_allocator}" --link "${host_work_linux_OBJECT}"
       --link "${host_work_dispatch_OBJECT}" --link "-Wl,--export-dynamic-symbol=work_thread_entry")
+    # The unit and access owners also select eight graph and five budget tests.
+    tower_native_test_selections(compiler-work-units compiler_work "18 tests" "5 tests"
+      ${work_guest_args} --link "${work_allocator}")
+    tower_native_test_selections(work-access work_access "16 tests" "3 tests"
+      ${work_guest_args} --link "${work_allocator}")
     tower_native_test_selections(work-order work_order "14 tests" "1 test"
       ${work_guest_args} --link "${work_allocator}")
     tower_work_native_selections(entity-component-layout entity_component_layout "9 tests" "4 tests" ${work_guest_args})

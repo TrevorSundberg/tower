@@ -1,0 +1,76 @@
+import work_fixture_checks;
+import .host.memory;
+import .library.work_graph;
+
+fn access_task(failures: u32*, graph: WorkGraph*, key: u64, domain: u64, component: u64,
+    first: usize, count: usize, mode: WorkAccessMode): usize {
+    var id = work_request(graph, null, 1, key);
+    work_expect(failures, work_access(graph, id, domain, component, first, count, mode), "Register the task's access range");
+    work_expect(failures, work_seal(graph, id), "Seal the task after declaring its range");
+    work_expect(failures, work_demand(graph, id), "Demand the sealed task");
+    return id;
+}
+
+fn access_lease_order(failures: u32*): void {
+    var graph: WorkGraph;
+    work_init(&graph, 7, 9);
+    defer work_dispose(&graph);
+    var read = access_task(failures, &graph, 1, 1, 1, 0, 10, WorkAccessMode.Read);
+    var write = access_task(failures, &graph, 2, 1, 1, 5, 10, WorkAccessMode.Write);
+    var shared = access_task(failures, &graph, 3, 1, 1, 5, 10, WorkAccessMode.Read);
+    var disjoint = access_task(failures, &graph, 4, 1, 1, 15, 10, WorkAccessMode.Write);
+    var structure = access_task(failures, &graph, 5, 1, 9, 100, 1, WorkAccessMode.Structure);
+    var private = access_task(failures, &graph, 6, 2, 1, 0, 100, WorkAccessMode.Structure);
+    var first: WorkTicket;
+    var second: WorkTicket;
+    var third: WorkTicket;
+    var fourth: WorkTicket;
+    var spare: WorkTicket;
+    work_expect(failures, work_take(&graph, &first), "Admit the first reader");
+    work_expect(failures, first.task == read, "First ticket belongs to the first read");
+    work_expect(failures, work_take(&graph, &second), "Admit an overlapping reader");
+    work_expect(failures, second.task == shared, "Skip the conflicting writer for the shared read");
+    work_expect(failures, work_take(&graph, &third), "Admit a disjoint write");
+    work_expect(failures, third.task == disjoint, "Write starts at the shared read's exclusive end");
+    work_expect(failures, work_take(&graph, &fourth), "Admit a structural write in the private domain");
+    work_expect(failures, fourth.task == private, "A separate domain can change structure concurrently");
+    work_expect(failures, !work_take(&graph, &spare), "The overlapping writer and same-domain structure are blocked");
+
+    first.revision = 8;
+    work_expect(failures, !work_finish(&graph, &first, true), "A stale revision cannot release the read");
+    first.revision = 7;
+    work_expect(failures, work_finish(&graph, &first, true), "The original revision releases the first read");
+    work_expect(failures, !work_take(&graph, &spare), "The shared reader still excludes the writer");
+    work_expect(failures, work_finish(&graph, &second, true), "Release the last overlapping read");
+    work_expect(failures, work_take(&graph, &first), "Admit the waiting write");
+    work_expect(failures, first.task == write, "The admitted task is the overlapping writer");
+    work_expect(failures, work_finish(&graph, &first, true), "Finish the overlapping write");
+    work_expect(failures, !work_take(&graph, &spare), "The disjoint write still excludes same-domain structural changes");
+    work_expect(failures, work_finish(&graph, &third, true), "Release the disjoint write");
+    work_expect(failures, work_take(&graph, &first), "Admit the structural change after the domain drains");
+    work_expect(failures, first.task == structure, "Structure can run while the private domain is occupied");
+    work_cancel(&graph);
+    work_expect(failures, !work_finish(&graph, &fourth, true), "Cancellation invalidates the private-domain ticket");
+}
+
+fn access_overflowing_range(failures: u32*): void {
+    var graph: WorkGraph;
+    work_init(&graph, 1, 1);
+    defer work_dispose(&graph);
+    var id = work_request(&graph, null, 1, 1);
+    var maximum = ~convert(usize, 0);
+    work_expect(failures, !work_access(&graph, id, 1, 1, maximum, 1, WorkAccessMode.Write),
+        "Reject a write whose exclusive end overflows");
+}
+
+fn access_empty_range(failures: u32*): void {
+    var graph: WorkGraph;
+    work_init(&graph, 1, 1);
+    defer work_dispose(&graph);
+    var id = work_request(&graph, null, 1, 1);
+    work_expect(failures, !work_access(&graph, id, 1, 1, 0, 0, WorkAccessMode.Read), "Reject an empty read range");
+}
+
+test() { access_lease_order(null); }
+test() { access_overflowing_range(null); }
+test() { access_empty_range(null); }

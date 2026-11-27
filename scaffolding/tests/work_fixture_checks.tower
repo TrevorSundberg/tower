@@ -1,0 +1,10 @@
+import library.testing;
+
+// The standalone programs count every failed comparison. Selected tests
+// pass a null counter and report the failing comparison at its source.
+parse Statement |= 'work_expect' '(' $counter:TowerExpression ',' $condition:TowerExpression ',' $message:TowerExpression ')' ';' => replace {
+    if !($condition) {
+        if $counter == null { trap($message, source_offset()); }
+        else { *($counter) += 1; }
+    }
+};

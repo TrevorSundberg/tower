@@ -123345,3 +123345,55 @@ page. Each 128-command native batch took 0.07 s with matching stdout.
 The packet includes user/system CPU, peak RSS and checked output by sample.
 These timings include host startup. Guest allocator grant counts and broad
 compiler or parallel execution scaling were outside the measured paths.
+
+### Compiler unit receipts and graph access ranges, host 4, 2026-11-27
+
+The two subjects in `playground/tests/semantic-port.test.mjs` still open
+`scaffolding/tests/compiler_work.tower` and `work_access.tower` and compare
+their printed failure counts with `semantic_port_cases/zero.expected`. On
+public `a580e70a` their Git blobs were `9b0d3b80` and `69661af1`. The
+old inventory points to a prospective library compiler-work companion and
+to the graph tests. The existing `compiler_work_owner_test.tower` exercises
+seven-unit allocation refusal, cleanup and byte budgets. The eight library
+graph tests exercise suspend, resume, observation and associated claims.
+Neither suite supplies the two original input histories.
+
+Five adjacent compiler-work tests preserve the four-unit subject/ordinal
+loop and out-of-order receipts, single-unit cancellation and success, and
+both orders of settling the earliest failed ordinal. Three adjacent access
+tests preserve the six simultaneous requests across two domains, the stale
+and cancelled tickets, and the overflowing write and empty read. Each case
+uses the original library APIs. The fixture-local assertion counts every
+failure for the standalone caller and traps at the comparison for a selected
+test. The packet maps all 39 and 26 original comparison sites in order.
+
+With the host's relocated Linux x64 compiler (`a88364b2`), native-test guest,
+count checker and production allocator, all eight optional CTests passed.
+At both one and four compiler jobs, compiler-work owner/direct returned 18/5
+and work-access returned 16/3. Both owners previously discovered eight graph
+and five budget tests. Interpretation at both widths and the one-job native
+executables printed exactly `0\n` before and after. The unchanged semantic
+port registrations passed their complete W32/W64 and source/canonical Wasm
+comparisons for both versions. Changing two expectations per fixture in
+private copies made the old and new standalone routes print `5\n` and
+`2\n` respectively. Both selected entries per fixture exited 1 and named
+the failing companion line.
+
+The same host ran one timed command at a time (Ryzen 7 5800H, 16 logical
+CPUs, quota 15.36, 64,061,702,144-byte memory limit). Single baseline/port
+observations for the existing semantic-port caller took 57.93/59.44 s and
+14.93/16.29 s, with peaks of 2,467,556/2,527,704 and 835,856/873,992 KiB.
+One-job native fixture compilation took 1.30/1.48 s and 0.77/0.92 s.
+These measurements include loading the new companions and assertion grammar.
+The guest exercises logical ticket admission on a single coordinator.
+Address/leak and initialized thread sanitizer runs of both fixture entries
+printed zero. The container denied TSan's pre-main personality call on 18
+compiler-work and one work-access launch. The Tower IR instrumenter supports
+address and thread modes. The packet retains these attempts and the Clang
+PATH correction for ordinary guest linking.
+
+Host 4 evidence is `d09f52c4-23db-4a92-9d4a-e023e4b09eb9.tar.gz`. It
+contains the inputs, original-to-companion predicates, provider digests,
+CTest selections and JUnit, caller phase streams, CPU/RSS measurements,
+mutation controls, sanitizer link maps and source bundle. Manager integration
+and publication are pending.

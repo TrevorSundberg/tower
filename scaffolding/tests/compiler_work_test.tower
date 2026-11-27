@@ -1,0 +1,102 @@
+import work_fixture_checks;
+import .host.memory;
+import .library.compiler_work;
+import .library.entities;
+import .library.entity_types;
+import .library.work_graph;
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    trap("Unexpected unit lifecycle", 0);
+}
+
+fn unit_receipts_out_of_order(failures: u32*): bool {
+    var work = compiler_work_create(4, 2, 42, 17);
+    work_expect(failures, work != null, "Create four units with two available workers");
+    if work == null { return false; }
+    defer compiler_work_close(work);
+    work_expect(failures, compiler_work_subject(work, 0) is null && compiler_work_subject(work, 5) is null,
+        "Ordinals outside the unit list have no subject");
+    work_expect(failures, entity_child_count(bits(Entity*, work.owner)) == 4, "Each unit is an owner child");
+    for(var ordinal: usize = 1; ordinal <= 4; ordinal++) {
+        var subject = compiler_work_subject(work, ordinal);
+        var unit = compiler_work_unit(work, ordinal);
+        work_expect(failures, subject is not null && unit.ordinal == ordinal, "Unit records its source ordinal");
+        work_expect(failures, work_task(&work.graph, unit.task).subject == bits(void*, subject),
+            "The graph task borrows the same unit subject");
+        work_expect(failures, entity_context(bits(Entity*, subject)) is null, "Unit subject starts without a context");
+    }
+
+    var first = compiler_work_next(work);
+    var second = compiler_work_next(work);
+    work_expect(failures, first == 1, "Admit the first ordinal");
+    work_expect(failures, second == 2, "Admit the second ordinal");
+    work_expect(failures, compiler_work_next(work) == 0, "Both worker slots are occupied");
+    work_expect(failures, !compiler_work_accept(work, second, 43, 17, true), "Reject a different revision");
+    work_expect(failures, !compiler_work_accept(work, second, 42, 18, true), "Reject a different profile");
+    work_expect(failures, compiler_work_accept(work, second, 42, 17, true), "Accept the current second-unit receipt");
+    work_expect(failures, !compiler_work_accept(work, second, 42, 17, true), "Reject a duplicate receipt");
+
+    var third = compiler_work_next(work);
+    work_expect(failures, third == 3, "Refill the second slot with unit three");
+    work_expect(failures, compiler_work_accept(work, third, 42, 17, true), "Complete unit three");
+    var fourth = compiler_work_next(work);
+    work_expect(failures, fourth == 4, "Admit unit four");
+    work_expect(failures, compiler_work_accept(work, fourth, 42, 17, false), "Accept unit four's failure");
+    work_expect(failures, !compiler_work_done(work), "The first ordinal can still change the diagnostic");
+    work_expect(failures, compiler_work_accept(work, first, 42, 17, false), "Accept the later receipt for unit one");
+    work_expect(failures, compiler_work_done(work), "The failed prefix is settled");
+    work_expect(failures, compiler_work_failed(work) == 1, "Report the earliest failed ordinal");
+    work_expect(failures, compiler_work_peak(work) == 2, "Peak admission equals the two occupied slots");
+    return true;
+}
+
+fn unit_cancelled_receipt(failures: u32*): void {
+    var work = compiler_work_create(1, 1, 43, 17);
+    defer compiler_work_close(work);
+    var first = compiler_work_next(work);
+    compiler_work_cancel(work);
+    work_expect(failures, !compiler_work_accept(work, first, 43, 17, true), "Reject a receipt after cancellation");
+    work_expect(failures, !compiler_work_done(work), "Cancellation does not settle the unit");
+}
+
+fn unit_successful_receipt(failures: u32*): void {
+    var work = compiler_work_create(1, 1, 44, 17);
+    defer compiler_work_close(work);
+    var first = compiler_work_next(work);
+    work_expect(failures, compiler_work_accept(work, first, 44, 17, true), "Accept the only unit");
+    work_expect(failures, compiler_work_done(work), "The successful unit settles the batch");
+    work_expect(failures, compiler_work_next(work) == 0, "No further units are available");
+    work_expect(failures, compiler_work_failed(work) == 0, "The successful batch has no failed ordinal");
+}
+
+fn unit_failure_waits_for_prefix(failures: u32*): void {
+    var work = compiler_work_create(4, 2, 45, 17);
+    defer compiler_work_close(work);
+    var first = compiler_work_next(work);
+    var second = compiler_work_next(work);
+    work_expect(failures, compiler_work_accept(work, second, 45, 17, false), "Accept the second unit's failure");
+    work_expect(failures, compiler_work_next(work) == 0, "Do not admit later units after failure");
+    work_expect(failures, !compiler_work_done(work), "Wait for the first unit");
+    work_expect(failures, compiler_work_accept(work, first, 45, 17, true), "Accept the first unit's success");
+    work_expect(failures, compiler_work_done(work), "The earlier success settles the prefix");
+    work_expect(failures, compiler_work_failed(work) == 2, "Report the failed second unit");
+    work_expect(failures, !compiler_work_accept(work, 3, 45, 17, true), "Reject a receipt for a unit never admitted");
+}
+
+fn unit_first_failure_settles(failures: u32*): void {
+    var work = compiler_work_create(4, 2, 46, 17);
+    defer compiler_work_close(work);
+    var first = compiler_work_next(work);
+    var second = compiler_work_next(work);
+    work_expect(failures, compiler_work_accept(work, first, 46, 17, false), "Accept the first unit's failure");
+    work_expect(failures, compiler_work_done(work), "Unit two cannot change the first diagnostic");
+    work_expect(failures, compiler_work_failed(work) == 1, "Retain the first ordinal while unit two is running");
+    compiler_work_cancel(work);
+    work_expect(failures, !compiler_work_accept(work, second, 46, 17, true), "Cancellation rejects the remaining receipt");
+}
+
+test() { unit_receipts_out_of_order(null); }
+test() { unit_cancelled_receipt(null); }
+test() { unit_successful_receipt(null); }
+test() { unit_failure_waits_for_prefix(null); }
+test() { unit_first_failure_settles(null); }
