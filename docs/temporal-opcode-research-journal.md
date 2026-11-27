@@ -125452,3 +125452,46 @@ including compilation. The packet records exact commands, hashes and exits.
 This validation covers native execution and browser import discovery.
 Browser execution, instrumented builds and publication are outside this
 focused handoff.
+
+## Native semantic world and stage checks in a physical test source, host 2
+
+Assignment `6133165c-8f45-4f93-b4b9-baf406397791` used local main
+`a8dae822876f12ca135837122c17464f0086c288`. The complete world and stage
+fixtures moved to `tests/semantic_world_cases_test.tower`. Restoring only
+the two entry declaration names and their export qualifiers reproduces
+the original file SHA-256 `9c39740ed25b3a755bd67c21d611259781e70b8051dc17b6e094b9660600eb44`.
+This includes the independent one- and two-worker worlds, interpreter result
+order, full-slot admission failures at capacities one and three, and draining
+jobs before releasing invocations, pins and worlds. Stage trials retain the
+competing lease, pinned publication refusal, stable payload, discard,
+rollback and early cancellation checks. The original module delegates both
+ABI exports and keeps the five service declarations also used by the evaluation
+query fixture. Compiling `tests/evaluation_query_checks.tower` as a native
+library object produced all three harness exports. The lightweight companion
+still hashes to `514ec3b1dcf88b416e17511cf52510eb34e57fbb9a1ea3e9e84c9a2bb0b38d4a`.
+Both browser registration inventories still select it through their owners.
+
+The retained execution provider exports both old harness names. An attempt to
+request a GNU link map from the native selection driver failed before execution
+because the driver treated the option as an input path. A temporary Tower
+selection then called the two uniquely named implementation functions directly.
+Its three printed failure counts were 0 (worlds, width 4), 0 (worlds, width 8)
+and 0 (stages). The initial six-byte stdout oracle omitted the allocation
+telemetry from the real evaluation provider, so that driver invocation exited
+1. The corrected oracle appended the 3,696 counter bytes from the prior host
+2 aggregate query-smoke log. The same focused selection passed one declaration
+with exact 3,702-byte stdout and exit 0. For 8- and 65,536-byte aggregate values,
+bound-world retained/peak bytes were 16,256/16,352 and 540,288/605,472 at both
+target widths. The guest loader trace binds the compiler world, interpreter,
+stage and worker primitives to the retained provider, which resolves its thread
+creation and join to glibc.
+
+The pinned Linux x64 compiler selected the probe with `--test`, one compiler
+job, `--test-native-runtime guest-native-test.o` and the retained
+`libtower-execution-services.so`. On a Ryzen 5 3600 with CPUs 0–11 available,
+the successful driver and guest took 1.02 s wall, 0.69 s user, 0.33 s system
+and 139,256 KiB peak RSS with loader binding diagnostics enabled. This is a
+single functional sample. The assignment packet contains the exact commands,
+inputs, stdout, stderr, timings, loader bindings and standalone code patch.
+Browser execution and sanitizer matrices remain unverified for this candidate.
+CMake registration and publication belong to the manager.

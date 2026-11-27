@@ -1,0 +1,308 @@
+import tower;
+import .compiler.semantic_context_types;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .compiler.component_kinds;
+import .compiler.parser_types;
+import .compiler.semantic_query_api;
+import .compiler.semantic_program_types;
+import .compiler.compiler_kernel;
+import .compiler.interpreter_context_types;
+import .library.vector;
+import .library.work_pool;
+
+extern fn evaluation_query_tests(width: u32, workers: usize): u32;
+extern fn sem_workers_open(c: SemanticContext*): bool;
+extern fn sem_match(node: void*): ParserMatchData*;
+extern fn entity_register(kind: void*, size: usize, alignment: usize, lifecycle: usize): bool;
+extern fn compiler_node_type(node: void*, kind: u32): void*;
+extern fn entity_child_count(node: void*): usize;
+extern fn entity_child_at(node: void*, index: usize): void*;
+extern fn entity_stage_open(anchor: void*): void*;
+extern fn entity_stage_lease(stage: void*, node: void*): bool;
+extern fn entity_stage_create(stage: void*, parent: void*): void*;
+extern fn entity_stage_publish(stage: void*): bool;
+
+extern fn compiler_world_create(): void*;
+extern fn compiler_world_create_workers(limit: usize): void*;
+extern fn compiler_world_store(world: void*): void*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn compiler_world_component(world: void*, node: void*, kind: u32): void*;
+extern fn entity_create(store: void*): void*;
+extern fn entity_view_open(node: void*): void*;
+extern fn entity_view_close(view: void*): void;
+extern fn interpreter_invocation_init(invocation: IMInvocation*, function: void*, width: usize, arguments: u64*, count: usize, strict: bool, fuel: u64): bool;
+extern fn interpreter_invocation_dispose(invocation: IMInvocation*): void;
+
+struct WorldInvocation {
+    kernel: CompilerKernel;
+    invocation: IMInvocation;
+}
+
+struct SemanticWorldTrial {
+    worlds: void*[2];
+    roots: void*[2];
+    views: void*[2];
+    jobs: WorldInvocation*[4];
+    pool: WorkPool;
+}
+
+fn semantic_world_release(trial: SemanticWorldTrial*): bool {
+    // Admission failure can leave completed but unreceived jobs in the pool.
+    // Join every owned job before releasing its invocation, view or world.
+    work_pool_close(&trial.pool);
+    for(var index: usize = 0; index < 4; index++) {
+        if trial.jobs[index] != null { interpreter_invocation_dispose(&trial.jobs[index].invocation); }
+    }
+    var released = true;
+    for(var index: usize = 0; index < 2; index++) {
+        if trial.views[index] != null { entity_view_close(trial.views[index]); }
+        if trial.roots[index] != null { entity_release(trial.roots[index]); }
+        if trial.worlds[index] != null && !compiler_world_dispose(trial.worlds[index]) { released = false; }
+    }
+    return released;
+}
+
+// Production accessors and kernels must follow each node's store. These four
+// jobs share a worker pool but borrow two independent worlds with unrelated
+// Foundation/parser component identities. No ambient world is switched.
+fn semantic_world_trial(trial: SemanticWorldTrial*, width: u32, capacity: usize, receive: bool): u32 {
+    var worlds = &trial.worlds[0];
+    var roots = &trial.roots[0];
+    var views = &trial.views[0];
+    var jobs = &trial.jobs[0];
+    var failures: u32 = 0;
+    var index: usize = 0;
+    while index < 2 {
+        if receive { failures += evaluation_query_tests(width, index + 1); }
+        worlds[index] = compiler_world_create_workers(index + 1);
+        if worlds[index] == null { return 99; }
+        roots[index] = entity_create(compiler_world_store(worlds[index]));
+        if roots[index] == null { return 99; }
+        var policy: SemanticContext = default;
+        var policy_program: SemanticProgram = default;
+        policy_program.root = roots[index];
+        policy.program = &policy_program;
+        if !sem_workers_open(&policy) { return 94; }
+        var available = work_thread_capacity();
+        var expected_count = index + 1 < available ? index + 1 : available;
+        if policy.workers.count != (work_thread_available() ? expected_count : 1) { failures++; }
+        work_pool_close(&policy.workers);
+        sem_attach(roots[index], KProgram);
+        var parsed = compiler_world_component(worlds[index], roots[index], CompilerParserMatch);
+        if bits(void*, sem_match(roots[index])) != parsed { failures++; }
+        var kind = sem_create(roots[index]);
+        if !entity_register(kind, sizeof(WorldInvocation), alignof(WorldInvocation), 0) { return 99; }
+        var item: usize = 0;
+        while item < 2 {
+            var function = sem_create(roots[index]);
+            var definition = sem_attach(function, KFunction);
+            definition.type.scalar = SI32;
+            definition.type.pointer_bytes = width;
+            definition.body = sem_create(function);
+            var body = sem_attach(definition.body, KBlock);
+            var returned = sem_create(definition.body);
+            var result = sem_attach(returned, KReturn);
+            result.value = sem_create(returned);
+            var literal = sem_attach(result.value, KOperand);
+            literal.type.scalar = SI32;
+            literal.type.pointer_bytes = width;
+            literal.constant = true;
+            literal.bits = convert(u64, index * 10 + item + 1);
+            if !vector_push(void*, &body.items, returned) { return 98; }
+            var job = bits(WorldInvocation*, entity_component_data(entity_component_add(function, kind)));
+            if job == null { return 99; }
+            fill(job, 0, sizeof(WorldInvocation));
+            job.kernel.kind = CompilerKernelKind.Evaluate;
+            job.kernel.payload = bits(void*, &job.invocation);
+            if !interpreter_invocation_init(&job.invocation, function, convert(usize, width), null, 0, true, 100) { failures++; }
+            jobs[index * 2 + item] = job;
+            item++;
+        }
+        views[index] = entity_view_open(roots[index]);
+        if views[index] == null { return 97; }
+        index++;
+    }
+    var pool = &trial.pool;
+    if !work_pool_open(pool, capacity) { return 96; }
+    index = 0;
+    while index < 4 {
+        if !work_pool_submit(pool, bits(void*, &jobs[index].kernel)) { return 95; }
+        // A requested width is bounded by the transport. Drain a full pool
+        // before submitting another job, including one/two-lane hosts.
+        if receive && pool.running == pool.count { work_pool_receive(pool, true); }
+        index++;
+    }
+    while pool.running != 0 { work_pool_receive(pool, true); }
+    work_pool_close(pool);
+    index = 0;
+    while index < 4 {
+        var invocation = &jobs[index].invocation;
+        var wanted = convert(u64, index / 2 * 10 + index % 2 + 1);
+        if invocation.state.failed || !invocation.state.done || invocation.context.result != wanted { failures++; }
+        index++;
+    }
+    return failures;
+}
+
+fn semantic_world_run(width: u32, capacity: usize, receive: bool): u32 {
+    var trial: SemanticWorldTrial = default;
+    var result = semantic_world_trial(&trial, width, capacity, receive);
+    if !semantic_world_release(&trial) { result++; }
+    return result;
+}
+
+fn run_semantic_world_cases(width: u32): u32 {
+    var failures = semantic_world_run(width, 4, true);
+    // Full slots reject another admission even if a callback has already
+    // finished. Exercise the real failure return with outstanding receipts.
+    if semantic_world_run(width, 1, false) != 95 { failures++; }
+    if semantic_world_run(width, 3, false) != 95 { failures++; }
+    return failures;
+}
+
+extern fn entity_stage_discard(stage: void*): void;
+extern fn entity_query_count(kind: void*): usize;
+extern fn entity_query_at(kind: void*, index: usize): void*;
+extern fn entity_store_count(store: void*): usize;
+extern fn entity_store_component_count(store: void*): usize;
+
+struct SemanticStageTrial {
+    world: void*;
+    root: void*;
+    view: void*;
+    stages: void*[6];
+}
+
+fn world_stage_open(trial: SemanticStageTrial*): void* {
+    for(var index: usize = 0; index < 6; index++) {
+        if trial.stages[index] == null {
+            trial.stages[index] = entity_stage_open(trial.root);
+            return trial.stages[index];
+        }
+    }
+    return null;
+}
+
+fn world_stage_forget(trial: SemanticStageTrial*, stage: void*): void {
+    for(var index: usize = 0; index < 6; index++) {
+        if trial.stages[index] == stage { trial.stages[index] = null; }
+    }
+}
+
+fn world_stage_publish(trial: SemanticStageTrial*, stage: void*): bool {
+    if !entity_stage_publish(stage) { return false; }
+    world_stage_forget(trial, stage);
+    return true;
+}
+
+fn world_stage_discard(trial: SemanticStageTrial*, stage: void*): void {
+    entity_stage_discard(stage);
+    world_stage_forget(trial, stage);
+}
+
+fn world_stage_view_close(trial: SemanticStageTrial*): void {
+    if trial.view != null { entity_view_close(trial.view); trial.view = null; }
+}
+
+fn semantic_stage_release(trial: SemanticStageTrial*): bool {
+    world_stage_view_close(trial);
+    for(var index: usize = 6; index != 0;) {
+        var stage = trial.stages[--index];
+        if stage != null { entity_stage_discard(stage); }
+    }
+    if trial.root != null { entity_release(trial.root); }
+    return trial.world == null || compiler_world_dispose(trial.world);
+}
+
+// Staging must preserve borrowed component-query ranges and containment until
+// publication, then transfer the same payloads without changing their addresses.
+fn semantic_stage_trial(trial: SemanticStageTrial*, cancel: bool): u32 {
+    var world = compiler_world_create();
+    trial.world = world;
+    if world == null { return 99; }
+    var store = compiler_world_store(world);
+    var root = entity_create(store);
+    trial.root = root;
+    if root == null { return 99; }
+    sem_attach(root, KProgram);
+    var parent = sem_create(root);
+    var kind = compiler_node_type(root, CompilerFoundation);
+    var count = entity_query_count(kind);
+    var entities = entity_store_count(store);
+    var components = entity_store_component_count(store);
+    var first = world_stage_open(trial);
+    var second = world_stage_open(trial);
+    var view = entity_view_open(root);
+    trial.view = view;
+    if first == null || second == null || view == null { return 99; }
+    var a = entity_stage_create(first, parent);
+    var a_child = entity_stage_create(first, a);
+    var b = entity_stage_create(second, parent);
+    var data = sem_attach(a, KOperand);
+    data.bits = 17;
+    sem_attach(a_child, KBlock);
+    sem_attach(b, KOperand).bits = 23;
+    if cancel { return 98; }
+    var failures: u32 = 0;
+    if entity_stage_create(second, a) != null { failures++; }
+    if entity_child_count(parent) != 0 || entity_child_count(a) != 0 { failures++; }
+    if entity_query_count(kind) != count { failures++; }
+    if entity_store_count(store) != entities || entity_store_component_count(store) != components { failures++; }
+    if world_stage_publish(trial, first) { return 90; }
+    world_stage_view_close(trial);
+    if !world_stage_publish(trial, first) { return 91; }
+    if bits(void*, sem_get(a)) != bits(void*, data) || data.bits != 17 { failures++; }
+    if entity_child_at(parent, 0) != a || entity_child_at(a, 0) != a_child { failures++; }
+    if entity_query_count(kind) != count + 2 { failures++; }
+    if entity_component_data(entity_query_at(kind, count)) != bits(void*, data) { failures++; }
+    if !world_stage_publish(trial, second) { return 92; }
+    if entity_child_at(parent, 1) != b || sem_get(b).bits != 23 { failures++; }
+    if entity_store_count(store) != entities + 3 || entity_store_component_count(store) != components + 3 { failures++; }
+    // Existing source nodes can receive worker-owned semantic attachments under
+    // an exclusive lease, without invalidating frozen typed query ranges.
+    var leased = world_stage_open(trial);
+    var competing = world_stage_open(trial);
+    if leased == null || competing == null { return 99; }
+    if !entity_stage_lease(leased, parent) || entity_stage_lease(competing, parent) { return 94; }
+    view = entity_view_open(root);
+    trial.view = view;
+    if view == null { return 99; }
+    if entity_stage_lease(competing, root) { failures++; }
+    var attached = sem_attach(parent, KOperand);
+    attached.bits = 31;
+    if entity_query_count(kind) != count + 3 || entity_store_component_count(store) != components + 3 { failures++; }
+    world_stage_view_close(trial);
+    if !world_stage_publish(trial, leased) { return 95; }
+    if sem_get(parent) != attached || attached.bits != 31 || entity_query_count(kind) != count + 4 { failures++; }
+    world_stage_discard(trial, competing);
+    var discarded = world_stage_open(trial);
+    if discarded == null { return 99; }
+    var unused = entity_stage_create(discarded, parent);
+    var value = sem_attach(unused, KOperand);
+    // The ordinary Foundation finalizer must release private vector storage.
+    if !vector_push(u8, &value.name, 120) { return 93; }
+    world_stage_discard(trial, discarded);
+    if entity_query_count(kind) != count + 4 || entity_child_count(parent) != 2 { failures++; }
+    var rollback = world_stage_open(trial);
+    if rollback == null { return 99; }
+    var extra = sem_create(root);
+    if !entity_stage_lease(rollback, extra) { return 96; }
+    sem_attach(extra, KOperand);
+    world_stage_discard(trial, rollback);
+    if sem_get(extra) != null || entity_query_count(kind) != count + 4 { failures++; }
+    return failures;
+}
+
+fn semantic_stage_run(cancel: bool): u32 {
+    var trial: SemanticStageTrial = default;
+    var result = semantic_stage_trial(&trial, cancel);
+    if !semantic_stage_release(&trial) { result++; }
+    return result;
+}
+
+fn run_semantic_stage_cases(): u32 {
+    var failures = semantic_stage_run(false);
+    if semantic_stage_run(true) != 98 { failures++; }
+    return failures;
+}
