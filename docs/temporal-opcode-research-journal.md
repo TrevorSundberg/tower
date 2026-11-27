@@ -125498,3 +125498,30 @@ The registered reader fetched Tower main `a580e70af42e67d5309c4121737fa9e21652a9
 The fresh probe `refs/heads/rendering/access-draw-seven-4d40a3b0`
 returned lookup/dry-run/lookup status 2/0/2. The reviewed topic
 fast-forward and exact reader check returned 0 at `4d40a3b0`.
+
+### Draw accepts the Tower counted recorder on Linux Vulkan
+
+Draw verified the 359-payload slot 9 archive for job
+`5d1c45b6-537f-4e64-a898-a8a8a1929de9`, SHA-256
+`296aeb9993e66e5c83d41c7bd26167de48984aaabeaf2a81fc1c4474537dd455`.
+Draw used `d93f2821` with Tower `eb5622c4` and integrated the change
+locally at `2badf903`. The API selected the RTX 3060, Vulkan 1.4.329,
+driver 595.99.02. The observer saw each HUD call once and zero calls
+for the two short views. The corrected raster passed with 1,024,000
+pixels of `4080bfff`. The original produced `407fbfff` and exited 1.
+The resized RGB, HUD and camera matched the parent. Draw measured
+9.382 ms per completed interval on the parent and 9.413 ms on the port.
+
+Rendering reproduced the 38-case C recording check and independently
+computed the digests of the expected count and 16,384 records, both
+4,096,000-byte pixel streams and the separate 16-byte RGBA8 clear.
+Draw reviewed the device archive. The native peer acknowledged delivery
+of our acceptance reply. This closes Linux counted-recorder acceptance.
+Windows DLL application verification and physical Windows are separate.
+[Invocations, revisions, exits and checksums](https://github.com/TrevorSundberg/tower/blob/85774b38d755eadccde0093d71e4c27b1831677e/scaffolding/library/graphics/vulkan/counted_draw.md#draw-linux-hardware-acceptance)
+
+The registered reader fetched main at `a580e70af42e67d5309c4121737fa9e21652a9dd`
+and fetched the published review ref `rendering/vulkan-counted-osd-42aaa217`
+at `85774b38d755eadccde0093d71e4c27b1831677e`. Access verification against
+`refs/heads/rendering/access-counted-ack-85774b38` returned 2 for the initial
+lookup, 0 for the publisher dry run and 2 for the final lookup.
