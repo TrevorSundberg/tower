@@ -125016,3 +125016,43 @@ on the RTX 3090, plus 0/RB, −1/R, −1/RB, −4/R and −4/RB in
 `pair/run/signed.log`. On delivery of this progress event the coordinator
 still listed the job as running, and both artifact fetches returned 404.
 Publication and the immediate-exit log review remain pending.
+
+### Publication of the reviewed one-handle begin and Draw's OSD caller
+
+The coordinator delivered the tested `06d47a5d` bundle and the 209,056-byte
+archive `e6b9f45b27f371028521b6cb7d0d35c0849e98b58f64956cb6e72352c50c7506`.
+Rendering checked the 350 manifest entries, all changed source identities,
+the C header, and actual ELF symbol tables. Across raw C, ordinary Tower
+and C through the DSO, the manager reconstructed all twelve command/guard
+records per lane from the RTX 3090 logs. The same command and fence were
+reused twice only after retirement. All six fault cases returning for owner
+teardown exited 1. Separate original immediate-exit evidence identified
+an injected reset −1 before forwarding on frame 1 following a completed
+driver submission on frame 0. The fatal diagnostic preceded exit 139;
+that process recorded no stack or PC. The eglcore offset came from a
+distinct ASan raw-C process that exited 1.
+[C link recipe, hardware evidence and exact failing invocation](https://github.com/TrevorSundberg/tower/blob/960c855a0a34475bb6228bdb4b810fbd600c4687/scaffolding/library/graphics/vulkan/command_begin_v1.md)
+
+The registered reader fetched main `a580e70a`. Both absence checks for
+`refs/heads/rendering/vulkan-command-begin-06d47a5d` returned 2. The
+publisher dry-run, normal push and reader fetch of `960c855a` exited 0.
+Source and header match `06d47a5d`. Draw received the reviewed ref,
+object checksum, exact link command and failure attribution. Slot 12 job
+`29adc0d6` is collecting the later `ba98cc4a` paired supplement. The
+next ready task on that slot, `b820dd37`, covers the blocking native
+command finish for upload/prewarm. Draw was asked for the exact C mapping.
+
+Draw reported its optional Tower OSD encoder at
+`3d03167ce56df8c2cd65b91e26eb47f25d7d3cdf` with tests
+`e6c42eb62144758cf9cf18ffc4a5730f8d3375d2`, integrated locally at
+`94f2d31e618e8a10177afcb3f6c95251595faab2`. Its two counted HUD calls
+pass the same 1,088-byte logical buffer in both roles. The byte offsets
+are (0,20) and (24,44), maximum one record, stride 20. The encoder still
+calls the direct Vulkan extern. Rendering sent both shapes to slot 11 as
+concrete cases for C adoption. Draw independently rebuilt both Tower
+objects and reported 20 matching trace pairs: 13 state, four scene and
+three descriptor-fault pairs. The 960×640 resized layer hashed to
+`26bcbccf9bbff785fc3ab3c2f9a7ef9f63d8372dc64f1cbd4438077bfb7a264d`.
+For draw-hardware-scalar-float/v1, OSD pixels_as_float explicitly converts
+viewport width and height from u32 to binary32 through tower_float_from_integer
+twice per render. The isolated cost is unmeasured.
