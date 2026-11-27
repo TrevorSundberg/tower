@@ -1,0 +1,6 @@
+import foundation;
+
+var p: u8* = null;
+print(p);
+p = bits(u8*, convert(usize, 4660));
+print(p);

@@ -106,7 +106,7 @@ fn driver_c_case(context: DriverCValidation*, name: u8*, text: u8*, profile: boo
         var graph = driver_execution_command(&context.compiler, source.data, target, "--interpret", null, null, true, null);
         defer driver_execution_close(&graph);
         driver_check(graph.code == (fails ? DriverExecutionFailure : DriverExecutionSuccess), "C fixture reference execution");
-        if driver_same(name, "integers") { driver_c_integer_output(&graph); }
+        if driver_same(name, "integers") { driver_c_integer_output(context.compiler.grammar, &graph); }
         for(var option: usize = 0; option < DriverOptimizationVariants; option++) {
             var fast = driver_execution_command(&context.compiler, source.data, target, "--interpret-fast", null, null, option != 0, null);
             defer driver_execution_close(&fast);

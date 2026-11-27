@@ -36,14 +36,27 @@ fn driver_c_integers(context: DriverCValidation*): void {
     driver_c_case(context, "integers", source.data, true, false);
 }
 
+fn driver_c_input(root: u8*, name: u8*, extension: u8*): ByteBuffer {
+    var path = driver_c_path(root, "/tests/driver_c_inputs/");
+    defer bytes_dispose(&path);
+    driver_check(driver_text(&path, name) && driver_text(&path, extension) && host_text_terminate(&path),
+        "C fixture path");
+    var input: ByteBuffer = default;
+    driver_check(driver_read_file(path.data, &input), path.data);
+    return input;
+}
+
+fn driver_c_fixed(context: DriverCValidation*, name: u8*, profile: bool, fails: bool): void {
+    if !driver_c_selected(context, name) || (context.mode == DriverCMode.Profiles && !profile) { return; }
+    var source = driver_c_input(context.compiler.grammar, name, ".tower");
+    defer bytes_dispose(&source);
+    driver_c_case(context, name, source.data, profile, fails);
+}
+
 // One stdout row per operation, in the same five type groups as the input.
-fn driver_c_integer_output(graph: DriverExecutionResult*): void {
-    var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
-    driver_check(driver_text(&wanted, "253\n247\n238\n83\n1\n2\n251\n249\nfalse\ntrue\nfalse\nfalse\ntrue\ntrue\n"), "integer reference bytes");
-    driver_check(driver_text(&wanted, "1\n4294967291\n4294967290\n1431655764\n2\n2\n4294967295\n4294967293\nfalse\ntrue\nfalse\nfalse\ntrue\ntrue\n"), "integer reference bytes");
-    driver_check(driver_text(&wanted, "-14\n-20\n-51\n-5\n-2\n3\n-17\n-20\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\n"), "integer reference bytes");
-    driver_check(driver_text(&wanted, "1\n18446744073709551611\n18446744073709551610\n6148914691236517204\n2\n2\n18446744073709551615\n18446744073709551613\nfalse\ntrue\nfalse\nfalse\ntrue\ntrue\n"), "integer reference bytes");
-    driver_check(driver_text(&wanted, "-4999999997\n-5000000003\n-15000000000\n-1666666666\n-2\n0\n-4999999997\n-4999999997\nfalse\ntrue\ntrue\ntrue\nfalse\nfalse\n"), "integer reference bytes");
+fn driver_c_integer_output(root: u8*, graph: DriverExecutionResult*): void {
+    var wanted = driver_c_input(root, "integers", ".expected");
+    defer bytes_dispose(&wanted);
     driver_check(driver_execution_equal(&graph.output, &wanted) && graph.error.length == 0, "integer graph output");
 }
 
@@ -67,27 +80,27 @@ fn driver_c_cases(context: DriverCValidation*): void {
     driver_c_file(context, "/examples/", "templates");
     driver_c_file(context, "/examples/", "collections");
     driver_c_integers(context);
-    driver_c_case(context, "conversion", "import foundation; var a: i32 = -1; print(bits(u32,a)); print(convert(i64,a));\nvar b: i64 = -9223372036854775808; print(convert(i64,b)); print(convert(bool,b));\nvar c: u64 = 18446744073709551615; print(bits(i64,c)); print(convert(u8,42));\nvar p = alloc(u32, 3); p[0] = 42; var q = p + 2; q = q - 2; print(q[0]);\nvar address = bits(usize,p); var r = bits(u32*,address); print(r[0]); free(p);", true, false);
-    driver_c_case(context, "order", "import foundation; var state: i32; fn next(): i32 { state = state + 1; return state; } fn pair(a:i32,b:i32):i32 { var value = a * 10; value = value + b; return value; } print(pair(next(),next())); {var state:i32=7; print(state);} print(state);", false, false);
-    driver_c_case(context, "alias", "import foundation; struct Pair { first:u8; second:u64; } var value:Pair; value.second = 18446744073709551615; var raw = bits(u8*, &value.second); raw[0] = 1; print(value.second); print(sizeof(Pair)); print(alignof(Pair)); var bytes = alloc(u8,16); var unaligned = bytes + 1; var wide = bits(u64*,unaligned); *wide = 123456789; print(*wide); copy(bytes,unaligned,8); var bp=bits(u64*,bytes); print(*bp); free(bytes);", true, false);
-    driver_c_case(context, "comments", "import foundation; // carry source notes\nfn answer():i32 { /* nested note */ return 42; }\nprint(answer()); // trailing note\n", false, false);
-    driver_c_case(context, "labels", "import foundation; fn choose(x:bool):i32 { if x { jump(yes); } else { jump(no); } label(yes); return 1; label(no); return 2; } print(choose(false));", false, false);
-    driver_c_case(context, "pointers", "import foundation; var p:u8*=null; print(p); p=bits(u8*,convert(usize,4660)); print(p);", true, false);
-    driver_c_case(context, "constant_control", "import foundation; fn always():i32 { if true { return 42; } } fn forever():i32 { loop { if false { break; } return 17; } return 1; } fn dead():i32 { if false { jump(unused); } return 5; label(unused); return 9; } fn backwards():i32 { jump(last); label(first); return 7; label(last); jump(first); } print(always()); print(forever()); print(dead()); print(backwards());", true, false);
+    driver_c_fixed(context, "conversion", true, false);
+    driver_c_fixed(context, "order", false, false);
+    driver_c_fixed(context, "alias", true, false);
+    driver_c_fixed(context, "comments", false, false);
+    driver_c_fixed(context, "labels", false, false);
+    driver_c_fixed(context, "pointers", true, false);
+    driver_c_fixed(context, "constant_control", true, false);
     var long_text: ByteBuffer = default; defer bytes_dispose(&long_text);
     driver_check(driver_text(&long_text, "import foundation; var text=\""), "long string fixture prefix");
     var long_string_length: usize = 1200;
     for(var i: usize = 0; i < long_string_length; i++) { driver_check(bytes_push(&long_text, *"x"), "long string fixture byte"); }
     driver_check(driver_text(&long_text, "\"; print(text[1199]);") && host_text_terminate(&long_text), "long string fixture suffix");
     driver_c_case(context, "long_string", long_text.data, false, false);
-    driver_c_case(context, "signed_rounding", "import foundation; var a:i64=-17; var b:i64=-3; var q=a/b; var r=a%b; print(q); print(r); a=17; q=a/b; r=a%b; print(q); print(r);", true, false);
-    driver_c_case(context, "signed_abi", "import foundation; export fn signed32(value:i32):i32 { return value; } export fn signed64(value:i64):i64 { return value; } print(signed32(-2147483648)); print(signed64(-9223372036854775808));", false, false);
-    driver_c_case(context, "comment_preprocessing", "import foundation; // trigraph ??/ and trailing \\\nprint(42);\n", false, false);
-    driver_c_case(context, "trap_zero", "import foundation; var a = 1 / 0;", false, true);
-    driver_c_case(context, "trap_overflow", "import foundation; var a = -2147483648 / -1;", false, true);
-    driver_c_case(context, "trap_overflow64", "import foundation; var a:i64=-9223372036854775808; var b = a % -1;", false, true);
-    driver_c_case(context, "trap_range", "import foundation; var a:i32=-1; print(convert(u32,a));", false, true);
-    driver_c_case(context, "trap_range64", "import foundation; var a:u64=18446744073709551615; print(convert(i64,a));", false, true);
+    driver_c_fixed(context, "signed_rounding", true, false);
+    driver_c_fixed(context, "signed_abi", false, false);
+    driver_c_fixed(context, "comment_preprocessing", false, false);
+    driver_c_fixed(context, "trap_zero", false, true);
+    driver_c_fixed(context, "trap_overflow", false, true);
+    driver_c_fixed(context, "trap_overflow64", false, true);
+    driver_c_fixed(context, "trap_range", false, true);
+    driver_c_fixed(context, "trap_range64", false, true);
 }
 
 test() { driver_c_installed(DriverCMode.Native); }

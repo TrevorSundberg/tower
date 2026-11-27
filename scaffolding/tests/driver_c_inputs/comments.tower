@@ -1,0 +1,3 @@
+import foundation; // carry source notes
+fn answer():i32 { /* nested note */ return 42; }
+print(answer()); // trailing note

@@ -1,0 +1,1 @@
+import foundation; var a:i64=-9223372036854775808; var b = a % -1;

@@ -1,0 +1,33 @@
+import foundation;
+
+fn always(): i32 {
+    if true { return 42; }
+}
+
+fn forever(): i32 {
+    loop {
+        if false { break; }
+        return 17;
+    }
+    return 1;
+}
+
+fn dead(): i32 {
+    if false { jump(unused); }
+    return 5;
+    label(unused);
+    return 9;
+}
+
+fn backwards(): i32 {
+    jump(last);
+    label(first);
+    return 7;
+    label(last);
+    jump(first);
+}
+
+print(always());
+print(forever());
+print(dead());
+print(backwards());

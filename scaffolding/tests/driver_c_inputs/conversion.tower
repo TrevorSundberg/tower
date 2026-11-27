@@ -1,0 +1,24 @@
+import foundation;
+
+var a: i32 = -1;
+print(bits(u32, a));
+print(convert(i64, a));
+
+var b: i64 = -9223372036854775808;
+print(convert(i64, b));
+print(convert(bool, b));
+
+var c: u64 = 18446744073709551615;
+print(bits(i64, c));
+print(convert(u8, 42));
+
+var p = alloc(u32, 3);
+p[0] = 42;
+var q = p + 2;
+q = q - 2;
+print(q[0]);
+
+var address = bits(usize, p);
+var r = bits(u32*, address);
+print(r[0]);
+free(p);

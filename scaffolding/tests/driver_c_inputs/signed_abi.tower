@@ -1,0 +1,12 @@
+import foundation;
+
+export fn signed32(value: i32): i32 {
+    return value;
+}
+
+export fn signed64(value: i64): i64 {
+    return value;
+}
+
+print(signed32(-2147483648));
+print(signed64(-9223372036854775808));

@@ -1,0 +1,15 @@
+import foundation;
+
+fn choose(x: bool): i32 {
+    if x {
+        jump(yes);
+    } else {
+        jump(no);
+    }
+    label(yes);
+    return 1;
+    label(no);
+    return 2;
+}
+
+print(choose(false));

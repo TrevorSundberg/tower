@@ -1,0 +1,14 @@
+import foundation;
+
+var a: i64 = -17;
+var b: i64 = -3;
+var q = a / b;
+var r = a % b;
+print(q);
+print(r);
+
+a = 17;
+q = a / b;
+r = a % b;
+print(q);
+print(r);

@@ -1,0 +1,24 @@
+import foundation;
+
+struct Pair {
+    first: u8;
+    second: u64;
+}
+
+var value: Pair;
+value.second = 18446744073709551615;
+var raw = bits(u8*, &value.second);
+raw[0] = 1;
+print(value.second);
+print(sizeof(Pair));
+print(alignof(Pair));
+
+var bytes = alloc(u8, 16);
+var unaligned = bytes + 1;
+var wide = bits(u64*, unaligned);
+*wide = 123456789;
+print(*wide);
+copy(bytes, unaligned, 8);
+var bp = bits(u64*, bytes);
+print(*bp);
+free(bytes);

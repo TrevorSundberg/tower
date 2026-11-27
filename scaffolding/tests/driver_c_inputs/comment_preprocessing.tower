@@ -1,0 +1,2 @@
+import foundation; // trigraph ??/ and trailing \
+print(42);
