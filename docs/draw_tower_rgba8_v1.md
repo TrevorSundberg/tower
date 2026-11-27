@@ -78,7 +78,9 @@ Draw reported that its existing Vulkan diagnostic clears to zero and then
 draws a different color, with synchronized readback to coherent host memory.
 Its deployed web checks cover Wasm frame/reset assertions and 176 WGSL assets.
 The current Draw web snapshot maps counters. Tower Vulkan has a verified
-20-byte-span hardware reference. The 24-byte Vulkan and WebGPU results are pending. No shader is needed for this slice. Future DX12
+20-byte-span hardware reference. WebGPU passed the 24-byte case on SwiftShader.
+The 24-byte Vulkan hardware replay and WebGPU hardware run are pending.
+No shader is needed for this slice. Future DX12
 and Metal libraries and shader outputs (including Vulkan-targeted SPIR-V)
 can use the same operation boundary. External shader compilers can supply
 artifacts when a later slice adds a shader.
@@ -203,3 +205,14 @@ The backend exposed a synchronous operation. The successful run used a
 24-byte span and isolating the unfiltered LeakSanitizer finding. The compiler
 manager's original fixture and GPU results from Draw remain separate evidence.
 [Source and reproduction](https://github.com/TrevorSundberg/tower/blob/cf53212cf8b7299916e98971555e844058a30e61/scaffolding/library/graphics/vulkan/readback_v1.md)
+
+## Tower WebGPU software reference
+
+Worker commit `9560c6599553e0037d909ad9b50505d9e03c5694` ran the 24-byte
+destination contract in Chromium 156.0.8078.108. WebGPU reported SwiftShader
+Device (Subzero), CPU, Vulkan backend, driver 5.0.0 and fallback true. After
+one completed submission, staging rows at 0 and 256 both matched. The mapping
+covered 264 bytes, unmap completed and validation was clean. The full 32-byte
+guarded result and the tight active digest matched the observed Vulkan bytes.
+The CPU marker and the three no-write rejection cases passed. Chromium's
+separate hardware request returned no adapter. [WebGPU source and verification record](https://github.com/TrevorSundberg/tower/tree/eef7b6ce2d1473cd997a39dacb639bb990b6ccdf/scaffolding/library/graphics)
