@@ -126862,3 +126862,91 @@ refs/heads/rendering/access-draw-win13-403dcefb2c each initial lookup
 returned 2, the publisher dry-run returned 0 and the second lookup
 returned 2. Both focused topic pushes and reader refetches returned 0.
 Draw received both published receipt IDs.
+
+### Linux shared-library planner and the Draw Win64 replay commands
+
+Rendering accepted Linux worker 89f3c727, source
+2b7a733c4cc4e199f4f104b67b0eb9a3bd66fc7d on 3650b90c. Reviewed
+bundle cca36322, 886 indexed files in archive
+c163094e42cbef39e1cad44ab4375d8db4d909b366154f1b3e913865632670cb,
+and the original portable provider and header against 26efb7bb.
+The thirteen-export library is 15,120 bytes, SHA-256
+6816c2282148a963f832409a8a2553663e48d7fc748b3f6a7877c59d97e40bca.
+The earlier twelve names, SONAME and sole loader dependency remained intact.
+The manager repeated three nine-case planner checks and both existing
+fifteen-row recording clients against the new library. Loading the planner
+caller with its predecessor returned 127 and named the missing symbol.
+
+On the worker, the four external C calls for preflight, create, plan and
+view resolved to the same DSO. Rendering checked the original five
+descriptors/allocations, offsets, accounting and retirement from the
+RTX 3090, Vulkan 1.3.289, driver 565.57.01. All seven retained captures
+matched the SDK reference byte for byte across 103,158,144 bytes, digest
+140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b.
+Reran the three offline image, view and lifetime verifiers. The nine failure
+runs retained their distinct empty-plan, allocation and bind behaviors.
+An attempted manager replay of the separate live SDK query stopped at
+vkCreateInstance with −9. Its worker run against both library versions
+matched the prior device output. GPU synchronization-validation LSan
+reported 4,187 bytes in 15 allocations. GPU TSan did not complete. The
+worker records the complete timings and scope of instrumentation.
+[Build and link the thirteen-entry library](https://github.com/TrevorSundberg/tower/blob/2b7a733c4cc4e199f4f104b67b0eb9a3bd66fc7d/scaffolding/library/graphics/vulkan/graphics_so_linux.md#link-the-image-planner)
+
+Draw supplied the missing exact commands for ordinal 11, shipping image
+creation at 4a121b3d/tests 63074dca. Rendering independently checked all
+nine transcribed argument vectors and environment values using a recording
+shell function. Four healthy runs returned Wine/Win32 0/0, four first-
+and second-create injections returned 1/1, and the strict validation run
+returned 1/1. Every child signal was null. Draw owns the hardware runs.
+[Win64 invocations and signed outcomes](https://github.com/TrevorSundberg/tower/blob/1949a2ee92ab2e62d359580ca2773e323785e27f/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#reproduce-the-healthy-and-injected-win64-outcomes)
+
+### Win64 allocation and bind SDK control
+
+Worker a82cef30 returned dc63b28b. The published merge 0b2b80cf adds only
+the Draw contract acknowledgement to that tree. Verified the bounded bundle
+and all 349 manifest entries, archive
+ca81b251e7a92a58a5fc9bb9cda1e3c2aa66485deda68f3f9f403058f49cb5a2.
+Compared every byte and each of the five ranges to the independently
+retained ordinal-13 Quadro capture. All 27,542,768 guarded bytes matched,
+digest 5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+Under Wine 8, Vulkan selected the Quadro RTX 6000, API 1.4.351, NVIDIA
+615.71.10. Checked five same-handle SDK allocations/binds, zero offsets,
+and full live size before bind and zero accounting at retirement.
+The recording driver returned −2 separately at allocation and bind. A
+clobbering SDK allocation failure wrote badc0ffe1357abcd to the raw
+public slot. A failed bind preserved the acquired handle and 16,384 bytes.
+External AMD64 REL32s at 0x1 and 0x11 call the two proposed exports. The
+ordinal-13 library failed the prospective link on both names. The SDK
+baseline, recording UBSan and native ASan controls were exercised;
+the new linked provider still needs its own comparison and device run.
+[SDK reference and external C caller](https://github.com/TrevorSundberg/tower/blob/0b2b80cfd1f11037f06f87d455675a7aef104ac4/scaffolding/library/graphics/vulkan/osd_checks/image_memory/README.md)
+
+### Tree viewport conversions and camera parity
+
+Draw 0e653426 (worker cb8c04f7) uses pixels_as_float in both shadow
+and color viewports in tree_raster. Its explicit integer-to-binary32
+conversion cost is unmeasured. The 9.486/9.501 ms C/Tower frame medians
+on RTX 5060 Ti cover the complete recorder workload. Draw matched GPU
+commands and its frozen frame. The shared CameraFrame type moved source
+locations passed to tower_trap, which both Draw handlers ignore. Draw
+reported matching optimized Wasm IR after normalizing locations and
+matching 1,032 × 89 camera words and 51,250 jitter pairs. Rendering
+rechecked the ordinary u32_to_f32 probe IR for a580e70a across Linux,
+Windows and Wasm. All three use tower_strict_float_from_integer.
+Slot 11 job e792b5c8 is running the strict Win64 execution and viewport
+rounding checks. Slot 12 fb2f4a01 continues the two Vulkan memory entries.
+No compiler change or new performance result applies to the receipt.
+[Scalar dependency record](https://github.com/TrevorSundberg/tower/blob/ea6fd2ff558c548175eb71d4599b587bf3bd58e8/docs/temporal-opcode-research-journal.md#draw-tree-viewports-and-the-strict-scalar-conversion)
+
+The registered SSH reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd. The following new probe refs
+under refs/heads/rendering/ each returned 2/0/2 for lookup, publisher
+dry-run and repeat lookup. Actual topic pushes and reader refetches
+returned 0 on all four. Draw received the reviewed refs.
+
+| Probe | Published tip |
+| --- | --- |
+| access-linux13-2b7a733c4c | 2b7a733c4cc4e199f4f104b67b0eb9a3bd66fc7d |
+| access-win11-argv-1949a2ee92 | 1949a2ee92ab2e62d359580ca2773e323785e27f |
+| access-tree-float-ea6fd2ff55 | ea6fd2ff558c548175eb71d4599b587bf3bd58e8 |
+| access-win-mem-sdk-0b2b80cfd1 | 0b2b80cfd1f11037f06f87d455675a7aef104ac4 |
