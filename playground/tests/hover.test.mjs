@@ -1,5 +1,5 @@
-import {after, test} from 'node:test';
-import {editorSuite} from './editor_suite.mjs';
+import {after} from 'node:test';
+import {registerEditorCases} from './editor_suite.mjs';
 import {guestString} from './guest_text.mjs';
 import {moduleHost, moduleText} from './module_case_host.mjs';
 import {DocumentQueries, hoverAt, hoverIndex, hasHoverDetails} from '../src/language-queries.mjs';
@@ -15,7 +15,7 @@ function handle(value) {
   return index < 0 ? values.push(value) - 1 : index;
 }
 
-const run = editorSuite('hover_queries', ['inputs/unicode.tower', 'inputs/documentation.tower'], {
+await registerEditorCases('hover_queries', ['inputs/unicode.tower', 'inputs/documentation.tower'], {
   inspect_exception(ctx, text, afterNul, options) {
     const input = guestString(ctx, text) + (afterNul ? '\0' + guestString(ctx, afterNul) : '');
     const configuration = options ? json(ctx, options) : undefined;
@@ -78,15 +78,6 @@ const run = editorSuite('hover_queries', ['inputs/unicode.tower', 'inputs/docume
   },
   reply_signature: (ctx, id, index) => moduleText(ctx, values[id][index].signature),
   clear_cache() { cache.clear(); },
+}, () => {
+  source = entries = entry = cache = calls = snapshots = values = deliveries = undefined;
 });
-
-function check(selection) {
-  return run(selection, () => { source = entries = entry = cache = calls = snapshots = values = deliveries = undefined; });
-}
-
-test('invalid document requests become host exceptions', () => check('invalid'));
-test('Unicode ranges use UTF-8 transport and UTF-16 editor offsets; comments stay empty', () => check('unicode'));
-test('presentation hides bare syntax tokens and converts declaration offsets after Unicode', () => check('presentation'));
-test('the presentation index selects the smallest containing range and respects token edges', () => check('edges'));
-test('document cache shares work and rejects replies from old inputs', () => check('cache'));
-test('a canceled document request can be retried for the same snapshot', () => check('retry'));

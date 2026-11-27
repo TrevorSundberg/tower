@@ -1,4 +1,4 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {readFileSync} from 'node:fs';
 import {openTower} from './compiler_test_host.mjs';
 import {builtins as grammar} from './compiler-fixtures.mjs';
@@ -7,7 +7,8 @@ import {moduleText, selectedCases, truncationFlag} from './module_case_host.mjs'
 import {projectDiagnostic} from '../src/projects.mjs';
 import {checkStorage} from './project_storage_host.mjs';
 
-const tower = await openTower();
+const roster = caseRoster('browser_case_roster.tower');
+const tower = await openTower({imports:roster.imports});
 let rootHost;
 const inputs = new URL('./project_cases/inputs/', import.meta.url);
 const read = name => readFileSync(new URL(name, inputs), 'utf8');
@@ -48,18 +49,12 @@ const frontend = selectedCases('project_cases', {
   project_field: (ctx, field) => moduleText(ctx, result[guestString(ctx, field)]),
   project_expected: (ctx, fixture) => moduleText(ctx, read(guestString(ctx, fixture))),
 });
-function checkFrontend(name) {
+
+roster.register(tower, 'projects', async (entry, chunks, suffix) => {
+  const [directory, name] = entry.split('/');
+  if (directory === 'project_storage_cases') return checkStorage(name, chunks, suffix);
+  if (directory !== 'project_cases') throw new Error('Unknown project case directory ' + directory);
+  if (name === 'root') rootHost = await openTower();
   files = [];
-  return frontend(name);
-}
-test('project binds across files, preserves effect order and canonical round trips', () => checkFrontend('binding'));
-test('imported project files have isolated grammars and byte-correct diagnostics', () => checkFrontend('grammar'));
-test('cross-file semantic and specialized template diagnostics retain file coordinates', () => checkFrontend('template'));
-test('ZIP round trips large Unicode files, builtins, order and link bytes', () => checkStorage('archive'));
-test('project paths and damaged archives cannot corrupt a drive', () => checkStorage('rejection'));
-test('mounting replaces the WASI drive, directories and open file descriptors', () => checkStorage('remount'));
-test('compilation accepts source above the previous 128 KiB limit', () => checkFrontend('large'));
-test('an explicit project-root library resolves sibling imports from nested build entries', async () => {
-  rootHost = await openTower();
-  await checkFrontend('root');
+  await frontend(name, chunks, suffix);
 });

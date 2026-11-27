@@ -36,13 +36,13 @@ export function selectedCases(directory, imports, settle, support = 'session.tow
     .map(name => [name, read(sources, name + '.tower')]));
   let checks;
   after(() => checks?.close());
-  return async (name, chunks = 10) => {
+  return async (name, chunks = 10, suffix = '_module_test.tower') => {
     checks ??= await moduleHost({imports, builtins:{...grammar, ...libraries}, threads:{capacity:1}});
     const entry = name + '_test.tower';
     const files = [entry, support].map(path => ({path:prefix + path, text:read(root, path)}));
     // Each entry belongs to a named Node registration. Collect its explicit
     // test body directly, without requiring a same-stem Tower production file.
-    const steps = selectedTestSteps(checks, prefix + entry, chunks, {files, suffix:'_module_test.tower'}, settle ? 8192 : undefined);
+    const steps = selectedTestSteps(checks, prefix + entry, chunks, {files, suffix}, settle ? 8192 : undefined);
     for (const _ of steps) { if (settle) await settle(); }
   };
 }

@@ -1,11 +1,12 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {fixtureSource, guestString, runLLVM, openLLVM, openTower} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
 import {foundationFields} from './language_engine_host.mjs';
 import {copyText} from './guest_text.mjs';
 
 const input = file => fixtureSource('.tower/tests/forward_inputs/' + file);
-const tower = await openTower();
+const roster = caseRoster('browser_case_roster.tower');
+const tower = await openTower({imports:roster.imports});
 const sessions = new Set();
 let event, canonical, llvm;
 const run = await openObservations({
@@ -51,8 +52,8 @@ const run = await openObservations({
   },
 });
 
-async function check(name) {
-  try { await run('tests/forward_browser/' + name); }
+async function check(entry, chunks, suffix) {
+  try { await run(entry, undefined, chunks, suffix); }
   finally {
     for (const open of sessions) tower.destroy(open);
     sessions.clear();
@@ -60,7 +61,4 @@ async function check(name) {
   }
 }
 
-test('forward rule and token dependencies resolve before root activation', () => check('graph'));
-test('incomplete active grammars fail at activation; unresolved module references fail at EOF', () => check('activation'));
-test('forward rules follow declaration grammar changes without prescanning or changing pinned sessions', () => check('pinned'));
-test('module functions, types and variables resolve forward, preserving initialization order and local scopes', () => check('module'));
+roster.register(tower, 'forward_references', check);

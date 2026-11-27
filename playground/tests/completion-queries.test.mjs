@@ -1,6 +1,5 @@
-import {test} from 'node:test';
 import {CompletionQueries} from '../src/completion-queries.mjs';
-import {editorSuite} from './editor_suite.mjs';
+import {registerEditorCases} from './editor_suite.mjs';
 import {copyText, guestString} from './guest_text.mjs';
 import {pageService} from './fixtures/page_service.mjs';
 
@@ -26,7 +25,7 @@ function request(key, payload) {
     error => { call.error = error; });
   return handle;
 }
-const run = editorSuite('completion_queries', ['payload.json'], {
+await registerEditorCases('completion_queries', ['payload.json'], {
   open_queries(context, base) {
     payload = json(context, base);
     // Retire pending work before installing the next independent prediction.
@@ -61,19 +60,8 @@ const run = editorSuite('completion_queries', ['payload.json'], {
     return calls.at(-1).task.id;
   },
   posted_id: () => page.workers.at(-1).posted.at(-1).id,
+}, t => {
+  page = pageService(t);
+}, () => {
+  calls = values = queries = page = undefined;
 });
-
-async function check(t, selection) {
-  // Open the simulated page after reactor startup (a threaded compiler uses
-  // the native Node Worker transport outside the page).
-  const setup = () => {
-    page = pageService(t);
-  };
-  try { await run(selection, setup); }
-  finally { calls = values = queries = page = undefined; }
-}
-
-test('an exact prediction shares a ready or in-flight Tower response without another request', t => check(t, 'exact'));
-test('source, cursor, file, grammar and imported source edits all invalidate predictions', t => check(t, 'edits'));
-test('predictions are bounded to one query and an intervening edit cancels it', t => check(t, 'bounded'));
-test('speculation cannot coalesce away a foreground query queued during startup', t => check(t, 'startup'));

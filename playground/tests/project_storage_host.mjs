@@ -103,14 +103,14 @@ async function settleImport() {
   finally { pending = undefined; }
 }
 
-export async function checkStorage(name) {
+export async function checkStorage(name, chunks, suffix) {
   files = [];
   if (name === 'remount') {
     wasi = new TowerWASI();
     memory = new WebAssembly.Memory({initial:1});
     wasi.initialize({exports:{memory}});
   }
-  try { await check(name, name === 'archive' ? 10000 : 10); }
+  try { await check(name, chunks, suffix); }
   finally {
     await settleImport();
     files = project = archive = directory = imported = error = wasi = memory = undefined;

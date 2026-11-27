@@ -1,6 +1,6 @@
-import {after,test} from 'node:test';
+import {after} from 'node:test';
 import {copyText, guestString} from './guest_text.mjs';
-import {selectedTestSteps} from './selected_test.mjs';
+import {caseRoster, selectedTestSteps} from './selected_test.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {Worker} from 'node:worker_threads';
@@ -106,7 +106,7 @@ async function compileTarget(target) {
 
 // Tower starts each operation and checks it before requesting the next. Only
 // one registration owns these observations. Drain its last operation on exit.
-let results, pending, host;
+let results, pending;
 function start(request) {
   if (pending) throw new Error('A worker observation is still pending');
   const index = results.length;
@@ -120,7 +120,9 @@ function object(context, id, key) {
   if (!(bytes instanceof Uint8Array)) throw new Error('Missing object bytes for ' + name);
   return bytes;
 }
+const roster = caseRoster('browser_case_roster.tower');
 const imports = {
+  ...roster.imports,
   start_batch(ctx, source, workers) {
     const name = guestString(ctx, source);
     return start(() => build(workers, {inputs:batchFiles(recipe.units.map(() => name))}));
@@ -159,35 +161,26 @@ const imports = {
 };
 
 const folder = 'playground/tests/fixtures/compiler_workers/';
-async function run(name) {
-  if (!host) {
-    const builtins = {...grammar};
-    for (const module of ['library/testing','library/test_data','library/vector','backend/text','tests/llvm_browser/ir_text']) {
-      builtins[module] = (await read('scaffolding/' + module + '.tower')).toString();
-    }
-    const bytes = await readFile(process.env.TOWER_TEST_WASM || new URL('build/browser-wasi/tower.wasm', root));
-    host = await loadTower(bytes, undefined, grammar.foundation, undefined, grammar.bedrock,
-      {tower:grammar.tower, builtins, imports, threads:{capacity:1}});
-  }
-  const entry = 'suite.tower', suffix = '_' + name + '_test.tower';
-  const sources = await Promise.all([entry, 'suite' + suffix].map(async path =>
+const builtins = {...grammar};
+for (const module of ['library/testing','library/test_data','library/vector','backend/text','tests/llvm_browser/ir_text']) {
+  builtins[module] = (await read('scaffolding/' + module + '.tower')).toString();
+}
+const bytes = await readFile(process.env.TOWER_TEST_WASM || new URL('build/browser-wasi/tower.wasm', root));
+const host = await loadTower(bytes, undefined, grammar.foundation, undefined, grammar.bedrock,
+  {tower:grammar.tower, builtins, imports, threads:{capacity:1}});
+after(() => host.close());
+
+async function run(entry, chunks, suffix) {
+  const sources = await Promise.all([entry, entry.slice(0, -'.tower'.length) + suffix].map(async path =>
     ({path, text:(await read(folder + path)).toString()})));
   results = [];
   try {
-    for (const _ of selectedTestSteps(host, entry, 1024, {files:sources, suffix}, 2048)) {
+    for (const _ of selectedTestSteps(host, entry, chunks, {files:sources, suffix}, 2048)) {
       if (pending) { await pending; pending = undefined; }
     }
   } finally {
     try { await pending; } finally { results = pending = undefined; }
   }
 }
-after(() => host?.close());
 
-test('real compiler workers preserve Tower fixture objects and publication order', () => run('objects'));
-test('generic inference is isolated per ECS world and deterministic across compiler workers', () => run('inference'));
-test('compiler cancellation terminates children and cannot publish partial artifacts', () => run('cancel'));
-test('inferred staged dependencies are isolated across compiler worlds', () => run('staging'));
-test('parallel diagnostics select source order and publish no failed build objects', () => run('diagnostics'));
-test('an earlier Tower failure cancels a worker whose later receipt never arrives', () => run('missing_receipt'));
-test('the dense Tower batch kernel vectorizes on native targets without changing baseline Wasm', () => run('vectorization'));
-test('borrowed iteration remains deterministic across independently owned compiler worlds', () => run('iteration'));
+roster.register(host, 'compiler_workers', run);

@@ -65,24 +65,24 @@ export async function openObservations(imports = {}, operations = {}, stepBudget
   }
   const host = await openTower({threads:{capacity:1}, imports:{...imports, ...requests, ...observationImports(() => rows)}});
   if (files) host.configureModules({files});
-  const options = {suffix:'_browser_test.tower'};
   // Synchronous guest imports may start async host work. The selected test
   // waits on case_ready before its next request or observation.
-  async function runCases(entry) {
+  async function runCases(entry, chunks, options) {
     rows = [];
     try {
-      for (const _ of selectedTestSteps(host, entry, 2000, options, stepBudget)) {
+      for (const _ of selectedTestSteps(host, entry, chunks, options, stepBudget)) {
         if (pending) { await pending; pending = undefined; }
       }
     } finally {
       try { await pending; } finally { pending = rows = undefined; }
     }
   }
-  return (entry, observations) => {
+  return (entry, observations, chunks = 2000, suffix = '_browser_test.tower') => {
+    const options = {suffix};
     const path = '.tower/' + entry + '_test.tower';
-    if (observations === undefined) return runCases(path);
+    if (observations === undefined) return runCases(path, chunks, options);
     rows = observations;
-    try { runSelectedTest(host, path, 2000, options); }
+    try { runSelectedTest(host, path, chunks, options); }
     finally { rows = undefined; }
   };
 }

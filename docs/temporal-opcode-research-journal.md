@@ -125234,3 +125234,25 @@ On Node v24.22.3, AMD Ryzen 7 5800H, affinity 0–15, the two unfiltered TAP reg
 | Platform | 4 | 4 | 0 | 0 | 0 | 0 | 0 |
 
 The TAP names matched the preimage registrations in order. Both stderr files were empty. These are correctness results from the installed reactors. The archive carries the unified implementation diff, preimages, complete affected sources, raw TAP, process exits, run script and SHA-256 manifests. Manager review and application against the manager's platform preimage remain open.
+
+### Node registration for eight browser and editor suites on host 4
+
+Assignment `f110bafb-19eb-4c91-92aa-76f5f0d705af` uses the retained
+`c457203e` parser roster transport and the bdaf7c00 tested scaffolding
+overlay. The shared checkout has unrelated unpublished commits. The
+isolated local main uses the relocated results helpers and the split
+forward-parser test body. Six runner preimages match the assignment.
+The retained execution and completion-queries preimages hash to
+`5dc86f4c` and `300f068a`; the requested hashes start with `782372ae`
+and `52f44098`. Their exact source qualification remains open.
+
+The new Tower roster selects the title, entry, chunk count and suffix.
+The callback copies its strings before releasing the registration handle.
+Each editor selection gets its own Node test context for page and timer
+setup. Execution's seven malformed programs keep their parent and obtain
+their child titles from the actual source following the import line. The
+project archive selection retains its 10000 chunks. Project host setup,
+worker joins, pending operation rejection and per-selection cleanup still
+run through their existing handlers. The shared roster now accepts a source
+path, exposes rows for nested tests and forwards the Node context, so the
+combined run includes the four parser callers.

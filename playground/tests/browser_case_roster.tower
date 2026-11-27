@@ -1,0 +1,170 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn worker_case(suffix: u8*, title: u8*): void {
+    register_node_case("suite.tower", title, 1024, suffix);
+}
+
+fn editor_case(suffix: u8*, title: u8*): void {
+    register_node_case("suite.tower", title, 256, suffix);
+}
+
+fn module_case(entry: u8*, title: u8*, chunks: usize): void {
+    register_node_case(entry, title, chunks, "_module_test.tower");
+}
+
+fn observation_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower");
+}
+
+fn register_compiler_workers(): void {
+    worker_case("_objects_test.tower",
+        "real compiler workers preserve Tower fixture objects and publication order");
+    worker_case("_inference_test.tower",
+        "generic inference is isolated per ECS world and deterministic across compiler workers");
+    worker_case("_cancel_test.tower",
+        "compiler cancellation terminates children and cannot publish partial artifacts");
+    worker_case("_staging_test.tower",
+        "inferred staged dependencies are isolated across compiler worlds");
+    worker_case("_diagnostics_test.tower",
+        "parallel diagnostics select source order and publish no failed build objects");
+    worker_case("_missing_receipt_test.tower",
+        "an earlier Tower failure cancels a worker whose later receipt never arrives");
+    worker_case("_vectorization_test.tower",
+        "the dense Tower batch kernel vectorizes on native targets without changing baseline Wasm");
+    worker_case("_iteration_test.tower",
+        "borrowed iteration remains deterministic across independently owned compiler worlds");
+}
+
+fn register_execution(): void {
+    module_case("example",
+        "expanded trees lower to typed operations and execute the actual example", 40);
+    module_case("integers",
+        "integer semantics are explicit: wrapping, signedness, conversions and traps", 10);
+    module_case("unreachable",
+        "type errors anywhere prevent all execution, including unreachable code", 10);
+    module_case("pointers",
+        "typed pointers preserve raw aliasing and indirection", 10);
+    module_case("loops",
+        "nested structured control flow, scope, and resumable loops", 10);
+    module_case("bounded_output",
+        "output is bounded, drained once, and machines release their parse trees", 10);
+    module_case("diagnostics",
+        "replacement diagnostics retain invocation coordinates, including UTF-8", 10);
+    module_case("retained",
+        "editing the executable example reuses every compiled grammar revision", 10);
+}
+
+fn register_execution_group(): void {
+    register_node_case("execution_rules",
+        "edited semantic rules fail with diagnostics instead of invalid node access", 10, null);
+}
+
+// The original subtest title is the fixture's second line.
+extern fn execution_file(name: u8*): u8*;
+
+fn rule_case(entry: u8*, file: u8*): void {
+    var source = execution_file(file);
+    defer free(source);
+    var line = source;
+    while *line != 0 && *line != 10 { line++; }
+    if *line == 10 { line++; } else { line = source; }
+    module_case(entry, line, 10);
+}
+
+fn register_execution_rules(): void {
+    rule_case("core_if", "core_if.tower");
+    rule_case("core_assign", "core_assign.tower");
+    rule_case("core_call_statement", "core_call_statement.tower");
+    rule_case("core_address", "core_address.tower");
+    rule_case("core_load", "core_load.tower");
+    rule_case("core_call", "core_call.tower");
+    rule_case("core_function", "core_function.tower");
+}
+
+fn register_projects(): void {
+    module_case("project_cases/binding",
+        "project binds across files, preserves effect order and canonical round trips", 10);
+    module_case("project_cases/grammar",
+        "imported project files have isolated grammars and byte-correct diagnostics", 10);
+    module_case("project_cases/template",
+        "cross-file semantic and specialized template diagnostics retain file coordinates", 10);
+    module_case("project_storage_cases/archive",
+        "ZIP round trips large Unicode files, builtins, order and link bytes", 10000);
+    module_case("project_storage_cases/rejection",
+        "project paths and damaged archives cannot corrupt a drive", 10);
+    module_case("project_storage_cases/remount",
+        "mounting replaces the WASI drive, directories and open file descriptors", 10);
+    module_case("project_cases/large",
+        "compilation accepts source above the previous 128 KiB limit", 10);
+    module_case("project_cases/root",
+        "an explicit project-root library resolves sibling imports from nested build entries", 10);
+}
+
+fn register_hover_queries(): void {
+    editor_case("_invalid_test.tower",
+        "invalid document requests become host exceptions");
+    editor_case("_unicode_test.tower",
+        "Unicode ranges use UTF-8 transport and UTF-16 editor offsets; comments stay empty");
+    editor_case("_presentation_test.tower",
+        "presentation hides bare syntax tokens and converts declaration offsets after Unicode");
+    editor_case("_edges_test.tower",
+        "the presentation index selects the smallest containing range and respects token edges");
+    editor_case("_cache_test.tower",
+        "document cache shares work and rejects replies from old inputs");
+    editor_case("_retry_test.tower",
+        "a canceled document request can be retried for the same snapshot");
+}
+
+fn register_completion_queries(): void {
+    editor_case("_exact_test.tower",
+        "an exact prediction shares a ready or in-flight Tower response without another request");
+    editor_case("_edits_test.tower",
+        "source, cursor, file, grammar and imported source edits all invalidate predictions");
+    editor_case("_bounded_test.tower",
+        "predictions are bounded to one query and an intervening edit cancels it");
+    editor_case("_startup_test.tower",
+        "speculation cannot coalesce away a foreground query queued during startup");
+}
+
+fn register_diagnostic_delay(): void {
+    editor_case("_deadline_test.tower",
+        "typing resets the ten-second deadline and releases only the newest revision");
+    editor_case("_departure_test.tower",
+        "cursor departure releases pending errors and future replies for the same revision");
+    editor_case("_clear_test.tower",
+        "successful results clear errors immediately and cancel their deferred replacement");
+    editor_case("_switch_test.tower",
+        "switching documents discards pending errors and idle timers");
+}
+
+fn register_foreach(): void {
+    observation_case("tests/foreach_inputs/browser/vector_values",
+        "foreach copies scalar values, borrows aggregates and evaluates its source once");
+    observation_case("tests/foreach_inputs/browser/ring_order",
+        "foreach preserves ring FIFO order and aliases inherit nominal iteration");
+    observation_case("tests/foreach_inputs/browser/protocol_cleanup",
+        "nominal protocols in one module clean up exactly once on break return and nesting");
+    observation_case("tests/foreach_inputs/browser/loop_targets",
+        "foreach inside for and deferred blocks keeps continue targets and cleanup order");
+    observation_case("tests/foreach_inputs/browser/diagnostics",
+        "foreach diagnoses unsupported sources invalid protocols and escaping names");
+    observation_case("tests/foreach_inputs/browser/format",
+        "foreach formatting is stable and Foundation retains ordinary identifiers");
+    observation_case("tests/foreach_inputs/browser/worker_checksum",
+        "the shared iteration worker fixture retains its runtime behavior");
+    observation_case("tests/foreach_inputs/browser/discovery",
+        "Tests discovers the borrowed foreach companion from the worker unit");
+}
+
+fn register_forward_references(): void {
+    observation_case("tests/forward_browser/graph",
+        "forward rule and token dependencies resolve before root activation");
+    observation_case("tests/forward_browser/activation",
+        "incomplete active grammars fail at activation; unresolved module references fail at EOF");
+    observation_case("tests/forward_browser/pinned",
+        "forward rules follow declaration grammar changes without prescanning or changing pinned sessions");
+    observation_case("tests/forward_browser/module",
+        "module functions, types and variables resolve forward, preserving initialization order and local scopes");
+}

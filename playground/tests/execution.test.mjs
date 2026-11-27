@@ -1,6 +1,7 @@
-import {after, afterEach, test} from 'node:test';
+import {after, afterEach} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {builtins, loadTowerBytes, runToEnd} from './compiler-fixtures.mjs';
+import {caseRoster} from './selected_test.mjs';
 import {guestString} from './guest_text.mjs';
 import {moduleText, selectedCases} from './module_case_host.mjs';
 import {numberField} from './parser_observations.mjs';
@@ -9,7 +10,14 @@ const inputs = new URL('execution_cases/inputs/', import.meta.url);
 const example = new URL('../../scaffolding/examples/execution.tower', import.meta.url);
 const bytes = readFileSync(process.env.TOWER_TEST_WASM ||
   new URL('../../build/browser-wasi/tower.wasm', import.meta.url));
-const subject = await loadTowerBytes(bytes, undefined, builtins.foundation);
+function executionFile(ctx, ptr) {
+  const name = guestString(ctx, ptr);
+  if (!/^[a-z0-9_]+\.(tower|expected)$/.test(name)) throw new Error('Invalid execution fixture ' + name);
+  return moduleText(ctx, readFileSync(new URL(name, inputs), 'utf8'));
+}
+const roster = caseRoster('browser_case_roster.tower');
+const subject = await loadTowerBytes(bytes, undefined, builtins.foundation, undefined, undefined,
+  {imports:{...roster.imports, execution_file:executionFile}});
 const machines = new Set(), parsers = new Set();
 let result, lowered, inspection;
 afterEach(() => {
@@ -22,11 +30,7 @@ afterEach(() => {
 after(() => subject.close());
 
 const check = selectedCases('execution_cases', {
-  execution_file(ctx, ptr) {
-    const name = guestString(ctx, ptr);
-    if (!/^[a-z0-9_]+\.(tower|expected)$/.test(name)) throw new Error('Invalid execution fixture ' + name);
-    return moduleText(ctx, readFileSync(new URL(name, inputs), 'utf8'));
-  },
+  execution_file:executionFile,
   execution_example: ctx => moduleText(ctx, readFileSync(example, 'utf8')),
   execution_grammar: ctx => moduleText(ctx, builtins.foundation),
   execution_run(ctx, source, fuel) {
@@ -72,19 +76,9 @@ const check = selectedCases('execution_cases', {
   },
 }, undefined, 'vm_test.tower');
 
-test('expanded trees lower to typed operations and execute the actual example', () => check('example', 40));
-test('integer semantics are explicit: wrapping, signedness, conversions and traps', () => check('integers'));
-test('type errors anywhere prevent all execution, including unreachable code', () => check('unreachable'));
-test('typed pointers preserve raw aliasing and indirection', () => check('pointers'));
-test('nested structured control flow, scope, and resumable loops', () => check('loops'));
-test('output is bounded, drained once, and machines release their parse trees', () => check('bounded_output'));
-test('replacement diagnostics retain invocation coordinates, including UTF-8', () => check('diagnostics'));
-test('editing the executable example reuses every compiled grammar revision', () => check('retained'));
-test('edited semantic rules fail with diagnostics instead of invalid node access', async t => {
-  const cases = ['core_if', 'core_assign', 'core_call_statement', 'core_address', 'core_load', 'core_call', 'core_function'];
-  for (const name of cases) {
-    const source = readFileSync(new URL(name + '.tower', inputs), 'utf8');
-    const title = source.slice(source.indexOf('\n') + 1);
-    await t.test(title, () => check(name));
+roster.register(subject, 'execution', check);
+roster.register(subject, 'execution_group', async (suite, _chunks, _suffix, t) => {
+  for (const {entry, title, chunks, suffix} of roster.entries(subject, suite)) {
+    await t.test(title, () => check(entry, chunks, suffix));
   }
 });

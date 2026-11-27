@@ -5,8 +5,21 @@ import {guestString} from './guest_text.mjs';
 
 // Copy the roster while its guest strings are live. Node selects each title
 // independently after the complete roster has executed.
-export function caseRoster() {
-  const cases = [];
+export function caseRoster(sourceFile = 'parser_case_roster.tower') {
+  let cases;
+  function entries(tower, suite) {
+    const source = readFileSync(new URL(sourceFile, import.meta.url), 'utf8');
+    const handle = tower.compile(source + `\nregister_${suite}();`);
+    cases = [];
+    try {
+      requireStatus(tower.execute(handle), 'done');
+      assert.ok(cases.length, `Empty ${suite} roster`);
+      return cases;
+    } finally {
+      cases = undefined;
+      tower.destroyExecution(handle);
+    }
+  }
   return {
     imports: {
       register_node_case(context, entry, title, chunks, suffix) {
@@ -14,13 +27,11 @@ export function caseRoster() {
           suffix:suffix ? guestString(context, suffix) : undefined});
       },
     },
+    entries,
     register(tower, suite, run) {
-      const source = readFileSync(new URL('parser_case_roster.tower', import.meta.url), 'utf8');
-      const handle = tower.compile(source + `\nregister_${suite}();`);
-      try { requireStatus(tower.execute(handle), 'done'); }
-      finally { tower.destroyExecution(handle); }
-      assert.ok(cases.length, `Empty ${suite} roster`);
-      for (const {entry, title, chunks, suffix} of cases) test(title, () => run(entry, chunks, suffix));
+      for (const {entry, title, chunks, suffix} of entries(tower, suite)) {
+        test(title, t => run(entry, chunks, suffix, t));
+      }
     },
   };
 }
