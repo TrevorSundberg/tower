@@ -4,6 +4,7 @@ import {TowerWASI} from '../src/wasi-host.mjs';
 import {configureBedrock, configureTower} from '../src/bootstrap.mjs';
 import {moduleInputs} from '../src/module-inputs.mjs';
 import {builtins, files} from './compiler-fixtures.mjs';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 
 // Byte transport only; ownership, reconstruction and cleanup assertions are Tower.
 test('backend source requests retain their explicit ECS world', async context => {
@@ -31,9 +32,13 @@ test('backend source requests retain their explicit ECS world', async context =>
       pointers.push(pointer);
       new Uint8Array(e.memory.buffer).set(input, pointer);
     }
-    const {openObservations} = await import('./browser_observations.mjs');
-    const check = await openObservations();
-    check('tests/backend_world_exports', [{source:e.backend_source_tests(modules.environment),
-      worlds:e.backend_source_world_tests(...pointers)}]);
+    const {observationImports} = await import('./browser_observations.mjs');
+    const {openTower} = await import('./compiler_test_host.mjs');
+    const roster = caseRoster('../../scaffolding/tests/backend_world_browser_cases.tower');
+    const host = await openTower({threads:{capacity:1},
+      imports:{...roster.imports, ...observationImports(() => rows)}});
+    const {entry, chunks, suffix} = roster.single(host, context.name);
+    const rows = [{source:e.backend_source_tests(modules.environment), worlds:e.backend_source_world_tests(...pointers)}];
+    runSelectedTest(host, entry, chunks, {suffix});
   } finally { for (const pointer of pointers) e.free(pointer); }
 });

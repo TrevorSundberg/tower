@@ -1,0 +1,8 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn register_cases(): void {
+    register_node_case(".tower/tests/backend_world_exports_test.tower",
+        "backend source requests retain their explicit ECS world", 2000, "_browser_test.tower");
+}

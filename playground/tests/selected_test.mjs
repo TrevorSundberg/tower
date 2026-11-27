@@ -21,6 +21,13 @@ export function caseRoster(sourceFile = 'parser_case_roster.tower', registration
     }
   }
   return {
+    // A single Node test can defer its guest selection until its host is available.
+    single(tower, title) {
+      const rows = entries(tower, 'cases');
+      requireCount(rows.length, 1, title + ' roster size');
+      assert.equal(rows[0].title, title);
+      return rows[0];
+    },
     imports: {
       register_node_case(context, entry, title, chunks, suffix, ...inputs) {
         cases.push({entry:guestString(context, entry), title:guestString(context, title), chunks,
