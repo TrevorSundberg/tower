@@ -1,0 +1,22 @@
+import .tests.node_cases.observations;
+import backend.text;
+import library.testing;
+
+extern fn hash_count(field: u8*): usize;
+extern fn reactor_name(index: usize): u8*;
+extern fn reactor_digest(group: u8*, name: u8*): u8*;
+
+test() {
+    assert(!observed_missing("previous.tower") && !observed_missing("previous.llvm") && !observed_missing("previous.cross"), "Missing reactor digest");
+    var count = hash_count("previous");
+    assert(count == hash_count("current"), "Reactor count differs between generations");
+    for (var i: usize = 0; i < count; ++i) {
+        var name = reactor_name(i);
+        defer free(name);
+        var previous = reactor_digest("previous", name);
+        defer free(previous);
+        var current = reactor_digest("current", name);
+        defer free(current);
+        assert(backend_equal(previous, current), name);
+    }
+}

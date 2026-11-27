@@ -1,0 +1,8 @@
+import .tests.node_cases.observations;
+import library.testing;
+
+test() {
+    expect_text("status", "done");
+    expect_text("output", "0\n");
+    assert(!observed_bool("outputTruncated"), "Truncated Foundation output");
+}

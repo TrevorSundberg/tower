@@ -1,0 +1,10 @@
+import compiler_observations;
+import .tests.node_cases.observations;
+import library.testing;
+
+test() {
+    for (var i: usize = 0; i < sample_count(); ++i) {
+        select_sample(i);
+        expect_text("status", "done");
+    }
+}

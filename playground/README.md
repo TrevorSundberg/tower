@@ -99,11 +99,17 @@ The graph runner also caches checked component lookups and reuses call buffers.
 
 Reproduce comparisons with `node scripts/benchmark-interpreters.mjs report.json`
 from this directory, optionally setting `TOWER_BENCH_BASELINE` to an earlier
-reactor path relative to the repository root. It alternates runners, validates
+reactor path relative to the repository root. Pass a workload after the report path
+(e.g. `report.json calls`) to run just that workload with the usual sample order and counts.
+The benchmark alternates runners, validates
 output, and separates compilation/preparation from execution. Wasm measurements
 include module compilation/instantiation and execution, so they are end-to-end
 host measurements, not isolated instruction throughput. Both runners read the
 Foundation workloads in `scaffolding/benchmarks/interpreter_*.tower`.
+The compiler-project check, Foundation inspector and interpreter/compiler measurement scripts
+run their Tower assertions in a separate installed reactor. Set `TOWER_ASSERT_WASM`
+to a test-capable image when measuring a historical compiler. The assertion image
+defaults to `TOWER_TEST_WASM`, then the local browser build or installed playground image.
 For native measurements, build `tower-driver-tests` with `TOWER_DRIVER_TESTS=ON`
 and run `tower-driver-tests --measure-interpreters COMPILER SCAFFOLDING [CASE]`
 from an empty writable artifact directory. The existing Tower measurement engine

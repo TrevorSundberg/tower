@@ -124147,3 +124147,71 @@ They do not isolate compiler cost, guest retention or browser-family peak
 memory. The unchanged installed binaries have no sanitizer instrumentation.
 The scope was this local release and its observed controls. Publication
 belongs to the manager.
+
+### Compiler-project, interpreter and object verdicts on host 2
+
+Assignment `e476bc0c-1c88-4456-9b4b-f63831b1fb17` started at
+`048639f3`. The caller audit retained all six CLIs. The compiler project
+belongs to `npm run test:compiler`. The playground README and performance
+guide document the interpreter benchmark and both V8 profilers. The Foundation
+contract documents the paired Wasm semantics benchmark. The Foundation
+inspector also saves intermediate artifacts and can try a recovery input on
+the same instance. The native driver cannot exercise these browser ABIs.
+
+The [Tower edit](../playground/scripts/compiler_project_edit_test.tower) now
+produces the actual successor source. The host applies it to the recipe and
+compiles a file containing the null probe. The join check precedes candidate
+adoption. Tower checks the edited diagnostic and compares every reactor digest
+by name across generations. The inspector checks both guest runs, including
+accumulated output and truncation, and checks the LLVM status after saving the
+response. The semantic vector case and null probe preserve the literal bytes
+in separate files.
+
+The two benchmarks pass every warmup and measured execution to the
+[output comparison](../playground/scripts/interpreter_outputs_test.tower) in
+its original order. A comparison group is one workload, and for semantics,
+one pointer width. The V8 interpreter profiler passes its terminal responses
+after stopping each trace. The [object profiler](../playground/scripts/profile_compiler_test.tower)
+compares the two lengths, whole aligned words and remaining bytes. Each
+workload retains only the object byte arrays and small observation fields
+across timed calls. The inspector and reports still use Node clocks, process
+counters, files and real execution engines. Each command opens a single
+capacity-one assertion reactor. Explicit benchmark, baseline and profile
+paths select their own subjects even when a test image override is present.
+
+Host 2 ran Node 24.22.3 on a Ryzen 5 3600, 6 cores / 12 threads, affinity
+0–11 and CPU quota 11.52. The ordinary commands ran serially under
+`/tmp/tower-host2-timing.lock`, with warm installed files and fresh processes.
+The evidence mapper gives each caller, companion, boundary and replay limit.
+
+| Observed boundary | Result |
+| --- | --- |
+| Edited generation replay | Tower produced the byte-identical 4,750,327-byte recipe from the frozen `9ab581c8` project. The two saved receipts reported 2/2 and 4/4 exits, zero active workers, the edited diagnostic and identical Tower, LLVM and cross digests. The three reconstructed file digests matched. Executing the real probe on the reconstructed edited Tower reactor reproduced the error at byte 31. There was no new build, link or live worker join. |
+| Interpreter outputs | `benchmark-interpreters.mjs REPORT calls` ran historical baseline, graph, fast, LLVM fast and debug-fast, and compiled Wasm. All 108 output observations were `4501500\n`. The 3 warmups and 15 measured calls per mode retained their original ordering. For semantics, a separate untimed replay ran all three sources once on each of two images at both pointer widths. The profiler test accepted eight real terminal observations per mode from the calls workload. |
+| Compiler object and trace | `profile-compiler.mjs LLVM REPORT` with case `functions`, zero warmups, two pairs at one compiler and one sampled repeat produced two identical 452-byte objects. SHA-256 was `840dc7f2de0063605b0b9e570be2591356a24bf145fb857e95c91276b55dc1ca`. Changing only byte 451 from 116 to 117 exited 1 at the Tower object comparison. |
+| Foundation artifacts | `inspect_foundation.mjs scaffolding/tests/struct_reconstruction_small.tower DIR` passed at both executable boundaries. All six source/response/IR files matched the predecessor byte for byte. The emitted Foundation was 58,057 bytes with SHA-256 `5d16427ce7b73a5d9bb86cc09144210afb0cef232a2e5a832dcf0e228ef7a0d1`. |
+
+The prior object profiler took 1.20 s wall / 1.39 user / 0.16 system and
+236,888 KiB max RSS. The port took 1.62 / 2.22 / 0.15 s and 272,764 KiB.
+Cold-then-warm compiles were 428.77 and 11.69 ms before, 399.26 and
+11.56 ms after. The Foundation inspector took 1.35 / 2.29 / 0.37 s and
+265,300 KiB before, 1.86 / 3.21 / 0.40 s and 300,496 KiB after. These single
+process samples include loading and running the extra test VM, and the final
+runs recorded successful observations outside timed samples. The object group
+retained 904 object bytes. The inspector's final portable subject had 13,374
+live nodes and 79,495,168 bytes of capacity in both runs.
+
+Initial local checks exposed a missing Foundation syntax import in assertion
+setup and an older reactor without the test-discovery export. The final
+runner supplies the source prelude and accepts a separate test-capable image
+via `TOWER_ASSERT_WASM` (here `eb6c4878…`). Running the predecessor semantics
+CLI independently reproduced its missing `foundation_syntax` startup error.
+Its subject loader now supplies both source dependencies of Foundation. The
+input ledger identifies each complete image digest. No compiler was rebuilt.
+
+The default four-workload benchmark, full 41-iteration semantics schedule,
+eight-handle interpreter profiler with its original 500,000-iteration input,
+large compiler units, inspector recovery and a fresh two-generation build
+remain outside this focused validation. The unchanged installed reactors have
+no sanitizer instrumentation. The candidate and receipts are local for manager
+review.

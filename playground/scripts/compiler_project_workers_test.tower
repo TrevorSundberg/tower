@@ -1,0 +1,8 @@
+import .tests.node_cases.observations;
+import library.testing;
+
+test() {
+    assert(observed_number("active") == 0, "Live workers before candidate adoption");
+    assert(observed_number("startedWorkers") == observed_number("requestedWorkers"), "Missing compiler worker");
+    assert(observed_number("startedWorkers") == observed_number("stoppedWorkers"), "Missing worker exit");
+}

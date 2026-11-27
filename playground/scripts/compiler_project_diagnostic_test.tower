@@ -1,0 +1,7 @@
+import .tests.node_cases.observations;
+import library.testing;
+
+test() {
+    expect_text("status", "error");
+    expect_contains("error", "Compiler project generation says: null requires a pointer or function type");
+}

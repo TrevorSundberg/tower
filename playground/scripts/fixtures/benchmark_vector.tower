@@ -1,0 +1,2 @@
+import library.vector;
+var v: vector(i32); vector_init(i32, &v); vector_push(i32, &v, 42); print(v.data[0]); vector_dispose(i32, &v);

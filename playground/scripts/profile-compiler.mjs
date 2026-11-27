@@ -1,6 +1,7 @@
 // Run without concurrent builds/tests. CPU sampling is deliberately separate
 // from timings. Use an unstripped reactor for readable Tower function names.
 // node playground/scripts/profile-compiler.mjs reactor.wasm report.json [baseline.wasm]
+import {openCompilerChecks} from './compiler_observations.mjs';
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -28,6 +29,7 @@ for (const [name, path] of Object.entries(paths)) {
   startup[name] = performance.now() - start;
   hashes[name] = hash(bytes);
 }
+const checks = await openCompilerChecks();
 const cases = [
   ['functions.tower', (await read('functions.tower')).toString(), false],
   ['collections.tower', (await read('collections.tower')).toString(), false],
@@ -57,24 +59,24 @@ function compile(name, entry, source, library) {
   compiler.configureModules({entry, files, builtins:grammar, library:'.'});
   const start = performance.now(), result = compiler.compile(source, {library, emit:'object'});
   const elapsed = performance.now() - start;
-  assert.equal(result.status, 'compiled', result.error);
   return {result, elapsed};
 }
 for (const [entry, source, library] of process.env.TOWER_PROFILE_ONLY ? [] : cases) {
   console.log('Timing', entry);
   const samples = Object.fromEntries(Object.keys(compilers).map(name => [name, {}]));
-  let expected;
+  const observations = [];
   for (let i = 0; i < warmups + pairs; ++i) {
     const order = Object.keys(compilers);
     if (i % 2) order.reverse();
     for (const name of order) {
       const {result, elapsed} = compile(name, entry, source, library);
-      expected ??= result.object;
-      assert.deepEqual(result.object, expected, entry + ': deterministic object bytes');
+      observations.push({label:entry+' '+name+' sample '+i, status:result.status, error:result.error, object:result.object});
       if (i >= warmups) for (const [phase, value] of Object.entries({total:elapsed, ...result.timings}))
         (samples[name][phase] ??= []).push(value);
     }
   }
+  checks.run('profile_compiler', observations);
+  const expected = observations[0].object;
   report.cases[entry] = {sourceHash:hash(source), objectHash:hash(expected), objectBytes:expected.length,
     timings:Object.fromEntries(Object.entries(samples).map(([name, phases]) =>
       [name, Object.fromEntries(Object.entries(phases).map(([phase, values]) => [phase, summary(values)]))]))};
@@ -89,14 +91,17 @@ const post = (method, params = {}) => new Promise((resolve, reject) =>
 try {
   await post('Profiler.enable');
   await post('Profiler.setSamplingInterval', {interval:100});
+  const compilations = [];
   await post('Profiler.start');
   for (let i = 0; i < repeats; ++i)
     for (const [entry, source, library] of cases) {
       console.log('Sampling', i + 1, entry);
-      const {elapsed} = compile('current', entry, source, library);
+      const {result, elapsed} = compile('current', entry, source, library);
+      compilations.push({label:entry+' sample '+i, status:result.status, error:result.error});
       console.log('Sampled compile ms', elapsed);
     }
   const {profile} = await post('Profiler.stop');
   await writeFile(destination + '.cpuprofile', JSON.stringify(profile));
-} finally { session.disconnect(); }
+  checks.run('compiler_status', compilations);
+} finally { session.disconnect(); checks.close(); }
 await writeFile(destination, JSON.stringify(report, null, 2) + '\n');

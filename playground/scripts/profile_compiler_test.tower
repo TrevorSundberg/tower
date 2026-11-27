@@ -1,0 +1,17 @@
+import compiler_observations;
+import .tests.node_cases.observations;
+import library.testing;
+
+test() {
+    assert(sample_count() > 0, "No object samples");
+    expect_text("status", "compiled");
+    var reference = read_bytes("object");
+    defer free(reference.data);
+    for (var i: usize = 1; i < sample_count(); ++i) {
+        select_sample(i);
+        expect_text("status", "compiled");
+        var actual = read_bytes("object");
+        defer free(actual.data);
+        assert(equal_bytes(reference, actual), "Object bytes differ");
+    }
+}

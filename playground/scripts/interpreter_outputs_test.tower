@@ -1,0 +1,19 @@
+import compiler_observations;
+import .tests.node_cases.observations;
+import library.testing;
+
+// The first execution is the reference, including when it is a warmup by a
+// historical compiler. Every later mode, width-specific run or Wasm execution
+// in the caller's comparison group has its own terminal receipt.
+test() {
+    assert(sample_count() > 0, "No guest executions");
+    var reference = read_bytes("output");
+    defer free(reference.data);
+    for (var i: usize = 0; i < sample_count(); ++i) {
+        select_sample(i);
+        expect_text("status", "done");
+        var output = read_bytes("output");
+        defer free(output.data);
+        assert(equal_bytes(output, reference), "Guest output differs");
+    }
+}

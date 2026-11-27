@@ -1,0 +1,32 @@
+import tower;
+import library.test_data;
+
+extern fn sample_count(): usize;
+extern fn select_sample(index: usize): void;
+
+struct SampleBytes {
+    data: u8*;
+    size: usize;
+}
+
+extern fn sample_bytes(field: u8*, size: usize*): u8*;
+
+fn read_bytes(field: u8*): SampleBytes {
+    var bytes: SampleBytes = default;
+    bytes.data = sample_bytes(field, &bytes.size);
+    return bytes;
+}
+
+// Both copies begin at guest allocator alignment. Include the partial last
+// word, even when the object or output contains embedded zero bytes.
+fn equal_bytes(a: SampleBytes, b: SampleBytes): bool {
+    if a.size != b.size { return false; }
+    var words = a.size / sizeof(u64);
+    var left = bits(u64*, a.data);
+    var right = bits(u64*, b.data);
+    for (var i: usize = 0; i < words; ++i) {
+        if left[i] != right[i] { return false; }
+    }
+    var tail = words * sizeof(u64);
+    return test_bytes_equal(a.data + tail, b.data + tail, a.size - tail);
+}

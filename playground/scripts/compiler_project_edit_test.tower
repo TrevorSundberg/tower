@@ -1,0 +1,21 @@
+import .tests.node_cases.observations;
+import backend.text;
+import library.vector;
+import library.testing;
+
+extern fn save_edited_source(text: u8*): void;
+
+test() {
+    var source = observed_text("source");
+    defer free(source);
+    var original = "null requires a pointer or function type";
+    var index: usize = 0;
+    while source[index] != 0 && !backend_prefix(source + index, original) { ++index; }
+    assert(source[index] != 0, "Cannot find the original null diagnostic");
+    var edited: vector(u8) = default;
+    defer vector_dispose(&edited);
+    assert(backend_text_append(&edited, source, index));
+    assert(backend_text(&edited, "Compiler project generation says: "));
+    assert(backend_text(&edited, source + index));
+    save_edited_source(edited.data);
+}
