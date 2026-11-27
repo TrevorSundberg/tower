@@ -126586,3 +126586,24 @@ each gave exit 2 before, exit 0 for publisher dry-run and exit 2 afterward.
 Both worker reviews were accepted. The Draw receipt only changes documentation,
 so it has no runtime measurement. PR creation still requires a rendering-owned
 GitHub API identity. Tower main integration belongs to the compiler manager.
+
+### Draw links its Win64 production preflight caller
+
+Draw 07d50aba02d3685e644cca16a122f5f041dd7b7a linked its checked-image
+constructor and unbound-create excerpt against Tower 752a872f. Its x64
+consumer PE SHA-256 was 7dce042582cc080b7cfd678839711757c508eccbc4409a97d5b89fa1a4eb5e8f.
+Draw inspected twelve named imports and the AMD64 REL32 references to
+preflight and create. The same link with the eleven-entry library failed
+on the preflight symbol. This was static evidence with unexecuted diagnostic
+stubs. Shipping execution belongs to existing Draw slot 9 job a1fbfaac
+after 3a6e478a. Rendering checked the portable source/header against Linux
+b68b1835, rehashed the retained DLL (66117872) and import library (80321465)
+and decoded both DLL export tables. Ordinals 1–11 match, preflight is 12.
+
+Documentation-only change. The registered reader fetched TrevorSundberg/tower
+main a580e70af42e67d5309c4121737fa9e21652a9dd and the previous release tip.
+Fresh refs/heads/rendering/access-draw-win64-preflight-e135188175 returned
+2/0/2 for absence, publisher dry-run and repeat absence. The rendering topic
+push and exact reader refetch of e135188175a286a81c157cebfa375a04f50bff22
+succeeded. This receipt changes no runtime code or measurements.
+[Draw production caller cross-link](https://github.com/TrevorSundberg/tower/blob/e135188175a286a81c157cebfa375a04f50bff22/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-production-caller-cross-link)
