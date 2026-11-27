@@ -10,12 +10,11 @@ export function observationJSON(value) {
 
 // One invocation owns the rows until its selected Tower declaration finishes.
 // Copy counted bytes, including embedded NULs, into the assertion guest.
-export async function openObservations(imports = {}) {
-  let rows;
-  const field = (context, row, key) => rows[row][guestString(context, key)];
-  const host = await openTower({threads:{capacity:1}, imports:{
-    ...imports,
-    observation_count: () => rows.length,
+export function observationImports(currentRows) {
+  const field = (context, row, key) => currentRows()[row]?.[guestString(context, key)];
+  return {
+    observation_count: () => currentRows().length,
+    observation_has: (context, row, key) => field(context, row, key) !== undefined,
     observation_bool(context, row, key) {
       const value = field(context, row, key);
       if (typeof value !== 'boolean') throw new Error('Missing boolean observation ' + guestString(context, key));
@@ -39,7 +38,12 @@ export async function openObservations(imports = {}) {
       new DataView(memory.buffer, memory.byteOffset).setUint32(size, bytes.length, true);
       return pointer;
     },
-  }});
+  };
+}
+
+export async function openObservations(imports = {}) {
+  let rows;
+  const host = await openTower({threads:{capacity:1}, imports:{...imports, ...observationImports(() => rows)}});
   return (entry, observations) => {
     rows = observations;
     try { runSelectedTest(host, '.tower/' + entry + '_test.tower', 2000, {suffix:'_browser_test.tower'}); }

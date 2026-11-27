@@ -1,14 +1,18 @@
 import tests.browser_results;
+import tests.browser_engine_results;
+import library.test_fixtures;
 
 test() {
-    assert(observation_count() == 4, "Graph and fast at both widths");
-    for (var row: usize = 0; row < observation_count(); row++) {
-        assert(observation_number(row, "pointerBytes") == (row < 2 ? 4 : 8));
-        assert(observation_number(row, "fast") == row % 2);
-        expect_text(row, "status", "done");
+    assert(observation_count() == 8, "Graph and fast at both widths, source and replay");
+    for (var row: usize = 0; row < observation_count(); row += 2) {
+        assert(observation_number(row, "pointerBytes") == (row < 4 ? 4 : 8));
+        assert(observation_number(row, "fast") == row / 2 % 2);
+        check_execution(row, "done");
+        check_foundation(row);
         expect_same(row, "expected", "output");
-        expect_text(row, "replay status", "done");
-        expect_same(row, "expected", "replay output");
-        expect_same(row, "canonical", "reparsed");
+        check_execution(row + 1, "done");
+        check_foundation(row + 1);
+        expect_replay_field(row, "output");
+        expect_replay_field(row, "foundation");
     }
 }

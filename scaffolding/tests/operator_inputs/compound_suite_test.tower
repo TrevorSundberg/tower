@@ -1,7 +1,8 @@
 import tests.browser_results;
+import tests.browser_engine_results;
 
 test() {
-    expect_text(0, "status", "done");
+    check_execution(0, "done");
     expect_text(0, "output", "");
     assert(observation_number(0, "tests") == 14);
 }

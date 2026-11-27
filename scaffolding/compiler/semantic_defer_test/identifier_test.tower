@@ -1,7 +1,7 @@
-import library.testing;
-import output;
+import tests.browser_engine_results;
+import tests.browser_results;
 
 test() {
-    assert(defer_output_text(1, "done"));
-    assert(defer_output_text(0, "42\n"), "Foundation identifier output");
+    check_execution(0, "done");
+    expect_text(0, "output", "42\n");
 }

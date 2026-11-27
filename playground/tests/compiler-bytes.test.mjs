@@ -1,7 +1,9 @@
 import {after, test} from 'node:test';
 import {readFile} from 'node:fs/promises';
+import {observationImports} from './browser_observations.mjs';
+import {foundationFields} from './language_engine_host.mjs';
 import {runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, runLLVM, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
 
 const cases = '.tower/library/bytes_cases/';
 const source = fixtureSource(cases + 'roundtrip.tower');
@@ -15,11 +17,12 @@ const text = new TextEncoder();
 const observations = new Map();
 const layouts = new Map();
 const e = subject.exports;
-let buffer, seed, parser;
+let buffer, seed, parser, rows;
 const header = offset => new DataView(e.memory.buffer).getUint32(buffer + offset, true);
 
 // The assertions execute in a separate reactor. Only these callbacks touch the subject's memory and parser.
 const runner = await openTower({imports: {
+  ...observationImports(() => rows),
   read_observation(context, name, destination, capacity) {
     const bytes = observations.get(guestString(context, name));
     if (destination && bytes.length <= capacity) context.memory().set(bytes, destination);
@@ -55,27 +58,30 @@ const runner = await openTower({imports: {
 }});
 
 test('compiler byte buffers share target layouts and interpreter/LLVM semantics', async () => {
-  observations.set('expected', expected);
-  observations.set('LLVM source', text.encode(await llvmOutput(llvm, source)));
-  for (const pointerBytes of [4, 8]) {
-    let canonical;
-    for (const form of ['source', 'Foundation']) {
-      const handle = subject.compile(form === 'source' ? source : canonical, {pointerBytes});
+  rows = [{...await runLLVM(llvm, source), expected}];
+  try {
+    for (const pointerBytes of [4, 8]) {
+      const handle = subject.compile(source, {pointerBytes});
+      let canonical;
       try {
-        const result = subject.execute(handle, 100000);
-        observations.set(`status ${form} ${pointerBytes}`, text.encode(result.status));
-        observations.set(`truncated ${form} ${pointerBytes}`, Uint8Array.of(Number(!!result.outputTruncated)));
-        observations.set(`graph ${form} ${pointerBytes}`, text.encode(result.output));
-        if (form === 'source') {
-          const foundation = subject.foundation(handle);
-          layouts.set(pointerBytes, foundation.types.find(type => type.name === 'ByteBuffer'));
-          canonical = foundation.source;
-        }
+        const direct = subject.execute(handle, 100000);
+        const foundation = direct.status === 'done' ? subject.foundation(handle) : undefined;
+        const fields = foundationFields(foundation);
+        canonical = fields.foundation;
+        const layout = foundation?.types?.find(type => type.name === 'ByteBuffer');
+        layouts.set(pointerBytes, layout);
+        rows.push({...direct, ...fields, hasLayout:!!layout});
       } finally { subject.destroyExecution(handle); }
+      let replay;
+      if (typeof canonical === 'string') {
+        const handle = subject.compile(canonical, {pointerBytes});
+        try { replay = subject.execute(handle, 100000); }
+        finally { subject.destroyExecution(handle); }
+      }
+      rows.push(replay, await runLLVM(llvm, canonical));
     }
-    observations.set('LLVM Foundation ' + pointerBytes, text.encode(await llvmOutput(llvm, canonical)));
-  }
-  runStandaloneTest(runner, cases + 'layout_and_execution_test.tower');
+    runStandaloneTest(runner, cases + 'layout_and_execution_test.tower');
+  } finally { rows = undefined; layouts.clear(); }
 });
 
 test('the browser compiler owns its source using the compiled Tower buffer exports', () => {

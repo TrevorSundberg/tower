@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {fixtureSource, openTower, openLLVM} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
-import {engineRows, executeGuest, formatGuest} from './language_engine_host.mjs';
+import {engineRows, executeGuest, executeSteps, formatRows} from './language_engine_host.mjs';
 
 const tower = await openTower();
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
@@ -32,13 +32,7 @@ test('foreach diagnoses unsupported sources invalid protocols and escaping names
 });
 
 test('foreach formatting is stable and Foundation retains ordinary identifiers', () => {
-  const first = formatGuest(tower, fixture('format_borrow'));
-  const next = formatGuest(tower, first.formatted.source);
-  check(root + 'browser/format', [first, next].map((result, index) => {
-    const guest = executeGuest(tower, index ? fixture('foundation_identifier') : first.formatted.source);
-    return {status:result.status, formatError:result.formatted.error !== undefined, formatted:result.formatted.source,
-      execution:guest.status, output:guest.output};
-  }));
+  check(root + 'browser/format', formatRows(tower, fixture('format_borrow'), fixture('foundation_identifier')));
 });
 
 test('the shared iteration worker fixture retains its runtime behavior', () => compare('worker_checksum'));
@@ -48,9 +42,7 @@ test('Tests discovers the borrowed foreach companion from the worker unit', () =
   let handle;
   try {
     handle = tower.compileTests();
-    let result, output = '';
-    do { result = tower.execute(handle, 100000); output += result.output; } while (result.status === 'executing');
-    check(root + 'browser/discovery', [{...result, output, tests:tower.testCount(handle)}]);
+    check(root + 'browser/discovery', [{...executeSteps(tower, handle, 100000), tests:tower.testCount(handle)}]);
   } finally {
     if (handle) tower.destroyExecution(handle);
     tower.configureModules(directory);

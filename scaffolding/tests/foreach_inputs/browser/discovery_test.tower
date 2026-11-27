@@ -1,10 +1,11 @@
 import library.vector;
 import backend.text;
 import tests.browser_results;
+import tests.browser_engine_results;
 import outputs;
 
 test() {
-    expect_text(0, "status", "done");
+    check_execution(0, "done");
     assert(observation_number(0, "tests") == 9);
     var trace: vector(u8) = default;
     defer vector_dispose(&trace);

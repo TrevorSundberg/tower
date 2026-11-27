@@ -1,16 +1,3 @@
-import library.test_fixtures;
-import tests.browser_results;
+import tests.browser_engine_results;
 
-test() {
-    for (var row: usize = 0; row < 2; row++) {
-        expect_text(row, "status", "done");
-        assert(observation_number(row, "formatError") == 0);
-        expect_text(row, "execution", "done");
-        expect_text(row, "output", "42\n");
-    }
-    var first = observation(0, "formatted");
-    defer free(first.data);
-    var second = observation(1, "formatted");
-    defer free(second.data);
-    assert(fixture_equal(first, second));
-}
+test() { check_format_runs("42\n", "42\n"); }

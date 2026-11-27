@@ -1,5 +1,7 @@
 import library.testing;
-import observations;
+import tests.browser_engine_results;
+import tests.browser_results;
+import library.test_fixtures;
 
 extern fn reflected_size(width: usize): usize;
 extern fn reflected_alignment(width: usize): usize;
@@ -7,33 +9,29 @@ extern fn reflected_field_count(width: usize): usize;
 extern fn reflected_offset(width: usize, field: usize): usize;
 
 test() {
+    assert(observation_count() == 7);
+    check_llvm(0);
+    expect_same(0, "expected", "output");
+    var wanted = observation(0, "expected");
+    defer free(wanted.data);
+    assert(wanted.length != 0);
+    var row: usize = 1;
     for (var width: usize = 4; width <= 8; width *= 2) {
+        check_execution(row, "done");
+        check_foundation(row);
+        assert(observation_bool(row, "hasLayout"), "Missing ByteBuffer layout");
         assert(reflected_size(width) == 3 * width, "ByteBuffer target size");
         assert(reflected_alignment(width) == width, "ByteBuffer target alignment");
         assert(reflected_field_count(width) == 3);
         for (var field: usize = 0; field < 3; field++) {
             assert(reflected_offset(width, field) == field * width, "ByteBuffer field offset");
         }
+        check_execution(row + 1, "done");
+        check_llvm(row + 2);
+        for (var end = row + 3; row < end; ++row) {
+            var output = observation(row, "output");
+            defer free(output.data);
+            assert(fixture_equal(output, wanted), "ByteBuffer execution output");
+        }
     }
-    var clear: u8 = 0;
-    assert(output_matches("status source 4", "done", 4));
-    assert(output_matches("truncated source 4", &clear, 1));
-    assert(output_matches("status source 8", "done", 4));
-    assert(output_matches("truncated source 8", &clear, 1));
-    assert(output_matches("status Foundation 4", "done", 4));
-    assert(output_matches("truncated Foundation 4", &clear, 1));
-    assert(output_matches("status Foundation 8", "done", 4));
-    assert(output_matches("truncated Foundation 8", &clear, 1));
-    var length = read_observation("expected", null, 0);
-    assert(length != 0);
-    var wanted = alloc(u8, length);
-    defer free(wanted);
-    assert(read_observation("expected", wanted, length) == length);
-    assert(output_matches("graph source 4", wanted, length), "32-bit graph source");
-    assert(output_matches("graph source 8", wanted, length), "64-bit graph source");
-    assert(output_matches("graph Foundation 4", wanted, length), "32-bit graph round trip");
-    assert(output_matches("graph Foundation 8", wanted, length), "64-bit graph round trip");
-    assert(output_matches("LLVM source", wanted, length), "LLVM source");
-    assert(output_matches("LLVM Foundation 4", wanted, length), "LLVM from 32-bit Foundation");
-    assert(output_matches("LLVM Foundation 8", wanted, length), "LLVM from 64-bit Foundation");
 }

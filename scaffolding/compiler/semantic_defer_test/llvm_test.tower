@@ -1,6 +1,9 @@
 import output;
+import tests.browser_engine_results;
 
 test() {
     // Raw and optimized LLVM must both execute the same cleanup sequence.
+    check_llvm(0);
+    check_llvm(1);
     check_defer_outputs(2);
 }

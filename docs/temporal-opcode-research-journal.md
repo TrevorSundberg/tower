@@ -124656,3 +124656,51 @@ the host timing lock, GNU time recorded 4.96 s wall, 6.08 s user, 0.57 s
 system and 250,204 KiB peak RSS. This one qualification run used the retained
 products. Rebuilds, sanitizer runs and performance comparisons were outside
 the assignment. The manager owns integration and publication.
+
+### Browser engine verdicts across six suites on host 4
+
+Assignment 8c2a95fc-6fef-47cb-ac78-599d7decdca7 starts at retained cfa27090.
+The manager identifies b906d69e as its integration. Setup a39903ce applies
+the supplied three suite blobs and four forward-browser renames. Each
+requested destination blob matched. The implementation packet excludes setup.
+
+The four callers of llvmOutput previously received only stdout after two JS
+status checks. The language engine used by default and foreach threw before
+Tower could inspect a missing Foundation or an LLVM refusal. Several stepped
+runs also replaced an earlier truncation flag with the last chunk's flag.
+The six suites now share counted observation rows for execution status, bytes
+and diagnostics. The LLVM row holds the compilation outcome separately from
+execution. A dependent stage runs only with its producer's artifact. The
+selected Tower cases check these stages in order, including truncation and
+the prior output or diagnostic comparisons. Native fixture programs, oracles,
+interpreter step budgets, pointer widths and LLVM optimization settings are
+preserved. The packet lists the selected on-disk filenames and source hashes.
+
+On Linux x86-64, Node 24.22.3 ran the six files with LLVM enabled,
+--test-concurrency=1 and the host timing lock. All 34 original names passed
+once with zero failures, cancellations or skips. Counts were compiler-bytes
+3, defer 6, forward-references 4, operators 6, default 7 and foreach 8.
+The complete fixture outputs matched across the original engine routes. The
+raw/optimized runs used their original flags. Defer and operators retained
+their dedicated compileFoundation entry, including the original Graph replay
+of Fast operator inputs. Default and foreach used both widths for direct and
+replayed text. The positive cases and intentional compiler and runtime
+rejections completed their selected Tower checks.
+
+The Ryzen 7 5800H had affinity 0–15 and a quota of 15.36 CPUs. GNU time
+recorded 19.53 s wall, 28.03 s user, 2.19 s system and 334,188 KiB peak RSS.
+The portable product SHA-256 is eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a
+and the LLVM product is d16b6e1f3c390ae9e1bea26cf95d010ccc2e373c3fdf6d677a0ce4eb7bbd5d5b.
+These figures describe one qualification run on retained products.
+
+Review after the run restored counted equality for defer completion labels.
+A separate control called the final selected declaration with the real
+completion options plus a label containing cleanup, NUL and a suffix.
+Only the real cleanup label matched. The control's first wrapper collected
+two tests because it also imported the selected test. Direct selection
+resolved that setup failure. A second control compiled the original invalid
+forward-local fixture with LLVM. The result reported an error and no Wasm.
+The Tower checker failed with the actual diagnostic, Unknown local 'later'.
+The packet keeps those logs, the exact initial and final source hashes and
+the original TAP. No compiler rebuild, sanitizer run, deployment or matched
+performance comparison was part of the assignment.

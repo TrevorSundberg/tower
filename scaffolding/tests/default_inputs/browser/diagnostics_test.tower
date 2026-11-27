@@ -1,33 +1,35 @@
 import backend.text;
 import tests.browser_results;
+import tests.browser_engine_results;
 
 fn rejection(row: usize, name: u8*, offset: usize): void {
     expect_text(row, "name", name);
-    expect_text(row, "status", "error");
+    check_execution(row, "error");
+    expect_text(row, "output", "");
     assert(observation_number(row, "errorOffset") == offset, name);
 }
 
 test() {
     assert(observation_count() == 8);
     rejection(0, "missing_type", 19);
-    expect_contains(0, "error", "requires a target type");
+    expect_diagnostic(0, "requires a target type", true);
     rejection(1, "void_type", 19);
-    expect_contains(1, "error", "non-void");
+    expect_diagnostic(1, "non-void", true);
     rejection(2, "scalar_mismatch", 23);
-    expect_contains(2, "error", "Expected i32");
+    expect_diagnostic(2, "Expected i32", true);
     rejection(3, "nominal_mismatch", 53);
-    expect_contains(3, "error", "Expected A");
+    expect_diagnostic(3, "Expected A", true);
     rejection(4, "print_aggregate", 35);
-    expect_text(4, "error", "print requires a scalar or pointer value");
+    expect_diagnostic(4, "print requires a scalar or pointer value", false);
     rejection(5, "consumed_reset", 45);
-    expect_contains(5, "error", "void");
+    expect_diagnostic(5, "void", true);
     rejection(6, "missing_argument_type", 49);
-    expect_contains(6, "error", "Cannot infer type argument");
+    expect_diagnostic(6, "Cannot infer type argument", true);
     rejection(7, "compound_reset", 45);
     var message = observation(7, "error");
     defer free(message.data);
     for (var i: usize = 0; i < message.length; i++) {
         if message.data[i] >= *"A" && message.data[i] <= *"Z" { message.data[i] += 32; }
     }
-    assert(backend_contains(message.data, "integer") || backend_contains(message.data, "aggregate"));
+    assert(backend_contains(message.data, "integer") || backend_contains(message.data, "aggregate"), message.data);
 }

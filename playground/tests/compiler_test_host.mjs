@@ -1,6 +1,5 @@
 // Browser transport for language tests executed by real Tower and LLVM reactors.
 import {after} from 'node:test';
-import {requireStatus} from './selected_test.mjs';
 import {readFile} from 'node:fs/promises';
 import {builtins, executeWasm, files, loadLLVM, loadTower} from './compiler-fixtures.mjs';
 
@@ -19,12 +18,14 @@ export async function openLLVM() {
   return loadLLVM(bytes, undefined, builtins.foundation);
 }
 
-export async function llvmOutput(llvm, source, options) {
+export async function runLLVM(llvm, source, options) {
+  if (typeof source !== 'string') return;
   const compiled = llvm.compile(source, options);
-  requireStatus(compiled, 'compiled');
-  const result = await executeWasm(compiled);
-  requireStatus(result, 'done');
-  return result.output;
+  const hasWasm = compiled?.wasm instanceof Uint8Array && compiled.wasm.length > 0;
+  const execution = compiled?.status === 'compiled' && hasWasm && !compiled.outputTruncated
+    ? await executeWasm(compiled) : undefined;
+  return {...execution, compilation:compiled?.status, compilerError:compiled?.error,
+    compileTruncated:compiled?.outputTruncated ?? false, hasWasm};
 }
 
 const sources = new Map(files.map(({path, text}) => [path, text]));

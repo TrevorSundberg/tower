@@ -1,9 +1,24 @@
 import tests.forward_browser;
+import tests.forward_parser_cases;
+import tests.browser_results;
+import tests.browser_engine_results;
+
+fn browser_rejection(file: u8*, message: u8*, offset: usize): void {
+    execute_fixture(file);
+    check_execution(0, "error");
+    expect_text(0, "output", "");
+    expect_diagnostic(0, message, false);
+    assert(observation_number(0, "errorOffset") == offset, file);
+}
 
 test() {
-    browser_output("interpreter");
-    browser_output("LLVM source");
-    browser_output("LLVM Foundation");
+    assert(observation_count() == 3);
+    check_execution(0, "done");
+    check_foundation(0);
+    for (var row: usize = 0; row < observation_count(); ++row) {
+        if row != 0 { check_llvm(row); }
+        expect_text(row, "output", forward_expected_output());
+    }
     browser_rejection("duplicate.tower", "Duplicate module variable 'x'", 30);
     browser_rejection("local.tower", "Unknown local 'later'", 42);
 }

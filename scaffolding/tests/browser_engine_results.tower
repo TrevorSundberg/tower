@@ -1,22 +1,97 @@
+import backend.text;
 import library.test_fixtures;
 import tests.browser_results;
 
+extern fn observation_has(row: usize, key: u8*): bool;
+
+fn engine_diagnostic(row: usize, field: u8*, context: u8*): void {
+    if observation_has(row, field) {
+        var message = observation(row, field);
+        defer free(message.data);
+        if message.length != 0 { assert(false, message.data); }
+    }
+    assert(false, context);
+}
+
+fn engine_status(row: usize, field: u8*, wanted: u8*, diagnostic: u8*): void {
+    if observation_has(row, field) {
+        var actual = observation(row, field);
+        defer free(actual.data);
+        var literal: FixtureBytes = {data: wanted, length: fixture_text_length(wanted)};
+        if fixture_equal(actual, literal) { return; }
+    }
+    engine_diagnostic(row, diagnostic, field);
+}
+
+fn check_execution(row: usize, status: u8*): void {
+    engine_status(row, "status", status, "error");
+    assert(!observation_bool(row, "outputTruncated"), "Truncated guest output");
+}
+
+fn check_llvm(row: usize): void {
+    engine_status(row, "compilation", "compiled", "compilerError");
+    assert(!observation_bool(row, "compileTruncated"), "Truncated LLVM compilation");
+    assert(observation_bool(row, "hasWasm"), "LLVM produced no Wasm");
+    check_execution(row, "done");
+}
+
+fn check_foundation(row: usize): void {
+    if observation_has(row, "foundationError") || !observation_has(row, "foundation") {
+        engine_diagnostic(row, "foundationError", "Missing formatted source");
+    }
+}
+
+fn expect_replay_field(row: usize, field: u8*): void {
+    var original = observation(row, field);
+    defer free(original.data);
+    var replay = observation(row + 1, field);
+    defer free(replay.data);
+    assert(fixture_equal(original, replay), field);
+}
+
 fn check_engine_output(wanted: FixtureBytes): void {
-    var runs: usize = observation_number(0, "hasLLVM") == 0 ? 4 : 7;
+    var portable_runs: usize = 8;
+    var runs = observation_bool(0, "hasLLVM") ? portable_runs + 3 : portable_runs;
     assert(observation_count() == runs);
     for (var row: usize = 0; row < runs; row++) {
-        expect_text(row, "status", "done");
+        if row < portable_runs {
+            check_execution(row, "done");
+            check_foundation(row);
+            if row % 2 == 0 {
+                assert(observation_number(row, "pointerBytes") == (row < 4 ? 4 : 8));
+                assert(observation_number(row, "fast") == row / 2 % 2);
+            } else {
+                expect_replay_field(row - 1, "foundation");
+            }
+        } else {
+            check_llvm(row);
+        }
         var output = observation(row, "output");
         defer free(output.data);
         assert(fixture_equal(output, wanted), "Original output");
-        if row < 4 {
-            expect_text(row, "replay status", "done");
-            expect_same(row, "output", "replay output");
-            expect_same(row, "foundation", "reparsed");
-            assert(observation_number(row, "pointerBytes") == (row < 2 ? 4 : 8));
-            assert(observation_number(row, "fast") == row % 2);
-        } else {
-            expect_text(row, "compiled", "compiled");
-        }
     }
+}
+
+fn check_format_runs(output: u8*, identifier: u8*): void {
+    assert(observation_count() == 4);
+    for (var row: usize = 0; row < 2; ++row) {
+        engine_status(row, "status", "done", "error");
+        if observation_has(row, "outputTruncated") {
+            assert(!observation_bool(row, "outputTruncated"), "Truncated parse");
+        }
+        check_foundation(row);
+    }
+    expect_replay_field(0, "foundation");
+    check_execution(2, "done");
+    expect_text(2, "output", output);
+    check_execution(3, "done");
+    expect_text(3, "output", identifier);
+}
+
+fn expect_diagnostic(row: usize, wanted: u8*, contains: bool): void {
+    var actual = observation(row, "error");
+    defer free(actual.data);
+    var literal: FixtureBytes = {data: wanted, length: fixture_text_length(wanted)};
+    assert(contains ? backend_contains(actual.data, wanted) : fixture_equal(actual, literal),
+        actual.length == 0 ? wanted : actual.data);
 }

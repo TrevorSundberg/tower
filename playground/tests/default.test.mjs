@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {fixtureSource, openTower, openLLVM} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
-import {engineRows, executeGuest, formatGuest} from './language_engine_host.mjs';
+import {engineRows, executeGuest, formatRows} from './language_engine_host.mjs';
 
 const tower = await openTower();
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
@@ -37,9 +37,5 @@ test('default diagnoses missing types and incompatible conversions', () => {
   check(inputs + 'browser/diagnostics', names.map(name => ({name, ...executeGuest(tower, source('invalid/' + name))})));
 });
 test('formatting preserves default syntax and Foundation keeps its ordinary identifier', () => {
-  const first = formatGuest(tower, source('format'));
-  const next = formatGuest(tower, first.formatted.source);
-  check(inputs + 'browser/format', [{status:first.status, formatted:first.formatted.source, error:first.formatted.error !== undefined,
-    replay:next.status, reparsed:next.formatted.source, output:executeGuest(tower, first.formatted.source).output,
-    identifier:executeGuest(tower, source('identifier')).output}]);
+  check(inputs + 'browser/format', formatRows(tower, source('format'), source('identifier')));
 });

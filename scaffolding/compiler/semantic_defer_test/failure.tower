@@ -1,12 +1,12 @@
-import output;
+import tests.browser_engine_results;
+import tests.browser_results;
 
-// The transport returns the span from the real compiler or interpreter.
-// The payloads contain the accumulated output, diagnostic text and terminal status.
-extern fn defer_error_offset(fixture: u8*, fast: bool): i32;
+extern fn defer_reject(fixture: u8*, fast: bool): void;
 
-fn defer_failure(fixture: u8*, message: u8*, offset: i32, fast: bool): bool {
-    return defer_error_offset(fixture, fast) == offset
-        && defer_output_text(2, "error")
-        && defer_read_output(0, null, 0) == 0
-        && defer_output_text(1, message);
+fn defer_failure(fixture: u8*, message: u8*, offset: usize, fast: bool): bool {
+    defer_reject(fixture, fast);
+    check_execution(0, "error");
+    expect_diagnostic(0, message, false);
+    expect_text(0, "output", "");
+    return observation_number(0, "errorOffset") == offset;
 }
