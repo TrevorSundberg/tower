@@ -1,0 +1,13 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn register_cases(): void {
+    var suffix = "_browser_test.tower";
+    register_node_case("hash_pattern_test.tower",
+        "pattern syntax is an overridable contextual token, including within Bedrock itself", 10, suffix);
+    register_node_case("nested_template_test.tower",
+        "recursive templates use ordinary rules and token sets, preserving strings and trivia", 10, suffix);
+    register_node_case("contextual_digits_test.tower",
+        "generic contextual tokens stay inactive elsewhere and survive formatting", 10, suffix);
+}

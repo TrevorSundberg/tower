@@ -1,0 +1,20 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, backend: u8*, generator: u8*): void;
+
+fn register_cases(): void {
+    var suffix = "_browser_test.tower";
+    register_node_case("release_test.tower",
+        "C consumes the same entities, preserves comments, strips on request and releases storage", 500, suffix, null, null);
+    register_node_case("llvm_test.tower",
+        "LLVM optimization carries comments through compilable foundation and C", 500, suffix, "llvm", null);
+    register_node_case("increment_test.tower",
+        "increment replacements preserve every example comment in raw and optimized C", 500, suffix, "llvm", null);
+    register_node_case("foreign_test.tower",
+        "foreign C++ names diagnose instead of producing invalid C", 500, suffix, null, null);
+    register_node_case("abi_test.tower",
+        "C ABI signatures retain signed parameters and return types", 500, suffix, null, null);
+    register_node_case("bulk_test.tower",
+        "bulk comment indexing keeps declaration associations and canonical order", 500, suffix, null,
+        "../../scaffolding/tests/stress/comment_functions.tower");
+}

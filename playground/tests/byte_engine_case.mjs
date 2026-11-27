@@ -19,8 +19,8 @@ export async function byteEngineCase(subject, llvm, expected, imports = {}, refl
         return [{...await runLLVM(llvm, guestString(context, source)), expected}];
       },
     });
-    return async entry => (await checker)(entry);
+    return async ({entry, chunks, suffix}) => (await checker)(entry, undefined, chunks, suffix);
   }, {subject});
   await checker;
-  return check;
+  return (entry, chunks, suffix) => check({entry, chunks, suffix});
 }

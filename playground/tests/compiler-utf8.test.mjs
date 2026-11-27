@@ -1,10 +1,12 @@
-import {after, test} from 'node:test';
+import {after} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {runToEnd} from './compiler-fixtures.mjs';
 import {byteEngineCase} from './byte_engine_case.mjs';
-import {guestString, openTower, openLLVM, runStandaloneTest, wasmFields} from './compiler_test_host.mjs';
+import {guestString, openTower, openLLVM, wasmFields} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 
+const roster = caseRoster('../../scaffolding/tests/utf8_browser/browser_cases.tower');
 const tower = await openTower(), llvm = await openLLVM();
 after(() => llvm.close?.());
 const root = 'tests/utf8_browser/';
@@ -13,6 +15,7 @@ const encoder = new TextEncoder();
 let codec, pointer, state = 0;
 const memory = () => new Uint8Array(codec.memory.buffer);
 const probes = await openTower({threads:{capacity:1}, imports:{
+  ...roster.imports,
   codec_state: () => state,
   save_codec_state(_, value) { state = value; },
   web_decode(context, bytes, size, scalar) {
@@ -50,15 +53,15 @@ const probes = await openTower({threads:{capacity:1}, imports:{
   },
 }});
 
-function checkCodec(exports, allocate, free) {
+function checkCodec(exports, allocate, free, {codecEntry, chunks, suffix}) {
   codec = exports;
   pointer = allocate(64);
   if (!pointer) { codec = undefined; throw new Error('Cannot allocate codec scratch'); }
-  try { runStandaloneTest(probes, '.tower/' + root + 'codec_test.tower', 2000); }
+  try { runSelectedTest(probes, '.tower/' + root + codecEntry, chunks, {suffix}); }
   finally { free(pointer); codec = pointer = undefined; }
 }
 
-let compiled, standalone, result;
+let compiled, standalone, result, standaloneCase;
 const check = await openObservations({
   decode_at_end(context, bytes, size) {
     const memory = new Uint8Array(standalone.memory.buffer);
@@ -70,7 +73,7 @@ const check = await openObservations({
   async instantiate_codec() {
     const module = await WebAssembly.compile(compiled.wasm);
     standalone = (await WebAssembly.instantiate(module, {})).exports;
-    checkCodec(standalone, size => standalone.tower_allocate(size, 1), standalone.tower_deallocate);
+    checkCodec(standalone, size => standalone.tower_allocate(size, 1), standalone.tower_deallocate, standaloneCase);
     result = standalone.tower_allocate(4, 4);
     if (!result) throw new Error('Cannot allocate UTF-8 result');
     return [{imports:WebAssembly.Module.imports(module).length}];
@@ -106,19 +109,19 @@ const check = await openObservations({
 const expected = await readFile(new URL('../../scaffolding/tests/utf8_roundtrip.expected', import.meta.url));
 const checkEngine = await byteEngineCase(tower, llvm, expected);
 
-test('the browser compiler links the Tower codec, with Unicode and malformed-input agreement', () => {
-  const e = tower.exports;
-  checkCodec(e, e.tw_alloc, e.tw_free);
-  return check(root + 'sources');
-});
-
-test('the compiler can recompile its own codec into standalone Wasm without runtime imports', async () => {
-  try { await check(root + 'standalone'); }
+roster.register(probes, 'cases', async (entry, chunks, suffix, _context, operation, codecEntry) => {
+  if (operation === 'engine') return checkEngine(root + entry, chunks, suffix);
+  const selection = {codecEntry, chunks, suffix};
+  if (operation === 'linked') {
+    const e = tower.exports;
+    checkCodec(e, e.tw_alloc, e.tw_free, selection);
+    return check(root + entry, undefined, chunks, suffix);
+  }
+  if (operation !== 'standalone') throw new Error('Unknown codec operation ' + operation);
+  standaloneCase = selection;
+  try { await check(root + entry, undefined, chunks, suffix); }
   finally {
     if (result) standalone.tower_deallocate(result);
-    compiled = standalone = result = undefined;
+    compiled = standalone = result = standaloneCase = undefined;
   }
 });
-
-test('the same Tower utility executes in the interpreter and LLVM, including canonical round trips',
-  () => checkEngine(root + 'roundtrip'));

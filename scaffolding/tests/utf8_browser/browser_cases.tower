@@ -1,0 +1,16 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, operation: u8*, codec: u8*): void;
+
+fn register_cases(): void {
+    var suffix = "_browser_test.tower";
+    register_node_case("sources",
+        "the browser compiler links the Tower codec, with Unicode and malformed-input agreement",
+        2000, suffix, "linked", "codec_test.tower");
+    register_node_case("standalone",
+        "the compiler can recompile its own codec into standalone Wasm without runtime imports",
+        2000, suffix, "standalone", "codec_test.tower");
+    register_node_case("roundtrip",
+        "the same Tower utility executes in the interpreter and LLVM, including canonical round trips",
+        2000, suffix, "engine", null);
+}

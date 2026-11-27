@@ -1,0 +1,13 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, operation: u8*): void;
+
+fn register_cases(): void {
+    var suffix = "_browser_test.tower";
+    register_node_case("layout_and_execution",
+        "compiler byte buffers share target layouts and interpreter/LLVM semantics", 2000, suffix, "engine");
+    register_node_case("exported_buffer",
+        "the browser compiler owns its source using the compiled Tower buffer exports", 10, suffix, "buffer");
+    register_node_case("reset_provenance",
+        "source resets retain grammar provenance and formatting", 10, suffix, "parser");
+}

@@ -1,9 +1,11 @@
-import {after, test} from 'node:test';
+import {after} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {byteEngineCase} from './byte_engine_case.mjs';
 import {runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openLLVM, openTower} from './compiler_test_host.mjs';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 
+const roster = caseRoster('../../scaffolding/library/bytes_cases/browser_cases.tower');
 const cases = '.tower/library/bytes_cases/';
 const grammar = fixtureSource(cases + 'source_reset.tower');
 const expected = await readFile(new URL('../../scaffolding/library/bytes_cases/roundtrip.expected', import.meta.url));
@@ -19,6 +21,7 @@ const header = offset => new DataView(e.memory.buffer).getUint32(buffer + offset
 
 // The assertions execute in a separate reactor. Only these callbacks touch the subject's memory and parser.
 const runner = await openTower({imports: {
+  ...roster.imports,
   read_observation(context, name, destination, capacity) {
     const bytes = observations.get(guestString(context, name));
     if (destination && bytes.length <= capacity) context.memory().set(bytes, destination);
@@ -65,27 +68,31 @@ const checkEngine = await byteEngineCase(subject, llvm, expected, {
   return {hasLayout:!!layout};
 });
 
-test('compiler byte buffers share target layouts and interpreter/LLVM semantics', async () => {
-  try { await checkEngine('library/bytes_cases/layout_and_execution'); }
+async function checkLayout(entry, chunks, suffix) {
+  try { await checkEngine('library/bytes_cases/' + entry, chunks, suffix); }
   finally { layout = undefined; }
-});
+}
 
-test('the browser compiler owns its source using the compiled Tower buffer exports', () => {
+function checkBuffer(entry, chunks, suffix) {
   buffer = e.tw_alloc(12);
   if (!buffer) throw new Error('Cannot allocate ByteBuffer header');
   e.bytes_init(buffer);
   try {
-    runStandaloneTest(runner, cases + 'exported_buffer_test.tower');
+    runSelectedTest(runner, cases + entry + '_test.tower', chunks, {suffix});
   } finally {
     e.bytes_dispose(buffer);
     if (seed) e.tw_free(seed);
     seed = undefined;
     e.tw_free(buffer);
   }
-});
+}
 
-test('source resets retain grammar provenance and formatting', () => {
+function checkParser(entry, chunks, suffix) {
   parser = subject.create(grammar);
-  try { runStandaloneTest(runner, cases + 'reset_provenance_test.tower'); }
+  try { runSelectedTest(runner, cases + entry + '_test.tower', chunks, {suffix}); }
   finally { subject.destroy(parser); }
-});
+}
+
+const operations = {engine:checkLayout, buffer:checkBuffer, parser:checkParser};
+roster.register(runner, 'cases', (entry, chunks, suffix, _context, operation) =>
+  operations[operation](entry, chunks, suffix));

@@ -1,11 +1,12 @@
-import {after, test} from 'node:test';
+import {after} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
 import {engineSession, resultImports} from './engine_result.mjs';
-import {runStandaloneTest} from './selected_test.mjs';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 
+const roster = caseRoster('fixtures/scanners/browser_cases.tower');
 const fixtures = new URL('fixtures/scanners/', import.meta.url);
 const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
   'library/testing', 'library/test_fixtures', 'library/vector', 'backend/text'];
@@ -34,6 +35,7 @@ function countedText(context, text, size) {
 }
 
 const imports = {
+  ...roster.imports,
   ...resultImports(() => result),
   scanner_file(context, name, size) {
     const file = guestString(context, name);
@@ -65,16 +67,11 @@ const imports = {
   scanner_output: (ctx, size) => countedText(ctx, result.output, size),
 };
 
-async function check(name) {
-  checks ??= await open({imports, threads:{capacity:1}});
-  const entry = name + '_test.tower';
+checks = await open({imports, threads:{capacity:1}});
+roster.register(checks, 'cases', async (entry, chunks, suffix) => {
   const files = await Promise.all([entry, 'observations.tower'].map(async path =>
     ({path, text:await readFile(new URL(path, fixtures), 'utf8')})));
   files.push(engineSession);
-  try { runStandaloneTest(checks, entry, undefined, {files}); }
+  try { runSelectedTest(checks, entry, chunks, {files, suffix}); }
   finally { parsed = formatted = result = undefined; }
-}
-
-test('pattern syntax is an overridable contextual token, including within Bedrock itself', () => check('hash_pattern'));
-test('recursive templates use ordinary rules and token sets, preserving strings and trivia', () => check('nested_template'));
-test('generic contextual tokens stay inactive elsewhere and survive formatting', () => check('contextual_digits'));
+});

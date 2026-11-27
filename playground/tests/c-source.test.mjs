@@ -1,10 +1,11 @@
-import {test} from 'node:test';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 import {readdir, readFile} from 'node:fs/promises';
 import {files, generatedSource} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openLLVM, openTower} from './compiler_test_host.mjs';
 import {engineSession, resultImports} from './engine_result.mjs';
 import {copyText} from './guest_text.mjs';
 
+const roster = caseRoster('fixtures/c_source/browser_cases.tower');
 const root = new URL('./fixtures/c_source/', import.meta.url);
 const read = path => readFile(new URL(path, root), 'utf8');
 const inputs = new Map();
@@ -23,6 +24,7 @@ function release(handle) {
 
 // Keep subject handles and their allocation counters in a separate reactor.
 const probe = await openTower({threads:{capacity:1}, imports:{
+  ...roster.imports,
   ...resultImports(() => result),
   c_input(ctx, name) {
     const key = guestString(ctx, name);
@@ -55,24 +57,10 @@ const probe = await openTower({threads:{capacity:1}, imports:{
 const suite = files.filter(({path}) => ['.tower/backend/text.tower', '.tower/library/testing.tower',
   '.tower/library/vector.tower'].includes(path));
 suite.push(engineSession, {path:'observations.tower', text:await read('observations.tower')});
-async function check(name) {
-  const entry = name + '_test.tower';
+roster.register(probe, 'cases', async (entry, chunks, suffix, _context, backend, generator) => {
+  if (backend === 'llvm') llvm ??= await openLLVM();
+  if (generator) inputs.set('generated.tower', await generatedSource(tower, new URL(generator, import.meta.url)));
   const files = [...suite, {path:entry, text:await read(entry)}];
-  try { runStandaloneTest(probe, entry, 500, {files}); }
+  try { runSelectedTest(probe, entry, chunks, {files, suffix}); }
   finally { for (const handle of handles) release(handle); }
-}
-async function checkLLVM(name) {
-  llvm ??= await openLLVM();
-  return check(name);
-}
-
-test('C consumes the same entities, preserves comments, strips on request and releases storage', () => check('release'));
-test('LLVM optimization carries comments through compilable foundation and C', () => checkLLVM('llvm'));
-test('increment replacements preserve every example comment in raw and optimized C', () => checkLLVM('increment'));
-test('foreign C++ names diagnose instead of producing invalid C', () => check('foreign'));
-test('C ABI signatures retain signed parameters and return types', () => check('abi'));
-test('bulk comment indexing keeps declaration associations and canonical order', async () => {
-  inputs.set('generated.tower', await generatedSource(tower,
-    new URL('../../scaffolding/tests/stress/comment_functions.tower', import.meta.url)));
-  return check('bulk');
 });

@@ -1,0 +1,43 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn target_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 1, "_browser_test.tower");
+}
+
+fn register_fixtures(): void {
+    target_case("unknown_test.tower", "browser target: unknown");
+    target_case("windows_fallback_test.tower", "browser target: Windows fallback");
+    target_case("windows_x64_test.tower", "browser target: Windows x64");
+    target_case("linux_x64_test.tower", "browser target: Linux x64");
+    target_case("linux_fallback_test.tower", "browser target: Linux fallback");
+    target_case("linux_arm64_test.tower", "browser target: Linux ARM64");
+    target_case("mac_ambiguous_intel_ua_test.tower", "browser target: Mac ambiguous Intel UA");
+    target_case("mac_x64_hints_test.tower", "browser target: Mac x64 hints");
+    target_case("mac_arm64_hints_beat_ua_test.tower", "browser target: Mac ARM64 hints beat UA");
+    target_case("mac_hints_beat_touch_heuristic_test.tower", "browser target: Mac hints beat touch heuristic");
+    target_case("hints_supply_os_separately_test.tower", "browser target: hints supply OS separately");
+    target_case("android_is_not_desktop_linux_test.tower", "browser target: Android is not desktop Linux");
+    target_case("ios_test.tower", "browser target: iOS");
+    target_case("ipad_desktop_mode_test.tower", "browser target: iPad desktop mode");
+    target_case("chrome_os_test.tower", "browser target: Chrome OS");
+    target_case("32_bit_linux_is_not_x64_test.tower", "browser target: 32-bit Linux is not x64");
+    target_case("32_bit_arm_is_not_arm64_test.tower", "browser target: 32-bit ARM is not ARM64");
+    target_case("32_bit_hints_test.tower", "browser target: 32-bit hints");
+    target_case("wow64_supports_x64_test.tower", "browser target: WoW64 supports x64");
+    target_case("windows_arm_unavailable_test.tower", "browser target: Windows ARM unavailable");
+}
+
+fn register_observations(): void {
+    register_node_case("tests/browser_targets/fallback",
+        "denied, absent and stalled client hints fall back promptly", 2000, "_browser_test.tower");
+    register_node_case("tests/browser_targets/architecture",
+        "client hints improve independently inferred architecture", 2000, "_browser_test.tower");
+    register_node_case("tests/browser_targets/saved",
+        "saved native selections persist with Wasm enabled while pre-fix selections are ignored", 2000, "_browser_test.tower");
+    register_node_case("tests/browser_targets/marker",
+        "detected marker requires explicit OS and architecture without fallback assumptions", 2000, "_browser_test.tower");
+    register_node_case("tests/browser_targets/profiles",
+        "explicit profiles load only their runtime and scope uploaded link inputs", 2000, "_browser_test.tower");
+}
