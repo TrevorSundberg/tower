@@ -1,0 +1,8 @@
+import tower;
+import .tools.compiler_project_files_packaging_test;
+import .tools.compiler_project_package_packaging_test;
+import .backend.target_registry_source_packaging_test;
+import .tools.target_pack_imports_packaging_test;
+import .backend.coff_import_packaging_test;
+import .tools.bootstrap_symbols_packaging_test;
+import .tools.build_tools_packaging_test;
