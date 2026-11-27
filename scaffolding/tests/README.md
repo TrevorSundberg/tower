@@ -74,6 +74,30 @@ return ordered owner/companion handles borrowed from the root graph. Use a fresh
 root per discovery, release it after consuming those handles, and dispose the
 selection with `test_file_selection_dispose`.
 
+### Native bootstrap, project export and ELF fixtures
+
+From the repository root, select the owners below using the Linux x64 libc
+test runtime. Each also accepts its adjacent `_native_test.tower` file as
+the entry. Set the environment variables for the selected case before running.
+
+```sh
+for owner in tools/bootstrap_package tools/compiler_project_files backend/elf_shared; do
+  bootstrap/linux-x64/towerc --test "scaffolding/$owner.tower" --test-suffix _native_test.tower \
+    --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower \
+    --test-native-runtime "$B/guest-native-test-libc.o" --jobs 1 --test-details || exit 1
+done
+```
+
+| Owner | Required inputs |
+| --- | --- |
+| `bootstrap_package` | `TOWER_BOOTSTRAP_REPOSITORY` is a Git checkout with the tracked builtin inventory and LLVM license. `TOWER_BOOTSTRAP_COMPILER` is the executable from a clean install whose adjacent modules match that inventory. |
+| `compiler_project_files` | `TOWER_PROJECT_REPOSITORY`, `TOWER_PROJECT_BUILD` and `TOWER_PROJECT_OBJECT` identify the source root, build directory and object filename with its genuine adjacent `.o.d`. `TOWER_PROJECT_OUTPUT` is a writable export directory. `TOWER_PROJECT_DEPENDENCY` names an LF source relative to `scaffolding/` whose exported bytes must match. |
+| `elf_shared` | `TOWER_ELF_LIBC` points to x86-64 glibc with the default malloc and memcpy versions. `TOWER_ELF_DSO` points to another x86-64 shared library with a SONAME and exports. |
+
+The project fixture starts with an empty builtin table. The [host 2
+comparison](../../docs/temporal-opcode-research-journal.md#native-bootstrap-project-export-and-elf-selections-on-host-2)
+records the explicit grammar layout used to exercise it with a real object.
+
 ### Optional allocator ABI benchmarks
 
 With `TOWER_NATIVE=ON` and `TOWER_ALLOCATOR_TESTS=ON` on native GNU/Linux,

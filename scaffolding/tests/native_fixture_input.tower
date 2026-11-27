@@ -1,0 +1,9 @@
+import .library.testing;
+
+extern fn getenv(name: u8*): u8*;
+
+fn native_fixture_input(name: u8*): u8* {
+    var value = getenv(name);
+    assert(value != null && value[0] != 0, name);
+    return value;
+}

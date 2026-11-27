@@ -124556,3 +124556,72 @@ registry service DSO and stage host runtime were uninstrumented. The guests
 exercise serial ownership. Tower source UBSan, the full native aggregates
 and a release build were outside this focused validation. The manager owns
 integration and publication.
+
+### Native bootstrap, project export and ELF selections on host 2
+
+Assignment `58c595ec-129e-4bbb-a2ce-4350789e5d82` started on local main
+`957877ce72ea63268dc772f3098e3e86fad588e4`. The manager named `fa194dcd`,
+which this clone could not resolve. The packet identifies the three original
+blobs. The audit found the documented project export CLI and the three
+proposed companion paths in the native test inventory. The proposed files
+were absent. The existing project path test writes synthetic depfiles. The
+hosted ELF test compares linked output across worker counts. Neither runs
+these standalone case bodies.
+
+The three CLIs now invoke the cases next to their implementation modules.
+The explicit `_native_test.tower` suffix supports selection by owner or
+companion and keeps Linux file inputs out of default discovery. The
+[invocations and required variables](../scaffolding/tests/README.md#native-bootstrap-project-export-and-elf-fixtures)
+use the retained libc test runtime. The standalones still accept the
+original positional arguments, print the same output and use `utility_check`
+for their case failures.
+
+| Owner | Inputs and observed output |
+| --- | --- |
+| `tools/bootstrap_package`, one test | A frozen Git checkout, the packaged LLVM license at `third_party/llvm-project/llvm/LICENSE.TXT`, and the verified `7430bdb3` compiler with its adjacent share tree. The collection accepted `library/project/custom.tower` and reported four rejected flat files under `share/tower/library/`: `retired_builtin.tower`, `graph_components_test.tower`, `graph_components_wrong.tower` and `graph_components_expectations.tower`. Standalone and guest stdout matched. |
+| `tools/compiler_project_files`, one test | The compiler emitted a 1,416-byte `tower-compiler-utf8.o` and its six-input depfile. Each unit was collected twice and retained its pointer and count. The standalone also accepted the object twice on the command line. All exports contained the six byte-identical inputs and one generated entry. The selected case checked that `compiler/utf8.tower` belonged to the collected file table and read back its 3,473 bytes. The CLI printed `Collected compiler units and exported their source closure`. The selected guest had empty stdout. Independently compiling the exported entry reproduced the object, SHA-256 `c9e6bfc7bf8ae70e8aa612bf6dbef2fb531eec61c57833327c4b0fc598354ea3`. |
+| `backend/elf_shared`, two tests | System x86-64 `libc.so.6` and `libm.so.6` printed 2496 and 1051 exports. The CLI then printed `Tower shared-object reader checks passed`. Both DSOs rejected Arm64, with error kind Unsupported, and every geometric prefix (22 for libc, 21 for libm). GNU readelf independently showed default malloc at GLIBC_2.2.5, default memcpy at GLIBC_2.14 and nondefault memcpy at GLIBC_2.2.5. |
+
+The pre-port project CLI rejected the retained standard object's depfile at
+`bedrock.tower`: its empty file table cannot satisfy the packager's builtin
+inventory check. The production packager seeds that table before collecting
+units. For the matched comparison the input repository contained the real
+`scaffolding/compiler/utf8.tower` and five unchanged grammar sources under
+`scaffolding/grammar/`. The same packaged compiler used explicit Bedrock and
+Foundation paths when producing the depfile and when rebuilding from the
+export. The ordinary layout limitation remains. The bootstrap source checkout
+used the matching license from the existing compiler package because this
+host's LLVM submodule was empty.
+
+At jobs 1 and 4, each owner and direct command reported its expected count.
+The twelve selections passed. The three no-argument invocations matched the
+original status and both streams (2, 2 and 1 in table order). With libm in
+the libc position, original and ported executables both printed
+`libc SONAME` and aborted (134). The selected process printed the same
+verdict and the collector returned 1 for a missing completion record.
+Restoring libc passed both declarations. An early attempt to pair the tests
+with the CLI mains hit a duplicate native main. Another attempt replaced
+the old abort with a Tower trap, changing the CLI's status and diagnostic
+stream. Keeping the original shared verdict helper fixed that difference.
+The collector also caught a u32/usize mismatch in the selected membership
+check. It now compares the lookup directly to the map's missing-index value.
+
+Host 2 used Debian Linux x86-64, Ryzen 5 3600 (6 cores, 12 threads), CPUs
+0–3, 11.52 CPU quota, Clang 19.1.7 and a warm filesystem. One fresh process
+ran at a time under the host timing lock. Jobs set compiler width. The
+synchronous cases introduce no workers. GNU time recorded wall / user /
+system seconds and maximum RSS in KiB, one sample per condition.
+
+| Route | Original CLI | Ported CLI | Direct selection, jobs 1 | Direct selection, jobs 4 |
+| --- | --- | --- | --- | --- |
+| Bootstrap | 0.46 / 0.20 / 0.25 / 13516 | 0.46 / 0.19 / 0.26 / 13340 | 1.29 / 0.93 / 0.34 / 132956 | 1.34 / 1.11 / 0.35 / 141864 |
+| Project | 0.00 / 0.00 / 0.00 / 1776 | 0.01 / 0.00 / 0.00 / 1688 | 1.55 / 1.38 / 0.16 / 243748 | 1.52 / 1.70 / 0.24 / 251680 |
+| ELF | 0.00 / 0.00 / 0.00 / 3708 | 0.00 / 0.00 / 0.00 / 3712 | 0.83 / 0.74 / 0.08 / 150488 | 1.00 / 1.05 / 0.15 / 159480 |
+
+The selected timings include compilation, linking and child execution.
+All three native CLI translation units also passed LLVM 19 address/leak
+and thread instrumentation with the original outputs. The packet includes
+per-function instrumentation, link maps and the hash of the uninstrumented
+host guest-runtime object. The source UBSan profile is unavailable. The
+selected guest runs used the normal runtime. Validation covered these
+fixtures locally. The manager owns integration and publication.

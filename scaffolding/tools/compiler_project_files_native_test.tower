@@ -1,0 +1,54 @@
+import .library.testing;
+import .tests.native_fixture_input;
+import .tests.utility_checks;
+import compiler_project_files;
+import tool_files_posix;
+import .host.driver_files;
+import .backend.wasm_bytes;
+import .backend.wasm_names;
+import .backend.wasm_object_types;
+import .library.bytes;
+import .library.bytes_types;
+
+fn export_project_units(project: CompilerProjectFiles*, repository: u8*, build: u8*, output: u8*,
+    objects: u8**, object_count: i32): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    utility_check(tool_join(&project.source, repository, "scaffolding"), "project source root");
+    for (var index: i32 = 0; index < object_count; index++) {
+        utility_check(tool_join(&path, build, objects[index]), "object path");
+        var unit = compiler_project_unit(project, build, path.data);
+        utility_check(unit != null, "collect real unit and transitive source closure");
+        var count = project.units.length;
+        utility_check(compiler_project_unit(project, build, path.data) == unit
+            && project.units.length == count, "repeated unit collection retains identity");
+    }
+    foreach (var file in &project.files) {
+        utility_check(tool_join(&path, output, file.name.data) && tool_output_parents(path.data)
+            && driver_write_file(path.data, file.text.data, file.text.length), "export packaged source closure");
+    }
+}
+
+test() {
+    var repository = native_fixture_input("TOWER_PROJECT_REPOSITORY");
+    var build = native_fixture_input("TOWER_PROJECT_BUILD");
+    var output = native_fixture_input("TOWER_PROJECT_OUTPUT");
+    var object = native_fixture_input("TOWER_PROJECT_OBJECT");
+    var dependency = native_fixture_input("TOWER_PROJECT_DEPENDENCY");
+    var project: CompilerProjectFiles = default;
+    defer compiler_project_files_close(&project);
+    export_project_units(&project, repository, build, output, &object, 1);
+    assert(wasm_names_get(&project.names, wasm_text_bytes(dependency)) != WasmNoIndex,
+        "expected dependency belongs to this export");
+    var path: ByteBuffer = default;
+    var original: ByteBuffer = default;
+    var exported: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    defer bytes_dispose(&original);
+    defer bytes_dispose(&exported);
+    assert(tool_join(&path, project.source.data, dependency)
+        && driver_read_file(path.data, &original), "read original dependency");
+    assert(tool_join(&path, output, dependency) && driver_read_file(path.data, &exported), "read exported dependency");
+    assert(original.length == exported.length && utility_equal(original.data, exported.data, original.length),
+        "exported dependency matches source bytes");
+}

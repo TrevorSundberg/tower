@@ -1,0 +1,54 @@
+import .tests.native_fixture_input;
+import .tests.utility_checks;
+import .tests.link_fixture_file;
+import elf_shared;
+import elf_types;
+import wasm_bytes;
+import wasm_names;
+import .library.bytes;
+import .library.bytes_types;
+
+extern fn puts(text: u8*): i32;
+
+fn check_libc_exports(library: ElfDylib*): void {
+    utility_check(wasm_bytes_text(library.soname, "libc.so.6"), "libc SONAME");
+    var malloc_index = wasm_names_get(&library.names, wasm_text_bytes("malloc"));
+    var memcpy_index = wasm_names_get(&library.names, wasm_text_bytes("memcpy"));
+    utility_check(malloc_index != ElfNoIndex && memcpy_index != ElfNoIndex, "libc default exports");
+    utility_check(wasm_bytes_text(library.symbols.data[convert(usize, malloc_index)].version, "GLIBC_2.2.5"), "malloc version");
+    utility_check(wasm_bytes_text(library.symbols.data[convert(usize, memcpy_index)].version, "GLIBC_2.14"),
+        "default memcpy excludes hidden older version");
+}
+
+fn check_shared_library(path: u8*, libc: bool): void {
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    utility_check(link_fixture_read(path, &bytes), "read explicit shared library");
+    var span: WasmBytes = { data: bytes.data, length: bytes.length };
+    var library: ElfDylib = { name: wasm_text_bytes(path), bytes: span, ..default };
+    defer elf_shared_dispose(&library);
+    var error: ElfDiagnostic = default;
+    var parsed = elf_shared_read(&library, ElfMachine.X64, &error);
+    if !parsed { print(error.offset); puts(elf_message(error.kind)); }
+    utility_check(parsed && error.kind == ElfError.None && library.symbols.length != 0, "bounded ELF shared export reader");
+    utility_check(library.soname.length != 0, "loader identity");
+    if libc { check_libc_exports(&library); }
+
+    var wrong: ElfDylib = { name: library.name, bytes: span, ..default };
+    var rejected: ElfDiagnostic = default;
+    utility_check(!elf_shared_read(&wrong, ElfMachine.Arm64, &rejected) && rejected.kind == ElfError.Unsupported,
+        "DSO architecture is explicit");
+    elf_shared_dispose(&wrong);
+    var step: usize = 2;
+    for (var length: usize = 0; length < bytes.length; length = length == 0 ? 1 : length * step) {
+        var truncated: ElfDylib = { name: library.name, bytes: { data: bytes.data, length: length }, ..default };
+        var diagnostic: ElfDiagnostic = default;
+        utility_check(!elf_shared_read(&truncated, ElfMachine.X64, &diagnostic), "truncated shared object rejected");
+        elf_shared_dispose(&truncated);
+        if length > bytes.length / step { break; }
+    }
+    print(library.symbols.length);
+}
+
+test() { check_shared_library(native_fixture_input("TOWER_ELF_LIBC"), true); }
+test() { check_shared_library(native_fixture_input("TOWER_ELF_DSO"), false); }
