@@ -1,9 +1,8 @@
-import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {files} from './compiler-fixtures.mjs';
 import {openTower} from './compiler_test_host.mjs';
 import {engineSuite} from './engine_case_host.mjs';
-import {requireCount, requireStatus} from './selected_test.mjs';
+import {caseRoster, requireCount, requireStatus} from './selected_test.mjs';
 
 function countedCases(directory, imports, settle, support) {
   const probe = openTower({threads:{capacity:1}, imports});
@@ -31,6 +30,8 @@ function countedCases(directory, imports, settle, support) {
   };
 }
 
-const check = await engineSuite(countedCases);
-test('counted-loop interpreter, diagnostic, grammar and format cases', () => check('interpreters'));
-test('counted-loop LLVM/Wasm cases', {skip: !!process.env.TOWER_INTERPRETER_ONLY}, () => check('llvm'));
+const roster = caseRoster('for_loop_cases.tower');
+const subject = await openTower({imports:roster.imports});
+const check = await engineSuite(countedCases, {subject});
+roster.register(subject, 'cases', check,
+  ({inputs:[backend]}) => ({skip: backend === 'llvm' && !!process.env.TOWER_INTERPRETER_ONLY}));

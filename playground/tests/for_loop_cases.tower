@@ -1,0 +1,8 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, backend: u8*): void;
+
+fn register_cases(): void {
+    register_node_case("interpreters", "counted-loop interpreter, diagnostic, grammar and format cases", 0, null, null);
+    register_node_case("llvm", "counted-loop LLVM/Wasm cases", 0, null, "llvm");
+}

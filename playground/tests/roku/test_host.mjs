@@ -70,7 +70,7 @@ export async function openRokuTests(entry, imports = {}, inputs = new Map()) {
       return address;
     },
   }});
-  return async (suffix, stepBudget = 4096) => {
+  async function check(suffix, stepBudget) {
     try {
       for (const _ of selectedTestSteps(probe, entry, 10_000,
         {files:suite, suffix:'_' + suffix + '_test.tower'}, stepBudget)) {
@@ -82,5 +82,10 @@ export async function openRokuTests(entry, imports = {}, inputs = new Map()) {
     } catch (cause) {
       throw new Error(cause.message+'\n'+JSON.stringify({diagnostics, simulation}), {cause});
     } finally { request = diagnostics = simulation = undefined; submitted = false; }
-  };
+  }
+  return {probe, check};
+}
+
+export function rokuOptions({inputs:[timeout]}) {
+  return timeout ? {timeout:Number(timeout)} : {};
 }

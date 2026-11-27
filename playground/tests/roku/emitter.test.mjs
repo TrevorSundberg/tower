@@ -1,9 +1,9 @@
-import {test} from 'node:test';
+import {caseRoster} from '../selected_test.mjs';
 import {readFile} from 'node:fs/promises';
 import {openLLVM, openTower} from '../compiler_test_host.mjs';
 import {resultImports} from '../engine_result.mjs';
 import {copyText, guestString} from '../guest_text.mjs';
-import {copyOutput, openRokuTests} from './test_host.mjs';
+import {copyOutput, openRokuTests, rokuOptions} from './test_host.mjs';
 
 const idioms = JSON.parse(await readFile(new URL('../../../scaffolding/tests/llvm-scalar-idioms.json', import.meta.url)));
 const tower = await openTower();
@@ -14,7 +14,9 @@ let result;
 // exactly the application state. Release them even when a Tower assertion traps.
 const handles = new Set();
 function release(handle) { tower.destroyExecution(handle); handles.delete(handle); }
-const selected = await openRokuTests('emitter.tower', {
+const roster = caseRoster('roku/roku_cases.tower');
+const {probe, check} = await openRokuTests('emitter.tower', {
+  ...roster.imports,
   ...resultImports(() => result),
   roku_create(ctx, source, pointerBytes) {
     const handle = tower.compile(guestString(ctx, source), {pointerBytes});
@@ -42,22 +44,11 @@ const selected = await openRokuTests('emitter.tower', {
   roku_idiom_expected: (ctx, index, size) => copyOutput(ctx, idioms[index][2], size),
 });
 
-async function check(entry) {
-  try { await selected(entry); }
-  finally { for (const handle of handles) release(handle); }
-}
-
-for (const mode of ['O0', 'O2']) test(`optimized foundation to Roku (${mode}) executes shared semantics`,
-  {timeout:180000}, () => check('shared_' + mode.toLowerCase()));
-test('narrow integer operations and output survive scalar reconstruction', {timeout:180000}, () => check('narrow'));
-test('Roku source uses selected layout, preserves comments, is deterministic and rejects foreign ABIs', () => check('layout'));
-test('recursion, simultaneous phi copies, many arguments, unsigned arithmetic and text output', () => check('recursion'));
-test('runtime traps unwind instead of continuing with a fabricated result', () => check('traps'));
-test('LLVM scalar idioms retain high-bit semantics after reconstruction', {timeout:180000}, () => check('idioms'));
-test('LLVM population count retains bounded full-width patterns after reconstruction', {timeout:180000}, async () => {
-  tower.configureModules({entry:'.tower/tests/backend_popcount.tower'});
-  try { await check('population'); }
-  finally { tower.configureModules({entry:'input.tower'}); }
-});
-
-test('build a sideloadable conformance package for later device validation', () => check('package'));
+roster.register(probe, 'emitter', async (entry, stepBudget, moduleEntry) => {
+  if (moduleEntry) tower.configureModules({entry:moduleEntry});
+  try { await check(entry, stepBudget); }
+  finally {
+    try { for (const handle of handles) release(handle); }
+    finally { if (moduleEntry) tower.configureModules({entry:'input.tower'}); }
+  }
+}, rokuOptions);

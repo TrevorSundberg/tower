@@ -1,9 +1,14 @@
 import library.testing;
 
-// The standalone program prints its trace. Test selection checks that every
-// expected line ran and that no forbidden path printed a false result.
+// Count the original output checks, including any unexpected output.
 var reported_checks = 0;
 var all_checks_passed = true;
+
+// Register first so the count includes every later module cleanup.
+defer {
+    assert(all_checks_passed, "Unexpected cleanup result");
+    assert(reported_checks == 19, "Unexpected number of cleanup results");
+}
 
 fn report_check(matches: bool): void {
     reported_checks++;
@@ -250,8 +255,3 @@ trace = 0;
 defer report_check(trace == 21);
 defer record(1);
 defer record(2);
-
-test() {
-    assert(all_checks_passed, "Unexpected cleanup result");
-    assert(reported_checks == 19, "Unexpected number of cleanup results");
-}

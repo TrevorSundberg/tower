@@ -1,0 +1,38 @@
+import tower;
+
+// The optional strings are copied by the Node registration host.
+extern fn register_node_case(entry: u8*, title: u8*, step_budget: usize, module_entry: u8*, timeout_ms: u8*): void;
+
+var RokuStepBudget: usize = 4096;
+var RokuDeviceStepBudget: usize = 16384;
+var RokuLongTimeout: u8* = "180000";
+
+fn register_emitter(): void {
+    register_node_case("shared_o0", "optimized foundation to Roku (O0) executes shared semantics",
+        RokuStepBudget, null, RokuLongTimeout);
+    register_node_case("shared_o2", "optimized foundation to Roku (O2) executes shared semantics",
+        RokuStepBudget, null, RokuLongTimeout);
+    register_node_case("narrow", "narrow integer operations and output survive scalar reconstruction",
+        RokuStepBudget, null, RokuLongTimeout);
+    register_node_case("layout", "Roku source uses selected layout, preserves comments, is deterministic and rejects foreign ABIs",
+        RokuStepBudget, null, null);
+    register_node_case("recursion", "recursion, simultaneous phi copies, many arguments, unsigned arithmetic and text output",
+        RokuStepBudget, null, null);
+    register_node_case("traps", "runtime traps unwind instead of continuing with a fabricated result",
+        RokuStepBudget, null, null);
+    register_node_case("idioms", "LLVM scalar idioms retain high-bit semantics after reconstruction",
+        RokuStepBudget, null, RokuLongTimeout);
+    register_node_case("population", "LLVM population count retains bounded full-width patterns after reconstruction",
+        RokuStepBudget, ".tower/tests/backend_popcount.tower", RokuLongTimeout);
+    register_node_case("package", "build a sideloadable conformance package for later device validation",
+        RokuStepBudget, null, null);
+}
+
+fn register_integers(): void {
+    register_node_case("i32", "wasm2brs pinned i32 numeric corpus", RokuStepBudget, null, RokuLongTimeout);
+    register_node_case("i64", "wasm2brs pinned i64 numeric corpus", RokuStepBudget, null, RokuLongTimeout);
+    register_node_case("random", "seeded full-width random arithmetic and bitwise differential checks",
+        RokuStepBudget, null, RokuLongTimeout);
+    register_node_case("device", "prepare the same integer corpus for later physical-device execution",
+        RokuDeviceStepBudget, null, null);
+}

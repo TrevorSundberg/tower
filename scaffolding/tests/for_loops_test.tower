@@ -1,9 +1,14 @@
 import library.testing;
 
-// The standalone program prints its trace. Test selection checks that every
-// expected line ran and that no forbidden path printed a false result.
+// Count the original output checks, including any unexpected output.
 var reported_checks = 0;
 var all_checks_passed = true;
+
+// Register first so the count includes every later module cleanup.
+defer {
+    assert(all_checks_passed, "Unexpected loop result");
+    assert(reported_checks == 17, "Unexpected number of loop results");
+}
 
 fn report_check(matches: bool): void {
     reported_checks++;
@@ -190,8 +195,3 @@ for (var n = 0; n < bound; n++) {
     bound--;
 }
 report_check(total == 3 && bound == 2);
-
-test() {
-    assert(all_checks_passed, "Unexpected loop result");
-    assert(reported_checks == 17, "Unexpected number of loop results");
-}
