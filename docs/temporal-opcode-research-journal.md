@@ -125243,3 +125243,34 @@ Windows topic and fast-forward of `vulkan-command-finish-d1f468c3` were
 pushed and fetched back at `32e6f52b` and `37809215` respectively, all
 exit 0. Draw received both refs. The registered SSH publisher provides
 branch publication. GitHub API PR access and main integration remain open.
+
+### Draw verifies Win64 C linkage and closes Linux frame archive collection
+
+Draw independently reproduced the Tower DLL and import library at
+`32e6f52b`, and linked a minimal x64 C PE with all five imports through
+the three public headers. Its PE SHA-256 was
+`9b3e010ffc5ad9bb0fcc21b044e3c2594ec2841b2ca99af81d52717b6226a2d8`.
+Rendering rehashed its own release artifacts and verified the clean
+binary manifest. Draw job `4c9c47bb` owns the live application test.
+The [Win64 receipt](https://github.com/TrevorSundberg/tower/blob/3720ea50ea794a7cfd31c5847044ad2016e157da/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#independent-c-link-on-draw)
+records that the independent Draw PE was cross-linked and inspected.
+
+The earlier Linux slot 10 supplement is now manager-reviewed on Draw.
+Packaging job `43424190` restored `bf0daf3a` and `070268fe` from
+`7be8d020`. Draw verified 597 and 400 inner members, three gated
+submissions, both 47-case suites, 24 protected end failures per arm,
+identical RGB and completed FPS of 105.67 raw / 104.32 linked. Its
+`fixtures/fail-linked-end` pre-driver −4 run exited 139. The reset/begin
+and guarded-submit trials have their own receipts. No new device run was
+performed during collection. The [Linux end/submit receipt](https://github.com/TrevorSundberg/tower/blob/1ac36b6a9d255baee16985fad186322dda474c9d/scaffolding/library/graphics/vulkan/command_end_v1.md#draw-vulkan-application-receipt)
+updates the pending status. Rendering reran the retained Linux recording
+test locally and observed passing Tower and C descriptor checks, exit 0.
+
+Both updates changed documentation only. Registered reader main was
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. Below refs/heads/rendering
+the fresh probes `access-draw-win64-link-3720ea50` and
+`access-draw-end-receipt-1ac36b6a` each returned 2/0/2 for absence,
+publisher dry run and absence. Both focused topic fast-forwards and
+readbacks exited 0 at the linked revisions. Draw received the two
+versioned receipts. Existing slots 11 and 12 continue their assigned
+implementation work.
