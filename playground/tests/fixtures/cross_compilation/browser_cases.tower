@@ -1,4 +1,5 @@
 import backend.text;
+import library.vector;
 import library.testing;
 
 extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, target: u8*): void;
