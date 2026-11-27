@@ -171,9 +171,10 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
   const observe = observations("compiler_project_object_reuse", page);
   await page.goto('/');
   await observe.locator("#status");
+  await page.exposeFunction('observeCompilerObjects', observe);
   const receipt = await page.evaluate(async () => {
     const recipe = await fetch('./compiler/project.json').then(r => r.json());
-    const build = async (request,retained) => {
+    const build = async (request,retained,buffers = []) => {
       const worker = new Worker('./compiler-build-worker.js',{type:'module'});
       try {
         const reply = new Promise((resolve,reject) => {
@@ -181,11 +182,20 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
           worker.onmessageerror = () => reject(new Error('Cannot read compiler Build reply'));
           worker.onmessage = ({data}) => { if (data.id === 1 && !data.phase) resolve(data); };
         });
-        const buffers = retained?.objects.map(o => o.buffer) ?? [];
         worker.postMessage({id:1,files:recipe.files,...request,retained},buffers);
-        if (buffers.some(b => b.byteLength)) throw new Error('Build did not take object ownership');
-        return await reply;
+        const bytesAfterPost = buffers.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+        const [result] = await Promise.all([reply,
+          window.observeCompilerObjects('bytes after postMessage', bytesAfterPost)]);
+        return result;
       } finally { worker.terminate(); }
+    };
+    const reuse = async (request,retained) => {
+      const buffers = Array.from(retained?.objects ?? [], object => object?.buffer);
+      await window.observeCompilerObjects('converged objects', buffers.length, {
+        present:!!retained, units:recipe.units.length,
+        smallest:buffers.reduce((size, buffer) => Math.min(size, buffer?.byteLength ?? 0), Number.MAX_SAFE_INTEGER),
+      });
+      return build(request,retained,buffers);
     };
     // Older direct callers omit the selection to request the shipped compiler.
     const cold = await build({});
@@ -197,13 +207,12 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     const misses = result.stats.timings.length;
     const warm = [];
     for (const [revision,buildWorkers] of [[2,'4'],[3,'1']]) {
-      if (!result.retained) throw new Error('Missing converged compiler objects');
-      result = await build({...successor(result,revision),buildWorkers},result.retained);
+      result = await reuse({...successor(result,revision),buildWorkers},result.retained);
       if (result.error) throw new Error(result.error);
       warm.push({workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
     }
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
-    const failed = await build({...successor(result,4),files:[...recipe.files,shadow]},result.retained);
+    const failed = await reuse({...successor(result,4),files:[...recipe.files,shadow]},result.retained);
     return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,
       error:failed.error,published:!!(failed.retained || failed.modules)};
   });
