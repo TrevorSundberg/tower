@@ -125640,3 +125640,80 @@ with an uncontrolled filesystem cache. These figures measure the verification
 commands. Allocator grants and speedup were unmeasured. The packet holds the
 patch, original inputs, observed streams, commands, provider hashes and
 case-by-case measurements. Publication belongs to the manager.
+
+### Original backend pointer, constant-address and population checks as selected programs
+
+Host 2 assignment `20e843e4-4557-4560-8746-4c569b35ef16` started at
+`263d32f010b7ed1bccf5d0c2a65931407c5246f0`. The three ordinary paths
+now import their adjacent whole-file tests. The pointer program (1,409 bytes)
+and population program (2,258 bytes) moved byte for byte. The pointer masks
+44, 35 and 26 check all six comparison bits, and trace 12 checks the order
+of both argument evaluations. The target-derived high address exercises
+unsigned ordering. Population keeps five reference comparisons for each of
+256 bytes and six explicit wide cases, for 1,286 comparisons per execution.
+
+The 779-byte constant-address guest now occupies 828 bytes. Its
+`_program_test.tower` suffix leaves the original six backend checks on their
+default selection. An initial whole-file selection printed 2. Module
+initializers ran before the selected statements, reading the bytes before
+initialization and forming the wrapped address before decrementing the
+maximum. A lexical block now runs initialization, reads of 7 and 19, and
+both steps of address arithmetic in order. The three new CTest registrations
+require one passed declaration and the exact two bytes in the existing
+zero-output oracle.
+
+The pre-edit inventory found raw source reads in both native check suites,
+the constant-address callback suite, two CMake files, the browser semantic
+matrix and the Roku emitter. Those readers now pass the guest text. The
+ordinary imports retain the public exports `address_order` and `read_byte`.
+The browser matrix keeps its original subject name and intrinsic assertion.
+A spacing-only popcount trial changed a reconstructed trap offset by five
+bytes. Restoring the original source restored the exact backend artifacts.
+
+Using the installed Linux x64 compiler (SHA-256 prefix `7430bdb3`), the
+three ordinary entries printed zero and LF before and after at jobs 1 and 4.
+With the retained b62a78d1 source and execution providers, all 12 optimized
+reconstructions per revision passed (three programs, pointer widths 4/8,
+one/four workers). All 12 Foundation files and all 12 LLVM files matched
+their originals byte for byte. They retain the pointer comparisons, nested
+constant add/sub store and `llvm.ctpop` calls. Six source and twelve
+reconstructed inputs per revision each passed Graph and Fast at one and four
+workers, for 72 executions per revision. The runners checked canonical byte
+equality and zero remaining bytes, grants and lanes. Native import peak
+charges stayed at 19,146,105 bytes for one worker and 23,129,518 for four.
+
+A fresh CMake configuration used the existing LLVM 19 installation and
+linked the retained products into the private test directory. Initial setup
+needed the versioned Clang path and the project's backend include. The
+execution-only configuration exposed five registrations. With the backend
+include, all 25 intended CTests passed, including the six constant-address
+checks through both entries and all eight native source cases. Eight
+isolated mutations of masks, effects, high-bit ordering, initialized bytes,
+wraparound and population expectations failed their intended oracles.
+Three ordinary Linux guests passed with guest ASan instrumentation, leak
+detection and an uninstrumented hosted runtime. They have no guest worker
+threads. The Tower instrumentation tool has no UBSan mode.
+
+On a Ryzen 5 3600 (six cores, twelve threads), the matched commands used CPUs
+0–3, one process at a time, one sample per input and an uncontrolled file
+cache. For the three ordinary interpreter runs summed, one job took
+1.18/1.20 s wall and 1.15/1.17 s CPU before/after, with maximum process
+RSS 82,700/82,804 KiB. Four jobs took 1.23/1.36 s wall, 1.28/1.41 s CPU
+and 89,160/91,828 KiB. The 12 native imports took 3.04/3.04 s wall,
+3.15/3.14 s CPU and 93,328/93,096 KiB. The packet contains per-command
+times, retained provider hashes, the original inputs, failed trials,
+reconstructed text, IR and the test commands. Publication belongs to the manager.
+
+All 12 interpreted owner/direct selections (three guests at jobs 1 and 4)
+reported one case apiece and matched the original stdout. The semantic-port
+popcount registration passed with its Graph/Fast replay, optimized and
+unoptimized reconstruction, intrinsic assertion and source/canonical Wasm
+runs. Its saved guest input matched all 2,258 original bytes. The Roku
+population registration passed the same full input through its optimized
+reconstruction and BrightScript simulator. Both Node selections reported one
+pass and zero skips. No compiler or provider rebuild was needed.
+
+To check the initial four-job timing difference, three additional pairs
+alternated the order and used the same lexical path on both sides. Mean
+three-guest wall time was 1.287/1.273 s, CPU was 1.310/1.310 s and peak
+RSS across the nine processes per side was 89,016/90,916 KiB.

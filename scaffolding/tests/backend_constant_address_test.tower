@@ -38,7 +38,7 @@ fn constant_address_case(width: u8*, workers: u8*, output: u8*): void {
     var runtime = getenv("TOWER_CONSTANT_ADDRESS_RUNTIME");
     assert(runtime != null, "Supply the Wasm runtime object for backend reconstruction");
     var args: u8*[9] = {"backend-source", ".tower/bedrock.tower", ".tower/foundation.tower", runtime,
-        ".tower/tests/backend_constant_address.tower", output, width, workers, "constant-address"};
+        ".tower/tests/backend_constant_address_program_test.tower", output, width, workers, "constant-address"};
     var checks: ConstantAddressChecks = {verified: constant_operand_verified, operand: constant_operand_check, compiled: constant_address_check};
     assert(backend_source_native_run(convert(i32, sizeof(decltype(args)) / sizeof(u8*)), &args[0], &checks) == 0,
         "Write the checked Foundation and optimized LLVM");

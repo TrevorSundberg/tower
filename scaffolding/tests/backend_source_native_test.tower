@@ -299,7 +299,7 @@ test() { backend_source_selected(null, null, null, null, null); }
 test() { backend_source_selected(".tower/tests/struct_reconstruction_small.tower", "plain.tower", "4", "1", null); }
 test() { backend_source_selected(".tower/tests/struct_reconstruction_small.tower", "denied_recheck.tower", "4", "1", "deny-recheck"); }
 test() { backend_source_selected(".tower/tests/struct_reconstruction_small.tower", "census.tower", "4", "1", "census"); }
-test() { backend_source_selected(".tower/tests/backend_pointer_order.tower", "pointer_order_4_1.tower", "4", "1", "optimized"); }
-test() { backend_source_selected(".tower/tests/backend_pointer_order.tower", "pointer_order_4_4.tower", "4", "4", "optimized"); }
-test() { backend_source_selected(".tower/tests/backend_pointer_order.tower", "pointer_order_8_1.tower", "8", "1", "optimized"); }
-test() { backend_source_selected(".tower/tests/backend_pointer_order.tower", "pointer_order_8_4.tower", "8", "4", "optimized"); }
+test() { backend_source_selected(".tower/tests/backend_pointer_order_test.tower", "pointer_order_4_1.tower", "4", "1", "optimized"); }
+test() { backend_source_selected(".tower/tests/backend_pointer_order_test.tower", "pointer_order_4_4.tower", "4", "4", "optimized"); }
+test() { backend_source_selected(".tower/tests/backend_pointer_order_test.tower", "pointer_order_8_1.tower", "8", "1", "optimized"); }
+test() { backend_source_selected(".tower/tests/backend_pointer_order_test.tower", "pointer_order_8_4.tower", "8", "4", "optimized"); }

@@ -1,7 +1,7 @@
 import emitter;
 
 test() {
-    var source = roku_input("tests/backend_popcount.tower");
+    var source = roku_input("tests/backend_popcount_test.tower");
     defer free(source);
     var handle = roku_compile(source, RokuPointerBytes);
     defer roku_release(handle);

@@ -46,7 +46,7 @@ foreach(pointer_bytes IN ITEMS 4 8)
     add_test(NAME "${pointer_test}" COMMAND tower-backend-source-tests
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower" "${source_runtime}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/backend_pointer_order.tower"
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/backend_pointer_order_test.tower"
       "${source_workdir}/pointer_order_${pointer_bytes}_${workers}.tower" "${pointer_bytes}" "${workers}" optimized)
     set_tests_properties("${pointer_test}" PROPERTIES WORKING_DIRECTORY "${source_workdir}"
       TIMEOUT 180 LABELS "native;backend;focused")
@@ -62,7 +62,7 @@ foreach(width IN ITEMS 4 8)
     add_test(NAME "${constant_test}" COMMAND tower-backend-source-tests
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower" "${source_runtime}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/backend_constant_address.tower"
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/backend_constant_address_program_test.tower"
       "${constant_workdir}/constant_address_${width}_${workers}.tower" "${width}" "${workers}" constant-address)
     set_tests_properties("${constant_test}" PROPERTIES WORKING_DIRECTORY "${constant_workdir}"
       FIXTURES_SETUP "${constant_test}" TIMEOUT 90 LABELS "native;backend;focused")
@@ -85,6 +85,13 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-
   target_link_libraries(tower-backend-source-services PRIVATE ${source_libraries} ${source_backend_libraries})
   target_link_options(tower-backend-source-services PRIVATE "LINKER:-z,defs")
   add_dependencies(tower-backend-source-tests tower-backend-source-services tower-selected-test-count tower-guest-native-test)
+  set(guest_checks --test-native-runtime "${constant_guest}"
+    --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/semantic_port_cases/zero.expected")
+  foreach(entry IN ITEMS backend_pointer_order backend_popcount)
+    tower_native_companion(${entry} "1 test" "${source_workdir}" ${guest_checks})
+  endforeach()
+  tower_native_companion(backend_constant_address_program "1 test" "${source_workdir}" ${guest_checks}
+    --test-suffix _program_test.tower)
   foreach(entry IN ITEMS backend_constant_address backend_constant_address_test backend_source_native_test)
     set(path "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${entry}.tower")
     set(dir "${source_workdir}/${entry}")

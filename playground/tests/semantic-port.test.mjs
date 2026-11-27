@@ -138,7 +138,7 @@ for (const name of subjects) {
       : `${name}: ${label}`);
     if (process.env.TOWER_TEST_PHASES) context.after(() => phase('released'));
     const save = async (suffix, data) => { if (artifacts) await writeFile(`${artifacts}/${name}_${suffix}`, data); };
-    const source = subject(name), runs = {0:{case:{subject:name}}};
+    const source = subject(name === 'backend_popcount' ? 'backend_popcount_test' : name), runs = {0:{case:{subject:name}}};
     await save('source.tower', source);
     for (const width of [4, 8]) {
       const bits = width * 8, row = runs[width] = {};

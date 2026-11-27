@@ -24,6 +24,6 @@ fn backend_pointer_text_execute(root: u8*, source: u8*, width: u32): i32 {
 
 test() {
     for (var width: u32 = 4; width <= 8; width *= 2) {
-        backend_pointer_order_execute(".", "tests/backend_pointer_order.tower", width);
+        backend_pointer_order_execute(".", "tests/backend_pointer_order_test.tower", width);
     }
 }
