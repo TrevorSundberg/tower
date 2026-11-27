@@ -124661,3 +124661,37 @@ destinations, count prefixes and indexed records (offsets 0 and 4, stride
 matched the 152 bytes to its retained capture; both managers obtained
 `985872ef06325cdd21b0e0151690f8c9dd262cbdaee999ee48df0d3502bd9a6e`.
 The run clamping actual execution to one draw remains Tower slot 11 evidence.
+
+### First and revision replay identities for Draw's shader C export
+
+Draw receipt `f8b6af46-4dc7-46cc-a9e5-59433f8f52eb` supplies the missing
+ELF identities for the first direct-export GPU replay. Both replays used
+Draw caller `f3356f2c` with the verified Tower provider object from
+`5e649360`. The worker attributed these binaries to their respective runs.
+
+| Slot 9 replay event | Production ELF SHA-256 | Real-driver trace ELF SHA-256 |
+| --- | --- | --- |
+| First, e8c7a795 | 8fcfed20237a0b4bf6301c9a7ae4dfeb933e344a8263736930bd5e93ecfa26ab | f4fb8ecd23be05b34caa96d0edfe7dc98b4f904318a03ef24b01d1c02a299eab |
+| Revision replay, e7d3566e | c8aa74912531f221807c7735d94704e34d8e166c037777f29a1f598674361906 | 1f6a64df82f20a4942fd4c7ae3bfe9e889187150fe4eb9bd6a864778c49dd391 |
+
+For the first replay the worker identified the shader_load call at 0x3df1e,
+the upstream export at 0x4c900, its driver call at 0x4ca71 and the ELF's
+DT_NEEDED entry for libvulkan.so.1. Both first-replay traces reported
+called=1, VkResult=0 and a published handle for compute, vertex and fragment.
+The original process exited 1 before it wrote a production PPM.
+
+Rendering independently reconstructed the following byte streams using the
+reported uniform pixel values over 1,024,000 pixels. Draw reported hashing
+its independently retained frame data. For the count prefix, little-endian
+u32 16,384 gives the four bytes 00 40 00 00. The corrected P6 used the
+16-byte header `P6\n1280 800\n255\n` and consecutive RGB triplets 40 80 bf.
+
+| Representation | Bytes | Original SHA-256 | Corrected SHA-256 |
+| --- | ---: | --- | --- |
+| Raw RGBA | 4,096,000 | 7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6 | 4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1 |
+| Count then raw RGBA | 4,096,004 | 4eddbebef0549f4d642a7c2363778c47e76973c8a3912f89883b6575d32b8a7f | 78ee87c63b6022644debc6d4b2563e4a9f1d9d92e566084886855141484fa411 |
+| Production RGB P6 | 3,072,016 for corrected | No original file produced | 42c6fe3a6e638e17551cb10c267d48451b1d8ef0f9fb2835df85a2b3a606f57b |
+
+This receipt adds attribution to the existing runs. Collection of the original
+slot 9 archive is pending; rendering has not independently inspected those
+ELFs, call sites or traces.
