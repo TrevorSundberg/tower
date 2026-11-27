@@ -126345,3 +126345,44 @@ and access-alloc-plan-draw-9840659b12. Lookup/dry-run push/repeat lookup
 returned 2/0/2 for each. Actual topic pushes and exact reader fetches of
 8edf50ba, 3b94687b and 9840659b returned 0. These documentation updates
 have no runtime cost change. Native ACK delivery to Draw succeeded.
+
+### Clean Win64 external preflight recording consumer
+
+Reviewed job 24c4d39f-e28e-4e49-8b5e-8a17d61327bd. Verified all 83 manifest
+entries, archive 900238d5fe43aadadf641c37990b96f5e721ac064282685148f0406ee7295e6b,
+bundle 91a82d4da3230931548660c4bc94387c1889b0d7b677045ab5c058bcc88b50de.
+The bundle requires 8c55c0bc and the tested tip 45944492c11079f44e0c896ba006f5b06b8de813
+includes the 3b94687b Draw Linux SDK acknowledgment. Only the shell recording
+harness, its usage instructions and journal changed. From a clean checkout
+with the documented tools, slot 11 ran
+`scaffolding/library/graphics/vulkan/osd_checks/check_preflight.sh "$(mktemp -d)/sdk"`
+on Wine 8, plus a separate external C test provider. The earlier relocated
+Wine prefix lacked the MinGW zlib dependency (exit 53). The final clean
+replay used a working Wine prefix. Bash syntax and the bad-arity exit 2
+were checked on the manager.
+
+Decoded the actual PE import/export tables: sdk.exe imports both observer
+registration and the query from the local recording vulkan-1.dll; external.exe
+imports registration from that loader and the public preflight name from
+preflight_provider.dll, which imports the query from the same recorder.
+Wine records the native test DLLs in the expected build directory. The
+external provider used the independent SDK implementation under the public
+name. Compared both 28-row output files and their exits to the separately
+retained original and clean 2b729d40 outputs. All 5,277 bytes match with
+no normalization, SHA-256 4dae8702be561d826041176fcd6996c0285bf6304843799d561d83c5a7564419.
+A wrong return for the third, zero-width/−11 case exited 4 after the two
+correct rows. Rehashed and compared the rebuilt production DLL and import
+library with the actual ordinal-11 release; its eleven exports have no
+preflight entry. These tests used a recording driver. No additional GPU
+or sanitizer claim; release-bound ordinal 12 awaits the portable source.
+[Verified checkout command and external C option](https://github.com/TrevorSundberg/tower/blob/45944492c11079f44e0c896ba006f5b06b8de813/scaffolding/library/graphics/vulkan/osd_checks/README.md#run-the-28-case-c-recording-check-from-source)
+
+Registered reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd and the previous topic tip.
+Fresh probe refs/heads/rendering/access-clean-win-format-45944492c1 gave
+2/0/2 for lookup, publisher dry run and repeat lookup. Normal push and
+reader refetch of rendering/win64-image-format-control-2b729d40 returned
+0, matching 45944492. Delivered the command to Draw. Assigned existing
+slot 11 job 5994bd8f-3713-4812-9d85-fb4da666bb71 to the agreed post-create
+allocation planner SDK/caller boundary; the real Win64 ordinal-12 link
+takes priority on delivery of slot 12's reviewed portable preflight.
