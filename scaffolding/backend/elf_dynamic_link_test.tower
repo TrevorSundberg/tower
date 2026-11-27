@@ -1,0 +1,116 @@
+import tower;
+import .tests.utility_checks;
+import .tests.link_fixture_file;
+import .tests.link_driver_fixture;
+import .library.bytes_types;
+import .library.bytes;
+import elf_link_test;
+import elf_types;
+import elf_dynamic_link;
+import elf_link_world;
+import elf_link_emit;
+import elf_object;
+import elf_properties;
+import wasm_bytes;
+import .library.vector;
+
+fn elf_hosted_check_load(link: ElfLink*, reference: ElfLink*, inputs: vector(ByteBuffer)*): void {
+    utility_check(elf_dynamic_link_open(link, reference.machine, reference.interpreter), "isolated hosted ELF world");
+    link.export_all = reference.export_all;
+    foreach (var & input in inputs) {
+        var bytes: WasmBytes = { data: input.data, length: input.length };
+        utility_check(elf_link_input(link, wasm_text_bytes("fixture"), bytes), "hosted immutable byte inputs");
+    }
+}
+fn elf_hosted_checks(reference: ElfLink*, inputs: vector(ByteBuffer)*): void {
+    var maximum_workers: usize = 8;
+    for (var workers: usize = 1; workers <= maximum_workers; workers *= 2) {
+        var link: ElfLink = default; defer elf_link_close(&link);
+        elf_hosted_check_load(&link, reference, inputs); link.workers = workers;
+        utility_check(elf_dynamic_link_run(&link), "hosted worker-count link");
+        utility_check(link.output.length == reference.output.length && utility_equal(link.output.data, reference.output.data, link.output.length), "hosted bytes identical at 1/2/4/8 workers");
+        utility_check(!elf_dynamic_link_run(&link) && link.output.length == 0, "hosted request cannot be replayed");
+    }
+    elf_check_overlap(reference);
+    var cancelled: ElfLink = default; defer elf_link_close(&cancelled);
+    elf_hosted_check_load(&cancelled, reference, inputs);
+    var probe: ElfCancelProbe = { link: &cancelled, ..default };
+    cancelled.cancel = elf_check_cancel; cancelled.cancel_context = bits(void*, &probe);
+    utility_check(!elf_dynamic_link_run(&cancelled) && cancelled.error.kind == ElfError.Cancelled
+        && cancelled.output.length == 0 && probe.polls != 0, "hosted cancellation drains pinned input jobs");
+    var missing: ElfLink = default; defer elf_link_close(&missing);
+    elf_hosted_check_load(&missing, reference, inputs);
+    utility_check(vector_push(&missing.export_names, wasm_text_bytes("hosted_intentionally_missing_export")), "requested export fixture");
+    utility_check(!elf_dynamic_link_run(&missing) && missing.error.kind == ElfError.Undefined && missing.output.length == 0, "missing requested export diagnosed");
+    var malformed: ElfLink = default; defer elf_link_close(&malformed);
+    elf_hosted_check_load(&malformed, reference, inputs); var changed = false;
+    foreach (var & input in &malformed.objects) {
+        foreach (var & section in &input.object.sections) {
+            if !wasm_bytes_text(section.name, ".note.gnu.property") { continue; }
+            section.bytes.length = convert(usize, ElfPropertyHeaderBytes - 1); changed = true; break;
+        }
+        if changed { break; }
+    }
+    // GNU properties are optional: older ARM64 SDK startup objects omit them.
+    // Supply a malformed note when the SDK has none, keeping this check real.
+    var truncated: u8 = 0;
+    if !changed {
+        var section: ElfSection = { name: wasm_text_bytes(".note.gnu.property"), kind: ElfSectionType.Note,
+            bytes: { data: &truncated, length: 1 }, size: 1, alignment: ElfAddressBytes, ..default };
+        utility_check(malformed.objects.length != 0
+            && vector_push(&malformed.objects.data[0].object.sections, section), "explicit truncated property fixture");
+    }
+    utility_check(!elf_dynamic_link_run(&malformed) && malformed.error.kind == ElfError.Input && malformed.output.length == 0, "truncated property note rejected");
+    var image: WasmBytes = { data: reference.output.data, length: reference.output.length };
+    var programs = elf_header(image, ElfHeaderAt.Programs, ElfAddressBytes);
+    var count = elf_header(image, ElfHeaderAt.ProgramCount, ElfHalfBytes); var end: u64 = 0;
+    for (var index: u64 = 0; index < count; index++) {
+        var at = programs + index * ElfProgramBytes;
+        var flags = elf_uint(image, at + convert(u64, ElfProgramAt.Flags), ElfWordBytes);
+        utility_check((flags & (ElfPermissionWrite | ElfPermissionExecute)) != (ElfPermissionWrite | ElfPermissionExecute), "hosted image has no writable executable segment");
+        if elf_uint(image, at + convert(u64, ElfProgramAt.Type), ElfWordBytes) != ElfProgramLoad { continue; }
+        var address = elf_uint(image, at + convert(u64, ElfProgramAt.Address), ElfAddressBytes);
+        var file = elf_uint(image, at + convert(u64, ElfProgramAt.Offset), ElfAddressBytes);
+        var size = elf_uint(image, at + convert(u64, ElfProgramAt.FileSize), ElfAddressBytes);
+        var memory = elf_uint(image, at + convert(u64, ElfProgramAt.MemorySize), ElfAddressBytes);
+        var alignment = elf_uint(image, at + convert(u64, ElfProgramAt.Align), ElfAddressBytes);
+        utility_check(elf_power(alignment) && address % alignment == file % alignment && size <= memory
+            && elf_span(image, file, size) && (address & ~(alignment - 1)) >= end, "hosted load bounds and page congruence");
+        end = elf_align(address + memory, alignment);
+    }
+    puts("Hosted ELF ownership, determinism and malformed-input checks passed");
+}
+
+fn elf_hosted_fixture(output: u8*, machine: ElfMachine, workers: usize, paths: u8**, count: usize): i32 {
+    var interpreter = machine == ElfMachine.X64 ? "/lib64/ld-linux-x86-64.so.2" : "/lib/ld-linux-aarch64.so.1";
+    var inputs: vector(ByteBuffer) = default;
+    defer { foreach (var & input in &inputs) { bytes_dispose(input); } vector_dispose(&inputs); }
+    var link: ElfLink = default; defer elf_link_close(&link);
+    utility_check(elf_dynamic_link_open(&link, machine, wasm_text_bytes(interpreter)), "hosted ELF world");
+    link.workers = workers;
+    link.export_all = true;
+    for (var at: usize = 0; at < count; at++) {
+        var bytes: ByteBuffer = default;
+        utility_check(link_fixture_read(paths[at], &bytes), "read explicit hosted input");
+        utility_check(vector_push(&inputs, bytes), "own hosted input bytes");
+    }
+    for (var index: usize = 0; index < inputs.length; index++) {
+        var bytes = &inputs.data[index];
+        if !elf_link_input(&link, wasm_text_bytes(paths[index]), init(WasmBytes) { data: bytes.data, length: bytes.length }) { break; }
+    }
+    if !elf_dynamic_link_run(&link) {
+        puts(elf_message(link.error.kind)); print(link.error.offset);
+        var name: ByteBuffer = default; defer bytes_dispose(&name);
+        bytes_assign_text(&name, link.error.name.data, link.error.name.length); puts(name.data); return 1;
+    }
+    utility_check(link_fixture_write(output, &link.output), "write hosted executable");
+    elf_hosted_checks(&link, &inputs);
+    puts("Tower hosted ELF image linked"); print(link.jobs_run); print(link.jobs_peak); return 0;
+}
+
+test() {
+    var paths: u8*[8] = { "Scrt1.o", "crti.o", "program.o", "arrays.o", "runtime.o", "libc.so.6", "libgcc_s.so.1", "crtn.o" };
+    var machine = link_fixture_arm64() ? ElfMachine.Arm64 : ElfMachine.X64;
+    utility_check(elf_hosted_fixture(link_fixture_output(), machine, 4, &paths[0],
+        sizeof(decltype(paths)) / sizeof(u8*)) == 0, "elf_hosted fixture link");
+}

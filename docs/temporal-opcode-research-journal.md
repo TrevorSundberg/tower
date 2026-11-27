@@ -123748,3 +123748,87 @@ launches failed at the sandbox personality call before a successful launch.
 These guest checks do not instrument the compiler workers. The assignment
 packet contains the commands, failure streams, timing rows, inputs, link maps
 and source bundle. No compiler build, release or publication was performed.
+
+## ELF, Mach-O and PE byte-service declarations on host 4
+
+Assignment `ec1de510-9af4-4081-a2b2-6178d56f986c` started from
+`93f2a6440a53a30f17aae0fdeb65b2857904186e`. The three original static
+linker suites matched published `a580e70a` byte for byte. The native test
+compiler from the relocated kit had SHA-256
+`a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`.
+The census, the static ELF and PE driver recipes, and the hosted ELF and Mach-O
+workflows supplied the owner mapping and input order.
+
+Four backend companions now own the original predicates. Each explicit
+selection opens a real linker world and runs the same request as its CLI.
+Input buffers outlive the request, including the worker joins. Static ELF
+still submits the archive before its references and compares worker output
+in the reference object's order. The original hosted driver source also
+compiled through the old `elf_hosted_checks` module and reproduced its
+x64 image. The four original and migrated driver objects have identical
+externally defined symbol names and kinds. The unchecked x64 CLI paths and
+the Mach-O TBD and PE probe-import writers reproduced their original bytes.
+
+| Selected companion | Raw and optimized targets | Checks executed |
+| --- | --- | --- |
+| `elf_link_test` | Linux x64 and ARM64 | Indexed archive with unused invalid member, segment bounds/permissions, weak/strong/common resolution, worker bytes and ordered relocation errors, cancellation with pinned inputs, malformed headers, byte-service failure and retry |
+| `elf_dynamic_link_test` | Linux x64 and ARM64 | Startup objects, generated initializer/finalizer arrays, libc and libgcc DSOs, worker bytes, replay refusal, overlapping relocation, cancellation, missing export, malformed property note, load extents |
+| `macho_link_test` | macOS x64 and ARM64 | Darwin archive and both TBDs, worker bytes, overlapping relocation and emission, every signature digest, cancellation, duplicate/missing symbols, malformed input, service failure and retry |
+| `pe_link_test` | Windows x64 | Lazy COFF archive, OS and stack-probe imports, export demand, overlap, cancellation, bounds/permissions, four relocation values, ASLR directory, four patch failure modes, service retry and ARM64 target rejection |
+
+The separately compiled objects stayed frozen across the original driver,
+migrated driver and selected-declaration runs. Each of the 14 selections
+reported exactly one test. All 14 images and all 14 stdout streams matched
+across the three entry paths. Each family compared workers 1/2/4/8 and
+exercised a two-kernel barrier. The four-worker reference reported jobs/peak
+3/3 for static ELF and Mach-O, 6/4 for hosted ELF and 11/4 for PE. On x64
+the hosted malformed-input check truncated a property in Scrt1.o. The ARM64
+startup objects had no such note and exercised the explicit truncated fixture.
+The packet's `inputs.sha256` records 76 input paths and hashes. Its SHA-256 is
+`b09d4c5bf30396f174bfb24a6cbe9cc3490e215c45344af877a32ea3ea95215e`.
+The 14-row `results.tsv` records each input-set digest, image length and hash.
+
+LLD 19 independently linked all 14 target/profile combinations. The eight
+Tower Linux images and eight reference images executed successfully on x64
+or QEMU AArch64. Static output was 42, 50, 42. Hosted output confirmed libc,
+unwinding, dynamic export lookup and finalizer order. The hosted reference
+link used the eight explicit workflow inputs and target interpreter with
+`ld.lld-19 -pie --eh-frame-hdr --export-dynamic`. The public bootstrap also
+built both hosted workflow drivers. Their ARM64 raw Mach-O and x64 optimized
+hosted ELF images matched the original images. macOS execution and system
+codesign verification, Windows execution and physical ARM64 execution remain
+platform gates.
+
+Four isolated mutations each flipped one emitted byte. Both the CLI and
+selected declaration rejected each at the original predicate: ELF public
+byte-service equality, hosted ELF worker equality, Mach-O signature code
+slot, and PE relocation value. CLI statuses were 134 and selections returned
+1. The ELF overlap check formerly returned early with insufficient capacity.
+A one-CPU run now fails with the explicit two-worker/two-object diagnostic.
+
+The first instrumented static ELF run found a 448-byte leak in
+`elf_check_byte_service`. Releasing the input entries left their vector
+allocation live. The fixture now disposes the vector storage after releasing
+the entries. The repaired x64 optimized ELF run and the other three x64
+optimized suites passed ASan with leak detection and TSan with the Linux
+pthread transport. Each emitted the original image. The instrumented units
+include the real driver, compiler allocator and guest runtime. The packet
+contains the original leak trace, link maps and emitted IR hook excerpts.
+Sixteen pre-fix ELF TSan launches failed at the sandbox personality call.
+Final successful TSan runs followed 4, 3, 4 and 9 startup failures for static
+ELF, hosted ELF, Mach-O and PE respectively. The Tower LLVM instrumentation
+tool supports address and thread modes. UBSan and compiler instrumentation
+were outside this coverage.
+
+One process ran at a time on a Ryzen 7 5800H, 8 cores/16 threads, CPUs 0–15,
+15.36 CPU quota and 64,061,702,144-byte memory limit. With one compiler
+worker on a warm filesystem, building the four driver objects took 14.70 s
+wall/14.68 s CPU before and 14.29/14.27 s after. Maximum process RSS was
+351,820 and 353,932 KiB respectively. Across 14 prebuilt invocations the
+largest RSS was 6,608 KiB before and 6,648 KiB after. Most individual links
+finished within GNU time's 0.01 s reporting resolution. The 14 native
+selections, including compilation and child execution, totaled 43.85 s wall
+and 43.75 s CPU, maximum RSS 309,536 KiB. These single samples give no
+scaling estimate. Cumulative Tower allocator counts were unavailable.
+The packet retains the exact commands, inputs, images, diagnostics, symbol
+comparisons, timings and source commit for manager review.
