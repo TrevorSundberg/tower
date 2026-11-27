@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 
+export function requireCount(actual, expected, description) {
+  assert.equal(actual, expected, `${description}: expected ${expected}, received ${actual}`);
+}
+
 export function requireStatus(result, status) {
   assert.equal(result.status, status, result.error && `${result.errorFile ?? 'input'} at byte ${result.errorOffset}: ${result.error}`);
   assert.ok(!result.outputTruncated, 'Truncated guest output');
@@ -11,7 +15,7 @@ export function* selectedTestSteps(tower, entry, chunks = 10, {files, ...testOpt
   try {
     const checked = tower.execute(handle, 0);
     if (checked.status === 'error') requireStatus(checked, 'done');
-    assert.equal(tower.testCount(handle), 1, entry);
+    requireCount(tower.testCount(handle), 1, entry + ' test count');
     tower.useFast(handle);
     for (let i = 0; i < chunks; i++) {
       const result = tower.execute(handle, budget);

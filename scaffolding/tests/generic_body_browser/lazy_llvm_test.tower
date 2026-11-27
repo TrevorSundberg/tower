@@ -2,5 +2,5 @@ import observations;
 import tests.browser_observations;
 
 test() {
-    expect_text("LLVM output", SignatureOutput);
+    expect_llvm_output(SignatureOutput);
 }

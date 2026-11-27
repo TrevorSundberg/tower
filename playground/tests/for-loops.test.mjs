@@ -7,6 +7,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {files, loadTower, loadLLVM, executeWasm} from './compiler-fixtures.mjs';
 import {sourceLocation} from '../src/source-location.mjs';
+import {requireCount} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (name, encoding) => readFile(new URL(name, root), encoding);
@@ -62,7 +63,7 @@ async function checkObservations(name, rows, count) {
         throw new Error(sourceLocation(file.path, lines.length, [...lines.at(-1)].length + 1) + ': ' + result.error);
       }
       const selected = tower.testCount(handle);
-      if (selected !== count) throw new Error(`${name}: selected ${selected} Tower tests, expected ${count}`);
+      requireCount(selected, count, name + ' test count');
       process.stderr.write(`${name}: ${selected} Tower tests passed\n`);
     } finally { tower.destroyExecution(handle); }
     return;

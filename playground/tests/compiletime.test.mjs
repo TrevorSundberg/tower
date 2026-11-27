@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import {openObservations} from './browser_observations.mjs';
 import {writeFile, mkdir} from 'node:fs/promises';
 import {executeWasm, files, generatedSource} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {requireCount} from './selected_test.mjs';
 
 const verify = await openObservations();
 const project = {entry:'input.tower'};
@@ -22,7 +23,7 @@ const tower = await openTower({project, imports: {
  },
  compiletime_is_llvm() { return selectedBackend.engine === 'LLVM'; },
  select_compiletime_run(_context, index) {
-  if (Number(index) !== selectedBackend.consumed) throw new Error('Unexpected observation index');
+  requireCount(Number(index), selectedBackend.consumed, 'Compile-time observation index');
   observations = selectedBackend.runs[Number(index)];
   selectedBackend.consumed++;
   return observations.pointerBytes;
@@ -66,7 +67,7 @@ function checkObserved(entry, values, backend) {
   selectedBackend = backend && {...backend, consumed:0};
   runSelectedTest(tower, entry, backend ? compiletimeCheckChunks : undefined,
    backend ? {files:assertionFiles} : {suffix:'_browser_test.tower'});
-  if (backend && selectedBackend.consumed !== backend.runs.length) throw new Error('Unused observation in ' + entry);
+  if (backend) requireCount(selectedBackend.consumed, backend.runs.length, entry + ' observations consumed');
  } finally {
   observations = undefined;
   selectedBackend = undefined;
@@ -76,6 +77,16 @@ function checkObserved(entry, values, backend) {
 
 function checkGenericBody(name, values) {
  checkObserved(`.tower/tests/generic_body_browser/${name}_test.tower`, values);
+}
+
+async function observeLLVM(source) {
+ const built = (await llvmHost()).compile(source);
+ const row = {compilation:built.status, 'compiler error':built.error ?? ''};
+ if (built.status === 'compiled') {
+  const run = await executeWasm(built);
+  Object.assign(row, {status:run.status, error:run.error, output:run.output, truncated:String(run.outputTruncated)});
+ }
+ return row;
 }
 
 const lazyBody = fixtureSource('.tower/tests/generic_body_lazy.tower');
@@ -95,7 +106,7 @@ test('signature-only generic queries do not clone unused body descendants (porta
  }
 });
 test('signature-only generic queries do not clone unused body descendants (LLVM)', async () => {
- checkGenericBody('lazy_llvm', {'LLVM output':await llvmOutput(await llvmHost(), lazyBody)});
+ checkGenericBody('lazy_llvm', await observeLLVM(lazyBody));
 });
 
 test('demanded generic body copies retain the node budget and reject execution (portable)', () => {
@@ -155,8 +166,11 @@ for (const name of ['decltype', 'decltype_expressions', 'declaration_continuatio
    if (path) await writeFile(`${path}.compile.json`, JSON.stringify({target, canonicalPointerBytes,
     status:result.status, error:result.error, errorOffset:result.errorOffset}));
    phase(`${label}: compile ${result.status}`);
-   if (result.status !== 'compiled') throw new Error(label + ': ' + result.error);
    run[`LLVM ${kind} compilation`] = result.status;
+   if (result.status !== 'compiled') {
+    run['compiler error'] = label + ': ' + (result.error || result.status);
+    break;
+   }
    if (path) await writeFile(`${path}.wasm`, result.wasm);
    const executed = await executeWasm(result);
    if (path) await writeFile(`${path}.execution.json`, JSON.stringify(executed));
@@ -216,7 +230,6 @@ test('parameterized fields await long forward type chains without recursive chec
 });
 
 test('parameterized fields await long forward type chains without recursive checking (LLVM)', async () => {
- const built = (await llvmHost()).compile(await stressSource('type_fields'));
- if (built.status !== 'compiled') throw new Error(built.error);
- verify('tests/compiletime_browser/type_fields_llvm', [{compiled:built.status, ...await executeWasm(built)}]);
+ const row = await observeLLVM(await stressSource('type_fields'));
+ checkObserved('.tower/tests/compiletime_browser/type_fields_llvm_test.tower', row);
 });

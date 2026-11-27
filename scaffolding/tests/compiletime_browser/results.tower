@@ -27,11 +27,11 @@ fn check_browser_compiletime(value: CompiletimeCase): void {
             assert(!backend_contains(canonical, value.absent_function), value.absent_function);
         }
         if llvm {
-            expect_text("LLVM source compilation", "compiled");
-            expect_text("LLVM source status", "done");
+            expect_status("LLVM source compilation", "compiled", "compiler error");
+            expect_status("LLVM source status", "done", "LLVM source error");
             expect_text("LLVM source truncated", "false");
-            expect_text("LLVM canonical compilation", "compiled");
-            expect_text("LLVM canonical status", "done");
+            expect_status("LLVM canonical compilation", "compiled", "compiler error");
+            expect_status("LLVM canonical status", "done", "LLVM canonical error");
             expect_text("LLVM canonical truncated", "false");
             expect_text("LLVM source error", "");
             expect_text("LLVM canonical error", "");

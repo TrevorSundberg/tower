@@ -1,6 +1,5 @@
-import tests.browser_results;
+import tests.browser_observations;
 
 test() {
-    expect_text(0, "compiled", "compiled");
-    expect_text(0, "output", "0\n");
+    expect_llvm_output("0\n");
 }

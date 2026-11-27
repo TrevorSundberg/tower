@@ -9,3 +9,20 @@ fn expect_text(name: u8*, wanted: u8*): void {
     defer free(actual);
     assert(backend_equal(actual, wanted), name);
 }
+
+fn expect_status(name: u8*, wanted: u8*, error_field: u8*): void {
+    var status = observed_text(name);
+    defer free(status);
+    if !backend_equal(status, wanted) {
+        var message = observed_text(error_field);
+        defer free(message);
+        assert(false, message[0] == 0 ? name : message);
+    }
+}
+
+fn expect_llvm_output(output: u8*): void {
+    expect_status("compilation", "compiled", "compiler error");
+    expect_status("status", "done", "error");
+    expect_text("truncated", "false");
+    expect_text("output", output);
+}

@@ -124422,3 +124422,78 @@ and final discovery still listed 120 cases per project. Free space was
 before removing the private run tree. The raw reports account for the
 combined failure and focused recovery separately. Manager integration and
 publication are pending.
+
+### LLVM outcomes in the browser compile-time tests on host 4
+
+Host 4 used an isolated main at `d5fc97da` for assignment
+`aba8f5c0-112d-4b5a-971b-e02cc1651f6e`. The manager reported HTTP 403
+staging the `7415316c` bundle and supplied two file deltas. Reconstructing
+them gave the requested worker blob `14c24deb` and compile-time blob
+`73547024`. Fixture selection already matched `f8ec5f3e`. Counted loops
+used the authorized local live-reactor path at `29cfc138`. Manager commit
+`92fb721f` and its counted-loop blob `ded8ecbb` were unavailable here.
+
+The sixteen compile-time LLVM registrations compile the source and its
+emitted Foundation. A rejected compilation previously threw in Node before
+the selected Tower case read the compiler status. Node now records that
+status and diagnostic, stops before trying to execute the missing artifact,
+and runs the selected case. Tower checks each compilation and execution
+status and reports the actual diagnostic on failure. Successful source and
+Foundation still produce separate Wasm executions, outputs and optional
+artifact records. The signature-only generic and forward parameterized-field
+LLVM registrations share a Tower check for compilation, execution, truncation
+and expected stdout. A guest that prints the expected text and then traps
+now fails the field case. Other Node registrations still call `llvmOutput`
+for successful executions and retain its error propagation.
+
+Node checks selection counts at the test runner, where an empty selection
+can be detected even when no Tower assertion body runs. The selected-test
+runner, retained live-grants handle and live counted-loop suites share the
+count comparison. The compile-time reader also uses it for ordered indices
+and final consumption. The live-grants declaration still checks each of the
+four subject counts, the old and edited diagnostics, the word-size program
+and the retained oracle. The four interpreter declarations in
+`semantic_control_cases/interpreters.tower` check the two pointer widths,
+Graph/Fast round trips, invalid clauses, the Foundation identifier and the
+formatter. The LLVM declaration checks raw and optimized output. The packet
+patch touches only the live count comparison and its import in the local
+counted-loop harness. The manager can apply those two changes to its renamed
+suites. The 24 negative compile-time fixtures all call `rejection_message`;
+the host keeps its independent diagnostic-read guard because empty-body
+discovery has previously reached the runner without reading the subject.
+
+The supplied shared-worker blob requires cross-origin isolation and a Wasm
+memory import before starting threads. It forwards the pool main and
+evaluation, semantic and LR test exports' return codes. The two Boolean
+LR checks require one. The integer-status exports require zero. It reports
+incomplete execution and truncated stdout before returning a fixture's full
+output and Foundation. It samples remaining children after closing the owner,
+then terminates any surviving children in cleanup. The shared-compiler
+browser driver consumes the reply, and the retirement diagnostic selects
+the pool branch directly or through its worker wrapper. The local browser
+driver still contains worker-group and canonical comparisons. Its file at
+manager main was outside the supplied reconstruction. This run makes no
+claim about that driver's end-to-end browser coverage.
+
+The frozen Pages site at `8417c9ae` matched all 101 qualified file hashes.
+The portable reactor SHA-256 was `eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`;
+the decompressed LLVM reactor was `d16b6e1f3c390ae9e1bea26cf95d010ccc2e373c3fdf6d677a0ce4eb7bbd5d5b`.
+Node 24.22.3 ran one before and one after selection on the same Ryzen 7
+5800H, 8 cores / 16 threads, affinity 0–15, 15.36 CPUs of quota. Each
+invocation used a fresh Node process, warm files, the same two reactors, the
+host timing lock and `node --test --test-concurrency=1 --test-name-pattern`.
+The packet's `focused.sh` gives the exact seven-name selection and commands.
+Both runs passed 7/7 with zero skips. Counted loops reported four interpreter
+tests and one LLVM test. Before/after wall times were 6.75/6.45 s, user
+plus system CPU 9.52/9.20 s and peak RSS 291876/292684 KiB. One pair
+characterizes this selection only. Guest allocation telemetry and sanitizer
+instrumentation were unavailable on these frozen reactors.
+
+Two temporary fixture edits ran through the same LLVM registrations.
+An invalid generic-body input reported `Unknown local 'missing'`. The field
+source printed its usual result and then trapped with `Host 4 late trap
+control`. Both exited through the Tower status assertion at byte 577 of
+`browser_observations.tower`, and the two-test Node process exited 1.
+The original fixture bytes were restored. No packages, compiler builds,
+Playwright matrix or deployment were needed. Integration of the counted-loop
+hunk and publication belong to the manager.
