@@ -125897,3 +125897,22 @@ The Tower reader fetched main a580e70a and verified the base provider at
 returned 2/0/2 on lookup, publisher dry run and repeat lookup. Normal push
 to rendering/vulkan-create-image-contract-6b39d552 and reader readback of
 a6ddd459 succeeded. Native delivery of the published contract to Draw succeeded.
+
+### Draw adopts the bound-view provider in both owning constructors
+
+Draw a0ee83752c68f3fcff54f0128a71d8bcdc753b4b ran
+`bash tests/vulkan-image.sh` against the Tower 6b39d552 provider with the
+a580e70a bootstrap. Draw reported exit 0 on 23 scenarios, two constructors
+and two paths (92 runs), plus two signed −2 clobber controls. Draw reports
+identical 45-line traces across the five packed headers, SHA-256
+e5db18d01d84e0601fab1a1b0b50720219e60aa3cf003db8fda992dbeed86e89.
+Rendering checked its retained object and DSO against the artifact manifest.
+The GPU pack and HUD run is queued on Draw as 7a36cecf. Draw confirmed
+receipt of the image-create contract a6ddd459. The documentation-only
+receipt involved no runtime or performance changes.
+[Draw constructor test and invocation](https://github.com/TrevorSundberg/tower/blob/4096eba0f8fa217a702c9af3a34fa411aa7f2727/scaffolding/library/graphics/vulkan/bound_image_view_v1.md#draw-constructor-adoption-on-linux)
+
+The registered reader fetched Tower main a580e70a and topic 6b39d552.
+Probe refs/heads/rendering/access-draw-view-cpu-4096eba0f8 returned 2/0/2
+on lookup, publisher dry run and repeat lookup. Topic push and reader
+readback of 4096eba0 succeeded. The native Draw peer received the receipt.
