@@ -126010,3 +126010,73 @@ The registered reader fetched Tower main a580e70a and recorder topic
 76995d1c. Probe refs/heads/rendering/access-osd-draw-1ba6a79b9f returned
 2/0/2. Normal focused push and reader verification of 1ba6a79b succeeded.
 Native delivery of the acknowledgement to Draw succeeded.
+
+### Linux C image creation and next Win64 integration
+
+Reviewed slot 12 job 793660b1-3055-4f07-b4d3-f382be98e200, portable code
+60b74c56, tests 6b66294b, bundle 0d200691. Checked 573 manifest entries
+in archive 657c0f0d7060a2bb8ec7e7250bb4b4be0ae53e0ec7864ddf06c6f49d2d05d349.
+The contract matched a6ddd459 byte for byte. Inspected the actual Tower and
+optimized IR. One vkCreateImage receives the original device and descriptor;
+a private null slot publishes only on success. Rehashed the 952-byte object
+9e870edce24bc9759319332a5fc643b4b0cc16cc35d7d04042a17d970e7c174c
+and 13,536-byte DSO e7d7692869d4652c8f6a865b9b836b60a0916400788197e45dce8999470eabfd.
+Independently decoded the 48 recording cases (four SDK descriptors by four
+statuses by three link paths), the two C GPU success and OOM traces and their
+lifetime events. On RTX 3090, Vulkan 1.3.289 and driver 565.57.01, raw and
+DSO C device routes each produced ten created/bound handles, sixteen sampled
+draws and same-device destruction after final retirement. Injected failure
+on the second create returned −2 and exit 1 before binding, with only the
+first source having a view. Compared the complete worker capture to the
+previous frozen 103,158,144 bytes and matched 140d8d65. Full GPU
+synchronization-validation LSan reported 4,187 bytes/15 on both baseline
+and candidate. CPU TSan had successful runs; GPU TSan did not finish.
+Published and sent the release to Draw. Draw independently reproduced create.o.
+[Linux image-create release and device checks](https://github.com/TrevorSundberg/tower/blob/07587159dbc5606b3e24d85fa6e3babfc2f9b6fe/scaffolding/library/graphics/vulkan/create_image_v1.md#linux-release-verification)
+
+Slot 11 finished the SDK baseline before direct delivery of the Linux provider.
+The queue rejected the message to the closed job. Read and fetched its return,
+68f080cc, archive cd682ccc4d902f76bc140fe519521acc4c249b2d54db0e330351289b52e6cf43
+(291 manifest entries), source tip 7f1d8263. Checked all 21 recording rows
+and decoded the external contract-only import hint 11. Matched all 27,542,768
+raw SDK GPU capture bytes to the earlier Quadro control. The raw fixture's
+first-image injected failure exited 3 prior to binding/view/submit. Existing
+source views retired correctly on the successful raw run. The frozen
+contract importer still requires an actual new DLL. The bounded bundle had
+both the work ref and HEAD. Merged the reviewed ordinal-ten documentation and
+checked all non-Markdown files against the tested tip. Slot 11 follow-on
+7c91ce1f has the actual portable provider for ordinal 11 and matched C-run
+requirements. Slot 12 job 322c325f has the independent eleven-entry Linux
+library packaging assignment. No allocations changed.
+[Win64 SDK control](https://github.com/TrevorSundberg/tower/blob/343cb105769fb45b356b03636b0947551a0f2467/scaffolding/library/graphics/vulkan/osd_checks/README.md)
+
+### Ordinal seven trace attribution and proposed preflight
+
+For Draw cfed146d, Draw identified six DLL copy returns (0x146e) in
+shipping-origin.stderr; workload-linked.stderr includes the same six and
+six command-end returns (0x1285). Rendering independently read the
+seven-export DLL's PE export/function ranges, relative calls and loader
+imports. Ordinal 6 starts at RVA 0x1270, and the calls before 0x1285 and
+0x146e use thunks 0x1540 and 0x1510 to vkEndCommandBuffer and
+vkCmdCopyBuffer respectively. Existing linked workload exit 0. This
+adds file attribution to the earlier shipping receipt.
+[Trace attribution](https://github.com/TrevorSundberg/tower/blob/c36b381681bfd6808bbe39908a30a2c07d56018b/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-win64-staged-buffer-recorder)
+
+Draw b15f6edd proposed sharing the preflight in both owning constructors.
+The query result remains signed, and a separate support flag distinguishes
+a successful query with an unsupported extent, mip count, layer count or
+sample bit. Properties are available after any successful query. Proposed
+preserving both caller outputs on query failure. Rendering sent the precise
+signature to Draw for confirmation. Slot 12 follow-on job 098ed838 is queued
+after its Linux library assignment. No preflight code or device measurement
+is claimed. The Draw application result for create-image remains pending.
+[Proposed API and acceptance](https://github.com/TrevorSundberg/tower/blob/596fda73480cde302f61e4f4722ab8ab1b0d4762/scaffolding/library/graphics/vulkan/image_format_preflight_v1.md)
+
+Reader fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd.
+Probe refs under refs/heads/rendering/ were access-create-image-07587159db,
+access-win11-sdk-b-343cb10576, access-upload7-attribution-b-c36b381681
+and access-preflight-abi-596fda7348. Each completed with 2/0/2 for absence,
+publisher dry run and repeat absence. Four actual topic pushes and exact
+reader tip verifications returned 0. Prior interrupted commands were checked
+against the reader before publishing. Draw received the release, trace and
+preflight messages.
