@@ -124975,3 +124975,25 @@ returned HTTP 404. The native job was still running and listed neither
 artifact. The manager requested collection of the revised packet and
 informed Draw of its provisional scope. Source, raw evidence and changes
 to the link contract still require manager review.
+
+### Draw command-begin control and attribution of teardown failures
+
+Draw reports that its current command helper, header and test blobs still
+match `30b66f597b33c6f88964779f0ab1b87e847dc839`. It rebuilt its own
+Linux Tower object and ran `tests/vulkan-commands.c`, with 31/31 checks
+passing, including reset failure with trace R and begin failure with trace RB.
+The published Tower end/submit provider remains `2477ba66`. Draw's control
+suite here exercises its own begin implementation.
+
+Draw's guarded-clear run diagnosed an injected, pre-driver submit result of
+−4 before a teardown exit of 139. The Tower worker separately reports one
+live-device immediate-exit trial with status 139 after its diagnostic.
+Another raw C observation under ASan preload reported a shutdown program
+counter relative to NVIDIA eglcore. Those observations have distinct process
+provenance. Their causes and any relationship remain unresolved.
+
+Draw requested the existing failing invocation, injected API and result,
+whether the hook forwarded the failing call and what earlier work reached
+the driver, plus any recorded exit or stack evidence. Rendering requested
+the packet members for the same process, with separate attribution for the
+raw C shutdown observation. No additional device trial was requested.
