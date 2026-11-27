@@ -124352,3 +124352,73 @@ storage and the complete process logs. This qualification covered the
 small CLIs and bounded cases. Large modes, the legacy combined 1,024/65,536
 locality CLI, multiple workers, sanitizers and the full build remain
 unmeasured here. Integration and publication belong to the manager.
+
+### Compiler object ownership in the selected browser case on host 4
+
+Assignment `e0a739b2-9a38-4ded-87ed-39fc97094729` started on local main
+`f78c2263`. Its playground and selected browser cases matched local
+`00d443e1`. The manager reported matching browser inputs at `f6b26c55`;
+that commit was unavailable in the local object database. The evidence packet
+includes the local browser blob IDs and both discovery listings.
+
+The worker returns its retained compiler objects to the page between builds.
+The page posts them to the next worker at revisions 2, 3 and 4. The last
+post changes the files by adding a shadowing import. The selected Tower case
+now checks for a retained set with a positive count equal to the recipe unit
+count and populated buffers before each post. Missing objects reach this
+assertion before Chromium consumes the transfer list. The page samples the
+sum of buffer lengths immediately after each native postMessage and the case
+requires zero on all five posts. The host forwards worker errors, waits for
+the reply and terminates the worker in finally. The existing warm-hit,
+generation hash, failure diagnostic and publication checks still run in the
+same selection. The UI-thread Wasm trap in execution.spec.mjs is unchanged.
+
+Host 4 restored the 101 qualified assets from Pages `8417c9ae` with the
+previous packet's path list and verified every SHA-256. The portable checker
+digest was `eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`.
+Both listings found 240 tests across 25 files. The combined run uses fresh
+browser processes, local assets, Node 24.22.3, Playwright 1.65.1, qualified
+headless Chromium 159.0.8154.6, Ryzen 7 5800H (8 cores / 16 threads),
+affinity 0–15 and a 15.36-CPU quota. From the private playground tree:
+
+```sh
+source "$E/worker.env"
+export PLAYWRIGHT_JSON_OUTPUT_NAME="$E/combined.json"
+flock /tmp/tower-host4-timing.lock /usr/bin/time -v -o "$E/combined.time" \
+  node node_modules/playwright/cli.js test --workers=2 --retries=0 \
+  --output "$W/results" --reporter=line,json > "$E/combined.log" 2>&1
+```
+
+The first combined invocation rejected the new selected case at byte 335
+with `Unknown function 'phase'`, before the cold build. Importing `browser`
+exposed its matchers but did not bring the functions from its `ui` import
+into scope. The case now directly imports `ui` and `library.testing`. The
+packet retains the original case, error context, screenshot and Playwright
+trace. The combined run continued with its original private sources. The
+focused desktop repeat uses the same verified site and checker and the
+corrected case.
+
+The combined Playwright process exited 1. Desktop registered 120, passed
+119 and failed the object-reuse selection during checker compilation. Mobile
+registered 120 and passed 118. Its two declared skips were the full
+activation/reset build (mobile covers UI and cancellation) and the full
+converged object generation (desktop-only). No other case was omitted and
+no case retried. The site advertised LLVM, cross and threads. GNU time
+reported 656.97 s wall, 822.27 s user, 306.84 s system and 574,400 KiB
+maximum RSS. This is a suite measurement; per-guest allocation telemetry
+and native sanitizer instrumentation are unavailable on the frozen reactors.
+
+The focused desktop object-reuse registration passed 1/1 with exit 0 and
+zero retries. The checker observed nonempty 25-object sets and zero bytes
+left in the sender's buffers on the three required transfers. The two warm
+requests had zero compilations and 25 hits each. The added shadow import
+produced the required failure without publishing modules or retained objects.
+The invocation kept the two-worker limit; Playwright used one worker for its
+one registration. Wall time was 96.34 s, user/system CPU 10.75/5.88 s and
+peak RSS 401,652 KiB. The different run selections do not give a matched
+performance comparison. All 101 site hashes still agreed after the tests,
+and final discovery still listed 120 cases per project. Free space was
+35,362,742,272 bytes before the run and 35,222,892,544 after the repeat,
+before removing the private run tree. The raw reports account for the
+combined failure and focused recovery separately. Manager integration and
+publication are pending.

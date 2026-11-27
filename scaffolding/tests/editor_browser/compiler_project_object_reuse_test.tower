@@ -1,7 +1,20 @@
 import browser;
+import ui;
+import library.testing;
 
 test() {
     contains_text("#status", "Complete");
+    number_is("bytes after postMessage", 0); // Stock build.
+    number_is("bytes after postMessage", 0); // First successor.
+    // Reuse at widths four and one, then submit the shadowing import.
+    for (var transfer: usize = 0; transfer < 3; ++transfer) {
+        phase("converged objects");
+        assert(ui_boolean("present"), "Missing converged compiler objects");
+        var count = ui_number("actual");
+        assert(count > 0 && count == ui_number("units"), "Expected an object for each compiler unit");
+        assert(ui_coordinate("smallest") > 0, "Expected populated compiler object buffers");
+        number_is("bytes after postMessage", 0);
+    }
     matches_reference("receipt.stockLLVM", "toBe");
     matches_reference("receipt.misses", "toBe");
     for (var pass: usize = 0; pass < 2; ++pass) {
