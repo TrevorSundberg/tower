@@ -1,14 +1,28 @@
-import tests.browser_results;
+import sources;
+import library.vector;
 import backend.text;
-import library.test_fixtures;
+
+extern fn replacement_live_nodes(): usize;
+extern fn replacement_live_allocations(): usize;
 
 test() {
-    expect_contains(0, "error", "recursion limit exceeded");
-    expect_contains(1, "error", "output limit exceeded");
-    expect_contains(2, "error", "step limit exceeded");
-    for (var row: usize = 0; row < 3; row++) { expect_text(row, "status", "error"); }
-    for (var row: usize = 1; row <= 2; row++) {
-        assert(observation_number(row, "nodes") == observation_number(3, "nodes"));
-        assert(observation_number(row, "allocations") == observation_number(3, "allocations"));
-    }
+    var nodes = replacement_live_nodes();
+    var allocations = replacement_live_allocations();
+    var discarded = program("discard");
+    defer vector_dispose(&discarded);
+    expect_error(discarded.data, "recursion limit exceeded");
+
+    var duplication = program("dup");
+    defer vector_dispose(&duplication);
+    nest(&duplication, "dup(", "1", 16);
+    expect_error(duplication.data, "output limit exceeded");
+    assert(replacement_live_nodes() == nodes && replacement_live_allocations() == allocations);
+
+    var broad = program("broad");
+    defer vector_dispose(&broad);
+    assert(backend_text(&broad, "{"));
+    repeat_text(&broad, "leaf;", 4100);
+    assert(backend_text(&broad, "}"));
+    expect_error(broad.data, "step limit exceeded");
+    assert(replacement_live_nodes() == nodes && replacement_live_allocations() == allocations);
 }

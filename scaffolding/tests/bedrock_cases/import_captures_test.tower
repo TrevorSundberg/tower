@@ -1,8 +1,22 @@
-import tests.browser_results;
+import grammar;
+import lexicon;
+import backend.text;
+
+fn check_capture(bedrock: u8*, before: u8*, after: u8*, diagnostic: u8*): void {
+    var invalid = edit_all(bedrock, before, after);
+    defer free(invalid);
+    var error = grammar_configure(invalid, GrammarEntry.Bedrock);
+    defer free(error);
+    assert(backend_contains(error, diagnostic), error);
+    var retained = grammar_input("install_retained");
+    defer free(retained);
+    require_parse(retained, GrammarEntry.Source);
+}
 
 test() {
-    expect_contains(0, "error", "preserve capture 'segment'");
-    expect_contains(1, "error", "preserve capture 'previous'");
-    expect_contains(2, "error", "preserve capture 'name'");
-    for (var row: usize = 0; row < 3; row++) { expect_text(row, "status", "done"); }
+    var bedrock = grammar_file("bedrock.tower");
+    defer free(bedrock);
+    check_capture(bedrock, "$segment:Identifier", "Identifier", "preserve capture 'segment'");
+    check_capture(bedrock, "$previous:ImportPath", "ImportPath", "preserve capture 'previous'");
+    check_capture(bedrock, "$name:ImportName", "ImportName", "preserve capture 'name'");
 }

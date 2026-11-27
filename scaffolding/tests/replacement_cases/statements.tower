@@ -1,0 +1,52 @@
+import library.testing;
+import backend.text;
+
+extern fn statement_count(): usize;
+extern fn select_statement(index: usize): void;
+extern fn expanded_code(): u8*;
+extern fn node_count(): usize;
+extern fn node_label(index: usize): u8*;
+extern fn node_start(index: usize): usize;
+extern fn node_end(index: usize): usize;
+extern fn template_start(index: usize): usize;
+extern fn template_end(index: usize): usize;
+extern fn node_generated(index: usize): bool;
+
+fn label_count(label: u8*): usize {
+    var matches: usize = 0;
+    var count = node_count();
+    for (var i: usize = 0; i < count; i++) {
+        var actual = node_label(i);
+        defer free(actual);
+        if backend_equal(actual, label) { matches++; }
+    }
+    return matches;
+}
+
+fn expect_code(wanted: u8*): void {
+    var actual = expanded_code();
+    defer free(actual);
+    assert(backend_equal(actual, wanted), actual);
+}
+
+
+extern fn node_parent(index: usize): i32;
+extern fn node_id(index: usize): u32;
+extern fn node_role(index: usize): u8*;
+extern fn statement_number(field: u8*): usize;
+
+fn find_label(label: u8*): usize {
+    var count = node_count();
+    for (var i: usize = 0; i < count; i++) {
+        var actual = node_label(i);
+        defer free(actual);
+        if backend_equal(actual, label) { return i; }
+    }
+    assert(false, label);
+    return count;
+}
+
+fn expect_span(source: u8*, start: usize, end: usize, wanted: u8*): void {
+    assert(end <= backend_length(source) && end == start + backend_length(wanted), wanted);
+    assert(backend_prefix(source + start, wanted), wanted);
+}

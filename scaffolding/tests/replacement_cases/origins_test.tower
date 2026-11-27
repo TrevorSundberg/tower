@@ -1,12 +1,25 @@
-import tests.browser_results;
+import sources;
+import statements;
 import backend.text;
-import library.test_fixtures;
+import library.vector;
+
+extern fn node_expansion(index: usize): usize;
+extern fn expansion_count(): usize;
+extern fn expansion_start(index: usize): usize;
+extern fn expansion_end(index: usize): usize;
+extern fn expansion_has_previous(index: usize): bool;
 
 test() {
-    expect_text(0, "status", "done");
-    expect_text(0, "invocation", "alias");
-    expect_text(0, "template", "1");
-    expect_text(0, "expansion", "alias");
-    assert(observation_number(0, "generated") == 1 && observation_number(0, "previous") == 1);
-    assert(observation_number(0, "expansions") == 2 && observation_number(0, "replacements") == 2);
+    var source = program("alias_chain");
+    defer vector_dispose(&source);
+    assert(backend_text(&source, "alias;") && replacement_parse(source.data));
+    select_statement(statement_count() - 1);
+    var literal = find_label("1");
+    expect_span(source.data, node_start(literal), node_end(literal), "alias");
+    expect_span(source.data, template_start(literal), template_end(literal), "1");
+    assert(node_generated(literal));
+    var trace = node_expansion(literal);
+    expect_span(source.data, expansion_start(trace), expansion_end(trace), "alias");
+    assert(expansion_has_previous(trace));
+    assert(expansion_count() == 2 && statement_number("replacementCount") == 2);
 }

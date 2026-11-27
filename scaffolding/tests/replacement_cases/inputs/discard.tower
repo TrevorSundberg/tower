@@ -1,0 +1,3 @@
+parse Expression |= 'again' => replace { again };
+parse Expression |= 'drop' '(' $value:Expression ')' => replace { 1 };
+drop(again);

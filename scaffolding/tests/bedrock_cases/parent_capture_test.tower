@@ -1,12 +1,20 @@
-import tests.browser_results;
+import grammar;
+import lexicon;
 import backend.text;
 
+fn check_parent(bedrock: u8*, capture: u8*): void {
+    var invalid = edit_once(bedrock, capture, "");
+    defer free(invalid);
+    var error = grammar_configure(invalid, GrammarEntry.Bedrock);
+    defer free(error);
+    var at = error;
+    while *at != 0 && !backend_prefix(at, "ImportName") { at++; }
+    assert(*at != 0 && backend_contains(at, "capture"), "ImportName capture diagnostic");
+}
+
 test() {
-    for (var row: usize = 0; row < 2; row++) {
-        var error = observation(row, "error");
-        defer free(error.data);
-        var at = error.data;
-        while *at != 0 && !backend_prefix(at, "ImportName") { at++; }
-        assert(*at != 0 && backend_contains(at, "capture"), "ImportName capture diagnostic");
-    }
+    var bedrock = grammar_file("bedrock.tower");
+    defer free(bedrock);
+    check_parent(bedrock, "$parent:");
+    check_parent(bedrock, "$segments:");
 }

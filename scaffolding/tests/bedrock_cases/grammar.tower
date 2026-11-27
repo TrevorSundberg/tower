@@ -1,3 +1,4 @@
+import backend.text;
 import compiler.format_diagnostic_cases.session;
 import library.testing;
 
@@ -20,4 +21,29 @@ fn require_parse(source: u8*, entry: GrammarEntry): void {
         defer free(message);
         assert(false, message);
     }
+}
+
+extern fn grammar_input(name: u8*): u8*;
+extern fn grammar_status(): u8*;
+extern fn grammar_seed(): u8*;
+extern fn grammar_configure(source: u8*, entry: GrammarEntry): u8*;
+extern fn grammar_configure_syntax(source: u8*): void;
+extern fn grammar_open(source: u8*, entry: GrammarEntry): void;
+extern fn grammar_close(): void;
+extern fn grammar_live_nodes(): usize;
+extern fn grammar_live_allocations(): usize;
+
+fn expect_owned(actual: u8*, wanted: u8*): void {
+    defer free(actual);
+    assert(backend_equal(actual, wanted), wanted);
+}
+
+fn last_has_label(entry: GrammarEntry, label: u8*): bool {
+    var event = grammar_event_count(entry) - 1;
+    for (var i: usize = 0; i < grammar_node_count(entry, event); i++) {
+        var actual = grammar_node_text(entry, event, i, "label");
+        defer free(actual);
+        if backend_equal(actual, label) { return true; }
+    }
+    return false;
 }

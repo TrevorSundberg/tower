@@ -1,0 +1,7 @@
+parse Leaf = 'b';
+parse Expression |= Leaf;
+parse Leaf = 'b' => replace { 1 };
+parse Expression |= 'c' => replace { b };
+c;
+parse Leaf = 'b' => replace { 2 };
+c;

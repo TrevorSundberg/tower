@@ -1,18 +1,58 @@
-import tests.browser_results;
-import labels;
+import sources;
+import statements;
+import diagnostic;
+import compiler.format_diagnostic_cases.session;
+import backend.text;
+import library.vector;
+
+extern fn replacement_pin(source: u8*): void;
+extern fn replacement_reset(source: u8*): void;
+extern fn replacement_finish(): bool;
+extern fn replacement_close(): void;
+extern fn replacement_cache_hits(): usize;
 
 test() {
-    expect_text(0, "status", "done");
-    assert(label_count(0, "first", "\"1\"") > 0);
-    assert(label_count(0, "second", "\"2\"") > 0);
-    expect_text(1, "status", "error");
-    expect_contains(1, "error", "limit exceeded");
-    assert(observation_number(1, "errorOffset") == observation_number(1, "invocation"));
-    for (var row: usize = 2; row <= 5; row++) { expect_text(row, "status", "done"); }
-    assert(label_count(3, "labels", "\"2\"") > 0);
-    assert(observation_number(4, "template") == observation_number(4, "position"));
-    assert(observation_number(5, "hits") > 0);
-    expect_text(6, "status", "error");
-    assert(observation_number(6, "revision") == 5);
-    expect_contains(6, "error", "Replacement");
+    var live = program("live_leaf");
+    defer vector_dispose(&live);
+    assert(replacement_parse(live.data));
+    select_statement(0);
+    assert(label_count("1") > 0);
+    select_statement(1);
+    assert(label_count("2") > 0);
+
+    var recursive = program("alias_chain");
+    defer vector_dispose(&recursive);
+    append_fragment(&recursive, "recursive_alias");
+    var invocation = recursive.length;
+    assert(backend_text(&recursive, "alias;"));
+    expect_error(recursive.data, "limit exceeded");
+    assert(diagnostic_offset() == invocation);
+
+    var original = program("alias_chain");
+    defer vector_dispose(&original);
+    assert(backend_text(&original, "alias;"));
+    replacement_pin(original.data);
+    assert(replacement_finish());
+    var changed = locate(original.data, "replace { 1 }") + backend_length("replace { ");
+    original.data[changed] = *"2";
+    replacement_reset(original.data);
+    assert(replacement_finish());
+    select_statement(statement_count() - 1);
+    assert(label_count("2") > 0);
+    original.data[changed] = *"1";
+    var moved: vector(u8) = default;
+    defer vector_dispose(&moved);
+    assert(backend_text(&moved, "\n\n") && backend_text(&moved, original.data));
+    replacement_reset(moved.data);
+    assert(replacement_finish());
+    select_statement(statement_count() - 1);
+    assert(template_start(find_label("1")) == locate(moved.data, "1 }"));
+    replacement_reset(original.data);
+    assert(replacement_finish() && replacement_cache_hits() > 0);
+    replacement_close();
+    var lexical = program("alias_chain");
+    defer vector_dispose(&lexical);
+    append_fragment(&lexical, "lexical_number");
+    expect_error(lexical.data, "Replacement");
+    assert(replacement_revision() == 5);
 }

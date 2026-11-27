@@ -1,0 +1,2 @@
+parse Expression |= 'pair' '(' Expression ',' Expression ')';
+parse Expression |= 'dup' '(' $value:Expression ')' => replace { pair($value, $value) };

@@ -45,3 +45,22 @@ fn expect_node(event: usize, node: usize, label: u8*, start: usize, end: usize):
     assert(grammar_node_number(event, node, "start") == start, label);
     assert(grammar_node_number(event, node, "end") == end, label);
 }
+
+extern fn grammar_snapshot(table: u8*): u8*;
+
+// Compare the canonical spelling and the selected tables across a real reparse.
+fn replay_format(entry: GrammarEntry, compare_tokens: bool): u8* {
+    var formatted = grammar_formatted();
+    var rules = grammar_snapshot("rules");
+    defer free(rules);
+    var tokens: u8* = null;
+    if compare_tokens { tokens = grammar_snapshot("tokens"); }
+    require_parse(formatted, entry);
+    expect_owned(grammar_formatted(), formatted);
+    expect_owned(grammar_snapshot("rules"), rules);
+    if compare_tokens {
+        defer free(tokens);
+        expect_owned(grammar_snapshot("tokens"), tokens);
+    }
+    return formatted;
+}

@@ -1,21 +1,53 @@
-import tests.browser_results;
+import sources;
+import statements;
 import backend.text;
-import library.test_fixtures;
+import library.vector;
+
+extern fn preview_count(): usize;
+extern fn preview_root(index: usize): usize;
+extern fn preview_steps(index: usize): usize;
+extern fn expanded_selection(indices: usize*, count: usize): u8*;
+
+// Collect the actual browser nodes in child order before asking its renderer for text.
+fn subtree(indices: vector(usize)*, root: usize, count: usize): void {
+    assert(root < count && vector_push(indices, root));
+    for (var i = root + 1; i < count; i++) {
+        if node_parent(i) == convert(i32, root) { subtree(indices, i, count); }
+    }
+}
+
+fn preview_text(index: usize): u8* {
+    var indices: vector(usize) = default;
+    defer vector_dispose(&indices);
+    subtree(&indices, preview_root(index), node_count());
+    return expanded_selection(indices.data, indices.length);
+}
+
+fn expect_preview(index: usize, wanted: u8*): void {
+    var text = preview_text(index);
+    defer free(text);
+    assert(backend_equal(text, wanted), text);
+}
 
 test() {
-    assert(observation_count() >= 4);
-    assert(observation_number(0, "count") == 1 && observation_number(1, "count") == 1);
-    expect_text(0, "text0", "2 * 3 + 1");
-    assert(observation_number(0, "steps0") == 1);
-    expect_text(1, "text0", "4 + 1");
-    assert(observation_number(1, "steps0") == 2);
-    assert(observation_number(2, "count") == 3);
-    expect_text(2, "text1", "item + 1");
-    var loop_text = observation(2, "text2");
-    defer free(loop_text.data);
-    assert(backend_prefix(loop_text.data, "loop (child in children)"));
-    assert(observation_number(3, "count") == 3);
-    expect_text(3, "text1", "7 + 1");
-    expect_text(3, "text2", "7 + 1");
-    assert(observation_number(3, "steps1") == 2 && observation_number(3, "steps2") == 2);
+    var example = replacement_file("examples/replacements.tower");
+    defer free(example);
+    assert(replacement_parse(example) && statement_count() >= 4);
+    select_statement(0);
+    assert(preview_count() == 1 && preview_steps(0) == 1);
+    expect_preview(0, "2 * 3 + 1");
+    select_statement(1);
+    assert(preview_count() == 1 && preview_steps(0) == 2);
+    expect_preview(0, "4 + 1");
+    select_statement(2);
+    assert(preview_count() == 3);
+    expect_preview(1, "item + 1");
+    var loop_text = preview_text(2);
+    defer free(loop_text);
+    assert(backend_prefix(loop_text, "loop (child in children)"));
+    select_statement(3);
+    assert(preview_count() == 3);
+    expect_preview(1, "7 + 1");
+    expect_preview(2, "7 + 1");
+    assert(preview_steps(1) == 2 && preview_steps(2) == 2);
 }

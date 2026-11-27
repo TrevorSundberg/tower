@@ -1,0 +1,68 @@
+import backend.text;
+import compiler.format_diagnostic_cases.session;
+import library.vector;
+import library.testing;
+
+extern fn replacement_file(path: u8*): u8*;
+extern fn replacement_parse(source: u8*): bool;
+extern fn replacement_status(): u8*;
+
+fn input_text(name: u8*): u8* {
+    var path: vector(u8) = default;
+    defer vector_dispose(&path);
+    assert(backend_text(&path, "tests/replacement_cases/inputs/"));
+    assert(backend_text(&path, name));
+    assert(backend_text(&path, ".tower"));
+    return replacement_file(path.data);
+}
+
+// Each line is one piece of the original concatenated program. Preserve its byte offsets.
+fn append_fragment(source: vector(u8)*, name: u8*): void {
+    var text = input_text(name);
+    defer free(text);
+    var start: usize = 0;
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if text[i] == 10 {
+            assert(backend_text_append(source, text + start, i - start));
+            start = i + 1;
+        }
+    }
+    assert(backend_text(source, text + start));
+}
+
+fn program(fragment: u8*): vector(u8) {
+    var source: vector(u8) = default;
+    var numbers = replacement_file("fixtures/numeric_token.tower");
+    defer free(numbers);
+    assert(backend_text(&source, numbers));
+    append_fragment(&source, "expression_statement");
+    append_fragment(&source, fragment);
+    return source;
+}
+
+fn repeat_text(source: vector(u8)*, text: u8*, count: usize): void {
+    for (var i: usize = 0; i < count; i++) { assert(backend_text(source, text)); }
+}
+
+fn nest(source: vector(u8)*, opening: u8*, value: u8*, depth: usize): void {
+    repeat_text(source, opening, depth);
+    assert(backend_text(source, value));
+    repeat_text(source, ")", depth);
+    assert(backend_text(source, ";"));
+}
+
+fn locate(source: u8*, needle: u8*): usize {
+    var i: usize = 0;
+    while !backend_prefix(source + i, needle) { assert(source[i] != 0, needle); i++; }
+    return i;
+}
+
+fn expect_error(source: u8*, part: u8*): void {
+    assert(!replacement_parse(source));
+    var status = replacement_status();
+    defer free(status);
+    assert(backend_equal(status, "error"), status);
+    var error = diagnostic_text();
+    defer free(error);
+    assert(backend_contains(error, part), error);
+}

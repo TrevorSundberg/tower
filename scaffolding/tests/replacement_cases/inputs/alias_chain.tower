@@ -1,0 +1,2 @@
+parse Expression |= 'one' => replace { 1 };
+parse Expression |= 'alias' => replace { one };

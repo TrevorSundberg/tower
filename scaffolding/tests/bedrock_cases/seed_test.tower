@@ -1,14 +1,34 @@
-import tests.browser_results;
-import occurrences;
+import round_trip;
+import grammar;
+import backend.text;
+
+extern fn grammar_production_is(event: usize, node: usize, name: u8*): bool;
 
 test() {
-    expect_text(0, "seedStatus", "done");
-    assert(count_text(0, "seed", "GrammarPrecedence") == 0);
-    expect_text(0, "status", "done");
-    expect_text(0, "header", "[\"skip\",\"skip\",\"skip\",\"token\"]");
-    expect_contains(0, "productions", "\"alternative\"");
-    expect_contains(0, "productions", "\"term\"");
-    expect_same(0, "formatted", "reparsed");
-    expect_same(0, "rules", "replayRules");
-    expect_same(0, "tokens", "replayTokens");
+    var seed = grammar_seed();
+    defer free(seed);
+    require_parse(seed, GrammarEntry.Bedrock);
+    assert(!backend_contains(seed, "GrammarPrecedence"));
+    var bedrock = grammar_file("bedrock.tower");
+    defer free(bedrock);
+    var entry = GrammarEntry.Bedrock;
+    require_parse(bedrock, entry);
+    for (var i: usize = 0; i < 3; i++) {
+        expect_owned(grammar_node_text(entry, i, 0, "semantic"), "skip");
+    }
+    expect_owned(grammar_node_text(entry, 3, 0, "semantic"), "token");
+    var alternative = false;
+    var term = false;
+    for (var event: usize = 0; event < grammar_event_count(entry); event++) {
+        var root = grammar_node_text(entry, event, 0, "semantic");
+        defer free(root);
+        if !backend_equal(root, "parse") { continue; }
+        for (var node: usize = 0; node < grammar_node_count(entry, event); node++) {
+            alternative = alternative || grammar_production_is(event, node, "alternative");
+            term = term || grammar_production_is(event, node, "term");
+        }
+        break;
+    }
+    assert(alternative && term);
+    free(replay_format(entry, true));
 }

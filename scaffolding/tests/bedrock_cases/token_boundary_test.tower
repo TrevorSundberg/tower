@@ -1,14 +1,36 @@
-import tests.browser_results;
+import grammar;
+import compiler.format_diagnostic_cases.session;
+import backend.text;
+
+extern fn grammar_revision(): usize;
+extern fn grammar_pattern(index: usize): u8*;
+
+fn check_boundary(entry: GrammarEntry): void {
+    var source = grammar_input("identifier_boundary");
+    defer free(source);
+    assert(!grammar_parse(source, entry));
+    expect_owned(grammar_status(), "error");
+    assert(grammar_event_count(entry) == 1 && grammar_revision() == 1);
+    var offset: usize = 0;
+    while !backend_prefix(source + offset, "String") { assert(source[offset] != 0); offset++; }
+    assert(diagnostic_offset() == offset);
+    var index = grammar_symbol_index(entry, "tokens", "Identifier");
+    assert(index >= 0);
+    expect_owned(grammar_pattern(convert(usize, index)), "ffff[A-Za-z_][A-Za-z0-9_]*");
+    var trivia = grammar_input("trivia_boundary");
+    defer free(trivia);
+    require_parse(trivia, entry);
+    var quotes = grammar_input("quote_boundary");
+    defer free(quotes);
+    assert(!grammar_parse(quotes, entry));
+    expect_owned(grammar_status(), "error");
+    var tildes = grammar_input("tilde_boundary");
+    defer free(tildes);
+    require_parse(tildes, entry);
+}
 
 test() {
-    assert(observation_count() == 3);
-    for (var row: usize = 0; row < 3; row++) {
-        assert(observation_number(row, "events") == 1 && observation_number(row, "revision") == 1);
-        expect_text(row, "status", "error");
-        assert(observation_number(row, "errorOffset") == observation_number(row, "start"));
-        expect_text(row, "pattern", "ffff[A-Za-z_][A-Za-z0-9_]*");
-        expect_text(row, "trivia", "done");
-        expect_text(row, "quotes", "error");
-        expect_text(row, "tildes", "done");
-    }
+    check_boundary(GrammarEntry.Bedrock);
+    check_boundary(GrammarEntry.Foundation);
+    check_boundary(GrammarEntry.Source);
 }

@@ -1,13 +1,19 @@
-import tests.browser_results;
+import round_trip;
+import grammar;
+import backend.text;
+
+extern fn grammar_span_count(): usize;
+extern fn grammar_span_offset(index: usize): usize;
 
 test() {
-    expect_text(0, "status", "done");
-    expect_contains(0, "formatted", "parse CoreFunction");
-    expect_text(0, "replay", "done");
-    expect_same(0, "formatted", "reparsed");
-    expect_same(0, "rules", "replayRules");
-    expect_same(0, "tokens", "replayTokens");
-    for (var i: usize = 1; i < observation_count(); i++) {
-        assert(observation_number(i, "offset") < observation_number(0, "size"), "Formatter span outside source");
+    var source = grammar_file("foundation_syntax.tower");
+    defer free(source);
+    require_parse(source, GrammarEntry.Foundation);
+    var length = backend_length(source);
+    for (var i: usize = 0; i < grammar_span_count(); i++) {
+        assert(grammar_span_offset(i) < length, "Formatter span outside source");
     }
+    var formatted = replay_format(GrammarEntry.Foundation, true);
+    defer free(formatted);
+    assert(backend_contains(formatted, "parse CoreFunction"));
 }

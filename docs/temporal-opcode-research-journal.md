@@ -124894,3 +124894,42 @@ the verdicts. The two scalar rows with no intrinsic spelling still compile and
 check status. Their IR substring check remains conditional. The manager owns
 integration and publication. The patch and raw evidence are in host 4 packet
 `02bdd161-7669-4e82-9a53-4ea9291e679c`.
+
+### Bedrock and replacement browser cases on retained host 4
+
+Assignment `9a1a3b44-d70e-49c6-a28a-8636aed65955` used retained revision
+`96730282`. Bedrock already matched manager blob
+`66a4a00f82097e8b8d62d7d720f79fd911ebd4ff`. Switching the replacements
+file's import and call to the existing standalone test runner reproduced
+manager blob `7f177719c243340543cf8435bcfc6ba1f05cb287` exactly.
+Local input commit `00c9e14f` contains both verified blobs.
+
+The 14 Bedrock registrations and 10 replacement registrations select their
+Tower companions in the original order. The Bedrock cases exercise the
+native seed, apply declaration keywords after activation, and select the
+ordinary, Foundation and Bedrock parser entry points. The atomic install
+case checks live nodes and allocations after repeated configuration and
+after closing the repaired parser. The replacement case edits the body,
+moves it by two bytes and restores it on one live handle, then checks
+cache hits. The preview companion traverses actual parent links and sends
+its node indices to the browser's expandedCode renderer. Preview roots
+and history lengths come from replacementLocations on the original
+statement event. The alias grammar and stress fragments are sibling files.
+Tower assembles the original byte boundaries, 400 keep calls, 16 dup calls
+and 4,100 leaf statements. The browser supplies parser handles, formatter
+and inspector results, execution, guest memory transport and teardown.
+
+Initial compilation checks caught two reserved identifiers and an
+unsupported else-if spelling before execution. After those corrections,
+the installed portable Wasm compiled all 16 changed companions with one
+selected declaration each. The reactor at
+`/home/agent/slot4-80e605d9/images/tower.wasm` had SHA-256
+`eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`
+before and after execution. With TOWER_TEST_WASM set to that path, the
+single invocation was
+`node --test --test-concurrency=1 --test-reporter=tap playground/tests/bedrock.test.mjs playground/tests/replacements.test.mjs`.
+All 24 original names passed in order, with zero failures, cancellations,
+skips or TODOs and empty stderr. On the Ryzen 7 5800H (8 cores, 16
+hardware threads), Node 24.22.3 took 4.79 s wall, 5.42 s user and 0.48 s
+system with 189,632 KiB peak RSS. These are single-run qualification
+measurements. Manager integration and publication remain open.

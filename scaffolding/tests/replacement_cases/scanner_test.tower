@@ -3,33 +3,7 @@ import compiler.format_diagnostic_cases.session;
 import library.testing;
 import backend.text;
 
-extern fn statement_count(): usize;
-extern fn select_statement(index: usize): void;
-extern fn expanded_code(): u8*;
-extern fn node_count(): usize;
-extern fn node_label(index: usize): u8*;
-extern fn node_start(index: usize): usize;
-extern fn node_end(index: usize): usize;
-extern fn template_start(index: usize): usize;
-extern fn template_end(index: usize): usize;
-extern fn node_generated(index: usize): bool;
-
-fn label_count(label: u8*): usize {
-    var matches: usize = 0;
-    var count = node_count();
-    for (var i: usize = 0; i < count; i++) {
-        var actual = node_label(i);
-        defer free(actual);
-        if backend_equal(actual, label) { matches++; }
-    }
-    return matches;
-}
-
-fn expect_code(wanted: u8*): void {
-    var actual = expanded_code();
-    defer free(actual);
-    assert(backend_equal(actual, wanted), actual);
-}
+import statements;
 
 fn origin(index: usize, label: u8*, start: usize, end: usize, body_start: usize, body_end: usize, generated: bool): void {
     var actual = node_label(index);

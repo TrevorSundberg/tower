@@ -1,13 +1,10 @@
-import tests.browser_results;
 import backend.text;
 
-fn count_text(row: usize, key: u8*, part: u8*): usize {
-    var text = observation(row, key);
-    defer free(text.data);
+fn count_text(text: u8*, part: u8*): usize {
     var count: usize = 0;
     var i: usize = 0;
-    while i < text.length {
-        if backend_prefix(text.data + i, part) { count++; i += backend_length(part); }
+    while text[i] != 0 {
+        if backend_prefix(text + i, part) { count++; i += backend_length(part); }
         else { i++; }
     }
     return count;

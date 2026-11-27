@@ -1,11 +1,15 @@
-import labels;
-import tests.browser_results;
-import backend.text;
-import library.test_fixtures;
+import sources;
+import statements;
+import library.vector;
 
 test() {
-    expect_text(0, "status", "done");
-    assert(observation_number(0, "replacements") == observation_number(0, "depth"));
-    assert(observation_number(0, "copied") == 0 && observation_number(0, "generated") == 0);
-    assert(label_count(0, "labels", "\"42\"") == 1);
+    var depth: usize = 400;
+    var source = program("keep");
+    defer vector_dispose(&source);
+    nest(&source, "keep(", "42", depth);
+    assert(replacement_parse(source.data));
+    select_statement(statement_count() - 1);
+    assert(statement_number("replacementCount") == depth);
+    assert(statement_number("copiedNodes") == 0 && statement_number("generatedNodes") == 0);
+    assert(label_count("42") == 1);
 }

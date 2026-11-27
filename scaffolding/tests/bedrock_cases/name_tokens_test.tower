@@ -1,6 +1,20 @@
-import tests.browser_results;
+import grammar;
+import lexicon;
+import round_trip;
 
 test() {
-    expect_text(0, "status", "done");
-    expect_text(1, "status", "done");
+    var bedrock = grammar_file("bedrock.tower");
+    defer free(bedrock);
+    var edited = edit_once(bedrock, "[A-Za-z_][A-Za-z0-9_]*", "[A-Za-z_][A-Za-z0-9_-]*");
+    defer free(edited);
+    expect_owned(grammar_configure(edited, GrammarEntry.Bedrock), "");
+    var foundation = grammar_file("foundation.tower");
+    defer free(foundation);
+    expect_owned(grammar_configure(foundation, GrammarEntry.Foundation), "");
+    var source = grammar_input("hyphen_rule");
+    defer free(source);
+    require_parse(source, GrammarEntry.Source);
+    var extended = with_suffix(edited, "parse extra-rule = Identifier;");
+    defer free(extended);
+    require_parse(extended, GrammarEntry.Bedrock);
 }

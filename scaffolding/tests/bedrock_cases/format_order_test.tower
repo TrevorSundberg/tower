@@ -1,24 +1,31 @@
-import tests.browser_results;
+import grammar;
+import round_trip;
 import occurrences;
 import backend.text;
 
+extern fn grammar_has_format_error(): bool;
+
 test() {
-    expect_text(0, "status", "done");
-    assert(count_text(0, "formatted", "// before") == 1);
-    assert(count_text(0, "formatted", "/* template */") == 1);
-    assert(count_text(0, "formatted", "/* inside */") == 1);
-    assert(count_text(0, "formatted", "// after") == 1);
-    assert(count_text(0, "formatted", "parse Expression = ") == 2);
-    assert(count_text(0, "formatted", "parse Expression |=") == 2);
-    expect_text(0, "replay", "done");
-    expect_same(0, "formatted", "reparsed");
-    expect_same(0, "rules", "replayRules");
-    expect_text(0, "use", "done");
-    expect_contains(0, "labels", "\"2\"");
-    assert(observation_number(0, "formatError") == 0);
-    var source = observation(0, "useSource");
-    defer free(source.data);
+    var source = grammar_input("format_order");
+    defer free(source);
+    require_parse(source, GrammarEntry.Source);
+    var formatted = replay_format(GrammarEntry.Source, false);
+    defer free(formatted);
+    assert(count_text(formatted, "// before") == 1);
+    assert(count_text(formatted, "/* template */") == 1);
+    assert(count_text(formatted, "/* inside */") == 1);
+    assert(count_text(formatted, "// after") == 1);
+    assert(count_text(formatted, "parse Expression = ") == 2);
+    assert(count_text(formatted, "parse Expression |=") == 2);
+    var use = with_suffix(formatted, "two;");
+    defer free(use);
+    require_parse(use, GrammarEntry.Source);
+    assert(last_has_label(GrammarEntry.Source, "2"));
+    assert(!grammar_has_format_error());
+    var actual = grammar_formatted();
+    defer free(actual);
+    var length = backend_length(actual);
     var suffix = "\ntwo;\n";
-    var length = backend_length(suffix);
-    assert(source.length >= length && backend_equal(source.data + (source.length - length), suffix));
+    var size = backend_length(suffix);
+    assert(length >= size && backend_equal(actual + (length - size), suffix));
 }

@@ -41,3 +41,19 @@ fn check_lexicon_output(source: u8*): void {
     defer free(wanted.data);
     assert(fixture_equal(output, wanted), "Shared lexicon guest stdout");
 }
+
+fn edit_all(source: u8*, before: u8*, after: u8*): u8* {
+    var result: vector(u8) = default;
+    var start = source;
+    var at = source;
+    while *at != 0 {
+        if backend_prefix(at, before) {
+            assert(backend_text_append(&result, start, bits(usize, at) - bits(usize, start)));
+            assert(backend_text(&result, after));
+            at += backend_length(before);
+            start = at;
+        } else { at++; }
+    }
+    assert(backend_text(&result, start));
+    return result.data;
+}

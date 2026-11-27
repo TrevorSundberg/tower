@@ -1,36 +1,86 @@
-import labels;
-import tests.browser_results;
+import sources;
+import statements;
 import backend.text;
-import library.test_fixtures;
+import library.vector;
+
+extern fn statement_shape(): u8*;
+
+fn check_identity(): void {
+    var ids: vector(u32) = default;
+    defer vector_dispose(&ids);
+    var count = node_count();
+    for (var i: usize = 0; i < count; i++) {
+        var parent = node_parent(i);
+        assert(parent < 0 || convert(usize, parent) < i);
+        var id = node_id(i);
+        for (var j: usize = 0; j < i; j++) { assert(ids.data[j] != id); }
+        assert(vector_push(&ids, id));
+    }
+}
+
+fn check_item(example: u8*): void {
+    for (var i: usize = 0; i < node_count(); i++) {
+        var role = node_role(i);
+        defer free(role);
+        if backend_equal(role, "item") {
+            var label = node_label(i);
+            defer free(label);
+            assert(backend_equal(label, "item"));
+            expect_span(example, node_start(i), node_end(i), "item");
+            return;
+        }
+    }
+    assert(false, "Expected an item capture");
+}
 
 test() {
-    expect_text(0, "status", "done");
-    expect_text(0, "plain", "done");
-    expect_text(0, "replay", "done");
-    assert(observation_number(0, "count") == 4);
-    assert(observation_number(1, "count") == 1 && observation_number(2, "count") == 2);
-    assert(observation_number(3, "count") == 3 && observation_number(4, "count") == 3);
-    expect_text(1, "code", "2 * 3 + 1;");
-    expect_text(2, "code", "4 + 1;");
-    expect_text(3, "code", "loop (item in items) {\n  item + 1;\n  loop (child in children) {\n    child;\n  }\n}");
-    expect_text(4, "code", "{\n  7 + 1;\n  7 + 1;\n}");
-    expect_same(0, "original", "unexpanded");
-    expect_same(0, "shapes", "roundtrip");
-    assert(label_count(3, "labels", "\"Loop\"") == 2 && label_count(3, "labels", "\"foreach\"") == 0);
-    expect_text(0, "item", "item");
-    expect_text(0, "span", "item");
-    assert(observation_number(4, "copied") > 0);
-    for (var row: usize = 1; row <= 4; row++) {
-        var ids = observation(row, "ids");
-        defer free(ids.data);
-        var parents = observation(row, "parents");
-        defer free(parents.data);
-        var count = ids.length / sizeof(u32);
-        assert(parents.length == ids.length);
-        for (var i: usize = 0; i < count; i++) {
-            var parent = bits(i32*, parents.data)[i];
-            assert(parent < 0 || convert(usize, parent) < i);
-            for (var j: usize = 0; j < i; j++) { assert(bits(u32*, ids.data)[j] != bits(u32*, ids.data)[i]); }
-        }
+    var example = replacement_file("examples/replacements.tower");
+    defer free(example);
+    assert(replacement_parse(example) && statement_count() == 4);
+    select_statement(0);
+    expect_code("2 * 3 + 1;");
+    assert(statement_number("replacementCount") == 1);
+    select_statement(1);
+    expect_code("4 + 1;");
+    assert(statement_number("replacementCount") == 2);
+    select_statement(2);
+    expect_code("loop (item in items) {\n  item + 1;\n  loop (child in children) {\n    child;\n  }\n}");
+    assert(statement_number("replacementCount") == 3);
+    assert(label_count("Loop") == 2 && label_count("foreach") == 0);
+    check_item(example);
+    select_statement(3);
+    expect_code("{\n  7 + 1;\n  7 + 1;\n}");
+    assert(statement_number("replacementCount") == 3 && statement_number("copiedNodes") > 0);
+
+    var prefix = locate(example, "\nincrement(2 * 3);");
+    var replay: vector(u8) = default;
+    defer vector_dispose(&replay);
+    assert(backend_text_append(&replay, example, prefix));
+    var shapes: vector(u8*) = default;
+    defer vector_dispose(&shapes);
+    for (var i: usize = 0; i < statement_count(); i++) {
+        select_statement(i);
+        check_identity();
+        assert(vector_push(&shapes, statement_shape()));
+        var code = expanded_code();
+        defer free(code);
+        if i > 0 { assert(backend_text(&replay, "\n")); }
+        assert(backend_text(&replay, code));
+    }
+    var plain: vector(u8) = default;
+    defer vector_dispose(&plain);
+    assert(backend_text_append(&plain, example, prefix) && backend_text(&plain, "\n2 * 3 + 1;"));
+    assert(replacement_parse(plain.data));
+    select_statement(statement_count() - 1);
+    var unexpanded = statement_shape();
+    defer free(unexpanded);
+    assert(backend_equal(shapes.data[0], unexpanded));
+    assert(replacement_parse(replay.data) && statement_count() == shapes.length);
+    for (var i: usize = 0; i < shapes.length; i++) {
+        select_statement(i);
+        var actual = statement_shape();
+        defer free(actual);
+        assert(backend_equal(shapes.data[i], actual));
+        free(shapes.data[i]);
     }
 }

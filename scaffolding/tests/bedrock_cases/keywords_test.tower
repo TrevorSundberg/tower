@@ -1,18 +1,93 @@
-import tests.browser_results;
+import grammar;
+import lexicon;
+import round_trip;
 import backend.text;
+import library.vector;
+
+fn adapt_declarations(source: u8*, foundation: bool): u8* {
+    var result: vector(u8) = default;
+    var parse_active = foundation;
+    var token_active = foundation;
+    var skip_active = foundation;
+    var line = source;
+    while *line != 0 {
+        var word = line;
+        while *word == *"[" {
+            while *word != *"]" { assert(*word != 0 && *word != 10); word++; }
+            word++;
+            while *word == *" " || *word == 9 { word++; }
+        }
+        assert(backend_text_append(&result, line, bits(usize, word) - bits(usize, line)));
+        var tail = word;
+        if parse_active && backend_prefix(word, "parse ") {
+            assert(backend_text(&result, "rule")); tail += backend_length("parse");
+        }
+        if token_active && backend_prefix(word, "token ") {
+            assert(backend_text(&result, "lex")); tail += backend_length("token");
+        }
+        if skip_active && backend_prefix(word, "skip ") {
+            assert(backend_text(&result, "ignore")); tail += backend_length("skip");
+        }
+        parse_active = parse_active || backend_prefix(line, "parse GrammarDeclaration ");
+        token_active = token_active || backend_prefix(line, "parse GrammarTokenDeclaration ");
+        skip_active = skip_active || backend_prefix(line, "parse GrammarSkipDeclaration ");
+        line = tail;
+        while *line != 0 && *line != 10 { line++; }
+        if *line == 10 { line++; }
+        assert(backend_text_append(&result, tail, bits(usize, line) - bits(usize, tail)));
+    }
+    return result.data;
+}
 
 test() {
-    expect_text(0, "editedStatus", "done");
-    expect_contains(0, "error", "Unexpected 'token'");
-    expect_text(0, "status", "done");
-    expect_contains(0, "labels", "\"CoreCall\"");
-    expect_text(0, "execution", "done");
-    assert(!observation_bool(0, "outputTruncated"));
-    expect_text(0, "output", "42\n");
-    expect_text(0, "oldSyntax", "error");
-    expect_text(0, "reset", "done");
-    var premature = observation(0, "premature");
-    defer free(premature.data);
-    assert(!backend_equal(premature.data, "done"));
-    expect_same(0, "seed", "current");
+    var seed = grammar_seed();
+    defer free(seed);
+    var bedrock = grammar_file("bedrock.tower");
+    defer free(bedrock);
+    var rules = edit_all(bedrock, "'parse'", "'rule'");
+    defer free(rules);
+    var tokens = edit_all(rules, "'token'", "'lex'");
+    defer free(tokens);
+    var skips = edit_all(tokens, "'skip'", "'ignore'");
+    defer free(skips);
+    var edited = adapt_declarations(skips, false);
+    defer free(edited);
+    grammar_pin("keyword_pinned");
+    expect_owned(grammar_configure(edited, GrammarEntry.Bedrock), "");
+    require_parse(edited, GrammarEntry.Bedrock);
+    var foundation = grammar_file("foundation.tower");
+    defer free(foundation);
+    var error = grammar_configure(foundation, GrammarEntry.Foundation);
+    defer free(error);
+    assert(backend_contains(error, "Unexpected 'token'"), error);
+    var syntax = grammar_file("foundation_syntax.tower");
+    defer free(syntax);
+    var adapted = adapt_declarations(syntax, true);
+    defer free(adapted);
+    grammar_configure_syntax(adapted);
+    expect_owned(grammar_configure(foundation, GrammarEntry.Foundation), "");
+    var program = grammar_input("keyword_use");
+    defer free(program);
+    require_parse(program, GrammarEntry.Source);
+    assert(last_has_label(GrammarEntry.Source, "CoreCall"));
+    var length: usize = 0;
+    var status: u8* = null;
+    var truncated: i32 = -1;
+    var output = grammar_output(program, &length, &status, &truncated);
+    expect_owned(status, "done");
+    assert(truncated == 0 && length == 3);
+    expect_owned(output, "42\n");
+    var old_source = grammar_input("keyword_old_reset");
+    defer free(old_source);
+    grammar_reset_pinned(old_source);
+    assert(!grammar_finish_pinned());
+    expect_owned(grammar_status(), "error");
+    var new_source = grammar_input("keyword_reset");
+    defer free(new_source);
+    grammar_reset_pinned(new_source);
+    assert(grammar_finish_pinned());
+    var premature = edit_all(edited, "\nparse ", "\nrule ");
+    defer free(premature);
+    assert(!grammar_parse(premature, GrammarEntry.Bedrock));
+    expect_owned(grammar_seed(), seed);
 }

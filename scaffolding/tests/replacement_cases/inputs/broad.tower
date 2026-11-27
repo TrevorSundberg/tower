@@ -1,0 +1,3 @@
+parse Block = '{' Statement* '}';
+parse Statement |= Block;
+parse Expression |= 'leaf' => replace { 1 };
