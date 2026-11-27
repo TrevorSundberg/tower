@@ -5,7 +5,7 @@ import { builtins, files, loadTowerBytes, runToEnd } from './compiler-fixtures.m
 import { loadTower as createTower } from '../src/tower-host.mjs';
 import { expandedCode } from '../src/expanded-code.mjs';
 import { replacementLocations } from '../src/replacement-locations.mjs';
-import { fixtureSource, guestString, runSelectedTest } from './compiler_test_host.mjs';
+import { fixtureSource, guestString, runStandaloneTest } from './compiler_test_host.mjs';
 import { copyText, diagnosticFields, numberField } from './parser_observations.mjs';
 
 const cases = '.tower/tests/replacement_cases/';
@@ -46,7 +46,7 @@ const observations = {
 async function checkReplacement(entry) {
   checks ??= await createTower(wasm, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower: builtins.tower, builtins, project: {files: assertionFiles}, imports: observations});
-  try { runSelectedTest(checks, cases + entry + '_test.tower', undefined, {suffix:'_browser_test.tower'}); }
+  try { runStandaloneTest(checks, cases + entry + '_test.tower'); }
   finally { parsed = statements = nodes = undefined; }
 }
 
