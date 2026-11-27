@@ -125204,3 +125204,42 @@ destroys after resize, zero live modules and a 960×640 OSD layer SHA-256
 `26bcbccf9bbff785fc3ab3c2f9a7ef9f63d8372dc64f1cbd4438077bfb7a264d`.
 Physical Windows and the separate combined-DLL and counted-HUD acceptance
 remain open. These observations are attributed to the Draw manager.
+
+### Win64 five-export library and independent Linux finish consumer
+
+Rendering accepted slot 11 job `a7c423bf` after verifying all 359
+manifest entries, the source bundle ending at `c40dae39`, raw PE
+imports and export ordinals, CPU recording controls, two resets of a
+retired primary, and three checked submissions on Wine 8 / Quadro RTX 6000
+(Vulkan 1.4.351, NVIDIA 615.71.10). The 336 logical and 240 staging bytes
+in both C paths matched an independently reconstructed count and pixel
+oracle. The served bare-ID archive was
+`0f2a09229a6ae15ab3642b203877355fc12762d68a69aceb6fd5114fa29aa930`.
+The worker named a separate header supplement `208ebc4d`. The published
+integration preserved the already reviewed header from `be779636`.
+[Win64 DLL and validation](https://github.com/TrevorSundberg/tower/blob/32e6f52b2d60953c7bad1678fb7bc1786bfccc2a/scaffolding/library/graphics/vulkan/graphics_dll_windows.md)
+records the five-entry release, staged/readback data, host validation
+and pending physical Windows and Draw integration. Slot 11 running
+`cce07bd9-4039-4a29-87d6-7d955443b83f` received both source refs for
+the blocking upload finish as the sixth DLL export. Slot 12 continues
+the actual production copy and global memory dependency.
+
+Draw independently reproduced the Linux finish aggregate/additive/DSO,
+and observed 11/11 cases on each of four links using its actual upload,
+barrier and finish bodies. Protected payload, signed failures and
+retained staging are in the [consumer receipt](https://github.com/TrevorSundberg/tower/blob/37809215a14090a05eb6dda968f5d8ad5d8f4278/scaffolding/library/graphics/vulkan/command_finish_v1.md#draw-staged-upload-through-the-public-entry).
+Draw reserved slot 10 job `00d4d868` for the 73-byte and shipping 64 MiB
+device runs. Its separate begin/reset report for `e80a74ce` verified
+1,436 archive entries. Four reported debugger captures place the first
+SIGSEGV on the thread named [vkps] Update. The prior frame was preserved
+with zero later submits or waits. Strict exit for `c37b27c7` remains open
+under Draw job `7bf8bda2`. The thread name does not identify a cause.
+
+For both publications the registered reader fetched Tower main at
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. Below refs/heads/rendering,
+`windows-vulkan-frame-c40dae39` and `access-finish-draw-37809215` were
+absent (exit 2) before and after each publisher dry run (exit 0). The new
+Windows topic and fast-forward of `vulkan-command-finish-d1f468c3` were
+pushed and fetched back at `32e6f52b` and `37809215` respectively, all
+exit 0. Draw received both refs. The registered SSH publisher provides
+branch publication. GitHub API PR access and main integration remain open.
