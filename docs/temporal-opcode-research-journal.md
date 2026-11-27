@@ -125184,3 +125184,22 @@ The broader UI receipt remains `e0a739b2`. Its combined run recorded
 119 desktop passes and one failure, 118 mobile passes and two declared
 skips. Its separate focused desktop recovery passed. Manager integration
 and publication of this local fixture migration remain open.
+
+### Platform imports and Bedrock parser observations on host 4
+
+Assignment `698ef4ab-9b81-4a59-82c9-6925ee8e00b6`. The retained slot-4 migration at `de7e009df1444d581cee0d78567b66a8e08cf605` (tree `35bfd7cc772979a7d994b2c11f46dfe0a3306fc8`) supplied the input for local implementation `85f7e1f82295e16861c0204ea309f287eee709b1`. Work used a clean local main cloned from the retained revision. Both preexisting checkouts kept their local changes and commits.
+
+Bedrock matched the requested SHA-256 `7653e5b6735a1edac949c078552bdb1f2b24704783b6df0247feb5de731eab8d`. The platform runner in that tree and in the shared checkout at `d5fc97da` had SHA-256 `49bfb266564fe1e01b3726579e706d947f830f8809efcf3186f5733685413efc`. Searches of the retained slot-4 copies did not locate the supplied `4ac14f53981db1e9bc66c8c6ab03a182351676f9d48617136c0b76ca9f113588` preimage. Patch application to that exact platform input remains open for integration. The diff preserves the retained selector calls, registration names and order.
+
+The abort test was the only consumer of the host-side import predicate. It now compares counted module and name bytes from the same descriptor of the selected compiled module. An empty import list gives zero iterations. The selected tests still exercise the genuine direct and table-mediated calls, invalid abort signatures, missing foreign implementation, staged refusal and ordered byte output. The one-step writes case reads the actual status of its current execution step. Node retains Wasm reflection, instantiation, exceptions and handle disposal.
+
+Bedrock cases compare the recorded terminal status after each fresh parse and pinned finish, before a subsequent parse or reset. The seed case reads the production index and optional semantic of each node in the first parse declaration. It requires both named semantics on nodes with a production. The grammar inheritance, override and boundary cases look up symbols by reading the names from the selected entry's retained snapshot. Guest code frees its returned string copies. The shared diagnostic ABI used by the other suites is untouched. The inherited refusal still checks the offset, absent length, public message and exact diagnostic.
+
+On Node v24.22.3, AMD Ryzen 7 5800H, affinity 0–15, the two unfiltered TAP registrations ran sequentially at Node test concurrency one. Commands were `bash evidence/run.sh bedrock` and `bash evidence/run.sh platform` from the assignment directory. The script records the complete Node flags and image paths. Portable compiler SHA-256 was `eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a` and shipping LLVM reactor SHA-256 was `d16b6e1f3c390ae9e1bea26cf95d010ccc2e373c3fdf6d677a0ce4eb7bbd5d5b`. Both matched the earlier slot-4 shipping receipt and passed checksum verification after the suites.
+
+| Suite | Tests | Passed | Failed | Skipped | Cancelled | TODO | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bedrock | 14 | 14 | 0 | 0 | 0 | 0 | 0 |
+| Platform | 4 | 4 | 0 | 0 | 0 | 0 | 0 |
+
+The TAP names matched the preimage registrations in order. Both stderr files were empty. These are correctness results from the installed reactors. The archive carries the unified implementation diff, preimages, complete affected sources, raw TAP, process exits, run script and SHA-256 manifests. Manager review and application against the manager's platform preimage remain open.
