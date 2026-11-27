@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {openObservations} from './browser_observations.mjs';
-import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {writeFile, mkdir} from 'node:fs/promises';
 import {executeWasm, files, generatedSource} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 
