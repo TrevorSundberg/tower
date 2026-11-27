@@ -125436,3 +125436,60 @@ One invocation of the six named specs with two workers, one repeat, zero retries
 On host 4's Ryzen 7 5800H (8 cores, 16 threads, affinity 0–15, quota 15.36 CPUs), GNU time reported 78.58 s wall, 105.23 s user, 43.06 s system and 488,832 KiB maximum RSS. The historical 26 durations came from the larger 71695944 suite on the same host, with the same two-worker limit. Suite mix and logging differ, so these measurements do not establish a speed change. The requested one-pass browser run used the retained products. Allocator profiling and sanitizer instrumentation were outside this run. Manager integration and publication remain pending.
 
 The evidence for 11e577e5 includes the source-only change.patch, input and result hashes, compile.sh, run.sh, raw Playwright JSON and API log, per-title comparison, attachments, screenshots and host data.
+
+### Hover, completion and delayed diagnostics on host 4
+
+Assignment `a71d80ac-2d6e-45be-b910-e404a2dea72b` used a local main based
+on `d72c6f2df32b7e787fd1cc74ce640a823884d359`. The original 24 hover,
+nine completion and three delayed-diagnostic companions and their three
+Playwright specs matched the 71695944 source manifest. The earlier full
+JSON report registered each case once per viewport and recorded 72 passes.
+The retained Pages tree at `8417c9ae` supplied all 101 site files. Their
+SHA-256 values matched the previous run. The portable checker SHA-256 was
+`eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`.
+
+Local source commit `b0b5d31f72437d95b51aec00c16eef07a3724ba1` moves
+the ordered edits, query requests, key presses, fake-clock advances,
+screenshots and assertions into the existing Tower selections. The scenario
+executor accepts a named group of observations for cases that read several
+fields together. The browser still places the pointer from DOM ranges,
+dispatches clipboard and scroll events, captures worker replies by request
+ID, and releases the gated first worker load on failure. The diagnostic
+case samples the status and inline error in the same browser microtask
+after releasing the obsolete reply. The hover tests retain their real
+viewport measurements, including the mobile edge-clamping condition.
+The Foundation spec consumes the two existing editor operations moved
+to the common bindings. Its scenarios are outside this selection.
+
+A shell quoting error stopped the first compile-preflight wrapper before it
+invoked Node. With the wrapper corrected, the installed Wasm checker
+compiled 36 entries with one selected test each. Playwright collection
+matched the earlier 72 file/title/project tuples. The assignment packet
+includes the before/after source hashes, fixture and site receipts, test
+reports, screenshots and the commands to reproduce the comparison.
+
+The three specs ran together once with two Playwright workers, one repeat
+and zero retries. On desktop and Pixel 7, hover passed 24/24, completion
+9/9 and diagnostic delay 3/3 per viewport. All 72 titles, projects,
+timeouts, expected statuses, outcomes and actual result statuses matched
+the earlier report. Both superseded-parse attachments also matched byte
+for byte. The obsolete error pointed to offset 28 while the UI still showed
+`Updating...` and the inline error was absent. The new report contains no
+runner or result errors. The packet contains 28 screenshots.
+
+The API log records four page-route registrations for the two delayed-hover
+tests across both projects. It contains no route.fetch or route.fulfill
+event for the worker script. The original visible behavior and retirement
+assertions passed. Actual delivery through the 500 ms and 2,500 ms
+injected delays remains unconfirmed. The slow completion load gate used a
+context route and recorded four successful route.continue calls across
+the two projects. Other browser specs and native sanitizers were outside
+this editor-harness run. All 101 site files verified after it.
+
+Host 4 used the Ryzen 7 5800H, eight cores, sixteen threads, affinity 0–15,
+15.36-CPU quota, Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6.
+With warm local assets and a fresh browser run, GNU time measured 175.39 s
+wall, 183.39 s user, 61.35 s system and 559,560 KiB maximum RSS. Historical
+per-title durations came from the larger 240-registration run on this host
+with two workers. The suite mix and API logging differ. These samples only
+describe the runs. Publication remains with the manager.
