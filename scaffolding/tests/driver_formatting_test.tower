@@ -11,13 +11,25 @@ extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
 
 struct FormatFixture {
     compiler: u8*;
+    library: u8*;
     source: u8*;
-    canonical: u8*;
 }
 
-fn format_fixture(compiler: u8*): FormatFixture {
-    return init(FormatFixture) {compiler: compiler, source: "driver format with spaces.tower",
-        canonical: "import foundation;\n// café λ\nvar value: i32 = 42;\nprint(value);\n"};
+fn format_fixture(compiler: u8*, library: u8*): FormatFixture {
+    return init(FormatFixture) {compiler: compiler, library: library, source: "driver format with spaces.tower"};
+}
+
+fn format_read_input(fixture: FormatFixture, suffix: u8*): ByteBuffer {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    assert(driver_text(&path, fixture.library) && driver_text(&path, suffix) && host_text_terminate(&path), suffix);
+    var input: ByteBuffer = default;
+    assert(driver_read_file(path.data, &input), path.data);
+    return input;
+}
+
+fn format_copy_input(fixture: FormatFixture, suffix: u8*, destination: u8*): void {
+    var input = format_read_input(fixture, suffix); defer bytes_dispose(&input);
+    assert(driver_write_file(destination, input.data, input.length), destination);
 }
 
 fn format_expect_bytes(path: u8*, wanted: u8*, count: usize): void {
@@ -29,75 +41,71 @@ fn format_expect_bytes(path: u8*, wanted: u8*, count: usize): void {
 
 fn driver_format_rejected(fixture: FormatFixture, input: u8*, count: usize, diagnostic: u8*): void {
     var output = "driver formatted.tower";
-    var sentinel = "preserve existing output\n";
-    assert(driver_write_file(output, sentinel, strlen(sentinel)), "formatter output sentinel");
+    var sentinel = format_read_input(fixture, "/tests/driver_formatting_inputs/sentinel.expected"); defer bytes_dispose(&sentinel);
+    assert(driver_write_file(fixture.source, input, count), fixture.source);
+    assert(driver_write_file(output, sentinel.data, sentinel.length), "formatter output sentinel");
     assert(driver_format_command(fixture.compiler, fixture.source, output, false) == 1, "formatter rejects invalid source");
     format_expect_bytes(fixture.source, input, count);
-    format_expect_bytes(output, sentinel, strlen(sentinel));
+    format_expect_bytes(output, sentinel.data, sentinel.length);
     driver_test_read("driver stderr.txt", diagnostic, false);
 }
 
+fn format_reject_file(fixture: FormatFixture, suffix: u8*, diagnostic: u8*): void {
+    var input = format_read_input(fixture, suffix); defer bytes_dispose(&input);
+    driver_format_rejected(fixture, input.data, input.length, diagnostic);
+}
+
 fn format_canonical_and_overwrite(fixture: FormatFixture): void {
-    var input = "import foundation;\n// café λ\nvar value:i32=42;print(value);";
-    assert(driver_write_file(fixture.source, input, strlen(input)), "write formatter fixture");
+    var input = format_read_input(fixture, "/tests/driver_formatting_inputs/unformatted.tower"); defer bytes_dispose(&input);
+    var canonical = format_read_input(fixture, "/tests/driver_formatting_inputs/canonical.expected"); defer bytes_dispose(&canonical);
+    assert(driver_write_file(fixture.source, input.data, input.length), "write formatter fixture");
     assert(driver_format_command(fixture.compiler, fixture.source, null, true) == 1, "noncanonical check fails");
     driver_test_read("driver stderr.txt", "Source needs formatting:", false);
-    format_expect_bytes(fixture.source, input, strlen(input));
+    format_expect_bytes(fixture.source, input.data, input.length);
     assert(driver_format_command(fixture.compiler, fixture.source, "driver formatted.tower", false) == 0, "format source");
-    format_expect_bytes("driver formatted.tower", fixture.canonical, strlen(fixture.canonical));
+    format_expect_bytes("driver formatted.tower", canonical.data, canonical.length);
     assert(driver_format_command(fixture.compiler, "driver formatted.tower", null, true) == 0, "canonical check and idempotence");
     assert(driver_format_command(fixture.compiler, fixture.source, "./driver format with spaces.tower", false) == 1, "formatter rejects source overwrite");
-    format_expect_bytes(fixture.source, input, strlen(input));
+    format_expect_bytes(fixture.source, input.data, input.length);
     assert(driver_format_command(fixture.compiler, fixture.source, "driver formatted.tower", true) == 1, "check rejects output option");
-    format_expect_bytes("driver formatted.tower", fixture.canonical, strlen(fixture.canonical));
+    format_expect_bytes("driver formatted.tower", canonical.data, canonical.length);
 }
 
 fn format_imports_and_unchecked_names(fixture: FormatFixture): void {
-    var helper = "import tower; fn answer():i32{return 42;}";
-    assert(driver_write_file("format helper.tower", helper, strlen(helper)), "formatter imported module");
-    var imported = "import tower;import \"format helper.tower\";print(answer());";
-    assert(driver_write_file(fixture.source, imported, strlen(imported)), "formatter importing source");
+    format_copy_input(fixture, "/tests/driver_formatting_inputs/helper.tower", "format helper.tower");
+    format_copy_input(fixture, "/tests/driver_formatting_inputs/importing.tower", fixture.source);
     assert(driver_format_command(fixture.compiler, fixture.source, null, false) == 0, "default formatted.tower output and imports");
     assert(driver_format_command(fixture.compiler, "formatted.tower", null, true) == 0, "importing source canonical");
     driver_test_read("formatted.tower", "import 'format helper.tower';", false);
-    var unchecked = "import tower;print(undefined_name);";
-    assert(driver_write_file(fixture.source, unchecked, strlen(unchecked)), "syntactic formatting fixture");
+    format_copy_input(fixture, "/tests/driver_formatting_inputs/unchecked.tower", fixture.source);
     assert(driver_format_command(fixture.compiler, fixture.source, null, false) == 0, "formatter does not require semantic compilation");
 }
 
 fn format_reject_syntax(fixture: FormatFixture): void {
-    var invalid = "import foundation; var value:i32=;";
-    assert(driver_write_file(fixture.source, invalid, strlen(invalid)), "invalid syntax fixture");
-    driver_format_rejected(fixture, invalid, strlen(invalid), fixture.source);
+    format_reject_file(fixture, "/tests/driver_formatting_inputs/invalid_syntax.tower", fixture.source);
     driver_test_read("driver stderr.txt", ":1:34: Unexpected ';'.", false);
 }
 
 fn format_reject_missing_module(fixture: FormatFixture): void {
-    var invalid = "import tower; import missing_formatter_module;";
-    assert(driver_write_file(fixture.source, invalid, strlen(invalid)), "missing module fixture");
-    driver_format_rejected(fixture, invalid, strlen(invalid), "missing_formatter_module");
+    format_reject_file(fixture, "/tests/driver_formatting_inputs/missing_module.tower", "missing_formatter_module");
 }
 
 fn format_reject_changed_grammar(fixture: FormatFixture): void {
-    var invalid = "skip Whitespace = /~+/;parse~Statement~=~'x''y'';';x~y;";
-    assert(driver_write_file(fixture.source, invalid, strlen(invalid)), "grammar-sensitive source fixture");
-    driver_format_rejected(fixture, invalid, strlen(invalid), "Formatting would change the parsed source");
+    format_reject_file(fixture, "/compiler/syntax_session_format_inputs/refusal.tower", "Formatting would change the parsed source");
 }
 
 fn format_reject_invalid_utf8(fixture: FormatFixture): void {
     var bad_utf8: u8 = 255;
-    assert(driver_write_file(fixture.source, &bad_utf8, sizeof(u8)), "invalid UTF-8 fixture");
     driver_format_rejected(fixture, &bad_utf8, sizeof(u8), "valid UTF-8 without NUL");
 }
 
 fn format_reject_embedded_nul(fixture: FormatFixture): void {
     var nul: u8 = 0;
-    assert(driver_write_file(fixture.source, &nul, sizeof(u8)), "embedded NUL fixture");
     driver_format_rejected(fixture, &nul, sizeof(u8), "valid UTF-8 without NUL");
 }
 
 fn format_output_errors_and_empty_source(fixture: FormatFixture): void {
-    assert(driver_write_file(fixture.source, fixture.canonical, strlen(fixture.canonical)), "restore canonical fixture");
+    format_copy_input(fixture, "/tests/driver_formatting_inputs/canonical.expected", fixture.source);
     assert(driver_test_compile(fixture.compiler, fixture.source, "source", "driver formatted.tower", "--strip-comments", null) == 1,
         "source formatter rejects comment stripping");
     assert(driver_format_command(fixture.compiler, fixture.source, "missing formatter directory/output.tower", false) == 1,
@@ -128,7 +136,7 @@ fn format_test_input(name: u8*): u8* {
 }
 
 fn format_selected_fixture(): FormatFixture {
-    return format_fixture(format_test_input("TOWER_FORMAT_COMPILER"));
+    return format_fixture(format_test_input("TOWER_FORMAT_COMPILER"), format_test_input("TOWER_FORMAT_LIBRARY"));
 }
 
 test() { format_canonical_and_overwrite(format_selected_fixture()); }

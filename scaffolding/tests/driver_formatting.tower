@@ -23,7 +23,7 @@ fn driver_format_command(compiler: u8*, source: u8*, output: u8*, check: bool): 
 }
 
 fn driver_test_formatting(compiler: u8*, library: u8*): void {
-    var fixture = format_fixture(compiler);
+    var fixture = format_fixture(compiler, library);
     format_canonical_and_overwrite(fixture);
     format_imports_and_unchecked_names(fixture);
     format_reject_syntax(fixture);

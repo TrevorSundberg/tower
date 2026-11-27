@@ -1,0 +1,3 @@
+import foundation;
+// café λ
+var value:i32=42;print(value);
