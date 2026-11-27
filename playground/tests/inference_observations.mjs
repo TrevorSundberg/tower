@@ -1,6 +1,7 @@
 // The assertion reactor selects the inputs. Copy only the requested bytes
 // between its memory and the independent parser, interpreter and LLVM host.
 import {readFileSync} from 'node:fs';
+import {caseRoster} from './selected_test.mjs';
 import {files} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower, runLLVM} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
@@ -9,9 +10,10 @@ import {formatGuest} from './formatter_host.mjs';
 import {copyText} from './guest_text.mjs';
 
 export async function openInference(directory) {
-  const tower = await openTower();
-  const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
   const root = 'compiler/' + directory + '/';
+  const roster = caseRoster('../../scaffolding/' + root + 'browser_cases.tower');
+  const tower = await openTower({imports:roster.imports});
+  const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
   let record;
   function withProgram(text, width, read) {
     const handle = tower.compile(text, {pointerBytes:Number(width)});
@@ -78,9 +80,9 @@ export async function openInference(directory) {
     path === '.tower/compiler/semantic_types_test/observations.tower' ||
     path.startsWith('.tower/library/') || path === '.tower/backend/text.tower'));
 
-  return async entry => {
+  roster.register(tower, 'cases', async (entry, chunks, suffix) => {
     record = {};
-    try { await check(root + entry); }
+    try { await check(root + entry, undefined, chunks, suffix); }
     finally { record = undefined; }
-  };
+  });
 }

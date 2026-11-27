@@ -1,4 +1,4 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {copyText} from './guest_text.mjs';
 import {observationJSON, openObservations} from './browser_observations.mjs';
 import {readFileSync} from 'node:fs';
@@ -6,9 +6,16 @@ import {executeWasm} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower} from './compiler_test_host.mjs';
 import {originalDiagnostic} from '../src/foundation-source.mjs';
 
+const roster = caseRoster('../../scaffolding/tests/struct_cases/browser/browser_cases.tower');
 const root = '.tower/tests/struct_cases/';
 const goldens = new URL('../../scaffolding/tests/struct_cases/', import.meta.url);
-const tower = await openTower();
+const fixtures = new Map();
+const tower = await openTower({imports:{
+  ...roster.imports,
+  struct_fixture(context, title, path, golden) {
+    fixtures.set(guestString(context, title), {path:guestString(context, path), golden:guestString(context, golden)});
+  },
+}});
 let llvm, llvmSkip;
 try { llvm = await openLLVM(); }
 catch (error) {
@@ -22,7 +29,6 @@ function withSource(path, observe) {
   finally { tower.destroyExecution(handle); }
 }
 
-const cases = [];
 let observations, sourceHandle, formatted;
 const reflected = (context, name) => {
   const type = guestString(context, name);
@@ -61,9 +67,6 @@ const observe = await openObservations({
       return tower.exports.tw_live_nodes();
     });
   },
-  struct_register(context, name, path, golden) {
-    cases.push({name:guestString(context, name), path:guestString(context, path), golden:guestString(context, golden)});
-  },
   struct_selected_path: context => copyText(context, observations.path),
   struct_read_golden() {
     observations.expected = {output:readFileSync(new URL(observations.golden, goldens), 'utf8')};
@@ -93,20 +96,11 @@ const observe = await openObservations({
   },
 });
 
-async function check(name, selected = {}) {
-  observations = selected;
-  try { await observe('tests/struct_cases/browser/' + name); }
+roster.register(tower, 'cases', async (entry, chunks, suffix, context) => {
+  observations = {...fixtures.get(context.name), context};
+  try { await observe('tests/struct_cases/browser/' + entry, undefined, chunks, suffix); }
   finally {
     if (sourceHandle !== undefined) tower.destroyExecution(sourceHandle);
     observations = sourceHandle = formatted = undefined;
   }
-}
-
-await check('inventory');
-for (const row of cases) {
-  test(`structs round trip and execute: ${row.name}`, context => check('roundtrip', {...row, context}));
-}
-
-test('type objects expose deterministic layout and fields from one registry', () => check('layout'));
-test('invalid structs and field operations are checked before effects', () => check('diagnostics'));
-test('struct/type nodes are released with successful and rejected programs', () => check('release'));
+});

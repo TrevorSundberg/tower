@@ -1,0 +1,10 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn register_cases(): void {
+    register_node_case("owned_paths",
+        "every owned Tower source path has an ordinary dotted import spelling", 2000, "_module_test.tower");
+    register_node_case("upgrade",
+        "compiler project upgrades retire unchanged old names and preserve edits", 10, "_module_test.tower");
+}

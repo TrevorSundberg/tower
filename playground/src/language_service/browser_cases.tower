@@ -1,0 +1,16 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn service_case(suffix: u8*, title: u8*): void {
+    register_node_case("suite.tower", title, 256, suffix);
+}
+
+fn register_language_service(): void {
+    service_case("_order_test.tower",
+        "foreground completion runs before queued document preparation on the same worker");
+    service_case("_preempt_test.tower",
+        "a long document inspection yields its worker to foreground completion");
+    service_case("_cancel_test.tower",
+        "an invalidated document stops its synchronous work before the next snapshot");
+}

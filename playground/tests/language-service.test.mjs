@@ -1,5 +1,4 @@
-import {test} from 'node:test';
-import {editorSuite} from './editor_suite.mjs';
+import {registerEditorCases} from './editor_suite.mjs';
 import {guestString} from './guest_text.mjs';
 import {pageService, pageOwnerImports, checkPageOwners} from './fixtures/page_service.mjs';
 
@@ -8,7 +7,7 @@ const json = (ctx, text) => JSON.parse(guestString(ctx, text));
 const keep = value => values.push(value) - 1;
 const enumerable = (value, key) => Object.prototype.propertyIsEnumerable.call(value, key);
 
-const run = editorSuite('language_service', [], {
+await registerEditorCases('language_service', [], {
   ...pageOwnerImports(() => page),
   request(ctx, key, payload) {
     const handle = page.service.request(guestString(ctx, key), json(ctx, payload));
@@ -44,19 +43,14 @@ const run = editorSuite('language_service', [], {
   },
   string_length: (_, id) => typeof values[id] === 'string' ? values[id].length : -1,
   code_unit: (_, id, index) => values[id].charCodeAt(index),
-}, () => pending, ['reply_test.tower']);
-
-async function check(t, name) {
-  try {
-    const host = await run(name, () => {
-      page = pageService(t);
-      calls = [];
-      values = [];
-    });
-    checkPageOwners(host);
-  } finally { page = calls = values = pending = undefined; }
-}
-
-test('foreground completion runs before queued document preparation on the same worker', t => check(t, 'order'));
-test('a long document inspection yields its worker to foreground completion', t => check(t, 'preempt'));
-test('an invalidated document stops its synchronous work before the next snapshot', t => check(t, 'cancel'));
+}, t => {
+  page = pageService(t);
+  calls = [];
+  values = [];
+}, () => {
+  page = calls = values = pending = undefined;
+}, checkPageOwners, {
+  sourceFile:'../src/language_service/browser_cases.tower',
+  settle:() => pending,
+  helpers:['reply_test.tower'],
+});

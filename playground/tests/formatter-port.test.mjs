@@ -1,10 +1,10 @@
-import {after, test} from 'node:test';
+import {after} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {loadTower} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
 import {numberField} from './parser_observations.mjs';
 import {formatterImports} from './formatter_host.mjs';
-import {runSelectedTest} from './selected_test.mjs';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 
 const library = new URL('../../scaffolding/', import.meta.url);
 const cases = new URL('./fixtures/formatter_port/', import.meta.url);
@@ -16,7 +16,8 @@ const wasm = await WebAssembly.compile(readFileSync(process.env.TOWER_TEST_WASM 
 const open = imports => loadTower(wasm, undefined, builtins.foundation, undefined, builtins.bedrock,
   {builtins, tower:builtins.tower, imports});
 
-const subject = await open({});
+const roster = caseRoster('./fixtures/formatter_port/browser_cases.tower');
+const subject = await open(roster.imports);
 const observation = {};
 
 const checks = await open({
@@ -33,17 +34,12 @@ const checks = await open({
 });
 after(() => { checks.close(); subject.close(); });
 
-function check(name) {
-  const suffix = '_' + name + '_test.tower';
+roster.register(subject, 'cases', (entry, chunks, suffix) => {
   const files = ['library/testing', 'backend/text', 'library/vector']
     .map(path => ({path:'.tower/' + path + '.tower', text:read(library, path + '.tower')}));
-  for (const path of ['browser_provider.tower', 'formatter.tower', 'formatter' + suffix]) {
+  for (const path of ['browser_provider.tower', entry, entry.slice(0, -'.tower'.length) + suffix]) {
     files.push({path, text:read(cases, path)});
   }
-  try { runSelectedTest(checks, 'formatter.tower', 100, {files, suffix}); }
+  try { runSelectedTest(checks, entry, chunks, {files, suffix}); }
   finally { observation.parse = observation.result = undefined; }
-}
-
-test('formatter preserves exact UTF-8 source token mappings through comments and blank lines', () => check('mappings'));
-test('formatter round trips signed minima, unsigned maxima, pointer/array types and builtins', () => check('boundaries'));
-test('deterministic spacing trials preserve source and foundation round trips', () => check('spacing'));
+});

@@ -1,0 +1,24 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn inference_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower");
+}
+
+fn register_cases(): void {
+    inference_case("collections",
+        "generic calls infer collection element types and reuse explicit specializations");
+    inference_case("typed_peers",
+        "typed peers constrain literals in either position without narrowing signed minima or u64");
+    inference_case("argument_order",
+        "deduction preserves argument effect order and exact pointer/array nominal constraints");
+    inference_case("aliases",
+        "nested specializations and straight-return aliases preserve nominal type identity");
+    inference_case("diagnostics",
+        "unresolved or conflicting deductions diagnose and explicit calls remain supported");
+    inference_case("specialization",
+        "inferred calls retain deterministic specializations and typed completion");
+    inference_case("worker",
+        "the shared inferred worker fixture preserves its scalar kernel behavior");
+}

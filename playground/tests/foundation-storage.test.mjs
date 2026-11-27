@@ -1,8 +1,7 @@
 import {readFileSync} from 'node:fs';
-import {test} from 'node:test';
 import {selectFoundation} from '../src/foundation-storage.mjs';
 import {guestString} from './guest_text.mjs';
-import {moduleText, selectedCases} from './module_case_host.mjs';
+import {moduleText, registerModuleCases} from './module_case_host.mjs';
 
 const fixtures = new Map([
   ...['foundation', 'bedrock', 'foundation_syntax'].map(name => [name, '../../scaffolding/' + name + '.tower']),
@@ -15,7 +14,7 @@ async function settle() {
   try { await pending; }
   finally { pending = undefined; }
 }
-const check = selectedCases('foundation_storage_cases', {
+await registerModuleCases('foundation_storage_cases', {
   storage_source: (ctx, name) => moduleText(ctx, fixtures.get(guestString(ctx, name))),
   storage_start(ctx, bundled, saved, baseline, bedrock) {
     if (pending) throw new Error('A Foundation selection is still pending');
@@ -26,17 +25,7 @@ const check = selectedCases('foundation_storage_cases', {
   },
   storage_pending: () => Boolean(pending),
   storage_result: ctx => moduleText(ctx, result),
-}, settle);
-
-async function run(name) {
-  try { await check(name, 2048); }
-  finally {
-    try { await settle(); }
-    finally { result = undefined; }
-  }
-}
-
-test('the old lexer shown in the editor upgrades even when a newer baseline was already saved', () => run('session_old_lexer'));
-test('upgrading an old full Foundation removes inherited defaults and preserves custom grammar', () => run('session_full_grammar'));
-test('custom lexical edits survive upgrading the legacy lexer-only module', () => run('session_lexical_edits'));
-test('bundled updates replace untouched defaults and preserve edited or unrecognized modules', () => run('session_defaults'));
+}, {settle, async cleanup() {
+  try { await settle(); }
+  finally { result = undefined; }
+}});

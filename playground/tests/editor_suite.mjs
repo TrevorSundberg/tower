@@ -54,18 +54,10 @@ function editorHost(folder, fixtureNames, imports, settle, helpers = []) {
   return {open, run};
 }
 
-export function editorSuite(...args) {
-  const host = editorHost(...args);
-  return async (name, setup) => {
-    const tower = await host.open();
-    await host.run('suite.tower', 256, '_' + name + '_test.tower', setup);
-    return tower;
-  };
-}
-
-export async function registerEditorCases(folder, fixtures, imports, setup, cleanup, verify) {
-  const roster = caseRoster('browser_case_roster.tower');
-  const host = editorHost(folder, fixtures, {...imports, ...roster.imports});
+export async function registerEditorCases(folder, fixtures, imports, setup, cleanup, verify,
+    {sourceFile = 'browser_case_roster.tower', settle, helpers} = {}) {
+  const roster = caseRoster(sourceFile);
+  const host = editorHost(folder, fixtures, {...imports, ...roster.imports}, settle, helpers);
   const tower = await host.open();
   roster.register(tower, folder, async (entry, chunks, suffix, t) => {
     try {

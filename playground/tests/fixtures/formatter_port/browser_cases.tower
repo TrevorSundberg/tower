@@ -1,0 +1,16 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn formatter_case(suffix: u8*, title: u8*): void {
+    register_node_case("formatter.tower", title, 100, suffix);
+}
+
+fn register_cases(): void {
+    formatter_case("_mappings_test.tower",
+        "formatter preserves exact UTF-8 source token mappings through comments and blank lines");
+    formatter_case("_boundaries_test.tower",
+        "formatter round trips signed minima, unsigned maxima, pointer/array types and builtins");
+    formatter_case("_spacing_test.tower",
+        "deterministic spacing trials preserve source and foundation round trips");
+}

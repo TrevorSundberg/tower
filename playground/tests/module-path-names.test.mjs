@@ -1,8 +1,7 @@
-import {test} from 'node:test';
 import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {refreshCompilerSources} from '../src/projects.mjs';
-import {selectedCases, moduleText as copyText} from './module_case_host.mjs';
+import {registerModuleCases, moduleText as copyText} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
 
 const scaffolding = new URL('../../scaffolding/', import.meta.url);
@@ -18,8 +17,13 @@ function towerFiles(root, dir = '') {
 }
 
 let paths, available, source, matches, project, recipe;
-const check = selectedCases('module_path_names_cases', {
-  path_count: () => paths.length,
+await registerModuleCases('module_path_names_cases', {
+  path_count() {
+    const files = towerFiles(scaffolding);
+    available = new Set(files);
+    paths = [...files, ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
+    return paths.length;
+  },
   path_source_count: () => available.size,
   path_name: (ctx, index) => copyText(ctx, paths[index]),
   path_available: (ctx, name) => available.has(guestString(ctx, name)),
@@ -48,17 +52,6 @@ const check = selectedCases('module_path_names_cases', {
   upgrade_keys: (_ctx, index) => Object.keys(project.files[index]).length,
   upgrade_field: (ctx, index, key) => copyText(ctx, project.files[index][guestString(ctx, key)]),
   upgrade_active: ctx => copyText(ctx, project.active),
-});
-
-test('every owned Tower source path has an ordinary dotted import spelling', async () => {
-  const files = towerFiles(scaffolding);
-  available = new Set(files);
-  paths = [...files, ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
-  try { await check('owned_paths', 2000); }
-  finally { paths = available = source = matches = undefined; }
-});
-
-test('compiler project upgrades retire unchanged old names and preserve edits', async () => {
-  try { await check('upgrade'); }
-  finally { project = recipe = undefined; }
-});
+}, {cleanup() {
+  paths = available = source = matches = project = recipe = undefined;
+}});

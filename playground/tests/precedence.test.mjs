@@ -1,11 +1,12 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {fixtureSource, guestString, openTower} from './compiler_test_host.mjs';
 import {copyText} from './guest_text.mjs';
 import {runToEnd} from './compiler-fixtures.mjs';
 import {openObservations} from './browser_observations.mjs';
 
+const roster = caseRoster('../../scaffolding/tests/precedence_inputs/browser/browser_cases.tower');
 const root = 'tests/precedence_inputs/';
-const tower = await openTower();
+const tower = await openTower({imports:roster.imports});
 tower.configureModules({entry:'.tower/' + root + 'input.tower'});
 const sessions = new Set();
 let events;
@@ -44,16 +45,11 @@ const check = await openObservations({
   },
 });
 
-async function run(entry) {
-  try { await check(root + 'browser/' + entry); }
+roster.register(tower, 'cases', async (entry, chunks, suffix) => {
+  try { await check(root + 'browser/' + entry, undefined, chunks, suffix); }
   finally {
     for (const handle of sessions) tower.destroy(handle);
     sessions.clear();
     events = undefined;
   }
-}
-
-test('formatted annotations retain their direction and captured trees on reparse', () => run('format'));
-test('the linked parser reports conflicting grammars and invalid precedence', () => run('diagnostics'));
-test('editing metadata on one parser invalidates and reuses cached tables', () => run('cache'));
-test('annotated replacement output reaches the execution host', () => run('output'));
+});

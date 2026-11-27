@@ -1,0 +1,32 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+extern fn struct_fixture(title: u8*, path: u8*, golden: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower");
+}
+
+fn roundtrip(title: u8*, path: u8*, golden: u8*): void {
+    struct_fixture(title, path, golden);
+    browser_case("roundtrip", title);
+}
+
+fn register_cases(): void {
+    roundtrip("structs round trip and execute: milestone example", ".tower/examples/structs.tower", "milestone.expected");
+    roundtrip("structs round trip and execute: nested inline structs", ".tower/tests/struct_cases/nested.tower", "nested.expected");
+    roundtrip("structs round trip and execute: recursive pointer fields", ".tower/tests/struct_cases/recursive.tower", "recursive.expected");
+    roundtrip("structs round trip and execute: forward types and functions", ".tower/tests/struct_cases/forward.tower", "forward.expected");
+    roundtrip("structs round trip and execute: field destination captured before a call redirects its pointer", ".tower/tests/struct_cases/redirect.tower", "redirect.expected");
+    roundtrip("structs round trip and execute: pointer stored in a field aliases a scalar", ".tower/tests/struct_cases/scalar_alias.tower", "scalar_alias.expected");
+    roundtrip("structs round trip and execute: field pointers before initialization", ".tower/tests/struct_cases/field_address.tower", "field_address.expected");
+    roundtrip("structs round trip and execute: empty structs still have distinct storage", ".tower/tests/struct_cases/empty.tower", "empty.expected");
+    roundtrip("structs round trip and execute: quoted type and field names", ".tower/tests/struct_cases/quoted.tower", "quoted.expected");
+    browser_case("layout",
+        "type objects expose deterministic layout and fields from one registry");
+    browser_case("diagnostics",
+        "invalid structs and field operations are checked before effects");
+    browser_case("release",
+        "struct/type nodes are released with successful and rejected programs");
+}

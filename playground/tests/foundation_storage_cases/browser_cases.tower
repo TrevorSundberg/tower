@@ -1,0 +1,18 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn storage_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 2048, "_module_test.tower");
+}
+
+fn register_cases(): void {
+    storage_case("session_old_lexer",
+        "the old lexer shown in the editor upgrades even when a newer baseline was already saved");
+    storage_case("session_full_grammar",
+        "upgrading an old full Foundation removes inherited defaults and preserves custom grammar");
+    storage_case("session_lexical_edits",
+        "custom lexical edits survive upgrading the legacy lexer-only module");
+    storage_case("session_defaults",
+        "bundled updates replace untouched defaults and preserve edited or unrecognized modules");
+}

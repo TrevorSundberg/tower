@@ -1,0 +1,24 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+extern fn pending_parser_case(suffix: u8*, input: u8*, observation: u8*): void;
+
+fn format_case(suffix: u8*, title: u8*): void {
+    register_node_case(".tower/compiler/syntax_session_format_cases.tower", title, 10, suffix);
+}
+
+fn register_cases(): void {
+    format_case("_declarations_test.tower",
+        "source and foundation formatting share declaration spacing and indentation");
+    format_case("_comments_test.tower",
+        "comments, strings and replacement invocations retain their original meaning");
+    pending_parser_case("_refusal_test.tower", ".tower/compiler/syntax_session_format_inputs/declarations.tower",
+        "tests/formatter_pending");
+    format_case("_refusal_test.tower",
+        "formatting refuses a layout that changes custom lexical meaning");
+    format_case("_increment_test.tower",
+        "custom prefix and postfix operators attach to their operand, including increment");
+    format_case("_affixes_test.tower",
+        "affix spacing follows rule shape, keeps infix spacing and separates adjacent operators");
+}

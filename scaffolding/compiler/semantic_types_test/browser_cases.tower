@@ -1,0 +1,24 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn inference_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower");
+}
+
+fn register_cases(): void {
+    inference_case("bindings",
+        "initializer inference supports literals, calls, comparisons and raw locations");
+    inference_case("peers",
+        "typed operands constrain literal peers without silently widening typed values");
+    inference_case("dependencies",
+        "module inference follows forward dependencies without changing effect order or storage order");
+    inference_case("replacements",
+        "inference works through replacements and preserves local lexical scope");
+    inference_case("width",
+        "inferred address and storage widths follow the selected target");
+    inference_case("diagnostics",
+        "unresolved inference, incompatible types and literal range errors prevent every effect");
+    inference_case("format",
+        "source formatting preserves inference while canonical output spells the checked types");
+}

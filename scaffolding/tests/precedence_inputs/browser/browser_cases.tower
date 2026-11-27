@@ -1,0 +1,18 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower");
+}
+
+fn register_cases(): void {
+    browser_case("format",
+        "formatted annotations retain their direction and captured trees on reparse");
+    browser_case("diagnostics",
+        "the linked parser reports conflicting grammars and invalid precedence");
+    browser_case("cache",
+        "editing metadata on one parser invalidates and reuses cached tables");
+    browser_case("output",
+        "annotated replacement output reaches the execution host");
+}
