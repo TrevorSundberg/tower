@@ -1,0 +1,159 @@
+import tower;
+import frontend_profile_source;
+import frontend_units;
+import .library.bytes_types;
+import .library.test_data;
+import .library.bytes_interface;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .compiler.semantic_program_types;
+import .compiler.foundation_types;
+import .compiler.format_types;
+import .compiler.component_kinds;
+import .compiler.interpreter_context_types;
+import .host.driver_types;
+
+extern fn frontend_units_create_bounded(count: usize, budget: usize, retained_bytes: usize, width: u32,
+    revision: u64, profile: u64, bedrock: u8*, foundation: u8*, library: u8*): void*;
+extern fn backend_units_create(frontend: void*, count: usize, budget: usize, target: u8*, library: bool, optimize: bool): void*;
+extern fn backend_units_retain_ir(batch: void*, retain: bool): bool;
+extern fn backend_units_close(batch: void*): void;
+extern fn backend_units_step(batch: void*, wait: bool): bool;
+extern fn backend_units_failed(batch: void*): usize;
+extern fn backend_units_cancelled(batch: void*): bool;
+extern fn backend_units_result(batch: void*, ordinal: usize): void*;
+extern fn backend_units_error(batch: void*): u8*;
+extern fn backend_bytes(backend: void*): u8*;
+extern fn backend_size(backend: void*): usize;
+
+fn units_profile_object_has(data: u8*, length: usize, text: u8*): bool {
+    var count = strlen(text);
+    if count > length { return false; }
+    for(var i: usize = 0; i <= length - count; i++) {
+        var matches = true;
+        for(var j: usize = 0; j < count; j++) { if data[i + j] != text[j] { matches = false; break; } }
+        if matches { return true; }
+    }
+    return false;
+}
+
+fn units_profile_result(function: void*, arguments: u64*, count: usize): void {
+    var invocation: IMInvocation = default;
+    units_check(interpreter_invocation_init(&invocation, function, 8, arguments, count, true, 10000), "profile invocation");
+    while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, 7); }
+    units_check(!invocation.state.failed && invocation.context.result == 42, "profile independent result");
+    interpreter_invocation_dispose(&invocation);
+}
+
+fn units_profile_joined(batch: void*, reservation: WorkBudgetSnapshot*): void {
+    units_check(work_budget_snapshot(frontend_units_work_budget(batch), reservation)
+        && reservation.used_lanes == 0 && reservation.peak_lanes <= reservation.lanes
+        && reservation.peak_bytes <= reservation.bytes, "profile joined budget snapshot");
+    if frontend_units_failed(batch) != 0 { puts(frontend_units_error(batch)); }
+    units_check(!frontend_units_cancelled(batch) && frontend_units_failed(batch) == 0, "profile compilation");
+}
+
+fn units_profile_backend_joined(backend: void*): void {
+    if backend_units_failed(backend) != 0 { puts(backend_units_error(backend)); }
+    units_check(!backend_units_cancelled(backend) && backend_units_failed(backend) == 0, "profile backend compilation");
+}
+
+fn units_profile_object(backend: void*, ordinal: usize): void* {
+    var result = backend_units_result(backend, ordinal);
+    units_check(result != null && backend_size(result) >= 4, "profile retained object");
+    var data = backend_bytes(result);
+    units_check(data != null && data[0] == 127 && data[1] == *"E" && data[2] == *"L" && data[3] == *"F",
+        "profile target object envelope");
+    units_check(units_profile_object_has(data, backend_size(result), "answer"), "profile emitted answer export");
+    return result;
+}
+
+fn units_profile_functions(program: SemanticProgram*, has_body: bool, object: void*): void {
+    var answer: void* = null;
+    var body: void* = null;
+    foreach(var function in &program.functions) {
+        var node = sem_get(function);
+        if node.name.length == 6 && strcmp(node.name.data, "answer") == 0 { answer = function; }
+        if node.name.length == 6 && strcmp(node.name.data, "body_0") == 0 { body = function; }
+    }
+    units_check(answer != null, "profile answer binding");
+    units_profile_result(answer, null, 0);
+    if has_body {
+        units_check(body != null, "profile ordinary loop body binding");
+        var arguments: u64[1]; arguments[0] = 36;
+        units_profile_result(body, &arguments[0], sizeof(decltype(arguments)) / sizeof(u64));
+        if object != null {
+            units_check(units_profile_object_has(backend_bytes(object), backend_size(object), "body_0"), "profile emitted body export");
+        }
+    }
+}
+
+fn units_profile_format(program: SemanticProgram*, formatted: FormatResult*): void {
+    format_entity(formatted, program.root, compiler_node_type(program.root, CompilerSyntax),
+        compiler_node_type(program.root, CompilerFoundation), compiler_node_type(program.root, CompilerParserMatch));
+    units_check(!formatted.failed, "profile canonical output");
+}
+
+fn units_profile_compare(reference: ByteBuffer*, data: u8*, size: usize): void {
+    units_check(size != 0, "Nonempty profile output");
+    if reference.length == 0 {
+        units_check(bytes_append(reference, data, size), "Retain the first serial output");
+    } else {
+        units_check(reference.length == size && test_bytes_equal(reference.data, data, size),
+            "The complete profile output matches the serial unit");
+    }
+}
+
+fn units_profile_compare_workers(): void {
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    defer { vector_dispose(&foundation); vector_dispose(&bedrock); }
+    units_read(".", "/bedrock.tower", &bedrock);
+    units_read(".", "/foundation.tower", &foundation);
+    var source: ByteBuffer = default;
+    var imported: ByteBuffer = default;
+    defer { bytes_dispose(&imported); bytes_dispose(&source); }
+    var lengths: usize[2];
+    var bodies = sizeof(decltype(lengths)) / sizeof(usize) - 1;
+    units_profile_source(&source, &imported, &lengths[0], bodies, true, false);
+
+    var canonical: ByteBuffer = default;
+    var object: ByteBuffer = default;
+    defer { bytes_dispose(&object); bytes_dispose(&canonical); }
+    var count: usize = 2;
+    units_check(work_thread_available() && work_thread_capacity() >= count, "Profile worker comparison needs two native lanes");
+    for(var workers: usize = 1; workers <= count; workers++) {
+        var batch = frontend_units_create_bounded(count, workers, DriverUnitRetainedByteLimit,
+            8, 81, 19, bedrock.data, foundation.data, ".");
+        units_check(batch != null, "profile batch");
+        defer frontend_units_close(batch);
+        for(var ordinal: usize = 1; ordinal <= count; ordinal++) {
+            units_check(frontend_units_source(batch, ordinal, "profile_unit.tower", source.data, lengths[bodies]), "profile source snapshot");
+        }
+        var backend = backend_units_create(batch, count, workers, "x86_64-pc-linux-gnu", true, false);
+        units_check(backend != null && backend_units_retain_ir(backend, false), "profile object-only backend");
+        defer backend_units_close(backend);
+        while !frontend_units_step(batch, true) {}
+        while !backend_units_step(backend, true) {}
+        var joined: WorkBudgetSnapshot = default;
+        units_profile_joined(batch, &joined);
+        units_check(joined.live != 0 && joined.used_bytes != 0, "Joined programs retain budgeted owners");
+        units_profile_backend_joined(backend);
+        for(var ordinal: usize = 1; ordinal <= count; ordinal++) {
+            var program = frontend_units_program(batch, ordinal);
+            units_check(program != null, "profile result");
+            var result = units_profile_object(backend, ordinal);
+            units_profile_functions(program, true, result);
+            units_profile_compare(&object, backend_bytes(result), backend_size(result));
+            var formatted: FormatResult = default;
+            defer format_dispose(&formatted);
+            units_profile_format(program, &formatted);
+            units_profile_compare(&canonical, formatted.text.data, formatted.text.length);
+        }
+        // Backend close releases its frontend borrow before frontend close checks
+        // each unit world and disposes the batch ledger with zero live grants.
+    }
+}
+
+test() { units_profile_compare_workers(); }

@@ -1,0 +1,112 @@
+import tower;
+import .compiler.lr_api;
+import .compiler.lr_types;
+import .library.entity_types;
+import .library.work_budget;
+import .library.work_budget_types;
+import lr_ordered_rows;
+import lr_benchmark_grammar;
+import library.testing;
+
+extern fn compiler_world_create_workers(limit: usize): void*;
+extern fn compiler_world_store(world: void*): EntityStore*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn compiler_world_bind_budget(world: void*, budget: WorkBudget*): bool;
+extern fn entity_create(store: EntityStore*): void*;
+extern fn entity_release(node: void*): usize;
+extern fn lr_states_create_parallel(analysis: void*, anchor: void*): void*;
+extern fn lr_states_edge_count(states: void*, index: usize): usize;
+extern fn lr_states_edges(states: void*, index: usize): LRTransition*;
+
+// Compare every ordered item and transition with the ordinary serial algorithm,
+// outside timing. State numbers alone would miss a changed closure or edge.
+fn lr_benchmark_equal(left: void*, right: void*): bool {
+    if left == null || right == null || lr_states_count(left) != lr_states_count(right) { return false; }
+    for(var i: usize = 0; i < lr_states_count(left); i++) {
+        if lr_states_origin(left, i) != lr_states_origin(right, i)
+            || lr_states_edge_count(left, i) != lr_states_edge_count(right, i) { return false; }
+        var a = lr_states_items(left, i);
+        var b = lr_states_items(right, i);
+        if lr_items_count(a) != lr_items_count(b) { return false; }
+        if !lr_ordered_items(lr_items_data(a), lr_items_data(b), lr_items_count(a))
+            || !lr_ordered_edges(lr_states_edges(left, i), lr_states_edges(right, i),
+                lr_states_edge_count(left, i)) { return false; }
+    }
+    return true;
+}
+
+fn lr_benchmark_runtime_equal(left: void*, right: void*, states: usize): bool {
+    if left == null || right == null || lr_runtime_row_count(left) != lr_runtime_row_count(right) { return false; }
+    var conflict: LRConflict = default;
+    if lr_runtime_conflict(left, &conflict) || lr_runtime_conflict(right, &conflict) { return false; }
+    for(var i: usize = 0; i < states; i++) {
+        var count = lr_runtime_action_count(left, i);
+        if count != lr_runtime_action_count(right, i) { return false; }
+        if !lr_ordered_actions(lr_runtime_actions(left, i), lr_runtime_actions(right, i), count) { return false; }
+        count = lr_runtime_goto_count(left, i);
+        if count != lr_runtime_goto_count(right, i)
+            || !lr_ordered_gotos(lr_runtime_goto_data(left, i), lr_runtime_goto_data(right, i), count) { return false; }
+    }
+    return true;
+}
+
+fn lr_benchmark_retained(budget: WorkBudget*, caller: WorkReservation*, memory: WorkBudgetSnapshot*): bool {
+    return work_budget_snapshot(budget, memory) && memory.used_bytes != 0
+        && memory.peak_bytes <= memory.bytes && memory.used_lanes == caller.lanes;
+}
+
+fn lr_benchmark_released(budget: WorkBudget*, memory: WorkBudgetSnapshot*): bool {
+    return work_budget_snapshot(budget, memory) && memory.used_bytes == 0 && memory.live == 1;
+}
+
+fn lr_conflict_free_table(runtime: bool): void {
+    // Use the profile's wide grammar with only two alternatives per nonterminal.
+    var size: usize = 2;
+    var rules: LRProduction[size * 2 + 1];
+    var symbols: LRSymbol[size * 3 + 1];
+    var count = sizeof(decltype(rules)) / sizeof(LRProduction);
+    var length = sizeof(decltype(symbols)) / sizeof(LRSymbol);
+    lr_benchmark_grammar(false, size, &rules[0], count, &symbols[0], length);
+    var analysis = lr_analysis_create(&rules[0], count, &symbols[0], length, 3);
+    assert(analysis != null && lr_analysis_compute(analysis), "Compute the conflict-free grammar");
+    defer lr_analysis_destroy(analysis);
+    var states = lr_states_create(analysis);
+    assert(states != null, "Serial LR states");
+    defer lr_states_destroy(states);
+
+    var budget: WorkBudget = default;
+    var caller: WorkReservation = default;
+    var world = compiler_world_create_workers(1);
+    assert(world != null, "LR table world");
+    if runtime {
+        assert(work_budget_init(&budget, 1, 1048576, 1) && work_budget_reserve(&budget, 1, 1, 0, &caller));
+        assert(compiler_world_bind_budget(world, &budget), "Bind the runtime allocation budget");
+    }
+    var store = compiler_world_store(world);
+    var root = entity_create(store);
+    assert(root != null);
+    var entities = store.entity_count;
+    var components = store.component_count;
+    if runtime {
+        assert(lr_states_lalr(states, false));
+        var reference = lr_runtime_create(states);
+        var result = lr_runtime_create_parallel(states, root);
+        assert(lr_benchmark_runtime_equal(reference, result, lr_states_count(states)), "Conflict-free serial actions and gotos");
+        var memory: WorkBudgetSnapshot = default;
+        assert(lr_benchmark_retained(&budget, &caller, &memory), "Only the caller lane remains with the runtime");
+        lr_runtime_destroy(result);
+        assert(lr_benchmark_released(&budget, &memory), "Only the caller grant survives runtime destruction");
+        lr_runtime_destroy(reference);
+    } else {
+        var built = lr_states_create_parallel(analysis, root);
+        assert(lr_benchmark_equal(states, built), "Exact serial LR item and transition order");
+        lr_states_destroy(built);
+    }
+    assert(store.entity_count == entities && store.component_count == components, "LR jobs retired");
+    entity_release(root);
+    assert(compiler_world_dispose(world));
+    if runtime { assert(work_budget_release(&budget, &caller) && work_budget_dispose(&budget)); }
+}
+
+test() { lr_conflict_free_table(false); }
+test() { lr_conflict_free_table(true); }

@@ -139,13 +139,14 @@ function(tower_lr_work_policy_test)
     add_dependencies(tower-lr-work-tests tower-lr-row-services tower-guest-native-test tower-selected-test-count)
     set(lr_services --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
-    foreach(unit IN ITEMS lr_work semantic_failure_order semantic_receipt semantic_source_proof_checks
+    foreach(unit IN ITEMS compiler_work_plan module_cache_diamond
+        lr_work semantic_failure_order semantic_receipt semantic_source_proof_checks
         evaluation_query_checks generic_pump_publication generic_clone_parallel generic_quota_checks
         declaration_call_checks staging_extent_checks imported_alias_checks integer_argument_checks
         numeric_wrapper_checks nominal_wrapper_checks compiler_dependency_seeded)
       tower_native_companion("${unit}" "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
     endforeach()
-    foreach(unit IN ITEMS type_execution_receipts semantic_publish_checks malformed_call_checks
+    foreach(unit IN ITEMS lr_benchmark_grammar type_execution_receipts semantic_publish_checks malformed_call_checks
         unit_scheduling compiler_dependency_units)
       tower_native_companion("${unit}" "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
     endforeach()
@@ -154,6 +155,9 @@ function(tower_lr_work_policy_test)
     tower_native_companion(semantic_resource_checks "4 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
     if(TOWER_EXECUTION_TESTS AND TARGET towerc)
       add_dependencies(tower-lr-work-tests tower-execution-services)
+      tower_native_companion(frontend_profile_source "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+        --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-execution-services>"
+        --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
       tower_native_companion(backend_units "5 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
         --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-execution-services>"
         --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>" --link "-Wl,--export-dynamic-symbol=named_worker_entry")

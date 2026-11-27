@@ -1,0 +1,39 @@
+import tower;
+import frontend_units;
+import compiler_dependency_source;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+
+fn units_profile_text(out: ByteBuffer*, text: u8*): void {
+    units_check(bytes_append(out, text, strlen(text)), "profile text");
+}
+
+fn units_profile_number(out: ByteBuffer*, number: u64): void {
+    units_check(host_json_unsigned(out, number), "profile number");
+}
+
+fn units_profile_source(source: ByteBuffer*, imported: ByteBuffer*, lengths: usize*, bodies: usize,
+    backend_mode: bool, dependencies: bool): void {
+    units_profile_text(source, "import tower; ");
+    if dependencies { units_profile_text(source, "import dependency_shared; "); }
+    if backend_mode { units_profile_text(source, "export "); }
+    if dependencies {
+        units_profile_text(source, "fn answer():i32{var ignored:decltype(unused(1));var value:chosen_type()=comptime(pick(false));var next:decltype(identity(value))=comptime(later());return identity(next)+value;}fn later():i32{return 0;}");
+    } else { units_profile_text(source, "fn answer():i32{return comptime(later());} fn later():i32{return 42;}"); }
+    if dependencies {
+        units_profile_text(imported, "import tower;var Selected=comptime(pick(false));");
+        units_profile_text(imported, dependency_unit_helpers_source());
+        units_check(host_text_terminate(imported), "profile imported source");
+    }
+    lengths[0] = source.length;
+    for(var i: usize = 0; i < bodies; i++) {
+        if backend_mode { units_profile_text(source, "export "); }
+        units_profile_text(source, "fn body_"); units_profile_number(source, convert(u64, i));
+        units_profile_text(source, "(x:i32):i32{var y:decltype(x)=x;for(var j:i32=0;j<4;j++){y+=j;}return y;}");
+        lengths[i + 1] = source.length;
+    }
+    units_check(host_text_terminate(source), "profile source terminator");
+}

@@ -1,4 +1,5 @@
 import library.testing;
+import lr_ordered_rows;
 import syntax_scan_choice;
 import .library.vector;
 import .library.work_vector;
@@ -224,28 +225,9 @@ fn lr_work_equal(a: LRStates*, b: LRStates*): bool {
         || x.actions.length != y.actions.length || x.items.values.length != y.items.values.length {
             return false;
         }
-        for(var j: usize = 0; j < x.items.values.length; j++) {
-            var left = &x.items.values.data[j];
-            var right = &y.items.values.data[j];
-            if left.rule != right.rule || left.position != right.position
-            || left.first != right.first || left.last != right.last {
-                return false;
-            }
-        }
-        for(var j: usize = 0; j < x.edges.length; j++) {
-            if x.edges.data[j].symbol != y.edges.data[j].symbol
-            || x.edges.data[j].state != y.edges.data[j].state {
-                return false;
-            }
-        }
-        for(var j: usize = 0; j < x.actions.length; j++) {
-            var left = &x.actions.data[j];
-            var right = &y.actions.data[j];
-            if left.rule != right.rule || left.state != right.state
-            || left.first != right.first || left.last != right.last {
-                return false;
-            }
-        }
+        if !lr_ordered_items(x.items.values.data, y.items.values.data, x.items.values.length)
+            || !lr_ordered_edges(x.edges.data, y.edges.data, x.edges.length)
+            || !lr_ordered_actions(x.actions.data, y.actions.data, x.actions.length) { return false; }
     }
     return true;
 }
@@ -264,20 +246,10 @@ fn lr_runtime_work_equal(a: LRRuntime*, b: LRRuntime*): bool {
         || x.row.reduction != y.row.reduction || x.row.direct.length != y.row.direct.length {
             return false;
         }
-        for(var j: usize = 0; j < x.row.actions.length; j++) {
-            var left = &x.row.actions.data[j];
-            var right = &y.row.actions.data[j];
-            if left.first != right.first || left.last != right.last || left.rule != right.rule || left.state != right.state {
-                return false;
-            }
-        }
+        if !lr_ordered_actions(x.row.actions.data, y.row.actions.data, x.row.actions.length)
+            || !lr_ordered_gotos(x.gotos.data, y.gotos.data, x.gotos.length) { return false; }
         for(var j: usize = 0; j < x.row.direct.length; j++) {
             if x.row.direct.data[j] != y.row.direct.data[j] {
-                return false;
-            }
-        }
-        for(var j: usize = 0; j < x.gotos.length; j++) {
-            if x.gotos.data[j].nonterminal != y.gotos.data[j].nonterminal || x.gotos.data[j].state != y.gotos.data[j].state {
                 return false;
             }
         }

@@ -1,0 +1,32 @@
+import tower;
+import .compiler.lr_types;
+
+fn lr_ordered_items(a: LRItem*, b: LRItem*, count: usize): bool {
+    for(var i: usize = 0; i < count; i++) {
+        if a[i].rule != b[i].rule || a[i].position != b[i].position
+            || a[i].first != b[i].first || a[i].last != b[i].last { return false; }
+    }
+    return true;
+}
+
+fn lr_ordered_edges(a: LRTransition*, b: LRTransition*, count: usize): bool {
+    for(var i: usize = 0; i < count; i++) {
+        if a[i].symbol != b[i].symbol || a[i].state != b[i].state { return false; }
+    }
+    return true;
+}
+
+fn lr_ordered_actions(a: LRAction*, b: LRAction*, count: usize): bool {
+    for(var i: usize = 0; i < count; i++) {
+        if a[i].first != b[i].first || a[i].last != b[i].last
+            || a[i].state != b[i].state || a[i].rule != b[i].rule { return false; }
+    }
+    return true;
+}
+
+fn lr_ordered_gotos(a: LRGoto*, b: LRGoto*, count: usize): bool {
+    for(var i: usize = 0; i < count; i++) {
+        if a[i].nonterminal != b[i].nonterminal || a[i].state != b[i].state { return false; }
+    }
+    return true;
+}

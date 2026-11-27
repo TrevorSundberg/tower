@@ -1,0 +1,50 @@
+import tower;
+import compiler_work_plan;
+import .library.compiler_work;
+import .library.work_budget;
+import .library.work_budget_types;
+
+fn work_owner_run_plans(plan: WorkOwnerPlan*): void {
+    for(var round: usize = 0; round < plan.rounds; round++) {
+        var work: CompilerWork* = null;
+        work_owner_profile_check(compiler_work_create_result(plan.units, 1, 17, 29, plan.budget, &work) == WorkBudgetError.None);
+        work_owner_profile_check(work != null && work.store.entity_count == plan.units + 2
+            && work.store.component_count == plan.units);
+        plan.entities += work.store.entity_count;
+        plan.components += work.store.component_count;
+        for(var ordinal: usize = 1; ordinal <= plan.units; ordinal++) {
+            var subject = compiler_work_subject(work, ordinal);
+            var unit = compiler_work_unit(work, ordinal);
+            work_owner_profile_check(subject != null && unit != null && unit.ordinal == ordinal && unit.task != 0);
+            plan.checksum += convert(u64, unit.ordinal);
+            work_owner_profile_check(compiler_work_next(work) == ordinal
+                && compiler_work_accept(work, ordinal, 17, 29, true));
+        }
+        work_owner_profile_check(compiler_work_done(work) && compiler_work_failed(work) == 0
+            && compiler_work_next(work) == 0 && compiler_work_graph(work) != null);
+        compiler_work_close(work);
+    }
+}
+
+fn work_owner_totals(units: usize, plans: usize, checksum: u64, entities: usize, components: usize): void {
+    work_owner_profile_check(checksum == convert(u64, units) * convert(u64, units + 1) / 2 * convert(u64, plans)
+        && entities == (units + 2) * plans && components == units * plans);
+}
+
+fn work_owner_closed_budget(budget: WorkBudget*): WorkBudgetSnapshot {
+    var snapshot: WorkBudgetSnapshot;
+    work_owner_profile_check(work_budget_snapshot(budget, &snapshot) && snapshot.used_bytes == 0 && snapshot.live == 0);
+    return snapshot;
+}
+
+fn work_owner_accept_ordered_plans(): void {
+    var budget: WorkBudget = default;
+    work_owner_profile_check(work_budget_init(&budget, 1, 1048576, 1));
+    var plan: WorkOwnerPlan = { budget: &budget, units: 7, rounds: 2, checksum: 0, entities: 0, components: 0 };
+    work_owner_run_plans(&plan);
+    work_owner_totals(plan.units, plan.rounds, plan.checksum, plan.entities, plan.components);
+    work_owner_closed_budget(&budget);
+    work_owner_profile_check(work_budget_dispose(&budget));
+}
+
+test() { work_owner_accept_ordered_plans(); }

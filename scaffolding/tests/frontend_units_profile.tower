@@ -1,6 +1,7 @@
 import tower;
 import frontend_units;
-import compiler_dependency_source;
+import frontend_profile_source;
+import frontend_profile_source_test;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.vector;
@@ -61,26 +62,12 @@ var UnitsProfileBackendPhase: usize = 1;
 extern fn clock_gettime(clock: i32, out: UnitsProfileTime*): i32;
 extern fn getrusage(who: i32, out: UnitsProfileUsage*): i32;
 extern fn pthread_self(): usize;
-extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
-extern fn host_text_terminate(out: ByteBuffer*): bool;
 extern fn frontend_units_observer(batch: void*, context: void*,
     callback: function(void, void*, CompilerQuery, usize, bool)): bool;
 extern fn compiler_world_store(world: void*): void*;
 extern fn entity_store_count(store: void*): usize;
 extern fn entity_store_component_count(store: void*): usize;
-extern fn frontend_units_create_bounded(count: usize, budget: usize, retained_bytes: usize, width: u32,
-    revision: u64, profile: u64, bedrock: u8*, foundation: u8*, library: u8*): void*;
-extern fn backend_units_create(frontend: void*, count: usize, budget: usize, target: u8*, library: bool, optimize: bool): void*;
 extern fn backend_units_observer(batch: void*, context: void*, event: function(void, void*, usize, BackendPhase, bool)): bool;
-extern fn backend_units_retain_ir(batch: void*, retain: bool): bool;
-extern fn backend_units_close(batch: void*): void;
-extern fn backend_units_step(batch: void*, wait: bool): bool;
-extern fn backend_units_failed(batch: void*): usize;
-extern fn backend_units_cancelled(batch: void*): bool;
-extern fn backend_units_result(batch: void*, ordinal: usize): void*;
-extern fn backend_units_error(batch: void*): u8*;
-extern fn backend_bytes(backend: void*): u8*;
-extern fn backend_size(backend: void*): usize;
 extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
 extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_modules_source(environment: void*, name: u8*, source: u8*, length: usize): bool;
@@ -216,14 +203,6 @@ fn units_profile_backend_event(context: void*, phase_ordinal: usize, phase: Back
     else { span.end = units_profile_clock(); }
 }
 
-fn units_profile_text(out: ByteBuffer*, text: u8*): void {
-    units_check(bytes_append(out, text, strlen(text)), "profile text");
-}
-
-fn units_profile_number(out: ByteBuffer*, number: u64): void {
-    units_check(host_json_unsigned(out, number), "profile number");
-}
-
 // Optional post-join artifacts for exact cross-worker comparison and native
 // execution through the existing CLI. The caller supplies an existing directory.
 fn units_profile_save(directory: u8*, ordinal: usize, suffix: u8*, data: u8*, length: usize): void {
@@ -248,25 +227,6 @@ fn units_profile_argument(text: u8*): usize {
         value = value * 10 + convert(usize, text[i] - 48);
     }
     return value;
-}
-
-fn units_profile_object_has(data: u8*, length: usize, text: u8*): bool {
-    var count = strlen(text);
-    if count > length { return false; }
-    for(var i: usize = 0; i <= length - count; i++) {
-        var matches = true;
-        for(var j: usize = 0; j < count; j++) { if data[i + j] != text[j] { matches = false; break; } }
-        if matches { return true; }
-    }
-    return false;
-}
-
-fn units_profile_result(function: void*, arguments: u64*, count: usize): void {
-    var invocation: IMInvocation = default;
-    units_check(interpreter_invocation_init(&invocation, function, 8, arguments, count, true, 10000), "profile invocation");
-    while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, 7); }
-    units_check(!invocation.state.failed && invocation.context.result == 42, "profile independent result");
-    interpreter_invocation_dispose(&invocation);
 }
 
 // Optional joined census: no per-operation clocks or shared worker counters.
@@ -359,31 +319,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     units_read(argv[1], "/foundation.tower", &foundation);
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
-    units_profile_text(&source, "import tower; ");
-    if dependencies { units_profile_text(&source, "import dependency_shared; "); }
-    if backend_mode { units_profile_text(&source, "export "); }
-    if dependencies {
-        units_profile_text(&source, "fn answer():i32{var ignored:decltype(unused(1));var value:chosen_type()=comptime(pick(false));var next:decltype(identity(value))=comptime(later());return identity(next)+value;}fn later():i32{return 0;}");
-    } else { units_profile_text(&source, "fn answer():i32{return comptime(later());} fn later():i32{return 42;}"); }
     var imported: ByteBuffer = default;
     defer bytes_dispose(&imported);
-    if dependencies {
-        units_profile_text(&imported, "import tower;var Selected=comptime(pick(false));");
-        units_profile_text(&imported, dependency_unit_helpers_source());
-        units_check(host_text_terminate(&imported), "profile imported source");
-    }
-    var small = source.length;
     var lengths = alloc(usize, bodies + 1);
     units_check(lengths != null, "profile body prefix lengths");
     defer free(lengths);
-    lengths[0] = small;
-    for(var i: usize = 0; i < bodies; i++) {
-        if backend_mode { units_profile_text(&source, "export "); }
-        units_profile_text(&source, "fn body_"); units_profile_number(&source, convert(u64, i));
-        units_profile_text(&source, "(x:i32):i32{var y:decltype(x)=x;for(var j:i32=0;j<4;j++){y+=j;}return y;}");
-        lengths[i + 1] = source.length;
-    }
-    units_check(host_text_terminate(&source), "profile source terminator");
+    units_profile_source(&source, &imported, lengths, bodies, backend_mode, dependencies);
     var phases = backend_mode ? UnitsProfileBackendPhase + 1 : UnitsProfileFrontendPhase + 1;
     var span_count = count * phases;
     var spans = alloc(UnitsProfileSpan, span_count);
@@ -456,23 +397,14 @@ export fn main(argc: i32, argv: u8**): i32 {
     // Read only after the timed region. The frozen workload and reference
     // outputs stay identical to the earlier profile without ledger reporting.
     var reservation: WorkBudgetSnapshot = default;
-    units_check(work_budget_snapshot(frontend_units_work_budget(batch), &reservation)
-        && reservation.used_lanes == 0 && reservation.peak_lanes <= reservation.lanes
-        && reservation.peak_bytes <= reservation.bytes, "profile joined budget snapshot");
-    if frontend_units_failed(batch) != 0 { puts(frontend_units_error(batch)); }
-    units_check(!frontend_units_cancelled(batch) && frontend_units_failed(batch) == 0, "profile compilation");
+    units_profile_joined(batch, &reservation);
     var object_bytes: usize = 0;
     var object_hash: u64 = 14695981039346656037;
     if backend != null {
-        if backend_units_failed(backend) != 0 { puts(backend_units_error(backend)); }
-        units_check(!backend_units_cancelled(backend) && backend_units_failed(backend) == 0, "profile backend compilation");
+        units_profile_backend_joined(backend);
         for(var ordinal: usize = 1; ordinal <= count; ordinal++) {
-            var result = backend_units_result(backend, ordinal);
-            units_check(result != null && backend_size(result) >= 4, "profile retained object");
+            var result = units_profile_object(backend, ordinal);
             var data = backend_bytes(result);
-            units_check(data != null && data[0] == 127 && data[1] == *"E" && data[2] == *"L" && data[3] == *"F",
-                "profile target object envelope");
-            units_check(units_profile_object_has(data, backend_size(result), "answer"), "profile emitted answer export");
             object_bytes += backend_size(result);
             units_profile_save(artifacts, ordinal, ".o", data, backend_size(result));
             for(var i: usize = 0; i < backend_size(result); i++) {
@@ -563,31 +495,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         if child_census { units_profile_children(bits(EntityStore*, store)); }
         entities += entity_store_count(store);
         components += entity_store_component_count(store);
-        var answer: void* = null;
-        var body: void* = null;
-        foreach(var function in &program.functions) {
-            var node = sem_get(function);
-            if node.name.length == 6 && strcmp(node.name.data, "answer") == 0 { answer = function; }
-            if node.name.length == 6 && strcmp(node.name.data, "body_0") == 0 { body = function; }
-        }
-        units_check(answer != null, "profile answer binding");
-        units_profile_result(answer, null, 0);
         var unit_bodies = uniform ? bodies : (spread ? bodies * ((i - 1) % UnitsProfileBodyBands + 1) / UnitsProfileBodyBands
             : (i == count ? bodies : 0));
         units_profile_save(artifacts, i, ".tower", source.data, lengths[unit_bodies]);
-        if unit_bodies != 0 {
-            units_check(body != null, "profile ordinary loop body binding");
-            var arguments: u64[1]; arguments[0] = 36;
-            units_profile_result(body, &arguments[0], sizeof(decltype(arguments)) / sizeof(u64));
-            if backend != null {
-                var result = backend_units_result(backend, i);
-                units_check(units_profile_object_has(backend_bytes(result), backend_size(result), "body_0"), "profile emitted body export");
-            }
-        }
+        units_profile_functions(program, unit_bodies != 0, backend == null ? null : backend_units_result(backend, i));
         var formatted: FormatResult = default;
-        format_entity(&formatted, program.root, compiler_node_type(program.root, CompilerSyntax),
-            compiler_node_type(program.root, CompilerFoundation), compiler_node_type(program.root, CompilerParserMatch));
-        units_check(!formatted.failed, "profile canonical output");
+        units_profile_format(program, &formatted);
         units_profile_save(artifacts, i, ".foundation", formatted.text.data, formatted.text.length);
         foreach(var byte in &formatted.text) { hash = (hash ^ convert(u64, byte)) * 1099511628211; }
         format_dispose(&formatted);

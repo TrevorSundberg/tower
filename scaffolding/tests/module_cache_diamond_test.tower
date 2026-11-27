@@ -1,0 +1,58 @@
+import tower;
+import module_cache_diamond;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+fn cache_profile_parse(world: void*, environment: void*, source: u8*, count: usize, succeeds: bool): void {
+    var module = frontend_module_root_world(world, source, environment);
+    cache_profile_check(module != null, "cache profile explicit module world");
+    defer frontend_module_destroy(module);
+    var session = frontend_module_session(module);
+    cache_profile_check(session != null, "cache profile session");
+    loop {
+        var node = syntax_next(session);
+        if node == null { break; }
+        entity_release(node);
+    }
+    var clean = syntax_get_error(session)[0] == 0;
+    if clean != succeeds { puts(syntax_get_error(session)); }
+    cache_profile_check(clean == succeeds, "cache profile grammar result");
+    if clean {
+        frontend_module_finish(module);
+        cache_profile_check(frontend_module_count(module) == count, "cache profile unique diamond module count");
+    }
+}
+
+fn cache_diamond_change_leaf(world: void*, environment: void*, source: ByteBuffer*, prefix: usize, layers: usize): void {
+    // Invalidate a shared leaf: every path must observe its new grammar.
+    var changed: u8* = "parse Statement = 'changed';";
+    cache_profile_source(environment, 0, changed, strlen(changed));
+    cache_profile_parse(world, environment, source.data, 0, false);
+    source.length = prefix;
+    cache_profile_text(source, "changed");
+    cache_profile_check(bytes_push(source, 0), "cache profile changed entry");
+    cache_profile_parse(world, environment, source.data, layers * 2 + 1, true);
+}
+
+fn cache_diamond_close(world: void*, environment: void*): void {
+    frontend_modules_destroy(environment);
+    cache_profile_check(frontend_world_clear(world) && compiler_world_dispose(world), "cache profile releases world and caches");
+}
+
+fn cache_diamond_reparse_and_edit(): void {
+    var layers: usize = 3;
+    var world = compiler_world_create_workers(1);
+    cache_profile_check(world != null, "cache profile world");
+    var environment = frontend_modules_create();
+    cache_profile_check(environment != null && frontend_modules_bind_world(environment, world), "cache profile environment");
+    frontend_modules_configure(environment, "cache_entry.tower", "");
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var prefix = cache_diamond_source(environment, layers, &source);
+    cache_profile_parse(world, environment, source.data, layers * 2 + 1, true);
+    cache_profile_parse(world, environment, source.data, layers * 2 + 1, true);
+    cache_diamond_change_leaf(world, environment, &source, prefix, layers);
+    cache_diamond_close(world, environment);
+}
+
+test() { cache_diamond_reparse_and_edit(); }

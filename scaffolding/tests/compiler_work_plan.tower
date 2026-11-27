@@ -1,0 +1,15 @@
+import tower;
+import .library.work_budget_types;
+
+struct WorkOwnerPlan {
+    budget: WorkBudget*;
+    units: usize;
+    rounds: usize;
+    checksum: u64;
+    entities: usize;
+    components: usize;
+}
+
+fn work_owner_profile_check(ok: bool): void {
+    if !ok { trap("Compiler work ownership profile mismatch", 0); }
+}

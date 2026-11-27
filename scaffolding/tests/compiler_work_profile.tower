@@ -1,5 +1,6 @@
 import tower;
-import .library.compiler_work;
+import compiler_work_plan;
+import compiler_work_plan_test;
 import .library.entities;
 import .library.entity_types;
 import .library.work_pool;
@@ -14,18 +15,9 @@ extern fn getrusage(who: i32, result: i64*): i32;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
 struct WorkOwnerProfileJob {
-    budget: WorkBudget*;
-    units: usize;
-    rounds: usize;
+    plan: WorkOwnerPlan;
     started: i64;
     finished: i64;
-    checksum: u64;
-    entities: usize;
-    components: usize;
-}
-
-fn work_owner_profile_check(ok: bool): void {
-    if !ok { trap("Compiler work ownership profile mismatch", 0); }
 }
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
@@ -44,25 +36,7 @@ fn work_owner_profile_time(): i64 {
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(WorkOwnerProfileJob*, payload);
     job.started = work_owner_profile_time();
-    for(var round: usize = 0; round < job.rounds; round++) {
-        var work: CompilerWork* = null;
-        work_owner_profile_check(compiler_work_create_result(job.units, 1, 17, 29, job.budget, &work) == WorkBudgetError.None);
-        work_owner_profile_check(work != null && work.store.entity_count == job.units + 2
-            && work.store.component_count == job.units);
-        job.entities += work.store.entity_count;
-        job.components += work.store.component_count;
-        for(var ordinal: usize = 1; ordinal <= job.units; ordinal++) {
-            var subject = compiler_work_subject(work, ordinal);
-            var unit = compiler_work_unit(work, ordinal);
-            work_owner_profile_check(subject != null && unit.ordinal == ordinal && unit.task != 0);
-            job.checksum += convert(u64, unit.ordinal);
-            work_owner_profile_check(compiler_work_next(work) == ordinal
-                && compiler_work_accept(work, ordinal, 17, 29, true));
-        }
-        work_owner_profile_check(compiler_work_done(work) && compiler_work_failed(work) == 0
-            && compiler_work_next(work) == 0 && compiler_work_graph(work) != null);
-        compiler_work_close(work);
-    }
+    work_owner_run_plans(&job.plan);
     job.finished = work_owner_profile_time();
 }
 
@@ -95,9 +69,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     work_owner_profile_check(getrusage(0, &before[0]) == 0);
     var start = work_owner_profile_time();
     for(var i: usize = 0; i < workers; i++) {
-        jobs[i].units = units;
-        if accounted { jobs[i].budget = &budget; }
-        jobs[i].rounds = plans / workers;
+        jobs[i].plan.units = units;
+        if accounted { jobs[i].plan.budget = &budget; }
+        jobs[i].plan.rounds = plans / workers;
         work_owner_profile_check(work_pool_submit(&pool, bits(void*, &jobs[i])));
     }
     while pool.running != 0 { work_pool_receive(&pool, true); }
@@ -109,17 +83,16 @@ export fn main(argc: i32, argv: u8**): i32 {
     var components: usize = 0;
     var overlap: usize = 0;
     for(var i: usize = 0; i < workers; i++) {
-        checksum += jobs[i].checksum;
-        entities += jobs[i].entities;
-        components += jobs[i].components;
+        checksum += jobs[i].plan.checksum;
+        entities += jobs[i].plan.entities;
+        components += jobs[i].plan.components;
         var active: usize = 0;
         for(var j: usize = 0; j < workers; j++) {
             if jobs[j].started <= jobs[i].started && jobs[j].finished > jobs[i].started { active++; }
         }
         if active > overlap { overlap = active; }
     }
-    work_owner_profile_check(checksum == convert(u64, units) * convert(u64, units + 1) / 2 * convert(u64, plans)
-        && entities == (units + 2) * plans && components == units * plans);
+    work_owner_totals(units, plans, checksum, entities, components);
     // Unit count per plan, workers, wall ns, CPU us, process peak RSS KiB,
     // actual private-plan overlap, checked ordinal sum, entities/components
     // constructed and completely retired. Counts are not physical heap bytes.
@@ -127,8 +100,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     print((after[0] - before[0] + after[2] - before[2]) * 1000000
         + after[1] - before[1] + after[3] - before[3]);
     print(after[4]); print(overlap); print(checksum); print(entities); print(components);
-    var snapshot: WorkBudgetSnapshot;
-    work_owner_profile_check(work_budget_snapshot(&budget, &snapshot) && snapshot.used_bytes == 0 && snapshot.live == 0);
+    var snapshot = work_owner_closed_budget(&budget);
     if accounted {
         // Physical graph/descriptor/slot and component-page requests. Raw ECS
         // nodes and membership indexes remain outside this ownership subtotal.

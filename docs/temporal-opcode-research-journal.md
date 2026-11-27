@@ -124686,3 +124686,110 @@ selected runners used their normal runtimes. The packet includes the
 instrumented disassemblies and link maps. Source-level UBSan and native
 Arm64 execution remain unverified. Host 2 has no native Arm64 runner and
 the workflow's Arm64 CRT directory is absent. The manager owns publication.
+
+### Compiler verdicts in four native profiles
+
+Host 2 began assignment `8087910e-b803-45a8-89b6-ea56d5762507` at
+`184b29f813eacd7e78cfd07b7178c537aeea828e`. The original executable census
+identified the four entry points. The existing LR worker selection covers
+ordered states and rows, including additional action and dispatch-index
+fields. The module suite edits a direct import, while the profile edits a
+leaf beneath several layers of shared imports in an explicit world. The
+unit scheduling selection compares canonical text across workers. The
+frontend profile also executes its generated loop and emits the corresponding
+ELF object. The compiler-work owner tests already exercise cancellation
+and allocation refusal. Its profile completes every ordinal and checks the
+sum and total entity/component counts across plans.
+
+The four original entries compiled and ran against the retained native
+providers. The initial runs used an eight-symbol LR grammar in states and
+runtime mode, the small budgeted work CLI, the cache CLI's original fixed
+matrix, and two identical frontend units with one exported body and backend
+output. The LR, work and frontend entries ran at one and two workers.
+
+The profile entries and directly selected companions now call the same
+verdict functions. The wider LR worker fixture also calls the shared
+ordered-array comparisons and keeps its extra base, reduction and direct
+index checks. Both benchmark modes use the original grammar generator.
+The new work case accepts two complete seven-unit plans. The three-layer
+cache case parses cold and cached, replaces the shared leaf, rejects the
+old grammar and accepts the replacement with seven unique modules. The
+frontend case compiles two identical units with the original source
+generator, interprets `answer()` and `body_0(36)` as 42, and compares the
+entire Foundation text and ELF object at one and two workers. It checks
+the live ledger after join. Returning from backend close and frontend
+close exercises the original borrow, world-disposal and zero-live-grant
+checks. No freed ledger is read.
+
+The installed Linux x64 compiler was SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The native work/backend CMake configuration used the published compiler,
+one compile job, and the backend project include. The separate test
+directory used the warm selected-count executable, native test runtime
+and LR/execution service DSOs by checksum. Configuration attempts missing
+native mode, the compiler path and finally the backend include are in
+the packet. The last omission configured successfully but registered
+zero matching entries. The test command rejected the empty selection.
+
+| Final CTest entry | Passed Tower declarations |
+| --- | ---: |
+| `tower-lr_benchmark_grammar-direct` | 2 |
+| `tower-compiler_work_plan-direct` | 1 |
+| `tower-module_cache_diamond-direct` | 1 |
+| `tower-frontend_profile_source-direct` | 1 |
+| `tower-lr_work-direct` (existing) | 1 |
+
+The grouped CTest pass covered all five entries. An initial LR fixture
+attempt combined an unbudgeted analysis with a budgeted state builder.
+The constructor requires both to use the same budget. The two original
+profile modes met that prerequisite. The fixture now uses their respective
+world bindings. A subsequent discovery check found that pairing the
+companion with the shared comparisons also enrolled it through the
+existing LR worker owner. Pairing it with the benchmark grammar kept the
+worker owner's previous selection. The final grammar selection passed
+both declarations again, and the unchanged four results carry forward.
+In an isolated source copy, switching only the expected interpreted result
+from 42 to 41 made the frontend selection print `profile independent result`
+and exit 1.
+
+**Matched CLI observations.** Debian x86-64, AMD Ryzen 5 3600 (6 cores,
+12 threads), CPUs 0–3, cgroup quota 1152000/100000, LLVM 19.1.7, warm
+filesystem. One fresh process at a time under the host timing lock. The
+raw CSV, JSON, line output, timings and matching artifact bytes travel
+with the patch. The LR entry retained its CSV header and 15 recorded
+samples after three warmups. The bounded wide input produced 26 states.
+Runtime peak and live charges were 17,672 and 17,216 bytes on both arms.
+The first LR state samples varied from 8 to 17 microseconds. Two further
+counterbalanced pairs gave serial original/final mean construction times
+of 16.41/15.67 and 16.47/17.55 microseconds per iteration. At two workers
+they were 8.36/12.60 and 12.59/12.57. The equality check runs outside
+that timer.
+
+The small work CLI produced ordinal sum 16,640, 528 entities and 512
+components, with 12 output lines in budget mode and nine without it.
+The counterbalanced serial budget runs took 165/236 µs original and
+247/238 µs candidate. The two-worker pairs took 325/321 and 309/292 µs.
+Both repeat pairs reached overlap two. One initial candidate sample
+reached overlap one. The cache profile kept all 16 data rows, the
+success line and all retained counts. Both process runs took 0.08 s
+wall and peaked at 10,308 KiB.
+
+For the two units with one body and backend enabled, full-process
+wall / CPU seconds / maximum RSS KiB were 0.42 / 0.41 / 89668 original
+and 0.43 / 0.43 / 90316 candidate at one worker, and 0.28 / 0.51 /
+102336 and 0.30 / 0.56 / 99528 at two. Joined charge matched at each
+width (8,780,775 and 8,781,119 bytes respectively), with zero live lanes
+and outer peaks one and two. Both emitted source, Foundation and ELF
+triples matched the serial reference byte for byte. A separate two-worker
+frontend-only dependency trial matched all five artifacts. These short
+samples characterize the fixtures on this host.
+
+The four profile translation units also ran through their normal CLI
+entries with LLVM 19 Address/LeakSanitizer and ThreadSanitizer. All eight
+exited zero on the first launch. The packet identifies instrumentation
+hooks and actual linker inputs. The compiler-work profile includes its
+allocator and Linux pool in its translation unit. The other profiles use
+the existing uninstrumented production service DSOs. The guest runtime
+object was uninstrumented throughout. Source-level UBSan and a fully
+instrumented compiler remain outside this bounded run. No compiler,
+bootstrap or browser build was required. Integration and publication
+belong to the manager.
