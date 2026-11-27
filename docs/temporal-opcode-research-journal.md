@@ -124901,3 +124901,46 @@ Its job remained running. The coordinator returned HTTP 404 on both bundle
 and archive retrieval, so the reported three-frame run and sanitizer
 outcomes await artifact review. The exact one-handle Draw contract is
 already in the stored task for the succeeding same-slot job `29adc0d6`.
+
+### Draw replay of the counted-record contract
+
+Draw fetched contract commit `1556ec5bec47f3d7da1d623f1122585c2942affe`
+and replayed its retained Linux x86-64 recording probe for Draw
+`be2fb42065dacdb49c476efdde892ab649cfe772`. Rendering independently
+verified the same Git objects at that contract tip and at
+`1db528e8505d4cd416f1c5f8aa6edf798b944e07`:
+
+| Tower input | Git blob |
+| --- | --- |
+| graphics/vulkan/indexed_draw.tower | 21320363d7306b8b4a6e6b835157e3305edd106d |
+| graphics/indexed_indirect.tower | 8be68f37ee09854009c890016e210713edd13bf8 |
+| bootstrap/linux-x64/towerc | ba92031697046885c8e1477cb350014e416a2ca3 |
+
+Rendering also hashed the compiler blob and matched
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+Draw used the retained probe directory, the fetched checkout as TOWER_ROOT,
+libLLVM.so.19.1 on its library path, LLD 19.1.7 and Python 3.13.5.
+
+```sh
+"$TOWER_ROOT/bootstrap/linux-x64/towerc" count-probe.tower --library --jobs 1 \
+    --foundation "$TOWER_ROOT/scaffolding/foundation.tower" -o count.o
+ld.lld-19 -shared -z defs count.o -o count.so
+python3 count.py
+```
+
+Draw reported exit 0 for each command and a byte-identical replay. The five
+accepted cases each called the recording callback once with all seven Vulkan
+arguments, including a valid maximum of zero. The thirteen refusals made
+zero calls. Draw supplied the following file identities.
+
+| Draw probe file | Bytes | SHA-256 |
+| --- | ---: | --- |
+| count-probe.tower | 709 | 13a32cb4906da48f0435a6da3a88fb02a0e7f2361b885a3af575df36c099e580 |
+| count.py | 2,095 | c3a7752d23fe7c5e138ef644c6228edc74f07d211919f28293193d0275545b5d |
+| count.o | 1,048 | 320cb7755d17be651e0077c4bc483d2c3d121d4c3290e8c65d54a5139657e662 |
+| count.so | 2,128 | d3c86d77b02901bd86bafb2d8a835b72522cecb649aa3a6ab8264856950868fe |
+| count-tests.json | unreported | d9eedac0e19c5842d4ab78e1541653f2dd09fc27c1bef68f5247a38f8b23b5e4 |
+
+This receipt covers the existing Tower helper with Draw's recording callback.
+Rendering slot 11 owns the external C header, provider, link recipe and GPU
+replay. Draw owns subsequent adoption in the application.
