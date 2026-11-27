@@ -124944,3 +124944,34 @@ zero calls. Draw supplied the following file identities.
 This receipt covers the existing Tower helper with Draw's recording callback.
 Rendering slot 11 owns the external C header, provider, link recipe and GPU
 replay. Draw owns subsequent adoption in the application.
+
+### Corrected command begin handoff awaiting artifact collection
+
+Progress `d15c3a19-f27d-4f36-8f8f-dce4c0a27503` identifies
+`06d47a5d287d4f44e71b5b61a15841f18938b113` as slot 12's revised
+candidate over published end/submit `2477ba66`. The worker reports one
+by-value primary handle and signed VkResult, reset flags 0, begin flags 1
+only on reset success, and the distinct R/RB traces agreed at Draw
+`30b66f59`. It reports begin.o SHA-256
+`4c8e8e1da85e03cf270fda962a6d8c0b8146c3db86409edc82adfb378908f75f`
+and combined DSO `289df8122bdf427a0be737c8da5f4d38772767dc03a0ece38b237affe867dd2c`.
+
+The reported replay covered raw C, Tower and C through the DSO, three
+guarded frames and two reuses after fence retirement on the selected
+RTX 3090, API 1.3.289, NVIDIA 565.57.01. Six returning fault cases exited
+1. A separate immediate-exit trial produced the intended diagnostic then
+exited 139 once. Shutdown signals were also observed with raw C; the cause
+remains open. Recording ASan/LSan, C UBSan and address-only hardware passed
+according to the worker. GPU LSan reported 4,075 bytes in 14 allocations
+for raw and Tower, and TSan stopped at startup with exit 139.
+
+The worker identifies the new 209,056-byte archive as
+`e6b9f45b27f371028521b6cb7d0d35c0849e98b58f64956cb6e72352c50c7506`
+and its review bundle as
+`dede31cf89e905c240fa34287fadded374aaa6beea770e373ddc8309c6d52951`.
+The previous `129e7029` artifacts have distinct hashes. On receiving the
+new progress event the manager requested both registered files; both
+returned HTTP 404. The native job was still running and listed neither
+artifact. The manager requested collection of the revised packet and
+informed Draw of its provisional scope. Source, raw evidence and changes
+to the link contract still require manager review.
