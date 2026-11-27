@@ -125420,3 +125420,35 @@ These serial measurements describe this fixture. The native gate does not
 provide a Tower UBSan pass or exercise parallel worker transport. The
 assignment packet records the commands, inputs, outputs and scoped patch.
 Publication belongs to the manager.
+
+## Interpreter invocation checks at both pointer widths, host 2
+
+Assignment `26e6fb72-360c-41ff-9f90-46b6fe93e658` started at
+`1fc41cb8fce61720fab952863ad4727a6171776d`. The test and browser reactor
+units already imported `tests/interpreter_invocation.tower`. Its exported
+function now calls the complete fixture in `interpreter_invocation_cases_test.tower`.
+The ordinary compiler unit has no fixture import. The default assertion
+companion still calls the same export at four- and eight-byte pointer widths.
+The browser registration imports that companion through its small owner.
+
+The original and moved source compare byte-for-byte after dropping blank
+and comment lines and renaming the function declaration. All ten failure
+increments, the parameter/local vector refusal returns, the interleaved
+step budgets, each disposal and the final root release occur in their
+original order. The browser guest inventory depfile contains its registration,
+the default companion, testing library and grammar. The direct native
+selection's depfile also contains the wrapper and new case source.
+
+From `scaffolding`, the pinned Linux x64 driver ran
+`--test tests/interpreter_invocation_test.tower --foundation foundation.tower --bedrock bedrock.tower --jobs 1 --test-details`
+with the retained `guest-native-test.o`, `libtower-execution-services.so`
+and its rpath. The provider exports the entity services and has no
+`interpreter_invocation_tests` definition. The selected guest compiled
+the source harness. Both revisions passed one declaration, with both
+widths returning zero, matching stderr and empty stdout. On the Ryzen 5
+3600 (6 cores, 12 threads, CPUs 0–11), one serial sample per revision
+took 1.74/1.76 s wall, 1.74/1.76 s CPU and 185160/184392 KiB peak RSS
+including compilation. The packet records exact commands, hashes and exits.
+This validation covers native execution and browser import discovery.
+Browser execution, instrumented builds and publication are outside this
+focused handoff.
