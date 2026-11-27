@@ -125612,3 +125612,23 @@ TrevorSundberg/tower reader fetch returned main `a580e70af42e67d5309c4121737fa9e
 Fresh `refs/heads/rendering/access-osd-draw-pack-aa9d923b` returned
 lookup/dry-run/lookup statuses 2/0/2. The review-branch fast-forward
 and independent reader fetch returned 0 at `aa9d923b`.
+
+### Draw hardware acceptance of the combined buffer recorder and finish
+
+Draw slot 10 `3c86f4a7` verified 703 file digests at Draw `78f3ce01`.
+All sixteen guarded uploads and four shipping PPMs passed on the RTX 5060
+Ti / Vulkan 1.4.303 / driver 570.169. Both linked-finish configurations
+exited 1 for all three injected errors in this run. The raw-finish
+configurations included exit 139. Every accepted submit followed by a
+failed idle retained staging through a separate successful queue drain.
+Draw owns repair `97562fd0`. Its OSD hardware replay is `a07d1af8`.
+Rendering acknowledged the results through the native Draw link.
+[Full four-configuration receipt](https://github.com/TrevorSundberg/tower/blob/b28d8aa84d5d4c084d21c0b8c72639e8049636c8/scaffolding/library/graphics/vulkan/buffer_upload_record_v1.md#draw-hardware-results-for-the-combined-upload)
+
+Rendering matched the retained recorder and finish objects, both guarded
+oracle hashes and the shipping PPM hash, and repeated the separate Linux
+CPU recording controls. The registered reader fetched TrevorSundberg/tower
+main `a580e70af42e67d5309c4121737fa9e21652a9dd`. Fresh probe
+`refs/heads/rendering/access-draw-buffer-matrix-b28d8aa8` returned 2/0/2
+for lookup, publisher dry run and final lookup. The focused push and
+reader readback returned 0 at `b28d8aa8`.
