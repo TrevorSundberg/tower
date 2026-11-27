@@ -121,3 +121,15 @@ fn lr_ordered_row_budget_trial(): bool {
     row.actions.data[0].last = row.actions.data[count - 1].last;
     return entries[0].last == 0 && input.length == count;
 }
+
+extern fn puts(text: u8*): i32;
+
+fn lr_action_row_cases(): u32 {
+    var failures: u32 = 0;
+    if !lr_ordered_row_budget_trial() { puts("Ordered LR row budget, retry or borrowed input failed"); failures++; }
+    if !lr_action_owner_trial(false) || !lr_action_owner_trial(true) {
+        puts("LR action private owner, denial, transfer or stable reuse failed");
+        failures++;
+    }
+    return failures;
+}

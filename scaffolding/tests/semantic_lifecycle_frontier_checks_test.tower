@@ -678,3 +678,12 @@ test() { assert(lifecycle_late_registration_cases() == 0, "Lifecycle late regist
 test() { assert(lifecycle_first_signature_cases() == 0, "Lifecycle first signature"); }
 test() { assert(lifecycle_frontier_cases() == 0, "Lifecycle frontier"); }
 test() { assert(lifecycle_denial_cases() == 0, "Lifecycle denial"); }
+
+fn semantic_lifecycle_frontier_cases(): i32 {
+    var failures = lifecycle_admission_cases();
+    failures += lifecycle_late_registration_cases();
+    failures += lifecycle_first_signature_cases();
+    failures += lifecycle_frontier_cases();
+    failures += lifecycle_denial_cases();
+    return failures == 0 ? 0 : 1;
+}

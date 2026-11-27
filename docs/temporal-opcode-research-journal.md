@@ -125495,3 +125495,34 @@ single functional sample. The assignment packet contains the exact commands,
 inputs, stdout, stderr, timings, loader bindings and standalone code patch.
 Browser execution and sanitizer matrices remain unverified for this candidate.
 CMake registration and publication belong to the manager.
+
+## Full-run entry points for LR rows and the staging and lifecycle frontiers
+
+Host 2 assignment `2aaa166f-4501-485a-b85f-298197efa286` started on
+`27d7be3af971c5537dfbd6b3955b6dac61e5fd91`. All six input files matched
+the manager's SHA-256 values. Each existing test companion now also owns
+its full-run selection and failure handling. The legacy entry returns the
+companion's result. Byte comparisons verified all three moved bodies and
+the full original prefix of each companion, preserving the selected test
+locations, trial order, worker widths, messages and LR short circuit.
+
+The pinned Linux x64 compiler built the four affected object targets at one
+job. The build reused the retained native objects, guest runtime and count
+checker from host 2's `tower-039f354c/native` build and relinked three
+executables and the shared LR provider in a private directory. CTest ran
+the same 17 registrations serially once on each revision. At compiler
+jobs 1 and 4 the LR row owner/direct counts were 20/3, staging 35/20 and
+lifecycle 20/5. The enclosing LR direct selection, LR worker equivalence,
+query smoke and both standalone frontier executables also passed. All 207
+selected case lines and 13 summaries matched byte-for-byte. The only
+difference in test output was the query-smoke clone calibration and its
+interval telemetry. It chose widths 1024 and 1536.
+
+On the Ryzen 5 3600 (6 cores, 12 threads, CPUs 0–11), the serial CTest
+groups took 46.41/46.63 s wall, 52.76/53.15 s CPU and 668632/665932 KiB
+peak RSS for base/candidate. These are single native verification runs
+with warm files, including guest compilation. The broader `all` mode,
+sanitizers and release matrix were outside this focused run. The assignment
+packet includes both verbose logs, commands, dependency and product hashes,
+and the six-file patch. Its source patch SHA-256 is
+`5e330ea508283fb260cc635a0ac78b3c7ebc50043e0f5a5d143208e51d052b43`.
