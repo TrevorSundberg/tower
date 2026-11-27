@@ -1,0 +1,33 @@
+import tower;
+
+fn read_argument(value: i32): bool { return value == 7; }
+struct AliasTypes { forwarded: type; original: type; }
+fn same_address(T: type, alias: T*, original: T*): bool { return alias == original; }
+fn same_type(types: AliasTypes): bool { return types.forwarded == types.original; }
+fn wide_size(size: usize): bool { return size == sizeof(i64); }
+fn local_size(size: usize): bool { return size == sizeof(i32); }
+fn wide_alignment(alignment: usize): bool { return alignment == alignof(i64); }
+fn condition_once(effects: i32): bool { return effects == 1; }
+
+fn alias(T: type): type { var value: i32 = 1; return T; }
+fn read(T: type, value: alias(T)): T { return value; }
+fn box(T: type): type { struct Item { value: T; } return Item; }
+fn forwarded(T: type): type { return box(T); }
+var actual: i32 = 7;
+var failures: i32 = 0;
+if !read_argument(read(i32, actual)) { failures++; }
+var value: box(i64);
+var same: forwarded(i64)* = &value;
+if !same_address(same, &value)
+    || !same_type({ forwarded: type_value(forwarded(i64)), original: type_value(box(i64)) }) { failures++; }
+var effects: i32 = 0;
+fn condition(): bool { effects++; return true; }
+if condition() && wide_size(sizeof(forwarded(i64))) {
+    var local: i32 = 2;
+    if !local_size(sizeof(forwarded(decltype(local)))) { failures++; }
+    if !wide_alignment(alignof(forwarded(i64))) { failures++; }
+} else { failures++; }
+if false && condition() { failures++; }
+if default { trap("Contextual bool default must be false", 0); }
+if !condition_once(effects) { failures++; }
+print(failures);

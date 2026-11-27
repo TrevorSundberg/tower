@@ -125526,3 +125526,57 @@ sanitizers and release matrix were outside this focused run. The assignment
 packet includes both verbose logs, commands, dependency and product hashes,
 and the six-file patch. Its source patch SHA-256 is
 `5e330ea508283fb260cc635a0ac78b3c7ebc50043e0f5a5d143208e51d052b43`.
+
+## Four standalone guest checks on Linux x64, host 2
+
+Assignment `ba1b4b48-bb82-48e2-87eb-250051daaa5e` started at
+`c68c1cc2f45071358c1b06d10df1d16af449292d`. All four input hashes matched.
+Each ordinary entry now imports its adjacent whole-file `_native_test.tower`.
+The type-return, frontend profile result and PE files moved byte for byte.
+The alias file incorporates its existing helper declarations verbatim and
+drops their import qualifier. The module-scoped contextual default, untaken
+condition and effect counter keep their order. The type-return case still
+skips the trapping type producer and exercises the integer-specialized nominal
+array. The PE guest still checks allocation before the first dereference
+and passes both endpoints of a 64 KiB frame to the linked probe.
+
+`TowerWorkTests.cmake` selects the type-return output companion explicitly
+and derives the alias companion path from the fixture stem. Both still run
+the ordinary owner with the existing interpreter and exact stdout check.
+The default output companions need the interpreter's fixture loader. An
+initial verification command passed a compiler-only CC option to interpreted
+test discovery and exited 1. A later combined native selection using the
+default companions failed to link `test_fixture_load`. Selecting the cases
+while the alias helpers still imported that loader also failed. Keeping the
+alias helpers with their cases and using the native suffix lets one selection
+run all four whole-file tests. The Windows workflow still consumes the
+ordinary PE entry and its library as a second unit.
+
+The existing frontend profiler ran with one unit, one worker and one body
+in backend mode. It wrote the generated `unit_1.o` with exports `answer`
+and `body_0`, then reported zero grants, lanes and bytes after disposal.
+The published Linux x64 driver (SHA-256 prefix `7430bdb3`) compiled
+`pe_link_library.tower` as a library object exporting `elf_answer` and
+`pe_probe`. With one job, `--test-suffix _native_test.tower`,
+`guest-native-test-libc.o`, both objects and an exact stdout oracle, one
+driver invocation reported four passing source locations. The output lines
+were 42/7/8, 0, 42/42 and 42/50/42 in owner order. Both file-backed
+interpreter selections also passed. Separate ordinary Linux executables
+linked the saved profile object and the PE library unit respectively and
+matched their expected output. Raw and optimized Windows x64 images each
+matched their baseline bytes, including the import of `kernelbase!__chkstk`.
+Execution of those images remains a Windows runner check.
+
+On the Ryzen 5 3600 (6 cores, 12 threads, affinity 0–11), the matched
+ordinary commands ran sequentially, once per revision with warm files.
+They took 4.57/4.38 s wall, 4.56/4.38 s CPU and 98376/98548 KiB peak RSS
+including compilation and Windows linking. The final native inventory and
+selection together took 0.58 s wall and 92796 KiB peak RSS. These single
+samples measure verification cost. A separate Linux ASan run instrumented
+the combined ordinary guest and PE provider with the existing Tower LLVM
+tool. The hosted runtime selected libc allocation. The run matched all
+24 output bytes and exited 0 with leak detection enabled and empty stderr.
+The profile object and runtime were uninstrumented. The guest cases have
+no concurrent workers. The Tower instrumentation tool provides no UBSan
+mode. The assignment packet contains the source patch, commands, direct
+outputs, object provenance, PE headers and link map.
