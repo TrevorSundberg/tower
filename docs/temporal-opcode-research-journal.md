@@ -125783,3 +125783,97 @@ stdout extraction that retained TAP's backslash escaping. The successful
 checks used a separate trace descriptor, a fresh configured test directory
 with the installed products, and decoded the escaped TAP diagnostics before
 the independent byte comparison. The manager handles integration and publication.
+
+### Windows gate and Mach-O guest programs as whole-file tests
+
+Host 2 assignment `b883bd1b-1986-465f-a620-f56efd7fbebc` started at
+`76cbbee25cfb9f8d3bccea763614cae533ffa542`. Both original guest hashes
+and the Mach-O workflow hash matched the assignment. The Windows gate
+recipe in the tests README compiles the ordinary filename and exports
+`work_windows_entry` for dynamic lookup by the real worker transport.
+The Mach-O workflow compiles the ordinary filename both as an object and
+with a separate library unit. Its archive and CLI paths supply the real
+unwind and frame provider. The existing `scaffolding/tests/macho_*.tower`
+push filter covers the new companion. The link driver's byte reader takes
+objects, archives and TBDs. The repository caller search found no consumer
+that reads either guest as raw Tower text. The two Windows forwarding
+entries still call their existing pool and component layout suites.
+
+The Windows companion retains the three accumulated permits, entry barrier,
+thread IDs, counter, drain and cancellation predicates verbatim. The ordinary
+entry keeps the shared budget suite's exported `main`. Keeping its import
+there lets the direct companion select just the gate without colliding with
+the native test runtime's `main`. Both use the real budget fixture and Win32
+transport. At jobs 1 and 4 the ordinary AMD64 COFF object matched the
+original SHA-256 `a7650d74b46a95bc37f3f888145da527ac3c5d5efb8602dfe62964c203472a1b`.
+The only added depfile path was the companion. The direct companion also
+compiled for Windows. Numbering the SSA locals in raw Windows IR gave
+identical entry, increment and worker trampoline bodies through the two
+filenames. The counter body's differences were limited to trap constant
+names and generated source offsets. All diagnostic bytes matched.
+
+The Mach-O guest retains module storage, both function addresses and the
+65,536-byte frame. A byte-for-byte move passed stdout but called the
+unwinder early in selected execution. A traced copy of the provider
+printed 101/102/103 at answer/frame/trace in the original and 101/103/102
+in the first selection. Assigning the effectful results in executable
+statements restored 101/102/103. A lexical block also restored order but
+moved the module storage to the stack. The final platform links and
+native selections used the original unmodified library.
+
+On Linux x64 the original and new ordinary two-unit executables and the
+new owner/direct selections at jobs 1 and 4 all exited zero with stdout
+`7\nTower Mach-O execution passed\n42\n`. Seven was the observed unwind
+depth on this host. The guest requires at least three. The ordinary runs
+had empty stderr. Each selection reported one passed case at
+`macho_link_program_test.tower:18:1`. With an existing output directory
+and the installed native test runtime, the direct invocation is
+
+```sh
+c=bootstrap/linux-x64/towerc
+p=scaffolding/tests
+"$c" "$p/macho_link_library.tower" --library -o "$OUT/macho-library.o"
+"$c" --test "$p/macho_link_program_test.tower" --jobs 1 --test-details \
+  --test-native-runtime "$NATIVE_BUILD/guest-native-test-libc.o" \
+  --link "$OUT/macho-library.o" --link /usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+```
+
+Five isolated inversions failed their function address, allocation, frame,
+unwind and imported write checks respectively. The first mutation trial
+lacked the companion's ordinary owner. All five completed controls included
+it. The Linux guest and library also passed under ASan with leak detection
+and the stock hosted runtime. A first standalone ASan link used the native
+test runtime without its result-file argument and exited 2 before guest
+execution. The Tower instrumentation tool has no UBSan mode.
+
+The workflow driver ran `--checks` for x64 and arm64, raw and optimized,
+with the real Darwin archive. All four passed the deterministic worker,
+overlap, cancellation, signature and malformed-input checks. The LLD
+reference and ordinary two-unit CLI links succeeded in all four cells.
+The direct companion and ordinary entry produced identical objects per
+target/profile. Against the original, the optimized machine code before
+relocation matched on both CPUs. Raw code and the complete images changed.
+The CLI images retained the same libSystem imports including `_write`
+and `__Unwind_Backtrace`.
+
+Native Windows and macOS execution remain open. Linux discovery found
+the direct gate. Interpretation and native test linkage both lacked
+`GetEnvironmentVariableA`. Cross-target native test execution is unsupported.
+The SDK link could not locate `kernel32.lib` and `ucrt.lib`. The existing
+Windows runner must still run modes 1 and 4 (including cancellation at 4),
+each with exit 0 and `0\n`, and reject mode 3 with exit 1, empty stdout and
+`Set TOWER_GATE_WORKERS to 1 or 4\n` on stderr. Windows sanitizer and race
+execution were unavailable. The two macOS jobs must still verify signatures
+with `codesign` and execute their images.
+
+Measurements used a Linux Ryzen 5 3600, six cores/twelve threads, affinity
+0–11 and quota 11.52 CPUs. Fresh processes ran serially with an uncontrolled
+file cache, one sample per command. At jobs 1/4 the Windows object took
+0.64/0.77 s wall before and 0.66/0.80 s after, 0.64/0.91 and 0.65/0.95 s
+CPU, 117088/125900 and 115032/125432 KiB peak RSS. The four ordinary
+Mac cross-CLI links summed to 2.95/2.86 s wall and 4.73/4.60 s CPU
+before/after, with maximum RSS 243924/245388 KiB. These measure verification
+cost. Guest allocation counts and native platform timings were unmeasured.
+The assignment packet contains the input and tool hashes, commands, streams,
+timings, failed trials, passing checks and target artifacts. The manager
+handles publication.
