@@ -1,4 +1,6 @@
 import tower;
+import work_budget_rounds;
+import work_budget_rounds_test;
 import .library.work_budget;
 import .library.work_budget_types;
 
@@ -19,7 +21,7 @@ fn budget_profile_time(): i64 {
 
 fn budget_profile(lanes: usize, rounds: usize): void {
     var budget: WorkBudget = default;
-    budget_profile_check(work_budget_init(&budget, lanes, lanes * 4096, 1));
+    budget_profile_check(work_budget_init(&budget, lanes, lanes * ProfileReceiptBytes, 1));
     defer work_budget_dispose(&budget);
     var receipts = alloc(WorkReservation, lanes);
     budget_profile_check(receipts != null);
@@ -29,17 +31,10 @@ fn budget_profile(lanes: usize, rounds: usize): void {
     var after: i64[18];
     budget_profile_check(getrusage(0, &before[0]) == 0);
     var start = budget_profile_time();
-    for(var round: usize = 0; round < rounds; round++) {
-        for(var i: usize = 0; i < lanes; i++) {
-            budget_profile_check(work_budget_reserve(&budget, 1, 1, 4096, &receipts[i]));
-            budget_profile_check(receipts[i].lanes == 1 && receipts[i].bytes == 4096);
-        }
-        for(var i = lanes; i != 0;) { budget_profile_check(work_budget_release(&budget, &receipts[--i])); }
-    }
+    budget_profile_rounds(&budget, receipts, lanes, rounds);
     var elapsed = budget_profile_time() - start;
     budget_profile_check(getrusage(0, &after[0]) == 0);
-    budget_profile_check(budget.live == 0 && budget.used_lanes == 0 && budget.used_bytes == 0);
-    budget_profile_check(budget.peak_lanes == lanes && budget.peak_bytes == lanes * 4096);
+    budget_profile_totals(&budget, lanes);
     // lanes, rounds, wall ns, CPU us, peak process RSS KiB, retained ledger bytes.
     print(lanes);
     print(rounds);

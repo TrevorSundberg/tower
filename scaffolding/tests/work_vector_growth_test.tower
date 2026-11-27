@@ -1,0 +1,82 @@
+import library.testing;
+import work_vector_growth;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget;
+import .library.work_budget_types;
+import .host.memory;
+import .library.work_gate;
+import work_profile_workers;
+
+fn vector_profile_push(job: VectorProfileJob*): void {
+    for(var i: usize = 0; i < job.count; i++) {
+        var value = convert(u64, job.first + i + 1);
+        if job.budget == null {
+            var previous = job.ordinary.capacity;
+            assert(vector_push(&job.ordinary, value));
+            if job.ordinary.capacity != previous { job.growths++; }
+        } else {
+            var previous = job.accounted.capacity;
+            assert(work_vector_push(&job.accounted, job.budget, value));
+            if job.accounted.capacity != previous { job.growths++; }
+        }
+    }
+}
+
+fn vector_profile_contents(job: VectorProfileJob*, accounted: bool, sum: u64*, retained: usize*): void {
+    var data = accounted ? job.accounted.data : job.ordinary.data;
+    var length = accounted ? job.accounted.length : job.ordinary.length;
+    var capacity = accounted ? job.accounted.capacity : job.ordinary.capacity;
+    assert(length == job.count && capacity == length, "Each power-of-two shard exactly fills its vector");
+    for(var at: usize = 0; at < length; at++) {
+        assert(data[at] == convert(u64, job.first + at + 1));
+        *sum += data[at];
+    }
+    *retained += capacity * sizeof(u64) + (accounted ? sizeof(usize) * 4 : 0);
+}
+
+fn vector_profile_totals(budget: WorkBudget*, accounted: bool, count: usize, sum: u64, retained: usize): WorkBudgetSnapshot {
+    assert(sum == convert(u64, count) * convert(u64, count + 1) / 2);
+    var snapshot: WorkBudgetSnapshot;
+    assert(work_budget_snapshot(budget, &snapshot)
+        && snapshot.used_bytes == (accounted ? retained : 0));
+    return snapshot;
+}
+
+fn vector_profile_retire(job: VectorProfileJob*): void {
+    work_vector_dispose(&job.accounted);
+    vector_dispose(&job.ordinary);
+}
+
+fn vector_profile_close(budget: WorkBudget*): void {
+    assert(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(budget));
+}
+
+fn vector_profile_worker(payload: void*): void {
+    vector_profile_push(bits(VectorProfileJob*, payload));
+}
+
+fn vector_profile_case(accounted: bool): void {
+    var jobs: VectorProfileJob[2] = default;
+    var workers = sizeof(decltype(jobs)) / sizeof(VectorProfileJob);
+    var count: usize = 4096;
+    var budget: WorkBudget = default;
+    var gate = work_profile_open_budget(&budget, 8388608);
+    defer work_gate_close(gate);
+    for (var i: usize = 0; i < workers; i++) {
+        if accounted { jobs[i].budget = &budget; }
+        jobs[i].first = count / workers * i;
+        jobs[i].count = count / workers;
+    }
+    work_profile_run_pair(bits(void*, &jobs[0]), bits(void*, &jobs[1]), vector_profile_worker);
+    var sum: u64 = 0;
+    var retained: usize = 0;
+    foreach (var &job in &jobs) { vector_profile_contents(job, accounted, &sum, &retained); }
+    vector_profile_totals(&budget, accounted, count, sum, retained);
+    foreach (var &job in &jobs) { vector_profile_retire(job); }
+    vector_profile_close(&budget);
+}
+
+test() { vector_profile_case(false); }
+test() { vector_profile_case(true); }

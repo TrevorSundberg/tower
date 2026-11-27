@@ -124867,3 +124867,49 @@ and guest runtime were uninstrumented. Tower's LLVM instrumentation tool
 supports address and thread passes. Source-level UBSan and a full instrumented
 compiler run remain outside this test-fixture change. Integration and
 publication belong to the manager.
+
+### Selected native checks for arena, buffer, vector and budget profiles
+
+Host 2 started assignment `f789138c-0894-4693-9388-32e9444fd633` on
+`685cca470419f4a67d17a3fd7afb0f2cecc82255`. All four profile blobs match
+the original file inventory in `docs/evidence/native_test_paths_91b3e1f8.tsv`.
+The existing `arena_addresses` test checks a different sequence of sizes and
+alignments. The shared buffer test checks its endpoints, `buffer_vectors`
+sums 257 values starting at zero, and `budget_receipts` exercises partial
+grants. Each profile now calls the same workload and product checks as its
+bounded native selection.
+
+| Original lines in scaffolding/tests | Selected companion and declarations | Observed case coverage |
+| --- | --- | --- |
+| work_arena_profile 49–67, 122–127, 138–150, 163 | work_arena_payload_test 97–100 | Baseline and 4/16/64 KiB chunks. Each case checked all 28,672 payload bytes across 2,048 objects, the worker snapshots in arena mode, total charge and drained disposal. |
+| work_buffer_profile 42–64, 102–104, 113–114, 123–127 | work_buffer_resize_test 81–82 | Baseline and budget. Each worker performed 4,096 grow/shrink rounds, checked the checksum of 217,088 and all 4,096 retained bytes. Both cases checked charge and disposal. The allocation-call count stays in the measurement host. |
+| work_vector_profile 40–51, 95–114, 124–128 | work_vector_growth_test 81–82 | Both implementations checked every element of two 2,048-element shards, exact capacity, the total of 8,390,656, the live charge and drained disposal. |
+| work_budget_profile 32–42 | work_budget_rounds_test 36–37 | Four rounds at one and twelve lanes checked all 52 grants and reverse-order releases, each receipt's lane and byte fields, both peaks and all three final counters. |
+
+The Linux x64 Release configuration used the checked-in compiler
+`7430bdb3…`, the retained native-test runtime, allocator, count checker and
+Linux pthread transport from host 2. Each of the eight pool cases required
+two threaded slots before submission and closed the pool after draining it.
+Budget checks ran serially. The host was an AMD Ryzen 5 3600, six cores
+with SMT, affinity 0–11, cgroup CPU quota 11.52. The compiler used one job.
+
+```sh
+ctest --test-dir /tmp/tower-f789138c/native -V -j1 --no-tests=error \
+  -R '^tower-work_(arena_payload|buffer_resize|vector_growth|budget_rounds)-direct$'
+```
+
+The final batch passed all four count-checked registrations and ten Tower
+declarations. Initially CMake needed the LLVM 19 bin directory on PATH.
+A direct companion opens its owner for binding. Pairing the tests with the
+exported benchmark mains produced a duplicate ELF main in all four guests.
+Pairing them with fixture owners preserved the original benchmark entries.
+The next run exposed the budget guest's missing `compiler_memory_reallocate`
+provider. Importing the production memory module resolved it.
+
+All four benchmark entries compiled and linked with the retained work-test
+runtime. The ordered print expressions, clock reads and rusage calls match
+the starting sources. Arena retirement still has its own interval. The
+assignment called for a focused correctness execution. Benchmark runs,
+performance comparisons, sanitizer runs and release validation were outside
+that execution. The local evidence packet contains the exact commands,
+per-declaration output, predicate map, provider checksums and failure logs.

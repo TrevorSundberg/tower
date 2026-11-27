@@ -1,0 +1,3 @@
+import tower;
+
+var ProfileReceiptBytes: usize = 4096;

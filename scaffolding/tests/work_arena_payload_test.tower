@@ -1,0 +1,100 @@
+import library.testing;
+import work_arena_payload;
+import .library.work_arena;
+import .library.work_arena_types;
+import .library.work_budget;
+import .library.work_budget_types;
+import .host.memory;
+import .library.work_gate;
+import work_profile_workers;
+
+fn arena_profile_allocate(job: ArenaProfileJob*): void {
+    for(var i: usize = 0; i < job.count; i++) {
+        var bytes: usize = 8 + (i % 4) * 4;
+        var data: u8* = null;
+        if job.arena.chunk_bytes == 0 {
+            data = bits(u8*, compiler_buffer_allocate(bytes));
+            job.chunks++;
+            job.retained += compiler_buffer_allocation_size(bytes);
+        } else { data = work_arena_allocate(&job.arena, bytes, 8); }
+        assert(data != null);
+        fill(data, convert(u8, (i + job.ordinal) % 251), bytes);
+        job.addresses[i] = data;
+        job.payload += bytes;
+    }
+    if job.arena.chunk_bytes != 0 {
+        var snapshot: WorkArenaSnapshot;
+        assert(work_arena_snapshot(&job.arena, &snapshot) && snapshot.payload == job.payload);
+        job.chunks = snapshot.chunks;
+        job.retained = snapshot.retained;
+    }
+}
+
+fn arena_profile_contents(job: ArenaProfileJob*, ordinal: usize): void {
+    for(var object: usize = 0; object < job.count; object++) {
+        var bytes: usize = 8 + (object % 4) * 4;
+        for(var byte: usize = 0; byte < bytes; byte++) {
+            assert(job.addresses[object][byte] == convert(u8, (object + ordinal) % 251),
+                "Each retained arena byte belongs to its object and worker");
+        }
+    }
+}
+
+fn arena_profile_charge(budget: WorkBudget*, chunk_bytes: usize, retained: usize, payload: usize, count: usize): WorkBudgetSnapshot {
+    var snapshot: WorkBudgetSnapshot;
+    assert(work_budget_snapshot(budget, &snapshot)
+        && snapshot.used_bytes == (chunk_bytes == 0 ? 0 : retained)
+        && payload == count * 14);
+    return snapshot;
+}
+
+fn arena_profile_retire(job: ArenaProfileJob*, chunk_bytes: usize): void {
+    if chunk_bytes == 0 {
+        for(var object: usize = 0; object < job.count; object++) {
+            compiler_buffer_free(bits(void*, job.addresses[object]));
+        }
+    } else { work_arena_dispose(&job.arena); }
+}
+
+fn arena_profile_close(budget: WorkBudget*): void {
+    assert(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(budget));
+}
+
+fn arena_profile_worker(payload: void*): void {
+    arena_profile_allocate(bits(ArenaProfileJob*, payload));
+}
+
+fn arena_profile_case(chunk_bytes: usize): void {
+    var budget: WorkBudget = default;
+    var gate = work_profile_open_budget(&budget, 1048576);
+    defer work_gate_close(gate);
+    var jobs: ArenaProfileJob[2] = default;
+    var workers = sizeof(decltype(jobs)) / sizeof(ArenaProfileJob);
+    var count: usize = 2048;
+    for (var i: usize = 0; i < workers; i++) {
+        jobs[i].count = count / workers;
+        jobs[i].ordinal = i;
+        jobs[i].addresses = alloc(u8*, jobs[i].count);
+        assert(jobs[i].addresses != null);
+        if chunk_bytes != 0 { assert(work_arena_init(&jobs[i].arena, &budget, chunk_bytes)); }
+    }
+    work_profile_run_pair(bits(void*, &jobs[0]), bits(void*, &jobs[1]), arena_profile_worker);
+    var retained: usize = 0;
+    var payload: usize = 0;
+    for (var i: usize = 0; i < workers; i++) {
+        arena_profile_contents(&jobs[i], i);
+        retained += jobs[i].retained;
+        payload += jobs[i].payload;
+    }
+    arena_profile_charge(&budget, chunk_bytes, retained, payload, count);
+    foreach (var &job in &jobs) {
+        arena_profile_retire(job, chunk_bytes);
+        free(job.addresses);
+    }
+    arena_profile_close(&budget);
+}
+
+test() { arena_profile_case(0); }
+test() { arena_profile_case(4096); }
+test() { arena_profile_case(16384); }
+test() { arena_profile_case(65536); }

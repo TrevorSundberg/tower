@@ -1,0 +1,82 @@
+import library.testing;
+import work_buffer_resize;
+import .library.work_buffer;
+import .library.work_buffer_types;
+import .library.work_budget;
+import .library.work_budget_types;
+import .host.memory;
+import .library.work_gate;
+import work_profile_workers;
+
+fn buffer_profile_resize(job: BufferProfileJob*): void {
+    if job.budget == null { job.data = bits(u8*, compiler_buffer_allocate(4096)); }
+    else {
+        assert(work_buffer_resize(&job.buffer, job.budget, 4096, 0) == WorkBudgetError.None);
+        job.data = job.buffer.data;
+    }
+    assert(job.data != null);
+    fill(job.data, 53, 4096);
+    job.allocations = 1;
+    for(var i: usize = 0; i < job.rounds; i++) {
+        var size: usize = i % 2 == 0 ? 8192 : 4096;
+        if job.budget == null {
+            var next = bits(u8*, compiler_buffer_allocate(size));
+            assert(next != null);
+            copy(next, job.data, 4096);
+            compiler_buffer_free(bits(void*, job.data));
+            job.data = next;
+        } else {
+            assert(work_buffer_resize(&job.buffer, job.budget, size, 4096) == WorkBudgetError.None);
+            job.data = job.buffer.data;
+        }
+        job.allocations++;
+        job.checksum += convert(u64, job.data[i % 4096]);
+    }
+}
+
+fn buffer_profile_contents(job: BufferProfileJob*): void {
+    assert(job.checksum == convert(u64, 53 * job.rounds));
+    for(var byte: usize = 0; byte < 4096; byte++) {
+        assert(job.data[byte] == 53, "Growing and shrinking preserves every byte in the retained prefix");
+    }
+}
+
+fn buffer_profile_charge(budget: WorkBudget*, accounted: bool, workers: usize): WorkBudgetSnapshot {
+    var snapshot: WorkBudgetSnapshot;
+    assert(work_budget_snapshot(budget, &snapshot));
+    assert(snapshot.used_bytes == (accounted ? workers * (4096 + 4 * sizeof(usize)) : 0));
+    return snapshot;
+}
+
+fn buffer_profile_retire(job: BufferProfileJob*, accounted: bool): void {
+    if accounted { work_buffer_dispose(&job.buffer); }
+    else { compiler_buffer_free(bits(void*, job.data)); }
+}
+
+fn buffer_profile_close(budget: WorkBudget*): void {
+    assert(work_budget_dispose(budget));
+}
+
+fn buffer_profile_worker(payload: void*): void {
+    buffer_profile_resize(bits(BufferProfileJob*, payload));
+}
+
+fn buffer_profile_case(accounted: bool): void {
+    var jobs: BufferProfileJob[2] = default;
+    var workers = sizeof(decltype(jobs)) / sizeof(BufferProfileJob);
+    var budget: WorkBudget = default;
+    var gate = work_profile_open_budget(&budget, workers * 16384);
+    defer work_gate_close(gate);
+    foreach (var &job in &jobs) {
+        if accounted { job.budget = &budget; }
+        job.rounds = 4096;
+    }
+    work_profile_run_pair(bits(void*, &jobs[0]), bits(void*, &jobs[1]), buffer_profile_worker);
+    foreach (var &job in &jobs) { buffer_profile_contents(job); }
+    buffer_profile_charge(&budget, accounted, workers);
+    foreach (var &job in &jobs) { buffer_profile_retire(job, accounted); }
+    buffer_profile_close(&budget);
+}
+
+test() { buffer_profile_case(false); }
+test() { buffer_profile_case(true); }

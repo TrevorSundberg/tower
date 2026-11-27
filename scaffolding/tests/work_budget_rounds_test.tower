@@ -1,0 +1,37 @@
+import library.testing;
+import work_budget_rounds;
+import .host.memory;
+import .library.work_budget;
+import .library.work_budget_types;
+
+fn budget_profile_rounds(budget: WorkBudget*, receipts: WorkReservation*, lanes: usize, rounds: usize): void {
+    for(var round: usize = 0; round < rounds; round++) {
+        for(var i: usize = 0; i < lanes; i++) {
+            assert(work_budget_reserve(budget, 1, 1, ProfileReceiptBytes, &receipts[i]));
+            assert(receipts[i].lanes == 1 && receipts[i].bytes == ProfileReceiptBytes);
+        }
+        for(var i = lanes; i != 0;) {
+            assert(work_budget_release(budget, &receipts[--i]));
+        }
+    }
+}
+
+fn budget_profile_totals(budget: WorkBudget*, lanes: usize): void {
+    assert(budget.live == 0 && budget.used_lanes == 0 && budget.used_bytes == 0);
+    assert(budget.peak_lanes == lanes && budget.peak_bytes == lanes * ProfileReceiptBytes);
+}
+
+fn budget_profile_case(lanes: usize): void {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, lanes, lanes * ProfileReceiptBytes, 1));
+    var receipts = alloc(WorkReservation, lanes);
+    assert(receipts != null);
+    defer free(receipts);
+    fill(receipts, 0, lanes * sizeof(WorkReservation));
+    budget_profile_rounds(&budget, receipts, lanes, 4);
+    budget_profile_totals(&budget, lanes);
+    assert(work_budget_dispose(&budget));
+}
+
+test() { budget_profile_case(1); }
+test() { budget_profile_case(12); }

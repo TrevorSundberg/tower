@@ -142,8 +142,17 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     get_property(work_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     set(work_guest_args --test-native-runtime "${work_guest}")
     set(work_allocator "${CMAKE_CURRENT_BINARY_DIR}/runtime-allocate.o")
-    add_custom_target(tower-work-native-test-support DEPENDS "${work_allocator}"
+    set(profile_transport "${CMAKE_CURRENT_BINARY_DIR}/tower_work_host.o")
+    add_custom_target(tower-work-native-test-support DEPENDS "${work_allocator}" "${profile_transport}"
       tower-guest-native-test tower-selected-test-count)
+    # The three pool cases use the same Linux pthread transport as their hosts.
+    # Only the bounded product checks run in CTest.
+    set(profile_guest "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${work_guest_args} --link "${work_allocator}")
+    set(profile_pool --link "${profile_transport}" --link "-Wl,--export-dynamic-symbol=work_thread_entry")
+    tower_native_companion(work_arena_payload "4 tests" ${profile_guest} ${profile_pool})
+    tower_native_companion(work_buffer_resize "2 tests" ${profile_guest} ${profile_pool})
+    tower_native_companion(work_vector_growth "2 tests" ${profile_guest} ${profile_pool})
+    tower_native_companion(work_budget_rounds "2 tests" ${profile_guest})
     function(tower_work_native_selections suite unit owner_summary direct_summary)
       add_dependencies(tower-${suite}-tests tower-work-native-test-support)
       tower_native_test_selections("${suite}" "${unit}" "${owner_summary}" "${direct_summary}"

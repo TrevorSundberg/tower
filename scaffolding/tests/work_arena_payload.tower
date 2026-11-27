@@ -1,0 +1,14 @@
+import tower;
+import .library.work_arena_types;
+
+struct ArenaProfileJob {
+    arena: WorkArena;
+    addresses: u8**;
+    count: usize;
+    ordinal: usize;
+    started: i64;
+    finished: i64;
+    chunks: usize;
+    retained: usize;
+    payload: usize;
+}

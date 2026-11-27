@@ -1,0 +1,15 @@
+import tower;
+import .library.vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+struct VectorProfileJob {
+    budget: WorkBudget*;
+    ordinary: vector(u64);
+    accounted: work_vector(u64);
+    first: usize;
+    count: usize;
+    growths: usize;
+    started: i64;
+    finished: i64;
+}

@@ -1,0 +1,24 @@
+import library.testing;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_gate;
+import .library.work_pool;
+
+// Each case keeps its two jobs and their shared gate live until both joins.
+fn work_profile_open_budget(budget: WorkBudget*, bytes: usize): void* {
+    var gate = work_gate_open();
+    assert(gate != null);
+    assert(work_budget_init(budget, 2, bytes, 1));
+    assert(work_budget_synchronize(budget, gate, work_gate_enter, work_gate_leave));
+    return gate;
+}
+
+fn work_profile_run_pair(first: void*, second: void*, execute: function(void, void*)): void {
+    var pool: WorkPool = default;
+    assert(work_pool_open_kernel(&pool, 2, execute) && pool.threaded && pool.count == 2,
+        "Profile checks require two Linux worker slots");
+    assert(work_pool_submit(&pool, first));
+    assert(work_pool_submit(&pool, second));
+    while pool.running != 0 { work_pool_receive(&pool, true); }
+    work_pool_close(&pool);
+}

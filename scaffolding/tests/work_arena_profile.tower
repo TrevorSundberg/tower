@@ -1,4 +1,6 @@
 import tower;
+import work_arena_payload;
+import work_arena_payload_test;
 import .library.work_arena;
 import .library.work_arena_types;
 import .library.work_budget;
@@ -11,18 +13,6 @@ import .host.work_dispatch;
 extern fn clock_gettime(clock: i32, result: i64*): i32;
 extern fn getrusage(who: i32, result: i64*): i32;
 extern fn strcmp(left: u8*, right: u8*): i32;
-
-struct ArenaProfileJob {
-    arena: WorkArena;
-    addresses: u8**;
-    count: usize;
-    ordinal: usize;
-    started: i64;
-    finished: i64;
-    chunks: usize;
-    retained: usize;
-    payload: usize;
-}
 
 fn arena_profile_check(ok: bool): void {
     if !ok { trap("Common lifetime arena profile reference mismatch", 0); }
@@ -46,25 +36,7 @@ fn arena_profile_cpu(before: i64*, after: i64*): i64 {
 export fn work_kernel_execute(payload: void*): void {
     var job = bits(ArenaProfileJob*, payload);
     job.started = arena_profile_time();
-    for(var i: usize = 0; i < job.count; i++) {
-        var bytes: usize = 8 + (i % 4) * 4;
-        var data: u8* = null;
-        if job.arena.chunk_bytes == 0 {
-            data = bits(u8*, compiler_buffer_allocate(bytes));
-            job.chunks++;
-            job.retained += compiler_buffer_allocation_size(bytes);
-        } else { data = work_arena_allocate(&job.arena, bytes, 8); }
-        arena_profile_check(data != null);
-        fill(data, convert(u8, (i + job.ordinal) % 251), bytes);
-        job.addresses[i] = data;
-        job.payload += bytes;
-    }
-    if job.arena.chunk_bytes != 0 {
-        var snapshot: WorkArenaSnapshot;
-        arena_profile_check(work_arena_snapshot(&job.arena, &snapshot) && snapshot.payload == job.payload);
-        job.chunks = snapshot.chunks;
-        job.retained = snapshot.retained;
-    }
+    arena_profile_allocate(job);
     job.finished = arena_profile_time();
 }
 
@@ -119,12 +91,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var retained: usize = 0;
     var payload: usize = 0;
     for(var i: usize = 0; i < workers; i++) {
-        for(var object: usize = 0; object < jobs[i].count; object++) {
-            var bytes: usize = 8 + (object % 4) * 4;
-            for(var byte: usize = 0; byte < bytes; byte++) {
-                arena_profile_check(jobs[i].addresses[object][byte] == convert(u8, (object + i) % 251));
-            }
-        }
+        arena_profile_contents(&jobs[i], i);
         var active: usize = 0;
         for(var j: usize = 0; j < workers; j++) {
             if jobs[j].started <= jobs[i].started && jobs[j].finished > jobs[i].started { active++; }
@@ -134,19 +101,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         retained += jobs[i].retained;
         payload += jobs[i].payload;
     }
-    var snapshot: WorkBudgetSnapshot;
-    arena_profile_check(work_budget_snapshot(&budget, &snapshot)
-        && snapshot.used_bytes == (chunk_bytes == 0 ? 0 : retained)
-        && payload == count * 14);
+    var snapshot = arena_profile_charge(&budget, chunk_bytes, retained, payload, count);
     var retire_before: i64[18]; var retire_after: i64[18];
     arena_profile_check(getrusage(0, &retire_before[0]) == 0);
     var retire_start = arena_profile_time();
     for(var i: usize = 0; i < workers; i++) {
-        if chunk_bytes == 0 {
-            for(var object: usize = 0; object < jobs[i].count; object++) {
-                compiler_buffer_free(bits(void*, jobs[i].addresses[object]));
-            }
-        } else { work_arena_dispose(&jobs[i].arena); }
+        arena_profile_retire(&jobs[i], chunk_bytes);
     }
     var retire_elapsed = arena_profile_time() - retire_start;
     arena_profile_check(getrusage(0, &retire_after[0]) == 0);
@@ -160,6 +120,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     print(snapshot.retained); print(count * sizeof(u8*));
     print(retire_elapsed); print(arena_profile_cpu(&retire_before[0], &retire_after[0]));
     for(var i: usize = 0; i < workers; i++) { free(jobs[i].addresses); }
-    arena_profile_check(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget));
+    arena_profile_close(&budget);
     return 0;
 }
