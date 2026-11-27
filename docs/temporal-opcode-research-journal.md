@@ -124282,3 +124282,73 @@ Guest allocator telemetry and native sanitizer instrumentation were unavailable
 on the reused Wasm site. The remaining registrations, mobile profile, release
 build and publication were outside this focused run. The assignment packet
 contains the commands, source identities, Playwright reports and raw timings.
+
+### Selecting ownership and scan checks from four native entity profiles
+
+Host 4, 2026-11-27, assignment `3c0ae578-52bf-4aa4-aa19-ce7eafa88a3e`.
+Local main started at `00d443e118e443f8f0ee9803756df7f2a0107d45`.
+The four original programs matched public `a580e70a` byte for byte. In
+child-transfer, containment, node and locality order their Git blobs were
+`6cc55c29`, `29996d2a`, `3506cba8` and `da9926a9`. Host 4 could not resolve
+the manager's `46529d8f` locally. GitHub's commit endpoint returned 422.
+The packet contains the original files and their SHA-256 values for comparison
+on the manager.
+
+| Existing selected predicate | Judgment already covered | Additional sequence selected here |
+| --- | --- | --- |
+| `entity_mutation_results_test.child_results`, `entity_attach_leases_test.child_lease_transfers`, `entity_component_layout_test.child_index_storage` | Preserve the old edge on a busy lease, displace the old reference on success, take the last child without decrementing its count, and retain two references on an ordinary take. The allocation-fault fixtures own the denial oracles. | Replace, take, reattach and release the transferred reference twice. Sample both endpoints, including the topology after restoring the first child. |
+| `entity_store_cases_test.entity_store_native_checks`, `entity_component_layout_test.child_index_storage` | Direct attach retains the child, named replacement releases the old child, and children appear at their insertion indices with two references. | Move the entire set from the tail of one root to another. Check both roots, order and references after each direction. |
+| `entity_stage_result_faults_fixture_test` descriptor-growth publication, `entity_component_layout_test.child_index_storage` | One stage preserves the first, boundary and last child identities. A published nested child points back to its parent. | Two independent staged batches publish in order after the view closes. Check all IDs, child slots, reference counts and bare-node storage across both batches in each shape. The six-node tree has leaves and a parent with only one child. |
+| `entity_store_test`, `entity_page_property_test.page_verify`, `entity_page_reuse_test.reuse_trial`, `entity_accounting_test.accounting_query` and `accounting_profile_ownership` | Identity after growth, stable live addresses across edits, page-slot reuse, planned-column sum and store/ledger cleanup. The accounting sample already reconciles physical bytes and ledger charge. | Start with two primary pages and mixed membership, pin one row in each and refill. Check addresses around refill, page ownership, model sums on all four paths and the final budget for that workload. |
+
+The profile CLIs call the same predicates as the cases. They still own their
+timing, rusage, argument parsing, output and original rounds and populations.
+The grouped guest uses two transfers, five contained children, two stages of
+six nodes per shape and a locality population equal to the observed capacity
+of a primary page plus two. It calls the actual traversal loops once per path
+at each occupancy. The layout's direct traversal also visits owners missing
+their primary payload. Measurement-specific checks on the live physical census
+remain beside the measurements. The bounded cases use the ordinary allocator
+and make no clock or resource-usage calls.
+
+Native validation used the installed Linux x64 kit compiler
+`a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`,
+checkout Bedrock/Foundation, one compiler job and the x86_64-unknown-linux-gnu
+target. For each CLI the compiler produced a `--library` object. Clang 19.1.7
+linked it with `guest-host-library.o`, pthread and dl, exporting
+`work_thread_entry` for the node profile. The suite used the installed
+driver's `--test-native-runtime guest-native-test-libc.o` with
+`--test-suffix _profile_test.tower`. The command is in the test README.
+The baseline and candidate both passed the following six commands with empty
+stderr. All labels, positional counts and deterministic fields matched.
+
+| Profile arguments | Output lines | Observed fields on both versions | Peak RSS KiB, original / final |
+| --- | ---: | --- | ---: |
+| Child transfer `small` | 5 | 1,024 rounds, 2,336 retained bytes | 1,092 / 992 |
+| Containment `small` | 7 | 1,024 children, four rounds, 32,768 heap edge bytes | 1,308 / 1,348 |
+| Node `small 1 flat` | 14 | 1,024 nodes, eight stages, overlap 1, 293,550 peak charged bytes | 1,488 / 1,496 |
+| Node `small 1 tree` | 14 | 1,024 nodes, eight stages, overlap 1, 331,398 peak charged bytes | 1,436 / 1,624 |
+| Locality `layout homogeneous direct` | 178 | 2,048 / 32 / 2,048 selected rows, 32 payload pages throughout | 1,900 / 1,824 |
+| Locality `layout mixed direct` | 178 | The same selected rows, 50 total payload pages throughout | 2,268 / 2,300 |
+
+Both locality CLIs reported primary sums of 33,550,336 / 508,096 / 33,550,336.
+The grouped guest passed five declarations in one execution, taking 1.39 s
+wall and 1.39 s user plus system CPU including compilation, with a 172,516
+KiB peak. A first parse rejected the reserved parameter name `expected`.
+Direct selection then exposed a borrowed pointer element requiring an
+explicit dereference. The test report is on driver stderr. The first output
+comparison looked for it on stdout and failed after all CLI field comparisons
+succeeded. The corrected comparison used the recorded stderr. Recompiling
+the affected final sources reproduced the containment object exactly. The
+locality object changed by one byte in a trap's source offset. Both final
+locality CLIs were relinked and checked.
+
+The host was an AMD Ryzen 7 5800H with eight cores, 16 hardware threads,
+affinity 0–15 and 15.36 CPUs of cgroup quota. Samples used fresh processes
+on a warm filesystem under the host timing lock, one at a time. Original
+and final CLI wall and CPU times were each at most 0.01 s at GNU time's
+printed precision. The packet retains per-phase measurements, charged
+storage and the complete process logs. This qualification covered the
+small CLIs and bounded cases. Large modes, the legacy combined 1,024/65,536
+locality CLI, multiple workers, sanitizers and the full build remain
+unmeasured here. Integration and publication belong to the manager.

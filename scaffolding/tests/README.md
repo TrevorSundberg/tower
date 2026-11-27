@@ -2402,6 +2402,26 @@ no successful ticket prefix, preserved foreign leases, stable terminal retries
 and zero retained budget reservations. These focused cases are not sanitizer
 or integrated bootstrap/browser evidence.
 
+### Selected entity profile checks
+
+The four native profile programs share their ownership and traversal predicates
+with five bounded cases. On Linux x64, set `S` to the checkout's absolute
+`scaffolding` path, `TC` to the installed compiler and `GUEST` to the ordinary
+`guest-native-test-libc.o` runtime. Run the five together in one guest.
+
+```sh
+"$TC" --test "$S/tests/entity_profile_suite.tower" --test-suffix _profile_test.tower \
+  --jobs 1 --test-details --bedrock "$S/bedrock.tower" \
+  --foundation "$S/foundation.tower" --test-native-runtime "$GUEST"
+```
+
+| Companion | Selected observation |
+| --- | --- |
+| `entity_child_transfer_profile_test.tower` | Take and reattach in both directions, then check the ordered edge, both parent links and both reference counts. |
+| `entity_containment_profile_test.tower` | Move five children tail-first between two roots, checking reversed and restored order, population and ownership. |
+| `entity_node_profile_test.tower` | Publish two six-node stages under one root in flat and binary-tree shapes. Check every ID, edge, reference and released stage, then retire the tree and its budget. |
+| `entity_locality_profile_test.tower` | Cross a primary page boundary with mixed archetypes. Compare owner, instance, column and packed scans before removal, with one survivor per page and after refill. Check both survivor addresses, page retention and final grants. |
+
 ### Bounded entity layout and traversal profile
 
 The same Linux x64 `TOWER_WORK_TESTS` configuration provides an opt-in extension

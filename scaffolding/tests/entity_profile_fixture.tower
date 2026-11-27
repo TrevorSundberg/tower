@@ -1,0 +1,21 @@
+import library.testing;
+import .host.memory;
+import .library.entities;
+import .library.entity_types;
+import .library.work_budget;
+import .library.work_budget_types;
+
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    trap("Entity profiles register no component lifecycle", 0);
+}
+
+fn profile_dispose_store(store: EntityStore*): void {
+    assert(store.entity_count == 0 && store.component_count == 0 && store.storage.owned == null,
+        "Released profile still owns entities, components or payload pages");
+    assert(entity_store_dispose(store), "Dispose the released profile store");
+}
+
+fn profile_check_ledger(snapshot: WorkBudgetSnapshot*): void {
+    assert(snapshot.used_bytes == 0 && snapshot.live == 0 && snapshot.used_lanes == 0,
+        "Profile left bytes, reservations or lanes in the budget");
+}

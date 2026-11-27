@@ -1,4 +1,6 @@
 import tower;
+import entity_node_profile_test;
+import entity_profile_fixture;
 import .library.entities;
 import .library.entity_types;
 import .library.entity_stage;
@@ -26,9 +28,6 @@ struct NodeProfileJob {
     finished: i64;
 }
 fn node_profile_check(ok: bool): void { if !ok { trap("Entity node ownership profile mismatch", 0); } }
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    trap("Node profile has no component lifecycle", 0);
-}
 fn node_profile_time(): i64 {
     var stamp: i64[2];
     node_profile_check(clock_gettime(1, &stamp[0]) == 0);
@@ -126,42 +125,24 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var publication_ns = node_profile_time() - start;
     if okay {
-        node_profile_check(store.entity_count == count + 1 && root.references == 1
-            && root.child_count == (tree ? job_count : count));
+        check_published_root(root, count, tree ? job_count : count);
         for(var i: usize = 0; i < job_count; i++) {
             var job = &jobs[i];
-            for(var j: usize = 0; j < job.count; j++) {
-                var node = job.nodes[j];
-                var parent = root;
-                if tree && j != 0 { parent = job.nodes[(j - 1) / 2]; }
-                node_profile_check(node.store == store && node.id == identity + i * job.count + j
-                    && node.parent == parent && node.references == 1 && node.stage == null
-                    && node.storage == null && node.component_count == 0 && node.table == null);
-                if !tree { node_profile_check(root.children[i * job.count + j].entity == node); }
-                else {
-                    if j == 0 { node_profile_check(root.children[i].entity == node); }
-                    var first = j * 2 + 1;
-                    var children: usize = 0;
-                    if first < job.count { children = job.count - first; if children > 2 { children = 2; } }
-                    node_profile_check(node.child_count == children);
-                    for(var k: usize = 0; k < children; k++) {
-                        node_profile_check(node.children[k].entity == job.nodes[first + k]);
-                    }
-                }
-            }
+            check_published_nodes(root, job.nodes, job.count, i, identity + i * job.count, tree);
         }
     }
     start = node_profile_time();
     entity_release(root);
     var release_ns = node_profile_time() - start;
-    node_profile_check(store.entity_count == 0 && store.component_count == 0 && entity_store_dispose(store));
+    profile_dispose_store(store);
     for(var i: usize = 0; i < job_count; i++) { free(jobs[i].nodes); }
     work_pool_close(&pool);
     if parallel.active { node_profile_check(work_budget_release(&budget, &parallel)); }
     node_profile_check(work_budget_release(&budget, &outer));
     var snapshot: WorkBudgetSnapshot;
-    node_profile_check(work_budget_snapshot(&budget, &snapshot) && snapshot.used_bytes == 0
-        && snapshot.live == 0 && snapshot.used_lanes == 0 && getrusage(0, &after[0]) == 0);
+    node_profile_check(work_budget_snapshot(&budget, &snapshot));
+    profile_check_ledger(&snapshot);
+    node_profile_check(getrusage(0, &after[0]) == 0);
     var generation = budget.generation;
     node_profile_check(work_budget_dispose(&budget));
     // Any allocation/publication failure drains and discards every admitted
