@@ -8,7 +8,12 @@ import backend.text;
 // interpreter. Only the caller owns that copy. Text also has a trailing NUL.
 extern fn package_read(group: u8*, field: u8*, length: usize*): u8*;
 extern fn package_number(group: u8*, field: u8*): i64;
-extern fn package_step(handle_name: u8*, budget: u32): void;
+extern fn package_compile(source: u8*, width: u32): u32;
+extern fn package_export(handle: u32, group: u8*): void;
+extern fn package_format(handle: u32): void;
+extern fn package_load(data: u8*, length: usize): u32;
+extern fn package_release(handle: u32): void;
+extern fn package_step(handle: u32, budget: u32, group: u8*): void;
 
 fn observed(group: u8*, field: u8*): ByteBuffer {
     var result: ByteBuffer = default;
@@ -29,10 +34,10 @@ fn same_field(left: u8*, right: u8*, field: u8*): bool {
     return equal_bytes(&a, &b);
 }
 
-fn finish_package(name: u8*): ByteBuffer {
+fn finish_package(handle: u32): ByteBuffer {
     var output: ByteBuffer = default;
     loop {
-        package_step(name, 7);
+        package_step(handle, 7, "step");
         var chunk = observed("step", "output");
         defer free(chunk.data);
         assert(bytes_append(&output, chunk.data, chunk.length), "Cannot collect execution output");

@@ -1,22 +1,67 @@
 import tests.browser_results;
 import tests.browser_engine_results;
+import library.test_fixtures;
 
 extern fn entity_finalizations(): usize;
+extern fn entity_golden(name: u8*): void;
+extern fn entity_interpret(source: u8*, width: usize, fast: bool, execute: bool): void;
+extern fn entity_emit(source: u8*, target: u8*, optimize: bool): void;
+extern fn entity_link(source: u8*, explicit_profile: bool, optimize: bool): void;
+extern fn case_ready(): bool;
 
 fn entity_run(row: usize): void {
     check_execution(row, "done");
     expect_same(row, "expected", "output");
 }
 
-fn entity_roundtrip(row: usize, width: usize): void {
+fn entity_roundtrip(source: u8*, width: usize, execute_replay: bool): FixtureBytes {
+    var row = observation_count();
+    entity_interpret(source, width, false, true);
     entity_run(row);
     check_foundation(row);
-    if observation_has(row, "replayError") { engine_diagnostic(row, "replayError", "Replay formatting failed"); }
     assert(observation_number(row, "pointerBytes") == width);
-    expect_same(row, "foundation", "reparsed");
+    var canonical = observation(row, "foundation");
+    entity_interpret(canonical.data, width, execute_replay, execute_replay);
+    check_foundation(row + 1);
+    if execute_replay { entity_run(row + 1); }
+    var replay = observation(row + 1, "foundation");
+    defer free(replay.data);
+    assert(fixture_equal(canonical, replay), "Reparsed Foundation");
+    return canonical;
 }
 
-fn entity_llvm_run(row: usize): void {
+fn entity_linked(source: u8*, explicit_profile: bool, optimize: bool): void {
+    var row = observation_count();
+    entity_link(source, explicit_profile, optimize);
+    while !case_ready() {}
     check_llvm(row);
     expect_same(row, "expected", "output");
+}
+
+fn entity_rebuild_layout(source: u8*, width: usize, target: u8*): void {
+    var canonical = entity_roundtrip(source, width, true);
+    defer free(canonical.data);
+    for (var profile: usize = 0; profile < 2; ++profile) {
+        var row = observation_count();
+        entity_emit(canonical.data, target, profile != 0);
+        while !case_ready() {}
+        check_compilation(row);
+        assert(observation_bool(row, "hasEmitted"), "Missing emitted Foundation");
+        var emitted = observation(row, "foundation");
+        defer free(emitted.data);
+        entity_interpret(emitted.data, width, true, true);
+        entity_run(row + 1);
+        check_foundation(row + 1);
+    }
+}
+
+fn entity_rebuild(source: u8*, golden: u8*): void {
+    entity_golden(golden);
+    entity_rebuild_layout(source, 4, "wasm32-unknown-unknown");
+    entity_rebuild_layout(source, 8, "wasm64-unknown-unknown");
+    entity_linked(source, true, false);
+    entity_linked(source, true, true);
+    // Six observations per layout (two portable runs and two emit/replay pairs), plus both links.
+    assert(observation_count() == 14);
+    assert(entity_finalizations() == 0, "Plain components do not need host finalization");
 }

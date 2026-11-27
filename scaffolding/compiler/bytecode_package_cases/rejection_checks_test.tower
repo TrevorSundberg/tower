@@ -14,7 +14,12 @@ fn refuses(data: u8*, size: usize, diagnostic: u8*): bool {
 }
 
 test() {
-    var packet = observed("case", "packet");
+    var source = observed("file", "valid.tower");
+    defer free(source.data);
+    var direct = package_compile(source.data, 4);
+    package_export(direct, "valid");
+    package_release(direct);
+    var packet = observed("valid", "packet");
     defer free(packet.data);
     var data = packet.data;
     var size = packet.length;

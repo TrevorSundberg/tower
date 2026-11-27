@@ -2,10 +2,14 @@ import tests.browser_results;
 import entity_engine_outputs;
 
 test() {
+    var source = "import library.entities; import tests.entities;";
+    entity_golden("entities.expected");
+    var wasm32 = entity_roundtrip(source, 4, false);
+    defer free(wasm32.data);
+    var wasm64 = entity_roundtrip(source, 8, false);
+    defer free(wasm64.data);
+    entity_linked(source, false, false);
+    entity_linked(wasm32.data, false, false);
+    assert(observation_count() == 6);
     assert(entity_finalizations() == 0, "Plain components do not need host finalization");
-    assert(observation_count() == 4);
-    entity_roundtrip(0, 4);
-    entity_roundtrip(1, 8);
-    entity_llvm_run(2);
-    entity_llvm_run(3);
 }

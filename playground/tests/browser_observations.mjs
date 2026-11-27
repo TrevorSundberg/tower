@@ -52,7 +52,7 @@ export function caseText(directory) {
   };
 }
 
-export async function openObservations(imports = {}, operations = {}) {
+export async function openObservations(imports = {}, operations = {}, stepBudget = 8192) {
   let rows, pending;
   const requests = {case_ready:() => pending === undefined};
   for (const [name, operation] of Object.entries(operations)) {
@@ -70,7 +70,7 @@ export async function openObservations(imports = {}, operations = {}) {
   async function runCases(entry) {
     rows = [];
     try {
-      for (const _ of selectedTestSteps(host, entry, 2000, options, 8192)) {
+      for (const _ of selectedTestSteps(host, entry, 2000, options, stepBudget)) {
         if (pending) { await pending; pending = undefined; }
       }
     } finally {

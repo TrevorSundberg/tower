@@ -2,7 +2,7 @@ import observations;
 import library.testing;
 import backend.text;
 
-extern fn package_collect_source_map(width: u32): void;
+extern fn package_prepare(source: u8*, width: u32): u32;
 
 fn matches_reference(kind: u8*): void {
     assert(same_field("direct", kind, "status"), "Execution status");
@@ -14,17 +14,31 @@ fn matches_reference(kind: u8*): void {
 }
 
 fn check_retained_maps(width: u32): void {
-    package_collect_source_map(width);
+    var source = observed("file", "runtime_error.tower");
+    defer free(source.data);
+    var direct = package_compile(source.data, width);
+    package_step(direct, 10000, "direct");
+    package_release(direct);
+    var prepared = package_prepare(source.data, width);
+    defer package_release(prepared);
+    var packet = observed("prepared", "packet");
+    defer free(packet.data);
+    var loaded = package_load(packet.data, packet.length);
+    defer package_release(loaded);
+    // Replace the current map while both package handles still own their maps.
+    var later = observed("file", "later.tower");
+    defer free(later.data);
+    package_release(package_compile(later.data, width));
+    package_step(prepared, 10000, "prepared");
+    package_step(loaded, 10000, "loaded");
     var status = observed("direct", "status");
     defer free(status.data);
     assert(backend_equal(status.data, "error"), "Reference execution must fail");
     var message = observed("direct", "error");
     defer free(message.data);
-    var wanted = observed("case", "expected");
+    var wanted = observed("file", "runtime_error.expected");
     defer free(wanted.data);
     assert(equal_bytes(&message, &wanted), "Reference division diagnostic");
-    var source = observed("case", "source");
-    defer free(source.data);
     var at: usize = 0;
     while at < source.length && !backend_prefix(&source.data[at], "var answer") { ++at; }
     assert(at < source.length && package_number("direct", "errorOffset") == convert(i64, at), "Offset of failing declaration");

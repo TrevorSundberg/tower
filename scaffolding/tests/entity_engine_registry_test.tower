@@ -1,0 +1,5 @@
+import entity_engine_outputs;
+
+test() {
+    entity_rebuild("import host.memory; import tests.generic_registry;", "generic_registry.expected");
+}

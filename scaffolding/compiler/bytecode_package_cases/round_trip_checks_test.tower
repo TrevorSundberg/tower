@@ -4,6 +4,8 @@ import library.test_data;
 import library.bytes;
 import library.bytes_types;
 
+extern fn package_save(width: u32, data: u8*, length: usize): void;
+
 fn package_u32(bytes: u8*, offset: usize): u32 {
     var value: u32 = 0;
     for (var i: usize = 0; i < sizeof(u32); ++i) {
@@ -13,23 +15,39 @@ fn package_u32(bytes: u8*, offset: usize): u32 {
 }
 
 test() {
-    var packet = observed("case", "packet");
+    var width = convert(u32, package_number("case", "width"));
+    assert(width == 4 || width == 8, "Registered target width");
+    var source = observed("file", "round_trip.tower");
+    defer free(source.data);
+    var direct_handle = package_compile(source.data, width);
+    defer package_release(direct_handle);
+    package_export(direct_handle, "case_packet");
+    var packet = observed("case_packet", "packet");
     defer free(packet.data);
     assert(packet.length >= 24, "Missing package header");
     assert(test_bytes_equal(packet.data, "TOWERBC", 7), "Package magic");
     assert(package_u32(packet.data, 8) == 1, "Container version");
     assert(package_u32(packet.data, 12) == 9, "Semantics version");
     assert(package_u32(packet.data, 16) == 6, "Execution cache version");
-    assert(package_u32(packet.data, 20) == convert(u32, package_number("case", "width")), "Target pointer width");
-    assert(same_field("case", "rebuilt", "packet"), "Foundation reconstruction reproduces the complete package");
-    var loaded = finish_package("loaded");
+    assert(package_u32(packet.data, 20) == width, "Target pointer width");
+    var loaded_handle = package_load(packet.data, packet.length);
+    defer package_release(loaded_handle);
+    package_format(loaded_handle);
+    var canonical = observed("formatted", "source");
+    defer free(canonical.data);
+    var round_handle = package_compile(canonical.data, width);
+    defer package_release(round_handle);
+    package_export(round_handle, "rebuilt");
+    assert(same_field("case_packet", "rebuilt", "packet"), "Foundation reconstruction reproduces the complete package");
+    var loaded = finish_package(loaded_handle);
     defer bytes_dispose(&loaded);
-    var direct = finish_package("direct");
+    var direct = finish_package(direct_handle);
     defer bytes_dispose(&direct);
     assert(equal_bytes(&loaded, &direct), "Loaded and direct execution output");
-    var round = finish_package("round");
+    var round = finish_package(round_handle);
     defer bytes_dispose(&round);
-    var wanted = observed("case", "expected");
+    var wanted = observed("file", width == 4 ? "round_trip_4.expected" : "round_trip_8.expected");
     defer free(wanted.data);
     assert(equal_bytes(&round, &wanted), "Recompiled Foundation stdout differs from the target's expected file");
+    package_save(width, packet.data, packet.length);
 }

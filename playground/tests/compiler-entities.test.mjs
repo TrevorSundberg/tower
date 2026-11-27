@@ -1,9 +1,10 @@
 import {test} from 'node:test';
 import {openObservations} from './browser_observations.mjs';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
+import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {executeSteps, foundationFields} from './language_engine_host.mjs';
-import {compilationFields,openLLVM,openTower,runCompiledWasm,runStandaloneTest} from './compiler_test_host.mjs';
+import {compilationFields,guestString,openLLVM,openTower,runCompiledWasm,runStandaloneTest} from './compiler_test_host.mjs';
 
 let finalizations = 0;
 const imports = {
@@ -21,7 +22,30 @@ const storeCalls = Object.fromEntries([
 
 // The probe's own pointers and the compiler store's payload pointers refer to
 // different Wasm memories. Only the two payload operations access compiler memory.
-const check = await openObservations({entity_finalizations:() => finalizations});
+let llvm, expected;
+const check = await openObservations({
+  entity_finalizations:() => finalizations,
+  entity_golden(context, path) {
+    const name = guestString(context, path);
+    if (!/^[a-z_]+\.expected$/.test(name)) throw new Error('Invalid entity golden ' + name);
+    expected = readFileSync(new URL('../../scaffolding/tests/' + name, import.meta.url));
+  },
+}, {
+  entity_interpret(context, input, pointerBytes, fast, execute) {
+    const result = interpret(guestString(context, input), pointerBytes, {fast, execute});
+    return [{...result, pointerBytes, expected}];
+  },
+  async entity_emit(context, input, target, optimize) {
+    const result = await compileLLVM(llvm, guestString(context, input), {emit:'foundation',
+      optimize:Boolean(optimize), target:guestString(context, target)});
+    return [{...compilationFields(result), foundation:result.foundation, hasEmitted:typeof result.foundation === 'string'}];
+  },
+  async entity_link(context, input, explicit, optimize) {
+    const options = explicit ? {optimize:Boolean(optimize)} : {};
+    const result = await compileLLVM(llvm, guestString(context, input), options);
+    return [{...await runCompiledWasm(result, {imports}), expected}];
+  },
+}, 100_000);
 const exportedQueryCounts = [];
 const probes = await openTower({threads:{capacity:1}, imports:{
   ...storeCalls,
@@ -35,7 +59,6 @@ const probes = await openTower({threads:{capacity:1}, imports:{
 }});
 let compilation=0;
 async function compileLLVM(llvm,input,options={}) {
- if (typeof input !== 'string') return;
  const name='llvm-'+(++compilation),directory=process.env.TOWER_TEST_ARTIFACTS;
  if(directory)await writeFile(join(directory,name+'.tower'),input);
  const start=performance.now(),cpu=process.cpuUsage();
@@ -52,7 +75,6 @@ async function compileLLVM(llvm,input,options={}) {
 }
 
 function interpret(source, pointerBytes, {fast = false, execute = true} = {}) {
-  if (typeof source !== 'string') return;
   const handle = tower.compile(source, {pointerBytes});
   try {
     const result = execute ? executeSteps(tower, handle, 100000, Infinity, fast) : undefined;
@@ -60,37 +82,14 @@ function interpret(source, pointerBytes, {fast = false, execute = true} = {}) {
   } finally { tower.destroyExecution(handle); }
 }
 
-for (const [title, fixture] of [
- ['the shared entity library runs under both interpreter layouts and LLVM', 'entities'],
- ['Tower world views pin query ranges and defer ownership reclamation', 'entity_views'],
- ['Tower generic registries belong to their programs and reclaim their types', 'generic_registry'],
+for (const [title, entry] of [
+ ['the shared entity library runs under both interpreter layouts and LLVM', 'entity_engine_outputs'],
+ ['Tower world views pin query ranges and defer ownership reclamation', 'entity_engine_rebuild'],
+ ['Tower generic registries belong to their programs and reclaim their types', 'entity_engine_registry'],
 ]) test(title, async () => {
- const rebuild = fixture !== 'entities';
- const source = `import ${rebuild ? 'host.memory' : 'library.entities'}; import tests.${fixture};`;
- const expected = await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url));
- const llvm = await openLLVM();
- const rows = [];
- let wasm32;
- for (const pointerBytes of [4, 8]) {
-   const original = interpret(source, pointerBytes);
-   const replay = interpret(original.foundation, pointerBytes, {fast:rebuild, execute:rebuild});
-   rows.push({...original, expected, reparsed:replay?.foundation, replayError:replay?.foundationError, pointerBytes});
-   if (rebuild) rows.push({...replay, expected});
-   if (pointerBytes === 4) wasm32 = original.foundation;
-   if (rebuild) for (const optimize of [false, true]) {
-     const result = await compileLLVM(llvm, original.foundation, {emit:'foundation', optimize,
-       target:pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown'});
-     const emitted = result?.status === 'compiled' ? result.foundation : undefined;
-     rows.push({...interpret(emitted, pointerBytes, {fast:true}), expected, ...compilationFields(result),
-       hasEmitted:typeof emitted === 'string'});
-   }
- }
- const requests = rebuild ? [[source, {optimize:false}], [source, {optimize:true}]] : [[source, {}], [wasm32, {}]];
- for (const [input, options] of requests) {
-   const compiled = await compileLLVM(llvm, input, options);
-   rows.push({...await runCompiledWasm(compiled, {imports}), expected});
- }
- check(rebuild ? 'tests/entity_engine_rebuild' : 'tests/entity_engine_outputs', rows);
+  llvm = await openLLVM();
+  try { await check('tests/' + entry); }
+  finally { llvm = expected = undefined; }
 });
 
 test('the browser compiler exposes its real Tower entity store and component query index', () => {

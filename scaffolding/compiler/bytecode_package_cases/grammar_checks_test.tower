@@ -3,16 +3,42 @@ import library.testing;
 import library.bytes;
 import backend.text;
 
+extern fn package_install(source: u8*, original: u8*): void;
+extern fn package_restore(): void;
+extern fn package_fast(handle: u32): void;
+
 test() {
-    var canonical = observed("case", "foundation");
+    var foundation = observed("file", ".tower/foundation.tower");
+    defer free(foundation.data);
+    var grammar = observed("file", "identifier_grammar.tower");
+    defer free(grammar.data);
+    var custom: ByteBuffer = default;
+    defer bytes_dispose(&custom);
+    assert(bytes_append(&custom, foundation.data, foundation.length));
+    assert(bytes_push(&custom, 10));
+    assert(bytes_append(&custom, grammar.data, grammar.length + 1));
+    package_install(custom.data, foundation.data);
+    var source = observed("file", "custom_identifier.tower");
+    defer free(source.data);
+    var original_handle = package_compile(source.data, 4);
+    defer package_release(original_handle);
+    package_fast(original_handle);
+    package_restore();
+    package_export(original_handle, "custom");
+    var packet = observed("custom", "packet");
+    defer free(packet.data);
+    var loaded_handle = package_load(packet.data, packet.length);
+    defer package_release(loaded_handle);
+    package_format(loaded_handle);
+    var canonical = observed("formatted", "source");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "`player-name`"), "Canonical Foundation quotes the customized identifier");
-    var wanted = observed("case", "expected");
+    var wanted = observed("file", "custom_identifier.expected");
     defer free(wanted.data);
-    var loaded = finish_package("loaded");
+    var loaded = finish_package(loaded_handle);
     defer bytes_dispose(&loaded);
     assert(equal_bytes(&loaded, &wanted), "Loaded handle after grammar restoration");
-    var original = finish_package("direct");
+    var original = finish_package(original_handle);
     defer bytes_dispose(&original);
     assert(equal_bytes(&original, &wanted), "Fast original handle after grammar restoration");
 }

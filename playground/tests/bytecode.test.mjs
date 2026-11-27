@@ -1,13 +1,31 @@
 import {test} from 'node:test';
-import {readFile, writeFile} from 'node:fs/promises';
+import {readFileSync, writeFileSync} from 'node:fs';
 import {fixtureSource, guestString, openTower, runSelectedTest, runStandaloneTest} from './compiler_test_host.mjs';
 
 const cases = '.tower/compiler/bytecode_package_cases/';
-const source = name => fixtureSource(cases + name + '.tower');
-const expected = name => readFile(new URL('../../scaffolding/compiler/bytecode_package_cases/' + name + '.expected', import.meta.url));
+const directory = new URL('../../scaffolding/compiler/bytecode_package_cases/', import.meta.url);
 const tower = await openTower();
 const encoder = new TextEncoder();
-let sample, handles;
+let sample, restoreGrammar;
+const handles = new Set();
+
+function readFixture(name) {
+  if (name.endsWith('.tower')) return fixtureSource(name.startsWith('.tower/') ? name : cases + name);
+  if (!/^[a-z0-9_]+\.expected$/.test(name)) throw new Error('Invalid package golden ' + name);
+  return readFileSync(new URL(name, directory));
+}
+
+function retain(handle) {
+  handles.add(handle);
+  return handle;
+}
+
+function release(handle) {
+  tower.destroyExecution(handle);
+  handles.delete(handle);
+}
+
+const guestBytes = (context, data, length) => context.memory().slice(Number(data), Number(data) + Number(length));
 
 // The assertion interpreter and the compiler whose packages it opens have
 // separate memories. Only counted buffers and scalar observations cross here.
@@ -23,7 +41,8 @@ function copyBytes(context, bytes) {
 const checks = await openTower({imports:{
   ide_package_tests: {wasm:tower.exports.ide_package_tests},
   package_read(context, group, field, size) {
-    const value = sample[guestString(context, group)][guestString(context, field)];
+    const key = guestString(context, field), section = guestString(context, group);
+    const value = section === 'file' ? readFixture(key) : sample[section][key];
     const bytes = typeof value === 'string' ? encoder.encode(value) : value;
     if (!(bytes instanceof Uint8Array)) throw new Error('Missing package text or bytes');
     const address = copyBytes(context, bytes);
@@ -33,35 +52,43 @@ const checks = await openTower({imports:{
     else view.setUint32(Number(size), bytes.length, true);
     return address;
   },
-  package_collect_source_map(_context, width) {
-    const input = sample.case.source;
-    const original = tower.compile(input, {pointerBytes:width});
-    try { sample.direct = tower.execute(original, 10000); }
-    finally { tower.destroyExecution(original); }
-    const prepared = tower.prepareFoundationPackage(input, {pointerBytes:width});
-    let loaded;
-    try {
-      loaded = tower.loadBytecode(prepared.bytecode);
-      // Replace the environment's current map while both earlier handles are live.
-      const later = tower.compile(source('later'), {pointerBytes:width});
-      tower.destroyExecution(later);
-      sample.prepared = tower.execute(prepared.handle, 10000);
-      sample.loaded = tower.execute(loaded, 10000);
-    } finally {
-      tower.destroyExecution(prepared.handle);
-      if (loaded) tower.destroyExecution(loaded);
-    }
+  package_compile: (context, text, width) => retain(tower.compile(guestString(context, text), {pointerBytes:width})),
+  package_prepare(context, text, width) {
+    const prepared = tower.prepareFoundationPackage(guestString(context, text), {pointerBytes:width});
+    sample.prepared = {packet:prepared.bytecode};
+    return retain(prepared.handle);
+  },
+  package_load: (context, data, length) => retain(tower.loadBytecode(guestBytes(context, data, length))),
+  package_export(context, handle, group) {
+    sample[guestString(context, group)] = {packet:tower.bytecode(handle)};
+  },
+  package_format(_context, handle) {
+    sample.formatted = {source:tower.foundation(handle).source};
+  },
+  package_fast: (_context, handle) => { tower.useFast(handle); },
+  package_release: (_context, handle) => { release(handle); },
+  package_install(context, text, original) {
+    restoreGrammar = guestString(context, original);
+    tower.configure(guestString(context, text));
+  },
+  package_restore() {
+    tower.configure(restoreGrammar);
+    restoreGrammar = undefined;
+  },
+  package_save(context, width, data, length) {
+    writeFileSync(new URL('../../build/bytecode-cross-' + width + '.towerbc', import.meta.url),
+      guestBytes(context, data, length));
   },
   package_number(context, group, field) {
     const value = sample[guestString(context, group)][guestString(context, field)];
     if (typeof value !== 'number' && typeof value !== 'boolean') throw new Error('Missing package scalar');
     return Number(value);
   },
-  package_step(context, name, budget) {
-    sample.step = tower.execute(handles[guestString(context, name)], budget);
+  package_step(context, handle, budget, group) {
+    sample[guestString(context, group)] = tower.execute(handle, budget);
   },
   package_load_error(context, data, length) {
-    const bytes = context.memory().slice(Number(data), Number(data) + Number(length));
+    const bytes = guestBytes(context, data, length);
     let handle;
     try { handle = tower.loadBytecode(bytes); }
     catch (error) { return copyBytes(context, encoder.encode(error.message)); }
@@ -72,12 +99,16 @@ const checks = await openTower({imports:{
   package_live_allocations: () => tower.exports.tw_live_allocations(),
 }});
 
-function check(name, observations, sessions = {}) {
-  sample = observations;
-  handles = sessions;
-  // Run the entry's inline test. Default discovery also selects library/bytes_test.tower.
+function check(name, width) {
+  sample = {case:{width}};
   try { runStandaloneTest(checks, cases + name + '_checks_test.tower'); }
-  finally { sample = handles = undefined; }
+  finally {
+    try { if (restoreGrammar !== undefined) tower.configure(restoreGrammar); }
+    finally {
+      for (const handle of handles) release(handle);
+      restoreGrammar = sample = undefined;
+    }
+  }
 }
 
 test('Tower package preparation owns independent verified execution sessions', {
@@ -87,46 +118,11 @@ test('Tower package preparation owns independent verified execution sessions', {
     {suffix:'_ownership_test.tower'});
 });
 
-test('prepared and loaded package handles retain their own diagnostic source map', async () => {
-  check('source_map', {case:{source:source('runtime_error'), expected:await expected('runtime_error')}});
-});
+test('prepared and loaded package handles retain their own diagnostic source map', () => check('source_map'));
 
-for (const width of [4, 8]) test('.towerbc v1 round trip, target layout and deterministic cache ' + width, async () => {
-  const direct = tower.compile(source('round_trip'), {pointerBytes:width});
-  let loaded, round;
-  try {
-    const packet = tower.bytecode(direct);
-    loaded = tower.loadBytecode(packet);
-    round = tower.compile(tower.foundation(loaded).source, {pointerBytes:width});
-    check('round_trip', {case:{packet, width, expected:await expected('round_trip_' + width)},
-      rebuilt:{packet:tower.bytecode(round)}}, {direct, loaded, round});
-    await writeFile(new URL('../../build/bytecode-cross-' + width + '.towerbc', import.meta.url), packet);
-  } finally {
-    for (const handle of [direct, loaded, round]) if (handle) tower.destroyExecution(handle);
-  }
-});
+for (const width of [4, 8]) test('.towerbc v1 round trip, target layout and deterministic cache ' + width,
+  () => check('round_trip', width));
 
-test('untrusted packages validate bounds, versions, checksums and actual code before executing', () => {
-  const direct = tower.compile(source('valid'));
-  let packet;
-  try { packet = tower.bytecode(direct); }
-  finally { tower.destroyExecution(direct); }
-  check('rejection', {case:{packet}});
-});
+test('untrusted packages validate bounds, versions, checksums and actual code before executing', () => check('rejection'));
 
-test('canonical packages preserve checked handles across custom grammar installation', async () => {
-  const foundation = fixtureSource('.tower/foundation.tower');
-  let direct, loaded;
-  try {
-    tower.configure(foundation + '\n' + source('identifier_grammar'));
-    direct = tower.compile(source('custom_identifier'));
-    tower.useFast(direct);
-    tower.configure(foundation);
-    loaded = tower.loadBytecode(tower.bytecode(direct));
-    check('grammar', {case:{foundation:tower.foundation(loaded).source, expected:await expected('custom_identifier')}},
-      {direct, loaded});
-  } finally {
-    tower.configure(foundation);
-    for (const handle of [direct, loaded]) if (handle) tower.destroyExecution(handle);
-  }
-});
+test('canonical packages preserve checked handles across custom grammar installation', () => check('grammar'));
