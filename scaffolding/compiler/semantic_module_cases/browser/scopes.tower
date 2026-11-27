@@ -66,3 +66,18 @@ fn scope_rejects(program: u8*, message: u8*, path: u8*, spelling: u8*): bool {
     var offset = scope_error_offset();
     return offset < backend_length(source) && backend_prefix(source + offset, spelling);
 }
+
+fn rejection_text(program: u8*): u8* {
+    scope_execute(program, false);
+    assert(field_is("status", "error"), program);
+    var size: u32 = 0;
+    return scope_field("error", &size);
+}
+
+fn lowercase_rejection(program: u8*): u8* {
+    var message = rejection_text(program);
+    for (var i: usize = 0; message[i] != 0; i++) {
+        if message[i] >= *"A" && message[i] <= *"Z" { message[i] += 32; }
+    }
+    return message;
+}

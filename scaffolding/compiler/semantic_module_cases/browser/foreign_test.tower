@@ -1,8 +1,18 @@
-import scope_results;
-import library.testing;
+import scopes;
+import backend.text;
 
 test() {
-    output_pair(0, "42\n");
-    output_pair(2, "42\n");
-    scope_error(4, "Incompatible declarations of foreign symbol");
+    scope_reset();
+    scope_file("api.tower", "foreign/api.tower");
+    scope_file("other.tower", "foreign/api.tower");
+    scope_file("implementation.tower", "foreign/implementation.tower");
+    assert(both_outputs("foreign/call.tower", "foreign/answer.expected"));
+    assert(both_outputs("foreign/initializer.tower", "foreign/answer.expected"));
+    scope_reset();
+    scope_file("api.tower", "foreign/api.tower");
+    scope_file("other.tower", "foreign/wrong_api.tower");
+    scope_file("implementation.tower", "foreign/implementation.tower");
+    var message = rejection_text("foreign/conflict.tower");
+    defer free(message);
+    assert(backend_contains(message, "Incompatible declarations of foreign symbol"));
 }

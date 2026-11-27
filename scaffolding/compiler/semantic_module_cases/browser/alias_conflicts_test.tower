@@ -1,16 +1,18 @@
-import scope_results;
-import tests.browser_results;
+import scopes;
 import backend.text;
-import library.testing;
 
 test() {
-    scope_error(0, "Duplicate import alias");
-    var local = lower_error(1);
+    use_twins();
+    var duplicate = rejection_text("alias_conflicts/duplicate.tower");
+    defer free(duplicate);
+    assert(backend_contains(duplicate, "Duplicate import alias"));
+    var local = lowercase_rejection("alias_conflicts/local.tower");
     defer free(local);
     assert(backend_contains(local, "alias conflicts"));
-    output_pair(2, "1\n");
-    var imported = lower_error(4);
+    assert(both_outputs("alias_conflicts/shadow.tower", "alias_conflicts/shadow.expected"));
+    scope_file("bad.tower", "alias_conflicts/local.tower");
+    var imported = lowercase_rejection("alias_conflicts/import_bad.tower");
     defer free(imported);
     assert(backend_contains(imported, "alias conflicts"));
-    expect_text(4, "errorFile", "bad.tower");
+    assert(field_is("errorFile", "bad.tower"));
 }

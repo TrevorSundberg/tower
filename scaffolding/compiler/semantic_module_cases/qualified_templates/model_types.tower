@@ -1,0 +1,5 @@
+import tower;
+fn Box(T: type): type { struct Result { value: T; } return Result; }
+fn identity(T: type, value: T): T { return value; }
+fn hidden(): i32 { return 9; }
+fn local(T: type, value: T): i32 { return hidden(); }

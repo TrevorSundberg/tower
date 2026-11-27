@@ -1,0 +1,2 @@
+import tower;
+enum Mode: u32 { Ready = 4 }

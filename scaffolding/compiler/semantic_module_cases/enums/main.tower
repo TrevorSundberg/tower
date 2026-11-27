@@ -1,0 +1,6 @@
+import tower;
+import left as a;
+import right as b;
+var m: a.Mode = a.Mode.Ready;
+print(convert(u32, m));
+print(convert(u32, b.Mode.Ready));

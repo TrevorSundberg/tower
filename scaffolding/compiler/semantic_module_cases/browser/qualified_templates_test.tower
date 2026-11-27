@@ -1,6 +1,7 @@
-import scope_results;
-import library.testing;
+import scopes;
 
 test() {
-    output_pair(0, "42\n9\n7\n");
+    scope_reset();
+    scope_file("model_types.tower", "qualified_templates/model_types.tower");
+    assert(both_outputs("qualified_templates/main.tower", "qualified_templates/main.expected"));
 }

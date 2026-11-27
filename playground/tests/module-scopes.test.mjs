@@ -2,7 +2,7 @@ import {after, test} from 'node:test';
 import {openObservations} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
-import {fixtureSource, guestString, openTower, runLLVM, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower, runLLVM, runStandaloneTest} from './compiler_test_host.mjs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
 import {foundationFields} from './language_engine_host.mjs';
 import {loadLLVM} from '../src/llvm-host.mjs';
@@ -84,65 +84,43 @@ checks.configureModules({files: sources.filter(({path}) =>
   path.startsWith(scopes + 'browser/') || path.startsWith('.tower/library/') || path === '.tower/backend/text.tower')});
 
 test('canonical module scopes distinguish identical basenames, functions, nominal types and globals', () => {
-  runSelectedTest(checks, scopes + 'browser/identity.tower');
+  runStandaloneTest(checks, scopes + 'browser/identity_test.tower');
 });
 
 test('sibling and transitive declarations cannot satisfy an undeclared dependency', () => {
-  runSelectedTest(checks, scopes + 'browser/dependencies.tower');
+  runStandaloneTest(checks, scopes + 'browser/dependencies_test.tower');
 });
 
 test('open imports diagnose ambiguity at use, while aliases and local declarations disambiguate', () => {
-  runSelectedTest(checks, scopes + 'browser/open_imports.tower');
+  runStandaloneTest(checks, scopes + 'browser/open_imports_test.tower');
 });
 
 test('callable visibility is shared by ordinary functions and templates', () => {
-  runSelectedTest(checks, scopes + 'browser/callables.tower');
+  runStandaloneTest(checks, scopes + 'browser/callables_test.tower');
 });
 
 test('a lexical value shadows an alias and indexed calls are not name spellings', () => {
-  runSelectedTest(checks, scopes + 'browser/lexical_values.tower');
+  runStandaloneTest(checks, scopes + 'browser/lexical_values_test.tower');
 });
 
 test('aliases preserve canonical identity, dependency order and diamond initialization', () => {
-  runSelectedTest(checks, scopes + 'browser/initialization.tower');
+  runStandaloneTest(checks, scopes + 'browser/initialization_test.tower');
 });
 
 test('module cleanup retains dependency bindings and runs once after program statements', () => {
-  runSelectedTest(checks, scopes + 'browser/cleanup.tower');
+  runStandaloneTest(checks, scopes + 'browser/cleanup_test.tower');
 });
 
 test('qualified templates resolve their own dependencies and keep concrete type identity', () => {
-  const rows = [];
-  const files = [file('model_types.tower', `import tower;
-fn Box(T: type): type { struct Result { value: T; } return Result; }
-fn identity(T: type, value: T): T { return value; }
-fn hidden(): i32 { return 9; }
-fn local(T: type, value: T): i32 { return hidden(); }`)];
-  rows.push(...executions(`import tower; import model_types as types; fn hidden(): i32 { return 99; }
-var box: types.Box(i32); box.value = types.identity(i32, 42);
-print(box.value); print(types.local(i32, 1));
-var p = alloc(types.Box(i32), 1); p.value = 7; print(p.value); free(p);`, files));
-  verify('qualified_templates', rows);
+  runStandaloneTest(checks, scopes + 'browser/qualified_templates_test.tower');
 });
 
 test('qualified enums bind nominal types and members across module scopes', () => {
-  const rows = [];
-  const files = [file('left.tower', 'import tower; enum Mode: u32 { Ready = 4 }'),
-    file('right.tower', 'import tower; enum Mode: u32 { Ready = 8 }')];
-  rows.push(...executions('import tower; import left as a; import right as b; var m: a.Mode = a.Mode.Ready; print(convert(u32, m)); print(convert(u32, b.Mode.Ready));', files));
-  rows.push(run('import tower; import left as a; import right as b; var m: a.Mode = b.Mode.Ready;', files));
-  verify('enums', rows);
+  runStandaloneTest(checks, scopes + 'browser/enums_test.tower');
 });
 
 test('alias collisions and duplicate aliases are diagnosed, including imported-file coordinates', () => {
-  const rows = [];
-  rows.push(run('import tower; import left.tools as lib; import right.tools as lib;', twins));
-  rows.push(run('import tower; import left.tools as helper; fn helper(): i32 { return 0; }', twins));
-  // Standard type names are ordinary imports and can be shadowed by an alias.
-  rows.push(...executions('import tower; import left.tools as i32; print(i32.helper());', twins));
-  const files = [...twins, file('bad.tower', 'import tower; import left.tools as helper; fn helper(): i32 { return 0; }')];
-  rows.push(run('import tower; import bad;', files));
-  verify('alias_conflicts', rows);
+  runStandaloneTest(checks, scopes + 'browser/alias_conflicts_test.tower');
 });
 
 test('declaration-only cycles permit mutually recursive functions through explicit imports', () => {
@@ -173,17 +151,7 @@ test('rejected grammar cycles cannot publish unfinished dependency snapshots int
 });
 
 test('explicit foreign declarations coalesce and link to a matching Tower export', () => {
-  const rows = [];
-  const files = [
-    file('api.tower', 'import tower; extern fn answer(): i32;'),
-    file('other.tower', 'import tower; extern fn answer(): i32;'),
-    file('implementation.tower', 'import tower; export fn answer(): i32 { return 42; }'),
-  ];
-  rows.push(...executions('import tower; import api; import other; import implementation; print(answer());', files));
-  rows.push(...executions('import tower; import api; import other; import implementation; var value = answer(); print(value);', files));
-  files[1].text = 'import tower; extern fn answer(): bool;';
-  rows.push(run('import tower; import api; import other; import implementation;', files));
-  verify('foreign', rows);
+  runStandaloneTest(checks, scopes + 'browser/foreign_test.tower');
 });
 
 test('formatting preserves aliases, comments and escaped identifiers', () => {

@@ -1,10 +1,12 @@
-import scope_results;
+import scopes;
 import backend.text;
-import library.testing;
 
 test() {
-    output_pair(0, "4\n8\n");
-    var error = lower_error(2);
-    defer free(error);
-    assert(backend_contains(error, "expected") || backend_contains(error, "type") || backend_contains(error, "compatible"));
+    scope_reset();
+    scope_file("left.tower", "enums/left.tower");
+    scope_file("right.tower", "enums/right.tower");
+    assert(both_outputs("enums/main.tower", "enums/main.expected"));
+    var message = lowercase_rejection("enums/wrong_mode.tower");
+    defer free(message);
+    assert(backend_contains(message, "expected") || backend_contains(message, "type") || backend_contains(message, "compatible"));
 }

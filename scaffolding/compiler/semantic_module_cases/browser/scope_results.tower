@@ -13,15 +13,6 @@ fn scope_error(row: usize, diagnostic: u8*): void {
     expect_contains(row, "error", diagnostic);
 }
 
-fn lower_error(row: usize): u8* {
-    expect_text(row, "status", "error");
-    var bytes = observation(row, "error");
-    for (var i: usize = 0; i < bytes.length; i++) {
-        if bytes.data[i] >= *"A" && bytes.data[i] <= *"Z" { bytes.data[i] += 32; }
-    }
-    return bytes.data;
-}
-
 fn ordered_error(row: usize, prefix: u8*, suffix: u8*): void {
     expect_text(row, "status", "error");
     var error = observation(row, "error");

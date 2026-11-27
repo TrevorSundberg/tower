@@ -1,0 +1,4 @@
+import tower;
+import left as a;
+import right as b;
+var m: a.Mode = b.Mode.Ready;

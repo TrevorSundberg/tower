@@ -1,0 +1,44 @@
+import library.testing;
+extern fn register_case(name: u8*, path: u8*, golden: u8*, generated: bool): void;
+extern fn local_case(name: u8*, stem: u8*, golden: u8*): void;
+extern fn register_idiom(index: usize): void;
+extern fn idiom_count(): usize;
+
+test() {
+    register_case("type objects", "scaffolding/tests/type_object_values.tower", "zero", false);
+    register_case("computed type arguments", "scaffolding/tests/computed_type_arguments.tower", "zero", false);
+    register_case("function values", "scaffolding/tests/function_values.tower", "zero", false);
+    register_case("integer negation", "scaffolding/tests/integer_negation.tower", "zero", false);
+    register_case("floating values", "scaffolding/tests/floating_point_test.tower", "zero", false);
+    register_case("narrow integers", "scaffolding/tests/narrow_integers_test.tower", "zero", false);
+    register_case("narrow floating conversions", "scaffolding/tests/narrow_floats_test.tower", "zero", false);
+    register_case("narrow output", "scaffolding/tests/narrow_output.tower", "narrow_output", false);
+    register_case("floating output", "scaffolding/tests/floating_output.tower", "floating_output", false);
+    register_case("named field initialization", "scaffolding/tests/named_initialization.tower", "zero", false);
+    register_case("resumable control bodies", "scaffolding/tests/body_continuation.tower", "zero", false);
+    register_case("struct values", "scaffolding/tests/struct_values.tower", "zero", false);
+    register_case("known bindings", "scaffolding/tests/known_bindings.tower", "zero", false);
+    for (var i: usize = 0; i < idiom_count(); i++) { register_idiom(i); }
+    register_case("more than 256 functions", "scaffolding/tests/stress/llvm_functions.tower", "more_than_256_functions", true);
+    local_case("quoted names preserve bindings", "quoted_names_preserve_bindings", "quoted_names_preserve_bindings");
+    local_case("escaped quoted names", "escaped_quoted_names", "escaped_quoted_names");
+    register_case("forward calls and recursion", "scaffolding/examples/functions.tower", "forward_calls_and_recursion", false);
+    register_case("replacements and loops", "scaffolding/examples/execution.tower", "replacements_and_loops", false);
+    register_case("prefix and postfix increment replacements", "scaffolding/examples/increment.tower", "prefix_and_postfix_increment_replacements", false);
+    local_case("mutual recursion", "mutual_recursion", "mutual_recursion");
+    local_case("unsigned result and wrapping", "unsigned_result_and_wrapping", "zero");
+    local_case("live caller pointer return", "live_caller_pointer_return", "live_caller_pointer_return");
+    local_case("capture call destination before effects", "capture_call_destination_before_effects", "capture_call_destination_before_effects");
+    local_case("division zero", "division_zero", "empty");
+    local_case("division overflow", "division_overflow", "empty");
+    local_case("remainder overflow", "remainder_overflow", "empty");
+    local_case("checked conversion", "checked_conversion", "empty");
+    local_case("reinterpretation and signed arithmetic", "reinterpretation_and_signed_arithmetic", "reinterpretation_and_signed_arithmetic");
+    local_case("continue and break", "continue_and_break", "continue_and_break");
+    local_case("break skips unentered sibling loops", "break_skips_unentered_sibling_loops", "break_skips_unentered_sibling_loops");
+    local_case("continue skips unentered sibling loops", "continue_skips_unentered_sibling_loops", "continue_skips_unentered_sibling_loops");
+    local_case("initializers, type names and shadowing", "initializers_type_names_and_shadowing", "initializers_type_names_and_shadowing");
+    local_case("bare calls and call as an ordinary name", "bare_calls_and_call_as_an_ordinary_name", "bare_calls_and_call_as_an_ordinary_name");
+    local_case("replacement trap source mapping", "replacement_trap_source_mapping", "empty");
+    local_case("bounded output", "bounded_output", "bounded_output");
+}
