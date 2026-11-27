@@ -6,21 +6,8 @@ import .host.driver_platform;
 import .host.driver_support;
 import .library.bytes_types;
 import .library.bytes_interface;
+import driver_affected_tests;
 
-struct AffectedSuite {
-    compiler: u8*;
-    owner: u8*;
-    oracle: u8*;
-    suffix: u8*;
-    jobs: u8*;
-}
-
-fn affected_fixture(path: u8*, contents: u8*): void {
-    driver_check(driver_write_file(path, contents, strlen(contents)), path);
-}
-
-// Compare every declaration coordinate and the summary against this run's
-// independently executed full transcript, changing only the reported outcome.
 fn affected_check_skipped(full: ByteBuffer*): void {
     var result: ByteBuffer = default;
     defer bytes_dispose(&result);
@@ -78,7 +65,7 @@ fn affected_compare(suite: AffectedSuite*, label: u8*, reuse: bool, status: i32,
     }
 }
 
-fn driver_test_affected_suites(compiler: u8*): void {
+fn check_affected_suites(compiler: u8*): void {
     var a: AffectedSuite = {compiler: compiler, owner: "a.tower", oracle: "a.out", suffix: "_test.tower", jobs: "1"};
     var b = a;
     b.owner = "b.tower"; b.oracle = "b.out";
@@ -187,5 +174,5 @@ fn affected_silent_suite(compiler: u8*): void {
 }
 
 test() {
-    driver_test_affected_suites(format_test_input("TOWER_DRIVER_COMPILER"));
+    check_affected_suites(format_test_input("TOWER_DRIVER_COMPILER"));
 }

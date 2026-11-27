@@ -2,31 +2,9 @@ import tower;
 import driver;
 import driver_formatting_test;
 import .host.driver_support;
+import driver_native_link;
 
-fn driver_test_linked_source(compiler: u8*, runtime: u8*, source: u8*, oracle: u8*): i32 {
-    var path: u8* = "native selected.tower";
-    driver_check(driver_write_file(path, source, strlen(source)), "write native test input");
-    var args: DriverArguments = default;
-    driver_arguments_init(&args);
-    defer driver_arguments_dispose(&args);
-    driver_argument(&args, "", compiler);
-    driver_argument(&args, "", "--test");
-    driver_argument(&args, "", path);
-    driver_argument(&args, "", "--test-native-runtime");
-    driver_argument(&args, "", runtime);
-    driver_argument(&args, "", "--test-details");
-    driver_argument(&args, "", "--jobs");
-    driver_argument(&args, "", "1");
-    if oracle != null {
-        driver_argument(&args, "", "--test-oracle");
-        driver_argument(&args, "", oracle);
-        driver_argument(&args, "", "--test-affected");
-        driver_argument(&args, "", ".");
-    }
-    return driver_test_capture(&args);
-}
-
-fn driver_test_native_link(compiler: u8*, runtime: u8*): void {
+fn check_native_link(compiler: u8*, runtime: u8*): void {
     var source: u8* = "import library.testing;\nextern fn getpid(): i32;\ntest() { assert(getpid() > 0); print(27); }\n";
     driver_check(driver_test_linked_source(compiler, runtime, source, null) == 0, "native dependency execution");
     driver_test_read("driver stdout.txt", "27\n", true);
@@ -53,5 +31,5 @@ fn driver_test_native_link(compiler: u8*, runtime: u8*): void {
 }
 
 test() {
-    driver_test_native_link(format_test_input("TOWER_DRIVER_COMPILER"), format_test_input("TOWER_DRIVER_NATIVE_RUNTIME"));
+    check_native_link(format_test_input("TOWER_DRIVER_COMPILER"), format_test_input("TOWER_DRIVER_NATIVE_RUNTIME"));
 }

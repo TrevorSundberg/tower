@@ -123642,3 +123642,48 @@ owners. The frontend world, revision, format and unit-memory families and
 the driver platform, target and byte-limit cases also have remaining source
 work. This batch exercised native behavior only. It includes no sanitizer,
 benchmark, browser, deployment or cross-target runtime result.
+
+### Native execution companions and aggregate import isolation on host 2
+
+Assignment `039f354c-e7cb-4d4d-aa3e-dc30a36d0413` supersedes its first
+handoff `d093bc30` on public `a580e70a`. The manager took the existing
+driver compilation, unit and differential ports, frontend memory, world,
+parser text, syntax preview, revision and template ports, and storage ports.
+This replacement omits the entire frontend set to avoid duplicating that
+work. The four named unpublished revisions were unavailable in this clone.
+
+Nine execution companions now own the original case data and assertions for
+core, graph/Fast execution, heap pressure, semantic errors and fingerprints,
+multi-file order and inference, packages, rejection, type construction and
+world isolation. The execution matrix covers 26 inputs at two pointer widths
+and three budgets. The world fixture also supplies the baseline installer to
+the existing session and retained-sources tests. Eight declarations in the
+interpreter call-query companion cover input lifetimes and calls, including
+pending and executing callees, function values, map and wide arguments.
+Three driver companions cover affected-test caching and repair, native guest
+linking and stdout/status, and POSIX relocation, depfiles and process launch.
+Ordinary entry points call the shared cases. The two driver command modes
+dispatch from the standalone test entry.
+
+The first scoped batch passed 14 of 15 CTests. The comptime aggregate owner
+ran 14 declarations, including a newly imported core test, against its stale
+expected count of 12. The paired-file inventory alone missed the explicit
+import. Moving the core aggregate import out of the shared graph helper and
+the driver CLI cases out of the shared driver module kept unrelated tests out
+of owner selection. The earlier host-2 correction supplied the comptime and
+declaration-attribute counts of 13 and 14. The corrected run passed all 20
+groups and their 111 declaration executions in 68.82 seconds at CTest width
+four. Thirteen assignment groups contributed 29 executions and seven
+neighboring owner checks contributed 82. The call-query owner ran at four
+compiler jobs and the remaining selections at one. The ordinary execution
+and driver aggregates and the two driver command modes returned zero. Both
+aggregate outputs matched their earlier logs byte for byte.
+
+Linux x86-64 host 2 used a Ryzen 5 3600, LLVM 19.1.7, the checked-in
+compiler with SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`,
+and the seven verified warm native provider and test-support binaries. Only
+the two changed ordinary test entry objects needed recompilation and
+relinking. The raw packet records CTest commands, child output, the earlier
+failure and the ordinary link recipes. The manager's combined source tree,
+standalone driver byte policy, foreign target and Windows paths, browser,
+WASI execution, full CTest and sanitizers remain outside this validation.

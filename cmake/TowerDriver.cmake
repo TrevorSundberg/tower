@@ -24,20 +24,25 @@ function(tower_driver_guest_selections)
   add_custom_target(tower-driver-formatting-support DEPENDS "${driver-posix-capture_OBJECT}"
     tower-guest-native-test-libc tower-driver-request-services tower-selected-test-count)
   add_dependencies(tower-driver-tests tower-driver-formatting-support)
-  set(guest_args
+  set(driver_runtime_args
     --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
     --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
-    --test-native-runtime "${guest}" --link "${driver-posix-capture_OBJECT}" --link "$<TARGET_FILE:tower-driver-request-services>"
+    --test-native-runtime "${guest}")
+  set(driver_service_links --link "$<TARGET_FILE:tower-driver-request-services>"
     --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-driver-request-services>")
+  set(guest_args ${driver_runtime_args} --link "${driver-posix-capture_OBJECT}" ${driver_service_links})
   get_property(test_runtime GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
-  foreach(unit IN ITEMS driver_units driver_native_link driver_affected_tests driver_compilation driver_execution_cases)
+  foreach(unit IN ITEMS driver_native_link driver_affected_tests driver_posix)
     set(summary "1 test")
-    if(unit STREQUAL "driver_execution_cases")
+    set(links ${guest_args})
+    if(unit STREQUAL "driver_posix")
+      # This owner already imports the native capture transport.
+      set(links ${driver_runtime_args} ${driver_service_links})
       set(summary "2 tests")
     endif()
     set(work "${CMAKE_CURRENT_BINARY_DIR}/tower-${unit}-direct")
     file(MAKE_DIRECTORY "${work}/tmp")
-    tower_native_companion(${unit} "${summary}" "${work}" ${guest_args})
+    tower_native_companion(${unit} "${summary}" "${work}" ${links})
     set_tests_properties("tower-${unit}-direct" PROPERTIES TIMEOUT 1200
       ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_DRIVER_COMPILER=$<TARGET_FILE:towerc>;TOWER_DRIVER_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding;TOWER_DRIVER_NATIVE_RUNTIME=${test_runtime}")
   endforeach()

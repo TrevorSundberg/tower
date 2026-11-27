@@ -10,7 +10,7 @@ import .tests.execution_support;
 import .tests.fixture_file_checks;
 import .host.driver_support;
 import .host.driver_request;
-import .tests.execution_world;
+import .tests.execution_world_fixture;
 import .library.work_budget;
 import .library.work_pool;
 import test_file_rule;

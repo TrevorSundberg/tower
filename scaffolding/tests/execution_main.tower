@@ -18,7 +18,7 @@ import .compiler.execution_session_test;
 import execution_support;
 import execution_fixture_input;
 import execution_suite;
-import execution_core;
+import execution_core_cases;
 import forward_native;
 import execution_semantics;
 import execution_world;

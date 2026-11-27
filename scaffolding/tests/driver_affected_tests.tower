@@ -1,2 +1,26 @@
 import tower;
 import driver_affected_tests_test;
+import driver;
+import driver_platform_api;
+import .host.driver_platform;
+import .host.driver_support;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+struct AffectedSuite {
+    compiler: u8*;
+    owner: u8*;
+    oracle: u8*;
+    suffix: u8*;
+    jobs: u8*;
+}
+
+fn affected_fixture(path: u8*, contents: u8*): void {
+    driver_check(driver_write_file(path, contents, strlen(contents)), path);
+}
+
+// Compare every declaration coordinate and the summary against this run's
+// independently executed full transcript, changing only the reported outcome.
+fn driver_test_affected_suites(compiler: u8*): void {
+    check_affected_suites(compiler);
+}

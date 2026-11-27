@@ -1,2 +1,6 @@
 import tower;
 import execution_core_cases_test;
+
+fn execution_core_tests(modules: void*): void {
+    check_core_tests(modules);
+}

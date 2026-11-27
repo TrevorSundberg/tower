@@ -1,8 +1,9 @@
 import tower;
 import execution_support;
 import execution_suite_test;
+import execution_cases_test;
 import execution_packages;
-import execution_core;
+import execution_core_cases;
 import execution_semantics;
 
 fn execution_tests(modules: void*): void {

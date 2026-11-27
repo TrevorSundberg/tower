@@ -1,19 +1,9 @@
 import tower;
-import execution_support;
 import execution_semantics_test;
-import execution_core;
-import execution_graph;
+import execution_semantic_cases_test;
+import execution_support;
 import .compiler.execution_session;
-import .compiler.semantic_program_types;
-import .compiler.foundation_types;
-import .library.bytes_types;
-import .library.bytes_interface;
-import .library.vector;
-import .host.driver_support;
 
-extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
-extern fn entity_child_count(node: void*): usize;
-extern fn entity_child_at(node: void*, index: usize): void*;
 extern fn frontend_modules_source_count(environment: void*): usize;
 extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
 
@@ -23,5 +13,10 @@ fn execution_semantic_entry_base(modules: void*): usize {
 }
 
 fn execution_semantic_tests(modules: void*): void {
-    check_semantic_tests(modules);
+    var session: ExecutionSession = default;
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        execution_semantic_inputs(modules, width);
+        execution_semantic_rows(&session, width, modules);
+    }
+    puts("Semantic oracle fixtures passed at both target widths");
 }

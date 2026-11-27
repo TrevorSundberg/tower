@@ -1,0 +1,24 @@
+import tower;
+import execution_support;
+import .host.driver_request;
+import .compiler.syntax_version_types;
+import .library.work_budget_types;
+
+extern fn compiler_world_create(): void*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn compiler_node_world(node: void*): void*;
+extern fn frontend_world_clear(world: void*): bool;
+extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
+extern fn syntax_version_diagnostic_text(diagnostic: SyntaxVersionDiagnostic*): u8*;
+extern fn syntax_version_diagnostic_dispose(diagnostic: SyntaxVersionDiagnostic*): void;
+extern fn compiler_world_create_result(limit: usize, budget: WorkBudget*, output: void**): WorkBudgetError;
+
+fn execution_world_prepare(world: void*, modules: void*, request: DriverRequest*): void {
+    frontend_modules_configure(modules, "world_unit.tower", request.root);
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    var ready = syntax_baseline_install(world, modules, request.text[DriverBedrockText].data, false, &diagnostic);
+    ready &&= syntax_baseline_install(world, modules, request.text[DriverFoundationText].data, true, &diagnostic);
+    if !ready { puts(syntax_version_diagnostic_text(&diagnostic)); }
+    execution_check(ready, "install independent world baselines");
+}
