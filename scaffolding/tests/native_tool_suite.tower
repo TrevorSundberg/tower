@@ -1,0 +1,9 @@
+import tower;
+import .tools.compiler_support_native_tool_test;
+import .library.ar_archive_native_tool_test;
+import .library.zip_archive_native_tool_test;
+import .tools.llvm_scripts_native_tool_test;
+import .tools.tool_words_native_tool_test;
+import .tools.compiler_project_inputs_native_tool_test;
+import .tools.tool_process_linux_native_tool_test;
+import .tools.tool_files_linux_native_tool_test;
