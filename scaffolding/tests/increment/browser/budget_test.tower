@@ -1,4 +1,4 @@
-import tests.browser_results;
+import tests.browser_results_test;
 
 extern fn increment_open(path: u8*): void;
 extern fn increment_step(budget: usize): void;

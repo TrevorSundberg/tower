@@ -1,5 +1,5 @@
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 import library.test_fixtures;
 
 extern fn operator_roundtrip(path: u8*, width: usize, fast: bool, replay_fast: bool, budget: usize, limit: usize): void;

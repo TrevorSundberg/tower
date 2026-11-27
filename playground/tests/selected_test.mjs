@@ -1,4 +1,47 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import {guestString} from './guest_text.mjs';
+
+// Copy the roster while its guest strings are live. Node selects each title
+// independently after the complete roster has executed.
+export function caseRoster(sourceFile = 'parser_case_roster.tower', registrationBudget) {
+  let cases;
+  function entries(tower, suite) {
+    const source = readFileSync(new URL(sourceFile, import.meta.url), 'utf8');
+    const handle = tower.compile(source + `\nregister_${suite}();`);
+    cases = [];
+    try {
+      requireStatus(tower.execute(handle, registrationBudget), 'done');
+      assert.ok(cases.length, `Empty ${suite} roster`);
+      return cases;
+    } finally {
+      cases = undefined;
+      tower.destroyExecution(handle);
+    }
+  }
+  return {
+    // A single Node test can defer its guest selection until its host is available.
+    single(tower, title) {
+      const rows = entries(tower, 'cases');
+      requireCount(rows.length, 1, title + ' roster size');
+      assert.equal(rows[0].title, title);
+      return rows[0];
+    },
+    imports: {
+      register_node_case(context, entry, title, chunks, suffix, ...inputs) {
+        cases.push({entry:guestString(context, entry), title:guestString(context, title), chunks,
+          suffix:suffix ? guestString(context, suffix) : undefined,
+          inputs:inputs.map(pointer => pointer ? guestString(context, pointer) : undefined)});
+      },
+    },
+    register(tower, suite, run, options = {}) {
+      for (const {entry, title, chunks, suffix, inputs} of entries(tower, suite)) {
+        test(title, options, t => run(entry, chunks, suffix, t, ...inputs));
+      }
+    },
+  };
+}
 
 export function requireCount(actual, expected, description) {
   assert.equal(actual, expected, `${description}: expected ${expected}, received ${actual}`);

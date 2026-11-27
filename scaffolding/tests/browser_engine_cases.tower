@@ -1,5 +1,5 @@
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 
 extern fn engine_run(path: u8*, width: usize, fast: bool, replay: bool): void;
 extern fn engine_link(path: u8*, replay: bool, optimize: bool): void;

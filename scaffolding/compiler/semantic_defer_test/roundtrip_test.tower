@@ -1,8 +1,8 @@
 import library.testing;
 import output;
 import tests.utility_checks;
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 import library.test_fixtures;
 
 // Each request runs the source, reparses its canonical Foundation and runs it again.

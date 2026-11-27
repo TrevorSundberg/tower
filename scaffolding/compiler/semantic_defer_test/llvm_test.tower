@@ -1,5 +1,5 @@
 import output;
-import tests.browser_engine_results;
+import tests.browser_engine_results_test;
 
 extern fn defer_link(path: u8*, optimize: bool): void;
 extern fn case_ready(): bool;

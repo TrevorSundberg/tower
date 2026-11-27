@@ -1,6 +1,6 @@
 import library.testing;
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 import library.test_fixtures;
 
 // The first row of each request holds the completion response, followed by one row per option.
