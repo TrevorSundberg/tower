@@ -125387,3 +125387,11 @@ registrations were filtered, with zero skipped, cancelled or failed cases.
 Process elapsed time was 98.72 s, user/system CPU 133.69/2.00 s and peak RSS
 2,138,816 KiB. `registry-32bc19d4/run.sh`, raw TAP and input hashes accompany
 the earlier results. The implementation remains at `8c4fc63b`.
+
+### Platform registration and missing five-suite runner inputs on host 4
+
+Assignment `992225bc-5f7e-49ad-b33e-1e80e5605596` started from the retained 7b44 local main at `4e6d8a3a`, which includes implementation `8c4fc63b`. Host 4 recovered the platform runner with the requested SHA-256 beginning `c89fb538` and its six Tower inputs from the a9ae6efe run with the 28a34ec2 calls repair. Input commit `f9f0e13c` records those bytes. Implementation `135d5b7a` moves the four public titles, their order, budgets and both calls entries into a Tower roster. The Node callback opens the independent compiler only for the replay case. It retains the pending-work drain, phase hooks and optional canonical Foundation artifact writes.
+
+The platform runner passed `node --check`. The installed portable reactor executed the roster at capacity one and returned the four preimage titles in order, chunk limits 10, 10, 10 and 32, and a replay entry only on the final row. The replay still uses the shared ten-chunk default. The evidence packet includes the command, raw registration rows, old and required hashes, and the focused patch. The browser test bodies have not run on this delta. The earlier platform TAP recorded three passes and one failure, followed by one passing calls registration after the input repair.
+
+The retained targets, c-source, data-driven-scanners, compiler-bytes and compiler-utf8 runner hashes all differ from the five assigned hashes. A search of host 4's retained checkout files, recent evidence receipts and 194 local Git object directories recovered only the requested platform runner. The packet maps the remaining 40 older titles to their assertion files and records each file's hash. The five current runners are needed to preserve their setup, options and verdicts before the ordinary six-file run. No new ordinary tests, performance comparison, build or publication occurred. The normal portable and LLVM image hashes begin `eb6c4878` and `d16b6e1f`. The registration check used Node 24.22.3 on a Ryzen 7 5800H.
