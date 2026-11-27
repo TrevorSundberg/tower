@@ -125695,3 +125695,48 @@ The fresh probe refs under `refs/heads/rendering/` were
 `access-clear-end-ef50b80e`. Each returned lookup 2, publisher dry
 run 0, final lookup 2. All three focused pushes and reader ref checks
 returned 0. No main integration was performed.
+
+### Tight color regions for native C and Win64 SDK review
+
+Rendering accepted the portable C-callable Tower builder, tested source
+`36c01243`, bundle tip `a6123328`, packet `1ef1efe6` SHA-256
+`ca1f5118f1d17172388357018adbd5a75e2f1dc1dc51c9ed75b977a3d9396c20`.
+The generic fetch expected HEAD; the archive's verified named ref on
+`75476dcd` restored the supplied commit history. All 212 manifest entries
+passed. The manager independently invoked the DSO, verified all 208 canonical
+fields and 896 SDK bytes, exact and short spans, guards and spare records,
+wide arithmetic and 512 further boundary combinations against unbounded
+reference arithmetic. The final C-linked synthetic GPU result matched the
+preceding 103,158,144-byte capture byte for byte. The RTX 3090 completed all
+16 fragment reads. The known full GPU LSan finding (4,187 bytes in 15
+allocations) and TSan startup failure remain. The original recording object
+was byte-identical. [Linux builder and C link](https://github.com/TrevorSundberg/tower/blob/0e385907c24e0d465aaf5aeccb98ddeb7f4b8871/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md#build-the-tight-region-list-before-recording)
+
+The Win64 SDK control `12a29d40` sealed independently at `8f807648`.
+Rendering verified its 222-entry archive and matched its 16 canonical rows
+to the Linux object output, as well as the wide second offset of
+4,295,032,832. Its frozen synthetic device bytes matched ordinal 8 and
+passed the 256-sample verifier. The intentional test link only lacked the
+future builder symbol. The checked ordinal-9 DLL and real linked replay
+are now assigned to `6b525080` on slot 11 with the published Linux source.
+[Reviewed Win64 SDK test](https://github.com/TrevorSundberg/tower/blob/d17db2d5e730e2aa7115317302796dccc4aa0c89/scaffolding/library/graphics/vulkan/osd_checks/tight_regions_check.c)
+
+Draw confirmed the `bd203f60` constructor and independently reproduced the
+ordinal-8 DLL/import library. Draw cross-linked its OSD caller into PE
+`f6733d1b` and inspected its imports and the recorder relocation. Shipping
+device execution is queued under `4ff01175`. Slot 12 `793a7dca` has the
+explicit type/format/range contract for bound-image view creation, with
+driver success required before publishing the output. Draw retains its
+owning allocation, fatal policy and destruction path. Draw received the
+builder ref and acknowledgements for both receipts.
+[Ordinal 8 cross-link](https://github.com/TrevorSundberg/tower/blob/fb61c23841ef6a0040e2606784f8c46d31a7d306/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-cross-link-of-the-ordinal-8-recorder)
+and [bound-image proposal](https://github.com/TrevorSundberg/tower/blob/37eb17b43c6c8c152c43fd429b9f3cfee54af2d9/scaffolding/library/graphics/vulkan/bound_image_view_v1.md).
+
+The registered reader fetched TrevorSundberg/tower main
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. After an interrupted builder
+push command the proposed topic remained absent. Fresh access probes under
+`refs/heads/rendering/` were `access-tight-handoff-0e385907`,
+`access-ordinal8-draw-fb61c238`, `access-sdk-regions-d17db2d5` and
+`access-view-contract-37eb17b4`. Each gave 2/0/2 for lookup, publisher dry
+run and final lookup. All four focused topic pushes and verified readbacks
+returned 0.
