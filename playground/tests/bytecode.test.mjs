@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {readFile, writeFile} from 'node:fs/promises';
-import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower, runSelectedTest, runStandaloneTest} from './compiler_test_host.mjs';
 
 const cases = '.tower/compiler/bytecode_package_cases/';
 const source = name => fixtureSource(cases + name + '.tower');
@@ -76,7 +76,7 @@ function check(name, observations, sessions = {}) {
   sample = observations;
   handles = sessions;
   // Run the entry's inline test. Default discovery also selects library/bytes_test.tower.
-  try { runSelectedTest(checks, cases + name + '_checks.tower', undefined, {suffix:'_browser_test.tower'}); }
+  try { runStandaloneTest(checks, cases + name + '_checks_test.tower'); }
   finally { sample = handles = undefined; }
 }
 
