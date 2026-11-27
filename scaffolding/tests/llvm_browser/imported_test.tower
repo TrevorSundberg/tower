@@ -1,9 +1,14 @@
 import tests.browser_results;
+import tests.browser_engine_results;
 
 test() {
     assert(observation_count() == 8);
     for (var row: usize = 0; row < 8; row++) {
-        expect_text(row, "compiled", "compiled");
+        check_foundation(row);
+        check_compilation(row);
+        assert(observation_bool(row, "hasEmitted"), "Missing LLVM Foundation");
+        expect_text(row, "original outputTruncated", "false");
+        expect_same(row, "original outputTruncated", "outputTruncated");
         expect_same(row, "original status", "status");
         expect_same(row, "original output", "output");
         expect_same(row, "original error", "error");

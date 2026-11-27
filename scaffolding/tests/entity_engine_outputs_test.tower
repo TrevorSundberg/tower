@@ -2,6 +2,7 @@ import tests.browser_results;
 import entity_engine_outputs;
 
 test() {
+    assert(entity_finalizations() == 0, "Plain components do not need host finalization");
     assert(observation_count() == 4);
     entity_roundtrip(0, 4);
     entity_roundtrip(1, 8);

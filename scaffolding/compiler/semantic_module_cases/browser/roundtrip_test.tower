@@ -1,13 +1,20 @@
 import scope_results;
+import tests.browser_engine_results;
+import library.test_fixtures;
 import tests.browser_results;
 import library.testing;
 
 test() {
-    assert(observation_number(0, "hasError") == 0);
+    check_foundation(0);
     output_pair(1, "1\n2\n9\n");
-    expect_same(3, "foundation", "replay");
+    check_foundation(3);
+    var first = observation(0, "foundation");
+    defer free(first.data);
+    var second = observation(3, "foundation");
+    defer free(second.data);
+    assert(fixture_equal(first, second), "Canonical Foundation round trip");
     for (var row: usize = 4; row <= 5; row++) {
-        expect_text(row, "status", "done");
+        check_llvm(row);
         expect_text(row, "output", "1\n2\n9\n");
     }
 }

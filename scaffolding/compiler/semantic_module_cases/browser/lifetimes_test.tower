@@ -1,5 +1,6 @@
 import scope_results;
 import tests.browser_results;
+import tests.browser_engine_results;
 import library.testing;
 
 test() {
@@ -9,6 +10,7 @@ test() {
         output_pair(row, "1\n");
         output_pair(row + 2, "1\n");
         assert(observation_number(row + 4, "hasError") == 0);
+        if observation_has(row + 5, "error") { engine_diagnostic(row + 5, "error", "Completion failed"); }
         expect_text(row + 5, "labels", "[\"helper\"]");
     }
     assert(observation_number(last, "afterNodes") == observation_number(last, "nodes"));

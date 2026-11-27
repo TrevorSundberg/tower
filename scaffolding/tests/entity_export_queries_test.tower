@@ -1,6 +1,8 @@
+import entity_engine_outputs;
 import tests.browser_results;
 
 test() {
+    assert(entity_finalizations() == 0, "Plain components do not need host finalization");
     assert(observation_count() == 2, "Two calls to the compiler store export");
     assert(observation_number(0, "count") == 300);
     assert(observation_number(1, "count") == 150);

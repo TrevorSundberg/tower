@@ -1,10 +1,11 @@
 import tests.browser_results;
+import tests.browser_engine_results;
 
 test() {
     assert(observation_count() == 4);
     for (var row: usize = 0; row < 4; row++) {
-        if row >= 2 { expect_text(row, "compiled", "compiled"); }
-        expect_text(row, "status", "done");
+        if row >= 2 { check_llvm(row); } else { check_execution(row, "done"); }
+        if row == 0 { check_foundation(row); }
         expect_same(row, "expected", "output");
     }
 }

@@ -11,10 +11,13 @@ test() {
     llvm_next("Fast");
     check_execution();
     check_external_call();
+    llvm_next("formatted source");
+    check_format();
     for (var optimize: u32 = 0; optimize < 2; ++optimize) {
         llvm_next("LLVM Foundation");
         assert(llvm_number("optimize") == optimize, "LLVM optimization request");
         check_compiled();
+        assert(llvm_number("hasSource") != 0, "Missing LLVM Foundation");
         llvm_next("prepared execution");
         check_execution();
         check_external_call();
@@ -27,9 +30,11 @@ test() {
         check_external_call();
     }
     llvm_next("canonical roundtrip");
+    check_format();
     expect_same_bytes("reformatted", "canonical");
     llvm_next("LLVM Wasm");
     check_compiled();
+    assert(llvm_number("hasWasm") != 0 && llvm_number("compileTruncated") == 0, "Incomplete LLVM Wasm");
     var before = llvm_text("before");
     defer free(before);
     assert(backend_contains(before, "define void @tower_main"), "LLVM tower_main definition");

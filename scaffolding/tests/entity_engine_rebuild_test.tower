@@ -1,14 +1,21 @@
 import tests.browser_results;
 import entity_engine_outputs;
+import tests.browser_engine_results;
 
 test() {
+    assert(entity_finalizations() == 0, "Plain components do not need host finalization");
     assert(observation_count() == 10);
     for (var width: usize = 4; width <= 8; width *= 2) {
         var row: usize = width == 4 ? 0 : 4;
         entity_roundtrip(row, width);
         entity_run(row + 1);
-        entity_llvm_run(row + 2);
-        entity_llvm_run(row + 3);
+        check_foundation(row + 1);
+        for (var profile = row + 2; profile <= row + 3; ++profile) {
+            check_compilation(profile);
+            assert(observation_bool(profile, "hasEmitted"), "Missing emitted Foundation");
+            entity_run(profile);
+            check_foundation(profile);
+        }
     }
     entity_llvm_run(8);
     entity_llvm_run(9);

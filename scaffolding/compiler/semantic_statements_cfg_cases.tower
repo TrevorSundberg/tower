@@ -13,6 +13,8 @@ extern fn cfg_close(handle: u32): void;
 
 extern fn cfg_fast(handle: u32): u8*;
 
+extern fn cfg_format_error(): u8*;
+
 extern fn cfg_foundation(handle: u32, size: usize*): u8*;
 
 extern fn cfg_step(handle: u32, budget: u32): bool;

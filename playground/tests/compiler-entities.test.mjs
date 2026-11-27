@@ -2,11 +2,12 @@ import {test} from 'node:test';
 import {openObservations} from './browser_observations.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {executeWasm} from './compiler-fixtures.mjs';
-import {openLLVM,openTower,runStandaloneTest} from './compiler_test_host.mjs';
+import {executeSteps, foundationFields} from './language_engine_host.mjs';
+import {compilationFields,openLLVM,openTower,runCompiledWasm,runStandaloneTest} from './compiler_test_host.mjs';
 
+let finalizations = 0;
 const imports = {
-  tower_entity_finalize() { throw new Error('Plain components do not need host finalization'); },
+  tower_entity_finalize() { ++finalizations; },
   abort() { throw new Error('Compiler ownership allocation failed'); },
 };
 const tower = await openTower({imports});
@@ -20,7 +21,7 @@ const storeCalls = Object.fromEntries([
 
 // The probe's own pointers and the compiler store's payload pointers refer to
 // different Wasm memories. Only the two payload operations access compiler memory.
-const check = await openObservations();
+const check = await openObservations({entity_finalizations:() => finalizations});
 const exportedQueryCounts = [];
 const probes = await openTower({threads:{capacity:1}, imports:{
   ...storeCalls,
@@ -34,6 +35,7 @@ const probes = await openTower({threads:{capacity:1}, imports:{
 }});
 let compilation=0;
 async function compileLLVM(llvm,input,options={}) {
+ if (typeof input !== 'string') return;
  const name='llvm-'+(++compilation),directory=process.env.TOWER_TEST_ARTIFACTS;
  if(directory)await writeFile(join(directory,name+'.tower'),input);
  const start=performance.now(),cpu=process.cpuUsage();
@@ -50,20 +52,11 @@ async function compileLLVM(llvm,input,options={}) {
 }
 
 function interpret(source, pointerBytes, {fast = false, execute = true} = {}) {
+  if (typeof source !== 'string') return;
   const handle = tower.compile(source, {pointerBytes});
   try {
-    if (fast) tower.useFast(handle);
-    let result, output = '', truncated = false;
-    if (execute) {
-      do {
-        result = tower.execute(handle, 100000);
-        truncated ||= !!result.outputTruncated;
-        output += result.output;
-      } while (result.status === 'executing');
-    }
-    const formatted = tower.foundation(handle);
-    if (formatted.error !== undefined) throw new Error(formatted.error);
-    return {status:result?.status, output, truncated, canonical:formatted.source};
+    const result = execute ? executeSteps(tower, handle, 100000, Infinity, fast) : undefined;
+    return {...result, ...foundationFields(tower.foundation(handle))};
   } finally { tower.destroyExecution(handle); }
 }
 
@@ -80,23 +73,22 @@ for (const [title, fixture] of [
  let wasm32;
  for (const pointerBytes of [4, 8]) {
    const original = interpret(source, pointerBytes);
-   const replay = interpret(original.canonical, pointerBytes, {fast:rebuild, execute:rebuild});
-   rows.push({...original, expected, reparsed:replay.canonical, pointerBytes});
+   const replay = interpret(original.foundation, pointerBytes, {fast:rebuild, execute:rebuild});
+   rows.push({...original, expected, reparsed:replay?.foundation, replayError:replay?.foundationError, pointerBytes});
    if (rebuild) rows.push({...replay, expected});
-   if (pointerBytes === 4) wasm32 = original.canonical;
+   if (pointerBytes === 4) wasm32 = original.foundation;
    if (rebuild) for (const optimize of [false, true]) {
-     const result = await compileLLVM(llvm, original.canonical, {emit:'foundation', optimize,
+     const result = await compileLLVM(llvm, original.foundation, {emit:'foundation', optimize,
        target:pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown'});
-     if (result.status !== 'compiled') throw new Error(result.error);
-     rows.push({...interpret(result.foundation, pointerBytes, {fast:true}), expected, compiled:result.status});
+     const emitted = result?.status === 'compiled' ? result.foundation : undefined;
+     rows.push({...interpret(emitted, pointerBytes, {fast:true}), expected, ...compilationFields(result),
+       hasEmitted:typeof emitted === 'string'});
    }
  }
  const requests = rebuild ? [[source, {optimize:false}], [source, {optimize:true}]] : [[source, {}], [wasm32, {}]];
  for (const [input, options] of requests) {
    const compiled = await compileLLVM(llvm, input, options);
-   if (compiled.status !== 'compiled') throw new Error(compiled.error);
-   const result = await executeWasm(compiled, undefined, {imports});
-   rows.push({...result, expected, compiled:compiled.status, truncated:!!result.outputTruncated});
+   rows.push({...await runCompiledWasm(compiled, {imports}), expected});
  }
  check(rebuild ? 'tests/entity_engine_rebuild' : 'tests/entity_engine_outputs', rows);
 });

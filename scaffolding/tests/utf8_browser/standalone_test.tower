@@ -1,8 +1,11 @@
 import tests.browser_results;
+import tests.browser_engine_results;
 
 test() {
-    assert(observation_count() == 5);
-    for (var row: usize = 0; row < 4; row++) { assert(observation_number(row, "width") == 0); }
-    assert(observation_number(4, "imports") == 0);
-    expect_same(4, "first", "second");
+    check_wasm_product(0);
+    assert(observation_count() == 6);
+    for (var row: usize = 1; row < 5; row++) { assert(observation_number(row, "width") == 0); }
+    check_wasm_product(5);
+    assert(observation_number(5, "imports") == 0);
+    expect_same(5, "first", "second");
 }

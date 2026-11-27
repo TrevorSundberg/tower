@@ -1,8 +1,12 @@
 import tests.browser_results;
+import tests.browser_engine_results;
 import backend.text;
 import library.testing;
 
 test() {
+    for (var row: usize = 0; row < 6; ++row) {
+        if observation_has(row, "error") { engine_diagnostic(row, "error", "Completion failed"); }
+    }
     expect_contains(0, "labels", "\"left\"");
     expect_text(1, "labels", "[\"helper\"]");
     expect_text(2, "labels", "[\"Item\"]");

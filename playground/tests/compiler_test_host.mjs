@@ -18,14 +18,24 @@ export async function openLLVM() {
   return loadLLVM(bytes, undefined, builtins.foundation);
 }
 
+export function compilationFields(compiled) {
+  return {compilation:compiled?.status, compilerError:compiled?.error, compileTruncated:compiled?.outputTruncated ?? false};
+}
+
+export function wasmFields(compiled) {
+  return {...compilationFields(compiled), hasWasm:compiled?.wasm instanceof Uint8Array && compiled.wasm.length > 0};
+}
+
+export async function runCompiledWasm(compiled, options) {
+  const fields = wasmFields(compiled);
+  const execution = fields.compilation === 'compiled' && fields.hasWasm && !fields.compileTruncated
+    ? await executeWasm(compiled, undefined, options) : undefined;
+  return {...execution, ...fields};
+}
+
 export async function runLLVM(llvm, source, options) {
   if (typeof source !== 'string') return;
-  const compiled = llvm.compile(source, options);
-  const hasWasm = compiled?.wasm instanceof Uint8Array && compiled.wasm.length > 0;
-  const execution = compiled?.status === 'compiled' && hasWasm && !compiled.outputTruncated
-    ? await executeWasm(compiled) : undefined;
-  return {...execution, compilation:compiled?.status, compilerError:compiled?.error,
-    compileTruncated:compiled?.outputTruncated ?? false, hasWasm};
+  return runCompiledWasm(llvm.compile(source, options));
 }
 
 const sources = new Map(files.map(({path, text}) => [path, text]));

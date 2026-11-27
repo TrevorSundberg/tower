@@ -1,18 +1,22 @@
 import tests.browser_results;
+import tests.browser_engine_results;
+
+extern fn entity_finalizations(): usize;
 
 fn entity_run(row: usize): void {
-    expect_text(row, "status", "done");
-    assert(observation_number(row, "truncated") == 0);
+    check_execution(row, "done");
     expect_same(row, "expected", "output");
 }
 
 fn entity_roundtrip(row: usize, width: usize): void {
     entity_run(row);
+    check_foundation(row);
+    if observation_has(row, "replayError") { engine_diagnostic(row, "replayError", "Replay formatting failed"); }
     assert(observation_number(row, "pointerBytes") == width);
-    expect_same(row, "canonical", "reparsed");
+    expect_same(row, "foundation", "reparsed");
 }
 
 fn entity_llvm_run(row: usize): void {
-    expect_text(row, "compiled", "compiled");
-    entity_run(row);
+    check_llvm(row);
+    expect_same(row, "expected", "output");
 }

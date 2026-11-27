@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {runToEnd, executeWasm} from './compiler-fixtures.mjs';
-import {fixtureSource, openTower, openLLVM, runStandaloneTest} from './compiler_test_host.mjs';
+import {runToEnd} from './compiler-fixtures.mjs';
+import {foundationFields} from './language_engine_host.mjs';
+import {fixtureSource, openTower, openLLVM, runLLVM, runStandaloneTest, wasmFields} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
 
 const tower = await openTower(), llvm = await openLLVM();
@@ -78,11 +79,15 @@ test('the browser compiler links the Tower codec, with Unicode and malformed-inp
 test('the compiler can recompile its own codec into standalone Wasm without runtime imports', async () => {
   const source = 'import compiler.utf8;\n';
   const compiled = llvm.compile(source);
-  if (compiled.status !== 'compiled') throw new Error(compiled.error);
+  const product = wasmFields(compiled);
+  if (product.compilation !== 'compiled' || !product.hasWasm || product.compileTruncated) {
+    check(root + 'standalone', [product]);
+    return;
+  }
   const module = await WebAssembly.compile(compiled.wasm);
   const e = (await WebAssembly.instantiate(module, {})).exports;
   checkCodec(e, size => e.tower_allocate(size, 1), e.tower_deallocate);
-  const result = e.tower_allocate(4, 4), rows = [];
+  const result = e.tower_allocate(4, 4), rows = [product];
   try {
     const memory = new Uint8Array(e.memory.buffer);
     for (const bytes of [[194], [224,128], [240,128,128], []]) {
@@ -91,7 +96,8 @@ test('the compiler can recompile its own codec into standalone Wasm without runt
       rows.push({width:e.tower_utf8_decode(start, bytes.length, result)});
     }
   } finally { e.tower_deallocate(result); }
-  rows.push({imports:WebAssembly.Module.imports(module).length, first:compiled.wasm, second:llvm.compile(source).wasm});
+  const second = llvm.compile(source);
+  rows.push({...wasmFields(second), imports:WebAssembly.Module.imports(module).length, first:compiled.wasm, second:second.wasm});
   check(root + 'standalone', rows);
 });
 
@@ -101,16 +107,16 @@ test('the same Tower utility executes in the interpreter and LLVM, including can
   const rows = [];
   let canonical;
   for (const width of [4, 8]) {
-    const h = tower.compile(width === 4 ? source : canonical, {pointerBytes:width});
+    const input = width === 4 ? source : canonical;
+    if (typeof input !== 'string') { rows.push(undefined); continue; }
+    const h = tower.compile(input, {pointerBytes:width});
     try {
-      rows.push({...tower.execute(h, 1000000), expected});
-      if (width === 4) canonical = tower.foundation(h).source;
+      const result = tower.execute(h, 1000000);
+      const fields = width === 4 && result.status === 'done' ? foundationFields(tower.foundation(h)) : {};
+      rows.push({...result, ...fields, expected});
+      if (width === 4) canonical = fields.foundation;
     } finally { tower.destroyExecution(h); }
   }
-  for (const input of [source, canonical]) {
-    const compiled = llvm.compile(input);
-    if (compiled.status !== 'compiled') throw new Error(compiled.error);
-    rows.push({...await executeWasm(compiled), expected, compiled:compiled.status});
-  }
+  for (const input of [source, canonical]) rows.push({...await runLLVM(llvm, input), expected});
   check(root + 'roundtrip', rows);
 });

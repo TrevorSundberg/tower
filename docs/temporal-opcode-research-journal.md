@@ -124704,3 +124704,38 @@ The Tower checker failed with the actual diagnostic, Unknown local 'later'.
 The packet keeps those logs, the exact initial and final source hashes and
 the original TAP. No compiler rebuild, sanitizer run, deployment or matched
 performance comparison was part of the assignment.
+
+### Browser compilation and formatting checks on retained cd9fd2e2
+
+Assignment 66ed9974-be4d-4039-8cbe-08cdc99f9e58 uses the portable and LLVM
+products from Pages 8417c9ae on host 4. The manager identifies integration
+4e248dad. All five supplied destination blobs matched in setup 4d3bbe28.
+The node entry scan found another LLVM success throw and a completion error
+throw in module-scopes. The six suites now pass these observations to their
+existing selected Tower cases. Store callbacks record unexpected plain
+component finalization, and the abort import still stops the guest.
+The linked Wasm checks reuse the LLVM result transport, including the entity
+suite's original compiler receipt and real imports. CFG formatting, LLVM
+Foundation emission, package preparation, independent reconstruction and
+execution retain their ownership boundaries.
+
+The supplied LLVM entry selected tests/llvm_browser/inventory_test.tower.
+That companion was absent locally and from the setup diff. A scoped request
+for it at the manager revision returned HTTP 404. For original-case validation
+the local test project used an uncommitted Tower inventory transcribed from
+the retained source registry. An independent preflight executed the inventory
+and compared its 45 ordered rows (including 10 scalar idioms), fixture paths,
+generator flags and exact source and golden hashes against the original JS
+registry. The evidence archive carries both rosters and the validation input.
+The manager's inventory source identity needs separate verification.
+
+One Node v24.22.3 process ran the six files with --test-concurrency=1
+under the host timing lock. All 96 original names matched the TAP in order.
+The entity suite passed 4, UTF-8 passed 3, fast interpreter passed 13,
+increment passed 6, LLVM execution passed 51 and module scopes passed 19.
+There were zero failures, skips, cancellations or TODOs. No registration was
+retried. The process took 147.72 s wall, 200.35 s user and 5.03 s system,
+with 2,209,756 KiB peak RSS on the AMD Ryzen 7 5800H host. This is a
+qualification run with both retained products. The native suite and browser
+UI were outside this run. The packet contains the single TAP, original
+registration list, source hashes and the audit of 53 Node test entries.

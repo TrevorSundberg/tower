@@ -28,10 +28,18 @@ fn check_execution(row: usize, status: u8*): void {
     assert(!observation_bool(row, "outputTruncated"), "Truncated guest output");
 }
 
-fn check_llvm(row: usize): void {
+fn check_compilation(row: usize): void {
     engine_status(row, "compilation", "compiled", "compilerError");
     assert(!observation_bool(row, "compileTruncated"), "Truncated LLVM compilation");
+}
+
+fn check_wasm_product(row: usize): void {
+    check_compilation(row);
     assert(observation_bool(row, "hasWasm"), "LLVM produced no Wasm");
+}
+
+fn check_llvm(row: usize): void {
+    check_wasm_product(row);
     check_execution(row, "done");
 }
 

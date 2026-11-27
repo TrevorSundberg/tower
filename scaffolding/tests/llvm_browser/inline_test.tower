@@ -1,9 +1,11 @@
 import tests.browser_results;
 import ir_text;
+import tests.browser_engine_results;
 import backend.text;
 
 test() {
-    expect_text(0, "status", "compiled");
+    check_foundation(0);
+    check_compilation(0);
     var ir = observation(0, "after");
     defer free(ir.data);
     var body = ir.data;

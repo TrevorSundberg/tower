@@ -82,6 +82,13 @@ fn check_execution(): void {
     expect_same_bytes("output", "graph output");
 }
 
+fn check_format(): void {
+    var error = llvm_text("compiler diagnostic");
+    defer free(error);
+    assert(llvm_number("has error") == 0, error);
+    assert(llvm_number("hasSource") != 0, "Missing formatted source");
+}
+
 fn check_compiled(): void {
     var status = llvm_text("status");
     defer free(status);

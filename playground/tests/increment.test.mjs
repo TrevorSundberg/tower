@@ -1,6 +1,6 @@
 import {test} from 'node:test';
-import {executeWasm} from './compiler-fixtures.mjs';
-import {fixtureSource, openLLVM, openTower} from './compiler_test_host.mjs';
+import {executeSteps, foundationFields} from './language_engine_host.mjs';
+import {fixtureSource, openLLVM, openTower, runLLVM} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
 
 const tower = await openTower();
@@ -12,23 +12,15 @@ const fixture = name => fixtureSource('.tower/' + root + name + '.tower');
 async function compare(name, source) {
   const handle = tower.compile(source);
   try {
-    let output = '', result;
-    for (let i = 0; i < 20000; i++) {
-      result = tower.execute(handle, 1);
-      output += result.output;
-      if (result.status !== 'executing') break;
+    const result = executeSteps(tower, handle, 1, 20000);
+    const fields = foundationFields(result.status === 'done' ? tower.foundation(handle) : undefined);
+    const rows = [{...result, ...fields, hasLLVM:!!llvm}];
+    if (typeof fields.foundation === 'string') {
+      const replay = tower.compileFoundation(fields.foundation);
+      try { rows.push(foundationFields(tower.foundation(replay))); }
+      finally { tower.destroyExecution(replay); }
     }
-    const canonical = tower.foundation(handle).source;
-    const replay = tower.compileFoundation(canonical);
-    let reparsed;
-    try { reparsed = tower.foundation(replay).source; }
-    finally { tower.destroyExecution(replay); }
-    const rows = [{...result, output, canonical, reparsed, hasLLVM:!!llvm}];
-    if (llvm) {
-      const compiled = llvm.compile(canonical);
-      if (compiled.status !== 'compiled') throw new Error(compiled.error);
-      rows.push({...await executeWasm(compiled), compiled:compiled.status});
-    }
+    if (llvm) rows.push(await runLLVM(llvm, fields.foundation));
     check(root + 'browser/' + name, rows);
   } finally { tower.destroyExecution(handle); }
 }

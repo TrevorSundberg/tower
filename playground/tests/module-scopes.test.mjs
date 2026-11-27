@@ -1,16 +1,18 @@
-import {test} from 'node:test';
+import {after, test} from 'node:test';
 import {openObservations} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
-import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower, runLLVM, runSelectedTest} from './compiler_test_host.mjs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
-import {loadLLVM, executeWasm} from '../src/llvm-host.mjs';
+import {foundationFields} from './language_engine_host.mjs';
+import {loadLLVM} from '../src/llvm-host.mjs';
 import {hoverAt, hoverIndex} from '../src/language-queries.mjs';
 import {builtins as grammar, files as sources} from './compiler-fixtures.mjs';
 
 const read = name => readFile(new URL(name, new URL('../../', import.meta.url)));
 const compiler = await loadTower(await read(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm'), undefined, grammar.foundation,
   undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
+after(() => compiler.close());
 const file = (path, text) => ({path, text});
 const libraries = Object.entries(grammar).map(([name, text]) => file(name + '.tower', text));
 function configure(files) { compiler.configureModules({entry: 'main.tower', library: '.', files: [...libraries, ...files]}); }
@@ -59,9 +61,13 @@ const checks = await openTower({imports:{
     configure(inputs);
     const handle = compiler.compile(entrySource);
     try {
-      const round = compiler.compileFoundation(compiler.foundation(handle).source);
+      const formatted = compiler.foundation(handle);
+      if (formatted.error !== undefined || typeof formatted.source !== 'string')
+        return copyText(context, formatted.error ?? 'Missing Foundation source');
+      const round = compiler.compileFoundation(formatted.source);
       try { result = compiler.execute(round, 100000); }
       finally { compiler.destroyExecution(round); }
+      return 0;
     } finally { compiler.destroyExecution(handle); }
   },
   scope_field: (context, name, size) => copyText(context, result[guestString(context, name)], size),
@@ -213,21 +219,20 @@ function complete(source, files) {
   const cursor = source.indexOf('|');
   source = source.replace('|', '');
   const result = compiler.complete(source, Buffer.byteLength(source.slice(0, cursor)));
-  if (result.error !== undefined) throw new Error(result.error);
-  return result.options.map(item => item.label);
+  return {error:result.error, labels:JSON.stringify(result.options?.map(item => item.label))};
 }
 
 test('completion offers only visible declarations and qualified members', () => {
   const rows = [];
-  rows.push({labels:JSON.stringify(complete('import tower; import left.tools as left; lef|', twins))});
-  rows.push({labels:JSON.stringify(complete('import tower; import left.tools as left; print(left.he|);', twins))});
-  rows.push({labels:JSON.stringify(complete('import tower; import left.tools as left; var value: left.It|;', twins))});
-  rows.push({labels:JSON.stringify(complete('import tower; import left.tools as left; he|', twins))});
+  rows.push(complete('import tower; import left.tools as left; lef|', twins));
+  rows.push(complete('import tower; import left.tools as left; print(left.he|);', twins));
+  rows.push(complete('import tower; import left.tools as left; var value: left.It|;', twins));
+  rows.push(complete('import tower; import left.tools as left; he|', twins));
   const files = [file('a.tower', 'import tower; import b; fn visible(): i32 { return hidden(); }'),
     file('b.tower', 'import tower; fn hidden(): i32 { return 1; }')];
-  rows.push({labels:JSON.stringify(complete('import tower; import a; hid|', files))});
+  rows.push(complete('import tower; import a; hid|', files));
   files[1].text += ' fn hidden_generic(T: type): i32 { return 1; }';
-  rows.push({labels:JSON.stringify(complete('import tower; import a; var value: i32 = hid|;', files))});
+  rows.push(complete('import tower; import a; var value: i32 = hid|;', files));
   verify('completions', rows);
 });
 
@@ -236,23 +241,21 @@ test('colliding names round trip through compilable Foundation and raw/optimized
   const source = 'import tower; import left.tools as left; import right.tools as right; fn `helper@left/tools.tower`(): i32 { return 9; } print(left.helper()); print(right.helper()); print(`helper@left/tools.tower`());';
   configure(twins);
   const handle = compiler.compile(source);
-  let foundation;
-  try {
-    const result = compiler.foundation(handle);
-    rows.push({hasError:result.error !== undefined});
-    foundation = result.source;
-  } finally { compiler.destroyExecution(handle); }
-  rows.push(...executions(foundation, []));
-  const second = compiler.compile(foundation);
-  try { rows.push({foundation, replay:compiler.foundation(second).source}); }
-  finally { compiler.destroyExecution(second); }
+  let fields;
+  try { fields = foundationFields(compiler.foundation(handle)); }
+  finally { compiler.destroyExecution(handle); }
+  rows.push(fields);
+  if (typeof fields.foundation === 'string') {
+    rows.push(...executions(fields.foundation, []));
+    const second = compiler.compile(fields.foundation);
+    try { rows.push(foundationFields(compiler.foundation(second))); }
+    finally { compiler.destroyExecution(second); }
+  }
   const llvm = await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'), undefined, grammar.foundation,
     undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
   for (const optimize of [false, true]) {
     llvm.configureModules({entry:'main.tower', library:'.', files:[...libraries,...twins]});
-    const result = llvm.compile(source, {optimize});
-    if (result.status === 'error') throw new Error(result.error);
-    rows.push({...await executeWasm(result), compiled:result.status});
+    rows.push(await runLLVM(llvm, source, {optimize}));
   }
   verify('roundtrip', rows);
 });
@@ -281,7 +284,7 @@ test('module ownership and cyclic import components are released with programs a
     rows.push(...executions(source, twins));
     configure(twins);
     rows.push({hasError:compiler.inspectDocument(source).error !== undefined});
-    rows.push({labels:JSON.stringify(complete('import tower; import left.tools as left; print(left.he|);', twins))});
+    rows.push(complete('import tower; import left.tools as left; print(left.he|);', twins));
   };
   for (let i = 0; i < 3; ++i) exercise();
   const nodes = compiler.exports.tw_live_nodes(), allocations = compiler.exports.tw_live_allocations();

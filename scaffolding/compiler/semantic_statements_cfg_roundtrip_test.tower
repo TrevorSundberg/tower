@@ -12,6 +12,10 @@ width: u32, budget: u32, graph_slices: u32, fast_slices: u32): void {
     var emitted: FixtureBytes = default;
     emitted.data = cfg_foundation(handle, &emitted.length);
     defer free(emitted.data);
+    var error = cfg_format_error();
+    defer free(error);
+    assert(error is null, error);
+    assert(emitted.data is not null, "Missing CFG Foundation");
     assert(fixture_equal(emitted, canonical), "All emitted Foundation bytes");
     cfg_pair(emitted.data, width, budget, graph_slices, fast_slices, "done", output, empty, 0);
 }

@@ -175,7 +175,7 @@ async function openCfgChecks() {
   const inputs = new URL('../../scaffolding/tests/semantic_statements_cfg_inputs/', import.meta.url);
   const handles = new Set();
   const encoder = new TextEncoder();
-  let step;
+  let step, formatError;
 
   // Returned buffers live in the assertion guest. Never retain a memory view
   // across an allocation. All subject executions use the original input entry.
@@ -217,9 +217,10 @@ async function openCfgChecks() {
     },
     cfg_foundation(context, handle, size) {
       const result = tower.foundation(handle);
-      if (result.error) throw new Error(result.error);
-      return copy(context, result.source, size);
+      formatError = result.error;
+      return typeof result.source === 'string' ? copy(context, result.source, size) : 0;
     },
+    cfg_format_error: context => formatError === undefined ? 0 : copyText(context, formatError),
     cfg_step(_context, handle, budget) {
       step = tower.execute(handle, budget);
       return step.output.length !== 0;
