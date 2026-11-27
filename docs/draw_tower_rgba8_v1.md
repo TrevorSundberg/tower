@@ -77,8 +77,8 @@ to the caller. No pointer into mapped storage escapes.
 Draw reported that its existing Vulkan diagnostic clears to zero and then
 draws a different color, with synchronized readback to coherent host memory.
 Its deployed web checks cover Wasm frame/reset assertions and 176 WGSL assets.
-The current web snapshot maps counters. Both backend texture comparisons above
-require execution evidence. No shader is needed for this slice. Future DX12
+The current Draw web snapshot maps counters. Tower Vulkan has a verified
+20-byte-span hardware reference. The 24-byte Vulkan and WebGPU results are pending. No shader is needed for this slice. Future DX12
 and Metal libraries and shader outputs (including Vulkan-targeted SPIR-V)
 can use the same operation boundary. External shader compilers can supply
 artifacts when a later slice adds a shader.
@@ -159,7 +159,7 @@ Draw reported guard, padding, short pitch, short destination, short source and
 second-row marker checks passing, together with all 16 first-bad-channel checks.
 This tests completed CPU staging. Draw later reported separate Vulkan RTX 3060
 and nonfallback WebGPU NVIDIA Blackwell adapter checks. The hardware acceptance
-record still requires a clear/readback on each selected device.
+record still requires a Draw clear/readback on each selected device.
 
 Draw's wasm32 CPU comparison at `b6adaac1d2e369631f9d78e07d5a34a1c3ff7a10`
 also produced the active-byte digest. Slot 9 receipt
@@ -188,3 +188,18 @@ of at least 16384. The backend owns feature/usage checks and ordering from
 shader command production to indirect consumption. The span checks implement
 the layout subset. The buffer may remain device-resident throughout.
 [Khronos counted draw](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdDrawIndexedIndirectCount.html)
+
+
+## Tower Vulkan hardware reference
+
+At worker commit `26c55f4773e5d17ece4cff88f37a9463914797dc`, Tower submitted
+the shaderless clear and copy on a discrete RTX 3090. The same process reported
+Vulkan 1.3.289, driver 565.57.01, a signaled fence, coherent staging and zero
+synchronization validation warnings or errors. Both rows matched the oracle
+and every other byte in the caller array stayed `a5`. The verified 32-byte
+digest is `19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The backend exposed a synchronous operation. The successful run used a
+20-byte destination span at offset 4. Slot 12 is testing the contract's
+24-byte span and isolating the unfiltered LeakSanitizer finding. The compiler
+manager's original fixture and GPU results from Draw remain separate evidence.
+[Source and reproduction](https://github.com/TrevorSundberg/tower/blob/cf53212cf8b7299916e98971555e844058a30e61/scaffolding/library/graphics/vulkan/readback_v1.md)
