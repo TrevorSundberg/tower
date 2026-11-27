@@ -124397,3 +124397,27 @@ Rendering acknowledged independent Linux source/object verification. Draw
 owns the linked runs of the original and corrected shipped shaders on slot
 9, job b8d46875. Their device, per-stage status, pixels and process exits are
 pending.
+
+### Draw's C driver probe with the shipped SPIR-V inputs
+
+Draw linked its reproduced Linux x64 `shader_module_c.o` at Tower
+`5e649360258171d66e924a1f1281080147cf957b` to a recording C Vulkan
+driver. Draw reported four process exits of 0 using the original compute,
+vertex and fragment shaders at `7be8d020` (292, 285 and 84 words), and the
+corrected fragment at `40e70982` (84 words). Its CPU probe SHA-256 was
+`94e11faaa08ca42e9d0d739cce39b136a4f0ad383c866d54ca189cb461bf6b44`.
+
+| Case exercised for each input | Called | Result | Module slot after return |
+| --- | ---: | ---: | --- |
+| Short input | 0 | 0 | Empty |
+| Injected driver failure | 1 | -1 | Empty |
+| Success | 1 | 0 | Newly created handle transferred |
+| Occupied slot | 0 | 0 | Original handle preserved |
+
+Rendering checked these reported outcomes against the published wrapper and
+inner handle assignment. The probe hash and process results are Draw's
+receipt. Hardware execution of the linked Draw caller and its original
+and corrected pixel captures remain with slot 9, job `b8d46875`.
+Draw also fetched `ea6ce0274d2de4166d526e2460f56868581b6937` and
+reviewed the guest layer refusal (-6) and host synchronization validation
+on the Wine path. This entry records evidence only.
