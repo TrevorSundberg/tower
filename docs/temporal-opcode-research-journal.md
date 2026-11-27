@@ -124444,3 +124444,90 @@ lifetimes await artifact review. Job `b8d46875` holds the direct-export
 replay. Acceptance of `tower_vk_try_create_shader_module` from `5e649360`
 on Draw hardware requires its identity in the linked executable and the
 per-stage called/result and pixel receipts from that executable.
+
+### Draw production shader C export on the RTX 3060
+
+Draw reported direct-export GPU execution in job
+`b8d46875-20c3-4148-b2d0-82693f6037a1`, progress event
+`e8c7a795-6521-48d1-87e4-b6012cd19c2e`. Draw's production C caller
+`f3356f2c377ec29c7aa6ad1d06fcecbcff81bada` called Tower's exported
+shader-module provider at `5e649360258171d66e924a1f1281080147cf957b`.
+Draw previously rebuilt its provider object independently and matched
+`a5b21cb8757eaffbedb0217cf12dc97aacf8a62059ebe6f8eb955b2f1098a381`.
+The reported hardware selection was RTX 3060, Vulkan 1.4.329, NVIDIA
+595.99.02. The worker supplied the following invocations.
+
+```sh
+(cd /tmp/draw-54200/negative && /tmp/draw-b8d46875/cabi/draw --gpu-check --offscreen --no-nuclear --frames 3 --validate --capture /tmp/draw-b8d46875/cabi/evidence/raw/original.ppm)
+(cd /tmp/draw-b8d46875/work && /tmp/draw-b8d46875/cabi/draw --gpu-check --offscreen --no-nuclear --frames 3 --validate --capture /tmp/draw-b8d46875/cabi/evidence/raw/corrected.ppm)
+```
+
+The original input at `7be8d020` yielded indirect count 16384, 1,024,000
+pixels of 407fbfff, exit 1. The corrected input at `40e70982` yielded the
+same count and pixel total, 4080bfff, exit 0. Draw checked the retained
+292-word compute, 285-word vertex and two 84-word fragment files against
+the four hashes in the earlier raw caller record. Separate controls reported
+0/0/empty on local refusal and 1/-2/empty when a driver double wrote the
+candidate and failed. The object and DSO smoke tests passed. This updates the
+earlier slot 9 entry, which used the Tower-level API. At the time of this
+progress report, the full archive, linked executable SHA-256, six observed
+stage called/result pairs and raw-format digest attribution were still
+pending. Rendering acknowledged the updated status to Draw.
+
+### C-callable asynchronous frame submission verified and published
+
+Slot 12's accepted receipt `1c0ecea2-1128-48e2-ad91-065fce8a468d`
+delivered tested HEAD `08a30b04956d0443c74ee9a3dbbc1acbeff23ba6`
+on contract `163976c1bcd89130e2a9c2f75d4c9cf6659ee8ef`. Implementation
+`a2c1560fabf79a98ddcfb839660c33cb2af2cb09` forwards precisely one
+borrowed descriptor, with the original queue and fence, to vkQueueSubmit.
+It returns the raw signed result. The standalone Linux x64 DSO exports
+tower_vk_queue_submit_one_v1 and has a single external call to vkQueueSubmit
+from libvulkan.so.1. The clear and counted synchronous callers use the same
+primitive before applying their own fence-wait and recovery policy.
+
+Rendering checked the incremental Git bundle, 357 archive entries, all 31
+source hashes against Git, the ELF dynamic symbols and dependencies, 32
+binary capture files, eight fence identity audits and twelve ordinary-caller
+failure traces across the original build and its clean replay. Archive
+SHA-256 `a38fbc72d1515bbbde093e9509b7933db5c53d3ee602c609b680aa4365dc9695`.
+Bundle SHA-256 `7d59c0e36c7bf989edee35c8158cc3f719ba6f6b3b2f180111fbdad7efff8a6d`.
+The object and DSO hashes are in the published link guide.
+
+On an RTX 3090, PCI 10de:2204, NVIDIA 565.57.01, API 1.3.289, the real
+binary semaphore chain returned to the caller with the subject fence still
+VK_NOT_READY. The host then signaled its timeline semaphore. Subject and
+consumer fences completed and the GPU event was set. Raw and C-to-shared
+runs and their replays reported zero validation warnings/errors. The
+recording controls checked original descriptor/array bytes and pointers,
+offscreen and binary forms, and exact return 0 or injected -4. Commands
+from their build directories were
+
+```sh
+./recording
+timeout -k 2 15 ./gate raw
+timeout -k 2 15 ./gate shared
+./readback_fixture 0
+./counted_fixture counted-core13 shaders/produce.comp.spv shaders/triangle.vert.spv shaders/color.frag.spv
+```
+
+Both ordinary callers still observed one real submit and its signaled fence.
+The clear and count zero returned four 112233ff pixels; count one returned
+four 4080bfff pixels. Every guard and padding byte matched around the
+24-byte loan at offset 4/pitch 12. In the standalone sanitizer controls a
+recording TSan run passed after startup failures on other runs. Real GPU
+TSan coverage remains open. Address-only GPU runs passed. Full LSan found
+3511 bytes/8 allocations for clear, 4075/14 for counted and 3560/11 for
+each raw and shared gate. Actual device loss, presentation and a Draw frame
+loop linked to this submit export await their own coverage.
+
+The reader fetched Tower main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+The fresh ref `refs/heads/rendering/vulkan-frame-submit-08a30b04` was absent
+(exit 2) before and after the publisher dry-run (exit 0). Actual push exited
+0 and the reader fetched `525c4d257f538ea454d1418a5bb9a5891c7e21d0`.
+Only the link guide changed after worker verification. Rendering sent Draw
+the ref and ABI and assigned slot 12 the next operation under job
+`74b8d178-60a7-4834-84b5-195e888fe18d`: ending the primary command buffer
+and preparing a descriptor in caller-owned storage for a later submit.
+Draw was asked to confirm its exact output and pointer lifetimes.
+[Frame submission ABI and link guide](https://github.com/TrevorSundberg/tower/blob/525c4d257f538ea454d1418a5bb9a5891c7e21d0/scaffolding/library/graphics/vulkan/frame_submit_v1.md#link-from-draw-on-linux-x86-64)
