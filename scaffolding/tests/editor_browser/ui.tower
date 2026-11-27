@@ -21,6 +21,13 @@ fn check(field: u8*, operation: u8*, value: u8*): void {
     assert(ui_matched(), field);
 }
 
+fn check_pasted_lines(): void {
+    phase("pasted");
+    var source = ui_string("source");
+    defer free(source);
+    check("lines", "lines", source);
+}
+
 fn same_text(first: u8*, second: u8*): void {
     var a = ui_string(first); defer free(a);
     var b = ui_string(second); defer free(b);

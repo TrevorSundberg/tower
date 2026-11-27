@@ -21,6 +21,7 @@ fn target_download(heading: u8*, filename: u8*, magic: u8*): void {
 }
 
 test() {
+    contains_text("#execution-status", "backends match");
     element_count("#mac-arm-downloads a", 1);
     visible("#llvm-raw-column");
     hidden("#wasm-column");
