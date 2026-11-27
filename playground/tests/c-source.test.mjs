@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import {readdir, readFile} from 'node:fs/promises';
 import {files, generatedSource} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
+import {engineSession, resultImports} from './engine_result.mjs';
 import {copyText} from './guest_text.mjs';
 
 const root = new URL('./fixtures/c_source/', import.meta.url);
@@ -14,7 +15,7 @@ inputs.set('increment.tower', fixtureSource('.tower/examples/increment.tower'));
 
 const tower = await openTower();
 const handles = new Set();
-let llvm;
+let llvm, result;
 function release(handle) {
   tower.destroyExecution(handle);
   handles.delete(handle);
@@ -22,14 +23,16 @@ function release(handle) {
 
 // Keep subject handles and their allocation counters in a separate reactor.
 const probe = await openTower({threads:{capacity:1}, imports:{
+  ...resultImports(() => result),
   c_input(ctx, name) {
     const key = guestString(ctx, name);
     if (!inputs.has(key)) throw new Error('Missing C emitter fixture ' + key);
     return copyText(ctx, inputs.get(key));
   },
-  c_compile(ctx, source, pointerBytes) {
+  c_create(ctx, source, pointerBytes) {
     const handle = tower.compile(guestString(ctx, source), {pointerBytes});
     handles.add(handle);
+    result = tower.execute(handle, 0);
     return handle;
   },
   c_release: (_, handle) => release(handle),
@@ -43,26 +46,19 @@ const probe = await openTower({threads:{capacity:1}, imports:{
   c_strip: (_, handle) => tower.stripComments(handle),
   c_nodes: () => tower.exports.tw_live_nodes(),
   c_allocations: () => tower.exports.tw_live_allocations(),
-  c_execute(ctx, handle) {
-    const result = tower.execute(handle, 100_000);
-    requireStatus(result, 'done');
-    return copyText(ctx, result.output);
-  },
-  c_llvm(ctx, source, optimize, target) {
-    const result = llvm.compile(guestString(ctx, source), {emit:'foundation', optimize:Boolean(optimize), target:guestString(ctx, target)});
-    requireStatus(result, 'compiled');
-    return copyText(ctx, result.foundation);
+  c_execute(_, handle) { result = tower.execute(handle, 100_000); },
+  c_optimize(ctx, source, optimize, target) {
+    result = llvm.compile(guestString(ctx, source), {emit:'foundation', optimize:Boolean(optimize), target:guestString(ctx, target)});
   },
 }});
 
 const suite = files.filter(({path}) => ['.tower/backend/text.tower', '.tower/library/testing.tower',
   '.tower/library/vector.tower'].includes(path));
-suite.push({path:'observations.tower', text:await read('observations.tower')});
+suite.push(engineSession, {path:'observations.tower', text:await read('observations.tower')});
 async function check(name) {
   const entry = name + '_test.tower';
   const files = [...suite, {path:entry, text:await read(entry)}];
-  // Each explicit entry is standalone under the browser companion rule.
-  try { runSelectedTest(probe, entry, 500, {files, suffix:'_browser_test.tower'}); }
+  try { runStandaloneTest(probe, entry, 500, {files}); }
   finally { for (const handle of handles) release(handle); }
 }
 async function checkLLVM(name) {

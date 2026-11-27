@@ -1,0 +1,9 @@
+import tests.browser_results_test;
+
+extern fn detect_target(platform: u8*, request: u8*, hints: u8*, timeout: u32): void;
+extern fn case_ready(): bool;
+
+fn detect(platform: u8*, request: u8*, hints: u8*, timeout: u32): void {
+    detect_target(platform, request, hints, timeout);
+    while !case_ready() {}
+}

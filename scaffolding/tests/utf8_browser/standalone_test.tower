@@ -1,11 +1,32 @@
 import tests.browser_results_test;
 import tests.browser_engine_results_test;
+import library.test_fixtures;
+
+extern fn compile_codec(source: u8*): void;
+extern fn instantiate_codec(): void;
+extern fn case_ready(): bool;
+extern fn decode_at_end(bytes: u8*, length: usize): usize;
 
 test() {
+    var source = "import compiler.utf8;\n";
+    compile_codec(source);
     check_wasm_product(0);
-    assert(observation_count() == 6);
-    for (var row: usize = 1; row < 5; row++) { assert(observation_number(row, "width") == 0); }
-    check_wasm_product(5);
-    assert(observation_number(5, "imports") == 0);
-    expect_same(5, "first", "second");
+    instantiate_codec();
+    while !case_ready() {}
+    assert(observation_number(1, "imports") == 0, "Standalone Wasm import count");
+    var two: u8[1] = {194};
+    var three: u8[2] = {224, 128};
+    var four: u8[3] = {240, 128, 128};
+    assert(decode_at_end(&two[0], sizeof(decltype(two))) == 0);
+    assert(decode_at_end(&three[0], sizeof(decltype(three))) == 0);
+    assert(decode_at_end(&four[0], sizeof(decltype(four))) == 0);
+    assert(decode_at_end(null, 0) == 0);
+    compile_codec(source);
+    assert(observation_count() == 3);
+    check_wasm_product(2);
+    var first = observation(0, "wasm");
+    defer free(first.data);
+    var second = observation(2, "wasm");
+    defer free(second.data);
+    assert(fixture_equal(first, second), "Recompiled Wasm bytes");
 }

@@ -1,8 +1,12 @@
+import detect;
 import tests.browser_results_test;
 
 test() {
+    detect("Linux", "absent", null, 5);
+    detect("Linux", "rejected", null, 5);
+    detect("Linux", "stalled", null, 5);
     assert(observation_count() == 3);
-    for (var row: usize = 0; row < 3; row++) {
+    for (var row: usize = 0; row < observation_count(); row++) {
         expect_text(row, "key", "linux");
         expect_contains(row, "reason", "fallback");
     }

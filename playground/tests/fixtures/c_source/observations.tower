@@ -1,10 +1,10 @@
-import library.testing;
+import session_test;
 import backend.text;
 
 // Text crossing the reactor boundary is an owned NUL-terminated copy.
 extern fn c_input(name: u8*): u8*;
 
-extern fn c_compile(source: u8*, pointer_bytes: u32): u32;
+extern fn c_create(source: u8*, pointer_bytes: u32): u32;
 
 extern fn c_release(handle: u32): void;
 
@@ -12,9 +12,21 @@ extern fn c_foundation(handle: u32): u8*;
 
 extern fn c_emit(handle: u32, comments: bool): u8*;
 
-extern fn c_execute(handle: u32): u8*;
+extern fn c_execute(handle: u32): void;
 
-extern fn c_llvm(source: u8*, optimize: bool, target: u8*): u8*;
+extern fn c_optimize(source: u8*, optimize: bool, target: u8*): void;
+
+fn c_compile(source: u8*, pointer_bytes: u32): u32 {
+    var handle = c_create(source, pointer_bytes);
+    expect_status("executing");
+    return handle;
+}
+
+fn c_llvm(source: u8*, optimize: bool, target: u8*): u8* {
+    c_optimize(source, optimize, target);
+    expect_status("compiled");
+    return engine_field("foundation");
+}
 
 var CPointerBytes: u32 = 8;
 
@@ -33,9 +45,8 @@ fn c_roundtrip(canonical: u8*): void {
 }
 
 fn c_guest_output(handle: u32, wanted: u8*): void {
-    var output = c_execute(handle);
-    defer free(output);
-    assert(backend_equal(output, wanted), "Recompiled guest stdout");
+    c_execute(handle);
+    expect_output(wanted);
 }
 
 fn c_find(text: u8*, part: u8*): u8* {

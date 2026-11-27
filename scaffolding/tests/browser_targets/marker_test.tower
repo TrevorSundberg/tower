@@ -1,6 +1,16 @@
 import tests.browser_results_test;
 
+extern fn infer_marker(nav: u8*, hints: u8*): void;
+
 test() {
+    var x64 = "{\"architecture\":\"x86\",\"bitness\":\"64\"}";
+    infer_marker("{\"platform\":\"Win32\"}", x64);
+    infer_marker("{\"platform\":\"Linux aarch64\"}", null);
+    infer_marker("{\"platform\":\"Win32\"}", null);
+    infer_marker("{\"platform\":\"MacIntel\"}", null);
+    infer_marker("{}", x64);
+    infer_marker("{\"platform\":\"Win32\"}", "{\"architecture\":\"x86\"}");
+    infer_marker("{\"platform\":\"Android\"}", "{\"architecture\":\"arm\",\"bitness\":\"64\"}");
     assert(observation_count() == 7);
     for (var row: usize = 0; row < observation_count(); row++) {
         assert(observation_bool(row, "strongMatch") == (row < 2));

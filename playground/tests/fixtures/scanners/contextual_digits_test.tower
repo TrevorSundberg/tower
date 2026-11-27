@@ -2,6 +2,7 @@ import observations;
 import backend.text;
 import library.vector;
 
+extern fn scanner_format_error(): bool;
 extern fn scanner_formatted(): u8*;
 
 fn use_declarations(declarations: u8*, statements: u8*): void {
@@ -17,6 +18,7 @@ test() {
     defer free(declarations);
     use_declarations(declarations, "special 12;print(42);");
     accept(declarations, ScannerEntry.Source);
+    assert(!scanner_format_error(), "Formatting contextual token declarations failed");
     var formatted = scanner_formatted();
     defer free(formatted);
     var wanted = source_file("contextual_digits.expected");

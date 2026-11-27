@@ -3,7 +3,8 @@ import {readFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {requireStatus, runSelectedTest} from './selected_test.mjs';
+import {engineSession, resultImports} from './engine_result.mjs';
+import {runStandaloneTest} from './selected_test.mjs';
 
 const fixtures = new URL('fixtures/scanners/', import.meta.url);
 const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
@@ -17,7 +18,7 @@ const open = options => loadTower(wasm, undefined, builtins.foundation, undefine
 
 // Assertion compilation must leave the subject's parser and its node IDs independent.
 const subject = await open();
-let checks, parsed, formatted;
+let checks, parsed, formatted, result;
 after(() => { checks?.close(); subject.close(); });
 
 function storeWord(context, address, value) {
@@ -33,6 +34,7 @@ function countedText(context, text, size) {
 }
 
 const imports = {
+  ...resultImports(() => result),
   scanner_file(context, name, size) {
     const file = guestString(context, name);
     if (!/^[a-z_]+\.(tower|expected)$/.test(file)) throw new Error('Invalid scanner fixture ' + file);
@@ -45,22 +47,22 @@ const imports = {
     try {
       parsed = runToEnd(subject, handle);
       // Formatting allocates parser node IDs visible in subsequent sessions.
-      formatted = subject.format(handle).source;
+      formatted = subject.format(handle);
       return parsed.end.status === 'done';
     } finally { subject.destroy(handle); }
   },
-  scanner_formatted: context => copyText(context, formatted),
+  scanner_format_error: () => formatted.error !== undefined,
+  scanner_formatted: context => copyText(context, formatted.source),
   scanner_error: context => copyText(context, parsed.end.error),
   scanner_node_count: (_context, event) => parsed.events[event].nodes.length,
   scanner_node_label: (context, event, node) => copyText(context, parsed.events[event].nodes[node].label),
-  scanner_output(context, input, size) {
+  scanner_run(context, input) {
     const handle = subject.compile(guestString(context, input));
     try {
-      const result = subject.execute(handle);
-      requireStatus(result, 'done');
-      return countedText(context, result.output, size);
+      result = subject.execute(handle);
     } finally { subject.destroyExecution(handle); }
   },
+  scanner_output: (ctx, size) => countedText(ctx, result.output, size),
 };
 
 async function check(name) {
@@ -68,8 +70,9 @@ async function check(name) {
   const entry = name + '_test.tower';
   const files = await Promise.all([entry, 'observations.tower'].map(async path =>
     ({path, text:await readFile(new URL(path, fixtures), 'utf8')})));
-  try { runSelectedTest(checks, entry, undefined, {files, suffix:'_browser_test.tower'}); }
-  finally { parsed = formatted = undefined; }
+  files.push(engineSession);
+  try { runStandaloneTest(checks, entry, undefined, {files}); }
+  finally { parsed = formatted = result = undefined; }
 }
 
 test('pattern syntax is an overridable contextual token, including within Bedrock itself', () => check('hash_pattern'));

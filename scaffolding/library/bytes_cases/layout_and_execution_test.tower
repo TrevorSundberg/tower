@@ -3,13 +3,23 @@ import tests.browser_engine_results_test;
 import tests.browser_results_test;
 import library.test_fixtures;
 
-extern fn reflected_size(width: usize): usize;
-extern fn reflected_alignment(width: usize): usize;
-extern fn reflected_field_count(width: usize): usize;
-extern fn reflected_offset(width: usize, field: usize): usize;
+extern fn engine_file(path: u8*): u8*;
+extern fn engine_open(source: u8*, width: u32): u32;
+extern fn engine_close(handle: u32): void;
+extern fn byte_graph(handle: u32, budget: u32, canonical: bool, type_name: u8*): void;
+extern fn byte_llvm(source: u8*): void;
+extern fn case_ready(): bool;
+
+extern fn reflected_size(): usize;
+extern fn reflected_alignment(): usize;
+extern fn reflected_field_count(): usize;
+extern fn reflected_offset(field: usize): usize;
 
 test() {
-    assert(observation_count() == 7);
+    var source = engine_file("library/bytes_cases/roundtrip.tower");
+    defer free(source);
+    byte_llvm(source);
+    while !case_ready() {}
     check_llvm(0);
     expect_same(0, "expected", "output");
     var wanted = observation(0, "expected");
@@ -17,16 +27,27 @@ test() {
     assert(wanted.length != 0);
     var row: usize = 1;
     for (var width: usize = 4; width <= 8; width *= 2) {
+        var target_width = convert(u32, width);
+        var direct = engine_open(source, target_width);
+        byte_graph(direct, 100000, true, "ByteBuffer");
+        engine_close(direct);
         check_execution(row, "done");
         check_foundation(row);
         assert(observation_bool(row, "hasLayout"), "Missing ByteBuffer layout");
-        assert(reflected_size(width) == 3 * width, "ByteBuffer target size");
-        assert(reflected_alignment(width) == width, "ByteBuffer target alignment");
-        assert(reflected_field_count(width) == 3);
+        assert(reflected_size() == 3 * width, "ByteBuffer target size");
+        assert(reflected_alignment() == width, "ByteBuffer target alignment");
+        assert(reflected_field_count() == 3);
         for (var field: usize = 0; field < 3; field++) {
-            assert(reflected_offset(width, field) == field * width, "ByteBuffer field offset");
+            assert(reflected_offset(field) == field * width, "ByteBuffer field offset");
         }
+        var canonical = observation(row, "foundation");
+        defer free(canonical.data);
+        var replay = engine_open(canonical.data, target_width);
+        byte_graph(replay, 100000, false, null);
+        engine_close(replay);
         check_execution(row + 1, "done");
+        byte_llvm(canonical.data);
+        while !case_ready() {}
         check_llvm(row + 2);
         for (var end = row + 3; row < end; ++row) {
             var output = observation(row, "output");
@@ -34,4 +55,5 @@ test() {
             assert(fixture_equal(output, wanted), "ByteBuffer execution output");
         }
     }
+    assert(observation_count() == 7);
 }

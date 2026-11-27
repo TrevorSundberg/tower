@@ -1,9 +1,19 @@
 import tests.browser_results_test;
 
+extern fn read_selection(key: u8*, value: u8*, deny: bool): void;
+
 test() {
+    read_selection(null, "{\"wasm\":false,\"linux-arm\":true,\"x86\":true,\"unknown\":true}", false);
     expect_same(0, "keys", "choices");
     assert(observation_bool(0, "linux-arm") && !observation_bool(0, "linux"));
     assert(observation_bool(0, "wasm"));
-    expect_text(0, "enabled", "[[\"interpreter\",true],[\"fast\",true],[\"wasm\",true]]");
-    for (var row: usize = 1; row <= 4; row++) { expect_text(row, "selection", "null"); }
+    read_selection(null, "{\"wasm\":false}", false);
+    expect_text(1, "enabled", "[[\"interpreter\",true],[\"fast\",true],[\"wasm\",true]]");
+
+    read_selection("tower-build-targets-v1", "{\"wasm\":true,\"x86\":true,\"arm\":true}", false);
+    read_selection("tower-build-targets-v2", "{\"wasm\":true,\"windows\":true,\"linux\":true,\"linux-arm\":true,\"mac\":true,\"mac-arm\":true}", false);
+    read_selection(null, "broken", false);
+    read_selection(null, "", true);
+    assert(observation_count() == 6);
+    for (var row: usize = 2; row < observation_count(); row++) { expect_text(row, "selection", "null"); }
 }

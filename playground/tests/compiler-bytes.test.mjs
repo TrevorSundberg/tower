@@ -1,12 +1,10 @@
 import {after, test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {observationImports} from './browser_observations.mjs';
-import {foundationFields} from './language_engine_host.mjs';
+import {byteEngineCase} from './byte_engine_case.mjs';
 import {runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, runLLVM, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
 
 const cases = '.tower/library/bytes_cases/';
-const source = fixtureSource(cases + 'roundtrip.tower');
 const grammar = fixtureSource(cases + 'source_reset.tower');
 const expected = await readFile(new URL('../../scaffolding/library/bytes_cases/roundtrip.expected', import.meta.url));
 const subject = await openTower();
@@ -15,24 +13,23 @@ after(() => llvm.close?.());
 
 const text = new TextEncoder();
 const observations = new Map();
-const layouts = new Map();
 const e = subject.exports;
-let buffer, seed, parser, rows;
+let buffer, seed, parser;
 const header = offset => new DataView(e.memory.buffer).getUint32(buffer + offset, true);
 
 // The assertions execute in a separate reactor. Only these callbacks touch the subject's memory and parser.
 const runner = await openTower({imports: {
-  ...observationImports(() => rows),
   read_observation(context, name, destination, capacity) {
     const bytes = observations.get(guestString(context, name));
     if (destination && bytes.length <= capacity) context.memory().set(bytes, destination);
     return bytes.length;
   },
-  reflected_size: (_, width) => layouts.get(width).size,
-  reflected_alignment: (_, width) => layouts.get(width).alignment,
-  reflected_field_count: (_, width) => layouts.get(width).fields.length,
-  reflected_offset: (_, width, field) => layouts.get(width).fields[field].offset,
-  seed_address: () => seed,
+  subject_seed(context, bytes, length) {
+    seed = e.tw_alloc(length);
+    if (!seed) throw new Error('Cannot allocate byte-buffer seed');
+    new Uint8Array(e.memory.buffer).set(context.memory().subarray(bytes, bytes + length), seed);
+    return seed;
+  },
   buffer_data: () => header(0),
   buffer_length: () => header(4),
   buffer_capacity: () => header(8),
@@ -57,43 +54,32 @@ const runner = await openTower({imports: {
   },
 }});
 
+let layout;
+const checkEngine = await byteEngineCase(subject, llvm, expected, {
+  reflected_size: () => layout.size,
+  reflected_alignment: () => layout.alignment,
+  reflected_field_count: () => layout.fields.length,
+  reflected_offset: (_, index) => layout.fields[index].offset,
+}, (foundation, name) => {
+  layout = foundation?.types?.find(type => type.name === name);
+  return {hasLayout:!!layout};
+});
+
 test('compiler byte buffers share target layouts and interpreter/LLVM semantics', async () => {
-  rows = [{...await runLLVM(llvm, source), expected}];
-  try {
-    for (const pointerBytes of [4, 8]) {
-      const handle = subject.compile(source, {pointerBytes});
-      let canonical;
-      try {
-        const direct = subject.execute(handle, 100000);
-        const foundation = direct.status === 'done' ? subject.foundation(handle) : undefined;
-        const fields = foundationFields(foundation);
-        canonical = fields.foundation;
-        const layout = foundation?.types?.find(type => type.name === 'ByteBuffer');
-        layouts.set(pointerBytes, layout);
-        rows.push({...direct, ...fields, hasLayout:!!layout});
-      } finally { subject.destroyExecution(handle); }
-      let replay;
-      if (typeof canonical === 'string') {
-        const handle = subject.compile(canonical, {pointerBytes});
-        try { replay = subject.execute(handle, 100000); }
-        finally { subject.destroyExecution(handle); }
-      }
-      rows.push(replay, await runLLVM(llvm, canonical));
-    }
-    runStandaloneTest(runner, cases + 'layout_and_execution_test.tower');
-  } finally { rows = undefined; layouts.clear(); }
+  try { await checkEngine('library/bytes_cases/layout_and_execution'); }
+  finally { layout = undefined; }
 });
 
 test('the browser compiler owns its source using the compiled Tower buffer exports', () => {
   buffer = e.tw_alloc(12);
-  seed = e.tw_alloc(5);
+  if (!buffer) throw new Error('Cannot allocate ByteBuffer header');
   e.bytes_init(buffer);
   try {
-    new Uint8Array(e.memory.buffer).set(text.encode('Tower'), seed);
     runStandaloneTest(runner, cases + 'exported_buffer_test.tower');
   } finally {
     e.bytes_dispose(buffer);
-    e.tw_free(seed);
+    if (seed) e.tw_free(seed);
+    seed = undefined;
     e.tw_free(buffer);
   }
 });
