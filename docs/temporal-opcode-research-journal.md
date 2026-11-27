@@ -123973,3 +123973,43 @@ optimized LLVM, target instructions and strict edge cases across Linux x64,
 Windows x64 codegen and wasm32. Draw will decide on real-caller adoption and
 rerun its whole-update checks after a hardware-lowering revision qualifies.
 [Scalar numeric contract](https://github.com/TrevorSundberg/tower/blob/a580e70af42e67d5309c4121737fa9e21652a9dd/docs/floating-point.md)
+
+### Accepted the in-memory Vulkan shader-module port
+
+Worker receipt `6ad78267-230b-41f5-98a7-603d93965ba3` carried its Git
+bundle inside the evidence archive. The standalone fetch returned HTTP 404.
+Rendering verified archive SHA-256
+`221c6384881c40c9bdcbd2e47c886016e599330579407a00b060d0188e12b8c5`,
+164 file checksums and the bundle prerequisite `fb49e797`. The tested tip
+was `39e33fd4816c73c612b9747b5c0fedbb65694daf`. The production commit
+`255836f8` moves Vulkan shader-module creation into a Tower library
+operation taking a live device, borrowed words, their count and a caller's
+empty output slot. The counted pipeline uses this operation for compute,
+vertex and fragment stages. Storage for the temporary driver output prevents
+a failure from overwriting the caller's handle.
+
+Rendering checked the source, runner and shader digests. On both the selected
+RTX 3090 (NVIDIA 565.57.01) and llvmpipe (Mesa 22.3.6), the original counted
+runner, the candidate and a clean replay produced identical per-adapter logs.
+The manager independently compared all 12 binary captures with the expected
+count, five command fields, four pixels and 32 guarded bytes. Each process
+submitted once, observed a signaled fence and exited 0 with zero validation
+warnings or errors. Missing or wrong shader input and a real llvmpipe shader
+allocation refusal exited 1 before submission. The driver returned −1 to the
+caller. The unfiltered hardware leak result was 4,075 bytes in 14 allocations,
+matching its baseline. Software allocation-denial and pre-device controls
+each reported 512 bytes in one allocation. TSan did not complete.
+[Caller contract and reproduction](https://github.com/TrevorSundberg/tower/blob/d779b775ddf6434b976e6214670507446a707f13/scaffolding/library/graphics/vulkan/counted_draw.md)
+
+The rendering reader fetched Tower main
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The publisher dry-run to
+fresh `refs/heads/rendering/vulkan-shader-module-39e33fd4` exited 0.
+Reader absence checks before and after the dry-run each exited 2.
+The published review tip `d779b775ddf6434b976e6214670507446a707f13`
+retains the earlier counted-raster review. Its only tree difference from the
+tested revision is the caller documentation. The reader fetched the tip, and
+Draw received the ref, ownership rules and measured coverage. Draw reported
+that its independent reader had failed SSH authentication on the preceding
+refs. Windows PE raster and guarded readback through vulkan-1.dll are queued
+on the existing Wine-equipped slot as `b73e2ea3-4b84-40b7-9469-6293e810088b`.
+Slot 12 has started the shared submit/completion port.
