@@ -127063,3 +127063,64 @@ Topic publication and exact reader refetch returned 0. Rendering sent Draw
 the reviewed receipt and requested its shipping caller constraints before
 specifying a post-retirement image destruction helper.
 [Draw constructor adoption](https://github.com/TrevorSundberg/tower/blob/80f8b86d8171d01025544ce5b771b19f8d74a43b/scaffolding/library/graphics/vulkan/image_memory_v1.md#draw-constructor-adoption-on-linux)
+
+## Retired image release and fifteen-entry Vulkan packages
+
+Draw 9fc0c9be confirmed normal retirement in its image_destroy and
+draw_vk_image_destroy owners. Rendering published standalone operation
+tower_vk_destroy_retired_image_v1 at 5dea5876, reviewed ref 6aa610c9.
+The caller establishes completion and passes only owned handles on the
+creating device. The provider destroys a non-null view, then a non-null
+image, then frees non-null memory. Draw accounts and clears its 64-byte
+owner after the call and keeps borrowed swapchain aliases outside it.
+Recording C object and shared clients each exercised eight subsets plus
+eight cleared repeats. Both exited 0. Reversing view and image failed at
+mask 3 with exit 4. Linux ELF SHA-256 0c7dcd9d, GNU COFF bf3fa4e1,
+standalone DSO 86c7fa8c. Device checks for the next package are on
+reserved Linux slot 12 (e9a55c1c-b6be-4c00-ad4d-7786b0cebbe9) and
+Win64/Wine slot 11 (7a12ef3c-6b0b-4d14-934b-84f99a416359).
+[Retirement contract and reproducible C checks](https://github.com/TrevorSundberg/tower/blob/6aa610c90736056cf0bd2f0fd7937ff81c4a1b7a/scaffolding/library/graphics/vulkan/image_retirement_v1.md)
+
+Rendering fetched both allocation/bind worker bundles, checked 729 Linux
+and 1,325 Win64 manifest entries and compared the public headers and Tower
+unit to 397a659f. Rebuilt both fifteen-entry packages with the pinned Linux
+bootstrap, GNU ld 2.44 and LLVM/LLD 19.1.7. Linux DSO 1296b5b4, Win64
+DLL e0e69bfb and import library 95a262d4 matched the releases byte for
+byte. On Linux two SDK recording clients and the earlier planner client
+passed against fifteen. The new memory recording program matched the
+worker after normalizing process-local addresses while retaining their
+alias relationships. Eager loading against thirteen exited 127. The
+older sdk-new compatibility program queries the actual adapter; the
+manager invocation returned vkCreateInstance -9. Its successful
+compatibility run was on the worker's selected RTX 3090 (565.57.01).
+Matched 103,158,144 guarded bytes from raw, combined and clean replay
+captures, digest 140d8d65. CPU sanitizer checks passed. Full GPU
+synchronization-validation LSan reported 4,187 bytes/15 allocations on
+both routes and GPU TSan exited 66 before device verification.
+
+On Win64 the signed recording rows, device consumer imports, ordinal
+preservation and 27,542,768-byte Quadro RTX 6000 guarded stream matched
+the worker evidence. The release-linked device PE was bff121d7 and the
+captured stream was 5b950be5. Allocation has ordinal 14 and bind has
+ordinal 15. Wine 8 used NVIDIA 615.71.10. Win64 ASan/TSan and physical
+Windows remain uncovered. Rendering accepted both jobs and sent Draw
+the review refs, commands and checksums.
+[Linux release](https://github.com/TrevorSundberg/tower/blob/6e94f10f8aeafb1a72b7dd1a1c798221b2496d40/scaffolding/library/graphics/vulkan/graphics_so_linux.md#allocate-and-bind-through-the-fifteen-entry-library)
+[Win64 release](https://github.com/TrevorSundberg/tower/blob/c5dfef51b37ca5ec389d86ef98753598b9585abd/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#device-memory-allocation-and-zero-offset-binding)
+
+Draw reported its ordinal-12 water and vegetation run 0678603b used
+C recorders. At Draw 4ba9655bb859fc9b39c3ffb9c003b6d9b2808fe8 shared
+OSD Vulkan declarations resolved the private handle-type conflict. The
+17,917-byte Win64 COFF digest is
+03c0a61981d5f17ac77f6c41ea733221bc05c63e154eae7793b8fa4bfc1240d6.
+This is Draw's compile evidence. Draw job c130ef0a owns the final PE,
+live recorder execution and pixel comparison. No compiler change requested.
+
+The registered SSH reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd before each topic publication.
+Fresh refs under refs/heads/rendering were access-retired-image-6aa610c907,
+access-linux-memory-15-6e94f10f8a and access-windows-memory-15-c5dfef51b3.
+Each absent lookup, publisher dry-run, repeat lookup returned 2/0/2.
+Each actual topic push and exact reader refetch returned 0. Compiler main
+integration remains pending. The rendering SSH deploy grant permits Git
+publication. A rendering-owned API credential for opening PRs is outstanding.
