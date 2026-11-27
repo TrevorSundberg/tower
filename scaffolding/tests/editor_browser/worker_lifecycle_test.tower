@@ -1,0 +1,12 @@
+import ui;
+
+test() {
+    phase("before use");
+    assert(ui_number("initial") == 0, "No workers left by the preceding test");
+
+    phase("retirement");
+    assert(ui_number("unretired") == 0, "Every observed worker target must retire");
+
+    phase("after teardown");
+    assert(ui_number("remaining") == 0, "No live dedicated worker targets after context teardown");
+}
