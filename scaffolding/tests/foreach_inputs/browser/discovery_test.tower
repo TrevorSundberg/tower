@@ -1,0 +1,17 @@
+import library.vector;
+import backend.text;
+import tests.browser_results;
+import outputs;
+
+test() {
+    expect_text(0, "status", "done");
+    assert(observation_number(0, "tests") == 9);
+    var trace: vector(u8) = default;
+    defer vector_dispose(&trace);
+    assert(backend_text(&trace, vector_values_output));
+    assert(backend_text(&trace, ring_order_output));
+    assert(backend_text(&trace, protocol_cleanup_output));
+    assert(backend_text(&trace, loop_targets_output));
+    assert(backend_text(&trace, worker_checksum_output));
+    expect_text(0, "output", trace.data);
+}

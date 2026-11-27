@@ -7,7 +7,17 @@ extern fn llvm_next(stage: u8*): void;
 extern fn llvm_text(field: u8*): u8*;
 extern fn llvm_bytes(field: u8*, length: usize*): u8*;
 extern fn llvm_number(field: u8*): u32;
-extern fn llvm_matches(field: u8*, pattern: u8*): bool;
+fn wasm_main_label(text: u8*): bool {
+    for (var at = text; *at != 0; at++) {
+        if backend_prefix(at, "func[") {
+            var digit = at + 5;
+            if *digit < *"0" || *digit > *"9" { continue; }
+            while *digit >= *"0" && *digit <= *"9" { digit++; }
+            if backend_prefix(digit, "] <tower_main>:") { return true; }
+        }
+    }
+    return false;
+}
 
 fn observed_bytes(field: u8*): FixtureBytes {
     var value: FixtureBytes = default;

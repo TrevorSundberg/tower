@@ -1,0 +1,14 @@
+import tests.browser_results;
+import occurrences;
+
+test() {
+    expect_text(0, "seedStatus", "done");
+    assert(count_text(0, "seed", "GrammarPrecedence") == 0);
+    expect_text(0, "status", "done");
+    expect_text(0, "header", "[\"skip\",\"skip\",\"skip\",\"token\"]");
+    expect_contains(0, "productions", "\"alternative\"");
+    expect_contains(0, "productions", "\"term\"");
+    expect_same(0, "formatted", "reparsed");
+    expect_same(0, "rules", "replayRules");
+    expect_same(0, "tokens", "replayTokens");
+}

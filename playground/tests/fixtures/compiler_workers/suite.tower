@@ -24,7 +24,7 @@ extern fn interval_end(build: u32, index: usize): f64;
 extern fn worker_exits(build: u32): usize;
 extern fn admissions(build: u32): usize;
 extern fn aborted(build: u32): bool;
-extern fn text_matches(build: u32, field: u8*, pattern: u8*, flags: u8*): bool;
+extern fn optimized_ir(build: u32): u8*;
 extern fn target_status(build: u32): u8*;
 extern fn target_size(build: u32): usize;
 

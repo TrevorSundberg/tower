@@ -1,0 +1,16 @@
+import tests.browser_results;
+import backend.text;
+
+test() {
+    expect_text(0, "editedStatus", "done");
+    expect_contains(0, "error", "Unexpected 'token'");
+    expect_text(0, "status", "done");
+    expect_contains(0, "labels", "\"CoreCall\"");
+    expect_text(0, "output", "42\n");
+    expect_text(0, "oldSyntax", "error");
+    expect_text(0, "reset", "done");
+    var premature = observation(0, "premature");
+    defer free(premature.data);
+    assert(!backend_equal(premature.data, "done"));
+    expect_same(0, "seed", "current");
+}

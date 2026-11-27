@@ -1,0 +1,10 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 4);
+    for (var row: usize = 0; row < 4; row++) {
+        if row >= 2 { expect_text(row, "compiled", "compiled"); }
+        expect_text(row, "status", "done");
+        expect_same(row, "expected", "output");
+    }
+}

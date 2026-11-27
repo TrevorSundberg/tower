@@ -1,0 +1,6 @@
+import scope_results;
+import library.testing;
+
+test() {
+    ordered_error(0, "ImportDeclaration", "alias");
+}

@@ -1,0 +1,27 @@
+import tests.browser_results;
+import ir_text;
+
+test() {
+    expect_text(0, "status", "error");
+    expect_contains(0, "error", "Expected Pair*, got Other*");
+    assert(observation_count() == 13);
+    for (var row: usize = 1; row < 13; row += 3) {
+        expect_text(row, "compiled", "compiled");
+        var source = observation(row, "foundation");
+        defer free(source.data);
+        assert(signature_line(source.data, "extern fn host_check(#: i32, #: i64, #: usize, #: bool, #: Pair*): i32;"));
+        assert(signature_line(source.data, "export fn tower_user(#: bool): bool {"));
+        var width = observation_number(row, "width");
+        for (var call = row + 1; call <= row + 2; call++) {
+            expect_text(call, "status", "done");
+            expect_text(call, "output", "-42\n");
+            assert(observation_number(call, "calls") == 1 && observation_number(call, "width") == width);
+            assert(bits(i32, observation_number(call, "a")) == -9 && bits(i32, observation_number(call, "pointee")) == -7);
+            expect_text(call, "bType", "bigint");
+            expect_text(call, "b", "-5000000000");
+            expect_text(call, "countType", width == 8 ? "bigint" : "number");
+            expect_text(call, "count", "4");
+            assert(observation_number(call, "flag") == 1);
+        }
+    }
+}

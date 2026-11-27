@@ -1,0 +1,24 @@
+import tests.browser_results;
+import occurrences;
+import backend.text;
+
+test() {
+    expect_text(0, "status", "done");
+    assert(count_text(0, "formatted", "// before") == 1);
+    assert(count_text(0, "formatted", "/* template */") == 1);
+    assert(count_text(0, "formatted", "/* inside */") == 1);
+    assert(count_text(0, "formatted", "// after") == 1);
+    assert(count_text(0, "formatted", "parse Expression = ") == 2);
+    assert(count_text(0, "formatted", "parse Expression |=") == 2);
+    expect_text(0, "replay", "done");
+    expect_same(0, "formatted", "reparsed");
+    expect_same(0, "rules", "replayRules");
+    expect_text(0, "use", "done");
+    expect_contains(0, "labels", "\"2\"");
+    assert(observation_number(0, "formatError") == 0);
+    var source = observation(0, "useSource");
+    defer free(source.data);
+    var suffix = "\ntwo;\n";
+    var length = backend_length(suffix);
+    assert(source.length >= length && backend_equal(source.data + (source.length - length), suffix));
+}

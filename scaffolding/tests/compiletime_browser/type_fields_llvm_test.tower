@@ -1,0 +1,6 @@
+import tests.browser_results;
+
+test() {
+    expect_text(0, "compiled", "compiled");
+    expect_text(0, "output", "0\n");
+}

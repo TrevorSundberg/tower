@@ -1,0 +1,8 @@
+import scope_results;
+import library.testing;
+
+test() {
+    output_pair(0, "true\nfalse\n");
+    ordered_error(2, "Import cycle", "initialization");
+    scope_error(3, "Import cycle");
+}

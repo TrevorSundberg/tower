@@ -153,12 +153,7 @@ const imports = {
   worker_exits:(_, id) => results[id].exits,
   admissions:(_, id) => results[id].admitted,
   aborted:(_, id) => results[id].aborted,
-  text_matches(ctx, id, field, pattern, flags) {
-    const key = guestString(ctx, field);
-    const text = key === 'error' ? results[id].error : results[id].result[key];
-    if (typeof text !== 'string') throw new Error('Missing worker text ' + key);
-    return new RegExp(guestString(ctx, pattern), guestString(ctx, flags)).test(text);
-  },
+  optimized_ir:(ctx, id) => copyText(ctx, results[id].result.after),
   target_status:(ctx, id) => copyText(ctx, results[id].result.status),
   target_size:(_, id) => results[id].result.object.length,
 };
@@ -167,7 +162,7 @@ const folder = 'playground/tests/fixtures/compiler_workers/';
 async function run(name) {
   if (!host) {
     const builtins = {...grammar};
-    for (const module of ['library/testing','library/test_data','library/vector','backend/text']) {
+    for (const module of ['library/testing','library/test_data','library/vector','backend/text','tests/llvm_browser/ir_text']) {
       builtins[module] = (await read('scaffolding/' + module + '.tower')).toString();
     }
     const bytes = await readFile(process.env.TOWER_TEST_WASM || new URL('build/browser-wasi/tower.wasm', root));

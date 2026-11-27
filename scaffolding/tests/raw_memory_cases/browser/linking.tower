@@ -1,0 +1,11 @@
+import tests.browser_results;
+import backend.text;
+
+fn linked_wasm(): void {
+    expect_text(0, "status", "done");
+    expect_text(0, "output", "33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42\n");
+    expect_contains(0, "exports", "\"tower_twice\"");
+    var imports = observation(0, "imports");
+    defer free(imports.data);
+    assert(backend_equal(imports.data, "[]") || backend_equal(imports.data, "[\"tower\"]"));
+}

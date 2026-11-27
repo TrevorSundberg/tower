@@ -1,0 +1,11 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() > 0);
+    for (var row: usize = 0; row < observation_count(); row++) {
+        expect_text(row, "status", "compiled");
+        var intrinsic = observation(row, "intrinsic");
+        defer free(intrinsic.data);
+        if intrinsic.length != 0 { expect_contains(row, "after", intrinsic.data); }
+    }
+}

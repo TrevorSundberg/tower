@@ -1,24 +1,18 @@
-import library.testing;
-import utility_checks;
+import tests.browser_results;
 
-// Slot zero is the original byte-for-byte stdout oracle. The remaining slots
-// are the outputs captured from the interpreter and LLVM-generated Wasm.
-extern fn entity_output_count(): usize;
-extern fn entity_read_output(slot: usize, destination: u8*, capacity: usize): usize;
-extern fn entity_rebuilds_foundation(): bool;
+fn entity_run(row: usize): void {
+    expect_text(row, "status", "done");
+    assert(observation_number(row, "truncated") == 0);
+    expect_same(row, "expected", "output");
+}
 
-test() {
-    var runs: usize = entity_rebuilds_foundation() ? 10 : 4;
-    assert(entity_output_count() == runs, "Missing entity fixture execution");
-    var size = entity_read_output(0, null, 0);
-    assert(size != 0, "Missing entity fixture stdout oracle");
-    var wanted = alloc(u8, size);
-    defer free(wanted);
-    var actual = alloc(u8, size);
-    defer free(actual);
-    assert(entity_read_output(0, wanted, size) == size);
-    for (var slot: usize = 1; slot <= runs; slot++) {
-        assert(entity_read_output(slot, actual, size) == size, "Entity fixture stdout length");
-        assert(utility_equal(actual, wanted, size), "Entity fixture stdout bytes");
-    }
+fn entity_roundtrip(row: usize, width: usize): void {
+    entity_run(row);
+    assert(observation_number(row, "pointerBytes") == width);
+    expect_same(row, "canonical", "reparsed");
+}
+
+fn entity_llvm_run(row: usize): void {
+    expect_text(row, "compiled", "compiled");
+    entity_run(row);
 }

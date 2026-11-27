@@ -14,6 +14,8 @@ fn check_browser_compiletime(value: CompiletimeCase): void {
     for (var run: usize = 0; run < runs; run++) {
         assert(select_compiletime_run(run) == (run == 0 ? 4 : 8), "Canonical pointer width");
         expect_text("source file", value.file);
+        expect_text("graph status", "done");
+        expect_text("graph truncated", "false");
         expect_text("graph output", value.output);
         var canonical = observed_text("graph Foundation");
         defer free(canonical);
@@ -25,11 +27,19 @@ fn check_browser_compiletime(value: CompiletimeCase): void {
             assert(!backend_contains(canonical, value.absent_function), value.absent_function);
         }
         if llvm {
+            expect_text("LLVM source compilation", "compiled");
+            expect_text("LLVM source status", "done");
+            expect_text("LLVM source truncated", "false");
+            expect_text("LLVM canonical compilation", "compiled");
+            expect_text("LLVM canonical status", "done");
+            expect_text("LLVM canonical truncated", "false");
             expect_text("LLVM source error", "");
             expect_text("LLVM canonical error", "");
             expect_text("LLVM source output", value.output);
             expect_text("LLVM canonical output", value.output);
         } else {
+            expect_text("fast status", "done");
+            expect_text("fast truncated", "false");
             expect_text("fast output", value.output);
             expect_text("fast Foundation", canonical);
         }

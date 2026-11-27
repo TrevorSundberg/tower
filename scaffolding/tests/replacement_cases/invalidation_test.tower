@@ -1,0 +1,18 @@
+import tests.browser_results;
+import labels;
+
+test() {
+    expect_text(0, "status", "done");
+    assert(label_count(0, "first", "\"1\"") > 0);
+    assert(label_count(0, "second", "\"2\"") > 0);
+    expect_text(1, "status", "error");
+    expect_contains(1, "error", "limit exceeded");
+    assert(observation_number(1, "errorOffset") == observation_number(1, "invocation"));
+    for (var row: usize = 2; row <= 5; row++) { expect_text(row, "status", "done"); }
+    assert(label_count(3, "labels", "\"2\"") > 0);
+    assert(observation_number(4, "template") == observation_number(4, "position"));
+    assert(observation_number(5, "hits") > 0);
+    expect_text(6, "status", "error");
+    assert(observation_number(6, "revision") == 5);
+    expect_contains(6, "error", "Replacement");
+}

@@ -1,4 +1,5 @@
 import suite;
+import tests.llvm_browser.ir_text;
 import backend.text;
 
 fn check_target(target: u8*, vectorized: bool): void {
@@ -8,7 +9,9 @@ fn check_target(target: u8*, vectorized: bool): void {
     var error = diagnostic(build);
     defer free(error);
     assert(backend_equal(status, "compiled"), error);
-    assert(text_matches(build, "after", "<\\d+ x i32>", "") == vectorized, target);
+    var ir = optimized_ir(build);
+    defer free(ir);
+    assert(contains_i32_vector(ir) == vectorized, target);
     assert(target_size(build) > 0, "Target object must contain bytes");
 }
 

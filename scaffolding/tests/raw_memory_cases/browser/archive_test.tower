@@ -1,0 +1,10 @@
+import tests.browser_results;
+import linking;
+
+test() {
+    linked_wasm();
+    expect_text(1, "status", "error");
+    expect_contains(1, "error", "Link failed");
+    expect_text(2, "status", "done");
+    expect_text(2, "output", "42\n");
+}

@@ -1,0 +1,8 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 5);
+    for (var row: usize = 0; row < 4; row++) { assert(observation_number(row, "width") == 0); }
+    assert(observation_number(4, "imports") == 0);
+    expect_same(4, "first", "second");
+}

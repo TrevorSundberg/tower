@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
 import {browserTargetImports} from './browser_target_host.mjs';
 import {runSelectedTest} from './selected_test.mjs';
-import assert from 'node:assert/strict';
+import {openObservations} from './browser_observations.mjs';
 import { inferBrowserTarget, detectBrowserTarget } from '../src/browser-target.mjs';
 import { targets, targetChoices, savedTargetSelection, targetSelectionKey, targetInputs, linkInputsForTarget } from '../src/targets.mjs';
 
@@ -47,6 +47,8 @@ async function openTargetTests() {
 }
 after(() => host?.close());
 
+const observe = await openObservations();
+
 for (const name of caseNames) test('browser target: '+name, async () => {
   host ??= await openTargetTests();
   const entry = directory + name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '_') + '_test.tower';
@@ -54,43 +56,57 @@ for (const name of caseNames) test('browser target: '+name, async () => {
   const files = await Promise.all([file(entry), file(directory + 'check.tower')]);
   runSelectedTest(host, entry, 1, {files, suffix:'_browser_test.tower'});
 });
+const check = (name, rows) => observe('tests/browser_targets/' + name, rows);
+
 test('denied, absent and stalled client hints fall back promptly', async () => {
-  for (const getHighEntropyValues of [undefined,()=>Promise.reject(Error('denied')),()=>new Promise(()=>{})]) {
-    const result=await detectBrowserTarget({platform:'Linux',userAgentData:{getHighEntropyValues}},5);
-    assert.equal(result.key,'linux');
-    assert.match(result.reason,/fallback/);
+  const rows = [];
+  for (const getHighEntropyValues of [undefined, () => Promise.reject(Error('denied')), () => new Promise(() => {})]) {
+    rows.push(await detectBrowserTarget({platform:'Linux', userAgentData:{getHighEntropyValues}}, 5));
   }
+  check('fallback', rows);
 });
+
 test('client hints improve independently inferred architecture', async () => {
-  const result=await detectBrowserTarget({platform:'Linux',userAgentData:{getHighEntropyValues:async()=>({architecture:'arm',bitness:'64'})}});
-  assert.equal(result.key,'linux-arm');
+  const getHighEntropyValues = async () => ({architecture:'arm', bitness:'64'});
+  check('architecture', [await detectBrowserTarget({platform:'Linux', userAgentData:{getHighEntropyValues}})]);
 });
-const storage = values => ({getItem:key=>values[key]??null});
+
+const storage = values => ({getItem:key => values[key] ?? null});
 test('saved native selections persist with Wasm enabled while pre-fix selections are ignored', () => {
-  const current=savedTargetSelection(storage({[targetSelectionKey]:'{"wasm":false,"linux-arm":true,"x86":true,"unknown":true}'}));
-  assert.deepEqual(Object.keys(current),Object.keys(targetChoices)); assert.equal(current['linux-arm'],true); assert.equal(current.linux,false);
-  assert.equal(current.wasm,true);
-  assert.deepEqual(Object.entries(savedTargetSelection(storage({[targetSelectionKey]:'{"wasm":false}'}))).filter(([,enabled])=>enabled),[['interpreter',true],['fast',true],['wasm',true]]);
-  assert.equal(savedTargetSelection(storage({'tower-build-targets-v1':'{"wasm":true,"x86":true,"arm":true}'})),null);
-  assert.equal(savedTargetSelection(storage({'tower-build-targets-v2':JSON.stringify(Object.fromEntries(Object.keys(targets).map(key=>[key,true])))})),null);
-  assert.equal(savedTargetSelection(storage({[targetSelectionKey]:'broken'})),null);
-  assert.equal(savedTargetSelection({getItem(){throw Error('denied');}}),null);
+  const current = savedTargetSelection(storage({[targetSelectionKey]:'{"wasm":false,"linux-arm":true,"x86":true,"unknown":true}'}));
+  const oldTargets = Object.fromEntries(Object.keys(targets).map(key => [key, true]));
+  const defaults = savedTargetSelection(storage({[targetSelectionKey]:'{"wasm":false}'}));
+  const stale = [
+    storage({'tower-build-targets-v1':'{"wasm":true,"x86":true,"arm":true}'}),
+    storage({'tower-build-targets-v2':JSON.stringify(oldTargets)}),
+    storage({[targetSelectionKey]:'broken'}),
+    {getItem(){throw Error('denied');}},
+  ];
+  check('saved', [{...current, keys:JSON.stringify(Object.keys(current)), choices:JSON.stringify(Object.keys(targetChoices)),
+    enabled:JSON.stringify(Object.entries(defaults).filter(([,value]) => value))},
+    ...stale.map(store => ({selection:JSON.stringify(savedTargetSelection(store))}))]);
 });
-test('detected marker requires explicit OS and architecture without fallback assumptions',()=>{
-  assert.equal(inferBrowserTarget({platform:'Win32'},{architecture:'x86',bitness:'64'}).strongMatch,true);
-  assert.equal(inferBrowserTarget({platform:'Linux aarch64'}).strongMatch,true);
-  assert.equal(inferBrowserTarget({platform:'Win32'}).strongMatch,false);
-  assert.equal(inferBrowserTarget({platform:'MacIntel'}).strongMatch,false);
-  assert.equal(inferBrowserTarget({},{architecture:'x86',bitness:'64'}).strongMatch,false);
-  assert.equal(inferBrowserTarget({platform:'Win32'},{architecture:'x86'}).strongMatch,false);
-  assert.equal(inferBrowserTarget({platform:'Android'},{architecture:'arm',bitness:'64'}).strongMatch,false);
+
+test('detected marker requires explicit OS and architecture without fallback assumptions', () => {
+  const x64 = {architecture:'x86', bitness:'64'};
+  check('marker', [
+    inferBrowserTarget({platform:'Win32'}, x64),
+    inferBrowserTarget({platform:'Linux aarch64'}),
+    inferBrowserTarget({platform:'Win32'}),
+    inferBrowserTarget({platform:'MacIntel'}),
+    inferBrowserTarget({}, x64),
+    inferBrowserTarget({platform:'Win32'}, {architecture:'x86'}),
+    inferBrowserTarget({platform:'Android'}, {architecture:'arm', bitness:'64'}),
+  ]);
 });
+
 test('explicit profiles load only their runtime and scope uploaded link inputs', async () => {
-  const requested=[];
-  const inputs=await targetInputs(targets.linux,async path=>{requested.push(path);return new Uint8Array([1]);});
-  assert.deepEqual(requested,['./targets/x86_64-unknown-linux-gnu-runtime.o']);
-  assert.equal(Object.keys(inputs).length,1);
-  assert.deepEqual(await targetInputs(targets.wasm,()=>assert.fail('Wasm runtime is bundled')),{});
-  await assert.rejects(()=>targetInputs({},()=>{}),/Unknown/);
-  assert.deepEqual(Object.keys(linkInputsForTarget({'common.o':1,'linux--x.o':2,'linux-arm--x.o':3,'windows--x.o':4},'linux')),['common.o','linux--x.o']);
+  const requested = [], wasmRequests = [];
+  const inputs = await targetInputs(targets.linux, async path => {requested.push(path); return new Uint8Array([1]);});
+  const bundled = await targetInputs(targets.wasm, path => {wasmRequests.push(path); return new Uint8Array([1]);});
+  let diagnostic = '';
+  try { await targetInputs({}, () => {}); } catch (error) { diagnostic = error.message; }
+  const linked = linkInputsForTarget({'common.o':1, 'linux--x.o':2, 'linux-arm--x.o':3, 'windows--x.o':4}, 'linux');
+  check('profiles', [{requested:JSON.stringify(requested), inputs:Object.keys(inputs).length,
+    bundled:JSON.stringify(bundled), wasmRequests:wasmRequests.length, diagnostic, linked:JSON.stringify(Object.keys(linked))}]);
 });

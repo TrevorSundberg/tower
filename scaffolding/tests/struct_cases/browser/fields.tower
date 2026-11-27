@@ -1,0 +1,19 @@
+import library.testing;
+import backend.text;
+
+extern fn struct_result(engine: u8*, property: u8*): u8*;
+extern fn struct_text(engine: u8*, property: u8*): u8*;
+
+fn struct_status(engine: u8*, wanted: u8*): bool {
+    var text = struct_text(engine, "status");
+    defer free(text);
+    return backend_equal(text, wanted);
+}
+
+fn struct_same(left: u8*, right: u8*, key: u8*): bool {
+    var first = struct_result(left, key);
+    defer free(first);
+    var second = struct_result(right, key);
+    defer free(second);
+    return backend_equal(first, second);
+}

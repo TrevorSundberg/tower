@@ -1,0 +1,8 @@
+import tests.browser_results;
+
+test() {
+    expect_contains(0, "error", "preserve capture 'segment'");
+    expect_contains(1, "error", "preserve capture 'previous'");
+    expect_contains(2, "error", "preserve capture 'name'");
+    for (var row: usize = 0; row < 3; row++) { expect_text(row, "status", "done"); }
+}

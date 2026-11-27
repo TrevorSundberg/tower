@@ -1,0 +1,6 @@
+import scope_results;
+import library.testing;
+
+test() {
+    for (var row: usize = 0; row < 4; row++) { scope_error(row, "Import cycle"); }
+}

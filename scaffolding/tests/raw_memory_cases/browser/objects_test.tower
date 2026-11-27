@@ -1,0 +1,11 @@
+import tests.browser_results;
+import tests.llvm_browser.ir_text;
+
+test() {
+    expect_text(0, "format", "object");
+    var ir = observation(0, "before");
+    defer free(ir.data);
+    assert(!contains_definition(ir.data, "@tower_main"), "Library must omit the entry definition");
+    expect_text(1, "output", "42\n");
+    expect_contains(2, "error", "top-level executable");
+}
