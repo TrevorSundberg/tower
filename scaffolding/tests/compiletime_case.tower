@@ -4,6 +4,7 @@ import .backend.text;
 
 struct CompiletimeCase {
     file: u8*;
+    fixture_owner: u8*;
     output: u8*;
     declaration: u8*;
     absent_body: u8*;
@@ -12,7 +13,7 @@ struct CompiletimeCase {
 
 // The native test command grants each companion its own source fixture.
 fn check_native_compiletime(value: CompiletimeCase): void {
-    var actual = fixture_stdout(value.file);
+    var actual = fixture_stdout(value.fixture_owner ?? value.file);
     defer free(actual.data);
     var wanted: FixtureBytes = {data: value.output, length: backend_length(value.output)};
     assert(fixture_equal(actual, wanted), value.file);

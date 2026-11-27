@@ -392,7 +392,7 @@ fn body_runs_smoke_select(root: u8*, kind: BodySmokeKind): void {
         puts("Capture policy: executed and untaken dependencies, effects and relocatable values passed.");
         return;
     }
-    units_read(root, "/tests/body_continuation.tower", &source);
+    units_read(root, "/tests/body_continuation_native_test.tower", &source);
     if kind != BodySmokeKind.Control && kind != BodySmokeKind.TypeErrors {
         semantic_lifecycle_checks(root, bedrock.data, foundation.data);
     }
@@ -494,7 +494,7 @@ fn body_runs_tests(root: u8*): void {
     defer vector_dispose(&bedrock);
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
-    units_read(root, "/tests/body_continuation.tower", &source);
+    units_read(root, "/tests/body_continuation_native_test.tower", &source);
     semantic_lifecycle_checks(root, bedrock.data, foundation.data);
     for(var width: u32 = 4; width <= 8; width += 4) {
         puts(width == 4 ? "Body continuation matrix: 32-bit target" : "Body continuation matrix: 64-bit target");

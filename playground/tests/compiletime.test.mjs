@@ -15,10 +15,11 @@ const verify = await openObservations({
   const label = guestString(context, title), backend = guestString(context, engine), entry = guestString(context, suite);
   test(`${label} (${backend})`, () => checkEngine(entry));
  },
- program_case(context, name, title, engine, companion, discovery) {
+ program_case(context, name, source, title, engine, companion, discovery) {
   const program = guestString(context, name), label = guestString(context, title), backend = guestString(context, engine);
   const suffix = guestString(context, companion), selection = guestString(context, discovery);
-  test(`${program} ${label} (${backend})`, () => runProgram(program, backend, suffix, selection));
+  const file = guestString(context, source) + '.tower';
+  test(`${program} ${label} (${backend})`, () => runProgram(program, file, backend, suffix, selection));
  },
  rejection_width(context, bytes, target) {
   widths.push({bytes, target:guestString(context, target)});
@@ -150,8 +151,8 @@ async function emitWasm(canonical, target) {
  return [{compiled:true}];
 }
 
-async function runProgram(name, engine, suffix, selection) {
- const file = name + '.tower', entry = '.tower/tests/' + file;
+async function runProgram(name, file, engine, suffix, selection) {
+ const entry = '.tower/tests/' + file;
  const companion = '.tower/tests/' + name + suffix;
  const source = fixtureSource(entry);
  const backend = engine === 'LLVM' ? await llvmHost() : undefined;

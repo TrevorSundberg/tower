@@ -141,7 +141,7 @@ test() {
         {path: "decltype_generic_headers", ..default},
         {path: "stress/type_fields", ..default},
         {path: "decltype_aggregate", ..default},
-        {path: "body_continuation", ..default},
+        {path: "body_continuation_native_test", ..default},
         {path: "decltype_lazy_body", ..default},
         {path: "generic_body_lazy", ..default},
         {path: "decltype_expressions", ..default},

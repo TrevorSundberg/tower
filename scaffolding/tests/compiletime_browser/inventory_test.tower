@@ -1,13 +1,17 @@
 import tower;
 
 extern fn engine_case(title: u8*, engine: u8*, suite: u8*): void;
-extern fn program_case(name: u8*, title: u8*, engine: u8*, companion: u8*, discovery: u8*): void;
+extern fn program_case(name: u8*, source: u8*, title: u8*, engine: u8*, companion: u8*, discovery: u8*): void;
 extern fn rejection_case(name: u8*, title: u8*, engine: u8*): void;
 extern fn rejection_width(bytes: usize, target: u8*): void;
 
+fn positive_source(name: u8*, source: u8*, companion: u8*, discovery: u8*): void {
+    program_case(name, source, "preserves types and behavior through Foundation and interpreters", "portable", companion, discovery);
+    program_case(name, source, "preserves types and behavior through Foundation and LLVM", "LLVM", companion, discovery);
+}
+
 fn positive(name: u8*, companion: u8*, discovery: u8*): void {
-    program_case(name, "preserves types and behavior through Foundation and interpreters", "portable", companion, discovery);
-    program_case(name, "preserves types and behavior through Foundation and LLVM", "LLVM", companion, discovery);
+    positive_source(name, name, companion, discovery);
 }
 
 fn rejection(name: u8*): void {
@@ -40,7 +44,7 @@ test() {
     positive("decltype_type_fields", standalone, direct);
     positive("decltype_aggregate", owner, owner);
     positive("decltype_lazy_body", standalone, direct);
-    positive("body_continuation", owner, owner);
+    positive_source("body_continuation", "body_continuation_native_test", owner, owner);
     positive("comptime", owner, owner);
     positive("comptime_flow", owner, owner);
     positive("comptime_capture_values", owner, owner);

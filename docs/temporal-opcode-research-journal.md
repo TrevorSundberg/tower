@@ -125580,3 +125580,63 @@ The profile object and runtime were uninstrumented. The guest cases have
 no concurrent workers. The Tower instrumentation tool provides no UBSan
 mode. The assignment packet contains the source patch, commands, direct
 outputs, object provenance, PE headers and link map.
+
+### Whole-file body continuations, module header captures and loop queries
+
+Host 2 assignment `239bccd6-1938-4542-9f28-054849ba6a26` started at
+`05310a09a8832f3ab7d2f7c39f7e4ca9c80eaea7`. All six guest and output
+companion hashes matched the assignment. The ordinary entries import their
+adjacent `_native_test.tower` files. Default discovery still runs one output
+check per owner. The continuation guest moved byte for byte, including its
+import of the comparison functions. The two module suites each carry their
+original comparison functions once. Their staged reads, shadows, mutations
+and loop controls still occur at their original lexical scopes.
+
+The first whole-file native selection printed 2 for the loop query. Both the
+original and the moved ordinary native programs printed 0 with optimization
+on and off. Source probes identified the module-order and reference-order
+comparisons. Whole-file selection initializes module variables before running
+its selected statements. Splitting the trace declaration from its assignment
+takes the snapshot after the loop in both ordinary and selected execution.
+The packet includes the failed oracle, source probes and corrected output.
+
+Both native continuation reads, the threaded determinism fixture, the
+compile-time browser registration and the LLVM execution inventory now
+request the actual guest text. The browser records the physical source
+filename. The native output companion uses its granted ordinary owner.
+The compiler-project inventory on this branch includes none of these three
+guests. The threaded browser's mounted key resolved to the original 23,083
+bytes. The full threaded browser matrix was outside this focused run.
+
+Two integration inputs differed. The native reader at this revision had
+SHA-256 `ba11a63d2957ebe1f7581ebe0bfbcc9ff1aad4d37934182fd4ea803b098a367c`.
+Its two reads were updated and exercised. This branch's live LLVM inventory
+was `playground/tests/node_cases/llvm_inventory_test.tower`, SHA-256
+`6536eec8e27e07c05031aa0cc89e912e6703f8ec9bae832a2a716a0de371218c`.
+The manager's `scaffolding/tests/llvm_browser/inventory_test.tower` was absent.
+Integration must carry the source-path replacement into that inventory and
+both reads in the manager's native reader.
+
+With the installed 7430bdb3 Linux x64 compiler, ordinary interpretation
+printed exactly zero and LF for all three guests at one and four jobs. All
+six default direct selections passed. A single importing root selected three
+whole-file native cases and printed the six expected bytes. The default
+selection of that root passed the three output cases with empty stdout.
+The existing native reader registration passed all three declarations
+in 123.11 s using the installed LR services. The portable and LLVM browser
+registrations and the LLVM execution inventory case passed with zero skips.
+The source, 168,384-byte canonical Foundation, both Wasm modules and all
+four compile/execution receipts matched the earlier 9fd3dd46 artifacts.
+The three ordinary Linux guests also ran with ASan-instrumented guest code,
+leak detection and the stock hosted runtime. The guests have no worker
+threads. The Tower instrumentation tool has no UBSan mode.
+
+On the Ryzen 5 3600 (six cores, twelve threads, affinity 0–11, CPU quota
+11.52), the three serially launched ordinary commands took 0.96/0.78 s
+summed wall and 0.94/0.77 s CPU before/after at one job. Maximum process
+RSS was 103620/103792 KiB. At four jobs the totals were 1.39/0.95 s wall,
+1.62/1.06 s CPU and 107448/108060 KiB. Each input ran once per configuration
+with an uncontrolled filesystem cache. These figures measure the verification
+commands. Allocator grants and speedup were unmeasured. The packet holds the
+patch, original inputs, observed streams, commands, provider hashes and
+case-by-case measurements. Publication belongs to the manager.

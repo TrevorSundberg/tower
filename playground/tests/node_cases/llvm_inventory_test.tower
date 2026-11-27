@@ -15,7 +15,7 @@ test() {
     register_case("narrow output", "scaffolding/tests/narrow_output.tower", "narrow_output", false);
     register_case("floating output", "scaffolding/tests/floating_output.tower", "floating_output", false);
     register_case("named field initialization", "scaffolding/tests/named_initialization.tower", "zero", false);
-    register_case("resumable control bodies", "scaffolding/tests/body_continuation.tower", "zero", false);
+    register_case("resumable control bodies", "scaffolding/tests/body_continuation_native_test.tower", "zero", false);
     register_case("struct values", "scaffolding/tests/struct_values.tower", "zero", false);
     register_case("known bindings", "scaffolding/tests/known_bindings.tower", "zero", false);
     for (var i: usize = 0; i < idiom_count(); i++) { register_idiom(i); }
