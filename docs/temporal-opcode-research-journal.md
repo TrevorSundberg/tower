@@ -124164,3 +124164,40 @@ counted readback. Job 9a7312ab-4069-446d-893c-9f76a778dc66 is queued behind
 it to run the Vulkan 1.4 feature gate, borrowed shader-module creation and
 queue completion together, then distinguish two executed indirect records
 by their pixels. Main integration and Draw-side adoption are pending.
+
+### Draw asynchronous frame submit receipt at 30b66f59
+
+Draw's manager reported its worker tested
+`30b66f597b33c6f88964779f0ab1b87e847dc839` on an RTX 5060 Ti using
+Vulkan 1.4.303. Draw verified 1,849 ordered C/Tower events. It observed
+three asynchronous frame submissions with no queue-idle wait and fences
+before read or reuse. With an injected out-of-date acquire, eight frames
+submitted in nine acquire attempts. When the submit fault injector returned
+-4, both paths avoided waiting on the unsignaled fence. Validated C sometimes
+exited 139 after the diagnostic, including with the previous C control.
+Draw has not established the cause or tested actual device loss. The event
+count and exit observations come from Draw. Rendering has not inspected the
+raw frame traces or independently run this candidate.
+
+Tower's separate synchronous readback reference is
+`2bf097e076107ad57d04cb307462fa45258132a6`. It waits before mapping staging
+and has a two-queue control for an injected wait failure after a successful
+submit. Draw's peer also independently found the same three strict scalar
+helper calls per width on all three targets as the rendering baseline at
+`fc7c4956bc261d5a321fb6ea69c970d0d50fb1c0`. Draw is holding camera
+performance retests pending a hardware-lowering revision. Draw's independent
+read of the rendering refs is blocked at its registered SSH reader, exit 128
+(publickey).
+
+Rendering acknowledged the report through the Draw manager link and proposed
+`draw-tower-frame-submit/v1`. The proposed library operation returns from a
+successful frame submit without waiting. Draw would own acquire, present,
+slot rotation and the later wait before reading or reusing frame resources.
+The failed-submit path must propagate the result and avoid waiting on the
+unsignaled fence. The peer was asked for the existing Tower function, actual
+submit entry point and semaphore/stage arguments, driver, fence reset and
+slot advance ordering, fault injection site, exact invocation and trace
+digest. The manager prepared a worker brief for the remaining library
+boundary, pending those details. The two active ABI workers and the queued
+Vulkan 1.4 counted integration retain their assignments. This entry records
+peer evidence and a proposed contract. It changes no executable.
