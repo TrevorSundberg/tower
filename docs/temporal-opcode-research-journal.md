@@ -125717,3 +125717,69 @@ To check the initial four-job timing difference, three additional pairs
 alternated the order and used the same lexical path on both sides. Mean
 three-guest wall time was 1.287/1.273 s, CPU was 1.310/1.310 s and peak
 RSS across the nine processes per side was 89,016/90,916 KiB.
+
+### Default initialization and floating host calls as whole-file tests
+
+Host 2 assignment `56f4f354-0147-461b-8b44-35ec90546e83` started at
+`8a5d4c766cbb2b21420821f006a5aa57574c5831`. The two original programs moved
+byte for byte into their adjacent `_test.tower` files. Each ordinary entry imports
+its companion. The default program still counts failures in three groups and
+prints the count. The floating program still calls the two browser host additions
+five times. The Linux native selection uses the installed native test runtime and
+checks the default program against the two bytes in `semantic_port_cases/zero.expected`.
+
+The pre-edit roster and raw-memory transport on this host differed from the
+manager's snapshots. Integration requires two path edits.
+
+| Source | Edit | Local SHA-256 before | Tested SHA-256 |
+| --- | --- | --- | --- |
+| `playground/tests/compiler_threads_determinism_test.tower` | Replace the `default_initialization` row path with `default_initialization_test`. The host compiles the row's file contents. | `236c3f6be79e0abfcf5d2b78e8adc68203ddc39a20312c39ad7e810e7529c683` | `9bb8eb63b211a7b87d3e9b433974b8c9f260954778e0bec24dafd7e8624dd9c2` |
+| `playground/tests/raw-memory.test.mjs` | Add `.tower/tests/floating_foreign_test.tower` immediately after `.tower/tests/floating_foreign.tower` in `subjectFiles`. The ordinary owner imports the companion. | `355f487815ee10cfa6208047d221584661294b2660777f9c18d70d292331b646` | `549ff00f8d50a4a6ac3f6d6ed2f0174d51d9a72f2a2e48b524ac9d23984eb22e` |
+
+Three CTests passed using retained products. `tower-default_initialization-direct`
+reported one native case at line 15 and printed zero. The existing
+`tower-default-initialization-1` and `tower-default-initialization-4` each
+reported six semantic checks. Native selection through both the default owner
+and the companion also passed at one and four jobs. Three isolated changes to
+the array, prepared-value and known-scalar comparisons each produced one and
+failed the stdout oracle at byte zero. Guest ASan with leak detection ran the
+ordinary default entry against the stock hosted runtime and matched stdout.
+The fixtures have no guest worker threads. The installed Tower LLVM
+instrumentation tool has no UBSan mode.
+
+Node's original `external host implementations receive scalar values and actual
+byte views` registration passed before and after with zero skips. A second run
+recorded the host observations on Graph and LLVM/Wasm. Each engine called the
+f32 and f64 additions for 3.75, returned 16777217 from the JavaScript callback
+for the guest's f32 comparison with 16777216, and passed and returned negative
+zero at both widths. The three narrow calls received (-120, -7), (-30000, -2000)
+and (60000, 5000). Both outputs matched all 42 bytes in `foreign_host_calls.expected`.
+Both missing-provider controls named `f32_add`. The browser selected one floating
+case through either filename. Five separate wrong expectations trapped with
+the corresponding original messages. The independent native narrow ABI suite
+passed three checks at each of one and four jobs.
+
+A one-row replay used the determinism roster's default path and original
+`graph_and_fast` check at capacities 1, 2, 4 and 8 and pointer widths 4 and 8.
+All 16 executions per revision returned zero and LF. Every canonical Foundation
+SHA-256 was `3088f6775521da5052d673faf166ff7749a6fa729a0353ba0fba621fe5bf7eec`.
+The other roster rows and the release matrix were outside this assignment.
+
+The matched commands ran serially on a Ryzen 5 3600, 6 cores / 12 threads,
+affinity 0–11, CPU quota 11.52, one fresh process per measurement with
+uncontrolled file cache. With the pinned Linux x64 driver `7430bdb3`, ordinary
+default interpretation at one job took 0.23/0.22 s wall, 0.22/0.22 s CPU and
+82160/82020 KiB peak RSS before/after. At four jobs those values were 0.28/0.30 s,
+0.29/0.31 s and 87408/87596 KiB. The single named Node registration with
+concurrency one took 2.30/2.28 s wall, 3.76/3.71 s CPU and 271828/273588 KiB
+peak RSS. These single samples measure verification cost. Allocation counts and
+worker overlap were unmeasured.
+
+The evidence packet contains the input and product IDs, source patch, commands,
+TAP, stdout, diagnostics and mutation results. It preserves a shell trace that
+entered a guest stderr capture, the private CMake configuration attempts that
+needed the pinned compiler, versioned Clang and fresh cache, and an initial
+stdout extraction that retained TAP's backslash escaping. The successful
+checks used a separate trace descriptor, a fresh configured test directory
+with the installed products, and decoded the escaped TAP diagnostics before
+the independent byte comparison. The manager handles integration and publication.

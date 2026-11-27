@@ -149,7 +149,7 @@ test() {
         {path: "declaration_inference", ..default},
         {path: "declaration_operands", ..default},
         {path: "enum_expressions", ..default},
-        {path: "default_initialization", ..default},
+        {path: "default_initialization_test", ..default},
         {path: "named_initialization", ..default},
         {path: "struct_values", ..default},
         {path: "known_bindings", ..default},

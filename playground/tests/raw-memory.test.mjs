@@ -62,6 +62,7 @@ async function checkOutputs(stem, path, {outputs, formatted, round, ir}) {
 // The ordinary project also serves the foreign-host registrations below.
 const subjectFiles = files.filter(({path}) => path.startsWith('.tower/library/')
   || ['.tower/tests/storage.tower', '.tower/tests/floating_foreign.tower',
+    '.tower/tests/floating_foreign_test.tower',
     '.tower/tests/narrow_foreign.tower', '.tower/backend/text.tower'].includes(path));
 
 const subjectProject = {entry:'input.tower', files:subjectFiles};

@@ -162,6 +162,9 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Use the same guest libc allocator as the standalone work tests.
     tower_guest_runtime(native-test-libc "${work_triple}" posix ON UNINSTRUMENTED)
     get_property(libc_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
+    tower_native_companion(default_initialization "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+      --test-native-runtime "${libc_guest}"
+      --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/semantic_port_cases/zero.expected")
     set(path_fixture "${CMAKE_CURRENT_BINARY_DIR}/tool-path-lexical")
     file(MAKE_DIRECTORY "${path_fixture}/build" "${path_fixture}/outside" "${path_fixture}/source/root/nested/deeper")
     file(CREATE_LINK "source/root" "${path_fixture}/source_alias" SYMBOLIC)
