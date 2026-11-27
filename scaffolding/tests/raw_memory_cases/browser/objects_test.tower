@@ -1,8 +1,20 @@
 import tests.browser_results;
 import linking;
 import tests.llvm_browser.ir_text;
+import requests;
+
+extern fn raw_link_object(name: u8*): void;
 
 test() {
+    raw_compile("tests/raw_memory_cases/browser/inputs/multiply_library.tower", true);
+    raw_product();
+    raw_link_object("library.o");
+    raw_compile("tests/raw_memory_cases/browser/inputs/multiply_caller.tower", false);
+    raw_wasm("");
+    await_raw_case();
+    raw_compile("tests/raw_memory_cases/browser/inputs/print_answer.tower", true);
+    raw_product();
+
     expect_compiled(0);
     expect_text(0, "format", "object");
     var ir = observation(0, "before");

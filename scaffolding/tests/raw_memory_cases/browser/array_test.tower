@@ -1,7 +1,14 @@
 import tests.browser_results;
 import linking;
+import requests;
+
+extern fn raw_reflect(path: u8*, kind: u8*): void;
 
 test() {
+    raw_reflect("tests/raw_memory_cases/browser/inputs/reflect_array.tower", "array");
+    raw_interpret_registered("tests/raw_memory_cases/browser/inputs/foreign_identity.tower", 8, "identity");
+    await_raw_case();
+
     expect_text(0, "element", "i32");
     assert(observation_number(0, "length") == 3 && observation_number(0, "size") == 12);
     assert(observation_number(1, "width") == 8);

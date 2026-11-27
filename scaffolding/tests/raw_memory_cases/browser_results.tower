@@ -2,6 +2,12 @@ import library.test_fixtures;
 import backend.text;
 
 // The browser provides counted copies of the raw oracle and each completed output.
+extern fn raw_graph(source: u8*): void;
+extern fn raw_fast(source: u8*): void;
+extern fn raw_foundation(): void;
+extern fn raw_reparse(): void;
+extern fn raw_link_foundation(): void;
+extern fn case_ready(): bool;
 extern fn raw_bytes(file: u8*, stream: u8*, length: usize*): u8*;
 
 fn raw_observation(file: u8*, stream: u8*): FixtureBytes {
@@ -22,10 +28,10 @@ fn raw_field_matches(route: u8*, field: u8*, value: u8*): void {
     assert(fixture_equal(actual, wanted), route);
 }
 
-fn raw_matches_engine(source: u8*, engine: u8*, wanted: FixtureBytes): bool {
+fn raw_matches_engine(engine: u8*, wanted: FixtureBytes): bool {
     raw_field_matches(engine, "status", "done");
     raw_field_matches(engine, "outputTruncated", "false");
-    var actual = raw_observation(source, engine);
+    var actual = raw_observation(engine, "output");
     defer free(actual.data);
     return fixture_equal(actual, wanted);
 }
@@ -39,6 +45,13 @@ fn raw_round_trip_equal(property: u8*): bool {
 }
 
 fn raw_output_matches(source: u8*, wanted: FixtureBytes): bool {
+    raw_graph(source);
+    raw_fast(source);
+    raw_foundation();
+    raw_reparse();
+    raw_link_foundation();
+    while !case_ready() {}
+
     raw_field_matches("compile", "compilation", "compiled");
     raw_field_matches("compile", "compileTruncated", "false");
     raw_field_matches("formatted", "error", "");
@@ -53,7 +66,7 @@ fn raw_output_matches(source: u8*, wanted: FixtureBytes): bool {
             assert(!backend_prefix(at, ".initialized") && !backend_prefix(at, ".generation") && !backend_prefix(at, ".active"));
         }
     }
-    assert(raw_matches_engine(source, "Graph", wanted), "Graph stdout");
-    assert(raw_matches_engine(source, "Fast", wanted), "Fast stdout");
-    return raw_matches_engine(source, "LLVM", wanted);
+    assert(raw_matches_engine("Graph", wanted), "Graph stdout");
+    assert(raw_matches_engine("Fast", wanted), "Fast stdout");
+    return raw_matches_engine("LLVM", wanted);
 }

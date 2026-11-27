@@ -1,12 +1,33 @@
 import tests.browser_results;
 import linking;
+import requests;
+
+extern fn raw_compile_text(source: u8*): void;
+extern fn raw_open_allocator(): void;
+extern fn raw_allocate(size: usize, align: usize): usize;
+extern fn raw_deallocate(address: usize): void;
+extern fn raw_memory_size(): usize;
 
 test() {
+    raw_compile_text("");
+    raw_product();
     expect_compiled(0);
-    assert(observation_count() == 66);
-    for (var row: usize = 1; row <= 64; row++) {
-        assert(observation_number(row, "a") != 0 && observation_number(row, "b") != 0 && observation_number(row, "c") != 0);
-        assert(observation_number(row, "part") != 0 && observation_number(row, "merged") != 0);
+    raw_open_allocator();
+    await_raw_case();
+    var initial = raw_memory_size();
+    // Split the middle block, free its neighbours, then request the merged space.
+    for (var round: usize = 0; round < 64; round++) {
+        var a = raw_allocate(256 * 1024, 1);
+        var b = raw_allocate(512 * 1024, 1);
+        var c = raw_allocate(256 * 1024, 1);
+        raw_deallocate(b);
+        var part = raw_allocate(128 * 1024, 1);
+        raw_deallocate(a);
+        raw_deallocate(c);
+        raw_deallocate(part);
+        var merged = raw_allocate(1000 * 1024, 1);
+        raw_deallocate(merged);
+        assert(a != 0 && b != 0 && c != 0 && part != 0 && merged != 0);
     }
-    assert(observation_number(65, "final") == observation_number(65, "initial"));
+    assert(raw_memory_size() == initial);
 }

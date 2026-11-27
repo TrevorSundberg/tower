@@ -1,6 +1,22 @@
 import tests.browser_results;
+import requests;
 
 test() {
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/byte_range.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/copy_integer.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/copy_rule.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/empty_array.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/free_integer.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/free_rule.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/negative_allocation.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/pointer_bits.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/scalar_index.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/signed_range.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/unsigned_range.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/void_allocation.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/void_array.tower", 0, false);
+    raw_interpret("tests/raw_memory_cases/browser/inputs/invalid/void_index.tower", 0, false);
+
     assert(observation_count() == 14);
     for (var row: usize = 0; row < observation_count(); row++) {
         expect_text(row, "status", "error");

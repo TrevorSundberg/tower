@@ -1,8 +1,15 @@
 import tests.browser_results;
 import linking;
 import backend.text;
+import requests;
 
 test() {
+    var source = "tests/raw_memory_cases/browser/inputs/print_pointer.tower";
+    raw_interpret(source, 0, false);
+    raw_compile(source, false);
+    raw_wasm("");
+    await_raw_case();
+
     expect_compiled(1);
     for (var row: usize = 0; row < 2; row++) {
         expect_done(row);

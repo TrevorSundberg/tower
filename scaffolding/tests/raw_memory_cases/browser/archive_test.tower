@@ -1,7 +1,25 @@
 import tests.browser_results;
 import linking;
+import requests;
+
+extern fn raw_archive(name: u8*, file: u8*): void;
+extern fn raw_link_bytes(name: u8*, bytes: u8*, length: usize): void;
 
 test() {
+    var source = "tests/linking.tower";
+    raw_archive("fixture.a", "wasm-fixture.a");
+    raw_compile(source, false);
+    raw_linked_wasm();
+    await_raw_case();
+    var broken: u8[3];
+    broken[0] = 1; broken[1] = 2; broken[2] = 3;
+    raw_link_bytes("broken.a", &broken[0], sizeof(decltype(broken)));
+    raw_compile(source, false);
+    raw_product();
+    raw_compile("tests/raw_memory_cases/browser/inputs/print_answer.tower", false);
+    raw_wasm("");
+    await_raw_case();
+
     expect_compiled(0);
     linked_wasm();
     expect_text(1, "status", "error");

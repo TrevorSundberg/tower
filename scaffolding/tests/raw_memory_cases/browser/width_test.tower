@@ -1,6 +1,11 @@
 import tests.browser_results;
+import requests;
 
 test() {
+    var source = "tests/raw_memory_cases/browser/inputs/target_width.tower";
+    raw_interpret(source, 8, true);
+    raw_interpret(source, 0, false);
+
     expect_text(0, "status", "done");
     assert(!observation_bool(0, "outputTruncated"));
     expect_text(0, "output", "8\n4294967296\n");

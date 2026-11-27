@@ -1,7 +1,22 @@
 import tests.browser_results;
 import linking;
+import requests;
+
+extern fn raw_golden(path: u8*): void;
+extern fn raw_wasm_missing(): void;
 
 test() {
+    var source = "tests/foreign_host_calls.tower";
+    raw_golden("tests/foreign_host_calls.expected");
+    raw_interpret_registered(source, 0, "host_calls");
+    await_raw_case();
+    raw_compile(source, false);
+    raw_wasm("host_calls");
+    await_raw_case();
+    raw_wasm_missing();
+    await_raw_case();
+    raw_interpret(source, 0, false);
+
     expect_compiled(1);
     for (var row: usize = 0; row < 2; row++) {
         expect_done(row);

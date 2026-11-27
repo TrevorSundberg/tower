@@ -1,0 +1,16 @@
+import library.testing;
+
+// Fixture paths are relative to scaffolding. The host retains each LLVM
+// product so several requests can exercise the same object or Wasm bytes.
+extern fn raw_interpret(path: u8*, pointer_bytes: usize, foundation: bool): void;
+extern fn raw_compile(path: u8*, library: bool): void;
+extern fn raw_product(): void;
+extern fn raw_wasm(providers: u8*): void;
+extern fn raw_linked_wasm(): void;
+extern fn case_ready(): bool;
+
+fn await_raw_case(): void {
+    while !case_ready() {}
+}
+
+extern fn raw_interpret_registered(path: u8*, pointer_bytes: usize, providers: u8*): void;

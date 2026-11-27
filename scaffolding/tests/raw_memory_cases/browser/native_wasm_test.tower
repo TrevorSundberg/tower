@@ -1,6 +1,13 @@
 import tests.browser_results;
 import linking;
+import requests;
+
+extern fn raw_optional_wasm(file: u8*): bool;
 
 test() {
+    if !raw_optional_wasm("native-compiled.wasm") { return; }
+    raw_linked_wasm();
+    await_raw_case();
+
     linked_wasm();
 }
