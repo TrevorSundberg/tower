@@ -34,8 +34,9 @@ function(tower_execution_tests)
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
     tower_native_test_selections(module-body-type module_body_type_checks "7 tests" "2 tests" ${execution_services})
     tower_native_test_selections(retained-sources retained_sources "6 tests" "1 test" ${execution_services})
-    tower_native_test_selections(comptime-aggregate comptime_aggregate_checks "12 tests" "7 tests" ${execution_services})
-    tower_native_test_selections(declaration-attribute declaration_attribute_checks "13 tests" "8 tests" ${execution_services})
+    # Both owners also discover the lifecycle declaration through body_runs and five work-budget tests.
+    tower_native_test_selections(comptime-aggregate comptime_aggregate_checks "13 tests" "7 tests" ${execution_services})
+    tower_native_test_selections(declaration-attribute declaration_attribute_checks "14 tests" "8 tests" ${execution_services})
     tower_native_test_selections(semantic-lifecycle semantic_lifecycle_checks "6 tests" "1 test" ${execution_services})
     foreach(jobs IN ITEMS 1 4)
       set_tests_properties(tower-semantic-lifecycle-owner-jobs-${jobs} tower-semantic-lifecycle-direct-jobs-${jobs}

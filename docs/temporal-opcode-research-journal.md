@@ -123345,3 +123345,54 @@ page. Each 128-command native batch took 0.07 s with matching stdout.
 The packet includes user/system CPU, peak RSS and checked output by sample.
 These timings include host startup. Guest allocator grant counts and broad
 compiler or parallel execution scaling were outside the measured paths.
+
+### Integrated native and parser owner counts on a580e70a, host 4
+
+Assignment `d67a3262-b0b0-4ebf-ad75-446e06dc821d` tested the public
+`a580e70af42e67d5309c4121737fa9e21652a9dd` tree
+`0de23470b28432b3633f7c370ea716c67c8bda28`. The canonical Linux x64
+bootstrap `7430bdb3…` passed all 61 package checks. Separate configure-only
+catalogs reproduced 560 native and 90 parser registrations at `be7c84f9`.
+The same options on this freeze gave 606 and 90. Enabling the available C
+output, driver linking and guest allocator inputs gave 625 and 103 on this
+freeze, compared to 565 and 95 with the available registrations at the prior
+revision. No previous name disappeared. The W32 tests consumed the portable
+reactor from Pages `8417c9ae`. The driver consumed retained browser-emitted
+executables and a Wasm archive. A private multilib prefix supplied the missing
+32-bit development files to the four real compiler drivers.
+
+Both guest owner commands for aggregate and attribute checks import
+`body_runs`, which calls `semantic_lifecycle_checks`. After the lifecycle
+migration this import reaches the test declaration in
+`semantic_lifecycle_checks_test.tower` at line 312. Each owner ran that
+declaration and five budget declarations in addition to its own seven or
+eight. The direct selections passed 7 and 8. At both one and four compiler
+jobs, the owners completed every declaration and then failed the terminal
+count check. Their expectations came from the earlier F12 source tree.
+The registration repair counts all 13 aggregate and 14 attribute declarations.
+
+The complete published native run passed 621 of 625 and exited 8. The
+parser passed all 103. Both catalogs match JUnit exactly, with zero skips.
+The isolated repository sweep reproduced the four added blank lines in
+`scaffolding/backend/bindings.tower`. The ordinary formatter passed. The
+original/direct C backend JSON and all 24 emitted C profile files matched.
+
+After the expectation edit, the native build had no work. Comparing all
+625 generated argument vectors and test properties found only the four
+expected-summary changes. All eight aggregate and attribute owner/direct
+registrations passed at jobs 1 and 4. In a separate control source copy
+the lifecycle declaration became an ordinary unused function. Each owner
+then ran exactly one fewer declaration and the repaired checker returned
+1 for each. The public four failures and both negative controls remain
+in the raw packet. The repair received focused validation.
+
+Host 4 used Clang/LLVM 19.1.7, Release, Ninja -j9, one bootstrap worker
+and CTest -j1 on a Ryzen 7 5800H with CPUs 0–15, quota 15.36 CPUs and
+64,061,702,144 bytes of cgroup memory. Native CTest took 1,793.01 s wall,
+1,911.79 s CPU and 907,852 KiB maximum process RSS. The corresponding
+parser figures were 85.20 s, 91.40 s and 285,112 KiB. The repaired eight
+took 185.85 s, 194.02 s and 247,944 KiB on the same cache and providers.
+No runtime instructions changed. Instrumentation and fault campaigns have
+their original evidence. The assignment archive contains commands, bootstrap
+and source identities, resource samples, full CTest streams, JUnit, case
+counts, controls and the review bundle. Publication belongs to the manager.
