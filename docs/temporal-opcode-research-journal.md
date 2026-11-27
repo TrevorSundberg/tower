@@ -126296,3 +126296,65 @@ mutation diffs, hashes and both target widths' timings. The samples cover
 whole CLI processes. Guest allocation and retention were not separately
 instrumented. Browser, LLVM/Wasm and sanitizer execution were outside the
 focused native assignment. Publication belongs to the manager.
+
+### Fixed C backend guest fixtures on host 2
+
+Assignment `6f4627d8-a5b2-409d-98a5-21f641a366fd` used slot 2's retained
+native driver main at `27836d1d`, which includes the accepted F13 case code
+and the 34 file-backed execution cases. The supplied C companion and the
+retained one differ in how the eleven older file cases reach validation.
+Their fifteen quoted programs, generated inputs, integer oracle and
+selection flags agree. The patch leaves those eleven calls and their
+existing helper intact.
+
+Commit `44775430` reads the fifteen selected Foundation inputs from
+`scaffolding/tests/driver_c_inputs/` and passes them through the existing
+case snapshot and comparison routine. The two comment inputs and five trap
+inputs preserve every original byte, including source positions and EOF.
+Only whitespace changed in the other eight. No earlier tracked Tower file
+matched a complete input after whitespace removal. The execution-order
+fixture uses nested addition, while the C guest checks the positions of two
+arguments and a shadowed binding. The browser signed fixture omits the two
+boundary-value calls. The raw integer oracle preserves all 469 bytes in
+70 LF-terminated rows. Its comparison uses the buffer lengths and `memcmp`.
+
+The pinned Linux x64 compiler built the driver object with `--library
+--jobs 1 --target x86_64-pc-linux-gnu` and linked the three retained slot 2
+objects in their original order. The tested driver SHA-256 was
+`9e55e70102b4e3dd51376a9b3aabd798f90e9110bf74bdfb1cf681ddce526a9d`.
+Each affected suite ran once through the standalone driver. Both stdout
+streams matched slot 2's prior F13 CLI results in order, with empty stderr
+and exit 0. Native completed 448 comparisons across 28 cases, with all
+56 raw and optimized JSON rows matching the prior manifest SHA-256
+`d5b211d27975df3f86f12817f10ddeef641a1d6a1d198b11b9857b81448afe4a`.
+Each of the fifteen new inputs matched its on-disk native snapshot.
+Both integer JSON rows contained the exact 469 expected stdout bytes.
+
+Profiles completed 96 comparisons across six cases with 48 ELF32 and
+48 ELF64 executables. The 24 emitted C files matched the retained original
+hashes individually. The validator also required the three original
+incompatible-layout compilations to fail with their named diagnostics.
+Both C and C++ ran under Clang 19.1.7 and GCC 12.2.0. The stock 32-bit
+development files were absent. An assignment-local prefix restored the
+three SHA-256-verified packages and compiler arguments from the prior
+host 2 F13 run. ELF class was checked with `readelf -h`. The optional
+`file` utility was absent.
+
+GNU time recorded 117.58 s wall, 88.33 s user, 31.21 s system and 155904
+KiB peak RSS for native. Profiles used 22.82 s wall, 16.63 s user, 6.35 s
+system and 120004 KiB peak RSS. Prior same-host CTest wall times were
+116.92 s and 23.11 s. These are single observations with different driver
+freezes. Each new suite used a fresh directory and process on warm system
+files, alone under the slot timing lock, with default child concurrency.
+The Linux x86-64 host had a Ryzen 5 3600 with six cores, twelve hardware
+threads and an 11.52-CPU quota. The change concerns test data and its driver.
+Compiler-generation, sanitizer, browser and deployment checks were outside
+the assignment. The packet records the source inputs, hashes, commands,
+streams, snapshot comparisons and emitted artifacts for manager review.
+
+Workspace main carries the same patch in `d0687280` on
+`8d1b49ae`. Both changed companions on that checkout differ from the
+executed retained-driver sources only in their pre-existing imports. All
+sixteen data files are identical. The workspace driver also compiled and
+linked against the three retained slot 2 objects. The two runtime results
+above belong to the retained driver at `44775430`.
