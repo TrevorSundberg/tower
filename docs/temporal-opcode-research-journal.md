@@ -125184,3 +125184,20 @@ The broader UI receipt remains `e0a739b2`. Its combined run recorded
 119 desktop passes and one failure, 118 mobile passes and two declared
 skips. Its separate focused desktop recovery passed. Manager integration
 and publication of this local fixture migration remain open.
+
+### Module-resolution registration and cold project setup on host 4
+
+Assignment `c409d009-4bd8-418b-9924-dc7b8c056782` used a local main at retained revision `de7e009df1444d581cee0d78567b66a8e08cf605`. Its runner matched the supplied SHA-256 `8e3c4709c3b06b71b0b0ca1282e9e3caa9512cfc362d0945ea607774f12b43ae` before editing. The shared checkout at `d5fc97da` had a different runner, SHA-256 `d344c8316a27b43fd5619589828d09e6de539885fb68e9d73510608ed3abb1ad`.
+
+Local implementation `98e9bedb260c26f9c2cfaf56468290c7c3b1e583` moves all 14 ordered entries and titles into `playground/tests/module_resolution_cases/roster.tower`. It uses the registration callback pattern from the structs and LLVM suites. Executing the roster as an ordinary program keeps the existing 14 Tower test bodies independently selectable. The roster binds the cold project's paths, wrapper suffix and fixture names to its registration. When Node selects that case, it reads the real inputs, appends the extension import to Foundation and supplies the complete project to a fresh subject host. The library extension declares the grammar rule. Its conflicting sibling at `nested/extension.tower` imports the missing module from `absent.tower`. The existing body exercises execution, the failed install and execution after entry restoration.
+
+The unfiltered ordinary entry point ran once with the retained portable Pages reactor, SHA-256 `eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`. From the candidate checkout the command was:
+
+```sh
+TOWER_TEST_WASM=/home/agent/slot4-80e605d9/images/tower.wasm \
+  node --test --test-concurrency=1 --test-reporter=tap playground/tests/module-resolution.test.mjs
+```
+
+Node v24.22.3 on the Ryzen 7 5800H, affinity 0–15, ran one test process under the host timing lock. TAP reports 14 passed, zero failures, skips, cancellations or TODOs. Exit was 0 and stderr was empty. All 14 passing names matched the original in order. GNU time recorded 4.61 s wall, 4.92 s user, 0.30 s system and 196,320 KiB peak RSS. This single correctness run supplies no matched speed comparison, per-case allocation measurements or sanitizer coverage.
+
+The evidence contains the direct TAP, exit, command, original runner, source and product hashes and complete two-file candidate.patch. The source and reactor hashes were checked after execution. Applying the patch in a separate index at the exact base reproduced candidate tree `4cf1f6df1145fbd0ceccc4618c291aaa10a2c42d`. The journal receipt is a separate local commit. Manager integration and publication are pending.
