@@ -1,0 +1,2 @@
+import foundation;
+fn answer(): i32 { return 42; }

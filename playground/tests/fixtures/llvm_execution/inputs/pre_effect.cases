@@ -1,0 +1,11 @@
+fn f(a: i32): void {} f(true);
+fn f(a: i32): void {} f();
+fn f(): i32 { return true; }
+fn f(b: bool): i32 { if b { return 1; } }
+fn f(): void {} var a: i32; a = f();
+fn f(): void {} fn f(): void {}
+fn f(a: i32, a: i32): void {}
+{ var a: i32; } fn f(): i32 { return a; }
+fn f(): void { fn nested(): void {} }
+return 1;
+var x: void;

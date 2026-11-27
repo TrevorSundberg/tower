@@ -1,0 +1,6 @@
+import foundation;
+fn answer(): i32 {
+var zero = 0;
+var result = 42 / zero;
+return result;
+}

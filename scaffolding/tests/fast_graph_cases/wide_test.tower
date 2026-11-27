@@ -1,7 +1,20 @@
 import results;
 import tests.browser_results;
 
+import tests.browser_case_sources;
+
+extern fn fast_generated(path: u8*, prefix: u8*, width: u32, budget: u32): void;
+
+fn wide(path: u8*, width: u32, budget: u32): void {
+    fast_generated(path, "import foundation;", width, budget);
+    while !case_ready() {}
+}
+
 test() {
+    wide("wide_declarations.tower", 8, 7);
+    wide("wide_functions.tower", 4, 7);
+    wide("wide_registers.tower", 4, 100000);
+    assert(observation_count() == 3);
     for (var row: usize = 0; row < 3; row++) { engines_agree(row, "done"); }
     expect_text(0, "output", "349\n");
     assert(observation_number(0, "wideInstructions") > 0);

@@ -1,7 +1,34 @@
 import results;
 import tests.browser_results;
 
+import source_cases;
+import tests.browser_case_sources;
+import backend.text;
+import library.vector;
+
+fn integer_cases(kind: u8*, value: u8*): void {
+    var operators: u8*[14] = {"+", "-", "*", "/", "%", "&", "|", "^", "==", "!=", "<", "<=", ">", ">="};
+    foreach (var op in &operators) {
+        var parts: u8*[9] = {"import foundation; var a: ", kind, " = ", value,
+            "; var b: ", kind, " = 3; var c = a ", op, " b; print(c);"};
+        var source: vector(u8) = default;
+        defer vector_dispose(&source);
+        foreach (var part in &parts) { assert(backend_text(&source, part)); }
+        fast_compare(source.data, 4, 7);
+    }
+}
+
 test() {
+    integer_cases("u8", "250");
+    integer_cases("u32", "4294967294");
+    integer_cases("i32", "-17");
+    integer_cases("u64", "18446744073709551614");
+    integer_cases("i64", "-5000000000");
+    case_lines("traps.cases", single_steps);
+    var minimum = case_text("signed_minimum.tower");
+    defer free(minimum);
+    single_steps(minimum);
+
     var arithmetic: usize = 5 * 14;
     var traps: usize = 7 * 2;
     assert(observation_count() == arithmetic + traps + 2);

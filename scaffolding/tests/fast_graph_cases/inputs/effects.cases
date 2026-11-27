@@ -1,0 +1,6 @@
+
+import foundation;fn never(): void {}
+import foundation;fn change(pp: i32**, q: i32*): i32 { *pp = q; return 42; } var a = 1; var b = 2; var p = &a; *p = change(&p, &b); print(a); print(b);
+import foundation;var p = alloc(u8, 6); fill(p, 1, 6); p[0] = 7; p[1] = 8; var q = p + 1; copy(q,p,5); print(p[2]); p = realloc(u8,p,100); print(p[2]); free(p);
+import foundation;var p = "A\n雪"; print(p[0]); print(p[2]); print(p[5]);
+import foundation;var i = 0; var total = 0; loop { i = i + 1; var end = i == 9; if end { break; } var omitted = i == 3; if omitted { continue; } var j = 0; loop { j = j + 1; var end = j == 3; if end { break; } total = total + i; } } print(total);

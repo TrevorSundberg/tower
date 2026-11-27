@@ -1,0 +1,1 @@
+import foundation;var a:i64=-9223372036854775808;print(convert(i64,a));print(convert(bool,a));

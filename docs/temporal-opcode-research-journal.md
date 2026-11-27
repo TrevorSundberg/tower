@@ -124775,3 +124775,67 @@ process samples for the prior and changed suites took 6.62 and 6.31 s wall,
 These are qualification measurements with the existing Wasm products.
 Assignment 5a69be61 carries the full hashes, fixture/registration mappings
 and raw TAP. Manager integration and publication are separate.
+
+## Host 4 original Fast and LLVM browser case selection
+
+Assignment `1fa9cb5a-3840-40cb-9cb6-2ee49877e88f` starts at retained
+`0a4fe76a371926acac483ebeb0646b4a874925a4`. Both original Node blobs
+match the assignment. The `2a7e2b94` inventory check reproduced 45 ordered
+rows including fixture hashes, goldens and generation flags. The later
+module-scope work accounts for the five mismatches against the older six-suite
+input receipt. The portable and LLVM Wasm product hashes match that receipt.
+The selected declarations will request the original cases on these products.
+
+The arithmetic declaration emits 70 independent modules at width 4 and budget
+7, then selects seven traps and the signed-minimum control at both widths
+with budget 1. The effects declaration selects 16 pairs, including the
+zero-byte entry, the escaped newline and literal UTF-8 snow character, and
+the signed-index fixture followed by its negative-literal control at each
+width. The wide declaration requests the three existing generators. The host
+accumulates truncation across execution slices. Both interpreters ran all
+105 identical inputs with their original budgets and initial zero steps.
+
+The LLVM companions select 11 pre-effect rejections, 12 canonical inputs,
+eight imported-helper profiles, and the nominal-pointer rejection plus four
+positive ABI profiles. A counted input transports the single NUL. The final
+empty input compiled. Both empty-literal diagnostics pointed to byte 14.
+All pre-effect rejections stopped with zero steps and empty stdout. At widths
+4 and 8 and both optimization settings the helper returned `42\n` or reported
+division by zero in `helper.tower` at byte 52, with matching mapped fields.
+The four host ABI profiles each executed the emitted Foundation and the
+loaded package, preserving signed arguments, the pointee and `-42\n`.
+
+The zero-step compilation check caught an unsupported pointer subtraction in
+the rejection-fixture edit. Using an integer byte index preserved the original
+replacement and the corrected declaration passed. The seven original Node
+registrations then ran in one process-tree invocation with
+`node --test --test-concurrency=1 --test-reporter=tap --test-name-pattern=...`.
+The evidence packet records the complete selector and commands. Seven passed,
+zero failed or skipped. The retained six-suite receipt provides the earlier
+registration results. The unchanged 45 LLVM comparison registrations use
+that evidence and the later three renamed-input runs.
+
+V8 inspector captured every live Fast/Graph source, width, budget and both
+results, and all seven final observation arrays. An additional probe could
+not resolve the closure variable for the operation name. The raw TAP retains
+its warnings. An input-only replay used the saved results and recorded the
+Tower requests without calling either subject. All 141 requests matched the
+original JS input expressions in order. The 105 live Fast/Graph inputs also
+matched independently, including the output of the three original generators.
+
+Host 4 used Node 24.22.3, Ryzen 7 5800H (8 cores, 16 threads), affinity 0–15,
+quota 15.36 CPUs, the host timing lock and one concurrent test file. The
+instrumented seven-test invocation took 8.39 s wall, 8.46 s user and 0.59 s
+system with 292,816 KiB peak RSS. This was a single qualification run.
+The earlier six-file invocation exercised a different selection without the
+inspector. There is no matched timing, allocation or scaling comparison.
+This scope reused the two Wasm binaries. Release, sanitizer and browser UI
+runs remain outside this evidence.
+
+The Fast JS entry still selects the seven example names and the invalid
+cancellation input, and transports both CFG registrations. The LLVM JS entry
+still selects the inline fixture, iterates the shared scalar-idiom input, and
+drives the 45 registered cases through Graph/Fast, formatting, both LLVM
+profiles, package replay, canonical roundtrip and linked Wasm. Tower owns
+their comparison inventory and assertions. Node retains the asynchronous
+calls, host memory access and handle cleanup. The manager owns integration.

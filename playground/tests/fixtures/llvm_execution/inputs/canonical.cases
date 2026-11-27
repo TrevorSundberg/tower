@@ -1,0 +1,7 @@
+parse Empty = '';
+parse Empty = "";
+import foundation; var a: i32 = ;
+import foundation; var a: Unknown;
+import foundation; print(missing);
+import foundation; fn f(): i32 {}
+import foundation; var a: i32; a = true;

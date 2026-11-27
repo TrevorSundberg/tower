@@ -1,0 +1,3 @@
+import foundation; i32 a;
+import foundation; fn f() -> void {}
+import foundation; fn f(): void {} call f();

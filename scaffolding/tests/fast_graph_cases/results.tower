@@ -13,4 +13,5 @@ fn engines_agree(row: usize, status: u8*): void {
     expect_text(row, "graphStatus", status);
     expect_text(row, "status", status);
     expect_text(row, "differences", "[]");
+    assert(!observation_bool(row, "outputTruncated"));
 }

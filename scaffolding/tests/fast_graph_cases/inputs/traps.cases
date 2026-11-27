@@ -1,0 +1,7 @@
+import foundation;var a = 1 / 0;
+import foundation;var a = -2147483648 / -1;
+import foundation;var a: i64 = -9223372036854775808; var b = a % -1;
+import foundation;var a: i32 = -1; print(convert(u32,a));
+import foundation;var a: u64 = 18446744073709551615; print(convert(i64,a));
+import foundation;var p = bits(u8*, convert(usize, 268435456)); print(*p);
+import foundation;fn recurse(): void { recurse(); } recurse();

@@ -1,7 +1,22 @@
 import tests.browser_results;
 import tests.browser_engine_results;
 
+import tests.browser_case_sources;
+
+extern fn imported_execution(entry: u8*, helper: u8*, width: u32, optimize: bool): void;
+
 test() {
+    var entry = case_text("import_helper.tower");
+    defer free(entry);
+    var helpers: u8*[2] = {"helper_value.tower", "helper_trap.tower"};
+    foreach (var name in &helpers) {
+        var helper = case_text(name);
+        defer free(helper);
+        for (var width: u32 = 4; width <= 8; width *= 2) {
+            imported_execution(entry, helper, width, false);
+            imported_execution(entry, helper, width, true);
+        }
+    }
     assert(observation_count() == 8);
     for (var row: usize = 0; row < 8; row++) {
         check_foundation(row);

@@ -1,0 +1,1 @@
+import foundation;var a:i32[4];var p=&a[1];print(p[-1]);

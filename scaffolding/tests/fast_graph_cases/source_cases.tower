@@ -1,0 +1,9 @@
+import tower;
+
+extern fn fast_compare(source: u8*, width: u32, budget: u32): void;
+
+fn single_steps(source: u8*): void {
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        fast_compare(source, width, 1);
+    }
+}

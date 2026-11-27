@@ -2,7 +2,36 @@ import tests.browser_results;
 import ir_text;
 import tests.browser_engine_results;
 
+import tests.browser_case_sources;
+import backend.text;
+import library.vector;
+
+extern fn reject_signature(source: u8*): void;
+extern fn execute_signature(source: u8*, width: u32, optimize: bool): void;
+
+fn reject_other_pointer(source: u8*): void {
+    var binding = "var pair: Pair;";
+    var at: usize = 0;
+    while source[at] != 0 && !backend_prefix(source + at, binding) { at++; }
+    assert(source[at] != 0, "Missing nominal pointer fixture binding");
+    var wrong: vector(u8) = default;
+    defer vector_dispose(&wrong);
+    assert(backend_text_append(&wrong, source, at));
+    assert(backend_text(&wrong, "struct Other { value: i32; } var pair: Other;"));
+    assert(backend_text(&wrong, source + at + backend_length(binding)));
+    reject_signature(wrong.data);
+}
+
 test() {
+    var input = case_text("host_signature.tower");
+    defer free(input);
+    reject_other_pointer(input);
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        execute_signature(input, width, false);
+        while !case_ready() {}
+        execute_signature(input, width, true);
+        while !case_ready() {}
+    }
     expect_text(0, "status", "error");
     expect_contains(0, "error", "Expected Pair*, got Other*");
     assert(observation_count() == 13);

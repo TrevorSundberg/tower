@@ -1,0 +1,20 @@
+import library.testing;
+
+// A disk fixture is a guest-owned, NUL-terminated copy. A .cases file
+// contains one complete single-line input per LF, including any empty row.
+extern fn case_text(file: u8*): u8*;
+extern fn case_ready(): bool;
+
+fn case_lines(file: u8*, visit: function(void, u8*)): void {
+    var data = case_text(file);
+    defer free(data);
+    var line = data;
+    while *line != 0 {
+        var end = line;
+        while *end != 0 && *end != 10 { end++; }
+        assert(*end == 10, "Missing LF in case list");
+        *end = 0;
+        visit(line);
+        line = end + 1;
+    }
+}

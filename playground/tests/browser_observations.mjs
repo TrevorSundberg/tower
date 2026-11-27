@@ -1,3 +1,6 @@
+import {readFileSync} from 'node:fs';
+import {copyText} from './guest_text.mjs';
+import {selectedTestSteps} from './selected_test.mjs';
 import {openTower, guestString, runSelectedTest} from './compiler_test_host.mjs';
 
 // Preserve array order and compare object properties by name across host calls.
@@ -41,12 +44,44 @@ export function observationImports(currentRows) {
   };
 }
 
-export async function openObservations(imports = {}) {
-  let rows;
-  const host = await openTower({threads:{capacity:1}, imports:{...imports, ...observationImports(() => rows)}});
+export function caseText(directory) {
+  return (context, path) => {
+    const name = guestString(context, path);
+    if (!/^[a-z_]+\.(tower|cases)$/.test(name)) throw new Error('Invalid case file ' + name);
+    return copyText(context, readFileSync(new URL(name, directory), 'utf8'));
+  };
+}
+
+export async function openObservations(imports = {}, operations = {}) {
+  let rows, pending;
+  const requests = {case_ready:() => pending === undefined};
+  for (const [name, operation] of Object.entries(operations)) {
+    requests[name] = (...args) => {
+      if (pending) throw new Error('Previous case is still running');
+      const result = operation(...args);
+      if (result instanceof Promise) pending = result.then(batch => rows.push(...batch));
+      else rows.push(...result);
+    };
+  }
+  const host = await openTower({threads:{capacity:1}, imports:{...imports, ...requests, ...observationImports(() => rows)}});
+  const options = {suffix:'_browser_test.tower'};
+  // Synchronous guest imports may start async host work. The selected test
+  // waits on case_ready before its next request or observation.
+  async function runCases(entry) {
+    rows = [];
+    try {
+      for (const _ of selectedTestSteps(host, entry, 2000, options, 8192)) {
+        if (pending) { await pending; pending = undefined; }
+      }
+    } finally {
+      try { await pending; } finally { pending = rows = undefined; }
+    }
+  }
   return (entry, observations) => {
+    const path = '.tower/' + entry + '_test.tower';
+    if (observations === undefined) return runCases(path);
     rows = observations;
-    try { runSelectedTest(host, '.tower/' + entry + '_test.tower', 2000, {suffix:'_browser_test.tower'}); }
+    try { runSelectedTest(host, path, 2000, options); }
     finally { rows = undefined; }
   };
 }

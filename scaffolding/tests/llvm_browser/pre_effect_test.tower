@@ -1,9 +1,19 @@
 import tests.browser_results;
 
+import tests.browser_case_sources;
+
+extern fn execute_after_grammar(prefix: u8*, body: u8*): void;
+
+fn reject_before_print(body: u8*): void {
+    execute_after_grammar("\nprint(99);\n", body);
+}
+
 test() {
+    case_lines("pre_effect.cases", reject_before_print);
     assert(observation_count() == 11);
     for (var row: usize = 0; row < 11; row++) {
         expect_text(row, "status", "error");
+        assert(!observation_bool(row, "outputTruncated"));
         assert(observation_number(row, "steps") == 0);
         expect_text(row, "output", "");
     }

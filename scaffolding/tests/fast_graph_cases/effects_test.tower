@@ -1,7 +1,22 @@
 import results;
 import tests.browser_results;
 
+import source_cases;
+import tests.browser_case_sources;
+
+extern fn fast_fixture(path: u8*): u8*;
+
 test() {
+    case_lines("effects.cases", single_steps);
+    var indexed = fast_fixture(".tower/tests/interpreter_signed_index.tower");
+    defer free(indexed);
+    var negative = case_text("negative_literal_index.tower");
+    defer free(negative);
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        fast_compare(indexed, width, 1);
+        fast_compare(negative, width, 1);
+    }
+
     var programs: usize = 6 * 2;
     assert(observation_count() == programs + 4);
     for (var row: usize = 0; row < programs; row++) { engines_agree(row, "done"); }

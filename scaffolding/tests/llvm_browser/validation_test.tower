@@ -1,11 +1,23 @@
 import tests.browser_results;
 
+import tests.browser_case_sources;
+import backend.text;
+
+extern fn validate_foundation(source: u8*, length: usize): void;
+
+fn validate_line(source: u8*): void { validate_foundation(source, backend_length(source)); }
+
 test() {
+    case_lines("canonical.cases", validate_line);
+    var nul: u8 = 0;
+    validate_foundation(&nul, 1);
+    case_lines("legacy.cases", validate_line);
+    validate_foundation("", 0);
     assert(observation_count() == 12);
     for (var row: usize = 0; row < 11; row++) { expect_text(row, "status", "error"); }
     for (var row: usize = 0; row < 2; row++) {
         expect_contains(row, "error", "Token literal is empty");
-        assert(observation_number(row, "errorOffset") == observation_number(row, "quotes"));
+        assert(observation_number(row, "errorOffset") == backend_length("parse Empty = "));
     }
     expect_text(11, "status", "compiled");
 }
