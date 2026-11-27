@@ -125493,3 +125493,68 @@ wall, 183.39 s user, 61.35 s system and 559,560 KiB maximum RSS. Historical
 per-title durations came from the larger 240-registration run on this host
 with two workers. The suite mix and API logging differ. These samples only
 describe the runs. Publication remains with the manager.
+
+### Held hover document messages on the retained host 4 site
+
+Assignment `560c5a75-08eb-4384-9b47-c18f68101edf` follows the two timing
+gaps in a71d80ac. The local main at f3f819d3 adds only the previous journal
+entry to browser source b0b5d31f. All 101 site files from Pages 8417c9ae
+and the portable checker eb6c4878 matched their retained SHA-256 receipts.
+A focused baseline passed both titles on desktop and Pixel 7. It registered
+four page routes and recorded zero calls to fetch or fulfill. The trace
+records the isolation service worker fetching
+`http://127.0.0.1:4384/language-worker.js` with status 200 and an empty
+query string. The page's matching script response records zero transferred
+bytes. The service worker's same-origin fetch handler supplies the headers
+for isolation.
+
+Test source 0f6c9326 keeps the real workers, compiler, worker group and
+application listeners. Its page-side Worker subclass observes the constructor
+URL, exact document source, worker instance and request ID. On the first
+attempt, registering a reply listener at post time recorded a matching
+response yet let the previous tooltip appear on both viewports. The new
+Tower assertion on the absent tooltip caught both failures. Installing the
+listener at worker construction stopped that event before application
+delivery. Tower checks the actual old signature, hovers the old symbol
+with the reply still held, edits, and observes the new signature while the
+old event is queued. It then dispatches that event through the group's
+normal listeners and checks the visible signature again. Both edits retired
+the original worker. A queued incoming event survives until release.
+
+For the slow inspection, Tower now uses the print prefix for both the held
+document and the explicit completion. The earlier replacement edit could
+cancel the document before completion even began. The page holds the
+outbound document at postMessage and discards it when its specific worker
+terminates. Tower requires a same-source, end-cursor completion post on
+another worker within five seconds of Control+Space, the held request's
+retirement, and the visible print option. The ordinary language request
+timeout is ten seconds.
+
+| Final run | Desktop | Pixel 7 |
+| --- | ---: | ---: |
+| Old document reply, ID 3, held to release | 714.11 ms | 696.52 ms |
+| Same reply, held to worker retirement | 129.35 ms | 123.35 ms |
+| Background document request, ID 5, held to worker retirement | 107.01 ms | 115.20 ms |
+| Retirement to replacement completion post, ID 6 | 0.29 ms | 0.47 ms |
+
+The four cases passed with zero retries or skips. A temporary desktop
+control omitted the gate installation. Both Tower checks failed at
+`document transport`, receiving `uninstalled` while expecting `held reply`
+and `held request` respectively. The control exited 1 and the restored
+source matched all three postimages. The second prototype, its earlier
+two failures, both controls, and the final run have separate raw reports.
+
+The baseline and final commands selected only `hover.spec.mjs` with
+`-g 'late document replies|slow background inspection' --workers=1
+--repeat-each=1 --retries=0 --trace on`. Runs held the same host timing
+lock. Host 4 used a Ryzen 7 5800H, eight cores, sixteen hardware threads,
+affinity 0–15 and a 15.36-CPU quota. Both used Node 24.22.3, Playwright
+1.65.1, Chromium 159.0.8154.6, warm installed assets and fresh contexts.
+Baseline/final wall seconds were 25.85/27.08, user CPU 21.87/22.02,
+system CPU 6.27/6.22, and maximum RSS 405596/416968 KiB. These single
+samples include browser startup, the revised scenario and tracing.
+The common Foundation helper has identical source and semantics. Validation
+covers browser transport and UI, using the installed checker. The manager
+owns integration and publication. The assignment archive includes
+`change.patch`, postimage hashes, browser traces, raw JSON, API logs and the
+control mutation.
