@@ -125279,3 +125279,40 @@ The assignment used installed artifacts and one run. Matched performance,
 heap/sanitizer instrumentation, separate name-filter runs and publication
 are outside this evidence. Manager integration awaits the exact execution
 and completion-queries preimages or reconciliation of their deltas.
+
+### Host 4 registration of nine browser suites on the 1b309a96 overlay
+
+Assignment 1446f2b3-24a4-4983-ba17-0ce860e2207f uses the retained 1b309a96
+validation overlay. All nine original runner SHA-256 values matched the request.
+The supplemental inputs, page owner fixtures, four installed product hashes and
+Node dependency receipt matched before the run. The local base 5cd73e49 records
+the validation overlay above e657032a. Each new roster lives beside its Tower
+fixtures and uses the existing caseRoster registration ABI. The two inference
+runners share openInference. The struct roster replaces the inventory-only test
+and registers the same nine source/golden pairs for the real round-trip body.
+Language service now uses registerEditorCases with its live promise, reply helper
+and page owner callback. Its last private editorSuite adapter was removed.
+
+At implementation 0f1f1819, the unfiltered command in the evidence packet
+(run.sh, Node 24.22.3, --test-concurrency=1, nine named suites) passed all 47
+top-level tests, including the nine named struct round trips. No skips,
+cancellations or TODOs. The TAP titles match the retained source in order.
+A V8 logpoint after the existing test-count assertion recorded 51 selections,
+each with count one, across 41 distinct assertion paths. Entries, companion
+suffixes, chunk limits and step budgets match the retained runner calls.
+These include the formatter pending-session assertion and the page port/transfer
+check after each of the three language-service cases. The old struct inventory
+was pure registration and no longer needs a test execution. Title filters
+still operate at Node registration. A separate filtered run was outside scope.
+
+The probe first attempted to attach to Node's runner before a suite started.
+The runner had no inspector and exited 1 with empty TAP. Scoping the probe to
+the main thread of a test child allowed the nine suites to execute once.
+The final command exited 0 with empty stderr and took 28.73 s wall, 28.95 s
+user and 1.50 s system, with peak RSS 276752 KiB. Host 4 used an AMD Ryzen 7
+5800H, eight cores, 16 hardware threads, affinity 0–15 and a 15.36-CPU quota.
+These are single-run correctness measurements with uncontrolled filesystem
+cache warmth and the selection probe active. Source/fixture, dependency and
+installed product hashes matched after execution. The source patch applies
+to the retained overlay. Builds, native and sanitizer work, unrelated editor
+and continuation reruns, and publication were outside this assignment.
