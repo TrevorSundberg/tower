@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {editorSuite} from './editor_suite.mjs';
 import {guestString} from './guest_text.mjs';
-import {pageService} from './fixtures/page_service.mjs';
+import {pageService, pageOwnerImports, checkPageOwners} from './fixtures/page_service.mjs';
 
 let page, calls, values, pending;
 const json = (ctx, text) => JSON.parse(guestString(ctx, text));
@@ -9,6 +9,7 @@ const keep = value => values.push(value) - 1;
 const enumerable = (value, key) => Object.prototype.propertyIsEnumerable.call(value, key);
 
 const run = editorSuite('language_service', [], {
+  ...pageOwnerImports(() => page),
   request(ctx, key, payload) {
     const handle = page.service.request(guestString(ctx, key), json(ctx, payload));
     const call = {handle, done:false};
@@ -47,11 +48,12 @@ const run = editorSuite('language_service', [], {
 
 async function check(t, name) {
   try {
-    await run(name, () => {
+    const host = await run(name, () => {
       page = pageService(t);
       calls = [];
       values = [];
     });
+    checkPageOwners(host);
   } finally { page = calls = values = pending = undefined; }
 }
 

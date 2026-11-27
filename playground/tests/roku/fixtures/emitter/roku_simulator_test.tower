@@ -3,17 +3,37 @@ import backend.text;
 
 extern fn roku_read(name: u8*, length: usize*): u8*;
 
-extern fn roku_submit(program: u8*, main: u8*): void;
+extern fn roku_validate(program: u8*, main: u8*): usize;
+extern fn roku_severity(index: usize): i32;
+extern fn roku_submit(): void;
+extern fn roku_stderr(length: usize*): u8*;
+extern fn roku_exit(length: usize*): u8*;
 
-extern fn roku_take_output(length: usize*): u8*;
+var BrightScriptError: i32 = 1;
+
+extern fn roku_output(length: usize*): u8*;
 
 fn check_simulator(program: u8*, main: u8*, wanted: FixtureBytes, label: u8*): void {
-    roku_submit(program, main);
+    var count = roku_validate(program, main);
+    for (var i: usize = 0; i < count; ++i) {
+        assert(roku_severity(i) != BrightScriptError, "BrightScript validation");
+    }
+    roku_submit();
     var actual: FixtureBytes = default;
     // The Node adapter runs the simulator between interpreter steps.
     while actual.data == null {
-        actual.data = roku_take_output(&actual.length);
+        actual.data = roku_output(&actual.length);
     }
     defer free(actual.data);
+    var stderr: FixtureBytes = default;
+    stderr.data = roku_stderr(&stderr.length);
+    defer free(stderr.data);
+    assert(stderr.length == 0, "BrightScript simulator stderr");
+
+    var exit: FixtureBytes = default;
+    exit.data = roku_exit(&exit.length);
+    defer free(exit.data);
+    var reason = "EXIT_USER_NAV";
+    assert(fixture_equal(exit, init(FixtureBytes) { data: reason, length: backend_length(reason) }), "BrightScript simulator exit");
     assert(fixture_equal(actual, wanted), label);
 }

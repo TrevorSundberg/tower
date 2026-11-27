@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import {CompletionQueries} from '../src/completion-queries.mjs';
 import {editorSuite} from './editor_suite.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {pageService} from './fixtures/page_service.mjs';
+import {pageService, pageOwnerImports, checkPageOwners} from './fixtures/page_service.mjs';
 
 const json = (context, pointer) => JSON.parse(guestString(context, pointer));
 const edited = (context, pointer) => Object.assign(structuredClone(payload), json(context, pointer));
@@ -27,6 +27,7 @@ function request(key, payload) {
   return handle;
 }
 const run = editorSuite('completion_queries', ['payload.json'], {
+  ...pageOwnerImports(() => page),
   open_queries(context, base) {
     payload = json(context, base);
     // Retire pending work before installing the next independent prediction.
@@ -69,7 +70,7 @@ async function check(t, selection) {
   const setup = () => {
     page = pageService(t);
   };
-  try { await run(selection, setup); }
+  try { checkPageOwners(await run(selection, setup)); }
   finally { calls = values = queries = page = undefined; }
 }
 

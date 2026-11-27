@@ -124215,3 +124215,69 @@ large compiler units, inspector recovery and a fresh two-generation build
 remain outside this focused validation. The unchanged installed reactors have
 no sanitizer instrumentation. The candidate and receipts are local for manager
 review.
+
+### Cross-runtime stdout, BrightScript receipts and page-owned ports on host 2
+
+Assignment `99aa3711-6753-476c-a647-4f0a8d9e8904` started at `a0343c55`.
+The runtime CLI has a manual arbitrary-source/oracle interface documented
+under COFF import checks. The existing allocator companions test the guest
+operations. Their native and freestanding Wasm registrations exercise
+different entry points from the CLI's four stdout comparisons. Both Roku
+suites call the same simulator helper. Two editor suites use the page worker
+double. Their request, retirement and reply checks previously relied on the
+JavaScript assertions in its first `postMessage`. All registrations were kept.
+
+The [runtime companion](../scaffolding/tests/run_guest_runtime_test.tower)
+compares counted buffers with `fixture_equal` after each real execution.
+The supplied native compiler builds the small assertion guest once per CLI
+invocation. This keeps the command usable with just its installed compiler
+and native toolchain. The CLI passes raw process stdout, the original oracle
+bytes, the returned Wasm output text and its terminal status/truncation. Its
+failure report retains the target, actual and expected text and engine error.
+The default oracle is the original 27-byte text in `guest_runtime.expected`.
+
+The [Roku helper](../playground/tests/roku/fixtures/emitter/roku_simulator_test.tower)
+examines every validator severity before submitting the program. It checks
+stderr length, exact exit reason and the existing reference or expected output
+bytes. The adapter returns raw simulator stdout, including its line endings,
+and retains validator messages, lines and the simulator response on failure.
+The [page companion](../playground/tests/fixtures/page_service_test.tower) runs
+in the same editor reactor after each existing selection. It reads the native
+port brand, transfer count and index of the original port by object identity
+for every created worker. The host retains the real structured clone, transfer
+and closure of the receiving port.
+
+With `/usr/lib/llvm-19/bin` on PATH, Node 24.22.3 ran the original and final
+commands serially under `/tmp/tower-host2-timing.lock`. The checked-in
+Linux x64 compiler was `7430bdb3…`, the editor and Roku reactor
+`eb6c4878…` and the LLVM reactor `15b4f33b…`. Installed brs-node 2.7.1
+and BrighterScript 0.73.8 ran locally. Both sides used fresh processes on
+warm installed files, Ryzen 5 3600, six cores / twelve threads, affinity
+0–11, CPU quota 11.52, one test process at a time and capacity-one assertion
+reactors. The packet includes both receipt-recording hooks, command lines
+and complete image digests.
+
+| Ordinary command or control | Observed result |
+| --- | --- |
+| `node scaffolding/tests/run-guest-runtime.mjs COMPILER scaffolding/examples/memory.tower scaffolding/examples/memory.expected` | Both interpreted target layouts, Linux x64 ELF and Wasm emitted the same eight bytes, `5\n84\n42\n`. One original/final invocation took 1.91/2.70 s wall, 1.67/2.49 s user, 0.35/0.41 s system and 97,996/107,472 KiB max RSS. The final CLI includes compiling and executing the assertion guest. |
+| Same CLI, `guest_runtime_main.tower` | Reused the existing main and ABI companions and CMake's `0\n` oracle. All four actual executions matched. |
+| Modified memory oracle | Added CR only before the final LF. The checker reported `Guest stdout differs`, preserved both strings and exited 1 at the first interpreter. |
+| Grouped Node editor and Roku selections | Completion prediction, document cancellation/replacement and emitted Roku layout passed 3/3. Five single-entry lists transferred the posted MessagePort at index 0. The simulator reported zero validation diagnostics, empty stderr, `EXIT_USER_NAV` and exact stdout `0x00000000\n4\n8\ntrue\n`. Wall 5.02/4.98 s, user 4.89/4.92 s, system 0.59/0.57 s, max RSS 358,792/354,988 KiB before/after. |
+
+The original CLI's first native smoke needed the installed clang directory
+on PATH. An initial assertion used the reserved word `expected` as a Tower
+parameter. The first page companion selection applied the default suffix and
+looked for a missing production owner. The final command uses the existing
+explicit-entry convention and passed in both editor suites. Process times
+above cover the focused commands and receipt recording. Guest allocator
+retention and sanitizer instrumentation were not measured.
+
+The default `guest_runtime.tower` emitted the original 27 bytes on both
+interpreted layouts. Its native and Wasm links remain blocked on this installed
+compiler. Direct compilation independently diagnosed duplicate ELF symbol
+`runtime_format_value` and duplicate Wasm symbol `guest_heap_init`.
+The fixture imports the source definitions while the packaged target runtimes
+already define the corresponding exports. The failure precedes a runnable
+module. The memory and allocator ABI results above belong to those fixtures.
+Other native platforms, Chromium, the full simulator corpus and physical
+hardware were outside this batch.

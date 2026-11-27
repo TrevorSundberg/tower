@@ -1,0 +1,33 @@
+import library.test_fixtures;
+
+// The CLI supplies the exact outputs from its four executions. Query the
+// count before allocating so zero and embedded NUL are ordinary byte values.
+extern fn runtime_observation(name: u8*, data: u8*, capacity: usize): usize;
+
+extern fn wasm_execution(): bool;
+extern fn wasm_truncated(): bool;
+
+fn runtime_bytes(name: u8*): FixtureBytes {
+    var count = runtime_observation(name, null, 0);
+    var data = alloc(u8, count == 0 ? 1 : count);
+    assert(data != null, "Cannot allocate runtime observation");
+    assert(runtime_observation(name, data, count) == count, "Runtime observation changed");
+    return init(FixtureBytes) { data: data, length: count };
+}
+
+fn check_runtime_outputs(): void {
+    if wasm_execution() {
+        var done = "done";
+        var status = runtime_bytes("status");
+        defer free(status.data);
+        assert(fixture_equal(status, init(FixtureBytes) { data: done, length: fixture_text_length(done) }), "Wasm execution status");
+        assert(!wasm_truncated(), "Incomplete Wasm stdout");
+    }
+    var wanted = runtime_bytes("expected");
+    defer free(wanted.data);
+    var actual = runtime_bytes("actual");
+    defer free(actual.data);
+    assert(fixture_equal(actual, wanted), "Guest stdout differs");
+}
+
+check_runtime_outputs();

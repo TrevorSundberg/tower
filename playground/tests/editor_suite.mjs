@@ -49,5 +49,6 @@ export function editorSuite(folder, fixtureNames, imports, settle, helpers = [])
         await settle?.();
       }
     }
+    return host;
   };
 }

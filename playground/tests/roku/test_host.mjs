@@ -6,7 +6,7 @@ import {files} from '../compiler-fixtures.mjs';
 import {fixtureSource, openTower} from '../compiler_test_host.mjs';
 import {copyText, guestString} from '../guest_text.mjs';
 import {selectedTestSteps} from '../selected_test.mjs';
-import {runBrightScript} from './harness.mjs';
+import {runBrightScript, validateBrightScript} from './harness.mjs';
 
 const root = new URL('./fixtures/emitter/', import.meta.url);
 const fixtures = new Map(await Promise.all((await readdir(root)).map(async name =>
@@ -32,7 +32,7 @@ function deviceFile(ctx, path) {
 }
 
 export async function openRokuTests(entry, imports = {}, inputs = new Map()) {
-  let request, output;
+  let request, diagnostics, simulation, submitted;
   const probe = await openTower({threads:{capacity:1}, imports:{
     ...imports,
     roku_read(ctx, path, size) {
@@ -40,16 +40,19 @@ export async function openRokuTests(entry, imports = {}, inputs = new Map()) {
       const text = inputs.get(name) ?? fixtures.get(name) ?? fixtureSource('.tower/' + name);
       return size ? copyOutput(ctx, text, size) : copyText(ctx, text);
     },
-    roku_submit(ctx, program, main) {
-      if (request || output !== undefined) throw new Error('Unconsumed simulator request');
+    roku_validate(ctx, program, main) {
       request = [guestString(ctx, program), main ? guestString(ctx, main) : undefined];
+      simulation = undefined;
+      diagnostics = validateBrightScript(...request);
+      return diagnostics.length;
     },
-    roku_take_output(ctx, size) {
-      if (output === undefined) return 0;
-      const address = copyOutput(ctx, output, size);
-      output = undefined;
-      return address;
+    roku_severity:(_, index) => diagnostics[index].severity,
+    roku_submit() { submitted = true; },
+    roku_output(ctx, size) {
+      return simulation ? copyOutput(ctx, simulation.output, size) : 0;
     },
+    roku_stderr:(ctx, size) => copyOutput(ctx, simulation.stderr, size),
+    roku_exit:(ctx, size) => copyOutput(ctx, simulation.result.exitReason, size),
     roku_write(ctx, path, data, size) {
       const file = deviceFile(ctx, path);
       mkdirSync(new URL('.', file), {recursive:true});
@@ -69,11 +72,13 @@ export async function openRokuTests(entry, imports = {}, inputs = new Map()) {
     try {
       for (const _ of selectedTestSteps(probe, entry, 10_000,
         {files:suite, suffix:'_' + suffix + '_test.tower'}, stepBudget)) {
-        if (request) {
-          output = await runBrightScript(...request);
-          request = undefined;
+        if (submitted) {
+          submitted = false;
+          simulation = await runBrightScript(...request);
         }
       }
-    } finally { request = output = undefined; }
+    } catch (cause) {
+      throw new Error(cause.message+'\n'+JSON.stringify({diagnostics, simulation}), {cause});
+    } finally { request = diagnostics = simulation = undefined; submitted = false; }
   };
 }
