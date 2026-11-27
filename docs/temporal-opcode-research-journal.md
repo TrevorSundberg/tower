@@ -124564,3 +124564,48 @@ Draw's C wrapper diagnosed the error. Render reset its fence before
 recording; guarded clear resets between prepare and submit. Neither action
 belongs in command end. Rendering delivered these requirements to active
 slot 12 job 74b8d178 and acknowledged the CPU link receipt to Draw.
+
+### Two executed indexed records on the integrated Vulkan 1.4 path
+
+Rendering accepted slot 11 `9a7312ab-4069-446d-893c-9f76a778dc66`
+at tested `e8d7d20ad357d08df1d976e9b637518a37446432`. Its bundle
+prerequisite is `2bf097e076107ad57d04cb307462fa45258132a6`. Rendering
+verified the bundle and all 268 archive entries. Archive SHA-256
+`1743535caaec30bfd9b4e34c37cbbca2325dbb3a3b7ea1fce040edcc9acb64cc`,
+bundle SHA-256 `86cd278b72220a4efc503bc9749b56d4689bc745887447c4c0868cddb965b855`.
+The strict gate, Tower shader module creator and synchronous queue completion
+run together. The Quadro RTX 6000 selected device API 1.4.351, NVIDIA
+615.71.10, loader and sync layer 1.4.313, family and queue 0. Running
+
+```sh
+./counted_fixture draw14 shaders/produce.comp.spv shaders/triangle.vert.spv shaders/color.frag.spv pair
+```
+
+enabled the five required features and executed counts one and two. The first
+indexed command was (3,1,0,0,0) and the second (3,1,3,0,0). These reference
+two disjoint three-index ranges. Additive blending changed all four pixels
+from 51a2f2ff to 91ffffff. A separate control clamped execution to one and
+preserved the GPU count word of two. Its image retained the one-draw color
+and failed the oracle. Every positive run submitted once, observed a signaled
+fence and zero validation warnings/errors. The original strict 0/1 capture,
+the core 1.3 capture and the separate shaderless clear still matched their
+known bytes with the 24-byte loan and guards. The manager decoded the full
+112- and 152-byte captures from the original and two replay paths, compared
+them to independent records and pixels, and verified the fixture source and
+rebuild hashes. The 152-byte digest is
+`985872ef06325cdd21b0e0151690f8c9dd262cbdaee999ee48df0d3502bd9a6e`.
+The older loader refused strict execution. Six synchronous error controls
+returned 1/1/134 in each caller. ASan+LSan passed on this host; TSan failed
+at startup (139). Native Windows, noncoherent readback and real device loss
+remain open. The Tower control executed at most two draws using independent
+SPIR-V. Draw's production shader C ABI and frame submit runs are separately
+attributed above.
+
+The reader fetched Tower main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+On fresh ref `refs/heads/rendering/vulkan-counted-pair-e8d7d20a`, reader
+absence checks exited 2 on both sides of the publisher dry-run (0). The
+actual push and subsequent reader fetch succeeded and matched
+`4e4959beff137f27183ee6a4dd07ef2c89ea0627`. The only post-test change
+documents the Draw comparison. The scheduled Windows DLL follow-on is
+ae126103 with both required source refs recorded in slot 11's handoff.
+[Counted raster implementation and results](https://github.com/TrevorSundberg/tower/blob/4e4959beff137f27183ee6a4dd07ef2c89ea0627/scaffolding/library/graphics/vulkan/counted_draw.md)
