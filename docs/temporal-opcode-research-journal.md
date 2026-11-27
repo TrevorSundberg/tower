@@ -125611,3 +125611,34 @@ publication belong to the manager.
 ### Host 4 migration of 42 literal browser cases
 
 The retained 77b8401c checkout at 28cb076f matched all eight original spec digests and both shared adapter digests supplied for manager source d122f92c. The previous assignment’s prepare command restored its recorded 101 installed files from Pages 8417c9ae. The original selections use the portable eb6c4878 checker and the existing Playwright dependency installation. The migration keeps the original titles, timeouts and conditional skips. Its companions request browser actions and live observations. The two desktop compiler-generation cases retain their real rebuilds.
+
+The retained checker compiled all 42 companions, found exactly one selected
+declaration in each and prepared fast execution. The test source commit is
+`6b19e9f8`. The single combined Playwright invocation selected the eight
+spec filenames on desktop Chromium and emulated Pixel 7 with
+`--workers=1 --repeat-each=1 --retries=0`. The original and selected
+title rosters matched in all eight files. Original case timeouts and skip
+expressions also matched. Desktop passed 42/42. Mobile passed 40/42 and
+skipped the two desktop-only generation titles. All LLVM capability checks
+ran on both profiles. There were no missing originals, unexpected failures,
+retries or runner errors.
+
+The desktop workbench submitted the expected 836 paths with SHA-256
+`6ab1beef9ca5ed89647989277f4706d365411ac0a72f4c55f1589c6d5b27d9e7`.
+The object reuse case submitted stock, first successor, two warm builds
+and a shadowed import through real workers. Both threaded compiler
+attachments contain 42 followed by a newline. All six lifecycle attachments
+report empty initial, unretired and remaining worker sets. The packet
+includes the original JSON and API log, per-case outcomes, 50 screenshots
+and the six final native download paths. The original exports reuse output
+filenames across architectures for ELF and Mach-O.
+
+Host 4 used an AMD Ryzen 7 5800H, affinity 0–15 and a 15.36-CPU quota,
+Node 24.22.3, Playwright 1.65.1 and headless Chromium 159.0.8154.6.
+GNU time measured 596.91 seconds elapsed, 294.75 user, 108.84 system and
+572280 KiB maximum RSS. These measurements describe the requested single
+run. There is no performance comparison or production compiler change.
+All 101 installed files, the checker, package lock, 69 original fixture
+paths, test sources and todo.txt verified by checksum. The test-only patch
+applies to the retained base in a scratch index and reproduces the tested
+files. Integration and publication belong to the manager.
