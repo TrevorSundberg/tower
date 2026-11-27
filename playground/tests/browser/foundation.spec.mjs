@@ -6,11 +6,9 @@ function foundationOperations(page, request, info) {
   return {
     ...editorOperations(page, info),
     'fetch text': async url => (await request.get(url)).text(),
-    'open tab': name => page.getByRole('tab', {name}).click(),
     'editor keyword': word => page.locator('#editor .tw-keyword').filter({hasText:new RegExp(word)}),
     'saved foundation': () => async () => (await savedProject(page)).builtins.foundation,
     'click in editor': () => page.locator('#editor').click({position:{x:80, y:20}}),
-    'press in source': key => page.getByRole('textbox', {name:'Tower source'}).press(key),
   };
 }
 

@@ -1,11 +1,23 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
+import editor_text;
+import library.vector;
 
 test() {
+    interact("select document", "templates.tower");
+    var original = read_text("saved text", ""); defer free(original);
+    var explicit = replace_source(original, "pop(&values)", "pop(i32, &values)", true);
+    defer vector_dispose(&explicit);
     for (var document: usize = 0; document < 2; ++document) {
-        phase("argument"); check("tip", "visible", ""); shows("Type: i32");
+        template_document(explicit.data, document, "ControlOrMeta+End");
+        interact("hover last", "i32");
+        phase("tooltip"); check("tip", "visible", ""); shows("Type: i32");
         check("signature", "count", "0"); shows("4 bytes"); shows("whole number");
         hides("fn pop|function template|Runs the function");
         phase("cache"); cached();
+        interact("screenshot", "type-argument-hover");
     }
 }

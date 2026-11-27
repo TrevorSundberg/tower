@@ -1,18 +1,29 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
-fn loop_part(spelling: u8*, description: u8*, capture: bool): void {
-    phase(spelling); check("tip", "visible", ""); shows(description);
+fn loop_part(key: u8*, line: u8*, motion: u8*, spelling: u8*, description: u8*, capture: bool): void {
+    phase("leave hover");
+    interact("press in source", key);
+    interact("scroll to line", line);
+    interact(motion, spelling);
+    phase("tooltip"); check("tip", "visible", ""); shows(description);
     hides("active alternative|entity|components|matched syntax|captured syntax");
     check("tip", "excludes", "C++");
     if capture { hides("Matched rule:|Grammar category:"); }
 }
 
 test() {
-    loop_part("bedrock", "Module: bedrock", false); hides("Grammar category");
-    loop_part("Expression", "Identifier | Number", false); check("definition", "text", "Identifier | Number");
-    loop_part("for", "Matched rule: ForEach", false);
-    loop_part("item", "Capture: $Variable", true); loop_part("items", "Capture: $Expression", true);
-    loop_part("child", "Capture: $Variable", true); loop_part("children", "Capture: $Expression", true);
+    hover_fixture("../../../scaffolding/examples/foreach.tower");
+    phase("record query count");
+    loop_part("ControlOrMeta+Home", "import bedrock", "hover first", "bedrock", "Module: bedrock", false); hides("Grammar category");
+    loop_part("ControlOrMeta+Home", "parse Expression", "hover first", "Expression", "Identifier | Number", false); check("definition", "text", "Identifier | Number");
+    loop_part("ControlOrMeta+End", "for (item in items)", "hover first on line", "for", "Matched rule: ForEach", false);
+    loop_part("ControlOrMeta+End", "for (item in items)", "hover first on line", "item", "Capture: $Variable", true);
+    loop_part("ControlOrMeta+End", "for (item in items)", "hover last", "items", "Capture: $Expression", true);
+    interact("screenshot", "foreach-hover");
+    loop_part("ControlOrMeta+End", "for (child in children)", "hover first on line", "child", "Capture: $Variable", true);
+    loop_part("ControlOrMeta+End", "for (child in children)", "hover last", "children", "Capture: $Expression", true);
     phase("cache"); cached();
 }

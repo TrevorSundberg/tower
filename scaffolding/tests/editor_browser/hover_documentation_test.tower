@@ -1,11 +1,20 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    phase("function"); signature("fn twice(value: i32): i32"); hides("Returns:");
+    hover_fixture("inputs/hover/documented_twice.tower");
+    interact("hover last", "twice");
+    phase("documentation"); signature("fn twice(value: i32): i32"); hides("Returns:");
     check("kind", "count", "0"); shows("Result: 4 bytes");
     shows("Doubles the input. <b>This is plain text.</b>"); check("markup", "count", "0");
     hides("entity|components|Syntax");
-    phase("return"); shows("sends this value back to the code that called it");
-    phase("unresolved"); shows("This code matches the pattern shown below."); hides("Type:");
+    interact("tooltip screenshot", "ide-function-hover");
+    interact("press key", "Escape");
+    interact("hover last", "return");
+    phase("tooltip"); shows("sends this value back to the code that called it");
+    hover_fixture("inputs/hover/unknown_binding.tower");
+    interact("hover last", "missing");
+    phase("tooltip"); shows("This code matches the pattern shown below."); hides("Type:");
 }

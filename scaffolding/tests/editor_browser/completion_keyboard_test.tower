@@ -1,13 +1,23 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
 
 test() {
-    check_pasted_lines();
-    phase("typed"); check("options", "visible containing", "print");
-    phase("tab"); check("lines", "lines", "import tower;\nprint");
-    phase("undo"); check("lines", "lines", "import tower;\npri");
-    phase("manual"); check("options", "visible containing", "print");
-    phase("escape"); check("listbox", "count", "0");
-    phase("reopened"); check("options", "visible containing", "print");
-    phase("enter"); check("lines", "lines", "import tower;\nprint");
+    open_completion_editor();
+    paste_fixture("../../../scaffolding/tests/struct_cases/browser/tower_import.tower");
+    interact("type text", "pri");
+    phase("completion UI"); check("options", "visible containing", "print");
+    interact("press key", "Tab");
+    phase("completion UI"); check("lines", "lines", "import tower;\nprint");
+    interact("press key", "ControlOrMeta+z");
+    phase("completion UI"); check("lines", "lines", "import tower;\npri");
+    interact("press key", "Control+Space");
+    phase("completion UI"); check("options", "visible containing", "print");
+    interact("press key", "Escape");
+    phase("completion UI"); check("listbox", "count", "0");
+    interact("press key", "Control+Space");
+    phase("completion UI"); check("options", "visible containing", "print");
+    interact("press key", "Enter");
+    phase("completion UI"); check("lines", "lines", "import tower;\nprint");
 }

@@ -1,9 +1,25 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
+import scenario_helpers;
 
 test() {
-    check_pasted_lines();
-    phase("returned");
+    phase("record documents");
+    open_completion_editor();
+    var entry = read_text("filename", ""); defer free(entry);
+    interact("await document path", entry);
+    phase("save first reply");
+    var other = "independent.tower";
+    interact("accept next dialog", other);
+    interact("click", "#new-file");
+    interact("await document path", other);
+    var edited = read_text("read fixture", "inputs/completion/worker_document.tower"); defer free(edited);
+    paste_source(edited);
+    interact("await document source", edited);
+    interact("select document", entry);
+    interact("await project edit", other);
+    phase("returned document");
     assert(ui_number("lastWorker") == ui_number("firstWorker"), "Document worker changed");
     same_text("lastSource", "firstSource");
 }

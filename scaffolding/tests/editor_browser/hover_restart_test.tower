@@ -1,8 +1,30 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    panel_state("new symbol", "tw-hover-preview"); signature("var second: bool");
-    panel_state("before dwell", "tw-hover-preview"); panel_state("pinned", "tw-hover-pinned");
-    panel_gone("escape"); panel_visible("reopened"); panel_gone("blank space");
+    hover_fixture("inputs/hover/two_types.tower");
+    start_hover_clock();
+    interact("remember last", "first");
+    interact("remember last", "second");
+    interact("use point", "first");
+    interact("move from point", "[0,0]");
+    interact("run clock", "600");
+    interact("use point", "second");
+    interact("move from point", "[0,0]");
+    interact("run clock", "200");
+    panel_state("tw-hover-preview"); signature("var second: bool");
+    interact("run clock", "599");
+    panel_state("tw-hover-preview");
+    interact("run clock", "1");
+    panel_state("tw-hover-pinned");
+    interact("press key", "Escape");
+    panel_gone();
+    interact("use point", "first");
+    interact("move from point", "[0,0]");
+    interact("run clock", "32");
+    panel_visible();
+    phase("blank editor edge");
+    panel_gone();
 }

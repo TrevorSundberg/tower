@@ -1,10 +1,19 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
 
 test() {
-    check_pasted_lines();
-    phase("worker load"); check("loads", "polled greater", "0");
-    phase("blocked"); check("listbox", "count", "0");
-    phase("print"); check("print", "visible", ""); check("print", "attribute aria-selected", "true");
-    phase("tab"); check("lines", "lines", "import tower;\nprint");
+    interact("gate worker load", "**/language-worker.js");
+    open_completion_editor();
+    paste_fixture("inputs/completion/print_prefix.tower");
+    interact("press key", "Control+Space");
+    phase("pending loads"); check("loads", "polled greater", "0");
+    interact("wait milliseconds", "400");
+    phase("completion UI"); check("listbox", "count", "0");
+    phase("release load");
+    ui_phase_options("print", 0);
+    phase("matching option"); check("option", "visible", ""); check("option", "attribute aria-selected", "true");
+    interact("press key", "Tab");
+    phase("completion UI"); check("lines", "lines", "import tower;\nprint");
 }

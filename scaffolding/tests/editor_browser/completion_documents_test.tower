@@ -1,15 +1,30 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
+import scenario_helpers;
 
 test() {
-    phase("memory"); check("foundation", "visible", ""); check("file", "text", "memory.tower");
-    check_pasted_lines();
-    phase("comment"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
-    check_pasted_lines();
-    phase("print"); check("options", "visible containing", "print");
-    phase("foundation"); check("file", "text", "foundation.tower"); check("listbox", "count", "0");
-    check_pasted_lines();
-    phase("wrapper"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
-    check_pasted_lines();
-    phase("identifier"); check("options", "visible containing", "Identifier");
+    open_completion_editor();
+    interact("select document", "memory.tower");
+    phase("document selection"); check("foundation", "visible", ""); check("file", "text", "memory.tower");
+    paste_fixture("inputs/completion/comment.tower");
+    var comment = read_text("read fixture", "inputs/completion/comment_pri.tower"); defer free(comment);
+    interact("watch completion", comment);
+    interact("type text", "pri");
+    interact("press key", "Control+Space");
+    phase("completion reply"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
+    paste_fixture("../../../scaffolding/tests/struct_cases/browser/tower_import.tower");
+    interact("type text", "pri");
+    phase("completion UI"); check("options", "visible containing", "print");
+    interact("select document", "foundation.tower");
+    phase("document selection"); check("file", "text", "foundation.tower"); check("listbox", "count", "0");
+    var operand = read_text("read fixture", "inputs/completion/rule_operand.tower"); defer free(operand);
+    paste_source(operand);
+    interact("watch completion", operand);
+    interact("press key", "Control+Space");
+    phase("completion reply"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
+    paste_fixture("inputs/completion/rule_identifier.tower");
+    interact("press key", "Control+Space");
+    phase("completion UI"); check("options", "visible containing", "Identifier");
 }

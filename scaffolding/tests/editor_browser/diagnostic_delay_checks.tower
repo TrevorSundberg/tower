@@ -1,7 +1,19 @@
 import browser;
+import ui;
+import scenario_helpers;
 
-fn edit_checks(): void {
-    matches_reference("savedSource", "poll.toBe");
+fn edit_diagnostic_source(text: u8*): void {
+    phase("focus source");
+    interact("press in source", "ControlOrMeta+a");
+    interact("insert text", text);
+    interact("press key", "Escape");
+    poll_string("saved source", text);
+}
+
+fn edit_wrong_type(): void {
+    var text = read_text("read fixture", "inputs/diagnostic_delay/wrong_type.tower");
+    defer free(text);
+    edit_diagnostic_source(text);
 }
 
 fn expect_missing_semicolon_checks(): void {

@@ -1,7 +1,18 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    panel_state("pinned", "tw-hover-pinned"); panel_gone("scroll");
-    panel_state("preview", "tw-hover-preview"); panel_gone("edit"); panel_gone("timer expired");
+    hover_fixture("inputs/hover/pinned_symbol.tower");
+    interact("hover last", "pinned");
+    panel_state("tw-hover-pinned");
+    phase("scroll event");
+    panel_gone();
+    interact("move from point", "[1,0]");
+    panel_state("tw-hover-preview");
+    interact("press key", "ArrowLeft");
+    panel_gone();
+    interact("wait milliseconds", "850");
+    panel_gone();
 }

@@ -1,25 +1,5 @@
-import {readSource} from './read_source.mjs';
-import {test, waitForPlaygroundReady} from './tower_checks.mjs';
-import {selectDocument} from './project-helpers.mjs';
-
-async function source(verify, page, text) {
-  const editor = page.locator('#editor .cm-content');
-  await editor.press('Escape');
-  await editor.click(); await editor.press('ControlOrMeta+a');
-  // Use the editor's plain-text paste path. Chromium's insertText over a
-  // multiline selection can leave a final newline after the inserted text.
-  await editor.evaluate((element, text) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', text);
-    element.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}));
-  }, text);
-  await verify('pasted', {lines:editor.locator('.cm-line'), source:text});
-  // Installing a fixture can itself start completion; each test triggers its
-  // own query after this replacement, with the caret at the document end.
-  await editor.press('ControlOrMeta+End');
-  await editor.press('Escape');
-  return editor;
-}
+import {test} from './tower_checks.mjs';
+import {editorOperations} from './editor_scenario.mjs';
 
 // Match the actual foreground query at the document end. Capture the reply at
 // the application's onmessage callback, which the worker already has at post time.
@@ -46,210 +26,157 @@ async function nextCompletion(page, source, hold = false) {
   }, {source, hold});
 }
 
-async function openEditor(page) {
-  await page.goto('/'); await waitForPlaygroundReady(page);
-  await page.locator('#auto-execute').uncheck();
+function completionBindings(page, info) {
+  const editor = page.locator('#editor .cm-content');
+  const options = page.getByRole('option');
+  const items = page.locator('.cm-tooltip-autocomplete [role=option]');
+  const listbox = page.getByRole('listbox');
+  let reply;
+  return {
+    actions: {
+      ...editorOperations(page, info),
+      'editor key': key => editor.press(key),
+      'paste plain text': text => editor.evaluate((element, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', text);
+        element.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}));
+      }, text),
+      'watch completion': async text => { reply = await nextCompletion(page, text); },
+      'hold completion': async text => { reply = await nextCompletion(page, text, true); },
+      'release completion': () => reply.evaluate(state => state.release()),
+    },
+    snapshots: {
+      'completion UI': () => ({editor, options, items, listbox, lines:editor.locator('.cm-line')}),
+      'completion reply': () => ({reply:() => reply.evaluate(state => JSON.stringify(state.answer)), listbox}),
+      'held reply': () => ({reply:() => reply.evaluate(state => state.answer), listbox}),
+    },
+  };
 }
-test('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async({checks, page}) => {
-  const verify = checks('completion_keyboard');
-  await openEditor(page);
-  const editor = await source(verify, page, readSource('../../../scaffolding/tests/struct_cases/browser/tower_import.tower'));
-  await page.keyboard.type('pri');
-  await verify('typed', {options:page.getByRole('option')});
-  await page.keyboard.press('Tab'); await verify('tab', {lines:editor.locator('.cm-line')});
-  await page.keyboard.press('ControlOrMeta+z'); await verify('undo', {lines:editor.locator('.cm-line')});
-  await page.keyboard.press('Control+Space');
-  await verify('manual', {options:page.getByRole('option')});
-  await page.keyboard.press('Escape'); await verify('escape', {listbox:page.getByRole('listbox')});
-  await page.keyboard.press('Control+Space');
-  await verify('reopened', {options:page.getByRole('option')});
-  await page.keyboard.press('Enter'); await verify('enter', {lines:editor.locator('.cm-line')});
-});
-test('locals, types and members complete on unfinished code, including a touch selection', async({checks, page,hasTouch}) => {
-  const verify = checks('completion_types');
-  await openEditor(page);
-  const prefix = readSource('inputs/completion/locals.tower');
-  const editor = await source(verify, page, prefix);
-  await page.keyboard.type('loc');
-  await verify('locals', {options:page.getByRole('option')});
-  const local = page.getByRole('option').filter({hasText:'local'});
-  if (hasTouch) await local.tap();
-  else await local.click();
-  await verify('accepted', {editor});
-  await page.keyboard.type(readSource('inputs/completion/finish_local_edit.tower'));
-  await verify('program', {lines:editor.locator('.cm-line')});
-  await source(verify, page, readSource('inputs/completion/point_member.tower'));
-  await page.keyboard.type('.');
-  await verify('fields', {options:page.getByRole('option'), items:page.locator('.cm-tooltip-autocomplete [role=option]')});
-  await source(verify, page, readSource('inputs/completion/count_type.tower')); await page.keyboard.type('u');
-  await verify('type', {options:page.getByRole('option')});
-  await source(verify, page, readSource('inputs/completion/nested_scopes.tower'));
-  await page.keyboard.type('loc');
-  await verify('nested', {options:page.getByRole('option')});
-  await source(verify, page, readSource('inputs/completion/parameter_type.tower'));
-  await page.keyboard.type('i');
-  await verify('parameter', {options:page.getByRole('option')});
-});
-test('comments suppress completion and switching documents rejects old results', async({checks, page}) => {
-  const verify = checks('completion_documents');
-  await openEditor(page);
-  await selectDocument(page, 'memory.tower');
-  await verify('memory', {foundation:page.locator('[data-path=".tower/foundation.tower"]'), file:page.locator('#filename')});
-  await source(verify, page, readSource('inputs/completion/comment.tower'));
-  const comment = await nextCompletion(page, readSource('inputs/completion/comment_pri.tower'));
-  await page.keyboard.type('pri'); await page.keyboard.press('Control+Space');
-  await verify('comment', {reply:()=>comment.evaluate(state=>JSON.stringify(state.answer)), listbox:page.getByRole('listbox')});
-  await source(verify, page, readSource('../../../scaffolding/tests/struct_cases/browser/tower_import.tower')); await page.keyboard.type('pri');
-  await verify('print', {options:page.getByRole('option')});
-  await selectDocument(page, 'foundation.tower');
-  await verify('foundation', {file:page.locator('#filename'), listbox:page.getByRole('listbox')});
-  await source(verify, page, readSource('inputs/completion/rule_operand.tower'));
-  const wrapper = await nextCompletion(page, readSource('inputs/completion/rule_operand.tower'));
-  await page.keyboard.press('Control+Space');
-  await verify('wrapper', {reply:()=>wrapper.evaluate(state=>JSON.stringify(state.answer)), listbox:page.getByRole('listbox')});
-  await source(verify, page, readSource('inputs/completion/rule_identifier.tower')); await page.keyboard.press('Control+Space');
-  await verify('identifier', {options:page.getByRole('option')});
+
+test('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  await scenario('completion_keyboard', actions, snapshots);
 });
 
-test('call suggestions follow parser state and the resolved parameter type', async({checks, page}) => {
-  const verify = checks('completion_calls');
-  await openEditor(page);
-  await source(verify, page, readSource('inputs/completion/print_argument.tower'));
-  await page.keyboard.type('va');
-  const options = page.locator('.cm-tooltip-autocomplete [role=option]');
-  await verify('print', {options});
-  await source(verify, page, readSource('inputs/completion/boolean_argument.tower'));
-  await page.keyboard.type('va');
-  await verify('call', {options});
-  await page.keyboard.press('Tab');
-  await verify('accepted', {editor:page.locator('#editor .cm-content')});
+test('locals, types and members complete on unfinished code, including a touch selection', async ({scenario, page, hasTouch}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  await scenario('completion_types', {...actions,
+    'choose option': label => {
+      const option = page.getByRole('option').filter({hasText:label});
+      return hasTouch ? option.tap() : option.click();
+    },
+  }, snapshots);
 });
 
-test('member suggestions use inferred types and field-path resolution', async({checks, page}) => {
-  const verify = checks('completion_field');
-  await openEditor(page);
-  await source(verify, page, readSource('inputs/completion/inferred_pointer_member.tower'));
-  await page.keyboard.type('.');
-  const options = page.locator('.cm-tooltip-autocomplete [role=option]');
-  await verify('member', {options});
-});
-
-test('late completion replies cannot replace suggestions for newer input', async({checks, page}) => {
-  const verify = checks('completion_late');
-  await openEditor(page);
-  const oldSource = readSource('inputs/shared/print_prefix.tower');
-  await source(verify, page, oldSource);
-  const held = await nextCompletion(page, oldSource, true);
-  await page.keyboard.press('Control+Space');
-  await verify('held', {reply:()=>held.evaluate(state=>state.answer), listbox:page.getByRole('listbox')});
-  await source(verify, page, readSource('inputs/completion/unfinished_type.tower')); await page.keyboard.press('Control+Space');
-  await held.evaluate(state => state.release());
-  await verify('released', {options:page.locator('.cm-tooltip-autocomplete [role=option]')});
-});
-
-test('dot uses an exact prepared compiler answer, including changed types and a Unicode prefix',async({checks, page})=>{
-  const verify = checks('completion_prediction');
-  await openEditor(page);
-  await page.evaluate(()=>{
-    window.queries=[];window.prepared=[];
-    const post=Worker.prototype.postMessage;
-    Worker.prototype.postMessage=function(data,...args) {
-      if(data.method==='complete') {
-        window.queries.push(data.source);
-        const receive=event=>{
-          if(event.data.id!==data.id)return;
-          this.removeEventListener('message',receive);
-          window.prepared.push(data.source);
-        };
-        this.addEventListener('message',receive);
-      }
-      return post.call(this,data,...args);
-    };
+test('comments suppress completion and switching documents rejects old results', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  await scenario('completion_documents', actions, {...snapshots,
+    'document selection': () => ({foundation:page.locator('[data-path=".tower/foundation.tower"]'),
+      file:page.locator('#filename'), listbox:page.getByRole('listbox')}),
   });
-  for (const text of [readSource('inputs/completion/point_first.tower'), readSource('inputs/completion/point_changed.tower')]) {
-    await source(verify, page,text);await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');
-    const predicted=text.replace('print(point);','print(point.);');
-    await verify('prediction', {prepared:()=>page.evaluate(()=>window.prepared), predicted});
-    const before=await page.evaluate(()=>window.queries.length);
-    await page.keyboard.press('.');
-    await verify('prepared label', {labels:page.locator('.cm-completionLabel')});
-    await verify('reuse', {before, after:await page.evaluate(()=>window.queries.length)});
-
-    // Move back in front of the existing member separator. Give the prediction
-    // timer a full turn, then check that only a real second dot makes the request.
-    await page.keyboard.press('Escape');await page.keyboard.press('ArrowLeft');
-    const doubled=predicted.replace('print(point.);','print(point..);');
-    await page.waitForTimeout(200);
-    await verify('before second dot', {queries:await page.evaluate(()=>window.queries), doubled});
-    await page.keyboard.press('.');
-    await verify('typed label', {labels:page.locator('.cm-completionLabel')});
-    await verify('after second dot', {queries:await page.evaluate(()=>window.queries), doubled});
-  }
 });
 
-test('a slow first worker load does not let speculation discard the visible completion request',async({checks, page})=>{
-  const verify = checks('completion_slow_load');
-  // The isolation service worker fetches the worker script. Route at the
-  // context boundary before navigation so the first load is actually held.
-  let loads = 0;
-  let release;
+test('call suggestions follow parser state and the resolved parameter type', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  await scenario('completion_calls', actions, snapshots);
+});
+
+test('member suggestions use inferred types and field-path resolution', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  await scenario('completion_field', actions, snapshots);
+});
+
+test('late completion replies cannot replace suggestions for newer input', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  await scenario('completion_late', actions, snapshots);
+});
+
+test('dot uses an exact prepared compiler answer, including changed types and a Unicode prefix', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  await scenario('completion_prediction', {...actions,
+    'record complete requests': () => page.evaluate(()=>{
+      window.queries=[];window.prepared=[];
+      const post=Worker.prototype.postMessage;
+      Worker.prototype.postMessage=function(data,...args) {
+        if(data.method==='complete') {
+          window.queries.push(data.source);
+          const receive=event=>{
+            if(event.data.id!==data.id)return;
+            this.removeEventListener('message',receive);
+            window.prepared.push(data.source);
+          };
+          this.addEventListener('message',receive);
+        }
+        return post.call(this,data,...args);
+      };
+    }),
+    'query count': () => page.evaluate(() => window.queries.length),
+  }, {...snapshots,
+    'query history': () => page.evaluate(() => ({queries:window.queries})),
+    'prepared replies': () => ({prepared:() => page.evaluate(() => window.prepared)}),
+    'completion labels': () => ({labels:page.locator('.cm-completionLabel')}),
+  });
+});
+
+test('a slow first worker load does not let speculation discard the visible completion request', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  let loads = 0, release;
   const gate = new Promise(resolve => { release = resolve; });
-  await page.context().route('**/language-worker.js', async route => {
-    loads++;
-    await gate;
-    await route.continue();
-  });
   try {
-    await openEditor(page);
-    await source(verify, page, readSource('inputs/completion/print_prefix.tower'));
-    await page.keyboard.press('Control+Space');
-    await verify('worker load', {loads:()=>loads});
-    // Keep the first load pending through the editor's speculative-dot timer.
-    await page.waitForTimeout(400);
-    await verify('blocked', {listbox:page.getByRole('listbox')});
+    await scenario('completion_slow_load', {...actions,
+      'gate worker load': pattern => page.context().route(pattern, async route => {
+        loads++;
+        await gate;
+        await route.continue();
+      }),
+      'release load': release,
+    }, {...snapshots,
+      'pending loads': () => ({loads:() => loads}),
+      'matching option': label => ({option:page.getByRole('option').filter({hasText:label})}),
+    });
   } finally {
     release();
   }
-  const print = page.getByRole('option').filter({hasText:'print'});
-  await verify('print', {print});
-  await page.keyboard.press('Tab');
-  await verify('tab', {lines:page.locator('#editor .cm-line')});
 });
 
-test('returning to a file reuses the idle language worker with the edited project inputs', async({checks, page}) => {
-  const verify = checks('completion_worker');
-  await page.addInitScript(() => {
-    const workers = new Map(), post = Worker.prototype.postMessage;
-    window.documentReplies = [];
-    Worker.prototype.postMessage = function(request, ...args) {
-      if (request?.method === 'document') {
-        if (!workers.has(this)) workers.set(this, workers.size + 1);
-        const receive = ({data}) => {
-          if (data.id !== request.id) return;
-          this.removeEventListener('message', receive);
-          if (data.result) window.documentReplies.push({
-            worker:workers.get(this), path:request.activePath, source:request.source, files:request.files,
-          });
-        };
-        this.addEventListener('message', receive);
-      }
-      return post.call(this, request, ...args);
-    };
+test('returning to a file reuses the idle language worker with the edited project inputs', async ({scenario, page}, info) => {
+  const {actions, snapshots} = completionBindings(page, info);
+  let entryPath, first, edited;
+  await scenario('completion_worker', {...actions,
+    'record documents': () => page.addInitScript(() => {
+      const workers = new Map(), post = Worker.prototype.postMessage;
+      window.documentReplies = [];
+      Worker.prototype.postMessage = function(request, ...args) {
+        if (request?.method === 'document') {
+          if (!workers.has(this)) workers.set(this, workers.size + 1);
+          const receive = ({data}) => {
+            if (data.id !== request.id) return;
+            this.removeEventListener('message', receive);
+            if (data.result) window.documentReplies.push({
+              worker:workers.get(this), path:request.activePath, source:request.source, files:request.files,
+            });
+          };
+          this.addEventListener('message', receive);
+        }
+        return post.call(this, request, ...args);
+      };
+    }),
+    'filename': async () => { entryPath = await page.locator('#filename').innerText(); return entryPath; },
+    'await document path': path => page.waitForFunction(path => window.documentReplies.some(r => r.path === path), path),
+    'save first reply': async () => { first = await page.evaluate(() => window.documentReplies.at(-1)); },
+    'accept next dialog': name => page.once('dialog', dialog => dialog.accept(name)),
+    'await document source': text => {
+      edited = text;
+      return page.waitForFunction(text => window.documentReplies.some(r => r.source === text), text);
+    },
+    'await project edit': file => page.waitForFunction(({entry, file, text}) => window.documentReplies.some(r =>
+      r.path === entry && r.files.some(f => f.path === file && f.text === text)), {
+      entry:entryPath, file, text:edited,
+    }),
+  }, {...snapshots,
+    'returned document': async () => {
+      const last = await page.evaluate(() => window.documentReplies.at(-1));
+      return {firstWorker:first.worker, lastWorker:last.worker, firstSource:first.source, lastSource:last.source};
+    },
   });
-  await openEditor(page);
-  const entry = await page.locator('#filename').innerText();
-  await page.waitForFunction(path => window.documentReplies.some(r => r.path === path), entry);
-  const first = await page.evaluate(() => window.documentReplies.at(-1));
-  const other = 'independent.tower';
-  page.once('dialog', dialog => dialog.accept(other));
-  await page.locator('#new-file').click();
-  await page.waitForFunction(path => window.documentReplies.some(r => r.path === path), other);
-  const text = readSource('inputs/completion/worker_document.tower');
-  await source(verify, page, text);
-  await page.waitForFunction(text => window.documentReplies.some(r => r.source === text), text);
-  await selectDocument(page, entry);
-  await page.waitForFunction(({entry, other, text}) => window.documentReplies.some(r =>
-    r.path === entry && r.files.some(file => file.path === other && file.text === text)), {entry, other, text});
-  const last = await page.evaluate(() => window.documentReplies.at(-1));
-  await verify('returned', {firstWorker:first.worker, lastWorker:last.worker, firstSource:first.source, lastSource:last.source});
 });

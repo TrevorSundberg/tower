@@ -1,8 +1,10 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 fn constructor_part(name: u8*, kind: u8*, type_line: u8*, location: u8*): void {
-    phase(name);
+    hover_token(name, true);
     check("tip", "visible text", kind);
     check("tip", "visible text", type_line);
     check("tip", "visible text", location);
@@ -10,11 +12,16 @@ fn constructor_part(name: u8*, kind: u8*, type_line: u8*, location: u8*): void {
 }
 
 test() {
+    hover_fixture("inputs/hover/unsigned_constructor.tower");
     constructor_part("integer_type", "primitive type constructor", "Type: type", "foreach.tower:4:10");
     signature("integer_type(width, 0)"); shows("Constructs an integer type");
     constructor_part("0", "value", "Type: i32", "foreach.tower:4:30");
     constructor_part("width", "parameter", "Type: usize", "foreach.tower:3:21");
     signature("width: usize");
-    phase("highlight"); check("attribute", "count", "1");
-    phase("attribute"); check("tip", "visible text", "grammar attribute"); shows("highlighted");
+    interact("screenshot", "constructor-hover");
+    hover_fixture("inputs/hover/grammar_attributes.tower");
+    ui_phase_options("comment", 0); element_count("editor attribute", 1);
+    interact("hover last", "comment");
+    phase("tooltip"); check("tip", "visible text", "grammar attribute"); shows("highlighted");
+    interact("screenshot", "attribute-hover");
 }

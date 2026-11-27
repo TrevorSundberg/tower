@@ -1,7 +1,11 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    phase("capture"); shows("Capture: $value:Outer in Statement"); shows("Matched rule: Inner");
+    hover_fixture("inputs/hover/nested_rule.tower");
+    interact("hover last", "example");
+    phase("tooltip"); shows("Capture: $value:Outer in Statement"); shows("Matched rule: Inner");
     hides("Grammar category:|matched syntax|captured syntax");
 }

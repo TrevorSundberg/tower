@@ -1,0 +1,44 @@
+import browser;
+import ui;
+import scenario_helpers;
+import backend.text;
+import library.vector;
+import library.testing;
+
+fn enter_hover_source(text: u8*): void {
+    phase("click source");
+    interact("press in source", "ControlOrMeta+a");
+    interact("insert text", text);
+    interact("press in source", "Escape");
+    phase("leave hover");
+}
+
+fn hover_fixture(path: u8*): void {
+    var text = read_text("read fixture", path); defer free(text);
+    enter_hover_source(text);
+    interact("wait for document", text);
+}
+
+fn hover_token(text: u8*, last: bool): void {
+    phase("leave hover");
+    if last { interact("hover last", text); } else { interact("hover first", text); }
+    phase("tooltip");
+}
+
+fn start_hover_clock(): void {
+    interact("install clock at", "2030-01-01T00:00:00Z");
+    interact("pause clock at", "2030-01-01T00:01:00Z");
+}
+
+fn template_document(text: u8*, document: usize, key: u8*): void {
+    var edited: vector(u8) = default; defer vector_dispose(&edited);
+    if document != 0 {
+        var extra = read_text("read fixture", "inputs/hover/missing_call_edit.tower"); defer free(extra);
+        assert(backend_text(&edited, text)); assert(backend_text(&edited, extra));
+        text = edited.data;
+    }
+    enter_hover_source(text);
+    if key != null { interact("press in source", key); }
+    interact("wait for document", text);
+    phase("record query count");
+}

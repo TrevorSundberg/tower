@@ -1,7 +1,22 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
 
 test() {
-    phase("completion"); check("option", "visible", "");
-    phase("retirement"); assert(ui_number("after") > ui_number("before"), "Language worker was not retired");
+    phase("count worker retirements");
+    interact("delay inspection", "**/language-worker.js");
+    phase("reload");
+    phase("wait for playground");
+    var pending = read_text("read fixture", "inputs/hover/pending_value.tower"); defer free(pending);
+    enter_hover_source(pending);
+    interact("await pending query", pending);
+    phase("record retirements");
+    var prefix = read_text("read fixture", "inputs/shared/print_prefix.tower"); defer free(prefix);
+    enter_hover_source(prefix);
+    interact("press key", "Control+Space");
+    ui_phase_options("print", 0);
+    phase("completion option"); check("option", "visible", "");
+    phase("retirements"); assert(ui_number("after") > ui_number("before"), "Language worker was not retired");
 }

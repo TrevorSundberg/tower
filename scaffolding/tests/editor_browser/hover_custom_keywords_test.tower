@@ -1,13 +1,20 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
-fn custom_part(spelling: u8*, code: u8*): void {
-    phase(spelling); signature(code); shows("i32");
-    phase("dismissed"); check("tip", "count", "0");
+fn custom_part(line: u8*, spelling: u8*, code: u8*): void {
+    interact("scroll to line", line);
+    interact("hover last", spelling);
+    phase("custom signature"); signature(code); shows("i32");
+    phase("leave hover");
+    phase("tooltip"); check("tip", "count", "0");
 }
 
 test() {
-    custom_part("let", "var result: i32"); custom_part(":=", "var result: i32");
-    custom_part("give", "fn answer(): i32");
+    hover_fixture("inputs/hover/let_and_give.tower");
+    phase("record query count");
+    custom_part("let result", "let", "var result: i32"); custom_part("let result", ":=", "var result: i32");
+    custom_part("give result", "give", "fn answer(): i32");
     phase("cache"); cached();
 }

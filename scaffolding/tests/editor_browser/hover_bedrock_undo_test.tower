@@ -1,14 +1,48 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
 import backend.text;
 
+fn inspect_foundation(grammar: u8*): void {
+    phase("mark document queries");
+    interact("select document", "foundation.tower");
+    interact("foundation inspection", grammar);
+}
+
+fn request_keywords(): void {
+    interact("press in source", "ControlOrMeta+Home");
+    interact("press in source", "ArrowDown");
+    interact("press in source", "Home");
+    interact("press in source", "Control+Space");
+    phase("grammar keywords");
+}
+
 test() {
-    phase("renamed"); assert(ui_number("complete") == 1);
+    var bedrock = read_text("fetch text", "/bedrock.tower"); defer free(bedrock);
+    var renamed = read_text("rename keyword", bedrock); defer free(renamed);
+    var text = read_text("read fixture", "inputs/hover/review_rule.tower"); defer free(text);
+    interact("select project", "example:increment");
+    interact("click", "#file-tree button[data-path=\".tower/foundation.tower\"]");
+    enter_hover_source(text);
+    interact("inspection source", text);
+    interact("select document", "bedrock.tower");
+    enter_hover_source(renamed);
+    inspect_foundation(renamed);
+    request_keywords();
+    assert(ui_number("complete") == 1);
     var ranges = ui_string("ranges"); defer free(ranges);
     assert(backend_equal(ranges, "[[21,31]]"), "ReviewEdge range under edited grammar");
     check("keywords", "lines", "rule");
-    phase("restored"); assert(ui_number("complete") == 0);
+    interact("press in source", "Escape");
+    interact("select document", "bedrock.tower");
+    interact("press in source", "ControlOrMeta+z");
+    inspect_foundation(bedrock);
+    request_keywords();
+    assert(ui_number("complete") == 0);
     var restored = ui_string("ranges"); defer free(restored);
     assert(backend_equal(restored, "[]"), "ReviewEdge remained after undo");
     check("keywords", "lines", "parse");
+    interact("press in source", "Escape");
 }

@@ -1,9 +1,14 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
 
 test() {
-    phase("saved");
-    check("source", "polled text", "// My own explanation.\n// This feature is defined here, not in the C++ parser.\nparse Kept = 'custom';\n");
-    phase("reload"); check("source", "polled text", "// My own explanation.\nparse Kept = 'custom';\n");
-    check("editor", "excludes", "C++");
+    var text = read_text("read fixture", "inputs/hover/custom_documentation.tower"); defer free(text);
+    enter_hover_source(text);
+    poll_string("saved source", "// My own explanation.\n// This feature is defined here, not in the C++ parser.\nparse Kept = 'custom';\n");
+    phase("reload");
+    phase("wait for playground"); poll_string("saved source", "// My own explanation.\nparse Kept = 'custom';\n");
+    excludes_text("source textbox", "C++");
 }

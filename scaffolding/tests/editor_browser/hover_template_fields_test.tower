@@ -1,17 +1,31 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
+import editor_text;
+import library.vector;
 
-fn field_part(spelling: u8*, code: u8*, type_line: u8*): void {
-    phase(spelling); check("tip", "visible", "");
+fn field_part(line: u8*, spelling: u8*, code: u8*, type_line: u8*): void {
+    interact("find virtual line", line);
+    interact("hover line character", spelling);
+    phase("tooltip"); check("tip", "visible", "");
     signature(code); shows(type_line); hides("fn pop|function template|Matched rule|Capture:");
 }
 
 test() {
+    interact("select document", "templates.tower");
+    var original = read_text("saved text", ""); defer free(original);
+    var explicit = replace_source(original, "values.count--;", "values.count = values.count - 1;", false);
+    defer vector_dispose(&explicit);
     for (var document: usize = 0; document < 2; ++document) {
-        field_part("count", "count: usize", "Type: usize");
-        field_part("-", "values.count - 1", "Type: usize");
-        field_part("data", "data: T[4]", "Type: T[4]");
-        field_part("[", "values.storage.data[values.count]", "Type: T");
+        template_document(explicit.data, document, null);
+        field_part("values.count = values.count - 1;", "count", "count: usize", "Type: usize");
+        interact("screenshot", "template-path-field");
+        field_part("values.count = values.count - 1;", "-", "values.count - 1", "Type: usize");
+        interact("screenshot", "template-path-operator");
+        field_part("return values.storage.data[values.count];", "data", "data: T[4]", "Type: T[4]");
+        field_part("return values.storage.data[values.count];", "[", "values.storage.data[values.count]", "Type: T");
         phase("cache"); cached();
     }
 }

@@ -1,7 +1,11 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
 
 test() {
-    check_pasted_lines();
-    phase("member"); check("options", "count", "1"); check("options", "contains", "ready");
+    open_completion_editor();
+    paste_fixture("inputs/completion/inferred_pointer_member.tower");
+    interact("type text", ".");
+    phase("completion UI"); check("items", "count", "1"); check("items", "contains", "ready");
 }

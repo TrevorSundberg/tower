@@ -1,7 +1,12 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    phase("field"); signature("ready: bool"); shows("field offset 4");
-    phase("comment"); check("tip", "count", "0");
+    hover_fixture("inputs/hover/ready_field.tower");
+    interact("hover last", "ready");
+    phase("tooltip"); signature("ready: bool"); shows("field offset 4");
+    interact("hover last", "comment");
+    phase("tooltip"); check("tip", "count", "0");
 }

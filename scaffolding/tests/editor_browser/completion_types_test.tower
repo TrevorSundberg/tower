@@ -1,19 +1,31 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
+import scenario_helpers;
 
 test() {
-    check_pasted_lines();
-    phase("locals"); check("options", "visible containing", "local");
+    open_completion_editor();
+    paste_fixture("inputs/completion/locals.tower");
+    interact("type text", "loc");
+    phase("completion UI"); check("options", "visible containing", "local");
     check("options", "none containing", "localElsewhere");
-    phase("accepted"); check("editor", "contains", "1; local");
-    phase("program");
+    interact("choose option", "local");
+    phase("completion UI"); check("editor", "contains", "1; local");
+    var edit = read_text("read fixture", "inputs/completion/finish_local_edit.tower"); defer free(edit);
+    interact("type text", edit);
+    phase("completion UI");
     check("lines", "lines", "import tower;\nfn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; local = 2; print(local); }");
-    check_pasted_lines();
-    phase("fields"); check("options", "visible pattern", "^x"); check("items", "count", "2");
-    check_pasted_lines();
-    phase("type"); check("options", "visible containing", "usize"); check("options", "none containing", "print");
-    check_pasted_lines();
-    phase("nested"); check("options", "visible containing", "local");
-    check_pasted_lines();
-    phase("parameter"); check("options", "visible containing", "i32");
+    paste_fixture("inputs/completion/point_member.tower");
+    interact("type text", ".");
+    phase("completion UI"); check("options", "visible pattern", "^x"); check("items", "count", "2");
+    paste_fixture("inputs/completion/count_type.tower");
+    interact("type text", "u");
+    phase("completion UI"); check("options", "visible containing", "usize"); check("options", "none containing", "print");
+    paste_fixture("inputs/completion/nested_scopes.tower");
+    interact("type text", "loc");
+    phase("completion UI"); check("options", "visible containing", "local");
+    paste_fixture("inputs/completion/parameter_type.tower");
+    interact("type text", "i");
+    phase("completion UI"); check("options", "visible containing", "i32");
 }

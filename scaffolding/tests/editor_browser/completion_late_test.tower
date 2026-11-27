@@ -1,9 +1,18 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
+import scenario_helpers;
 
 test() {
-    check_pasted_lines();
-    phase("held"); check("reply", "polled member", "print"); check("listbox", "count", "0");
-    check_pasted_lines();
-    phase("released"); check("options", "visible containing", "usize"); check("options", "none containing", "print");
+    open_completion_editor();
+    var old_source = read_text("read fixture", "inputs/shared/print_prefix.tower"); defer free(old_source);
+    paste_source(old_source);
+    interact("hold completion", old_source);
+    interact("press key", "Control+Space");
+    phase("held reply"); check("reply", "polled member", "print"); check("listbox", "count", "0");
+    paste_fixture("inputs/completion/unfinished_type.tower");
+    interact("press key", "Control+Space");
+    phase("release completion");
+    phase("completion UI"); check("items", "visible containing", "usize"); check("items", "none containing", "print");
 }

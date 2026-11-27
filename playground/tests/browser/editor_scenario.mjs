@@ -1,11 +1,22 @@
 import {readFile} from 'node:fs/promises';
+import {waitForPlaygroundReady} from './tower_checks.mjs';
 import {outputText} from './output-text.mjs';
-import {selectDocument, setSource} from './project-helpers.mjs';
+import {savedSource, selectDocument, setSource} from './project-helpers.mjs';
 import {readSource} from './read_source.mjs';
 
 export function editorOperations(page, info) {
   const screenshotPath = name => `../build/${name}-${info.project.name}.png`;
   return {
+    'wait for playground': () => waitForPlaygroundReady(page),
+    'press key': key => page.keyboard.press(key),
+    'press in source': key => page.getByRole('textbox', {name:'Tower source'}).press(key),
+    'insert text': text => page.keyboard.insertText(text),
+    'type text': text => page.keyboard.type(text),
+    'wait milliseconds': time => page.waitForTimeout(Number(time)),
+    'run clock': time => page.clock.runFor(Number(time)),
+    'advance clock': time => page.clock.fastForward(Number(time)),
+    'open tab': name => page.getByRole('tab', {name}).click(),
+    'saved source': () => () => savedSource(page),
     'select document': path => selectDocument(page, path),
     'select project': value => page.locator('#project-kind').selectOption(value),
     'read fixture': readSource,

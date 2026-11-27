@@ -1,9 +1,21 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    panel_state("pinned", "tw-hover-pinned"); panel_visible("center");
-    phase("hit test"); assert(ui_number("hit") == 1, "Pinned panel must receive mouse events");
-    panel_visible("double click"); phase("selection"); assert(ui_number("size") > 0, "Empty text selection");
-    panel_visible("four pixels"); panel_gone("six pixels");
+    hover_fixture("inputs/hover/sticky_symbol.tower");
+    interact("hover last", "stickySymbol");
+    panel_state("tw-hover-pinned");
+    phase("capture panel box");
+    phase("panel center");
+    panel_visible();
+    phase("panel hit"); assert(ui_number("hit") == 1, "Pinned panel must receive mouse events");
+    phase("double click signature");
+    panel_visible();
+    phase("selection length"); assert(ui_number("size") > 0, "Empty text selection");
+    interact("below panel edge", "4");
+    panel_visible();
+    interact("below panel edge", "6");
+    panel_gone();
 }

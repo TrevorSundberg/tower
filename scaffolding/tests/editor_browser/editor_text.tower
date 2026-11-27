@@ -1,0 +1,23 @@
+import backend.text;
+import library.vector;
+import library.testing;
+
+// Build an edited copy of the source supplied by the fixture or live editor.
+fn replace_source(text: u8*, search: u8*, replacement: u8*, all: bool): vector(u8) {
+    var result: vector(u8) = default;
+    var width = backend_length(search);
+    assert(width > 0);
+    var from: usize = 0;
+    var at: usize = 0;
+    while text[at] != 0 {
+        if backend_prefix(&text[at], search) {
+            assert(backend_text_append(&result, &text[from], at - from));
+            assert(backend_text(&result, replacement));
+            at += width;
+            from = at;
+            if !all { break; }
+        } else { ++at; }
+    }
+    assert(backend_text(&result, &text[from]));
+    return result;
+}

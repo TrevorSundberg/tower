@@ -1,15 +1,27 @@
 import browser;
+import ui;
+import scenario_helpers;
 import diagnostic_delay_checks;
 
 test() {
     text_is("#filename", "foreach.tower");
-    edit_checks();
+    var missing = read_text("read fixture", "../../../scaffolding/compiler/format_diagnostic_cases/inputs/missing_eof.tower");
+    defer free(missing);
+    phase("install clock");
+    interact("pause from host time", "1000");
+    edit_diagnostic_source(missing);
+    interact("run clock", "500");
     contains_text("#status", "Stopped");
     element_count(".tw-inline-error", 0);
+    interact("advance clock", "9000");
     hidden("#editor-error");
-    poll_string("savedSource", "import foundation;\nprint(42) ");
+    interact("insert text", " ");
+    interact("run clock", "500");
+    poll_string("saved source", "import foundation;\nprint(42) ");
     contains_text("#status", "Stopped");
+    interact("advance clock", "9499");
     hidden("#editor-error");
     element_count(".tw-inline-error", 0);
+    interact("advance clock", "1");
     expect_missing_semicolon_checks();
 }

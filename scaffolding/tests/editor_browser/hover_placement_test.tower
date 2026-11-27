@@ -1,16 +1,35 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
+    var offsets: u8*[8] = {"[-2,-2]", "[0,-2]", "[2,-2]", "[2,0]", "[2,2]", "[0,2]", "[-2,2]", "[-2,0]"};
     for (var placement: usize = 0; placement < 2; ++placement) {
-        panel_state("pinned", "tw-hover-pinned"); phase("geometry");
+        if placement == 0 {
+            hover_fixture("inputs/hover/border_variable.tower");
+            interact("scroll to line", "print(borderSymbol);");
+            interact("hover last", "borderSymbol");
+        } else {
+            hover_fixture("inputs/hover/border_function.tower");
+            interact("scroll to line", "print(borderSymbol());");
+            interact("hover first", "borderSymbol");
+        }
+        panel_state("tw-hover-pinned");
+        phase("capture panel box");
+        phase("panel geometry");
         var x = ui_coordinate("x"); var y = ui_coordinate("y");
         var right = x + ui_coordinate("width"); var bottom = y + ui_coordinate("height");
         var px = ui_coordinate("pointerX"); var py = ui_coordinate("pointerY");
         assert((bottom <= py) == (placement == 0), "Unexpected side of the pointer");
         assert(px - (x - 5.0) >= 2.0 && right + 5.0 - px >= 2.0, "Horizontal grace");
         assert(py - (y - 5.0) >= 2.0 && bottom + 5.0 - py >= 2.0, "Vertical grace");
-        for (var movement: usize = 0; movement < 8; ++movement) { panel_visible("pointer moved"); }
-        phase("stable"); same_text("first", "current"); panel_gone("dismissed");
+        foreach (var offset in &offsets) {
+            interact("move from point", offset);
+            panel_visible();
+        }
+        phase("panel position"); same_text("first", "current");
+        phase("leave hover");
+        panel_gone();
     }
 }

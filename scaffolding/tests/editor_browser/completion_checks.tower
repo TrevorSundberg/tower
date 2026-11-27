@@ -1,0 +1,25 @@
+import browser;
+import ui;
+import scenario_helpers;
+
+fn open_completion_editor(): void {
+    interact("goto", "/");
+    phase("wait for playground");
+    interact("uncheck", "#auto-execute");
+}
+
+fn paste_source(text: u8*): void {
+    interact("editor key", "Escape");
+    interact("click", "#editor .cm-content");
+    interact("editor key", "ControlOrMeta+a");
+    interact("paste plain text", text);
+    phase("completion UI"); check("lines", "lines", text);
+    interact("editor key", "ControlOrMeta+End");
+    interact("editor key", "Escape");
+}
+
+fn paste_fixture(path: u8*): void {
+    var text = read_text("read fixture", path);
+    defer free(text);
+    paste_source(text);
+}

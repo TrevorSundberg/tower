@@ -1,14 +1,22 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    phase("value");
+    hover_fixture("inputs/hover/inferred_value.tower");
+    phase("record query count");
+    interact("hover last", "value");
+    phase("tooltip");
     check("tip", "visible", "");
     signature("var value: i32");
     shows("global variable"); shows("4 bytes");
     shows("Type: i32"); shows("foreach.tower:2:1");
     hides("entity|components|Syntax|CoreLocation");
-    phase("layout"); cached();
+    phase("cache"); cached();
+    phase("viewport width");
     assert(ui_number("width") <= ui_number("viewport"), "Hover overflows the viewport");
-    phase("dismissed"); check("tip", "count", "0");
+    interact("screenshot", "hover");
+    phase("leave hover");
+    phase("tooltip"); check("tip", "count", "0");
 }

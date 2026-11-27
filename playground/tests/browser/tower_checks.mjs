@@ -64,7 +64,7 @@ async function compare({actual, reference, message, timeout}, {method, format, a
 
 export const test = base.extend({
   scenario: async ({checks, page}, use) => {
-    await use((entry, bindings = {}) => {
+    await use((entry, bindings = {}, snapshots = {}) => {
       const operations = {
         goto: url => page.goto(url),
         reload: () => page.reload(),
@@ -77,7 +77,7 @@ export const test = base.extend({
         if (Object.hasOwn(operations, phase)) return operations[phase](argument);
         if (argument !== undefined) throw new Error('Unknown browser interaction ' + phase);
         return page.locator(phase);
-      });
+      }, snapshots);
     });
   },
   observations: async ({checks}, use) => {
@@ -153,7 +153,7 @@ export const test = base.extend({
       }
     };
     try {
-      await use((entry, resolve) => {
+      await use((entry, resolve, snapshots = {}) => {
         const selection = {};
         selection.steps = selectedTestSteps(host, '.tower/tests/editor_browser/' + entry + '_test.tower',
           100000, {suffix:'_browser_test.tower'}, 256);
@@ -188,7 +188,10 @@ export const test = base.extend({
           while (selections.has(selection)) {
             const step = selection.pending;
             if (step.phase === undefined) throw new Error(entry + ' expected a browser phase');
-            await verify(step.phase, {actual:await resolve(step), timeout:step.timeout});
+            // Sample related values together, keeping live handles on this page.
+            const values = Object.hasOwn(snapshots, step.phase) ? await snapshots[step.phase](step.argument) :
+              {actual:await resolve(step)};
+            await verify(step.phase, {...values, timeout:step.timeout});
           }
         })();
       });

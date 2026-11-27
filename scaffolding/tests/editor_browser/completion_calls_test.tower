@@ -1,11 +1,17 @@
 import library.testing;
 import ui;
+import browser;
+import completion_checks;
 
 test() {
-    check_pasted_lines();
-    phase("print"); check("options", "count", "1"); check("options", "contains", "value");
-    check("options", "excludes", "active grammar");
-    check_pasted_lines();
-    phase("call"); check("options", "count", "1"); check("options", "contains", "valid");
-    phase("accepted"); check("editor", "contains", "check(valid");
+    open_completion_editor();
+    paste_fixture("inputs/completion/print_argument.tower");
+    interact("type text", "va");
+    phase("completion UI"); check("items", "count", "1"); check("items", "contains", "value");
+    check("items", "excludes", "active grammar");
+    paste_fixture("inputs/completion/boolean_argument.tower");
+    interact("type text", "va");
+    phase("completion UI"); check("items", "count", "1"); check("items", "contains", "valid");
+    interact("press key", "Tab");
+    phase("completion UI"); check("editor", "contains", "check(valid");
 }

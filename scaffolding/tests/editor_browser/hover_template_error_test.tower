@@ -1,13 +1,20 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
 
 test() {
-    phase("file"); check("file", "text", "templates.tower");
+    interact("select document", "templates.tower");
+    text_is("#filename", "templates.tower");
+    var original = read_text("saved text", ""); defer free(original);
     for (var document: usize = 0; document < 2; ++document) {
-        phase("buffer"); check("tip", "visible", "");
+        template_document(original, document, "ControlOrMeta+Home");
+        hover_token("buffer", false); check("tip", "visible", "");
         shows("fn buffer(T: type, size: usize): type"); hides("Matched rule|Capture:|matches the pattern");
         shows("Type and integer arguments determine the fields"); shows("templates.tower:4:1");
-        phase("data"); check("tip", "visible", ""); shows("data: T[size]"); hides("Matched rule|Capture:|matches the pattern");
+        if document != 0 { interact("screenshot", "template-error-hover"); }
+        hover_token("data", false); check("tip", "visible", ""); shows("data: T[size]"); hides("Matched rule|Capture:|matches the pattern");
         phase("cache"); cached();
     }
 }

@@ -1,8 +1,17 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
 
 test() {
-    phase("original"); signature("var value: i32");
-    phase("edit"); check("tip", "count", "0");
-    phase("new type"); signature("var value: bool");
+    hover_fixture("inputs/hover/integer_value.tower");
+    interact("hover last", "value");
+    phase("hover signature"); signature("var value: i32");
+    var changed = read_text("read fixture", "inputs/hover/boolean_value.tower"); defer free(changed);
+    enter_hover_source(changed);
+    phase("tooltip"); check("tip", "count", "0");
+    interact("wait for document", changed);
+    interact("hover last", "value");
+    phase("hover signature"); signature("var value: bool");
 }

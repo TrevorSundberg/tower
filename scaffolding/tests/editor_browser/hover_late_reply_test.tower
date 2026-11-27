@@ -1,6 +1,18 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
+import scenario_helpers;
 
 test() {
-    phase("current"); signature("var current: bool"); hides("previous");
+    interact("delay worker replies", "**/language-worker.js");
+    phase("reload");
+    phase("wait for playground");
+    var old = read_text("read fixture", "inputs/hover/previous_symbol.tower"); defer free(old);
+    enter_hover_source(old);
+    interact("await document request", old);
+    interact("hover last", "previous");
+    hover_fixture("inputs/hover/current_symbol.tower");
+    interact("hover last", "current");
+    phase("hover signature"); signature("var current: bool"); hides("previous");
 }

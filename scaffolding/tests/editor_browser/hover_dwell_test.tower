@@ -1,16 +1,35 @@
 import library.testing;
 import ui;
+import browser;
+import hover_checks;
 
 test() {
-    panel_state("preview", "tw-hover-preview");
+    hover_fixture("inputs/hover/moving_symbol.tower");
+    start_hover_clock();
+    interact("remember last", "movingSymbol");
+    interact("move from point", "[-10,0]");
+    interact("run clock", "32");
+    panel_state("tw-hover-preview");
     check("panel", "css pointer-events", "none"); check("panel", "css opacity", "0.76");
-    phase("hit test"); assert(ui_number("hit") == 0, "Preview intercepts mouse events");
-    phase("movement");
+    interact("screenshot", "hover-dwell-preview");
+    phase("capture panel box");
+    phase("panel hit"); assert(ui_number("hit") == 0, "Preview intercepts mouse events");
+    interact("run clock", "368");
+    interact("move from point", "[10,0]");
+    interact("run clock", "32");
+    phase("panel movement");
     var first = ui_coordinate("firstX");
     if first + ui_coordinate("firstWidth") < ui_coordinate("viewport") - 25.0 {
         assert(ui_coordinate("movedX") > first, "Preview did not follow the pointer");
     }
-    panel_state("before dwell", "tw-hover-preview"); panel_state("pinned", "tw-hover-pinned");
+    interact("run clock", "367");
+    panel_state("tw-hover-preview");
+    interact("run clock", "1");
+    panel_state("tw-hover-pinned");
     check("panel", "css opacity", "1"); check("panel", "css pointer-events", "auto");
-    phase("pinned position"); same_text("first", "current");
+    interact("screenshot", "hover-dwell-pinned");
+    phase("capture panel box");
+    interact("move from point", "[-8,0]");
+    interact("run clock", "32");
+    phase("panel position"); same_text("first", "current");
 }
