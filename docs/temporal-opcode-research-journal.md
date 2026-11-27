@@ -126303,3 +126303,45 @@ receipt to Draw. Existing slot 11 follow-on 24c4d39f-e28e-4e49-8b5e-8a17d61327bd
 can expose the existing SDK matrix in a clean source checkout immediately.
 The real ordinal-12 link depends on the portable implementation in slot 12
 job 098ed838. No additional resource was allocated.
+
+### Draw loads the eleven-entry Linux library and specifies post-create memory planning
+
+Draw 2f38b19c8218fef304993df5708a7458fa16776b rebuilt Tower bef3026f with
+the a580e70a bootstrap and GNU ld 2.44. Rendering compared the reported
+14,816-byte DSO digest d926aabb989ac25ac3a5aa79dd00b5f557124c39a04855018ac7f678d5efe715
+with its original release and checked the 45-event digest against the earlier
+individual-object receipt at 5dd53312. Draw ran bash tests/vulkan-image.sh
+with DRAW_TOWER_GRAPHICS_SO and the two image root selectors. Eight modes
+across 25 scenarios plus two additional view-failure controls passed.
+LD_DEBUG=bindings on osd-pack identified the combined DSO for both create
+and bound view in both owning constructors. CPU recording coverage only.
+Draw assigned 7c22503e-5491-4462-a6da-c1efdc38c3d3 after 447eb373 on
+slot 10 for actual shipping DSO, driver binding, pack and HUD.
+[DSO command and constructor artifacts](https://github.com/TrevorSundberg/tower/blob/8edf50ba4dd8902c4ae6a8de23c5c987776873d3/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-constructor-checks-with-the-shared-library)
+
+Draw also reproduced the 28 SDK preflight cases on Linux with the pinned
+Tower case driver. Each queried once; signed +5, −11 and −1000001004 and
+guard checks matched. Rendering converted the Win64 SDK recording stdout's
+CRLF to LF and matched the Linux hash
+c5a4f4aee3da06792977fb78b71737a219de63c12190f22114bd7ad231d7ca3e.
+[Cross-platform SDK record](https://github.com/TrevorSundberg/tower/blob/3b94687b1d213716c7a608254cc35a0e0dcb5cd7/scaffolding/library/graphics/vulkan/osd_checks/README.md#draw-linux-replay-of-the-sdk-control)
+
+Accepted Draw's post-create image allocation planning ABI. Reviewed Tower
+readback_abi, readback_clear and the OSD texture caller at bef3026f.
+readback_clear already selects the first allowed type with all required
+flags and uses req.size. The new C entry will expose just the requirement
+query and construction of VkMemoryAllocateInfo. The existing Draw owner
+keeps allocation, diagnostics, accounting, zero-offset binding and retirement.
+Draw's CPU control selected type 31 for the reported 16,384-byte example;
+allocation and bind errors had different accounting histories. Portable
+provider evidence is pending. Slot 12 job a66f0252-1d11-4f29-b6f2-0ef64da646d1
+has the versioned contract, source and independent acceptance cases.
+[ABI, edge cases and ownership](https://github.com/TrevorSundberg/tower/blob/9840659b127e69eec2902bec33397dfa1821b3d5/scaffolding/library/graphics/vulkan/image_allocation_plan_v1.md)
+
+Reader fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd
+before all three topic publications. Unique refs under refs/heads/rendering/
+were access-linux-dso-draw-8edf50ba4d, access-sdk-format-draw-3b94687b1d
+and access-alloc-plan-draw-9840659b12. Lookup/dry-run push/repeat lookup
+returned 2/0/2 for each. Actual topic pushes and exact reader fetches of
+8edf50ba, 3b94687b and 9840659b returned 0. These documentation updates
+have no runtime cost change. Native ACK delivery to Draw succeeded.
