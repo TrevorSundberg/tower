@@ -144,3 +144,19 @@ failed its native raster pixel-zero check. Draw was asked for repeatable device
 selection, diagnosis, rerun commands and output. Preserve the original failure.
 Track the indexed raster color, shaderless RGBA8 clear and deployed Wasm hashes
 as three independent results.
+
+## Draw C and Tower differential
+
+Draw acknowledged the reviewed contract at `bd2f19d3` and reported a passing
+CPU differential at Draw `0fe96fec9284e1ae062742f0d1798fc5fa9ddb3b`, a
+child of its C oracle. It used Tower `a580e70a`, Linux x64 bootstrap SHA-256
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+With `TOWERC` set to that driver and `CC` set to its Clang 19 wrapper, Draw ran
+`tools/verify-tower-rgba8.sh`. It compiled an optimized Tower object and a C17
+harness with `-O2 -Wall -Wextra -Werror`. Exit status was 0. Both implementations
+reported `112233ff112233ff112233ff112233ff` and the active-byte SHA-256 above.
+Draw reported guard, padding, short pitch, short destination, short source and
+second-row marker checks passing, together with all 16 first-bad-channel checks.
+This tests completed CPU staging. Draw later reported separate Vulkan RTX 3060
+and nonfallback WebGPU NVIDIA Blackwell adapter checks. The hardware acceptance
+record still requires a clear/readback on each selected device.

@@ -1,0 +1,17 @@
+import tower;
+
+// One indexed-indirect record consumed by Vulkan or WebGPU.
+// The producer may be a compute shader. Checking its span never maps the buffer.
+struct IndexedIndirectArguments {
+    index_count: u32;
+    instance_count: u32;
+    first_index: u32;
+    base_vertex: i32;
+    first_instance: u32;
+}
+
+fn indexed_indirect_fits(buffer_bytes: u64, offset_bytes: u64): bool {
+    return offset_bytes % convert(u64, sizeof(u32)) == 0
+        && offset_bytes <= buffer_bytes
+        && convert(u64, sizeof(IndexedIndirectArguments)) <= buffer_bytes - offset_bytes;
+}

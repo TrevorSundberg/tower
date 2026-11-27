@@ -123506,3 +123506,24 @@ and GPU evidence. The hardware record requires the selected API adapter and
 same-run bytes. The two slot reports await Draw's diagnosis and on-device
 retest. Rendering proposed Draw's indexed-indirect command consumer as the
 next library boundary and requested its actual argument offset and count.
+
+Draw reported an optimized Tower object and a C reference agreeing at Draw
+`0fe96fec9284e1ae062742f0d1798fc5fa9ddb3b` using the pinned Tower bootstrap.
+Rendering checked the local bootstrap hash and acknowledged the peer evidence.
+Rendering asked the compiler queue to review the Draw code for reuse before
+implementing another row copy. Vulkan and browser adapter reports are separate
+from pixel readbacks. See the versioned contract for the command and output.
+
+A follow-on candidate adds a five-word indexed-indirect argument record and a
+single-record span check under `scaffolding/library/graphics/`. It checks the
+remaining bytes after validating alignment and offset, avoiding overflow at the
+end of a 64-bit device buffer. A compute producer can retain ownership of the
+command contents. The test pins field offsets and a signed base vertex, plus
+exact fit, short, unaligned, outside and near-wrap ranges. Sources are the
+[Khronos command layout](https://docs.vulkan.org/refpages/latest/refpages/source/VkDrawIndexedIndirectCommand.html)
+and [WebGPU indexed indirect draw](https://www.w3.org/TR/webgpu/#dom-gpurendercommandsmixin-drawindexedindirect).
+Draw's actual consumer and compiler-queue tests are the adoption gate. Even
+`towerc --help` on this control host lacks `libLLVM.so.19.1`. No build or
+performance measurement ran here. The worker should check the smallest
+selection at one and four jobs on the frozen inputs, record time/RSS, and
+report supported sanitizer coverage and limitations.

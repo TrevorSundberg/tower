@@ -1,0 +1,28 @@
+import library.testing;
+import indexed_indirect;
+
+test() {
+    var command: IndexedIndirectArguments = {
+        index_count: 3, instance_count: 2, first_index: 1,
+        base_vertex: -2, first_instance: 0
+    };
+    var base = bits(usize, &command);
+    assert(sizeof(IndexedIndirectArguments) == 20);
+    assert(alignof(IndexedIndirectArguments) == 4);
+    assert(bits(usize, &command.index_count) == base);
+    assert(bits(usize, &command.instance_count) - base == 4);
+    assert(bits(usize, &command.first_index) - base == 8);
+    assert(bits(usize, &command.base_vertex) - base == 12);
+    assert(bits(usize, &command.first_instance) - base == 16);
+    assert(command.base_vertex == -2);
+}
+
+test() {
+    assert(indexed_indirect_fits(20, 0));
+    assert(indexed_indirect_fits(24, 4));
+    assert(!indexed_indirect_fits(19, 0));
+    assert(!indexed_indirect_fits(24, 2));
+    assert(!indexed_indirect_fits(16, 20));
+    var maximum = ~convert(u64, 0);
+    assert(!indexed_indirect_fits(maximum, maximum - 3));
+}
