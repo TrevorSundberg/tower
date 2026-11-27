@@ -1,0 +1,65 @@
+import browser_workers;
+import backend.text;
+import library.test_data;
+
+struct BrowserText {
+    bytes: u8*;
+    size: usize;
+}
+
+fn read_result(parallel: bool, index: usize, key: u8*): BrowserText {
+    var value: BrowserText = default;
+    value.bytes = result_bytes(parallel, index, key, &value.size);
+    return value;
+}
+
+// Both guest copies start at allocator-aligned addresses. Compare the tail
+// separately so embedded zeros and the final partial word participate.
+fn equal_foundation(left: BrowserText, right: BrowserText): bool {
+    if left.size != right.size { return false; }
+    var words = left.size / sizeof(u64);
+    var a = bits(u64*, left.bytes);
+    var b = bits(u64*, right.bytes);
+    for (var i: usize = 0; i < words; ++i) {
+        if a[i] != b[i] { return false; }
+    }
+    var tail = words * sizeof(u64);
+    return test_bytes_equal(left.bytes + tail, right.bytes + tail, left.size - tail);
+}
+
+test() {
+    if observed_count("pageErrors") != 0 {
+        var message = observed_text("firstError");
+        defer free(message);
+        assert(false, message);
+    }
+    if !has_observation("results") { return; }
+    var expected_output = "0\n";
+    var count = fixture_count();
+    assert(result_count(false) == count * 2 && result_count(true) == count * 2, "Expected graph and fast results for each fixture and capacity");
+    for (var fixture: usize = 0; fixture < count; ++fixture) {
+        var name = fixture_name(fixture);
+        defer free(name);
+        var first = fixture * 2;
+        var canonical = read_result(false, first, "canonical");
+        defer free(canonical.bytes);
+        for (var width: usize = 0; width < 2; ++width) {
+            for (var interpreter: usize = 0; interpreter < 2; ++interpreter) {
+                var parallel = width != 0;
+                var index = first + interpreter;
+                var actual = read_result(parallel, index, "name");
+                defer free(actual.bytes);
+                assert(actual.size == backend_length(name) && test_bytes_equal(actual.bytes, name, actual.size), "Fixture name and result order");
+                assert(result_fast(parallel, index) == (interpreter != 0), "Interpreter identity");
+                var output = read_result(parallel, index, "output");
+                defer free(output.bytes);
+                assert(output.size == backend_length(expected_output) && test_bytes_equal(output.bytes, expected_output, output.size), name);
+                if parallel || interpreter != 0 {
+                    var other = read_result(parallel, index, "canonical");
+                    defer free(other.bytes);
+                    assert(equal_foundation(canonical, other), "Graph/Fast and serial/parallel canonical Foundation bytes");
+                }
+            }
+        }
+    }
+}

@@ -76,7 +76,6 @@ self.onmessage = async ({data}) => {
             do { step = owner.execute(handle, 100000); output += step.output; }
             while (step.status === 'executing');
             if (step.status !== 'done' || step.outputTruncated) throw new Error(step.error || 'Incomplete fixture output');
-            if (output !== fixture.output) throw new Error(fixture.name+' output: '+JSON.stringify(output));
             return {name:fixture.name, fast, output, canonical:owner.foundation(handle).source};
           } finally { owner.destroyExecution(handle); }
         });
@@ -84,8 +83,7 @@ self.onmessage = async ({data}) => {
       }
     }
     owner.close();
-    if (children.size !== 0 || opened !== capacity || closed !== opened) throw new Error('Nested worker ownership was not closed');
-    reply = {result:{mode, capacity, isolated:crossOriginIsolated, opened, closed, spawns, phases, results, logs}};
+    reply = {result:{mode, capacity, isolated:crossOriginIsolated, opened, closed, remainingChildren:children.size, spawns, phases, results, logs}};
   } catch (error) {
     reply = {error:error.stack || error.message, phases, logs};
   } finally {

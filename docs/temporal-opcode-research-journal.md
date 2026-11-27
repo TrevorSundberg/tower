@@ -123901,3 +123901,85 @@ manifests, unselected filters and stale report removal. The raw packet has
 the commands, inputs, failures, report, output identities and bundle.
 Other measurement workloads, sanitizers and the full native matrix were
 outside this focused pass. Publication belongs to the manager.
+
+### Chromium shared compiler and retirement assertions in Tower, host 2
+
+Assignment `f2026a91-ffb8-4bc0-a1fb-5d2a8e75b3d0` started at
+`344748a99422f1ae32e5228695023a983ac30dcb`. The shared compiler and
+retirement driver input blobs were `3b57be51` and `42516a42`. Both drivers
+now select the adjacent [lifecycle test](../playground/scripts/browser_workers_lifecycle_test.tower)
+through the existing Wasm selected-test runner. The page still owns fault
+injection, startup and retire probes. Chromium supplies close events and
+CDP target inventories under the original deadline. Tower reads the actual
+group counts, pre-cleanup child set size, cancellation boundary, error channel
+and text, partial-startup counts, stale event counts and replacement result.
+The old-reply console observation is scoped to the individual retiring trial.
+The standalone diagnostic snapshots its workers before trace flush. It keeps
+the exclusive trace file, stream, size, loss, timestamp and clock-bracket
+checks on the host, and records separate trace and retirement outcomes.
+
+The [result test](../playground/scripts/browser_workers_results_test.tower)
+checks the empty page-error list on every shared selection. For the default
+selection it consumes all 16 ordered records, checks fixture names, interpreter
+identity and the literal output bytes, and compares each canonical Foundation
+buffer with the same fixture's serial graph buffer. The reports hash the
+canonical text after the comparison. The worker still enforces completed,
+untruncated executions and checks return codes from existing Tower exports.
+
+The original default CLI failed in the serial graph run with unknown function
+`reuse_descriptor_growth`. Commit `a0bdb13d` had moved the function to the
+page reuse test companion. Updating the browser fixture to import that companion
+let the original JS verdicts finish on all four fixtures. This import-only
+repair also supplies the matched baseline for the migrated default selection.
+An early migrated bounded run exposed unsupported chained `else if` syntax in
+the test. The corrected branches passed on the installed compiler.
+
+On host 2, original ownership (9/9), bounded LR and no-Wasm retirement passed.
+The migrated default, ownership (9/9), bounded LR and no-Wasm runs passed with
+the installed portable assertion VM `eb6c4878`, shared compiler `b00a6ae8`
+and work fixture `c3e9d124`. Bounded LR also passed using the shared compiler
+itself as the assertion VM. All 16 final result tuples matched the import-only
+JS baseline, including the canonical SHA-256 values. A separate transport
+measurement on this program copied 4,713,656 canonical bytes, 32 output bytes
+and 316 name bytes. The largest sampled guest memory extent was 6,536,512 bytes.
+The pool and two compiler subjects reached the same Wasm capacities on both
+runs (33,947,648, 96,534,528 and 110,755,840 bytes). Every successful trial
+retired all observed workers and reached zero remaining CDP worker targets.
+
+| Warm-filesystem, fresh-process sample | Original wall / user+system s / max RSS KiB | Tower verdict wall / user+system s / max RSS KiB |
+| --- | --- | --- |
+| Default, import repaired for both | 7.73 / 2.55 / 269680 | 8.37 / 4.00 / 314228 |
+| Ownership | 8.35 / 4.62 / 297528 | 9.33 / 6.15 / 340076 |
+| Bounded LR | 1.72 / 1.52 / 261416 | 2.36 / 2.45 / 280808 |
+| No-Wasm retirement, tracing off | 0.57 / 0.73 / 127460 | 1.03 / 1.44 / 172132 |
+
+GNU time measured the CLIs individually on the same Ryzen 5 3600, CPUs 0–11,
+11.52-CPU quota, 30 GiB limit, Node 24.22.3, Playwright 1.65.1 and Chromium
+159.0.8154.6. The new path loads an additional assertion VM, compiles selected
+tests and transfers receipt fields; the default comparison also walks the
+buffers in the guest. These single samples include that cost. Max RSS is
+GNU time's process accounting. Aggregate browser RSS, retained guest
+allocations and compiler scaling were outside this measurement.
+
+The standalone diagnostic passed wrapped and direct Tower retirement with the
+documented nested-worker source `f167c444`, exact frozen resource digest
+`67561156` and installed compatible work image `18eb9511`. Both had four
+opens, four closes, 24 spawns and five Playwright closes. All three diagnostic
+modes produced a loss-free native trace on separate runs. Attempting wrapped
+Tower with current sources and no frozen root reached its 180-second deadline.
+The raw coordinator received the start probe; the current worker factory then
+requires a page-owned MessagePort, which this historical diagnostic never sends.
+Current-source direct without a frozen root was not run. The original hardware
+and historical work image used in the 48db0f27 study were not reproduced.
+
+Allowing retired message events through the page group produced one stale
+message and exit 1 in the lifecycle companion at byte 1146. Changing only the
+last canonical character in the four-worker Fast descriptor result kept its
+length and failed the result companion at byte 2642. Reusing an existing
+trace filename failed at exclusive open with EEXIST; the unmodified trace
+survived, retirement passed, and the diagnostic exited 1. Fresh positive
+receipts and all negative logs are in the assignment archive, alongside a
+line-by-line assertion map, exact commands, original failures, timings,
+environment and source bundle. The prebuilt browser and Wasm images ran
+without native sanitizer instrumentation. No compiler build or release was
+part of this host assignment.

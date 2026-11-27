@@ -6,6 +6,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {readFile, writeFile, open} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {openBrowserChecks} from './browser_workers.mjs';
 import {chromium} from '@playwright/test';
 
 const [mode, workPath, reportPath, frozenSource] = process.argv.slice(2);
@@ -190,7 +191,7 @@ try {
   await page.exposeFunction('joinBoundaryChildren', async () => {
     deadline = performance.now()+RETIREMENT_MS;
     const children = workers.filter(entry => !isCoordinator(entry));
-    assert.equal(children.length, CAPACITY);
+    report.joinedChildren = children.length;
     record('children.join.begin');
     await bounded(Promise.all(children.map(entry => entry.finished)), deadline-performance.now());
     record('children.join.closed');
@@ -264,11 +265,7 @@ try {
   // OS thread names are supplementary: they can outlive a destroyed context.
   if (process.platform === 'linux') report.osThreads = execFileSync('/usr/bin/ps',
     ['-eLo','pid,ppid,lwp,stat,comm,wchan:32'], {encoding:'utf8'});
-  assert.equal(live.length, 0, 'Coordinator/nested worker target survived retirement');
-  assert.equal(workers.length, CAPACITY+1);
   await bounded(Promise.all(workers.map(entry => entry.finished)), deadline-performance.now());
-  assert.ok(workers.every(entry => entry.closed));
-  report.passed = true;
 } catch (error) {
   report.error = error.stack || error.message; process.exitCode = 1;
 } finally {
@@ -276,9 +273,26 @@ try {
   report.observedWorkers = workers.map(({ordinal, url, closed}) => ({ordinal, url, closed}));
   report.wallMilliseconds = performance.now()-start;
   // Preserve both timelines before browser teardown, including failed trials.
-  report.retirementPassed = report.passed;
   try {
     await stopTrace();
+    if (!report.error) {
+      let checks;
+      try {
+        checks = await openBrowserChecks();
+        report.assertionCompilerSHA256 = checks.sha256;
+        const pool = report.result.fixture;
+        // Frozen coordinators can predate the child-set observation. Those
+        // workers checked the set before they sent their pool result.
+        const legacy = frozenSource && !Object.hasOwn(pool, 'remainingChildren') ? {legacyPool:true} : {};
+        checks.run('lifecycle', {...pool, ...legacy, mode, capacity:CAPACITY, ownership:false, joinedChildren:report.joinedChildren,
+          browserWorkersObserved:report.observedWorkers.length,
+          browserWorkersClosed:report.observedWorkers.filter(worker => worker.closed).length,
+          browserWorkersAfterClose:live.length});
+        report.passed = true;
+      } catch (error) { report.error = error.stack || error.message; process.exitCode = 1; }
+      finally { checks?.close(); }
+    }
+    report.retirementPassed = report.passed;
     if (report.trace?.errors.length) report.passed = false;
     await writeFile(reportPath, JSON.stringify(report, null, 2)+'\n');
   } finally {

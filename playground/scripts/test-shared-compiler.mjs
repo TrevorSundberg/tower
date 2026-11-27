@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {readFile, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium} from '@playwright/test';
+import {openBrowserChecks} from './browser_workers.mjs';
 import {files, builtins} from '../tests/compiler-fixtures.mjs';
 
 const [compilerPath, workPath, reportPath, selection] = process.argv.slice(2);
@@ -19,8 +20,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const compiler = await readFile(compilerPath), work = await readFile(workPath);
 const fixtures = await Promise.all(['decltype_lazy_body', 'decltype_generic_headers', 'comptime_flow'].map(async name =>
-  ({name, source:await readFile(path.join(root, 'scaffolding/tests', name+'.tower'), 'utf8'), output:'0\n'})));
-fixtures.push({name:'entity_descriptor_growth', output:'0\n',
+  ({name, source:await readFile(path.join(root, 'scaffolding/tests', name+'.tower'), 'utf8')})));
+fixtures.push({name:'entity_descriptor_growth',
   source:await readFile(new URL('../tests/fixtures/entity_descriptor_growth.tower', import.meta.url), 'utf8')});
 const headers = {'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp', 'Cache-Control':'no-store'};
 const server = http.createServer(async (request, response) => {
@@ -37,11 +38,13 @@ const server = http.createServer(async (request, response) => {
   } catch (error) { response.writeHead(500, headers).end(error.message); }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-let browser;
+let browser, checks;
 const report = {compilerSHA256:hash(compiler), workSHA256:hash(work),
   fixtureHashes:Object.fromEntries(fixtures.map(fixture => [fixture.name, hash(fixture.source)])),
   resourceSHA256:hash(JSON.stringify({files, builtins})), trials:[], passed:false};
 try {
+  checks = await openBrowserChecks(compiler);
+  report.assertionCompilerSHA256 = checks.sha256;
   browser = await chromium.launch({headless:true});
   report.browser = browser.version();
   const context = await browser.newContext(), page = await context.newPage();
@@ -56,10 +59,10 @@ try {
   report.host = await page.evaluate(() => ({userAgent:navigator.userAgent, hardwareConcurrency:navigator.hardwareConcurrency,
     isolated:crossOriginIsolated, sharedArrayBuffer:typeof SharedArrayBuffer !== 'undefined'}));
   assert.equal(report.host.isolated, true);
-  const errors = [];
+  const errors = report.pageErrors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.exposeFunction('phaseProgress', name => console.log(name));
-  let workers, retirementDeadline;
+  let workers, retirementDeadline, joinedChildren;
   page.on('worker', worker => {
     const entry = {url:worker.url(), closed:false};
     entry.finished = new Promise(resolve => worker.once('close', () => { entry.closed = true; resolve(); }));
@@ -74,22 +77,41 @@ try {
       })]);
     } finally { clearTimeout(timer); }
   };
-  await page.exposeFunction('joinBrowserChildren', async capacity => {
+  await page.exposeFunction('joinBrowserChildren', async () => {
     // One unchanged 30s budget covers child retirement, coordinator termination
     // and both independent browser observations; no extra waiting allowance.
     retirementDeadline = performance.now()+30000;
     const children = workers.filter(worker => worker.url.endsWith('/src/compiler-thread-worker.mjs'));
-    assert.equal(children.length, capacity, 'Observe every actual nested worker');
+    joinedChildren = children.length;
     const start = performance.now();
     await waitClosed(children);
     return performance.now()-start;
   });
   const cdp = await context.newCDPSession(page);
   const {targetInfo} = await cdp.send('Target.getTargetInfo');
+  const observeRetirement = async receipt => {
+    const closing = performance.now();
+    let remaining;
+    do {
+      remaining = (await cdp.send('Target.getTargets')).targetInfos.filter(target =>
+        target.browserContextId === targetInfo.browserContextId && target.type === 'worker');
+      if (remaining.length) await new Promise(resolve => setTimeout(resolve, 25));
+    } while (remaining.length && performance.now()<retirementDeadline);
+    receipt.closeMilliseconds = performance.now()-closing;
+    receipt.remainingWorkerTargets = remaining;
+    receipt.browserWorkersAfterClose = remaining.length;
+    // Target destruction and Playwright's close notification use separate CDP sessions.
+    try { await waitClosed(workers); }
+    finally {
+      receipt.browserWorkersObserved = workers.length;
+      receipt.browserWorkersClosed = workers.filter(worker => worker.closed).length;
+    }
+  };
   if (selectedModes) {
     const capacity = 4;
     for (const mode of selectedModes) {
       workers = [];
+      const firstBoundary = report.boundaries.length;
       const start = performance.now();
       const receipt = await page.evaluate(async data => {
         const {createCompilerWorker} = await import('/playground/src/compiler-worker-group.mjs');
@@ -111,7 +133,7 @@ try {
           const replace = () => {
             retired = true; worker.terminate();
             replacement = createCompilerWorker('/playground/tests/shared_compiler_worker.mjs', {type:'module', capacity:data.capacity});
-            replacement.onerror = event => { event.preventDefault(); finish({error:event.message}, true); };
+            replacement.onerror = event => { event.preventDefault(); finish({error:event.message}); };
             replacement.onmessage = ({data:message}) => {
               if (message.probe === 'start') {
                 // Controlled page EventTarget delivery, not a claim that the
@@ -122,40 +144,34 @@ try {
                   worker.dispatchEvent(new MessageEvent('messageerror'));
                 }
                 worker.dispatchEvent(new MessageEvent('message', {data:{echo:'retired-generation'}}));
-                if (staleErrors || staleMessageErrors || staleMessages) {
-                  finish({error:'Retired coordinator events reached its owner'}); return;
-                }
-                replacement.postMessage({...data, mode:'pool'});
-              } else if (message.error) finish({error:message.error}, true);
+                if (!closed) replacement.postMessage({...data, mode:'pool'});
+              } else if (message.error) finish({error:message.error});
               else if (message.result) finish({replacement:message.result});
             };
             replacement.postMessage({probe:'start'});
           };
           worker.onerror = event => {
             event.preventDefault();
-            if (retired) { staleErrors++; replacement?.terminate(); return; }
+            if (retired) { staleErrors++; finish({}); return; }
             errors++;
             if (closed) return;
-            const expected = data.mode === 'coordinator-error' ? /Injected compiler coordinator failure/
-              : data.mode === 'startup-error' ? /Compiler thread failed during startup/
-              : data.mode === 'coordinator-messageerror' ? /Compiler coordinator message failed/ : null;
-            finish({error:event.message}, !expected?.test(event.message));
+            finish({error:event.message, errorSource:'coordinator'});
             // The first active failure must be delivered once even when more
             // coordinator failures arrive reentrantly after group retirement.
             worker.dispatchEvent(new ErrorEvent('error', {message:'Duplicate coordinator failure', cancelable:true}));
             worker.dispatchEvent(new MessageEvent('messageerror'));
           };
-          worker.addEventListener('messageerror', () => { staleMessageErrors++; replacement?.terminate(); });
+          worker.addEventListener('messageerror', () => { staleMessageErrors++; if (retired) finish({}); });
           worker.onmessage = ({data:message}) => {
-            if (retired) { staleMessages++; replacement?.terminate(); return; }
-            if (closed) { reject(new Error('Retired compiler forwarded an old-generation message')); return; }
+            if (retired) { staleMessages++; finish({}); return; }
+            if (closed) { staleMessages++; return; }
             if (message.ready) {
               ready = true;
               if (data.mode === 'coordinator-error') worker.postMessage({crash:true});
               else if (data.mode === 'coordinator-messageerror') worker.dispatchEvent(new MessageEvent('messageerror'));
               else if (data.mode === 'generation-retire') worker.postMessage({retire:true});
               else if (data.mode === 'retired-errors') replace();
-              else finish({error:'Unexpected completed startup'}, true);
+              else finish({unexpectedReady:true});
             } else if (data.mode === 'generation-retire' && message.retireBoundary) {
               finish({cancelled:'generation'});
             } else if (data.mode === 'partial-startup-cancel' && message.partialStarted) {
@@ -165,9 +181,8 @@ try {
             } else if (busy && message.progress === 'lr_work_tests') {
               finish({cancelled:'lr_work_tests'});
             } else if (message.error) {
-              finish({error:message.error, sharedFailure:message.failed},
-                data.mode !== 'shared-trap' || !message.failed || !/Injected compiler worker failure/.test(message.error));
-            } else if (message.result) finish({error:'Cancellation did not interrupt the selected workload'}, true);
+              finish({error:message.error, errorSource:'worker-message', sharedFailure:message.failed});
+            } else if (message.result) finish({uninterrupted:true});
           };
           worker.postMessage(busy ? {...data, mode:'compiler'} : data);
         });
@@ -175,44 +190,16 @@ try {
       receipt.mode = mode; receipt.results = []; receipt.wallMilliseconds = performance.now()-start;
       report.trials.push(receipt);
       retirementDeadline = performance.now()+30000;
-      let remaining;
-      do {
-        remaining = (await cdp.send('Target.getTargets')).targetInfos.filter(target =>
-          target.browserContextId === targetInfo.browserContextId && target.type === 'worker');
-        if (remaining.length) await new Promise(resolve => setTimeout(resolve, 25));
-      } while (remaining.length && performance.now()<retirementDeadline);
-      receipt.remainingWorkerTargets = remaining;
-      assert.equal(remaining.length, 0, 'Ownership control must close every worker: '+JSON.stringify(remaining));
-      await waitClosed(workers);
-      assert.ok(workers.every(worker => worker.closed));
-      receipt.browserWorkersClosed = workers.length;
-      receipt.browserWorkersAfterClose = remaining.length;
-      const groups = mode === 'retired-errors' ? 2 : 1;
-      assert.ok(workers.length >= 1 && workers.length <= groups*(capacity+1), 'No workers beyond the declared groups');
-      if (mode === 'retired-errors') {
-        assert.equal(receipt.error, undefined);
-        assert.equal(receipt.replacement?.mode, 'pool');
-        assert.equal(receipt.replacement.opened, capacity);
-        assert.equal(receipt.replacement.closed, capacity);
-      }
-      if (!['startup-cancel', 'partial-startup-cancel', 'startup-error'].includes(mode)) assert.equal(workers.length, groups*(capacity+1));
-      assert.equal(receipt.errors, ['coordinator-error', 'coordinator-messageerror', 'startup-error'].includes(mode) ? 1 : 0);
-      assert.equal(receipt.staleErrors, 0);
-      assert.equal(receipt.staleMessageErrors, 0);
-      assert.equal(receipt.staleMessages, 0);
-      if (mode === 'startup-cancel') assert.equal(receipt.ready, false);
-      if (mode === 'partial-startup-cancel') {
-        assert.ok(workers.length > 1, 'Cancellation must observe an actual child');
-        assert.ok(receipt.heldCount > 0 && receipt.threadReadyCount < capacity);
-        assert.equal(receipt.ready, false);
-      }
-      if (mode === 'generation-retire') assert.ok(report.boundaries.some(item => item.label === 'coordinator:old-reply-posted'),
-        'The retiring coordinator must actually post its old-generation reply');
+      await observeRetirement(receipt);
+      const labels = report.boundaries.slice(firstBoundary);
+      checks.run('lifecycle', {...receipt, capacity, ownership:true,
+        labels, boundaries:labels.length, workerMode:receipt.replacement?.mode,
+        opened:receipt.replacement?.opened, closed:receipt.replacement?.closed, remainingChildren:receipt.replacement?.remainingChildren});
       console.log('Ownership control passed: '+mode);
     }
   } else for (const trial of boundedLR ? [{mode:'lr-bounded', capacity:2}] :
     [{mode:'pool', capacity:4}, {mode:'compiler', capacity:1}, {mode:'compiler', capacity:4}]) {
-    workers = [];
+    workers = []; joinedChildren = undefined;
     const start = performance.now();
     const receipt = await page.evaluate(async data => {
       const {createCompilerWorker} = await import('/playground/src/compiler-worker-group.mjs');
@@ -235,7 +222,7 @@ try {
           // terminate() requests shutdown; it is not a join. Keep the
           // coordinator's event loop alive until the browser reports each child
           // closed, then probe that loop before its single owner terminates it.
-          window.joinBrowserChildren(data.capacity).then(milliseconds => {
+          window.joinBrowserChildren().then(milliseconds => {
             result.childCloseMilliseconds = milliseconds;
             worker.postMessage({probe:'retire'});
           },
@@ -248,42 +235,27 @@ try {
     receipt.wallMilliseconds = performance.now()-start;
     // Retain canonical hashes in evidence, but compare the full text first.
     report.trials.push(receipt);
-    let remaining;
-    const closing = performance.now(), deadline = retirementDeadline;
-    do {
-      remaining = (await cdp.send('Target.getTargets')).targetInfos.filter(target =>
-        target.browserContextId === targetInfo.browserContextId && target.type === 'worker');
-      if (remaining.length) await new Promise(resolve => setTimeout(resolve, 25));
-    } while (remaining.length && performance.now()<deadline);
-    receipt.closeMilliseconds = performance.now()-closing;
-    receipt.remainingWorkerTargets = remaining;
-    assert.equal(remaining.length, 0, 'Closing the coordinator must terminate every nested browser worker: '+JSON.stringify(remaining));
-    receipt.browserWorkersAfterClose = remaining.length;
-    assert.equal(workers.length, trial.capacity+1, 'Coordinator and nested worker observations');
-    // Target destruction and Playwright's close notification use separate CDP
-    // sessions; either event may reach Node first. Require both observations.
-    await waitClosed(workers);
-    assert.ok(workers.every(worker => worker.closed), 'Every observed worker emitted close');
-    receipt.browserWorkersClosed = workers.length;
+    receipt.joinedChildren = joinedChildren;
+    await observeRetirement(receipt);
+    checks.run('lifecycle', {...receipt, ...trial, ownership:false});
   }
+  const outcome = {pageErrors:errors.length, firstError:errors[0], fixtures};
   if (!selectedModes && !boundedLR) {
-  const serial = report.trials.find(trial => trial.mode === 'compiler' && trial.capacity === 1);
-  const parallel = report.trials.find(trial => trial.mode === 'compiler' && trial.capacity === 4);
-  assert.deepEqual(parallel.results, serial.results, 'Serial/parallel output and canonical Foundation');
-  for (const trial of [serial, parallel]) for (const fixture of fixtures) {
-    const [graph, fast] = trial.results.filter(result => result.name === fixture.name);
-    assert.equal(graph.canonical, fast.canonical);
+    outcome.results = [1, 4].map(capacity =>
+      report.trials.find(trial => trial.mode === 'compiler' && trial.capacity === capacity).results);
   }
-  }
-  assert.deepEqual(errors, []);
+  checks.run('results', outcome);
   report.passed = true;
 } catch (error) {
   report.error = error.stack || error.message;
   process.exitCode = 1;
 } finally {
   for (const trial of report.trials) for (const result of trial.results) {
-    result.canonicalSHA256 = hash(result.canonical); delete result.canonical;
+    if (typeof result.canonical === 'string') {
+      result.canonicalSHA256 = hash(result.canonical); delete result.canonical;
+    }
   }
+  checks?.close();
   await browser?.close();
   await new Promise(resolve => server.close(resolve));
   await writeFile(reportPath, JSON.stringify(report, null, 2)+'\n');

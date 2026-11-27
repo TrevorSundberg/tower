@@ -1042,7 +1042,14 @@ node playground/scripts/test-shared-compiler.mjs \
   build/browser-wasi-threads/tower-work-tests.wasm build/shared-browser.json
 ```
 
-This requires the installed Playwright Chromium browser. The local test server
+This requires the installed Playwright Chromium browser. Node runs the adjacent
+`browser_workers` Tower tests against the browser receipts. Set `TOWER_TEST_WASM`
+to an installed test-capable compiler to select the assertion VM. The shared
+check defaults to its compiler argument. The standalone retirement diagnostic
+defaults to `build/browser-wasi/tower.wasm` and runs its assertions after the
+optional trace has been collected. For its `tower` and `tower-direct` modes,
+supply a frozen source root with the nested-worker transport. The current
+coordinator expects a page-owned group port. The local test server
 supplies isolation headers; unsupported shared memory is a failure. Existing
 Tower fixtures check four-worker overlap, budget/world ownership, query waits,
 cancellation and stale tickets. Three language fixtures and the private-stage
