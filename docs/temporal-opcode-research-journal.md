@@ -125388,3 +125388,28 @@ probes below `refs/heads/rendering` were `access-draw-upload-4556ad3c`,
 absence, dry run and absence returned 2, 0 and 2. Normal topic fast-forwards
 and independent readbacks returned 0 at the three linked revisions.
 The Draw manager received the versioned acknowledgements.
+
+### Draw frame reset/begin recovery and guarded-clear end trial review
+
+Draw manager verified 1,286 archive members and both bundles for job
+`7bf8bda2`. Archive SHA-256
+`465880339ab186a9aacbe3e74b77d8f5be534d88afe58651db401007c888f5dd`.
+At Draw tested tip `f2da74f0`, change `6b6c4cfc` drains the device
+after frame reset/begin failure and releases the renderer on established
+retirement. All 42 injected frame failures exited with expected status 1;
+canonical/core controls exited 0. Draw's guarded-clear caller bypasses
+that handler. Its pre-driver end −4 after successful reset and begin showed
+40 SIGSEGV terminations and 116 status-1 exits among 156 trials. No
+submit or fence wait followed the injection. Draw assigned guarded-clear
+cleanup to `a57404fc`. The [revision-specific fault results](https://github.com/TrevorSundberg/tower/blob/05283dafb2bdd3d0f94733b4f29a50d4efa0acad/scaffolding/library/graphics/vulkan/command_end_v1.md#draw-frame-and-guarded-clear-fault-results)
+preserve each raw/linked denominator and the separate Tower reset
+observation. Rendering checked the table arithmetic and reran its existing
+CPU end/prepare descriptor test, exit 0 with matching stdout. Draw's GPU
+findings are attributed to its archive review.
+
+The registered reader fetched main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+For `refs/heads/rendering/access-draw-guarded-end-05283daf`, lookup,
+publisher dry run and lookup returned 2/0/2. The end/submit topic's
+normal fast-forward and verified reader fetch returned 0 at `05283daf`.
+Draw received the versioned receipt. Slots 11 and 12 retain their
+implementation jobs.
