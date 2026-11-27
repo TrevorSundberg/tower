@@ -14,7 +14,7 @@ test() {
     assert(bits(usize, &command.first_index) - base == 8);
     assert(bits(usize, &command.base_vertex) - base == 12);
     assert(bits(usize, &command.first_instance) - base == 16);
-    assert(bits(u32, command.base_vertex) == 0xfffffffe);
+    assert(bits(u32, command.base_vertex) == 4294967294);
 }
 
 test() {

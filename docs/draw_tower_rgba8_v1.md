@@ -97,9 +97,9 @@ artifacts when a later slice adds a shader.
    adapters explicitly. Keep timing outside this conformance result.
 3. **Tower library review through the compiler manager.** Review handle lifetime,
    error paths, staging ownership and checked caller bounds before adopting
-   either backend. Use the existing fleet queue. Return a small Git bundle on
-   the agreed base with a checksum, source list, run log and outstanding
-   obligations for rendering and compiler review.
+   either backend. Use the existing fleet queue. Identify the base and candidate
+   commits in the rendering review PR. Include the test command, output, exit
+   status and remaining backend checks. Pin dependencies by Git ref and commit.
 
 ## Port sequence and shader inputs
 

@@ -123563,3 +123563,17 @@ indexed-count candidate local pending review. The session has a Git SSH
 publisher and no configured GitHub PR client identity. The original compiler
 manager fixture files, their checksums and independent worker replay remain
 outstanding.
+
+A repeat SSH check from local head `a6775b19` fetched Tower main at
+`a580e70af42e67d5309c4121737fa9e21652a9dd` with reader exit 0.
+The publisher's dry run returned 0 and reported a new branch for
+`refs/heads/rendering/access-e8cc9c68-a76d-413d-9dd7-666e62d9b246`.
+Reader lookup returned 2 both before and after. The worker brief now asks
+for a pinned Git ref, commit and PR evidence. No dependency ref was visible.
+
+Source review found that the negative base-vertex assertion used a hexadecimal
+literal. The ordinary Number token in `scaffolding/foundation_syntax.tower`
+matches decimal digits. The separate tokens example introduces its own hex
+token. The test now expects decimal 4294967294, the unsigned 32-bit encoding
+of -2. The library and its runtime path are unchanged by this correction.
+The four declarations still require worker execution at one and four jobs.
