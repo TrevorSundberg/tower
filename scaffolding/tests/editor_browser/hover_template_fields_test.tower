@@ -1,0 +1,17 @@
+import library.testing;
+import ui;
+
+fn field_part(spelling: u8*, code: u8*, type_line: u8*): void {
+    phase(spelling); check("tip", "visible", "");
+    signature(code); shows(type_line); hides("fn pop|function template|Matched rule|Capture:");
+}
+
+test() {
+    for (var document: usize = 0; document < 2; ++document) {
+        field_part("count", "count: usize", "Type: usize");
+        field_part("-", "values.count - 1", "Type: usize");
+        field_part("data", "data: T[4]", "Type: T[4]");
+        field_part("[", "values.storage.data[values.count]", "Type: T");
+        phase("cache"); cached();
+    }
+}

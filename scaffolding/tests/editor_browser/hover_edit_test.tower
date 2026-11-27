@@ -1,0 +1,8 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("original"); signature("var value: i32");
+    phase("edit"); check("tip", "count", "0");
+    phase("new type"); signature("var value: bool");
+}

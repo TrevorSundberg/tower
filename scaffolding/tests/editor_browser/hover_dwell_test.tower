@@ -1,0 +1,16 @@
+import library.testing;
+import ui;
+
+test() {
+    panel_state("preview", "tw-hover-preview");
+    check("panel", "css pointer-events", "none"); check("panel", "css opacity", "0.76");
+    phase("hit test"); assert(ui_number("hit") == 0, "Preview intercepts mouse events");
+    phase("movement");
+    var first = ui_coordinate("firstX");
+    if first + ui_coordinate("firstWidth") < ui_coordinate("viewport") - 25.0 {
+        assert(ui_coordinate("movedX") > first, "Preview did not follow the pointer");
+    }
+    panel_state("before dwell", "tw-hover-preview"); panel_state("pinned", "tw-hover-pinned");
+    check("panel", "css opacity", "1"); check("panel", "css pointer-events", "auto");
+    phase("pinned position"); same_text("first", "current");
+}

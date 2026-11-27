@@ -1,0 +1,11 @@
+import library.testing;
+import ui;
+
+test() {
+    for (var document: usize = 0; document < 2; ++document) {
+        phase("argument"); check("tip", "visible", ""); shows("Type: i32");
+        check("signature", "count", "0"); shows("4 bytes"); shows("whole number");
+        hides("fn pop|function template|Runs the function");
+        phase("cache"); cached();
+    }
+}

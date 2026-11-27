@@ -1,0 +1,14 @@
+import library.testing;
+import ui;
+import backend.text;
+
+test() {
+    phase("renamed"); assert(ui_number("complete") == 1);
+    var ranges = ui_string("ranges"); defer free(ranges);
+    assert(backend_equal(ranges, "[[21,31]]"), "ReviewEdge range under edited grammar");
+    check("keywords", "lines", "rule");
+    phase("restored"); assert(ui_number("complete") == 0);
+    var restored = ui_string("ranges"); defer free(restored);
+    assert(backend_equal(restored, "[]"), "ReviewEdge remained after undo");
+    check("keywords", "lines", "parse");
+}

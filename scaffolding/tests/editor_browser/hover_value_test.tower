@@ -1,0 +1,14 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("value");
+    check("tip", "visible", "");
+    signature("var value: i32");
+    shows("global variable"); shows("4 bytes");
+    shows("Type: i32"); shows("foreach.tower:2:1");
+    hides("entity|components|Syntax|CoreLocation");
+    phase("layout"); cached();
+    assert(ui_number("width") <= ui_number("viewport"), "Hover overflows the viewport");
+    phase("dismissed"); check("tip", "count", "0");
+}

@@ -1,0 +1,7 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("capture"); shows("Capture: $value:Outer in Statement"); shows("Matched rule: Inner");
+    hides("Grammar category:|matched syntax|captured syntax");
+}
