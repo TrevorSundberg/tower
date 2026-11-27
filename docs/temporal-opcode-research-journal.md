@@ -127037,3 +127037,29 @@ access-draw-win12-92f19b342c, access-win64-scalar-3824975f66 and
 access-draw-linux-preflight-bb137e8021. Each returned 2/0/2 for the two
 absent-ref queries bracketing the publisher dry-run. Focused pushes and
 reader refetches returned 0. The compiler lead retains main integration.
+
+## Draw adopts allocation and zero-offset bind in both owning constructors
+
+Draw at 9fc0c9beec514d161032be7337cc7dcacaee0ba2 adopted Tower
+397a659f4e1cfedf9d44dd96eeee61c477f52284. Using tests/vulkan-image.sh,
+the Draw manager ran 30 recording scenarios for each of four constructors
+per link form (120 Linux object cases and 120 shared cases). All matched
+their expected traces, diagnostics and exits. Both external owners kept a
+null slot and zero charges on a clobbering allocation error. Both retained
+the image, allocation and 16,384 charged bytes on bind failure. The five
+shipping headers reproduced the 45-event e5db18d0 trace. Rendering rehashed
+the released ELF/COFF/header and compared ten Linux SDK recording invocations
+to the frozen stdout, stderr and exit codes. The retained test-linked client
+requires both arm and scenario arguments; a one-argument invocation exited 2.
+With the documented two arguments all ten calls matched their references.
+Draw job 909e5601-e45b-4711-9ddb-4f85a261d0a0 owns the shipping device test.
+The Win64 COFF confirmation covers compilation. The release receipt changes
+documentation and has no effect on runtime performance.
+
+Registered reader fetched TrevorSundberg/tower main at a580e70a. The
+fresh probe refs/heads/rendering/access-draw-memory-80f8b86d81 returned
+2/0/2 for the absent lookup, publisher dry-run and repeat absent lookup.
+Topic publication and exact reader refetch returned 0. Rendering sent Draw
+the reviewed receipt and requested its shipping caller constraints before
+specifying a post-retirement image destruction helper.
+[Draw constructor adoption](https://github.com/TrevorSundberg/tower/blob/80f8b86d8171d01025544ce5b771b19f8d74a43b/scaffolding/library/graphics/vulkan/image_memory_v1.md#draw-constructor-adoption-on-linux)
