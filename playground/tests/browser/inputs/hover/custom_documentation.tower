@@ -1,0 +1,3 @@
+// My own explanation.
+// This feature is defined here, not in the C++ parser.
+parse Kept = 'custom';

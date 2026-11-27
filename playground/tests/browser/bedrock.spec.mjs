@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import { outputText } from './output-text.mjs';
 import {selectDocument, downloadedProject, setSource, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
@@ -27,7 +28,7 @@ test('Bedrock and Foundation show their own source and distinguish syntax from e
   await page.screenshot({path:'../build/playground-bedrock-'+info.project.name+'.png'});
   await observe("document.documentElement.scrollWidth", await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight));
   await selectDocument(page, 'foreach.tower');
-  await setSource(page, 'import foundation;\nprint(42);');
+  await setSource(page, readSource('../../../scaffolding/tests/forward_inputs/pinned.tower'));
   const foundationFile = page.locator('#file-tree button[data-path=".tower/foundation.tower"]');
   await foundationFile.click();
   await observe.locator("#filename");
@@ -74,7 +75,7 @@ test('editing bedrock updates its next declarations and downstream modules while
   const foundation = await (await request.get('/foundation.tower')).text();
   const syntax = await (await request.get('/foundation_syntax.tower')).text();
   await openIncrement(observe, page);
-  await setSource(page, 'import foundation;\nprint(7);');
+  await setSource(page, readSource('../../../scaffolding/tests/bedrock_cases/inputs/keyword_pinned.tower'));
   await expectOutput(observe, page);
   await openFile(observe, page, '.tower/bedrock.tower');
   const edited = renameBedrockKeyword(bedrock);
@@ -95,7 +96,7 @@ test('editing bedrock updates its next declarations and downstream modules while
   await openFile(observe, page, '.tower/foundation.tower');
   await observe.locator("#status");
   await openFile(observe, page, 'increment.tower');
-  await setSource(page,"import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };\nshow 42;");
+  await setSource(page,readSource('inputs/bedrock/show_statement.tower'));
   await observe.locator("#status");
   await expectOutput(observe, page);
 
@@ -128,7 +129,7 @@ test('one bedrock whitespace and identifier definition drives foundation and bot
   await setSource(page, edited);
   await observe.locator("#status");
   await openFile(observe, page, 'increment.tower');
-  await setSource(page, 'import foundation;\nvar~player-name:~i32~=~42;print(~player-name);');
+  await setSource(page, readSource('inputs/bedrock/tilde_whitespace.tower'));
   await expectOutput(observe, page);
   await openFile(observe, page, '.tower/foundation.tower');
   await observe.locator("#status");
@@ -144,7 +145,7 @@ test('invalid bedrock stays editable, persists and restores without damaging fou
   const observe = observations("bedrock_recovery", page);
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
-  const guest = 'import foundation;\nprint(29);';
+  const guest = readSource('inputs/bedrock/print_29.tower');
   const broken = bedrock.replace("parse Attribute = '[' $name:", "parse Attribute = '[' $wrong:");
   const diagnostic = "Malformed bedrock tree: missing capture 'name'";
   await openIncrement(observe, page);
@@ -187,7 +188,8 @@ test('Identifier edits immediately affect following declarations in every docume
     const original = await (await request.get('/' + filename)).text();
     const isBedrock = filename === 'bedrock.tower';
     const source = isBedrock ? original.replace('[A-Za-z_][A-Za-z0-9_]*', 'ffff[A-Za-z_][A-Za-z0-9_]*')
-      : (filename === 'foundation.tower' ? original : 'import foundation;') + '\n[identifier] token Identifier = /ffff[A-Za-z_][A-Za-z0-9_]*/;\ntoken String = /[a-z]+/;';
+      : filename === 'foundation.tower' ? original + readSource('inputs/bedrock/identifier_edit.tower')
+      : readSource('inputs/bedrock/identifier_guest.tower');
     await setSource(page, source);
     await observe.locator("#status");
     await page.locator('#editor-error').click();

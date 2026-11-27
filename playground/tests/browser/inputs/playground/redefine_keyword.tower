@@ -1,0 +1,10 @@
+[number] token Number = /[0-9]+/;
+parse Variable = Identifier;
+parse Expression = Identifier | Number;
+parse Statement = Expression ';';
+for;
+parse ForEach = 'for' '(' $Variable 'in' $Expression ')' '{' $Statement* '}';
+parse Statement |= ForEach;
+for(item in items){}
+parse ForEach = 'walk' '(' $Variable 'in' $Expression ')' '{' $Statement* '}';
+for;forest;walk(entry in entries){}

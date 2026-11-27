@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import { outputText } from './output-text.mjs';
 import {selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
@@ -8,10 +9,10 @@ async function edit(page,text){
 }
 test.beforeEach(async({page})=>{await page.goto('/');await waitForPlaygroundReady(page);});
 
-const badType = 'import tower;\nvar value: i32 = true;';
+const badType = readSource('inputs/interaction/bad_type.tower');
 // Foundation's call statement has a required semicolon at this insertion point.
-const missingSemicolon = 'import foundation;\nprint(42)\nvar answer: i32;';
-const corrected = missingSemicolon.replace('print(42)', 'print(42);');
+const missingSemicolon = readSource('../../../scaffolding/compiler/format_diagnostic_cases/inputs/missing_separator.tower');
+const corrected = readSource('inputs/interaction/corrected.tower');
 const typeDiagnostic = 'Expected i32, got bool; use an explicit conversion';
 const semicolonDiagnostic = "Missing ';' before 'var'.";
 
@@ -55,7 +56,7 @@ test('typing resets the quiet period and keeps errors until the replacement resu
  await page.clock.pauseAt(new Date(Date.now()+1000));
  // Analysis continues while typing. Only presentation of a new error waits
  // ten seconds from the last edit. The mapped previous error remains visible.
- await edit(page, missingSemicolon + ' //');
+ await edit(page, readSource('inputs/interaction/missing_semicolon_comment.tower'));
  await page.clock.fastForward(9000);
  await observe.locator("#status");
  await page.keyboard.insertText('a');
@@ -93,7 +94,7 @@ test('parse errors clear on successful analysis even while execution replies are
 test('old semantic errors clear after compilation while a new infinite loop is still running',async({observations, page})=>{
   const observe = observations("interaction_semantic_repair", page);
  await showTypeError(observe, page);
- const loop = 'import tower;\nprint(17); loop { }';
+ const loop = readSource('inputs/interaction/printing_loop.tower');
  await holdFrontendReplies(page, loop);
  await edit(page, loop);
  await page.waitForFunction(() => !!window.releaseFrontend);
@@ -163,12 +164,12 @@ test('legacy saved example text recovers its filename without discarding edits',
 
 test('timings follow pipeline order and label current-run cached loads; controls share gaps',async({observations, page},info)=>{
   const observe = observations("interaction_timings", page);
- await edit(page,'import tower; print(42);');
+ await edit(page,readSource('../module_resolution_cases/inputs/print_answer.tower'));
  await observe.locator("#llvm-output");
  await observe.locator("#execution-status");
  await observe.locator("#timings [data-label=\"LLVM load\"]");
 
- const next = 'import tower; print(43);';
+ const next = readSource('inputs/interaction/print_43.tower');
  // Compare the display with the worker measurements for the 43 run. Reusing
  // a compiler can take any duration, including one that rounds to 0.0 ms.
  await page.evaluate(source => {

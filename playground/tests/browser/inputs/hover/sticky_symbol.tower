@@ -1,0 +1,6 @@
+import tower;
+
+
+
+var stickySymbol:i32 = 42;
+print(stickySymbol);

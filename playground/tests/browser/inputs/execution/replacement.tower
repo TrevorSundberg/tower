@@ -1,0 +1,6 @@
+import foundation; parse Statement |= 'fart' $name:Identifier ';'
+    => replace { $name - $name; };
+
+var value: i32 = 5;
+fart value;
+print(value);

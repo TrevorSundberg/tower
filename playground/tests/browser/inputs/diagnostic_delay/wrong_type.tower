@@ -1,0 +1,2 @@
+import foundation;
+var wrong: i32 = true;

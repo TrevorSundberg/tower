@@ -1,15 +1,16 @@
+import {readSource} from './read_source.mjs';
 import {fileURLToPath} from 'node:url';
 import {test} from './worker-lifecycle.mjs';
 
 const workerGroup = fileURLToPath(new URL('../../src/compiler-worker-group.mjs', import.meta.url));
 
-async function exerciseModules() {
+async function exerciseModules(source) {
   const {createCompilerWorker} = await import('./compiler-worker-group.mjs');
   const names = await (await fetch('./builtins.json')).json();
   const builtins = Object.fromEntries(await Promise.all(names.map(async name =>
     [name, await (await fetch('./' + name + '.tower')).text()])));
   const {foundation, bedrock, tower} = builtins;
-  const main = {path:'main.tower', text:'import tower; print(42);'};
+  const main = {path:'main.tower', text:source};
   const invalid = {path:'extra.tower', text:'\0'};
   const worker = createCompilerWorker('./execution-worker.js', {type:'module'});
   let id = 0;
@@ -64,7 +65,7 @@ for (const isolated of [false, true]) {
     await page.goto('/module-input-errors.html');
     const crossOriginIsolated = await page.evaluate(() => self.crossOriginIsolated);
     await observe("crossOriginIsolated", crossOriginIsolated);
-    const replies = await page.evaluate(exerciseModules);
+    const replies = await page.evaluate(exerciseModules, readSource('../module_resolution_cases/inputs/print_answer.tower'));
     await observe("workers", () => page.workers().map(worker => worker.url()));
     await info.attach('module input replies', {contentType:'application/json',
       body:JSON.stringify({crossOriginIsolated, requests, replies, remainingWorkers:page.workers().map(worker => worker.url())})});

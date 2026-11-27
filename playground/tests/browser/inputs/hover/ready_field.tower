@@ -1,0 +1,5 @@
+import tower;
+struct P { x:i32; ready:bool; }
+var p:P;
+p.ready = true;
+// comment

@@ -1,0 +1,1 @@
+import tower; var value:bool = true; print(value);

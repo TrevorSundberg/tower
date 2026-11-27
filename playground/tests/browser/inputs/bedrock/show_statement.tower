@@ -1,0 +1,3 @@
+import foundation;
+rule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };
+show 42;

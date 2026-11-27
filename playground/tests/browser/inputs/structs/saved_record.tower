@@ -1,0 +1,1 @@
+import foundation; record S { x: i32; } var s: S; s.x = 7; print(s.x);

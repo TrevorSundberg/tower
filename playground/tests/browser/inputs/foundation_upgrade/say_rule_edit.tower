@@ -1,0 +1,2 @@
+
+parse Statement |= 'say' $value:CoreOperand ';' => replace { print($value); };

@@ -1,0 +1,6 @@
+import tower;
+
+
+
+var borderSymbol:i32 = 42;
+print(borderSymbol);

@@ -1,0 +1,1 @@
+import tower; struct Pair { x: i32; } var pair: Pair; var wrong: u32* = &pair.x;

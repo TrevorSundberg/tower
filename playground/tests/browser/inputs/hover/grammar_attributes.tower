@@ -1,0 +1,2 @@
+[comment] skip Remark = /#[^\n]*/;
+[precedence(10, left)] parse Choice = 'x';

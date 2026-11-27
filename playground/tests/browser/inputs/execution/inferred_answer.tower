@@ -1,0 +1,1 @@
+import tower; var answer = 42; print(answer);

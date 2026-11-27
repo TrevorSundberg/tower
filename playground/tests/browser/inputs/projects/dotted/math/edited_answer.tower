@@ -1,0 +1,1 @@
+import tower; print(8); fn answer(): i32 { return 43; }

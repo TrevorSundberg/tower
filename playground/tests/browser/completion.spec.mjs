@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import {selectDocument} from './project-helpers.mjs';
 
@@ -18,9 +19,6 @@ async function source(verify, page, text) {
   await editor.press('ControlOrMeta+End');
   await editor.press('Escape');
   return editor;
-}
-function towerSource(verify, page, text) {
-  return source(verify, page, 'import tower;\n' + text);
 }
 
 // Match the actual foreground query at the document end. Capture the reply at
@@ -55,7 +53,7 @@ async function openEditor(page) {
 test('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async({checks, page}) => {
   const verify = checks('completion_keyboard');
   await openEditor(page);
-  const editor = await towerSource(verify, page, '');
+  const editor = await source(verify, page, readSource('../../../scaffolding/tests/struct_cases/browser/tower_import.tower'));
   await page.keyboard.type('pri');
   await verify('typed', {options:page.getByRole('option')});
   await page.keyboard.press('Tab'); await verify('tab', {lines:editor.locator('.cm-line')});
@@ -70,25 +68,25 @@ test('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restore
 test('locals, types and members complete on unfinished code, including a touch selection', async({checks, page,hasTouch}) => {
   const verify = checks('completion_types');
   await openEditor(page);
-  const prefix = 'fn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; ';
-  const editor = await towerSource(verify, page, prefix);
+  const prefix = readSource('inputs/completion/locals.tower');
+  const editor = await source(verify, page, prefix);
   await page.keyboard.type('loc');
   await verify('locals', {options:page.getByRole('option')});
   const local = page.getByRole('option').filter({hasText:'local'});
   if (hasTouch) await local.tap();
   else await local.click();
   await verify('accepted', {editor});
-  await page.keyboard.type(' = 2; print(local); }');
+  await page.keyboard.type(readSource('inputs/completion/finish_local_edit.tower'));
   await verify('program', {lines:editor.locator('.cm-line')});
-  await towerSource(verify, page, 'struct Point { x: i32; y: i32; } var point: Point; point');
+  await source(verify, page, readSource('inputs/completion/point_member.tower'));
   await page.keyboard.type('.');
   await verify('fields', {options:page.getByRole('option'), items:page.locator('.cm-tooltip-autocomplete [role=option]')});
-  await towerSource(verify, page, 'var count: '); await page.keyboard.type('u');
+  await source(verify, page, readSource('inputs/completion/count_type.tower')); await page.keyboard.type('u');
   await verify('type', {options:page.getByRole('option')});
-  await towerSource(verify, page, 'fn demo(local: i32): void { { { { ');
+  await source(verify, page, readSource('inputs/completion/nested_scopes.tower'));
   await page.keyboard.type('loc');
   await verify('nested', {options:page.getByRole('option')});
-  await towerSource(verify, page, 'fn demo(value: ');
+  await source(verify, page, readSource('inputs/completion/parameter_type.tower'));
   await page.keyboard.type('i');
   await verify('parameter', {options:page.getByRole('option')});
 });
@@ -97,30 +95,30 @@ test('comments suppress completion and switching documents rejects old results',
   await openEditor(page);
   await selectDocument(page, 'memory.tower');
   await verify('memory', {foundation:page.locator('[data-path=".tower/foundation.tower"]'), file:page.locator('#filename')});
-  await towerSource(verify, page, '// ');
-  const comment = await nextCompletion(page, 'import tower;\n// pri');
+  await source(verify, page, readSource('inputs/completion/comment.tower'));
+  const comment = await nextCompletion(page, readSource('inputs/completion/comment_pri.tower'));
   await page.keyboard.type('pri'); await page.keyboard.press('Control+Space');
   await verify('comment', {reply:()=>comment.evaluate(state=>JSON.stringify(state.answer)), listbox:page.getByRole('listbox')});
-  await towerSource(verify, page, ''); await page.keyboard.type('pri');
+  await source(verify, page, readSource('../../../scaffolding/tests/struct_cases/browser/tower_import.tower')); await page.keyboard.type('pri');
   await verify('print', {options:page.getByRole('option')});
   await selectDocument(page, 'foundation.tower');
   await verify('foundation', {file:page.locator('#filename'), listbox:page.getByRole('listbox')});
-  await source(verify, page, 'parse Example = CoreO');
-  const wrapper = await nextCompletion(page, 'parse Example = CoreO');
+  await source(verify, page, readSource('inputs/completion/rule_operand.tower'));
+  const wrapper = await nextCompletion(page, readSource('inputs/completion/rule_operand.tower'));
   await page.keyboard.press('Control+Space');
   await verify('wrapper', {reply:()=>wrapper.evaluate(state=>JSON.stringify(state.answer)), listbox:page.getByRole('listbox')});
-  await source(verify, page, 'parse Example = Id'); await page.keyboard.press('Control+Space');
+  await source(verify, page, readSource('inputs/completion/rule_identifier.tower')); await page.keyboard.press('Control+Space');
   await verify('identifier', {options:page.getByRole('option')});
 });
 
 test('call suggestions follow parser state and the resolved parameter type', async({checks, page}) => {
   const verify = checks('completion_calls');
   await openEditor(page);
-  await towerSource(verify, page, 'var value: i32 = 1; print(');
+  await source(verify, page, readSource('inputs/completion/print_argument.tower'));
   await page.keyboard.type('va');
   const options = page.locator('.cm-tooltip-autocomplete [role=option]');
   await verify('print', {options});
-  await towerSource(verify, page, 'var value: i32 = 1; var valid: bool = true; fn check(flag: bool): void {} check(');
+  await source(verify, page, readSource('inputs/completion/boolean_argument.tower'));
   await page.keyboard.type('va');
   await verify('call', {options});
   await page.keyboard.press('Tab');
@@ -130,7 +128,7 @@ test('call suggestions follow parser state and the resolved parameter type', asy
 test('member suggestions use inferred types and field-path resolution', async({checks, page}) => {
   const verify = checks('completion_field');
   await openEditor(page);
-  await towerSource(verify, page, 'struct Inner { count: i32; ready: bool; } struct Outer { inner: Inner; } var outer: Outer; var pointer = &outer; var flag: bool = pointer.inner');
+  await source(verify, page, readSource('inputs/completion/inferred_pointer_member.tower'));
   await page.keyboard.type('.');
   const options = page.locator('.cm-tooltip-autocomplete [role=option]');
   await verify('member', {options});
@@ -139,12 +137,12 @@ test('member suggestions use inferred types and field-path resolution', async({c
 test('late completion replies cannot replace suggestions for newer input', async({checks, page}) => {
   const verify = checks('completion_late');
   await openEditor(page);
-  const oldSource = 'import tower; pri';
+  const oldSource = readSource('inputs/shared/print_prefix.tower');
   await source(verify, page, oldSource);
   const held = await nextCompletion(page, oldSource, true);
   await page.keyboard.press('Control+Space');
   await verify('held', {reply:()=>held.evaluate(state=>state.answer), listbox:page.getByRole('listbox')});
-  await source(verify, page, 'import tower; var value: u'); await page.keyboard.press('Control+Space');
+  await source(verify, page, readSource('inputs/completion/unfinished_type.tower')); await page.keyboard.press('Control+Space');
   await held.evaluate(state => state.release());
   await verify('released', {options:page.locator('.cm-tooltip-autocomplete [role=option]')});
 });
@@ -168,8 +166,7 @@ test('dot uses an exact prepared compiler answer, including changed types and a 
       return post.call(this,data,...args);
     };
   });
-  for(const field of ['first','changed']) {
-    const text=`import tower;\n// 雪🚀\nstruct Point { ${field}:i32; } var point:Point; print(point);`;
+  for (const text of [readSource('inputs/completion/point_first.tower'), readSource('inputs/completion/point_changed.tower')]) {
     await source(verify, page,text);await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');
     const predicted=text.replace('print(point);','print(point.);');
     await verify('prediction', {prepared:()=>page.evaluate(()=>window.prepared), predicted});
@@ -204,7 +201,7 @@ test('a slow first worker load does not let speculation discard the visible comp
   });
   try {
     await openEditor(page);
-    await towerSource(verify, page, 'pri');
+    await source(verify, page, readSource('inputs/completion/print_prefix.tower'));
     await page.keyboard.press('Control+Space');
     await verify('worker load', {loads:()=>loads});
     // Keep the first load pending through the editor's speculative-dot timer.
@@ -247,7 +244,7 @@ test('returning to a file reuses the idle language worker with the edited projec
   page.once('dialog', dialog => dialog.accept(other));
   await page.locator('#new-file').click();
   await page.waitForFunction(path => window.documentReplies.some(r => r.path === path), other);
-  const text = 'import tower; var x: i32 = 73;';
+  const text = readSource('inputs/completion/worker_document.tower');
   await source(verify, page, text);
   await page.waitForFunction(text => window.documentReplies.some(r => r.source === text), text);
   await selectDocument(page, entry);

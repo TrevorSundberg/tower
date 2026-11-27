@@ -1,0 +1,2 @@
+import foundation;
+loop { print(7); }

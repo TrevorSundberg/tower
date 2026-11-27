@@ -1,5 +1,5 @@
+import {readSource} from './read_source.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
-import {readFile} from 'node:fs/promises';
 import {renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
 
 async function source(page,text) {
@@ -57,7 +57,7 @@ test('Foundation completion and declaration range follow the Bedrock keyword thr
   const verify = checks('hover_bedrock_undo');
   const bedrock=await (await request.get('/bedrock.tower')).text();
   const renamed=renameBedrockKeyword(bedrock);
-  const text='import bedrock;\nrule ReviewEdge = Identifier;';
+  const text=readSource('inputs/hover/review_rule.tower');
   await page.locator('#project-kind').selectOption('example:increment');
   await page.locator('#file-tree button[data-path=".tower/foundation.tower"]').click();
   const editor=await source(page,text);
@@ -94,7 +94,7 @@ test('Foundation completion and declaration range follow the Bedrock keyword thr
 
 test('cached mouse hover shows resolved types and declaration locations without debug metadata or a worker round trip',async({checks, page},info)=>{
   const verify = checks('hover_value');
-  const text='import tower;\nvar value = 42;\nprint(value);';await source(page,text);await ready(page,text);
+  const text=readSource('inputs/hover/inferred_value.tower');await source(page,text);await ready(page,text);
   const count=await page.evaluate(()=>window.documentQueries.length);
   const position=await point(page,'value');await page.mouse.move(position.x,position.y);
   const tip=page.locator('.tw-language-hover');await verify('value', {tip, signature:tip.locator('code')});
@@ -106,7 +106,7 @@ test('cached mouse hover shows resolved types and declaration locations without 
 
 test('template hover explains symbolic types, compile-time parameters and docs from the cached tree',async({checks, page},info)=>{
   const verify = checks('hover_template');
-  const text='import tower;\n// Builds fixed-size arrays.\nfn buffer(T:type, size:usize):type {\n  struct Result {\n    // The stored elements.\n    data:T[size];\n  }\n  return Result;\n}';
+  const text=readSource('inputs/hover/buffer_type.tower');
   await source(page,text);await ready(page,text);
   const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
   for(const [token,last] of [['buffer',false],['T',true],['size',true],['data',false],['Result',true]]) {
@@ -119,7 +119,7 @@ test('template hover explains symbolic types, compile-time parameters and docs f
 
 test('type constructor calls and grammar attributes show the hovered part',async({checks, page},info)=>{
   const verify = checks('hover_constructor');
-  const text='import foundation;\n// 雪🚀\nfn unsigned_integer(width: address_type()): type {\n  return integer_type(width, 0);\n}';
+  const text=readSource('inputs/hover/unsigned_constructor.tower');
   await source(page,text);await ready(page,text);
   const tip=page.locator('.tw-language-hover');
   for(const token of ['integer_type','0','width']) {
@@ -127,7 +127,7 @@ test('type constructor calls and grammar attributes show the hovered part',async
     await verify(token, {tip, signature:tip.locator('code')});
   }
   await page.screenshot({path:'../build/constructor-hover-'+info.project.name+'.png'});
-  const grammar='[comment] skip Remark = /#[^\\n]*/;\n[precedence(10, left)] parse Choice = \'x\';';
+  const grammar=readSource('inputs/hover/grammar_attributes.tower');
   await source(page,grammar);await ready(page,grammar);
   await verify('highlight', {attribute:page.locator('#editor .tw-attribute').filter({hasText:'comment'})});
   const position=await point(page,'comment');await page.mouse.move(position.x,position.y);
@@ -140,7 +140,7 @@ test('bundled Templates hovers survive an unrelated document error',async({check
   await selectDocument(page,'templates.tower');
   await verify('file', {file:page.locator('#filename')});
   const original=await savedSource(page),tip=page.locator('.tw-language-hover');
-  for(const text of [original,original+'\nmissing();']) {
+  for(const text of [original,original+readSource('inputs/hover/missing_call_edit.tower')]) {
     const editor=await source(page,text);await editor.press('ControlOrMeta+Home');await ready(page,text);
     const count=await page.evaluate(()=>window.documentQueries.length);
     for(const token of ['buffer','data']) {
@@ -179,7 +179,7 @@ test('Templates pop body exposes field, operator and dependent element types fro
     },text);
     await page.mouse.move(0,0);await page.mouse.move(position.x,position.y);
   }
-  for(const text of [original,original+'\nmissing();']) {
+  for(const text of [original,original+readSource('inputs/hover/missing_call_edit.tower')]) {
     await source(page,text);await ready(page,text);
     const count=await page.evaluate(()=>window.documentQueries.length);
     for(const [line,tokenText] of [
@@ -198,7 +198,7 @@ test('Templates call type arguments display their own type from the cached query
   await selectDocument(page,'templates.tower');
   // The example now infers T; this fixture still exercises a written type argument.
   const original=(await savedSource(page)).replaceAll('pop(&values)','pop(i32, &values)'),tip=page.locator('.tw-language-hover');
-  for(const text of [original,original+'\nmissing();']) {
+  for(const text of [original,original+readSource('inputs/hover/missing_call_edit.tower')]) {
     const editor=await source(page,text);await editor.press('ControlOrMeta+End');await ready(page,text);
     const count=await page.evaluate(()=>window.documentQueries.length);
     const position=await point(page,'i32');await page.mouse.move(position.x,position.y);
@@ -210,7 +210,7 @@ test('Templates call type arguments display their own type from the cached query
 
 test('grammar hover follows each parsed part and shows referenced types without a hover-time worker query',async({checks, page},info)=>{
   const verify = checks('hover_grammar');
-  const text='import foundation;\n// Increment a location.\nfn increment(p:i32*):i32 { var result = *p; return result; }\n// Match an assignable location.\nparse CoreCall |= $target:CoreLocation \'++\'\n    => replace { increment(&$target) };\nvar value:i32 = 2;\nprint(value++);';
+  const text=readSource('inputs/hover/increment_rule.tower');
   await source(page,text);await ready(page,text);
   const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
   for(const [part,name,last] of [
@@ -229,7 +229,7 @@ test('grammar hover follows each parsed part and shows referenced types without 
 
 test('member hover uses the resolved field and comments have no tooltip',async({checks, page})=>{
   const verify = checks('hover_member');
-  const text='import tower;\nstruct P { x:i32; ready:bool; }\nvar p:P;\np.ready = true;\n// comment';
+  const text=readSource('inputs/hover/ready_field.tower');
   await source(page,text);await ready(page,text);
   let position=await point(page,'ready');await page.mouse.move(position.x,position.y);
   const tip=page.locator('.tw-language-hover');await verify('field', {tip, signature:tip.locator('code')});
@@ -239,7 +239,7 @@ test('member hover uses the resolved field and comments have no tooltip',async({
 
 test('keywords, operators and function braces use Tower services and one location spelling',async({checks, page})=>{
   const verify = checks('hover_keywords');
-  const text='import foundation;\nfn increment(p:i32*):i32 {\n  var old:i32 = *p;\n  *p = old + 1;\n  return old;\n}';
+  const text=readSource('inputs/hover/increment_pointer.tower');
   await source(page,text);await ready(page,text);
   await verify('cursor', {position:page.locator('#position')});
   const tip=page.locator('.tw-language-hover');
@@ -266,12 +266,7 @@ test('keywords, operators and function braces use Tower services and one locatio
 
 test('custom surface keywords and punctuation use the same component presenters',async({checks, page})=>{
   const verify = checks('hover_custom_keywords');
-  const text=`import foundation;\nparse CoreDeclare = 'let' $name:Identifier ':' $type:CoreType ':=' $value:CoreValue '!';
-parse CoreReturn = 'give' $value:CoreOperand? '!';
-fn answer():i32 {
-  let result:i32 := 42!
-  give result!
-}`;
+  const text=readSource('inputs/hover/let_and_give.tower');
   await source(page,text);await ready(page,text);
   const requests=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
   for(const [token,line] of [['let','let result'],[':=','let result'],['give','give result']]) {
@@ -286,7 +281,7 @@ fn answer():i32 {
 
 test('foreach imports, compact alternatives and syntax-only loop tokens have useful cached hovers',async({checks, page},info)=>{
   const verify = checks('hover_foreach');
-  const text=await readFile(new URL('../../../scaffolding/examples/foreach.tower',import.meta.url),'utf8');
+  const text=readSource('../../../scaffolding/examples/foreach.tower');
   const editor=await source(page,text);await ready(page,text);
   const count=await page.evaluate(()=>window.documentQueries.length),tip=page.locator('.tw-language-hover');
   for(const [token,last] of [
@@ -318,10 +313,10 @@ test('foreach imports, compact alternatives and syntax-only loop tokens have use
 
 test('editing dismisses hover and the next snapshot contains the new type',async({checks, page})=>{
   const verify = checks('hover_edit');
-  let text='import tower;\nvar value:i32 = 42;\nprint(value);';await source(page,text);await ready(page,text);
+  let text=readSource('inputs/hover/integer_value.tower');await source(page,text);await ready(page,text);
   let position=await point(page,'value');await page.mouse.move(position.x,position.y);
   await verify('original', {signature:page.locator('.tw-hover-signature')});
-  text='import tower;\nvar value:bool = true;\nprint(value);';await source(page,text);
+  text=readSource('inputs/hover/boolean_value.tower');await source(page,text);
   await verify('edit', {tip:page.locator('.tw-language-hover')});await ready(page,text);
   position=await point(page,'value');await page.mouse.move(position.x,position.y);
   await verify('new type', {signature:page.locator('.tw-hover-signature')});
@@ -329,7 +324,7 @@ test('editing dismisses hover and the next snapshot contains the new type',async
 
 test('capture details combine aliases and retain a different nested matched rule',async({checks, page})=>{
   const verify = checks('hover_nested_rule');
-  const text="parse Inner = Identifier; parse Outer = Inner; parse Statement = 'use' $value:Outer ';'; use example;";
+  const text=readSource('inputs/hover/nested_rule.tower');
   await source(page,text);await ready(page,text);
   const position=await point(page,'example'),tip=page.locator('.tw-language-hover');
   await page.mouse.move(position.x,position.y);
@@ -338,7 +333,7 @@ test('capture details combine aliases and retain a different nested matched rule
 
 test('saved foreach copies lose the retired explanation while preserving edits',async({checks, page})=>{
   const verify = checks('hover_saved_copy');
-  const text="// My own explanation.\n// This feature is defined here, not in the C++ parser.\nparse Kept = 'custom';\n";
+  const text=readSource('inputs/hover/custom_documentation.tower');
   await source(page,text);await verify('saved', {source:()=>savedSource(page)});
   await page.reload();await waitForPlaygroundReady(page);
   await verify('reload', {source:()=>savedSource(page), editor:page.getByRole('textbox',{name:'Tower source'})});
@@ -352,10 +347,10 @@ test('late document replies cannot show a tooltip from the previous source',asyn
   });
   // Reload so the route also delays the first language worker.
   await page.reload();await waitForPlaygroundReady(page);
-  const old='import tower;\nvar previous:i32 = 42;\nprint(previous);';await source(page,old);
+  const old=readSource('inputs/hover/previous_symbol.tower');await source(page,old);
   await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text),old);
   let position=await point(page,'previous');await page.mouse.move(position.x,position.y);
-  const text='import tower;\nvar current:bool = true;\nprint(current);';await source(page,text);await ready(page,text);
+  const text=readSource('inputs/hover/current_symbol.tower');await source(page,text);await ready(page,text);
   position=await point(page,'current');await page.mouse.move(position.x,position.y);
   await verify('current', {signature:page.locator('.tw-hover-signature'), tip:page.locator('.tw-language-hover')});
 });
@@ -371,17 +366,17 @@ test('a slow background inspection yields the worker when typing needs completio
     await route.fulfill({response,body:await response.text()+'\nconst receive=self.onmessage;self.onmessage=event=>{if(event.data.method===\'document\')setTimeout(()=>receive(event),2500);else receive(event);};'});
   });
   await page.reload();await waitForPlaygroundReady(page);
-  const text='import tower;\nvar value:i32 = 42;';await source(page,text);
+  const text=readSource('inputs/hover/pending_value.tower');await source(page,text);
   await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text&&!query.done),text);
   const retired=await page.evaluate(()=>window.retiredWorkers);
-  await source(page,'import tower; pri');await page.keyboard.press('Control+Space');
+  await source(page,readSource('inputs/shared/print_prefix.tower'));await page.keyboard.press('Control+Space');
   await verify('completion', {option:page.getByRole('option').filter({hasText:'print'})});
   await verify('retirement', {before:retired, after:await page.evaluate(()=>window.retiredWorkers)});
 });
 
 test('preview follows the mouse and becomes opaque after dwelling on a moving symbol',async({checks, page},info)=>{
   const verify = checks('hover_dwell');
-  const text='import tower;\n\n\n\nvar movingSymbol:i32 = 42;\nprint(movingSymbol);';
+  const text=readSource('inputs/hover/moving_symbol.tower');
   await source(page,text);await ready(page,text);
   await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
   await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
@@ -408,7 +403,7 @@ test('preview follows the mouse and becomes opaque after dwelling on a moving sy
 
 test('a pinned panel allows interaction and exactly a five pixel dismissal margin',async({checks, page})=>{
   const verify = checks('hover_margin');
-  const text='import tower;\n\n\n\nvar stickySymbol:i32 = 42;\nprint(stickySymbol);';
+  const text=readSource('inputs/hover/sticky_symbol.tower');
   await source(page,text);await ready(page,text);
   const position=await point(page,'stickySymbol'),panel=page.locator('.tw-hover-panel');
   await page.mouse.move(position.x,position.y);await verify('pinned', {panel});
@@ -428,8 +423,8 @@ test('a pinned panel allows interaction and exactly a five pixel dismissal margi
 test('above and below bubbles keep at least two pixels of grace around the pointer',async({checks, page})=>{
   const verify = checks('hover_placement');
   for(const above of [true,false]) {
-    const text=above?'import tower;\n\n\n\nvar borderSymbol:i32 = 42;\nprint(borderSymbol);':
-      'import tower; print(borderSymbol());\n'+'// Documentation for this function.\n'.repeat(10)+'fn borderSymbol():i32 { return 42; }';
+    const text=above?readSource('inputs/hover/border_variable.tower'):
+      readSource('inputs/hover/border_function.tower');
     await source(page,text);await ready(page,text);
     await page.locator('#editor .cm-line').filter({hasText:above?'print(borderSymbol);':'print(borderSymbol());'}).scrollIntoViewIfNeeded();
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -447,7 +442,7 @@ test('above and below bubbles keep at least two pixels of grace around the point
 
 test('another symbol inside the margin dims the border and replaces the pinned tooltip after continuous dwell',async({checks, page},info)=>{
   const verify = checks('hover_retarget');
-  const text='import tower;\n\n\n\nvar original:i32 = 1;\nvar target:i32 = 2;\nvar third:i32 = 3;\noriginal = target + third;';
+  const text=readSource('inputs/hover/adjacent_symbols.tower');
   await source(page,text);await ready(page,text);
   await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
   await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
@@ -474,7 +469,7 @@ test('another symbol inside the margin dims the border and replaces the pinned t
 
 test('hover shows attached documentation and typed signatures, suppressing name-only syntax',async({checks, page},info)=>{
   const verify = checks('hover_documentation');
-  const text='import tower;\n// Doubles the input. <b>This is plain text.</b>\nfn twice(value:i32):i32 { var result = value + value; return result; }\nprint(twice(21));';
+  const text=readSource('inputs/hover/documented_twice.tower');
   await source(page,text);await ready(page,text);
   const position=await point(page,'twice'),tip=page.locator('.tw-language-hover');
   await page.mouse.move(position.x,position.y);
@@ -483,14 +478,14 @@ test('hover shows attached documentation and typed signatures, suppressing name-
   await page.keyboard.press('Escape');
   const keyword=await point(page,'return');await page.mouse.move(keyword.x,keyword.y);
   await verify('return', {tip});
-  const broken='import tower; var unknown = missing;';await source(page,broken);await ready(page,broken);
+  const broken=readSource('inputs/hover/unknown_binding.tower');await source(page,broken);await ready(page,broken);
   const missing=await point(page,'missing');await page.mouse.move(missing.x,missing.y);
   await verify('unresolved', {tip});
 });
 
 test('changing symbols restarts dwell and blank space or Escape dismisses the preview',async({checks, page})=>{
   const verify = checks('hover_restart');
-  const text='import tower;\nvar first:i32 = 1;\nvar second:bool = true;\nprint(first);\nprint(second);';
+  const text=readSource('inputs/hover/two_types.tower');
   await source(page,text);await ready(page,text);
   await page.clock.install({time:new Date('2030-01-01T00:00:00Z')});
   await page.clock.pauseAt(new Date('2030-01-01T00:01:00Z'));
@@ -508,7 +503,7 @@ test('changing symbols restarts dwell and blank space or Escape dismisses the pr
 
 test('scrolling or editing closes a pinned panel and discards its dwell timer',async({checks, page})=>{
   const verify = checks('hover_scroll');
-  const text='import tower;\nvar pinned:i32 = 1;\nprint(pinned);';await source(page,text);await ready(page,text);
+  const text=readSource('inputs/hover/pinned_symbol.tower');await source(page,text);await ready(page,text);
   const position=await point(page,'pinned'),panel=page.locator('.tw-hover-panel');
   await page.mouse.move(position.x,position.y);await verify('pinned', {panel});
   await page.locator('#editor .cm-scroller').dispatchEvent('scroll');await verify('scroll', {panel});

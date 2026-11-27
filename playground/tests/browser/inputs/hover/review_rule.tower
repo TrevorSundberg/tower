@@ -1,0 +1,2 @@
+import bedrock;
+rule ReviewEdge = Identifier;

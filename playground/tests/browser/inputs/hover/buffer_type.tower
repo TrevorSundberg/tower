@@ -1,0 +1,9 @@
+import tower;
+// Builds fixed-size arrays.
+fn buffer(T:type, size:usize):type {
+  struct Result {
+    // The stored elements.
+    data:T[size];
+  }
+  return Result;
+}

@@ -1,7 +1,7 @@
+import {readSource} from './read_source.mjs';
 import { outputText } from './output-text.mjs';
 import {selectDocument, savedSource, setSource} from './project-helpers.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
-const grammar = 'import foundation;'; // These fixtures exercise basic operations.
 test.beforeEach(async ({ page }) => {
   await page.goto('/'); await waitForPlaygroundReady(page);
 });
@@ -21,11 +21,11 @@ test('initializer inference shows explicit checked types and clear dependency er
   await observe("core-instructions", ()=>outputText(page,'core-instructions'));
   await observe("core-instructions", ()=>outputText(page,'core-instructions'));
   await page.screenshot({path:`../build/inference-${info.project.name}.png`});
-  await setSource(page,'import tower; var a = b;\nvar b = a;');
+  await setSource(page,readSource('inputs/execution/dependency_cycle.tower'));
   await observe.locator("#execution-status");
   await observe.locator(".tw-inline-error-message");
   await page.screenshot({path:`../build/inference-cycle-${info.project.name}.png`});
-  await setSource(page,'import tower; var answer = 42; print(answer);');
+  await setSource(page,readSource('inputs/execution/inferred_answer.tower'));
   await observe.locator("#execution-status");
   await observe.locator(".tw-inline-error");
   await observe.locator("#execution-output");
@@ -33,7 +33,7 @@ test('initializer inference shows explicit checked types and clear dependency er
 
 test('replacement errors explain the required syntax inline and recover after correction', async ({observations, page }, info) => {
   const observe = observations("execution_replacement_error", page);
-  const source = "import foundation; parse Statement |= 'fart' $name:Identifier ';'\n    => replace { $name - $name; };\n\nvar value: i32 = 5;\nfart value;\nprint(value);";
+  const source = readSource('inputs/execution/replacement.tower');
   await setSource(page, source);
   await observe.locator(".tw-inline-error-message");
   await observe.locator(".tw-inline-error-message");
@@ -42,7 +42,7 @@ test('replacement errors explain the required syntax inline and recover after co
   await page.locator('#editor-error').click();
   await observe("el.scrollWidth", await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.screenshot({ path: `../build/playground-replacement-error-${info.project.name}.png` });
-  await setSource(page, source.replace('$name - $name;', '$name = $name - $name;'));
+  await setSource(page, readSource('inputs/execution/repaired_replacement.tower'));
   await observe.locator(".tw-inline-error");
   await observe.locator("#execution-output");
   await observe.locator("#execution-status", {timeout: 30000});
@@ -50,13 +50,13 @@ test('replacement errors explain the required syntax inline and recover after co
 
 test('extra semicolons have concise context and increment demonstrates both returned values', async ({observations, page},info) => {
   const observe = observations("execution_increment", page);
-  await setSource(page,'import foundation; // Aliases share the same typed storage.\nvar alias: i32*;;');
+  await setSource(page,readSource('inputs/execution/extra_semicolon.tower'));
   await observe.locator(".tw-inline-error-message");
   await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:2:17`});
   await observe.locator(".tw-error-range");
   await observe("el.scrollWidth", await page.locator('.tw-inline-error-card').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.locator('#editor').screenshot({path:`../build/extra-semicolon-${info.project.name}.png`});
-  await setSource(page,'import foundation; var answer: i32 = 42\nprint(answer);');
+  await setSource(page,readSource('inputs/execution/missing_semicolon.tower'));
   await observe.locator(".tw-inline-error-message");
   await observe.locator(".tw-error-point");
   await selectDocument(page, 'increment.tower');
@@ -73,22 +73,22 @@ test('extra semicolons have concise context and increment demonstrates both retu
     await observe("source", source);
     await observe("source", source);
     await observe("source", source);
-  await setSource(page,source+'\nvalue++;\nprint(value++);');
+  await setSource(page,source+readSource('inputs/execution/increment_edit.tower'));
   await observe.locator("#execution-output");
   await observe.locator("#execution-status");
-  await setSource(page,'import foundation; fn forever(): i32 { loop {} } print(forever());');
+  await setSource(page,readSource('inputs/execution/infinite_function.tower'));
   await observe("core-instructions", ()=>outputText(page,'core-instructions'));
   await observe.locator("#execution-status");
   await page.locator('#cancel-execution').click();
   await observe.locator("#execution-status");
-  await setSource(page,'import tower; print(42);');
+  await setSource(page,readSource('../module_resolution_cases/inputs/print_answer.tower'));
   await observe.locator("#execution-status");
 });
 
 test('infinite execution stays responsive, cancels, and rejects results after edits', async ({observations, page }) => {
   const observe = observations("execution_cancellation", page);
   await page.locator('#auto-execute').uncheck();
-  await setSource(page, grammar + '\nloop { print(7); }');
+  await setSource(page, readSource('inputs/execution/printing_loop.tower'));
   await page.locator('#execute').click();
   await observe.locator("#execution-status");
   await observe.locator("#execution-output");
@@ -99,7 +99,7 @@ test('infinite execution stays responsive, cancels, and rejects results after ed
   await observe.locator("#execute");
   await page.locator('#execute').click();
   await observe.locator("#execution-output");
-  await setSource(page, grammar + '\nprint(42);');
+  await setSource(page, readSource('../../../scaffolding/tests/forward_inputs/pinned.tower'));
   await observe.locator("#execution-status");
   await observe.locator("#execution-output");
   await observe.locator("#status");
@@ -111,17 +111,17 @@ test('infinite execution stays responsive, cancels, and rejects results after ed
 test('compile and runtime errors appear inline and clear after editing', async ({observations, page }, info) => {
   const observe = observations("execution_inline_errors", page);
   await page.locator('#auto-execute').uncheck();
-  await setSource(page, grammar + '\nvar a: i32; var b: u32; a = b;');
+  await setSource(page, readSource('inputs/execution/mismatched_integers.tower'));
   await page.locator('#execute').click();
   await observe.locator("#execution-status");
   await observe.locator(".tw-inline-error-message");
   await page.locator('#editor-error').click();
   await page.locator('#editor').screenshot({ path: `../build/playground-execution-error-${info.project.name}.png` });
-  await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
+  await setSource(page, readSource('../execution_cases/inputs/division_zero.tower'));
   await observe.locator("#execution-error");
   await page.locator('#execute').click();
   await observe.locator(".tw-inline-error-message");
-  await setSource(page, grammar + '\nprint(1);');
+  await setSource(page, readSource('../../../scaffolding/tests/bedrock_cases/inputs/install_retained.tower'));
   await observe.locator(".tw-inline-error");
   await page.locator('#execute').click();
   await observe.locator("#execution-output");
@@ -149,7 +149,7 @@ test('cancellation also stops compilation and loading', async ({observations, pa
   await observe.locator("#execution-status");
   await observe.locator("#execute");
   await page.evaluate(() => window.releaseExecutionRequests());
-  await setSource(page, grammar + '\nprint(2);');
+  await setSource(page, readSource('inputs/execution/print_2.tower'));
   await page.locator('#execute').click();
   await observe.locator("#execution-output");
 });
@@ -159,17 +159,17 @@ test('auto execution follows edits, waits for valid syntax, and recovers from in
   await observe.locator("#auto-execute");
   await observe.locator("#execution-status");
   await observe.locator(".tw-inline-error");
-  await setSource(page, grammar + '\nprint(41);');
+  await setSource(page, readSource('inputs/execution/print_41.tower'));
   await observe.locator("#execution-output");
   // An unfinished edit must not execute an old program or report a semantic error.
-  await setSource(page, grammar + '\nprint(');
+  await setSource(page, readSource('inputs/execution/incomplete_print.tower'));
   await observe.locator("#execution-status");
   await observe.locator("#execution-output");
   await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+End');
   await page.keyboard.type('42);', { delay: 70 });
   await observe.locator("#execution-output");
   await observe("savedSource", ()=>savedSource(page));
-  await setSource(page, grammar + '\nloop { print(7); }');
+  await setSource(page, readSource('inputs/execution/printing_loop.tower'));
   await observe.locator("#execution-status");
   await observe.locator("#execution-output");
   await page.locator('#cancel-execution').click();
@@ -179,18 +179,18 @@ test('auto execution follows edits, waits for valid syntax, and recovers from in
   await page.locator('.document-root').click();
   await observe.locator("#status");
   await observe.locator("#execution-status");
-  await setSource(page, grammar + '\nprint(43);');
+  await setSource(page, readSource('inputs/shared/foundation_print_43.tower'));
   await observe.locator("#execution-output");
-  await setSource(page, grammar + '\nloop {}');
+  await setSource(page, readSource('inputs/execution/empty_loop.tower'));
   await observe.locator("#execution-status");
-  await setSource(page, grammar + '\nprint(44);');
+  await setSource(page, readSource('inputs/execution/print_44.tower'));
   await observe.locator("#execution-output");
 });
 
 test('auto execution can be disabled, persisted and enabled again', async ({observations, page }) => {
   const observe = observations("execution_auto_preference", page);
   await page.locator('#auto-execute').uncheck();
-  await setSource(page, grammar + '\nprint(12);');
+  await setSource(page, readSource('inputs/execution/print_12.tower'));
   await observe.locator("#status");
   await observe.locator("#execution-output");
   await page.locator('#execute').click();
@@ -201,9 +201,9 @@ test('auto execution can be disabled, persisted and enabled again', async ({obse
   await observe.locator("#execution-output");
   await page.locator('#auto-execute').check();
   await observe.locator("#execution-output");
-  await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
+  await setSource(page, readSource('../execution_cases/inputs/division_zero.tower'));
   await observe.locator(".tw-inline-error-message");
-  await setSource(page, grammar + '\nprint(13);');
+  await setSource(page, readSource('inputs/execution/print_13.tower'));
   await observe.locator("#execution-output");
   await observe.locator(".tw-inline-error");
 });
@@ -243,7 +243,7 @@ test('workspace fits the viewport with output, instructions and errors', async (
     await editor.press('ControlOrMeta+End');
     await page.screenshot({ path: `../build/playground-compact-${width}x${height}.png` });
   }
-  await setSource(page, grammar + '\nvar a: i32; a = true;');
+  await setSource(page, readSource('inputs/execution/boolean_assignment.tower'));
   await observe.locator(".tw-inline-error-message");
   // Equal-width result columns scroll horizontally on narrow screens.
   await page.locator('#execution-error').scrollIntoViewIfNeeded();
@@ -316,12 +316,12 @@ test('projects and edits reuse idle execution workers with replaced environments
   await observe("shared frontend backends", [...new Set(frontends.filter(item=>item.shared).map(item=>item.backend))].sort());
   // Focus now prewarms the independent completion compiler. Finish a language
   // query before measuring execution-worker reuse, so its first load is excluded.
-  await setSource(page,'import tower; pri');await page.keyboard.press('Control+Space');
+  await setSource(page,readSource('inputs/shared/print_prefix.tower'));await page.keyboard.press('Control+Space');
   await observe("option", page.getByRole('option').filter({hasText:'print'}));
   await page.keyboard.press('Escape');
   requests.length = 0;
-  for (const value of [42, 43]) {
-    await setSource(page, `import tower; var value: i32 = ${value}; print(value);`);
+  for (const source of [readSource('inputs/execution/value_42.tower'), readSource('inputs/execution/value_43.tower')]) {
+    await setSource(page, source);
     await observe.locator("#llvm-output");
     await observe.locator("#execution-status");
   }
@@ -371,17 +371,17 @@ test('superseded compilation cannot execute while waiting for its UI permit',asy
 test('LLVM infinite execution cancels on edits and traps remain inline', async ({observations, page, request }) => {
   test.skip(!(await (await request.get('/capabilities.json')).json()).llvm);
   const observe = observations("execution_llvm_cancel", page);
-  await setSource(page, grammar + '\nloop { print(7); }');
+  await setSource(page, readSource('inputs/execution/printing_loop.tower'));
   await observe.locator("#execution-output", {timeout: 30000});
   await page.getByRole('tab', { name: 'Active grammar' }).click();
   await observe.locator("#grammar-pane");
   await page.locator('#cancel-execution').click();
   await observe.locator("#execution-status");
-  await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
+  await setSource(page, readSource('../execution_cases/inputs/division_zero.tower'));
   await observe.locator(".tw-inline-error-message", {timeout: 30000});
-  await setSource(page, grammar + '\nloop {}');
+  await setSource(page, readSource('inputs/execution/empty_loop.tower'));
   await observe.locator("#llvm-phase", {timeout: 30000});
-  await setSource(page, grammar + '\nprint(42);');
+  await setSource(page, readSource('../../../scaffolding/tests/forward_inputs/pinned.tower'));
   await observe.locator("#execution-output", {timeout: 30000});
   await observe.locator("#execution-status");
   // An error's caret/widget must never become source when replacing the document.
@@ -395,7 +395,7 @@ test('LLVM loading can be cancelled without obsolete results replacing a new run
   await page.locator('#build-targets summary').click();
   await page.locator('#target-wasm').uncheck();
   await page.locator('#build-targets summary').click();
-  await setSource(page, grammar + '\nprint(12);');
+  await setSource(page, readSource('inputs/execution/print_12.tower'));
   let release; const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/tower-llvm.wasm.gz', async route => { await gate; await route.continue().catch(() => {}); });
   await page.locator('#build-targets summary').click();
@@ -408,7 +408,7 @@ test('LLVM loading can be cancelled without obsolete results replacing a new run
   await page.locator('#cancel-execution').click();
   await observe.locator("#execution-status");
   release(); await page.unroute('**/tower-llvm.wasm.gz');
-  await setSource(page, grammar + '\nprint(34);');
+  await setSource(page, readSource('inputs/execution/print_34.tower'));
   await page.locator('#execute').click();
   await observe.locator("#execution-output");
   await observe.locator("#execution-status");
@@ -436,7 +436,7 @@ test('LLVM warms on a syntax-only document and the first program reuses that wor
   const warmed=page.workers().find(worker=>worker.url().includes('execution-worker'));
   const requests=[];page.on('request',request=>requests.push(request.url()));
   await page.locator('#file-tree button[data-path="foundation.tower"]').click();
-  await setSource(page, 'import tower; print(42);');
+  await setSource(page, readSource('../module_resolution_cases/inputs/print_answer.tower'));
   await observe.locator("#execution-status");
   await observe("workers", page.workers(), {reference:warmed});
   // The Wasm worker is reused; the independent fast runner loads its LLVM

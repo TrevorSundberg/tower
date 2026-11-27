@@ -1,0 +1,4 @@
+import tower;
+// Doubles the input. <b>This is plain text.</b>
+fn twice(value:i32):i32 { var result = value + value; return result; }
+print(twice(21));

@@ -1,8 +1,8 @@
+import {readSource} from './read_source.mjs';
 import {outputText} from './output-text.mjs';
 import {selectDocument, savedProject, downloadedProject, revealDiagnostics} from './project-helpers.mjs';
 import {test} from './tower_checks.mjs';
-import {readFile} from 'node:fs/promises';
-const legacy = await readFile(new URL('../fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
+const legacy = readSource('../fixtures/foundation_legacy.tower');
 
 async function seedLegacy(page, saved, baseline, source) {
   await page.addInitScript(({saved, baseline, source}) => {
@@ -18,7 +18,7 @@ async function seedLegacy(page, saved, baseline, source) {
 test('the screenshot-era saved Foundation upgrades in the editor, persists and executes', async ({observations, page,request}, info) => {
   const observe = observations("foundation_upgrade_migration", page);
   const foundation = await (await request.get('/foundation.tower')).text();
-  const source = 'print(42);';
+  const source = readSource('../project_storage_cases/inputs/src/main.tower');
   await seedLegacy(page, legacy, foundation, source);
   await page.goto('/');
   await observe.locator("#filename");
@@ -31,7 +31,7 @@ test('the screenshot-era saved Foundation upgrades in the editor, persists and e
   // Migration preserves the user's source. Import its executable grammar in the editor.
   const editor = page.getByRole('textbox', {name:'Tower source'});
   await editor.press('ControlOrMeta+Home');
-  await page.keyboard.insertText('import foundation;\n');
+  await page.keyboard.insertText(readSource('../../../scaffolding/tests/struct_cases/browser/foundation_import.tower'));
   await revealDiagnostics(page);
   await observe.locator("#execution-status");
   await observe.locator("#execution-output");
@@ -61,8 +61,8 @@ test('the screenshot-era saved Foundation upgrades in the editor, persists and e
 test('migration preserves an unrecognized customized Foundation across reload', async ({observations, page, request}) => {
   const observe = observations("foundation_upgrade_custom", page);
   const foundation = await (await request.get('/foundation.tower')).text();
-  const custom = '// My grammar\n' + foundation + "\nparse Statement |= 'say' $value:CoreOperand ';' => replace { print($value); };";
-  await seedLegacy(page, custom, foundation, 'import foundation;\nsay 17;');
+  const custom = '// My grammar\n' + foundation + readSource('inputs/foundation_upgrade/say_rule_edit.tower');
+  await seedLegacy(page, custom, foundation, readSource('inputs/foundation_upgrade/say_17.tower'));
   await page.goto('/');
   for (const visit of ['initial', 'reload']) {
     if (visit === 'reload') await page.reload();

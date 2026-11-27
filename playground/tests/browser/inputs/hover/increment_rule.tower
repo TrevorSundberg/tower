@@ -1,0 +1,8 @@
+import foundation;
+// Increment a location.
+fn increment(p:i32*):i32 { var result = *p; return result; }
+// Match an assignable location.
+parse CoreCall |= $target:CoreLocation '++'
+    => replace { increment(&$target) };
+var value:i32 = 2;
+print(value++);

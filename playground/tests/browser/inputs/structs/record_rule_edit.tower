@@ -1,0 +1,2 @@
+
+parse CoreStruct = 'record' $name:Identifier '{' $fields:CoreField* '}';

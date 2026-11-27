@@ -1,0 +1,7 @@
+import foundation;
+parse CoreDeclare = 'let' $name:Identifier ':' $type:CoreType ':=' $value:CoreValue '!';
+parse CoreReturn = 'give' $value:CoreOperand? '!';
+fn answer():i32 {
+  let result:i32 := 42!
+  give result!
+}

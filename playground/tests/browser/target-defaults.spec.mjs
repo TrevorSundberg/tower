@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {readFile} from 'node:fs/promises';
 import { test } from './tower_checks.mjs';
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -69,10 +70,10 @@ test('pre-update saved selections cannot override Windows plus Wasm defaults',as
 test('a single selected native profile fetches no sibling platform runtimes',async({observations, page})=>{
   test.setTimeout(60000);
   const observe = observations("target_defaults_single_runtime", page);
-  await page.addInitScript(()=>{
+  await page.addInitScript(source => {
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({linux:true}));
-    localStorage.setItem('tower-playground-source-v1','import foundation; print(42);');
-  });
+    localStorage.setItem('tower-playground-source-v1',source);
+  }, readSource('inputs/shared/foundation_inline_print_42.tower'));
   const requests=[];page.on('request',r=>requests.push(r.url()));
   await page.goto('/');
   await observe.locator("#linux-downloads a", {timeout:45000});

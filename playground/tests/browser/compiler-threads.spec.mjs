@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {test} from './worker-lifecycle.mjs';
 
 test('the static playground establishes isolation and loads the threaded compiler', async ({observations, page}) => {
@@ -20,7 +21,7 @@ test('the static playground establishes isolation and loads the threaded compile
   const editor = page.getByRole('textbox', {name:'Tower source'});
   await page.locator('#editor').click({position:{x:80, y:20}});
   await editor.press('ControlOrMeta+a');
-  await page.keyboard.insertText('import tower; fn twice(n:i32):decltype(n) { return n * 2; } var answer = comptime(twice(21)); print(answer);');
+  await page.keyboard.insertText(readSource('inputs/compiler_threads/comptime_twice.tower'));
   await page.locator('#execute').click();
   await observe("#execution-output", page.locator('#execution-output'), {timeout:60000});
   await test.info().attach('staged output', {body:await page.locator('#execution-output').textContent(), contentType:'text/plain'});

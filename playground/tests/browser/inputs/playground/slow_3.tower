@@ -1,0 +1,3 @@
+// slow-parser-fixture
+import foundation;
+print(3);

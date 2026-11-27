@@ -1,0 +1,8 @@
+import tower;
+
+
+
+var original:i32 = 1;
+var target:i32 = 2;
+var third:i32 = 3;
+original = target + third;

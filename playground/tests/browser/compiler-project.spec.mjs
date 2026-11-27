@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {test} from './tower_checks.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -129,9 +130,9 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await observe.locator("#active-compiler");
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('#auto-execute').uncheck();
-  await edit(page,'import tower; var value:i32 = 42; print(value);');await hoverValue(page);
+  await edit(page,readSource('inputs/compiler_project/hover_integer.tower'));await hoverValue(page);
   await observe.locator(".tw-hover-signature");
-  await edit(page,'import tower;\n// rebuilt C note\nprint(42);');
+  await edit(page,readSource('inputs/compiler_project/rebuilt_comment.tower'));
   await page.locator('#build-targets summary').click();
   await page.locator('#target-c').check();
   await page.locator('#build-targets summary').click();
@@ -142,14 +143,14 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator('#build-targets summary').click();
   await page.locator('#target-c').uncheck();
   await page.locator('#build-targets summary').click();
-  await edit(page,'import tower; var value: i32 = null;'); await page.locator('#execute').click();
+  await edit(page,readSource('inputs/compiler_project/invalid_null.tower')); await page.locator('#execute').click();
   await observe.locator("#execution-error");
   await page.locator('#project-kind').selectOption('tower:compiler');
   await page.locator('#auto-rebuild-compiler').uncheck();
   await observe("savedProject.files.text", (await savedProject(page)).files.find(f=>f.path==='compiler/semantic_values.tower').text);
   await page.locator('details[data-path="units"] > summary').click();
   await page.locator('button[data-path="units/compiler_interpreter.tower"]').click();
-  await edit(page,'import missing_compiler_source;');
+  await edit(page,readSource('inputs/compiler_project/missing_compiler_source.tower'));
   await page.locator('#rebuild-compiler').click();
   await observe.locator("#compiler-build-status", {timeout:30000});
   await observe.locator("#active-compiler");
@@ -160,7 +161,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator('#execute').click();
   await observe.locator("#execution-error");
   await observe.locator("#execution-error");
-  await edit(page,'import tower; var value:bool = true; print(value);');await hoverValue(page);
+  await edit(page,readSource('inputs/compiler_project/hover_boolean.tower'));await hoverValue(page);
   await observe.locator(".tw-hover-signature");
   await observe("errors", errors);
 });
@@ -172,7 +173,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
   await page.goto('/');
   await observe.locator("#status");
   await page.exposeFunction('observeCompilerObjects', observe);
-  const receipt = await page.evaluate(async () => {
+  const receipt = await page.evaluate(async shadowSource => {
     const recipe = await fetch('./compiler/project.json').then(r => r.json());
     const build = async (request,retained,buffers = []) => {
       const worker = new Worker('./compiler-build-worker.js',{type:'module'});
@@ -211,11 +212,11 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
       if (result.error) throw new Error(result.error);
       warm.push({workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
     }
-    const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
+    const shadow = {path:'units/tower.tower',text:shadowSource};
     const failed = await reuse({...successor(result,4),files:[...recipe.files,shadow]},result.retained);
     return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,
       error:failed.error,published:!!(failed.retained || failed.modules)};
-  });
+  }, readSource('inputs/compiler_project/shadow/units/tower.tower'));
   await observe("receipt.stockLLVM", receipt.stockLLVM, {reference:receipt.hashes.llvm});
   await observe("receipt.misses", receipt.misses, {reference:receipt.units});
   for (const generation of receipt.warm) {

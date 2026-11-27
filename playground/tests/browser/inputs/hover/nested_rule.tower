@@ -1,0 +1,1 @@
+parse Inner = Identifier; parse Outer = Inner; parse Statement = 'use' $value:Outer ';'; use example;

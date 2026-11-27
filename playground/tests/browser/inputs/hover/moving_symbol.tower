@@ -1,0 +1,6 @@
+import tower;
+
+
+
+var movingSymbol:i32 = 42;
+print(movingSymbol);

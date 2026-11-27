@@ -1,0 +1,1 @@
+[number] token Number = /[0-9]+/;

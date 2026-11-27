@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {test} from './tower_checks.mjs';
 import {readFile} from 'node:fs/promises';
 import {outputText} from './output-text.mjs';
@@ -5,10 +6,10 @@ import {outputText} from './output-text.mjs';
 test('Roku downloads optimized BrightScript, preserves comments and clears stale results',async({observations, page})=>{
   test.setTimeout(120000);
   const observe = observations("roku_download", page);
-  await page.addInitScript(()=>{
+  await page.addInitScript(source => {
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true,roku:true}));
-    localStorage.setItem('tower-playground-source-v1','import tower;\n// Roku download note\nvar value:u64=18446744073709551615; print(value); print(sizeof(usize));');
-  });
+    localStorage.setItem('tower-playground-source-v1',source);
+  }, readSource('inputs/roku/wide_value.tower'));
   await page.goto('/');
   await observe.locator("#roku-download", {timeout:60000});
   await observe.locator("#c-download", {timeout:60000});

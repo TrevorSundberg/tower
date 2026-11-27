@@ -1,0 +1,1 @@
+import tower; struct S { x: i32; } var s: S; s.x = 42; print(s.x);

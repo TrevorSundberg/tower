@@ -1,0 +1,5 @@
+import tower;
+var first:i32 = 1;
+var second:bool = true;
+print(first);
+print(second);

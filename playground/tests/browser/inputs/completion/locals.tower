@@ -1,0 +1,3 @@
+import tower;
+fn other(localElsewhere: i32): void {}
+fn demo(parameter: i32): void { var local: i32 = 1; 

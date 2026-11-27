@@ -1,8 +1,9 @@
+import {readSource} from './read_source.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import {savedSource} from './project-helpers.mjs';
 
-const missingSemicolon = 'import foundation;\nprint(42)';
-const wrongType = 'import foundation;\nvar wrong: i32 = true;';
+const missingSemicolon = readSource('../../../scaffolding/compiler/format_diagnostic_cases/inputs/missing_eof.tower');
+const wrongType = readSource('inputs/diagnostic_delay/wrong_type.tower');
 
 async function edit(observe, page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});

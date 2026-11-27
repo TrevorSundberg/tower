@@ -1,0 +1,12 @@
+import tower; print(borderSymbol());
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+// Documentation for this function.
+fn borderSymbol():i32 { return 42; }

@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {savedSource, revealDiagnostics} from './project-helpers.mjs';
 import {test} from './tower_checks.mjs';
 
@@ -8,10 +9,10 @@ test('error bubble connects to the marked text at both corners, across wide and 
   await page.goto('/'); await observe.locator("#status");
   await observe.locator("#filename");
   // Measure the editor with the same grammar and gutter used by each fixture.
-  const grammar = "import bedrock;\n[number] token Number = /[0-9]+/;\nparse Statement = Number ';';\n";
+  const grammar = readSource('inputs/error_bubble/number_grammar.tower');
   await page.locator('#editor').click({position:{x:80,y:20}});
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
-  const initial=grammar+'1;';
+  const initial=readSource('inputs/error_bubble/initial.tower');
   await page.keyboard.insertText(initial);
   await observe("savedSource", ()=>savedSource(page), {reference:initial});
   await observe.locator("#status");

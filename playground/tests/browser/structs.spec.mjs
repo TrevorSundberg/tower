@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import { outputText } from './output-text.mjs';
 import {selectDocument, setSource} from './project-helpers.mjs';
 import { test } from './tower_checks.mjs';
@@ -32,18 +33,17 @@ test('struct milestone executes automatically in both workers and round-trips vi
 test('field and pointer type mistakes are inline, compared, and recover on edits', async ({observations, page }, info) => {
   const observe = observations("structs_diagnostics", page);
   await page.goto('/'); await observe.locator("#status");
-  const prefix = 'import tower;\nstruct Pair { x: i32; y: i32; }\nvar pair: Pair;\npair.x = 42;\n';
-  await setSource(page, prefix + 'pair.y = true;');
+  await setSource(page, readSource('inputs/structs/wrong_field_type.tower'));
   await observe.locator("#execution-status");
   await observe.locator(".tw-inline-error-message");
   await page.locator('#editor-error').click();
   await page.locator('#editor').screenshot({ path: `../build/playground-struct-error-${info.project.name}.png` });
-  await setSource(page, prefix + 'pair.missing = 1;');
+  await setSource(page, readSource('inputs/structs/missing_field.tower'));
   await observe.locator(".tw-inline-error-message");
-  await setSource(page, 'import tower; struct Pair { x: i32; } var pair: Pair; var wrong: u32* = &pair.x;');
+  await setSource(page, readSource('inputs/structs/wrong_pointer.tower'));
   await observe.locator("#execution-status");
   await observe.locator(".tw-inline-error-message");
-  await setSource(page, prefix + 'print(pair.x);');
+  await setSource(page, readSource('inputs/structs/repaired_pair.tower'));
   await observe.locator("#execution-status");
   await observe.locator(".tw-inline-error");
   await observe.locator("#llvm-output");
@@ -51,24 +51,24 @@ test('field and pointer type mistakes are inline, compared, and recover on edits
 
 test('an untouched saved baseline upgrades while a customized foundation stays in use', async ({observations, page, request }) => {
   const observe = observations("structs_saved_baseline", page);
-  await page.addInitScript(() => {
+  await page.addInitScript(source => {
     if (!localStorage.getItem('foundation-upgrade-test')) {
       localStorage.setItem('tower-playground-foundation-v1', 'old bundled module');
       localStorage.setItem('tower-playground-foundation-base-v1', 'old bundled module');
-      localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-source-v1', 'import tower; struct S { x: i32; } var s: S; s.x = 42; print(s.x);');
+      localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-source-v1', source);
       localStorage.setItem('foundation-upgrade-test', 'set');
     }
-  });
+  }, readSource('inputs/structs/saved_struct.tower'));
   await page.goto('/');
   await observe.locator("#execution-status");
   await observe.locator("#llvm-output");
   const bundled = await (await request.get('/foundation.tower')).text();
-  await page.evaluate(bundled => {
+  await page.evaluate(({bundled, recordRule, source}) => {
     localStorage.setItem('tower-playground-foundation-base-v1', bundled);
-    localStorage.setItem('tower-playground-foundation-v1', bundled + "\nparse CoreStruct = 'record' $name:Identifier '{' $fields:CoreField* '}';\n");
-    localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-source-v1', 'import foundation; record S { x: i32; } var s: S; s.x = 7; print(s.x);');
+    localStorage.setItem('tower-playground-foundation-v1', bundled + recordRule);
+    localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-source-v1', source);
     localStorage.removeItem('tower-playground-document-v1'); // Exercise legacy source migration.
-  }, bundled);
+  }, {bundled, recordRule: readSource('inputs/structs/record_rule_edit.tower'), source: readSource('inputs/structs/saved_record.tower')});
   // A pagehide persist would correctly save the open buffers; close this page
   // without navigating and test the stored revision in a new page instead.
   const reopened = await page.context().newPage(); await reopened.goto('/');

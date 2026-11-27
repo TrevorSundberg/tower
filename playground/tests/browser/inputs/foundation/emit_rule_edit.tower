@@ -1,0 +1,2 @@
+
+parse Statement |= 'emit' $value:CoreOperand ';' => replace { print($value); };

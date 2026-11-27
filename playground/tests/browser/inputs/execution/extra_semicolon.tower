@@ -1,0 +1,2 @@
+import foundation; // Aliases share the same typed storage.
+var alias: i32*;;

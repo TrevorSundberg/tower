@@ -1,0 +1,5 @@
+import foundation;
+// 雪🚀
+fn unsigned_integer(width: address_type()): type {
+  return integer_type(width, 0);
+}

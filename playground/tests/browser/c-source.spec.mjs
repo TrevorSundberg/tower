@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {test} from './tower_checks.mjs';
 import {readFile} from 'node:fs/promises';
 import {outputText} from './output-text.mjs';
@@ -5,12 +6,12 @@ import {outputText} from './output-text.mjs';
 test('C is optional, ordered, highlighted, downloadable and obeys shared options',async({observations, page})=>{
   test.setTimeout(120000);
   const observe = observations("c_source_options", page);
-  await page.addInitScript(()=>{
+  await page.addInitScript(source => {
     if(sessionStorage.getItem('c-test-initialized')) return;
     sessionStorage.setItem('c-test-initialized','1');
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true}));
-    localStorage.setItem('tower-playground-source-v1','import tower;\n// a carried comment\nfn answer():i32 { return 42; } print(answer());');
-  });
+    localStorage.setItem('tower-playground-source-v1',source);
+  }, readSource('inputs/c_source/carried_comment.tower'));
   await page.goto('/');
   await observe.locator("#execution-status");
   await observe.locator("#execution-output");

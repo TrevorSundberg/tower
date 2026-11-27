@@ -1,0 +1,2 @@
+import tower;
+struct Point { x: i32; y: i32; } var point: Point; point

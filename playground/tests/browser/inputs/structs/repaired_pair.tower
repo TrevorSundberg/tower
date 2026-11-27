@@ -1,0 +1,5 @@
+import tower;
+struct Pair { x: i32; y: i32; }
+var pair: Pair;
+pair.x = 42;
+print(pair.x);

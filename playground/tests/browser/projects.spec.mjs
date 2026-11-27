@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
@@ -42,7 +43,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({o
   const lesson = {path:'foreach.tower', text:await (await request.get('/foreach.tower')).text()};
   await expectSavedFiles(observe, page, lesson.path, [lesson]);
   await observeLibraries(observe, page);
-  const editedLesson = {...lesson, text:'import foundation; print(13);'};
+  const editedLesson = {...lesson, text:readSource('inputs/projects/edited_lesson.tower')};
   await edit(page, editedLesson.text);
   await expectSavedFiles(observe, page, lesson.path, [editedLesson]);
   await observeLibraries(observe, page);
@@ -58,8 +59,8 @@ test('projects own folders, built-ins, undo, links and execution state',async({o
   await expectSavedFiles(observe, page, lesson.path, [lesson]);
   await observeLibraries(observe, page);
 
-  const main = {path:'main.tower', text:'import tower; import src.math; print(answer());'};
-  const math = {path:'src/math.tower', text:'import tower; fn answer(): i32 { return 42; }'};
+  const main = {path:'main.tower', text:readSource('inputs/projects/ocean/main.tower')};
+  const math = {path:'src/math.tower', text:readSource('inputs/projects/ocean/src/math.tower')};
   await prompt(page,'#new-project','Ocean');
   await edit(page,main.text);
   await prompt(page,'#new-file',math.path);
@@ -69,7 +70,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({o
 
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const customBedrock = '// Ocean built-in\n' + bedrock;
-  await edit(page, math.text.replace('42', '43'));
+  await edit(page, readSource('inputs/projects/ocean/src/edited_math.tower'));
   await page.locator('[data-path=".tower/bedrock.tower"]').click();
   await edit(page, customBedrock);
   await page.locator('[data-path="src/math.tower"]').click();
@@ -109,7 +110,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({o
 test('whole project ZIP imports large files and exports every file and link input',async({observations, page}) => {
   const observe = observations("projects_archive", page);
   const builtins = {bedrock:await (await page.request.get('/bedrock.tower')).text(), foundation:await (await page.request.get('/foundation.tower')).text()};
-  const project = newProject('Large',builtins,[{path:'main.tower',text:'print(7);'},{path:'assets/large.txt',text:'snow 雪\n'.repeat(900000)}]);
+  const project = newProject('Large',builtins,[{path:'main.tower',text:readSource('inputs/projects/large/main.tower')},{path:'assets/large.txt',text:'snow 雪\n'.repeat(900000)}]);
   project.links['sample.o'] = Uint8Array.of(1,2,255);
   await page.locator('#file').setInputFiles({name:'Large.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
   await observe.locator("#project-kind option:checked");
@@ -123,7 +124,7 @@ test('whole project ZIP imports large files and exports every file and link inpu
 });
 test('switching projects cancels an infinite loop and discards stale output',async({observations, page}) => {
   const observe = observations("projects_cancel", page);
-  await edit(page,'import tower; print(17); loop {}'); await page.locator('#execute').click();
+  await edit(page,readSource('inputs/projects/infinite_loop.tower')); await page.locator('#execute').click();
   await observe.locator("#execution-output");
   await page.locator('#project-kind').selectOption('example:execution');
   await observe.locator("#execution-output");
@@ -132,15 +133,15 @@ test('switching projects cancels an infinite loop and discards stale output',asy
 test('errors in another project file are named without marking the active source',async({observations, page}) => {
   const observe = observations("projects_cross_file_error", page);
   await prompt(page,'#new-project','Errors');
-  await prompt(page,'#new-file','lib/bad.tower'); await edit(page,'import tower; var bad: i32 = true;');
-  await page.locator('[data-path="main.tower"]').click(); await edit(page,'import tower; import lib.bad; print(42);'); await page.locator('#execute').click();
+  await prompt(page,'#new-file','lib/bad.tower'); await edit(page,readSource('inputs/projects/diagnostics/lib/bad.tower'));
+  await page.locator('[data-path="main.tower"]').click(); await edit(page,readSource('inputs/projects/diagnostics/main.tower')); await page.locator('#execute').click();
   await observe.locator("#error-message");
   await observe.locator(".tw-inline-error");
 });
 test('file moves, rename and delete persist, and invalid paths keep the project intact',async({observations, page}) => {
   const observe = observations("projects_file_operations", page);
-  const main = {path:'main.tower', text:'import tower; import src.second; print(1);'};
-  const second = {path:'src/second.tower', text:'import tower; print(2);'};
+  const main = {path:'main.tower', text:readSource('inputs/projects/rename/main.tower')};
+  const second = {path:'src/second.tower', text:readSource('inputs/projects/rename/src/second.tower')};
   const renamed = {...second, path:'lib/second.tower'};
   await prompt(page,'#new-project','Files');
   await edit(page,main.text);
@@ -170,12 +171,12 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
   await observe.locator("#execution-status");
   await observe.locator("#execution-error");
   await observe.locator("#execution-output");
-  const repaired = {...main, text:'import tower; import lib.second; print(1);'};
+  const repaired = {...main, text:readSource('inputs/projects/rename/repaired_main.tower')};
   await edit(page,repaired.text);
   await expectSavedFiles(observe, page, main.path, [repaired, renamed]);
   await executeProject(observe, page);
 
-  const standalone = {...main, text:'import tower; print(1);'};
+  const standalone = {...main, text:readSource('inputs/projects/rename/standalone.tower')};
   await edit(page,standalone.text);
   await page.locator('[data-path="lib/second.tower"]').click();
   page.once('dialog',d=>d.accept()); await page.locator('#delete-file').click();
@@ -200,7 +201,7 @@ test('pending link-file reads cannot leak into a different project',async({obser
 test('storage errors are visible and project download remains available',async({observations, page}) => {
   const observe = observations("projects_storage_failure", page);
   await page.evaluate(() => { IDBObjectStore.prototype.put = function() { throw new DOMException('Storage full','QuotaExceededError'); }; });
-  await edit(page,'print(99);');
+  await edit(page,readSource('inputs/projects/storage_failure.tower'));
   await observe.locator("#project-storage");
   const pending = page.waitForEvent('download'); await page.locator('#save').click();
   await observe("0 in downloadedProject.files.text", (await downloadedProject(await pending)).files[0].text);
@@ -209,13 +210,13 @@ test('storage errors are visible and project download remains available',async({
 test('import-only entry executes its closure and updates after a dependency edit',async({observations, page}) => {
   const observe = observations("projects_import_closure", page);
   await prompt(page,'#new-project','Imports');
-  await edit(page,'import tower; import lib.effects;');
+  await edit(page,readSource('inputs/projects/effects/main.tower'));
   await prompt(page,'#new-file','lib/effects.tower');
-  await edit(page,'import tower; print(41);');
+  await edit(page,readSource('inputs/projects/effects/lib/effects.tower'));
   await page.locator('#auto-execute').check();
   await observe.locator("#execution-output");
   await observe.locator("#llvm-output");
-  await edit(page,'import tower; print(42);');
+  await edit(page,readSource('../module_resolution_cases/inputs/print_answer.tower'));
   await observe.locator("#execution-output");
   await observe.locator("#llvm-output");
   await page.locator('[data-path="main.tower"]').click();
@@ -226,9 +227,9 @@ test('import-only entry executes its closure and updates after a dependency edit
 test('dotted imports share file identity and import names look different from keywords',async({observations, page}) => {
   const observe = observations("projects_dotted_import", page);
   await prompt(page,'#new-project','Dotted imports');
-  await edit(page,'import tower; import math.answer; import math.answer; print(answer());');
+  await edit(page,readSource('inputs/projects/dotted/main.tower'));
   await prompt(page,'#new-file','math/answer.tower');
-  await edit(page,'import tower; print(7); fn answer(): i32 { return 42; }');
+  await edit(page,readSource('inputs/projects/dotted/math/answer.tower'));
   await page.locator('#auto-execute').check();
   await observe.locator("#execution-output");
   await observe.locator("#llvm-output");
@@ -245,7 +246,7 @@ test('dotted imports share file identity and import names look different from ke
   });
   await observe("0 in colors", colors[0], {reference:colors[1]});
   await page.locator('[data-path="math/answer.tower"]').click();
-  await edit(page,'import tower; print(8); fn answer(): i32 { return 43; }');
+  await edit(page,readSource('inputs/projects/dotted/math/edited_answer.tower'));
   await observe.locator("#execution-output");
   await observe.locator("#llvm-output");
 });
@@ -253,11 +254,11 @@ test('dotted imports share file identity and import names look different from ke
 test('module aliases isolate names and dependency edits update both backends',async({observations, page}) => {
   const observe = observations("projects_aliases", page);
   await prompt(page,'#new-project','Module scopes');
-  await edit(page,'import tower; import left.tools as left; import right.tools as right; print(left.answer()); print(right.answer());');
+  await edit(page,readSource('inputs/projects/aliases/main.tower'));
   await prompt(page,'#new-file','left/tools.tower');
-  await edit(page,'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 20; }');
+  await edit(page,readSource('inputs/projects/aliases/left/tools.tower'));
   await prompt(page,'#new-file','right/tools.tower');
-  await edit(page,'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 22; }');
+  await edit(page,readSource('inputs/projects/aliases/right/tools.tower'));
   await page.locator('#auto-execute').check();
   await observe.locator("#execution-output");
   await observe.locator("#llvm-output");
@@ -265,11 +266,11 @@ test('module aliases isolate names and dependency edits update both backends',as
   await observe("#editor .tw-keyword", page.locator('#editor .tw-keyword').filter({hasText:/^as$/}));
   await observe("#editor .tw-keyword,.tw-rule", page.locator('#editor .tw-keyword,.tw-rule').filter({hasText:/^(left|right)$/}));
   await page.locator('[data-path="left/tools.tower"]').click();
-  await edit(page,'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 21; }');
+  await edit(page,readSource('inputs/projects/aliases/left/edited_tools.tower'));
   await observe.locator("#execution-output");
   await observe.locator("#llvm-output");
   await page.locator('[data-path="main.tower"]').click();
-  await edit(page,'import tower; import left.tools as left; print(answer());');
+  await edit(page,readSource('inputs/projects/aliases/unqualified_main.tower'));
   await observe.locator("#execution-status");
   await observe.locator("#execution-error");
   await observe.locator("#execution-output");

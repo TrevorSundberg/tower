@@ -1,0 +1,2 @@
+parse Statement = 'x';
+parse Statement |= 'x' 'x';

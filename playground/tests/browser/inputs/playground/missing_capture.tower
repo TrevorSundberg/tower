@@ -1,0 +1,6 @@
+[number] token Number = /[0-9]+/;
+parse Variable = Identifier;
+parse Expression = Identifier | Number;
+parse Statement = Expression ';';
+parse Expression |= 'bad' => replace { $missing };
+bad;

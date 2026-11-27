@@ -1,3 +1,4 @@
+import {readSource} from './read_source.mjs';
 import { outputText } from './output-text.mjs';
 import {selectDocument} from './project-helpers.mjs';
 import {test, waitForPlaygroundReady} from './tower_checks.mjs';
@@ -108,17 +109,17 @@ test('cancel stops pending native builds and edits discard stale downloads',asyn
  await observe.locator("#windows-downloads a");
  const editor=page.getByRole('textbox',{name:'Tower source'});
  await page.locator('#editor').click({position:{x:80,y:20}});
- await editor.press('ControlOrMeta+a');await page.keyboard.insertText('import foundation; print(42);');
+ await editor.press('ControlOrMeta+a');await page.keyboard.insertText(readSource('inputs/shared/foundation_inline_print_42.tower'));
  await observe.locator("#execution-output");
  const download=page.locator('#windows-downloads a');
  await observe("download", download);
  const oldURL=await download.getAttribute('href');
- await editor.press('ControlOrMeta+a');await page.keyboard.insertText('import foundation; print(missing_value);');
+ await editor.press('ControlOrMeta+a');await page.keyboard.insertText(readSource('inputs/export/missing_value.tower'));
  await observe.locator("#windows-phase");
  await observe("download", download);
  await observe("browser state", await page.evaluate(async url=>{try {await fetch(url);return true;} catch {return false;}},oldURL));
  await choose(page,'windows',false);
- await editor.press('ControlOrMeta+a');await page.keyboard.insertText('import foundation; print(42);');
+ await editor.press('ControlOrMeta+a');await page.keyboard.insertText(readSource('inputs/shared/foundation_inline_print_42.tower'));
  await observe.locator("#execution-output");
  await observe.locator("#windows-downloads a");
 });

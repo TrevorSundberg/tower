@@ -1,0 +1,4 @@
+import bedrock;
+[number] token Number = /[0-9]+/;
+parse Statement = Number ';';
+1;
