@@ -63,6 +63,23 @@ async function compare({actual, reference, message, timeout}, {method, format, a
 }
 
 export const test = base.extend({
+  scenario: async ({checks, page}, use) => {
+    await use((entry, bindings = {}) => {
+      const operations = {
+        goto: url => page.goto(url),
+        reload: () => page.reload(),
+        click: selector => page.locator(selector).click(),
+        check: selector => page.locator(selector).check(),
+        uncheck: selector => page.locator(selector).uncheck(),
+        ...bindings,
+      };
+      return checks(entry, ({phase, argument}) => {
+        if (Object.hasOwn(operations, phase)) return operations[phase](argument);
+        if (argument !== undefined) throw new Error('Unknown browser interaction ' + phase);
+        return page.locator(phase);
+      });
+    });
+  },
   observations: async ({checks}, use) => {
     await use((entry, page) => {
       const verify = checks(entry);
@@ -85,7 +102,13 @@ export const test = base.extend({
       await (await request.get('/tower.wasm', {failOnStatusCode:true})).body();
     const host = await loadTowerBytes(bytes, undefined, builtins.foundation, undefined, undefined, {
       threads:{capacity:1}, imports:{
-        ui_phase(ctx, name) { active.pending = {phase:guestString(ctx, name)}; },
+        ui_phase_options(ctx, argument, timeout) {
+          active.phaseOptions = {argument:argument ? guestString(ctx, argument) : undefined, timeout:timeout || undefined};
+        },
+        ui_phase(ctx, name) {
+          active.pending = {phase:guestString(ctx, name), ...active.phaseOptions};
+          active.phaseOptions = undefined;
+        },
         ui_peek(ctx, name) { active.pending = {peek:guestString(ctx, name)}; },
         ui_agrees: () => active.agrees,
         ui_expect(ctx, method, format, argument, property) {
@@ -130,13 +153,13 @@ export const test = base.extend({
       }
     };
     try {
-      await use(entry => {
+      await use((entry, resolve) => {
         const selection = {};
         selection.steps = selectedTestSteps(host, '.tower/tests/editor_browser/' + entry + '_test.tower',
           100000, {suffix:'_browser_test.tower'}, 256);
         selections.add(selection);
         advance(selection);
-        return async (phase, observations) => {
+        const verify = async (phase, observations) => {
           supplyPhase(selection, phase);
           expect(selection.pending?.phase, entry).toBe(phase);
           selection.values = observations;
@@ -160,6 +183,14 @@ export const test = base.extend({
           }
           selection.values = undefined;
         };
+        if (!resolve) return verify;
+        return (async () => {
+          while (selections.has(selection)) {
+            const step = selection.pending;
+            if (step.phase === undefined) throw new Error(entry + ' expected a browser phase');
+            await verify(step.phase, {actual:await resolve(step), timeout:step.timeout});
+          }
+        })();
       });
       if (testInfo.status === 'passed') {
         for (const selection of selections) {

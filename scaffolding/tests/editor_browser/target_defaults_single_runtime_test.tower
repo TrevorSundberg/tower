@@ -1,14 +1,20 @@
 import browser;
 
 test() {
+    interact("install Linux selection", "inputs/shared/foundation_inline_print_42.tower");
+    interact("record requests", "");
+    interact("goto", "/");
+    within(45000);
     element_count("#linux-downloads a", 1);
-    element_count("visible native download columns", 1);
+    element_count(".execution-column:visible:not(#wasm-disassembly-column):not(#fast-disassembly-column):has([id$='-downloads'])", 1);
     text_is("#linux-column h2", "Linux x64 disassembly");
-    equals_json("requests", "[\"x86_64-unknown-linux-gnu-runtime.o\"]");
+    equals_json("target requests", "[\"x86_64-unknown-linux-gnu-runtime.o\"]");
+    interact("download", "#linux-downloads a");
     compare("suggestedFilename", "toMatch", "regex:", "-linux\\.elf$", "");
-    equals_json("elf", "[127,69,76,70,2,1]");
-    number_is("readUInt16LE", 62);
-    length_is("workers", 1);
+    interact("read download", "");
+    equals_json("ELF identification", "[127,69,76,70,2,1]");
+    number_is("ELF machine", 62); // EM_X86_64
+    length_is("target workers", 1);
     text_is("#execution-output", "42\n");
     text_is("#llvm-output", "42\n");
     contains_text("#execution-status", "backends match");

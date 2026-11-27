@@ -5,6 +5,16 @@ extern fn ui_peek(name: u8*): void;
 extern fn ui_agrees(): bool;
 extern fn ui_expect(method: u8*, format: u8*, argument: u8*, property: u8*): void;
 
+// Options apply to the next phase of this selection, including a locator check.
+extern fn ui_phase_options(argument: u8*, timeout_ms: i32): void;
+
+fn interact(name: u8*, argument: u8*): void {
+    ui_phase_options(argument, 0);
+    phase(name);
+}
+
+fn within(milliseconds: i32): void { ui_phase_options(null, milliseconds); }
+
 // A conditional interaction may read the next name without consuming it.
 fn next_is(name: u8*): bool {
     ui_peek(name);

@@ -1,18 +1,35 @@
 import browser;
+import ui;
+import library.testing;
 
 fn example_outputs(filename: u8*, output: u8*): void {
+    interact("select document", filename);
     text_is("#filename", filename);
-    for (var runner: usize = 0; runner < 3; ++runner) { text_is("runner output", output); }
+    within(25000); text_is("#execution-output", output);
+    within(25000); text_is("#fast-output", output);
+    within(25000); text_is("#llvm-output", output);
     text_is("#execution-status", "Finished · backends match");
 }
 
+fn file_index(path: u8*): i32 {
+    interact("file index", path);
+    var index = ui_number("actual");
+    assert(index >= 0, path);
+    return index;
+}
+
 test() {
+    interact("goto", "/");
     example_outputs("match.tower", "10\n20\n20\n30\n");
     example_outputs("collections.tower", "30\n20\n10\n10\n20\n30\n");
     visible("#file-tree button[data-path=\".tower/library/queue.tower\"]");
-    matches_reference("dependencies", "toBeLessThan");
-    matches_reference("dependencies", "toBeLessThan");
-    matches_reference("dependencies", "toBeLessThan");
+    interact("read file order", "#file-tree > button.file-entry");
+    var foundation = file_index(".tower/foundation.tower");
+    assert(file_index(".tower/bedrock.tower") < foundation, "bedrock precedes foundation");
+    assert(foundation < file_index(".tower/tower.tower"), "foundation precedes tower");
+    assert(file_index(".tower/library/vector.tower") < file_index(".tower/library/stack.tower"), "vector precedes stack");
+    interact("select document", "library/queue.tower");
     contains_text(".cm-content", "fn queue(T: type): type");
+    interact("select document", "match.tower");
     element_count("#file-tree button[data-path=\".tower/library/queue.tower\"]", 0);
 }

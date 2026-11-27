@@ -1,12 +1,15 @@
 import browser;
 
 test() {
+    interact("install saved Windows selections", "");
+    interact("goto", "/");
     contains_text("#status", "Complete");
     element_count("#target-options input:checked", 4);
     checked("#target-wasm");
     checked("#target-windows");
     contains_text("#target-label-windows", "Windows x64 (detected)");
     element_count("#target-default", 0);
+    interact("reload", "");
     contains_text("#status", "Complete");
     element_count("#target-options input:checked", 4);
     checked("#target-wasm");
