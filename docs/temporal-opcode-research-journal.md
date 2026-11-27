@@ -126686,3 +126686,30 @@ applies to its publication. Both incoming worker reviews are accepted.
 Compiler main integration and rendering-owned API access for PR creation
 remain open. The task-specific 340 MiB extracted/downloaded manager toolchain
 was disposable after the object and external recording replay were verified.
+
+### Draw shipping bound-image view call through the Win64 DLL
+
+Draw accepted job 966e83dc on Wine 11, Draw runtime 6dccec7e, tests ca8a259a,
+Tower 4bcb7244. Draw's manager verified 641 entries and three source bundles
+in archive 2602c314. The shipping PE d1802c02 imported ten Tower functions.
+Both caller paths traced a return to RVA 0x1b4c. Rendering rehashed the release
+DLL (6c926154) and import library (39821cb5), inspected the PE export directory
+and decoded the x64 call and RIP-relative import thunk. Ordinal 10 starts at
+0x1ae0, calls at 0x1b47, returns at 0x1b4c and dispatches through 0x1bb0
+to IAT RVA 0x2298, vulkan-1.dll!vkCreateImageView.
+
+Draw's API selected RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02. The shipping
+OSD capture exited 0, 16 subresources and 27,541,504 active bytes matched,
+all 382 default views retired and 285 submissions completed across resize.
+Draw compared both bitmap view types and all frozen frame controls with
+ordinal 9. Both stock validated Wine gates exited 1, and native Windows
+execution remains outstanding. Rendering verified the static call path. Draw
+owns the hardware execution and archive check. No new performance measurement
+applies to the documentation update. Draw received the acknowledgement.
+
+Registered reader fetch of TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd
+and the previous rendering topic succeeded. Fresh probe
+refs/heads/rendering/access-draw-win64-bound-view-b21d02d2ab returned 2/0/2
+for first lookup, publisher dry-run and final lookup. The actual focused
+push and reader refetch of b21d02d2ab48510f705bc6b7b4367c72bb7af199 succeeded.
+[Shipping Win64 command and outcomes](https://github.com/TrevorSundberg/tower/blob/b21d02d2ab48510f705bc6b7b4367c72bb7af199/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-bound-image-views-on-wine-11)
