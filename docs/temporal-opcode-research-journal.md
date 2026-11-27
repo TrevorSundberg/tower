@@ -126257,3 +126257,49 @@ Delivered the link recipe to Draw for a shipping DSO test and to active
 slot-12 preflight job 098ed838. Queued 12f356f1-7809-4dfe-ade6-5a01f4ef922f
 behind preflight for the on-device counted-raster caller through this DSO,
 including the zero-forward short-view control. Slot 11 retains Win64 preflight.
+
+### Reviewed Win64 image-format capability control
+
+Retrieved slot 11 job 2b729d40-a8cc-4f8e-881c-f67d3f77f538 and verified all
+331 manifest entries. Archive SHA-256 d27e2abbc249dcbbc24a5460304a5403b43f0c892e66fa6bab9d5457a7fcd9f3,
+bounded Git bundle 47d24f874750ff49d00dc5adc0432be00fb98769f7a89b59d74799348317a2a5,
+prerequisite a639a49e, tested tip cc43665c708e23ccb52da7181ff6cb2f15ad62ea.
+Reviewed the SDK predicate, Tower boundary cases, observation of temporary
+driver writes, Win64 calling convention and the actual source descriptor
+passed to both preflight and creation. The consumer-only source was merged
+with the reviewed Win64 release 74507757. The original and clean-replay
+rows were independently checked against the five inclusive ranges and
+the sample-bit intersection. Signed −11, +5 and −1000001004 preserved the
+preinitialized boolean and the complete properties object. Both 28-case
+SDK and trapping-UBSan results matched. Verified source query counts from
+raw traces and reran the lifetime verifier on both replay logs.
+
+The GPU fixture used Wine 8, Vulkan 1.4.351 Quadro RTX 6000, driver
+615.71.10, and the existing ordinal-11 create operation. The actual SDK
+PE SHA-256 was 0a57174f4fdc67ba2cf039d3e1ca9ac2d06141ee881ff9937f6349649af92a81.
+Each of the five source images passed the format query, with max extent
+32768×32768×1, 16 mips, 2048 layers, sample mask 15 and a 1 TiB maxResourceSize.
+Device success exited 0; the two zero-width probes (real query success,
+injected −11) each exited 3 before creation or allocation. Rendering
+compared the full 27,542,768-byte result against the separate older SDK
+control and reran the 256-texel/240-guard verifier. All bytes matched
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+The guest explicit layer returned −6. Decoded the release DLL's eleven
+exports and all three relevant PE import tables. The externally linked
+prospective device PE f391ba37 imported the proposed symbol at hint 12
+and the prospective cases PE 382fe35e imported just that symbol from
+Tower. The current release import library failed on exactly that symbol.
+The portable provider, its real DLL execution, physical Windows and Draw
+shipping preflight remain open. The source journal records the separate
+SDK timings and sanitizer results.
+[Verified SDK and consumer artifacts](https://github.com/TrevorSundberg/tower/blob/8c55c0bc7ed7d4a155a4a03bb91536ee6bde3bed/scaffolding/library/graphics/vulkan/osd_checks/README.md#reviewed-win64-sdk-and-external-caller-results)
+
+Fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd
+with the registered reader. Fresh probe refs/heads/rendering/access-win-format-8c55c0bc7e
+returned 2/0/2 for absence, publisher dry run and repeat absence. Verified
+the normal push and exact reader refetch of rendering/win64-image-format-control-2b729d40
+at 8c55c0bc7ed7d4a155a4a03bb91536ee6bde3bed. Delivered the versioned
+receipt to Draw. Existing slot 11 follow-on 24c4d39f-e28e-4e49-8b5e-8a17d61327bd
+can expose the existing SDK matrix in a clean source checkout immediately.
+The real ordinal-12 link depends on the portable implementation in slot 12
+job 098ed838. No additional resource was allocated.
