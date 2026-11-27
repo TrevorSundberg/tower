@@ -123842,3 +123842,62 @@ call order. The TAP inventory counts each name once and retains initial
 failures and subsequent checks separately. This was a test migration run
 with installed artifacts. The full Node gate, native builds, benchmarks,
 packaging, Playwright and deployment were outside the run.
+
+### Native driver CLI, target and measurement selections on host 2
+
+Assignment `0f72bef2-b342-4f38-a777-f65e1af70bb2` used local main
+`af186d95145a652cb077c2280d06078efb058586`. It contains the 03ba handoff
+`0ff26ee4`. The driver and CMake sources were identical at those two revisions.
+The starting tree already had ten driver companions, including POSIX relocation,
+native linking, request transport and formatting. The new CLI selections use
+the original child modes, quoted arguments, mapped bytes, compiler inputs,
+link plans, emitted files, diagnostics and exit codes. The standalone entry
+still dispatches its original operations in order. It links all 54 prior
+global text symbols. Explicit formatter and SHA-256 imports in the shared
+driver module preserve the existing owner-selection inventories.
+
+The MSVC companion compares manifest rows against both C and C++ builds at
+both optimization settings. A separate portable companion exercises the same
+parser refusals and CRLF normalization. The Windows linking and five-pack
+companions share the standalone runner's capability checks. The POSIX request
+provider now includes those two discovery functions. Timing parsing, process
+capture, sampling, hashing and reporting remain in reusable modules. The
+measurement companions own the original case table, kernel fixtures, expected
+bytes, process and timing-result checks, malformed timing inputs and median
+cases. The assignment packet maps the six source files and also records the
+destination of each original function. Across the six sources and two
+adjusted dispatch/platform files, 63 of 69 function bodies match after
+allowing a function rename. The six split bodies cover policy, output, CLI
+and mode dispatch, measurement sampling and workload selection.
+
+On the Ryzen 5 3600 Linux x64 host, the checked-in bootstrap, Clang/LLVM
+19.1.7, warm Release tree and native guest runtime compiled the changed driver
+inputs. The first direct pass exposed missing paired owners in seven new
+registrations. Pairing the companions fixed discovery. Moving a target
+wrapper also exposed a missing direct import in the ordinary aggregate.
+The final driver object compiled and linked. Enabling the optional allocator
+tests in the warm configuration built the runtime ABI executable from its
+existing source so the division trap could run through the original child.
+
+With Ninja, CTest and the selecting compiler each at one job, 10/10 focused
+CTest registrations passed in 34.81 seconds. They include the ordinary driver
+with both runtime tools, five CLI declarations, six individual refusal,
+runtime, parser and median declarations, and the 16- and 20-declaration
+formatter and module-path owner selections. The two explicit cross-target
+selections passed with the installed LLVM tools and existing target packs.
+Linux x64 executed directly and ARM64 under QEMU 7.2. All five packs linked,
+as did both additional PE executables. Windows execution requires WSL interop
+or Wine on this host. Native MSVC compilation and macOS execution remain
+platform checks. The Windows standalone driver entry cross-compiled to COFF.
+The MSVC selection itself also rejected an unmatched filter before starting
+a compiler.
+
+A single native measurement selection used the original memory example,
+its expected stdout and all five samples for each of the four series. It
+ran alone under the host timing lock. This verifies the measurement result
+path. No before/after performance comparison was made. Eight command-line
+controls checked raw exit 127, argument and selector failures, invalid
+manifests, unselected filters and stale report removal. The raw packet has
+the commands, inputs, failures, report, output identities and bundle.
+Other measurement workloads, sanitizers and the full native matrix were
+outside this focused pass. Publication belongs to the manager.

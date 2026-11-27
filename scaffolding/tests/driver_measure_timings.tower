@@ -1,4 +1,5 @@
 import tower;
+import driver_measure_timings_test;
 import fixture_json_rows;
 import .host.driver_support;
 import .library.bytes_types;
@@ -73,27 +74,6 @@ fn measure_timings_parse(log: ByteBuffer*, timing: MeasureTimings*): bool {
     return fixture_json_end(&input);
 }
 
-fn measure_timings_fixture(text: u8*, valid: bool, value: u64): bool {
-    var log: ByteBuffer = { data: text, length: strlen(text), capacity: 0 };
-    var timings: MeasureTimings = default; defer measure_timings_close(&timings);
-    var parsed = measure_timings_parse(&log, &timings);
-    if parsed != valid { return false; }
-    return !parsed || (timings.values.length == 1 && timings.values.data[0] == value);
-}
-
 fn measure_timings_checks(): bool {
-    return measure_timings_fixture("note\nTower timings (ms): {\"compile\":1.234567}\n", true, 1234567)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":0}\n", true, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":0.1}\n", true, 100000)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":18446744073709.551615}\n", true, ~convert(u64, 0))
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":18446744073709.551616}\n", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":-1}\n", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":01}\n", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":1.}\n", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":1e2}\n", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":0.1234567}\n", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":1,\"compile\":2}\n", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":1", false, 0)
-        && measure_timings_fixture("Tower timings (ms): {\"compile\":1}\nTower timings (ms): {}", false, 0)
-        && measure_timings_fixture("missing report", false, 0);
+    return check_measure_timings();
 }

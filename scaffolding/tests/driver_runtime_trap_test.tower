@@ -1,0 +1,21 @@
+import tower;
+import driver;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+fn check_runtime_trap(tool: u8*): void {
+    var args: DriverArguments;
+    driver_arguments_init(&args);
+    driver_argument(&args, "", tool);
+    driver_argument(&args, "", "0");
+    var result = driver_test_capture(&args);
+    var failed = result == 1;
+    driver_check(failed, "internal runtime trap terminates the child");
+    driver_test_read("driver stderr.txt", "Tower compiler internal trap at ", false);
+    driver_test_read("driver stderr.txt", ": Division by zero\n", false);
+    driver_arguments_dispose(&args);
+}
+
+test() { check_runtime_trap(driver_required_input("TOWER_DRIVER_RUNTIME_TRAP")); }

@@ -1,0 +1,31 @@
+import tower;
+import driver;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+fn check_work_view_dispose(compiler: u8*, source: u8*): void {
+    var output = "work_view.ll";
+    var sentinel = "preserve previous output\n";
+    driver_check(driver_write_file(output, sentinel, strlen(sentinel)), "borrowed view output sentinel");
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", compiler); driver_argument(&args, "", source);
+    driver_argument(&args, "", "--library"); driver_argument(&args, "", "--emit"); driver_argument(&args, "", "llvm");
+    driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
+    driver_argument(&args, "", "-o"); driver_argument(&args, "", output);
+    driver_check(driver_test_capture_status(&args) == 1, "borrowed view compilation must exit 1");
+    var wanted: ByteBuffer = default;
+    defer bytes_dispose(&wanted);
+    driver_check(driver_text(&wanted, source) && driver_text(&wanted, ":9:27: Expected vector(usize)*, got work_view(usize)*\n")
+        && host_text_terminate(&wanted), "borrowed view diagnostic text");
+    driver_test_read("driver stderr.txt", wanted.data, true);
+    driver_test_read("driver stdout.txt", "", true);
+    driver_test_read(output, sentinel, true);
+}
+
+test() {
+    check_work_view_dispose(driver_required_input("TOWER_DRIVER_COMPILER"), driver_required_input("TOWER_DRIVER_WORK_VIEW"));
+}

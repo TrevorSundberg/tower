@@ -1,0 +1,39 @@
+import tower;
+import driver;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+fn driver_test_binding(tool: u8*, text: u8*, source: u8*, destination: u8*, status: i32, message: u8*): void {
+    driver_check(driver_write_file("runtime input.ll", text, strlen(text)), "runtime binding input");
+    var args: DriverArguments;
+    driver_arguments_init(&args);
+    driver_argument(&args, "", tool);
+    driver_argument(&args, "", "runtime input.ll");
+    driver_argument(&args, "", "runtime output.ll");
+    driver_argument(&args, "", source);
+    driver_argument(&args, "", destination);
+    var result = driver_test_capture(&args);
+    var correct = result == status;
+    driver_check(correct, "runtime binding exit status");
+    driver_arguments_dispose(&args);
+    if status != 0 {
+        driver_test_read("driver stdout.txt", message, false);
+    }
+    else {
+        driver_test_read("runtime output.ll", message, false);
+    }
+}
+
+fn check_runtime_bind(tool: u8*): void {
+    var valid = "declare ptr @tower_allocate(i64, i64)\ndefine ptr @implementation(i64 %count, i64 %size) { ret ptr null }\n";
+    driver_test_binding(tool, valid, "implementation", "tower_allocate", 0, "define ptr @tower_allocate(");
+    driver_test_binding(tool, valid, "absent", "tower_allocate", 1, "Missing runtime implementation");
+    driver_test_binding(tool, valid, "tower_allocate", "other", 1, "Runtime implementation must be defined");
+    driver_test_binding(tool, valid, "implementation", "implementation", 1, "Runtime destination is already defined");
+    var mismatch = "declare ptr @tower_allocate(i32)\ndefine ptr @implementation(i64 %count, i64 %size) { ret ptr null }\n";
+    driver_test_binding(tool, mismatch, "implementation", "tower_allocate", 1, "Runtime ABI type mismatch");
+}
+
+test() { check_runtime_bind(driver_required_input("TOWER_DRIVER_RUNTIME_BIND")); }

@@ -1,0 +1,54 @@
+import library.testing;
+import driver_measure;
+import driver;
+import driver_differentials;
+import driver_measure_timings;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.vector;
+
+fn measure_check_bytes(group: MeasureGroup*, actual: ByteBuffer*): void {
+    if !group.has_reference {
+        driver_check(bytes_append(&group.reference, actual.data, actual.length), "measurement reference bytes");
+        group.has_reference = true;
+    } else { driver_check(driver_execution_equal(&group.reference, actual), "measured outputs match exactly"); }
+}
+
+fn measure_check_result(group: MeasureGroup*, series: MeasureSeries*, result: DriverExecutionResult*, phases: MeasureTimings*): void {
+    driver_check(result.code == DriverExecutionSuccess, "measured process succeeds");
+    if series.compare == MeasureCompare.Output { measure_check_bytes(group, &result.output); }
+    if series.product != null {
+        var product: ByteBuffer = default; defer bytes_dispose(&product);
+        driver_check(driver_read_file(series.product, &product) && product.length != 0, "fresh measured artifact");
+        if series.compare == MeasureCompare.Product { measure_check_bytes(group, &product); }
+    }
+    if series.timings {
+        driver_check(measure_timings_parse(&result.error, phases), "complete CLI timing report");
+        var compile_present = false;
+        foreach(var name in &phases.names.values) { if driver_same(name, "compile") { compile_present = true; } }
+        driver_check(compile_present, "CLI report includes compilation time");
+    }
+    else { driver_check(result.error.length == 0, "measured executable has no diagnostics"); }
+}
+
+fn check_measure_core(): bool {
+    if !measure_timings_checks() { return false; }
+    var values: vector(u64) = default; var out: ByteBuffer = default;
+    defer vector_dispose(&values); defer bytes_dispose(&out);
+    var a: u64 = 9; var b: u64 = 2; var c: u64 = 5;
+    if !vector_push(&values, a) || !vector_push(&values, b) { return false; }
+    measure_median(&out, &values); host_text_terminate(&out);
+    if !driver_same(out.data, "5.5") || values.data[0] != a || values.data[1] != b { return false; }
+    out.length = 0;
+    if !vector_push(&values, c) { return false; }
+    measure_median(&out, &values); host_text_terminate(&out);
+    if !driver_same(out.data, "5") { return false; }
+    values.length = 0; out.length = 0; a = ~convert(u64, 0); b = a - 1;
+    if !vector_push(&values, a) || !vector_push(&values, b) { return false; }
+    measure_median(&out, &values); host_text_terminate(&out);
+    return driver_same(out.data, "18446744073709551614.5");
+}
+
+test() { assert(check_measure_core(), "measurement parsing and median edge cases"); }

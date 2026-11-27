@@ -1,0 +1,26 @@
+import tower;
+import driver_cli_test;
+import driver_compilation;
+import driver_msvc_manifest;
+import driver_units;
+import driver_platform_api;
+
+fn driver_test_policies(): void {
+    driver_msvc_checks();
+    driver_policy_cases();
+}
+
+fn driver_test_outputs(compiler: u8*, source: u8*): void {
+    driver_cli_outputs(compiler, source);
+    driver_test_link_depfile(compiler);
+}
+
+fn driver_test_cli(compiler: u8*): void {
+    var source = driver_cli_fixture();
+    driver_cli_execution(compiler, source);
+    driver_test_outputs(compiler, source);
+    driver_test_errors(compiler, source);
+    driver_test_compilation(compiler);
+    driver_test_units(compiler);
+    driver_test_cli_platform(compiler);
+}

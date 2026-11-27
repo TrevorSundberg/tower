@@ -1,0 +1,6 @@
+import tower;
+import driver_work_view_dispose_test;
+
+fn driver_test_work_view_dispose(compiler: u8*, source: u8*): void {
+    check_work_view_dispose(compiler, source);
+}

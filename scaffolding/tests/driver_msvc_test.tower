@@ -1,0 +1,56 @@
+import tower;
+import driver;
+import driver_msvc_manifest;
+import driver_differentials;
+import fixture_json_rows;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+fn driver_msvc_variant(cl: u8*, row: DriverMsvcCase*, cpp: bool, optimize: bool): void {
+    var stem: ByteBuffer = default; var executable: ByteBuffer = default; var object: ByteBuffer = default;
+    defer bytes_dispose(&stem); defer bytes_dispose(&executable); defer bytes_dispose(&object);
+    driver_check(driver_text(&stem, row.name.data) && driver_text(&stem, cpp ? "-TP" : "-TC")
+        && driver_text(&stem, optimize ? "-O2" : "-Od") && host_text_terminate(&stem), "MSVC artifact stem");
+    driver_check(driver_text(&executable, stem.data) && driver_text(&executable, ".exe") && host_text_terminate(&executable)
+        && driver_text(&object, stem.data) && driver_text(&object, ".obj") && host_text_terminate(&object), "MSVC artifact paths");
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", cl); driver_argument(&args, "", "/nologo");
+    driver_argument(&args, "", "/W4"); driver_argument(&args, "", "/WX");
+    driver_argument(&args, "", cpp ? "/TP" : "/TC"); driver_argument(&args, "", optimize ? "/O2" : "/Od");
+    driver_argument(&args, "/Fo", object.data); driver_argument(&args, "/Fe", executable.data);
+    driver_argument(&args, "./", row.file.data);
+    driver_platform_remove(executable.data); driver_platform_remove(object.data);
+    var compiled = driver_execution_capture(&args); defer driver_execution_close(&compiled);
+    driver_check(compiled.code == DriverExecutionSuccess, "MSVC /W4 /WX compilation");
+    driver_arguments_dispose(&args); driver_arguments_init(&args);
+    driver_argument(&args, "./", executable.data);
+    var actual = driver_execution_capture(&args); defer driver_execution_close(&actual);
+    driver_msvc_normalize(&actual.output); driver_msvc_normalize(&actual.error);
+    driver_check(actual.code == row.code && driver_execution_equal(&actual.output, &row.output)
+        && driver_execution_equal(&actual.error, &row.error), "MSVC differential output and exit status");
+    driver_message(DriverDifferentialStdout, "MSVC C/C++ passed: ", stem.data, true);
+}
+fn check_msvc_variants(cl: u8*, filter: u8*): i32 {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var rows: vector(DriverMsvcCase) = default; defer driver_msvc_rows_close(&rows);
+    driver_check(driver_read_file("expected.json", &text), "read MSVC expectations");
+    var input: FixtureJson = { data: text.data, length: text.length, at: 0 };
+    // Validate the complete artifact table before starting any compiler.
+    driver_check(driver_msvc_manifest(&input, &rows), "valid MSVC artifact table");
+    var selected: usize = 0;
+    foreach (var &row in &rows) {
+        if filter != null && !driver_same(row.name.data, filter) { continue; }
+        selected++;
+        for (var language: usize = 0; language < DriverMsvcLanguages; language++) {
+            for (var option: usize = 0; option < DriverOptimizationVariants; option++) {
+                driver_msvc_variant(cl, row, language != 0, option != 0);
+            }
+        }
+    }
+    driver_check(selected != 0, "MSVC filter selects a case");
+    return 0;
+}
+test() { check_msvc_variants(driver_required_input("TOWER_C_MSVC"), getenv("TOWER_C_FILTER")); }

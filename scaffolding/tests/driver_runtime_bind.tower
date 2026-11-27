@@ -1,0 +1,6 @@
+import tower;
+import driver_runtime_bind_test;
+
+fn driver_test_runtime_bind(tool: u8*): void {
+    check_runtime_bind(tool);
+}

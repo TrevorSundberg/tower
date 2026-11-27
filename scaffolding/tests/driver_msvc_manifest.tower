@@ -1,0 +1,90 @@
+import tower;
+import driver;
+import fixture_json_rows;
+import .host.driver_support;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+import driver_msvc_manifest_test;
+
+struct DriverMsvcCase { name: ByteBuffer; file: ByteBuffer; output: ByteBuffer; error: ByteBuffer; code: i64; }
+enum DriverMsvcField: u32 { Name = 1, File = 2, Output = 4, Error = 8, Code = 16 }
+var DriverMsvcComplete: u32 = 31;
+var DriverMsvcLanguages: usize = 2;
+
+fn driver_msvc_close(row: DriverMsvcCase*): void {
+    bytes_dispose(&row.name); bytes_dispose(&row.file); bytes_dispose(&row.output); bytes_dispose(&row.error);
+}
+fn driver_msvc_rows_close(rows: vector(DriverMsvcCase)*): void {
+    foreach (var &row in rows) { driver_msvc_close(row); }
+    vector_dispose(rows);
+}
+fn driver_msvc_integer(input: FixtureJson*, result: i64*): bool {
+    fixture_json_space(input);
+    var negative = fixture_json_take(input, "-");
+    var begin = input.at; var magnitude: u64 = 0;
+    var maximum: u64 = 9223372036854775807;
+    if negative { maximum++; }
+    var base: u64 = 10;
+    while input.at < input.length && input.data[input.at] >= *"0" && input.data[input.at] <= *"9" {
+        var digit = convert(u64, input.data[input.at++] - *"0");
+        if magnitude > (maximum - digit) / base { return false; }
+        magnitude = magnitude * base + digit;
+    }
+    if input.at == begin || (input.at - begin > 1 && input.data[begin] == *"0") { return false; }
+    *result = bits(i64, negative ? convert(u64, 0) - magnitude : magnitude);
+    return true;
+}
+fn driver_msvc_basename(name: ByteBuffer*): bool {
+    if name.length == 0 || driver_same(name.data, ".") || driver_same(name.data, "..") { return false; }
+    for (var at: usize = 0; at < name.length; at++) {
+        var byte = name.data[at];
+        if byte == *"/" || byte == *"\\" || byte == *":" || byte == 0 { return false; }
+    }
+    return true;
+}
+fn driver_msvc_row(input: FixtureJson*, row: DriverMsvcCase*): bool {
+    if !fixture_json_take(input, "{") { return false; }
+    var seen: u32 = 0; var key: ByteBuffer = default; defer bytes_dispose(&key);
+    loop {
+        if !fixture_json_string(input, &key) || !fixture_json_take(input, ":") { return false; }
+        var field: u32 = 0; var text: ByteBuffer* = null;
+        if driver_same(key.data, "name") { field = convert(u32, DriverMsvcField.Name); text = &row.name; }
+        else { if driver_same(key.data, "file") { field = convert(u32, DriverMsvcField.File); text = &row.file; }
+        else { if driver_same(key.data, "stdout") { field = convert(u32, DriverMsvcField.Output); text = &row.output; }
+        else { if driver_same(key.data, "stderr") { field = convert(u32, DriverMsvcField.Error); text = &row.error; }
+        else { if driver_same(key.data, "code") { field = convert(u32, DriverMsvcField.Code); } } } } }
+        if field == 0 || (seen & field) != 0 { return false; }
+        seen |= field;
+        if text != null { if !fixture_json_string(input, text) { return false; } }
+        else { if !driver_msvc_integer(input, &row.code) { return false; } }
+        if fixture_json_take(input, "}") { break; }
+        if !fixture_json_take(input, ",") { return false; }
+    }
+    return seen == DriverMsvcComplete && driver_msvc_basename(&row.name) && driver_msvc_basename(&row.file);
+}
+fn driver_msvc_manifest(input: FixtureJson*, rows: vector(DriverMsvcCase)*): bool {
+    if !fixture_json_take(input, "[") { return false; }
+    if fixture_json_take(input, "]") { return false; }
+    loop {
+        var row: DriverMsvcCase = default; defer driver_msvc_close(&row);
+        if !driver_msvc_row(input, &row) { return false; }
+        foreach (var &previous in rows) { if driver_same(previous.name.data, row.name.data) { return false; } }
+        if !vector_push(rows, row) { return false; }
+        row = default;
+        if fixture_json_take(input, "]") { return fixture_json_end(input); }
+        if !fixture_json_take(input, ",") { return false; }
+    }
+}
+fn driver_msvc_normalize(text: ByteBuffer*): void {
+    var destination: usize = 0;
+    for (var at: usize = 0; at < text.length; at++) {
+        if text.data[at] == *"\r" && at + 1 < text.length && text.data[at + 1] == *"\n" { continue; }
+        text.data[destination++] = text.data[at];
+    }
+    text.length = destination;
+}
+
+fn driver_msvc_checks(): void {
+    check_msvc_manifest();
+}

@@ -1,4 +1,5 @@
 import tower;
+import driver_measure_cases_test;
 import driver;
 import driver_measure;
 import driver_differentials;
@@ -63,75 +64,6 @@ fn measure_interpreters(report: MeasureReport*, inputs: MeasureInputs*, name: u8
     measure_group_run(report, &group);
 }
 
-fn measure_kernel(path: u8*, memory: bool, iterations: usize): void {
-    var text: ByteBuffer = default; defer bytes_dispose(&text);
-    var element_count: usize = 4096;
-    measure_text(&text, "import foundation;\n");
-    if memory {
-        measure_text(&text, "var data=alloc(u32,"); measure_number(&text, element_count);
-        measure_text(&text, "); var i:u32=0; var sum:u32=1; fill(data,0,"); measure_number(&text, element_count * sizeof(u32));
-        measure_text(&text, "); loop { var done=i==");
-    }
-    else { measure_text(&text, "var state:u32=7; var i:u32=0; loop { var done=i=="); }
-    measure_number(&text, iterations);
-    if memory {
-        measure_text(&text, "; if done { break; } var slot=i%"); measure_number(&text, element_count);
-        measure_text(&text, "; var value=data[slot]; sum=sum*1664525; sum=sum+value; sum=sum+i; data[slot]=sum; i=i+1; } print(sum); free(data);");
-    } else {
-        measure_text(&text, "; if done { break; } state=state*1664525; state=state+1013904223; var half=state/65536; state=state^half; i=i+1; } print(state);");
-    }
-    driver_check(driver_write_file(path, text.data, text.length), "write measured kernel");
-}
-
-fn measure_c_runtime(report: MeasureReport*, inputs: MeasureInputs*, name: u8*, memory: bool): void {
-    if !measure_selected(inputs, name) { return; }
-    var source = driver_c_path(name, ".tower"); defer bytes_dispose(&source);
-    measure_kernel(source.data, memory, MeasureRuntimeIterations);
-    var context: DriverCValidation = default;
-    context.compiler = init(DriverDifferentials) { compiler: inputs.after, grammar: inputs.grammar, ..default };
-    context.tools = inputs.tools;
-    var group: MeasureGroup = { name: name, source: source.data, warmups: 0, repeats: MeasureRuntimeSamples, alternating: true, ..default };
-    defer measure_group_close(&group);
-    var paths: DriverArguments = default; driver_arguments_init(&paths); defer driver_arguments_dispose(&paths);
-    var native = driver_c_path(name, "_native"); defer bytes_dispose(&native); driver_platform_remove(native.data);
-    var built = driver_execution_command(&context.compiler, source.data, null, null, null, native.data, true, null);
-    defer driver_execution_close(&built);
-    driver_check(built.code == DriverExecutionSuccess, "compile runtime measurement reference");
-    var reference = driver_c_run(native.data); defer driver_execution_close(&reference);
-    driver_check(reference.code == DriverExecutionSuccess && reference.error.length == 0, "runtime measurement reference succeeds");
-    measure_match(&group, &reference.output); measure_executable_series(&group, "LLVM O2", native.data);
-    var compiler_count: usize = 2;
-    for(var option: usize = 0; option < DriverOptimizationVariants; option++) {
-        var stem = driver_c_path(name, option == 0 ? "_raw_" : "_optimized_"); defer bytes_dispose(&stem);
-        var c = driver_c_path(name, option == 0 ? "_raw.c" : "_optimized.c"); defer bytes_dispose(&c);
-        driver_platform_remove(c.data);
-        var emitted = driver_execution_command(&context.compiler, source.data, null, "--emit", "c", c.data, option != 0, null);
-        defer driver_execution_close(&emitted);
-        driver_check(emitted.code == DriverExecutionSuccess, "emit runtime measurement C");
-        for(var tool: usize = 0; tool < compiler_count; tool++) {
-            var path = driver_c_path(stem.data, tool == 0 ? "clang" : "gcc");
-            defer bytes_dispose(&path);
-            driver_argument(&paths, "", path.data); driver_check(paths.ok, "runtime measurement artifact list");
-            var saved = paths.values.data[paths.values.length - 1];
-            var compiled = driver_c_compile(&context, convert(DriverCTool, tool), c.data, saved, false, DriverCWidth64, true);
-            defer driver_execution_close(&compiled);
-            driver_check(compiled.code == DriverExecutionSuccess && compiled.error.length == 0, "warning-free C/C++ compilation");
-            measure_executable_series(&group, saved, saved);
-        }
-    }
-    measure_group_run(report, &group);
-    // Keep the short source separate so saved long-workload evidence stays reproducible.
-    var short_source = driver_c_path(name, "_short.tower"); defer bytes_dispose(&short_source);
-    measure_kernel(short_source.data, memory, MeasureInterpreterIterations);
-    var short_name = driver_c_path(name, "_interpreter"); defer bytes_dispose(&short_name);
-    var interpreted: MeasureGroup = { name: short_name.data, source: short_source.data, repeats: 1, ..default };
-    defer measure_group_close(&interpreted);
-    measure_compiler_series(&interpreted, "graph", inputs.after, inputs.grammar, "--interpret", null, null, MeasureCompare.Output, true);
-    measure_compiler_series(&interpreted, "fast O0", inputs.after, inputs.grammar, "--interpret-fast", null, null, MeasureCompare.Output, false);
-    measure_compiler_series(&interpreted, "fast O2", inputs.after, inputs.grammar, "--interpret-fast", null, null, MeasureCompare.Output, true);
-    measure_group_run(report, &interpreted);
-}
-
 fn driver_test_measure(inputs: MeasureInputs*): i32 {
     driver_platform_remove("measurements.json");
     driver_check(measure_core_checks(), "measurement parsing and median edge cases");
@@ -158,34 +90,7 @@ fn driver_test_measure(inputs: MeasureInputs*): i32 {
     measure_text(&report.text, "\"foundation\":"); measure_file_hash(&report.text, foundation.data);
     measure_text(&report.text, ",\"bedrock\":"); measure_file_hash(&report.text, bedrock.data);
     measure_text(&report.text, "},\"groups\":[\n");
-    match inputs.mode {
-        MeasureMode.Compiler => {
-            measure_paired(&report, inputs, "functions", "/examples/functions.tower", "x86_64-unknown-linux-gnu");
-            measure_paired(&report, inputs, "collections", "/examples/collections.tower", "x86_64-unknown-linux-gnu");
-            measure_paired(&report, inputs, "templates", "/examples/templates.tower", "x86_64-unknown-linux-gnu");
-        }
-        MeasureMode.Semantics => {
-            measure_paired(&report, inputs, "structs32", "/examples/structs.tower", "wasm32-unknown-unknown");
-            measure_paired(&report, inputs, "structs64", "/examples/structs.tower", "x86_64-pc-linux-gnu");
-            measure_paired(&report, inputs, "semantics32", "/tests/semantics.tower", "wasm32-unknown-unknown");
-            measure_paired(&report, inputs, "semantics64", "/tests/semantics.tower", "x86_64-pc-linux-gnu");
-        }
-        MeasureMode.Native => {
-            measure_native(&report, inputs, "memory", "/examples/memory.tower", "5\n84\n42\n");
-            measure_native(&report, inputs, "functions", "/examples/functions.tower", "720\n721\n");
-        }
-        MeasureMode.Interpreters => {
-            measure_interpreters(&report, inputs, "arithmetic");
-            measure_interpreters(&report, inputs, "calls");
-            measure_interpreters(&report, inputs, "memory");
-            measure_interpreters(&report, inputs, "branch");
-        }
-        MeasureMode.C => {
-            measure_c_runtime(&report, inputs, "recurrence", false); measure_c_runtime(&report, inputs, "memory", true);
-        }
-        _ => { driver_check(false, "known measurement mode"); }
-    }
-    driver_check(report.groups != 0, "measurement filter selects a case");
+    measure_run_cases(&report, inputs);
     measure_text(&report.text, "\n]}\n");
     driver_check(driver_write_file("measurements.json", report.text.data, report.text.length), "publish complete measurements");
     return 0;

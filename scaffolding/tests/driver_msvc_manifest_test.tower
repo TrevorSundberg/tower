@@ -1,0 +1,30 @@
+import tower;
+import driver;
+import driver_msvc_manifest;
+import fixture_json_rows;
+import .host.driver_support;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+fn driver_msvc_parse_check(text: u8*, wanted: bool): void {
+    var rows: vector(DriverMsvcCase) = default; defer driver_msvc_rows_close(&rows);
+    var input: FixtureJson = { data: text, length: strlen(text), at: 0 };
+    driver_check(driver_msvc_manifest(&input, &rows) == wanted, "MSVC manifest parser");
+}
+fn check_msvc_manifest(): void {
+    driver_msvc_parse_check("[{\"code\":0,\"file\":\"a b.c\",\"name\":\"a b\",\"stderr\":\"\",\"stdout\":\"42\\u000a\"}]", true);
+    driver_msvc_parse_check("[{\"name\":\"a\",\"file\":\"a.c\",\"stdout\":\"\",\"stderr\":\"\",\"code\":-9223372036854775808}]", true);
+    driver_msvc_parse_check("[{\"name\":\"a\",\"file\":\"a.c\",\"stdout\":\"\",\"stderr\":\"\",\"code\":9223372036854775808}]", false);
+    driver_msvc_parse_check("[{\"name\":\"a\",\"file\":\"a.c\",\"stdout\":\"\",\"stderr\":\"\",\"code\":00}]", false);
+    driver_msvc_parse_check("[{\"name\":\"a\",\"file\":\"../a.c\",\"stdout\":\"\",\"stderr\":\"\",\"code\":0}]", false);
+    driver_msvc_parse_check("[{\"name\":\"a\",\"file\":\"a.c\",\"stdout\":\"\",\"stderr\":\"\",\"code\":0,\"code\":0}]", false);
+    driver_msvc_parse_check("[{\"name\":\"a\",\"file\":\"a.c\",\"stdout\":\"\",\"code\":0}]", false);
+    driver_msvc_parse_check("[]", false); driver_msvc_parse_check("[{}]", false);
+    driver_msvc_parse_check("[{\"name\":\"a\",\"file\":\"a.c\",\"stdout\":\"\",\"stderr\":\"\",\"code\":0}]x", false);
+    var normalized: ByteBuffer = default; defer bytes_dispose(&normalized);
+    driver_check(driver_text(&normalized, "a\r\nb\rc\n"), "MSVC newline fixture");
+    driver_msvc_normalize(&normalized); host_text_terminate(&normalized);
+    driver_check(driver_same(normalized.data, "a\nb\rc\n"), "MSVC CRLF normalization preserves lone CR");
+}
+test() { check_msvc_manifest(); }

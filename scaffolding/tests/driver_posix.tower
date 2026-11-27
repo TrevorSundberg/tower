@@ -7,18 +7,7 @@ import driver_platform_api;
 import driver_posix_capture;
 import driver_posix_test;
 import .library.bytes_types;
-import .library.bytes_interface;
-
-export fn driver_test_posix_tool(out: ByteBuffer*, name: u8*): bool {
-    out.length = 0;
-    return driver_find_tool(out, name);
-}
-
-export fn driver_test_windows_runner(out: ByteBuffer*): DriverWindowsRunner {
-    if driver_test_posix_tool(out, "cmd.exe") { return DriverWindowsRunner.Direct; }
-    if driver_test_posix_tool(out, "wine") { return DriverWindowsRunner.Wine; }
-    return DriverWindowsRunner.Unavailable;
-}
+import .library.bytes_interface;import driver_posix_tools;
 
 export fn driver_test_cli_platform(compiler: u8*): void { check_posix_compiler_relocation(compiler); }
 export fn driver_test_platform_cases(): void { check_posix_executable_text(); }

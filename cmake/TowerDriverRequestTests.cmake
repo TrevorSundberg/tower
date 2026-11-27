@@ -33,7 +33,7 @@ function(tower_driver_request_tests)
   if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-.*linux.*gnu")
     # Supply the selected guest with the standalone's platform and allocation services.
     set(provider "${CMAKE_CURRENT_BINARY_DIR}/tower_driver_request_services.tower")
-    file(GENERATE OUTPUT "${provider}" CONTENT "${source}")
+    file(GENERATE OUTPUT "${provider}" CONTENT "${source}import tests.driver_posix_tools;\n")
     tower_runtime_object(driver-request-platform "${provider}" "${triple}")
     add_library(tower-driver-request-services SHARED ${sources} "${driver-request-platform_OBJECT}" "${runtime_instrumented}")
     set_target_properties(tower-driver-request-services PROPERTIES LINKER_LANGUAGE CXX)

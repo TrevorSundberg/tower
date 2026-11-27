@@ -1,0 +1,18 @@
+import tower;
+import driver_linking;
+import driver_platform_api;
+import .host.driver_support;
+import .library.bytes_types;
+
+// Capability detection precedes execution. A child exit (including the old
+// shell convention 77) is always a failure, never an unavailable-host result.
+fn driver_target_windows(file: u8*, wanted: u8*, mode: DriverWindowsRunner, runner: ByteBuffer*): void {
+    if mode == DriverWindowsRunner.Unavailable {
+        driver_message(DriverLinkingStdout, "SKIP Windows execution: requires WSL interop or Wine: ", file, true);
+        return;
+    }
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    if mode == DriverWindowsRunner.Wine { driver_argument(&args, "", runner.data); }
+    driver_argument(&args, "./", file); driver_linking_run(&args, wanted);
+    driver_message(DriverLinkingStdout, "Windows executable passed: ", file, true);
+}

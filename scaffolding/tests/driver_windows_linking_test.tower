@@ -1,0 +1,38 @@
+import tower;
+import driver_targets;
+import driver_windows_linking;
+import driver;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
+import driver_linking;
+import driver_target_cases;
+import driver_platform_api;
+
+fn check_windows_linking(context: DriverLinking*, kernel: u8*): i32 {
+    driver_check(driver_platform_exists(kernel), "required Windows import library");
+    var target = "x86_64-pc-windows-msvc";
+    driver_linking_compile(context, "/tests/foreign_fixture.tower", "windows-fixture.obj", target, true, true, null, null);
+    driver_platform_remove("windows-fixture.lib");
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", context.ar); driver_argument(&args, "", "rcsD");
+    driver_argument(&args, "", "windows-fixture.lib"); driver_argument(&args, "", "windows-fixture.obj");
+    driver_linking_run(&args, null);
+    driver_linking_compile(context, "/tests/linking.tower", "tower-linking.exe", target, false, false, "windows-fixture.lib", kernel);
+    driver_linking_compile(context, "/examples/memory.tower", "tower-memory.exe", target, false, false, kernel, null);
+    var runner: ByteBuffer = default; defer bytes_dispose(&runner);
+    var mode = driver_test_windows_runner(&runner);
+    driver_target_windows("tower-linking.exe", driver_target_output(DriverTargetCase.Linking), mode, &runner);
+    driver_target_windows("tower-memory.exe", driver_target_output(DriverTargetCase.Memory), mode, &runner);
+    driver_message(DriverLinkingStdout, "Windows PE compilation/linking passed", "", true);
+    return 0;
+}
+
+test() {
+    var context = driver_target_context();
+    context.clang = driver_required_input("TOWER_DRIVER_CLANG");
+    context.ar = driver_required_input("TOWER_DRIVER_AR");
+    context.target_linker = driver_required_input("TOWER_DRIVER_LLD_LINK");
+    check_windows_linking(&context, driver_required_input("TOWER_DRIVER_KERNEL32"));
+}

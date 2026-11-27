@@ -436,6 +436,17 @@ only; execution still requires a Mac. `target_runner_exit.tower` is the negative
 Wine-transport fixture that returns the former shell skip code; it must fail when
 selected as the runner. The journal records real WSL/Windows and QEMU trials.
 
+The same checks have explicit Tower companions. Use the native guest runtime
+and driver provider arguments from `ctest -N -V -R tower-driver_cli-direct`.
+Run each companion in its own writable directory with absolute input paths.
+
+| Companion in `scaffolding/tests` | Additional inputs |
+| --- | --- |
+| `driver_windows_linking_test.tower` | `TOWER_DRIVER_COMPILER`, `TOWER_DRIVER_SOURCES`, `TOWER_DRIVER_CLANG`, `TOWER_DRIVER_AR`, `TOWER_DRIVER_LLD_LINK` and `TOWER_DRIVER_KERNEL32` |
+| `driver_targets_test.tower` | `TOWER_DRIVER_COMPILER`, `TOWER_DRIVER_SOURCES`, `TOWER_DRIVER_LLVM_BIN` and `TOWER_DRIVER_PACKS` |
+| `driver_msvc_manifest_test.tower` | Portable manifest and newline fixtures |
+| `driver_msvc_test.tower` | The original MSVC artifact directory with `expected.json` and its C sources, a working `TOWER_C_MSVC` compiler and an optional `TOWER_C_FILTER` |
+
 Bootstrap component agreement uses the existing Tower tool instead of a shell
 test: `verify_bootstrap_symbols --compare BOOTSTRAP SUCCESSOR SCAFFOLDING NATIVE_BUILD LLVM_NM OUTPUT_DIRECTORY [UNIT ...]`.
 Build it through `build-bootstrap.sh --tools verify_bootstrap_symbols`. Omit
@@ -469,6 +480,14 @@ Run measurements serially without concurrent builds/tests; they are not automati
 CTest benchmarks. The existing 30-second per-child limit applies. Keep compiler
 executables, their resources and the source/grammar tree unchanged throughout.
 The Linux host description comes from `/usr/bin/uname -srm`.
+
+`driver_measure_cases_test.tower` selects the same workload through
+`TOWER_MEASURE_MODE` (`compiler`, `semantics`, `native`, `interpreters` or
+`c`), `TOWER_DRIVER_COMPILER`, `TOWER_DRIVER_SOURCES` and optional
+`TOWER_MEASURE_FILTER`. Paired modes also require `TOWER_MEASURE_BASELINE`.
+C mode requires `TOWER_C_CLANG` and `TOWER_C_GCC`. The direct
+`driver_measure_test.tower` and `driver_measure_timings_test.tower` selections
+exercise the median and timing parser fixtures without starting a workload.
 
 - `--measure-compiler`: functions, collections and templates; two warmups and
   twelve alternating before/after pairs. Every emitted object must match.
