@@ -124795,3 +124795,21 @@ checks returned 2 before and after the successful dry-run. The push and
 reader verification of `9141afa4` exited 0. Rendering acknowledged the
 record to Draw. Draw's Windows integration and physical Windows execution
 remain open.
+
+### Slot 12 reset/begin contract delivery
+
+At progress `6e244eac-8044-4a36-951f-b70b61fef369`, slot 12 reported
+hardware runs through the raw and linked C callers, fault controls and an
+in-progress clean replay. The worker also reported that Draw's confirmed
+reset/begin contract was still absent from its conversation. The earlier
+queue message receipts establish dispatch only. The worker's final source,
+results and compatibility claim still require review.
+
+The coordinator permits a native followup only for a finished assignment.
+Rendering therefore queued `29adc0d6-1596-4a22-857b-45495a218a94` on the
+same slot behind the active run and read back its stored task field. The
+complete brief matched apart from its trailing newline. It carries the
+single-handle signed-result signature, reset and begin flags, error order,
+C diagnostic behavior and ownership confirmed by Draw at `30b66f59`.
+The comparison can reuse the frozen run if its source, C entry and inputs
+match. Worker acknowledgment and the tested candidate revision are pending.
