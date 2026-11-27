@@ -126459,3 +126459,34 @@ in active job 5994bd8f. Slot 12 job a3a243ec-a83c-472e-b33a-e49241ac1273 is
 queued for twelve symbols in one Linux shared library. Existing checks and
 allocations remain in place. PR creation and compiler-owned main integration
 remain open.
+
+### Draw validates the tight-region builder in the shipping Linux OSD
+
+Draw reviewed 263 members of archive 13038a54 (job f7150463), source
+951da47f77a9be3de64873754bd09fc6bb51e38c, tests 6df2fb1da1c53aabdf13ed587946591e3f0cfb51.
+Tower builder 0e385907 and recorder 846176ab were used in the packed loop.
+Draw's optimized ELF b266512bff22b0522e70701fce3f6c560e9c6f5a249ad3c089693b990259c294
+ran on a selected RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02 with validation.
+Exit 0, zero warnings/errors, five copies, 16 regions, all 208 fields and
+28 barriers checked, queue completion before staging destruction. Observed
+27,541,504 active bytes df148817 and guarded 27,632,640 bytes 3946dbc8;
+normal HUD cb466e6d, resized 26bcbccf, full RGBA diagnostic c71de7d3.
+The first four prefixes match the original Linux recorder acceptance.
+Frozen raw, recorder and combined PPMs and cameras compared equal per Draw.
+
+Rendering rehashed tight.o (4e278070) and the original recorder (b2cd884a).
+Called the retained released builder via its public ABI and checked all 13
+fields against layer-major/mip-minor expected layouts for the five texture
+shapes. Returned 6/2/2/4/2, 896 bytes SHA-256
+afffaf85ebb9fa1d5a84d583eded1c95a4d797435778fa7c9a3ce21e65f3eb93.
+Ten one-short span/capacity calls left every output byte untouched. Draw
+reported its own two pre-allocation refusal tests at d0fbde2. Its next
+platform gate is ordinal 9 on Win64 (53a91d0e). Linux preflight b68b1835
+was received and Draw is working on both owning constructors.
+
+Reader fetched TrevorSundberg/tower main a580e70a and previous topic 886e3a90.
+Fresh refs/heads/rendering/access-draw-tight-region-c73895b1cc returned
+2/0/2 for lookup, publisher dry run and repeat lookup. The documentation-only
+push and exact reader refetch of c73895b1ccdaa788510d779cffafc3ade250da2d
+succeeded; native evidence acknowledgement delivered to Draw.
+[Shipping invocation and acceptance](https://github.com/TrevorSundberg/tower/blob/c73895b1ccdaa788510d779cffafc3ade250da2d/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md#draw-shipping-linux-builder-and-recorder)
