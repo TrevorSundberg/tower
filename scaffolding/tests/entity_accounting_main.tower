@@ -1,0 +1,21 @@
+import tower;
+import entity_accounting_test;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1], "profile") == 0 {
+        accounting_profile_ownership();
+        return 0;
+    }
+    if argc == 2 && strcmp(argv[1], "cap") == 0 {
+        var status = accounting_exhausted_store_cap();
+        if status != 0 {
+            return status;
+        }
+        accounting_denial_rollback_and_reuse();
+        return 0;
+    }
+    accounting_label("usage: entity_accounting profile|cap");
+    return 2;
+}

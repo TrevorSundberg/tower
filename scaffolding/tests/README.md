@@ -2351,11 +2351,15 @@ On the supported Linux x64 native configuration with `TOWER_WORK_TESTS=ON`:
 cmake --build "$TOWER_NATIVE_BUILD" --parallel 1 --target tower-entity-accounting-tests
 "$TOWER_NATIVE_BUILD/tower-entity-accounting-tests" profile
 cmake --build "$TOWER_NATIVE_BUILD" --parallel 1 --target tower-check-entity-accounting-cap
+ctest --test-dir "$TOWER_NATIVE_BUILD" --output-on-failure -R '^tower-entity-accounting-(owner|direct)-jobs-[14]$'
 ```
 
-`entity_accounting.tower` reuses the entity page/node fixtures' ownership census,
-`compiler_buffer_allocation_size` and `work_budget_snapshot`. It uses the normal
-allocator, one owner and no dispatch/fault counters. Each named profile record
+`entity_accounting.tower` counts storage by physical owner.
+`entity_accounting_test.tower` checks that census against `work_budget_snapshot`
+and defines the profile, exhausted-store cap and denial/rollback cases used by
+both the CLI and the native test runner. Direct selection runs those three cases.
+Owner selection also runs the five shared work-budget tests. Both use the
+ordinary libc allocator and a single owner. Each named profile record
 prints the twelve fields listed in its header, one value per line. Canonical
 component sums, detach/reuse, cancellable staged borrows, finalizers and complete
 world/ledger disposal are checked. `tower-measure-entity-accounting` runs that
