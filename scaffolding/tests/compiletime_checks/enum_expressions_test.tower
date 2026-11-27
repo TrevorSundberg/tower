@@ -1,0 +1,16 @@
+import tower;
+import tests.enum_expressions_inputs;
+
+var staged=comptime(choose(true));
+var compared=comptime(comptime(choose(true))==Choice.First);
+var skipped=comptime(false ? comptime(choose(true)) : Choice.Second);
+var high=comptime(wide());
+var low=comptime(signed());
+
+var failures: i32 = 0;
+if first!=Choice.First || second!=Choice.Second || nested!=Choice.First { failures++; }
+if choose(true)!=Choice.First || choose(false)!=Choice.Second { failures++; }
+if selected!=Choice.Second || fallback!=Choice.First || convert(u8,zero)!=0 { failures++; }
+if pointer!=null || staged!=Choice.First || !compared || skipped!=Choice.Second { failures++; }
+if convert(u64,high)!=18446744073709551615 || convert(i64,low)!=-9223372036854775808 { failures++; }
+if cleanup()!=5 { failures++; }

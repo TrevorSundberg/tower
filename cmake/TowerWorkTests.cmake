@@ -366,7 +366,7 @@ if(TARGET towerc)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
     # The field-type companion also has an exact LF oracle. The interpreter
     # registration accepts LF or CRLF after the zero, like the other counters.
-    tower_companion_test(tower-decltype_type_fields tests/decltype_type_fields_output.tower ${workers} --test-suffix _output.tower)
+    tower_companion_test(tower-decltype_type_fields tests/decltype_type_fields_output_test.tower ${workers} --test-suffix _output_test.tower)
     foreach(name IN ITEMS generic-cast-inference generic-pointer-alias type_numeric_composition
         nominal_wrapper_known numeric_wrapper_known token_text
         alias_type_query_controls module_loop_queries module_header_capture_controls)

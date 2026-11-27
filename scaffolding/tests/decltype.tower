@@ -1,4 +1,5 @@
 import tower;
+import tests.compiletime_checks.decltype_test as checks;
 
 var effects: i32 = 0;
 fn produce(value: i32): i32 {
@@ -19,20 +20,8 @@ var flags: decltype(true) = true;
 fn identity(T: type, value: T): T { return value; }
 var generic = identity(decltype(element), element);
 
-fn local_types(): i32 {
-    var value: u8 = 4;
-    var other: decltype(value++) = 6;
-    if value != 4 || other != 6 { return 1; }
-    {
-        var value: bool = false;
-        var inner: decltype(value) = true;
-        if !inner { return 2; }
-    }
-    return 0;
-}
-
-var failures: i32 = local_types();
-if effects != 0 || from_call != 42 || forward != 9 { failures++; }
-if *address != 8 || field != 19 || !flags { failures++; }
-if generic != element { failures++; }
+var failures: i32 = checks.local_types();
+if !checks.module_values(effects, from_call, forward) { failures++; }
+if !checks.field_values(*address, field, flags) { failures++; }
+if !checks.generic_value(generic, element) { failures++; }
 print(failures);

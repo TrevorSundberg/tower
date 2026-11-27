@@ -1,4 +1,5 @@
 import tower;
+import tests.compiletime_checks.declaration_operands_test as checks;
 fn box(T:type):type { struct Box { value:T; } return Box; }
 fn identity(T:type,value:T):T { return value; }
 struct Item { value:decltype(seed); slots:i32[2]; }
@@ -30,9 +31,9 @@ var staged=comptime(convert(u64,comptime(41)+1));
 var unevaluated:decltype(convert(u64,comptime(1/0)));
 var skipped=comptime(false ? convert(i64,comptime(1/0)) : convert(i64,42));
 var failures:i32=0;
-if field!=7 || element!=7 || from_call!=7 || hits!=0 { failures++; }
-if from_array!=7 || via_address!=7 { failures++; }
-if size!=12 || alignment!=4 || converted!=8 || raw!=8 { failures++; }
-if fallback!=7 || array_size!=16 || nominal_size!=4 || basic!=0 { failures++; }
-if nested!=9 || staged!=42 || skipped!=42 { failures++; }
+if !checks.projections(field, element, from_call, hits) { failures++; }
+if !checks.array_projections(from_array, via_address) { failures++; }
+if !checks.representation(size, alignment, converted, raw) { failures++; }
+if !checks.defaults_and_sizes(fallback, array_size, nominal_size, basic) { failures++; }
+if !checks.staged_values(nested, staged, skipped) { failures++; }
 print(failures);

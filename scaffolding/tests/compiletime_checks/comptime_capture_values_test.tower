@@ -1,0 +1,9 @@
+import tower;
+
+fn immutable_capture(input: i32, result: i32): bool {
+    return input == 7 && result == 7;
+}
+
+fn capture_type(captured: type): bool {
+    return captured == i32;
+}

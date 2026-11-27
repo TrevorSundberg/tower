@@ -1,9 +1,10 @@
 import tower;
+import tests.compiletime_checks.comptime_capture_values_test as checks;
 import semantic_invalid.comptime_capture as captured;
 
 // Keep the original immutable-input fixture as the source of these values.
 var failures: i32 = 0;
-if captured.input != 7 || captured.result != 7 { failures++; }
+if !checks.immutable_capture(captured.input, captured.result) { failures++; }
 var Captured: type = decltype(captured.result);
-if Captured != i32 { failures++; }
+if !checks.capture_type(Captured) { failures++; }
 print(failures);

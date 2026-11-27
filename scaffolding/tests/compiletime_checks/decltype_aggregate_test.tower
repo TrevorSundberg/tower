@@ -1,0 +1,17 @@
+import tower;
+
+fn element_fields(same: u64, indexed: u64, loaded: u64, null_loaded: u64): bool {
+    return same == 7 && indexed == 11 && loaded == 13 && null_loaded == 17;
+}
+
+fn nested_fields(from_call: u64, array: u64, nested: u32, boxed: u64): bool {
+    return from_call == 19 && array == 23 && nested == 29 && boxed == 31;
+}
+
+fn aggregate_layout(calls: i32, item: usize, array: usize): bool {
+    return calls == 0 && item == 24 && array == 48;
+}
+
+fn member_layout(elements: usize, item: usize): bool {
+    return elements == 12 && item == 24;
+}

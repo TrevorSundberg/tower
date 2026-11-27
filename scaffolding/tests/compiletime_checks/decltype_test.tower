@@ -1,0 +1,25 @@
+import tower;
+
+fn local_types(): i32 {
+    var value: u8 = 4;
+    var other: decltype(value++) = 6;
+    if value != 4 || other != 6 { return 1; }
+    {
+        var value: bool = false;
+        var inner: decltype(value) = true;
+        if !inner { return 2; }
+    }
+    return 0;
+}
+
+fn module_values(effects: i32, from_call: i32, forward: u64): bool {
+    return effects == 0 && from_call == 42 && forward == 9;
+}
+
+fn field_values(element: i32, field: u64, flags: bool): bool {
+    return element == 8 && field == 19 && flags;
+}
+
+fn generic_value(generic: i32, element: i32): bool {
+    return generic == element;
+}

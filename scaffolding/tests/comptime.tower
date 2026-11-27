@@ -1,4 +1,5 @@
 import tower;
+import tests.compiletime_checks.comptime_test as checks;
 
 var effects: i32 = 0;
 fn noisy(): i32 { effects++; print(effects); return 99; }
@@ -21,15 +22,15 @@ var shorted = comptime(false && comptime(1 / 0 == 0));
 var branch = comptime(false ? noisy() : calculate(6));
 var unused: decltype(comptime(noisy())) = 42;
 var wrapping: u32 = comptime(bits(u32, -1) + 1);
-var comparison = comptime(calculate(6) == 42);
+var comparison = comptime(checks.calculated_answer(calculate(6)));
 var a = comptime(calculate(1000));
 var b = comptime(calculate(2000));
 var c = comptime(calculate(3000));
 var d = comptime(calculate(4000));
 var failures: i32 = 0;
-if answer != 42 || nested != 42 || branch != 42 || unused != 42 { failures++; }
-if deep != 42 || lazy != 42 || shorted { failures++; }
-if effects != 0 || wrapping != 0 || !comparison { failures++; }
-if a != 7000 || b != 14000 || c != 21000 || d != 28000 { failures++; }
-if calculate(6) != answer { failures++; }
+if !checks.staged_answers(answer, nested, branch, unused) { failures++; }
+if !checks.lazy_answers(deep, lazy, shorted) { failures++; }
+if !checks.staged_effects(effects, wrapping, comparison) { failures++; }
+if !checks.loop_totals(a, b, c, d) { failures++; }
+if !checks.runtime_answer(calculate(6), answer) { failures++; }
 print(failures);

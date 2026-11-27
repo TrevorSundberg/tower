@@ -1,0 +1,24 @@
+import tower;
+enum Choice:u8 { First=5, Second=7 }
+var flag:bool=true;
+var first=flag ? Choice.First : Choice.Second;
+var second=false ? Choice.First : Choice.Second;
+var nested=flag ? (false ? Choice.Second : Choice.First) : Choice.Second;
+fn choose(value:bool):Choice { return value ? Choice.First : Choice.Second; }
+struct Item { value:Choice; }
+var item:Item;item.value=Choice.Second;
+var present:Item* = &item;
+var absent:Item* = null;
+var selected=present?.value ?? Choice.First;
+var fallback=absent?.value ?? Choice.First;
+var zero:Choice=default;
+var pointer:Choice* = default;
+enum Wide:u64 { Small=1 }
+fn wide():Wide { var value:u64=18446744073709551615; return convert(Wide,value); }
+enum Signed:i64 { Small=3 }
+fn signed():Signed { var value:i64=-9223372036854775808; return convert(Signed,value); }
+fn cleanup():i32 {
+    var result:u8=0;
+    { defer { result=convert(u8,comptime(choose(true))); } }
+    return convert(i32,result);
+}

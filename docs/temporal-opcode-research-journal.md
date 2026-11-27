@@ -125047,3 +125047,89 @@ and parallel speedup were unmeasured. The packet contains per-command times,
 streams, controls and the patch. The change touches test inputs and registration.
 Compiler builds, sanitizer instrumentation, browser and publication checks were
 outside this host assignment.
+
+### Counter verdicts for the positive compile-time fixtures, host 2
+
+Assignment `de06436c-765a-4516-893e-0d12bbabc4e2` started at `750eaba6`. The
+thirteen entries below use the corresponding `compiletime_checks/NAME_test.tower`
+under `scaffolding/tests`. The middle column counts original increments of the
+failure counter. The last column identifies the operands or behavior checked.
+
+| Original entry | Groups | Checks moved |
+| --- | ---: | --- |
+| decltype | 3 | Module values, pointers, fields and generic identity, plus the two local shadow/unevaluated return codes |
+| declaration_operands | 5 | Field and array projections, unevaluated hits, layout, conversion, guards and staged values |
+| enum_expressions | 6 | Nominal choices, guarded/default values, staged comparison, signed and unsigned extrema, deferred conversion |
+| decltype_headers | 4 | Dependent and shadowing parameters, payload, generic result, forward bindings and size |
+| decltype_layout | 4 | Early and completed layouts, array stride, fields and staged size |
+| decltype_generic_headers | 6 | Inferred and explicit signatures, projected widths, node layout and argument order |
+| decltype_type_fields | 4 | Stored and projected fields, constructed sizes and recursive pointer equality |
+| decltype_aggregate | 4 | Aggregate/array writes and reads, unevaluated calls and aggregate/member sizes |
+| decltype_lazy_body | 4 | Inspected values, wrapper specialization, runtime and staged factorial and mutual recursion |
+| body_continuation | 41 | Body results and ordered effects, staged peers, loops and match arms, layouts, calls, projections and cleanup |
+| comptime | 5 | Staged answers, untaken paths, effects, wrapping, calculated comparison, loop totals and runtime agreement |
+| comptime_flow | 4 | Selected control results, runtime/staged cleanup, staged sum and fallthrough defer |
+| comptime_capture_values | 2 | Imported immutable input/result and the captured type |
+
+The executable paths still print a failure count. The groups keep their original
+failure weights. Where later calls or effects depend on a comparison, the
+short-circuit stays at the request or inside a predicate receiving the callable.
+The enum and lazy-body cases share independently compilable input modules
+with their ordinary verdicts. The enum values all come from one nominal
+declaration. The lazy-body type assertions inspect those same declarations.
+All 92 counter groups are covered. Loop conditions, recursion bases, match
+arms and other branches which produce the observed values still execute in
+their fixtures.
+
+Before editing, the reader audit covered the original companions, rejection
+siblings, `compiletime.test.mjs`, shared-worker and retirement drivers, threaded
+determinism, LLVM inventory, native known-binding and body-continuation readers,
+CTest registrations and the compiler project inventory. Some readers compile
+the fixture text as `input.tower` or `/continuations.tower`. The subject map
+from `playground/tests/compiler-fixtures.mjs` recursively mounts scaffolding
+Tower files under `.tower/`. The threaded suite resets its file map for the
+later worker-modules program. The assertion session replaces just the
+compiletime result reader. The packet checks the exact mounted keys for all
+13 predicate modules and both input modules. The original Foundation markers,
+lazy-body exclusions, rejection sources and browser selection names keep their
+previous bytes. The other three original positive fixtures have no edits.
+
+Using the checked-in Linux x64 towerc (SHA-256
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`),
+the 13 pre-edit programs each printed exactly `30 0a`. One final sequential
+batch ran the same ordinary entries and the existing selected tests at jobs
+1 and 4 with explicit bedrock and foundation paths. All 26 ordinary outputs
+matched their pre-edit references, with exit zero and empty stderr. The field
+reference also matched the retained 750eaba6 packet. All 28 selections
+reported one passing declaration, with empty stdout. Both input modules also
+compiled and ran independently with empty output. The packet contains exact
+argv, streams, exit codes and the selected declaration paths.
+
+The field output companion now has the physical name
+`decltype_type_fields_output_test.tower`. Default discovery on that filename
+looked for a missing output owner. Selecting the original field owner with the
+alternate suffix reached the strict test without its fixture grant. Directly
+selecting the output file with `--test-suffix _output_test.tower` reached the
+intended declaration. Both CTest registrations passed at both worker counts.
+A three-byte `30 0d 0a` control passed the output route and failed the strict
+LF route. A wrong expected value in each of the enum, lazy-body and continuation
+predicate modules produced `31 0a` and failed the corresponding native selection.
+
+On the retained 41bb9b11 portable reactor, a first lazy-body trial placed
+the comparisons inside a function. Formatting emitted an empty function
+and canonical replay rejected it. Keeping the checks at module scope preserves
+the staged calls and resolves the failure. On the final inputs, all 13 scoped
+portable registrations passed at the existing four- and eight-byte pointer
+widths. The enum, lazy-body and body-continuation LLVM registrations passed on
+15b4f33b, including source and canonical Wasm execution. Zero skips. Other LLVM
+registrations, the threaded browser suite, unrelated native suites and release
+builds were outside the run.
+
+Host 2 used a Ryzen 5 3600, logical CPUs 0–11 available and a cgroup quota
+of 11.52 CPUs. Timings are observations from the required ordinary runs,
+one process at a time on an uncontrolled filesystem cache. Across 13 jobs-1
+inputs the summed wall/user/system seconds and maximum process RSS in KiB
+were 2.96/2.43/0.42 and 100472 before, 3.12/2.52/0.53 and 103304 after.
+The final jobs-4 batch was 3.80/3.53/0.65 and 108164. These are single samples.
+Allocation charges and parallel speedup were unmeasured. The manager owns
+publication. The local work used the existing compiler and runtime installation.

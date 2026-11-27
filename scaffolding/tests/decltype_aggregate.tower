@@ -1,4 +1,5 @@
 import tower;
+import tests.compiletime_checks.decltype_aggregate_test as checks;
 
 struct Item { value:decltype(seed); elements:u32[3]; }
 var original:Item;
@@ -20,8 +21,8 @@ var seed:u64=0;
 var failures:i32=0;
 same.value=7; indexed.value=11; loaded.value=13; null_loaded.value=17;
 from_call.value=19; same_array[1].value=23; nested[2]=29; boxed.value.value=31;
-if same.value!=7 || indexed.value!=11 || loaded.value!=13 || null_loaded.value!=17 { failures++; }
-if from_call.value!=19 || same_array[1].value!=23 || nested[2]!=29 || boxed.value.value!=31 { failures++; }
-if calls!=0 || sizeof(decltype(original))!=24 || sizeof(decltype(array))!=48 { failures++; }
-if sizeof(decltype(original.elements))!=12 || sizeof(decltype(*pointer))!=24 { failures++; }
+if !checks.element_fields(same.value, indexed.value, loaded.value, null_loaded.value) { failures++; }
+if !checks.nested_fields(from_call.value, same_array[1].value, nested[2], boxed.value.value) { failures++; }
+if !checks.aggregate_layout(calls, sizeof(decltype(original)), sizeof(decltype(array))) { failures++; }
+if !checks.member_layout(sizeof(decltype(original.elements)), sizeof(decltype(*pointer))) { failures++; }
 print(failures);

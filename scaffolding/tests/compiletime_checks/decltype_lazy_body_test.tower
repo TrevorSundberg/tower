@@ -1,0 +1,10 @@
+import tower;
+import tests.decltype_lazy_body_inputs;
+
+var failures: i32 = 0;
+inspected=7;
+earlier=wrapper(3);
+if inspected!=7 || earlier!=4 { failures++; }
+if wrapper(u64,8)!=9 || comptime(wrapper(10))!=11 { failures++; }
+if factorial(4)!=24 || comptime(factorial(u64,5))!=120 { failures++; }
+if !even(4) || even(3) || !comptime(odd(u64,5)) { failures++; }

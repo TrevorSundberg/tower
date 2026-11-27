@@ -1,0 +1,21 @@
+import tower;
+
+fn parameter_results(dependent: function(u64, u64, u64), shadow: function(bool, bool)): bool {
+    return dependent(20, 22) == 42 && shadow(true);
+}
+
+fn payload(value: u64): bool {
+    return value == 7;
+}
+
+fn generic_value(value: u64): bool {
+    return value == 13;
+}
+
+fn forward_values(echoed: u64, result: u64, field: u64): bool {
+    return echoed == 42 && result == 9 && field == 3;
+}
+
+fn envelope_size(size: usize): bool {
+    return size == 8;
+}

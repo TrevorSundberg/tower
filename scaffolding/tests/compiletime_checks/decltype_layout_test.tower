@@ -1,0 +1,17 @@
+import tower;
+
+fn layout(early: usize, outer: usize, inner: usize, alignment: usize): bool {
+    return early == 24 && outer == 24 && inner == 16 && alignment == 8;
+}
+
+fn stride(array_size: usize, offset: usize, base: usize): bool {
+    return array_size == 32 && offset - base == 16;
+}
+
+fn fields(first: u64, second: u64, other: u64): bool {
+    return first == 11 && second == 22 && other == 33;
+}
+
+fn staged_size(size: usize): bool {
+    return size == 16;
+}

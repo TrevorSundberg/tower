@@ -1,0 +1,21 @@
+import tower;
+
+fn stored_fields(small: u32, large: u64): bool {
+    return small == 7 && large == 11;
+}
+
+fn wrapped_value(wrapped: u64): bool {
+    return wrapped == 13;
+}
+
+fn element_sizes(box: usize, alias: usize): bool {
+    return box == 16 && alias == 16;
+}
+
+fn aggregate_sizes(outer: usize, array: usize): bool {
+    return outer == 24 && array == 32;
+}
+
+fn recursive_fields(T: type, next: T*, node: T*, direct: usize, selected: usize): bool {
+    return next == node && direct == 4 && selected == 8;
+}

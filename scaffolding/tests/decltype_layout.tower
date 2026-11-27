@@ -1,4 +1,5 @@
 import tower;
+import tests.compiletime_checks.decltype_layout_test as checks;
 
 // Outer is ready while Inner's field type waits on a long declaration chain.
 // Type inference must not publish an empty Inner layout in the meantime.
@@ -26,10 +27,10 @@ var seed12:u64=0;
 
 var failures:i32=0;
 defer free(pointer);
-if early!=24 || sizeof(Outer)!=24 || sizeof(Inner)!=16 || alignof(Inner)!=8 { failures++; }
-if array_size!=32 || bits(usize,offset)-bits(usize,pointer)!=16 { failures++; }
+if !checks.layout(early, sizeof(Outer), sizeof(Inner), alignof(Inner)) { failures++; }
+if !checks.stride(array_size, bits(usize, offset), bits(usize, pointer)) { failures++; }
 var record:Outer;
 record.inner.first=11; record.inner.second=22; record.other=33;
-if field(&record)!=11 || record.inner.second!=22 || record.other!=33 { failures++; }
-if comptime(sizeof(Inner))!=16 { failures++; }
+if !checks.fields(field(&record), record.inner.second, record.other) { failures++; }
+if !checks.staged_size(comptime(sizeof(Inner))) { failures++; }
 print(failures);

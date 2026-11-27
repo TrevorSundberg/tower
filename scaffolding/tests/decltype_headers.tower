@@ -1,4 +1,5 @@
 import tower;
+import tests.compiletime_checks.decltype_headers_test as checks;
 
 // Names bind across the module; signature and field queries wait for the types
 // they actually inspect, even when the provider appears later in the file.
@@ -25,8 +26,8 @@ fn generic_result(T: type, value: T): decltype(value) { return value; }
 
 var failures: i32 = 0;
 record.payload = 7;
-if dependent(20, 22) != 42 || !shadow(true) || read_payload(&record) != 7 { failures++; }
-if generic_result(u64, 13) != 13 { failures++; }
-if echo(seed) != 42 || result != 9 || field != 3 { failures++; }
-if size != 8 { failures++; }
+if !checks.parameter_results(dependent, shadow) || !checks.payload(read_payload(&record)) { failures++; }
+if !checks.generic_value(generic_result(u64, 13)) { failures++; }
+if !checks.forward_values(echo(seed), result, field) { failures++; }
+if !checks.envelope_size(size) { failures++; }
 print(failures);

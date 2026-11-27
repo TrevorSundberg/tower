@@ -1,0 +1,21 @@
+import tower;
+
+fn projections(field: i32, element: i32, from_call: i32, hits: i32): bool {
+    return field == 7 && element == 7 && from_call == 7 && hits == 0;
+}
+
+fn array_projections(from_array: i32, via_address: i32): bool {
+    return from_array == 7 && via_address == 7;
+}
+
+fn representation(size: usize, alignment: usize, converted: i64, raw: u64): bool {
+    return size == 12 && alignment == 4 && converted == 8 && raw == 8;
+}
+
+fn defaults_and_sizes(fallback: i32, array_size: usize, nominal_size: usize, basic: i32): bool {
+    return fallback == 7 && array_size == 16 && nominal_size == 4 && basic == 0;
+}
+
+fn staged_values(nested: i64, staged: u64, skipped: i64): bool {
+    return nested == 9 && staged == 42 && skipped == 42;
+}

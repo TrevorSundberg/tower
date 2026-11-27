@@ -1,6 +1,6 @@
 import library.test_fixtures;
 import compiletime_results;
-import decltype_lazy_body as owner;
+import decltype_lazy_body_inputs as owner;
 
 test() {
     assert(type_value(decltype(owner.inspected_pointer)) == type_value(i32*), "Inspecting unused preserves the pointer type");

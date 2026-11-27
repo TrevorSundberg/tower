@@ -1,5 +1,6 @@
 import tower;
 import library.vector;
+import tests.compiletime_checks.body_continuation_test as checks;
 
 fn identity(T: type, value: T): T {
     return value;
@@ -78,16 +79,16 @@ fn arrays(): i32 {
 }
 
 var failures: i32 = 0;
-if split(3) != 5 || effects != 6 {
+if !checks.split_result(split(3), &effects) {
     failures++;
 }
-if ordinary(7) != 8 || labeled(11) != 12 {
+if !checks.call_results(ordinary, labeled) {
     failures++;
 }
-if early(-1) != 7 || early(4) != 6 || effects != 26 {
+if !checks.early_effects(early, &effects) {
     failures++;
 }
-if arrays() != 8 || effects != 34 {
+if !checks.array_result(arrays(), &effects) {
     failures++;
 }
 
@@ -121,14 +122,14 @@ fn tail_structural(input: i32): void {
     var late: box(i32);
 }
 
-if alternating(4) != 22 || effects != 44 {
+if !checks.alternating_result(alternating(4), &effects) {
     failures++;
 }
-if all_structural() != 13 {
+if !checks.structural_result(all_structural()) {
     failures++;
 }
 tail_structural(2);
-if effects != 50 {
+if !checks.tail_effects(effects) {
     failures++;
 }
 
@@ -210,13 +211,13 @@ fn nested_stack(): i32 {
     return total;
 }
 
-if nested_runs(2) != 16 || effects != 60 {
+if !checks.nested_result(nested_runs(2), &effects) {
     failures++;
 }
-if nested_exit(2) != 3 || effects != 162 {
+if !checks.nested_exit_result(nested_exit(2), &effects) {
     failures++;
 }
-if nested_stack() != 7 || comptime(nested_stack()) != 7 {
+if !checks.nested_stack_result(nested_stack()) || !checks.nested_stack_result(comptime(nested_stack())) {
     failures++;
 }
 
@@ -292,19 +293,19 @@ fn structural_condition(input: i32): i32 {
     return 0;
 }
 
-if loop_runs(4) != 14 || effects != 172 {
+if !checks.loop_result(loop_runs(4), &effects) {
     failures++;
 }
-if branch_runs(2) != 6 || branch_runs(-1) != 24 || effects != 186 {
+if !checks.branch_effects(branch_runs, &effects) {
     failures++;
 }
-if staged_branch() != 5 || comptime(staged_branch()) != 5 {
+if !checks.staged_branch_result(staged_branch()) || !checks.staged_branch_result(comptime(staged_branch())) {
     failures++;
 }
-if loop_return() != 9 || comptime(loop_return()) != 9 {
+if !checks.loop_return_result(loop_return()) || !checks.loop_return_result(comptime(loop_return())) {
     failures++;
 }
-if structural_condition(2) != 5 || structural_condition(-1) != 0 {
+if !checks.structural_branches(structural_condition) {
     failures++;
 }
 
@@ -366,16 +367,16 @@ fn staged_while(): i32 {
     }
 }
 
-if while_runs() != 4 || effects != 196 {
+if !checks.while_result(while_runs(), &effects) {
     failures++;
 }
-if for_runs() != 4 || effects != 202 {
+if !checks.for_result(for_runs(), &effects) {
     failures++;
 }
-if staged_for() != 6 || comptime(staged_for()) != 6 {
+if !checks.staged_for_result(staged_for()) || !checks.staged_for_result(comptime(staged_for())) {
     failures++;
 }
-if staged_while() != 8 || comptime(staged_while()) != 8 {
+if !checks.staged_while_result(staged_while()) || !checks.staged_while_result(comptime(staged_while())) {
     failures++;
 }
 fn foreach_values(values: vector(i32)*): i32 {
@@ -402,7 +403,7 @@ fn foreach_runs(): i32 {
     return foreach_values(&values);
 }
 
-if foreach_runs() != 10 { failures++; }
+if !checks.foreach_sum(foreach_runs()) { failures++; }
 
 fn match_runs(input: i32): i32 {
     var result: i32 = 0;
@@ -441,10 +442,10 @@ fn match_default(): i32 {
     }
 }
 
-if match_runs(1) != 9 || match_runs(2) != 11 || match_runs(3) != 12 || match_runs(9) != 8 {
+if !checks.match_values(match_runs) {
     failures++;
 }
-if comptime(match_runs(2)) != 11 || comptime(match_default()) != 13 {
+if !checks.matched_arm(comptime(match_runs(2))) || !checks.matched_default(comptime(match_default())) {
     failures++;
 }
 fn declaration_queries(input: i32): i32 {
@@ -457,7 +458,7 @@ fn declaration_queries(input: i32): i32 {
     }
     return explicit;
 }
-if declaration_queries(39) != 42 { failures++; }
+if !checks.answer(declaration_queries(39)) { failures++; }
 // Header inference can suspend, but its initializer runs once and the update
 // keeps the header binding even when a body-local declaration shadows it.
 fn for_initializer_once(): i32 {
@@ -470,7 +471,7 @@ fn for_initializer_once(): i32 {
     return total * 10 + hits;
 }
 
-if for_initializer_once() != 211 || comptime(for_initializer_once()) != 211 {
+if !checks.initializer_result(for_initializer_once()) || !checks.initializer_result(comptime(for_initializer_once())) {
     failures++;
 }
 
@@ -495,8 +496,8 @@ fn explicit_peer(input: i32): i32 {
     return nested;
 }
 
-if explicit_initializers(1) != 323 || explicit_peer(41) != 42
-    || comptime(explicit_initializers(1)) != 323 || comptime(explicit_peer(41)) != 42 {
+if !checks.explicit_initializer_result(explicit_initializers(1)) || !checks.answer(explicit_peer(41))
+    || !checks.explicit_initializer_result(comptime(explicit_initializers(1))) || !checks.answer(comptime(explicit_peer(41))) {
     failures++;
 }
 
@@ -508,7 +509,7 @@ fn condition_queries(): i32 {
     return hits * 100 + total;
 }
 
-if condition_queries() != 513 || comptime(condition_queries()) != 513 { failures++; }
+if !checks.condition_result(condition_queries()) || !checks.condition_result(comptime(condition_queries())) { failures++; }
 
 fn tick(value: i32*): void { (*value)++; }
 
@@ -535,7 +536,7 @@ fn for_tail_queries(): i32 {
     return starts * 10000 + checks * 1000 + steps * 100 + sum * 10 + x;
 }
 
-if for_tail_queries() != 14515 || comptime(for_tail_queries()) != 14515 { failures++; }
+if !checks.for_tail_result(for_tail_queries()) || !checks.for_tail_result(comptime(for_tail_queries())) { failures++; }
 
 fn viewed(values: vector(i32)*, visits: i32*): vector(i32)* {
     (*visits)++;
@@ -558,7 +559,7 @@ fn selection_sources(): i32 {
     return visits * 100 + sum;
 }
 
-if selection_sources() != 230 || comptime(selection_sources()) != 230 { failures++; }
+if !checks.selection_result(selection_sources()) || !checks.selection_result(comptime(selection_sources())) { failures++; }
 
 fn callback_value(value: i32): i32 { return value + 1; }
 
@@ -583,8 +584,8 @@ fn signature_peer(input: i32): i32 {
     return apply(input);
 }
 
-if signature_queries(41) != 42 || signature_peer(41) != 42
-    || comptime(signature_queries(41)) != 42 || comptime(signature_peer(41)) != 42 { failures++; }
+if !checks.answer(signature_queries(41)) || !checks.answer(signature_peer(41))
+    || !checks.answer(comptime(signature_queries(41))) || !checks.answer(comptime(signature_peer(41))) { failures++; }
 
 struct InvokeRecord { value: i32; visits: i32; }
 
@@ -600,11 +601,11 @@ fn choose_record(visits: i32*): function(InvokeRecord, InvokeRecord) {
 fn signature_invokes(input: i32): i32 {
     var visits = 0;
     var value = choose_record(&visits)({ value: input, visits: visits });
-    if visits != 1 || value.visits != 1 { return 0; }
+    if !checks.callee_order(visits, value.visits) { return 0; }
     return value.value;
 }
 
-if signature_invokes(41) != 42 || comptime(signature_invokes(41)) != 42 { failures++; }
+if !checks.answer(signature_invokes(41)) || !checks.answer(comptime(signature_invokes(41))) { failures++; }
 
 fn callback_fields(T: type, input: T): CallbackFields {
     return { apply: callback_value, select: callback_identity };
@@ -615,7 +616,7 @@ fn signature_callee(input: i32): i32 {
     return callback_fields(value).apply(value);
 }
 
-if signature_callee(41) != 42 || comptime(signature_callee(41)) != 42 { failures++; }
+if !checks.answer(signature_callee(41)) || !checks.answer(comptime(signature_callee(41))) { failures++; }
 
 // The module loop checks this specialization before body queries begin. Body
 // loops must reuse that completed signature without inventing a missing ticket.
@@ -624,7 +625,7 @@ module_iteration_storage[0] = 42;
 var module_iteration_values: vector(i32) = { data: &module_iteration_storage[0], length: 1, capacity: 1 };
 var module_iteration_sum = 0;
 foreach(var value in &module_iteration_values) { module_iteration_sum += value; }
-if module_iteration_sum != 42 { failures++; }
+if !checks.answer(module_iteration_sum) { failures++; }
 
 var module_query_effects: i32 = 0;
 var module_query_first: i32 = ++module_query_effects;
@@ -633,8 +634,8 @@ var module_query_second: i32 = module_query_increment(&module_query_effects);
 var module_query_third: i32 = module_query_effects += 10;
 var module_query_record: InvokeRecord = { value: module_query_effects, visits: module_query_second };
 var module_query_stage: i32 = comptime(callback_value(41));
-if module_query_first != 1 || module_query_second != 2 || module_query_third != 12
-    || module_query_record.value != 12 || module_query_record.visits != 2 || module_query_stage != 42 { failures++; }
+if !checks.module_effects(module_query_first, module_query_second, module_query_third,
+    module_query_record.value, module_query_record.visits, module_query_stage) { failures++; }
 
 fn query_array_record(N: usize): type {
     struct Array { values: i32[N]; }
@@ -666,10 +667,10 @@ fn query_array_layouts(): i32 {
     var size = sizeof(i32[17]);
     var alignment = alignof(i16[19]);
     var nested = sizeof(i32[3][17]);
-    return size == 68 && alignment == 2 && nested == 204 ? 42 : 0;
+    return checks.array_layout(size, alignment, nested) ? 42 : 0;
 }
-if query_arrays_first() != 42 || query_arrays_second() != 42 || query_arrays_fields() != 42
-    || query_array_layouts() != 42 || comptime(query_array_layouts()) != 42 { failures++; }
+if !checks.answer(query_arrays_first()) || !checks.answer(query_arrays_second()) || !checks.answer(query_arrays_fields())
+    || !checks.answer(query_array_layouts()) || !checks.answer(comptime(query_array_layouts())) { failures++; }
 fn query_type_alias(T: type): type { return query_type_record(T); }
 fn query_type_record(T: type): type {
     struct Record { next: query_type_alias(T)*; value: T; }
@@ -695,11 +696,11 @@ fn query_type_value(): i32 {
 fn query_type_layout(): i32 {
     var size = sizeof(query_type_record(i16));
     var alignment = alignof(query_type_alias(i16));
-    return size > sizeof(i16) && alignment == alignof(void*) ? 42 : 0;
+    return checks.record_layout(size, alignment) ? 42 : 0;
 }
-if query_type_value() != 42 || comptime(query_type_value()) != 42
-    || query_type_layout() != 42 || comptime(query_type_layout()) != 42
-    || query_type_callback_value() != 42 || comptime(query_type_callback_value()) != 42 { failures++; }
+if !checks.answer(query_type_value()) || !checks.answer(comptime(query_type_value()))
+    || !checks.answer(query_type_layout()) || !checks.answer(comptime(query_type_layout()))
+    || !checks.answer(query_type_callback_value()) || !checks.answer(comptime(query_type_callback_value())) { failures++; }
 var query_statement_effects: i32 = 0;
 fn query_statement_step(): i32 { query_statement_effects++; return query_statement_effects; }
 fn query_statement_return(): i32 {
@@ -719,11 +720,10 @@ fn query_projection_outer(T: type): type {
 }
 var query_projection_value: decltype(alloc(query_projection_outer(u32), 1).inner.value);
 var query_projection_bits: decltype(bits(query_projection_outer(i16)*, convert(usize, 0)).inner.value);
-if query_statement_return() != 1 || query_statement_effects != 11
-    || query_statement_discard() != 12 || query_statement_effects != 12
-    || query_statement_layout() != sizeof(void*) * 2 || query_statement_staged() != 42 { failures++; }
-if sizeof(decltype(query_projection_value)) != 4 { failures++; }
-if sizeof(decltype(query_projection_bits)) != 2 { failures++; }
+if !checks.statement_effects(query_statement_return, query_statement_discard, &query_statement_effects,
+    query_statement_layout, query_statement_staged) { failures++; }
+if !checks.projection_value_width(sizeof(decltype(query_projection_value))) { failures++; }
+if !checks.projection_bits_width(sizeof(decltype(query_projection_bits))) { failures++; }
 fn query_projection_choose(flag: bool, first: query_type_record(i32)*, second: query_type_record(i32)*): decltype((flag ? first : second).value) {
     return (flag ? first : second).value;
 }
@@ -740,18 +740,18 @@ fn query_projection_conditional(): i32 {
     var left = (true ? query_projection_pick(&first, &calls) : query_projection_pick(&second, &calls)).value;
     var right = (false ? identity(&first) : identity(&second)).value;
     var result: decltype((true ? &first : &second).value) = left + right;
-    if query_projection_choose(false, &first, &second) != 23 { return 0; }
-    return calls == 1 ? result : 0;
+    if !checks.selected_projection(query_projection_choose(false, &first, &second)) { return 0; }
+    return checks.projection_calls(calls) ? result : 0;
 }
-if query_projection_conditional() != 42 || comptime(query_projection_conditional()) != 42 { failures++; }
+if !checks.answer(query_projection_conditional()) || !checks.answer(comptime(query_projection_conditional())) { failures++; }
 enum QuerySmall: u8 { First = 3, Second, Last = 255 }
 enum QuerySigned: i16 { Negative = -4, Next, Positive = 7 }
 fn query_enum_values(): i32 {
     var small: QuerySmall = QuerySmall.Second;
     var signed: QuerySigned = QuerySigned.Next;
-    return convert(i32, small) == 4 && convert(i32, signed) == -3 ? 42 : 0;
+    return checks.enum_values(convert(i32, small), convert(i32, signed)) ? 42 : 0;
 }
-if query_enum_values() != 42 || comptime(query_enum_values()) != 42 { failures++; }
+if !checks.answer(query_enum_values()) || !checks.answer(comptime(query_enum_values())) { failures++; }
 struct DeferredQueryStorage { values: vector(void*); }
 fn deferred_query_values(storage: DeferredQueryStorage*, visits: i32*): vector(void*)* {
     visits[0]++;
@@ -767,6 +767,5 @@ var deferred_query_storage: DeferredQueryStorage = default;
 var deferred_query_visits: i32 = 0;
 vector_push(&deferred_query_storage.values, null);
 deferred_query_release(&deferred_query_storage, &deferred_query_visits);
-if deferred_query_visits != 11 || deferred_query_storage.values.length != 0
-    || deferred_query_storage.values.data != null { failures++; }
+if !checks.deferred_release(deferred_query_visits, deferred_query_storage.values.length, deferred_query_storage.values.data) { failures++; }
 print(failures);
