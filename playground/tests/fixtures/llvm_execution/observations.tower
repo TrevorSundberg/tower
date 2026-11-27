@@ -1,9 +1,6 @@
 import library.test_fixtures;
 import backend.text;
 
-// Each advance runs the next host operation. A failed assertion stops the
-// pipeline before its next compile, load or guest execution.
-extern fn llvm_next(stage: u8*): void;
 extern fn llvm_text(field: u8*): u8*;
 extern fn llvm_bytes(field: u8*, length: usize*): u8*;
 extern fn llvm_number(field: u8*): u32;

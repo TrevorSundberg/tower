@@ -1,11 +1,20 @@
 import tests.browser_results;
 
+extern fn idiom_count(): usize;
+extern fn idiom_source(index: usize): u8*;
+extern fn idiom_intrinsic(index: usize): u8*;
+extern fn emit_foundation(source: u8*): void;
+
 test() {
-    assert(observation_count() > 0);
-    for (var row: usize = 0; row < observation_count(); row++) {
+    var count = idiom_count();
+    assert(count == 10, "Expected all ten shared scalar idioms");
+    for (var row: usize = 0; row < count; row++) {
+        var source = idiom_source(row);
+        defer free(source);
+        emit_foundation(source);
         expect_text(row, "status", "compiled");
-        var intrinsic = observation(row, "intrinsic");
-        defer free(intrinsic.data);
-        if intrinsic.length != 0 { expect_contains(row, "after", intrinsic.data); }
+        var intrinsic = idiom_intrinsic(row);
+        defer free(intrinsic);
+        if *intrinsic != 0 { expect_contains(row, "after", intrinsic); }
     }
 }

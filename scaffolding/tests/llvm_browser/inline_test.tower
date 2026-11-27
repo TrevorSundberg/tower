@@ -3,7 +3,14 @@ import ir_text;
 import tests.browser_engine_results;
 import backend.text;
 
+import tests.browser_case_sources;
+
+extern fn compile_formatted(source: u8*): void;
+
 test() {
+    var source = case_text("increment_pair.tower");
+    defer free(source);
+    compile_formatted(source);
     check_foundation(0);
     check_compilation(0);
     var ir = observation(0, "after");

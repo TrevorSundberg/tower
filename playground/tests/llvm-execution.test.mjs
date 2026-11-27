@@ -7,7 +7,7 @@ import {builtins, files, loadTower, loadTowerBytes, generatedSource, loadLLVM, e
 import {loadTower as createTower} from '../src/tower-host.mjs';
 import {platformImports} from '../src/platform.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {runSelectedTest} from './selected_test.mjs';
+import {selectedTestSteps} from './selected_test.mjs';
 import {compilationFields, wasmFields} from './compiler_test_host.mjs';
 import {executeSteps, foundationFields} from './language_engine_host.mjs';
 import {originalDiagnostic} from '../src/foundation-source.mjs';
@@ -17,7 +17,7 @@ const grammar = (await read('scaffolding/foundation.tower')).toString();
 const towerBytes = await readFile(process.env.TOWER_TEST_WASM || new URL('../../build/browser-wasi/tower.wasm', import.meta.url));
 const llvmBytes = process.env.TOWER_TEST_LLVM_WASM ? undefined : await read('build/browser-wasi-llvm/tower-llvm.wasm');
 const fixtures = 'playground/tests/fixtures/llvm_execution/';
-// Select the two assertion files as entries. Neither has a same-stem owner.
+// Select the standalone pipeline assertion with its ordinary imports.
 const assertionOptions = {suffix:'_browser_test.tower'};
 const idioms = JSON.parse(await read('scaffolding/tests/llvm-scalar-idioms.json'));
 
@@ -50,11 +50,22 @@ const observe = await openObservations({
       golden:guestString(context, golden), generate:false});
   },
   idiom_count:() => idioms.length,
+  idiom_source:(context, index) => copyText(context, idioms[index][1]),
+  idiom_intrinsic:(context, index) => copyText(context, idioms[index][3] ?? ''),
   register_idiom(_context, index) {
     const [name, source, expected] = idioms[index];
     cases.push({name, source, expected, scalar:true});
   },
 }, {
+  compile_formatted(context, source) {
+    const handle = tower.compile(guestString(context, source));
+    try {
+      const fields = foundationFields(tower.foundation(handle));
+      const compiled = typeof fields.foundation === 'string' ? llvm.compile(fields.foundation) : undefined;
+      return [{...fields, ...compiled, ...compilationFields(compiled)}];
+    } finally { tower.destroyExecution(handle); }
+  },
+  emit_foundation:(context, source) => [llvm.compile(guestString(context, source), {emit:'foundation'})],
   execute_after_grammar(context, prefix, body) {
     const handle = tower.compile(grammar + guestString(context, prefix) + guestString(context, body));
     try { return [tower.execute(handle)]; } finally { tower.destroyExecution(handle); }
@@ -72,90 +83,116 @@ const observe = await openObservations({
 const verify = (name, rows) => observe('tests/llvm_browser/' + name, rows);
 verify('inventory', []);
 
-function execute(handle, scalar) {
-  writes = scalar ? [] : undefined;
+let sample, assertionHost;
+
+// The assertion guest calls one operation at a time. The graph handle spans
+// requests so the formatter sees the original graph. All other handles are
+// private to one callback, including the one that produces the stored bytes.
+function execute(handle, label, fast = false, formatted) {
+  if (fast) {
+    sample.phase(label + ' select');
+    tower.useFast(handle);
+  }
+  sample.phase(label + ' execute');
+  writes = sample.row.scalar ? [] : undefined;
   try {
-    const result = executeSteps(tower, handle, 10000, 1000);
-    return {result, output:result.output, writes};
+    const raw = executeSteps(tower, handle, 10000, 1000);
+    const result = formatted ? originalDiagnostic(raw, formatted.spans, formatted.sourceMap) : raw;
+    sample.phase(label + ' result', {result, output:result.output, writes});
+    return {...result, writes};
   } finally { writes = undefined; }
 }
 
-function* pipeline(row, source, sample, phase, save) {
-  phase('Graph compile');
-  const handle = tower.compile(source);
+async function runLinked(traced) {
+  const {compiled, formatted, graph, phase} = sample;
+  phase(traced ? 'LLVM Wasm platform execute' : 'LLVM Wasm execute');
+  writes = traced ? [] : undefined;
   try {
-    phase('Graph execute');
-    const graph = execute(handle, row.scalar);
-    sample.graph = {...graph.result, output:graph.output};
-    yield ['Graph', {...sample.graph, writes:graph.writes}];
-    phase('Graph result', graph);
-    phase('Fast compile');
-    const fast = tower.compile(source);
-    try {
-      phase('Fast select');
-      tower.useFast(fast);
-      phase('Fast execute');
-      const run = execute(fast, row.scalar);
-      yield ['Fast', {...run.result, output:run.output, writes:run.writes}];
-      phase('Fast result', run);
-    } finally { tower.destroyExecution(fast); }
-
-    phase('Foundation format');
-    const formatted = tower.foundation(handle);
-    sample.formatted = formatted;
-    yield ['formatted source', {error:formatted.error, hasSource:typeof formatted.source === 'string'}];
-    save('foundation_input.tower', formatted.source);
-    for (const optimize of [false,true]) {
-      const label = 'LLVM Foundation ' + optimize;
-      phase(label);
-      const {foundation, before, after, ...response} = llvm.compile(formatted.source, {emit:'foundation', optimize});
-      save(`profile_${optimize}_response.json`, JSON.stringify(response,null,2)+'\n');
-      if (foundation !== undefined) save(`profile_${optimize}_emitted.tower`, foundation);
-      phase(label + ' result', {result:response});
-      yield ['LLVM Foundation', {...response, optimize, hasSource:typeof foundation === 'string'}];
-      phase(label + ' package prepare');
-      const prepared = tower.prepareFoundationPackage(foundation, {optimizationProfile:response.optimizationProfile});
-      try {
-        phase(label + ' Fast select');
-        tower.useFast(prepared.handle);
-        phase(label + ' Fast execute');
-        const run = execute(prepared.handle, row.scalar);
-        run.result = originalDiagnostic(run.result, formatted.spans, formatted.sourceMap);
-        yield ['prepared execution', {...run.result, output:run.output, writes:run.writes}];
-        phase(label + ' Fast result', run);
-        phase(label + ' package bytes');
-        const {buffer, byteOffset, byteLength} = prepared.bytecode;
-        yield ['package profile', {profile:new DataView(buffer, byteOffset, byteLength).getUint32(24, true)}];
-      } finally { tower.destroyExecution(prepared.handle); }
-      // Release the prepared guest before independently reconstructing the cache.
-      phase(label + ' package load');
-      const restored = tower.loadBytecode(prepared.bytecode);
-      try {
-        phase(label + ' loaded execute');
-        const run = execute(restored, row.scalar);
-        run.result = originalDiagnostic(run.result, formatted.spans, formatted.sourceMap);
-        yield ['loaded execution', {...run.result, output:run.output, writes:run.writes}];
-        phase(label + ' loaded result', run);
-      } finally { tower.destroyExecution(restored); }
-    }
-    phase('canonical roundtrip');
-    const roundtrip = tower.compileFoundation(formatted.source);
-    try {
-      const next = tower.foundation(roundtrip);
-      yield ['canonical roundtrip', {error:next.error, hasSource:typeof next.source === 'string',
-        canonical:formatted.source, reformatted:next.source}];
-    } finally { tower.destroyExecution(roundtrip); }
-    phase('LLVM Wasm compile');
-    sample.compiled = llvm.compile(formatted.source);
-    yield ['LLVM Wasm', {...sample.compiled, ...wasmFields(sample.compiled)}];
-  } finally { tower.destroyExecution(handle); }
+    const options = traced ? {imports:traceWrites(() => {})} : undefined;
+    const actual = await executeWasm(compiled, undefined, options);
+    if (graph.status === 'error')
+      phase(`LLVM Wasm diagnostic: reference ${graph.errorOffset}, returned ${actual.errorOffset}`);
+    sample.current = {...originalDiagnostic(actual, formatted.spans, formatted.sourceMap), writes};
+    phase(traced ? 'LLVM Wasm platform calls' : 'LLVM Wasm result', {result:sample.current});
+  } finally { writes = undefined; }
 }
 
-let sample, assertionHost;
+const pipelineImports = {
+  llvm_graph() {
+    sample.phase('Graph compile');
+    sample.handle = tower.compile(sample.source);
+    sample.graph = sample.current = execute(sample.handle, 'Graph');
+  },
+  llvm_fast() {
+    sample.phase('Fast compile');
+    const handle = tower.compile(sample.source);
+    try { sample.current = execute(handle, 'Fast', true); }
+    finally { tower.destroyExecution(handle); }
+  },
+  llvm_format() {
+    sample.phase('Foundation format');
+    const formatted = tower.foundation(sample.handle);
+    sample.formatted = formatted;
+    const hasSource = typeof formatted.source === 'string';
+    if (hasSource) sample.save('foundation_input.tower', formatted.source);
+    sample.current = {error:formatted.error, hasSource};
+  },
+  llvm_foundation(_context, selection) {
+    const optimize = Boolean(selection);
+    sample.label = 'LLVM Foundation ' + optimize;
+    sample.phase(sample.label);
+    const {foundation, before, after, ...response} = llvm.compile(sample.formatted.source, {emit:'foundation', optimize});
+    sample.save(`profile_${optimize}_response.json`, JSON.stringify(response,null,2)+'\n');
+    if (foundation !== undefined) sample.save(`profile_${optimize}_emitted.tower`, foundation);
+    sample.phase(sample.label + ' result', {result:response});
+    sample.emitted = foundation;
+    sample.optimizationProfile = response.optimizationProfile;
+    sample.current = {...response, hasSource:typeof foundation === 'string'};
+  },
+  llvm_prepared() {
+    sample.phase(sample.label + ' package prepare');
+    const prepared = tower.prepareFoundationPackage(sample.emitted, {optimizationProfile:sample.optimizationProfile});
+    try {
+      sample.bytecode = prepared.bytecode;
+      sample.current = execute(prepared.handle, sample.label + ' Fast', true, sample.formatted);
+    } finally { tower.destroyExecution(prepared.handle); }
+  },
+  llvm_package_profile() {
+    sample.phase(sample.label + ' package bytes');
+    const {buffer, byteOffset, byteLength} = sample.bytecode;
+    sample.current = {profile:new DataView(buffer, byteOffset, byteLength).getUint32(24, true)};
+  },
+  llvm_loaded() {
+    sample.phase(sample.label + ' package load');
+    const restored = tower.loadBytecode(sample.bytecode);
+    try { sample.current = execute(restored, sample.label + ' loaded', false, sample.formatted); }
+    finally { tower.destroyExecution(restored); }
+  },
+  llvm_roundtrip() {
+    sample.phase('canonical roundtrip');
+    const canonical = sample.formatted.source;
+    const handle = tower.compileFoundation(canonical);
+    try {
+      const next = tower.foundation(handle);
+      sample.current = {error:next.error, hasSource:typeof next.source === 'string', canonical, reformatted:next.source};
+    } finally { tower.destroyExecution(handle); }
+  },
+  llvm_wasm() {
+    sample.phase('LLVM Wasm compile');
+    sample.compiled = llvm.compile(sample.formatted.source);
+    sample.current = {...sample.compiled, ...wasmFields(sample.compiled)};
+  },
+  llvm_linked(_context, traced) {
+    if (sample.pending) throw new Error('Linked Wasm execution is still pending');
+    sample.pending = runLinked(Boolean(traced));
+  },
+  llvm_ready:() => sample.pending === undefined,
+};
+
 async function openAssertions() {
   const inputs = files.filter(({path}) => ['.tower/library/testing.tower', '.tower/library/test_fixtures.tower',
     '.tower/backend/text.tower', '.tower/library/vector.tower'].includes(path));
-  for (const path of ['observations.tower', 'pipeline_test.tower', 'wasm_result_test.tower'])
+  for (const path of ['observations.tower', 'pipeline_test.tower'])
     inputs.push({path, text:(await read(fixtures + path)).toString()});
 
   function field(context, key) {
@@ -163,7 +200,6 @@ async function openAssertions() {
     if (name === 'case') return sample.row.name;
     if (name === 'expected') return sample.expected;
     if (name === 'scalar') return !!sample.row.scalar;
-    if (name === 'traced') return sample.current.writes !== undefined;
     if (name === 'write count') return sample.current.writes.length;
     if (name.startsWith('write ')) return sample.current.writes[0][name.slice(6)];
     if (name === 'has error') return sample.current.error !== undefined;
@@ -172,11 +208,7 @@ async function openAssertions() {
   }
   return createTower(towerBytes, undefined, grammar, undefined, builtins.bedrock, {
     builtins, tower:builtins.tower, project:{files:inputs}, threads:{capacity:1}, imports:{
-      llvm_next(context, stage) {
-        const next = sample.steps.next();
-        if (next.done || next.value[0] !== guestString(context, stage)) throw new Error('Unexpected host operation');
-        sample.current = next.value[1];
-      },
+      ...pipelineImports,
       llvm_text: (context, key) => copyText(context, field(context, key)),
       llvm_number(context, key) {
         const value = field(context, key);
@@ -217,57 +249,32 @@ for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () 
     : row.source ?? (await read(row.file)).toString();
   save('source.tower', source);
   assertionHost ??= await openAssertions();
-  sample = {row, expected:row.expected ?? await read(fixtures + 'expected/' + row.golden + '.expected')};
-  sample.steps = pipeline(row, source, sample, phase, save);
+  sample = {row, source, phase, save, expected:row.expected ?? await read(fixtures + 'expected/' + row.golden + '.expected')};
   try {
-    runSelectedTest(assertionHost, 'pipeline_test.tower', 300, assertionOptions);
-    phase('LLVM Wasm execute');
-    const actual = await executeWasm(sample.compiled);
-    if (sample.graph.status === 'error')
-      phase(`LLVM Wasm diagnostic: reference ${sample.graph.errorOffset}, returned ${actual.errorOffset}`);
-    sample.current = originalDiagnostic(actual, sample.formatted.spans, sample.formatted.sourceMap);
-    phase('LLVM Wasm result', {result:sample.current});
-    runSelectedTest(assertionHost, 'wasm_result_test.tower', 300, assertionOptions);
-    if (row.scalar) {
-      // Keep the default linked execution above. Observe an independent call
-      // through the real platform implementation with a separate byte sink.
-      writes = [];
-      try {
-        const probe = await executeWasm(sample.compiled, undefined, {imports:traceWrites(() => {})});
-        sample.current = {...originalDiagnostic(probe, sample.formatted.spans, sample.formatted.sourceMap), writes};
-        phase('LLVM Wasm platform calls', {result:sample.current});
-        runSelectedTest(assertionHost, 'wasm_result_test.tower', 300, assertionOptions);
-      } finally { writes = undefined; }
+    for (const _ of selectedTestSteps(assertionHost, 'pipeline_test.tower', 900, assertionOptions)) {
+      if (sample.pending) {
+        await sample.pending;
+        sample.pending = undefined;
+      }
     }
-    if (!sample.steps.next().done) throw new Error('Unconsumed host operation');
     phase('complete');
   } finally {
-    sample.steps.return();
-    sample = undefined;
-    phase('released');
+    try { await sample.pending; }
+    finally {
+      if (sample.handle !== undefined) tower.destroyExecution(sample.handle);
+      sample = undefined;
+      phase('released');
+    }
   }
 });
 
-test('increment helper calls inline with a runtime pointer argument', async () => {
-  const source = await read(fixtures + 'inputs/increment_pair.tower');
-  const handle = tower.compile(source.toString());
-  try {
-    const fields = foundationFields(tower.foundation(handle));
-    const compiled = typeof fields.foundation === 'string' ? llvm.compile(fields.foundation) : undefined;
-    verify('inline', [{...fields, ...compiled, ...compilationFields(compiled)}]);
-  } finally { tower.destroyExecution(handle); }
-});
+test('increment helper calls inline with a runtime pointer argument', () => verify('inline'));
 
 test('functions are fully checked before effects', () => verify('pre_effect'));
 
 test('LLVM checks canonical foundation source before running passes', () => verify('validation'));
 
-test('scalar idioms exercise LLVM intrinsic legalization with runtime inputs', async()=>{
-  const rows = idioms.map(([name, source, , intrinsic]) => ({
-    ...llvm.compile(source, {emit:'foundation'}), name, intrinsic:intrinsic ?? '',
-  }));
-  verify('intrinsics', rows);
-});
+test('scalar idioms exercise LLVM intrinsic legalization with runtime inputs', () => verify('intrinsics'));
 
 function importedExecution(source, helper, width, optimize) {
   tower.configureModules({entry:'main.tower', files:[{path:'helper.tower', text:helper}]});

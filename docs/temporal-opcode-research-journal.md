@@ -124839,3 +124839,58 @@ drives the 45 registered cases through Graph/Fast, formatting, both LLVM
 profiles, package replay, canonical roundtrip and linked Wasm. Tower owns
 their comparison inventory and assertions. Node retains the asynchronous
 calls, host memory access and handle cleanup. The manager owns integration.
+
+## Host 4 LLVM Node execution sequence, 2026-11-27
+
+Retained main `cce631a2cd3e3353bebfd2dfab7a9ed084b57808` had two definitions
+of the comparison sequence. The Tower assertion advanced a JavaScript generator
+and compared the returned label. The generator selected the operation and both
+optimization modes. The subsequent Node test body selected linked execution
+and the second platform observation for scalar cases.
+
+The pipeline now calls the real host imports in Tower assertion order. Tower
+passes the optimization flag, checks each package header, requests the stored
+bytecode execution and waits for each linked execution before inspecting its
+result. The prepared handle closes before the host loads the returned byte
+array. Each case owns the original graph handle through cleanup, including an
+early assertion exit. The host drains pending linked execution before releasing
+case state. The inline and intrinsic companions request their own inputs. The
+Roku emitter and native differential driver also read `llvm-scalar-idioms.json`,
+so all three use the existing programs, expected bytes and optional intrinsics.
+
+The retained inventory check compared all 45 ordered names, input and golden
+hashes, paths and flags. The generated row identifies the original
+`stress/llvm_functions.tower` entry and its `stress_sources.tower` dependency.
+The three changed declarations passed zero-step checking on the retained
+portable reactor. Both Wasm product hashes matched the previous packet.
+
+The unfiltered `node --test --test-concurrency=1 --test-reporter=tap
+playground/tests/llvm-execution.test.mjs` ran once on host 4 with the retained
+portable `eb6c4878…ad6e1a` and LLVM `d16b6e1f…bd5d5b` products, phase output
+and source/profile artifacts enabled. All 51 registrations passed in the
+original order, with zero failures, skips, cancellations or TODOs. All 44
+direct source artifacts matched the inventory's input hashes. The original
+generator emitted 9,733 bytes, SHA-256
+`7768d1c14c266075b1d9bb5b8b2ee6e9677e23665b26c9379d1633270857d3e0`.
+All 45 comparisons checked linked output against the golden. Each exercised
+both prepared executions and both independent stored-package loads. The 90
+profile responses contained 44 raw (2), 44 optimized (1), and two type-object
+fallback (0) results. Each of the ten extra scalar executions observed one
+real stdout write of length zero returning zero. Five linked traps matched
+the graph diagnostic at original input offsets 31, 31, 31, 51 and 89.
+
+Node 24.22.3 ran on a Ryzen 7 5800H (8 cores, 16 threads), affinity 0–15,
+under the host timing lock. The process used 30.33 s wall, 39.74 s user,
+0.97 s system and 806,804 KiB maximum RSS. This is a single qualification
+measurement. No comparison benchmark, allocator measurement or scaling study
+ran. A post-run attempt to parse each TAP comment as a complete JSON value
+stopped at the split 65 KiB output. The evidence summary reads the phase
+prefixes and retains the entire original TAP. The suite required no retry.
+
+Node retains the real test registrations, disk and shared JSON access, generator
+execution, guest memory, handle ownership, sliced execution, Wasm promises and
+callback tracing. Tower selects cases, profiles and the extra probe and evaluates
+the verdicts. The two scalar rows with no intrinsic spelling still compile and
+check status. Their IR substring check remains conditional. The manager owns
+integration and publication. The patch and raw evidence are in host 4 packet
+`02bdd161-7669-4e82-9a53-4ea9291e679c`.

@@ -2,37 +2,57 @@ import observations;
 import backend.text;
 import library.testing;
 
+extern fn llvm_graph(): void;
+extern fn llvm_fast(): void;
+extern fn llvm_format(): void;
+extern fn llvm_foundation(optimize: bool): void;
+extern fn llvm_prepared(): void;
+extern fn llvm_package_profile(): void;
+extern fn llvm_loaded(): void;
+extern fn llvm_roundtrip(): void;
+extern fn llvm_wasm(): void;
+extern fn llvm_linked(traced: bool): void;
+extern fn llvm_ready(): bool;
+
+fn check_linked(name: u8*, traced: bool): void {
+    llvm_linked(traced);
+    while !llvm_ready() {}
+    check_execution();
+    expect_same_bytes("output", "expected");
+    check_terminal(name);
+    if traced { check_external_call(); }
+}
+
 test() {
     var name = llvm_text("case");
     defer free(name);
-    llvm_next("Graph");
+    llvm_graph();
     check_terminal(name);
     check_external_call();
-    llvm_next("Fast");
+    llvm_fast();
     check_execution();
     check_external_call();
-    llvm_next("formatted source");
+    llvm_format();
     check_format();
     for (var optimize: u32 = 0; optimize < 2; ++optimize) {
-        llvm_next("LLVM Foundation");
-        assert(llvm_number("optimize") == optimize, "LLVM optimization request");
+        llvm_foundation(optimize != 0);
         check_compiled();
         assert(llvm_number("hasSource") != 0, "Missing LLVM Foundation");
-        llvm_next("prepared execution");
+        llvm_prepared();
         check_execution();
         check_external_call();
-        llvm_next("package profile");
+        llvm_package_profile();
         var profile: u32 = optimize == 0 ? 2 : 1;
         if backend_equal(name, "type objects") { profile = 0; }
         assert(llvm_number("profile") == profile, "canonical package profile");
-        llvm_next("loaded execution");
+        llvm_loaded();
         check_execution();
         check_external_call();
     }
-    llvm_next("canonical roundtrip");
+    llvm_roundtrip();
     check_format();
     expect_same_bytes("reformatted", "canonical");
-    llvm_next("LLVM Wasm");
+    llvm_wasm();
     check_compiled();
     assert(llvm_number("hasWasm") != 0 && llvm_number("compileTruncated") == 0, "Incomplete LLVM Wasm");
     var before = llvm_text("before");
@@ -43,4 +63,6 @@ test() {
     assert(wasm_main_label(disassembly), "Wasm tower_main definition");
     assert(backend_contains(disassembly, "end"), "Wasm end");
     assert(!backend_contains(disassembly, ".byte"), "Every emitted Wasm instruction decodes");
+    check_linked(name, false);
+    if llvm_number("scalar") != 0 { check_linked(name, true); }
 }
