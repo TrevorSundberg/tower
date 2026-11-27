@@ -1,0 +1,22 @@
+import browser;
+
+test() {
+    text_is(".tw-inline-error-message", "No token rule matches source. Expected a statement or grammar declaration.");
+    text_is(".tw-error-range", "🚀");
+    matches_reference(".tw-inline-error-heading", "toHaveText");
+    contains_text(".tw-inline-error-message", "Missing ';' before end of input.");
+    excludes_text(".tw-inline-error-message", "at byte");
+    matches_reference(".tw-inline-error-heading", "toHaveText");
+    element_count(".tw-error-range", 0);
+    element_count(".tw-error-point", 1);
+    contains_text("#status", "Tower is parsing");
+    element_count(".tw-inline-error", 1);
+    element_count(".tw-error-point", 1);
+    visible("#editor-error");
+    contains_text("#status", "Complete");
+    element_count(".tw-inline-error", 0);
+    element_count(".tw-error-point", 0);
+    hidden("#editor-error");
+    matches_reference(".tw-inline-error-heading", "toHaveText");
+    element_count(".tw-error-point", 1);
+}

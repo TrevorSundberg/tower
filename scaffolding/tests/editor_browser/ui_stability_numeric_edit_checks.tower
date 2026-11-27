@@ -1,0 +1,19 @@
+import browser;
+
+fn numeric_layout(output: u8*): void {
+    text_is("#execution-output", "42\n22\n7\n");
+    enabled("#execute");
+    contains_text("#execution-status", "Finished");
+    text_is("#project-storage", "Saved in browser");
+    text_is("#execution-output", output);
+    enabled("#execute");
+    text_is("#project-storage", "Saved in browser");
+    for (var item: usize = 0; item < 7; ++item) {
+        for (var part: usize = 0; part < 4; ++part) {
+            compare("values", "soft.toBeLessThanOrEqual", "json", "1", "");
+        }
+    }
+    compare("output", "soft.toBe", "json", "true", "");
+    compare("output", "soft.toBeLessThanOrEqual", "json", "1", "");
+    compare("samples.size", "soft.toBeLessThanOrEqual", "json", "2", "");
+}

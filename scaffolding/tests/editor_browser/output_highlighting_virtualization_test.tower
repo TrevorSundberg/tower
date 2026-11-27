@@ -1,0 +1,17 @@
+import browser;
+
+test() {
+    greater_than("result.bytes", 2000000);
+    visible(".tw-comment");
+    less_than(".cm-line", 200);
+    element_count("img", 0);
+    excludes_value("output.view.state.doc", "oops");
+    visible(".cm-line");
+    visible(".tw-keyword");
+    less_than(".cm-line", 200);
+    compare("output.view.inView", "poll.toBe", "json", "false", "");
+    contains_value("output.view.state.doc", "%v0 = add i32 0, 200");
+    less_than(".cm-line", 200);
+    visible(".cm-line");
+    visible(".tw-keyword");
+}

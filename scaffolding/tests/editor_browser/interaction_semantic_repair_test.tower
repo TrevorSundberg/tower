@@ -1,0 +1,16 @@
+import browser;
+import interaction_checks;
+
+test() {
+    show_type_error_checks();
+    contains_text("#status", "Complete");
+    contains_text(".tw-inline-error-message", "Expected i32, got bool; use an explicit conversion");
+    poll_contains("core-instructions", "loop {");
+    text_is("#execution-output", "17\n");
+    text_is("#execution-status", "Updating…");
+    element_count(".tw-inline-error", 0);
+    text_is("#execution-status", "Cancelled");
+    attribute_is("#execution-panel", "aria-busy", "false");
+    text_is("#execution-output", "42\n");
+    text_is("#execution-status", "Finished · backends match");
+}

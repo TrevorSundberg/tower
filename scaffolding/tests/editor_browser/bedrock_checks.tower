@@ -1,0 +1,11 @@
+import browser;
+
+fn open_increment_checks(): void {
+    text_is("#filename", "increment.tower");
+    visible("#file-tree [data-path=\".tower/foundation.tower\"]");
+}
+
+
+fn open_file_checks(): void {
+    matches_reference("#filename", "toHaveText");
+}

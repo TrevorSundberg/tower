@@ -1,0 +1,12 @@
+import browser;
+
+test() {
+    text_is("#filename", "templates.tower");
+    text_is("#execution-output", "20\n10\n");
+    text_is("#llvm-output", "20\n10\n");
+    poll_contains("core-instructions", "struct `buffer(i32, 4)`");
+    poll_contains("core-instructions", "fn `push(i32)`");
+    poll_excludes("core-instructions", "T: type");
+    contains_text("#execution-status", "match");
+    equals_json("errors", "[]");
+}

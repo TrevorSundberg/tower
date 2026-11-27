@@ -1,4 +1,4 @@
-import {test, expect} from '@playwright/test';
+import {test, expect} from './tower_checks.mjs';
 import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
@@ -12,52 +12,51 @@ test.beforeEach(async({page}) => {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
 });
-async function expectSavedFiles(page, active, files) {
-  await expect(page.locator('#filename')).toHaveText(active);
-  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+async function expectSavedFiles(observe, page, active, files) {
+  await observe.locator("#filename", {reference:active});
+  await observe.locator("#project-storage");
   const project = await savedProject(page);
-  expect(await outputText(page, 'editor')).toBe(files.find(file => file.path === active).text);
-  expect(project.active).toBe(active);
-  expect(project.files).toEqual(files);
+  await observe("editor", await outputText(page, 'editor'), {reference:files.find(file => file.path === active).text});
+  await observe("project.active", project.active, {reference:active});
+  await observe("project.files", project.files, {reference:files});
   return project;
 }
-async function expectLibraries(page, names) {
+async function observeLibraries(observe, page) {
   const badges = page.locator('#file-tree .builtin-badge');
-  await expect(badges).toHaveText(names.map(() => 'library'));
+  await observe("library badges", badges);
   const entries = page.locator('#file-tree button').filter({has:page.locator('.builtin-badge')});
-  await expect.poll(() => entries.evaluateAll(buttons => buttons.map(button => button.dataset.path)))
-    .toEqual(names.map(name => '.tower/' + name + '.tower'));
+  await observe("library paths", () => entries.evaluateAll(buttons => buttons.map(button => button.dataset.path)));
 }
-async function executeProject(page, output) {
+async function executeProject(observe, page) {
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+  await observe.locator("#execution-status");
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', output);
+    await observe("runner output", page.locator('#' + id));
 }
-test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {
-  await expect(page.locator('#example-kind')).toHaveCount(0);
-  await expect(page.locator('#project-kind option')).toHaveCount(14);
-  await expect(page.locator('#project-kind option[value="example:match"]')).toHaveCount(1);
-  await expect(page.locator('#project-kind option[value="example:collections"]')).toHaveCount(1);
+test('projects own folders, built-ins, undo, links and execution state',async({observations, page,request},info) => {
+  const observe = observations("projects_switching", page);
+  await observe.locator("#example-kind");
+  await observe.locator("#project-kind option");
+  await observe.locator("#project-kind option[value=\"example:match\"]");
+  await observe.locator("#project-kind option[value=\"example:collections\"]");
   const lesson = {path:'foreach.tower', text:await (await request.get('/foreach.tower')).text()};
-  await expectSavedFiles(page, lesson.path, [lesson]);
-  await expectLibraries(page, ['bedrock']);
+  await expectSavedFiles(observe, page, lesson.path, [lesson]);
+  await observeLibraries(observe, page);
   const editedLesson = {...lesson, text:'import foundation; print(13);'};
   await edit(page, editedLesson.text);
-  await expectSavedFiles(page, lesson.path, [editedLesson]);
-  const foundationLibraries = ['bedrock', 'foundation_syntax', 'types', 'foundation'];
-  await expectLibraries(page, foundationLibraries);
+  await expectSavedFiles(observe, page, lesson.path, [editedLesson]);
+  await observeLibraries(observe, page);
   const movedLesson = {...editedLesson, path:'lessons/foreach.tower'};
   await prompt(page, '#rename-file', movedLesson.path);
-  await expectSavedFiles(page, movedLesson.path, [movedLesson]);
-  await expectLibraries(page, foundationLibraries);
-  await executeProject(page, '13\n');
+  await expectSavedFiles(observe, page, movedLesson.path, [movedLesson]);
+  await observeLibraries(observe, page);
+  await executeProject(observe, page);
   const editor = page.getByRole('textbox', {name:'Tower source'});
   await editor.press('ControlOrMeta+z');
-  await expectSavedFiles(page, movedLesson.path, [{...lesson, path:movedLesson.path}]);
+  await expectSavedFiles(observe, page, movedLesson.path, [{...lesson, path:movedLesson.path}]);
   await prompt(page, '#rename-file', lesson.path);
-  await expectSavedFiles(page, lesson.path, [lesson]);
-  await expectLibraries(page, ['bedrock']);
+  await expectSavedFiles(observe, page, lesson.path, [lesson]);
+  await observeLibraries(observe, page);
 
   const main = {path:'main.tower', text:'import tower; import src.math; print(answer());'};
   const math = {path:'src/math.tower', text:'import tower; fn answer(): i32 { return 42; }'};
@@ -65,8 +64,8 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await edit(page,main.text);
   await prompt(page,'#new-file',math.path);
   await edit(page,math.text);
-  await expectSavedFiles(page, math.path, [main, math]);
-  await executeProject(page, '42\n');
+  await expectSavedFiles(observe, page, math.path, [main, math]);
+  await executeProject(observe, page);
 
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const customBedrock = '// Ocean built-in\n' + bedrock;
@@ -75,67 +74,71 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await edit(page, customBedrock);
   await page.locator('[data-path="src/math.tower"]').click();
   await editor.press('ControlOrMeta+z');
-  const ocean = await expectSavedFiles(page, math.path, [main, math]);
-  expect(ocean.builtins.bedrock).toBe(customBedrock);
+  const ocean = await expectSavedFiles(observe, page, math.path, [main, math]);
+  await observe("ocean.builtins.bedrock", ocean.builtins.bedrock, {reference:customBedrock});
   await page.locator('[data-path=".tower/bedrock.tower"]').click();
 
   // A valid empty archive lets the same link input accompany a real guest run.
   const archive = Buffer.from('!<arch>\n');
   await page.locator('#link-input').setInputFiles({name:'ocean.a',mimeType:'application/octet-stream',buffer:archive});
-  await expect(page.locator('#link-files')).toHaveAttribute('title','ocean.a');
+  await observe.locator("#link-files");
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('[data-path=".tower/bedrock.tower"]').click();
-  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+  await observe.locator("#project-storage");
   const execution = await savedProject(page);
-  expect(await outputText(page, 'editor')).toBe(bedrock);
-  expect(execution.builtins.bedrock).toBe(bedrock);
-  expect(execution.links).toEqual({});
-  await expect(page.locator('#execution-output')).toBeEmpty();
+  await observe("editor", await outputText(page, 'editor'), {reference:bedrock});
+  await observe("execution.builtins.bedrock", execution.builtins.bedrock, {reference:bedrock});
+  await observe("execution.links", execution.links);
+  await observe.locator("#execution-output");
   await page.locator('#project-kind').selectOption(ocean.id);
-  await expect(page.locator('#filename')).toHaveText('bedrock.tower');
-  expect(await outputText(page, 'editor')).toBe(customBedrock);
+  await observe.locator("#filename");
+  await observe("editor", await outputText(page, 'editor'), {reference:customBedrock});
   await page.locator('[data-path="src/math.tower"]').click();
-  await expectSavedFiles(page, math.path, [main, math]);
+  await expectSavedFiles(observe, page, math.path, [main, math]);
   await page.reload();
-  await expect(page.locator('#project-kind')).toHaveValue(ocean.id);
-  const restored = await expectSavedFiles(page, math.path, [main, math]);
-  expect(restored.builtins.bedrock).toBe(customBedrock);
-  expect(restored.links).toEqual({'ocean.a':new Uint8Array(archive)});
-  await expect(page.locator('#link-files')).toHaveAttribute('title','ocean.a');
-  await expect(page.locator('#file-tree details[data-path="src"] button[aria-current="true"]')).toHaveAttribute('data-path',math.path);
-  await executeProject(page, '42\n');
+  await observe.locator("#project-kind", {reference:ocean.id});
+  const restored = await expectSavedFiles(observe, page, math.path, [main, math]);
+  await observe("restored.builtins.bedrock", restored.builtins.bedrock, {reference:customBedrock});
+  await observe("restored.links", restored.links, {reference:{'ocean.a':new Uint8Array(archive)}});
+  await observe.locator("#link-files");
+  await observe.locator("#file-tree details[data-path=\"src\"] button[aria-current=\"true\"]", {reference:math.path});
+  await executeProject(observe, page);
   await page.screenshot({path:`../build/projects-${info.project.name}.png`});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await observe("document.documentElement.scrollWidth", await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
 });
-test('whole project ZIP imports large files and exports every file and link input',async({page}) => {
+test('whole project ZIP imports large files and exports every file and link input',async({observations, page}) => {
+  const observe = observations("projects_archive", page);
   const builtins = {bedrock:await (await page.request.get('/bedrock.tower')).text(), foundation:await (await page.request.get('/foundation.tower')).text()};
   const project = newProject('Large',builtins,[{path:'main.tower',text:'print(7);'},{path:'assets/large.txt',text:'snow 雪\n'.repeat(900000)}]);
   project.links['sample.o'] = Uint8Array.of(1,2,255);
   await page.locator('#file').setInputFiles({name:'Large.zip',mimeType:'application/zip',buffer:Buffer.from(await exportProject(project).arrayBuffer())});
-  await expect(page.locator('#project-kind option:checked')).toHaveText('Large');
-  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
-  expect((await savedProject(page)).files[1].text.length).toBe(project.files[1].text.length);
-  await page.reload(); await expect(page.locator('#file-tree')).toContainText('large.txt');
+  await observe.locator("#project-kind option:checked");
+  await observe.locator("#project-storage");
+  await observe("1 in savedProject.files.text.length", (await savedProject(page)).files[1].text.length, {reference:project.files[1].text.length});
+  await page.reload(); await observe.locator("#file-tree");
   const pending = page.waitForEvent('download'); await page.locator('#save').click();
-  const download = await pending; expect(download.suggestedFilename()).toBe('Large.zip');
+  const download = await pending; await observe("suggestedFilename", download.suggestedFilename());
   const exported = await downloadedProject(download);
-  expect(exported.files).toEqual(project.files); expect(exported.links).toEqual(project.links);
+  await observe("exported.files", exported.files, {reference:project.files}); await observe("exported.links", exported.links, {reference:project.links});
 });
-test('switching projects cancels an infinite loop and discards stale output',async({page}) => {
+test('switching projects cancels an infinite loop and discards stale output',async({observations, page}) => {
+  const observe = observations("projects_cancel", page);
   await edit(page,'import tower; print(17); loop {}'); await page.locator('#execute').click();
-  await expect(page.locator('#execution-output')).toHaveText('17\n');
+  await observe.locator("#execution-output");
   await page.locator('#project-kind').selectOption('example:execution');
-  await expect(page.locator('#execution-output')).toBeEmpty();
-  await page.locator('#execute').click(); await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+  await observe.locator("#execution-output");
+  await page.locator('#execute').click(); await observe.locator("#execution-output");
 });
-test('errors in another project file are named without marking the active source',async({page}) => {
+test('errors in another project file are named without marking the active source',async({observations, page}) => {
+  const observe = observations("projects_cross_file_error", page);
   await prompt(page,'#new-project','Errors');
   await prompt(page,'#new-file','lib/bad.tower'); await edit(page,'import tower; var bad: i32 = true;');
   await page.locator('[data-path="main.tower"]').click(); await edit(page,'import tower; import lib.bad; print(42);'); await page.locator('#execute').click();
-  await expect(page.locator('#error-message')).toContainText('lib/bad.tower');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+  await observe.locator("#error-message");
+  await observe.locator(".tw-inline-error");
 });
-test('file moves, rename and delete persist, and invalid paths keep the project intact',async({page}) => {
+test('file moves, rename and delete persist, and invalid paths keep the project intact',async({observations, page}) => {
+  const observe = observations("projects_file_operations", page);
   const main = {path:'main.tower', text:'import tower; import src.second; print(1);'};
   const second = {path:'src/second.tower', text:'import tower; print(2);'};
   const renamed = {...second, path:'lib/second.tower'};
@@ -143,46 +146,47 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
   await edit(page,main.text);
   await prompt(page,'#new-file',second.path);
   await edit(page,second.text);
-  const files = await expectSavedFiles(page, second.path, [main, second]);
-  await executeProject(page, '2\n1\n');
+  const files = await expectSavedFiles(observe, page, second.path, [main, second]);
+  await executeProject(observe, page);
   await page.locator('#move-file-up').click();
-  await expectSavedFiles(page, second.path, [second, main]);
-  await executeProject(page, '2\n');
+  await expectSavedFiles(observe, page, second.path, [second, main]);
+  await executeProject(observe, page);
 
   await prompt(page,'#rename-file',renamed.path);
-  await expectSavedFiles(page, renamed.path, [renamed, main]);
-  await expect(page.locator('#status')).toContainText('Complete');
+  await expectSavedFiles(observe, page, renamed.path, [renamed, main]);
+  await observe.locator("#status");
   await prompt(page,'#new-file','../escape.tower');
-  await expect(page.locator('#error-message')).toContainText('relative file path');
-  await expectSavedFiles(page, renamed.path, [renamed, main]);
+  await observe.locator("#error-message");
+  await expectSavedFiles(observe, page, renamed.path, [renamed, main]);
   await page.reload();
-  await expect(page.locator('#project-kind')).toHaveValue(files.id);
-  await expectSavedFiles(page, renamed.path, [renamed, main]);
-  await executeProject(page, '2\n');
+  await observe.locator("#project-kind", {reference:files.id});
+  await expectSavedFiles(observe, page, renamed.path, [renamed, main]);
+  await executeProject(observe, page);
 
   await page.locator('[data-path="main.tower"]').click();
   await page.locator('#move-file-up').click();
-  await expectSavedFiles(page, main.path, [main, renamed]);
+  await expectSavedFiles(observe, page, main.path, [main, renamed]);
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toContainText('Failed');
-  await expect(page.locator('#execution-error')).toHaveText('main.tower: Cannot read imported module: src/second');
-  await expect(page.locator('#execution-output')).toBeEmpty();
+  await observe.locator("#execution-status");
+  await observe.locator("#execution-error");
+  await observe.locator("#execution-output");
   const repaired = {...main, text:'import tower; import lib.second; print(1);'};
   await edit(page,repaired.text);
-  await expectSavedFiles(page, main.path, [repaired, renamed]);
-  await executeProject(page, '2\n1\n');
+  await expectSavedFiles(observe, page, main.path, [repaired, renamed]);
+  await executeProject(observe, page);
 
   const standalone = {...main, text:'import tower; print(1);'};
   await edit(page,standalone.text);
   await page.locator('[data-path="lib/second.tower"]').click();
   page.once('dialog',d=>d.accept()); await page.locator('#delete-file').click();
-  await expectSavedFiles(page, main.path, [standalone]);
+  await expectSavedFiles(observe, page, main.path, [standalone]);
   await page.reload();
-  await expect(page.locator('#project-kind')).toHaveValue(files.id);
-  await expectSavedFiles(page, main.path, [standalone]);
-  await executeProject(page, '1\n');
+  await observe.locator("#project-kind", {reference:files.id});
+  await expectSavedFiles(observe, page, main.path, [standalone]);
+  await executeProject(observe, page);
 });
-test('pending link-file reads cannot leak into a different project',async({page}) => {
+test('pending link-file reads cannot leak into a different project',async({observations, page}) => {
+  const observe = observations("projects_link_read", page);
   await page.evaluate(() => {
     const original = File.prototype.arrayBuffer;
     File.prototype.arrayBuffer = async function() { await new Promise(resolve=>window.releaseLink=resolve); return original.call(this); };
@@ -190,60 +194,64 @@ test('pending link-file reads cannot leak into a different project',async({page}
   await page.locator('#link-input').setInputFiles({name:'sample.o',mimeType:'application/octet-stream',buffer:Buffer.from([1,2,3])});
   await page.locator('#project-kind').selectOption('example:execution');
   await page.evaluate(()=>window.releaseLink());
-  await expect(page.locator('#link-files')).toHaveText('Link files');
-  expect((await savedProject(page)).links).toEqual({});
+  await observe.locator("#link-files");
+  await observe("savedProject.links", (await savedProject(page)).links);
 });
-test('storage errors are visible and project download remains available',async({page}) => {
+test('storage errors are visible and project download remains available',async({observations, page}) => {
+  const observe = observations("projects_storage_failure", page);
   await page.evaluate(() => { IDBObjectStore.prototype.put = function() { throw new DOMException('Storage full','QuotaExceededError'); }; });
   await edit(page,'print(99);');
-  await expect(page.locator('#project-storage')).toContainText('Not saved');
+  await observe.locator("#project-storage");
   const pending = page.waitForEvent('download'); await page.locator('#save').click();
-  expect((await downloadedProject(await pending)).files[0].text).toBe('print(99);');
+  await observe("0 in downloadedProject.files.text", (await downloadedProject(await pending)).files[0].text);
 });
 
-test('import-only entry executes its closure and updates after a dependency edit',async({page}) => {
+test('import-only entry executes its closure and updates after a dependency edit',async({observations, page}) => {
+  const observe = observations("projects_import_closure", page);
   await prompt(page,'#new-project','Imports');
   await edit(page,'import tower; import lib.effects;');
   await prompt(page,'#new-file','lib/effects.tower');
   await edit(page,'import tower; print(41);');
   await page.locator('#auto-execute').check();
-  await expect(page.locator('#execution-output')).toHaveText('41\n');
-  await expect(page.locator('#llvm-output')).toHaveText('41\n');
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
   await edit(page,'import tower; print(42);');
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('#llvm-output')).toHaveText('42\n');
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
   await page.locator('[data-path="main.tower"]').click();
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('#llvm-output')).toHaveText('42\n');
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
 });
 
-test('dotted imports share file identity and import names look different from keywords',async({page}) => {
+test('dotted imports share file identity and import names look different from keywords',async({observations, page}) => {
+  const observe = observations("projects_dotted_import", page);
   await prompt(page,'#new-project','Dotted imports');
   await edit(page,'import tower; import math.answer; import math.answer; print(answer());');
   await prompt(page,'#new-file','math/answer.tower');
   await edit(page,'import tower; print(7); fn answer(): i32 { return 42; }');
   await page.locator('#auto-execute').check();
-  await expect(page.locator('#execution-output')).toHaveText('7\n42\n');
-  await expect(page.locator('#llvm-output')).toHaveText('7\n42\n');
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
   await page.locator('[data-path="main.tower"]').click();
   const source = page.locator('#editor .cm-content');
-  await expect(source.locator('.tw-identifier').filter({hasText:/^tower$/})).toHaveCount(1);
+  await observe(".tw-identifier", source.locator('.tw-identifier').filter({hasText:/^tower$/}));
   // Both written imports retain highlighting even though the module runs once.
-  await expect(source.locator('.tw-identifier').filter({hasText:/^math$/})).toHaveCount(2);
-  await expect(source.locator('.tw-keyword').filter({hasText:/^import$/})).toHaveCount(3);
-  await expect(source.locator('.tw-keyword,.tw-rule').filter({hasText:/^(tower|math|answer)$/})).toHaveCount(0);
+  await observe(".tw-identifier", source.locator('.tw-identifier').filter({hasText:/^math$/}));
+  await observe(".tw-keyword", source.locator('.tw-keyword').filter({hasText:/^import$/}));
+  await observe(".tw-keyword,.tw-rule", source.locator('.tw-keyword,.tw-rule').filter({hasText:/^(tower|math|answer)$/}));
   const colors = await source.evaluate(root => {
     const find = (selector,text) => [...root.querySelectorAll(selector)].find(el=>el.textContent===text);
     return [getComputedStyle(find('.tw-keyword','import')).color,getComputedStyle(find('.tw-identifier','tower')).color];
   });
-  expect(colors[0]).not.toBe(colors[1]);
+  await observe("0 in colors", colors[0], {reference:colors[1]});
   await page.locator('[data-path="math/answer.tower"]').click();
   await edit(page,'import tower; print(8); fn answer(): i32 { return 43; }');
-  await expect(page.locator('#execution-output')).toHaveText('8\n43\n');
-  await expect(page.locator('#llvm-output')).toHaveText('8\n43\n');
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
 });
 
-test('module aliases isolate names and dependency edits update both backends',async({page}) => {
+test('module aliases isolate names and dependency edits update both backends',async({observations, page}) => {
+  const observe = observations("projects_aliases", page);
   await prompt(page,'#new-project','Module scopes');
   await edit(page,'import tower; import left.tools as left; import right.tools as right; print(left.answer()); print(right.answer());');
   await prompt(page,'#new-file','left/tools.tower');
@@ -251,18 +259,18 @@ test('module aliases isolate names and dependency edits update both backends',as
   await prompt(page,'#new-file','right/tools.tower');
   await edit(page,'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 22; }');
   await page.locator('#auto-execute').check();
-  await expect(page.locator('#execution-output')).toHaveText('20\n22\n');
-  await expect(page.locator('#llvm-output')).toHaveText('20\n22\n');
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
   await page.locator('[data-path="main.tower"]').click();
-  await expect(page.locator('#editor .tw-keyword').filter({hasText:/^as$/})).toHaveCount(2);
-  await expect(page.locator('#editor .tw-keyword,.tw-rule').filter({hasText:/^(left|right)$/})).toHaveCount(0);
+  await observe("#editor .tw-keyword", page.locator('#editor .tw-keyword').filter({hasText:/^as$/}));
+  await observe("#editor .tw-keyword,.tw-rule", page.locator('#editor .tw-keyword,.tw-rule').filter({hasText:/^(left|right)$/}));
   await page.locator('[data-path="left/tools.tower"]').click();
   await edit(page,'import tower; fn answer(): i32 { return hidden(); } fn hidden(): i32 { return 21; }');
-  await expect(page.locator('#execution-output')).toHaveText('21\n22\n');
-  await expect(page.locator('#llvm-output')).toHaveText('21\n22\n');
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
   await page.locator('[data-path="main.tower"]').click();
   await edit(page,'import tower; import left.tools as left; print(answer());');
-  await expect(page.locator('#execution-status')).toContainText('Failed');
-  await expect(page.locator('#execution-error')).toContainText("Unknown function 'answer'");
-  await expect(page.locator('#execution-output')).not.toContainText('21');
+  await observe.locator("#execution-status");
+  await observe.locator("#execution-error");
+  await observe.locator("#execution-output");
 });

@@ -1,0 +1,16 @@
+import browser;
+
+test() {
+    contains_text("#execution-status", "backends match");
+    while next_is("__readyIds.length") {
+        compare("__readyIds.length", "poll.toBeGreaterThan", "json", "0", "");
+    }
+    contains_text("#execution-status", "backends match");
+    matches_reference("workers", "toEqual");
+    while next_is("__executedIds") {
+        matches_reference("__executedIds", "not.toContain");
+    }
+    for (var item: usize = 0; item < 3; ++item) {
+        text_is("runner output", "720\n721\n");
+    }
+}

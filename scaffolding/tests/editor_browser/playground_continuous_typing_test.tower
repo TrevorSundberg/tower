@@ -1,0 +1,11 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    for (var item: usize = 0; item < 3; ++item) {
+        matches_reference("comment", "toHaveText");
+    }
+    contains_text("#status", "Complete");
+    length_is("workers", 0);
+    equals_json("__grammarBuilds", "[0,0,0]");
+}

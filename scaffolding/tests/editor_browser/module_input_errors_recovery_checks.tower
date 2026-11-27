@@ -1,0 +1,8 @@
+import browser;
+
+fn module_recovery(isolated: bool, requests: u8*): void {
+    boolean_is("crossOriginIsolated", isolated);
+    compare("workers", "poll.toEqual", "json", "[]", "");
+    equals_json("reactor requests", requests);
+    equals_json("replies", "[\"42\\n\",\"Invalid module input: .tower/tower.tower\",\"42\\n\",\"Invalid module input: extra.tower\",\"Invalid module input: extra.tower\"]");
+}

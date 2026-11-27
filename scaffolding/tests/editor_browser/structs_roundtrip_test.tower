@@ -1,0 +1,24 @@
+import browser;
+
+fn expect_struct_result_checks(): void {
+    text_is("#execution-status", "Finished · backends match");
+    for (var item: usize = 0; item < 3; ++item) {
+        raw_text_is("runner output", "42\n22\n7\n");
+    }
+}
+
+test() {
+    contains_text("#status", "Complete");
+    text_is("#filename", "structs.tower");
+    expect_struct_result_checks();
+    poll_contains("core-instructions", "struct Pair {");
+    poll_contains("core-instructions", " + ");
+    poll_contains("core-instructions", "var field: i32* =");
+    poll_contains("llvm-before", "tower.fn.accumulate");
+    poll_contains("llvm-after", "tower_main");
+    boolean_is("document.documentElement.scrollHeight", true);
+    matches_reference("editor", "toBe");
+    expect_struct_result_checks();
+    matches_reference("core-instructions", "toBe");
+    equals_json("errors", "[]");
+}

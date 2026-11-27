@@ -1,0 +1,19 @@
+import browser;
+
+test() {
+    compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    text_is("#execution-status", "Finished · backends match");
+    length_is("workers", 1);
+    compare("__crossResponseStatus", "poll.toBe", "json", "200", "");
+    text_is("#windows-phase", "Loading…");
+    text_is("#execution-status", "Cancelled");
+    text_is("#windows-column > h2 > .output-phase", "Cancelled");
+    element_count("#windows-downloads a", 0);
+    raw_text_is("#execution-output", "42\n");
+    compare("download", "toHaveAttribute", "regex:", "^blob:", "href");
+    text_is("#windows-phase", "Failed");
+    element_count("download", 0);
+    boolean_is("browser state", false);
+    raw_text_is("#execution-output", "42\n");
+    element_count("#windows-downloads a", 0);
+}

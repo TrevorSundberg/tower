@@ -1,0 +1,67 @@
+import ui;
+import library.testing;
+
+extern fn ui_peek(name: u8*): void;
+extern fn ui_agrees(): bool;
+extern fn ui_expect(method: u8*, format: u8*, argument: u8*, property: u8*): void;
+
+// A conditional interaction may read the next name without consuming it.
+fn next_is(name: u8*): bool {
+    ui_peek(name);
+    while !ui_ready() {}
+    return ui_agrees();
+}
+
+fn compare(name: u8*, method: u8*, format: u8*, argument: u8*, property: u8*): void {
+    phase(name); ui_expect(method, format, argument, property);
+    while !ui_ready() {}
+    assert(ui_matched(), name);
+}
+
+fn text_is(name: u8*, wanted: u8*): void { compare(name, "toHaveText", "text", wanted, ""); }
+fn contains_text(name: u8*, wanted: u8*): void { compare(name, "toContainText", "text", wanted, ""); }
+fn excludes_text(name: u8*, unwanted: u8*): void { compare(name, "not.toContainText", "text", unwanted, ""); }
+fn raw_text_is(name: u8*, wanted: u8*): void { compare(name, "toHaveJSProperty", "text", wanted, "textContent"); }
+fn text_matches(name: u8*, pattern: u8*): void { compare(name, "toHaveText", "regex:", pattern, ""); }
+fn has_state(name: u8*, method: u8*): void { compare(name, method, "none", "", ""); }
+fn matches_reference(name: u8*, method: u8*): void { compare(name, method, "reference", "", ""); }
+fn poll_contains(name: u8*, wanted: u8*): void { compare(name, "poll.toContain", "text", wanted, ""); }
+
+extern fn ui_boolean(field: u8*): bool;
+extern fn ui_expect_number(method: u8*, argument: f64): void;
+
+fn boolean_is(name: u8*, wanted: bool): void { phase(name); assert(ui_boolean("actual") == wanted, name); }
+fn number_is(name: u8*, wanted: f64): void { phase(name); assert(ui_coordinate("actual") == wanted, name); }
+fn greater_than(name: u8*, lower: f64): void { phase(name); assert(ui_coordinate("actual") > lower, name); }
+fn less_than(name: u8*, upper: f64): void { phase(name); assert(ui_coordinate("actual") < upper, name); }
+fn at_least(name: u8*, lower: f64): void { phase(name); assert(ui_coordinate("actual") >= lower, name); }
+fn at_most(name: u8*, upper: f64): void { phase(name); assert(ui_coordinate("actual") <= upper, name); }
+
+fn check_number(name: u8*, method: u8*, wanted: f64): void {
+    phase(name); ui_expect_number(method, wanted);
+    while !ui_ready() {}
+    assert(ui_matched(), name);
+}
+
+fn element_count(name: u8*, wanted: f64): void { check_number(name, "toHaveCount", wanted); }
+fn length_is(name: u8*, wanted: f64): void { check_number(name, "toHaveLength", wanted); }
+fn string_is(name: u8*, wanted: u8*): void { compare(name, "toBe", "text", wanted, ""); }
+fn contains_value(name: u8*, wanted: u8*): void { compare(name, "toContain", "text", wanted, ""); }
+fn excludes_value(name: u8*, unwanted: u8*): void { compare(name, "not.toContain", "text", unwanted, ""); }
+fn poll_string(name: u8*, wanted: u8*): void { compare(name, "poll.toBe", "text", wanted, ""); }
+fn poll_excludes(name: u8*, unwanted: u8*): void { compare(name, "poll.not.toContain", "text", unwanted, ""); }
+fn input_value(name: u8*, wanted: u8*): void { compare(name, "toHaveValue", "text", wanted, ""); }
+fn attribute_is(name: u8*, attribute: u8*, wanted: u8*): void { compare(name, "toHaveAttribute", "text", wanted, attribute); }
+fn equals_json(name: u8*, wanted: u8*): void { compare(name, "toEqual", "json", wanted, ""); }
+fn visible(name: u8*): void { has_state(name, "toBeVisible"); }
+fn hidden(name: u8*): void { has_state(name, "toBeHidden"); }
+fn checked(name: u8*): void { has_state(name, "toBeChecked"); }
+fn unchecked(name: u8*): void { has_state(name, "not.toBeChecked"); }
+fn empty_element(name: u8*): void { has_state(name, "toBeEmpty"); }
+fn enabled(name: u8*): void { has_state(name, "toBeEnabled"); }
+fn in_viewport(name: u8*): void { has_state(name, "toBeInViewport"); }
+
+fn backends_print(output: u8*): void {
+    text_is("#execution-status", "Finished · backends match");
+    for (var runner: usize = 0; runner < 3; ++runner) { raw_text_is("runner output", output); }
+}

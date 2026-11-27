@@ -1,0 +1,14 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    text_is("#execution-output", "");
+    text_is("#execution-output", "12\n");
+    unchecked("#auto-execute");
+    contains_text("#status", "Complete");
+    text_is("#execution-output", "");
+    text_is("#execution-output", "12\n");
+    contains_text(".tw-inline-error-message", "Division by zero");
+    text_is("#execution-output", "13\n");
+    element_count(".tw-inline-error", 0);
+}

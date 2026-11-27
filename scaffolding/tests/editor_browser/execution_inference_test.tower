@@ -1,0 +1,17 @@
+import browser;
+
+test() {
+    text_is("#execution-status", "Finished · backends match");
+    for (var item: usize = 0; item < 3; ++item) {
+        raw_text_is("runner output", "42\ntrue\n43\n42\n");
+    }
+    contains_text("textbox", "var answer = add_one(41);");
+    poll_contains("core-instructions", "var i32: type = integer_type(32, 1);");
+    poll_contains("core-instructions", "var answer: i32 =");
+    poll_contains("core-instructions", "var pointer: i32* =");
+    text_is("#execution-status", "Failed · backends match");
+    text_is(".tw-inline-error-message", "Cannot infer the type of 'a': initializer dependency cycle a -> b -> a; add an explicit type annotation");
+    text_is("#execution-status", "Finished · backends match");
+    element_count(".tw-inline-error", 0);
+    raw_text_is("#execution-output", "42\n");
+}

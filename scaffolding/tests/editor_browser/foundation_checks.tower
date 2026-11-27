@@ -1,0 +1,11 @@
+import browser;
+
+fn open_increment_checks(): void {
+    contains_text("#status", "Complete");
+    text_is("#filename", "increment.tower");
+    visible("#file-tree button[data-path=\".tower/foundation.tower\"]");
+}
+
+fn open_foundation_checks(): void {
+    text_is("#filename", "foundation.tower");
+}

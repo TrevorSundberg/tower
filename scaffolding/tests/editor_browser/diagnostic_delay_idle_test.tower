@@ -1,0 +1,14 @@
+import browser;
+import diagnostic_delay_checks;
+
+test() {
+    edit_checks();
+    contains_text("#status", "Stopped");
+    element_count(".tw-inline-error", 0);
+    hidden("#editor-error");
+    poll_string("savedSource", "import foundation;\nprint(42) ");
+    contains_text("#status", "Stopped");
+    hidden("#editor-error");
+    element_count(".tw-inline-error", 0);
+    expect_missing_semicolon_checks();
+}

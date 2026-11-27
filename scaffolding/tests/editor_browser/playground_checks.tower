@@ -1,0 +1,10 @@
+import browser;
+
+fn check_lesson_number_checks(): void {
+    matches_reference("#filename", "toHaveText");
+    matches_reference("savedSource", "poll.toBe");
+    at_least("offset", 0);
+    attribute_is(":scope > details > summary", "title", "ImportDeclaration | bytes [0, 15)");
+    compare("token", "toHaveAttribute", "reference", "", "title");
+    matches_reference("#editor .tw-selected", "toHaveText");
+}

@@ -1,0 +1,16 @@
+import browser;
+import bedrock_checks;
+
+test() {
+    open_increment_checks();
+    for (var item: usize = 0; item < 3; ++item) {
+        open_file_checks();
+        contains_text("#status", "Stopped");
+        contains_text(".tw-inline-error-message", "No token rule matches source");
+        greater_than("start", -1);
+        matches_reference(".tw-inline-error-heading", "toHaveText");
+        visible("#execution-panel");
+        matches_reference("editor", "poll.toBe");
+        contains_text("#status", "Complete");
+    }
+}

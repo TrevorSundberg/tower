@@ -1,0 +1,15 @@
+import browser;
+
+test() {
+    text_is("#execution-status", "Syntax only");
+    checked("#target-wasm");
+    visible("#wasm-column");
+    compare("getEntriesByName.length", "poll.toBe", "json", "1", "");
+    text_is("#execution-status", "Syntax only");
+    empty_element("#llvm-output");
+    poll_string("core-instructions", "");
+    contains_text("#execution-status", "backends match");
+    matches_reference("workers", "toContain");
+    length_is("requests", 1);
+    contains_text("#timings [data-label=\"LLVM load\"]", "(cached)");
+}

@@ -1,4 +1,4 @@
-import {test, expect} from '@playwright/test';
+import {test} from './tower_checks.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {savedProject} from './project-helpers.mjs';
@@ -18,62 +18,64 @@ async function hoverValue(page) {
   });
   await page.mouse.move(position.x,position.y);
 }
-test('compiler sources, migration comments, cancellation and persistence are available',async({page},info) => {
+test('compiler sources, migration comments, cancellation and persistence are available',async({observations, page},info) => {
   // The compiler-project parse assertion allows 65 seconds before the remaining
   // cancellation/persistence checks; it must fit inside the whole-test budget.
   test.setTimeout(120000);
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  const observe = observations("compiler_project_project", page);
+  await page.goto('/'); await observe.locator("#status");
   await page.locator('#project-kind').selectOption('tower:compiler');
-  await expect(page.locator('#compiler-controls')).toBeVisible();
-  await expect(page.locator('#filename')).toHaveText('units/compiler_parser_nodes.tower');
-  await expect(page.getByRole('textbox',{name:'Tower source'})).toContainText('import tower resolves the project file tower.tower');
-  await expect(page.locator('button[data-path="tower.tower"]')).toBeVisible();
-  await expect(page.locator('button[data-path=".tower/tower.tower"]')).toHaveCount(0);
-  await expect(page.locator('#file-tree')).toContainText('frontend_modules.tower');
-  await expect(page.locator('#status')).toContainText('Complete',{timeout:65000});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  expect(await page.locator('#file-tree').evaluate(el=>el.clientHeight)).toBeGreaterThan(40);
+  await observe.locator("#compiler-controls");
+  await observe.locator("#filename");
+  await observe("textbox", page.getByRole('textbox',{name:'Tower source'}));
+  await observe.locator("button[data-path=\"tower.tower\"]");
+  await observe.locator("button[data-path=\".tower/tower.tower\"]");
+  await observe.locator("#file-tree");
+  await observe.locator("#status", {timeout:65000});
+  await observe("document.documentElement.scrollWidth", await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await observe("el.clientHeight", await page.locator('#file-tree').evaluate(el=>el.clientHeight));
   await page.locator('button[data-path="units/compiler_parser_nodes.tower"]').click();
   await page.screenshot({path:'../build/compiler-workbench/workbench-'+info.project.name+'.png'});
   const buildWorkersSetting = page.getByLabel('Build workers',{exact:true});
-  await expect(buildWorkersSetting).toHaveValue('auto');
+  await observe("buildWorkersSetting", buildWorkersSetting);
   await buildWorkersSetting.selectOption('4');
   const available = await page.evaluate(() => navigator.hardwareConcurrency || 1);
   const admitted = Math.min(4, available);
   await page.locator('#rebuild-compiler').click();
   await buildWorkersSetting.selectOption('1');
-  await expect(page.locator('#cancel-compiler-build')).toBeEnabled();
-  await expect(page.locator('#compiler-build-status')).toContainText('Compiling',{timeout:30000});
+  await observe.locator("#cancel-compiler-build");
+  await observe.locator("#compiler-build-status", {timeout:30000});
   // Cancelling the coordinator must also stop its nested compiler workers.
   const cdp = await page.context().newCDPSession(page);
   const {targetInfo} = await cdp.send('Target.getTargetInfo');
   const buildWorkers = async () => (await cdp.send('Target.getTargets')).targetInfos.filter(target =>
     target.browserContextId === targetInfo.browserContextId && target.type === 'worker' && target.url.endsWith('/compiler-build-worker.js')).length;
-  await expect.poll(buildWorkers).toBe(1 + admitted);
+  await observe("buildWorkers", buildWorkers, {reference:1 + admitted});
   await page.locator('#cancel-compiler-build').click();
-  await expect(page.locator('#compiler-build-status')).toHaveText('Compiler build cancelled');
-  await expect.poll(buildWorkers).toBe(0);
+  await observe.locator("#compiler-build-status");
+  await observe("buildWorkers", buildWorkers);
   await cdp.detach();
-  await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
+  await observe.locator("#active-compiler");
   await page.locator('#auto-rebuild-compiler').uncheck();
   const project = await savedProject(page);
   const file = project.files.find(f=>f.path===project.active);
   await edit(page,'// saved browser edit\n'+file.text);
-  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+  await observe.locator("#project-storage");
   await page.reload();
-  await expect(page.getByRole('textbox',{name:'Tower source'})).toContainText('saved browser edit');
-  await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
-  await expect(buildWorkersSetting).toHaveValue('auto');
+  await observe("textbox", page.getByRole('textbox',{name:'Tower source'}));
+  await observe.locator("#active-compiler");
+  await observe("buildWorkersSetting", buildWorkersSetting);
   await page.locator('#auto-rebuild-compiler').uncheck();
   await page.locator('#restore').click();
-  await expect(page.getByRole('textbox',{name:'Tower source'})).not.toContainText('saved browser edit');
+  await observe("textbox", page.getByRole('textbox',{name:'Tower source'}));
 });
 
-test('browser rebuild activates edited compiler behavior and reset recovers the original',async({page},info) => {
+test('browser rebuild activates edited compiler behavior and reset recovers the original',async({observations, page},info) => {
   test.skip(info.project.name !== 'desktop','Full successor builds also run through the portable host test; mobile checks UI/cancellation.');
   test.setTimeout(600000);
+  const observe = observations("compiler_project_activate", page);
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/'); await observe.locator("#status");
   await page.locator('#project-kind').selectOption('tower:compiler');
   await page.locator('#auto-rebuild-compiler').uncheck();
   await page.getByLabel('Build workers',{exact:true}).selectOption('4');
@@ -121,53 +123,54 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
       field:expected[at]?.path === actual[at]?.path ? 'text' : 'path'};
   }
   await info.attach('compiler-build-submission',{body:JSON.stringify(receipt),contentType:'application/json'});
-  expect(receipt.actual, `Posted compiler sources: ${JSON.stringify(receipt)}`).toEqual(receipt.expected);
-  await expect(page.locator('#compiler-build-status')).toContainText(/generation 1 active|Build failed:/,{timeout:540000});
-  await expect(page.locator('#compiler-build-status')).toContainText('generation 1 active');
-  await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
+  await observe("receipt.actual", receipt.actual, {message:`Posted compiler sources: ${JSON.stringify(receipt)}`, reference:receipt.expected});
+  await observe.locator("#compiler-build-status", {timeout:540000});
+  await observe.locator("#compiler-build-status");
+  await observe.locator("#active-compiler");
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('#auto-execute').uncheck();
   await edit(page,'import tower; var value:i32 = 42; print(value);');await hoverValue(page);
-  await expect(page.locator('.tw-hover-signature')).toHaveText('var value: i32');
+  await observe.locator(".tw-hover-signature");
   await edit(page,'import tower;\n// rebuilt C note\nprint(42);');
   await page.locator('#build-targets summary').click();
   await page.locator('#target-c').check();
   await page.locator('#build-targets summary').click();
   await page.locator('#execute').click();
-  await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/,{timeout:60000});
-  await expect.poll(()=>outputText(page,'c-disassembly')).toContain('rebuilt C note');
-  await expect(page.locator('#execution-status')).toContainText('backends match');
+  await observe.locator("#c-download", {timeout:60000});
+  await observe("c-disassembly", ()=>outputText(page,'c-disassembly'));
+  await observe.locator("#execution-status");
   await page.locator('#build-targets summary').click();
   await page.locator('#target-c').uncheck();
   await page.locator('#build-targets summary').click();
   await edit(page,'import tower; var value: i32 = null;'); await page.locator('#execute').click();
-  await expect(page.locator('#execution-error')).toContainText('Workbench says: null requires a pointer or function type');
+  await observe.locator("#execution-error");
   await page.locator('#project-kind').selectOption('tower:compiler');
   await page.locator('#auto-rebuild-compiler').uncheck();
-  expect((await savedProject(page)).files.find(f=>f.path==='compiler/semantic_values.tower').text).toContain('Workbench says');
+  await observe("savedProject.files.text", (await savedProject(page)).files.find(f=>f.path==='compiler/semantic_values.tower').text);
   await page.locator('details[data-path="units"] > summary').click();
   await page.locator('button[data-path="units/compiler_interpreter.tower"]').click();
   await edit(page,'import missing_compiler_source;');
   await page.locator('#rebuild-compiler').click();
-  await expect(page.locator('#compiler-build-status')).toContainText('Build failed:',{timeout:30000});
-  await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
+  await observe.locator("#compiler-build-status", {timeout:30000});
+  await observe.locator("#active-compiler");
   await page.locator('#reset-compiler').click();
-  await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
-  await expect(page.getByRole('textbox',{name:'Tower source'})).toContainText('missing_compiler_source');
+  await observe.locator("#active-compiler");
+  await observe("textbox", page.getByRole('textbox',{name:'Tower source'}));
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-error')).toContainText('null requires a pointer or function type');
-  await expect(page.locator('#execution-error')).not.toContainText('Workbench says');
+  await observe.locator("#execution-error");
+  await observe.locator("#execution-error");
   await edit(page,'import tower; var value:bool = true; print(value);');await hoverValue(page);
-  await expect(page.locator('.tw-hover-signature')).toHaveText('var value: bool');
-  expect(errors).toEqual([]);
+  await observe.locator(".tw-hover-signature");
+  await observe("errors", errors);
 });
 
-test('editable compiler reuses a converged object set and rejects a new shadowing import',async({page},info) => {
+test('editable compiler reuses a converged object set and rejects a new shadowing import',async({observations, page},info) => {
   test.skip(info.project.name !== 'desktop','Full compiler generation runs on desktop.');
   test.setTimeout(1200000);
+  const observe = observations("compiler_project_object_reuse", page);
   await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await observe.locator("#status");
   const receipt = await page.evaluate(async () => {
     const recipe = await fetch('./compiler/project.json').then(r => r.json());
     const build = async (request,retained) => {
@@ -204,11 +207,15 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     return {units:recipe.units.length,stockLLVM,hashes:cold.hashes,misses,warm,
       error:failed.error,published:!!(failed.retained || failed.modules)};
   });
-  expect(receipt.stockLLVM).toBe(receipt.hashes.llvm);
-  expect(receipt.misses).toBe(receipt.units);
+  await observe("receipt.stockLLVM", receipt.stockLLVM, {reference:receipt.hashes.llvm});
+  await observe("receipt.misses", receipt.misses, {reference:receipt.units});
   for (const generation of receipt.warm) {
-    expect(generation).toEqual({workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
+    await observe("workers", generation.workers);
+    await observe("cache hits", generation.hits, {reference:receipt.units});
+    await observe("compiled units", generation.compiles);
+    await observe("hashes", generation.hashes, {reference:receipt.hashes});
+    await observe("receipt fields", Object.keys(generation).sort());
   }
-  expect(receipt.error).toContain('missing_shadow_dependency');
-  expect(receipt.published).toBe(false);
+  await observe("receipt.error", receipt.error);
+  await observe("receipt.published", receipt.published);
 });

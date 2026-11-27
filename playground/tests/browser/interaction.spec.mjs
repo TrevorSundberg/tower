@@ -1,6 +1,6 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
-import {test,expect} from '@playwright/test';
+import {test,expect} from './tower_checks.mjs';
 async function edit(page,text){
  await page.locator('#editor').click({position:{x:80,y:20}});
  await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
@@ -15,13 +15,13 @@ const corrected = missingSemicolon.replace('print(42)', 'print(42);');
 const typeDiagnostic = 'Expected i32, got bool; use an explicit conversion';
 const semicolonDiagnostic = "Missing ';' before 'var'.";
 
-async function showTypeError(page) {
+async function showTypeError(observe, page) {
  await edit(page, badType);
  await revealDiagnostics(page);
- await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
- await expect(page.locator('.tw-inline-error-message')).toHaveText(typeDiagnostic);
- await expect(page.locator('.tw-error-range')).toHaveText('true');
- await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:18');
+ await observe.locator("#execution-status");
+ await observe.locator(".tw-inline-error-message");
+ await observe.locator(".tw-error-range");
+ await observe.locator(".tw-inline-error-heading");
 }
 
 // Hold real inbound replies for this source and run ID. The frontend produces
@@ -48,119 +48,125 @@ async function holdFrontendReplies(page, source) {
  }, source);
 }
 
-test('typing resets the quiet period and keeps errors until the replacement result',async({page})=>{
- await showTypeError(page);
+test('typing resets the quiet period and keeps errors until the replacement result',async({observations, page})=>{
+  const observe = observations("interaction_quiet_period", page);
+ await showTypeError(observe, page);
  await page.clock.install();
  await page.clock.pauseAt(new Date(Date.now()+1000));
  // Analysis continues while typing. Only presentation of a new error waits
  // ten seconds from the last edit. The mapped previous error remains visible.
  await edit(page, missingSemicolon + ' //');
  await page.clock.fastForward(9000);
- await expect(page.locator('#status')).toContainText('Stopped');
+ await observe.locator("#status");
  await page.keyboard.insertText('a');
  await page.clock.fastForward(9999);
- await expect(page.locator('#status')).toContainText('Stopped');
- await expect(page.locator('.tw-inline-error-message')).toContainText(typeDiagnostic);
+ await observe.locator("#status");
+ await observe.locator(".tw-inline-error-message");
  await page.clock.fastForward(1);
- await expect(page.locator('.tw-inline-error-message')).toContainText(semicolonDiagnostic);
+ await observe.locator(".tw-inline-error-message");
  await page.clock.resume();
  await edit(page, corrected);
- await expect(page.locator('#execution-output')).toHaveText('42\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
- await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+ await observe.locator("#execution-output");
+ await observe.locator("#execution-status");
+ await observe.locator(".tw-inline-error");
 });
 
-test('parse errors clear on successful analysis even while execution replies are held',async({page},info)=>{
+test('parse errors clear on successful analysis even while execution replies are held',async({observations, page},info)=>{
+  const observe = observations("interaction_parse_repair", page);
  await edit(page, missingSemicolon);
  await revealDiagnostics(page);
- await expect(page.locator('.tw-inline-error-message')).toContainText(semicolonDiagnostic);
- await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:2:10`);
- await expect(page.locator('.tw-error-point')).toHaveCount(1);
+ await observe.locator(".tw-inline-error-message");
+ await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:2:10`});
+ await observe.locator(".tw-error-point");
  await page.locator('#editor').screenshot({path:`../build/diagnostics-semicolon-${info.project.name}.png`});
  await holdFrontendReplies(page, corrected);
  await edit(page, corrected);
  await page.waitForFunction(() => !!window.releaseFrontend);
- await expect(page.locator('#status')).toContainText('Complete');
- await expect(page.locator('#execution-status')).toHaveText('Updating…');
- await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+ await observe.locator("#status");
+ await observe.locator("#execution-status");
+ await observe.locator(".tw-inline-error");
  await page.evaluate(() => window.releaseFrontend());
- await expect(page.locator('#execution-output')).toHaveText('42\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+ await observe.locator("#execution-output");
+ await observe.locator("#execution-status");
 });
 
-test('old semantic errors clear after compilation while a new infinite loop is still running',async({page})=>{
- await showTypeError(page);
+test('old semantic errors clear after compilation while a new infinite loop is still running',async({observations, page})=>{
+  const observe = observations("interaction_semantic_repair", page);
+ await showTypeError(observe, page);
  const loop = 'import tower;\nprint(17); loop { }';
  await holdFrontendReplies(page, loop);
  await edit(page, loop);
  await page.waitForFunction(() => !!window.releaseFrontend);
- await expect(page.locator('#status')).toContainText('Complete');
- await expect(page.locator('.tw-inline-error-message')).toContainText(typeDiagnostic);
+ await observe.locator("#status");
+ await observe.locator(".tw-inline-error-message");
  await page.evaluate(() => window.releaseFrontend());
  try {
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain('loop {');
-  await expect(page.locator('#execution-output')).toHaveText('17\n');
-  await expect(page.locator('#execution-status')).toHaveText('Updating…');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe.locator("#execution-output");
+  await observe.locator("#execution-status");
+  await observe.locator(".tw-inline-error");
  } finally {
   await page.locator('#cancel-execution').click();
  }
- await expect(page.locator('#execution-status')).toHaveText('Cancelled');
- await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy','false');
+ await observe.locator("#execution-status");
+ await observe.locator("#execution-panel");
  await edit(page, corrected);
- await expect(page.locator('#execution-output')).toHaveText('42\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+ await observe.locator("#execution-output");
+ await observe.locator("#execution-status");
 });
 
-test('reload restores the selected document and its text together',async({page,request},info)=>{
+test('reload restores the selected document and its text together',async({observations, page,request},info)=>{
+  const observe = observations("interaction_restore_document", page);
  const source=await(await request.get('/execution.tower')).text();
  await selectDocument(page, 'execution.tower');
- await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+ await observe.locator("#execution-output");
  const firstEdit = source+'\n// saved execution edit';
  const latest = firstEdit+' 2';
  await edit(page,firstEdit);
  await page.keyboard.insertText(' 2');
  await page.reload();
- await expect(page.locator('#status')).toContainText('Complete');
- await expect(page.locator('#filename')).toHaveText('execution.tower');
- expect(await savedSource(page)).toBe(latest);
- expect(await outputText(page,'editor')).toBe(latest);
+ await observe.locator("#status");
+ await observe.locator("#filename");
+ await observe("savedSource", await savedSource(page), {reference:latest});
+ await observe("editor", await outputText(page,'editor'), {reference:latest});
  const download = page.waitForEvent('download');
  await page.locator('#save').click();
  const exported = await downloadedProject(await download);
- expect(exported.active).toBe('execution.tower');
- expect(exported.files).toEqual([{path:'execution.tower',text:latest}]);
- expect(exported).not.toHaveProperty('storageRevision');
+ await observe("exported.active", exported.active);
+ await observe("exported.files", exported.files, {reference:[{path:'execution.tower',text:latest}]});
+ await observe("exported", exported);
  await page.screenshot({path:`../build/reload-execution-${info.project.name}.png`});
  await selectDocument(page, 'foundation.tower');
- await expect(page.locator('#status')).toContainText('Complete');
+ await observe.locator("#status");
  await page.reload();
- await expect(page.locator('#filename')).toHaveText('foundation.tower');
- await expect(page.locator('#status')).toContainText('Complete');
+ await observe.locator("#filename");
+ await observe.locator("#status");
  await selectDocument(page, 'execution.tower');
- await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
+ await observe.locator("#execution-output");
  await page.locator('#restore').click();
  await page.reload();
- await expect(page.locator('#status')).toContainText('Complete');
- await expect(page.locator('#filename')).toHaveText('execution.tower');
- expect(await outputText(page,'editor')).toBe(source);
- expect(await savedSource(page)).toBe(source);
+ await observe.locator("#status");
+ await observe.locator("#filename");
+ await observe("editor", await outputText(page,'editor'), {reference:source});
+ await observe("savedSource", await savedSource(page), {reference:source});
 });
 
-test('legacy saved example text recovers its filename without discarding edits',async({page,request})=>{
+test('legacy saved example text recovers its filename without discarding edits',async({observations, page,request})=>{
+  const observe = observations("interaction_legacy_filename", page);
  const source=await(await request.get('/execution.tower')).text();
  await page.addInitScript(source=>{localStorage.removeItem('tower-playground-document-v1');localStorage.removeItem('tower-project-migrated-v1');localStorage.setItem('tower-playground-source-v1',source);},source);
  await page.reload();
- await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
- await expect(page.locator('#filename')).toHaveText('execution.tower');
- expect(await savedSource(page)).toBe(source);
+ await observe.locator("#execution-output");
+ await observe.locator("#filename");
+ await observe("savedSource", await savedSource(page), {reference:source});
 });
 
-test('timings follow pipeline order and label current-run cached loads; controls share gaps',async({page},info)=>{
+test('timings follow pipeline order and label current-run cached loads; controls share gaps',async({observations, page},info)=>{
+  const observe = observations("interaction_timings", page);
  await edit(page,'import tower; print(42);');
- await expect(page.locator('#llvm-output')).toHaveText('42\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
- await expect(page.locator('#timings [data-label="LLVM load"]')).toContainText('(cached)');
+ await observe.locator("#llvm-output");
+ await observe.locator("#execution-status");
+ await observe.locator("#timings [data-label=\"LLVM load\"]");
 
  const next = 'import tower; print(43);';
  // Compare the display with the worker measurements for the 43 run. Reusing
@@ -182,26 +188,26 @@ test('timings follow pipeline order and label current-run cached loads; controls
   };
  }, next);
  await edit(page,next);
- await expect(page.locator('#llvm-output')).toHaveText('43\n');
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+ await observe.locator("#llvm-output");
+ await observe.locator("#execution-status");
  const loads = await page.evaluate(() => window.currentLoads);
  for (const [backend,label] of [['interpreter','Tower load'],['llvm','LLVM load']]) {
-  expect(loads[backend].cached).toBe(true);
-  expect(loads[backend].ms).toBeGreaterThanOrEqual(0);
-  await expect(page.locator(`#timings [data-label="${label}"]`)).toHaveText(`${label} ${loads[backend].ms.toFixed(1)} ms (cached)`);
+  await observe("backend in loads.cached", loads[backend].cached);
+  await observe("backend in loads.ms", loads[backend].ms);
+  await observe("#timings [data-label=\"label\"]", page.locator(`#timings [data-label="${label}"]`), {reference:`${label} ${loads[backend].ms.toFixed(1)} ms (cached)`});
  }
  const labels=await page.locator('#timings span').evaluateAll(items=>items.map(item=>item.dataset.label));
- expect(labels).toEqual(['Tower load','Tower compile','Instructions','Graph run','Fast LLVM','Fast reconstruction','Fast prepare','Bytecode package','Fast run','LLVM load','LLVM parse','LLVM raw','LLVM optimize','LLVM emit','Link','LLVM disassembly','LLVM compile total','LLVM run']);
- await expect(page.locator('#timings')).toBeHidden();
+ await observe("labels", labels);
+ await observe.locator("#timings");
  const editorBox=await page.locator('#editor').boundingBox();
  await page.locator('#timing-details > summary').click();
- await expect(page.locator('#timings')).toBeVisible();
- expect(await page.locator('#editor').boundingBox()).toEqual(editorBox);
+ await observe.locator("#timings");
+ await observe("boundingBox", await page.locator('#editor').boundingBox(), {reference:editorBox});
  const gaps=await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap));
- expect(gaps).toEqual(['8px','8px','8px']);
+ await observe("gaps", gaps);
  await page.screenshot({path:`../build/timings-controls-${info.project.name}.png`});
  if(info.project.name==='mobile'){
   await page.setViewportSize({width:320,height:568});
-  expect(await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap))).toEqual(['8px','8px','8px']);
+  await observe("items", await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap)));
  }
 });

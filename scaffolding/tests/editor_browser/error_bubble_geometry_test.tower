@@ -1,0 +1,38 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    text_is("#filename", "foreach.tower");
+    matches_reference("savedSource", "poll.toBe");
+    contains_text("#status", "Complete");
+    for (var item: usize = 0; item < 4; ++item) {
+        contains_text("#status", "Stopped");
+        matches_reference(".tw-inline-error-heading", "toHaveText");
+        contains_text(".tw-inline-error-message", "Expected a statement or grammar declaration.");
+        matches_reference(".tw-error-range", "toHaveText");
+        matches_reference("getSelection", "toBe");
+        visible(".has-bubble-outline");
+        poll_contains(".tw-error-bubble path", "Q");
+        if next_is("wrapped rows") {
+            greater_than("wrapped rows", 1);
+        } else {
+            number_is("single row", 1);
+        }
+        less_than("abs", 1.5);
+        less_than("abs", 1.5);
+        number_is("geometry.tipY", 3.5);
+        if next_is("geometry.textLeft") {
+            matches_reference("geometry.textLeft", "toBeLessThan");
+            less_than("abs", 0.6);
+        }
+        if next_is("geometry.textRight") {
+            matches_reference("geometry.textRight", "toBeGreaterThan");
+            less_than("abs", 0.6);
+        }
+        string_is("geometry.fill", "rgb(48, 35, 34)");
+        string_is("geometry.stroke", "rgb(119, 80, 71)");
+        string_is("geometry.cardFill", "rgba(0, 0, 0, 0)");
+        matches_reference("savedSource", "poll.toBe");
+    }
+    equals_json("errors", "[]");
+}

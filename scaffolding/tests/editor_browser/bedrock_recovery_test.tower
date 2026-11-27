@@ -1,0 +1,31 @@
+import browser;
+import bedrock_checks;
+
+test() {
+    open_increment_checks();
+    backends_print("29\n");
+    open_file_checks();
+    text_is(".tw-inline-error-message", "Malformed bedrock tree: missing capture 'name'");
+    open_file_checks();
+    matches_reference("#error-message", "toContainText");
+    for (var item: usize = 0; item < 3; ++item) {
+        empty_element("runner output");
+    }
+    poll_string("savedProject.active", "increment.tower");
+    matches_reference("#error-message", "toContainText");
+    for (var item: usize = 0; item < 3; ++item) {
+        empty_element("runner output");
+    }
+    matches_reference("saved.builtins.bedrock", "toBe");
+    matches_reference("saved.builtins.foundation", "toBe");
+    matches_reference("saved.files", "toEqual");
+    open_file_checks();
+    matches_reference("editor", "poll.toBe");
+    text_is(".tw-inline-error-message", "Malformed bedrock tree: missing capture 'name'");
+    matches_reference("editor", "poll.toBe");
+    contains_text("#status", "Complete");
+    open_file_checks();
+    contains_text("#status", "Complete");
+    open_file_checks();
+    backends_print("29\n");
+}

@@ -1,0 +1,13 @@
+import browser;
+
+test() {
+    text_is("#execution-output", "7\n42\n");
+    text_is("#llvm-output", "7\n42\n");
+    element_count(".tw-identifier", 1);
+    element_count(".tw-identifier", 2);
+    element_count(".tw-keyword", 3);
+    element_count(".tw-keyword,.tw-rule", 0);
+    matches_reference("0 in colors", "not.toBe");
+    text_is("#execution-output", "8\n43\n");
+    text_is("#llvm-output", "8\n43\n");
+}
