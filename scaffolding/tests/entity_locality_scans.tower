@@ -1,0 +1,61 @@
+import library.testing;
+import .library.entities;
+import .library.entity_types;
+
+struct LocalityValue { a: u64; b: u64; c: u64; d: u64; }
+fn locality_value(value: LocalityValue*): u64 { return value.a + value.b + value.c + value.d; }
+
+fn layout_fill(component: EntityComponent*, index: usize): void {
+    assert(component != null && component.page != null, "Populate a live component page");
+    var value = convert(u64, index);
+    *bits(LocalityValue*, component.data) = init(LocalityValue) {
+        a: value, b: value * 3 + 1, c: value * 5 + 2, d: value * 7 + 3};
+}
+
+fn locality_columns_sum(query: EntityTableQuery*): u64 {
+    var sum: u64 = 0;
+    for(var range: usize = 0; range < entity_table_query_ranges(query); range++) {
+        var column = entity_table_query_column(query, range, 0);
+        var length = entity_table_query_range_count(query, range);
+        for(var row: usize = 0; row < length; row++) {
+            sum += locality_value(bits(LocalityValue*, column[row].data));
+        }
+    }
+    return sum;
+}
+
+enum LocalityPath: usize { Owner, Instances, Columns, Packed, Count }
+
+fn locality_sum(mode: LocalityPath, owners: Entity**, count: usize, kind: Entity*, query: EntityQuery*,
+    table: EntityTableQuery*, packed: LocalityValue*): u64 {
+    var sum: u64 = 0;
+    if mode == LocalityPath.Owner {
+        for(var i: usize = 0; i < count; i++) {
+            sum += locality_value(bits(LocalityValue*, entity_component_get(owners[i], kind).data));
+        }
+    }
+    if mode == LocalityPath.Instances {
+        for(var i: usize = 0; i < count; i++) {
+            sum += locality_value(bits(LocalityValue*, query.data[i].data));
+        }
+    }
+    if mode == LocalityPath.Columns {
+        return locality_columns_sum(table);
+    }
+    if mode == LocalityPath.Packed {
+        for(var i: usize = 0; i < count; i++) { sum += locality_value(&packed[i]); }
+    }
+    return sum;
+}
+
+fn layout_sum(owners: Entity**, count: usize, kind: Entity*, query: EntityTableQuery*, columns: bool): u64 {
+    var sum: u64 = 0;
+    if columns {
+        return locality_columns_sum(query);
+    }
+    for(var i: usize = 0; i < count; i++) {
+        var component = entity_component_get(owners[i], kind);
+        if component != null { sum += locality_value(bits(LocalityValue*, component.data)); }
+    }
+    return sum;
+}
