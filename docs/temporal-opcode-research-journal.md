@@ -124201,3 +124201,61 @@ digest. The manager prepared a worker brief for the remaining library
 boundary, pending those details. The two active ABI workers and the queued
 Vulkan 1.4 counted integration retain their assignments. This entry records
 peer evidence and a proposed contract. It changes no executable.
+
+### Draw confirms the frame-submit caller and injection sites
+
+Draw acknowledged `draw-tower-frame-submit/v1` at tested
+`30b66f597b33c6f88964779f0ab1b87e847dc839`, reporting an unpublished
+integration tip `257ec78302780ebeb9beb59c9d08237cc0578cf6`.
+`draw.c:6898 render_frame` uses the helpers at 1862 and 1874. The existing
+Draw exports reset/begin, end/prepare descriptor, forward the async submit
+and finish a separate blocking command. The precise reusable operation is
+one legacy vkQueueSubmit with a borrowed descriptor and raw signed result.
+Draw uses one primary command buffer and one reusable frame fence. Its
+binary present-ready semaphores are per swapchain image. The displayed
+descriptor waits at ALL_COMMANDS and signals that image's semaphore. The
+offscreen descriptor has zero wait and signal semaphores. See the contract
+for acquire outcomes, fence reset order, history and present semantics.
+
+Draw identified job `0802577c-6a4f-4455-8028-52ffbf830192` on the selected
+RTX 5060 Ti, 10de:2d04, NVIDIA 570.169, Vulkan 1.4.303. Its archive SHA-256
+is `625a12f02632d88c97180238e5fbefec53978f88cd1ab06615dead61e6009f2c`.
+The worker used these invocations, reported by Draw and reproduced here with
+a single shell variable for the exact shared directory prefix.
+
+```sh
+w=/home/agent/.local/share/kinmen/workspaces/0802577c
+env LD_PRELOAD="$w/observer.so" build/draw --offscreen --validate --no-hud --shared-eager --size 960 540 --frames 3 --fixed-time 5 --eye -21.2348633 1393.12378 -3834.26978 --angles 0 -20.0535224878 --fov 60 --capture "$w/submission/native/first-tower.ppm"
+env DRAW_UNIFORM_TRACE="$w/submission/abi/tower-ordinary.words" LD_PRELOAD="$w/observer.so" build/lifecycle-tower --shared-eager --validate --offscreen --no-hud --no-nuclear --frames 8 --size 320 180 --fixed-time 0
+env LD_PRELOAD="$w/observer.so" build/vulkan-commands/tower
+timeout 15 env LD_PRELOAD="$w/observer.so:$w/native/build/submit-fault.so" build/draw --rgba8-check --offscreen --no-nuclear --validate
+```
+
+| Draw stderr path | SHA-256 reported by Draw | Observed scope |
+| --- | --- | --- |
+| native/first-tower.stderr | d0c2e2db4ae4ad060264cc809a6077c23ae5ea6d2c10aab65f902a50eec8747c | Three offscreen frames |
+| abi/lifecycle-tower-ordinary.stderr | 5caa98d8f8649a056b4918ba075573849ba0aa18da458c66637dee86bac31cc4 | Eight submits in nine attempts, out-of-date acquire injected before reset |
+| abi/fence-tower.stderr | 1fda7bf042ef88e81620bae6e00cffdad0abb40be3e2f8880505c5d80254cdfa | Real Vulkan binary semaphore and fence/timeout fixture |
+| abi/fault-validation-tower.stderr | caa6593b184947414306eda8d96a29fb02abc108952697d0b1d252c517b20b5a | Validated guarded clear, injected submit failure |
+
+Draw's `repro/fault.c` returned -4 immediately when a fence was non-null.
+Only null-fence submits reached the next loader symbol. This qualifies the
+earlier submit-failure entry. The test exercised guarded clear, whose fence
+reset follows command end. The normal frame loop resets before command begin.
+The three-frame run was offscreen and displayed WSI was source-reviewed.
+The driver was healthy in the injected failure case. C's intermittent exit
+139 after the diagnostic remains undiagnosed. The four stderr hashes and Draw
+source are peer-reported; this manager has not obtained the Draw archive or
+independently checked its contents.
+
+Rendering published the documentation contract based on its queue-completion
+tip and assigned the implementation and hardware differential to existing
+slot 12, job `1c0ecea2-1128-48e2-ad91-065fce8a468d`, following the active
+C shader ABI job. The rendering reader fetched Tower main at
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. Reader absence checks on
+`refs/heads/rendering/vulkan-frame-submit-contract-163976c1` exited 2
+before and after the publisher dry-run (exit 0). The real push exited 0.
+A reader fetch confirmed `163976c1bcd89130e2a9c2f75d4c9cf6659ee8ef`.
+This topic is documentation only. GPU evidence for the new library export,
+its adoption by Draw, a PR and main integration remain outstanding.
+[Published frame submit contract](https://github.com/TrevorSundberg/tower/blob/163976c1bcd89130e2a9c2f75d4c9cf6659ee8ef/scaffolding/library/graphics/vulkan/frame_submit_v1.md)
