@@ -125125,3 +125125,11 @@ with retained binaries. Paired performance, sanitizer, UI and release
 qualification are outside this result. The evidence archive retains input
 hashes, raw TAP, time, the focused patches and the local Git bundle.
 Manager integration and publication remain open.
+
+## Live fixture grants across uploads on host 4, 2026-11-27
+
+Assignment 1a0b1ec3-9a60-491b-b374-e558a4b3a464 applied the supplied two-file patch to local main at `49cb1e8472e6f611c449baa62ad868d9ab1ea806`. Candidate `8b273cfde9237c053a88481ca67b7f2f691c8ba1` runs the upload sequence in the selected Tower test. The Node registration supplies real project mounts, selections, executions, releases and observations. The original subject and its assertions were used as supplied.
+
+With `TOWER_TEST_WASM=/home/agent/slot4-80e605d9/images/tower.wasm` and `NODE_OPTIONS=--test-reporter=tap`, the single invocation of `node --test --test-concurrency=1 playground/tests/fixture_selection.test.mjs` passed the original registration, with one pass, zero skips and exit 0. All four selections were live before the first replacement mount. The retained check verified complete output of `0\n` for older and restored, empty output and the missing-oracle diagnostic at companion byte 168 for missing, and empty output and the output-mismatch diagnostic at companion byte 243 for wrong. Each selected one test. The check also compared its own retained source output and oracle against `8\n`. These observations are asserted inside Tower. The TAP stream reports their enclosing registration.
+
+Node v24.22.3 ran on a Ryzen 7 5800H under x86_64 Linux, affinity 0–15. GNU time measured 2.67 s wall, 2.97 s user, 0.29 s system and 245296 KiB peak RSS for the one invocation. This was a focused correctness run. Both candidate SHA-256 postimages and the retained image matched the assignment. The first run passed as supplied. The local evidence packet contains raw TAP, stderr, timings, command, patch and input digests. Publication belongs to the manager.
