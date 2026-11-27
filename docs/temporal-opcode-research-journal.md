@@ -123541,3 +123541,25 @@ The compiler manager received the earlier bundle over three peer messages
 after a single-message transfer exceeded the transport limit (HTTP 413).
 Draw acknowledged the hardware receipt requirements and reported a wasm32
 CPU match. GPU readback, worker execution and integration review are pending.
+
+### Rendering handoff now uses repository refs
+
+The project coordination update ends cross-team chat and chat bundle transfer.
+Use Git fetch, scoped refs and pull requests in each lead's authorized repository
+for dependencies and review. Preserve unpublished commits and existing worktrees.
+Each lead uses its own repository identity. The compiler manager integrates
+Tower main. Review requests for existing worker capacity must reference the
+candidate and evidence in Git. The rendering manager has zero assigned slots.
+
+For TrevorSundberg/tower, the configured rendering reader fetched
+`refs/heads/main` as `a580e70af42e67d5309c4121737fa9e21652a9dd` over SSH.
+The publisher's `git push --dry-run --porcelain` from `a323b73d` to
+`refs/heads/rendering/access-08b6f146-ad0a-4050-b0f6-e30a1d8a3fc5` returned
+0 with a new-branch report. Reader `git ls-remote --exit-code --heads`
+returned 2 for that exact ref before and after the dry run. The visible heads
+were main and gh-pages. No fixture dependency ref or pull request head was
+visible. The last incremental chat handoff had returned HTTP 403. Keep the
+indexed-count candidate local pending review. The session has a Git SSH
+publisher and no configured GitHub PR client identity. The original compiler
+manager fixture files, their checksums and independent worker replay remain
+outstanding.
