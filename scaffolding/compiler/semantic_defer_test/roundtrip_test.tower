@@ -6,7 +6,7 @@ import tests.browser_engine_results_test;
 import library.test_fixtures;
 
 // Each request runs the source, reparses its canonical Foundation and runs it again.
-extern fn defer_roundtrip(path: u8*, pointer_bytes: usize, fast: bool, replay_fast: bool, budget: usize, limit: usize): void;
+extern fn defer_roundtrip(path: u8*, expected_path: u8*, pointer_bytes: usize, fast: bool, replay_fast: bool, budget: usize, limit: usize): void;
 
 fn defer_word_byte(byte: u8): bool {
     return byte >= *"a" && byte <= *"z" || byte >= *"A" && byte <= *"Z"
@@ -26,7 +26,7 @@ fn defer_keyword_absent(text: u8*, size: usize): bool {
 
 fn defer_check_run(pointer_bytes: usize, fast: bool): void {
     var first = observation_count();
-    defer_roundtrip("defer_scopes", pointer_bytes, fast, fast, 11, 10000);
+    defer_roundtrip("defer_scopes_test", "defer_scopes", pointer_bytes, fast, fast, 11, 10000);
     for (var row: usize = first; row < first + 2; ++row) {
         check_execution(row, "done");
         check_foundation(row);

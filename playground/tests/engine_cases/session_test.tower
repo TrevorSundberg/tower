@@ -1,0 +1,71 @@
+import library.testing;
+import backend.text;
+
+extern fn engine_file(path: u8*): u8*;
+extern fn engine_open(text: u8*, width: u32): u32;
+extern fn engine_rebuild(text: u8*): u32;
+extern fn engine_close(handle: u32): void;
+extern fn engine_fast(handle: u32): void;
+extern fn engine_run(handle: u32, budget: u32, limit: u32): void;
+extern fn engine_foundation(handle: u32): u8*;
+extern fn engine_field(name: u8*): u8*;
+extern fn engine_truncated(): bool;
+extern fn engine_format(source: u8*): void;
+extern fn engine_has_format_error(): bool;
+extern fn engine_emit(source: u8*, optimize: bool): void;
+extern fn engine_wasm(): void;
+extern fn engine_pending(): bool;
+
+fn expect_field(field: u8*, wanted: u8*): void {
+    var actual = engine_field(field);
+    defer free(actual);
+    assert(backend_equal(actual, wanted), field);
+}
+
+fn expect_status(wanted: u8*): void {
+    var status = engine_field("status");
+    defer free(status);
+    if !backend_equal(status, wanted) {
+        var error = engine_field("error");
+        defer free(error);
+        assert(false, *error == 0 ? status : error);
+    }
+}
+
+fn expect_done(): void {
+    expect_status("done");
+    assert(!engine_truncated(), "Truncated execution output");
+}
+
+fn expect_output(wanted: u8*): void {
+    expect_done();
+    expect_field("output", wanted);
+}
+
+fn wasm_output(source: u8*, optimize: bool, wanted: u8*): void {
+    engine_emit(source, optimize);
+    while engine_pending() {}
+    expect_status("compiled");
+    engine_wasm();
+    while engine_pending() {}
+    expect_output(wanted);
+}
+
+fn graph_output(handle: u32, fast: bool, budget: u32, limit: u32, wanted: u8*): void {
+    if fast { engine_fast(handle); }
+    engine_run(handle, budget, limit);
+    expect_output(wanted);
+}
+
+fn compare_foundation(handle: u32, wanted: u8*): void {
+    var canonical = engine_foundation(handle);
+    defer free(canonical);
+    assert(backend_equal(canonical, wanted), "Re-emitted Foundation");
+}
+
+fn format_source(source: u8*): u8* {
+    engine_format(source);
+    expect_status("done");
+    assert(!engine_has_format_error(), "Formatting error");
+    return engine_field("formatted");
+}

@@ -1,0 +1,257 @@
+import library.testing;
+
+// The standalone program prints its trace. Test selection checks that every
+// expected line ran and that no forbidden path printed a false result.
+var reported_checks = 0;
+var all_checks_passed = true;
+
+fn report_check(matches: bool): void {
+    reported_checks++;
+    all_checks_passed = all_checks_passed && matches;
+    print(matches);
+}
+
+var trace: i64 = 0;
+
+fn record(value: i32): void {
+    trace = trace * 10 + convert(i64, value);
+}
+
+fn early(take: bool): i32 {
+    var value = 5;
+    defer {
+        value = 90;
+        record(1);
+    }
+    defer record(2);
+    if take {
+        return value++;
+    }
+    record(3);
+    return value;
+}
+
+fn lexical(): void {
+    var value = 2;
+    defer {
+        var local = value + 1;
+        var pointer = &local;
+        defer record(*pointer);
+        record(local);
+    }
+    {
+        var value = 9;
+        record(value);
+    }
+    value = 5;
+}
+
+fn shadow_return(): i32 {
+    var value = 1;
+    defer record(value);
+    {
+        var value = 8;
+        return value;
+    }
+}
+
+var shared = 4;
+
+fn shadow_global(): i32 {
+    defer record(shared);
+    {
+        var shared = 7;
+        return shared;
+    }
+}
+
+fn shadow_parameter(value: i32): i32 {
+    defer record(value);
+    {
+        var value = 9;
+        return value;
+    }
+}
+
+struct Resource {
+    value: i32;
+}
+
+fn shadow_record(): i32 {
+    var entry: Resource;
+    entry.value = 4;
+    defer record(entry.value);
+    {
+        var entry: Resource;
+        entry.value = 7;
+        return entry.value;
+    }
+}
+
+fn cloned_local(early: bool): i32 {
+    defer {
+        var local = 4;
+        var pointer = &local;
+        record(*pointer);
+    }
+    if early {
+        return 1;
+    }
+    return 2;
+}
+
+// The standalone guest prints each outcome. Native tests assert it at the same
+// point, before the next case resets the trace.
+fn print_cleanup(return_matches: bool, actual: i64, wanted: i64, message: u8*): void {
+    report_check(return_matches && actual == wanted);
+}
+
+fn cleanup_bindings(check: function(void, bool, i64, i64, u8*)): void {
+    check(early(true) == 5, trace, 21, "snapshot return before reverse cleanup");
+    trace = 0;
+    check(early(false) == 5, trace, 321, "fallthrough cleanup");
+    trace = 0;
+    lexical();
+    check(true, trace, 966, "cleanup captures the binding and reads its final value");
+    trace = 0;
+    check(shadow_return() == 8, trace, 1, "shadowed local");
+    trace = 0;
+    check(shadow_global() == 7, trace, 4, "shadowed global");
+    trace = 0;
+    check(shadow_parameter(2) == 9, trace, 2, "shadowed parameter");
+    trace = 0;
+    check(shadow_record() == 7, trace, 4, "shadowed record");
+    trace = 0;
+    check(cloned_local(true) == 1 && cloned_local(false) == 2, trace, 44, "cloned cleanup locals");
+}
+
+cleanup_bindings(print_cleanup);
+
+fn loops(): void {
+    defer record(9);
+    for(var i = 0; i < 3; i++) {
+        defer record(i + 1);
+        if i == 0 {
+            continue;
+        }
+        for(;;) {
+            defer record(7);
+            break;
+        }
+        record(8);
+        break;
+    }
+}
+
+fn conditional(flag: bool): void {
+    defer record(1);
+    if flag {
+        defer record(2);
+        record(3);
+        return;
+    }
+    record(4);
+    return;
+    defer record(5);
+}
+
+fn own_loop(): void {
+    defer {
+        for(var i = 0; i < 5; i++) {
+            if i == 0 {
+                continue;
+            }
+            if i == 3 {
+                break;
+            }
+            record(i);
+        }
+    }
+}
+
+fn recurse(depth: i32): i32 {
+    defer record(depth);
+    if depth == 1 {
+        return 1;
+    }
+    return recurse(depth -1) + depth;
+}
+
+fn memory(): i32 {
+    var storage = alloc(i32, 1);
+    defer free(storage);
+    *storage = 42;
+    return *storage;
+}
+
+fn cleanup_exits(check: function(void, bool, i64, i64, u8*)): void {
+    trace = 0;
+    loops();
+    check(true, trace, 17829, "nested loop break and continue");
+    trace = 0;
+    conditional(true);
+    check(true, trace, 321, "taken return");
+    trace = 0;
+    conditional(false);
+    check(true, trace, 41, "unreached cleanup");
+    trace = 0;
+    own_loop();
+    check(true, trace, 12, "cleanup can control its own loop");
+    trace = 0;
+    check(recurse(3) == 6, trace, 123, "recursive cleanup order");
+    check(true, convert(i64, memory()), 42, "read return value before deferred free");
+}
+
+cleanup_exits(print_cleanup);
+
+var cleaned = 0;
+var stepped = 0;
+for (var i = 0; i < 4; i++, stepped = cleaned) {
+    defer cleaned++;
+    if i < 3 {
+        continue;
+    }
+    break;
+}
+report_check(cleaned == 4 && stepped == 3);
+
+fn match_exit(value: i32): i32 {
+    defer record(1);
+    match value {
+        0 => {
+            defer record(2);
+            return 3;
+        }
+        _ => {
+            defer record(4);
+            return 5;
+        }
+    }
+}
+
+fn `control value 0`(): i32 {
+    var `control value 1` = 8;
+    defer `control value 1`++;
+    return `control value 1`;
+}
+
+fn cleanup_returns(check: function(void, bool, i64, i64, u8*)): void {
+    trace = 0;
+    check(match_exit(0) == 3, trace, 21, "first match arm");
+    trace = 0;
+    check(match_exit(8) == 5, trace, 41, "default match arm");
+    check(true, convert(i64, `control value 0`()), 8, "synthetic return binding");
+}
+
+cleanup_returns(print_cleanup);
+
+// Module cleanup sees the latest value and runs after ordinary statements.
+trace = 0;
+defer report_check(trace == 21);
+defer record(1);
+defer record(2);
+
+test() {
+    assert(all_checks_passed, "Unexpected cleanup result");
+    assert(reported_checks == 19, "Unexpected number of cleanup results");
+}

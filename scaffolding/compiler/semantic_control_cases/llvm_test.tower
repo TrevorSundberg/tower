@@ -1,0 +1,10 @@
+import engine_cases.session_test;
+
+test() {
+    var source = engine_file("tests/for_loops_test.tower");
+    defer free(source);
+    var golden = engine_file("tests/for_loops.expected.txt");
+    defer free(golden);
+    wasm_output(source, false, golden);
+    wasm_output(source, true, golden);
+}

@@ -14,16 +14,16 @@ function golden(path) {
 }
 let llvm;
 const check = await openObservations({}, {
-  defer_roundtrip(context, key, width, fast, replayFast, budget, limit) {
+  defer_roundtrip(context, key, expectedKey, width, fast, replayFast, budget, limit) {
     const path = guestString(context, key);
     const rows = foundationRoundtrip(tower, fixture(path), Number(width), fast, replayFast, Number(budget), Number(limit));
-    rows[0].expected = golden(path);
+    rows[0].expected = golden(guestString(context, expectedKey));
     return rows;
   },
-  async defer_link(context, key, optimize) {
+  async defer_link(context, key, expectedKey, optimize) {
     const path = guestString(context, key);
     llvm ??= await openLLVM();
-    return [{...await runLLVM(llvm, fixture(path), {optimize:Boolean(optimize)}), expected:golden(path)}];
+    return [{...await runLLVM(llvm, fixture(path), {optimize:Boolean(optimize)}), expected:golden(guestString(context, expectedKey))}];
   },
   defer_execute(context, path, fast, budget, limit) {
     const handle = tower.compile(fixture('defer_cases/' + guestString(context, path)));

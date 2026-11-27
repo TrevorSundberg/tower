@@ -1,13 +1,13 @@
 import output;
 import tests.browser_engine_results_test;
 
-extern fn defer_link(path: u8*, optimize: bool): void;
+extern fn defer_link(path: u8*, expected_path: u8*, optimize: bool): void;
 extern fn case_ready(): bool;
 
 test() {
-    defer_link("defer_scopes", false);
+    defer_link("defer_scopes_test", "defer_scopes", false);
     while !case_ready() {}
-    defer_link("defer_scopes", true);
+    defer_link("defer_scopes_test", "defer_scopes", true);
     while !case_ready() {}
     // Raw and optimized LLVM must both execute the same cleanup sequence.
     check_llvm(0);

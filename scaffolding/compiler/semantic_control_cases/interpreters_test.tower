@@ -1,0 +1,76 @@
+import engine_cases.session_test;
+import backend.text;
+
+fn loop_output(handle: u32, fast: bool, wanted: u8*): void {
+    engine_run(handle, 0, 1);
+    expect_status("executing");
+    graph_output(handle, fast, 7, 100000, wanted);
+}
+
+test() {
+    var source = engine_file("tests/for_loops_test.tower");
+    defer free(source);
+    var golden = engine_file("tests/for_loops.expected.txt");
+    defer free(golden);
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        for (var mode: u32 = 0; mode < 2; mode++) {
+            var direct = engine_open(source, width);
+            defer engine_close(direct);
+            loop_output(direct, mode != 0, golden);
+            var canonical = engine_foundation(direct);
+            defer free(canonical);
+            var replay = engine_rebuild(canonical);
+            defer engine_close(replay);
+            loop_output(replay, mode != 0, golden);
+            compare_foundation(replay, canonical);
+        }
+    }
+}
+
+fn reject(path: u8*, fragment: u8*): void {
+    var source = engine_file(path);
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    engine_run(handle, 100000, 1);
+    expect_status("error");
+    expect_field("output", "");
+    var error = engine_field("error");
+    defer free(error);
+    if fragment != null {
+        assert(backend_contains(error, fragment), path);
+    } else {
+        assert(backend_contains(error, "Unknown") || backend_contains(error, "unknown")
+            || backend_contains(error, "Unresolved") || backend_contains(error, "unresolved"), path);
+    }
+}
+
+test() {
+    reject("tests/for_clauses/condition.tower", "Expected bool");
+    reject("tests/for_clauses/update.tower", null);
+    reject("tests/for_clauses/private_header.tower", null);
+    reject("tests/for_clauses/private_body.tower", null);
+    reject("tests/syntax_invalid/for_braces.tower", "Missing '{'");
+    reject("tests/for_clauses/missing_return.tower", "return");
+}
+
+test() {
+    var source = engine_file("tests/for_clauses/foundation_identifier.tower");
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    loop_output(handle, false, "12\n");
+}
+
+test() {
+    var source = engine_file("tests/for_clauses/unformatted.tower");
+    defer free(source);
+    var first = format_source(source);
+    defer free(first);
+    var second = format_source(first);
+    defer free(second);
+    assert(backend_equal(first, second), "Formatting must be idempotent");
+    var handle = engine_open(first, 4);
+    defer engine_close(handle);
+    loop_output(handle, false, "0\n1\n2\n");
+}
