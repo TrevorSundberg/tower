@@ -1,0 +1,11 @@
+import tests.browser_results;
+
+test() {
+    for (var row: usize = 0; row < 2; row++) {
+        expect_text(row, "status", "done");
+        expect_text(row, "calls", "[[\"i8_add\",-120,-7],[\"i16_add\",-30000,-2000],[\"u16_add\",60000,5000]]");
+        expect_same(row, "expected", "output");
+    }
+    expect_contains(2, "error", "No implementation registered");
+    expect_contains(3, "error", "No implementation registered");
+}

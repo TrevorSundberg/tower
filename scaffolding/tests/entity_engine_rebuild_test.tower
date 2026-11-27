@@ -1,0 +1,15 @@
+import tests.browser_results;
+import entity_engine_outputs;
+
+test() {
+    assert(observation_count() == 10);
+    for (var width: usize = 4; width <= 8; width *= 2) {
+        var row: usize = width == 4 ? 0 : 4;
+        entity_roundtrip(row, width);
+        entity_run(row + 1);
+        entity_llvm_run(row + 2);
+        entity_llvm_run(row + 3);
+    }
+    entity_llvm_run(8);
+    entity_llvm_run(9);
+}

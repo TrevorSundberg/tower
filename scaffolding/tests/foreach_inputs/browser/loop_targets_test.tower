@@ -1,0 +1,3 @@
+import outputs;
+
+test() { check_foreach(loop_targets_output); }

@@ -1,0 +1,6 @@
+import tests.browser_results;
+
+test() {
+    expect_text(0, "status", "done");
+    expect_text(0, "output", "25\n");
+}

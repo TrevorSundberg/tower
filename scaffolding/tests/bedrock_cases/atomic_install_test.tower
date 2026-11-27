@@ -1,0 +1,14 @@
+import tests.browser_results;
+
+test() {
+    expect_contains(0, "error", "missing capture 'name'");
+    expect_text(0, "status", "done");
+    expect_text(2, "status", "done");
+    expect_text(3, "status", "error");
+    expect_contains(3, "formatError", "valid source");
+    expect_text(4, "status", "done");
+    for (var row: usize = 1; row <= 5; row += 4) {
+        assert(observation_number(row, "nodes") == observation_number(0, "nodes"));
+        assert(observation_number(row, "allocations") == observation_number(0, "allocations"));
+    }
+}

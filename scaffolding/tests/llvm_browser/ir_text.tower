@@ -1,0 +1,64 @@
+import backend.text;
+
+fn word(c: u8): bool {
+    return c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_";
+}
+
+fn lowercase_ascii(text: u8*): void {
+    for (var at = text; *at != 0; at++) {
+        if *at >= *"A" && *at <= *"Z" { *at += *"a" - *"A"; }
+    }
+}
+
+fn contains_word(text: u8*, wanted: u8*): bool {
+    var length = backend_length(wanted);
+    for (var at = text; *at != 0; at++) {
+        if (at == text || !word(*(at - 1))) && backend_prefix(at, wanted) && !word(at[length]) { return true; }
+    }
+    return false;
+}
+
+fn contains_definition(ir: u8*, symbol: u8*): bool {
+    for (var at = ir; *at != 0; at++) {
+        if backend_prefix(at, "define ") {
+            for (var rest = at + backend_length("define "); *rest != 0 && *rest != 10; rest++) {
+                if backend_prefix(rest, symbol) { return true; }
+            }
+        }
+    }
+    return false;
+}
+
+fn contains_i32_vector(ir: u8*): bool {
+    for (var at = ir; *at != 0; at++) {
+        if *at == *"<" && at[1] >= *"0" && at[1] <= *"9" {
+            var size = at + 1;
+            while *size >= *"0" && *size <= *"9" { size++; }
+            if backend_prefix(size, " x i32>") { return true; }
+        }
+    }
+    return false;
+}
+
+// In a signature pattern '#' matches a nonempty Tower parameter name.
+fn signature_line(text: u8*, pattern: u8*): bool {
+    var line = text;
+    while *line != 0 {
+        var at = line;
+        var part = pattern;
+        while *part != 0 {
+            if *part == *"#" {
+                if !word(*at) { break; }
+                while word(*at) { at++; }
+            } else {
+                if *part != *at { break; }
+                at++;
+            }
+            part++;
+        }
+        if *part == 0 && (*at == 0 || *at == 10) { return true; }
+        while *line != 0 && *line != 10 { line++; }
+        if *line == 10 { line++; }
+    }
+    return false;
+}

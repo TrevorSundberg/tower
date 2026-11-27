@@ -1,5 +1,5 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
+import {openObservations} from './browser_observations.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {executeWasm} from './compiler-fixtures.mjs';
@@ -20,7 +20,7 @@ const storeCalls = Object.fromEntries([
 
 // The probe's own pointers and the compiler store's payload pointers refer to
 // different Wasm memories. Only the two payload operations access compiler memory.
-let observations, rebuildsFoundation;
+const check = await openObservations();
 const exportedQueryCounts = [];
 const probes = await openTower({threads:{capacity:1}, imports:{
   ...storeCalls,
@@ -31,13 +31,6 @@ const probes = await openTower({threads:{capacity:1}, imports:{
   },
   entity_payload_write(_context, data, value) { new DataView(store.memory.buffer).setUint32(data, value, true); },
   entity_payload_read(_context, data) { return new DataView(store.memory.buffer).getUint32(data, true); },
-  entity_output_count() { return observations.length - 1; },
-  entity_rebuilds_foundation() { return rebuildsFoundation; },
-  entity_read_output(context, slot, destination, capacity) {
-    const bytes = observations[slot];
-    if (destination && bytes.length <= capacity) context.memory().set(bytes, destination);
-    return bytes.length;
-  },
 }});
 let compilation=0;
 async function compileLLVM(llvm,input,options={}) {
@@ -56,24 +49,22 @@ async function compileLLVM(llvm,input,options={}) {
  return result;
 }
 
-function interpret(source, pointerBytes, outputs, {fast = false, execute = true} = {}) {
- const handle = tower.compile(source, {pointerBytes});
- try {
-  if (fast) tower.useFast(handle);
-  if (execute) {
-   let output = '', result;
-   do {
-    result = tower.execute(handle, 100000);
-    assert.ok(!result.outputTruncated, 'Truncated interpreter output');
-    output += result.output;
-   } while (result.status === 'executing');
-   assert.equal(result.status, 'done', result.error);
-   outputs.push(Buffer.from(output));
-  }
-  const formatted = tower.foundation(handle);
-  assert.equal(typeof formatted.source, 'string', formatted.error);
-  return formatted.source;
- } finally { tower.destroyExecution(handle); }
+function interpret(source, pointerBytes, {fast = false, execute = true} = {}) {
+  const handle = tower.compile(source, {pointerBytes});
+  try {
+    if (fast) tower.useFast(handle);
+    let result, output = '', truncated = false;
+    if (execute) {
+      do {
+        result = tower.execute(handle, 100000);
+        truncated ||= !!result.outputTruncated;
+        output += result.output;
+      } while (result.status === 'executing');
+    }
+    const formatted = tower.foundation(handle);
+    if (formatted.error !== undefined) throw new Error(formatted.error);
+    return {status:result?.status, output, truncated, canonical:formatted.source};
+  } finally { tower.destroyExecution(handle); }
 }
 
 for (const [title, fixture] of [
@@ -83,33 +74,31 @@ for (const [title, fixture] of [
 ]) test(title, async () => {
  const rebuild = fixture !== 'entities';
  const source = `import ${rebuild ? 'host.memory' : 'library.entities'}; import tests.${fixture};`;
- const outputs = [await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url))];
+ const expected = await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url));
  const llvm = await openLLVM();
+ const rows = [];
  let wasm32;
  for (const pointerBytes of [4, 8]) {
-  const canonical = interpret(source, pointerBytes, outputs);
-  assert.equal(interpret(canonical, pointerBytes, outputs, {fast:rebuild, execute:rebuild}), canonical);
-  if (pointerBytes === 4) wasm32 = canonical;
-  if (rebuild) for (const optimize of [false, true]) {
-   const result = await compileLLVM(llvm, canonical, {emit:'foundation', optimize,
-    target:pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown'});
-   assert.equal(result.status, 'compiled', result.error);
-   interpret(result.foundation, pointerBytes, outputs, {fast:true});
-  }
+   const original = interpret(source, pointerBytes);
+   const replay = interpret(original.canonical, pointerBytes, {fast:rebuild, execute:rebuild});
+   rows.push({...original, expected, reparsed:replay.canonical, pointerBytes});
+   if (rebuild) rows.push({...replay, expected});
+   if (pointerBytes === 4) wasm32 = original.canonical;
+   if (rebuild) for (const optimize of [false, true]) {
+     const result = await compileLLVM(llvm, original.canonical, {emit:'foundation', optimize,
+       target:pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown'});
+     if (result.status !== 'compiled') throw new Error(result.error);
+     rows.push({...interpret(result.foundation, pointerBytes, {fast:true}), expected, compiled:result.status});
+   }
  }
  const requests = rebuild ? [[source, {optimize:false}], [source, {optimize:true}]] : [[source, {}], [wasm32, {}]];
  for (const [input, options] of requests) {
-  const compiled = await compileLLVM(llvm, input, options);
-  assert.equal(compiled.status, 'compiled', compiled.error);
-  const result = await executeWasm(compiled, undefined, {imports});
-  assert.equal(result.status, 'done', result.error);
-  assert.ok(!result.outputTruncated, 'Truncated compiled output');
-  outputs.push(Buffer.from(result.output));
+   const compiled = await compileLLVM(llvm, input, options);
+   if (compiled.status !== 'compiled') throw new Error(compiled.error);
+   const result = await executeWasm(compiled, undefined, {imports});
+   rows.push({...result, expected, compiled:compiled.status, truncated:!!result.outputTruncated});
  }
- observations = outputs;
- rebuildsFoundation = rebuild;
- try { runSelectedTest(probes, '.tower/tests/entity_engine_outputs.tower', 32); }
- finally { observations = undefined; }
+ check(rebuild ? 'tests/entity_engine_rebuild' : 'tests/entity_engine_outputs', rows);
 });
 
 test('the browser compiler exposes its real Tower entity store and component query index', () => {
@@ -117,5 +106,5 @@ test('the browser compiler exposes its real Tower entity store and component que
  // the native owner, whose definitions would shadow the compiler exports.
  exportedQueryCounts.length = 0;
  runSelectedTest(probes, '.tower/tests/entity_store_test.tower', 5000, {suffix:'_browser_test.tower'});
- assert.deepEqual(exportedQueryCounts, [300, 150]);
+ check('tests/entity_export_queries', exportedQueryCounts.map(count => ({count})));
 });

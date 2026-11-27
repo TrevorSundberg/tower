@@ -1,0 +1,14 @@
+import tests.browser_results;
+import backend.text;
+
+test() {
+    for (var row: usize = 0; row < 2; row++) {
+        var value = observation(row, "output");
+        defer free(value.data);
+        assert(value.length == 11 && backend_prefix(value.data, "0x") && value.data[10] == 10);
+        for (var i: usize = 2; i < 10; i++) {
+            var c = value.data[i];
+            assert(c >= *"0" && c <= *"9" || c >= *"a" && c <= *"f");
+        }
+    }
+}

@@ -1,0 +1,13 @@
+import scope_results;
+import tests.browser_results;
+import library.testing;
+
+test() {
+    assert(observation_number(0, "hasError") == 0);
+    output_pair(1, "1\n2\n9\n");
+    expect_same(3, "foundation", "replay");
+    for (var row: usize = 4; row <= 5; row++) {
+        expect_text(row, "status", "done");
+        expect_text(row, "output", "1\n2\n9\n");
+    }
+}

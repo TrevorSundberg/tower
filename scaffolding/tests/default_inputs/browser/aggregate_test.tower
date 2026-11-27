@@ -1,0 +1,21 @@
+import backend.text;
+import tests.browser_results;
+import tests.browser_engine_results;
+
+fn word_byte(c: u8): bool {
+    return c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_";
+}
+
+test() {
+    var wanted = observation(0, "expected");
+    defer free(wanted.data);
+    check_engine_output(wanted);
+    expect_contains(3, "foundation", "fill(");
+    var text = observation(3, "foundation");
+    defer free(text.data);
+    for (var i: usize = 0; i < text.length; i++) {
+        if (i == 0 || !word_byte(text.data[i - 1])) && backend_prefix(text.data + i, "default") {
+            assert(word_byte(text.data[i + 7]), "default keyword survived lowering");
+        }
+    }
+}

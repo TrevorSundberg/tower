@@ -1,5 +1,5 @@
 import {after, test} from 'node:test';
-import assert from 'node:assert/strict';
+import {openObservations} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -40,6 +40,9 @@ function fixture(name, file, golden, generate = false) {
   const stem = name.replaceAll(' ', '_').replaceAll(',', '');
   return {name, file:file ?? fixtures + 'inputs/' + stem + '.tower', golden:golden ?? stem, generate};
 }
+
+const observe = await openObservations();
+const verify = (name, rows) => observe('tests/llvm_browser/' + name, rows);
 
 const cases = [
   fixture('type objects', 'scaffolding/tests/type_object_values.tower', 'zero'),
@@ -183,8 +186,7 @@ async function openAssertions() {
     builtins, tower:builtins.tower, project:{files:inputs}, threads:{capacity:1}, imports:{
       llvm_next(context, stage) {
         const next = sample.steps.next();
-        assert.equal(next.done, false, 'Missing host observation');
-        assert.equal(next.value[0], guestString(context, stage), 'Unexpected host operation');
+        if (next.done || next.value[0] !== guestString(context, stage)) throw new Error('Unexpected host operation');
         sample.current = next.value[1];
       },
       llvm_text: (context, key) => copyText(context, field(context, key)),
@@ -205,11 +207,6 @@ async function openAssertions() {
         if (context.pointerBytes === 8) view.setBigUint64(Number(length), BigInt(bytes.length), true);
         else view.setUint32(Number(length), bytes.length, true);
         return address;
-      },
-      llvm_matches(context, key, pattern) {
-        const text = field(context, key);
-        if (typeof text !== 'string') throw new Error('Missing backend text');
-        return new RegExp(guestString(context, pattern)).test(text);
       },
     },
   });
@@ -254,7 +251,7 @@ for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () 
         runSelectedTest(assertionHost, 'wasm_result_test.tower', 300, assertionOptions);
       } finally { writes = undefined; }
     }
-    assert.ok(sample.steps.next().done, 'Unconsumed host operation');
+    if (!sample.steps.next().done) throw new Error('Unconsumed host operation');
     phase('complete');
   } finally {
     sample.steps.return();
@@ -279,17 +276,12 @@ export fn increment_pair(p: i32*): i32 {
   const handle = tower.compile(source);
   try {
     const compiled = llvm.compile(tower.foundation(handle).source);
-    assert.equal(compiled.status, 'compiled', compiled.error);
-    const body = compiled.after.match(/define[^\n]*@increment_pair\([^]*?^}/m)?.[0];
-    assert.ok(body, compiled.after);
-    assert.doesNotMatch(body, /\bcall\b|\balloca\b/);
-    assert.equal((body.match(/\bload\b/g) || []).length, 1);
-    assert.equal((body.match(/\bstore\b/g) || []).length, 1);
-    assert.match(body, /add i32 [^\n]*, 2/);
+    verify('inline', [compiled]);
   } finally { tower.destroyExecution(handle); }
 });
 
 test('functions are fully checked before effects', () => {
+  const rows = [];
   for (const source of [
     'fn f(a: i32): void {} f(true);',
     'fn f(a: i32): void {} f();',
@@ -303,36 +295,36 @@ test('functions are fully checked before effects', () => {
     'return 1;', 'var x: void;',
   ]) {
     const handle = tower.compile(grammar + '\nprint(99);\n' + source);
-    const result = tower.execute(handle); tower.destroyExecution(handle);
-    assert.equal(result.status, 'error', source); assert.equal(result.steps, 0, source); assert.equal(result.output, '', source);
+    try { rows.push(tower.execute(handle)); } finally { tower.destroyExecution(handle); }
   }
+  verify('pre_effect', rows);
 });
 
 test('LLVM checks canonical foundation source before running passes', () => {
+  const rows = [];
   for (const quotes of ["''", '""']) {
     // Define a seed rule: extending an absent Statement fails before its literal.
     const source = 'parse Empty = ' + quotes + ';';
     const result = llvm.compile(source);
-    assert.equal(result.status, 'error');
-    assert.match(result.error, /Token literal is empty/);
-    assert.equal(result.errorOffset, source.indexOf(quotes));
+    rows.push({...result, quotes:source.indexOf(quotes)});
   }
   for (const source of ['import foundation; var a: i32 = ;', 'import foundation; var a: Unknown;', 'import foundation; print(missing);',
     'import foundation; fn f(): i32 {}', 'import foundation; var a: i32; a = true;', '\0',
     'import foundation; i32 a;', 'import foundation; fn f() -> void {}', 'import foundation; fn f(): void {} call f();'])
-    assert.equal(llvm.compile(source).status, 'error', source);
-  assert.equal(llvm.compile('').status, 'compiled', 'empty programs are valid');
+    rows.push(llvm.compile(source));
+  rows.push(llvm.compile(''));
+  verify('validation', rows);
 });
 
 test('scalar idioms exercise LLVM intrinsic legalization with runtime inputs', async()=>{
-  for(const [name,source,,intrinsic] of JSON.parse((await read('scaffolding/tests/llvm-scalar-idioms.json')).toString())){
-    const result=llvm.compile(source,{emit:'foundation'});
-    assert.equal(result.status,'compiled',name+': '+result.error);
-    if(intrinsic)assert.ok(result.after.includes(intrinsic),name+' must exercise '+intrinsic);
-  }
+  const rows = idioms.map(([name, source, , intrinsic]) => ({
+    ...llvm.compile(source, {emit:'foundation'}), name, intrinsic:intrinsic ?? '',
+  }));
+  verify('intrinsics', rows);
 });
 
 test('LLVM bytecode preserves imported effects and original module diagnostics', ()=>{
+  const rows = [];
   for(const failing of [false,true])for(const width of [4,8])for(const optimize of [false,true]){
     const source='import foundation; import helper; print(answer());';
     tower.configureModules({entry:'main.tower',files:[{path:'helper.tower',text:failing?
@@ -343,16 +335,22 @@ test('LLVM bytecode preserves imported effects and original module diagnostics',
       const formatted=tower.foundation(original);
       const reference=tower.execute(original,100000);
       const compiled=llvm.compile(formatted.source,{emit:'foundation',optimize,target:width===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
-      assert.equal(compiled.status,'compiled',compiled.error);
+      if (compiled.status !== 'compiled') throw new Error(compiled.error);
       const guest=tower.compile(compiled.foundation,{pointerBytes:width});
       try{
         tower.useFast(guest);let result,output='';
         do{result=tower.execute(guest,100000);output+=result.output;}while(result.status==='executing');
         result=originalDiagnostic({...result,output},formatted.spans,formatted.sourceMap);
-        for(const key of ['status','output','error','errorOffset','errorFile'])assert.equal(result[key],reference[key],key);
+        const row = {compiled:compiled.status};
+        for (const key of ['status','output','error','errorOffset','errorFile']) {
+          row[key] = JSON.stringify(result[key]) ?? 'undefined';
+          row['original ' + key] = JSON.stringify(reference[key]) ?? 'undefined';
+        }
+        rows.push(row);
       }finally{tower.destroyExecution(guest);}
     }finally{tower.destroyExecution(original);}
   }
+  verify('imported', rows);
 });
 
 test('LLVM bytecode preserves host signatures, nominal pointer types and public names', async()=>{
@@ -364,29 +362,26 @@ test('LLVM bytecode preserves host signatures, nominal pointer types and public 
     print(host_check(function0(), -5000000000, 4, tower_user(true), &pair));`;
   const wrongPointer=source.replace('var pair: Pair;', 'struct Other { value: i32; } var pair: Other;');
   const rejected=llvm.compile(wrongPointer,{emit:'foundation'});
-  assert.equal(rejected.status,'error');
-  assert.match(rejected.error,/Expected Pair\*, got Other\*/);
+  const rows = [rejected];
   for(const width of [4,8])for(const optimize of [false,true]){
-    let called=0;
+    const calls = [];
     const host=await loadTower(towerBytes,undefined,grammar,undefined,undefined,{imports:{
       host_check(context,a,b,count,flag,p){
-        assert.equal(context.pointerBytes,width);
-        assert.equal(a,-9);assert.equal(b,-5000000000n);
-        assert.equal(count,width===8?4n:4);assert.equal(flag,1);
-        assert.equal(new DataView(context.memory().buffer,context.memory().byteOffset+Number(p)).getInt32(0,true),-7);
-        called++;return -42;
+        const guest = context.memory();
+        calls.push({width:context.pointerBytes, a, b:String(b), bType:typeof b, count:String(count), countType:typeof count, flag,
+          pointee:new DataView(guest.buffer, guest.byteOffset + Number(p)).getInt32(0,true)});
+        return -42;
       }
     }});
     const result=llvm.compile(source,{emit:'foundation',optimize,target:width===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
-    assert.equal(result.status,'compiled',result.error);
-    assert.match(result.foundation,/^extern fn host_check\(\w+: i32, \w+: i64, \w+: usize, \w+: bool, \w+: Pair\*\): i32;$/m);
-    assert.match(result.foundation,/^export fn tower_user\(\w+: bool\): bool \{/m);
+    if (result.status !== 'compiled') throw new Error(result.error);
+    rows.push({compiled:result.status, foundation:result.foundation, width});
     function checkCall(handle) {
-      const before=called;
+      calls.length = 0;
       try {
         host.useFast(handle);let state,output='';
         do{state=host.execute(handle,10000);output+=state.output;}while(state.status==='executing');
-        assert.equal(state.status,'done',state.error);assert.equal(output,'-42\n');assert.equal(called,before+1);
+        rows.push({...calls[0], status:state.status, output, calls:calls.length});
       } finally { host.destroyExecution(handle); }
     }
     try {
@@ -396,4 +391,5 @@ test('LLVM bytecode preserves host signatures, nominal pointer types and public 
       checkCall(host.loadBytecode(prepared.bytecode));
     } finally { host.close(); }
   }
+  verify('signatures', rows);
 });

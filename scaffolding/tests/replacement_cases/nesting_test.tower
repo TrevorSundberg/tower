@@ -1,0 +1,11 @@
+import labels;
+import tests.browser_results;
+import backend.text;
+import library.test_fixtures;
+
+test() {
+    expect_text(0, "status", "done");
+    assert(observation_number(0, "replacements") == observation_number(0, "depth"));
+    assert(observation_number(0, "copied") == 0 && observation_number(0, "generated") == 0);
+    assert(label_count(0, "labels", "\"42\"") == 1);
+}

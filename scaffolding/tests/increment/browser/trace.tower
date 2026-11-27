@@ -1,0 +1,12 @@
+import tests.browser_results;
+
+fn increment_trace(wanted: u8*): void {
+    expect_text(0, "status", "done");
+    expect_text(0, "output", wanted);
+    expect_same(0, "canonical", "reparsed");
+    if observation_number(0, "hasLLVM") != 0 {
+        expect_text(1, "compiled", "compiled");
+        expect_text(1, "status", "done");
+        expect_text(1, "output", wanted);
+    }
+}

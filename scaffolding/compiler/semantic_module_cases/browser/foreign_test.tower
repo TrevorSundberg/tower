@@ -1,0 +1,8 @@
+import scope_results;
+import library.testing;
+
+test() {
+    output_pair(0, "42\n");
+    output_pair(2, "42\n");
+    scope_error(4, "Incompatible declarations of foreign symbol");
+}

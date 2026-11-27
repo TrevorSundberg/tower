@@ -1,6 +1,6 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {isDeepStrictEqual} from 'node:util';
+import {copyText} from './guest_text.mjs';
+import {observationJSON} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {executeWasm} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
@@ -26,38 +26,32 @@ let observations;
 const reflected = (context, name) => {
   const type = guestString(context, name);
   const item = observations.source.types.find(t => t.name === type);
-  assert.ok(item, `Missing reflected type ${type}`);
+  if (!item) throw new Error('Missing reflected type ' + type);
   return item;
 };
 
 // The assertion guest must never compile on the instance whose live nodes it measures.
 const checks = await openTower({imports: {
-  struct_status(context, engine, wanted) {
-    return observations[guestString(context, engine)].status === guestString(context, wanted);
+  struct_result(context, engine, property) {
+    const row = observations[guestString(context, engine)], key = guestString(context, property);
+    if (!Object.hasOwn(row, key)) throw new Error('Missing struct result ' + key);
+    return copyText(context, observationJSON(row[key]) ?? 'undefined');
   },
-  struct_same(context, left, right, property) {
-    const key = guestString(context, property);
-    const a = observations[guestString(context, left)], b = observations[guestString(context, right)];
-    return Object.hasOwn(a, key) && Object.hasOwn(b, key) && isDeepStrictEqual(a[key], b[key]);
-  },
+  struct_text: (context, engine, key) => copyText(context, observations[guestString(context, engine)][guestString(context, key)]),
   struct_has_llvm: () => !!llvm,
-  struct_type_layout(context, name, size, alignment) {
-    const item = reflected(context, name);
-    return item.size === size && item.alignment === alignment;
-  },
+  struct_type_size: (context, name) => reflected(context, name).size,
+  struct_alignment: (context, name) => reflected(context, name).alignment,
   struct_field_count: (context, name) => reflected(context, name).fields.length,
   struct_field_offset: (context, name, index) => reflected(context, name).fields[index].offset,
-  struct_field_is(context, owner, index, name, type, offset, size, alignment) {
-    return isDeepStrictEqual(reflected(context, owner).fields[index], {
-      name:guestString(context, name), type:guestString(context, type), offset, size, alignment,
-    });
+  struct_field(context, owner, index) {
+    const field = reflected(context, owner).fields[index];
+    return copyText(context, observationJSON(field));
   },
   struct_execute_invalid(context, file) {
     observations.source = withSource(root + 'invalid/' + guestString(context, file) + '.tower', h => tower.execute(h));
   },
-  struct_error_contains: (context, text) => observations.source.error.includes(guestString(context, text)),
   struct_steps: () => observations.source.steps,
-  struct_empty_output: () => observations.source.output === '',
+  struct_output_size: () => observations.source.output.length,
   struct_live_nodes: () => tower.exports.tw_live_nodes(),
   struct_compile_execute_inspect_release(context, path) {
     return withSource(guestString(context, path), handle => {
@@ -70,7 +64,7 @@ const checks = await openTower({imports: {
 
 function check(name, observed = {}) {
   observations = observed;
-  try { runSelectedTest(checks, root + 'browser/' + name + '.tower'); }
+  try { runSelectedTest(checks, root + 'browser/' + name + '_test.tower', 300, {suffix:'_browser_test.tower'}); }
   finally { observations = undefined; }
 }
 

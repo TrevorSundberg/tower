@@ -1,81 +1,61 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {loadTower, runToEnd} from './compiler-fixtures.mjs';
+import {fixtureSource, openTower} from './compiler_test_host.mjs';
+import {runToEnd} from './compiler-fixtures.mjs';
+import {openObservations} from './browser_observations.mjs';
 
-const tower = await loadTower(await readFile(new URL('../../build/browser-wasi/tower.wasm', import.meta.url)),
-  undefined, await readFile(new URL('../../scaffolding/foundation.tower', import.meta.url), 'utf8'));
-tower.configureModules({entry:'.tower/tests/precedence_inputs/input.tower'});
-const fixture = name => readFile(new URL(`../../scaffolding/tests/precedence_inputs/${name}.tower`, import.meta.url), 'utf8');
+const tower = await openTower();
+const check = await openObservations();
+const root = 'tests/precedence_inputs/';
+tower.configureModules({entry:'.tower/' + root + 'input.tower'});
+const fixture = name => fixtureSource('.tower/' + root + name + '.tower');
 
 function parse(source) {
   const handle = tower.create(source);
   try {
     const result = runToEnd(tower, handle);
-    return {...result, formatted:result.end.status === 'done' ? tower.format(handle).source : null};
+    return {...result, formatted:result.end.status === 'done' ? tower.format(handle).source : undefined};
   } finally { tower.destroy(handle); }
 }
 
-// Read roles and original byte spans from the live parser's statement events.
+// Each statement carries its ordered capture roles and byte spans.
 function captures(result, source) {
-  assert.equal(result.end.status, 'done', result.end.error);
-  return result.events.filter(event => event.status === 'statement').map(({nodes}) =>
-    nodes.filter(node => ['value', 'left', 'right'].includes(node.role)).map(node =>
-      node.role + '=' + source.slice(node.start, node.end).replace(/\s+/g, '')).join(' '));
-}
-const subtraction = {
-  left: 'value=8-3-1 left=8-3 left=8 right=3 right=1',
-  right: 'value=8-3-1 left=8 right=3-1 left=3 right=1',
-};
-function trees(direction) {
-  return [subtraction[direction], 'value=2+3*4 left=2 right=3*4 left=3 right=4',
-    'value=(2+3)*4 left=(2+3) value=2+3 left=2 right=3 right=4'];
+  const statements = result.events.filter(event => event.status === 'statement');
+  const trees = statements.map(({nodes}) => nodes.filter(node => ['value', 'left', 'right'].includes(node.role))
+    .map(node => node.role + '=' + source.slice(node.start, node.end).replace(/\s+/g, '')).join(' '));
+  return {...result.end, count:trees.length, ...trees};
 }
 
-test('formatted annotations retain their direction and captured trees on reparse', async () => {
-  for (const direction of ['left', 'right']) {
-    for (const name of [direction, direction + '_alias']) {
-      const source = await fixture(name);
-      const result = parse(source);
-      assert.deepEqual(captures(result, source), trees(direction));
-      assert.ok(result.formatted.includes('@ 10 ' + direction));
-      const roundtrip = parse(result.formatted);
-      assert.deepEqual(captures(roundtrip, result.formatted), trees(direction));
-      assert.equal(roundtrip.formatted, result.formatted);
-    }
+test('formatted annotations retain their direction and captured trees on reparse', () => {
+  const rows = [];
+  for (const name of ['left', 'left_alias', 'right', 'right_alias']) {
+    const source = fixture(name), first = parse(source);
+    const second = parse(first.formatted);
+    rows.push({...captures(first, source), formatted:first.formatted, reparsed:second.formatted},
+      captures(second, first.formatted));
   }
+  check(root + 'browser/format', rows);
 });
 
-test('the linked parser reports conflicting grammars and invalid precedence', async () => {
-  for (const [name, diagnostic] of [
-    ['nonassoc_chain', /Unexpected '-'/],
-    ['shift_reduce', /shift\/reduce/], ['mixed_shift_reduce', /shift\/reduce/],
-    ['reduce_reduce', /reduce\/reduce/],
-    ['zero_level', /precedence must be positive/], ['overflowing_level', /precedence exceeds u32/],
-  ]) {
-    const {end} = parse(await fixture(name));
-    assert.equal(end.status, 'error', name);
-    assert.match(end.error, diagnostic, name);
-  }
+test('the linked parser reports conflicting grammars and invalid precedence', () => {
+  const names = ['nonassoc_chain', 'shift_reduce', 'mixed_shift_reduce', 'reduce_reduce', 'zero_level', 'overflowing_level'];
+  check(root + 'browser/diagnostics', names.map(name => ({name, ...parse(fixture(name)).end})));
 });
 
-test('editing metadata on one parser invalidates and reuses cached tables', async () => {
-  const left = await fixture('left'), right = await fixture('right');
-  const handle = tower.create(left);
+test('editing metadata on one parser invalidates and reuses cached tables', () => {
+  const handle = tower.create(fixture('left'));
   try {
-    for (const [source, direction] of [[left, 'left'], [right, 'right'], [left, 'left']]) {
+    const rows = ['left', 'right', 'left'].map(name => {
+      const source = fixture(name);
       tower.reset(handle, source);
-      assert.deepEqual(captures(runToEnd(tower, handle), source), trees(direction));
-    }
-    assert.ok(tower.inspect(handle).grammarCacheHits > 0);
+      return captures(runToEnd(tower, handle), source);
+    });
+    rows.push(tower.inspect(handle));
+    check(root + 'browser/cache', rows);
   } finally { tower.destroy(handle); }
 });
 
-test('annotated replacement output reaches the execution host', async () => {
-  const handle = tower.compile(await fixture('replacement'));
-  try {
-    const result = tower.execute(handle, 100000);
-    assert.equal(result.status, 'done', result.error);
-    assert.equal(result.output, '25\n');
-  } finally { tower.destroyExecution(handle); }
+test('annotated replacement output reaches the execution host', () => {
+  const handle = tower.compile(fixture('replacement'));
+  try { check(root + 'browser/output', [tower.execute(handle, 100000)]); }
+  finally { tower.destroyExecution(handle); }
 });

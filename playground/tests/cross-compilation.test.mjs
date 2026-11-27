@@ -26,7 +26,7 @@ const suiteFile = async path => ({path, text:(await read(folder + path)).toStrin
 const shared = await Promise.all(['cross.tower', 'checks_test.tower'].map(suiteFile));
 const libraries = files.filter(({path}) =>
   ['.tower/library/testing.tower', '.tower/library/test_data.tower',
-   '.tower/library/vector.tower', '.tower/backend/text.tower'].includes(path));
+   '.tower/library/vector.tower', '.tower/backend/text.tower', '.tower/tests/llvm_browser/ir_text.tower'].includes(path));
 
 // One registration owns its results and the outstanding Wasm execution. Guest
 // handles index this array until the selected test and its last call finish.
@@ -54,11 +54,6 @@ const imports = {
     const value = results[id][guestString(ctx, field)];
     if (typeof value !== 'string' || value.includes('\0')) throw new Error('Expected NUL-free compiler text');
     return copyText(ctx, value);
-  },
-  result_matches(ctx, id, field, pattern, flags) {
-    const value = results[id][guestString(ctx, field)];
-    if (typeof value !== 'string') throw new Error('Missing compiler text');
-    return new RegExp(guestString(ctx, pattern), guestString(ctx, flags)).test(value);
   },
   binary_size:(_, id) => binary(id).length,
   binary_copy(ctx, id) {

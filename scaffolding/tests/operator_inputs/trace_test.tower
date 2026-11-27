@@ -1,0 +1,14 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 4, "Graph and fast at both widths");
+    for (var row: usize = 0; row < observation_count(); row++) {
+        assert(observation_number(row, "pointerBytes") == (row < 2 ? 4 : 8));
+        assert(observation_number(row, "fast") == row % 2);
+        expect_text(row, "status", "done");
+        expect_same(row, "expected", "output");
+        expect_text(row, "replay status", "done");
+        expect_same(row, "expected", "replay output");
+        expect_same(row, "canonical", "reparsed");
+    }
+}

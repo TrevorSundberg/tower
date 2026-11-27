@@ -1,0 +1,9 @@
+import tests.browser_results;
+
+fn expect_captures(row: usize, left: bool): void {
+    expect_text(row, "status", "done");
+    assert(observation_number(row, "count") == 3);
+    expect_text(row, "0", left ? "value=8-3-1 left=8-3 left=8 right=3 right=1" : "value=8-3-1 left=8 right=3-1 left=3 right=1");
+    expect_text(row, "1", "value=2+3*4 left=2 right=3*4 left=3 right=4");
+    expect_text(row, "2", "value=(2+3)*4 left=(2+3) value=2+3 left=2 right=3 right=4");
+}

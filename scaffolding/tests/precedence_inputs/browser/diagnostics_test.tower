@@ -1,0 +1,16 @@
+import tests.browser_results;
+
+fn rejection(row: usize, name: u8*, diagnostic: u8*): void {
+    expect_text(row, "name", name);
+    expect_text(row, "status", "error");
+    expect_contains(row, "error", diagnostic);
+}
+
+test() {
+    rejection(0, "nonassoc_chain", "Unexpected '-'");
+    rejection(1, "shift_reduce", "shift/reduce");
+    rejection(2, "mixed_shift_reduce", "shift/reduce");
+    rejection(3, "reduce_reduce", "reduce/reduce");
+    rejection(4, "zero_level", "precedence must be positive");
+    rejection(5, "overflowing_level", "precedence exceeds u32");
+}

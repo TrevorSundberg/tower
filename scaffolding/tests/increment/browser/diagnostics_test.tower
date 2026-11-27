@@ -1,0 +1,23 @@
+import backend.text;
+import tests.browser_results;
+
+fn rejection(row: usize, name: u8*, fragment: u8*): void {
+    expect_text(row, "name", name);
+    expect_text(row, "status", "error");
+    assert(observation_number(row, "steps") == 0, name);
+    expect_text(row, "output", "");
+    var message = observation(row, "error");
+    defer free(message.data);
+    assert(backend_contains(message.data, fragment)
+        || (row == 1 && backend_contains(message.data, "Expected i32*")), name);
+}
+
+test() {
+    assert(observation_count() == 6);
+    rejection(0, "bool_operand", "integer operands");
+    rejection(1, "argument_type", "integer type");
+    rejection(2, "void_value", "void call cannot be used as a value");
+    rejection(3, "missing_local", "Unknown local");
+    rejection(4, "literal_place", "addressable location");
+    rejection(5, "nesting_limit", "expression nesting limit");
+}

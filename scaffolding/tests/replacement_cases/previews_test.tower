@@ -1,0 +1,21 @@
+import tests.browser_results;
+import backend.text;
+import library.test_fixtures;
+
+test() {
+    assert(observation_count() >= 4);
+    assert(observation_number(0, "count") == 1 && observation_number(1, "count") == 1);
+    expect_text(0, "text0", "2 * 3 + 1");
+    assert(observation_number(0, "steps0") == 1);
+    expect_text(1, "text0", "4 + 1");
+    assert(observation_number(1, "steps0") == 2);
+    assert(observation_number(2, "count") == 3);
+    expect_text(2, "text1", "item + 1");
+    var loop_text = observation(2, "text2");
+    defer free(loop_text.data);
+    assert(backend_prefix(loop_text.data, "loop (child in children)"));
+    assert(observation_number(3, "count") == 3);
+    expect_text(3, "text1", "7 + 1");
+    expect_text(3, "text2", "7 + 1");
+    assert(observation_number(3, "steps1") == 2 && observation_number(3, "steps2") == 2);
+}

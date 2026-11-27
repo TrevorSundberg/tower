@@ -1,0 +1,14 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 3);
+    for (var row: usize = 0; row < 3; row++) {
+        assert(observation_number(row, "events") == 1 && observation_number(row, "revision") == 1);
+        expect_text(row, "status", "error");
+        assert(observation_number(row, "errorOffset") == observation_number(row, "start"));
+        expect_text(row, "pattern", "ffff[A-Za-z_][A-Za-z0-9_]*");
+        expect_text(row, "trivia", "done");
+        expect_text(row, "quotes", "error");
+        expect_text(row, "tildes", "done");
+    }
+}

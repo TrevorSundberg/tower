@@ -1,0 +1,14 @@
+import scope_results;
+import tests.browser_results;
+import library.testing;
+
+test() {
+    for (var row: usize = 0; row < 2; row++) {
+        expect_text(row, "status", "done");
+        assert(observation_number(row, "hasError") == 0);
+        expect_contains(row, "formatted", "as `left.lib`");
+        expect_contains(row, "formatted", "keep");
+    }
+    expect_same(1, "input", "formatted");
+    output_pair(2, "1\n");
+}

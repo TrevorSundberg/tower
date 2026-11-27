@@ -1,0 +1,16 @@
+import scope_results;
+import tests.browser_results;
+import library.testing;
+
+test() {
+    var last = observation_count() - 1;
+    assert(last == (3 + 20) * 6);
+    for (var row: usize = 0; row < last; row += 6) {
+        output_pair(row, "1\n");
+        output_pair(row + 2, "1\n");
+        assert(observation_number(row + 4, "hasError") == 0);
+        expect_text(row + 5, "labels", "[\"helper\"]");
+    }
+    assert(observation_number(last, "afterNodes") == observation_number(last, "nodes"));
+    assert(observation_number(last, "afterAllocations") == observation_number(last, "allocations"));
+}

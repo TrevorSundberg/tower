@@ -1,0 +1,6 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_number(0, "source") == 0, "Backend source tests");
+    assert(observation_number(0, "worlds") == 0, "Backend ECS world tests");
+}

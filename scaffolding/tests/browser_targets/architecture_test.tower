@@ -1,0 +1,5 @@
+import tests.browser_results;
+
+test() {
+    expect_text(0, "key", "linux-arm");
+}

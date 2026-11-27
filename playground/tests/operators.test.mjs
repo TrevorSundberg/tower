@@ -1,5 +1,6 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
+import {openObservations} from './browser_observations.mjs';
+import {copyText} from './guest_text.mjs';
 import {readFile} from 'node:fs/promises';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 const traces = await Promise.all(['operators', 'null_operators'].map(async fixture => {
@@ -8,33 +9,36 @@ const traces = await Promise.all(['operators', 'null_operators'].map(async fixtu
   return {fixture, expected, source:fixtureSource('.tower/tests/' + fixture + '.tower')};
 }));
 const tower = await openTower();
+const check = await openObservations();
 function execute(handle) {
   let output = '', result;
   for (let i = 0; i < 100000; ++i) {
     result = tower.execute(handle, 7); output += result.output;
     if (result.status !== 'executing') break;
   }
-  assert.equal(result.status, 'done', result.error);
-  return output;
+  return {...result, output};
 }
 for (const {fixture, source, expected} of traces) {
   test(fixture + ' preserve values, grouping and effects through Foundation', () => {
+    const rows = [];
     for (const pointerBytes of [4,8]) for (const fast of [false,true]) {
       const handle = tower.compile(source, {pointerBytes});
       try {
         if (fast) tower.useFast(handle);
-        assert.equal(execute(handle), expected);
+        const result = execute(handle);
         const canonical = tower.foundation(handle).source;
         const rebuilt = tower.compileFoundation(canonical);
         try {
-          assert.equal(execute(rebuilt), expected);
-          assert.equal(tower.foundation(rebuilt).source, canonical);
+          const replay = execute(rebuilt);
+          rows.push({...result, pointerBytes, fast, expected, canonical, 'replay status':replay.status,
+            'replay output':replay.output, reparsed:tower.foundation(rebuilt).source});
         } finally { tower.destroyExecution(rebuilt); }
       } finally { tower.destroyExecution(handle); }
     }
+    check('tests/operator_inputs/trace', rows);
   });
   test(fixture + ' agree with LLVM/Wasm', {skip: !!process.env.TOWER_INTERPRETER_ONLY}, async () => {
-    assert.equal(await llvmOutput(await openLLVM(), source), expected);
+    check('tests/operator_inputs/llvm', [{expected, output:await llvmOutput(await openLLVM(), source)}]);
   });
 }
 
@@ -42,15 +46,13 @@ test('every compound operator reuses its binary operation semantics', () => {
   tower.configureModules({entry:'.tower/tests/compound_operators.tower'});
   const handle = tower.compileTests();
   try {
-    assert.equal(execute(handle), '');
-    assert.equal(tower.testCount(handle), 14);
+    check('tests/operator_inputs/compound_suite', [{...execute(handle), tests:tower.testCount(handle)}]);
   } finally { tower.destroyExecution(handle); }
 });
 
 test('invalid operator operands are rejected before execution', async () => {
   // The outer test reads the result of a real request on a separate interpreter.
   let result;
-  const encoder = new TextEncoder();
   const helperPath = '.tower/tests/increment_builtin.tower';
   const helper = {path:helperPath, text:fixtureSource(helperPath)};
   const checks = await openTower({imports: {
@@ -63,13 +65,7 @@ test('invalid operator operands are rejected before execution', async () => {
       } finally { tower.destroyExecution(handle); }
     },
     operator_text(context, field) {
-      const bytes = encoder.encode(result[guestString(context, field)] ?? '');
-      const pointer = context.allocate(bytes.length + 1);
-      if (!pointer) throw new Error('Cannot copy operator observation');
-      const memory = context.memory();
-      memory.set(bytes, pointer);
-      memory[pointer + bytes.length] = 0;
-      return pointer;
+      return copyText(context, result[guestString(context, field)] ?? '');
     },
     operator_output_length() { return result.output.length; },
   }});

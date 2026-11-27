@@ -1,0 +1,22 @@
+import library.test_fixtures;
+import tests.browser_results;
+
+fn check_engine_output(wanted: FixtureBytes): void {
+    var runs: usize = observation_number(0, "hasLLVM") == 0 ? 4 : 7;
+    assert(observation_count() == runs);
+    for (var row: usize = 0; row < runs; row++) {
+        expect_text(row, "status", "done");
+        var output = observation(row, "output");
+        defer free(output.data);
+        assert(fixture_equal(output, wanted), "Original output");
+        if row < 4 {
+            expect_text(row, "replay status", "done");
+            expect_same(row, "output", "replay output");
+            expect_same(row, "foundation", "reparsed");
+            assert(observation_number(row, "pointerBytes") == (row < 2 ? 4 : 8));
+            assert(observation_number(row, "fast") == row % 2);
+        } else {
+            expect_text(row, "compiled", "compiled");
+        }
+    }
+}

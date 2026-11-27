@@ -1,0 +1,9 @@
+import tests.browser_results;
+
+test() {
+    expect_same(0, "keys", "choices");
+    assert(observation_bool(0, "linux-arm") && !observation_bool(0, "linux"));
+    assert(observation_bool(0, "wasm"));
+    expect_text(0, "enabled", "[[\"interpreter\",true],[\"fast\",true],[\"wasm\",true]]");
+    for (var row: usize = 1; row <= 4; row++) { expect_text(row, "selection", "null"); }
+}

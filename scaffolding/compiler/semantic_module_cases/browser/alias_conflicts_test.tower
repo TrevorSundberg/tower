@@ -1,0 +1,16 @@
+import scope_results;
+import tests.browser_results;
+import backend.text;
+import library.testing;
+
+test() {
+    scope_error(0, "Duplicate import alias");
+    var local = lower_error(1);
+    defer free(local);
+    assert(backend_contains(local, "alias conflicts"));
+    output_pair(2, "1\n");
+    var imported = lower_error(4);
+    defer free(imported);
+    assert(backend_contains(imported, "alias conflicts"));
+    expect_text(4, "errorFile", "bad.tower");
+}

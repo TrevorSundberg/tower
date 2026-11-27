@@ -1,0 +1,20 @@
+import tests.browser_results;
+
+fn rejects(row: usize, name: u8*, message: u8*): void {
+    expect_text(row, "name", name);
+    expect_text(row, "status", "error");
+    expect_text(row, "output", "");
+    expect_contains(row, "error", message);
+}
+
+test() {
+    assert(observation_count() == 8);
+    rejects(0, "scalar_source", "nominal collection");
+    rejects(1, "missing_protocol", "Missing iteration protocol");
+    rejects(2, "aggregate_copy", "explicit borrow");
+    rejects(3, "escaped_item", "Unknown");
+    rejects(4, "mismatched_state", "parameter types must agree");
+    rejects(5, "scalar_element", "element: pointer");
+    rejects(6, "void_element", "element: pointer");
+    rejects(7, "missing_return", "without returning");
+}

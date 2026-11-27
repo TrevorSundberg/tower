@@ -1,0 +1,10 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 11);
+    for (var row: usize = 0; row < 11; row++) {
+        expect_text(row, "status", "error");
+        assert(observation_number(row, "steps") == 0);
+        expect_text(row, "output", "");
+    }
+}

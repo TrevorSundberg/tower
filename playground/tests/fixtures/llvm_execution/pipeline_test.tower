@@ -30,8 +30,12 @@ test() {
     expect_same_bytes("reformatted", "canonical");
     llvm_next("LLVM Wasm");
     check_compiled();
-    assert(llvm_matches("before", "define void @tower_main"), "LLVM tower_main definition");
-    assert(llvm_matches("disassembly", "func\\[\\d+\\] <tower_main>:"), "Wasm tower_main definition");
-    assert(llvm_matches("disassembly", "end"), "Wasm end");
-    assert(!llvm_matches("disassembly", "\\.byte"), "every emitted Wasm instruction decodes");
+    var before = llvm_text("before");
+    defer free(before);
+    assert(backend_contains(before, "define void @tower_main"), "LLVM tower_main definition");
+    var disassembly = llvm_text("disassembly");
+    defer free(disassembly);
+    assert(wasm_main_label(disassembly), "Wasm tower_main definition");
+    assert(backend_contains(disassembly, "end"), "Wasm end");
+    assert(!backend_contains(disassembly, ".byte"), "Every emitted Wasm instruction decodes");
 }

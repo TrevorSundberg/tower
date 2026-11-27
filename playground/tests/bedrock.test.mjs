@@ -1,5 +1,5 @@
 import { after, test } from 'node:test';
-import assert from 'node:assert/strict';
+import {observationJSON, openObservations} from './browser_observations.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { loadTower as createTower, runToEnd } from '../src/tower-host.mjs';
@@ -134,6 +134,8 @@ async function check(entry) {
   }
 }
 
+const observe = await openObservations();
+
 test('foundation inherits bedrock without redeclaring any of its definitions', () => check('inheritance'));
 
 test('shared bedrock whitespace, comments and identifiers affect declarations and ordinary code', async () => {
@@ -146,32 +148,35 @@ test('local overrides preserve inherited bindings in other sessions and canonica
 
 test('quoted capture names use shared Identifier decoding and survive template formatting', () => check('quoted_capture'));
 
+const verify = (name, rows) => observe('tests/bedrock_cases/' + name, rows);
+
+function diagnostic(action) {
+  try { action(); return ''; }
+  catch (error) { return error.message; }
+}
+
+function roundtrip(first, second) {
+  return {status:first.end.status, replay:second.end.status, formatted:first.formatted.source,
+    reparsed:second.formatted.source, rules:observationJSON(first.snapshot.rules), replayRules:observationJSON(second.snapshot.rules),
+    tokens:observationJSON(first.snapshot.tokens), replayTokens:observationJSON(second.snapshot.tokens)};
+}
+
 test('bedrock extends the immutable native seed and round trips through the common formatter', () => {
   const seed = tower.bedrockSeed();
-  assert.equal(inspect(seed, 'bedrock').end.status, 'done');
-  assert.doesNotMatch(seed, /GrammarPrecedence/);
+  const seedStatus = inspect(seed, 'bedrock').end.status;
   const first = inspect(bedrock, 'bedrock');
-  assert.equal(first.end.status, 'done', first.end.error);
-  assert.deepEqual(first.events.slice(0, 4).map(event => event.nodes[0].semantic), ['skip', 'skip', 'skip', 'token']);
-  const declaration = first.events.find(event => event.nodes[0].semantic === 'parse');
-  assert.ok(declaration.nodes.some(node => node.semantic === 'alternative' && node.production !== null));
-  assert.ok(declaration.nodes.some(node => node.semantic === 'term' && node.production !== null));
   const second = inspect(first.formatted.source, 'bedrock');
-  assert.equal(second.formatted.source, first.formatted.source);
-  assert.deepEqual(second.snapshot.rules, first.snapshot.rules);
-  assert.deepEqual(second.snapshot.tokens, first.snapshot.tokens);
+  const declaration = first.events.find(event => event.nodes[0].semantic === 'parse');
+  verify('seed', [{...roundtrip(first, second), seed, seedStatus,
+    header:JSON.stringify(first.events.slice(0, 4).map(event => event.nodes[0].semantic)),
+    productions:JSON.stringify(declaration.nodes.filter(node => node.production !== null).map(node => node.semantic))}]);
 });
 
 test('foundation declaration formatting preserves grammar and is stable', () => {
   const first = inspect(foundationSyntax, 'foundation');
-  assert.equal(first.end.status, 'done', first.end.error);
-  assert.ok(first.formatted.source.includes('parse CoreFunction'));
   const second = inspect(first.formatted.source, 'foundation');
-  assert.equal(second.end.status, 'done', second.end.error);
-  assert.equal(second.formatted.source, first.formatted.source);
-  assert.deepEqual(second.snapshot.rules, first.snapshot.rules);
-  assert.deepEqual(second.snapshot.tokens, first.snapshot.tokens);
-  assert.ok(first.formatted.spans.every(span => span.source >= 0 && span.source < Buffer.byteLength(foundationSyntax)));
+  verify('foundation_format', [{...roundtrip(first, second), size:Buffer.byteLength(foundationSyntax)},
+    ...first.formatted.spans.map(span => ({offset:span.source}))]);
 });
 
 test('formatting retains declaration order, replace versus extend, holes and comments', () => {
@@ -180,20 +185,11 @@ test('formatting retains declaration order, replace versus extend, holes and com
     "parse /* inside */ Expression = Identifier | Number;\n" +
     "parse Expression |= 'two' => replace { 2 };\n// after\n";
   const first = inspect(source);
-  assert.equal(first.end.status, 'done', first.end.error);
-  const formatted = first.formatted.source;
-  for (const comment of ['// before', '/* template */', '/* inside */', '// after']) assert.equal(formatted.split(comment).length, 2);
-  assert.equal((formatted.match(/parse Expression = /g) ?? []).length, 2);
-  assert.equal((formatted.match(/parse Expression \|=/g) ?? []).length, 2);
-  const second = inspect(formatted);
-  assert.equal(second.end.status, 'done', second.end.error);
-  assert.equal(second.formatted.source, formatted);
-  assert.deepEqual(second.snapshot.rules, first.snapshot.rules);
+  const formatted = first.formatted.source, second = inspect(formatted);
   const use = inspect(formatted + 'two;');
-  assert.equal(use.end.status, 'done', use.end.error);
-  assert.ok(use.events.at(-1).nodes.some(node => node.label === '2'));
-  assert.equal(use.formatted.error, undefined);
-  assert.match(use.formatted.source, /\ntwo;\n$/);
+  verify('format_order', [{...roundtrip(first, second), use:use.end.status,
+    labels:JSON.stringify(use.events.at(-1).nodes.map(node => node.label)),
+    formatError:use.formatted.error !== undefined, useSource:use.formatted.source}]);
 });
 
 test('bedrock keyword edits affect following declarations, foundation and source without mutating the seed', () => {
@@ -213,24 +209,24 @@ test('bedrock keyword edits affect following declarations, foundation and source
   const pinned = tower.create('import foundation;\nprint(7);');
   try {
     tower.configureBedrock(edited);
-    assert.equal(inspect(edited, 'bedrock').end.status, 'done');
-    assert.throws(() => tower.configure(foundation), /Unexpected 'token'/);
+    const editedStatus = inspect(edited, 'bedrock').end.status;
+    const error = diagnostic(() => tower.configure(foundation));
     const adapted = foundationSyntax.replace(/^parse /gm, 'rule ').replace(/^((?:\[[^\]]+\]\s*)*)token /gm, '$1lex ').replace(/^((?:\[[^\]]+\]\s*)*)skip /gm, '$1ignore ');
     tower.configureModules({builtins:{foundation_syntax:adapted}});
     tower.configure(foundation);
     const result = inspect("import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };show 42;");
-    assert.equal(result.end.status, 'done', result.end.error);
-    assert.ok(result.events.at(-1).nodes.some(node => node.label === 'CoreCall'));
+    const labels = JSON.stringify(result.events.at(-1).nodes.map(node => node.label));
     const exec = tower.compile("import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };show 42;");
-    try { assert.equal(tower.execute(exec).output, '42\n'); } finally { tower.destroyExecution(exec); }
+    let output;
+    try { output = tower.execute(exec).output; } finally { tower.destroyExecution(exec); }
     // Reset rebuilds the owned module from the current explicit import inputs.
     tower.reset(pinned, "import foundation;\nparse Extra = Number;print(7);");
-    assert.equal(runToEnd(tower, pinned).end.status, 'error');
+    const oldSyntax = runToEnd(tower, pinned).end.status;
     tower.reset(pinned, "import foundation;\nrule Extra = Number;print(7);");
     const reset = runToEnd(tower, pinned);
-    assert.equal(reset.end.status, 'done', reset.end.error);
-    assert.notEqual(inspect(edited.replace(/^parse /gm, 'rule '), 'bedrock').end.status, 'done');
-    assert.equal(tower.bedrockSeed(), seed);
+    verify('keywords', [{editedStatus, error, status:result.end.status, labels, output, oldSyntax,
+      reset:reset.end.status, premature:inspect(edited.replace(/^parse /gm, 'rule '), 'bedrock').end.status,
+      seed, current:tower.bedrockSeed()}]);
   } finally { tower.destroy(pinned); restore(); }
 });
 
@@ -238,63 +234,62 @@ test('bedrock name tokens affect its following grammar names and downstream sour
   const edited = bedrock.replace('[A-Za-z_][A-Za-z0-9_]*', '[A-Za-z_][A-Za-z0-9_-]*');
   try {
     tower.configureBedrock(edited); tower.configure(foundation);
-    assert.equal(inspect('import foundation;\nparse extra-rule = Number;').end.status, 'done');
-    assert.equal(inspect(edited + 'parse extra-rule = Identifier;', 'bedrock').end.status, 'done');
+    verify('name_tokens', [inspect('import foundation;\nparse extra-rule = Number;').end,
+      inspect(edited + 'parse extra-rule = Identifier;', 'bedrock').end]);
   } finally { restore(); }
 });
 
 test('every file installs token, trivia and declaration-reader edits at the same boundary', () => {
+  const rows = [];
   for (const kind of ['bedrock', 'foundation', '']) {
     const identifier = 'token Identifier = /ffff[A-Za-z_][A-Za-z0-9_]*/ as identifier;';
     const source = identifier + '\ntoken String = /[a-z]+/;';
     const result = inspect(source, kind);
-    assert.equal(result.events.length, 1, kind);
-    assert.equal(result.end.status, 'error', kind);
-    assert.equal(result.end.revision, 1, kind);
-    assert.equal(result.end.errorOffset, source.indexOf('String'), kind);
-    assert.equal(result.snapshot.tokens.find(t => t.name === 'Identifier').pattern, 'ffff[A-Za-z_][A-Za-z0-9_]*');
-    assert.equal(inspect('skip Whitespace = /[ ~\\t\\r\\n]+/;parse~Extra~=~Identifier;', kind).end.status, 'done', kind);
     const strings = 'token String = /~[^~]*~/ as string;';
-    assert.equal(inspect(strings + "parse Extra = 'x';", kind).end.status, 'error', kind);
-    assert.equal(inspect(strings + 'parse Extra = ~x~;', kind).end.status, 'done', kind);
+    rows.push({...result.end, events:result.events.length, start:source.indexOf('String'),
+      pattern:result.snapshot.tokens.find(t => t.name === 'Identifier').pattern,
+      trivia:inspect('skip Whitespace = /[ ~\\t\\r\\n]+/;parse~Extra~=~Identifier;', kind).end.status,
+      quotes:inspect(strings + "parse Extra = 'x';", kind).end.status,
+      tildes:inspect(strings + 'parse Extra = ~x~;', kind).end.status});
   }
+  verify('token_boundary', rows);
 });
 
 test('bedrock installation is atomic, validates semantic captures and is idempotent', () => {
   const invalid = bedrock.replace('$name:Identifier', '$wrong:Identifier');
-  assert.throws(() => tower.configureBedrock(invalid), /missing capture 'name'/);
+  const error = diagnostic(() => tower.configureBedrock(invalid));
   const retained = inspect('import foundation;\nprint(1);');
-  assert.equal(retained.end.status, 'done', retained.end.error);
   const nodes = tower.exports.tw_live_nodes(), allocations = tower.exports.tw_live_allocations();
   tower.configureBedrock(bedrock); tower.configureBedrock(bedrock);
-  assert.equal(tower.exports.tw_live_nodes(), nodes);
-  assert.equal(tower.exports.tw_live_allocations(), allocations);
+  const rows = [{error, status:retained.end.status, nodes, allocations},
+    {nodes:tower.exports.tw_live_nodes(), allocations:tower.exports.tw_live_allocations()}];
   const handle = tower.createBedrock(bedrock);
   try {
-    assert.equal(runToEnd(tower, handle).end.status, 'done');
-    tower.reset(handle, invalid); assert.equal(runToEnd(tower, handle).end.status, 'error');
-    assert.match(tower.format(handle).error, /valid source/);
-    tower.reset(handle, bedrock); assert.equal(runToEnd(tower, handle).end.status, 'done');
+    rows.push(runToEnd(tower, handle).end);
+    tower.reset(handle, invalid);
+    rows.push({...runToEnd(tower, handle).end, formatError:tower.format(handle).error});
+    tower.reset(handle, bedrock);
+    rows.push(runToEnd(tower, handle).end);
   } finally { tower.destroy(handle); }
-  assert.equal(tower.exports.tw_live_nodes(), nodes);
-  assert.equal(tower.exports.tw_live_allocations(), allocations);
+  rows.push({nodes:tower.exports.tw_live_nodes(), allocations:tower.exports.tw_live_allocations()});
+  verify('atomic_install', rows);
 });
 
 test('import grammar edits must preserve path segments, prefixes and declaration names', () => {
-  for (const [before,after,capture] of [
-    ['$segment:Identifier','Identifier','segment'],
-    ['$previous:ImportPath','ImportPath','previous'],
-    ['$name:ImportName','ImportName','name'],
+  const rows = [];
+  for (const [before,after] of [
+    ['$segment:Identifier','Identifier'],
+    ['$previous:ImportPath','ImportPath'],
+    ['$name:ImportName','ImportName'],
   ]) {
-    assert.throws(()=>tower.configureBedrock(bedrock.replaceAll(before,after)),new RegExp("preserve capture '"+capture+"'"));
-    const retained = inspect('import foundation;\nprint(1);');
-    assert.equal(retained.end.status,'done',retained.end.error);
+    const error = diagnostic(() => tower.configureBedrock(bedrock.replaceAll(before,after)));
+    rows.push({error, status:inspect('import foundation;\nprint(1);').end.status});
   }
+  verify('import_captures', rows);
 });
 
 test('parent import grammar cannot drop the parent/segments roles',()=>{
-  for(const capture of ['parent','segments']) {
-    const changed=bedrock.replace('$'+capture+':','');
-    assert.throws(()=>tower.configureBedrock(changed),/ImportName.*capture/);
-  }
+  verify('parent_capture', ['parent', 'segments'].map(capture => ({
+    error:diagnostic(() => tower.configureBedrock(bedrock.replace('$'+capture+':', ''))),
+  })));
 });

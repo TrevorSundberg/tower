@@ -1,20 +1,24 @@
 import cross;
+import tests.llvm_browser.ir_text;
 import backend.text;
 import library.testing;
 import checks_test;
 
-fn rejected(id: u32, message: u8*, flags: u8*): void {
+fn rejected(id: u32, message: u8*, fold_case: bool): void {
     var status = result_text(id, "status");
     defer free(status);
     assert(backend_equal(status, "error"), "Expected compiler error");
-    assert(result_matches(id, "error", message, flags), message);
+    var error = result_text(id, "error");
+    defer free(error);
+    if fold_case { lowercase_ascii(error); }
+    assert(backend_contains(error, message), message);
 }
 
 test() {
     var source = "import foundation; print(42);";
     var linux = target_triple("linux");
     defer free(linux);
-    rejected(compile_without_inputs(source, linux, "executable"), "Link failed", "");
+    rejected(compile_without_inputs(source, linux, "executable"), "Link failed", false);
     compiled(compile_default(source));
-    rejected(compile_without_inputs(source, "unknown-unknown-unknown", "object"), "target", "i");
+    rejected(compile_without_inputs(source, "unknown-unknown-unknown", "object"), "target", true);
 }

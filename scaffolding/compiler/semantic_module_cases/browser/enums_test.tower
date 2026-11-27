@@ -1,0 +1,10 @@
+import scope_results;
+import backend.text;
+import library.testing;
+
+test() {
+    output_pair(0, "4\n8\n");
+    var error = lower_error(2);
+    defer free(error);
+    assert(backend_contains(error, "expected") || backend_contains(error, "type") || backend_contains(error, "compatible"));
+}

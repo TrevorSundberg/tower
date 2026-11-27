@@ -1,0 +1,12 @@
+import tests.browser_results;
+import library.testing;
+
+test() {
+    assert(observation_number(0, "hasError") == 0);
+    expect_text(1, "signature", "fn helper(): i32");
+    expect_text(2, "signature", "fn helper(): i32");
+    expect_text(1, "declarationFile", "left/tools.tower");
+    expect_text(2, "declarationFile", "right/tools.tower");
+    expect_contains(1, "documentation", "module 1");
+    expect_contains(2, "documentation", "module 2");
+}

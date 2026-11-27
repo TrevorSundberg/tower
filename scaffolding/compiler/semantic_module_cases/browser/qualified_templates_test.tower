@@ -1,0 +1,6 @@
+import scope_results;
+import library.testing;
+
+test() {
+    output_pair(0, "42\n9\n7\n");
+}

@@ -1,5 +1,5 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
+import {openObservations} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {files, runToEnd} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
@@ -61,15 +61,16 @@ function check(name) {
   runSelectedTest(checks, cases + '.tower', undefined, {suffix:'_' + name + '_test.tower'});
 }
 
+const observe = await openObservations();
+
 test('source and foundation formatting share declaration spacing and indentation', () => check('declarations'));
 test('comments, strings and replacement invocations retain their original meaning', () => check('comments'));
 test('formatting refuses a layout that changes custom lexical meaning', () => {
   const pending = checks.create(fixtureSource('.tower/' + inputs + 'declarations.tower'));
-  try {
-    const step = checks.step(pending);
-    assert.ok(step.status === 'statement' || step.status === 'declaration', step.status);
-  } finally { checks.destroy(pending); }
-  assert.equal(checks.inspect(pending).error, 'Invalid session handle');
+  let step;
+  try { step = checks.step(pending); }
+  finally { checks.destroy(pending); }
+  observe('tests/formatter_pending', [{...step, inspection:checks.inspect(pending).error}]);
   check('refusal');
 });
 test('custom prefix and postfix operators attach to their operand, including increment', () => check('increment'));

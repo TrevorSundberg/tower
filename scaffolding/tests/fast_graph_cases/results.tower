@@ -1,0 +1,16 @@
+import tests.browser_results;
+
+fn engines_agree(row: usize, status: u8*): void {
+    assert(observation_number(row, "initialSteps") == 0 && observation_number(row, "graphInitial") == 0);
+    if observation_number(row, "initialError") != 0 {
+        expect_contains(row, "selection", "before executing");
+    } else {
+        assert(observation_number(row, "selectedSteps") == 0 && observation_number(row, "turns") < 100000);
+    }
+    if observation_number(row, "graphError") == 0 {
+        assert(observation_number(row, "graphSelected") == 0 && observation_number(row, "graphTurns") < 100000);
+    }
+    expect_text(row, "graphStatus", status);
+    expect_text(row, "status", status);
+    expect_text(row, "differences", "[]");
+}

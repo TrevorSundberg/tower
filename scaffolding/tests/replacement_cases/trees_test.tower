@@ -1,0 +1,36 @@
+import labels;
+import tests.browser_results;
+import backend.text;
+import library.test_fixtures;
+
+test() {
+    expect_text(0, "status", "done");
+    expect_text(0, "plain", "done");
+    expect_text(0, "replay", "done");
+    assert(observation_number(0, "count") == 4);
+    assert(observation_number(1, "count") == 1 && observation_number(2, "count") == 2);
+    assert(observation_number(3, "count") == 3 && observation_number(4, "count") == 3);
+    expect_text(1, "code", "2 * 3 + 1;");
+    expect_text(2, "code", "4 + 1;");
+    expect_text(3, "code", "loop (item in items) {\n  item + 1;\n  loop (child in children) {\n    child;\n  }\n}");
+    expect_text(4, "code", "{\n  7 + 1;\n  7 + 1;\n}");
+    expect_same(0, "original", "unexpanded");
+    expect_same(0, "shapes", "roundtrip");
+    assert(label_count(3, "labels", "\"Loop\"") == 2 && label_count(3, "labels", "\"foreach\"") == 0);
+    expect_text(0, "item", "item");
+    expect_text(0, "span", "item");
+    assert(observation_number(4, "copied") > 0);
+    for (var row: usize = 1; row <= 4; row++) {
+        var ids = observation(row, "ids");
+        defer free(ids.data);
+        var parents = observation(row, "parents");
+        defer free(parents.data);
+        var count = ids.length / sizeof(u32);
+        assert(parents.length == ids.length);
+        for (var i: usize = 0; i < count; i++) {
+            var parent = bits(i32*, parents.data)[i];
+            assert(parent < 0 || convert(usize, parent) < i);
+            for (var j: usize = 0; j < i; j++) { assert(bits(u32*, ids.data)[j] != bits(u32*, ids.data)[i]); }
+        }
+    }
+}

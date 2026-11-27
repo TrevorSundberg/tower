@@ -1,90 +1,63 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {loadTower, loadLLVM, executeWasm} from './compiler-fixtures.mjs';
+import {executeWasm} from './compiler-fixtures.mjs';
+import {fixtureSource, openLLVM, openTower} from './compiler_test_host.mjs';
+import {openObservations} from './browser_observations.mjs';
 
-const read = path => readFile(new URL('../../' + path, import.meta.url));
-const fixture = async name => (await read('scaffolding/tests/increment/' + name + '.tower')).toString();
-const foundation = (await read('scaffolding/foundation.tower')).toString();
-const tower = await loadTower(await read('build/browser-wasi/tower.wasm'), undefined, foundation);
-const llvm = process.env.TOWER_INTERPRETER_ONLY ? null
-  : await loadLLVM(await read('build/browser-wasi-llvm/tower-llvm.wasm'), undefined, foundation);
+const tower = await openTower();
+const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
+const check = await openObservations();
+const root = 'tests/increment/';
+const fixture = name => fixtureSource('.tower/' + root + name + '.tower');
 
-async function compare(source, output) {
+async function compare(name, source) {
   const handle = tower.compile(source);
   try {
-    let actual = '', result;
+    let output = '', result;
     for (let i = 0; i < 20000; i++) {
       result = tower.execute(handle, 1);
-      actual += result.output;
+      output += result.output;
       if (result.status !== 'executing') break;
     }
-    assert.equal(result.status, 'done', result.error);
-    assert.equal(actual, output);
-
     const canonical = tower.foundation(handle).source;
     const replay = tower.compileFoundation(canonical);
-    try {
-      assert.equal(tower.foundation(replay).source, canonical);
-    } finally {
-      tower.destroyExecution(replay);
-    }
+    let reparsed;
+    try { reparsed = tower.foundation(replay).source; }
+    finally { tower.destroyExecution(replay); }
+    const rows = [{...result, output, canonical, reparsed, hasLLVM:!!llvm}];
     if (llvm) {
       const compiled = llvm.compile(canonical);
-      assert.equal(compiled.status, 'compiled', compiled.error);
-      const executed = await executeWasm(compiled);
-      assert.equal(executed.status, 'done', executed.error);
-      assert.equal(executed.output, output);
+      if (compiled.status !== 'compiled') throw new Error(compiled.error);
+      rows.push({...await executeWasm(compiled), compiled:compiled.status});
     }
-  } finally {
-    tower.destroyExecution(handle);
-  }
+    check(root + 'browser/' + name, rows);
+  } finally { tower.destroyExecution(handle); }
 }
 
-test('increment example uses ordinary places and standalone calls', async () => {
-  await compare((await read('scaffolding/examples/increment.tower')).toString(), '5\n6\n7\n7\n9\n');
+test('increment example uses ordinary places and standalone calls', () =>
+  compare('example', fixtureSource('.tower/examples/increment.tower')));
+
+test('the same increment rules compose in operands, calls, returns, conditions and indices', () =>
+  compare('composition', fixture('composition')));
+
+test('nested operands preserve left-to-right values and capture the assignment target first', () =>
+  compare('nested', fixture('nested')));
+
+test('address operands share checking and lowering for user and builtin calls', () =>
+  compare('address', fixture('address')));
+
+test('increment and nested calls retain static errors before execution', () => {
+  const helper = {path:'tests/increment_builtin.tower', text:fixtureSource('.tower/tests/increment_builtin.tower')};
+  const names = ['bool_operand', 'argument_type', 'void_value', 'missing_local', 'literal_place', 'nesting_limit'];
+  const rows = names.map(name => {
+    const handle = tower.compileFiles([{path:root + name + '.tower', text:fixture(name)}, helper]);
+    try { return {...tower.execute(handle), name}; }
+    finally { tower.destroyExecution(handle); }
+  });
+  check(root + 'browser/diagnostics', rows);
 });
-test('the same increment rules compose in operands, calls, returns, conditions and indices', async () => {
-  await compare(await fixture('composition'), '7\n9\n20\n11\n11\n12\n13\ntrue\n14\n20\n1\n21\n40\n42\n43\n');
-});
-test('nested operands preserve left-to-right values and capture the assignment target first', async () => {
-  await compare(await fixture('nested'), '11\n2\nfalse\n4\n2\n1\n20\n');
-});
-test('address operands share checking and lowering for user and builtin calls', async () => {
-  await compare(await fixture('address'), '42\n42\n42\n7\n42\ntrue\n');
-});
-test('increment and nested calls retain static errors before execution', async () => {
-  const helpers = {path: 'tests/increment_builtin.tower', text: (await read('scaffolding/tests/increment_builtin.tower')).toString()};
-  for (const [name, message] of [
-    ['bool_operand', /integer operands/],
-    ['argument_type', /integer type|Expected i32\*/],
-    ['void_value', /void call cannot be used as a value/],
-    ['missing_local', /Unknown local/],
-    ['literal_place', /addressable location/],
-    ['nesting_limit', /expression nesting limit/],
-  ]) {
-    const handle = tower.compileFiles([{path: `tests/increment/${name}.tower`, text: await fixture(name)}, helpers]);
-    try {
-      const result = tower.execute(handle);
-      assert.equal(result.status, 'error', name);
-      assert.equal(result.steps, 0, name);
-      assert.equal(result.output, '', name);
-      assert.match(result.error, message, name);
-    } finally {
-      tower.destroyExecution(handle);
-    }
-  }
-});
-test('an infinite nested call stays resumable with one-step budgets', async () => {
-  const handle = tower.compile(await fixture('forever'));
-  try {
-    for (let step = 1; step <= 20; step++) {
-      const result = tower.execute(handle, 1);
-      assert.equal(result.status, 'executing');
-      assert.equal(result.steps, step);
-      assert.equal(result.output, '');
-    }
-  } finally {
-    tower.destroyExecution(handle);
-  }
+
+test('an infinite nested call stays resumable with one-step budgets', () => {
+  const handle = tower.compile(fixture('forever'));
+  try { check(root + 'browser/budget', Array.from({length:20}, () => tower.execute(handle, 1))); }
+  finally { tower.destroyExecution(handle); }
 });

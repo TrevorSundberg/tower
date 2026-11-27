@@ -1,0 +1,15 @@
+import results;
+import tests.browser_results;
+
+test() {
+    var programs: usize = 6 * 2;
+    assert(observation_count() == programs + 4);
+    for (var row: usize = 0; row < programs; row++) { engines_agree(row, "done"); }
+    for (var row: usize = programs; row < observation_count(); row += 2) {
+        engines_agree(row, "done");
+        expect_text(row, "output", "11\n11\n");
+        engines_agree(row + 1, "error");
+        expect_text(row + 1, "error", "Integer literal out of range for usize");
+        assert(observation_number(row + 1, "steps") == 0);
+    }
+}

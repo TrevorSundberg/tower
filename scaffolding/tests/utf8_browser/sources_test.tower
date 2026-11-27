@@ -1,0 +1,11 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 6);
+    for (var row: usize = 0; row < 5; row++) {
+        assert(observation_number(row, "handle") == 0);
+        assert(observation_number(row, "terminated") != 0);
+        expect_contains(row, "diagnostic", "valid UTF-8 without NUL");
+    }
+    expect_text(5, "status", "done");
+}

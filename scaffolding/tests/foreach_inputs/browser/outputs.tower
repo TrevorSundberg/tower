@@ -1,0 +1,14 @@
+import backend.text;
+import library.test_fixtures;
+import tests.browser_engine_results;
+
+var vector_values_output: u8* = "11\n12\n13\n1\n1\n2\n4\n6\n21\n22\n21\n";
+var ring_order_output: u8* = "6\n7\n8\n9\n16\n17\n18\n19\n4\n5\n";
+var protocol_cleanup_output: u8* = "4\n1332\n99\n3\n132\n3\n1122\n12\n42\n";
+var loop_targets_output: u8* = "26\n1\n2\n1\n";
+var worker_checksum_output: u8* = "39\n";
+
+fn check_foreach(text: u8*): void {
+    var wanted: FixtureBytes = {data: text, length: backend_length(text)};
+    check_engine_output(wanted);
+}

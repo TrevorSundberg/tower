@@ -1,0 +1,6 @@
+import results;
+import tests.browser_results;
+
+test() {
+    engines_agree(0, "error");
+}

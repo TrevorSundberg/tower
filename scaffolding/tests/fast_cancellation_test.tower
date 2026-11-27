@@ -1,4 +1,5 @@
 import library.testing;
+import backend.text;
 
 // The selected test drives a separate, freshly loaded browser compiler.
 extern fn cancel_nodes(): usize;
@@ -6,7 +7,7 @@ extern fn cancel_components(): usize;
 extern fn cancel_allocations(): usize;
 extern fn cancel_open(): void;
 extern fn cancel_destroy(): void;
-extern fn cancel_fast(): bool;
+extern fn cancel_fast(): u8*;
 extern fn cancel_step(budget: u32): u32;
 extern fn cancel_executing(): bool;
 extern fn cancel_truncated(): bool;
@@ -27,11 +28,13 @@ test() {
     var budget: u32 = 100000;
     for (var i: usize = 0; i < 30; i++) {
         cancel_open();
-        assert(cancel_fast(), "select fast interpreter before execution");
+        assert(cancel_fast() == null, "select fast interpreter before execution");
         assert(cancel_step(0) == 0, "zero-budget slice");
         assert(cancel_step(budget) == budget && cancel_executing(), "bounded infinite execution");
         assert(cancel_truncated(), "guest output limit");
-        assert(!cancel_fast(), "cannot switch interpreter after execution");
+        var error = cancel_fast();
+        assert(error != null && backend_contains(error, "before executing"), "cannot switch interpreter after execution");
+        free(error);
         cancel_destroy();
         assert(cancel_nodes() == idle, "cancelled execution releases its nodes");
         assert(cancel_components() == components, "cancelled execution releases its components");

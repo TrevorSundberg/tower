@@ -1,0 +1,3 @@
+import trace;
+
+test() { increment_trace("11\n2\nfalse\n4\n2\n1\n20\n"); }

@@ -1,0 +1,3 @@
+import outputs;
+
+test() { check_foreach(protocol_cleanup_output); }

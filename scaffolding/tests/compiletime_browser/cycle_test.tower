@@ -1,0 +1,8 @@
+import tests.browser_results;
+
+test() {
+    expect_contains(0, "source", "var value0: bool");
+    expect_contains(1, "source", "var value0: bool");
+    expect_text(2, "status", "error");
+    expect_contains(2, "error", "initializer dependency cycle a -> b -> a");
+}

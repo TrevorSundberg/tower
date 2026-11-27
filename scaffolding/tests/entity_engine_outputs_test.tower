@@ -1,0 +1,10 @@
+import tests.browser_results;
+import entity_engine_outputs;
+
+test() {
+    assert(observation_count() == 4);
+    entity_roundtrip(0, 4);
+    entity_roundtrip(1, 8);
+    entity_llvm_run(2);
+    entity_llvm_run(3);
+}
