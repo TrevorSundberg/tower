@@ -6,10 +6,11 @@ extern fn roku_idiom_source(stem: u8*): u8*;
 extern fn roku_idiom_expected(stem: u8*, length: usize*): u8*;
 
 test() {
-    var count = sizeof(decltype(ScalarIdioms)) / sizeof(ScalarIdiom);
+    var table = scalar_idioms();
+    var count = sizeof(decltype(table.rows)) / sizeof(ScalarIdiom);
     assert(count != 0, "Empty scalar idiom corpus");
     for (var i: usize = 0; i < count; ++i) {
-        var row = &ScalarIdioms[i];
+        var row = &table.rows[i];
         var source = roku_idiom_source(row.stem);
         defer free(source);
         var handle = roku_compile(source, RokuPointerBytes);

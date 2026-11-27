@@ -4,10 +4,11 @@ import tests.scalar_idioms;
 extern fn emit_idiom(stem: u8*): void;
 
 test() {
-    var count = sizeof(decltype(ScalarIdioms)) / sizeof(ScalarIdiom);
+    var table = scalar_idioms();
+    var count = sizeof(decltype(table.rows)) / sizeof(ScalarIdiom);
     assert(count == 10, "Expected all ten shared scalar idioms");
     for (var i: usize = 0; i < count; ++i) {
-        var row = &ScalarIdioms[i];
+        var row = &table.rows[i];
         emit_idiom(row.stem);
         expect_text(i, "status", "compiled");
         if row.intrinsic != null { expect_contains(i, "after", row.intrinsic); }

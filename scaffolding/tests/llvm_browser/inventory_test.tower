@@ -18,9 +18,10 @@ test() {
     register_case("resumable control bodies", "scaffolding/tests/body_continuation_native_test.tower", "zero", false);
     register_case("struct values", "scaffolding/tests/struct_values_test.tower", "zero", false);
     register_case("known bindings", "scaffolding/tests/known_bindings_test.tower", "zero", false);
-    var count = sizeof(decltype(ScalarIdioms)) / sizeof(ScalarIdiom);
+    var table = scalar_idioms();
+    var count = sizeof(decltype(table.rows)) / sizeof(ScalarIdiom);
     for (var i: usize = 0; i < count; ++i) {
-        register_idiom(ScalarIdioms[i].name, ScalarIdioms[i].stem);
+        register_idiom(table.rows[i].name, table.rows[i].stem);
     }
     register_case("more than 256 functions", "scaffolding/tests/stress/llvm_functions.tower", "more_than_256_functions", true);
     local_case("quoted names preserve bindings", "quoted_names_preserve_bindings", "quoted_names_preserve_bindings");
