@@ -5,7 +5,32 @@ import {executeWasm, files, generatedSource} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 import {requireCount} from './selected_test.mjs';
 
-const verify = await openObservations();
+const programs = [];
+let active;
+const driver = 'tests/compiletime_browser/positive';
+const verify = await openObservations({
+ listing_programs:() => !active,
+ register_program(context, name, suffix) {
+  programs.push({name:guestString(context, name), suffix:guestString(context, suffix)});
+ },
+ running_llvm:() => !!active.llvm,
+ graph_source(_context, pointerBytes) {
+  if (active.llvm) phase(`Graph canonical begin pointerBytes=${pointerBytes}`);
+  const graph = observeExecution(active.source, pointerBytes, false);
+  active.runs.push({pointerBytes, 'source file':active.file, 'graph output':graph.output,
+   'graph Foundation':graph.canonical, 'graph status':graph.status, 'graph truncated':graph.truncated});
+  if (active.llvm) phase(`Graph canonical done output=${JSON.stringify(graph.output)}`);
+ },
+ fast_canonical() {
+  const row = active.runs.at(-1);
+  const fast = observeExecution(row['graph Foundation'], row.pointerBytes, true);
+  Object.assign(row, {'fast output':fast.output, 'fast Foundation':fast.canonical,
+   'fast status':fast.status, 'fast truncated':fast.truncated});
+ },
+}, {
+ emit_wasm:(context, canonical, target) => emitWasm(canonical, guestString(context, target)),
+});
+
 const project = {entry:'input.tower'};
 let observations;
 let selectedBackend;
@@ -122,66 +147,66 @@ test('demanded generic body copies retain the node budget and reject execution (
  checkGenericBody('demanded_llvm', (await llvmHost()).compile(demandedBody));
 });
 
-for (const name of ['decltype', 'decltype_expressions', 'declaration_continuations', 'declaration_inference', 'declaration_operands', 'enum_expressions', 'decltype_headers', 'decltype_layout', 'decltype_generic_headers', 'decltype_type_fields', 'decltype_aggregate', 'decltype_lazy_body', 'body_continuation', 'comptime', 'comptime_flow', 'comptime_capture_values']) {
+
+function phase(message) {
+ if (process.env.TOWER_TEST_PHASES) console.error(`${active.name}: ${message}`);
+}
+
+async function emitWasm(canonical, target) {
+ const {name, llvm, runs, source} = active;
+ const row = runs.at(-1), canonicalPointerBytes = row.pointerBytes;
+ const kind = canonical ? 'canonical' : 'source';
+ const input = canonical ? row['graph Foundation'] : source;
+ const label = `${name} ${kind} -> ${target} (canonical pointerBytes=${canonicalPointerBytes})`;
+ const artifacts = process.env.TOWER_TEST_ARTIFACTS;
+ const path = artifacts && `${artifacts}/${name}.${kind}`;
+ if (path) {
+  await mkdir(artifacts, {recursive:true});
+  await writeFile(`${path}.tower`, input);
+ }
+ phase(`${label}: compile begin`);
+ const result = llvm.compile(input, {target});
+ if (path) await writeFile(`${path}.compile.json`, JSON.stringify({target, canonicalPointerBytes,
+  status:result.status, error:result.error, errorOffset:result.errorOffset}));
+ phase(`${label}: compile ${result.status}`);
+ row[`LLVM ${kind} compilation`] = result.status;
+ if (result.status !== 'compiled') {
+  row['compiler error'] = label + ': ' + (result.error || result.status);
+  return [{compiled:false}];
+ }
+ if (path) await writeFile(`${path}.wasm`, result.wasm);
+ const executed = await executeWasm(result);
+ if (path) await writeFile(`${path}.execution.json`, JSON.stringify(executed));
+ phase(`${label}: execute ${executed.status} output=${JSON.stringify(executed.output)}`);
+ row[`LLVM ${kind} status`] = executed.status;
+ row[`LLVM ${kind} error`] = executed.error;
+ row[`LLVM ${kind} truncated`] = String(executed.outputTruncated);
+ row[`LLVM ${kind} output`] = executed.output;
+ return [{compiled:true}];
+}
+
+verify(driver, []);
+for (const {name, suffix} of programs) {
  const file = name + '.tower', entry = '.tower/tests/' + file;
- // These two generic owners emit empty test bodies under paired discovery on the release reactor.
- const paired = name !== 'decltype_lazy_body' && name !== 'decltype_type_fields';
- const companion = `.tower/tests/${name}_${paired ? 'test' : 'browser'}.tower`;
+ const companion = '.tower/tests/' + name + suffix;
  const source = fixtureSource(entry);
- test(`${name} preserves types and behavior through Foundation and interpreters (portable)`, () => {
-  tower.configureModules({entry});
+ async function run(engine) {
+  const backend = engine === 'LLVM' ? await llvmHost() : undefined;
   const runs = [];
-  for (const width of [4, 8]) {
-   const graph = observeExecution(source, width, false);
-   const fast = observeExecution(graph.canonical, width, true);
-   runs.push({pointerBytes:width, 'source file':file, 'graph output':graph.output,
-    'graph status':graph.status, 'fast status':fast.status, 'graph truncated':graph.truncated, 'fast truncated':fast.truncated,
-    'graph Foundation':graph.canonical, 'fast output':fast.output, 'fast Foundation':fast.canonical});
+  active = {name, file, source, llvm:backend, runs};
+  try {
+   tower.configureModules({entry});
+   backend?.configureModules({entry});
+   await verify(driver);
+   checkObserved(companion, undefined, {engine, runs});
+  } finally {
+   active = undefined;
+   backend?.configureModules(project);
+   tower.configureModules(project);
   }
-  checkObserved(companion, undefined, {engine:'portable', runs});
- });
- test(`${name} preserves types and behavior through Foundation and LLVM (LLVM)`, async () => {
-  const llvm = await llvmHost();
-  tower.configureModules({entry});
-  llvm.configureModules({entry});
-  // Foundation layout constants belong to the target that produced them.
-  // The portable registration above retains both 32- and 64-bit coverage.
-  const target = 'wasm32-unknown-unknown', canonicalPointerBytes = 4;
-  const artifacts = process.env.TOWER_TEST_ARTIFACTS;
-  if (artifacts) await mkdir(artifacts, {recursive:true});
-  const phase = message => {
-   if (process.env.TOWER_TEST_PHASES) console.error(`${name}: ${message}`);
-  };
-  phase(`Graph canonical begin pointerBytes=${canonicalPointerBytes}`);
-  const {output, canonical, status, truncated} = observeExecution(source, canonicalPointerBytes, false);
-  const run = {pointerBytes:canonicalPointerBytes, 'source file':file, 'graph output':output, 'graph Foundation':canonical,
-    'graph status':status, 'graph truncated':truncated};
-  phase(`Graph canonical done output=${JSON.stringify(output)}`);
-  for (const [kind, input] of [['source', source], ['canonical', canonical]]) {
-   const label = `${name} ${kind} -> ${target} (canonical pointerBytes=${canonicalPointerBytes})`;
-   const path = artifacts && `${artifacts}/${name}.${kind}`;
-   if (path) await writeFile(`${path}.tower`, input);
-   phase(`${label}: compile begin`);
-   const result = llvm.compile(input, {target});
-   if (path) await writeFile(`${path}.compile.json`, JSON.stringify({target, canonicalPointerBytes,
-    status:result.status, error:result.error, errorOffset:result.errorOffset}));
-   phase(`${label}: compile ${result.status}`);
-   run[`LLVM ${kind} compilation`] = result.status;
-   if (result.status !== 'compiled') {
-    run['compiler error'] = label + ': ' + (result.error || result.status);
-    break;
-   }
-   if (path) await writeFile(`${path}.wasm`, result.wasm);
-   const executed = await executeWasm(result);
-   if (path) await writeFile(`${path}.execution.json`, JSON.stringify(executed));
-   phase(`${label}: execute ${executed.status} output=${JSON.stringify(executed.output)}`);
-   run[`LLVM ${kind} status`] = executed.status;
-   run[`LLVM ${kind} error`] = executed.error;
-   run[`LLVM ${kind} truncated`] = String(executed.outputTruncated);
-   run[`LLVM ${kind} output`] = executed.output;
-  }
-  checkObserved(companion, undefined, {engine:'LLVM', runs:[run]});
- });
+ }
+ test(`${name} preserves types and behavior through Foundation and interpreters (portable)`, () => run('portable'));
+ test(`${name} preserves types and behavior through Foundation and LLVM (LLVM)`, () => run('LLVM'));
 }
 
 import {checkStageRejection} from './stage_rejection_host.mjs';

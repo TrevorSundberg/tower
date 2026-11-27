@@ -125133,3 +125133,45 @@ were 2.96/2.43/0.42 and 100472 before, 3.12/2.52/0.53 and 103304 after.
 The final jobs-4 batch was 3.80/3.53/0.65 and 108164. These are single samples.
 Allocation charges and parallel speedup were unmeasured. The manager owns
 publication. The local work used the existing compiler and runtime installation.
+
+### Host 2 positive compile-time browser selection, 2026-11-27
+
+Assignment `9fd3dd46-8c7c-4b6f-9702-a02246e1497c` retained `80fe50af`.
+The seven LF parts reproduced SHA-256
+`bb9682a318e242da4995647311416355e5eef749e2a4ed31843ded0f571a9c2f`.
+`git apply -C2 --index` installed the 13 manager paths in setup commit
+`0b0f7fee`. The positive runner previously enumerated the programs, chose
+companions and iterated execution phases in JavaScript. The existing assertion
+reactor can register these names and request the same phases from Tower.
+The existing companions already check each run's width, source name,
+canonical declarations and exclusions, status, truncation and exact output.
+
+The new `compiletime_browser/positive_test.tower` registers 14 owner pairs
+and the existing standalone lazy-body and type-fields pairs. The portable
+driver requests Graph on source then Fast on its Foundation at four bytes,
+then repeats at eight. LLVM uses four-byte Graph Foundation, requests source
+emission and execution, waits for the result, and requests canonical emission
+and execution after successful source compilation. The subject's handles close
+in the existing `finally` blocks. The separate driver waits for async work in
+`openObservations`; the selected companion then consumes the original result
+fields with the browser reader installed. The first launch stopped before
+registration with “Missing '{' before 'if'” at byte 1559 of the driver.
+An early return after listing the roster compiled on the retained reactor.
+
+The corrected `node --test --test-concurrency=1` run selected just the
+positive registrations in `playground/tests/compiletime.test.mjs`. Its 32
+unique names matched the setup list in order. TAP reported 32 pass, zero
+fail/skip/cancel, exit 0. The original companions consumed all rows. Each
+saved LLVM source input matched its fixture byte for byte. All 32 compiled
+source/canonical artifacts ran to done, with empty error, exact LF-terminated
+zero and no truncation. The packet includes both launches, the 32-row map,
+phase logs, per-module inputs, Wasm and result JSON, and the setup-relative diff.
+
+Host 2 used Node 24.22.3 on a Ryzen 5 3600, CPUs 0–11, quota 11.52 CPUs,
+one Node test at a time, existing portable `41bb9b11` and LLVM `15b4f33b`
+images and an uncontrolled filesystem cache. The passing process measured
+18.38 s wall, 23.92 s user, 0.59 s system and 429,332 KiB peak RSS. This
+single execution measures validation cost. Allocation and comparative speed
+were unmeasured. This scope used the existing reactors and did not repeat
+native, compiler-generation, sanitizer or broader browser matrices. The
+manager owns integration and publication.
