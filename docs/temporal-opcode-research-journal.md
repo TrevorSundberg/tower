@@ -123874,3 +123874,49 @@ in-memory SPIR-V shader-module library job
 `6ad78267-230b-41f5-98a7-603d93965ba3` queued against the real counted
 caller. The rendering registration supplies Git deploy-key access only;
 the branch review is available and GitHub API PR creation is pending.
+
+### Accepted the recovered 24-byte Vulkan evidence
+
+Recovery receipt `60a21793-1497-4113-8f81-942913890efd` closed the
+missing-artifact review for `d3572146-3852-4f2b-8d29-ad6bfc901a5e`.
+The rendering manager fetched the advertised checkpoint `46208a4c`, matched
+the 215 checksums in archive
+`42321a9cda564156f44e14b3c5f4ac4e3499c502a500ed3434d15f886dfba693`,
+verified all 12 source/tool inputs from Git and checked the saved native
+executable against its manifest. The worker compared newly compiled objects
+and intermediate LLVM with the original files. The retained GPU and sanitizer
+logs came from the original runs. Extraction and comparison required no GPU
+work on the manager host.
+
+Both the selected RTX 3090 and llvmpipe logged capacity 32, offset 4, span 24,
+pitch 12, one submit, a signaled fence, coherent staging and zero validation
+warnings/errors. Rendering independently decoded all 14 actual arrays per
+run. Tight and guarded digests were
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88` and
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The unfiltered leak result remained 3,511 bytes in eight allocations. A
+single primary command-buffer allocation reproduced 3,280 bytes in five,
+without a submit. The resident trace includes Khronos validation-library
+frames and vkAllocateCommandBuffers. The separate pool-only process exited 0.
+TSan exited 139 before main. Noncoherent memory and device loss remain open.
+
+The reader fetched Tower main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+The publisher's dry-run to fresh `refs/heads/rendering/vulkan-rgba8-span24-9d4f7286`
+exited 0, with absence checks exiting 2 before and after. The source commits
+were `f0183813` and `9d4f7286`. After publication, a documentation update
+clarified synchronization on all ordinary queues for the existing device-idle
+error path. Its fresh probe
+`refs/heads/rendering/readback-sync-check-4a546283-7b28-429c-aae7-ce3cca306c7a`
+had exits 2/0/2. The reader verified the final published tip at
+`04cacddc0334a5636a80fe6c69cc938368f0700a`.
+[Fixture contract, reproduction and acceptance](https://github.com/TrevorSundberg/tower/blob/04cacddc0334a5636a80fe6c69cc938368f0700a/scaffolding/library/graphics/vulkan/readback_v1.md)
+
+Slot 12 started the shader-module library port. The next job,
+`c6689824-b5c5-42c0-a0c5-edcc01f9bddd`, shares completion handling between
+the shaderless and counted native callers and limits failed-wait recovery to
+their submitted queue. Both existing fixtures create a logical device with
+one queue. The new operation must establish retirement before freeing resources
+and allow CPU readback only after successful completion. The assigned tests
+distinguish injected failures from real GPU observations.
+[Vulkan device-idle synchronization](https://docs.vulkan.org/refpages/latest/refpages/source/vkDeviceWaitIdle.html)
+[Vulkan queue-idle synchronization](https://docs.vulkan.org/refpages/latest/refpages/source/vkQueueWaitIdle.html)
