@@ -1,4 +1,5 @@
 import library.testing;
+import library.vector;
 import .backend.text;
 
 // The host supplies the current deployment tree, process results and independent
@@ -7,6 +8,14 @@ extern fn package_status(): i32;
 extern fn package_build(backends: bool, threads: bool): i32;
 extern fn package_remove(path: u8*): void;
 extern fn package_write(path: u8*, content: u8*): void;
+extern fn package_copy(source: u8*, destination: u8*): void;
+extern fn package_link_directory(path: u8*): void;
+extern fn package_target_width(index: usize): usize;
+extern fn package_target_triple(index: usize): u8*;
+extern fn package_target_input_count(index: usize): usize;
+extern fn package_target_input(index: usize, input: usize): u8*;
+extern fn package_fetch(path: u8*): void;
+extern fn package_fetch_ready(): bool;
 extern fn package_count(field: u8*): usize;
 extern fn package_text(field: u8*, name: u8*, index: usize, length: usize*): u8*;
 
@@ -54,12 +63,58 @@ fn package_rejected(backends: bool, threads: bool, diagnostic: u8*): void {
     assert(false, diagnostic);
 }
 
+fn package_target_file(name: u8*, suffix: u8*): void {
+    var path: vector(u8) = default; defer vector_dispose(&path);
+    assert(backend_text(&path, "build/targets/") && backend_text(&path, name) && backend_text(&path, suffix),
+        "Cannot allocate target fixture path");
+    package_write(path.data, "fixture");
+}
+
+fn package_fixture(): void {
+    var sources: u8*[15] = { "playground/scripts/build.mjs", "playground/src", "playground/index.html",
+        "playground/style.css", "playground/CNAME", "playground/licenses", "scaffolding/examples",
+        "scaffolding/bedrock.tower", "scaffolding/builtin_modules.txt", "scaffolding/foundation.tower",
+        "scaffolding/foundation_syntax.tower", "scaffolding/types.tower", "scaffolding/tower.tower",
+        "scaffolding/library", "scaffolding/backend/foreign_grammar.tower" };
+    foreach (var path in &sources) { package_copy(path, path); }
+    package_link_directory("playground/node_modules");
+
+    // Synthetic bytes exercise the packaging contract.
+    package_write("third_party/llvm-project/llvm/LICENSE.TXT", "synthetic llvm notice\n");
+    package_write("third_party/llvm-project/libcxx/LICENSE.TXT", "synthetic libcxx notice\n");
+    var reactors: u8*[4] = { "build/browser-wasi/tower.wasm", "build/browser-wasi-threads/tower.wasm",
+        "build/browser-wasi-llvm/tower-llvm.wasm", "build/browser-wasi-llvm/tower-cross.wasm" };
+    foreach (var path in &reactors) { package_write(path, "fixture"); }
+    package_copy("scaffolding/tools/package_playground_assets_fixture/project.json", "build/compiler-project/project.json");
+    package_write("build/compiler-project/support-tower-0.a.gz", "fixture");
+    package_write("build/compiler-project/obsolete-support.o.gz", "fixture");
+
+    var targets = package_count("targets");
+    for (var i: usize = 0; i < targets; ++i) {
+        if package_target_width(i) == 4 { continue; }
+        var triple = package_target_triple(i); defer free(triple);
+        package_target_file(triple, "-runtime.o");
+        var inputs = package_target_input_count(i);
+        for (var j: usize = 0; j < inputs; ++j) {
+            var name = package_target_input(i, j); defer free(name);
+            package_target_file(name, "");
+        }
+    }
+}
+
 test() {
+    package_fixture();
+    var compressed: u8*[2] = { "tower-llvm.wasm.gz", "tower-cross.wasm.gz" };
+    if package_build(true, true) == 0 {
+        foreach (var path in &compressed) {
+            package_fetch(path);
+            while !package_fetch_ready() {}
+        }
+    }
     package_inventory(true);
     package_expect("file", "tower-threads.wasm", "fixture");
     package_expect("file", "compiler/support-tower-0.a.gz", "fixture");
     package_expect("read error", "compiler/obsolete-support.o.gz", "ENOENT");
-    var compressed: u8*[2] = { "tower-llvm.wasm.gz", "tower-cross.wasm.gz" };
     foreach (var path in &compressed) {
         package_expect("gunzip", path, "fixture");
         package_expect("fetchBytes", path, "fixture");
