@@ -411,17 +411,23 @@ fn emission_production(value: SyntaxEmission*, name: usize, generated: bool): vo
     return node;
 }
 
-fn emission_reference(value: SyntaxEmission*, parent: void*, name: usize, capture: u8*): void {
+fn emission_reference(value: SyntaxEmission*, parent: void*, name: usize, capture: vector(u8)*): void {
     var node = emission_child(value, parent, value.input.reference_kind, 1);
     if value.failed {
         return;
     }
     var data = entity_component_data(entity_component_get(node, value.input.reference_kind));
     var reference = bits(ParserReferenceData*, data);
-    var ok = node_reference_set_name(reference, emission_text(value, name));
-    if ok && *capture != 0 { ok = node_reference_set_capture(reference, capture); }
-    if !ok {
+    if !node_reference_set_name(reference, emission_text(value, name)) {
         value.failed = true;
+        return;
+    }
+    if capture != null && capture.length != 0 {
+        var error = node_text_set_result(&reference.capture, capture.data, capture.length);
+        if error != WorkBudgetError.None {
+            value.resource_error = error;
+            value.failed = true;
+        }
     }
 }
 
@@ -575,13 +581,9 @@ fn emission_atom(value: SyntaxEmission*, rule: void*, entity: void*, captured: b
         return;
     }
     var term = emission_node(value, entity);
-    var capture: u8* = "";
-    if captured {
-        capture = node_text_get(&term.capture);
-    }
     if term.terminal_set {
         var helper = emission_token_set(value, term);
-        emission_reference(value, rule, helper, node_text_get(&term.capture));
+        emission_reference(value, rule, helper, &term.capture);
         return;
     }
     if term.literal {
@@ -602,7 +604,7 @@ fn emission_atom(value: SyntaxEmission*, rule: void*, entity: void*, captured: b
             name = emission_wrapper(value, name);
         }
     }
-    emission_reference(value, rule, name, capture);
+    emission_reference(value, rule, name, captured ? &term.capture : null);
 }
 
 fn emission_sequence(value: SyntaxEmission*, name: usize, entity: void*, alternative: usize): void {
@@ -641,7 +643,7 @@ fn emission_sequence(value: SyntaxEmission*, name: usize, entity: void*, alterna
             }
             var next = emission_production(value, list, true);
             if !(term.repetition == 63) {
-                emission_reference(value, next, list, "");
+                emission_reference(value, next, list, null);
             }
             emission_atom(value, next, source, false);
             var capture = term.capture.length != 0;
@@ -649,10 +651,10 @@ fn emission_sequence(value: SyntaxEmission*, name: usize, entity: void*, alterna
                 var helper = emission_helper(value, "capture");
                 emission_provenance(value, helper, source, true);
                 var wrapper = emission_production(value, helper, false);
-                emission_reference(value, wrapper, list, "");
-                emission_reference(value, rule, helper, node_text_get(&term.capture));
+                emission_reference(value, wrapper, list, null);
+                emission_reference(value, rule, helper, &term.capture);
             } else {
-                emission_reference(value, rule, list, "");
+                emission_reference(value, rule, list, null);
             }
         } else {
             emission_atom(value, rule, source, true);
@@ -775,7 +777,7 @@ fn emission_collect_literals(value: SyntaxEmission*): void {
 fn emission_root(value: SyntaxEmission*, name: usize, target: u8*): void {
     var reference = emission_cname(value, target);
     var rule = emission_production(value, name, false);
-    emission_reference(value, rule, reference, "");
+    emission_reference(value, rule, reference, null);
 }
 
 fn emission_build(value: SyntaxEmission*, parent: SyntaxEmission*): void {
@@ -845,7 +847,7 @@ fn emission_build(value: SyntaxEmission*, parent: SyntaxEmission*): void {
             }
             var helper = emission_wrapper(value, name);
             var rule = emission_production(value, helper, true);
-            emission_reference(value, rule, name, "");
+            emission_reference(value, rule, name, null);
         }
         index++;
     }

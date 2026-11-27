@@ -5,11 +5,13 @@ import .compiler.syntax_emission_types;
 import .compiler.syntax_types;
 import .compiler.component_kinds;
 import .compiler.grammar_types;
+import .compiler.parser_types;
 import frontend_world;
 import frontend_format;
 import frontend_syntax_preview;
 
 extern fn syntax_emit(input: SyntaxEmissionInput*): void*;
+extern fn entity_child_at(node: void*, index: usize): void*;
 
 extern fn syntax_emit_inherit(input: SyntaxEmissionInput*, parent: void*): void*;
 
@@ -89,7 +91,9 @@ fn frontend_emission_tests(): void {
     term.literal = true;
     term.repetition = 43;
     frontend_world_check(bytes_append(&term.text, "x", 1));
-    frontend_world_check(bytes_append(&term.capture, "items", 5));
+    // Keep a nonzero byte past the logical end of the source capture.
+    frontend_world_check(bytes_append(&term.capture, "items!", 6));
+    term.capture.length--;
     var first = preview_syntax(world, alternatives[0]);
     // Shared source can occur multiple times; reverse capture lookup must pick
     // its last emitted helper, even when names cross a decimal digit boundary.
@@ -165,6 +169,12 @@ fn frontend_emission_tests(): void {
     var ok = revision != null;
     frontend_world_check(ok);
     var rows = syntax_emission_productions(revision);
+    var rule = entity_child_at(input.root, rows[0].index - 1);
+    var child = entity_child_at(rule, 0);
+    var reference = bits(ParserReferenceData*, entity_component_data(entity_component_get(child, kinds.reference)));
+    frontend_world_check(reference != null && reference.capture.length == term.capture.length
+        && reference.capture.data != term.capture.data);
+    frontend_format_text(reference.capture.data, "items");
     var helper: SyntaxEmissionHelper;
     ok = syntax_emission_helper_count(revision) == 26;
     frontend_world_check(ok);

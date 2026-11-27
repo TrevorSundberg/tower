@@ -125374,3 +125374,49 @@ ASan result on the retained inputs. The emitter is byte-identical on both
 sides. Fixing the compiler belongs to a separate change. The available
 Tower IR instrumentation supports address and thread passes only. The
 packet includes the paired sanitizer reports and exact native commands.
+
+## Counted capture text in parser emission
+
+Host 2 assignment `2e12c99d-daf3-450d-9aee-548e0657d1f1` starts at
+`db8cb6be58046724f10f96bbafdf4dbbf4f9b715`. The preceding full-parser
+ASan report stopped in the capture copy in `emission_reference`. The
+frontend world fixture owns the syntax term and appends five capture bytes
+with `bytes_append`. Its repeated-term path in `emission_sequence` passed
+the vector's data through `node_text_get` and the C-string setter scanned
+for a terminator. The source vector promises only its logical bytes. The
+interned production name has separate, terminated storage.
+
+The emitter now borrows the term's capture vector for the call and uses
+`node_text_set_result` to copy its exact length into the reference's own
+terminated vector. A generated reference without a capture passes null.
+An empty capture still needs zero allocations. The existing frontend world
+test also checks that a shortened source vector with a nonzero trailing byte
+emits exactly `items` into distinct storage. Its second term still uses the
+original five-byte append. The captured terminal-set and repetition rules
+keep their existing selection behavior.
+
+The prior db8cb6be gate exited 1 with a one-byte heap-buffer-overflow at the
+end of a 16-byte allocation. Reconstructing its ordinary executable from
+the existing Release parser providers and three checkout objects reproduced
+SHA-256 `b6bc28aeb03d960f8d88bcf2533f802be396425cb18b8a966282ff65dd01f006`.
+Changing only the parser-nodes object cleared the ASan finding on the original
+caller. Rebuilding the frontend-world object with the strengthened assertion
+also passed. Both ASan runs used the existing two instrumented Tower units,
+Clang 19.1.7 and `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`. The link map
+selects the retained allocation-test runtime and serial worker transport.
+The final aggregate returned 0, 4.68 s wall, 4.68 s CPU and 886332 KiB peak
+RSS. Both streams matched the ordinary aggregate byte-for-byte, including
+the allocation and teardown checks. CTest passed tower-parser-tests,
+tower-emission-tests and tower-live-syntax (3/3).
+
+For the functional timing pair the caller, test data and link inputs were
+identical except for the parser-nodes object. The published Linux x64
+compiler (SHA-256 prefix 7430bdb3) ran with one job. Three warm full parser
+runs per side ran one at a time on the Ryzen 5 3600 (6 cores, 12 threads,
+affinity 0–11). Median base/fix wall time was 1.69/1.68 s, user plus system
+time 1.69/1.68 s and peak RSS 50576/50592 KiB. Both printed 408 charged
+suffix-index bytes, 12664 live item-graph bytes and a 1048576-byte peak.
+These serial measurements describe this fixture. The native gate does not
+provide a Tower UBSan pass or exercise parallel worker transport. The
+assignment packet records the commands, inputs, outputs and scoped patch.
+Publication belongs to the manager.

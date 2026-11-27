@@ -23,7 +23,7 @@ fn template_hole(value: SyntaxEmission*, category: u8*, id: u32, append: bool): 
         return;
     }
     if append {
-        emission_reference(value, rule, name, "");
+        emission_reference(value, rule, name, null);
     }
     if !value.failed {
         emission_string(value, rule, id);
