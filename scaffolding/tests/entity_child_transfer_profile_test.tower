@@ -1,0 +1,37 @@
+import library.testing;
+import entity_profile_fixture;
+import .library.entities;
+import .library.entity_types;
+
+fn transfer_child(root: Entity*, next: Entity*): void {
+    assert(entity_replace_child(root, 0, next), "Replace the indexed child");
+    var taken = entity_take_last_child(root);
+    assert(taken == next && taken.parent == null && taken.references == 2,
+        "Taking the replacement transfers the root's reference to the caller");
+    assert(entity_attach(taken, root, null), "Reattach the transferred child");
+    entity_release(taken);
+}
+
+fn check_transferred_children(root: Entity*, attached: Entity*, detached: Entity*): void {
+    assert(root.child_count == 1 && root.children[0].entity == attached
+        && attached.parent == root && attached.references == 2,
+        "The root and caller each own the reattached child");
+    assert(detached.parent == null && detached.references == 1,
+        "Only the caller owns the displaced child");
+}
+
+test() {
+    var store = entity_store_create();
+    var root = entity_create(store);
+    var first = entity_create(store);
+    var second = entity_create(store);
+    assert(root != null && first != null && second != null && entity_attach(first, root, null));
+    transfer_child(root, second);
+    check_transferred_children(root, second, first);
+    transfer_child(root, first);
+    check_transferred_children(root, first, second);
+    entity_release(first);
+    entity_release(second);
+    entity_release(root);
+    profile_dispose_store(store);
+}

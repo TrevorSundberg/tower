@@ -1,0 +1,42 @@
+import library.testing;
+import entity_profile_fixture;
+import .library.entities;
+import .library.entity_types;
+
+fn move_last_children(from: Entity*, to: Entity*): void {
+    while from.child_count != 0 {
+        var child = from.children[from.child_count - 1].entity;
+        assert(entity_attach(child, to, null), "Move the last child to the other root");
+    }
+}
+
+fn check_containment(owner: Entity*, empty: Entity*, nodes: Entity**, count: usize, reversed: bool): void {
+    assert(empty.child_count == 0 && owner.child_count == count && owner.store.entity_count == count + 2,
+        "The two roots and all their children survive the move");
+    for(var i: usize = 0; i < count; i++) {
+        var node = nodes[reversed ? count - 1 - i : i];
+        assert(owner.children[i].entity == node && node.parent == owner && node.references == 2,
+            "Moving from the tail reverses order and preserves the caller and parent references");
+    }
+}
+
+test() {
+    var store = entity_store_create();
+    var first = entity_create(store);
+    var second = entity_create(store);
+    assert(first != null && second != null);
+    var nodes: Entity*[5];
+    var count = sizeof(decltype(nodes)) / sizeof(Entity*);
+    for(var i: usize = 0; i < count; i++) {
+        nodes[i] = entity_create(store);
+        assert(nodes[i] != null && entity_attach(nodes[i], first, null));
+    }
+    move_last_children(first, second);
+    check_containment(second, first, &nodes[0], count, true);
+    move_last_children(second, first);
+    check_containment(first, second, &nodes[0], count, false);
+    foreach(var &node in &nodes) { entity_release(*node); }
+    entity_release(first);
+    entity_release(second);
+    profile_dispose_store(store);
+}

@@ -1,0 +1,130 @@
+import library.testing;
+import entity_locality_scans;
+import entity_profile_fixture;
+import .library.entities;
+import .library.entity_types;
+import .library.work_budget;
+import .library.work_budget_types;
+import .host.memory;
+
+fn check_scan_rows(plan: EntityTableQuery*, rows: usize): void {
+    assert(plan != null && entity_table_query_count(plan) == rows, "Plan selects every live primary payload");
+}
+
+fn check_locality_sum(sum: u64, reference: u64): void {
+    assert(sum == reference, "Scan disagrees with the sum derived from owner indices");
+}
+
+fn check_survivor_address(component: EntityComponent*, address: u8*): void {
+    assert(component != null && component.data == address, "Surviving payload kept its original address");
+}
+
+fn check_fragmented_page(page: EntityComponentPage*): void {
+    assert(page.live == 1, "One primary payload pins each original page");
+}
+
+fn check_survivor_count(rows: usize, reference: usize): void {
+    assert(rows == reference, "Fragmented primary row count");
+}
+
+fn check_page_bytes(actual: usize, reference: usize): void {
+    assert(actual == reference, "Original payload pages stay allocated");
+}
+
+fn check_refill_pages(store: EntityStore*, original: EntityComponentPage*): void {
+    assert(store.storage.owned == original, "Refilling the vacant slots added no payload page");
+}
+
+fn check_locality_budget(budget: WorkBudget*): void {
+    var snapshot: WorkBudgetSnapshot;
+    assert(work_budget_snapshot(budget, &snapshot));
+    profile_check_ledger(&snapshot);
+    assert(work_budget_dispose(budget), "Dispose the drained locality budget");
+}
+
+fn check_locality_scans(kind: Entity*, owners: Entity**, count: usize, live: Entity**, rows: usize, reference: u64): void {
+    var view = entity_view_open(kind);
+    assert(view != null);
+    defer entity_view_close(view);
+    var table = entity_view_tables(view, &kind, 1);
+    check_scan_rows(table, rows);
+    var query: EntityQuery;
+    assert(entity_view_query(view, kind, 0, rows, &query));
+    var packed = alloc(LocalityValue, rows);
+    assert(packed != null);
+    defer free(packed);
+    for(var i: usize = 0; i < rows; i++) { packed[i] = *bits(LocalityValue*, query.data[i].data); }
+    for(var mode: usize = 0; mode < convert(usize, LocalityPath.Count); mode++) {
+        check_locality_sum(locality_sum(convert(LocalityPath, mode), live, rows, kind, &query, table, packed), reference);
+    }
+    // The layout's direct path visits missing primary components as well.
+    check_locality_sum(layout_sum(owners, count, kind, table, false), reference);
+}
+
+test() {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 2097152, 1));
+    var store: EntityStore* = null;
+    assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
+    var kind = entity_create(store);
+    var extra = entity_create(store);
+    assert(kind != null && extra != null && entity_register(kind, sizeof(LocalityValue), alignof(LocalityValue), 0)
+        && entity_register(extra, sizeof(usize), alignof(usize), 0));
+    var first = entity_create(store);
+    var probe = entity_component_add(first, kind);
+    assert(probe != null && probe.page != null && probe.page.capacity > 1);
+    // Cross one real page boundary and leave room for a removal on both pages.
+    var second_start = probe.page.capacity;
+    var count = second_start + 2;
+    var owners = alloc(Entity*, count);
+    var addresses = alloc(u8*, count);
+    assert(owners != null && addresses != null);
+    defer free(owners);
+    defer free(addresses);
+    var full: u64 = 0;
+    for(var i: usize = 0; i < count; i++) {
+        var owner = first;
+        if i != 0 { owner = entity_create(store); }
+        assert(owner != null);
+        owners[i] = owner;
+        var component = entity_component_add(owner, kind);
+        layout_fill(component, i);
+        addresses[i] = component.data;
+        full += convert(u64, i) * 16 + 6;
+        if i % 2 == 0 { assert(entity_component_add(owner, extra) != null); }
+    }
+    check_locality_scans(kind, owners, count, owners, count, full);
+    var live: Entity*[2];
+    live[0] = first;
+    live[1] = owners[second_start];
+    var pages: EntityComponentPage*[2];
+    pages[0] = probe.page;
+    pages[1] = entity_component_get(live[1], kind).page;
+    assert(pages[0] != pages[1], "Fixture spans two primary pages");
+    var row_count = sizeof(decltype(live)) / sizeof(Entity*);
+    var page_bytes = compiler_buffer_allocation_size(pages[0].allocation.capacity)
+        + compiler_buffer_allocation_size(pages[1].allocation.capacity);
+    var original = store.storage.owned;
+    for(var i: usize = 0; i < count; i++) {
+        if i != 0 && i != second_start { assert(entity_component_remove(owners[i], kind)); }
+    }
+    check_survivor_count(entity_query_count(kind), row_count);
+    foreach(var &page in &pages) { check_fragmented_page(*page); }
+    check_survivor_address(entity_component_get(first, kind), addresses[0]);
+    check_survivor_address(entity_component_get(live[1], kind), addresses[second_start]);
+    check_locality_scans(kind, owners, count, &live[0], row_count, 12 + convert(u64, second_start) * 16);
+    for(var i: usize = 0; i < count; i++) {
+        if i != 0 && i != second_start { layout_fill(entity_component_add(owners[i], kind), i); }
+    }
+    check_survivor_address(entity_component_get(first, kind), addresses[0]);
+    check_survivor_address(entity_component_get(live[1], kind), addresses[second_start]);
+    check_refill_pages(store, original);
+    check_page_bytes(compiler_buffer_allocation_size(pages[0].allocation.capacity)
+        + compiler_buffer_allocation_size(pages[1].allocation.capacity), page_bytes);
+    check_locality_scans(kind, owners, count, owners, count, full);
+    for(var i: usize = 0; i < count; i++) { entity_release(owners[i]); }
+    entity_release(kind);
+    entity_release(extra);
+    profile_dispose_store(store);
+    check_locality_budget(&budget);
+}

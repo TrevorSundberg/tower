@@ -1,0 +1,83 @@
+import library.testing;
+import entity_profile_fixture;
+import .library.entities;
+import .library.entity_types;
+import .library.entity_stage;
+import .library.work_budget;
+import .library.work_budget_types;
+
+fn check_published_root(root: Entity*, count: usize, children: usize): void {
+    assert(root.store.entity_count == count + 1 && root.references == 1 && root.child_count == children,
+        "Only the root and its published subtrees remain");
+}
+
+fn check_published_nodes(root: Entity*, nodes: Entity**, count: usize, batch: usize,
+    first_id: usize, tree: bool): void {
+    for(var j: usize = 0; j < count; j++) {
+        var node = nodes[j];
+        var parent = root;
+        if tree && j != 0 { parent = nodes[(j - 1) / 2]; }
+        assert(node.store == root.store && node.id == first_id + j && node.parent == parent
+            && node.references == 1, "Publication retains each node once, in identity order");
+        assert(node.stage == null && node.storage == null && node.component_count == 0 && node.table == null,
+            "Published bare nodes retain no private stage or component storage");
+        if !tree {
+            assert(root.children[batch * count + j].entity == node, "Flat publication appends each batch in order");
+        } else {
+            if j == 0 { assert(root.children[batch].entity == node, "Ordered subtree root"); }
+            var first = j * 2 + 1;
+            var children: usize = 0;
+            if first < count { children = count - first; if children > 2 { children = 2; } }
+            assert(node.child_count == children, "Published binary-tree arity");
+            for(var k: usize = 0; k < children; k++) {
+                assert(node.children[k].entity == nodes[first + k], "Published binary-tree child order");
+            }
+        }
+    }
+}
+
+struct RetainedBatch { stage: EntityStage*; nodes: Entity*[6]; }
+
+fn check_node_retention(tree: bool): void {
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 1048576, 1));
+    var store: EntityStore* = null;
+    assert(entity_store_create_result(&budget, &store) == WorkBudgetError.None);
+    var root = entity_create(store);
+    assert(root != null);
+    var first_id = store.next_id;
+    // Two independent stages with a partial last level in each binary tree.
+    var batches: RetainedBatch[2];
+    var count = sizeof(decltype(batches[0].nodes)) / sizeof(Entity*);
+    var batch_count = sizeof(decltype(batches)) / sizeof(RetainedBatch);
+    foreach(var &batch in &batches) {
+        batch.stage = entity_stage_open(root);
+        assert(batch.stage != null);
+    }
+    var view = entity_view_open(root);
+    assert(view != null);
+    foreach(var &batch in &batches) {
+        for(var j: usize = 0; j < count; j++) {
+            var parent = root;
+            if tree && j != 0 { parent = batch.nodes[(j - 1) / 2]; }
+            batch.nodes[j] = entity_stage_create(batch.stage, parent);
+            assert(batch.nodes[j] != null);
+        }
+        entity_stage_hold(batch.stage);
+    }
+    entity_view_close(view);
+    foreach(var &batch in &batches) { assert(entity_stage_publish(batch.stage)); }
+    check_published_root(root, count * batch_count, tree ? batch_count : count * batch_count);
+    for(var i: usize = 0; i < batch_count; i++) {
+        check_published_nodes(root, &batches[i].nodes[0], count, i, first_id + i * count, tree);
+    }
+    entity_release(root);
+    profile_dispose_store(store);
+    var snapshot: WorkBudgetSnapshot;
+    assert(work_budget_snapshot(&budget, &snapshot));
+    profile_check_ledger(&snapshot);
+    assert(work_budget_dispose(&budget));
+}
+
+test() { check_node_retention(false); }
+test() { check_node_retention(true); }

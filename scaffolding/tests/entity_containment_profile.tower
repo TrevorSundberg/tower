@@ -1,4 +1,6 @@
 import tower;
+import entity_containment_profile_test;
+import entity_profile_fixture;
 import .library.entities;
 import .library.entity_types;
 import .host.memory;
@@ -13,9 +15,6 @@ fn timestamp(): i64 {
     var stamp: i64[2];
     check(clock_gettime(1, &stamp[0]) == 0);
     return stamp[0] * 1000000000 + stamp[1];
-}
-export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
-    trap("Containment profile owns no lifecycle", 0);
 }
 export fn main(argc: i32, argv: u8**): i32 {
     check(argc == 2 && sizeof(usize) == 8);
@@ -42,18 +41,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     for(var round: usize = 0; round < ContainmentRounds; round++) {
         var from = roots[round % root_count];
         var to = roots[(round + 1) % root_count];
-        while from.child_count != 0 {
-            var child = from.children[from.child_count - 1].entity;
-            check(entity_attach(child, to, null));
-        }
+        move_last_children(from, to);
     }
     var elapsed = timestamp() - start;
     check(getrusage(0, &after[0]) == 0);
     var owner = roots[ContainmentRounds % root_count];
-    check(owner.child_count == count && store.entity_count == count + root_count);
+    check_containment(owner, roots[(ContainmentRounds + 1) % root_count], nodes, count, ContainmentRounds % 2 != 0);
     for(var i: usize = 0; i < count; i++) {
-        check(nodes[i].parent == owner && nodes[i].references == 2
-            && owner.children[i].entity == nodes[i]);
         entity_release(nodes[i]);
     }
     var retained = store.allocation.capacity;
@@ -64,7 +58,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     for(var i: usize = 0; i < root_count; i++) { entity_release(roots[i]); }
     free(nodes);
-    check(store.entity_count == 0 && entity_store_dispose(store));
+    profile_dispose_store(store);
     print(count); print(ContainmentRounds); print(elapsed);
     print((after[0] - before[0] + after[2] - before[2]) * 1000000
         + after[1] - before[1] + after[3] - before[3]);
