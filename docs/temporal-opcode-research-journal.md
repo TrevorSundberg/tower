@@ -125799,3 +125799,22 @@ Unique probe names under refs/heads/rendering/ were access-reader-matrix-fcc79e3
 access-view-ack-0c38f209, access-win6-draw-3b2fb3b8, access-ff8da985-886e3a90
 and access-ordinal9-3b739bb6. Each probe gave 2/0/2 for absence, publisher
 dry run and absence. The five focused pushes and reader verifications returned 0.
+
+### Draw Win64 ordinal-9 C linkage
+
+Draw ff8da985 independently reproduced both released files from Tower
+3b739bb6. The Tower manager checked the two sizes and hashes with
+`wc -c` and `sha256sum`, and compared both units and headers with 0e385907
+using `git diff --exit-code` (0). Draw inspected its optimized external C
+PE 7d81f48e, all nine imports and the builder/zero-count check/recorder
+sequence. Draw slot 9 job 53a91d0e owns the shipping packed-readback and
+HUD comparison after 4ff01175. The receipt added documentation only.
+No runtime or performance measurement was repeated.
+
+The registered reader fetched TrevorSundberg/tower main a580e70a and
+the prior topic tip 3b739bb6. Unique probe
+`refs/heads/rendering/access-draw-win9-8c6f9fe63b` returned 2/0/2
+for lookup, publisher dry run, and repeat lookup. Normal topic push
+and reader verification returned 0. The native Draw acknowledgement
+delivery succeeded.
+[Win64 cross-link receipt](https://github.com/TrevorSundberg/tower/blob/8c6f9fe63ba685575fe301183866f7e182f218af/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-win64-cross-link-of-the-region-builder-and-recorder)
