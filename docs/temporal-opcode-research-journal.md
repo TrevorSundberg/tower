@@ -125161,3 +125161,46 @@ The registered Tower reader fetched main at `a580e70a`. For
 `refs/heads/rendering/access-osd-index-type-be779636-ff`, absence,
 publisher dry-run and absence returned 2, 0 and 2. Topic push and exact
 reader verification returned 0. Compiler integration and PR remain open.
+
+### Native blocking finish, staged copy scope and Draw Win64 receipt
+
+Rendering published [the external blocking finish and link recipe](https://github.com/TrevorSundberg/tower/blob/4b1f0af2bcfcbb9d8d7d86eae7fa885ffb1ed8e4/scaffolding/library/graphics/vulkan/command_finish_v1.md)
+after reviewing slot 12 receipt `b820dd37` at code `d1f468c3` and bundle
+tip `44f2cdf6`. All 382 manifest entries verified. Raw C, C through the
+DSO and the direct object each checked all 64 complete guarded 16-byte
+buffers on the selected RTX 3090 (1.3.289 / 565.57.01) with zero validation
+messages. Each of nine synthetic signed faults stopped at the expected
+stage. After an accepted submit and injected wait failure, resources stayed
+live through a successful owner drain. Both recording paths and 18 fatal
+exits matched on the manager. LSan with synchronization validation retained
+3,432 bytes in seven allocations on each GPU lane. TSan did not complete.
+The archive SHA-256 is
+`47e7937760ac2c7a4e81dfd9c899919f41d1a24a4a9c57b032c2d387ff9e5585`.
+
+Tower reader fetched main at `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+For `refs/heads/rendering/vulkan-command-finish-d1f468c3` the initial
+absence check, dry run and second absence check exited 2, 0, 2.
+Topic push and reader fetch of `4b1f0af2bcfcbb9d8d7d86eae7fa885ffb1ed8e4`
+exited 0. PR and main integration remain pending. Draw received the provider,
+link commands and real-application retest request.
+
+Draw confirmed the staged copy at `41d8b9badce3e6520d43b798c44cbb7e19b6d57c`,
+draw.c blob `7b6ee8f42bbde29790364d3de73a5d75216cbf1d` lines 1970–1979.
+The recording primary receives one zero-offset copy of exactly the caller's
+byte count followed by one global VkMemoryBarrier2 via vkCmdPipelineBarrier2.
+Slot 12 job `02f6d984-af93-43f1-ac69-b7eea816b045` received the complete
+dependency fields and 73-byte oracle for the next port. The finish fixture
+previously used a buffer-specific barrier. Draw's production upload and
+subsequent application readback are separate acceptance steps.
+
+Draw manager reviewed all 525 manifest entries for Win64 shader-only receipt
+`8ac4310b`, Draw `41d8b9ba` and Tower `edb8c333`. It reports Wine x64 on
+RTX 3060 / 595.99.02, SDK DLL `0dd7bf43…`, Draw PE `7dd42f0e…`.
+Six shader-stage creates returned called=1, result=0 and published handles.
+Both streams had count 16384, then 1,024,000 original pixels 407fbfff or
+corrected pixels 4080bfff. All nine stock validated runs exited 1, with
+GUID and loader interface diagnostics. Draw also reports 96 creates and 96
+destroys after resize, zero live modules and a 960×640 OSD layer SHA-256
+`26bcbccf9bbff785fc3ab3c2f9a7ef9f63d8372dc64f1cbd4438077bfb7a264d`.
+Physical Windows and the separate combined-DLL and counted-HUD acceptance
+remain open. These observations are attributed to the Draw manager.
