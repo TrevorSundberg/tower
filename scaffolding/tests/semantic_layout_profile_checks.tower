@@ -1,0 +1,4 @@
+import tower;
+
+var LayoutProfileBranches: usize = 8;
+struct LayoutProfileSpan { begin: i64; end: i64; thread: usize; calls: usize; }

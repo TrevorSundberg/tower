@@ -126034,3 +126034,61 @@ boundaries. These fixtures dispatch no concurrent guest jobs. The project
 IR instrumentation tool has no UBSan pass. Commands, input hashes, the
 original accounting failure, wrong-expectation controls and raw observations
 are in the assignment packet. Publication belongs to the manager.
+
+### Native selection for warmed kernel dispatch and observed semantic layout
+
+Host 2 started assignment `6b9a2de6-f8f0-4c93-93b3-ac9da288a4ec` on
+`88f91064cfdd3169769ca300724c57ba716f7222`. Both original programs
+compiled and ran. Direct discovery initially paired each companion with
+its measurement CLI. Both links failed with `duplicate ELF symbol: main`.
+Each CLI now imports a companion paired with a small module containing
+the kernel job and callback or the layout span and branch count. The
+original measurement targets, main loops, native providers, predicates
+and record formats are retained. The registrations use the existing
+native count checker, Linux work transport and LR row services.
+
+One serial CTest invocation selected two overhead declarations and three
+layout declarations. All five passed. The overhead declarations warmed
+the same live pool before checking every result over 1,000 rounds of 32
+jobs at one worker and 100 rounds of 1,024 jobs at eight workers. The
+layout declarations checked query completion, sizes and offsets, every
+job's span, lane accounting and disposal. The free four-worker selection
+observed three simultaneous jobs and six caller jobs. Reserving the other
+three lanes gave one simultaneous job and all 11 on the caller. In separate
+source copies, changing the expected seven to eight or increasing the
+expected field offset by one produced the original diagnostic and exit 1.
+
+Both ordinary targets used the published Tower linker and the retained
+native object closures. Their before/after runs each exited 0 and printed
+seven nine-field overhead records and 33 eleven-field layout records.
+All worker, count, rounds, occupied, storage and ledger-peak fields matched
+where applicable, including the selected trials. Overhead reported 1,336
+and 41,408 bytes for the two selected sizes. Layout retained 2,368 bytes
+at 32 fields and 524,608 bytes at 8,192 fields. The packet retains all
+raw timing, RSS, span, context-switch and scheduling observations.
+
+Linux x64 on a Ryzen 5 3600 provided six cores, 12 hardware threads,
+affinity 0–11 and an 11.52-CPU quota. The pinned compiler was SHA-256
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`
+with one compiler job and LLVM 19.1.7. Matched processes ran sequentially
+under the host timing lock, once per side with uncontrolled filesystem
+cache. The ordinary overhead program used 1, 2, 4 and 8 workers. Layout
+used 1 and 4. Each ordinary layout run included two warmup sweeps followed
+by three reported sweeps.
+
+| Ordinary path | Wall seconds before / after | User + system seconds | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Kernel overhead | 0.09 / 0.10 | 0.40 / 0.40 | 1,524 / 1,560 |
+| Semantic layout | 0.74 / 0.75 | 0.75 / 0.75 | 95,208 / 95,036 |
+
+Three additional consecutive CTest runs of each registration passed, as
+did the overhead selection restricted to one available CPU. ASan with leak
+detection and TSan each completed both ordinary programs on first launch
+with the project's instrumented fixture IR and matching hosted runtimes.
+The overhead fixture includes the Linux pthread transport and production
+buffer allocator. The layout observation callback and trial were instrumented.
+Its production dispatcher, allocator and thread transport came from the
+retained uninstrumented LR services library. The packet includes linker maps
+and instrumentation records. The project tool has no UBSan mode.
+The manager owns publication. Broader builds and browser checks were
+outside this assignment.

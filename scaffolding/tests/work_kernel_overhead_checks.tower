@@ -1,0 +1,10 @@
+import tower;
+import .compiler.compiler_kernel;
+
+struct OverheadJob { kernel: CompilerKernel; input: usize; result: usize; }
+
+export fn work_kernel_execute(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    var job = bits(OverheadJob*, kernel.payload);
+    job.result = job.input * job.input + 7;
+}
