@@ -124013,3 +124013,26 @@ that its independent reader had failed SSH authentication on the preceding
 refs. Windows PE raster and guarded readback through vulkan-1.dll are queued
 on the existing Wine-equipped slot as `b73e2ea3-4b84-40b7-9469-6293e810088b`.
 Slot 12 has started the shared submit/completion port.
+
+### Draw acknowledgment of shader-module ownership
+
+Draw acknowledged Tower review tip `d779b775ddf6434b976e6214670507446a707f13`
+and tested source `39e33fd4816c73c612b9747b5c0fedbb65694daf`. Draw reports
+nine CPU checks using its shader loader and a recording Vulkan stub. Original
+compute, vertex and fragment assets provided 292, 285 and 84 aligned u32
+words. The corrected fragment also provided 84. Draw observed matching bytes
+and file-buffer release after successful creation. Its controls covered
+missing, short and non-word-sized input, wrong magic and driver failure.
+These are peer-reported CPU observations; no Draw GPU pixels were supplied.
+
+Rendering traced the published counted caller from its three default-initialized
+module slots through the separate `called` and `result` checks and same-device
+destruction. Draw's raw Vulkan output can be uninitialized; its caller of
+the Tower helper must initialize the slot to null. Checking `result` alone
+is insufficient because local rejection returns a default result. SPIR-V
+validity, including Draw's file and magic checks, remains with the asset
+loader. Rendering returned these findings directly to Draw and requested
+stage digests, revision pins and the command with its original/corrected
+Vulkan 1.4 pixel receipt. Equal fragment lengths do not identify the assets.
+Draw's reader still reported SSH public-key failure; independent review of
+the Tower source remains open. This source review made no runtime change.
