@@ -125274,3 +125274,46 @@ publisher dry run and absence. Both focused topic fast-forwards and
 readbacks exited 0 at the linked revisions. Draw received the two
 versioned receipts. Existing slots 11 and 12 continue their assigned
 implementation work.
+
+### Published staged upload recorder and OSD device control
+
+Rendering published [the Linux C upload recorder](https://github.com/TrevorSundberg/tower/blob/dadf38c072c6757277d4043cb358e3310af0d6a1/scaffolding/library/graphics/vulkan/buffer_upload_record_v1.md)
+at `dadf38c072c6757277d4043cb358e3310af0d6a1` from slot 12
+`02f6d984`, implementation `2ebc7ab2`, replay tip `aa520bf5c`.
+The bare bundle endpoint returned 404. The evidence archive SHA-256 was
+`f2ef3c74b37ebe51fc9257005ebe724583ad6f7f7390de6745fd583307ee22be`.
+Its 238 entries and embedded source.bundle verified against the expected
+base `44f2cdf6`. The control host independently linked the worker object
+to GNU ld 2.44 and reproduced the DSO. It tested raw and external C against
+a Vulkan-header recording double at 1, 73, 67108864 and 4294967369 bytes.
+The first local TCC-only shared link requested an executable stack and the
+host rejected its load. Linking the PIC objects with GNU ld -z noexecstack
+allowed the actual DSO and independent controls to execute. A missing
+libctf-nobfd dependency affected the optional readelf command. ldd and nm
+verified the actual dependency and symbol bindings.
+
+Manager streaming comparisons checked whole retired readbacks in each
+trial (64 short and two large per raw/DSO lane). All bytes and guards
+matched. Both original and clean RTX 3090 traces were checked for masks,
+ranges, nonnull required pointers, null unused pointers and command order.
+Selected Vulkan 1.3.289/NVIDIA 565.57.01, zero synchronization-validation
+messages. LeakSanitizer reported 3,408 bytes in each GPU lane. Final TSan
+startup stopped before main. Draw received the public header, source ref,
+build command, object and capture hashes, and the application retest request.
+
+The registered Tower reader fetched main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+For `refs/heads/rendering/vulkan-buffer-upload-2ebc7ab2`, absence, publisher
+dry-run and absence exited 2, 0 and 2. Push and exact reader verification of
+`dadf38c0` exited 0. PR and compiler-lead main integration remain pending.
+
+Draw verified an OSD control on the RTX 3060/595.99.02 under Wine for Draw
+runtime `d1060797`, manager `41d8b9ba`. At current Draw `752f55c1` the
+source blob remains `7b6ee8f4`. Its raw trace `osd-ownership/windows/first.log`
+SHA-256 is `144f9c66cba64f08ceadf793d701a3315e5ca7556358f606fd54ed35f7bff383`.
+Draw compared all five copies, sixteen regions and 28 per-layer transitions
+to the real pack. Five successful queue waits preceded retirement of the
+matching staging allocations. All five image resources survived. The
+process exited 1 on reported Wine loader diagnostics. The control measures
+command arguments and lifetime. Texel readback and new provider execution
+are pending. Rendering slot 12 `aea4af39` received the
+[confirmed layouts and baseline](https://github.com/TrevorSundberg/tower/blob/dadf38c072c6757277d4043cb358e3310af0d6a1/docs/temporal-opcode-research-journal.md#draw-osd-texture-upload-v1-control).
