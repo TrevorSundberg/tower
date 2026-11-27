@@ -125740,3 +125740,62 @@ push command the proposed topic remained absent. Fresh access probes under
 `access-view-contract-37eb17b4`. Each gave 2/0/2 for lookup, publisher dry
 run and final lookup. All four focused topic pushes and verified readbacks
 returned 0.
+
+## Draw packed-region adoption and the ninth Win64 Vulkan export
+
+Draw ff8da985f4a7de2ef555c48e5d666f0e544f3d55 exercised Tower
+0e385907c24e0d465aaf5aeccb98ddeb7f4b8871 in the Linux packed OSD reader.
+With the pinned a580e70a bootstrap and C17 -O2 -Wall -Wextra -Werror, Draw ran
+`python3 tests/verify-osd-texture-record.py build/tower-port/manager/receipt-152/provider --out build/tower-port/manager/receipt-152/cpu`.
+All four C/Tower builder and recorder combinations exited 0. Each passed 20 file
+cases. The five counts were 6/2/2/4/2, the 896 SDK bytes hashed to
+afffaf85ebb9fa1d5a84d583eded1c95a4d797435778fa7c9a3ce21e65f3eb93,
+and the 64-line trace hashed to 1ca1ad200e2e418ad72035c4b5021a5f48ba2e79844fdd93d15253acda94a581.
+The manager independently checked all five shapes in the Linux provider,
+including capacity and payload refusals and untouched spare bytes. Draw
+scheduled its device comparison f7150463 after the packed-recorder job a07d1af8.
+Draw also acknowledged the explicit range, type and success-only publication
+of the bound-image-view contract against bd203f60.
+[Packed reader](https://github.com/TrevorSundberg/tower/blob/886e3a903806024e06275942289a6a1342ef66d2/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md#draw-packed-reader-cpu-comparison)
+and [view contract](https://github.com/TrevorSundberg/tower/blob/0c38f209d80679279ad4696953513e90387536bc/scaffolding/library/graphics/vulkan/bound_image_view_v1.md#draw-acknowledgement).
+
+Draw d4462c2f82dae251731d318929007edda0296116, tests f1f7d319,
+ran the six-export DLL at Tower b0d526fc under Wine 11 on the API-selected
+RTX 3060, Vulkan 1.4.329 and NVIDIA 595.99.02. Both raw C and ordinal-6
+staged/direct tests passed at both lengths. Independently reconstructed
+the 105-byte guarded readback 367af35f3f2da11ece82b4f29250b41e038d57d8a8cd17108c640c73498ee5b4
+and 67,108,896-byte guarded readback 12eefa67c820d7dec30d4113a44ca04fc9abddfb1455bec4571f31d0ea7c8018.
+All six injected failures exited 1. On failed wait after an accepted submit,
+the observer drained the queue with both allocations retained. Stock validated
+assets/core still exited 1 under Wine. In a separate, preliminary ordinal-7
+run (04c42a0f, Draw cfed146/tests 84dba86), Draw reports a guarded 73-byte
+staged upload and ordinal-6 idle before release. The manager rehashed the DLL
+and import lib and decoded the two near calls, return RVA 0x11af to thunk
+0x1570 and 0x146e to 0x1510. Device execution details await Draw's sealed archive.
+[Ordinal 6](https://github.com/TrevorSundberg/tower/blob/3b2fb3b8eae64bad063b5aea6d75882d739e695e/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-win64-ordinal-6-upload-and-failure-results).
+
+Reviewed slot 11 job 6b525080, implementation b8b59ccc, bundle tip 7dd1e8ac.
+Verified 520 archive entries (archive 6a145e1190868b95be1448d2d02ba6ba5d25fd19700e626f6f359cce8731598f),
+matched both portable source blobs to 0e385907 and independently decoded the
+nine PE exports and both external C GPU consumer imports. Compared every byte
+of the 27,542,768-byte decompressed capture to the separately retained SDK
+control and checked all ten submit/idle pairs. Wine 8 selected Quadro RTX 6000,
+Vulkan 1.4.351 NVIDIA 615.71.10. The five synthetic textures, 256 sampled
+texels and 240 guard bytes matched (SHA-256 5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811).
+The candidate field log added four mixed-shape rows beyond the earlier 18;
+checked the common records verbatim and each additional row against its dimensions,
+offset, mip and layer. Guest explicit validation layer creation returned -6;
+the host layer loaded. Physical Windows and the shipped Windows Draw pack
+remain open. Merged the previous release documentation and checked the
+entire source delta to the worker tip was documentation only. Published
+3b739bb61e6cfb5caa2c037bee1a6ae3ee11ca46. Slot 11 job 01f5b8d5 takes
+the external Win64 bound-view caller and SDK control while slot 12 job
+793a7dca owns the portable implementation. Draw acknowledged the prior three
+docs and the native peer tool accepted the ordinal-9 handoff.
+[Win64 build, caller and executable checks](https://github.com/TrevorSundberg/tower/blob/3b739bb61e6cfb5caa2c037bee1a6ae3ee11ca46/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#building-osd-copy-regions-at-ordinal-9).
+
+The registered reader fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd.
+Unique probe names under refs/heads/rendering/ were access-reader-matrix-fcc79e3f,
+access-view-ack-0c38f209, access-win6-draw-3b2fb3b8, access-ff8da985-886e3a90
+and access-ordinal9-3b739bb6. Each probe gave 2/0/2 for absence, publisher
+dry run and absence. The five focused pushes and reader verifications returned 0.
