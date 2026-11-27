@@ -1,0 +1,10 @@
+import library.testing;
+
+// Each case takes a 'selected' flag. Standalone programs return the original
+// failure code. The test driver reports the comparison's invocation span.
+parse Statement |= 'fixture_require' '(' $condition:TowerExpression ',' $code:TowerExpression ',' $message:TowerExpression ')' ';' => replace {
+    if !($condition) {
+        if selected { trap($message, source_offset()); }
+        return $code;
+    }
+};

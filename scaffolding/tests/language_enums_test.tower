@@ -1,0 +1,27 @@
+import semantic_port_cases.fixture;
+import language_enum_values;
+
+fn enum_tests(selected: bool): i32 {
+    var state: State = State.Idle;
+    fixture_require(state == State.Idle, 1, "Default enumerator equals Idle");
+    state = identity(State, State.Done);
+    fixture_require(state != State.Busy, 2, "Generic identity keeps Done distinct from Busy");
+    fixture_require(convert(u32, state) == 5, 3, "Done follows the explicit value four");
+    fixture_require(describe(state) == 20, 4, "Busy and Done share a match arm");
+    var unknown = convert(State, 99);
+    fixture_require(describe(unknown) == 30, 5, "Unrecognized enum values use the default arm");
+    fixture_require(convert(i32, Signed.Next) == -1, 6, "Signed implicit numbering follows negative two");
+    fixture_require(convert(i32, Signed.Zero) == 0, 7, "Signed enumeration reaches zero");
+    fixture_require(sizeof(Tiny) == 1, 8, "Tiny uses one byte");
+    fixture_require(convert(u8, Tiny.Last) == 255, 9, "Last occupies the largest byte value");
+    var pointer = &state;
+    *pointer = State.Busy;
+    fixture_require(state == State.Busy, 10, "Mutate a nominal enum through a pointer");
+    var values: State[2];
+    values[0] = State.Idle;
+    values[1] = State.Done;
+    fixture_require(values[1] == State.Done, 11, "Load a nominal enum from an array");
+    return 0;
+}
+
+test() { enum_tests(true); }

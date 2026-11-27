@@ -1,0 +1,29 @@
+import tower;
+
+enum State: u32 {
+    Idle, Busy = 4, Done
+}
+enum Signed: i32 {
+    Negative = -2, Next, Zero
+}
+enum Tiny: u8 {
+    First = 254, Last
+}
+
+fn identity(T: type, value: T): T {
+    return value;
+}
+
+fn describe(value: State): i32 {
+    match value {
+        State.Idle => {
+            return 10;
+        }
+        State.Busy | State.Done => {
+            return 20;
+        }
+        _ => {
+            return 30;
+        }
+    }
+}

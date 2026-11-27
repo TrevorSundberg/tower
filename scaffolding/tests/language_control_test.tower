@@ -1,0 +1,135 @@
+import semantic_port_cases.fixture;
+
+var calls = 0;
+
+fn next(): i32 {
+    calls++;
+    return calls;
+}
+
+fn classify(value: i32): i32 {
+    match value {
+        -1 => {
+            return 10;
+        }
+        0 | 1 => {
+            return 20;
+        },
+        2 => {
+            return 30;
+        }
+        _ => {
+            return 40;
+        }
+    }
+}
+
+fn always_returns(): i32 {
+    while true {
+        return 42;
+    }
+}
+
+fn control_tests(selected: bool): i32 {
+    match next() {
+        0 => {
+            fixture_require(false, 1, "The subject cannot select zero");
+        }
+        1 | 2 => {
+            var calls = 100;
+            fixture_require(calls == 100, 2, "The arm-local counter shadows the outer counter");
+        }
+        _ => {
+            fixture_require(false, 3, "The first call must select the one-or-two arm");
+        }
+    }
+    fixture_require(calls == 1, 4, "Evaluate the match subject once");
+    fixture_require(always_returns() == 42, 22, "A loop with an unconditional return yields 42");
+    fixture_require(classify(-1) == 10, 5, "Classify the negative literal");
+    fixture_require(classify(0) == 20, 6, "Classify zero in the shared arm");
+    fixture_require(classify(2) == 30, 7, "Classify two in its own arm");
+    fixture_require(classify(99) == 40, 8, "Unmatched input uses the default arm");
+
+    // Subject snapshot: assignments in an arm do not select a later arm.
+    var value = 1;
+    match value {
+        1 => {
+            value = 2;
+        }
+        2 => {
+            fixture_require(false, 9, "Changing the subject does not reselect arm two");
+        }
+        _ => {
+            fixture_require(false, 10, "The snapshot cannot fall through to default");
+        }
+    }
+    fixture_require(value == 2, 11, "The selected arm changed the original subject");
+
+    var sum = 0;
+    var index = 0;
+    while index < 8 {
+        index++;
+        match index {
+            1 | 3 => {
+                continue;
+            }
+            5 => {
+                break;
+            }
+            _ => {
+                sum = sum + index;
+            }
+        }
+    }
+    fixture_require(sum == 6, 12, "Continue skips one and three when summing");
+    fixture_require(index == 5, 13, "Break exits the loop at five");
+
+    calls = 0;
+    while next() < 4 {
+        continue;
+    }
+    fixture_require(calls == 4, 14, "Continue reevaluates the effectful condition");
+    while false {
+        fixture_require(false, 15, "A false while condition skips the body");
+    }
+    match true {
+        false => {
+            fixture_require(false, 16, "True does not match the false arm");
+        }
+        true => {
+            match 42 {
+                42 => {}
+                _ => {
+                    fixture_require(false, 17, "The nested integer match selects 42");
+                }
+            }
+        }
+        _ => {
+            fixture_require(false, 18, "True selects the explicit true arm");
+        }
+    }
+    var wide: u64 = 18446744073709551615;
+    match wide {
+        18446744073709551615 => {}
+        _ => {
+            fixture_require(false, 19, "Match the full-width unsigned literal");
+        }
+    }
+    match next() + next() {
+        11 => {}
+        _ => {
+            fixture_require(false, 20, "Both subject calls run in order");
+        }
+    }
+    fixture_require(calls == 6, 21, "Both calls contributed to the subject");
+    // Quoted generated-looking names remain ordinary user bindings.
+    var `control value 0` = 42;
+    match 0 {
+        _ => {
+            print(`control value 0`);
+        }
+    }
+    return 0;
+}
+
+test() { print(control_tests(true)); }

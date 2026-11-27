@@ -1,0 +1,81 @@
+import library.testing;
+
+var PopulationPairs: u64 = 6148914691236517205;
+var PopulationQuads: u64 = 3689348814741910323;
+var PopulationBytes: u64 = 1085102592571150095;
+var PopulationByteSum: u64 = 72340172838076673;
+
+fn population_mask(T: type, value: u64): T {
+    var maximum: u64 = 0;
+    for(var left = sizeof(T) *8; left != 0; left--) {
+        maximum = maximum * 2;
+        maximum++;
+    }
+    var masked = value &maximum;
+    return convert(T, masked);
+}
+
+// LLVM recognizes this scalar idiom as ctpop. Reconstruction must retain the same
+// defined count for zero, full-width unsigned values and partial bit patterns.
+fn population(T: type, value: T): T {
+    var high = value / 2;
+    high = high & population_mask(T, PopulationPairs);
+    value = value - high;
+    high = value / 4;
+    high = high & population_mask(T, PopulationQuads);
+    value = value & population_mask(T, PopulationQuads);
+    value = value + high;
+    high = value / 16;
+    value = value + high;
+    value = value & population_mask(T, PopulationBytes);
+    value = value * population_mask(T, PopulationByteSum);
+    var shift = sizeof(T) *8;
+    shift = shift - 8;
+    var divisor: T = 1;
+    for(; shift != 0; shift--) {
+        divisor = divisor * 2;
+    }
+    var count = value / divisor;
+    return count;
+}
+
+// Keep counting across all inputs in the standalone program.
+parse Statement |= 'count_population' '(' $type:TowerExpression ',' $value:TowerExpression ',' $wanted:TowerExpression ',' $message:TowerExpression ')' ';' => replace {
+    if population($type, $value) != $wanted {
+        if failures == null { trap($message, source_offset()); }
+        else { (*failures)++; }
+    }
+};
+
+fn population_bytes(failures: u32*): void {
+    for(var i: u32 = 0; i < 256; i++) {
+        var remaining = i;
+        var wanted: u32 = 0;
+        while remaining != 0 {
+            var bit = remaining % 2;
+            wanted = wanted + bit;
+            remaining = remaining / 2;
+        }
+        count_population(u8, convert(u8, i), convert(u8, wanted), "byte count");
+        count_population(u32, i, wanted, "zero-extended 32-bit count");
+        count_population(u64, convert(u64, i), convert(u64, wanted), "zero-extended 64-bit count");
+        var word = i * 16843009;
+        var word_count = wanted * 4;
+        count_population(u32, word, word_count, "four repeated bytes");
+        var wide = convert(u64, i) * 72340172838076673;
+        var wide_count = convert(u64, wanted) * 8;
+        count_population(u64, wide, wide_count, "eight repeated bytes");
+    }
+}
+
+fn population_boundaries(failures: u32*): void {
+    count_population(u32, 4294967295, 32, "32 one bits");
+    count_population(u32, 2147483648, 1, "32-bit sign bit");
+    count_population(u32, 2863311530, 16, "32 alternating bits");
+    count_population(u64, 18446744073709551615, 64, "64 one bits");
+    count_population(u64, 9223372036854775808, 1, "64-bit sign bit");
+    count_population(u64, 12297829382473034410, 32, "64 alternating bits");
+}
+
+test() { population_bytes(null); }
+test() { population_boundaries(null); }

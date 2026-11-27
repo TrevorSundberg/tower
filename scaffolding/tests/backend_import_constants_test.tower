@@ -1,0 +1,58 @@
+import semantic_port_cases.fixture;
+
+enum ImportStatus: u32 { Ready = 7 }
+export fn import_status(): ImportStatus { return ImportStatus.Ready; }
+
+// LLVM's untyped integer constants must regain their width in Foundation text.
+// Repeated uses in different blocks/functions cannot share a branch-local value.
+fn choose(flag: bool): u64 {
+    var value: u64 = 0;
+    if flag {
+        value = 18446744073709551615;
+    } else {
+        value = 9223372036854775808;
+    }
+    return value;
+}
+
+fn repeat(flag: bool): u64 {
+    var value: u64 = 9223372036854775808;
+    if flag {
+        value = 18446744073709551615;
+    }
+    return value;
+}
+
+fn check(selected: bool): i32 {
+    var a = choose(false);
+    var b = repeat(false);
+    fixture_require(a == b, 1, "Both false branches retain the same sign bit");
+    var sign = bits(i64, a);
+    fixture_require(sign == -9223372036854775808, 2, "Reinterpret the sign bit as the signed minimum");
+    a = choose(true);
+    b = repeat(true);
+    fixture_require(a == b, 3, "Both true branches retain the same full-width constant");
+    sign = bits(i64, b);
+    fixture_require(sign == -1, 4, "Reinterpret all ones as minus one");
+    var count: u32 = 0;
+    var small: u8 = 255;
+    for(; count < 4; count++) {
+        small = small + 255;
+    }
+    fixture_require(small == 251, 5, "Narrow addition wraps on each of four iterations");
+    var pointer: u8* = null;
+    var address = bits(usize, pointer);
+    fixture_require(address == 0, 6, "A null pointer converts to address zero");
+    // Retained public nominal signatures cross LLVM scalar locals explicitly.
+    fixture_require(convert(u32, import_status()) == 7, 7, "The exported enum retains its nominal return type and value");
+    // Global LLVM strings include their terminator. Reconstruction must keep
+    // counted copy/fill order and escaped bytes, without a raw source NUL.
+    var text = "a\n'\\z";
+    fixture_require(text[0] == 97 && text[1] == 10 && text[2] == 39
+        && text[3] == 92 && text[4] == 122 && text[5] == 0, 8, "Keep escaped ASCII bytes and their terminator");
+    var utf8 = "é";
+    fixture_require(utf8[0] == 195 && utf8[1] == 169 && utf8[2] == 0, 9, "Keep both UTF-8 bytes and their terminator");
+    return 0;
+}
+
+test() { check(true); }
