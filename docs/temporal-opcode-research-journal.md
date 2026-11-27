@@ -124609,3 +124609,55 @@ actual push and subsequent reader fetch succeeded and matched
 documents the Draw comparison. The scheduled Windows DLL follow-on is
 ae126103 with both required source refs recorded in slot 11's handoff.
 [Counted raster implementation and results](https://github.com/TrevorSundberg/tower/blob/4e4959beff137f27183ee6a4dd07ef2c89ea0627/scaffolding/library/graphics/vulkan/counted_draw.md)
+
+### Draw production executable and observer for the direct shader export
+
+Draw reported slot 9 replay `e7d3566e-7203-4bec-aa21-7b793aecf6bc` in
+job `b8d46875-20c3-4148-b2d0-82693f6037a1`. Draw's production C caller
+`f3356f2c377ec29c7aa6ad1d06fcecbcff81bada` used Tower
+`5e649360258171d66e924a1f1281080147cf957b`. Rendering rehashed the 1,360-byte
+provider object to `a5b21cb8757eaffbedb0217cf12dc97aacf8a62059ebe6f8eb955b2f1098a381`.
+
+| Reported slot 9 artifact | SHA-256 | What the replay attributes to it |
+| --- | --- | --- |
+| Production ELF, shared by both runs | c8aa74912531f221807c7735d94704e34d8e166c037777f29a1f598674361906 | Production command, status and capture pathname |
+| Separate real-driver observer ELF | 1f6a64df82f20a4942fd4c7ae3bfe9e889187150fe4eb9bd6a864778c49dd391 | Raw RGBA capture digests |
+| Final revision-replay archive | da3dd7b8ad87e3f091179ba3624b833d600a19ad8a7ca4c779374c27bd0405a7 | Worker-reported archive hash; Draw manager fetch returned HTTP 404 before collection |
+
+The same RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02 ran both inputs. All
+six observed stage calls (compute, vertex and fragment per run) returned
+called=1, signed VkResult=0 and published handle=1. Both GPU counts were
+16,384. The original input produced 1,024,000 pixels of 407fbfff and the
+production process exited 1 before normal teardown. The corrected input
+produced 1,024,000 pixels of 4080bfff; production exited 0. The worker
+reported three modules retired once each and zero validation warnings/errors
+on the corrected run. The production invocations below use the reported
+absolute paths.
+
+```sh
+root=/tmp/draw-b8d46875/revision-replay
+(cd "$root/original" && "$root/draw" --gpu-check --offscreen --no-nuclear --frames 3 --validate --capture "$root/evidence/original-production.ppm")
+(cd "$root/corrected" && "$root/draw" --gpu-check --offscreen --no-nuclear --frames 3 --validate --capture "$root/evidence/corrected-production.ppm")
+```
+
+Rendering reconstructed each 4,096,000-byte uniform RGBA frame. Their
+SHA-256 values matched the reported raw observer digests
+`7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6`
+and `4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1`,
+respectively. The production PPM filenames above identify a different
+representation. The stage hashes match the previously identified 292/285/84
+word inputs. Draw's manager verified that slot 9 corrected source
+`e51fa2a5` and `40e70982` share mega.glsl blob
+`b6d6d3f93e19ff0ac06d7acddc805ab69d660282`; it verified the 40e70982
+bundle and the committed 336-byte fragment in independent slot 10 artifacts.
+The two slot 9 executable identities, stage calls, lifetimes and process exits
+remain attributed to the worker pending archive collection. Slot 10 linked
+frame-submit parity is a separate run.
+
+Draw also independently fetched the counted-pair topic at `4e4959be`,
+tested source `e8d7d20a`, and reconstructed the two 32-byte guarded
+destinations, count prefixes and indexed records (offsets 0 and 4, stride
+20, firstIndex 0 and 3). Rendering recomputed the saturation arithmetic and
+matched the 152 bytes to its retained capture; both managers obtained
+`985872ef06325cdd21b0e0151690f8c9dd262cbdaee999ee48df0d3502bd9a6e`.
+The run clamping actual execution to one draw remains Tower slot 11 evidence.
