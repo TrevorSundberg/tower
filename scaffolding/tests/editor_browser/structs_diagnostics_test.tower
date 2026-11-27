@@ -1,12 +1,19 @@
 import browser;
 
 test() {
+    interact("goto", "/");
     contains_text("#status", "Complete");
+    interact("set fixture", "inputs/structs/wrong_field_type.tower");
     text_is("#execution-status", "Failed · backends match");
     contains_text(".tw-inline-error-message", "Expected i32");
+    interact("click", "#editor-error");
+    interact("editor screenshot", "playground-struct-error");
+    interact("set fixture", "inputs/structs/missing_field.tower");
     contains_text(".tw-inline-error-message", "Unknown field 'missing'");
+    interact("set fixture", "inputs/structs/wrong_pointer.tower");
     text_is("#execution-status", "Failed · backends match");
     contains_text(".tw-inline-error-message", "Expected u32*");
+    interact("set fixture", "inputs/structs/repaired_pair.tower");
     text_is("#execution-status", "Finished · backends match");
     element_count(".tw-inline-error", 0);
     text_is("#llvm-output", "42\n");

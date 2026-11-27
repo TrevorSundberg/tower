@@ -1,45 +1,10 @@
 import {test} from './tower_checks.mjs';
-import {selectDocument} from './project-helpers.mjs';
-import {readFile} from 'node:fs/promises';
-import {outputText} from './output-text.mjs';
-test('three default runners compare and either interpreter can run independently',async({observations, page})=>{
-  const observe = observations("fast_interpreter_independent", page);
-  await page.goto('/');await selectDocument(page,'functions.tower');
-  await observe.locator("#execution-status");
-  for(const id of ['execution-output','fast-output','llvm-output'])await observe("runner output", page.locator('#'+id));
-  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
-  await observe("fast-disassembly", ()=>outputText(page,'fast-disassembly'));
-  const download=page.waitForEvent('download');await page.locator('#fast-download').click();
-  const artifact=await download, bytes=await readFile(await artifact.path());
-  await observe("suggestedFilename", artifact.suggestedFilename());
-  await observe("bytes", bytes.subarray(0,7).toString());await observe("bytes at 8", bytes.readUInt32LE(8));
-  await observe("bytes at 12", bytes.readUInt32LE(12));await observe("bytes at 16", bytes.readUInt32LE(16));await observe("bytes at 24", bytes.readUInt32LE(24));
-  await page.locator('#build-targets summary').click();
-  await observe.locator("#optimize");
-  await page.locator('#optimize').uncheck();
-  await observe.locator("#execution-status");
-  const debugDownload=page.waitForEvent('download');await page.locator('#fast-download').click();
-  const debugArtifact=await debugDownload, debugBytes=await readFile(await debugArtifact.path());
-  await observe("debugBytes at 24", debugBytes.readUInt32LE(24));
-  await observe("fast-disassembly", ()=>outputText(page,'fast-disassembly'));
-  await page.locator('#build-targets summary').click();
-  await page.locator('#optimize').check();
-  await observe.locator("#target-interpreter");
-  await observe.locator("#target-fast");
-  await observe("menu.top", ()=>page.locator('.target-menu').evaluate(menu=>menu.getBoundingClientRect().top));
-  await page.locator('#target-interpreter').uncheck();
-  await page.locator('#target-wasm').uncheck();
-  await page.locator('#build-targets summary').click();
-  await observe.locator("#execution-status");
-  await observe.locator("#interpreter-column");
-  await observe.locator("#wasm-column");
-  await observe.locator("#fast-column");
-  await observe.locator("#fast-output");
-  await page.locator('#build-targets summary').click();
-  await page.locator('#target-fast').uncheck();
-  await page.locator('#target-interpreter').check();
-  await page.locator('#build-targets summary').click();
-  await observe.locator("#execution-status");
-  await observe.locator("#fast-column");
-  await observe.locator("#execution-output");
+import {downloadOperations, editorOperations} from './editor_scenario.mjs';
+
+test('three default runners compare and either interpreter can run independently', async ({scenario, page}) => {
+  await scenario('fast_interpreter_independent', {
+    ...editorOperations(page),
+    ...downloadOperations(page),
+    'menu top': selector => () => page.locator(selector).evaluate(menu => menu.getBoundingClientRect().top),
+  });
 });

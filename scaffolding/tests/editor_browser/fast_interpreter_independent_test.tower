@@ -1,31 +1,60 @@
 import browser;
+import scenario_helpers;
+
+fn download_word(offset: u8*, wanted: f64): void {
+    ui_phase_options(offset, 0);
+    number_is("download u32", wanted);
+}
+
+fn download_bytecode(): void {
+    interact("download", "#fast-download");
+    interact("read download", "");
+}
 
 test() {
+    interact("goto", "/");
+    interact("select document", "functions.tower");
     contains_text("#execution-status", "backends match");
-    for (var item: usize = 0; item < 3; ++item) {
-        text_is("runner output", "720\n721\n");
-    }
-    poll_contains("core-instructions", "fn factorial");
-    poll_contains("fast-disassembly", "label(");
+    var output = "720\n721\n";
+    text_is("#execution-output", output);
+    text_is("#fast-output", output);
+    text_is("#llvm-output", output);
+    pane_contains("core-instructions", "fn factorial");
+    pane_contains("fast-disassembly", "label(");
+    download_bytecode();
     compare("suggestedFilename", "toMatch", "regex:", "\\.towerbc$", "");
-    string_is("bytes", "TOWERBC");
-    number_is("bytes at 8", 1);
-    number_is("bytes at 12", 9);
-    number_is("bytes at 16", 6);
-    number_is("bytes at 24", 1);
+    ui_phase_options("7", 0);
+    string_is("download prefix", "TOWERBC");
+    download_word("8", 1);
+    download_word("12", 9);
+    download_word("16", 6);
+    download_word("24", 1);
+    interact("click", "#build-targets summary");
     checked("#optimize");
+    interact("uncheck", "#optimize");
     contains_text("#execution-status", "backends match");
-    number_is("debugBytes at 24", 2);
-    poll_contains("fast-disassembly", "fn factorial");
+    download_bytecode();
+    download_word("24", 2);
+    pane_contains("fast-disassembly", "fn factorial");
+    interact("click", "#build-targets summary");
+    interact("check", "#optimize");
     checked("#target-interpreter");
     checked("#target-fast");
-    compare("menu.top", "poll.toBeGreaterThanOrEqual", "json", "0", "");
+    ui_phase_options(".target-menu", 0);
+    compare("menu top", "poll.toBeGreaterThanOrEqual", "json", "0", "");
+    interact("uncheck", "#target-interpreter");
+    interact("uncheck", "#target-wasm");
+    interact("click", "#build-targets summary");
     text_is("#execution-status", "Finished");
     hidden("#interpreter-column");
     hidden("#wasm-column");
     visible("#fast-column");
-    text_is("#fast-output", "720\n721\n");
+    text_is("#fast-output", output);
+    interact("click", "#build-targets summary");
+    interact("uncheck", "#target-fast");
+    interact("check", "#target-interpreter");
+    interact("click", "#build-targets summary");
     text_is("#execution-status", "Finished");
     hidden("#fast-column");
-    text_is("#execution-output", "720\n721\n");
+    text_is("#execution-output", output);
 }

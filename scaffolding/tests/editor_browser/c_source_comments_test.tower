@@ -1,16 +1,31 @@
 import browser;
+import scenario_helpers;
 
 test() {
-    for (var item: usize = 0; item < 2; ++item) {
-        if next_is("C before optimization") {
-            matches_reference("C before optimization", "poll.not.toBe");
+    interact("install C options", "");
+    interact("goto", "/");
+    interact("select project", "example:increment");
+    var note = "5: the old value, then 6: the updated variable.";
+    for (var optimized: i32 = 0; optimized <= 1; ++optimized) {
+        interact("click", "#build-targets summary");
+        interact(optimized == 0 ? "uncheck" : "check", "#optimize");
+        interact("click", "#build-targets summary");
+        if optimized == 1 {
+            var previous = read_text("download text", "");
+            defer free(previous);
+            ui_phase_options("c-disassembly", 60000);
+            compare("poll output", "poll.not.toBe", "text", previous, "");
         }
-        poll_contains("c-disassembly", "5: the old value, then 6: the updated variable.");
-        compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
-        matches_reference("c", "toBe");
-        contains_value("c", "5: the old value, then 6: the updated variable.");
-        contains_value("c", "7: the new value, then 7: the updated variable.");
+        ui_phase_options("c-disassembly", 60000);
+        poll_contains("poll output", note);
+        download_link("#c-download", 0);
+        interact("download", "#c-download");
+        interact("read download", "");
+        download_matches_pane("c-disassembly");
+        contains_value("download text", note);
+        contains_value("download text", "7: the new value, then 7: the updated variable.");
+        interact("scroll to C line", note);
         in_viewport("line");
-        poll_contains("join", "5: the old value, then 6: the updated variable.");
+        poll_contains("line comments", note);
     }
 }

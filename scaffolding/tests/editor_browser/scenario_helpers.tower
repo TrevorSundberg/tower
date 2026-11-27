@@ -1,0 +1,29 @@
+import browser;
+import ui;
+
+fn read_text(operation: u8*, argument: u8*): u8* {
+    interact(operation, argument);
+    return ui_string("actual");
+}
+
+fn pane_contains(id: u8*, wanted: u8*): void {
+    ui_phase_options(id, 0);
+    poll_contains("poll output", wanted);
+}
+
+fn download_link(selector: u8*, timeout_ms: i32): void {
+    within(timeout_ms);
+    compare(selector, "toHaveAttribute", "regex:", "^blob:", "href");
+}
+
+fn download_matches_pane(id: u8*): void {
+    var wanted = read_text("output text", id);
+    defer free(wanted);
+    string_is("download text", wanted);
+}
+
+fn runner_outputs(wanted: u8*): void {
+    raw_text_is("#execution-output", wanted);
+    raw_text_is("#fast-output", wanted);
+    raw_text_is("#llvm-output", wanted);
+}

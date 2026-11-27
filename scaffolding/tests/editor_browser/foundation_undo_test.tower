@@ -1,16 +1,32 @@
 import browser;
 import foundation_checks;
+import scenario_helpers;
+import library.vector;
 
 test() {
-    open_increment_checks();
-    open_foundation_checks();
+    var foundation = read_text("fetch text", "/foundation.tower");
+    defer free(foundation);
+    open_increment();
+    var original_path = "../../../scaffolding/tests/forward_inputs/pinned.tower";
+    interact("set fixture", original_path);
+    open_foundation();
+    var edited = edit_foundation(foundation, "inputs/foundation/emit_rule_edit.tower", null);
+    defer vector_dispose(&edited);
     contains_text("#status", "Complete");
-    backends_print("43\n");
-    matches_reference("editor", "poll.toBe");
-    open_foundation_checks();
+    interact("select document", "increment.tower");
+    interact("set fixture", "inputs/foundation/emit_43.tower");
+    finished_with("43\n");
+    interact("press in source", "ControlOrMeta+z");
+    var original = read_text("read fixture", original_path);
+    defer free(original);
+    editor_equals(original);
+    open_foundation();
     contains_text("#rules", "'emit'");
-    matches_reference("editor", "poll.toBe");
+    interact("click in editor", "");
+    interact("press in source", "ControlOrMeta+z");
+    editor_equals(foundation);
     excludes_text("#rules", "'emit'");
     contains_text("#rules", "CoreCall");
-    backends_print("42\n");
+    interact("select document", "increment.tower");
+    finished_with("42\n");
 }

@@ -1,11 +1,43 @@
 import browser;
+import scenario_helpers;
+import library.testing;
+import library.vector;
+import backend.text;
 
-fn open_increment_checks(): void {
+fn open_increment(): void {
+    interact("goto", "/");
     contains_text("#status", "Complete");
+    interact("select project", "example:increment");
     text_is("#filename", "increment.tower");
     visible("#file-tree button[data-path=\".tower/foundation.tower\"]");
 }
 
-fn open_foundation_checks(): void {
+fn open_foundation(): void {
+    interact("click", "#file-tree button[data-path=\".tower/foundation.tower\"]");
     text_is("#filename", "foundation.tower");
+}
+
+fn edit_foundation(base: u8*, first: u8*, second: u8*): vector(u8) {
+    var edited: vector(u8) = default;
+    assert(backend_text(&edited, base));
+    var amendment = read_text("read fixture", first);
+    defer free(amendment);
+    assert(backend_text(&edited, amendment));
+    if second != null {
+        var extra = read_text("read fixture", second);
+        defer free(extra);
+        assert(backend_text(&edited, extra));
+    }
+    interact("set source", edited.data);
+    return edited;
+}
+
+fn editor_equals(wanted: u8*): void {
+    ui_phase_options("editor", 0);
+    poll_string("poll output", wanted);
+}
+
+fn finished_with(output: u8*): void {
+    text_is("#execution-status", "Finished · backends match");
+    runner_outputs(output);
 }

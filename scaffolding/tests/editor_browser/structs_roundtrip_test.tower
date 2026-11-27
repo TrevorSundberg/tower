@@ -1,24 +1,32 @@
 import browser;
+import scenario_helpers;
 
-fn expect_struct_result_checks(): void {
+fn struct_results(): void {
     text_is("#execution-status", "Finished · backends match");
-    for (var item: usize = 0; item < 3; ++item) {
-        raw_text_is("runner output", "42\n22\n7\n");
-    }
+    runner_outputs("42\n22\n7\n");
 }
 
 test() {
+    interact("record page errors", "");
+    interact("goto", "/");
     contains_text("#status", "Complete");
+    interact("select document", "structs.tower");
     text_is("#filename", "structs.tower");
-    expect_struct_result_checks();
-    poll_contains("core-instructions", "struct Pair {");
-    poll_contains("core-instructions", " + ");
-    poll_contains("core-instructions", "var field: i32* =");
-    poll_contains("llvm-before", "tower.fn.accumulate");
-    poll_contains("llvm-after", "tower_main");
-    boolean_is("document.documentElement.scrollHeight", true);
-    matches_reference("editor", "toBe");
-    expect_struct_result_checks();
-    matches_reference("core-instructions", "toBe");
+    struct_results();
+    pane_contains("core-instructions", "struct Pair {");
+    pane_contains("core-instructions", " + ");
+    pane_contains("core-instructions", "var field: i32* =");
+    pane_contains("llvm-before", "tower.fn.accumulate");
+    pane_contains("llvm-after", "tower_main");
+    interact("screenshot", "playground-structs");
+    boolean_is("document fits viewport", true);
+    var canonical = read_text("output text", "core-instructions");
+    defer free(canonical);
+    interact("set source", canonical);
+    ui_phase_options("editor", 0);
+    string_is("output text", canonical);
+    struct_results();
+    ui_phase_options("core-instructions", 0);
+    string_is("output text", canonical);
     equals_json("errors", "[]");
 }

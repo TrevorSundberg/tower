@@ -1,8 +1,18 @@
 import browser;
 
 test() {
+    interact("install saved baseline", "inputs/structs/saved_struct.tower");
+    interact("goto", "/");
     text_is("#execution-status", "Finished · backends match");
     text_is("#llvm-output", "42\n");
-    text_is("#execution-status", "Finished · backends match");
-    text_is("#llvm-output", "7\n");
+    interact("fetch baseline", "/foundation.tower");
+    interact("read record rule", "inputs/structs/record_rule_edit.tower");
+    interact("save customized baseline", "inputs/structs/saved_record.tower");
+    interact("new page", "");
+    interact("goto new page", "/");
+    ui_phase_options("#execution-status", 0);
+    text_is("new page locator", "Finished · backends match");
+    ui_phase_options("#llvm-output", 0);
+    text_is("new page locator", "7\n");
+    interact("close new page", "");
 }

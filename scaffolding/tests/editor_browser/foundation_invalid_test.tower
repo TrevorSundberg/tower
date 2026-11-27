@@ -1,18 +1,28 @@
 import browser;
 import foundation_checks;
+import scenario_helpers;
+import library.vector;
 
 test() {
-    open_increment_checks();
-    backends_print("9\n");
-    open_foundation_checks();
+    var foundation = read_text("fetch text", "/foundation.tower");
+    defer free(foundation);
+    open_increment();
+    interact("set fixture", "inputs/foundation/print_9.tower");
+    finished_with("9\n");
+    open_foundation();
+    var broken = edit_foundation(foundation, "inputs/foundation/broken_token_edit.tower", null);
+    defer vector_dispose(&broken);
     contains_text(".tw-inline-error-message", "empty input");
+    interact("select document", "increment.tower");
     contains_text("#diagnostic", "foundation.tower");
-    for (var item: usize = 0; item < 3; ++item) {
-        empty_element("runner output");
-    }
-    open_foundation_checks();
-    matches_reference("editor", "poll.toBe");
-    matches_reference("editor", "poll.toBe");
+    empty_element("#execution-output");
+    empty_element("#fast-output");
+    empty_element("#llvm-output");
+    open_foundation();
+    editor_equals(broken.data);
+    interact("click", "#restore");
+    editor_equals(foundation);
     contains_text("#status", "Complete");
-    backends_print("9\n");
+    interact("select document", "increment.tower");
+    finished_with("9\n");
 }

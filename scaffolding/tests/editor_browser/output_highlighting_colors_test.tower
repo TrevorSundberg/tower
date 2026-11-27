@@ -1,20 +1,52 @@
 import browser;
+import scenario_helpers;
+
+fn check_token(spelling: u8*, css_class: u8*): void {
+    interact("select token", spelling);
+    compare("span", "toHaveClass", "regex:", css_class, "");
+    visible("span");
+    interact("sample span", "");
+    var range = read_text("declaration token range", spelling);
+    defer free(range);
+    compare("sample", "toMatchObject", "json", range, "");
+    boolean_is("token in visible range", true);
+}
+
+fn inspect_declaration(id: u8*, pattern: u8*): void {
+    interact("select pane", id);
+    ui_phase_options(pattern, 0);
+    has_state("find declaration", "not.toBeNull");
+    interact("scroll to declaration", "");
+    check_token("fn", "\\btw-keyword\\b");
+    var name = read_text("capture group", "1");
+    defer free(name);
+    check_token(name, "\\btw-identifier\\b");
+    var result = read_text("capture group", "2");
+    defer free(result);
+    check_token(result, "\\btw-identifier\\b");
+    var type_color = read_text("sample color", "2");
+    defer free(type_color);
+    ui_phase_options("1", 0);
+    string_is("sample color", type_color);
+    ui_phase_options("0", 0);
+    compare("sample color", "not.toBe", "text", type_color, "");
+}
 
 test() {
+    interact("goto", "/");
     contains_text("#status", "Complete");
+    interact("select document", "increment.tower");
     contains_text("#execution-status", "backends match");
-    for (var pane: usize = 0; pane < 3; ++pane) {
-        has_state("header", "not.toBeNull");
-        for (var span_index: usize = 0; span_index < 3; ++span_index) {
-            var css_class = span_index == 0 ? "\\btw-keyword\\b" : "\\btw-identifier\\b";
-            compare("token class", "toHaveClass", "regex:", css_class, "");
-            visible("span");
-            matches_reference("token range", "toMatchObject");
-            boolean_is("token in visible range", true);
-        }
-        matches_reference("name.color", "toBe");
-        matches_reference("keyword.color", "not.toBe");
-    }
-    matches_reference("Foundation token colors", "toEqual");
-    matches_reference("fast output token colors", "toEqual");
+    var original = "^fn (post_increment)\\(p: i32\\*\\): (i32) \\{$";
+    inspect_declaration("editor", original);
+    inspect_declaration("core-instructions", original);
+    // Optimized Foundation can inline post_increment.
+    inspect_declaration("fast-disassembly", "^fn (\\w+)\\(\\): (void) \\{$");
+    var colors = read_text("pane colors", "editor");
+    defer free(colors);
+    ui_phase_options("core-instructions", 0);
+    string_is("pane colors", colors);
+    ui_phase_options("fast-disassembly", 0);
+    string_is("pane colors", colors);
+    interact("attach samples", "foundation-token-spans");
 }

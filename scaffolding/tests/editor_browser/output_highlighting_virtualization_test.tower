@@ -1,17 +1,38 @@
 import browser;
 
+fn rendered_line_limit(): void {
+    ui_phase_options(".cm-line", 0);
+    less_than("locator count", 200);
+}
+
+fn check_last_line(): void {
+    ui_phase_options("%v49999", 0);
+    visible("rendered line");
+    ui_phase_options("add", 0);
+    visible("last keyword");
+}
+
 test() {
-    greater_than("result.bytes", 2000000);
-    visible(".tw-comment");
-    less_than(".cm-line", 200);
+    interact("install output fixture", "");
+    interact("goto", "/highlight-fixture");
+    ui_phase_options("50000", 0);
+    greater_than("render output bytes", 2000000);
+    ui_phase_options(".tw-comment", 0);
+    visible("first locator");
+    rendered_line_limit();
     element_count("img", 0);
-    excludes_value("output.view.state.doc", "oops");
-    visible(".cm-line");
-    visible(".tw-keyword");
-    less_than(".cm-line", 200);
-    compare("output.view.inView", "poll.toBe", "json", "false", "");
-    contains_value("output.view.state.doc", "%v0 = add i32 0, 200");
-    less_than(".cm-line", 200);
-    visible(".cm-line");
-    visible(".tw-keyword");
+    interact("focus", ".cm-content");
+    interact("type", "oops");
+    excludes_value("output document", "oops");
+    interact("scroll to end", "");
+    check_last_line();
+    rendered_line_limit();
+    interact("move output offscreen", "");
+    compare("output in view", "poll.toBe", "json", "false", "");
+    interact("replace offscreen line", "%v0 = add i32 0, 200");
+    contains_value("output document", "%v0 = add i32 0, 200");
+    rendered_line_limit();
+    interact("restore output position", "");
+    check_last_line();
+    interact("attach rendering", "output-rendering");
 }

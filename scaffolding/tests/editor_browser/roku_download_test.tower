@@ -1,20 +1,33 @@
 import browser;
+import scenario_helpers;
 
 test() {
-    compare("#roku-download", "toHaveAttribute", "regex:", "^blob:", "href");
-    compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    interact("install Roku source", "inputs/roku/wide_value.tower");
+    interact("goto", "/");
+    download_link("#roku-download", 60000);
+    download_link("#c-download", 60000);
     text_is("#execution-status", "Finished · backends match");
     raw_text_is("#execution-output", "18446744073709551615\n4\n");
+    interact("download", "#roku-download");
     compare("suggestedFilename", "toMatch", "regex:", "-roku\\.brs$", "");
-    contains_value("brs", "function TowerRun(");
-    contains_value("brs", "Roku download note");
-    contains_value("brs", "32-bit byte addresses");
-    matches_reference("brs", "toBe");
-    visible("#roku-disassembly .tw-comment");
-    compare("code", "poll.toBe", "json", "true", "");
-    compare("#roku-download", "toHaveAttribute", "regex:", "^blob:", "href");
-    compare("code", "poll.toBe", "json", "true", "");
+    interact("read download", "");
+    contains_value("download text", "function TowerRun(");
+    contains_value("download text", "Roku download note");
+    contains_value("download text", "32-bit byte addresses");
+    download_matches_pane("roku-disassembly");
+    ui_phase_options("#roku-disassembly .tw-comment", 0);
+    visible("first locator");
+    interact("click", "#build-targets summary");
+    interact("uncheck", "#optimize");
+    ui_phase_options("roku-disassembly", 60000);
+    poll_contains("changed output", "function TowerRun(");
+    download_link("#roku-download", 60000);
+    interact("uncheck", "#preserve-comments");
+    ui_phase_options("roku-disassembly", 60000);
+    compare("poll output", "poll.toMatch", "regex:s", "^(?!.*Roku download note).*function TowerRun\\(", "");
+    interact("save download URL", "#roku-download");
+    interact("uncheck", "#target-roku");
     hidden("#roku-column");
     element_count("#roku-download", 0);
-    boolean_is("browser state", false);
+    boolean_is("URL fetch succeeded", false);
 }
