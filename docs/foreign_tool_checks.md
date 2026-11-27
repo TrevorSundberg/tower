@@ -44,6 +44,11 @@ clang-19 --target=x86_64-unknown-linux-gnu -O2 -c "$checks/bound.ll" -o "$checks
 "$checks/checks"
 ```
 
+The focused `tower-foreign_tool_checks_native-direct` CTest selects the same
+checks against the native response services and their serial fault allocator.
+The `foreign_tool_checks_native` entry keeps the tool CLI main out of the
+selected guest. Both entries use the scanner in `backend/foreign_expand.tower`.
+
 The existing Tower runtime binder only selects the test entry instead of the
 imported CLI's `main`. The aggregate compiler-host archive also contains text
 exports already present in this tool; linking the smallest memory unit avoids

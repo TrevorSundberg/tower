@@ -125958,3 +125958,79 @@ root. Putting the browser's original two imports together under the frozen
 scaffolding root resolved those dependencies and produced the baseline.
 The manager owns integration and publication. Platform runner execution
 and the previously reviewed guest suites were outside this replay.
+
+### Native registry body budgets, foreign source failures and stable page churn
+
+Host 2 started assignment 32bc19d4-0a57-41fa-8ba3-078deaf72835 at
+`5571e6cd`. The supplied foreign-name wrapper and companion were reproduced
+at their two requested SHA-256 values in a private source copy. The foreign
+tool baseline included the manager's comment correction. The first
+`tower-backend-direct` run failed at the success message. The old wrapper
+had made the `puts` declaration visible to the backend fixture. Declaring
+it at the call site restored the selected backend case on the new wrapper.
+
+The unchanged churn program exited 1 before its first record. Its fill
+comparison still charged only the store allocation and component pages.
+The bounded workload also owns descriptor pages, the instance index for
+one component kind and the combined rows and columns of one archetype.
+The revised expectation sums the physical page capacities and the two
+index capacities with their allocation headers. At 1,024 owners the store
+and these additional owners account for 258,791 bytes. Its 16 component
+pages add 85,616 bytes, exactly the live charge of 344,407. The corrected
+standalone control ran both sizes before the checks moved into the companion.
+
+The registry companion checks each original budget predicate before its
+observations can change. Its CLI still saves 29 and finishes cleanup. Changing
+the 1,024-deep comparison printed `29\n` in the ordinary program and trapped
+at the deep-walk check in the selected test. The helper file still builds
+fixture entities and remains in the optional installer. An execution-only
+SccTests configuration installed the registry sources with retained Linux
+providers and the public compiler. After moving the kit into a path with a
+space, its direct registry case passed at four compiler jobs.
+
+The foreign checker and the tool both import the same scanner function, moved
+verbatim to `backend/foreign_expand.tower`. Importing the CLI main into a
+native test collided with the runner's main. A separate native fixture entry
+lets the documented runtime binder keep both original symbols. Each of the
+five failure groups still returns its own CLI code. Five isolated mutations
+exercised exits 1 through 5. The healthy CLI, native test and ASan run
+reproduced all 516 stdout lines, including 515 allocation-denial positions.
+The allocation sweep still measures each input, closes its result, retries,
+and checks the live buffer count. Both malformed declarations still test
+the first diagnostic and the empty symbol at each denial. The production
+tool also expanded a quoted wrap input and preserved the expected source and
+response bytes through its ordinary compilation unit.
+
+The two new direct CTests passed in one serial invocation. The foreign case
+used the serial response services. The churn case ran the original Linux
+clock and rusage calls with the native guest. Removing an unnecessary byte
+provider and rerunning that selection passed. All eight 12-field records
+matched the corrected ordinary control on count, round, pages, grants,
+retained, refilled and peak bytes, and ledger metadata. Refills took zero
+new grants in all four rounds at both sizes. The 65,536-owner case held
+1,024 component pages and 21,519,139 charged bytes. Inverting the survivor
+address comparison trapped. The existing backend direct CTest reported one
+passed declaration and printed `Tower backend API checks passed` with the
+two supplied integration sources in its compilation graph.
+
+One same-host sample per side used Linux x64 on a Ryzen 5 3600, six cores,
+twelve hardware threads, affinity 0–11 and an 11.52-CPU quota. Matched
+commands ran one at a time under the host timing lock, in fresh processes
+with uncontrolled filesystem cache. The compiler was the installed
+`7430bdb3` Linux x64 pin with Clang/LLVM 19. Timing and RSS are observations.
+
+| Command and compiler jobs | Before / after wall s | CPU s | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Registry compile and link, 1 | 1.35 / 1.35 | 1.34 / 1.34 | 147416 / 147816 |
+| Foreign check optimized IR, 4 | 1.69 / 1.75 | 1.86 / 1.91 | 157964 / 157680 |
+| Production foreign tool object, 1 | 1.54 / 1.55 | 1.54 / 1.53 | 145200 / 144412 |
+| Churn compile and link, corrected control / companion, 1 | 1.11 / 1.17 | 1.11 / 1.17 | 140944 / 140664 |
+| Churn execution, corrected control / companion, serial | 0.04 / 0.04 | 0.03 / 0.04 | 24528 / 24472 |
+
+AddressSanitizer with leak detection passed the three ordinary programs.
+The foreign run also instrumented its memory implementation. The retained
+runtime, serial allocator and LLVM services have separate instrumentation
+boundaries. These fixtures dispatch no concurrent guest jobs. The project
+IR instrumentation tool has no UBSan pass. Commands, input hashes, the
+original accounting failure, wrong-expectation controls and raw observations
+are in the assignment packet. Publication belongs to the manager.

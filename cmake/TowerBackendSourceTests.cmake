@@ -155,6 +155,9 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-
   tower_runtime_object(foreign-symbol-provider "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/foreign_symbol.tower" "${triple}")
   add_custom_target(tower-foreign-symbol-provider DEPENDS "${foreign-symbol-provider_OBJECT}")
   add_dependencies(tower-backend-response-tests tower-foreign-symbol-provider)
+  tower_native_companion(foreign_tool_checks_native "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+    --test-native-runtime "${response_guest}" --link "$<TARGET_FILE:tower-response-services>"
+    --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
   tower_native_companion(foreign_name_spelling "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
     --test-native-runtime "${response_guest}" --link "${foreign-symbol-provider_OBJECT}"
     --link "$<TARGET_FILE:tower-response-services>" --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")

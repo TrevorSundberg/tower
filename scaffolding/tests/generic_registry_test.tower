@@ -18,9 +18,66 @@ fn registry_check(ok: bool, code: i32, failure: i32*, message: u8*): void {
     if *failure == 0 { *failure = code; }
 }
 
-fn registry_cases(failure: i32*): void {
+// Independent trees check root exclusion, exact/insufficient budgets, shared
+// template estimates and an empty body after the entire budget is consumed.
+fn registry_body_budget(failure: i32*): void {
     var BodyBudgetFailure: i32 = 29;
-    registry_check(registry_body_budget(), BodyBudgetFailure, failure, "Generic body budget and reclamation");
+    var store = entity_store_create();
+    var root = entity_create(store);
+    var context = generic_begin(root);
+    var definition = body_budget_child(root);
+    var template = bits(GenericTemplate*, generic_component_add(definition, context.template_type));
+    *template = default;
+    template.kind = GenericKind.Function;
+    var body = body_budget_child(definition);
+    registry_check(generic_body_measure(body, 0) == 0, BodyBudgetFailure, failure,
+        "Empty template excludes its root");
+    var branch = body_budget_child(body);
+    body_budget_child(branch);
+    body_budget_child(branch);
+    body_budget_child(body);
+    registry_check(generic_body_measure(body, 4) == 4, BodyBudgetFailure, failure,
+        "Exact budget covers four descendants");
+    registry_check(generic_body_measure(body, 3) == 4, BodyBudgetFailure, failure,
+        "Short budget counts the first excess node");
+    registry_check(generic_body_measure(body, 0) == 1, BodyBudgetFailure, failure,
+        "Zero budget detects a nonempty body");
+    var first = body_budget_instance(context, definition, body);
+    var second = body_budget_instance(context, definition, body);
+    registry_check(!template.body_measured, BodyBudgetFailure, failure,
+        "Template measurement starts lazy");
+    var first_cost = generic_body_cost(context, first);
+    var second_cost = generic_body_cost(context, second);
+    registry_check(first_cost == 4 && second_cost == first_cost && template.body_measured, BodyBudgetFailure, failure,
+        "Both instances share the measured template cost");
+    // Estimation never consumes the compilation budget or materializes a body.
+    var first_instance = bits(GenericInstance*, compiler_component_get(first, context.instance_type));
+    registry_check(context.copied == 0 && !first_instance.body_ready && entity_child_count(first) == 0, BodyBudgetFailure, failure,
+        "Estimation consumes no budget and materializes no body");
+    var deep = body_budget_child(root);
+    var cursor = deep;
+    var depth: usize = 1024;
+    for(var i: usize = 0; i < depth; i++) { cursor = body_budget_child(cursor); }
+    registry_check(generic_body_measure(deep, depth) == depth, BodyBudgetFailure, failure,
+        "Iterative walk counts the deep tree");
+    registry_check(generic_body_measure(deep, depth - 1) == depth, BodyBudgetFailure, failure,
+        "Bounded walk detects the last excess descendant");
+    // Reclaim leaf first so the library's ordinary recursive release does not
+    // consume the interpreter call stack in this deliberately deep fixture.
+    while cursor != deep {
+        var parent = entity_parent(cursor);
+        entity_release(entity_take_last_child(parent));
+        cursor = parent;
+    }
+    entity_release(root);
+    registry_check(entity_store_count(store) == 0 && entity_store_component_count(store) == 0, BodyBudgetFailure, failure,
+        "Deep tree and registry release every entity and component");
+    registry_check(entity_store_dispose(store), BodyBudgetFailure, failure,
+        "Dispose the body budget store");
+}
+
+fn registry_cases(failure: i32*): void {
+    registry_body_budget(failure);
     var store = entity_store_create();
     var other_store = entity_store_create();
     var first = entity_create(store);
