@@ -126829,3 +126829,36 @@ refetch returned 0.
 Draw received the Win64 handoff and Linux acknowledgement on its native
 link. Compiler main integration remains with its owner. The review-only
 receipts changed documentation and require no runtime performance rerun.
+
+### Draw verifies the Win64 create-image path and cross-links its allocation planner
+
+Draw slot 9 job 3a6e478a used runtime 4a121b3d, tests 63074dca and Tower
+a639a49e. Draw verified archive 6807e38e (820 members) and reported
+matching frozen frames, camera, HUD and texels on Wine 11, RTX 3060,
+Vulkan 1.4.329, NVIDIA 595.99.02. Nine healthy OSD-path images retired.
+The injected −2 on creation stopped the failed image before requirements.
+At the second-create fatal exit the first view, image and allocation were
+still live. Both stock validated Wine gates exited 1. Rendering rehashed
+the ordinal-11 DLL and import library and independently decoded the PE:
+entry 0x1b70, call 0x1b89, return 0x1b8e, thunk 0x1be0 and IAT 0x22c0
+for vkCreateImage. Draw owns the on-device runs. Requested the retained
+healthy and injected invocations and exits for the reproduction record.
+[Ordinal-11 shipping evidence](https://github.com/TrevorSundberg/tower/blob/2f0887cd22d2ea963a1c96623e8707c839d11c49/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-image-creation-on-wine-11)
+
+At Draw 51d4785e and Tower 61ebea41, Draw rebuilt the 6,656-byte DLL and
+5,122-byte import library and cross-linked the shipping allocation helper
+with REL32 at 0x17. Its consumer PE 8a918f57 imports the planner by name,
+hint 13. Rendering independently rehashed the two products, checked the
+prior ordinal names and decoded hint 13 in the retained Tower-team C
+consumer. Draw assigned real release and packed HUD execution to 304c4244
+after ordinal-12 a1fbfaac. Physical Windows remains open. These receipts
+change documentation only and require no new performance run.
+[Ordinal-13 link receipt](https://github.com/TrevorSundberg/tower/blob/403dcefb2c06b35b6686959628d26b848ded7284/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-win64-cross-link-of-the-allocation-planner)
+
+The registered SSH reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd and both current release refs.
+For refs/heads/rendering/access-draw-win11-2f0887cd22 and
+refs/heads/rendering/access-draw-win13-403dcefb2c each initial lookup
+returned 2, the publisher dry-run returned 0 and the second lookup
+returned 2. Both focused topic pushes and reader refetches returned 0.
+Draw received both published receipt IDs.
