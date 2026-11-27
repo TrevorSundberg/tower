@@ -105558,6 +105558,53 @@ Receipt 076d1afd-f4e4-4840-95cf-0611de1fac63 includes the independent native str
 
 The newly built compiler passed the two typed-registry CTests and the linked frontier smoke on the worker. Targeted ASan and leak checks passed. On integration with public 32316524, the production compiler, runtime libraries, frontier fixture and its CMake recipe matched the qualified tree. Configuring the merged Linux native backend/work profile registered the smoke and both registry cases. The new language-test compiler is being qualified separately.
 
+### Selected layout frontier and Linux capacity dispatch on host 2
+
+Assignment `91aba63e-cffe-4cbf-b3bb-61552c1cb528` used the host 2 base
+`c3f316d9` and the CMake context supplied for manager integration
+`97b1bd62`. Applying that context produced the policy file blob
+`56095a79`. The original layout and capacity profile blobs were
+`cdf5c0aa` and `831e4cf3`.
+
+The profile and the two declarations in `layout_frontier_test.tower`
+call the same trial. Each smoke shape has a leaf, four branches of eight
+fields and a 132-byte sink. The cold chain required one initially ready
+task and the warm fan-out required five. Both checked all six terminal
+states, the leaf, branch and sink layouts, joined scratch and slot
+reservations, world disposal and zero final bytes, lanes and grants.
+The profile supplies the timed layout executor and formats its measurements.
+The selected executor opens the warm pool and runs the same layout pump.
+
+The capacity CLI and `linux_capacity_dispatch_test.tower` share the
+Linux pthread transport, increment callback and checked dispatch. Opening
+the maximum pool must admit the expected capacity. Blocking receive must
+return the submitted address with value one and zero running jobs.
+The existing argv selection rejected eight invalid strings in both positions
+and accepted one valid child. The per-thread affinity selection also passed.
+
+The original registered layout smoke passed silently. Four selected CTests
+passed five Tower declarations, three new. The initial CMake configuration
+omitted the backend include required for the layout registrations. After
+adding it, the initial compiler override rejected `--test` before launching
+any of the four guests. Only those four registrations were retried with the
+checked-in test compiler (`7430bdb3…`). Both original entries were linked
+from their Tower objects and the retained work-tests runtime. The layout
+entry and selection used the retained LR row services (`48aa0f29…`).
+
+One process ran at a time on an AMD Ryzen 5 3600 (6 cores, 12 hardware
+threads), Linux x64, Clang 19.1.7, CPUs 0–3, one compiler job. The one-lane
+capacity child used CPU 0. Single samples used the same host timing lock
+and inputs. Warm/one-worker wall time was 0.05 s before and after, CPU
+0.04/0.05 s and peak RSS 24,136/24,072 KiB. Cold/four-worker wall time was
+0.05/0.04 s, CPU 0.05/0.04 s and peak RSS 24,500/24,496 KiB. Both wide
+controls printed the original success line. The wrong-offset control
+returned 1 after teardown and reported wanted 5, got 4. One-round capacity
+controls printed rounds, expected capacity and admitted capacity of 1/1/1
+and 1/4/4 after the timing row. The evidence packet records exact commands,
+stdout, statuses, measurements and hashes. Coverage is limited to these
+bounded native controls. The full timing sweep, instrumented builds and
+publication were outside this assignment.
+
 ### Combined native test mode, aggregate values and floating type arguments
 
 Receipt `0beb5002-2a80-47d9-84c8-002a0d1a8183` built the combined source

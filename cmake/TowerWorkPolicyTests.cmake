@@ -159,7 +159,7 @@ function(tower_lr_work_policy_test)
       tower_native_companion("${unit}" "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
     endforeach()
     foreach(unit IN ITEMS lr_benchmark_grammar type_execution_receipts semantic_publish_checks malformed_call_checks
-        unit_scheduling compiler_dependency_units)
+        unit_scheduling compiler_dependency_units layout_frontier)
       tower_native_companion("${unit}" "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
     endforeach()
     tower_native_companion(lr_budget "3 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})

@@ -1,0 +1,7 @@
+import tower;
+import .host.memory;
+import .host.work_linux;
+import .host.work_dispatch;
+import .library.work_pool;
+
+export fn work_kernel_execute(payload: void*): void { *bits(usize*, payload) += 1; }

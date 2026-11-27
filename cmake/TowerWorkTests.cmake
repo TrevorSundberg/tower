@@ -179,6 +179,8 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(tower-work-linux-capacity-profile PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
     target_link_options(tower-work-linux-capacity-profile PRIVATE -Wl,--export-dynamic-symbol=work_thread_entry)
     add_dependencies(tower-work-linux-affinity-tests tower-work-linux-capacity-profile tower-guest-native-test-libc)
+    tower_native_companion(linux_capacity_dispatch "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+      --test-native-runtime "${libc_guest}" --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     tower_native_companion(linux_capacity_cli "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
       --test-native-runtime "${libc_guest}")
     set_tests_properties(tower-linux_capacity_cli-direct PROPERTIES

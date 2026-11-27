@@ -1,0 +1,19 @@
+import library.testing;
+import linux_capacity_dispatch;
+import .library.work_pool;
+
+// The profile supplies the expected capacity from argv. The selected case
+// checks admission against the calling thread's Linux capacity provider.
+fn capacity_checked_dispatch(capacity: usize): usize {
+    var pool: WorkPool = default;
+    assert(work_pool_open(&pool, WorkPoolMaximumCapacity), "Open the Linux capacity pool");
+    defer work_pool_close(&pool);
+    assert(pool.count == capacity, "Admit the requested Linux capacity");
+    var result: usize = 0;
+    assert(work_pool_submit(&pool, bits(void*, &result)), "Submit the capacity job");
+    assert(work_pool_receive(&pool, true) == bits(void*, &result), "Receive the submitted result address");
+    assert(result == 1 && pool.running == 0, "Execute the job once and drain the pool");
+    return pool.count;
+}
+
+test() { capacity_checked_dispatch(work_thread_capacity()); }

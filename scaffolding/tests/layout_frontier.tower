@@ -1,0 +1,23 @@
+import tower;
+import .compiler.semantic_context_types;
+
+// Joined observations used by the profile after the trial disposes its world.
+struct LayoutFrontierSample {
+    startup: i64;
+    elapsed: i64;
+    cpu: i64;
+    rss: i64;
+    initially_ready: usize;
+    pool_peak: usize;
+    peak_lanes: usize;
+    entities: usize;
+    components: usize;
+    mismatch: usize;
+    wanted: usize;
+    actual: usize;
+}
+
+var LayoutFrontierSmokeBranches: usize = 4;
+var LayoutFrontierSmokeFields: usize = 8;
+
+extern fn sem_workers_open(context: SemanticContext*): bool;

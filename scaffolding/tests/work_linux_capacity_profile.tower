@@ -1,7 +1,5 @@
 import tower;
-import .host.memory;
-import .host.work_linux;
-import .host.work_dispatch;
+import linux_capacity_dispatch_test;
 import .host.driver_options;
 import .library.work_pool;
 
@@ -15,7 +13,6 @@ fn capacity_profile_time(): i64 {
     capacity_profile_check(clock_gettime(1, &stamp[0]) == 0);
     return stamp[0] * 1000000000 + stamp[1];
 }
-export fn work_kernel_execute(payload: void*): void { *bits(usize*, payload) += 1; }
 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 3 { return 2; }
@@ -31,14 +28,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     print(rounds);
     print(capacity);
     // Observe actual slots and a checked dispatch, never label this as overlap.
-    var pool: WorkPool = default;
-    capacity_profile_check(work_pool_open(&pool, WorkPoolMaximumCapacity));
-    defer work_pool_close(&pool);
-    capacity_profile_check(pool.count == capacity);
-    var result: usize = 0;
-    capacity_profile_check(work_pool_submit(&pool, bits(void*, &result)));
-    capacity_profile_check(work_pool_receive(&pool, true) == bits(void*, &result));
-    capacity_profile_check(result == 1 && pool.running == 0);
-    print(pool.count);
+    print(capacity_checked_dispatch(capacity));
     return 0;
 }
