@@ -27,7 +27,8 @@
     }]
   },
   "scripts": {
-    "test": "vscode-tmgrammar-test \"tests/*.tower\""
+    "test": "vscode-tmgrammar-test \"tests/{grammar,highlighting}.tower\"",
+    "test:tower": "node --test tests/textmate.test.mjs"
   },
   "devDependencies": {
     "vscode-tmgrammar-test": "0.1.3"

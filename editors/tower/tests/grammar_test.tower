@@ -1,0 +1,48 @@
+import scope_checks;
+import library.testing;
+
+test() {
+    // grammar.tower line 4: token Number = /[0-9]+/ as number;
+    assert(has_scope(3, 4, 9, "keyword.declaration.grammar.tower"));
+    assert(has_scope(3, 10, 16, "entity.name.type.grammar.tower"));
+    assert(has_scope(3, 19, 27, "string.regexp.tower"));
+    assert(has_scope(3, 28, 30, "keyword.control.import.tower"));
+
+    // grammar.tower line 9: skip Space = /[ \t]+/;
+    assert(has_scope(4, 4, 8, "keyword.declaration.grammar.tower"));
+    assert(has_scope(4, 20, 22, "constant.character.escape.tower"));
+
+    // grammar.tower line 12: token Slash = /[/]/ when expected as pattern;
+    assert(has_nested_scope(5, 19, 20, "string.regexp.tower", "constant.other.character-class.tower"));
+    assert(has_scope(5, 24, 28, "keyword.declaration.grammar.tower"));
+
+    // grammar.tower line 15: token Escaped = /a\/b/;
+    assert(has_scope(6, 22, 24, "constant.character.escape.tower"));
+
+    // grammar.tower line 19: = /[^/\]]+/;
+    assert(has_scope(9, 10, 19, "string.regexp.tower"));
+
+    // grammar.tower line 21: parse Atom = Identifier | Number;
+    assert(has_scope(10, 4, 9, "keyword.declaration.grammar.tower"));
+    assert(has_scope(10, 10, 14, "entity.name.type.grammar.tower"));
+
+    // grammar.tower line 24: parse Expr |= $left:Expr '+' $right:Expr @ 120 left
+    assert(has_scope(11, 18, 23, "variable.other.capture.tower"));
+    assert(has_scope(11, 29, 32, "string.quoted.single.tower"));
+    assert(has_scope(11, 45, 46, "keyword.operator.tower"));
+    assert(has_scope(11, 47, 50, "constant.numeric.integer.decimal.tower"));
+
+    // grammar.tower line 29: => replace { $left + $right };
+    assert(has_scope(12, 8, 10, "keyword.operator.tower"));
+    assert(has_scope(12, 11, 18, "keyword.declaration.grammar.tower"));
+
+    // grammar.tower line 32: parse Divide = '/' | '/*' | '//';
+    assert(has_scope_without(13, 19, 22, "string.quoted.single.tower", "string.regexp.tower"));
+    assert(has_scope_without(13, 32, 36, "string.quoted.single.tower", "comment.line.double-slash.tower"));
+
+    // grammar.tower line 35: parse `if` = 'if';
+    assert(has_scope_without(14, 10, 14, "variable.other.quoted.tower", "keyword.control.tower"));
+
+    // grammar.tower line 37: var quotient: i32 = 12 / 3;
+    assert(has_scope_without(15, 27, 28, "keyword.operator.tower", "string.regexp.tower"));
+}

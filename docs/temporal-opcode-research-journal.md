@@ -125245,3 +125245,47 @@ hashes, the focused patch and the LLVM artifacts. All requested registrations
 ran. JavaScript retains the Node test and reactor adapters, resource mounting,
 artifact capture, chunk limits, guest observations and handle cleanup.
 Integration and publication belong to the manager.
+
+## TextMate scope ranges in Tower on host 2
+
+Assignment `8d13ba45-2aec-451e-8f27-0314b65a24be` started at local main
+`0ce7a3844b63ee33af6c280a24b0f7fec557e1c0`. Both annotated subjects and
+the editor package matched the supplied snapshot. The original runner strips
+the header and assertions before tokenizing, retains the rule stack between
+lines and tests every overlapping token. Required scope names form an ordered
+subsequence. Exclusions apply anywhere in each token's stack.
+
+The standalone npm entry and editor CI use the pinned runner with an explicit
+two-subject glob. The integrated entry mounts the adjacent assertion and
+shared comparison modules. It uses the same registry factory, extension
+manifest, subject parser and tokenizer as the standalone runner. The host
+exposes observed token bounds and scope names. Tower selects overlapping
+tokens and owns the verdict for each range. The subjects retain their original
+bytes, including the unfinished string. The installed versions were
+vscode-tmgrammar-test 0.1.3, vscode-textmate 7.0.4 and vscode-oniguruma 1.7.0.
+
+| Check | Observed result |
+| --- | --- |
+| `npm ci --prefix editors/tower --no-audit --no-fund` and original `npm test --prefix editors/tower` | 24 locked packages installed. Both original suites passed, exit 0. |
+| `TOWER_TEST_WASM=/home/agent/tower-e3f9a80d/tower.wasm npm run test:tower --prefix editors/tower` | Grammar 22/22 and highlighting 32/32. Two selected declarations passed, exit 0. |
+| Original parser output versus companion source | All 54 ordered rows matched physical line, tokenized line, half-open columns, required stack and exclusion. One grammar row requires two scopes. Four grammar and five highlighting ranges exclude a scope. Both TSV digests start with `9a2cb308`. |
+| Wrong exclusion for division on grammar.tower line 37 | Requiring and excluding the observed operator scope at columns [27,28) failed in grammar_test.tower at byte 2279, exit 1. Restored before the passing run. |
+
+The first development control found a reserved parameter name (`token`) at
+parse time. Renaming it to `token_index` let the control reach the intended
+assertion. A separate evidence extraction initially selected the word after
+the physical line number in the companion comment. Correcting that field
+gave a byte-identical range map.
+
+One fresh process per npm command, one command at a time on Linux x86-64,
+Ryzen 5 3600, CPU affinity 0–11, quota 11.52 CPUs, Node 24.22.3. The
+standalone runner allows up to eight cases concurrently. The two Tower tests
+ran serially with reactor capacity one, using portable SHA-256
+`41bb9b1164da536eaabf57957d08e131b3472a1463931c5bc41110d85f130a3f`.
+Filesystem cache state was uncontrolled. Baseline/ported GNU time wall was
+0.28/1.48 s, user 0.26/1.81 s, system 0.09/0.38 s and peak RSS
+86,436/196,156 KiB. These are single end-to-end validation costs including
+Node startup and, for the port, compiler loading and Tower test compilation.
+Allocation counts, scaling and sanitizer runs were outside this focused
+editor check. The raw packet includes both range maps, the tokenizer rows,
+the control, timings and the focused patch. The manager owns publication.

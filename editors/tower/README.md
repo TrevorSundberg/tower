@@ -52,10 +52,30 @@ npm ci --prefix editors/tower
 npm test --prefix editors/tower
 ```
 
-Tests are `.tower` text with scope assertions in comments, executed by the
-existing `vscode-tmgrammar-test` runner against VS Code's TextMate/Oniguruma engine.
-They check highlighting, including malformed editor input, not compilation or
-program semantics. They are not candidate Linguist classifier samples.
+`npm test` and the editor CI workflow run the two annotated subjects with
+`vscode-tmgrammar-test` and the pinned VS Code TextMate/Oniguruma engine.
+The standalone extension needs only Node (CI uses 22), npm and the locked
+dev dependencies. The subject files include a multiline grammar declaration,
+a block comment and an unfinished string.
+
+To exercise the Tower companions, use the full repository checkout with the
+same npm dependencies and a portable test reactor supporting `compileTests`.
+From the repository root, run:
+
+```sh
+TOWER_TEST_WASM=/absolute/path/to/tower.wasm npm run test:tower --prefix editors/tower
+```
+
+The default reactor path is `build/browser-wasi/tower.wasm`. The host tokenizes
+the same full subject lines in order, carrying the TextMate rule stack across
+lines. The two companions check the 22 grammar and 32 highlighting ranges.
+Their comments identify the physical fixture lines. Assertion arguments use
+one-based subject lines after removing the header and annotations, and zero-based
+UTF-16 columns with an exclusive end. Tower checks each overlapping token's
+ordered scopes and exclusions. When editing a range, update its standalone
+annotation and companion assertion together.
+
+The editor fixtures are excluded from the candidate Linguist classifier samples.
 GitHub's PCRE-based grammar compiler must also be run during eventual submission;
 passing these tests does not claim that upstream check has run.
 

@@ -1,0 +1,84 @@
+import scope_checks;
+import library.testing;
+
+test() {
+    // highlighting.tower line 3: import tower;
+    assert(has_scope(2, 4, 10, "keyword.control.import.tower"));
+
+    // highlighting.tower line 5: import .compiler.syntax_types;
+    assert(has_scope(3, 11, 12, "punctuation.separator.tower"));
+
+    // highlighting.tower line 7: import "arbitrary-path.tower";
+    assert(has_scope(4, 11, 33, "string.quoted.double.tower"));
+
+    // highlighting.tower line 10: export fn sum(count: i32): i32 {
+    assert(has_scope(6, 4, 10, "storage.modifier.tower"));
+    assert(has_scope(6, 11, 13, "storage.type.function.tower"));
+    assert(has_scope(6, 14, 17, "entity.name.function.tower"));
+    assert(has_scope(6, 25, 28, "support.type.tower"));
+
+    // highlighting.tower line 15: var total: i32 = 0;
+    assert(has_scope(7, 8, 11, "storage.type.tower"));
+    assert(has_scope(7, 25, 26, "constant.numeric.integer.decimal.tower"));
+
+    // highlighting.tower line 18: for (var i: i32 = 0; i < count; i++) {
+    assert(has_scope(8, 8, 11, "keyword.control.tower"));
+
+    // highlighting.tower line 20: total += i;
+    assert(has_scope(9, 18, 20, "keyword.operator.tower"));
+
+    // highlighting.tower line 23: return total;
+    assert(has_scope(11, 8, 14, "keyword.control.tower"));
+
+    // highlighting.tower line 27: struct Point { x: i32; y: i32; }
+    assert(has_scope(14, 4, 10, "storage.type.tower"));
+    assert(has_scope(14, 11, 16, "entity.name.type.tower"));
+
+    // highlighting.tower line 30: enum Mode: u8 { idle = 0, active = 1 }
+    assert(has_scope(15, 4, 8, "storage.type.tower"));
+    assert(has_scope(15, 9, 13, "entity.name.type.tower"));
+
+    // highlighting.tower line 33: var state: Point = default;
+    assert(has_scope(16, 23, 30, "constant.language.tower"));
+
+    // highlighting.tower line 35: var `if`: i32 = 7;
+    assert(has_scope_without(17, 8, 12, "variable.other.quoted.tower", "keyword.control.tower"));
+
+    // highlighting.tower line 37: var message = "return // is text";
+    assert(has_scope_without(18, 19, 25, "string.quoted.double.tower", "keyword.control.tower"));
+
+    // highlighting.tower line 39: var quote = 'it\'s a string';
+    assert(has_scope(19, 19, 21, "constant.character.escape.tower"));
+
+    // highlighting.tower line 41: var ratio = 8 / 2;
+    assert(has_scope_without(20, 18, 19, "keyword.operator.tower", "string.regexp.tower"));
+
+    // highlighting.tower line 43: var flag = true;
+    assert(has_scope(21, 15, 19, "constant.language.tower"));
+
+    // highlighting.tower line 45: var empty: u8* = null;
+    assert(has_scope(22, 21, 25, "constant.language.tower"));
+
+    // highlighting.tower line 47: var value = empty?[0] ?? 1;
+    assert(has_scope(23, 21, 23, "keyword.operator.tower"));
+    assert(has_scope(23, 26, 28, "keyword.operator.tower"));
+
+    // highlighting.tower line 51: bits_value >>>= 1;
+    assert(has_scope(25, 15, 19, "keyword.operator.tower"));
+
+    // highlighting.tower line 53: defer free(empty);
+    assert(has_scope(26, 4, 9, "keyword.control.tower"));
+    assert(has_scope(26, 10, 14, "support.function.tower"));
+
+    // highlighting.tower line 56: // "for" and /* text */ stay comments
+    assert(has_scope(27, 4, 41, "comment.line.double-slash.tower"));
+
+    // highlighting.tower line 59: "quoted" and fn stay inside
+    assert(has_scope(29, 7, 34, "comment.block.tower"));
+
+    // highlighting.tower line 61: */ var after: i32 = 1;
+    assert(has_scope_without(30, 7, 10, "storage.type.tower", "comment.block.tower"));
+
+    // highlighting.tower line 65: return;
+    assert(has_scope_without(33, 4, 10, "keyword.control.tower", "string.quoted.double.tower"));
+}

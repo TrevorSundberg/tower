@@ -1,0 +1,42 @@
+import backend.text;
+
+// Lines are one-based in the tokenized subject. Columns are zero-based,
+// with the end just past the last caret, as in TextMate's token intervals.
+extern fn token_count(line: i32): i32;
+extern fn token_start(line: i32, token_index: i32): i32;
+extern fn token_end(line: i32, token_index: i32): i32;
+extern fn scope_count(line: i32, token_index: i32): i32;
+extern fn scope_name(line: i32, token_index: i32, index: i32): u8*;
+
+fn range_matches(line: i32, start: i32, end: i32, required: u8*, nested: u8*, excluded: u8*): bool {
+    var overlaps = false;
+    var count = token_count(line);
+    for (var token_index = 0; token_index < count; token_index++) {
+        if token_end(line, token_index) <= start || end <= token_start(line, token_index) { continue; }
+        overlaps = true;
+        var found = false;
+        var found_nested = false;
+        var depth = scope_count(line, token_index);
+        for (var index = 0; index < depth; index++) {
+            var scope = scope_name(line, token_index, index);
+            defer free(scope);
+            if excluded != null && backend_equal(scope, excluded) { return false; }
+            if found && nested != null && backend_equal(scope, nested) { found_nested = true; }
+            if backend_equal(scope, required) { found = true; }
+        }
+        if !found || (nested != null && !found_nested) { return false; }
+    }
+    return overlaps;
+}
+
+fn has_scope(line: i32, start: i32, end: i32, required: u8*): bool {
+    return range_matches(line, start, end, required, null, null);
+}
+
+fn has_nested_scope(line: i32, start: i32, end: i32, outer: u8*, inner: u8*): bool {
+    return range_matches(line, start, end, outer, inner, null);
+}
+
+fn has_scope_without(line: i32, start: i32, end: i32, required: u8*, excluded: u8*): bool {
+    return range_matches(line, start, end, required, null, excluded);
+}
