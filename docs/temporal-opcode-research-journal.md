@@ -123781,3 +123781,42 @@ requires 1.4. An operation run on a smaller supported profile must identify
 that profile. Source parity with Draw requires the pinned C and shader inputs.
 The current Tower registration lists no reference repositories. The new
 device-call module is a candidate pending worker compilation and execution.
+
+### Vulkan destination-span source review and missing run archive
+
+The interrupted slot 12 receipt `d3572146-3852-4f2b-8d29-ad6bfc901a5e`
+preserved checkpoint `46208a4cef0a29b028ffef71ed9801234b4a134a`.
+The bundle advertised its checkpoint ref and required Tower main `a580e70a`.
+The manager verified it with `git bundle verify`, fetched its advertised ref
+and matched the receipt SHA. Bundle SHA-256 is
+`5f08bd993046dd804d2ec6f37ef4d996b715ffd7225bcd34a3e86f242e1d087f`.
+The ordinary worker commits are `f0183813` for the span and `9d4f7286` for
+the pool/allocation diagnostic. The checkpoint changes only the latter's
+documentation. The rendering manager preserved all three.
+
+Source review traced the destination descriptor from the fixture through
+validation and the Vulkan readback to the row copy. The CPU and GPU calls
+both use capacity 32, offset 4, span 24 and pitch 12. Rows occupy bytes 4–11
+and 16–23. The full backing array check covers both four-byte padding ranges
+and the two outer guards. The CPU tests use different markers in the two rows,
+accept the exact 20-byte fit and check all 32 bytes after each rejection.
+Reconstructing the expected bytes independently gave SHA-256
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`
+for the 16 active bytes and
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`
+for all 32 bytes. The recovered Tower oracle's own SHA-256 is
+`b74c48a8da072dcd235efbcb06b2fe64f6f9ce588957e3b67d7fa7d1a5465e44`.
+
+Worker draft notes describe successful 24-byte RTX 3090 and llvmpipe runs,
+a 3,511-byte/eight-allocation unfiltered leak report, and a separate no-submit
+probe reproducing 3,280 bytes in five allocations after allocating a primary
+command buffer. The draft also reports a zero exit for the pool-only control.
+The receipt's evidence flag is false and the coordinator evidence command
+returned HTTP 404. Those draft measurements await raw logs and source/binary
+provenance. The earlier published 20-byte hardware receipt remains independent.
+Rendering reviewed this receipt as needs-repair. Existing slot 12 is executing
+the higher priority native counted raster port `03fb9339`; the queued
+evidence handoff `60a21793-1497-4113-8f81-942913890efd` first retrieves
+the original files and reruns only missing cases. Slot 11 has the ELF/PE
+loader and typed foreign-call assignment `684d8da0` after its browser check.
+The manager review changed only the journal and made no runtime measurement.
