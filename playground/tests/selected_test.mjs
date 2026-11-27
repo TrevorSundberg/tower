@@ -5,14 +5,14 @@ import {guestString} from './guest_text.mjs';
 
 // Copy the roster while its guest strings are live. Node selects each title
 // independently after the complete roster has executed.
-export function caseRoster(sourceFile = 'parser_case_roster.tower') {
+export function caseRoster(sourceFile = 'parser_case_roster.tower', registrationBudget) {
   let cases;
   function entries(tower, suite) {
     const source = readFileSync(new URL(sourceFile, import.meta.url), 'utf8');
     const handle = tower.compile(source + `\nregister_${suite}();`);
     cases = [];
     try {
-      requireStatus(tower.execute(handle), 'done');
+      requireStatus(tower.execute(handle, registrationBudget), 'done');
       assert.ok(cases.length, `Empty ${suite} roster`);
       return cases;
     } finally {

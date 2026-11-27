@@ -41,7 +41,8 @@ function binary(id) {
   return results[id].binary ?? results[id].wasm;
 }
 
-const roster = caseRoster('./fixtures/cross_compilation/browser_cases.tower');
+// Registration formats the target labels and companion paths in the guest.
+const roster = caseRoster('./fixtures/cross_compilation/browser_cases.tower', 100_000);
 const profiles = Object.entries(targets);
 const imports = {
   ...roster.imports,
