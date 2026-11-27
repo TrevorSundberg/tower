@@ -126513,3 +126513,76 @@ returned 2/0/2 for the initial lookup, publisher dry run and repeat lookup.
 The focused branch push and reader verification at 9d5bff4b succeeded.
 The native Draw link confirmed delivery of the acknowledgement.
 [Published constructor receipt](https://github.com/TrevorSundberg/tower/blob/9d5bff4bcc2ebc796eca0e786f8d95e5bd40f5b2/scaffolding/library/graphics/vulkan/image_format_preflight_v1.md#draw-constructor-adoption-on-linux)
+
+## Counted raster through the Linux DSO, Win64 preflight and Draw image ownership
+
+For slot 12 job 12f356f1, rendering verified 334 evidence digests and the
+base-bounded bundle (9644debf) from archive a88a24b4. Reviewed the common
+Tower recording and capture paths, per-thread SDK forwarding observer and
+loader binding. Replayed the external CPU recording client with the retained
+Vulkan loader, 12 rows / 363 bytes, SHA-256 7360f66c. Independently encoded
+each little-endian count and signed indexed command, all four pixels, both
+row gaps and outer guards. Raw, direct and shared-library captures matched
+on both the original and clean replay. The full 112-byte capture hashes to
+a49420a8, the 152-byte pair to 985872ef, the 112-byte short control to 9d9541d9.
+On RTX 3090 Vulkan 1.3.289 / NVIDIA 565.57.01 the short full-range request
+forwarded zero calls, the count remained one, and all pixels remained
+112233ff. Each valid request forwarded once. Validation reported zero warnings
+and errors. Full GPU LSan still reports 4,075 bytes in 14 allocations in
+both arms, and TSan refused startup. The worker journal records the paired
+timings, toolchain, and sanitizer scope.
+[Counted DSO command and device results](https://github.com/TrevorSundberg/tower/blob/5ac33a1e82c44b8e9272164d419d4053f854a7c6/scaffolding/library/graphics/vulkan/counted_draw.md#linux-core13-raster-through-the-eleven-entry-shared-library)
+
+For slot 11 job 5994bd8f, rendering verified archive ac7ec4ce, all 672
+manifest entries and the assignment bundle 1ce713e3. Separate tips share
+45944492 as base. Compared the real preflight unit and header with Linux
+b68b1835, and parsed both PE headers, the older and newer DLL import and
+export tables, and both linked consumer imports. Prior ordinals 1–11 were
+preserved and the only added import was vkGetPhysicalDeviceImageFormatProperties.
+The actual DLL at 752a872f is 6656 bytes, SHA-256 66117872; lib 80321465.
+Recording and GPU PEs reproduced both prospective binaries exactly. Slot 11's
+28 direct-object and DLL result rows each hash to 4dae8702. Zero width and
+a clobbering query error exited 3 before image creation. The Wine 8 Quadro
+RTX 6000 (NVIDIA 615.71.10) fixture completed ten submits and reported zero
+validation warnings/errors. Compared the decompressed 27,542,768-byte capture
+with the frozen SDK bytes, SHA-256 5b950be5. The release record covers the
+external consumer and fixture. Physical Windows and shipping Draw application
+preflight device acceptance remain open.
+[Win64 build and link](https://github.com/TrevorSundberg/tower/blob/752a872f700803d62dead0375728a1692605c2d3/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#image-format-preflight-at-ordinal-12)
+
+The separate ad8d8d41 tree qualifies the allocation SDK control and C caller.
+Recomputed the first supported DEVICE_LOCAL type from each raw and planned
+table and mask, checked the 64-bit requirement and the consumed descriptor.
+All five selected index 1 and bound at zero. The production Tower planner is
+in slot 12 job a66f0252, with the Linux 12-entry DSO queued at a3a243ec.
+Assigned the real Win64 DLL consumer and planner integration to existing
+slot 11 job 32c83ebe. Its clean-checkout release-PE work can proceed before
+the portable provider arrives.
+[Win64 allocation control](https://github.com/TrevorSundberg/tower/blob/ad8d8d41f7c54f1c1a4df0ffc3d346426a9af5d2/scaffolding/library/graphics/vulkan/osd_checks/README.md#post-create-allocation-plan-on-win64)
+
+Draw confirmed fetching 9d5bff4b. Its separate RTX 5060 Ti object-linked
+job 447eb373 matched the shipping packed texels and HUD using create.o
+9e870edc and bound.o 61fdd201. Draw verified its own 1,263 entries.
+Rendering rehashed both retained provider objects. Added the exact tested
+Draw revisions, capture command, full guarded hash and second-create fault
+to the image-create topic. In 41 injected process outcomes, 33 exited 1 and
+eight signaled SIGSEGV with the error before the second create reached the
+driver. Draw repair f6abd0c0 owns the open failure. The peer link confirmed
+delivery of the new refs and acceptance scope.
+[Draw create and view hardware receipt](https://github.com/TrevorSundberg/tower/blob/7935509541b016c66f1597b120a5088c6b4dd320/scaffolding/library/graphics/vulkan/create_image_v1.md#draw-object-linked-hardware-acceptance-on-linux)
+
+Publication on TrevorSundberg/tower used the registered reader and publisher.
+For each ref the reader fetched main a580e70af42e67d5309c4121737fa9e21652a9dd
+and the dependency, and verified the published tip. These fresh remote probes
+each gave exit 2 before, exit 0 for publisher dry-run and exit 2 afterward.
+
+| Fresh probe under refs/heads/rendering/ | Published tip |
+| --- | --- |
+| access-linux-counted-dso-12f356f1-5ac33a1e82 | 5ac33a1e |
+| access-win64-preflight-5994bd8f-752a872f70 | 752a872f |
+| access-win64-allocation-control-5994bd8f-ad8d8d41f7 | ad8d8d41 |
+| access-vulkan-create-image-793660b1-7935509541 | 79355095 |
+
+Both worker reviews were accepted. The Draw receipt only changes documentation,
+so it has no runtime measurement. PR creation still requires a rendering-owned
+GitHub API identity. Tower main integration belongs to the compiler manager.
