@@ -150620,3 +150620,45 @@ and final discovery still listed 120 cases per project. Free space was
 before removing the private run tree. The raw reports account for the
 combined failure and focused recovery separately. Manager integration and
 publication are pending.
+
+### Packaging fixture setup on the installed browser interpreter
+
+Slot 4 assignment f610e236-48ad-4636-9c08-fcf86e2e3a3e started at
+d5fc97da. Commit 1202e4f1 moves the 15 repository inputs, notices,
+reactors, support files and target selection into the existing packaging
+test. The sibling project.json has the exact bytes formerly produced by
+JSON.stringify. Tower visits the live target profiles in order, skips
+four-byte targets, and writes each selected runtime followed by its
+declared inputs. The host copies repository inputs and writes the guest's
+supplied text, including an empty string. It exposes the target metadata
+from playground/src/targets.mjs.
+
+After the strict build succeeds, the test requests the two installed gzip
+files by name. The existing selectedTestSteps runner yields while Node
+reads the file and calls fetchBytes. The existing Tower comparisons consume
+the returned text and independently gunzip the stored bytes. The process
+boundary still throws on spawn errors and signals. Optional phase output
+records each build's status, stdout, stderr and the observed asset counts.
+
+The frozen run used playground and scaffolding from the 29e568e8 host at
+d06c8782 plus the three patch postimages. Both supplied preimages matched
+before the overlay. The 500e4240 receipt identified the native packager
+5376f4ba. The installed portable interpreter was eb6c4878. With those
+paths set and TOWER_TEST_PHASES=1, the sole invocation was
+`node --test --test-concurrency=1 --test-reporter=tap playground/tests/build-packaging.test.mjs`.
+It passed one registration with zero skips, failures or cancellations.
+The seven child statuses were 0, 1, 1, 1, 1, 0, 1. The complete and reduced
+builds checked the stored bytes against all 99 and 87 declared hashes.
+The two decompression paths returned the fixture text for both reactors.
+The rejection diagnostics identified the missing threaded reactor, listed
+support archive, compiler project, kernel32.lib and required LLVM/target
+packs. The reduced build removed all seven planted stale paths.
+
+GNU time measured 2.04 s wall, 1.58 s user, 0.54 s system and 179024 KiB
+maximum RSS on Linux x64, Ryzen 7 5800H, Node 24.22.3, affinity 0–15,
+15.36 CPUs of quota, a fresh Node process and one test file. The host
+timing lock serialized the run. The single-registration scope provides
+one observation with reused binaries. Matched timing, allocation and
+sanitizer measurements were outside this run. The earlier 500e4240
+journal entry records the original hash counts. Integration and
+publication belong to the manager.
