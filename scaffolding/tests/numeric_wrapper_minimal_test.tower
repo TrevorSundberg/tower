@@ -1,0 +1,9 @@
+import library.test_fixtures;
+
+test() {
+    var actual = fixture_stdout("numeric_wrapper_minimal.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("numeric_wrapper_minimal.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "numeric_wrapper_minimal output differs from numeric_wrapper_minimal.expected");
+}

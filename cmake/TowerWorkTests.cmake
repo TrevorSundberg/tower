@@ -287,9 +287,12 @@ if(TARGET towerc)
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
   set_tests_properties(tower-semantic-iteration-companions PROPERTIES
     FAIL_REGULAR_EXPRESSION "0 tests selected")
-  set(output_cases generation-layout-frontier generic-cast-inference generic-pointer-alias type-return-dependencies
-    type_numeric_composition nominal_wrapper_known numeric_wrapper_minimal numeric_wrapper_known token_text)
+  set(output_cases generic-cast-inference generic-pointer-alias
+    type_numeric_composition nominal_wrapper_known numeric_wrapper_known token_text)
   foreach(workers IN ITEMS 1 4)
+    tower_companion_test(tower-generation-layout-frontier tests/generation_layout_frontier_test.tower ${workers})
+    tower_companion_test(tower-type-return-dependencies tests/type_return_dependencies_test.tower ${workers})
+    tower_companion_test(tower-numeric_wrapper_minimal tests/numeric_wrapper_minimal_test.tower ${workers})
     tower_companion_test(tower-fixture-diagnostics tests/fixture_diagnostics.tower ${workers})
     tower_companion_test(tower-borrowed-foreach tests/iteration_parallel_unit.tower ${workers})
     foreach(fixture IN ITEMS operators null_operators compound_operators)

@@ -1,0 +1,9 @@
+import library.test_fixtures;
+
+test() {
+    var actual = fixture_stdout("generation_layout_frontier.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("generation_layout_frontier.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "generation_layout_frontier output differs from generation_layout_frontier.expected");
+}
