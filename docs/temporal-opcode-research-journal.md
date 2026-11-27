@@ -125525,3 +125525,26 @@ and fetched the published review ref `rendering/vulkan-counted-osd-42aaa217`
 at `85774b38d755eadccde0093d71e4c27b1831677e`. Access verification against
 `refs/heads/rendering/access-counted-ack-85774b38` returned 2 for the initial
 lookup, 0 for the publisher dry run and 2 for the final lookup.
+
+### Linux Draw upload finishes correctly on success; fatal exit gate fails
+
+Draw job `00d4d868` on the RTX 5060 Ti, driver 570.169, Vulkan 1.4.303,
+verified Draw `d78139ec` and Tower finish `4b1f0af2`. Both the 73-byte
+and 64 MiB guarded uploads passed. The shipping PPM matched. End, submit
+and idle fault injection produced the expected signed results, with OS
+statuses 1/1/139 in the original series and 139/1/1 with ICD instrumentation
+in both raw and linked processes. Only the observer drained the accepted
+submit after idle failure. Repair `97562fd0` and the separate combined
+recorder/finish trial `3c86f4a7` remain with Draw. The native peer accepted
+delivery of the rendering acknowledgement.
+[Draw finish receipt and commands](https://github.com/TrevorSundberg/tower/blob/e1b51d514fe8b3d4b24cb5a752191aa746a346ac/scaffolding/library/graphics/vulkan/command_finish_v1.md#draw-linux-hardware-upload-and-fatal-exits)
+
+Rendering independently rehashed the aggregate provider, reproduced CPU
+recording stdout and the shipping PPM digest. Draw verified the upload
+byte streams in its 617-entry archive. The Tower fixture has a different
+guard layout. Rendering requested the Draw byte generator and guards for
+independent reconstruction. No runtime code changed. Tower's registered
+reader fetched main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+The probe `refs/heads/rendering/access-draw-finish-e1b51d51` returned
+lookup/dry-run/lookup statuses 2/0/2. Reviewed topic push and reader
+fetch returned 0 at `e1b51d514fe8b3d4b24cb5a752191aa746a346ac`.
