@@ -200,9 +200,11 @@ test() {
             reject_fixture(row.path, row.contains, {baseline: &row.baseline, compare_offset: true, ..default});
         }
         reject("semantic_invalid/worker_field_errors", "duplicate field 'first'", "duplicate field 'second'");
+        fixture_entry(".tower/tests/input.tower");
         foreach (var &program in &dependencies) {
             graph_and_fast(program, "0\n", null);
         }
+        fixture_entry("input.tower");
         reject_fixture("semantic_invalid/worker_operator_cycle", "initializer dependency cycle left -> right -> left", {baseline: &operator_cycle, ..default});
         reject_fixture("semantic_invalid/generic_body_demanded", "Template expansion exceeds 65536 nodes", {baseline: &body_budget, empty_output: true, ..default});
         reject_fixture("semantic_invalid/decltype_generic_header_cycle", "initializer dependency cycle", {baseline: &header_cycle, ..default});
