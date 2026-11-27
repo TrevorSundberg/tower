@@ -125316,3 +125316,66 @@ cache warmth and the selection probe active. Source/fixture, dependency and
 installed product hashes matched after execution. The source patch applies
 to the retained overlay. Builds, native and sanitizer work, unrelated editor
 and continuation reruns, and publication were outside this assignment.
+
+### Host 4 registration of ten Node suites on the floating foreign overlay
+
+Assignment c057af2c-49d8-44dc-afd0-6a21fb168c24 starts from the 1446f2b3
+handoff commit 608ed966. Local snapshot 6d1179f4 adds its three validated
+floating foreign overlay files. All ten assigned runner hashes matched, including
+raw-memory 90892d36. The normal checkout and the earlier evidence tree were
+preserved. The manager owns publication.
+
+The caseRoster transport copies any trailing fixture strings before releasing
+the roster execution. Registration passes the original Node options to each
+test. The raw-memory, LLVM and semantic inventories still run once in their
+original positions. The two round-trip package cases pass their own pointer
+width. The fast cancellation and compiler-store cases retain their second
+assertions inside the same public test. The cross suite reads the production
+target order and labels. Its target files, link inputs, execution, output saves
+and per-target timeout still go through the original Node host. The only editor
+or runtime fixtures exercised here are those reached by the assigned entries.
+
+The ten-file TAP command used the existing 1446f2b3 portable, LLVM and cross
+reactors, the b7bae64f target runtimes, wasm-fixture.a and native-compiled.wasm.
+The bytecode child used the 18c9df9a IDE-package-enabled portable image.
+The backend-worlds child used the 162b8ffa LLVM image with the backend tests
+required. Both enabled checks passed. Source preflight of the LLVM inventory
+found six absent companion paths. The exact files from e9ad4e4c and a678dba7
+were supplied before the LLVM child opened the source corpus. They are
+validation inputs outside the implementation patch. The packet records both
+the tracked inputs and these additional hashes. No images were built.
+
+The initial cross roster used vector storage through backend.text without
+importing library.vector directly. The compiler rejected the registration
+before it installed any public cross test. The complete original command,
+TAP, selection log and exit status are retained separately from recovery.
+
+The initial serialized command exited 1 with 122 public cases passing and
+one file-level startup failure. Adding the direct import fixed the zero-step
+compile check, but the target roster still had work pending after the host's
+default 10,000 registration steps. This second startup attempt also ran zero
+cross cases. At cd4ed803 the cross caller gives the roster 100,000 steps for
+formatting target titles and suffixes. Each selected cross assertion still
+receives 1,024 chunks of 16,384 steps, and each target's Node timeout remains
+120 seconds. The focused recovery then ran all seven cross cases once, exited
+0 and wrote the twelve target binaries. No successful public case was repeated.
+
+Across the two commands that executed public cases, the observed 129 titles
+and 134 selected-test records match the original source-derived tables. Every
+handle had count one. The records include three setup inventories and two
+extra assertions under existing public titles. There were zero genuine skips,
+cancellations or TODOs. The native-produced Wasm, real foreign calls and
+archive link all passed. All 45 LLVM matrix, 17 raw-memory matrix and 15
+semantic matrix subjects kept their existing inputs. Matrix input, Node
+dependency, installed product and selected assertion hashes are in the packet.
+
+The ten-file process ran on an AMD Ryzen 7 5800H, 8 cores/16 threads, affinity
+0–15, quota 15.36 CPUs, Node 24.22.3 with test-file concurrency one. Wall time
+was 1,019.26 s, user/system CPU 1,135.23/8.37 s, peak RSS 2,740,288 KiB.
+The successful cross-only process took 4.01 s, 4.02/0.33 s user/system CPU,
+peak RSS 310,040 KiB. These are correctness runs with a selection logpoint
+and uncontrolled filesystem cache warmth. The full ten-file invocation did
+not have a zero exit. The identical non-cross test bodies used their default
+registration budget in the initial run. Final validation reused that evidence
+and ran only cross after its registration fixes. The manager retains acceptance
+and publication.
