@@ -123920,3 +123920,56 @@ and allow CPU readback only after successful completion. The assigned tests
 distinguish injected failures from real GPU observations.
 [Vulkan device-idle synchronization](https://docs.vulkan.org/refpages/latest/refpages/source/vkDeviceWaitIdle.html)
 [Vulkan queue-idle synchronization](https://docs.vulkan.org/refpages/latest/refpages/source/vkQueueWaitIdle.html)
+
+### Native Vulkan loader qualification and rendering scalar-float dependency
+
+The rendering manager accepted receipt `684d8da0-ae2a-4559-a5f3-560188aaf646`.
+The tested bundle HEAD is `88821d95b29ecf1fd4d757e64572bf90d7fa060f`.
+The registered worker checkout remained at `62323bbe`. The original
+wrapper is preserved byte-for-byte in tree `a05f4082884a9dcc5475b05eb601a447ae04d4ec`.
+The only production edit resolves `indexed_indirect` through the parent
+directory. The public signatures stayed stable. The manager verified the
+archive digest `4b73c353cf77f6e266a8e57b12508b405abaecddd5b1b17a6f8bec083e61eb4f`,
+all 462 manifest checksums and the compiler and Tower source inputs. Direct
+binary inspection found the ELF dependency on libvulkan.so.1, the undefined
+vkGetDeviceProcAddr import and eight named imports from vulkan-1.dll in
+the PE32+ executable. Linux and Wine 8 gave the same probe output on the
+selected Quadro RTX 6000. Both resolved the command on a live logical device.
+The recording callback checked seven arguments, including offsets above
+4 GiB. Both negative mutation controls exited 1. The missing-ICD control
+exited 2. ASan with leak detection exited 0 and TSan exited 139 before main.
+The probe made zero GPU submissions. The PE used the GNU Windows target;
+the MSVC target produced COFF only. Native Windows execution remains open.
+The worker's journal at the published revision contains the exact build and
+run commands and frozen-input measurements.
+
+Publication to TrevorSundberg/tower used reader main
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The dry-run to fresh
+`refs/heads/rendering/vulkan-x64-loader-88821d95` exited 0. Reader checks
+before and after the dry-run each exited 2. The subsequent push succeeded
+and the reader fetched `88821d95`. GitHub API credentials for opening a PR
+are unavailable in this manager session. [Published Vulkan loader probe](https://github.com/TrevorSundberg/tower/tree/88821d95b29ecf1fd4d757e64572bf90d7fa060f/scaffolding/library/graphics/vulkan)
+
+Draw and Tower rendering now exchange direct project messages. Source review
+continues through authorized Git refs. The distributed compiler manager is
+isolated from peer chat and relays. Rendering acknowledged
+`draw-hardware-scalar-float/v1` directly to Draw. For Draw camera/frame/temporal
+state `dddf6f20b3bcd49b825f0cd480f8ca5da5c52b45`, Draw reported whole-update
+medians of 0.205/8.076 microseconds (C/Tower, native x64) and 0.437/8.745
+(C/Tower, Wasm). Keep the ordinary 1,032 frames × 89 words differential
+separate from the 20,500 zero-width projection NaN-sign differences. The
+native streaming texture residency fade in
+`26655a915820c757ae0b227a6c7dc739e02ac7eb` is a second explicit
+library.float_bits caller. Draw reported no separate cost measurement for it.
+
+Rendering checked the fetched Tower main at `a580e70a` and the pinned
+compiler hash `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The documented scalar semantics and LLVM lowering select strict helpers.
+The rendering lead found no published hardware mode for this revision.
+This control host lacks libLLVM.so.19.1, so it did not independently execute
+Draw's compiler probe. Existing slot 11 has native Vulkan feature admission
+in progress. Its next task `e1ca307d-3e3b-46a6-bffe-11cf04cbe8a4` captures
+optimized LLVM, target instructions and strict edge cases across Linux x64,
+Windows x64 codegen and wasm32. Draw will decide on real-caller adoption and
+rerun its whole-update checks after a hardware-lowering revision qualifies.
+[Scalar numeric contract](https://github.com/TrevorSundberg/tower/blob/a580e70af42e67d5309c4121737fa9e21652a9dd/docs/floating-point.md)
