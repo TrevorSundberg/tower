@@ -124977,3 +124977,56 @@ The nine struct cases used the available LLVM reactor. Backend absence,
 injected corrupt replies, failed matrix artifact saves, shared-front-end
 and interactive browser configurations remain unexercised on this revision.
 The single qualification supplies no comparative performance result.
+
+### 2026-11-27 — Entity engine and bytecode package browser requests on host 4
+
+Assignment `18c9df9a-37e9-47a9-841f-03edfa2aa1e6` used retained main
+`e39d34cd`. Its entity runner matched the supplied blob `99982c9e`.
+Its bytecode runner still used the older standalone selector. Restoring the
+standalone helper and the four companion filenames reproduced `f3c9b283`;
+the setup commit `abd8f388` preserves the four Tower file contents.
+The implementation patch starts at this verified pair of inputs.
+
+In `79a66341`, the three entity selections supply their guest imports
+and golden files. They request both graph layouts, canonical reparse with
+the original execution mode, both LLVM Foundation profiles where applicable,
+and both executable links. The shared-library case supplies the four-byte
+canonical text to its second link. The other two cases supply their original
+source with explicit optimization settings. Each selected test compares
+the actual Foundation and stdout. The async host retains the previous
+200-million-step ceiling for these comparisons. The independent store probe
+continues to inspect the real compiler exports.
+
+The bytecode selections own preparation and reload, replacement of the
+current source map while both old handles are live, canonical reconstruction,
+header and payload rejection, repeated rejection accounting, and custom
+grammar installation and restoration. They select the existing golden files
+and send the same two verified packets to the cross-target output paths.
+A host cleanup scope releases handles still live on a guest failure and
+restores an outstanding grammar override. The optional ownership test
+continues to call the real provider export.
+
+An older retained package-enabled reactor passed the export-presence check
+but lacked `tw_exec_create_tests` during zero-step preflight. The retained
+`75b282f9` provider from host 5 packet `5d41ab00` had both exports.
+It discovered and type-checked all seven modified or added assertion
+entries. The combined run used this image and the retained `d16b6e1f`
+LLVM reactor. Both phase logging and artifact writing were enabled.
+
+The single unfiltered invocation ran on Node 24.22.3 on the Ryzen 7 5800H
+with eight cores, SMT and affinity 0–15, under the host timing lock.
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap playground/tests/compiler-entities.test.mjs playground/tests/bytecode.test.mjs
+```
+
+All ten original names passed, including the package ownership export.
+TAP recorded zero failures, cancellations, skips and TODOs. The fourteen
+LLVM receipts cover eight Foundation emissions and six executable links.
+The two cross-target packets measured 2,572 and 2,580 bytes. GNU time
+recorded 94.81 s wall, 136.27 s user CPU, 2.95 s system CPU and 2,194,708
+KiB peak RSS. These are single-run qualification figures. Comparative
+profiling and separate sanitizer configurations were outside this targeted
+run. The evidence archive contains exact image and source hashes, the
+command environment, raw TAP, phase receipts and patch. Manager integration
+and publication remain separate.
