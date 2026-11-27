@@ -1,0 +1,12 @@
+import browser;
+
+test() {
+    contains_text(".tw-inline-error-message", "Replacement for Statement must produce a valid Statement.");
+    contains_text(".tw-inline-error-message", "\"$name - $name;\" is not a valid Statement.");
+    text_is(".tw-error-range", "-");
+    matches_reference(".tw-inline-error-heading", "toHaveText");
+    boolean_is("el.scrollWidth", true);
+    element_count(".tw-inline-error", 0);
+    text_is("#execution-output", "0\n");
+    text_is("#execution-status", "Finished · backends match");
+}

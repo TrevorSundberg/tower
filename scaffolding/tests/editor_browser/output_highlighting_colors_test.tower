@@ -1,0 +1,20 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    contains_text("#execution-status", "backends match");
+    for (var pane: usize = 0; pane < 3; ++pane) {
+        has_state("header", "not.toBeNull");
+        for (var span_index: usize = 0; span_index < 3; ++span_index) {
+            var css_class = span_index == 0 ? "\\btw-keyword\\b" : "\\btw-identifier\\b";
+            compare("token class", "toHaveClass", "regex:", css_class, "");
+            visible("span");
+            matches_reference("token range", "toMatchObject");
+            boolean_is("token in visible range", true);
+        }
+        matches_reference("name.color", "toBe");
+        matches_reference("keyword.color", "not.toBe");
+    }
+    matches_reference("Foundation token colors", "toEqual");
+    matches_reference("fast output token colors", "toEqual");
+}

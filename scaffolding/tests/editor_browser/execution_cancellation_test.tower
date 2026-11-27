@@ -1,0 +1,15 @@
+import browser;
+
+test() {
+    text_is("#execution-status", "Updating…");
+    contains_text("#execution-output", "7");
+    visible("#grammar-pane");
+    text_is("#execution-status", "Cancelled");
+    enabled("#execute");
+    contains_text("#execution-output", "7");
+    text_is("#execution-status", "Cancelled by edit");
+    contains_text("#execution-output", "7");
+    contains_text("#status", "Complete");
+    contains_text("#execution-status", "Finished");
+    text_is("#execution-output", "42\n");
+}

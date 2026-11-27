@@ -1,0 +1,13 @@
+import browser;
+
+test() {
+    text_is("#execution-output", "20\n22\n");
+    text_is("#llvm-output", "20\n22\n");
+    element_count("#editor .tw-keyword", 2);
+    element_count("#editor .tw-keyword,.tw-rule", 0);
+    text_is("#execution-output", "21\n22\n");
+    text_is("#llvm-output", "21\n22\n");
+    contains_text("#execution-status", "Failed");
+    contains_text("#execution-error", "Unknown function 'answer'");
+    excludes_text("#execution-output", "21");
+}

@@ -1,0 +1,34 @@
+import browser;
+
+test() {
+    attribute_is("#file-tree button", "data-path", ".tower/bedrock.tower");
+    text_is("#filename", "bedrock.tower");
+    contains_text("#status", "Complete");
+    text_is("#execution-status", "Syntax only");
+    visible("#execution-panel");
+    poll_string("core-instructions", "");
+    contains_text("#tree", "GrammarDeclaration");
+    enabled("#execute");
+    matches_reference("downloadSource", "toBe");
+    boolean_is("document.documentElement.scrollWidth", true);
+    text_is("#filename", "foundation.tower");
+    contains_text("#status", "Complete");
+    visible("#execution-panel");
+    poll_string("core-instructions", "");
+    matches_reference("downloadSource", "toBe");
+    contains_text("#tree", "import foundation_syntax");
+    contains_text("#tree", "import types");
+    text_is("#execution-status", "Finished · backends match");
+    poll_contains("core-instructions", "import foundation_syntax;");
+    empty_element("#execution-output");
+    empty_element("#llvm-output");
+    visible("#execution-panel");
+    text_is("#execution-status", "Finished · backends match");
+    poll_contains("core-instructions", "print(42);");
+    text_is("#execution-output", "42\n");
+    text_is("#llvm-output", "42\n");
+    visible("#execution-panel");
+    for (var item: usize = 0; item < 5; ++item) {
+        poll_string("syntax-only pane", "");
+    }
+}

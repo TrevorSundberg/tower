@@ -37,3 +37,12 @@ export function renameBedrockKeyword(bedrock) {
   return bedrock.slice(0, boundary) + bedrock.slice(boundary)
     .replaceAll("'parse'", "'rule'").replaceAll('\nparse ', '\nrule ');
 }
+
+// Click inside the viewport even when the editable document is taller than the
+// phone screen. Moving the caret after insertion requests diagnostics promptly.
+export async function setSource(page, text) {
+  await page.locator('#editor').click({position:{x:80, y:20}});
+  await page.getByRole('textbox', {name:'Tower source'}).press('ControlOrMeta+a');
+  await page.keyboard.insertText(text);
+  await revealDiagnostics(page);
+}

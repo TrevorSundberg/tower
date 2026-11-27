@@ -1,21 +1,22 @@
-import {test, expect} from '@playwright/test';
+import {test} from './tower_checks.mjs';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {selectDocument} from './project-helpers.mjs';
 
 // Browser-only instrumentation: record compositor frames and layout through an
 // actual keystroke. The program under test is the bundled Tower structs example.
-for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the editor and output viewport stable`, async ({page}, info) => {
+for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the editor and output viewport stable`, async ({observations, page}, info) => {
   test.setTimeout(60000);
+  const observe = observations(action === 'edit' ? "ui_stability_edit" : "ui_stability_recompile", page);
   if (info.project.name === 'desktop') await page.setViewportSize({width:1280,height:800});
   const capture = process.env.TOWER_UI_CAPTURE ?? 'ui_stability';
   const directory = `../build/${capture}${action === 'recompile' ? '_recompile' : ''}_${info.project.name}`;
   await mkdir(directory, {recursive:true});
   await page.goto(process.env.TOWER_UI_URL ?? '/');
   await selectDocument(page, 'structs.tower');
-  await expect(page.locator('#execution-output')).toHaveText('42\n22\n7\n');
-  await expect(page.locator('#execute')).toBeEnabled();
-  await expect(page.locator('#execution-status')).toContainText('Finished');
-  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+  await observe.locator("#execution-output");
+  await observe.locator("#execute");
+  await observe.locator("#execution-status");
+  await observe.locator("#project-storage");
   const editor = page.getByRole('textbox', {name:'Tower source'});
   await editor.press('ControlOrMeta+Home');
   const line = page.locator('#editor .cm-line').filter({hasText:'first: 20, second: 22'});
@@ -64,9 +65,9 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
     try {
       if (action === 'edit') await page.keyboard.insertText('0');
       else await page.locator('#execute').click();
-      await expect(page.locator('#execution-output')).toHaveText(action === 'edit' ? '222\n22\n7\n' : '42\n22\n7\n');
-      await expect(page.locator('#execute')).toBeEnabled();
-      await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+      await observe.locator("#execution-output");
+      await observe.locator("#execute");
+      await observe.locator("#project-storage");
       await page.screenshot({path:`${directory}/after.png`});
     } finally {
       samples = await page.evaluate(() => {window.uiStability.active=false; return window.uiStability.samples;});
@@ -84,13 +85,11 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
     '#interpreter-column h2','#fast-column h2','#wasm-column h2']) {
     for (const dimension of ['x','y','width','height']) {
       const values=samples.map(sample=>sample.boxes[selector][dimension]);
-      expect.soft(Math.max(...values)-Math.min(...values),`${selector} ${dimension}`).toBeLessThanOrEqual(1);
+      await observe("values", Math.max(...values)-Math.min(...values), {message:`${selector} ${dimension}`});
     }
   }
   const output = samples.map(sample=>sample.boxes['#core-instructions .cm-scroller']);
-  expect.soft(output.every(box=>box.scrollbar),'output scrollbar remains present').toBe(true);
-  expect.soft(Math.max(...output.map(box=>box.scrollTop))-Math.min(...output.map(box=>box.scrollTop)),
-    'output scroll position survives the edit').toBeLessThanOrEqual(1);
-  expect.soft(new Set(samples.map(sample=>sample.text['execution-status'])).size,
-    'one pending status and one finished status').toBeLessThanOrEqual(2);
+  await observe("output", output.every(box=>box.scrollbar), {message:'output scrollbar remains present'});
+  await observe("output", Math.max(...output.map(box=>box.scrollTop))-Math.min(...output.map(box=>box.scrollTop)), {message:'output scroll position survives the edit'});
+  await observe("samples.size", new Set(samples.map(sample=>sample.text['execution-status'])).size, {message:'one pending status and one finished status'});
 });

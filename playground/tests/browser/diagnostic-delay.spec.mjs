@@ -1,73 +1,76 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './tower_checks.mjs';
 import {savedSource} from './project-helpers.mjs';
 
 const missingSemicolon = 'import foundation;\nprint(42)';
 const wrongType = 'import foundation;\nvar wrong: i32 = true;';
 
-async function edit(page,text) {
+async function edit(observe, page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
   await editor.focus();
   await editor.press('ControlOrMeta+a');
   await page.keyboard.insertText(text);
   await page.keyboard.press('Escape');
-  await expect.poll(()=>savedSource(page)).toBe(text);
+  await observe("savedSource", ()=>savedSource(page), {reference:text});
 }
-async function expectMissingSemicolon(page) {
-  await expect(page.locator('.tw-inline-error-message')).toContainText("Missing ';' before end of input.");
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:10');
-  await expect(page.locator('.tw-error-point')).toHaveCount(1);
+async function expectMissingSemicolon(observe, page) {
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator(".tw-inline-error-heading");
+  await observe.locator(".tw-error-point");
 }
 test.beforeEach(async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:false,interpreter:true,fast:false})));
   await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#filename')).toHaveText('foreach.tower');
 });
-test('new parse errors wait ten seconds from the last edit while analysis continues',async({page})=>{
+test('new parse errors wait ten seconds from the last edit while analysis continues',async({observations, page})=>{
+  const observe = observations("diagnostic_delay_idle", page);
   await page.clock.install();await page.clock.pauseAt(new Date(Date.now()+1000));
-  await edit(page,missingSemicolon);await page.clock.runFor(500);
-  await expect(page.locator('#status')).toContainText('Stopped');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+  await edit(observe, page,missingSemicolon);await page.clock.runFor(500);
+  await observe.locator("#status");
+  await observe.locator(".tw-inline-error");
   await page.clock.fastForward(9000);
-  await expect(page.locator('#editor-error')).toBeHidden();
+  await observe.locator("#editor-error");
   await page.keyboard.insertText(' ');await page.clock.runFor(500);
-  await expect.poll(()=>savedSource(page)).toBe(missingSemicolon+' ');
-  await expect(page.locator('#status')).toContainText('Stopped');
+  await observe("savedSource", ()=>savedSource(page));
+  await observe.locator("#status");
   await page.clock.fastForward(9499);
-  await expect(page.locator('#editor-error')).toBeHidden();
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+  await observe.locator("#editor-error");
+  await observe.locator(".tw-inline-error");
   await page.clock.fastForward(1);
-  await expectMissingSemicolon(page);
+  await expectMissingSemicolon(observe, page);
 });
-test('moving the caret or clicking away reveals errors without waiting for idle',async({page})=>{
+test('moving the caret or clicking away reveals errors without waiting for idle',async({observations, page})=>{
+  const observe = observations("diagnostic_delay_caret", page);
   await page.clock.install();
-  await edit(page,missingSemicolon);await expect(page.locator('#status')).toContainText('Stopped');
+  await edit(observe, page,missingSemicolon);await observe.locator("#status");
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
-  await expect(page.locator('#editor-error')).toBeHidden();
-  await expect(page.locator('#position')).toHaveText('foreach.tower:2:10');
+  await observe.locator("#editor-error");
+  await observe.locator("#position");
   await page.keyboard.press('ArrowLeft');
-  await expect(page.locator('#position')).toHaveText('foreach.tower:2:9');
-  await expectMissingSemicolon(page);
+  await observe.locator("#position");
+  await expectMissingSemicolon(observe, page);
   await page.locator('#editor-error').click();
-  await expect(page.locator('#position')).toHaveText('foreach.tower:2:10');
+  await observe.locator("#position");
   await page.clock.resume();
   await page.keyboard.insertText(';');
-  await expect.poll(()=>savedSource(page)).toBe(missingSemicolon+';');
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await edit(page,wrongType);
-  await expect(page.locator('#execution-status')).toContainText('Failed');
+  await observe("savedSource", ()=>savedSource(page));
+  await observe.locator("#execution-output");
+  await observe.locator(".tw-inline-error");
+  await edit(observe, page,wrongType);
+  await observe.locator("#execution-status");
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
-  await expect(page.locator('#editor-error')).toBeHidden();
-  await expect(page.locator('#execution-error')).toBeHidden();
+  await observe.locator("#editor-error");
+  await observe.locator("#execution-error");
   await page.getByRole('tab',{name:'Active grammar'}).click();
-  await expect(page.locator('.tw-inline-error-message')).toContainText('Expected i32, got bool');
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:18');
-  await expect(page.locator('.tw-error-range')).toHaveText('true');
-  await expect(page.locator('#execution-error')).toContainText('Expected i32, got bool');
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator(".tw-inline-error-heading");
+  await observe.locator(".tw-error-range");
+  await observe.locator("#execution-error");
 });
-test('corrected input and document switches discard pending diagnostics',async({page},info)=>{
-  await edit(page,missingSemicolon);await expect(page.locator('#status')).toContainText('Stopped');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+test('corrected input and document switches discard pending diagnostics',async({observations, page},info)=>{
+  const observe = observations("diagnostic_delay_correction", page);
+  await edit(observe, page,missingSemicolon);await observe.locator("#status");
+  await observe.locator(".tw-inline-error");
   // Hold one real parse reply across the correction. Inspect the UI after the
   // obsolete reply is consumed, before the next animation frame can parse again.
   await page.evaluate(source=>{
@@ -88,10 +91,10 @@ test('corrected input and document switches discard pending diagnostics',async({
     };
   },missingSemicolon+' ');
   await page.keyboard.insertText(' ');
-  await expect.poll(()=>page.evaluate(()=>typeof window.releaseParse)).toBe('function');
+  await observe("releaseParse", ()=>page.evaluate(()=>typeof window.releaseParse));
   await page.keyboard.insertText(';');
   await page.keyboard.press('ArrowLeft');
-  await expect(page.locator('#status')).toHaveText('Updating...');
+  await observe.locator("#status");
   const stale = await page.evaluate(async()=>{
     const end = window.releaseParse();
     await Promise.resolve();
@@ -99,24 +102,24 @@ test('corrected input and document switches discard pending diagnostics',async({
       visible:!!document.querySelector('.tw-inline-error')};
   });
   await info.attach('superseded-parse',{body:JSON.stringify(stale),contentType:'application/json'});
-  expect(stale.end.error).toContain("Missing ';' before end of input.");
-  expect(stale.end.errorOffset).toBe(missingSemicolon.length);
-  expect(stale.status).toContain('Updating');
-  expect(stale.visible).toBe(false);
-  await expect.poll(()=>savedSource(page)).toBe(missingSemicolon+' ;');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
+  await observe("stale.end.error", stale.end.error);
+  await observe("stale.end.errorOffset", stale.end.errorOffset, {reference:missingSemicolon.length});
+  await observe("stale.status", stale.status);
+  await observe("stale.visible", stale.visible);
+  await observe("savedSource", ()=>savedSource(page));
+  await observe.locator("#status");
+  await observe.locator("#execution-output");
+  await observe.locator(".tw-inline-error");
 
   await page.clock.install();
-  await edit(page,wrongType);await expect(page.locator('#execution-status')).toContainText('Failed');
-  await expect(page.locator('#editor-error')).toBeHidden();
-  await expect(page.locator('#execution-error')).toBeHidden();
+  await edit(observe, page,wrongType);await observe.locator("#execution-status");
+  await observe.locator("#editor-error");
+  await observe.locator("#execution-error");
   await page.locator('#file-tree button[data-path=".tower/bedrock.tower"]').click();
-  await expect(page.locator('#filename')).toHaveText('bedrock.tower');
+  await observe.locator("#filename");
   await page.clock.fastForward(10000);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#editor-error')).toBeHidden();
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await expect(page.locator('#execution-error')).toBeHidden();
+  await observe.locator("#status");
+  await observe.locator("#editor-error");
+  await observe.locator(".tw-inline-error");
+  await observe.locator("#execution-error");
 });

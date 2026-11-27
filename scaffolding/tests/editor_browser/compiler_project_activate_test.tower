@@ -1,0 +1,23 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    matches_reference("receipt.actual", "toEqual");
+    compare("#compiler-build-status", "toContainText", "regex:", "generation 1 active|Build failed:", "");
+    contains_text("#compiler-build-status", "generation 1 active");
+    text_is("#active-compiler", "Compiler generation 1");
+    text_is(".tw-hover-signature", "var value: i32");
+    compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    poll_contains("c-disassembly", "rebuilt C note");
+    contains_text("#execution-status", "backends match");
+    contains_text("#execution-error", "Workbench says: null requires a pointer or function type");
+    contains_value("savedProject.files.text", "Workbench says");
+    contains_text("#compiler-build-status", "Build failed:");
+    text_is("#active-compiler", "Compiler generation 1");
+    text_is("#active-compiler", "Original compiler");
+    contains_text("textbox", "missing_compiler_source");
+    contains_text("#execution-error", "null requires a pointer or function type");
+    excludes_text("#execution-error", "Workbench says");
+    text_is(".tw-hover-signature", "var value: bool");
+    equals_json("errors", "[]");
+}

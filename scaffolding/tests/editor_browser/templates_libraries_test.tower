@@ -1,0 +1,18 @@
+import browser;
+
+fn example_outputs(filename: u8*, output: u8*): void {
+    text_is("#filename", filename);
+    for (var runner: usize = 0; runner < 3; ++runner) { text_is("runner output", output); }
+    text_is("#execution-status", "Finished · backends match");
+}
+
+test() {
+    example_outputs("match.tower", "10\n20\n20\n30\n");
+    example_outputs("collections.tower", "30\n20\n10\n10\n20\n30\n");
+    visible("#file-tree button[data-path=\".tower/library/queue.tower\"]");
+    matches_reference("dependencies", "toBeLessThan");
+    matches_reference("dependencies", "toBeLessThan");
+    matches_reference("dependencies", "toBeLessThan");
+    contains_text(".cm-content", "fn queue(T: type): type");
+    element_count("#file-tree button[data-path=\".tower/library/queue.tower\"]", 0);
+}

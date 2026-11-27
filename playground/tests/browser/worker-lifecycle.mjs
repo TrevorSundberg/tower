@@ -1,7 +1,7 @@
 // Observe browser ownership without serializing CDP script/source/Wasm payloads.
 // The existing JSON reporter links this attachment; failure traces stay enabled.
 import {writeFile} from 'node:fs/promises';
-import {test as base, expect} from '@playwright/test';
+import {test as base, expect} from './tower_checks.mjs';
 
 export const test = base.extend({
   workerLifecycle: [async ({browser}, use, info) => {

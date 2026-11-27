@@ -1,0 +1,40 @@
+import browser;
+import projects_checks;
+
+test() {
+    element_count("#example-kind", 0);
+    element_count("#project-kind option", 14);
+    element_count("#project-kind option[value=\"example:match\"]", 1);
+    element_count("#project-kind option[value=\"example:collections\"]", 1);
+    expect_saved_files_checks();
+    bedrock_library();
+    expect_saved_files_checks();
+    foundation_libraries();
+    expect_saved_files_checks();
+    foundation_libraries();
+    backends_print("13\n");
+    expect_saved_files_checks();
+    expect_saved_files_checks();
+    bedrock_library();
+    expect_saved_files_checks();
+    backends_print("42\n");
+    expect_saved_files_checks();
+    matches_reference("ocean.builtins.bedrock", "toBe");
+    attribute_is("#link-files", "title", "ocean.a");
+    text_is("#project-storage", "Saved in browser");
+    matches_reference("editor", "toBe");
+    matches_reference("execution.builtins.bedrock", "toBe");
+    equals_json("execution.links", "{}");
+    empty_element("#execution-output");
+    text_is("#filename", "bedrock.tower");
+    matches_reference("editor", "toBe");
+    expect_saved_files_checks();
+    matches_reference("#project-kind", "toHaveValue");
+    expect_saved_files_checks();
+    matches_reference("restored.builtins.bedrock", "toBe");
+    matches_reference("restored.links", "toEqual");
+    attribute_is("#link-files", "title", "ocean.a");
+    compare("#file-tree details[data-path=\"src\"] button[aria-current=\"true\"]", "toHaveAttribute", "reference", "", "data-path");
+    backends_print("42\n");
+    boolean_is("document.documentElement.scrollWidth", true);
+}

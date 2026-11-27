@@ -1,0 +1,7 @@
+import browser;
+
+test() {
+    text_is("#execution-output", "15\n16\n");
+    text_is("#filename", "execution.tower");
+    matches_reference("savedSource", "toBe");
+}

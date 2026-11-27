@@ -1,0 +1,14 @@
+import browser;
+import playground_checks;
+
+test() {
+    contains_text("#status", "Complete");
+    element_count(".document-children > li", 10);
+    check_lesson_number_checks();
+    element_count(".tw-inline-error", 0);
+    contains_text("#tree", "ForEach");
+    element_count("Define the syntax. Then use it.", 0);
+    element_count("button", 0);
+    contains_text(".tw-inline-error-message", "shift/reduce");
+    text_is("#revision", "Revision 1");
+}

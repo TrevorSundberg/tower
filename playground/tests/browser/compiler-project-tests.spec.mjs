@@ -1,7 +1,8 @@
-import {test, expect} from './worker-lifecycle.mjs';
+import {test} from './worker-lifecycle.mjs';
 
-test('Run tests uses the selected compiler file and leaves Rebuild idle', async ({page, baseURL}) => {
+test('Run tests uses the selected compiler file and leaves Rebuild idle', async ({observations, page, baseURL}) => {
   test.setTimeout(90000);
+  const observe = observations("compiler_project_tests_selected_file", page);
   const builds = [];
   page.on('worker', worker => {
     if (worker.url().endsWith('/compiler-build-worker.js')) builds.push(worker.url());
@@ -13,20 +14,20 @@ test('Run tests uses the selected compiler file and leaves Rebuild idle', async 
   const owner = 'compiler/generic_body_types.tower';
   const companion = 'compiler/generic_body_types_test.tower';
   const select = path => page.locator('#file-tree button[data-path="' + path + '"]').click();
-  const run = async expected => {
+  const run = async () => {
     await page.locator('#run-tests').click();
-    await expect(page.locator('#execution-status')).toHaveText(expected, {timeout:45000});
+    await observe.locator("#execution-status", {timeout:45000});
   };
   await select(owner);
-  await expect(page.locator('#execute')).toHaveText('Rebuild compiler');
-  await expect(page.locator('#auto-rebuild-compiler')).toBeChecked();
-  await run('1 test passed');
+  await observe.locator("#execute");
+  await observe.locator("#auto-rebuild-compiler");
+  await run();
   await select(companion);
-  await run('1 test passed');
+  await run();
   await select(owner);
   await page.getByText('Test settings', {exact:true}).click();
   await page.locator('#test-suffix').fill('_spec.tower');
-  await run('No tests found');
+  await run();
   await page.locator('#test-suffix').fill('');
   await select(companion);
   // Catch a pending edit timer and a new timer accidentally armed by selecting
@@ -38,8 +39,8 @@ test('Run tests uses the selected compiler file and leaves Rebuild idle', async 
     document.getElementById('cancel-execution').click();
     document.querySelector('#file-tree button[data-path="' + owner + '"]').click();
   }, owner);
-  await run('1 test passed');
+  await run();
   // Wait past the editor's one-second rebuild debounce.
   await page.waitForTimeout(1200);
-  expect(builds).toEqual([]);
+  await observe("builds", builds);
 });

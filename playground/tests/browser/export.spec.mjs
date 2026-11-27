@@ -1,6 +1,6 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument} from './project-helpers.mjs';
-import {test,expect} from '@playwright/test';
+import {test,expect} from './tower_checks.mjs';
 import {readFile} from 'node:fs/promises';
 test.beforeEach(async({page})=>{
  await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
@@ -11,75 +11,78 @@ async function choose(page,key,checked){
  await page.locator('#build-targets summary').click();await page.locator('#target-'+key).setChecked(checked);
  await page.locator('#build-targets summary').click();
 }
-test('target selection controls compilation and equal columns without stopping the interpreter',async({page},info)=>{
- await expect(page.locator('#wasm-disassembly-column #llvm-download')).toBeVisible();
- await expect(page.locator('.output-phase:visible')).toHaveCount(0);
- await expect(page.locator('.target-phase')).toHaveCount(0);
- await expect(page.locator('.execution-column:visible > .output-body')).toHaveCount(8);
- await expect(page.locator('.target-downloads:visible')).toHaveCount(2);
- await expect.poll(()=>outputText(page,'wasm-disassembly')).toContain('tower_main');
- await expect.poll(()=>outputText(page,'wasm-disassembly')).toContain('i32.const');
- await expect(page.locator('#interpreter-column h2')).toContainText('Graph interpreter');
- await expect(page.locator('#wasm-column h2')).toContainText('Wasm Execution');
+test('target selection controls compilation and equal columns without stopping the interpreter',async({observations, page},info)=>{
+  const observe = observations("export_selection", page);
+ await observe.locator("#wasm-disassembly-column #llvm-download");
+ await observe.locator(".output-phase:visible");
+ await observe.locator(".target-phase");
+ await observe.locator(".execution-column:visible > .output-body");
+ await observe.locator(".target-downloads:visible");
+ await observe("wasm-disassembly", ()=>outputText(page,'wasm-disassembly'));
+ await observe("wasm-disassembly", ()=>outputText(page,'wasm-disassembly'));
+ await observe.locator("#interpreter-column h2");
+ await observe.locator("#wasm-column h2");
  const event=page.waitForEvent('download');await page.locator('#llvm-download').click();
- expect(WebAssembly.validate(await readFile(await(await event).path()))).toBe(true);
+ await observe("validate", WebAssembly.validate(await readFile(await(await event).path())));
  const widths=await page.locator('.execution-column:visible').evaluateAll(items=>items.map(x=>x.getBoundingClientRect().width));
- expect(Math.max(...widths)-Math.min(...widths)).toBeLessThan(2);
+ await observe("widths", Math.max(...widths)-Math.min(...widths));
  await page.screenshot({path:`../build/targets-${info.project.name}.png`,fullPage:true});
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.documentElement.scrollHeight<=innerHeight)).toBe(true);
+ await observe("document.documentElement.scrollWidth", await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.documentElement.scrollHeight<=innerHeight));
  await choose(page,'wasm',false);
- await expect(page.locator('#execution-output')).toHaveText('5\n84\n42\n');
- await expect(page.locator('.execution-column:visible')).toHaveCount(6);
- await expect(page.locator('#llvm-raw-column')).toBeVisible();await expect(page.locator('#wasm-column')).toBeHidden();
- await expect(page.locator('#wasm-disassembly-column')).toBeHidden();await expect(page.locator('#llvm-download')).toBeHidden();
+ await observe.locator("#execution-output");
+ await observe.locator(".execution-column:visible");
+ await observe.locator("#llvm-raw-column");await observe.locator("#wasm-column");
+ await observe.locator("#wasm-disassembly-column");await observe.locator("#llvm-download");
  const requests=[];page.on('request',r=>requests.push(r.url()));
- await page.locator('#execute').click();await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
- expect(requests.some(url=>url.includes('tower-llvm')||url.includes('tower-cross'))).toBe(false);
+ await page.locator('#execute').click();await observe.locator("#execution-status");
+ await observe("requests", requests.some(url=>url.includes('tower-llvm')||url.includes('tower-cross')));
 });
-test('native targets compile automatically, display disassembly and download platform files',async({page},info)=>{
+test('native targets compile automatically, display disassembly and download platform files',async({observations, page},info)=>{
  test.setTimeout(180000);
+  const observe = observations("export_downloads", page);
  await choose(page,'wasm',false);
  await page.locator('#auto-execute').uncheck();
  for(const key of ['windows','linux','mac','linux-arm','mac-arm']) await choose(page,key,true);
  await page.locator('#auto-execute').check();
- await expect(page.locator('#mac-arm-downloads a')).toHaveCount(1,{timeout:120000});
- await expect(page.locator('#llvm-raw-column')).toBeVisible();await expect(page.locator('#wasm-column')).toBeHidden();
- for(const [key,label,extension,magic] of [['windows','Windows x64','exe',[77,90]],['linux','Linux x64','elf',[127,69,76,70]],['mac','macOS x64','macho',[207,250,237,254]],['linux-arm','Linux ARM64','elf',[127,69,76,70]],['mac-arm','macOS ARM64','macho',[207,250,237,254]]]){
-  await expect(page.locator('#'+key+'-error')).toBeHidden();
-  await expect(page.locator('#'+key+'-column > h2 > .output-phase')).toBeHidden();
-  await expect(page.locator('#'+key+'-column > .target-downloads')).toBeVisible();
-  await expect(page.locator('#'+key+'-column h2')).toHaveText(label+' disassembly');
-  await expect.poll(()=>outputText(page,key+'-disassembly')).toContain('ret');
+ await observe.locator("#mac-arm-downloads a", {timeout:120000});
+ await observe.locator("#llvm-raw-column");await observe.locator("#wasm-column");
+ for(const [key,label,extension] of [['windows','Windows x64','exe'],['linux','Linux x64','elf'],['mac','macOS x64','macho'],['linux-arm','Linux ARM64','elf'],['mac-arm','macOS ARM64','macho']]){
+  await observe("#key-error", page.locator('#'+key+'-error'));
+  await observe("#key-column > h2 > .output-phase", page.locator('#'+key+'-column > h2 > .output-phase'));
+  await observe("#key-column > .target-downloads", page.locator('#'+key+'-column > .target-downloads'));
+  await observe("#key-column h2", page.locator('#'+key+'-column h2'));
+  await observe("key-disassembly", ()=>outputText(page,key+'-disassembly'));
   const event=page.waitForEvent('download');await page.locator('#'+key+'-downloads').getByRole('link',{name:label,exact:true}).click();
   const download=await event;await download.saveAs(`../build/browser-export-${info.project.name}.${extension}`);
-  expect(download.suggestedFilename()).toBe('memory-'+key+'.'+extension);
-  expect([...(await readFile(await download.path())).subarray(0,magic.length)]).toEqual(magic);
+  await observe("suggestedFilename", download.suggestedFilename());
+  await observe("executable magic", (await readFile(await download.path())).subarray(0,4).toString("hex"));
   await page.locator('#'+key+'-disassembly').scrollIntoViewIfNeeded();
-  await expect(page.locator('#'+key+'-disassembly .tw-keyword').first()).toBeVisible();
+  await observe("#key-disassembly .tw-keyword", page.locator('#'+key+'-disassembly .tw-keyword').first());
  }
  async function reuse(file) {
-  await expect(page.locator('#mac-arm-phase')).toBeHidden();
+  await observe.locator("#mac-arm-phase");
   const workers=page.workers().filter(w=>w.url().includes('target-worker'));
-  expect(workers).toHaveLength(1);
+  await observe("workers", workers);
   const requests=[];const record=r=>requests.push(r.url());page.on('request',record);
   await selectDocument(page, file);
-  await expect(page.locator('#mac-arm-downloads a')).toHaveAttribute('download',file.replace('.tower','-mac-arm.macho'));
-  await expect(page.locator('#mac-arm-phase')).toBeHidden();
-  expect(page.workers().filter(w=>w.url().includes('target-worker'))).toEqual(workers);
-  expect(requests.some(url=>url.includes('tower-cross.wasm'))).toBe(false);
+  await observe.locator("#mac-arm-downloads a", {reference:file.replace('.tower','-mac-arm.macho')});
+  await observe.locator("#mac-arm-phase");
+  await observe("workers", page.workers().filter(w=>w.url().includes('target-worker')), {reference:workers});
+  await observe("requests", requests.some(url=>url.includes('tower-cross.wasm')));
   page.off('request',record);
  }
  await reuse('functions.tower');
  await reuse('memory.tower');
  await page.screenshot({path:`../build/targets-arm-${info.project.name}.png`,fullPage:true});
 });
-test('cancel stops pending native builds and edits discard stale downloads',async({page})=>{
+test('cancel stops pending native builds and edits discard stale downloads',async({observations, page})=>{
+  const observe = observations("export_cancellation", page);
  // Reuse the idle C emitter so the Windows build owns the first cross-compiler fetch.
  await choose(page,'c',true);
- await expect(page.locator('#c-download')).toHaveAttribute('href',/^blob:/);
- await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+ await observe.locator("#c-download");
+ await observe.locator("#execution-status");
  const workers=page.workers().filter(worker=>worker.url().endsWith('/target-worker.js'));
- expect(workers).toHaveLength(1);
+ await observe("workers", workers);
  const [worker]=workers;
  await worker.evaluate(()=>{
    const fetch=self.fetch.bind(self);
@@ -93,27 +96,27 @@ test('cancel stops pending native builds and edits discard stale downloads',asyn
    };
  });
  await choose(page,'windows',true);
- await expect.poll(()=>worker.evaluate(()=>self.__crossResponseStatus)).toBe(200);
- await expect(page.locator('#windows-phase')).toHaveText('Loading…');
+ await observe("__crossResponseStatus", ()=>worker.evaluate(()=>self.__crossResponseStatus));
+ await observe.locator("#windows-phase");
  const closed=worker.waitForEvent('close');
  await page.locator('#cancel-execution').click();
  await closed;
- await expect(page.locator('#execution-status')).toHaveText('Cancelled');
- await expect(page.locator('#windows-column > h2 > .output-phase')).toHaveText('Cancelled');
- await expect(page.locator('#windows-downloads a')).toHaveCount(0);
+ await observe.locator("#execution-status");
+ await observe.locator("#windows-column > h2 > .output-phase");
+ await observe.locator("#windows-downloads a");
  const editor=page.getByRole('textbox',{name:'Tower source'});
  await page.locator('#editor').click({position:{x:80,y:20}});
  await editor.press('ControlOrMeta+a');await page.keyboard.insertText('import foundation; print(42);');
- await expect(page.locator('#execution-output')).toHaveJSProperty('textContent','42\n');
+ await observe.locator("#execution-output");
  const download=page.locator('#windows-downloads a');
- await expect(download).toHaveAttribute('href',/^blob:/);
+ await observe("download", download);
  const oldURL=await download.getAttribute('href');
  await editor.press('ControlOrMeta+a');await page.keyboard.insertText('import foundation; print(missing_value);');
- await expect(page.locator('#windows-phase')).toHaveText('Failed');
- await expect(download).toHaveCount(0);
- expect(await page.evaluate(async url=>{try {await fetch(url);return true;} catch {return false;}},oldURL)).toBe(false);
+ await observe.locator("#windows-phase");
+ await observe("download", download);
+ await observe("browser state", await page.evaluate(async url=>{try {await fetch(url);return true;} catch {return false;}},oldURL));
  await choose(page,'windows',false);
  await editor.press('ControlOrMeta+a');await page.keyboard.insertText('import foundation; print(42);');
- await expect(page.locator('#execution-output')).toHaveJSProperty('textContent','42\n');
- await expect(page.locator('#windows-downloads a')).toHaveCount(0);
+ await observe.locator("#execution-output");
+ await observe.locator("#windows-downloads a");
 });

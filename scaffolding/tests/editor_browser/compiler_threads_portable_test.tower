@@ -1,0 +1,9 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    boolean_is("crossOriginIsolated", false);
+    contains_value("requests", "tower.wasm");
+    excludes_value("requests", "tower-threads.wasm");
+    length_is("workers", 0);
+}

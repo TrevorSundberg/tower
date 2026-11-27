@@ -1,0 +1,10 @@
+import browser;
+
+test() {
+    contains_text("#execution-status", "Failed");
+    contains_text(".tw-inline-error-message", "Expected i32, got u32");
+    contains_text("#execution-error", "Expected i32, got u32");
+    contains_text(".tw-inline-error-message", "Division by zero");
+    element_count(".tw-inline-error", 0);
+    text_is("#execution-output", "1\n");
+}

@@ -1,0 +1,8 @@
+import browser;
+
+test() {
+    text_is("#execution-status", "Finished · backends match");
+    text_is("#llvm-output", "42\n");
+    text_is("#execution-status", "Finished · backends match");
+    text_is("#llvm-output", "7\n");
+}

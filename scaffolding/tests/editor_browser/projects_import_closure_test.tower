@@ -1,0 +1,10 @@
+import browser;
+
+test() {
+    text_is("#execution-output", "41\n");
+    text_is("#llvm-output", "41\n");
+    text_is("#execution-output", "42\n");
+    text_is("#llvm-output", "42\n");
+    text_is("#execution-output", "42\n");
+    text_is("#llvm-output", "42\n");
+}

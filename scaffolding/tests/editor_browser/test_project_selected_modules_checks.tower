@@ -1,0 +1,45 @@
+import browser;
+
+fn edit_checks(): void {
+    matches_reference("text", "toContain");
+}
+
+fn rename_checks(): void {
+    matches_reference("#filename", "toHaveText");
+}
+
+fn exercise_selected_modules(isolated: bool): void {
+    boolean_is("crossOriginIsolated", isolated);
+    text_is("status", "Finished");
+    raw_text_is("#execution-output", "42\n");
+    text_is("status", "2 tests passed");
+    has_state("worker", "toBeDefined");
+    text_is("status", "2 tests passed");
+    text_is("status", "1 test passed");
+    edit_checks();
+    text_matches("status", "Tests failed.*Expected 21 points per player");
+    text_is("location", "score_test.tower:10:5");
+    text_is("#filename", "score_test.tower");
+    compare("selection", "toMatchObject", "json", "{\"line\":10,\"column\":5}", "");
+    compare("selection.text", "toMatch", "regex:", "^a", "");
+    edit_checks();
+    text_is("status", "1 test passed");
+    matches_reference("workers", "toContain");
+    rename_checks();
+    text_is("status", "1 test passed");
+    text_is("status", "2 tests passed");
+    text_is("status", "1 test passed");
+    rename_checks();
+    text_is("status", "Finished");
+    raw_text_is("#execution-output", "42\n");
+    text_matches("status", "Tests failed.*test_points");
+    rename_checks();
+    text_is("status", "2 tests passed");
+    matches_reference("workers", "toContain");
+    text_is("status", "Cancelled");
+    text_is("status", "2 tests passed");
+    poll_string("savedProject.testSuffix", "_spec.tower");
+    input_value("#project-kind", "example:tests");
+    input_value("#test-suffix", "_spec.tower");
+    text_is("status", "2 tests passed");
+}

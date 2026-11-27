@@ -1,0 +1,31 @@
+import browser;
+
+test() {
+    contains_text("#execution-status", "backends match");
+    for (var item: usize = 0; item < 3; ++item) {
+        text_is("runner output", "720\n721\n");
+    }
+    poll_contains("core-instructions", "fn factorial");
+    poll_contains("fast-disassembly", "label(");
+    compare("suggestedFilename", "toMatch", "regex:", "\\.towerbc$", "");
+    string_is("bytes", "TOWERBC");
+    number_is("bytes at 8", 1);
+    number_is("bytes at 12", 9);
+    number_is("bytes at 16", 6);
+    number_is("bytes at 24", 1);
+    checked("#optimize");
+    contains_text("#execution-status", "backends match");
+    number_is("debugBytes at 24", 2);
+    poll_contains("fast-disassembly", "fn factorial");
+    checked("#target-interpreter");
+    checked("#target-fast");
+    compare("menu.top", "poll.toBeGreaterThanOrEqual", "json", "0", "");
+    text_is("#execution-status", "Finished");
+    hidden("#interpreter-column");
+    hidden("#wasm-column");
+    visible("#fast-column");
+    text_is("#fast-output", "720\n721\n");
+    text_is("#execution-status", "Finished");
+    hidden("#fast-column");
+    text_is("#execution-output", "720\n721\n");
+}

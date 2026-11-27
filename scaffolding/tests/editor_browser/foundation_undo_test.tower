@@ -1,0 +1,16 @@
+import browser;
+import foundation_checks;
+
+test() {
+    open_increment_checks();
+    open_foundation_checks();
+    contains_text("#status", "Complete");
+    backends_print("43\n");
+    matches_reference("editor", "poll.toBe");
+    open_foundation_checks();
+    contains_text("#rules", "'emit'");
+    matches_reference("editor", "poll.toBe");
+    excludes_text("#rules", "'emit'");
+    contains_text("#rules", "CoreCall");
+    backends_print("42\n");
+}

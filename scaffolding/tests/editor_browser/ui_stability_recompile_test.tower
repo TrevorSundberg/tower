@@ -1,0 +1,3 @@
+import ui_stability_numeric_edit_checks;
+
+test() { numeric_layout("42\n22\n7\n"); }

@@ -1,0 +1,20 @@
+import browser;
+
+test() {
+    compare("#roku-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    text_is("#execution-status", "Finished · backends match");
+    raw_text_is("#execution-output", "18446744073709551615\n4\n");
+    compare("suggestedFilename", "toMatch", "regex:", "-roku\\.brs$", "");
+    contains_value("brs", "function TowerRun(");
+    contains_value("brs", "Roku download note");
+    contains_value("brs", "32-bit byte addresses");
+    matches_reference("brs", "toBe");
+    visible("#roku-disassembly .tw-comment");
+    compare("code", "poll.toBe", "json", "true", "");
+    compare("#roku-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    compare("code", "poll.toBe", "json", "true", "");
+    hidden("#roku-column");
+    element_count("#roku-download", 0);
+    boolean_is("browser state", false);
+}

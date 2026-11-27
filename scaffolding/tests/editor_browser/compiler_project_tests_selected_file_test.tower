@@ -1,0 +1,11 @@
+import browser;
+
+test() {
+    text_is("#execute", "Rebuild compiler");
+    checked("#auto-rebuild-compiler");
+    text_is("#execution-status", "1 test passed");
+    text_is("#execution-status", "1 test passed");
+    text_is("#execution-status", "No tests found");
+    text_is("#execution-status", "1 test passed");
+    equals_json("builds", "[]");
+}

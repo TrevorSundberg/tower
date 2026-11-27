@@ -1,0 +1,16 @@
+import browser;
+
+test() {
+    for (var item: usize = 0; item < 2; ++item) {
+        if next_is("C before optimization") {
+            matches_reference("C before optimization", "poll.not.toBe");
+        }
+        poll_contains("c-disassembly", "5: the old value, then 6: the updated variable.");
+        compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
+        matches_reference("c", "toBe");
+        contains_value("c", "5: the old value, then 6: the updated variable.");
+        contains_value("c", "7: the new value, then 7: the updated variable.");
+        in_viewport("line");
+        poll_contains("join", "5: the old value, then 6: the updated variable.");
+    }
+}

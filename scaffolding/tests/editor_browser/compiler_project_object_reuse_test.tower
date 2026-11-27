@@ -1,0 +1,16 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    matches_reference("receipt.stockLLVM", "toBe");
+    matches_reference("receipt.misses", "toBe");
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        number_is("workers", 0);
+        matches_reference("cache hits", "toBe");
+        number_is("compiled units", 0);
+        matches_reference("hashes", "toEqual");
+        equals_json("receipt fields", "[\"compiles\",\"hashes\",\"hits\",\"workers\"]");
+    }
+    contains_value("receipt.error", "missing_shadow_dependency");
+    boolean_is("receipt.published", false);
+}

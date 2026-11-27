@@ -1,0 +1,6 @@
+import browser;
+
+test() {
+    contains_text("#project-storage", "Not saved");
+    string_is("0 in downloadedProject.files.text", "print(99);");
+}

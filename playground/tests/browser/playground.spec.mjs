@@ -1,5 +1,5 @@
 import {selectDocument, downloadedProject, revealDiagnostics, savedSource} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './tower_checks.mjs';
 import { readFile } from 'node:fs/promises';
 const numberToken = "[number] token Number = /[0-9]+/;\n";
 const base = numberToken + "parse Variable = Identifier;\nparse Expression = Identifier | Number;\nparse Statement = Expression ';';\n";
@@ -14,19 +14,19 @@ async function setSource(page, text) {
   await revealDiagnostics(page);
 }
 
-async function checkLessonNumber(page, filename, source, declaration) {
-  await expect(page.locator('#filename')).toHaveText(filename);
-  await expect.poll(() => savedSource(page)).toBe(source);
+async function checkLessonNumber(observe, page, filename, source, declaration) {
+  await observe.locator("#filename", {reference:filename});
+  await observe("savedSource", () => savedSource(page), {reference:source});
   const offset = source.indexOf(declaration);
-  expect(offset).toBeGreaterThanOrEqual(0);
+  await observe("offset", offset);
   const start = Buffer.byteLength(source.slice(0, offset));
   const end = start + Buffer.byteLength(declaration);
   const roots = page.locator('.document-children > li');
-  await expect(roots.first().locator(':scope > details > summary')).toHaveAttribute('title', 'ImportDeclaration | bytes [0, 15)');
+  await observe(":scope > details > summary", roots.first().locator(':scope > details > summary'));
   const token = roots.nth(1).locator(':scope > details > summary');
-  await expect(token).toHaveAttribute('title', `GrammarTokenDeclaration | bytes [${start}, ${end})`);
+  await observe("token", token, {reference:`GrammarTokenDeclaration | bytes [${start}, ${end})`});
   await token.click();
-  await expect(page.locator('#editor .tw-selected')).toHaveText(declaration.split('\n'));
+  await observe.locator("#editor .tw-selected", {reference:declaration.split('\n')});
 }
 
 test.beforeEach(async ({ page }) => {
@@ -34,8 +34,9 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#status')).toContainText('Complete');
 });
 
-test('slow parsing has no deadline and can be cancelled or superseded', async ({page}) => {
+test('slow parsing has no deadline and can be cancelled or superseded', async ({observations, page}) => {
   test.setTimeout(45000);
+  const observe = observations("playground_slow_parser", page);
   await page.locator('#auto-execute').uncheck();
   const parser = () => page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
   async function delayMarkedRequests(worker) {
@@ -55,158 +56,163 @@ test('slow parsing has no deadline and can be cancelled or superseded', async ({
   const program = value => `import foundation;\nprint(${value});`;
   const slow = value => `// slow-parser-fixture\n${program(value)}`;
   await setSource(page, slow(1));
-  await expect(page.locator('#status')).toContainText('Tower is parsing');
-  await expect(page.locator('#status')).toContainText('Complete', {timeout:20000});
+  await observe.locator("#status");
+  await observe.locator("#status", {timeout:20000});
 
   await setSource(page, slow(2));
-  await expect(page.locator('#status')).toContainText('Tower is parsing');
-  await expect.poll(() => first.evaluate(() => self.lastSlowSource)).toBe(slow(2));
+  await observe.locator("#status");
+  await observe("lastSlowSource", () => first.evaluate(() => self.lastSlowSource), {reference:slow(2)});
   const closed = first.waitForEvent('close');
   await page.locator('#cancel-execution').click();
-  await expect(page.locator('#status')).toHaveText('Parsing cancelled');
+  await observe.locator("#status");
   await closed;
   await setSource(page, program(0));
-  await expect(page.locator('#status')).toContainText('Complete');
+  await observe.locator("#status");
   const next = parser();
   await delayMarkedRequests(next);
   await setSource(page, slow(3));
-  await expect(page.locator('#status')).toContainText('Tower is parsing');
-  await expect.poll(() => next.evaluate(() => self.lastSlowSource)).toBe(slow(3));
+  await observe.locator("#status");
+  await observe("lastSlowSource", () => next.evaluate(() => self.lastSlowSource), {reference:slow(3)});
   await setSource(page, program(4));
   // The old reply is discarded, then the latest edit uses the same warm worker.
-  await expect(page.locator('#status')).toContainText('Complete', {timeout:20000});
-  await expect(page.locator('#tree .node-preview')).toHaveText('print(4);');
-  expect(parser()).toBe(next);
-  await expect.poll(() => savedSource(page)).toBe(program(4));
+  await observe.locator("#status", {timeout:20000});
+  await observe.locator("#tree .node-preview");
+  await observe("parser", parser(), {reference:next});
+  await observe("savedSource", () => savedSource(page), {reference:program(4)});
 });
 
-test('whole-document tree selects roots, nested nodes and replacements', async ({ page }, info) => {
+test('whole-document tree selects roots, nested nodes and replacements', async ({observations, page }, info) => {
+  const observe = observations("playground_document_tree", page);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const lesson = await readFile(new URL('../../../scaffolding/examples/foreach.tower', import.meta.url), 'utf8');
-  await expect(page.locator('.document-children > li')).toHaveCount(10);
-  await checkLessonNumber(page, 'foreach.tower', lesson, '[number]\ntoken Number = /[0-9]+/;');
-  await expect(page.locator('.document-root')).toHaveText('Document');
-  await expect(page.locator('#timeline, #run, #step, #reset')).toHaveCount(0);
+  await observe.locator(".document-children > li");
+  await checkLessonNumber(observe, page, 'foreach.tower', lesson, '[number]\ntoken Number = /[0-9]+/;');
+  await observe.locator(".document-root");
+  await observe.locator("#timeline, #run, #step, #reset");
   const variable = page.locator('#tree button').filter({ hasText: '$Variable' }).first();
   await variable.click();
-  await expect(page.locator('.tw-selected')).toHaveText('item');
+  await observe.locator(".tw-selected");
   await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await expect(page.locator('#keywords')).toContainText('foreach');
+  await observe.locator("#keywords");
   await page.getByRole('tab', { name: 'Parse tree' }).click();
   const last = page.locator('.document-children > li').last().locator(':scope > details > summary');
   await last.click();
-  await expect(page.locator('.tw-selected')).toContainText('foreach');
+  await observe.locator(".tw-selected");
   await selectDocument(page, 'replacements.tower');
-  await expect(page.locator('.document-children > li')).toHaveCount(21);
+  await observe.locator(".document-children > li");
   const replacements = await readFile(new URL('../../../scaffolding/examples/replacements.tower', import.meta.url), 'utf8');
-  await checkLessonNumber(page, 'replacements.tower', replacements, numberToken.trimEnd());
+  await checkLessonNumber(observe, page, 'replacements.tower', replacements, numberToken.trimEnd());
   // Open lazy subtrees to expose previews at their actual replacement roots.
   const expand = async () => { for (let i = 0; i < 12; ++i) { await page.locator('#tree details').evaluateAll(items => items.forEach(item => item.open = true)); await page.waitForTimeout(10); } };
   await expand();
-  await expect(page.locator('.expanded-code')).toHaveCount(8);
-  await expect(page.locator('.expanded-code').nth(0)).toHaveText('2 * 3 + 1');
-  await expect(page.locator('.expanded-code').nth(1)).toHaveText('4 + 1');
-  await expect(page.locator('.expanded-code').nth(3)).toHaveText('item + 1');
-  await expect(page.locator('.expanded-code').nth(6)).toHaveText('7 + 1');
-  await expect(page.locator('.expanded-code').nth(7)).toHaveText('7 + 1');
+  await observe.locator(".expanded-code");
+  await observe(".expanded-code", page.locator('.expanded-code').nth(0));
+  await observe(".expanded-code", page.locator('.expanded-code').nth(1));
+  await observe(".expanded-code", page.locator('.expanded-code').nth(3));
+  await observe(".expanded-code", page.locator('.expanded-code').nth(6));
+  await observe(".expanded-code", page.locator('.expanded-code').nth(7));
   const foreach = page.locator('.document-children > li').filter({has:page.locator('.node-preview', {hasText:'foreach (item in items)'})});
   const replacement = foreach.locator('button.replacement').first();
   await replacement.click();
   const template = ' loop ($item in $collection) $body ';
   const definition = Buffer.from(replacements).indexOf(template);
-  expect(definition).toBeGreaterThanOrEqual(0);
-  await expect(page.locator('#node-info')).toContainText(`definition bytes [${definition}, ${definition + Buffer.byteLength(template)})`);
-  await expect(page.locator('.tw-selected').first()).toContainText('foreach');
+  await observe("definition", definition);
+  await observe.locator("#node-info", {reference:`definition bytes [${definition}, ${definition + Buffer.byteLength(template)})`});
+  await observe(".tw-selected", page.locator('.tw-selected').first());
   await page.locator('#tokens').check(); await expand();
-  await expect(page.locator('.expanded-code')).toHaveCount(8);
+  await observe.locator(".expanded-code");
   await page.locator('#tree-pane').evaluate(element => { element.scrollTop = 0; });
   await page.screenshot({ path: `../build/playground-document-${info.project.name}.png` });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  expect(errors).toEqual([]);
+  await observe("document.documentElement.scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
+  await observe("errors", errors);
   await setSource(page, base + "parse Expression |= 'bad' => replace { $missing };\nbad;");
-  await expect(page.locator('.tw-inline-error-message')).toContainText('Unknown replacement capture');
-  await expect(page.locator('#node-info')).not.toContainText('definition bytes');
-  await expect(page.locator('#revision')).toHaveText('Revision 4');
-  await expect(page.locator('.expanded-code')).toHaveCount(0);
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator("#node-info");
+  await observe.locator("#revision");
+  await observe.locator(".expanded-code");
 });
 
-test('shared prefixes parse live and ambiguous boundaries show inline conflicts', async ({ page, request }, info) => {
+test('shared prefixes parse live and ambiguous boundaries show inline conflicts', async ({observations, page, request }, info) => {
+  const observe = observations("playground_conflict", page);
   const example = await (await request.get('/foreach.tower')).text();
   const edited = example.replace('parse Statement |= ForEach;', "parse Statement |= ForEach | 'for';");
   await setSource(page, edited);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('.document-children > li')).toHaveCount(10);
-  await checkLessonNumber(page, 'foreach.tower', edited, '[number]\ntoken Number = /[0-9]+/;');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await expect(page.locator('#tree')).toContainText('ForEach');
-  await expect(page.getByText('Define the syntax. Then use it.', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'How to explore' })).toHaveCount(0);
+  await observe.locator("#status");
+  await observe.locator(".document-children > li");
+  await checkLessonNumber(observe, page, 'foreach.tower', edited, '[number]\ntoken Number = /[0-9]+/;');
+  await observe.locator(".tw-inline-error");
+  await observe.locator("#tree");
+  await observe("Define the syntax. Then use it.", page.getByText('Define the syntax. Then use it.', { exact: true }));
+  await observe("button", page.getByRole('button', { name: 'How to explore' }));
   await setSource(page, "parse Statement = 'x';\nparse Statement |= 'x' 'x';");
-  await expect(page.locator('.tw-inline-error-message')).toContainText('shift/reduce');
-  await expect(page.locator('#revision')).toHaveText('Revision 1');
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator("#revision");
   await page.locator('#editor-error').click();
   await page.locator('#editor').screenshot({ path: `../build/playground-conflict-${info.project.name}.png` });
 });
 
-test('live edit installs new keywords; comments and quoted strings keep their classification', async ({ page }) => {
+test('live edit installs new keywords; comments and quoted strings keep their classification', async ({observations, page }) => {
+  const observe = observations("playground_keyword_edit", page);
   const source = base + 'for;\n' + loop + 'for(item in items){}\n' +
     "parse ForEach = 'walk' '(' $Variable 'in' $Expression ')' '{' $Statement* '}';\n" + 'for;forest;walk(entry in entries){}';
   await setSource(page, source);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('.cm-content .tw-keyword').filter({ hasText: /^walk$/ })).toHaveCount(1);
-  await expect(page.locator('.cm-content .tw-keyword').filter({ hasText: /^for$/ })).toHaveCount(1);
-  await expect(page.locator('.cm-content .tw-identifier').filter({ hasText: /^for$/ })).toHaveCount(2);
-  await expect(page.locator('.cm-content .tw-identifier').filter({ hasText: /^forest$/ })).toHaveCount(1);
+  await observe.locator("#status");
+  await observe(".cm-content .tw-keyword", page.locator('.cm-content .tw-keyword').filter({ hasText: /^walk$/ }));
+  await observe(".cm-content .tw-keyword", page.locator('.cm-content .tw-keyword').filter({ hasText: /^for$/ }));
+  await observe(".cm-content .tw-identifier", page.locator('.cm-content .tw-identifier').filter({ hasText: /^for$/ }));
+  await observe(".cm-content .tw-identifier", page.locator('.cm-content .tw-identifier').filter({ hasText: /^forest$/ }));
   await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await expect(page.locator('#keywords code').filter({ hasText: /^walk$/ })).toHaveCount(1);
-  await expect(page.locator('#keywords code').filter({ hasText: /^for$/ })).toHaveCount(0);
+  await observe("#keywords code", page.locator('#keywords code').filter({ hasText: /^walk$/ }));
+  await observe("#keywords code", page.locator('#keywords code').filter({ hasText: /^for$/ }));
   await setSource(page, '// 🚀 café\nparse Statement = String \';\';\n"雪🚀 ; // }";');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('.tw-comment')).toHaveText('// 🚀 café');
-  await expect(page.locator('.tw-string').filter({ hasText: '雪' })).toHaveText('"雪🚀 ; // }"');
+  await observe.locator("#status");
+  await observe.locator(".tw-comment");
+  await observe(".tw-string", page.locator('.tw-string').filter({ hasText: '雪' }));
 });
-test('diagnostics, corrected input, local persistence and source download work', async ({ page }, info) => {
+test('diagnostics, corrected input, local persistence and source download work', async ({observations, page }, info) => {
+  const observe = observations("playground_archive", page);
   await setSource(page, "// 雪🚀\nparse Statement = '';\n");
-  await expect(page.locator('.tw-inline-error-message')).toHaveText('Token literal is empty. Expected at least one character between the quotes.');
-  await expect(page.locator('.tw-error-range')).toHaveText("''");
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText('Errorforeach.tower:2:19');
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator(".tw-error-range");
+  await observe.locator(".tw-inline-error-heading");
   await page.getByRole('button', {name:'Go to error at foreach.tower:2:19'}).click();
-  await expect(page.locator('.tw-inline-error')).toBeInViewport();
+  await observe.locator(".tw-inline-error");
   await page.screenshot({path:`../build/playground-empty-literal-${info.project.name}.png`});
   await setSource(page, base + "parse Statement |= Expression ';';");
-  await expect(page.getByRole('alert')).toContainText('Grammar conflict');
-  await expect(page.locator('#revision')).toHaveText('Revision 4');
+  await observe("alert", page.getByRole('alert'));
+  await observe.locator("#revision");
   await page.locator('#editor-error').click();
-  await expect(page.locator('.tw-inline-error')).toBeVisible();
-  expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await observe.locator(".tw-inline-error");
+  await observe("el.scrollWidth", await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.locator('#editor').screenshot({ path: `../build/playground-error-conflict-${info.project.name}.png` });
   await setSource(page, base + '123;');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.getByRole('alert')).toBeHidden();
+  await observe.locator("#status");
+  await observe("alert", page.getByRole('alert'));
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('ForEach.zip');
+  await observe("suggestedFilename", download.suggestedFilename());
   await page.reload();
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.getByRole('button', { name: 'Example', exact: true })).toHaveCount(0);
+  await observe.locator("#status");
+  await observe("button", page.getByRole('button', { name: 'Example', exact: true }));
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.locator('#status')).toContainText('Complete');
+  await observe.locator("#status");
 });
 
-test('inline errors mark the source and preserve the saved document', async ({ page }, info) => {
+test('inline errors mark the source and preserve the saved document', async ({observations, page }, info) => {
+  const observe = observations("playground_inline_diagnostic", page);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const source = base + loop + '\nfor (item in items) {\n    item)\n}\n';
   await setSource(page, source);
-  await expect(page.locator('#status')).toContainText('Stopped');
-  await expect(page.locator('.tw-error-line .tw-error-range')).toHaveText(')');
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:9:9`);
-  await expect(page.locator('.tw-inline-error-message')).toContainText("Unexpected ')'. Expected ';'.");
-  await expect(page.locator('#diagnostic')).toBeHidden();
-  await expect(page.getByRole('textbox', { name: 'Tower source' })).toBeFocused();
+  await observe.locator("#status");
+  await observe.locator(".tw-error-line .tw-error-range");
+  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:9:9`});
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator("#diagnostic");
+  await observe("textbox", page.getByRole('textbox', { name: 'Tower source' }));
   await page.getByRole('button', { name: 'Go to error at foreach.tower:9:9' }).click();
   const marker = page.locator('#editor .tw-error-gutter .tw-error-marker:visible');
-  await expect(marker).toBeInViewport();
+  await observe("marker", marker);
   // Go to error can scroll between browser calls. Read all three boxes in one layout.
   const { line, card, mark } = await marker.evaluate(element => {
     const editor = element.closest('#editor');
@@ -216,94 +222,84 @@ test('inline errors mark the source and preserve the saved document', async ({ p
       mark: element.getBoundingClientRect().toJSON(),
     };
   });
-  expect(card.top).toBeGreaterThanOrEqual(line.bottom - 1);
-  expect(mark.top).toBeGreaterThanOrEqual(line.top);
-  expect(mark.bottom).toBeLessThanOrEqual(line.bottom);
-  expect(await page.locator('.cm-scroller').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  await observe("card.top", card.top, {reference:line.bottom - 1});
+  await observe("mark.top", mark.top, {reference:line.top});
+  await observe("mark.bottom", mark.bottom, {reference:line.bottom});
+  await observe("el.scrollWidth", await page.locator('.cm-scroller').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await observe("document.documentElement.scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
   await page.screenshot({ path: `../build/playground-error-${info.project.name}.png`, fullPage: true });
   await page.locator('#editor').screenshot({ path: `../build/playground-error-editor-${info.project.name}.png` });
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const download = await downloadPromise;
-  expect((await downloadedProject(download)).files[0].text).toBe(source);
+  await observe("0 in downloadedProject.files.text", (await downloadedProject(download)).files[0].text, {reference:source});
   await setSource(page, source.replace('item)', 'item;'));
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(marker).toHaveCount(0);
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await expect(page.locator('.tw-error-range')).toHaveCount(0);
-  await expect(page.locator('#editor-error')).toBeHidden();
-  expect(errors).toEqual([]);
+  await observe.locator("#status");
+  await observe("marker", marker);
+  await observe.locator(".tw-inline-error");
+  await observe.locator(".tw-error-range");
+  await observe.locator("#editor-error");
+  await observe("errors", errors);
 });
 
-test('inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive', async ({ page }, info) => {
+test('inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive', async ({observations, page }, info) => {
+  const observe = observations("playground_unicode_diagnostic", page);
   const grammar = "// 雪🚀\n" + numberToken + "parse Statement = Number ';';\n";
   await setSource(page, grammar + '🚀;');
-  await expect(page.locator('.tw-inline-error-message')).toHaveText('No token rule matches source. Expected a statement or grammar declaration.');
-  await expect(page.locator('.tw-error-range')).toHaveText('🚀');
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:4:1`);
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator(".tw-error-range");
+  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:4:1`});
   const incomplete = grammar + '42';
   await setSource(page, incomplete);
-  await expect(page.locator('.tw-inline-error-message')).toContainText("Missing ';' before end of input.");
-  await expect(page.locator('.tw-inline-error-message')).not.toContainText('at byte');
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:4:3`);
-  await expect(page.locator('.tw-error-range')).toHaveCount(0);
-  await expect(page.locator('.tw-error-point')).toHaveCount(1);
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:4:3`});
+  await observe.locator(".tw-error-range");
+  await observe.locator(".tw-error-point");
   await page.locator('#editor').screenshot({ path: `../build/playground-error-eof-${info.project.name}.png` });
   await page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js')).evaluate(() => {
     const send = self.postMessage.bind(self);
     self.postMessage = (data, ...args) => setTimeout(() => send(data, ...args), 1000);
   });
   await page.keyboard.insertText(';');
-  await expect(page.locator('#status')).toContainText('Tower is parsing');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(1);
-  await expect(page.locator('.tw-error-point')).toHaveCount(1);
-  await expect(page.locator('#editor-error')).toBeVisible();
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await expect(page.locator('.tw-error-point')).toHaveCount(0);
-  await expect(page.locator('#editor-error')).toBeHidden();
+  await observe.locator("#status");
+  await observe.locator(".tw-inline-error");
+  await observe.locator(".tw-error-point");
+  await observe.locator("#editor-error");
+  await observe.locator("#status");
+  await observe.locator(".tw-inline-error");
+  await observe.locator(".tw-error-point");
+  await observe.locator("#editor-error");
   await setSource(page, incomplete + '\n');
   // The missing semicolon belongs after the last token, before trailing trivia.
-  await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${await page.locator('#filename').innerText()}:4:3`);
-  await expect(page.locator('.tw-error-point')).toHaveCount(1);
+  await observe.locator(".tw-inline-error-heading", {reference:`Error${await page.locator('#filename').innerText()}:4:3`});
+  await observe.locator(".tw-error-point");
 
 });
 
-test('the error shortcut reveals errors outside the editor viewport', async ({ page }) => {
+test('the error shortcut reveals errors outside the editor viewport', async ({observations, page }) => {
+  const observe = observations("playground_error_shortcut", page);
   await setSource(page, "// A rejected declaration keeps its source location.\ntoken Identifier = /[a-z]*/;\n" + '// more source\n'.repeat(100));
-  await expect(page.locator('#status')).toContainText('Stopped');
-  await expect(page.locator('#editor-error')).toHaveText('Error · foreach.tower:2:1');
-  expect(await page.locator('.cm-scroller').evaluate(el => el.scrollTop)).toBeGreaterThan(500);
+  await observe.locator("#status");
+  await observe.locator("#editor-error");
+  await observe("el.scrollTop", await page.locator('.cm-scroller').evaluate(el => el.scrollTop));
   await page.locator('#editor-error').click();
-  await expect(page.locator('.tw-inline-error-message')).toContainText('must not match empty input');
-  await expect(page.locator('.tw-error-range')).toHaveText('token');
-  await expect(page.getByRole('textbox', { name: 'Tower source' })).toBeFocused();
-  await expect(page.locator('.tw-inline-error')).toBeInViewport();
-  await expect(page.locator('.tw-error-range')).toBeInViewport();
+  await observe.locator(".tw-inline-error-message");
+  await observe.locator(".tw-error-range");
+  await observe("textbox", page.getByRole('textbox', { name: 'Tower source' }));
+  await observe.locator(".tw-inline-error");
+  await observe.locator(".tw-error-range");
 });
 
-test('LLVM compiles the current program into a downloadable executable', async ({ page, request }) => {
-  const capabilities = await (await request.get('/capabilities.json')).json();
-  test.skip(!capabilities.llvm, 'Optional LLVM module has not been built');
-  await expect(page.locator('details#compiler-check')).toHaveCount(0);
-  await page.locator('#auto-execute').uncheck();
-  await selectDocument(page, 'functions.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await page.getByRole('button', { name: 'Execute', exact: true }).click();
-  await expect(page.locator('#execution-status')).toContainText('Finished · backends match', { timeout: 30000 });
-  await expect(page.locator('#execution-output')).toHaveText('720\n721\n');
-  await expect(page.locator('#llvm-download')).toBeVisible();
-  await expect(page.locator('#llvm-download')).toHaveAttribute('download', 'functions-wasm.wasm');
-});
 
-test('continuous typing updates highlighting and reuses the WASM worker and grammar tables', async ({ page }) => {
+test('continuous typing updates highlighting and reuses the WASM worker and grammar tables', async ({observations, page }) => {
+  const observe = observations("playground_continuous_typing", page);
   const workers = []; page.on('worker', worker => { if (new URL(worker.url()).pathname.endsWith('/worker.js')) workers.push(worker); });
   const worker = page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
   const editor = page.getByRole('textbox', { name: 'Tower source' });
   await editor.click(); await editor.press('ControlOrMeta+End');
   await page.keyboard.insertText('\n// typing ');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await observe.locator("#status");
   await worker.evaluate(() => {
     const send = self.postMessage.bind(self);
     self.__grammarBuilds = [];
@@ -322,14 +318,15 @@ test('continuous typing updates highlighting and reuses the WASM worker and gram
     await page.keyboard.type(keys);
     await page.clock.runFor(16);
     expected += keys;
-    await expect(comment).toHaveText(expected);
+    await observe("comment", comment, {reference:expected});
   }
-  await expect(page.locator('#status')).toContainText('Complete');
-  expect(workers).toHaveLength(0);
-  expect(await worker.evaluate(() => self.__grammarBuilds)).toEqual([0, 0, 0]);
+  await observe.locator("#status");
+  await observe("workers", workers);
+  await observe("__grammarBuilds", await worker.evaluate(() => self.__grammarBuilds));
 });
 
-test('edits during a slow response coalesce and cannot display an obsolete parse', async ({ page }) => {
+test('edits during a slow response coalesce and cannot display an obsolete parse', async ({observations, page }) => {
+  const observe = observations("playground_coalesced_parse", page);
   const workers = []; page.on('worker', worker => { if (new URL(worker.url()).pathname.endsWith('/worker.js')) workers.push(worker); });
   const worker = page.workers().find(worker => new URL(worker.url()).pathname.endsWith('/worker.js'));
   await worker.evaluate(() => {
@@ -343,41 +340,42 @@ test('edits during a slow response coalesce and cannot display an obsolete parse
   const editor = page.getByRole('textbox', { name: 'Tower source' });
   await editor.click(); await editor.press('ControlOrMeta+End');
   await page.keyboard.insertText('\n// first');
-  await expect(page.locator('#status')).toContainText('Tower is parsing');
+  await observe.locator("#status");
   await page.keyboard.insertText(' second');
   await page.keyboard.insertText(' newest');
-  await expect(page.locator('#status')).toContainText('Complete');
-  expect(workers).toHaveLength(0);
+  await observe.locator("#status");
+  await observe("workers", workers);
   const replies = await worker.evaluate(() => self.__editReplies);
-  expect(replies).toHaveLength(2);
-  expect(replies[1].offset - replies[0].offset).toBe(' second newest'.length);
-  expect(replies.every(reply => reply.builds === 0)).toBe(true);
+  await observe("replies", replies);
+  await observe("1 in replies.offset", replies[1].offset - replies[0].offset, {reference:' second newest'.length});
+  await observe("replies", replies.every(reply => reply.builds === 0));
 
 });
 
-test('editable token rules update parsing, highlighting and the grammar inspector', async ({ page, request }, info) => {
+test('editable token rules update parsing, highlighting and the grammar inspector', async ({observations, page, request }, info) => {
+  const observe = observations("playground_token_edit", page);
   await selectDocument(page, 'tokens.tower');
-  await expect(page.locator('#status')).toContainText('Complete · 11 grammar revisions');
+  await observe.locator("#status");
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+End');
-  await expect(page.locator('.tw-identifier').filter({ hasText: /^player-name$/ })).toHaveCount(1);
-  await expect(page.locator('.tw-number').filter({ hasText: /^3\.14$/ })).toHaveCount(1);
+  await observe(".tw-identifier", page.locator('.tw-identifier').filter({ hasText: /^player-name$/ }));
+  await observe(".tw-number", page.locator('.tw-number').filter({ hasText: /^3\.14$/ }));
   await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await expect(page.locator('#token-rules')).toContainText('@[A-Za-z_][A-Za-z_0-9]*');
-  await expect(page.locator('#token-rules')).toContainText('skip HashComment');
+  await observe.locator("#token-rules");
+  await observe.locator("#token-rules");
   const example = await (await request.get('/tokens.tower')).text();
   await setSource(page, example.replaceAll('0x', '0y'));
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#token-rules')).toContainText('0y[0-9A-Fa-f]+');
+  await observe.locator("#status");
+  await observe.locator("#token-rules");
   await setSource(page, 'token Identifier = /[a-z]*/;');
-  await expect(page.getByRole('alert')).toContainText('must not match empty input');
-  await expect(page.locator('#revision')).toHaveText('Revision 0');
+  await observe("alert", page.getByRole('alert'));
+  await observe.locator("#revision");
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.locator('#status')).toContainText('Complete');
+  await observe.locator("#status");
   await page.screenshot({ path: `../build/playground-tokens-${info.project.name}.png`, fullPage: true });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
-  await expect(page.locator('[data-path=".tower/foundation.tower"]')).toHaveCount(0);
+  await observe("document.documentElement.scrollWidth", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
+  await observe.locator("[data-path=\".tower/foundation.tower\"]");
   await selectDocument(page, 'bedrock.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#filename')).toHaveText('bedrock.tower');
-  await expect(page.locator('#rules')).toContainText('GrammarSequence');
+  await observe.locator("#status");
+  await observe.locator("#filename");
+  await observe.locator("#rules");
 });

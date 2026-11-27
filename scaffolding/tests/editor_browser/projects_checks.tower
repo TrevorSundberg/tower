@@ -1,0 +1,23 @@
+import browser;
+
+fn expect_saved_files_checks(): void {
+    matches_reference("#filename", "toHaveText");
+    text_is("#project-storage", "Saved in browser");
+    matches_reference("editor", "toBe");
+    matches_reference("project.active", "toBe");
+    matches_reference("project.files", "toEqual");
+}
+
+fn libraries(badges: u8*, paths: u8*): void {
+    compare("library badges", "toHaveText", "json", badges, "");
+    compare("library paths", "poll.toEqual", "json", paths, "");
+}
+
+fn bedrock_library(): void {
+    libraries("[\"library\"]", "[\".tower/bedrock.tower\"]");
+}
+
+fn foundation_libraries(): void {
+    libraries("[\"library\",\"library\",\"library\",\"library\"]",
+              "[\".tower/bedrock.tower\",\".tower/foundation_syntax.tower\",\".tower/types.tower\",\".tower/foundation.tower\"]");
+}

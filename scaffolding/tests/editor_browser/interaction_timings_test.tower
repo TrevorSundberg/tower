@@ -1,0 +1,22 @@
+import browser;
+
+test() {
+    text_is("#llvm-output", "42\n");
+    text_is("#execution-status", "Finished · backends match");
+    contains_text("#timings [data-label=\"LLVM load\"]", "(cached)");
+    text_is("#llvm-output", "43\n");
+    text_is("#execution-status", "Finished · backends match");
+    for (var item: usize = 0; item < 2; ++item) {
+        boolean_is("backend in loads.cached", true);
+        at_least("backend in loads.ms", 0);
+        matches_reference("#timings [data-label=\"label\"]", "toHaveText");
+    }
+    equals_json("labels", "[\"Tower load\",\"Tower compile\",\"Instructions\",\"Graph run\",\"Fast LLVM\",\"Fast reconstruction\",\"Fast prepare\",\"Bytecode package\",\"Fast run\",\"LLVM load\",\"LLVM parse\",\"LLVM raw\",\"LLVM optimize\",\"LLVM emit\",\"Link\",\"LLVM disassembly\",\"LLVM compile total\",\"LLVM run\"]");
+    hidden("#timings");
+    visible("#timings");
+    matches_reference("boundingBox", "toEqual");
+    equals_json("gaps", "[\"8px\",\"8px\",\"8px\"]");
+    if next_is("items") {
+        equals_json("items", "[\"8px\",\"8px\",\"8px\"]");
+    }
+}

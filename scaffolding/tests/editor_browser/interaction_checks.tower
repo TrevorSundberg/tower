@@ -1,0 +1,8 @@
+import browser;
+
+fn show_type_error_checks(): void {
+    text_is("#execution-status", "Failed · backends match");
+    text_is(".tw-inline-error-message", "Expected i32, got bool; use an explicit conversion");
+    text_is(".tw-error-range", "true");
+    text_is(".tw-inline-error-heading", "Errorforeach.tower:2:18");
+}

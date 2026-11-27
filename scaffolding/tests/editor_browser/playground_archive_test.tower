@@ -1,0 +1,18 @@
+import browser;
+
+test() {
+    text_is(".tw-inline-error-message", "Token literal is empty. Expected at least one character between the quotes.");
+    text_is(".tw-error-range", "''");
+    text_is(".tw-inline-error-heading", "Errorforeach.tower:2:19");
+    in_viewport(".tw-inline-error");
+    contains_text("alert", "Grammar conflict");
+    text_is("#revision", "Revision 4");
+    visible(".tw-inline-error");
+    boolean_is("el.scrollWidth", true);
+    contains_text("#status", "Complete");
+    hidden("alert");
+    string_is("suggestedFilename", "ForEach.zip");
+    contains_text("#status", "Complete");
+    element_count("button", 0);
+    contains_text("#status", "Complete");
+}

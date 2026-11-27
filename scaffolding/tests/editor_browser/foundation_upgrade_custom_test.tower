@@ -1,0 +1,11 @@
+import browser;
+
+test() {
+    for (var item: usize = 0; item < 2; ++item) {
+        text_is("#execution-status", "Finished · backends match");
+        text_is("#execution-output", "17\n");
+        text_is("#llvm-output", "17\n");
+        matches_reference("savedProject.builtins.foundation", "toBe");
+    }
+    matches_reference("editor", "poll.toBe");
+}

@@ -1,9 +1,7 @@
 import {fileURLToPath} from 'node:url';
-import {test, expect} from './worker-lifecycle.mjs';
+import {test} from './worker-lifecycle.mjs';
 
 const workerGroup = fileURLToPath(new URL('../../src/compiler-worker-group.mjs', import.meta.url));
-const expected = ['42\n', 'Invalid module input: .tower/tower.tower', '42\n',
-  'Invalid module input: extra.tower', 'Invalid module input: extra.tower'];
 
 async function exerciseModules() {
   const {createCompilerWorker} = await import('./compiler-worker-group.mjs');
@@ -42,7 +40,8 @@ async function exerciseModules() {
 
 for (const isolated of [false, true]) {
   const reactor = isolated ? 'tower-threads.wasm' : 'tower.wasm';
-  test(`warm Execute preserves the first module error and retries failed replacements (${reactor})`, async ({page}, info) => {
+  test(`warm Execute preserves the first module error and retries failed replacements (${reactor})`, async ({observations, page}, info) => {
+  const observe = observations(isolated ? 'module_input_errors_shared' : 'module_input_errors_portable', page);
     const headers = isolated ? {
       'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp',
     } : {};
@@ -64,12 +63,13 @@ for (const isolated of [false, true]) {
     });
     await page.goto('/module-input-errors.html');
     const crossOriginIsolated = await page.evaluate(() => self.crossOriginIsolated);
-    expect(crossOriginIsolated).toBe(isolated);
+    await observe("crossOriginIsolated", crossOriginIsolated);
     const replies = await page.evaluate(exerciseModules);
-    await expect.poll(() => page.workers().map(worker => worker.url())).toEqual([]);
+    await observe("workers", () => page.workers().map(worker => worker.url()));
     await info.attach('module input replies', {contentType:'application/json',
-      body:JSON.stringify({crossOriginIsolated, requests, expected, replies, remainingWorkers:page.workers().map(worker => worker.url())})});
-    expect([...new Set(requests)]).toEqual([new URL(reactor, page.url()).href]);
-    expect(replies).toEqual(expected);
+      body:JSON.stringify({crossOriginIsolated, requests, replies, remainingWorkers:page.workers().map(worker => worker.url())})});
+    const directory = new URL(".", page.url()).href;
+    await observe("reactor requests", [...new Set(requests)].map(url => url.startsWith(directory) ? url.slice(directory.length) : url));
+    await observe("replies", replies);
   });
 }

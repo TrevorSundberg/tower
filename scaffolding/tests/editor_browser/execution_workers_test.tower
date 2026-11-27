@@ -1,0 +1,23 @@
+import browser;
+
+test() {
+    contains_text("#execution-status", "backends match");
+    length_is("workers", 3);
+    text_is("#execution-output", "5\n84\n42\n");
+    contains_text("#execution-status", "backends match");
+    matches_reference("nextWorkers", "toEqual");
+    equals_json("frontends", "[\"interpreter\"]");
+    equals_json("shared frontend backends", "[\"fast\",\"llvm\"]");
+    visible("option");
+    text_is("#llvm-output", "42\n");
+    contains_text("#execution-status", "backends match");
+    text_is("#llvm-output", "43\n");
+    contains_text("#execution-status", "backends match");
+    text_is("#execution-status", "Waiting for valid source");
+    contains_text("#execution-status", "backends match");
+    for (var item: usize = 0; item < 3; ++item) {
+        raw_text_is("runner output", "43\n44\n");
+    }
+    matches_reference("workers", "toEqual");
+    equals_json("requests", "[]");
+}

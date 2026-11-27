@@ -1,0 +1,19 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete · 11 grammar revisions");
+    element_count(".tw-identifier", 1);
+    element_count(".tw-number", 1);
+    contains_text("#token-rules", "@[A-Za-z_][A-Za-z_0-9]*");
+    contains_text("#token-rules", "skip HashComment");
+    contains_text("#status", "Complete");
+    contains_text("#token-rules", "0y[0-9A-Fa-f]+");
+    contains_text("alert", "must not match empty input");
+    text_is("#revision", "Revision 0");
+    contains_text("#status", "Complete");
+    boolean_is("document.documentElement.scrollWidth", false);
+    element_count("[data-path=\".tower/foundation.tower\"]", 0);
+    contains_text("#status", "Complete");
+    text_is("#filename", "bedrock.tower");
+    contains_text("#rules", "GrammarSequence");
+}

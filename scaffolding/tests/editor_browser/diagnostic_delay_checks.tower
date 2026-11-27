@@ -1,0 +1,11 @@
+import browser;
+
+fn edit_checks(): void {
+    matches_reference("savedSource", "poll.toBe");
+}
+
+fn expect_missing_semicolon_checks(): void {
+    contains_text(".tw-inline-error-message", "Missing ';' before end of input.");
+    text_is(".tw-inline-error-heading", "Errorforeach.tower:2:10");
+    element_count(".tw-error-point", 1);
+}

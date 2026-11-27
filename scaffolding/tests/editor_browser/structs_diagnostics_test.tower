@@ -1,0 +1,13 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    text_is("#execution-status", "Failed · backends match");
+    contains_text(".tw-inline-error-message", "Expected i32");
+    contains_text(".tw-inline-error-message", "Unknown field 'missing'");
+    text_is("#execution-status", "Failed · backends match");
+    contains_text(".tw-inline-error-message", "Expected u32*");
+    text_is("#execution-status", "Finished · backends match");
+    element_count(".tw-inline-error", 0);
+    text_is("#llvm-output", "42\n");
+}

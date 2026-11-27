@@ -1,59 +1,56 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument, revealDiagnostics} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
-async function setSource(page, text) {
-  await page.locator('#editor').click({ position: { x: 80, y: 20 } });
-  await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+a');
-  await page.keyboard.insertText(text);
-  await revealDiagnostics(page);
-}
-test('struct milestone executes automatically in both workers and round-trips visibly', async ({ page }, info) => {
+import {selectDocument, setSource} from './project-helpers.mjs';
+import { test } from './tower_checks.mjs';
+test('struct milestone executes automatically in both workers and round-trips visibly', async ({observations, page }, info) => {
+  const observe = observations("structs_roundtrip", page);
   const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/'); await observe.locator("#status");
   await selectDocument(page, 'structs.tower');
-  await expect(page.locator('#filename')).toHaveText('structs.tower');
+  await observe.locator("#filename");
   async function expectStructResult() {
-    await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+    await observe.locator("#execution-status");
     for (const id of ['execution-output', 'fast-output', 'llvm-output']) {
-      await expect(page.locator('#' + id)).toHaveJSProperty('textContent', '42\n22\n7\n');
+      await observe("runner output", page.locator('#' + id));
     }
   }
   await expectStructResult();
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain('struct Pair {');
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain(' + ');
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain('var field: i32* =');
-  await expect.poll(()=>outputText(page,'llvm-before')).toContain('tower.fn.accumulate');
-  await expect.poll(()=>outputText(page,'llvm-after')).toContain('tower_main');
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe("llvm-before", ()=>outputText(page,'llvm-before'));
+  await observe("llvm-after", ()=>outputText(page,'llvm-after'));
   await page.screenshot({ path: `../build/playground-structs-${info.project.name}.png` });
-  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await observe("document.documentElement.scrollHeight", await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
   const canonical = await outputText(page,'core-instructions');
   await setSource(page, canonical);
-  expect(await outputText(page,'editor')).toBe(canonical);
+  await observe("editor", await outputText(page,'editor'), {reference:canonical});
   await expectStructResult();
-  expect(await outputText(page,'core-instructions')).toBe(canonical);
-  expect(errors).toEqual([]);
+  await observe("core-instructions", await outputText(page,'core-instructions'), {reference:canonical});
+  await observe("errors", errors);
 });
 
-test('field and pointer type mistakes are inline, compared, and recover on edits', async ({ page }, info) => {
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+test('field and pointer type mistakes are inline, compared, and recover on edits', async ({observations, page }, info) => {
+  const observe = observations("structs_diagnostics", page);
+  await page.goto('/'); await observe.locator("#status");
   const prefix = 'import tower;\nstruct Pair { x: i32; y: i32; }\nvar pair: Pair;\npair.x = 42;\n';
   await setSource(page, prefix + 'pair.y = true;');
-  await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
-  await expect(page.locator('.tw-inline-error-message')).toContainText("Expected i32");
+  await observe.locator("#execution-status");
+  await observe.locator(".tw-inline-error-message");
   await page.locator('#editor-error').click();
   await page.locator('#editor').screenshot({ path: `../build/playground-struct-error-${info.project.name}.png` });
   await setSource(page, prefix + 'pair.missing = 1;');
-  await expect(page.locator('.tw-inline-error-message')).toContainText("Unknown field 'missing'");
+  await observe.locator(".tw-inline-error-message");
   await setSource(page, 'import tower; struct Pair { x: i32; } var pair: Pair; var wrong: u32* = &pair.x;');
-  await expect(page.locator('#execution-status')).toHaveText('Failed · backends match');
-  await expect(page.locator('.tw-inline-error-message')).toContainText('Expected u32*');
+  await observe.locator("#execution-status");
+  await observe.locator(".tw-inline-error-message");
   await setSource(page, prefix + 'print(pair.x);');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
-  await expect(page.locator('.tw-inline-error')).toHaveCount(0);
-  await expect(page.locator('#llvm-output')).toHaveText('42\n');
+  await observe.locator("#execution-status");
+  await observe.locator(".tw-inline-error");
+  await observe.locator("#llvm-output");
 });
 
-test('an untouched saved baseline upgrades while a customized foundation stays in use', async ({ page, request }) => {
+test('an untouched saved baseline upgrades while a customized foundation stays in use', async ({observations, page, request }) => {
+  const observe = observations("structs_saved_baseline", page);
   await page.addInitScript(() => {
     if (!localStorage.getItem('foundation-upgrade-test')) {
       localStorage.setItem('tower-playground-foundation-v1', 'old bundled module');
@@ -63,8 +60,8 @@ test('an untouched saved baseline upgrades while a customized foundation stays i
     }
   });
   await page.goto('/');
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
-  await expect(page.locator('#llvm-output')).toHaveText('42\n');
+  await observe.locator("#execution-status");
+  await observe.locator("#llvm-output");
   const bundled = await (await request.get('/foundation.tower')).text();
   await page.evaluate(bundled => {
     localStorage.setItem('tower-playground-foundation-base-v1', bundled);
@@ -75,7 +72,7 @@ test('an untouched saved baseline upgrades while a customized foundation stays i
   // A pagehide persist would correctly save the open buffers; close this page
   // without navigating and test the stored revision in a new page instead.
   const reopened = await page.context().newPage(); await reopened.goto('/');
-  await expect(reopened.locator('#execution-status')).toHaveText('Finished · backends match');
-  await expect(reopened.locator('#llvm-output')).toHaveText('7\n');
+  await observe("#execution-status", reopened.locator('#execution-status'));
+  await observe("#llvm-output", reopened.locator('#llvm-output'));
   await reopened.close();
 });

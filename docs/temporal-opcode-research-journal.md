@@ -123600,3 +123600,62 @@ ASan, UBSan or TSan instrumentation. The other 23 Playwright suites
 contain 91 authored cases. The packet lists them with their counts;
 execution (17), playground (12) and projects (10) are the largest.
 Publication is owned by the manager.
+
+### Remaining Playwright declarations on c5c87295
+
+Host 4 assignment 72ef96ca-3cff-468b-a4b5-96f1b523b2a8 started with
+91 authored cases in 23 suites. The two previously migrated editor suites
+have 33 other cases. The shipping site and its compiler come from Pages
+8417c9ae. The local npm tree, Chromium and libraries are those of the
+previous editor run. The baseline used a frozen c5c87295 source copy.
+Three representative desktop/mobile pairs from execution, playground and
+projects passed with one browser worker before migration.
+
+Four registrations shared a browser path with a retained case.
+
+| Removed registration | Retained behavior |
+| --- | --- |
+| executes replacements and displays typed core instructions | The execution viewport case opens the same execution.tower example and checks its output. It now also checks the default auto setting, filename, Finished state, typed comparison, hidden error and page errors. Its viewport captures replace the redundant overview screenshot. |
+| LLVM compiles the current program into a downloadable executable | The off-UI-thread functions case checks the same factorial execution and now checks the visible functions-wasm.wasm link. Export coverage clicks an actual Wasm download. The removed compiler-check details element belonged to a retired UI. |
+| real compilation highlights foundation, both LLVM forms and Wasm | The functions case now scrolls all five original result panes into view and checks their keywords and content length alongside its existing LLVM and Foundation checks. |
+| saved disabled Wasm is reenabled and warmed even for syntax-only source | The retained syntax-only LLVM warm/reuse case starts with the disabled preference and checks the restored checkbox and column before it verifies the warm-load count and same-worker execution. |
+
+The 87 retained registrations in these suites each select a named Tower
+`test()`. The browser still sends keyboard and pointer input, scrolls
+virtualized panes, downloads and reads artifacts, and observes real workers.
+The shared checker hands live locators and polling callbacks to Playwright
+with the original matcher and timeout. A phase mismatch fails the selection.
+Expected output, target signatures, library paths, token classes and numeric
+bounds live in the companions. Live worker identities and fixture-dependent
+reference values stay with their browser observations. Four suites now share
+one source-edit helper.
+
+On the Ryzen 7 5800H, one worker ran the same six desktop/mobile selections
+on the frozen baseline and migrated harness. Node was 24.22.3, Playwright
+1.65.1 and Chromium 159.0.8154.6. Both passed 6/6. GNU time recorded
+19.76 s wall, 12.30 s user, 5.30 s system and 368312 KiB maximum RSS before,
+and 23.75 s wall, 17.07 s user, 6.05 s system and 379688 KiB after. The
+migrated harness instantiates the shipping checker and interprets a companion
+per registration. These are single samples of the complete browser commands.
+No compiler runtime, allocator or scheduling path changed.
+
+One combined `playwright test --workers=2 --retries=0` run covered all 25
+files on both profiles. It passed 236, failed 0 and skipped 0 in 626.7 s.
+Of those, 170 exercised this assignment's ports and 66 exercised the
+previous hover and completion companions. The no-build scope excluded the
+desktop successor activation and converged-object generation cases and their
+two normally skipped mobile registrations. Their companions compiled.
+All 120 entry files selected exactly one declaration on the shipping image.
+A preliminary entry scan needed a peek stub for the conditional C-output
+check. Later the compiler rejected a loop variable named `token`; the
+corrected scan passed. Under V8 bounds checks, stack checks and forced Wasm
+memory moves, a deliberate mismatch failed at the guest execution-status
+assertion. The cached images carry no native ASan, UBSan or TSan instrumentation.
+
+After the combined run, review restored the manual Execute action and the
+post-warm syntax-only observation from the merged cases. The project,
+C-output and highlighting checks now specify their library lists, column
+order, text patterns and token classes in Tower. Six affected selections
+passed on both profiles, 12/12 in 39.2 s. The assignment packet includes
+the combined input patch, final delta, raw reports, measurements, browser
+artifacts, registration mapping and the four deletion decisions.

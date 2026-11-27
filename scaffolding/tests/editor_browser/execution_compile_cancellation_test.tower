@@ -1,0 +1,8 @@
+import browser;
+
+test() {
+    text_is("#execution-status", "Updating…");
+    text_is("#execution-status", "Cancelled");
+    enabled("#execute");
+    text_is("#execution-output", "2\n");
+}

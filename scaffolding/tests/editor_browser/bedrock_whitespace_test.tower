@@ -1,0 +1,17 @@
+import browser;
+import bedrock_checks;
+
+test() {
+    compare("foundation", "not.toMatch", "regex:", "(?:skip Whitespace|token Identifier)\\b", "");
+    open_increment_checks();
+    open_file_checks();
+    contains_text("#status", "Complete");
+    open_file_checks();
+    backends_print("42\n");
+    open_file_checks();
+    contains_text("#status", "Complete");
+    matches_reference("downloadSource", "toBe");
+    contains_text("#rules", "GrammarAssignment");
+    contains_text("#token-rules", "[ ~\\t\\r\\n]+");
+    contains_text("#token-rules", "[A-Za-z0-9_-]*");
+}

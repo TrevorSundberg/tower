@@ -1,0 +1,13 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    checked("#target-windows");
+    checked("#target-wasm");
+    element_count("#target-options input:checked", 4);
+    excludes_text("#target-options", "(detected)");
+    contains_text("#status", "Complete");
+    element_count("#target-options input:checked", 3);
+    checked("#target-wasm");
+    excludes_text("#target-options", "(detected)");
+}

@@ -1,0 +1,27 @@
+import browser;
+
+test() {
+    text_is(".tw-inline-error-message", "Unexpected ';'. Expected a statement or grammar declaration.");
+    matches_reference(".tw-inline-error-heading", "toHaveText");
+    text_is(".tw-error-range", ";");
+    boolean_is("el.scrollWidth", true);
+    contains_text(".tw-inline-error-message", "Possible missing ';' before 'print'.");
+    element_count(".tw-error-point", 1);
+    text_is("#filename", "increment.tower");
+    text_is("#execution-status", "Finished · backends match");
+    text_is("#execution-output", "5\n6\n7\n7\n9\n");
+    text_is("#llvm-output", "5\n6\n7\n7\n9\n");
+    element_count(".tw-inline-error", 0);
+    poll_contains("core-instructions", " + 1;");
+    poll_excludes("llvm-after", "post_increment");
+    contains_text("#tree", "post_increment");
+    contains_value("source", "var after: i32 = ++value;");
+    contains_value("source", "var before: i32 = value++;");
+    compare("source", "not.toMatch", "regex:", "\\+\\+ value|value \\+\\+", "");
+    text_is("#execution-output", "5\n6\n7\n7\n9\n11\n");
+    text_is("#execution-status", "Finished · backends match");
+    poll_contains("core-instructions", "print(forever());");
+    contains_text("#execution-status", "Updating");
+    text_is("#execution-status", "Cancelled");
+    text_is("#execution-status", "Finished · backends match");
+}

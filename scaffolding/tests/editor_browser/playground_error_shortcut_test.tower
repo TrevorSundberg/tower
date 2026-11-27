@@ -1,0 +1,12 @@
+import browser;
+
+test() {
+    contains_text("#status", "Stopped");
+    text_is("#editor-error", "Error · foreach.tower:2:1");
+    greater_than("el.scrollTop", 500);
+    contains_text(".tw-inline-error-message", "must not match empty input");
+    text_is(".tw-error-range", "token");
+    has_state("textbox", "toBeFocused");
+    in_viewport(".tw-inline-error");
+    in_viewport(".tw-error-range");
+}

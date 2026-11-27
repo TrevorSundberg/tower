@@ -1,0 +1,13 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    boolean_is("crossOriginIsolated", true);
+    contains_value("requests", "tower-threads.wasm");
+    compare("workers.length", "poll.toBeGreaterThan", "json", "1", "");
+    equals_json("errors", "[]");
+    text_is("#execution-output", "42\n");
+    contains_text("#status", "Complete");
+    boolean_is("crossOriginIsolated", true);
+    equals_json("errors", "[]");
+}

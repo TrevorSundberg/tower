@@ -1,0 +1,6 @@
+import browser;
+
+test() {
+    contains_text("#error-message", "lib/bad.tower");
+    element_count(".tw-inline-error", 0);
+}

@@ -1,0 +1,25 @@
+import browser;
+
+test() {
+    checked("#auto-execute");
+    text_is("#filename", "execution.tower");
+    contains_text("#execution-status", "Finished");
+    poll_contains("core-instructions", " < 5;");
+    hidden("#execution-error");
+    text_is("#execution-output", "15\n16\n");
+    while next_is("bounds.scrollWidth") {
+        matches_reference("bounds.scrollWidth", "toBeLessThanOrEqual");
+        matches_reference("bounds.scrollHeight", "toBeLessThanOrEqual");
+        while next_is("panel.x") {
+            at_least("panel.x", 0);
+            at_least("panel.y", 0);
+            matches_reference("panel.right", "toBeLessThanOrEqual");
+            matches_reference("panel.bottom", "toBeLessThanOrEqual");
+            greater_than("panel.height", 15);
+        }
+    }
+    contains_text(".tw-inline-error-message", "Expected i32");
+    in_viewport("#execution-error");
+    boolean_is("document.documentElement.scrollHeight", true);
+    equals_json("errors", "[]");
+}

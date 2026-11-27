@@ -1,0 +1,26 @@
+import browser;
+import projects_checks;
+
+test() {
+    expect_saved_files_checks();
+    backends_print("2\n1\n");
+    expect_saved_files_checks();
+    backends_print("2\n");
+    expect_saved_files_checks();
+    contains_text("#status", "Complete");
+    contains_text("#error-message", "relative file path");
+    expect_saved_files_checks();
+    matches_reference("#project-kind", "toHaveValue");
+    expect_saved_files_checks();
+    backends_print("2\n");
+    expect_saved_files_checks();
+    contains_text("#execution-status", "Failed");
+    text_is("#execution-error", "main.tower: Cannot read imported module: src/second");
+    empty_element("#execution-output");
+    expect_saved_files_checks();
+    backends_print("2\n1\n");
+    expect_saved_files_checks();
+    matches_reference("#project-kind", "toHaveValue");
+    expect_saved_files_checks();
+    backends_print("1\n");
+}

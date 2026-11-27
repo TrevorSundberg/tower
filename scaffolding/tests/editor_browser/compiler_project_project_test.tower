@@ -1,0 +1,26 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    visible("#compiler-controls");
+    text_is("#filename", "units/compiler_parser_nodes.tower");
+    contains_text("textbox", "import tower resolves the project file tower.tower");
+    visible("button[data-path=\"tower.tower\"]");
+    element_count("button[data-path=\".tower/tower.tower\"]", 0);
+    contains_text("#file-tree", "frontend_modules.tower");
+    contains_text("#status", "Complete");
+    boolean_is("document.documentElement.scrollWidth", true);
+    greater_than("el.clientHeight", 40);
+    input_value("buildWorkersSetting", "auto");
+    enabled("#cancel-compiler-build");
+    contains_text("#compiler-build-status", "Compiling");
+    matches_reference("buildWorkers", "poll.toBe");
+    text_is("#compiler-build-status", "Compiler build cancelled");
+    compare("buildWorkers", "poll.toBe", "json", "0", "");
+    text_is("#active-compiler", "Original compiler");
+    text_is("#project-storage", "Saved in browser");
+    contains_text("textbox", "saved browser edit");
+    text_is("#active-compiler", "Original compiler");
+    input_value("buildWorkersSetting", "auto");
+    excludes_text("textbox", "saved browser edit");
+}
