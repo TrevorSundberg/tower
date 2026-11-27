@@ -1,0 +1,10 @@
+import generic_body;
+import session_test;
+
+test() {
+    var source = engine_file(DemandedFile);
+    defer free(source);
+    engine_emit_default(source);
+    while engine_pending() {}
+    expect_rejection();
+}

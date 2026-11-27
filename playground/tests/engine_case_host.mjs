@@ -8,7 +8,7 @@ import {moduleText, selectedCases} from './module_case_host.mjs';
 import {numberField} from './parser_observations.mjs';
 
 const sources = new URL('../../scaffolding/', import.meta.url);
-export async function engineSuite({subject, llvmHost, freshLLVM = false, entry = 'input.tower', support = [], bindings, wasmImports,
+export async function engineSuite({subject, llvmHost, loadLLVM = openLLVM, freshLLVM = false, entry = 'input.tower', support = [], bindings, wasmImports,
   compile = (host, source, options) => host.compile(source, options), onOutput} = {}) {
   const tower = subject ?? await openTower();
   let llvm = llvmHost, pending, built, result, replacedFiles = false;
@@ -29,7 +29,7 @@ export async function engineSuite({subject, llvmHost, freshLLVM = false, entry =
   function emit(source, options) {
     pending = (async () => {
       if (!llvm) {
-        llvm = await openLLVM();
+        llvm = await loadLLVM();
         llvm.configureModules({entry});
       }
       result = built = await compile(llvm, source, options);

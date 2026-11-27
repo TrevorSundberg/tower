@@ -1,0 +1,12 @@
+import session_test;
+
+extern fn engine_emit_default(source: u8*): void;
+
+var SignatureFile: u8* = "tests/generic_body_lazy.tower";
+var DemandedFile: u8* = "tests/semantic_invalid/generic_body_demanded.tower";
+var SignatureOutput: u8* = "0\n";
+
+fn expect_rejection(): void {
+    expect_status("error");
+    expect_field("error", "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S16) at line 9, column 7.");
+}

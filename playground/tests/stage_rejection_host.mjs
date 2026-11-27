@@ -60,7 +60,7 @@ const assertionInputs = files.filter(({path}) =>
 let checker;
 after(() => checker?.close());
 
-export async function checkStageRejection(host, project, name, backend) {
+export async function checkStageRejection(host, project, name, backend, widths) {
  if (!checker) {
   const wasm = await readFile(process.env.TOWER_TEST_WASM || new URL('../../build/browser-wasi/tower.wasm', import.meta.url));
   checker = await loadTower(wasm, undefined, builtins.foundation, undefined, builtins.bedrock, {
@@ -71,16 +71,18 @@ export async function checkStageRejection(host, project, name, backend) {
  const source = fixtureSource(entry);
  try {
   host.configureModules({entry});
-  for (const width of [4, 8]) {
+  for (const {bytes:width, target} of widths) {
    let observed;
    if (backend === 'portable') {
     const handle = host.compile(source, {pointerBytes:width});
     try { observed = host.execute(handle); }
     finally { host.destroyExecution(handle); }
    } else {
-    observed = host.compile(source, {target:`wasm${width * 8}-unknown-unknown`});
+    observed = host.compile(source, {target});
    }
    checkObservation(checker, name, backend, width, observed);
+   if (process.env.TOWER_TEST_PHASES) console.error(`${name} (${backend}, ${width}-byte pointers) ` +
+    `checked ${observed.errorFile} at byte ${observed.errorOffset}: ${JSON.stringify(observed.error)}`);
   }
  } finally { host.configureModules(project); }
 }

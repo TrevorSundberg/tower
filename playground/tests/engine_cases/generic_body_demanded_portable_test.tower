@@ -1,0 +1,15 @@
+import generic_body;
+import session_test;
+
+test() {
+    var source = engine_file(DemandedFile);
+    defer free(source);
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        var handle = engine_open(source, width);
+        defer engine_close(handle);
+        engine_run(handle, 10000, 1);
+        expect_rejection();
+        assert(!engine_truncated());
+        expect_field("output", "");
+    }
+}

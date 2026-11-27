@@ -1,0 +1,82 @@
+import tower;
+
+extern fn engine_case(title: u8*, engine: u8*, suite: u8*): void;
+extern fn program_case(name: u8*, title: u8*, engine: u8*, companion: u8*, discovery: u8*): void;
+extern fn rejection_case(name: u8*, title: u8*, engine: u8*): void;
+extern fn rejection_width(bytes: usize, target: u8*): void;
+
+fn positive(name: u8*, companion: u8*, discovery: u8*): void {
+    program_case(name, "preserves types and behavior through Foundation and interpreters", "portable", companion, discovery);
+    program_case(name, "preserves types and behavior through Foundation and LLVM", "LLVM", companion, discovery);
+}
+
+fn rejection(name: u8*): void {
+    var title = "reports its stage dependency or execution error";
+    rejection_case(name, title, "portable");
+    rejection_case(name, title, "LLVM");
+}
+
+test() {
+    var lazy = "signature-only generic queries do not clone unused body descendants";
+    engine_case(lazy, "portable", "generic_body_lazy_portable");
+    engine_case(lazy, "LLVM", "generic_body_lazy_llvm");
+    var demanded = "demanded generic body copies retain the node budget and reject execution";
+    engine_case(demanded, "portable", "generic_body_demanded_portable");
+    engine_case(demanded, "LLVM", "generic_body_demanded_llvm");
+
+    var owner = "_test.tower";
+    var standalone = "_browser_test.tower";
+    // A different discovery suffix selects each standalone inline assertion directly.
+    var direct = "_companion.tower";
+    positive("decltype", owner, owner);
+    positive("decltype_expressions", owner, owner);
+    positive("declaration_continuations", owner, owner);
+    positive("declaration_inference", owner, owner);
+    positive("declaration_operands", owner, owner);
+    positive("enum_expressions", owner, owner);
+    positive("decltype_headers", owner, owner);
+    positive("decltype_layout", owner, owner);
+    positive("decltype_generic_headers", owner, owner);
+    positive("decltype_type_fields", standalone, direct);
+    positive("decltype_aggregate", owner, owner);
+    positive("decltype_lazy_body", standalone, direct);
+    positive("body_continuation", owner, owner);
+    positive("comptime", owner, owner);
+    positive("comptime_flow", owner, owner);
+    positive("comptime_capture_values", owner, owner);
+
+    rejection_width(4, "wasm32-unknown-unknown");
+    rejection_width(8, "wasm64-unknown-unknown");
+    rejection("decltype_cycle");
+    rejection("decltype_header_cycle");
+    rejection("decltype_parameter_cycle");
+    rejection("decltype_parameter_field_cycle");
+    rejection("decltype_field_cycle");
+    rejection("decltype_generic_header_cycle");
+    rejection("decltype_layout_cycle");
+    rejection("decltype_type_field_cycle");
+    rejection("decltype_aggregate_operator");
+    rejection("aggregate_inferred_copy");
+    rejection("decltype_body_runtime");
+    rejection("decltype_body_comptime");
+    rejection("decltype_unknown");
+    rejection("comptime_cycle");
+    rejection("comptime_defer_cycle");
+    rejection("comptime_return");
+    rejection("comptime_output");
+    rejection("comptime_uninitialized");
+    rejection("comptime_dead_pointer");
+    rejection("comptime_fuel");
+    rejection("comptime_generic_selected");
+    rejection("inference_alias_invalid");
+    rejection("declaration_index_cycle");
+    rejection("declaration_index_type");
+
+    engine_case("forward declaration queries resolve long annotated and inferred chains without recursive inference",
+        "portable", "staged_forward");
+    engine_case("inferred generic call arguments retain forward declaration dependencies and cycle diagnostics",
+        "portable", "staged_generic");
+    var fields = "parameterized fields await long forward type chains without recursive checking";
+    engine_case(fields, "portable", "staged_fields");
+    engine_case(fields, "LLVM", "staged_fields_llvm");
+}

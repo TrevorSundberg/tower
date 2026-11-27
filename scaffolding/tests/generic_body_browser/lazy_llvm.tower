@@ -1,6 +1,0 @@
-import observations;
-import tests.browser_observations;
-
-test() {
-    expect_text("LLVM output", SignatureOutput);
-}

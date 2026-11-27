@@ -1,8 +1,0 @@
-import tests.browser_observations;
-
-var SignatureOutput: u8* = "0\n";
-
-fn expect_rejection(): void {
-    expect_text("status", "error");
-    expect_text("error", "Template expansion exceeds 65536 nodes (cumulative GenericNodeLimit)\nInstantiated by large(S16) at line 9, column 7.");
-}

@@ -1,5 +1,0 @@
-import observations;
-
-test() {
-    expect_rejection();
-}

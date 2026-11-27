@@ -1,31 +1,49 @@
 import {test} from 'node:test';
 import {openObservations} from './browser_observations.mjs';
 import {writeFile, mkdir} from 'node:fs/promises';
-import {executeWasm, files, generatedSource} from './compiler-fixtures.mjs';
+import {executeWasm, files} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 import {requireCount} from './selected_test.mjs';
+import {engineSuite} from './engine_case_host.mjs';
+import {checkStageRejection} from './stage_rejection_host.mjs';
 
-const programs = [];
+const widths = [];
 let active;
 const driver = 'tests/compiletime_browser/positive';
 const verify = await openObservations({
- listing_programs:() => !active,
- register_program(context, name, suffix) {
-  programs.push({name:guestString(context, name), suffix:guestString(context, suffix)});
+ engine_case(context, title, engine, suite) {
+  const label = guestString(context, title), backend = guestString(context, engine), entry = guestString(context, suite);
+  test(`${label} (${backend})`, () => checkEngine(entry));
+ },
+ program_case(context, name, title, engine, companion, discovery) {
+  const program = guestString(context, name), label = guestString(context, title), backend = guestString(context, engine);
+  const suffix = guestString(context, companion), selection = guestString(context, discovery);
+  test(`${program} ${label} (${backend})`, () => runProgram(program, backend, suffix, selection));
+ },
+ rejection_width(context, bytes, target) {
+  widths.push({bytes, target:guestString(context, target)});
+ },
+ rejection_case(context, name, title, engine) {
+  const program = guestString(context, name), label = guestString(context, title), backend = guestString(context, engine);
+  test(`${program} ${label} (${backend})`, async () => {
+   const host = backend === 'LLVM' ? await llvmHost() : tower;
+   await checkStageRejection(host, project, program, backend, widths);
+  });
  },
  running_llvm:() => !!active.llvm,
  graph_source(_context, pointerBytes) {
-  if (active.llvm) phase(`Graph canonical begin pointerBytes=${pointerBytes}`);
+  phase(`Graph canonical begin pointerBytes=${pointerBytes}`);
   const graph = observeExecution(active.source, pointerBytes, false);
   active.runs.push({pointerBytes, 'source file':active.file, 'graph output':graph.output,
    'graph Foundation':graph.canonical, 'graph status':graph.status, 'graph truncated':graph.truncated});
-  if (active.llvm) phase(`Graph canonical done output=${JSON.stringify(graph.output)}`);
+  phase(`Graph canonical done output=${JSON.stringify(graph.output)}`);
  },
  fast_canonical() {
   const row = active.runs.at(-1);
   const fast = observeExecution(row['graph Foundation'], row.pointerBytes, true);
   Object.assign(row, {'fast output':fast.output, 'fast Foundation':fast.canonical,
    'fast status':fast.status, 'fast truncated':fast.truncated});
+  phase(`Fast canonical done output=${JSON.stringify(fast.output)}`);
  },
 }, {
  emit_wasm:(context, canonical, target) => emitWasm(canonical, guestString(context, target)),
@@ -58,10 +76,7 @@ let llvm;
 async function llvmHost() {
  return llvm ??= await openLLVM();
 }
-const stress = {};
-async function stressSource(name) {
- return stress[name] ??= await generatedSource(tower, `scaffolding/tests/stress/${name}.tower`);
-}
+const checkEngine = await engineSuite({subject:tower, loadLLVM:llvmHost, support:['staged_chains.tower', 'generic_body.tower']});
 
 function observeExecution(source, pointerBytes, fast) {
  const handle = tower.compile(source, {pointerBytes});
@@ -77,7 +92,6 @@ function observeExecution(source, pointerBytes, fast) {
  } finally { tower.destroyExecution(handle); }
 }
 
-
 // Only the assertion session binds the browser implementation of the result
 // reader. Ordinary source, Foundation replay and native discovery keep their inputs.
 const readerPath = '.tower/tests/compiletime_results.tower';
@@ -86,67 +100,18 @@ const assertionFiles = files.map(file => file.path === readerPath ? {...file, te
 // Comparing both complete body_continuation texts took 217 chunks of 100,000 steps.
 const compiletimeCheckChunks = 300;
 
-function checkObserved(entry, values, backend) {
+function checkObserved(entry, suffix, engine, runs) {
  try {
-  observations = values;
-  selectedBackend = backend && {...backend, consumed:0};
-  runSelectedTest(tower, entry, backend ? compiletimeCheckChunks : undefined,
-   backend ? {files:assertionFiles} : {suffix:'_browser_test.tower'});
-  if (backend) requireCount(selectedBackend.consumed, backend.runs.length, entry + ' observations consumed');
+  selectedBackend = {engine, runs, consumed:0};
+  runSelectedTest(tower, entry, compiletimeCheckChunks, {files:assertionFiles, suffix});
+  requireCount(selectedBackend.consumed, runs.length, entry + ' observations consumed');
+  phase(`${entry} (${suffix}, ${engine}) consumed ${selectedBackend.consumed} observations`);
  } finally {
   observations = undefined;
   selectedBackend = undefined;
-  tower.configureModules(backend ? {...project, files} : project);
+  tower.configureModules({...project, files});
  }
 }
-
-function checkGenericBody(name, values) {
- checkObserved(`.tower/tests/generic_body_browser/${name}_test.tower`, values);
-}
-
-async function observeLLVM(source) {
- const built = (await llvmHost()).compile(source);
- const row = {compilation:built.status, 'compiler error':built.error ?? ''};
- if (built.status === 'compiled') {
-  const run = await executeWasm(built);
-  Object.assign(row, {status:run.status, error:run.error, output:run.output, truncated:String(run.outputTruncated)});
- }
- return row;
-}
-
-const lazyBody = fixtureSource('.tower/tests/generic_body_lazy.tower');
-const demandedBody = fixtureSource('.tower/tests/semantic_invalid/generic_body_demanded.tower');
-
-test('signature-only generic queries do not clone unused body descendants (portable)', () => {
- for (const width of [4, 8]) {
-  const graph = observeExecution(lazyBody, width, false);
-  const fast = observeExecution(lazyBody, width, true);
-  const round = observeExecution(graph.canonical, width, true);
-  checkGenericBody('lazy_portable', {
-   'graph status':graph.status, 'fast status':fast.status, 'round-trip status':round.status,
-   'graph truncated':graph.truncated, 'fast truncated':fast.truncated, 'round-trip truncated':round.truncated,
-   'graph output':graph.output, 'fast output':fast.output, 'round-trip output':round.output,
-   'graph Foundation':graph.canonical, 'fast Foundation':fast.canonical, 'round-trip Foundation':round.canonical,
-  });
- }
-});
-test('signature-only generic queries do not clone unused body descendants (LLVM)', async () => {
- checkGenericBody('lazy_llvm', await observeLLVM(lazyBody));
-});
-
-test('demanded generic body copies retain the node budget and reject execution (portable)', () => {
- for (const width of [4, 8]) {
-  const handle = tower.compile(demandedBody, {pointerBytes:width});
-  let result;
-  try { result = tower.execute(handle); }
-  finally { tower.destroyExecution(handle); }
-  checkGenericBody('demanded_portable', {...result, truncated:String(!!result.outputTruncated)});
- }
-});
-test('demanded generic body copies retain the node budget and reject execution (LLVM)', async () => {
- checkGenericBody('demanded_llvm', (await llvmHost()).compile(demandedBody));
-});
-
 
 function phase(message) {
  if (process.env.TOWER_TEST_PHASES) console.error(`${active.name}: ${message}`);
@@ -185,76 +150,23 @@ async function emitWasm(canonical, target) {
  return [{compiled:true}];
 }
 
-verify(driver, []);
-for (const {name, suffix} of programs) {
+async function runProgram(name, engine, suffix, selection) {
  const file = name + '.tower', entry = '.tower/tests/' + file;
  const companion = '.tower/tests/' + name + suffix;
  const source = fixtureSource(entry);
- async function run(engine) {
-  const backend = engine === 'LLVM' ? await llvmHost() : undefined;
-  const runs = [];
-  active = {name, file, source, llvm:backend, runs};
-  try {
-   tower.configureModules({entry});
-   backend?.configureModules({entry});
-   await verify(driver);
-   checkObserved(companion, undefined, {engine, runs});
-  } finally {
-   active = undefined;
-   backend?.configureModules(project);
-   tower.configureModules(project);
-  }
- }
- test(`${name} preserves types and behavior through Foundation and interpreters (portable)`, () => run('portable'));
- test(`${name} preserves types and behavior through Foundation and LLVM (LLVM)`, () => run('LLVM'));
-}
-
-import {checkStageRejection} from './stage_rejection_host.mjs';
-
-for (const name of [
- 'decltype_cycle', 'decltype_header_cycle', 'decltype_parameter_cycle', 'decltype_parameter_field_cycle',
- 'decltype_field_cycle', 'decltype_generic_header_cycle', 'decltype_layout_cycle', 'decltype_type_field_cycle',
- 'decltype_aggregate_operator', 'aggregate_inferred_copy', 'decltype_body_runtime', 'decltype_body_comptime',
- 'decltype_unknown', 'comptime_cycle', 'comptime_defer_cycle', 'comptime_return', 'comptime_output',
- 'comptime_uninitialized', 'comptime_dead_pointer', 'comptime_fuel', 'comptime_generic_selected',
- 'inference_alias_invalid', 'declaration_index_cycle', 'declaration_index_type',
-]) {
- for (const backend of ['portable', 'LLVM']) {
-  test(`${name} reports its stage dependency or execution error (${backend})`, async () => {
-   const host = backend === 'portable' ? tower : await llvmHost();
-   await checkStageRejection(host, project, name, backend);
-  });
+ const backend = engine === 'LLVM' ? await llvmHost() : undefined;
+ const runs = [];
+ active = {name, file, source, llvm:backend, runs};
+ try {
+  tower.configureModules({entry});
+  backend?.configureModules({entry});
+  await verify(driver);
+  checkObserved(companion, selection, engine, runs);
+ } finally {
+  active = undefined;
+  backend?.configureModules(project);
+  tower.configureModules(project);
  }
 }
 
-async function canonicalChain(name) {
- const handle = tower.compile(await stressSource(name));
- try { return tower.foundation(handle); }
- finally { tower.destroyExecution(handle); }
-}
-
-test('forward declaration queries resolve long annotated and inferred chains without recursive inference (portable)', async () => {
- const rows = [];
- for (const name of ['annotated', 'inferred', 'annotated_operators', 'inferred_operators']) rows.push(await canonicalChain(name));
- verify('tests/compiletime_browser/forward_chains', rows);
-});
-
-test('inferred generic call arguments retain forward declaration dependencies and cycle diagnostics (portable)', async () => {
- const rows = [];
- for (const name of ['generic_inferred', 'generic_explicit']) rows.push(await canonicalChain(name));
- const handle = tower.compile(fixtureSource('.tower/tests/semantic_invalid/inference_generic_cycle.tower'));
- try { rows.push(tower.execute(handle)); }
- finally { tower.destroyExecution(handle); }
- verify('tests/compiletime_browser/cycle', rows);
-});
-
-test('parameterized fields await long forward type chains without recursive checking (portable)', async () => {
- const source = await stressSource('type_fields'), rows = [];
- for (const width of [4,8]) for (const fast of [false,true]) rows.push(observeExecution(source, width, fast));
- verify('tests/compiletime_browser/type_fields', rows);
-});
-
-test('parameterized fields await long forward type chains without recursive checking (LLVM)', async () => {
- const row = await observeLLVM(await stressSource('type_fields'));
- checkObserved('.tower/tests/compiletime_browser/type_fields_llvm_test.tower', row);
-});
+verify('tests/compiletime_browser/inventory', []);

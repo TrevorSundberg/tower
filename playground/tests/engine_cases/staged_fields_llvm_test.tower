@@ -12,4 +12,5 @@ test() {
     engine_wasm();
     while engine_pending() {}
     expect_output("0\n");
+    expect_field("error", "");
 }

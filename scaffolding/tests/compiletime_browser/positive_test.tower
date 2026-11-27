@@ -1,7 +1,5 @@
 import tower;
 
-extern fn listing_programs(): bool;
-extern fn register_program(name: u8*, companion_suffix: u8*): void;
 extern fn running_llvm(): bool;
 extern fn graph_source(pointer_bytes: usize): void;
 extern fn fast_canonical(): void;
@@ -15,28 +13,6 @@ fn portable_width(bytes: usize): void {
 }
 
 test() {
-    if listing_programs() {
-        var owner = "_test.tower";
-        // These generic owners need direct discovery on the released reactor.
-        var standalone = "_browser.tower";
-        register_program("decltype", owner);
-        register_program("decltype_expressions", owner);
-        register_program("declaration_continuations", owner);
-        register_program("declaration_inference", owner);
-        register_program("declaration_operands", owner);
-        register_program("enum_expressions", owner);
-        register_program("decltype_headers", owner);
-        register_program("decltype_layout", owner);
-        register_program("decltype_generic_headers", owner);
-        register_program("decltype_type_fields", standalone);
-        register_program("decltype_aggregate", owner);
-        register_program("decltype_lazy_body", standalone);
-        register_program("body_continuation", owner);
-        register_program("comptime", owner);
-        register_program("comptime_flow", owner);
-        register_program("comptime_capture_values", owner);
-        return;
-    }
     if running_llvm() {
         // Foundation layout constants must match the emitted module's target.
         var target = "wasm32-unknown-unknown";

@@ -125175,3 +125175,73 @@ single execution measures validation cost. Allocation and comparative speed
 were unmeasured. This scope used the existing reactors and did not repeat
 native, compiler-generation, sanitizer or broader browser matrices. The
 manager owns integration and publication.
+
+## Compile-time browser registration and standalone discovery on host 2
+
+Assignment 91f0496c-820c-49c2-9ea1-73ab4c3aa39b started at local main
+`233fa68b`. Its runner registered four generic-body cases, 16 positive pairs,
+24 rejection pairs and four chain/cycle/field cases, in that order. The
+checkout had the old generic-body assertions under non-test filenames and the
+four long-case drivers under `playground/tests/engine_cases/staged_*`. The
+eight corresponding assertion paths named by the old JS were absent. The
+engine suites and the earlier runner at `0b0f7fee^` supplied the source
+selections, Foundation checks and cycle fragment.
+
+The Tower inventory now registers all names and supplies the two rejection
+targets in order. The 24 existing rejection companions keep the exact message,
+offset, filename and portable pre-execution checks. The engine suites read
+the original fixture or run its Tower producer. Generic-body demand uses one
+10,000-step request. Lazy portable runs Graph and Fast on source and Fast on
+Graph Foundation at each width. The long field case obtains Foundation after
+each execution and compares the two texts at each width. Both field selectors
+generate from the same checked-in producer on demand. The LLVM registrations
+share the lazily opened installed reactor.
+
+The two standalone positive tests kept their bytes and acquired the physical
+suffix `_browser_test.tower`. An explicit `_companion.tower` discovery suffix
+selects each as its own root. The native companions and their CMake selections
+have separate contracts. The browser fixture transport recursively mounts the
+renamed files. Neither old standalone appears in
+`scaffolding/compiler_project_test_sources.txt`, the packager's allowlist.
+The bootstrap development manifest records input hashes from a prior build.
+The new inventory drives a Node suite and requires no compiler package entry.
+
+Before editing, the two standalone pairs and the two numbered dependency-cycle
+pairs passed on the installed portable `41bb9b11` and LLVM `15b4f33b` images.
+All eight generic-body and long registrations passed a focused development
+run. A control temporarily changed only expected output from zero to one in
+each renamed standalone. Each portable registration failed at the graph output
+assertion. Both files were restored byte-for-byte from the original subjects
+before the final run.
+
+The final source freeze was tree `00931f5e4343b2f303e1f8575c655fdf2de817c3`.
+With both products selected via `TOWER_TEST_WASM` and `TOWER_TEST_LLVM_WASM`,
+the sole complete invocation was
+`node --test --test-concurrency=1 --test-reporter=tap playground/tests/compiletime.test.mjs`.
+It exited 0 with 88 pass, 0 fail/cancel/skip and empty stderr. The 88 unique
+TAP names matched the inventory independently extracted from the old runner
+and its positive Tower list, in order. The 96 rejection trace lines matched
+the 24 adjacent `.expected` files and companion offsets at both widths on
+both products. This includes the complete multiline instantiation paths.
+Each renamed standalone selected exactly one declaration and consumed both
+portable rows and the single LLVM row. All outputs were exactly `30 0a`.
+Each of the 16 saved LLVM source inputs matched its original fixture. All
+32 source and canonical Wasm executions finished with empty error, exact
+zero and LF, and no truncation.
+
+Host 2 used Linux x86-64, Node 24.22.3, Ryzen 5 3600, affinity 0–11 and an
+11.52-CPU quota. Node ran one registration at a time with an uncontrolled
+filesystem cache. The matched eight-case sample took 4.49/4.60 s wall,
+6.11/6.38 s user and 0.56/0.53 s system, with 359724/346160 KiB peak RSS
+before/after. The final full run with phase and Wasm artifact capture took
+28.04 s wall, 34.40 s user, 0.77 s system and 481524 KiB peak RSS. Each
+timing has one sample. Allocation charges, scaling and sanitizer coverage
+were unmeasured. The changed behavior is in fixture selection and browser
+test orchestration. The existing compiler and runtime bytes were reused.
+
+The packet retains raw TAP, before/after timings, sensitivity controls,
+the ordered prior/current input and assertion map, compiler and subject
+hashes, the focused patch and the LLVM artifacts. All requested registrations
+ran. JavaScript retains the Node test and reactor adapters, resource mounting,
+artifact capture, chunk limits, guest observations and handle cleanup.
+Integration and publication belong to the manager.

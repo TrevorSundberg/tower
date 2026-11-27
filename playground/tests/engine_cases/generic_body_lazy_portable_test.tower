@@ -1,0 +1,26 @@
+import generic_body;
+import session_test;
+import backend.text;
+
+fn signature_foundation(source: u8*, width: u32, fast: bool): u8* {
+    var handle = engine_open(source, width);
+    defer engine_close(handle);
+    graph_output(handle, fast, 100000, ~convert(u32, 0), SignatureOutput);
+    return engine_foundation(handle);
+}
+
+test() {
+    var source = engine_file(SignatureFile);
+    defer free(source);
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        var graph = signature_foundation(source, width, false);
+        defer free(graph);
+        assert(!backend_contains(graph, "fn `large("), "Unused body in Foundation");
+        var fast = signature_foundation(source, width, true);
+        defer free(fast);
+        assert(backend_equal(graph, fast), "Fast Foundation");
+        var replay = signature_foundation(graph, width, true);
+        defer free(replay);
+        assert(backend_equal(graph, replay), "Round-trip Foundation");
+    }
+}

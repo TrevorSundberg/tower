@@ -9,7 +9,7 @@ test() {
     defer free(source);
     var handle = engine_open(source, 4);
     defer engine_close(handle);
-    engine_run(handle, 100000, 1);
+    engine_run(handle, 10000, 1);
     expect_status("error");
     var message = engine_field("error");
     defer free(message);
