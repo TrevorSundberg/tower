@@ -73,6 +73,11 @@ owner and links the same separate provider object. The Node raw-memory selector
 calls the same Tower functions with JavaScript providers in the interpreter and
 in compiled Wasm. The earlier counts in this table describe the original gate.
 
+The native work-test configuration now also registers `tower-work_graph_scale-direct`.
+It selects one declaration from `work_graph_scale_test.tower`, links the native
+test runtime and allocator, and compares stdout with the existing `0\n` fixture.
+The original benchmark entry calls the same 64,000-task trial.
+
 The optional `tower-format-repository` manifest lists all five. Its full run
 aborts at `backend/bindings.tower` before reaching any of them. With each path
 first in a short manifest, the same runner aborts on canonical text for the

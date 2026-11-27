@@ -126092,3 +126092,57 @@ retained uninstrumented LR services library. The packet includes linker maps
 and instrumentation records. The project tool has no UBSan mode.
 The manager owns publication. Broader builds and browser checks were
 outside this assignment.
+
+### Native selection for the 64,000-task graph and configure-time sanitizer inventory
+
+Host 2, assignment `4302723a-b9e1-4624-bdc0-1beaa2a06b2e`, started at
+`889055df533ad84cc70d0aecaf4cb48e87992e13`. The existing library graph
+companion exercises smaller scheduling cases, including a duplicate dependency.
+Only the scale program contained the 64,000-subject trial. Its `work_scale`
+function is byte-identical in the new companion, including failure codes
+1 through 9, the repeated root request and the drained queue count. The
+ordinary entry and the selected declaration call the same printing helper.
+The declaration asserts success. The CTest registration also requires exactly
+one test and compares stdout with the existing two-byte zero fixture.
+
+The configure-only producer remains in `cmake/tests/sanitizer_manifest`.
+The documented check command copies its TSV byte for byte into the interpreter's
+scoped fixture and supplies the absolute source and build paths. Tower consumes
+the exact header and four ordered rows, including both common.o paths, and
+requires zero remaining bytes. CMake checks the test process and selection count.
+
+The original and ported executables both exited 0 with exactly `0\n`.
+The native CTest selected one declaration and reproduced those bytes.
+The original CMake and selected Tower manifest checks each accepted the same
+1,205 bytes with spaces in both fixture roots. Conflict configuration exited
+1 with the conflicting object diagnostic. Resetting `CONFLICT=OFF` in that
+cache restored SHA-256 `04dff18aec51d52aaa5b13c92865657f023ff21731936bbdb229d3400f57bd65`
+and the Tower check passed. Swapping rows, appending a duplicate, changing
+a source directory, converting LF to CRLF or removing the final LF each failed
+in the Tower assertion. No fixture object, LLVM IR or Ninja build log was produced.
+
+Commands and raw outputs are in the assignment packet. The focused batch used
+the pinned x64 compiler `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`,
+Clang 19.1.7, CMake 3.25.1 and existing native test objects. The fresh work-test
+configuration initially failed to find unversioned clang. Adding the installed
+LLVM 19 bin directory to PATH completed configuration and the pending CTest
+selection. The passing original runs and manifest cases ran once per input.
+The graph IR passed AddressSanitizer with leak detection through its ordinary
+entry. The packet includes instrumented loads and stores in work_scale and the
+link map for the separately compiled hosted runtime. The graph drains on one
+thread. The project instrumentation tool exposes no UBSan mode.
+
+One sample per command, sequential under the host timing lock on a Ryzen 5
+3600 (6 cores, 12 hardware threads, affinity 0–11, quota 11.52 CPUs), one
+compiler job, default optimization and uncontrolled filesystem cache.
+
+| Command | Wall s | User + system s | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Original graph executable | 0.02 | 0.01 | 15,876 |
+| Ported graph executable | 0.02 | 0.01 | 15,880 |
+| Selected graph including compile and link, via CTest | 0.67 | 0.67 | 114,984 |
+| Original manifest check after configure | 0.01 | 0.01 | 17,076 |
+| Tower manifest check after configure | 0.35 | 0.34 | 80,048 |
+
+The selected manifest timing includes interpreter startup and the file copies.
+The experiment measures validation cost. The manager owns acceptance and publication.

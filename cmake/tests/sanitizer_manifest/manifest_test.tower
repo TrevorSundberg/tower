@@ -1,0 +1,34 @@
+import library.test_fixtures;
+import manifest;
+
+fn expect_text(remaining: FixtureBytes*, text: u8*): void {
+    var wanted: FixtureBytes = {data: text, length: fixture_text_length(text)};
+    assert(remaining.length >= wanted.length, "Truncated sanitizer inventory");
+    var prefix: FixtureBytes = {data: remaining.data, length: wanted.length};
+    assert(fixture_equal(prefix, wanted), "Unexpected sanitizer inventory field or row order");
+    remaining.data += wanted.length;
+    remaining.length -= wanted.length;
+}
+
+fn expect_path(remaining: FixtureBytes*, root: u8*, name: u8*, suffix: u8*): void {
+    expect_text(remaining, root);
+    expect_text(remaining, "/");
+    expect_text(remaining, name);
+    expect_text(remaining, suffix);
+}
+
+test() {
+    var actual = fixture_text("manifest.expected");
+    defer free(actual.data);
+    var remaining = actual;
+    expect_text(&remaining, "# Configured objects, not an execution receipt. Object\tTower source\tOriginal IR\tInstrumented IR\tMode\n");
+    var names: u8*[4] = {"common", "nested/common", "probe", "receipt with space"};
+    foreach (var name in &names) {
+        expect_path(&remaining, BuildRoot, name, ".o\t");
+        expect_text(&remaining, SourceRoot);
+        expect_path(&remaining, "/inputs with spaces", name, ".tower\t");
+        expect_path(&remaining, BuildRoot, name, "-original.ll\t");
+        expect_path(&remaining, BuildRoot, name, "-address.ll\taddress\n");
+    }
+    assert(remaining.length == 0, "Trailing sanitizer inventory bytes");
+}

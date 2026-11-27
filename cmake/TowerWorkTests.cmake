@@ -156,6 +156,8 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_native_companion(work_kernel_overhead_checks "2 tests" ${profile_guest} ${profile_pool})
     tower_native_companion(work_budget_rounds "2 tests" ${profile_guest})
     tower_native_companion(entity_page_churn "1 test" ${profile_guest})
+    tower_native_companion(work_graph_scale "1 test" ${profile_guest}
+      --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/semantic_port_cases/zero.expected")
     function(tower_work_native_selections suite unit owner_summary direct_summary)
       add_dependencies(tower-${suite}-tests tower-work-native-test-support)
       tower_native_test_selections("${suite}" "${unit}" "${owner_summary}" "${direct_summary}"
