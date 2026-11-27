@@ -124426,3 +124426,61 @@ The project has no Tower IR undefined-behavior sanitizer mode. Every case
 reachable from the requested original entry ran. Manager revision
 `e66389fb` was unavailable in this checkout. The manager owns integration
 and publication.
+
+### Native LR scratch budget and component ownership companions
+
+Host 2, assignment `08e27539-9890-4548-9c2c-39770a27e507`, started at
+`9cb2e50c`. The scratch, component and analysis failure files matched the
+manager's three `eb46dfc8` blobs. Direct failure selection previously called
+the legacy component owner. The new scratch and component companions share
+their case bodies with the two frontend selectors. Each keeps one budget and
+physical-buffer baseline live across its phases. Direct failure selection
+now runs the existing ordinary and specialized control sweeps as separate
+declarations. The legacy failure aggregate still runs both in order.
+
+The packet's `source-map.tsv` pairs all 34 scratch checks and 22 component
+assertions by original message and source line. The predicates match after
+accounting for the borrowed budget parameter and the named 1 MiB budget.
+The component fixture still checks each edge of the 4096-node chain and
+then closes the cycle on the same storage. The frozen frontend entry and
+the baseline used the same retained link objects. Both produced these
+stdout lines, exited 0 and wrote empty stderr.
+
+```text
+LR scratch budget, literal and transaction checks passed.
+Existing SCC ownership and chain checks passed.
+```
+
+The released Linux x64 bootstrap (`7430bdb3`) ran the normal linked
+`--test --test-details` collector through `tower-selected-test-count`.
+The reader DSO (`b4d0ffeb`) and guest object (`08b5d5af`) were retained.
+At jobs 1 and 4 each direct companion reported one test. Direct failures
+reported nine at each width. The analysis owner reported 30 at each width,
+including one component declaration, both control sweeps and the five
+work-budget cases. The scratch case runs separately. In an isolated copy,
+changing the expected LR state count from 3 to 4 made the collector exit 1
+at `lr_scratch_budget_test.tower:138:9`, “Literal three-state construction”.
+Parser-only CMake generation registered all eight corresponding commands
+after supplying the public compiler path required by this profile.
+
+Host 2 used a Ryzen 5 3600, Linux x86-64, CPUs 0–3, one run at a time
+under the host timing lock and a serial fault allocator. One observation per
+condition, including process startup, gave the following wall / user+system
+seconds / peak RSS in KiB. These samples establish execution cost only.
+
+| Operation | Original | Migrated |
+| --- | --- | --- |
+| Compile frontend entry, jobs 1 | 8.64 / 8.62 / 507648 | 8.63 / 8.60 / 507088 |
+| Run scratch selector | 0.02 / 0.01 / 52672 | 0.01 / 0.01 / 51936 |
+| Run component selector | 0.01 / 0.01 / 52200 | 0.03 / 0.02 / 52152 |
+| Compile and run selected scratch, jobs 1 / 4 | — | 0.55 / 0.54 / 110480 and 0.66 / 0.75 / 124648 |
+| Compile and run selected components, jobs 1 / 4 | — | 0.49 / 0.48 / 107924 and 0.61 / 0.69 / 121432 |
+
+Separate ASan (with leak detection) and TSan links instrumented the changed
+frontend test entry. Both selectors matched the original streams under each
+sanitizer on first launch. The maps identify the fault allocator and serial
+worker object. The retained provider objects were uninstrumented. Tower
+source-level UBSan and concurrent guest execution are outside this pass.
+Assignment evidence contains the commands, depfiles, streams, exact counts,
+instrumented function excerpts and link maps. Manager integration and
+publication remain pending.

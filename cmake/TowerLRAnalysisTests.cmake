@@ -22,11 +22,13 @@ if(TARGET tower-reader-test-services)
 
   tower_lr_analysis_selection(direct-tree lr_tree_checks_test "3 tests")
   tower_lr_analysis_selection(direct-failures lr_analysis_failures_test "9 tests")
+  tower_lr_analysis_selection(direct-components lr_components_test "1 test")
+  tower_lr_analysis_selection(direct-scratch-budget lr_scratch_budget_test "1 test")
   tower_lr_analysis_selection(direct-precedence lr_precedence_checks_test "3 tests")
   tower_lr_analysis_selection(direct-comparisons lr_analysis_comparisons_test "6 tests")
   tower_lr_analysis_selection(direct-graph lr_graph_checks_test "2 tests")
   tower_lr_analysis_selection(direct-control lr_control_checks_test "1 test")
-  # 24 analysis cases plus five work_budget cases. Linking the existing grammar
+  # 25 analysis cases plus five work_budget cases. Linking the existing grammar
   # suite resolves the exported aggregate's call without discovering grammar tests.
-  tower_lr_analysis_selection(owner lr_analysis "29 tests" --link "${tower-lr-grammar-suite_OBJECT}")
+  tower_lr_analysis_selection(owner lr_analysis "30 tests" --link "${tower-lr-grammar-suite_OBJECT}")
 endif()

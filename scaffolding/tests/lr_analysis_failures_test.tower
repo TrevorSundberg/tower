@@ -6,7 +6,6 @@ import lr_analysis_oracle_types;
 import lr_control_types;
 import lr_analysis_api;
 import .library.work_budget;
-import lr_components;
 import lr_analysis_fixtures;
 
 extern fn tower_test_buffer_count(): usize;
@@ -445,16 +444,21 @@ fn lr_analysis_allocation_sweep(): void {
     assert(success, "LR analysis allocation sweep reaches success");
 }
 
-fn lr_control_allocation_sweep(): void {
-    var baseline = tower_test_buffer_count(); var success = false;
-    for (var mode: u32 = 0; mode < 2; ++mode) {
-        success = false;
-        for (var attempt: usize = 0; attempt < 4096 && !success; ++attempt) {
-            tower_test_buffer_fail_after(attempt); success = lr_control_allocation_trial(mode != 0); tower_test_buffer_fail_after(oracle_none());
-            assert(tower_test_buffer_count() == baseline, "LR control/probe allocation failure releases every buffer");
-        }
-        assert(success, "LR control/probe allocation sweep reaches success in both modes");
+fn lr_control_allocation_sweep_mode(specialize: bool): void {
+    var baseline = tower_test_buffer_count();
+    var success = false;
+    for (var attempt: usize = 0; attempt < 4096 && !success; ++attempt) {
+        tower_test_buffer_fail_after(attempt);
+        success = lr_control_allocation_trial(specialize);
+        tower_test_buffer_fail_after(oracle_none());
+        assert(tower_test_buffer_count() == baseline, "LR control/probe allocation failure releases every buffer");
     }
+    assert(success, "LR control/probe allocation sweep reaches success in both modes");
+}
+
+fn lr_control_allocation_sweep(): void {
+    lr_control_allocation_sweep_mode(false);
+    lr_control_allocation_sweep_mode(true);
 }
 
 fn lr_kernel_resize_case(): void {
@@ -464,11 +468,11 @@ fn lr_kernel_resize_case(): void {
 }
 
 test() { lr_shift_index_failures(); }
-test() { lr_component_owner_tests(); }
 test() { lr_range_insertion_order(); }
 test() { lr_range_merge_failure(); }
 test() { lr_analysis_invalid_inputs(); }
 test() { lr_suffix_budget_failure(); }
 test() { lr_analysis_allocation_sweep(); }
-test() { lr_control_allocation_sweep(); }
+test() { lr_control_allocation_sweep_mode(false); }
+test() { lr_control_allocation_sweep_mode(true); }
 test() { lr_kernel_resize_case(); }
