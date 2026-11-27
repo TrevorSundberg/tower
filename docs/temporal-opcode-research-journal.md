@@ -123820,3 +123820,57 @@ evidence handoff `60a21793-1497-4113-8f81-942913890efd` first retrieves
 the original files and reruns only missing cases. Slot 11 has the ELF/PE
 loader and typed foreign-call assignment `684d8da0` after its browser check.
 The manager review changed only the journal and made no runtime measurement.
+
+### Reviewed Linux Vulkan counted raster and WebGPU adapter selection
+
+Slot 12 receipt `03fb9339-f3ab-4142-9fb2-ce706b94d307` recorded the
+registered checkout at `9d4f7286`. Its artifact held the actual tested Git
+bundle with HEAD `fb49e79732e41a69a8080acbc39f4a34077d6e53` and prerequisite
+`cf53212c`. The standalone fetch returned HTTP 404. Rendering verified the
+evidence archive SHA-256
+`a32c55677b93b047d6d8e688fed2e9ab1a3807b7ed03b65ef16ac95e997cf10e`,
+its 85 manifest entries, the embedded bundle, 14 source and seven v1 input
+hashes, the ELF x86-64 runner's Vulkan dependency and device-lookup import.
+The manager independently checked each GPU log's actual bytes against the
+binary captures and constructed expectations. Both original adapter logs
+equaled their respective clean replay logs. The exact build and invocation
+are in [the accepted fixture contract](https://github.com/TrevorSundberg/tower/blob/4bd679415e655a263062e6da5db33a310b80cf37/scaffolding/library/graphics/vulkan/counted_draw.md).
+
+On the selected RTX 3090, NVIDIA 565.57.01, Vulkan 1.3.289, one submission
+and fence covered the compute-produced zero and one counts. Each captured
+record was (3,1,0,0,0). The four guarded pixels were 112233ff with zero and
+4080bfff with one. Validation reported zero warnings/errors. llvmpipe
+separately gave the same bytes. The strict Draw 1.4 probe refused this GPU.
+The renderer used independent GLSL controls. Unfiltered ASan/LSan reported
+4075 bytes in 14 allocations; address-only passed. TSan exited 139 before
+main. The recorded process timings include initialization and represent
+different operations. This manager review ran no browser, graphics or timings.
+
+The Tower reader fetched main at `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+The publisher dry-run to fresh `refs/heads/rendering/vulkan-counted-raster-fb49e797`
+exited 0; its reader lookup exited 2 both before and after. Rendering
+published the tested commit on that ref, then added only the human review
+record at `4bd679415e655a263062e6da5db33a310b80cf37`. That fast-forward
+followed a second dry-run to fresh
+`refs/heads/rendering/counted-review-check-cc78617f-3e84-4729-a73b-875ce02ab8ce`
+with exits 2/0/2. The reader fetched the final tip.
+
+The slot 11 adapter receipt `a2de15ed-4e3a-4d86-98ff-7580f66b8473`
+carried the tested source `8b8f2f75c3c1e160d1dc3c8af1a36410c3c3652c`.
+Rendering verified the source input and output digests, Wasm, controls,
+SwiftShader guarded readback, queue completion, unmap, and validation.
+Hardware WebGPU returned no adapter and made zero submissions. Native
+Vulkan enumeration after restoring private EGL on the same host succeeded
+on a Quadro RTX 6000, Vulkan 1.4.351, NVIDIA 615.71.10. The archive
+SHA-256 was `3910e41a7ed449c8992c0d34cfb8cfcdbef47503f3a16b786b914136da5b57be`.
+The fresh publisher probe on `refs/heads/rendering/webgpu-adapter-check-8b8f2f75`
+had exits 2/0/2 and the reader fetched the published tip.
+
+Both receipts were accepted within those coverage limits. Slot 11 has
+the ELF/Windows loader work in progress plus the newly queued Draw-reported
+capability and on-device raster job `4cb0a9d6-6dfa-40fa-b59e-acbc35606247`.
+Slot 12 is recovering the separate shaderless v1 archive and has the
+in-memory SPIR-V shader-module library job
+`6ad78267-230b-41f5-98a7-603d93965ba3` queued against the real counted
+caller. The rendering registration supplies Git deploy-key access only;
+the branch review is available and GitHub API PR creation is pending.
