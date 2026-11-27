@@ -125030,3 +125030,31 @@ profiling and separate sanitizer configurations were outside this targeted
 run. The evidence archive contains exact image and source hashes, the
 command environment, raw TAP, phase receipts and patch. Manager integration
 and publication remain separate.
+
+### 2026-11-27 — Rechecking migrated semantic fixtures on host 4
+
+The earlier `d6f8b021` run used the `e4f5704d` runner with pre-migration
+source for eleven subjects. Host 4 compared that runner and its matrix
+assertions with the retained main following the entity/bytecode handoff.
+The runner and assertions matched. Commit `13ae92ee` restores 23 exact
+input blobs from the `9d61f59f` and `6b348fe5` jobs, covering ten of
+the subjects. Those subjects use the same retained portable and LLVM
+images as the earlier semantic run. The requested stage-ownership inputs
+were sought separately through the retained objects and evidence.
+
+The anchored Node selector ran the ten complete subjects once. All passed
+with zero skips or failures. The ten TAP titles and 420 phase records matched
+the corresponding sequence from the earlier run, including each release.
+Host 4 used Node 24.22.3 on a Ryzen 7 5800H with eight cores, SMT, CPU
+affinity 0–15 and test-file concurrency one. GNU time recorded 134.55 s wall,
+166.04 s user, 2.19 s system and 2,594,692 KiB peak RSS. This was a
+qualification trial. The packet includes the exact command, manager input
+manifest, per-run inputs and images, raw TAP and all optional phase outputs.
+
+Stage ownership remains unexecuted on the three specified blobs. Host 4
+could not locate job `c8d9fc27`, its files in retained checkouts, or their
+blobs in local Git object indexes or the public repository. The requested
+library test, guest program and shared case helper start with `8a9ce8c6`,
+`47b02e78` and `dac5dc84`, respectively. The earlier stage-ownership pass
+used other input bytes. All eight unaffected semantic registrations and
+twelve struct registrations retain their earlier receipts.
