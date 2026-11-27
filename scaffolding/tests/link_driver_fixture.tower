@@ -1,0 +1,20 @@
+import tower;
+import utility_checks;
+import .backend.wasm_bytes;
+
+extern fn getenv(name: u8*): u8*;
+
+fn link_fixture_arm64(): bool {
+    var cpu = getenv("TOWER_LINK_TEST_CPU");
+    utility_check(cpu != null, "set TOWER_LINK_TEST_CPU to x64 or arm64");
+    var name = wasm_text_bytes(cpu);
+    var arm64 = wasm_bytes_text(name, "arm64");
+    utility_check(arm64 || wasm_bytes_text(name, "x64"), "unknown TOWER_LINK_TEST_CPU");
+    return arm64;
+}
+
+fn link_fixture_output(): u8* {
+    var output = getenv("TOWER_LINK_TEST_OUTPUT");
+    utility_check(output != null && *output != 0, "set TOWER_LINK_TEST_OUTPUT to the image destination");
+    return output;
+}

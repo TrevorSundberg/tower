@@ -1,18 +1,20 @@
 import tower;
-import utility_checks;
-import .backend.elf_types;
-import .backend.elf_object;
-import .backend.elf_link;
-import .backend.elf_link_world;
-import .backend.elf_link_symbols;
-import .backend.elf_link_jobs;
-import .backend.elf_link_emit;
-import .backend.link_types;
-import .backend.link_inputs;
-import .backend.linker_tower_elf;
-import .backend.wasm_bytes;
-import .library.bytes;
+import .tests.utility_checks;
+import .tests.link_fixture_file;
+import .tests.link_driver_fixture;
 import .library.bytes_types;
+import elf_types;
+import elf_object;
+import elf_link;
+import elf_link_world;
+import elf_link_symbols;
+import elf_link_jobs;
+import elf_link_emit;
+import link_types;
+import link_inputs;
+import linker_tower_elf;
+import wasm_bytes;
+import .library.bytes;
 import .library.vector;
 import .library.entity_types;
 import .library.entity_api;
@@ -43,7 +45,7 @@ fn elf_check_overlap_execute(payload: void*): void {
     elf_link_job_execute(bits(void*, &probe.job));
 }
 fn elf_check_overlap(link: ElfLink*): void {
-    if !work_thread_available() || work_thread_capacity() < 2 || link.objects.length < 2 { return; }
+    utility_check(work_thread_available() && work_thread_capacity() >= 2 && link.objects.length >= 2, "ELF overlap requires two workers and two objects");
     var view = entity_view_open(link.object_type); utility_check(view != null, "overlap input pin"); defer entity_view_close(view);
     var entered = work_signal_open(); var release = work_signal_open();
     utility_check(entered != null && release != null, "ELF overlap signals");
@@ -155,7 +157,8 @@ fn elf_check_inputs(machine: ElfMachine, inputs: vector(ByteBuffer)*, reference:
 fn elf_check_byte_service(machine: ElfMachine, inputs: vector(ByteBuffer)*, reference: ElfLink*): void {
     var backend: BackendLink = default;
     defer {
-        backend_link_inputs_release(&backend.inputs); backend_link_inputs_release(&backend.generated);
+        backend_link_inputs_release(&backend.inputs); vector_dispose(&backend.inputs);
+        backend_link_inputs_release(&backend.generated); vector_dispose(&backend.generated);
         vector_dispose(&backend.arguments); vector_dispose(&backend.error); vector_dispose(&backend.output);
     }
     var command: u8* = "tower-elf-ld"; var static_option: u8* = "-static"; var threads: u8* = "--threads=4";
@@ -210,4 +213,54 @@ fn elf_check_archive(library: ByteBuffer*, output: ByteBuffer*): void {
     members[1] = init(ArMember) { name: "unused.o", name_length: 8, data: "invalid ELF", length: 11 };
     var symbol: ArSymbol = { name: "elf_answer", length: 10, member: 0 };
     utility_check(ar32_write(&members[0], 2, &symbol, 1, ArMaximumOffset, output) == ArResult.Ok, "GNU indexed ELF archive fixture");
+}
+
+fn elf_link_fixture(output: u8*, machine: ElfMachine, workers: usize, paths: u8**, count: usize, checks: bool): i32 {
+    var input: vector(ByteBuffer) = default;
+    defer { foreach (var & buffer in &input) { bytes_dispose(buffer); } vector_dispose(&input); }
+    var link: ElfLink = default; defer elf_link_close(&link);
+    utility_check(elf_link_open(&link, machine), "ELF world allocation");
+    link.workers = workers;
+    for (var at: usize = 0; at < count; at++) {
+        var buffer: ByteBuffer = default;
+        utility_check(link_fixture_read_limit(paths[at], &buffer, convert(u64, ~convert(usize, 0))), "ELF input read");
+        utility_check(vector_push(&input, buffer), "ELF input ownership");
+    }
+    if checks {
+        utility_check(input.length == 3, "checks require program/runtime/library");
+        var archive: ByteBuffer = default;
+        elf_check_archive(&input.data[input.length - 1], &archive);
+        bytes_dispose(&input.data[input.length - 1]); input.data[input.length - 1] = archive;
+    }
+    // Present the archive first to exercise demand-driven extraction even when
+    // its reference arrives later in the input list.
+    for (var index = input.length; index != 0;) {
+        index--;
+        var buffer = &input.data[index];
+        var data: WasmBytes = { data: buffer.data, length: buffer.length };
+        if !elf_link_input(&link, wasm_text_bytes(paths[index]), data) { break; }
+    }
+    if !elf_link_run(&link) {
+        puts(elf_message(link.error.kind));
+        var message: ByteBuffer = default; defer bytes_dispose(&message);
+        bytes_assign_text(&message, link.error.name.data, link.error.name.length); puts(message.data);
+        print(link.error.offset); return 1;
+    }
+    if checks {
+        // Compare the same input ordering used by the reference request.
+        var first = input.data[0]; input.data[0] = input.data[1]; input.data[1] = first;
+        elf_check_inputs(machine, &input, &link);
+        elf_check_symbol_policies(&link);
+        elf_check_byte_service(machine, &input, &link);
+    }
+    utility_check(link_fixture_write(output, &link.output), "ELF output write");
+    puts("Tower ELF image linked"); print(link.jobs_run); print(link.jobs_peak);
+    return 0;
+}
+
+test() {
+    var paths: u8*[3] = { "program.o", "runtime.o", "library.o" };
+    var machine = link_fixture_arm64() ? ElfMachine.Arm64 : ElfMachine.X64;
+    utility_check(elf_link_fixture(link_fixture_output(), machine, 4, &paths[0],
+        sizeof(decltype(paths)) / sizeof(u8*), true) == 0, "elf_link fixture link");
 }
