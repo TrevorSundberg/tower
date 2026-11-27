@@ -1,0 +1,11 @@
+import tower;
+import semantic_receipt_test;
+
+extern fn puts(text: u8*): i32;
+
+fn semantic_receipt_cases(): i32 {
+    var failures = receipt_trial(false, false) + receipt_trial(true, false) + receipt_trial(true, true);
+    failures += capture_cancel_trial(4) + capture_cancel_trial(8);
+    if failures == 0 { puts("Semantic resource receipts and cancelled capture entries retain their ownership."); }
+    return failures == 0 ? 0 : 1;
+}

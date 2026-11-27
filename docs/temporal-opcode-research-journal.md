@@ -123687,3 +123687,77 @@ relinking. The raw packet records CTest commands, child output, the earlier
 failure and the ordinary link recipes. The manager's combined source tree,
 standalone driver byte policy, foreign target and Windows paths, browser,
 WASI execution, full CTest and sanitizers remain outside this validation.
+
+### Original LR work, parser requests and semantic reservations on host 2
+
+Assignment `7562381a-bf3e-4b7f-af84-864882ed215f` started on local main
+`86f2cd9352267e2ed19e844ff26283d9ef0c5434`, after the execution and driver
+handoff. The public base at the initial pull was `a580e70a`. The ordinary
+LR entry obtains the work and query suites from separately compiled objects.
+The budget suite calls five exported LR trial functions across that boundary.
+The browser also calls the competing-frontend and bounded-propagation exports.
+
+The companions carry the original grammar, scheduler and semantic predicates,
+including the two-party barrier, staged failure receipts, byte denials,
+retry, peak and final ledger comparisons. The native LR declarations require
+a worker peer. The four-child competing-frontend case retains its browser
+entry point. The selected parser requests use the serial fault allocator.
+A cold standalone request ran the table checks before the host Bedrock cache
+had been initialized and failed its ownership comparison. Opening Bedrock
+before the initial snapshot reproduced the ordinary parser's fixture state.
+Both parser declarations then passed with the original buffer counts.
+Object checks also caught non-transitive Tower imports and a duplicate guest
+main. The receipt and failure-order executables keep their standalone mains
+and the normal build's symbol binding.
+
+The remaining native selectors share their original case functions with
+the ordinary unit, dependency, body, editor, query and backend entries.
+The common frontend and editor unit helpers also serve unrelated owners.
+Their selected declarations live with the unit scheduling cases. The backend
+guest links the execution services and exports the original named pthread
+callback. The evidence directory records the CMake configuration, CTest child
+commands, prior failed preflights and sorted defined-symbol comparisons.
+
+On the Ryzen 5 3600 host, Release with LLVM 19, the pinned Linux x64 compiler
+used one compile job and Ninja width four. The warm build regenerated five
+objects, relinked three providers and linked the LR executable. One invocation
+each of the original and migrated LR selector took 1.42/1.43 s wall,
+3.13/3.16 s CPU and 212980/219652 KiB maximum RSS. The bounded selector took
+0.04/0.04 s with 57568/57336 KiB, and the 24-case resource selector took
+0.03/0.03 s with 53512/54052 KiB. The resource cases cover both guest pointer
+widths at one and four workers. These single paired observations describe
+the test entry on this host. The before and after global definition sets
+showed zero losses in the five objects and linked executable.
+
+The scoped CTest invocation ran once at test parallelism one. All 26
+registrations passed in 250.93 s. Twenty-five explicit companion selections
+executed 42 declarations. The ordinary seeded wrong-result control emitted its
+expected failed-batch receipt and returned nonzero. The dependency success
+case observed four different worker threads at a grant of four. The named
+worker and frontend/backend handoff cases also passed. Direct byte comparisons
+matched the complete original LR work, LR budget and semantic resource bodies,
+and the four parser stream/request helpers, against their moved code.
+The ordinary parser check unit compiled with the explicit grammar resource
+paths. Its depfile contains the parser state companion. The frontend,
+execution and driver neighbors linked with zero global definition losses in
+their entry objects. The twelve earlier owner inventories gained only two
+helper-only paths and lost none.
+
+For each supported IR sanitizer the ordinary LR executable linked instrumented
+LR main, parser nodes, query checks, worker transport and allocator objects.
+The link maps name the runtime-allocate and tower_work_host archive members.
+IR inspection found sanitizer calls in the bounded LR entry, LR work suite
+and resource trial. An initial inspection looked for a memory access in the
+resource matrix dispatcher; its optimized body only calls the trial. The
+corrected check inspected the trial itself. AddressSanitizer (leak detection
+enabled) and ThreadSanitizer each completed `lr`, `lr-bounded` and
+`resource-smoke` on their first runtime attempt. Other linked compiler units
+used the warm Release objects. The project supplies no UBSan IR profile.
+
+The legacy unit-memory cases in `frontend_units_memory.tower` still ran via
+the unit scheduling declaration. The prior handoff identifies frontend memory
+as manager work. Shared body execution/format comparisons, dependency
+observers and fixture readers also retain their shared definitions. Dedicated
+CLI subset/reproducer invocations and the browser four-child grant remain
+outside this run. The assignment archive contains the command log, source
+patch and bundle, detailed coverage, symbol comparisons and sanitizer receipts.

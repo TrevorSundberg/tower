@@ -1,0 +1,23 @@
+import library.testing;
+import unit_scheduling;
+import frontend_units;
+import frontend_units_test;
+import .library.vector;
+
+fn syntax_unit_controls(root: u8*): void {
+    var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
+    defer { vector_dispose(&bedrock); vector_dispose(&foundation); }
+    units_read(root, "/bedrock.tower", &bedrock); units_read(root, "/foundation.tower", &foundation);
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var serial: vector(u8) = default; var parallel: vector(u8) = default;
+        defer { vector_dispose(&serial); vector_dispose(&parallel); }
+        units_trial(1, width, bedrock.data, foundation.data, root, &serial);
+        units_trial(4, width, bedrock.data, foundation.data, root, &parallel);
+        units_check(serial.length == parallel.length, "Syntax control canonical length");
+        for (var i: usize = 0; i < serial.length; i++) { units_check(serial.data[i] == parallel.data[i], "Syntax control canonical bytes"); }
+    }
+    puts("Syntax unit controls: 32/64, requested 1/4 (host-clamped), literal 42/43/44, canonical equality.");
+}
+
+test() { syntax_unit_controls("."); }
+test() { unit_scheduling_cases("."); }

@@ -1,0 +1,26 @@
+import tower;
+import body_continuations_test;
+
+fn body_runs_smoke(root: u8*): void {
+    body_runs_smoke_select(root, BodySmokeKind.All);
+}
+
+// Keep type/dependency edits focused; release coverage still uses bodies.
+fn body_runs_type_smoke(root: u8*): void {
+    body_runs_smoke_select(root, BodySmokeKind.Types);
+}
+
+// Reuse a completed lifecycle receipt while iterating the remaining type checks.
+fn body_runs_type_errors(root: u8*): void {
+    body_runs_smoke_select(root, BodySmokeKind.TypeErrors);
+}
+
+enum BodySmokeKind: u32 { All, Types, Control, CapturePolicy, TypeErrors }
+
+fn body_runs_capture_policy(root: u8*): void {
+    body_runs_smoke_select(root, BodySmokeKind.CapturePolicy);
+}
+
+fn body_runs_control_smoke(root: u8*): void {
+    body_runs_smoke_select(root, BodySmokeKind.Control);
+}

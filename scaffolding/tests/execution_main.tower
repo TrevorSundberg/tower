@@ -39,7 +39,7 @@ import floating_oracle;
 import narrow_checks;
 import function_checks;
 import integer_negation_checks;
-import body_runs;
+import body_continuations;
 import module_body_type_checks_test;
 import editor_observations;
 import backend_pointer_order_checks;

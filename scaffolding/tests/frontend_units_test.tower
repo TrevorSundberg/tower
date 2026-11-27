@@ -1,0 +1,182 @@
+import tower;
+import frontend_units;
+import world_budget;
+import world_budget_test;
+import frontend_units_memory;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .compiler.semantic_program_types;
+import .compiler.foundation_types;
+import .compiler.component_kinds;
+import .compiler.format_types;
+import .compiler.interpreter_context_types;
+
+fn units_trial(budget: usize, width: u32, bedrock: u8*, foundation: u8*, root: u8*, out: vector(u8)*): void {
+    var sources: u8*[3];
+    var count = sizeof(decltype(sources)) / sizeof(u8*);
+    var batch = frontend_units_create(count, budget, width, 71, 19, bedrock, foundation, root);
+    units_check(batch is not null, "unit batch create");
+    defer frontend_units_close(batch);
+    sources[0] = "import tower; fn id(T:type,x:T):T{return x;} fn answer():i32 { var x:decltype(id(42))=comptime(later()); return id(x); } fn later():i32{return 42;}";
+    sources[1] = "import tower; fn id(T:type,x:T):T{return x;} fn box(T:type):type{struct Box{value:T;}return Box;} fn answer():i32 { var value:box(i32); var x:decltype(id(43))=comptime(later()); value.value=id(x); return value.value; } fn later():i32{return 43;}";
+    sources[2] = "import tower; fn id(T:type,x:T):T{return x;} fn box(T:type):type{return T;} fn answer():i32 { var value:box(i32); var x:decltype(id(44))=comptime(later()); value=id(x); return value; } fn later():i32{return 44;}";
+    units_check(frontend_units_program(batch, 1) is null, "unpublished unit result");
+    units_check(!frontend_units_source(batch, 0, "unit.tower", sources[0], strlen(sources[0])), "invalid unit ordinal");
+    var input_bytes = units_memory_resource_bytes(bedrock, foundation, root);
+    for(var i: usize = 1; i <= count; i++) {
+        var size = strlen(sources[i - 1]);
+        var snapshot = alloc(u8, size);
+        units_check(snapshot is not null, "caller snapshot");
+        copy(snapshot, sources[i - 1], size);
+        units_check(frontend_units_source(batch, i, "unit.tower", snapshot, size), "unit source");
+        input_bytes += units_memory_input_bytes("unit.tower", size);
+        fill(snapshot, 0, size);
+        free(snapshot);
+    }
+    var invalid: u8[3];
+    invalid[0] = 97; invalid[1] = 0; invalid[2] = 98;
+    units_check(!frontend_units_source(batch, 1, "unit.tower", &invalid[0], 3), "NUL input rejected");
+    units_check(frontend_units_input_bytes(batch) == input_bytes, "Exact configured input subtotal");
+    if budget > 1 {
+        // Configure on the coordinator while the outer threads are parked.
+        // Release the environment borrow before the unit kernels take over.
+        var environment = frontend_units_environment(batch, 2);
+        var world = frontend_modules_world(environment);
+        var diagnostic: SyntaxVersionDiagnostic = default;
+        defer syntax_version_diagnostic_dispose(&diagnostic);
+        units_check(syntax_baseline_install(world, environment, bedrock, false, &diagnostic)
+            && syntax_baseline_install(world, environment, foundation, true, &diagnostic), "preinstall second unit baseline");
+    }
+    var done = frontend_units_step(batch, false);
+    units_check(!frontend_units_source(batch, 1, "unit.tower", sources[0], strlen(sources[0])), "active unit immutable");
+    while !done { done = frontend_units_step(batch, true); }
+    if frontend_units_failed(batch) != 0 { puts(frontend_units_error(batch)); }
+    units_check(!frontend_units_cancelled(batch) && frontend_units_failed(batch) == 0, "unit compilation succeeds");
+    var worlds: void*[count];
+    for(var i: usize = 1; i <= count; i++) {
+        var program = frontend_units_program(batch, i);
+        units_check(program is not null && program.pointer_bytes == width, "published target profile");
+        worlds[i - 1] = compiler_node_world(program.root);
+        for(var j: usize = 0; j < i - 1; j++) { units_check(worlds[j] != worlds[i - 1], "exclusive unit world"); }
+        var lanes = budget;
+        var available = work_thread_capacity();
+        if lanes > available { lanes = available; }
+        if !work_thread_available() { lanes = 1; }
+        if !work_thread_retention() && lanes > 1 && count > 1 {
+            var outer = lanes < count ? lanes : count;
+            var spare = available - outer;
+            if lanes > spare { lanes = spare == 0 ? 1 : spare; }
+        }
+        units_check(compiler_world_worker_limit(worlds[i - 1]) == lanes, "nested world budget ceiling");
+        units_check(compiler_world_work_budget(worlds[i - 1]) == frontend_units_work_budget(batch), "one shared unit budget");
+        var answer: void* = null;
+        foreach(var function in &program.functions) {
+            var node = sem_get(function);
+            if node.name.length == 6 && strcmp(node.name.data, "answer") == 0 { answer = function; }
+        }
+        units_check(answer is not null, "unit answer binding");
+        var invocation: IMInvocation = default;
+        units_check(interpreter_invocation_init(&invocation, answer, convert(usize, width), null, 0, true, 10000), "unit invocation");
+        while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, 7); }
+        units_check(!invocation.state.failed && invocation.context.result == convert(u64, 41 + i), "unit compiletime/decltype executes");
+        interpreter_invocation_dispose(&invocation);
+        var formatted: FormatResult = default;
+        format_entity(&formatted, program.root, compiler_node_type(program.root, CompilerSyntax),
+            compiler_node_type(program.root, CompilerFoundation), compiler_node_type(program.root, CompilerParserMatch));
+        units_check(!formatted.failed, "unit Foundation format");
+        foreach(var byte in &formatted.text) { units_check(vector_push(out, byte), "unit canonical snapshot"); }
+        format_dispose(&formatted);
+    }
+    units_check(frontend_units_program(batch, count + 1) is null, "invalid result ordinal");
+    var snapshot: WorkBudgetSnapshot;
+    units_check(work_budget_snapshot(frontend_units_work_budget(batch), &snapshot)
+        && snapshot.used_lanes == 0 && snapshot.peak_lanes <= budget
+        && frontend_units_input_bytes(batch) == input_bytes && snapshot.used_bytes >= input_bytes
+        && snapshot.live >= UnitSharedSnapshotBuffers + UnitSourceSnapshotBuffers * count
+        && snapshot.peak_bytes <= snapshot.bytes,
+        "Joined units retain exact inputs alongside other bounded world owners");
+}
+
+fn units_failure(budget: usize, bedrock: u8*, foundation: u8*, root: u8*): void {
+    var batch = frontend_units_create(3, budget, 8, 72, 19, bedrock, foundation, root);
+    units_check(batch is not null, "failed batch create");
+    defer frontend_units_close(batch);
+    var sources: u8*[3];
+    sources[0] = "import tower; fn value():i32{return comptime(later());} fn later():i32{return 9;}";
+    sources[1] = "import tower; var left=right; var right=left;";
+    sources[2] = "import tower; fn later():i32{return missing;}";
+    for(var i: usize = 1; i <= 3; i++) { units_check(frontend_units_source(batch, i, "failed.tower", sources[i - 1], strlen(sources[i - 1])), "failed batch source"); }
+    while !frontend_units_step(batch, true) {}
+    units_check(frontend_units_failed(batch) == 2 && strstr(frontend_units_error(batch), "cycle") is not null, "earliest unit cycle diagnostic");
+    units_check(frontend_units_program(batch, 1) is null && frontend_units_program(batch, 3) is null, "failed batch never publishes");
+}
+
+fn units_syntax_failure(bedrock: u8*, foundation: u8*, root: u8*): void {
+    for(var grammar: usize = 0; grammar < 2; grammar++) {
+        var selected = grammar == 0 ? foundation : "parse Statement = Missing;";
+        var batch = frontend_units_create(3, 3, 8, 74, 19, bedrock, selected, root);
+        units_check(batch is not null, "syntax failure batch");
+        for(var i: usize = 1; i <= 3; i++) {
+            var source: u8* = i == 2 ? "@" : "import tower; fn answer():i32{return 42;}";
+            units_check(frontend_units_source(batch, i, "syntax.tower", source, strlen(source)), "syntax failure source");
+        }
+        while !frontend_units_step(batch, true) {}
+        units_check(frontend_units_failed(batch) == (grammar == 0 ? 2 : 1), "syntax diagnostic source order");
+        units_check(frontend_units_error(batch)[0] != 0 && frontend_units_program(batch, 1) is null
+            && frontend_units_failure_resource(batch) == WorkBudgetError.None, "syntax failure has no resource cause or program");
+        frontend_units_close(batch);
+    }
+}
+
+fn units_cancellation(bedrock: u8*, foundation: u8*, root: u8*): void {
+    var count: usize = 4;
+    for(var active: usize = 0; active < 2; active++) {
+        var batch = frontend_units_create(count, 2, 8, 73, 19, bedrock, foundation, root);
+        units_check(batch is not null, "cancel batch create");
+        var source: u8* = "import tower; fn answer():i32{return 42;}";
+        for(var i: usize = 1; i <= count; i++) { units_check(frontend_units_source(batch, i, "cancel.tower", source, strlen(source)), "cancel source"); }
+        var input_bytes = units_memory_resource_bytes(bedrock, foundation, root)
+            + count * units_memory_input_bytes("cancel.tower", strlen(source));
+        units_check(frontend_units_input_bytes(batch) == input_bytes, "Exact cancellation input subtotal");
+        if active != 0 { frontend_units_step(batch, false); }
+        frontend_units_cancel(batch);
+        units_check(frontend_units_cancelled(batch) && frontend_units_step(batch, false)
+            && frontend_units_failure_resource(batch) == WorkBudgetError.None, "cancel joins workers without a unit failure");
+        units_check(frontend_units_program(batch, 1) is null, "cancel rejects publication");
+        var snapshot: WorkBudgetSnapshot;
+        units_check(work_budget_snapshot(frontend_units_work_budget(batch), &snapshot)
+            && snapshot.used_lanes == 0 && frontend_units_input_bytes(batch) == input_bytes
+            && snapshot.used_bytes >= input_bytes
+            && snapshot.live >= UnitSharedSnapshotBuffers + UnitSourceSnapshotBuffers * count
+            && snapshot.peak_bytes <= snapshot.bytes,
+            "cancel drains execution but retains inputs");
+        frontend_units_close(batch);
+    }
+}
+
+fn frontend_unit_cases(root: u8*): void {
+    world_budget_tests();
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    defer vector_dispose(&bedrock);
+    defer vector_dispose(&foundation);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    frontend_units_memory_tests(bedrock.data, foundation.data, root);
+    for(var width: u32 = 4; width <= 8; width += 4) {
+        var serial: vector(u8) = default;
+        var parallel: vector(u8) = default;
+        units_trial(1, width, bedrock.data, foundation.data, root, &serial);
+        units_trial(6, width, bedrock.data, foundation.data, root, &parallel);
+        units_check(serial.length == parallel.length, "unit canonical lengths");
+        for(var i: usize = 0; i < serial.length; i++) { units_check(serial.data[i] == parallel.data[i], "unit canonical bytes"); }
+        vector_dispose(&serial);
+        vector_dispose(&parallel);
+    }
+    units_failure(1, bedrock.data, foundation.data, root);
+    units_failure(3, bedrock.data, foundation.data, root);
+    units_syntax_failure(bedrock.data, foundation.data, root);
+    units_cancellation(bedrock.data, foundation.data, root);
+    puts("Native ECS units: independent worlds, nested budgets, decltype/comptime, deterministic failures and cancellation passed.");
+}

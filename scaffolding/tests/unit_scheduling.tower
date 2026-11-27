@@ -1,0 +1,8 @@
+import tower;
+import frontend_units;
+import editor_units;
+
+fn unit_scheduling_cases(root: u8*): void {
+    frontend_units_tests(root);
+    editor_units_tests(root);
+}

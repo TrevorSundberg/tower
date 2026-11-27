@@ -3,6 +3,7 @@ import .compiler.lr_types;
 import .compiler.lr_tree;
 import frontend_cache;
 import parser_state;
+import parser_state_test;
 import .compiler.format_types;
 import .compiler.format;
 import .compiler.frontend_bedrock;
@@ -22,14 +23,6 @@ extern fn tower_test_buffer_count(): usize;
 extern fn tower_test_buffer_fail_after(count: usize): void;
 
 extern fn frontend_world_tests(): void;
-
-fn frontend_test_root(kinds: FrontendKinds*): void* {
-    var builder: GrammarBuilder;
-    grammar_builder_init(&builder, kinds);
-    var rule = grammar_builder_rule(&builder, "Root", false);
-    grammar_builder_literal(&builder, rule, "ab");
-    return grammar_builder_finish(&builder);
-}
 
 // Character parsing, regex lowering and construction use the production Tower
 // modules. The legacy host supplies only the existing registered component kinds.

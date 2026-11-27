@@ -1,0 +1,21 @@
+import tower;
+import semantic_failure_order_test;
+
+extern fn puts(text: u8*): i32;
+
+fn semantic_failure_order_cases(): i32 {
+    var failures: u32 = 0;
+    for(var width: u32 = 4; width <= 8; width += 4) {
+        for(var workers: usize = 1; workers <= 4; workers += 3) {
+            failures += failure_order_clone_trial(width, workers);
+            failures += failure_order_trial(width, workers, FailureOrderMode.Reversed, false);
+            failures += failure_order_trial(width, workers, FailureOrderMode.Deferred, false);
+            failures += failure_order_trial(width, workers, FailureOrderMode.EarlierSuccess, false);
+            failures += failure_order_trial(width, workers, FailureOrderMode.Isolated, false);
+            failures += failure_order_trial(width, workers, FailureOrderMode.Reversed, true);
+            failures += failure_order_trial(width, workers, FailureOrderMode.Isolated, true);
+        }
+    }
+    if failures == 0 { puts("Semantic failures retain canonical owner order across ready frontiers."); }
+    return failures == 0 ? 0 : 1;
+}

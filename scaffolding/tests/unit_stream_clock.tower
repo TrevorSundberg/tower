@@ -19,3 +19,15 @@ fn unit_stream_clock(): u64 {
     utility_check(nanos <= maximum - whole, "stream monotonic timestamp does not overflow");
     return whole + nanos;
 }
+
+var UnitStreamTimeoutNanoseconds: u64 = 30000000000;
+
+fn unit_stream_elapsed(started: u64): u64 {
+    var now = unit_stream_clock();
+    utility_check(now >= started, "stream monotonic clock does not move backwards");
+    return now - started;
+}
+
+var UnitAdmissionBytes: usize = 268435456;
+var UnitAdmissionPauseMicroseconds: u32 = 1000;
+extern fn usleep(microseconds: u32): i32;

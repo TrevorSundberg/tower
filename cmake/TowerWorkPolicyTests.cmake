@@ -137,6 +137,27 @@ function(tower_lr_work_policy_test)
     target_link_options(tower-lr-row-services PRIVATE "LINKER:-z,defs")
     get_property(row_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-lr-row-services tower-guest-native-test tower-selected-test-count)
+    set(lr_services --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
+      --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
+    foreach(unit IN ITEMS lr_work semantic_failure_order semantic_receipt semantic_source_proof_checks
+        evaluation_query_checks generic_pump_publication generic_clone_parallel generic_quota_checks
+        declaration_call_checks staging_extent_checks imported_alias_checks integer_argument_checks
+        numeric_wrapper_checks nominal_wrapper_checks compiler_dependency_seeded)
+      tower_native_companion("${unit}" "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
+    endforeach()
+    foreach(unit IN ITEMS type_execution_receipts semantic_publish_checks malformed_call_checks
+        unit_scheduling compiler_dependency_units)
+      tower_native_companion("${unit}" "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
+    endforeach()
+    tower_native_companion(lr_budget "3 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
+    tower_native_companion(body_continuations "3 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
+    tower_native_companion(semantic_resource_checks "4 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
+    if(TOWER_EXECUTION_TESTS AND TARGET towerc)
+      add_dependencies(tower-lr-work-tests tower-execution-services)
+      tower_native_companion(backend_units "5 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+        --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-execution-services>"
+        --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>" --link "-Wl,--export-dynamic-symbol=named_worker_entry")
+    endif()
     # The owner also discovers five budget, eight graph and four precedence cases.
     tower_native_test_selections(lr-action-rows lr_action_rows "20 tests" "3 tests"
       --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
@@ -184,6 +205,9 @@ function(tower_lr_work_policy_test)
   if(TARGET tower-response-services)
     get_property(query_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-response-services tower-guest-native-test tower-selected-test-count)
+    tower_native_companion(parser_state "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+      --test-native-runtime "${query_guest}" --link "$<TARGET_FILE:tower-response-services>"
+      --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
     tower_native_test_selections(input-query interpreter_call_query "13 tests" "8 tests"
       --test-native-runtime "${query_guest}" --link "$<TARGET_FILE:tower-response-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
