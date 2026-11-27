@@ -527,7 +527,8 @@ the Tower ELF linker described below; dynamic native CLI linking is separate.
 
 `elf_link_driver.tower` is a native functional runner for `backend/elf_link.tower`.
 Compile with the public bootstrap, `--library --emit object`, then link with
-`guest-host-library.o -pthread -ldl -Wl,--export-dynamic`; its imports provide
+`memory.o guest-host-library.o -pthread -ldl -Wl,--export-dynamic`; build
+`memory.o` from `scaffolding/host/memory.tower`. The driver's imports provide
 the existing Linux work transport and callback. Arguments are
 `OUTPUT x64|arm64 WORKERS [--checks] OBJECT...`. Compile `elf_link_program.tower`
 and `elf_link_library.tower` separately for each target, then pass `--checks`
@@ -540,6 +541,46 @@ Run the resulting x86-64 executable directly and ARM64 with `qemu-aarch64`;
 both print `42`, `50`, `42`. Repeat with `--no-optimize` program objects and compare
 execution with SDK34's `ld.lld -static -e _start`. Browser cross-compilation and
 download execution checks exercise the actual production service.
+
+#### Select the native linker byte checks on Linux
+
+Each companion runs one checked request through the same fixture as its CLI
+driver. Prepare one directory per target and optimization level. Use the
+separately compiled fixture program and library, and the runtime for that
+target. Run the selection **from that directory** with these input names.
+
+| Companion in `scaffolding/backend/` | CPU | Files in working directory, in driver argument order |
+| --- | --- | --- |
+| `elf_link_test.tower` | x64 or arm64 | `program.o runtime.o library.o` |
+| `elf_dynamic_link_test.tower` | x64 or arm64 | `Scrt1.o crti.o program.o arrays.o runtime.o libc.so.6 libgcc_s.so.1 crtn.o` |
+| `macho_link_test.tower` | x64 or arm64 | `program.o runtime.o library.a libSystem.tbd imports.tbd` |
+| `pe_link_test.tower` | x64 | `program.o runtime.o library.o kernel32.lib` |
+
+For hosted ELF, generate `arrays.o` with `elf_hosted_arrays` and use the target
+SDK's startup objects and DSOs. For Mach-O, use the Darwin archive from
+`llvm-ar --format=darwin` and generate `imports.tbd` with the driver's
+`--imports` option. The full recipes are in the
+[hosted ELF workflow](../../.github/workflows/hosted_elf_linker.yml) and
+[Mach-O workflow](../../.github/workflows/macho_linker.yml).
+
+Set `S` to the absolute scaffolding directory, `TC` to the native test
+compiler, and `B` to the absolute build directory containing
+`guest-native-test-libc.o`. Build the two providers once. The ELF, Mach-O
+and PE overlap checks require at least two CPUs in the process affinity mask.
+
+```sh
+"$TC" "$S/tests/link_driver_host.tower" --library --foundation "$S/foundation.tower" -o "$B/link_driver_host.o"
+"$TC" "$S/host/memory.tower" --library --foundation "$S/foundation.tower" -o "$B/memory.o"
+
+TOWER_LINK_TEST_CPU=x64 TOWER_LINK_TEST_OUTPUT="$PWD/checked.img" \
+  "$TC" --test "$S/backend/elf_link_test.tower" --jobs 1 --test-details \
+  --foundation "$S/foundation.tower" --test-native-runtime "$B/guest-native-test-libc.o" \
+  --link "$B/link_driver_host.o" --link "$B/memory.o" --link -Wl,--export-dynamic
+```
+
+Use the corresponding companion and CPU for the other rows. The output path
+receives the linked image. The ELF and PE checks turn the supplied library
+object into their indexed archive with an unused malformed member.
 
 `wasm_link_reader.tower` checks bounded LEB/object/archive decoding, independent
 worlds and pinned disposal, symbol selection, wrapping, direct-call signature
@@ -1244,14 +1285,15 @@ conflicting actions; internal assertions still guard unsupported table invariant
 
 `pe_link_driver.tower` is a Linux-hosted byte-service runner producing real
 Windows x64 executables. Compile it with the documented bootstrap using
-`--library --emit object`, link the existing guest-host-library.o with pthread/dl,
+`--library --emit object`, link with `memory.o guest-host-library.o -pthread
+-ldl -Wl,--export-dynamic` as for the static ELF driver,
 then run `pe_link_driver output.exe 4 --checks program.o runtime.o library.o kernel32.lib`.
 Use `pe_link_program.tower` and `pe_link_library.tower` as Windows target objects;
 repeat the program compilation with `--no-optimize`. Run both resulting EXEs on
 Windows: each must print 42, 50, 42. The 64 KiB frame exercises the actual imported
 OS stack probe. Compare with SDK lld-link using the same object/import inputs.
 
-`pe_link_checks.tower` checks lazy archives (including an unused invalid member),
+`backend/pe_link_test.tower` checks lazy archives (including an unused invalid member),
 raw object bounds, byte API equivalence/failure/retry, target rejection, named
 exports, relocation values/base-relocation generation, worker counts 1/2/4/8,
 barrier-proven real overlap and cancellation while work is active. Every check
