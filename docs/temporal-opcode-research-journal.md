@@ -125256,3 +125256,26 @@ worker joins, pending operation rejection and per-selection cleanup still
 run through their existing handlers. The shared roster now accepts a source
 path, exposes rows for nested tests and forwards the Node context, so the
 combined run includes the four parser callers.
+
+At `194b627b`, the single unfiltered Node 24.22.3 TAP invocation passed
+108/108 with no skips, cancellations or TODOs. Its 101 top-level tests
+include one execution parent with seven passing children. Thirty-eight
+results belong to the six matching new runners, 20 to the two retained
+preimages, and 50 to the existing parser callers. The complete ordered TAP
+title comparison and the retained-to-candidate comparison of 57 executable
+selections (entry, suffix, chunk limit and steps per chunk) had empty diffs.
+The execution parent only schedules children. The packet preserves the six
+successful and two failed requested input hash checks separately from TAP.
+
+Host 4 used an AMD Ryzen 7 5800H, eight cores and 16 hardware threads,
+affinity 0–15, quota 15.36 CPUs, Node file concurrency one and the existing
+real worker counts within the compiler-worker cases. The command was
+`flock /tmp/tower-host4-timing.lock /usr/bin/time -v node --test --test-concurrency=1 --test-reporter=tap`
+with the twelve named suite paths. Wall time was 29.97 s, user/system CPU
+44.90/3.40 s, peak RSS 708388 KiB. OS cache warmth was uncontrolled.
+The four installed inputs (portable, LLVM, cross and project JSON) and
+the 3562 source/fixture hashes matched after the run. Stderr was empty.
+The assignment used installed artifacts and one run. Matched performance,
+heap/sanitizer instrumentation, separate name-filter runs and publication
+are outside this evidence. Manager integration awaits the exact execution
+and completion-queries preimages or reconciliation of their deltas.
