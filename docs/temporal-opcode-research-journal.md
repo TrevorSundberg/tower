@@ -125317,3 +125317,40 @@ process exited 1 on reported Wine loader diagnostics. The control measures
 command arguments and lifetime. Texel readback and new provider execution
 are pending. Rendering slot 12 `aea4af39` received the
 [confirmed layouts and baseline](https://github.com/TrevorSundberg/tower/blob/dadf38c072c6757277d4043cb358e3310af0d6a1/docs/temporal-opcode-research-journal.md#draw-osd-texture-upload-v1-control).
+
+### Reviewed Win64 blocking finish and the next DLL caller
+
+Slot 11 receipt `cce07bd9` delivered `ed308ca01fd18935ada9340faa4ec7559288a659`.
+Archive `69fbd67bf2838ce98abdb771d88ee0ad4c758bbf472a424e382a50abb80f1bd4`,
+bundle `42e8d17dea3a251fd01fe9a2bcca3fe35363d50c8470c4654f8db81dd0a6f43d`.
+All 838 entries verified, as did 3,638 regular source files.
+The earlier header-only supplement `208ebc4d` was available inside the
+new packet. All 361 of its manifest entries and the earlier 359-entry
+base package verified. The checked finish source and C header match Linux
+`37809215`; the indexed header matches `be779636`. Only vkQueueWaitIdle
+was added to the DLL's Vulkan imports. The manager parsed the actual
+six PE exports, inspected its two C consumers and verified the clean
+binary manifest. The caller using finish imports the Tower name. The raw
+control goes directly through Vulkan.
+
+The selected Wine 8 / Quadro RTX 6000 (driver 615.71.10, Vulkan 1.4.351)
+ran the core 1.3 workload. Positive raw and linked runs each completed
+64 eight-byte copies. The manager checked every 16-byte guarded payload,
+the initial and clean capture sets, and the same-primary, same-queue calls.
+The owner drained after each synthetic idle failure before teardown and
+read the guarded first payload. The previous binaries and pending-fence
+tests passed. Explicit guest layer request returned −6. The successful
+host validation runs logged zero warnings/errors. Win64 trapping C UBSan
+passed; PE ASan/TSan target support, native Windows and the full Draw
+application remain open.
+
+The [six-export C link and evidence](https://github.com/TrevorSundberg/tower/blob/b0d526fc8bae5288d6d4e74660ef646f09d935b1/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#blocking-staged-uploads)
+is on `refs/heads/rendering/windows-vulkan-finish-ed308ca0`. Registered
+reader fetch of main gave `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+Ref lookup, publisher dry-run and second lookup returned 2, 0 and 2.
+Push and exact reader verification of `b0d526fc` returned 0. Draw
+received the build command and hashes. The live slot 11 successor
+`55b94649-bba9-4cf7-a4e5-0ebf63060a78` has the published Linux recorder
+and Windows finish refs to add the buffer recorder to the DLL. Slot 12
+`aea4af39` continues the OSD texture uploader. Main integration and
+GitHub API PR access remain pending.
