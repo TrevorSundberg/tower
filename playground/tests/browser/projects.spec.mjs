@@ -1,4 +1,4 @@
-import {test, expect} from './tower_checks.mjs';
+import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
@@ -9,7 +9,7 @@ async function edit(page,text) {
 }
 async function prompt(page,button,text) { page.once('dialog', d => d.accept(text)); await page.locator(button).click(); }
 test.beforeEach(async({page}) => {
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/'); await waitForPlaygroundReady(page);
   await page.locator('#auto-execute').uncheck();
 });
 async function expectSavedFiles(observe, page, active, files) {

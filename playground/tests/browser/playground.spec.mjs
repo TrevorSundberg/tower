@@ -1,5 +1,5 @@
 import {selectDocument, downloadedProject, revealDiagnostics, savedSource} from './project-helpers.mjs';
-import { test, expect } from './tower_checks.mjs';
+import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import { readFile } from 'node:fs/promises';
 const numberToken = "[number] token Number = /[0-9]+/;\n";
 const base = numberToken + "parse Variable = Identifier;\nparse Expression = Identifier | Number;\nparse Statement = Expression ';';\n";
@@ -31,7 +31,7 @@ async function checkLessonNumber(observe, page, filename, source, declaration) {
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#status')).toContainText('Complete');
+  await waitForPlaygroundReady(page);
 });
 
 test('slow parsing has no deadline and can be cancelled or superseded', async ({observations, page}) => {

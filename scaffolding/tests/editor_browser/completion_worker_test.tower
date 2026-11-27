@@ -2,6 +2,7 @@ import library.testing;
 import ui;
 
 test() {
+    check_pasted_lines();
     phase("returned");
     assert(ui_number("lastWorker") == ui_number("firstWorker"), "Document worker changed");
     same_text("lastSource", "firstSource");

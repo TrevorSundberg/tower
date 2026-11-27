@@ -2,6 +2,7 @@ import browser;
 import diagnostic_delay_checks;
 
 test() {
+    text_is("#filename", "foreach.tower");
     edit_checks();
     contains_text("#status", "Stopped");
     hidden("#editor-error");

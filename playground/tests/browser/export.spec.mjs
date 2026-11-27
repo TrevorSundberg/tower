@@ -1,11 +1,10 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument} from './project-helpers.mjs';
-import {test,expect} from './tower_checks.mjs';
+import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import {readFile} from 'node:fs/promises';
 test.beforeEach(async({page})=>{
- await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
+ await page.goto('/');await waitForPlaygroundReady(page);
  await selectDocument(page, 'memory.tower');
- await expect(page.locator('#execution-status')).toContainText('backends match',{timeout:30000});
 });
 async function choose(page,key,checked){
  await page.locator('#build-targets summary').click();await page.locator('#target-'+key).setChecked(checked);
@@ -13,6 +12,7 @@ async function choose(page,key,checked){
 }
 test('target selection controls compilation and equal columns without stopping the interpreter',async({observations, page},info)=>{
   const observe = observations("export_selection", page);
+  await observe.locator("#execution-status", {timeout:30000});
  await observe.locator("#wasm-disassembly-column #llvm-download");
  await observe.locator(".output-phase:visible");
  await observe.locator(".target-phase");
@@ -40,6 +40,7 @@ test('target selection controls compilation and equal columns without stopping t
 test('native targets compile automatically, display disassembly and download platform files',async({observations, page},info)=>{
  test.setTimeout(180000);
   const observe = observations("export_downloads", page);
+  await observe.locator("#execution-status", {timeout:30000});
  await choose(page,'wasm',false);
  await page.locator('#auto-execute').uncheck();
  for(const key of ['windows','linux','mac','linux-arm','mac-arm']) await choose(page,key,true);
@@ -77,6 +78,7 @@ test('native targets compile automatically, display disassembly and download pla
 });
 test('cancel stops pending native builds and edits discard stale downloads',async({observations, page})=>{
   const observe = observations("export_cancellation", page);
+  await observe.locator("#execution-status", {timeout:30000});
  // Reuse the idle C emitter so the Windows build owns the first cross-compiler fetch.
  await choose(page,'c',true);
  await observe.locator("#c-download");
