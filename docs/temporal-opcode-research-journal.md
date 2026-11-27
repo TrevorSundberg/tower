@@ -125477,3 +125477,24 @@ exact link/build command and hashes. Main integration and PR creation
 remain pending. Slot 11 `6cd74574` starts the Windows OSD raw/expected
 capture on the reviewed seven-export base; slot 12 `aea4af39` owns
 production OSD recording and its Linux verification.
+
+### Draw cross-links Win64 buffer record and finish
+
+Draw fetched `207f5d07`, reproduced the Win64 DLL and import library
+with LLVM 19, and linked a separate C PE calling the two public
+operations in order. Draw reports all seven names in the import table.
+[The seven-export link receipt](https://github.com/TrevorSundberg/tower/blob/4d40a3b08dd6322993e19e31b8870f3b408b3bce/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-c-cross-link-for-the-seven-export-dll)
+records consumer SHA-256
+`6e8b787e26b4de58bb3cb166bfd4ea0bd39c39d600b881c9e7b9a7a2c1a9111e`.
+Rendering independently matched both release hashes to the retained
+package and clean manifest. PE inspection of the Tower provider and
+the Tower test caller still passes. Draw application job `24a62b15`
+depends on six-export `c2a6ad55` on its existing slot 9. The earlier
+64 × 73-byte and two 64 MiB device transfers belong to Tower's Wine
+fixture. Separately, Draw has collected its Linux counted-HUD package
+and is verifying the observer streams. Final hardware review is pending.
+
+The registered reader fetched Tower main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+The fresh probe `refs/heads/rendering/access-draw-seven-4d40a3b0`
+returned lookup/dry-run/lookup status 2/0/2. The reviewed topic
+fast-forward and exact reader check returned 0 at `4d40a3b0`.
