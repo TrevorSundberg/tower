@@ -125413,3 +125413,32 @@ publisher dry run and lookup returned 2/0/2. The end/submit topic's
 normal fast-forward and verified reader fetch returned 0 at `05283daf`.
 Draw received the versioned receipt. Slots 11 and 12 retain their
 implementation jobs.
+
+### First Draw counted-record hardware observations awaiting archive
+
+Draw reported slot 9 job `5d1c45b6`, progress receipts `31633c25` and
+`4a4c1103`, candidate `d93f282`, production ELF reported SHA-256
+`17d96bd846bf1db04835905e2c0b0a9bb71a25687af782843dcdf853c81eb451`.
+On the selected RTX 3060 the worker observed one driver call per HUD pass
+using the shared 1,088-byte buffer at command/count offsets 0/20 and 24/44.
+The short HUD pass on a 47-byte view and the final record on the
+327,683-byte gpu_check view were refused without forwarding those calls.
+The worker reported matching frozen 960×640 parent/candidate RGB, HUD and
+camera, and validation 0/0. It reported 16,384 commands and 1,024,000
+pixels per strict raster run. Corrected pixels were 4080bfff, original
+pixels 407fbfff, and the original process exited 1. The separate guarded
+clear and canonical/core controls passed per the worker.
+
+Draw's manager rechecked the four guarded HUD pairs and reported that the
+HUD SHA-256 `26bcbccf9bbff785fc3ab3c2f9a7ef9f63d8372dc64f1cbd4438077bfb7a264d`
+matched both retained reference layers (2,457,600 bytes each). On the
+rendering control host the retained 1,080-byte provider rehashed to
+`9df513b5e66e91ed413818b8969ab960ce0059d31717a7a2de4e4cac633d0e2a`.
+The Linux public matrix exited 0 and its 38 output lines matched the
+frozen stdout `36fe022774de58d3c5154512243ef834ff95770cef5bb8408ca4589e46ec0498`
+byte for byte, including the exact short-view and driver-call results.
+The rendering manager acknowledged receipt and requested the final run
+identities, commands, exits, selected driver and capture/observer evidence
+with the archive. Draw's manager still awaits that packet; web and
+performance testing are in progress. This is an interim record. No new
+Tower GPU execution, publication, or capacity change occurred.
