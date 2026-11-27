@@ -126979,3 +126979,61 @@ The fresh probe refs/heads/rendering/access-draw-linux13-7aab14d463
 returned 2/0/2 for first lookup, publisher dry-run and repeat lookup.
 Actual topic push and exact reader refetch returned 0. Draw received
 the versioned acknowledgement through the authorized manager link.
+
+## Draw image memory ownership and shipping preflight receipts
+
+Rendering published the standalone Tower allocation and bind entries at
+`397a659f4e1cfedf9d44dd96eeee61c477f52284` from worker fb2f4a01.
+Allocation forwards the original plan, commits the private handle on success
+and returns the signed result. Draw accounts for the allocation before passing
+its image and memory to the zero-offset bind entry. Both entries use the Vulkan
+loader. Rendering checked the bundle, 619 manifest entries, ELF/COFF symbols
+and external C caller. The Linux object SHA-256 was
+`17c7069d583de69b154c899e077a0b4caea8d94c8a41cc4457f1045cd9f03584`.
+Against the recording driver, a clobbering allocation error left the public
+slot empty. A bind error retained 16,384 accounted bytes and one allocation.
+On the RTX 3090 the worker exercised five allocations/binds and 16 subresource
+reads. Rendering matched six retained capture streams (103,158,144 bytes each)
+to the SDK reference, SHA-256
+`140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b`.
+The full fixture medians were 2.309 and 2.330 seconds. CPU ASan and TSan
+passed. Synchronization-validation GPU LSan reported 4,187 bytes in 15
+allocations in both arms. GPU TSan exited 66 before running the test.
+Draw reproduced the ELF and COFF. Jobs b8b88b52 (Linux) and b805c1a9 (Win64)
+are packaging the two entries with the existing thirteen exports.
+[Image memory provider, commands and evidence](https://github.com/TrevorSundberg/tower/blob/397a659f4e1cfedf9d44dd96eeee61c477f52284/scaffolding/library/graphics/vulkan/image_memory_v1.md#standalone-objects-for-the-draw-caller)
+
+Draw reviewed its standalone Linux shipping preflight on Draw 4674114b,
+tests a79f45db, Tower b68b1835. Four executables each issued nine successful
+format queries on the RTX 5060 Ti, Vulkan 1.4.303, driver 570.169. The packed
+texels, guards, HUD, RGB and camera matched. Rejection emitted the expected
+diagnostic before creation. Four constructor runs exited 139, with signals
+also observed in the second-query fault series. Draw owns recovery job
+1b416017. Rendering reran original/check-shared with LD_DEBUG=bindings and
+the retained standalone DSO 49d257ae. All 32 CPU queries passed and the
+binding selected that DSO. The canonical 28 SDK rows matched c5a4f4ae after
+CRLF normalization. Draw's separate Win64 preflight on Wine 11 and an RTX
+3060 passed its functional and guarded readback checks at ordinal 12. The
+stock validated Wine suites still exited 1. These receipt edits have no
+runtime behavior to benchmark.
+[Linux preflight receipt](https://github.com/TrevorSundberg/tower/blob/bb137e80214b2b3a77db556b366f7551adb708dd/scaffolding/library/graphics/vulkan/image_format_preflight_v1.md#draw-shipping-preflight-on-linux)
+[Win64 preflight receipt](https://github.com/TrevorSundberg/tower/blob/92f19b342cd67a2a4203134fb3818699418c8eef/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-image-format-preflight-on-wine-11)
+
+Worker e792b5c8 exercised the strict scalar suite on Wine using Windows x64
+PEs for the MSVC and GNU targets. Each target passed four groups of 57
+assertions and nine trap controls. Rendering verified the returned source
+bundle and independently checked the integer-to-binary32 roundings. Draw
+independently checked the eleven viewport cases and retained a580e70a for
+its baseline. The published compiler and tested binaries still use strict
+software arithmetic. Rendering acknowledged through the authorized Draw
+link and will send the mode, targets and semantics when a tested hardware
+lowering revision becomes available.
+[Win64 strict scalar tests](https://github.com/TrevorSundberg/tower/blob/3824975f66a801a0811467a3b87dd6ccf74ec901/docs/temporal-opcode-research-journal.md#win64-execution-of-the-draw-strict-scalar-fixtures)
+
+For all four publications the registered reader fetched TrevorSundberg/tower
+main at a580e70af42e67d5309c4121737fa9e21652a9dd. Fresh probes under
+refs/heads/rendering were access-image-memory-397a659f4e,
+access-draw-win12-92f19b342c, access-win64-scalar-3824975f66 and
+access-draw-linux-preflight-bb137e8021. Each returned 2/0/2 for the two
+absent-ref queries bracketing the publisher dry-run. Focused pushes and
+reader refetches returned 0. The compiler lead retains main integration.
