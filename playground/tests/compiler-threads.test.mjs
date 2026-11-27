@@ -155,6 +155,7 @@ test('declaration, body checking, lowering and staging are deterministic at 1/2/
     mount_fixture(ctx, filename, key) {
       mounted.push({path:guestString(ctx, filename), text:fixture(guestString(ctx, key))});
     },
+    fixture_entry(ctx, entry) { tower.configureModules({entry:guestString(ctx, entry)}); },
     configure_entry(ctx, entry) {
       tower.configureModules({entry:guestString(ctx, entry), files:mounted.splice(0)});
     },

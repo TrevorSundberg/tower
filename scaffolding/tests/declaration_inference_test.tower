@@ -8,3 +8,29 @@ test() {
         ..default
     });
 }
+
+fn mismatch(ok: bool): i32 { return ok ? 0 : 1; }
+
+fn identity(T:type,value:T):T { return value; }
+fn choose(T:type,first:T,second:T):T { return first+second; }
+fn box(T:type):type { struct Item { value:T; } return Item; }
+fn alias(T:type):type { return box(T); }
+fn read(T:type,value:alias(T)*):T { return value.value; }
+fn pointer(L:type,R:type,right:R,left:L):R { return right; }
+var wide:u64=20;
+var small:i32=3;
+var picked=choose(2,identity(wide+20));
+var address=pointer(&wide,&small);
+var same=identity(&wide);
+var record:box(u64) = { value:42 };
+var field=read(&record);
+var inferred_failures = mismatch(picked == 42 && *address == 20 && same == address && field == 42);
+var effects:i32=0;
+fn bump():i32 { effects++;return effects; }
+var ignored:decltype(choose(bump(),bump()))=0;
+var unevaluated_failures = mismatch(effects == 0 && ignored == 0);
+var ordered=choose(bump(),bump());
+var call_failures = mismatch(effects == 2 && ordered == 3);
+var stage=comptime(identity(comptime(20)+comptime(22)));
+var skipped=comptime(false ? identity(comptime(1/0)) : 42);
+var failures = inferred_failures + unevaluated_failures + call_failures + mismatch(stage == 42 && skipped == 42);
