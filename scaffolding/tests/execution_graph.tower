@@ -1,5 +1,6 @@
 import tower;
 import execution_support;
+import execution_graph_test;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.vector;
@@ -12,12 +13,10 @@ extern fn entity_child_at(node: void*, index: usize): void*;
 // format. The traversal IDs erase host addresses while checking every field the
 // retired native semantic oracle compared, including source positions and order.
 fn execution_graph_word(hash: u64*, value: u64): void { *hash = (*hash ^ value) * 1099511628211; }
-fn execution_graph_id(nodes: vector(void*)*, node: void*): u64 {
-    if node == null { return 0; }
+fn execution_graph_find_id(nodes: vector(void*)*, node: void*): u64 {
     for (var i: usize = 0; i < nodes.length; i++) {
         if nodes.data[i] == node { return convert(u64, i) + 1; }
     }
-    execution_check(false, "semantic edge belongs to owned entity tree");
     return 0;
 }
 fn execution_graph_edge(hash: u64*, nodes: vector(void*)*, node: void*): void { execution_graph_word(hash, execution_graph_id(nodes, node)); }

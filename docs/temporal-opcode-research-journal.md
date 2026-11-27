@@ -126358,3 +126358,65 @@ executed retained-driver sources only in their pre-existing imports. All
 sixteen data files are identical. The workspace driver also compiled and
 linked against the three retained slot 2 objects. The two runtime results
 above belong to the retained driver at `44775430`.
+
+### Sixteen surviving native census ranges on host 2
+
+Assignment `688d29d5-9181-4e4e-b7a4-dbc282c9d03e` used the sixteen
+ranges supplied from manager main `b9f3baca`. The host started at
+`0bf89579420dabd4b38e1ae4319eb0a152a4f992`. For every range, extracting
+the original interval from `91b3e1f8` with `git show` and comparing it
+with `cmp` found the exact bytes in the same local ordinary file.
+The `d45d8b10` census crosswalk supplied the original CTest commands.
+The packet includes both call-site searches, all sixteen preimages and an
+individual caller and destination for every row.
+
+Three original decisions survived. S294 selects scalar, tree and deep
+formatting in order under both the frontend and parser aggregates. The
+ordinary entry now calls `check_format_cases` in the formatter companion.
+The empty-tree check still runs before constructor tests. S546 runs
+Bedrock, modules and expansion in order in the default parser invocation.
+Its companion returns the first failing numeric status to the CLI. S673
+requires a non-null edge to belong to the enumerated program tree. The
+execution graph companion checks the returned ordinal on the original
+hash path, including projected hashes. The ordinary hash generator and
+linear lookup still produce the receipt. Null edges retain ordinal zero.
+
+S092 selects the non-scaling dependency-unit cases already owned by the
+companion. The F13 executable reaches S136–138 and S144/147/148 through
+its optional measurement switches. Its seven original CTest registrations
+supply other arguments. Workload choices, literal stdout and median examples
+already have companion owners. Series construction, metric shape checks,
+median calculation and JSON emission remain in the measurement driver.
+S202–204 supply structural diagnostics and formatted type or counted name
+equality to the core checks. S233 locates the entry source, S243 compiles
+the caller's positive fixture, and S281 drains and releases syntax nodes
+for diagnostic, scan and formatting cases. None of the sixteen is a guest
+input. Changes elsewhere in the original census were outside this audit.
+
+Each final selection used the pinned Linux x64 compiler `7430bdb3`,
+`--test --jobs 1 --test-details`, the retained guest runtime and the
+indicated service. One fresh process ran at a time on the Ryzen 5 3600
+(6 cores, 12 threads, affinity 0–11, CPU quota 11.52), with uncontrolled
+filesystem cache. These single process observations record validation cost.
+
+| Family and selected path | Service | Passed | Wall / user / system seconds | Peak KiB |
+| --- | --- | ---: | --- | ---: |
+| F10 temporary selector calling the original formatter entry | response | 1 | 2.07 / 1.86 / 0.20 | 200316 |
+| F12 existing semantic row selection at both target widths | execution | 1 | 1.79 / 1.52 / 0.50 | 148260 |
+| F17 parser expansion companion with the original three suite exports | reader | 1 | 1.17 / 1.04 / 0.13 | 120988 |
+
+The first temporary F10 selection lacked its adjacent owner. The next
+compile exposed why the ordinary file must continue to forward the
+formatter entry for its direct importer. The first F17 compile needed
+an explicit import of the parser kind getters. The packet retains those
+diagnostics and the passing commands. The F17 service supplies previously
+built nested suites. F10 separately executed the changed formatter code.
+The F12 rows exercise owned edges. Rejection of an orphan was traced in
+source only.
+
+Compiling the legacy parser main, frontend world and execution main with
+`--library --target x86_64-pc-linux-gnu --jobs 1` preserved their entry
+symbols and recorded all three companion paths on the respective depfiles.
+This focused handoff reused native services and excluded benchmarks, full
+suites, compiler builds and publication. The manager's full tree was
+unavailable on host 2. Patch integration there remains open.

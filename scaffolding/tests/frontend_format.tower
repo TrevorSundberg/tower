@@ -37,7 +37,5 @@ fn frontend_format_deep(): void {
 }
 
 fn frontend_format_tests(): void {
-    frontend_format_scalars();
-    frontend_format_trees();
-    frontend_format_deep();
+    check_format_cases();
 }

@@ -1,0 +1,11 @@
+import tower;
+import .library.vector;
+import execution_graph;
+import execution_support;
+
+fn execution_graph_id(nodes: vector(void*)*, node: void*): u64 {
+    if node == null { return 0; }
+    var id = execution_graph_find_id(nodes, node);
+    execution_check(id != 0, "semantic edge belongs to owned entity tree");
+    return id;
+}

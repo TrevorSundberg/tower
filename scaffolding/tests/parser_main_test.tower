@@ -1,0 +1,29 @@
+import library.testing;
+import .compiler.grammar_types;
+import .compiler.syntax_expansion_types;
+import parser_fixture_setup;
+import storage_api;
+
+extern fn syntax_native_bedrock(): void*;
+extern fn syntax_component_type(): void*;
+extern fn frontend_bedrock_tests(kinds: FrontendKinds*): usize;
+extern fn frontend_modules_tests(): usize;
+extern fn syntax_expansion_tests(input: SyntaxExpansionInput*, root: void*): usize;
+
+fn parser_main_expansion(): usize {
+    var kinds: FrontendKinds = {
+        rule: parser_rule_get_type(), reference: parser_reference_get_type(), string: parser_string_get_type(),
+        range: parser_range_get_type(), `match`: parser_match_get_type(), syntax: syntax_component_type()
+    };
+    var status = frontend_bedrock_tests(&kinds);
+    if status != 0 { return status; }
+    status = frontend_modules_tests();
+    if status != 0 { return status; }
+    var input: SyntaxExpansionInput = { match_kind: parser_match_get_type(), ..default };
+    return syntax_expansion_tests(&input, syntax_native_bedrock());
+}
+
+test() {
+    parser_fixture_setup();
+    assert(parser_main_expansion() == 0, "Bedrock, modules and replacement expansion");
+}

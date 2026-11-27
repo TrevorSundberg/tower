@@ -1,11 +1,10 @@
 import tower;
 import .compiler.syntax_emission_types;
-import .compiler.syntax_expansion_types;
 import .compiler.syntax_session_types;
-import .compiler.grammar_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 import parser_fixture_setup;
+import parser_main_test;
 import parser_trace_failures;
 import syntax_emission_entry;
 import storage_api;
@@ -29,12 +28,7 @@ extern fn lr_analysis_tests(): void;
 extern fn lr_grammar_tests(): void;
 extern fn shared_entity_tests(): void;
 extern fn entity_registry_tests(resource_root: u8*): void;
-extern fn syntax_native_bedrock(): void*;
-extern fn syntax_component_type(): void*;
 extern fn syntax_emission_tests(input: SyntaxEmissionInput*): usize;
-extern fn syntax_expansion_tests(input: SyntaxExpansionInput*, root: void*): usize;
-extern fn frontend_bedrock_tests(kinds: FrontendKinds*): usize;
-extern fn frontend_modules_tests(): usize;
 extern fn parser_set_debug_trace(enabled: bool): bool;
 extern fn parser_tree_debug_print(root: void*): void;
 extern fn parser_match_get_label(value: void*): u8*;
@@ -72,16 +66,6 @@ fn parser_main_parse(path: u8*): i32 {
     }
     var failed = *syntax_get_error(session) != 0; if failed { parser_main_error(syntax_get_error(session), ""); } return failed ? 1 : 0;
 }
-fn parser_main_expansion(): usize {
-    var kinds: FrontendKinds;
-    kinds.rule = parser_rule_get_type(); kinds.reference = parser_reference_get_type(); kinds.string = parser_string_get_type();
-    kinds.range = parser_range_get_type(); kinds.`match` = parser_match_get_type(); kinds.syntax = syntax_component_type();
-    var status = frontend_bedrock_tests(&kinds); if status != 0 { return status; }
-    status = frontend_modules_tests(); if status != 0 { return status; }
-    var input: SyntaxExpansionInput; fill(&input, 0, sizeof(SyntaxExpansionInput)); input.match_kind = parser_match_get_type();
-    return syntax_expansion_tests(&input, syntax_native_bedrock());
-}
-
 enum ParserSuiteExit: i32 { Success = 0, Failure = 1 }
 
 // Focused invocations replace duplicate executables. Match their initialization:

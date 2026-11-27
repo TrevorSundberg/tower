@@ -239,6 +239,12 @@ fn check_deep_tree_format(): void {
     frontend_world_check(ok);
 }
 
+fn check_format_cases(): void {
+    check_format_scalars();
+    check_format_trees();
+    check_deep_tree_format();
+}
+
 test() { check_empty_tree_format(); }
 test() { check_format_scalars(); }
 test() { check_format_trees(); }
