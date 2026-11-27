@@ -124933,3 +124933,47 @@ skips or TODOs and empty stderr. On the Ryzen 7 5800H (8 cores, 16
 hardware threads), Node 24.22.3 took 4.79 s wall, 5.42 s user and 0.48 s
 system with 189,632 KiB peak RSS. These are single-run qualification
 measurements. Manager integration and publication remain open.
+
+### Semantic-port and struct browser selections on host 4
+
+Assignment `d6f8b021-3fb3-45d0-ba3d-e66ba8882261` used the retained main
+at `5d3f2340`. Its semantic-port and struct runner blobs were `fc80b8dd`
+and `0ac8c4f5`. Commit `e4f5704d` moves the 15 semantic subject names,
+nine struct fixture/golden pairs and compiler requests into the selected
+Tower tests. The semantic test uses the original and reparsed Foundation
+from each actual handle. Its two LLVM emission profiles consume the Fast
+canonical text at the selected width. The struct comparison retains the
+source handle and source map through linked execution. The entry for
+layout requests its own source. The diagnostic and release entries still
+check the original invalid fixtures, reflected fields and live node counts.
+
+The qualification reuses the installed portable and LLVM reactors with
+SHA-256 prefixes `eb6c48780d67` and `d16b6e1f3c39`. Host 4 ran Node
+24.22.3 on a Ryzen 7 5800H, eight cores and 16 threads, affinity 0–15.
+The two files shared one invocation under the timing lock, with phase JSON
+and artifact logging enabled. The evidence packet contains the environment,
+full hashes, TAP, GNU time output, patch and comparison inputs.
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap \
+  playground/tests/semantic-port.test.mjs playground/tests/structs.test.mjs
+```
+
+All 19 semantic-port and 12 struct registrations passed in 326.34 seconds
+wall, with 364.04 seconds user CPU, 2.98 seconds system CPU and 2,774,296
+KiB peak process RSS. TAP records zero failures, skips, cancellations and
+TODOs. The 31 names matched the retained full TAP in order. The 15 subject
+names and nine fixture/golden pairs matched the two manager blobs. All 615
+comparable semantic phase labels matched the prior focused TAP in order.
+The optional logger also recorded 15 release events and wrote 255 artifacts.
+
+Each matrix subject ran Graph and Fast at four and eight bytes, replayed
+both canonical texts on Graph, and ran both LLVM Foundation profiles on
+Fast. The original source and four-byte Fast canonical text each ran as
+linked Wasm. The layouts case linked its Graph canonical text. Deep layout
+used Fast to produce its source. The 61 expected diagnostic replies, struct
+reflection and repeated release checks ran in their original selections.
+The nine struct cases used the available LLVM reactor. Backend absence,
+injected corrupt replies, failed matrix artifact saves, shared-front-end
+and interactive browser configurations remain unexercised on this revision.
+The single qualification supplies no comparative performance result.
