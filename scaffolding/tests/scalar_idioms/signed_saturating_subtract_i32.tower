@@ -1,0 +1,27 @@
+import foundation;
+extern fn platform_write(fd: u32, p: u8*, count: usize): i64;
+var seed = platform_write(1, "", 0);
+export fn operation(a: i32, b: i32): i32 {
+    var wide_a = convert(i64,a);
+    var wide_b = convert(i64,b);
+    var r = wide_a - wide_b;
+    var high = r > 2147483647;
+    if high {
+        r = 2147483647;
+    }
+    var low = r < -2147483648;
+    if low {
+        r = -2147483648;
+    }
+    return convert(i32,r);
+}
+var zero = convert(i32, seed);
+var value0: i32 = 2147483647;
+value0 = value0 + zero;
+print(operation(value0, -1));
+var value1: i32 = -2147483648;
+value1 = value1 + zero;
+print(operation(value1, 1));
+var value2: i32 = -4;
+value2 = value2 + zero;
+print(operation(value2, 7));

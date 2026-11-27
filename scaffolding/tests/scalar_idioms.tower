@@ -1,0 +1,20 @@
+import tower;
+
+struct ScalarIdiom {
+    name: u8*;
+    stem: u8*;
+    intrinsic: u8*;
+}
+
+var ScalarIdioms: ScalarIdiom[10] = {
+    {name: "absolute i32", stem: "absolute_i32", intrinsic: "llvm.abs."},
+    {name: "unsigned saturating add i32", stem: "unsigned_saturating_add_i32", intrinsic: "llvm.uadd.sat."},
+    {name: "unsigned saturating subtract i32", stem: "unsigned_saturating_subtract_i32", intrinsic: "llvm.usub.sat."},
+    {name: "signed saturating add i32", stem: "signed_saturating_add_i32", intrinsic: "llvm.sadd.sat."},
+    {name: "signed saturating subtract i32", stem: "signed_saturating_subtract_i32", intrinsic: "llvm.ssub.sat."},
+    {name: "absolute i64", stem: "absolute_i64", intrinsic: "llvm.abs."},
+    {name: "unsigned saturating add i64", stem: "unsigned_saturating_add_i64", intrinsic: "llvm.uadd.sat."},
+    {name: "unsigned saturating subtract i64", stem: "unsigned_saturating_subtract_i64", intrinsic: "llvm.usub.sat."},
+    {name: "signed saturating add i64", stem: "signed_saturating_add_i64", intrinsic: null},
+    {name: "signed saturating subtract i64", stem: "signed_saturating_subtract_i64", intrinsic: null},
+};

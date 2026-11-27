@@ -1,0 +1,18 @@
+import foundation;
+extern fn platform_write(fd: u32, p: u8*, count: usize): i64;
+var seed = platform_write(1, "", 0);
+export fn operation(a: u32, b: u32): u32 {
+    var overflow = a < b;
+    if overflow {
+        return 0;
+    }
+    var r = a - b;
+    return r;
+}
+var zero = convert(u32, seed);
+var value0: u32 = 0;
+value0 = value0 + zero;
+print(operation(value0, 1));
+var value1: u32 = 4294967295;
+value1 = value1 + zero;
+print(operation(value1, 5));

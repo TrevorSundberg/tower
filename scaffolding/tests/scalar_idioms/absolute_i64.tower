@@ -1,0 +1,21 @@
+import foundation;
+extern fn platform_write(fd: u32, p: u8*, count: usize): i64;
+var seed = platform_write(1, "", 0);
+export fn operation(a: i64, b: i64): i64 {
+    var negative = a < 0;
+    if negative {
+        var result = 0 - a;
+        return result;
+    }
+    return a;
+}
+var zero = convert(i64, seed);
+var value0: i64 = -7;
+value0 = value0 + zero;
+print(operation(value0, 0));
+var value1: i64 = -9223372036854775808;
+value1 = value1 + zero;
+print(operation(value1, 0));
+var value2: i64 = 8;
+value2 = value2 + zero;
+print(operation(value2, 0));
