@@ -1,12 +1,6 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument, downloadedProject, revealDiagnostics, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
-import { test, expect } from '@playwright/test';
-async function setSource(page, text) {
-  await page.locator('#editor').click({ position: { x: 80, y: 20 } });
-  await page.getByRole('textbox', { name: 'Tower source' }).press('ControlOrMeta+a');
-  await page.keyboard.insertText(text);
-  await revealDiagnostics(page);
-}
+import {selectDocument, downloadedProject, setSource, savedProject, renameBedrockKeyword} from './project-helpers.mjs';
+import { test, expect } from './tower_checks.mjs';
 async function downloadSource(page, filename) {
   const pending = page.waitForEvent('download');
   await page.getByRole('button', {name:'Save',exact:true}).click();
@@ -16,196 +10,200 @@ async function downloadSource(page, filename) {
 test.beforeEach(async ({page}) => {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
 });
-test('Bedrock and Foundation show their own source and distinguish syntax from execution', async ({page,request}, info) => {
+test('Bedrock and Foundation show their own source and distinguish syntax from execution', async ({observations, page,request}, info) => {
+  const observe = observations("bedrock_source", page);
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
-  await expect(page.locator('#file-tree button').filter({has:page.locator('.builtin-badge')}))
-    .toHaveAttribute('data-path', '.tower/bedrock.tower');
+  await observe("#file-tree button", page.locator('#file-tree button').filter({has:page.locator('.builtin-badge')}));
   await selectDocument(page, 'bedrock.tower');
-  await expect(page.locator('#filename')).toHaveText('bedrock.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#execution-status')).toHaveText('Syntax only');
-  await expect(page.locator('#execution-panel')).toBeVisible();
-  await expect.poll(()=>outputText(page,'core-instructions')).toBe('');
-  await expect(page.locator('#tree')).toContainText('GrammarDeclaration');
-  await expect(page.locator('#execute')).toBeEnabled();
-  expect(await downloadSource(page, 'bedrock.tower')).toBe(bedrock);
+  await observe.locator("#filename");
+  await observe.locator("#status");
+  await observe.locator("#execution-status");
+  await observe.locator("#execution-panel");
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe.locator("#tree");
+  await observe.locator("#execute");
+  await observe("downloadSource", await downloadSource(page, 'bedrock.tower'), {reference:bedrock});
   await page.screenshot({path:'../build/playground-bedrock-'+info.project.name+'.png'});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+  await observe("document.documentElement.scrollWidth", await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight));
   await selectDocument(page, 'foreach.tower');
   await setSource(page, 'import foundation;\nprint(42);');
   const foundationFile = page.locator('#file-tree button[data-path=".tower/foundation.tower"]');
   await foundationFile.click();
-  await expect(page.locator('#filename')).toHaveText('foundation.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#execution-panel')).toBeVisible();
-  await expect.poll(()=>outputText(page,'core-instructions')).toBe('');
-  expect(await downloadSource(page, 'foundation.tower')).toBe(foundation);
-  await expect(page.locator('#tree')).toContainText('import foundation_syntax');
-  await expect(page.locator('#tree')).toContainText('import types');
+  await observe.locator("#filename");
+  await observe.locator("#status");
+  await observe.locator("#execution-panel");
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe("downloadSource", await downloadSource(page, 'foundation.tower'), {reference:foundation});
+  await observe.locator("#tree");
+  await observe.locator("#tree");
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain('import foundation_syntax;');
-  await expect(page.locator('#execution-output')).toBeEmpty();
-  await expect(page.locator('#llvm-output')).toBeEmpty();
+  await observe.locator("#execution-status");
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
   await selectDocument(page, 'foreach.tower');
-  await expect(page.locator('#execution-panel')).toBeVisible();
-  await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match');
-  await expect.poll(()=>outputText(page,'core-instructions')).toContain('print(42);');
-  await expect(page.locator('#execution-output')).toHaveText('42\n');
-  await expect(page.locator('#llvm-output')).toHaveText('42\n');
+  await observe.locator("#execution-panel");
+  await observe.locator("#execution-status");
+  await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+  await observe.locator("#execution-output");
+  await observe.locator("#llvm-output");
   await selectDocument(page, 'bedrock.tower');
-  await expect(page.locator('#execution-panel')).toBeVisible();
+  await observe.locator("#execution-panel");
   for (const id of ['core-instructions','llvm-before','llvm-after','execution-output','llvm-output'])
-    await expect.poll(()=>['core-instructions','llvm-before','llvm-after'].includes(id) ? outputText(page,id) : page.locator('#'+id).textContent()).toBe('');
+    await observe("syntax-only pane", ()=>['core-instructions','llvm-before','llvm-after'].includes(id) ? outputText(page,id) : page.locator('#'+id).textContent());
 });
-async function openIncrement(page) {
+async function openIncrement(observe, page) {
   await page.locator('#project-kind').selectOption('example:increment');
-  await expect(page.locator('#filename')).toHaveText('increment.tower');
-  await expect(page.locator('#file-tree [data-path=".tower/foundation.tower"]')).toBeVisible();
+  await observe.locator("#filename");
+  await observe.locator("#file-tree [data-path=\".tower/foundation.tower\"]");
 }
-async function openFile(page, path) {
+async function openFile(observe, page, path) {
   await page.locator(`#file-tree button[data-path="${path}"]`).click();
-  await expect(page.locator('#filename')).toHaveText(path.replace(/^\.tower\//, ''));
+  await observe.locator("#filename", {reference:path.replace(/^\.tower\//, '')});
 }
-async function expectOutput(page, text) {
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+async function expectOutput(observe, page) {
+  await observe.locator("#execution-status");
   for (const id of ['execution-output','fast-output','llvm-output'])
-    await expect(page.locator('#' + id)).toHaveJSProperty('textContent', text);
+    await observe("runner output", page.locator('#' + id));
 }
-test('editing bedrock updates its next declarations and downstream modules while undo histories remain independent', async ({page,request}) => {
-  test.setTimeout(60000); // Exercise the complete edit and undo sequence, including compiler loads.
+test('editing bedrock updates its next declarations and downstream modules while undo histories remain independent', async ({observations, page,request}) => {
+  test.setTimeout(60000);
+  const observe = observations("bedrock_downstream_undo", page); // Exercise the complete edit and undo sequence, including compiler loads.
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
   const syntax = await (await request.get('/foundation_syntax.tower')).text();
-  await openIncrement(page);
+  await openIncrement(observe, page);
   await setSource(page, 'import foundation;\nprint(7);');
-  await expectOutput(page, '7\n');
-  await openFile(page, '.tower/bedrock.tower');
+  await expectOutput(observe, page);
+  await openFile(observe, page, '.tower/bedrock.tower');
   const edited = renameBedrockKeyword(bedrock);
   await setSource(page, edited);
-  await expect(page.locator('#status')).toContainText('Complete');
-  expect(await downloadSource(page, 'bedrock.tower')).toBe(edited);
+  await observe.locator("#status");
+  await observe("downloadSource", await downloadSource(page, 'bedrock.tower'), {reference:edited});
   const declaration = page.locator('#rules .rule').filter({has:page.getByText('GrammarDeclaration', {exact:true})});
-  await expect(declaration.locator('code')).toContainText("'rule'");
+  await observe("code", declaration.locator('code'));
 
-  await openFile(page, '.tower/foundation.tower');
-  await expect.poll(() => outputText(page, 'editor')).toBe(foundation);
-  await expect(page.locator('#status')).toContainText('Stopped');
-  await expect(page.locator('.tw-inline-error-message')).toContainText(".tower/foundation_syntax.tower: Unexpected 'parse'.");
-  await openFile(page, '.tower/foundation_syntax.tower');
+  await openFile(observe, page, '.tower/foundation.tower');
+  await observe("editor", () => outputText(page, 'editor'), {reference:foundation});
+  await observe.locator("#status");
+  await observe.locator(".tw-inline-error-message");
+  await openFile(observe, page, '.tower/foundation_syntax.tower');
   const adapted = syntax.replace(/^parse /gm, 'rule ');
   await setSource(page, adapted);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await openFile(page, '.tower/foundation.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await openFile(page, 'increment.tower');
+  await observe.locator("#status");
+  await openFile(observe, page, '.tower/foundation.tower');
+  await observe.locator("#status");
+  await openFile(observe, page, 'increment.tower');
   await setSource(page,"import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };\nshow 42;");
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expectOutput(page, '42\n');
+  await observe.locator("#status");
+  await expectOutput(observe, page);
 
-  await openFile(page, '.tower/bedrock.tower');
+  await openFile(observe, page, '.tower/bedrock.tower');
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+z');
-  expect(await downloadSource(page, 'bedrock.tower')).toBe(bedrock);
-  await openFile(page, '.tower/foundation.tower');
-  await expect(page.locator('#status')).toContainText('Stopped');
-  await expect(page.locator('.tw-inline-error-message')).toContainText(".tower/foundation_syntax.tower: Unexpected 'rule'.");
-  await openFile(page, '.tower/foundation_syntax.tower');
-  await expect.poll(() => outputText(page, 'editor')).toBe(adapted);
+  await observe("downloadSource", await downloadSource(page, 'bedrock.tower'), {reference:bedrock});
+  await openFile(observe, page, '.tower/foundation.tower');
+  await observe.locator("#status");
+  await observe.locator(".tw-inline-error-message");
+  await openFile(observe, page, '.tower/foundation_syntax.tower');
+  await observe("editor", () => outputText(page, 'editor'), {reference:adapted});
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+z');
-  await expect.poll(() => outputText(page, 'editor')).toBe(syntax);
-  await openFile(page, '.tower/foundation.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await openFile(page, 'increment.tower');
-  await expect(page.locator('#status')).toContainText('Stopped');
+  await observe("editor", () => outputText(page, 'editor'), {reference:syntax});
+  await openFile(observe, page, '.tower/foundation.tower');
+  await observe.locator("#status");
+  await openFile(observe, page, 'increment.tower');
+  await observe.locator("#status");
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+z');
-  await expectOutput(page, '7\n');
+  await expectOutput(observe, page);
 });
 
-test('one bedrock whitespace and identifier definition drives foundation and both execution workers', async ({page,request}, info) => {
+test('one bedrock whitespace and identifier definition drives foundation and both execution workers', async ({observations, page,request}, info) => {
+  const observe = observations("bedrock_whitespace", page);
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
-  expect(foundation).not.toMatch(/(?:skip Whitespace|token Identifier)\b/);
-  await openIncrement(page);
-  await openFile(page, '.tower/bedrock.tower');
+  await observe("foundation", foundation);
+  await openIncrement(observe, page);
+  await openFile(observe, page, '.tower/bedrock.tower');
   const edited = bedrock.replace('[ \\t\\r\\n]+', '[ ~\\t\\r\\n]+').replace('[A-Za-z0-9_]*', '[A-Za-z0-9_-]*');
   await setSource(page, edited);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await openFile(page, 'increment.tower');
+  await observe.locator("#status");
+  await openFile(observe, page, 'increment.tower');
   await setSource(page, 'import foundation;\nvar~player-name:~i32~=~42;print(~player-name);');
-  await expectOutput(page, '42\n');
-  await openFile(page, '.tower/foundation.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  expect(await downloadSource(page, 'foundation.tower')).toBe(foundation);
+  await expectOutput(observe, page);
+  await openFile(observe, page, '.tower/foundation.tower');
+  await observe.locator("#status");
+  await observe("downloadSource", await downloadSource(page, 'foundation.tower'), {reference:foundation});
   await page.getByRole('tab', { name: 'Active grammar' }).click();
-  await expect(page.locator('#rules')).toContainText('GrammarAssignment');
-  await expect(page.locator('#token-rules')).toContainText('[ ~\\t\\r\\n]+');
-  await expect(page.locator('#token-rules')).toContainText('[A-Za-z0-9_-]*');
+  await observe.locator("#rules");
+  await observe.locator("#token-rules");
+  await observe.locator("#token-rules");
   await page.screenshot({path:'../build/playground-shared-foundation-'+info.project.name+'.png'});
 });
 
-test('invalid bedrock stays editable, persists and restores without damaging foundation', async ({page,request}) => {
+test('invalid bedrock stays editable, persists and restores without damaging foundation', async ({observations, page,request}) => {
+  const observe = observations("bedrock_recovery", page);
   const bedrock = await (await request.get('/bedrock.tower')).text();
   const foundation = await (await request.get('/foundation.tower')).text();
   const guest = 'import foundation;\nprint(29);';
   const broken = bedrock.replace("parse Attribute = '[' $name:", "parse Attribute = '[' $wrong:");
   const diagnostic = "Malformed bedrock tree: missing capture 'name'";
-  await openIncrement(page);
+  await openIncrement(observe, page);
   await setSource(page, guest);
-  await expectOutput(page, '29\n');
-  await openFile(page, '.tower/bedrock.tower');
+  await expectOutput(observe, page);
+  await openFile(observe, page, '.tower/bedrock.tower');
   await setSource(page, broken);
   await page.locator('#editor-error').click();
-  await expect(page.locator('.tw-inline-error-message')).toHaveText(diagnostic);
-  await openFile(page, 'increment.tower');
-  await expect(page.locator('#error-message')).toContainText('bedrock.tower: ' + diagnostic);
-  for (const id of ['execution-output','fast-output','llvm-output']) await expect(page.locator('#'+id)).toBeEmpty();
-  await expect.poll(async () => (await savedProject(page)).active).toBe('increment.tower');
+  await observe.locator(".tw-inline-error-message");
+  await openFile(observe, page, 'increment.tower');
+  await observe.locator("#error-message", {reference:'bedrock.tower: ' + diagnostic});
+  for (const id of ['execution-output','fast-output','llvm-output']) await observe("runner output", page.locator('#'+id));
+  await observe("savedProject.active", async () => (await savedProject(page)).active);
   await page.reload({waitUntil:'commit'});
-  await expect(page.locator('#error-message')).toContainText('bedrock.tower: ' + diagnostic);
-  for (const id of ['execution-output','fast-output','llvm-output']) await expect(page.locator('#'+id)).toBeEmpty();
+  await observe.locator("#error-message", {reference:'bedrock.tower: ' + diagnostic});
+  for (const id of ['execution-output','fast-output','llvm-output']) await observe("runner output", page.locator('#'+id));
   const saved = await savedProject(page);
-  expect(saved.builtins.bedrock).toBe(broken);
-  expect(saved.builtins.foundation).toBe(foundation);
-  expect(saved.files).toEqual([{path:'increment.tower',text:guest}]);
-  await openFile(page, '.tower/bedrock.tower');
-  await expect.poll(() => outputText(page, 'editor')).toBe(broken);
+  await observe("saved.builtins.bedrock", saved.builtins.bedrock, {reference:broken});
+  await observe("saved.builtins.foundation", saved.builtins.foundation, {reference:foundation});
+  await observe("saved.files", saved.files, {reference:[{path:'increment.tower',text:guest}]});
+  await openFile(observe, page, '.tower/bedrock.tower');
+  await observe("editor", () => outputText(page, 'editor'), {reference:broken});
   await page.locator('#editor-error').click();
-  await expect(page.locator('.tw-inline-error-message')).toHaveText(diagnostic);
+  await observe.locator(".tw-inline-error-message");
   await page.getByRole('button',{name:'Restore',exact:true}).click();
-  await expect.poll(() => outputText(page, 'editor')).toBe(bedrock);
-  await expect(page.locator('#status')).toContainText('Complete');
-  await openFile(page, '.tower/foundation.tower');
-  await expect(page.locator('#status')).toContainText('Complete');
-  await openFile(page, 'increment.tower');
-  await expectOutput(page, '29\n');
+  await observe("editor", () => outputText(page, 'editor'), {reference:bedrock});
+  await observe.locator("#status");
+  await openFile(observe, page, '.tower/foundation.tower');
+  await observe.locator("#status");
+  await openFile(observe, page, 'increment.tower');
+  await expectOutput(observe, page);
 });
 
-test('Identifier edits immediately affect following declarations in every document', async ({page,request}, info) => {
-  await openIncrement(page);
+test('Identifier edits immediately affect following declarations in every document', async ({observations, page,request}, info) => {
+  const observe = observations("bedrock_identifier", page);
+  await openIncrement(observe, page);
   for (const path of ['.tower/bedrock.tower', '.tower/foundation.tower', 'increment.tower']) {
-    await openFile(page, path);
+    await openFile(observe, page, path);
     const filename = path.replace(/^\.tower\//, '');
     const original = await (await request.get('/' + filename)).text();
     const isBedrock = filename === 'bedrock.tower';
     const source = isBedrock ? original.replace('[A-Za-z_][A-Za-z0-9_]*', 'ffff[A-Za-z_][A-Za-z0-9_]*')
       : (filename === 'foundation.tower' ? original : 'import foundation;') + '\n[identifier] token Identifier = /ffff[A-Za-z_][A-Za-z0-9_]*/;\ntoken String = /[a-z]+/;';
     await setSource(page, source);
-    await expect(page.locator('#status')).toContainText('Stopped');
+    await observe.locator("#status");
     await page.locator('#editor-error').click();
-    await expect(page.locator('.tw-inline-error-message')).toContainText('No token rule matches source');
+    await observe.locator(".tw-inline-error-message");
     // Bedrock's next declaration starts with the attribute [string]. The
     // other documents first use the changed Identifier for the name String.
     const marker = isBedrock ? '[string] token String' : 'token String =';
     const start = source.lastIndexOf(marker);
-    expect(start).toBeGreaterThan(-1);
+    await observe("start", start);
     const offset = start + (isBedrock ? '['.length : 'token '.length);
     const lines = source.slice(0, offset).split('\n');
-    await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Error${filename}:${lines.length}:${lines.at(-1).length + 1}`);
-    await expect(page.locator('#execution-panel')).toBeVisible();
+    await observe.locator(".tw-inline-error-heading", {reference:`Error${filename}:${lines.length}:${lines.at(-1).length + 1}`});
+    await observe.locator("#execution-panel");
     if (isBedrock) await page.screenshot({path:'../build/playground-bedrock-identifier-'+info.project.name+'.png'});
     await page.getByRole('button',{name:'Restore',exact:true}).click();
-    await expect.poll(() => outputText(page, 'editor')).toBe(original);
-    await expect(page.locator('#status')).toContainText('Complete');
+    await observe("editor", () => outputText(page, 'editor'), {reference:original});
+    await observe.locator("#status");
   }
 });

@@ -1,0 +1,23 @@
+import browser;
+import diagnostic_delay_checks;
+
+test() {
+    edit_checks();
+    contains_text("#status", "Stopped");
+    hidden("#editor-error");
+    text_is("#position", "foreach.tower:2:10");
+    text_is("#position", "foreach.tower:2:9");
+    expect_missing_semicolon_checks();
+    text_is("#position", "foreach.tower:2:10");
+    poll_string("savedSource", "import foundation;\nprint(42);");
+    text_is("#execution-output", "42\n");
+    element_count(".tw-inline-error", 0);
+    edit_checks();
+    contains_text("#execution-status", "Failed");
+    hidden("#editor-error");
+    hidden("#execution-error");
+    contains_text(".tw-inline-error-message", "Expected i32, got bool");
+    text_is(".tw-inline-error-heading", "Errorforeach.tower:2:18");
+    text_is(".tw-error-range", "true");
+    contains_text("#execution-error", "Expected i32, got bool");
+}

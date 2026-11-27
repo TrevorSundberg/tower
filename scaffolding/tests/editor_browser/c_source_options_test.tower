@@ -1,0 +1,26 @@
+import browser;
+
+test() {
+    text_is("#execution-status", "Finished · backends match");
+    raw_text_is("#execution-output", "42\n");
+    hidden("#c-column");
+    unchecked("#target-c");
+    compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    poll_contains("c-disassembly", "a carried comment");
+    poll_contains("core-instructions", "a carried comment");
+    contains_value("output column order", "llvm-optimized-column c-column roku-column fast-disassembly-column");
+    visible("#c-disassembly .tw-keyword");
+    compare("suggestedFilename", "toMatch", "regex:", "-c\\.c$", "");
+    matches_reference("raw", "toBe");
+    contains_value("raw", "int main(void)");
+    contains_value("raw", "#define TC_POINTER_BYTES 8");
+    poll_contains("changed C source", "int main(void)");
+    contains_text("#execution-status", "backends match");
+    poll_contains("c-disassembly", "a carried comment");
+    compare("C source without comments", "poll.toMatch", "regex:s", "^(?!.*a carried comment).*int main\\(void\\)", "");
+    poll_excludes("core-instructions", "a carried comment");
+    poll_excludes("fast-disassembly", "a carried comment");
+    compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
+    checked("#target-c");
+    unchecked("#preserve-comments");
+}

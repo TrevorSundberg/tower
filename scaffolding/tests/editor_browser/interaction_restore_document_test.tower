@@ -1,0 +1,20 @@
+import browser;
+
+test() {
+    text_is("#execution-output", "15\n16\n");
+    contains_text("#status", "Complete");
+    text_is("#filename", "execution.tower");
+    matches_reference("savedSource", "toBe");
+    matches_reference("editor", "toBe");
+    string_is("exported.active", "execution.tower");
+    matches_reference("exported.files", "toEqual");
+    compare("exported", "not.toHaveProperty", "text", "storageRevision", "");
+    contains_text("#status", "Complete");
+    text_is("#filename", "foundation.tower");
+    contains_text("#status", "Complete");
+    text_is("#execution-output", "15\n16\n");
+    contains_text("#status", "Complete");
+    text_is("#filename", "execution.tower");
+    matches_reference("editor", "toBe");
+    matches_reference("savedSource", "toBe");
+}

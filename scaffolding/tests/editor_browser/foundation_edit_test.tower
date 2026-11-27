@@ -1,0 +1,24 @@
+import browser;
+import foundation_checks;
+
+test() {
+    open_increment_checks();
+    open_foundation_checks();
+    matches_reference("editor", "poll.toBe");
+    contains_text("#rules", "CoreFunction");
+    enabled("#execute");
+    contains_text("#status", "Complete");
+    contains_text("#rules", "'emit'");
+    backends_print("42\n");
+    element_count("#editor .tw-keyword", 1);
+    poll_contains("core-instructions", "print(`player-name`);");
+    matches_reference("savedProject.builtins.foundation", "poll.toBe");
+    backends_print("42\n");
+    open_foundation_checks();
+    contains_text("#rules", "'emit'");
+    matches_reference("editor", "poll.toBe");
+    matches_reference("editor", "poll.toBe");
+    contains_text("#status", "Complete");
+    contains_text("#status", "Stopped");
+    backends_print("7\n");
+}

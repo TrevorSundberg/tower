@@ -1,0 +1,16 @@
+import browser;
+
+test() {
+    contains_text("#status", "Tower is parsing");
+    contains_text("#status", "Complete");
+    contains_text("#status", "Tower is parsing");
+    matches_reference("lastSlowSource", "poll.toBe");
+    text_is("#status", "Parsing cancelled");
+    contains_text("#status", "Complete");
+    contains_text("#status", "Tower is parsing");
+    matches_reference("lastSlowSource", "poll.toBe");
+    contains_text("#status", "Complete");
+    text_is("#tree .node-preview", "print(4);");
+    matches_reference("parser", "toBe");
+    matches_reference("savedSource", "poll.toBe");
+}

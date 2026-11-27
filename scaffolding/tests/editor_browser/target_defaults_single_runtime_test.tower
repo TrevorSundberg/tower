@@ -1,0 +1,15 @@
+import browser;
+
+test() {
+    element_count("#linux-downloads a", 1);
+    element_count("visible native download columns", 1);
+    text_is("#linux-column h2", "Linux x64 disassembly");
+    equals_json("requests", "[\"x86_64-unknown-linux-gnu-runtime.o\"]");
+    compare("suggestedFilename", "toMatch", "regex:", "-linux\\.elf$", "");
+    equals_json("elf", "[127,69,76,70,2,1]");
+    number_is("readUInt16LE", 62);
+    length_is("workers", 1);
+    text_is("#execution-output", "42\n");
+    text_is("#llvm-output", "42\n");
+    contains_text("#execution-status", "backends match");
+}

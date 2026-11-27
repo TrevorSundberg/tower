@@ -1,0 +1,24 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    visible("#llvm-download");
+    attribute_is("#llvm-download", "download", "functions-wasm.wasm");
+    text_is("#execution-status", "Finished · backends match");
+    for (var item: usize = 0; item < 3; ++item) {
+        raw_text_is("runner output", "720\n721\n");
+    }
+    poll_contains("core-instructions", "fn factorial(n: i32): i32");
+    poll_contains("llvm-before", "alloca");
+    poll_contains("llvm-after", "define void @tower_main");
+    poll_excludes("llvm-after", "alloca");
+    contains_text("#steps", "steps");
+    contains_text("#timings", "LLVM optimize");
+    greater_than("__ticks", 5);
+    for (var item: usize = 0; item < 5; ++item) {
+        visible("#id .tw-keyword");
+        greater_than("id.length", 10);
+    }
+    equals_json("errors", "[]");
+    boolean_is("document.documentElement.scrollHeight", true);
+}

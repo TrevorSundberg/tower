@@ -1,0 +1,11 @@
+import browser;
+
+test() {
+    text_is("#project-kind option:checked", "Large");
+    text_is("#project-storage", "Saved in browser");
+    matches_reference("1 in savedProject.files.text.length", "toBe");
+    contains_text("#file-tree", "large.txt");
+    string_is("suggestedFilename", "Large.zip");
+    matches_reference("exported.files", "toEqual");
+    matches_reference("exported.links", "toEqual");
+}

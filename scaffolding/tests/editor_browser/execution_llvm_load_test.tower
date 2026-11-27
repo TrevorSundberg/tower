@@ -1,0 +1,13 @@
+import browser;
+
+test() {
+    text_is("#llvm-phase", "Loading…");
+    text_is("#execution-output", "12\n");
+    hidden("#interpreter-phase");
+    enabled("#cancel-execution");
+    text_is("#execution-status", "Cancelled");
+    text_is("#execution-output", "34\n");
+    text_is("#execution-status", "Finished · backends match");
+    text_is("#llvm-output", "34\n");
+    visible("#llvm-download");
+}

@@ -1,0 +1,27 @@
+import browser;
+import diagnostic_delay_checks;
+
+test() {
+    edit_checks();
+    contains_text("#status", "Stopped");
+    element_count(".tw-inline-error", 0);
+    poll_string("releaseParse", "function");
+    text_is("#status", "Updating...");
+    contains_value("stale.end.error", "Missing ';' before end of input.");
+    matches_reference("stale.end.errorOffset", "toBe");
+    contains_value("stale.status", "Updating");
+    boolean_is("stale.visible", false);
+    poll_string("savedSource", "import foundation;\nprint(42) ;");
+    contains_text("#status", "Complete");
+    text_is("#execution-output", "42\n");
+    element_count(".tw-inline-error", 0);
+    edit_checks();
+    contains_text("#execution-status", "Failed");
+    hidden("#editor-error");
+    hidden("#execution-error");
+    text_is("#filename", "bedrock.tower");
+    contains_text("#status", "Complete");
+    hidden("#editor-error");
+    element_count(".tw-inline-error", 0);
+    hidden("#execution-error");
+}

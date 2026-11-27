@@ -1,0 +1,19 @@
+import browser;
+
+test() {
+    contains_text("#status", "Complete");
+    element_count("#target-options input:checked", 4);
+    checked("#target-mac-arm");
+    checked("#target-wasm");
+    visible("#wasm-column");
+    contains_text("#target-label-mac-arm", "macOS ARM64 (detected)");
+    element_count("#target-default", 0);
+    contains_text("#target-options", "arm64-apple-macos11");
+    element_count("#target-options input", 10);
+    unchecked("#target-c");
+    unchecked("#target-roku");
+    contains_text("#status", "Complete");
+    checked("#target-wasm");
+    checked("#target-linux");
+    unchecked("#target-mac-arm");
+}

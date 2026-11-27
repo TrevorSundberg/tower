@@ -1,0 +1,6 @@
+import browser;
+
+test() {
+    text_is("#link-files", "Link files");
+    equals_json("savedProject.links", "{}");
+}

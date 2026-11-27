@@ -1,0 +1,35 @@
+import browser;
+import bedrock_checks;
+
+test() {
+    open_increment_checks();
+    backends_print("7\n");
+    open_file_checks();
+    contains_text("#status", "Complete");
+    matches_reference("downloadSource", "toBe");
+    contains_text("code", "'rule'");
+    open_file_checks();
+    matches_reference("editor", "poll.toBe");
+    contains_text("#status", "Stopped");
+    contains_text(".tw-inline-error-message", ".tower/foundation_syntax.tower: Unexpected 'parse'.");
+    open_file_checks();
+    contains_text("#status", "Complete");
+    open_file_checks();
+    contains_text("#status", "Complete");
+    open_file_checks();
+    contains_text("#status", "Complete");
+    backends_print("42\n");
+    open_file_checks();
+    matches_reference("downloadSource", "toBe");
+    open_file_checks();
+    contains_text("#status", "Stopped");
+    contains_text(".tw-inline-error-message", ".tower/foundation_syntax.tower: Unexpected 'rule'.");
+    open_file_checks();
+    matches_reference("editor", "poll.toBe");
+    matches_reference("editor", "poll.toBe");
+    open_file_checks();
+    contains_text("#status", "Complete");
+    open_file_checks();
+    contains_text("#status", "Stopped");
+    backends_print("7\n");
+}

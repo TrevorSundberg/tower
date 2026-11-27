@@ -1,0 +1,12 @@
+import browser;
+
+test() {
+    contains_text("#execution-output", "7");
+    visible("#grammar-pane");
+    text_is("#execution-status", "Cancelled");
+    contains_text(".tw-inline-error-message", "Division by zero");
+    text_is("#llvm-phase", "Executing…");
+    text_is("#execution-output", "42\n");
+    text_is("#execution-status", "Finished · backends match");
+    poll_string("savedSource", "import foundation;\nprint(42);");
+}

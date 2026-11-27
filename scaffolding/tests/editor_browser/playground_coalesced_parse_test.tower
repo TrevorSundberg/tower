@@ -1,0 +1,10 @@
+import browser;
+
+test() {
+    contains_text("#status", "Tower is parsing");
+    contains_text("#status", "Complete");
+    length_is("workers", 0);
+    length_is("replies", 2);
+    matches_reference("1 in replies.offset", "toBe");
+    boolean_is("replies", true);
+}

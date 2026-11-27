@@ -1,0 +1,30 @@
+import browser;
+import playground_checks;
+
+test() {
+    element_count(".document-children > li", 10);
+    check_lesson_number_checks();
+    text_is(".document-root", "Document");
+    element_count("#timeline, #run, #step, #reset", 0);
+    text_is(".tw-selected", "item");
+    contains_text("#keywords", "foreach");
+    contains_text(".tw-selected", "foreach");
+    element_count(".document-children > li", 21);
+    check_lesson_number_checks();
+    element_count(".expanded-code", 8);
+    text_is(".expanded-code", "2 * 3 + 1");
+    text_is(".expanded-code", "4 + 1");
+    text_is(".expanded-code", "item + 1");
+    text_is(".expanded-code", "7 + 1");
+    text_is(".expanded-code", "7 + 1");
+    at_least("definition", 0);
+    matches_reference("#node-info", "toContainText");
+    contains_text(".tw-selected", "foreach");
+    element_count(".expanded-code", 8);
+    boolean_is("document.documentElement.scrollWidth", false);
+    equals_json("errors", "[]");
+    contains_text(".tw-inline-error-message", "Unknown replacement capture");
+    excludes_text("#node-info", "definition bytes");
+    text_is("#revision", "Revision 4");
+    element_count(".expanded-code", 0);
+}

@@ -1,0 +1,18 @@
+import browser;
+import foundation_checks;
+
+test() {
+    open_increment_checks();
+    backends_print("9\n");
+    open_foundation_checks();
+    contains_text(".tw-inline-error-message", "empty input");
+    contains_text("#diagnostic", "foundation.tower");
+    for (var item: usize = 0; item < 3; ++item) {
+        empty_element("runner output");
+    }
+    open_foundation_checks();
+    matches_reference("editor", "poll.toBe");
+    matches_reference("editor", "poll.toBe");
+    contains_text("#status", "Complete");
+    backends_print("9\n");
+}

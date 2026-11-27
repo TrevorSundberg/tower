@@ -1,0 +1,20 @@
+import browser;
+
+test() {
+    checked("#auto-execute");
+    text_is("#execution-status", "Syntax only");
+    element_count(".tw-inline-error", 0);
+    text_is("#execution-output", "41\n");
+    text_is("#execution-status", "Waiting for valid source");
+    text_is("#execution-output", "41\n");
+    text_is("#execution-output", "42\n");
+    poll_string("savedSource", "import foundation;\nprint(42);");
+    text_is("#execution-status", "Updating…");
+    contains_text("#execution-output", "7");
+    text_is("#execution-status", "Cancelled");
+    contains_text("#status", "Complete");
+    text_is("#execution-status", "Cancelled");
+    text_is("#execution-output", "43\n");
+    text_is("#execution-status", "Updating…");
+    text_is("#execution-output", "44\n");
+}

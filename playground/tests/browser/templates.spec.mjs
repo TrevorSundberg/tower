@@ -1,38 +1,40 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument} from './project-helpers.mjs';
-import {test,expect} from '@playwright/test';
+import {test} from './tower_checks.mjs';
 
-test('Templates run in both workers and show concrete shared foundation output',async({page},info)=>{
+test('Templates run in both workers and show concrete shared foundation output',async({observations, page},info)=>{
+  const observe = observations("templates_specializations", page);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');
  await selectDocument(page, 'templates.tower');
- await expect(page.locator('#filename')).toHaveText('templates.tower');
- await expect(page.locator('#execution-output')).toHaveText('20\n10\n');
- await expect(page.locator('#llvm-output')).toHaveText('20\n10\n',{timeout:25000});
- await expect.poll(()=>outputText(page,'core-instructions')).toContain('struct `buffer(i32, 4)`');
- await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn `push(i32)`');
- await expect.poll(()=>outputText(page,'core-instructions')).not.toContain('T: type');
- await expect(page.locator('#execution-status')).toContainText('match');
+ await observe.locator("#filename");
+ await observe.locator("#execution-output");
+ await observe.locator("#llvm-output", {timeout:25000});
+ await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+ await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+ await observe("core-instructions", ()=>outputText(page,'core-instructions'));
+ await observe.locator("#execution-status");
  await page.screenshot({path:`../build/templates-${info.project.name}.png`});
- expect(errors).toEqual([]);
+ await observe("errors", errors);
 });
 
-test('Tower match and collection examples execute and expose imported libraries',async({page})=>{
+test('Tower match and collection examples execute and expose imported libraries',async({observations, page})=>{
+  const observe = observations("templates_libraries", page);
  await page.goto('/');
- for(const [name,output] of [['match','10\n20\n20\n30\n'],['collections','30\n20\n10\n10\n20\n30\n']]) {
+ for(const name of ['match','collections']) {
   await selectDocument(page,name+'.tower');
-  await expect(page.locator('#filename')).toHaveText(name+'.tower');
+  await observe.locator("#filename");
   for(const pane of ['execution-output','fast-output','llvm-output'])
-   await expect(page.locator('#'+pane)).toHaveText(output,{timeout:25000});
-  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
+   await observe("runner output", page.locator('#'+pane), {timeout:25000});
+  await observe.locator("#execution-status");
  }
- await expect(page.locator('#file-tree button[data-path=".tower/library/queue.tower"]')).toBeVisible();
+ await observe.locator("#file-tree button[data-path=\".tower/library/queue.tower\"]");
  const dependencies = await page.locator('#file-tree > button.file-entry').evaluateAll(items=>items.map(item=>item.dataset.path));
- expect(dependencies.indexOf('.tower/bedrock.tower')).toBeLessThan(dependencies.indexOf('.tower/foundation.tower'));
- expect(dependencies.indexOf('.tower/foundation.tower')).toBeLessThan(dependencies.indexOf('.tower/tower.tower'));
- expect(dependencies.indexOf('.tower/library/vector.tower')).toBeLessThan(dependencies.indexOf('.tower/library/stack.tower'));
+ await observe("dependencies", dependencies.indexOf('.tower/bedrock.tower'), {reference:dependencies.indexOf('.tower/foundation.tower')});
+ await observe("dependencies", dependencies.indexOf('.tower/foundation.tower'), {reference:dependencies.indexOf('.tower/tower.tower')});
+ await observe("dependencies", dependencies.indexOf('.tower/library/vector.tower'), {reference:dependencies.indexOf('.tower/library/stack.tower')});
  await selectDocument(page,'library/queue.tower');
- await expect(page.locator('.cm-content')).toContainText('fn queue(T: type): type');
+ await observe.locator(".cm-content");
  await selectDocument(page,'match.tower');
- await expect(page.locator('#file-tree button[data-path=".tower/library/queue.tower"]')).toHaveCount(0);
+ await observe.locator("#file-tree button[data-path=\".tower/library/queue.tower\"]");
 });

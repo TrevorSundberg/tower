@@ -1,0 +1,23 @@
+import browser;
+
+test() {
+    contains_text("#status", "Stopped");
+    text_is(".tw-error-line .tw-error-range", ")");
+    matches_reference(".tw-inline-error-heading", "toHaveText");
+    contains_text(".tw-inline-error-message", "Unexpected ')'. Expected ';'.");
+    hidden("#diagnostic");
+    has_state("textbox", "toBeFocused");
+    in_viewport("marker");
+    matches_reference("card.top", "toBeGreaterThanOrEqual");
+    matches_reference("mark.top", "toBeGreaterThanOrEqual");
+    matches_reference("mark.bottom", "toBeLessThanOrEqual");
+    boolean_is("el.scrollWidth", true);
+    boolean_is("document.documentElement.scrollWidth", false);
+    matches_reference("0 in downloadedProject.files.text", "toBe");
+    contains_text("#status", "Complete");
+    element_count("marker", 0);
+    element_count(".tw-inline-error", 0);
+    element_count(".tw-error-range", 0);
+    hidden("#editor-error");
+    equals_json("errors", "[]");
+}

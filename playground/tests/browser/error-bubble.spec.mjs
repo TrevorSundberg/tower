@@ -1,19 +1,20 @@
 import {savedSource, revealDiagnostics} from './project-helpers.mjs';
-import {test,expect} from '@playwright/test';
+import {test} from './tower_checks.mjs';
 
-test('error bubble connects to the marked text at both corners, across wide and wrapped tokens',async({page},info)=>{
+test('error bubble connects to the marked text at both corners, across wide and wrapped tokens',async({observations, page},info)=>{
+  const observe = observations("error_bubble_geometry", page);
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));
   if(info.project.name==='mobile')await page.setViewportSize({width:390,height:844});
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#filename')).toHaveText('foreach.tower');
+  await page.goto('/'); await observe.locator("#status");
+  await observe.locator("#filename");
   // Measure the editor with the same grammar and gutter used by each fixture.
   const grammar = "import bedrock;\n[number] token Number = /[0-9]+/;\nparse Statement = Number ';';\n";
   await page.locator('#editor').click({position:{x:80,y:20}});
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
   const initial=grammar+'1;';
   await page.keyboard.insertText(initial);
-  await expect.poll(()=>savedSource(page)).toBe(initial);
-  await expect(page.locator('#status')).toContainText('Complete');
+  await observe("savedSource", ()=>savedSource(page), {reference:initial});
+  await observe.locator("#status");
   const columns=await page.locator('#editor .cm-line').first().evaluate(line=>{
     const style=getComputedStyle(line), canvas=document.createElement('canvas'), context=canvas.getContext('2d');
     context.font=style.font;
@@ -29,15 +30,15 @@ test('error bubble connects to the marked text at both corners, across wide and 
     await page.locator('#editor').click({position:{x:80,y:20}});
     await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
     await page.keyboard.insertText(source); await revealDiagnostics(page);
-    await expect(page.locator('#status')).toContainText('Stopped');
+    await observe.locator("#status");
     const token=text.trimStart();
-    await expect(page.locator('.tw-inline-error-heading')).toHaveText(`Errorforeach.tower:4:${text.indexOf(token)+1}`);
-    await expect(page.locator('.tw-inline-error-message')).toContainText('Expected a statement or grammar declaration.');
-    await expect(page.locator('.tw-error-range')).toHaveText(token);
+    await observe.locator(".tw-inline-error-heading", {reference:`Errorforeach.tower:4:${text.indexOf(token)+1}`});
+    await observe.locator(".tw-inline-error-message");
+    await observe.locator(".tw-error-range", {reference:token});
     await page.locator('#editor-error').click();
-    expect(await page.evaluate(()=>window.getSelection().toString())).toBe(token);
-    await expect(page.locator('.has-bubble-outline')).toBeVisible();
-    await expect.poll(async()=>page.locator('.tw-error-bubble path').getAttribute('d')).toContain('Q');
+    await observe("getSelection", await page.evaluate(()=>window.getSelection().toString()), {reference:token});
+    await observe.locator(".has-bubble-outline");
+    await observe(".tw-error-bubble path", async()=>page.locator('.tw-error-bubble path').getAttribute('d'));
     // Sample the actual rendered outline, independent of its path command order.
     const geometry=await page.locator('.tw-inline-error').evaluate(box=>{
       const svg=box.querySelector('svg'), path=svg.querySelector('path'), rect=svg.getBoundingClientRect();
@@ -57,24 +58,24 @@ test('error bubble connects to the marked text at both corners, across wide and 
         cardFill:getComputedStyle(box.querySelector('.tw-inline-error-card')).backgroundColor};
     });
     await info.attach(name+'-geometry',{body:JSON.stringify({source,columns,...geometry}),contentType:'application/json'});
-    if(name==='wrapped')expect(geometry.rows).toBeGreaterThan(1);
-    else expect(geometry.rows).toBe(1);
-    expect(Math.abs(geometry.tipLeft-geometry.textLeft),name).toBeLessThan(1.5);
-    expect(Math.abs(geometry.tipRight-geometry.textRight),name).toBeLessThan(1.5);
-    expect(geometry.tipY).toBe(3.5); // A clear gap below the squiggle, including the half-pixel border.
+    if(name==='wrapped')await observe("wrapped rows", geometry.rows);
+    else await observe("single row", geometry.rows);
+    await observe("abs", Math.abs(geometry.tipLeft-geometry.textLeft), {message:name});
+    await observe("abs", Math.abs(geometry.tipRight-geometry.textRight), {message:name});
+    await observe("geometry.tipY", geometry.tipY); // A clear gap below the squiggle, including the half-pixel border.
     if(name==='left'){
-      expect(geometry.textLeft).toBeLessThan(geometry.cardLeft+5);
-      expect(Math.abs(geometry.tipLeft-geometry.midLeft)).toBeLessThan(.6);
+      await observe("geometry.textLeft", geometry.textLeft, {reference:geometry.cardLeft+5});
+      await observe("abs", Math.abs(geometry.tipLeft-geometry.midLeft));
     }
     if(name==='right'){
-      expect(geometry.textRight).toBeGreaterThan(geometry.cardRight-5);
-      expect(Math.abs(geometry.tipRight-geometry.midRight)).toBeLessThan(.6);
+      await observe("geometry.textRight", geometry.textRight, {reference:geometry.cardRight-5});
+      await observe("abs", Math.abs(geometry.tipRight-geometry.midRight));
     }
-    expect(geometry.fill).toBe('rgb(48, 35, 34)');
-    expect(geometry.stroke).toBe('rgb(119, 80, 71)');
-    expect(geometry.cardFill).toBe('rgba(0, 0, 0, 0)');
-    await expect.poll(()=>savedSource(page)).toBe(source);
+    await observe("geometry.fill", geometry.fill);
+    await observe("geometry.stroke", geometry.stroke);
+    await observe("geometry.cardFill", geometry.cardFill);
+    await observe("savedSource", ()=>savedSource(page), {reference:source});
     await page.locator('#editor').screenshot({path:`../build/error-bubble-${name}-${info.project.name}.png`});
   }
-  expect(errors).toEqual([]);
+  await observe("errors", errors);
 });

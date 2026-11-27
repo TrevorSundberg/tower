@@ -1,0 +1,24 @@
+import browser;
+
+test() {
+    visible("#wasm-disassembly-column #llvm-download");
+    element_count(".output-phase:visible", 0);
+    element_count(".target-phase", 0);
+    element_count(".execution-column:visible > .output-body", 8);
+    element_count(".target-downloads:visible", 2);
+    poll_contains("wasm-disassembly", "tower_main");
+    poll_contains("wasm-disassembly", "i32.const");
+    contains_text("#interpreter-column h2", "Graph interpreter");
+    contains_text("#wasm-column h2", "Wasm Execution");
+    boolean_is("validate", true);
+    less_than("widths", 2);
+    boolean_is("document.documentElement.scrollWidth", true);
+    text_is("#execution-output", "5\n84\n42\n");
+    element_count(".execution-column:visible", 6);
+    visible("#llvm-raw-column");
+    hidden("#wasm-column");
+    hidden("#wasm-disassembly-column");
+    hidden("#llvm-download");
+    text_is("#execution-status", "Finished · backends match");
+    boolean_is("requests", false);
+}
