@@ -43,6 +43,16 @@ function(tower_storage_tests)
       tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-evaluation tower-compiler-memory)
     target_link_options(tower-storage-services PRIVATE "LINKER:-z,defs")
     add_dependencies(tower-storage-tests tower-storage-services tower-selected-test-count tower-guest-native-test)
+    # The registry owner also discovers five work_budget declarations.
+    tower_native_test_selections(entity-registry entity_registry "6 tests" "1 test"
+      --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-storage-services>"
+      --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")
+    foreach(selection IN ITEMS owner direct)
+      foreach(jobs IN ITEMS 1 4)
+        set_tests_properties(tower-entity-registry-${selection}-jobs-${jobs} PROPERTIES
+          WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
+      endforeach()
+    endforeach()
     tower_native_test_selections(generic-clone-fixture generic_clone_fixture "2 tests" "1 test"
       --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-storage-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")

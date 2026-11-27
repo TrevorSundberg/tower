@@ -124484,3 +124484,75 @@ source-level UBSan and concurrent guest execution are outside this pass.
 Assignment evidence contains the commands, depfiles, streams, exact counts,
 instrumented function excerpts and link maps. Manager integration and
 publication remain pending.
+
+### Stage ownership and compiled Foundation registry companions, host 2, 2026-11-27
+
+Assignment `c8d9fc27-578c-4331-b478-70896753beb2` started at
+`6dd54cd50fff12333e7eabd4e688b99ec7685f8f`. The relay identified the
+four source inputs as identical on manager commit `59ffe885`. This host
+has the worker revision. Its input blob IDs are in the packet.
+
+The existing two `entity_stage_ownership_test.tower` declarations now own
+the original callback and all 28 assertion sites from the cases file. A
+source comparison matched the callback and helper bodies byte for byte.
+The cases file still supplies the installed payload and world types. There
+is one exported finalizer and one counter. The standalone runs retained
+then discarded with expected starting counts 0 and 2 and prints its five
+grouped verdicts' cumulative failure count. Each selected case takes its
+own starting count and traps on a failed verdict. The retained selection
+also checks three references and zero new callbacks immediately after
+publication. The discard checks still observe finalization before closing
+the view and again after rejecting duplicate names.
+
+The adjacent `entity_registry_test.tower` installs the parser fixture's
+baselines in a fresh selected guest. It calls the same body as the existing
+`entity_registry_tests(resource_root)` export. All five original check
+expressions, including the lookup inside the component loop, matched by
+source comparison. The registry trial compiles the original Foundation
+source at four-byte pointer width, queries the resulting root, disposes
+the program, releases the root, destroys its module environment and compares
+the node/component counts to their precompile values.
+
+| Route | Execution evidence |
+| --- | --- |
+| Named stage owner and direct selections, jobs 1 and 4 | Two passed per invocation before and after. Final details identify both declarations at lines 154 and 155. The relocated optional SccTests kit passed the same four named registrations using the installed sources. |
+| Named registry owner and direct selections, jobs 1 and 4 | Six passed per owner (registry plus five work-budget declarations), one per direct run. All four identify the registry case at line 47. All eight final stage/registry CTests passed in 7.97 s. |
+| Native registry export | A focused native main called the existing parser setup and original export from the resource directory. Original and final exited 0, stdout and stderr empty. The configured storage-main translation unit also compiled with both main and the registry export. |
+| Browser semantic-port and standalone | The original Node matrix ran the retained portable and LLVM reactors on both freezes. Each compared all 14 counted outputs with the two bytes `30 0a` and checked canonical replays. The four- and eight-byte graph, fast, replay and LLVM paths and the two wasm32 executables reached completion. The direct fast interpreter produced the same two bytes on both freezes. |
+| Wrong expectation in an isolated copy | Replacing `assert(found, ...)` with `assert(!found, ...)` made direct selection exit 1 at `entity_registry_test.tower:40:5` with “Compiled Foundation root inhabits shared entity registry”. The native export reached the same assertion and terminated with SIGABRT (134). The restored direct run passed. |
+
+The first registry registration expected one on owner discovery. The
+exact-count checker rejected the observed six. The first browser entry
+used a forwarding import, which left `ownership_failures` unresolved.
+The entry now imports its suite directly. Both failed runs are in the
+packet. The stage CTest suffix and names, browser host and oracle,
+storage/parser callers and optional kit manifest retain their original
+interfaces.
+
+The released x64 bootstrap SHA-256 starts `7430bdb3`. The storage DSO
+was linked with the generated CMake storage link line using retained
+`039f354c` native objects, the serial work transport and the instrumented
+allocation provider. The kit check installed existing binary products with
+current sources in the execution-test configuration, then moved the install.
+Host 2 used an AMD Ryzen 5 3600, 6 cores/12 threads, CPU affinity 0–3,
+11.52 CPU quota, Node 24.22.3 and Clang 19.1.7. Timed processes ran one
+at a time under the host lock, warm filesystem caches, fresh processes,
+one sample per condition. The browser measurements include both reactors
+and the assertion guest. The selected job count applies to compilation.
+
+| Matched route | Original wall / user / system seconds, max RSS KiB | Final |
+| --- | --- | --- |
+| Browser matrix | 66.65 / 97.70 / 2.11, 2630580 | 66.93 / 97.73 / 1.99, 2629944 |
+| Stage standalone, fast interpreter | 3.24 / 2.97 / 0.27, 560412 | 3.28 / 2.99 / 0.29, 561176 |
+| Direct stage selection, jobs 1 | 1.23 / 1.10 / 0.12, 160608 | 1.23 / 1.14 / 0.08, 160320 |
+| Direct stage selection, jobs 4 | 1.24 / 1.29 / 0.17, 170648 | 1.24 / 1.27 / 0.18, 170788 |
+| Compile focused native registry entry | 0.39 / 0.33 / 0.06, 108568 | 0.48 / 0.40 / 0.07, 111744 |
+| Run focused native registry entry | 0.10 / 0.09 / 0.00, 14488 | 0.10 / 0.09 / 0.00, 14284 |
+
+Separate LLVM 19 ASan (leak detection enabled) and TSan fixture builds
+ran both native entries successfully with the same stdout and empty stderr.
+The packet records per-function instrumentation and link maps. The linked
+registry service DSO and stage host runtime were uninstrumented. The guests
+exercise serial ownership. Tower source UBSan, the full native aggregates
+and a release build were outside this focused validation. The manager owns
+integration and publication.
