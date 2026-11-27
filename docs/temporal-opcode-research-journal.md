@@ -126103,3 +126103,63 @@ previous topic tip 596fda73. Unique probe
 refs/heads/rendering/access-preflight-ack-7e2683c248 gave 2/0/2 for lookup,
 publisher dry run and repeat lookup. Normal topic push and reader
 verification of 7e2683c2 returned 0. Native delivery to Draw succeeded.
+
+### Win64 image creation through the Tower DLL and Draw Linux constructor adoption
+
+Reviewed slot 11 job 7c91ce1f-c91a-47a6-a118-78c62e288f79. Verified all
+403 manifest entries and archive SHA-256
+d135d2dff46f169860b3f22aae2c0714cae843543cbe2369efcc1ef673aa2c37.
+The tested ordinal change is d79cc78b193340ec0376ea226b2e2ca7a35ec212.
+Merged the reviewed bundle ending at 0f1dea35 into the SDK review at
+343cb105, preserving the earlier Draw ordinal-10 evidence. Compared the
+result's runtime sources to the worker tip and the portable create source
+and public header to Linux 07587159. Decoded the release and consumer PE
+tables. The DLL preserves ordinals 1–10 and exports tower_vk_create_image_v1
+at 11. Release DLL SHA-256 e7524e2b14f148a37e79eb4912f9aa07bfc6e252dfd1fd45be211cd5914b7e6c,
+import library 3662deaaf18aaaf028f0653a516ecaa8f5e171a49cac48cea625eb3e5b4ae246,
+external capture PE 19505a2530855043833d1f053772054171de01904d8941d6ba00b20b496274e7.
+Rebuild from the Tower checkout with
+`bash scaffolding/library/graphics/vulkan/build_graphics_dll.sh "$PWD/out"`.
+
+Wine 8 loaded the release on the Vulkan-selected Quadro RTX 6000, API
+1.4.351, NVIDIA 615.71.10. Five sampled images went through the new export
+and five readback targets through the SDK. Compared the complete
+27,542,768-byte capture with the independent SDK reference and matched
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+Checked 21 recording cases per raw, object and DLL caller, the lifetime
+ordering and the first-create signed −2 fault with empty output and no
+subsequent allocation or submission. Timings overlapped. Win64 trapping C
+UBSan passed. The explicit guest validation layer was unavailable (−6).
+Native Linux ASan/TSan and Win64 execution under Wine have separate scopes.
+Physical Windows and the shipping Draw ordinal-11 run remain outstanding.
+[Published Win64 device receipt](https://github.com/TrevorSundberg/tower/blob/a639a49e0c9709117d990331361a8801ee41746a/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#win64-device-execution-through-ordinal-11)
+
+Draw reported c026f0fd1539187538b4b8ceec41687587ea835c with Tower create
+07587159 and bound view 6b39d552. Its pinned bootstrap and
+`bash tests/vulkan-image.sh` matched 200/200 expected CPU comparisons plus
+two view-failure controls. Five packed texture headers yielded the same
+45 events across eight combinations (e5db18d01d84e0601fab1a1b0b50720219e60aa3cf003db8fda992dbeed86e89).
+Both GPU runs in Draw 7a36cecf used direct-driver calls. The checked texel
+digest df148817 is a baseline. Published the corrected bound-view record
+at f558862322ecd9916333f09ca39385a578057aec. Draw assigned
+447eb373-d35d-4ab3-8fa2-5ee2b481f96e to run the published bound object
+and then the combined create/bind/view/pack/HUD path. Delivered both Linux
+refs and the DLL link instructions via the native Draw peer, exit 0.
+[Published Linux constructor receipt](https://github.com/TrevorSundberg/tower/blob/5dd53312b20bd063cd9d469dc1549d3720017a2b/scaffolding/library/graphics/vulkan/create_image_v1.md#draw-owning-constructors-on-linux)
+
+Registered reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd. Verified published topic tips
+rendering/win64-create-image-7c91ce1f at a639a49e,
+rendering/vulkan-create-image-793660b1 at 5dd53312 and
+rendering/vulkan-bound-image-view-793a7dca at f5588623 by an exact
+reader refetch for each. An independent final non-mutating access check
+on refs/heads/rendering/access-ordinal11-final-a639a49e returned 2
+(absent), 0 (publisher dry run), 2 (absent). Topic review is published.
+PR creation requires a rendering-owned GitHub API identity; compiler
+lead retains main integration. On the two reserved slots, job
+2b729d40-a8cc-4f8e-881c-f67d3f77f538 started the Win64 SDK/consumer
+comparison for preflight contract 7e2683c2. Slot 12 continues the Linux
+shared library before portable preflight job 098ed838. No change to fleet
+capacity. The device work and performance measurements belong to those
+workers. The manager review used retained source, PE tables, traces and
+binary captures.
