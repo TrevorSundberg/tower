@@ -1,4 +1,4 @@
-import tests.browser_results;
+import tests.browser_results_test;
 
 extern fn idiom_count(): usize;
 extern fn idiom_source(index: usize): u8*;

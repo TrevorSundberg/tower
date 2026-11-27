@@ -35,5 +35,14 @@ fn check_simulator(program: u8*, main: u8*, wanted: FixtureBytes, label: u8*): v
     defer free(exit.data);
     var reason = "EXIT_USER_NAV";
     assert(fixture_equal(exit, init(FixtureBytes) { data: reason, length: backend_length(reason) }), "BrightScript simulator exit");
+    // BrightScript print uses CRLF. The original simulator comparison
+    // canonicalized CRLF only, preserving lone carriage returns.
+    var write_at: usize = 0;
+    for (var i: usize = 0; i < actual.length; ++i) {
+        if actual.data[i] == 13 && i + 1 < actual.length && actual.data[i + 1] == 10 { ++i; }
+        actual.data[write_at] = actual.data[i];
+        ++write_at;
+    }
+    actual.length = write_at;
     assert(fixture_equal(actual, wanted), label);
 }

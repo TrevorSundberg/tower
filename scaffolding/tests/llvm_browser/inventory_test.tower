@@ -5,19 +5,19 @@ extern fn register_idiom(index: usize): void;
 extern fn idiom_count(): usize;
 
 test() {
-    register_case("type objects", "scaffolding/tests/type_object_values.tower", "zero", false);
-    register_case("computed type arguments", "scaffolding/tests/computed_type_arguments.tower", "zero", false);
+    register_case("type objects", "scaffolding/tests/type_object_values_test.tower", "zero", false);
+    register_case("computed type arguments", "scaffolding/tests/computed_type_arguments_test.tower", "zero", false);
     register_case("function values", "scaffolding/tests/function_values.tower", "zero", false);
-    register_case("integer negation", "scaffolding/tests/integer_negation.tower", "zero", false);
+    register_case("integer negation", "scaffolding/tests/integer_negation_test.tower", "zero", false);
     register_case("floating values", "scaffolding/tests/floating_point_test.tower", "zero", false);
     register_case("narrow integers", "scaffolding/tests/narrow_integers_test.tower", "zero", false);
     register_case("narrow floating conversions", "scaffolding/tests/narrow_floats_test.tower", "zero", false);
     register_case("narrow output", "scaffolding/tests/narrow_output.tower", "narrow_output", false);
     register_case("floating output", "scaffolding/tests/floating_output.tower", "floating_output", false);
-    register_case("named field initialization", "scaffolding/tests/named_initialization.tower", "zero", false);
-    register_case("resumable control bodies", "scaffolding/tests/body_continuation.tower", "zero", false);
-    register_case("struct values", "scaffolding/tests/struct_values.tower", "zero", false);
-    register_case("known bindings", "scaffolding/tests/known_bindings.tower", "zero", false);
+    register_case("named field initialization", "scaffolding/tests/named_initialization_test.tower", "zero", false);
+    register_case("resumable control bodies", "scaffolding/tests/body_continuation_native_test.tower", "zero", false);
+    register_case("struct values", "scaffolding/tests/struct_values_test.tower", "zero", false);
+    register_case("known bindings", "scaffolding/tests/known_bindings_test.tower", "zero", false);
     for (var i: usize = 0; i < idiom_count(); i++) { register_idiom(i); }
     register_case("more than 256 functions", "scaffolding/tests/stress/llvm_functions.tower", "more_than_256_functions", true);
     local_case("quoted names preserve bindings", "quoted_names_preserve_bindings", "quoted_names_preserve_bindings");

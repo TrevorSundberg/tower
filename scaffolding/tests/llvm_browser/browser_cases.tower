@@ -1,0 +1,18 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn register_cases(): void {
+    register_node_case("inline",
+        "increment helper calls inline with a runtime pointer argument", 2000, "_browser_test.tower");
+    register_node_case("pre_effect",
+        "functions are fully checked before effects", 2000, "_browser_test.tower");
+    register_node_case("validation",
+        "LLVM checks canonical foundation source before running passes", 2000, "_browser_test.tower");
+    register_node_case("intrinsics",
+        "scalar idioms exercise LLVM intrinsic legalization with runtime inputs", 2000, "_browser_test.tower");
+    register_node_case("imported",
+        "LLVM bytecode preserves imported effects and original module diagnostics", 2000, "_browser_test.tower");
+    register_node_case("signatures",
+        "LLVM bytecode preserves host signatures, nominal pointer types and public names", 2000, "_browser_test.tower");
+}
