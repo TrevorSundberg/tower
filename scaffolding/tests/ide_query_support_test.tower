@@ -1,0 +1,60 @@
+import tower;
+import ide_query_support;
+import utility_checks;
+import .host.ide_text;
+
+fn q_expect(object: QueryJson, field: u8*, wanted: u8*): void {
+    utility_check(object.length != 0, "Expected query object exists");
+    var value = q_field(object, field);
+    if !q_text(value, wanted) {
+        puts(field); puts(wanted ?? "<absent>");
+        var actual = ide_copy(value.data, value.length); puts(actual); free(actual);
+        utility_check(false, "Query field mismatch");
+    }
+}
+fn q_match(object: QueryJson, field: u8*, part: u8*): void {
+    utility_check(q_contains(q_field(object, field), part), field);
+}
+fn q_num(object: QueryJson, field: u8*, wanted: usize): void {
+    utility_check(q_number(q_field(object, field)) == wanted, field);
+}
+fn q_same(a: QueryJson, a_field: u8*, b: QueryJson, b_field: u8*): void {
+    var left = q_field(a, a_field); var right = q_field(b, b_field);
+    utility_check(left.length != 0 && q_equal(left, right), a_field);
+}
+
+fn q_all_details(f: QueryFixture*): void {
+    var entries = q_entries(f); var at: usize = 1;
+    loop { var entry = q_next(entries, &at); if entry.length == 0 { break; } utility_check(q_details(entry), "Every entry has details"); }
+}
+fn q_coverage(f: QueryFixture*, start: usize): void {
+    for(var i = start; f.source[i] != 0; i++) {
+        if !q_space(f.source[i]) { utility_check(q_details(q_hover(f, i)), "Every nonspace source byte has details"); }
+    }
+}
+fn q_complete(f: QueryFixture*, marked: u8*): QueryJson {
+    var result = q_completion_result(f, marked); q_expect(result, "error", null); return result;
+}
+fn q_suggestions(result: QueryJson, wanted: u8*): void {
+    var options = q_field(result, "options"); var at: usize = 1; var offset: usize = 0;
+    loop {
+        var item = q_next(options, &at); if item.length == 0 { break; }
+        var end = offset; while wanted[end] != 0 && wanted[end] != *"|" { end++; }
+        var name = ide_copy(wanted + offset, end - offset);
+        q_expect(item, "label", name); free(name);
+        utility_check(end != offset, "Unexpected extra completion candidate");
+        offset = end; if wanted[offset] != 0 { offset++; }
+    }
+    utility_check(wanted[offset] == 0, "Missing completion candidate");
+}
+fn q_labels(f: QueryFixture*, source: u8*, wanted: u8*): void { q_suggestions(q_complete(f, source), wanted); }
+fn q_offer(f: QueryFixture*, source: u8*, name: u8*, present: bool): void { utility_check(q_has(q_complete(f, source), name) == present, name); }
+fn q_forbid(result: QueryJson, names: u8*): void {
+    var at: usize = 0;
+    while names[at] != 0 {
+        var end = at; while names[end] != 0 && names[end] != *"|" { end++; }
+        var name = ide_copy(names + at, end - at);
+        utility_check(!q_has(result, name), name); free(name);
+        at = end; if names[at] != 0 { at++; }
+    }
+}

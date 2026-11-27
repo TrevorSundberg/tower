@@ -1,6 +1,5 @@
 # IDE service integration, currently linked into the WASI host. All policies,
 # ownership and functional fixtures are Tower; no native adapter is generated.
-option(TOWER_IDE_TESTS "Include focused Tower IDE service fixtures" OFF)
 option(TOWER_IDE_PACKAGE_TESTS "Include Tower package ownership fixtures" OFF)
 function(tower_ide_integrate target)
   set(input "${CMAKE_CURRENT_BINARY_DIR}/tower_compiler_ide.tower")

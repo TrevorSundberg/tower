@@ -124337,3 +124337,92 @@ with 123,024/121,620 KiB. The complete candidate command took 20.83 seconds
 at link time, so the two end-to-end times cover different work. This was a
 serial guest test. Other release platforms, thread/undefined-behavior
 instrumentation and a full build were outside this check.
+
+## Original opt-in IDE fixtures as direct companions, host 2, 2026-11-27
+
+Assignment `26105324-bd51-4a2e-b839-63f0c835a4a9` started on
+`89a139f2`, after the guest-runtime follow-up. Each direct companion and
+the existing `ide_tests(): u32` export call the same predicate bodies.
+The export retains its original call order, shared hover environment, early
+returns and diagnostic numbers. The explicit native selections install the
+Bedrock and Foundation baselines in a fresh guest and read the same fixture
+paths through its `.tower` directory. Unexpected browser foreign calls report
+their request on the owning execution. The Wasm host script is unchanged.
+
+| Companion in scaffolding/tests | Declarations | Original cases |
+| --- | ---: | --- |
+| `ide_completion_checks_test.tower` | 1 | All 20 labeled completion groups, including ordered candidates, invalid UTF-8 boundaries and repeated query lifetime. |
+| `ide_hover_checks_test.tower` | 3 | Seven binding and syntax groups, seven layout and import groups including the retained alias edit, and four documentation and lifetime groups. |
+| `ide_hover_generic_checks_test.tower` | 1 | All 11 generic and specialization groups. |
+| `ide_hover_grammar_checks_test.tower` | 1 | All 11 grammar, capture and replacement groups. |
+| `ide_candidate_checks_test.tower` | 1 | Seven source fixtures on each of graph and fast engines, plus missing, reused and stale handles, invalid flags and preserved freshness. |
+| `ide_test.tower` | 5 | Sessions (1–22), graph/fast and loaded execution at widths 4 and 8 plus limits and errors (30–52), separate 4- and 8-byte resource receipts (70–76), and 16 request cycles (60–64). |
+
+The package-ownership companion calls a different opt-in export. The alias
+completion and editor-observation companions use explicit compiler worlds.
+The Node scope and UI companions exercise separate project inputs, editor
+offsets and cache behavior. They continue to own those cases. The packet maps
+each original query label to its companion line. A source comparison checked
+all five original query/candidate bodies and helpers, the numeric service
+predicates and the export dispatcher, accounting for renamed helpers and the
+split hover function's fixture parameter.
+
+On Linux x86-64, enabling both `TOWER_EXECUTION_TESTS` and `TOWER_IDE_TESTS`
+registers six direct selections. The host-2 run built the native transport
+object and reused the native test guest, execution-services library and
+exact-count checker from the `039f354c` work directory. Configure and run
+instructions are in [the IDE ABI](../playground/ABI.md). The public compiler
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`
+compiled each selected source with one job. The restored serial CTest group
+passed 6/6 with 12 declarations, in 14.87 s wall, 13.71 s user, 1.97 s system
+and 236,088 KiB maximum RSS including compiler and child. A default native
+execution-test configure registered zero IDE selections. Compiling the
+tests-off Wasm entry against the original and final checkout inputs produced
+the same object, SHA-256
+`d1dd9e36f7408976000a8861e2d2f18c603b35ec69b2306dad868da302447704`.
+
+The first Wasm link combined current host code with an older frontend.
+Instantiation diagnosed a missing `frontend_fixture_input_failed` import.
+The retained IDE-enabled cache's matching provider sources at `4976476c`
+and objects, with the assignment's original fixtures, reproduced its IDE
+object and entire baseline reactor byte for byte. Replacing the fixtures
+with the changed sources rebuilt only the IDE object and relinked. The
+depfile includes each moved companion. Both reactors retain the same 1,294
+exports and 12 imports. The registered Node runner returned zero on both,
+with identical 3,181-byte stdout including all 60 labels and
+`Tower IDE fixtures passed`, and empty stderr. The final test-enabled
+reactor SHA-256 is
+`aa25b2db8bf41af233888b78c72e27198987b8a7ea049bf83689e8beb3723b8c`.
+
+One isolated edit changed the recovered package output from `42\n` to
+`41\n` in the comparison. The grouped native command printed 76 and
+identified the 4-byte assertion at `ide_test.tower:489:5`. Five other
+selections passed and CTest exited 8. The original Node entry reached the
+same comparison in the mutated reactor, reported `Tower IDE fixture failed:
+76` and exited 1. Restoration passed both routes. During implementation
+a misplaced import in a candidate fixture string was caught at parse time.
+The first native configure required the explicit bootstrap path. A combined
+native compile caught an incorrect length type in the separate foreign
+transport declaration. The corrected declaration uses the service's
+`usize` ABI. A native execution calling the unprovided `ide_missing_service`
+returned the foreign request (name, 4-byte pointers, empty args, i32 result)
+in its error field, with empty output.
+
+Measurements ran one at a time on a Ryzen 5 3600 (6 cores, 12 threads,
+affinity 0–11, 11.52 CPU quota, 32,222,740,480-byte memory ceiling).
+Node 24.22.3 ran the serial portable reactor in a new process per sample,
+warm filesystem, identical 2,239 mounted source texts. Original/final
+wall times were 4.51/4.43 s, user times 5.34/5.28 s, system times
+0.28/0.26 s and peak RSS 204,888/199,464 KiB. These single samples cover
+the whole host command. The original live-allocation and node-count checks
+ran on both. The tests introduce no scheduling changes.
+
+Separate LLVM 19 address/leak and thread-instrumented native IDE aggregate
+runs reached all 60 labels and exited zero with empty stderr. The packet
+includes the link maps and instrumentation within the resource case. The
+linked execution-service DSO was the ordinary release provider in both.
+Coverage is limited to the instrumented IDE unit and serial fixture path.
+The project has no Tower IR undefined-behavior sanitizer mode. Every case
+reachable from the requested original entry ran. Manager revision
+`e66389fb` was unavailable in this checkout. The manager owns integration
+and publication.

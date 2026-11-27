@@ -25,8 +25,8 @@ compiler world. `frontend_world_clear` releases that state after readers and
 workers join. The explicit-world session/baseline APIs remain independent of the
 IDE transport; no C++ string or vector layouts cross this boundary.
 
-Focused fixtures are implemented in `scaffolding/tests/ide.tower`, including
-`ide_completion_checks.tower` and the `ide_hover_*_checks.tower` modules. Configure
+The opt-in `scaffolding/tests/ide.tower` export runs the same case functions as
+the IDE test companions. Configure
 the WASI build with `-DTOWER_IDE_TESTS=ON`, rebuild, then run `npm run test:ide`
 from `playground`, or `node playground/scripts/test-ide.mjs path/to/tower.wasm`.
 `npm test` runs these Tower checks before the Node transport tests and fails if
@@ -35,6 +35,14 @@ release assets. The runner supplies source capabilities through the existing
 module and WASI file transports. Tower owns query fixtures, response assertions
 and lifetime/execution checks; JavaScript retains editor-offset and async-cache
 transport coverage.
+
+On Linux x86-64, configure the native build with `TOWER_EXECUTION_TESTS=ON`
+and `TOWER_IDE_TESTS=ON`. Build `tower-execution-tests`, then run
+`ctest --test-dir BUILD -R '^tower-ide.*-direct$' --output-on-failure`.
+The six direct selections compile the companions from source, link the native
+test runtime and execution services, and open fixture files from
+`BUILD/ide-tests/.tower`. Use `ctest --test-dir BUILD -N -V` for the individual
+compiler commands. Each validation uses the guest widths specified by the case.
 
 | Export | Contract |
 | --- | --- |

@@ -70,6 +70,7 @@ endif()
 
 include(cmake/TowerCompilerUtilities.cmake)
 include(cmake/TowerInterpreter.cmake)
+option(TOWER_IDE_TESTS "Include focused Tower IDE service fixtures" OFF)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT TOWER_SANITIZER)
   # Owned native compiler, parser and test targets use the published Tower

@@ -1,0 +1,10 @@
+import tower;
+extern fn tw_exec_fail(handle: u32, error: u8*, length: usize): void;
+extern fn strlen(text: u8*): usize;
+
+// The IDE fixtures use Tower's builtin print. Surface any unexpected browser
+// foreign call on the owning execution, with the original request as a diagnostic.
+export fn tw_foreign_call(handle: u32, request: u8*): u64 {
+    tw_exec_fail(handle, request, strlen(request));
+    return 0;
+}
