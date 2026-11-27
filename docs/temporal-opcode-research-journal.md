@@ -124695,3 +124695,89 @@ u32 16,384 gives the four bytes 00 40 00 00. The corrected P6 used the
 This receipt adds attribution to the existing runs. Collection of the original
 slot 9 archive is pending; rendering has not independently inspected those
 ELFs, call sites or traces.
+
+### Windows x64 Vulkan shader DLL and Linux command end for Draw
+
+Rendering reviewed the source bundle and all 199 manifest entries in slot 11
+receipt `ae126103-8417-471b-a3df-eba172943df8`. The shader provider at
+`5e649360258171d66e924a1f1281080147cf957b` built unchanged for Windows
+x64. Review tip `edb8c3336e0026821422142c3bd66afb631996cc` adds the C
+ABI and reproducible DLL recipe. The archive SHA-256 was
+`32515d47ad668ade53d852f520f096462892e5a17457f166f318c975888fd759`.
+Inspection of the actual PE tables identified one named export,
+`tower_vk_try_create_shader_module`, and one import, `vkCreateShaderModule`
+from `vulkan-1.dll`. The DLL SHA-256 was
+`a975b422f932e01b722803e1cd4f8062a50d7c68d9d6f459196f63a9722e532b`.
+The import-linked counted executable hashed to
+`75912335722ba1cb6d6113a309f117a4fbecc29dbe2936a7130340b0e9dc5ee3`.
+The explicit-loading consumer imported LoadLibraryA and GetProcAddress.
+Both live callers reported called=1/result=0, released their words and
+destroyed the module once on its creating device. Zero/short and occupied
+slots refused locally. A separate driver double returned −2 with an empty output.
+
+Slot 11 selected the Quadro RTX 6000, NVIDIA 615.71.10, through Wine 8.
+The counted command in the evidence directory was:
+
+```sh
+env VK_LOADER_DEBUG=layer VK_LOADER_LAYERS_ENABLE=VK_LAYER_KHRONOS_validation \
+  VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+  wine64 ./linked-counted_fixture.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+```
+
+Exit 0, fence signaled, host validation layer inserted, zero warnings/errors.
+Rendering independently reconstructed the 112 bytes containing count/command
+and two complete guarded loans. The raw SHA-256 was
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The two 2×2 passes yielded 112233ff and 4080bfff. Native Windows remains open.
+
+Slot 12 receipt `74b8d178-60a7-4834-84b5-195e888fe18d` delivered the
+five-argument command-end implementation through the shaderless clear and
+counted Tower callers, with signed errors and borrowed original slots.
+Rendering verified all 334 manifest entries, archive SHA-256
+`494398dba7a711674c99385232f25f099f6f25d130e0f9c46af71f400eb65c14`,
+the DSO imports/exports and both sets of raw command, pixel and guard bytes.
+The selected RTX 3090, Vulkan 1.3.289, NVIDIA 565.57.01, produced the
+same clear and count 0/1 colors as their CPU oracles. Both raw and shared
+gated runs recorded a pending fence before release and completed both fences
+with zero validation warnings/errors. Injected end failure returned −4 before
+submission. Recording and synchronous tests passed ASan/LSan. Full GPU leak
+runs retained the previously observed allocations and TSan failed at startup
+with exit 139. No runtime code changed in the manager's documentation commit.
+The verified end and submit exports share one Linux x64 object.
+
+```sh
+bootstrap/linux-x64/towerc scaffolding/library/graphics/vulkan/command_end.tower --library --jobs 1 -o frame_submit.o
+```
+
+Draw independently fetched review tip `2477ba669536173b407fdee6c4a8324c2d058f37`,
+whose source matches tested `09769704305dbf8a1637e77012a9a2d90a844ff9`.
+Draw reported recreating the 1,240-byte object SHA-256
+`e6cb394beffaf44bce041603f58af6c29bf934e0edd8d408d56cd16857a9c5d1`.
+Its C recording suite exercised both exports, passed 31/31, exit 0, with ELF
+`1ad8cf4be620b15d0086c36a882f0e818cc88d1a8b1e4e7280d7c1ab4e1483a2`.
+Draw assigned the Vulkan 1.4 linked application run to its slot 10.
+
+**Reset and begin contract.** Draw confirmed `draw-tower-command-begin/v1`
+against `30b66f597b33c6f88964779f0ab1b87e847dc839`, draw.c:1841. Pass one
+primary command handle by value. Reset with flags 0. Failure returns the signed
+result after the reset alone. On reset success, begin once with sType 42,
+ONE_TIME_SUBMIT_BIT (1), null pNext and inheritance. Return the signed begin
+result. The raw C control diagnoses the failed API expression. Draw's
+Tower-enabled production path diagnoses the single helper expression in either
+failure. Waits, fence resets, frame history, acquisition and presentation
+belong to Draw. Rendering delivered this contract and failure tests to the
+running slot 12 job `e576d09c-c639-4b78-aafb-bd90e2144800`. Slot 11 is
+building a single reusable Windows DLL for shader creation and asynchronous
+submit under `b0757601-2785-4a65-bae3-d37a7a6aeb8e`.
+
+Rendering fetched TrevorSundberg/tower main at
+`a580e70af42e67d5309c4121737fa9e21652a9dd` using its registered reader.
+For each ref below, the absence checks returned 2 before and after the
+publisher dry-run. The dry-run, topic push and reader fetch each returned 0.
+Main integration and PR creation remain pending. This host's registered SSH
+identity supports branch publication and has no GitHub pull-request API credential.
+
+| Remote review ref | Verified tip |
+| --- | --- |
+| refs/heads/rendering/vulkan-shader-dll-edb8c333 | edb8c3336e0026821422142c3bd66afb631996cc |
+| refs/heads/rendering/vulkan-command-end-09769704 | 2477ba669536173b407fdee6c4a8324c2d058f37 |
