@@ -125052,3 +125052,49 @@ Host 4 used the installed Node 24.22.3, portable eb6c4878 and LLVM d16b6e1f reac
 The retained eight passed in 07b87c5b, and the corrected eight passed again in 5.86 s wall. The original Roku lists on the reconstructed inputs passed 8/9 emitter and 1/4 integers, with zero skips. The combined candidate invocation produced the identical ordered 21 titles and verdicts: 6/6 defer, 2/2 counted loops, 8/9 emitter and 1/4 integers. TAP recorded 17 passed, four failed, zero skipped or cancelled and exit 1. Its wall/user/system times were 193.46/150.08/2.15 s with 1,064,452 KiB peak RSS. The separate original Roku invocation took 187.68/142.07/1.41 s and 1,059,452 KiB peak RSS. These process totals cover different suite counts. Both runs used the same real simulator services and unchanged compiler images. The six generated package files matched by SHA-256.
 
 The four raw simulator replies matched before and after. The trap returned `caught\r\n`. The i32, i64 and seeded integer cases returned `passed 374\r\n`, `passed 384\r\n` and `passed 384\r\n`. The original byte comparisons expect LF. In all four the validator reported zero diagnostics, simulator stderr was empty and exit was EXIT_USER_NAV. Packet aea1dc94 also recorded the trap mismatch. Its narrow-integer input lookup failure did not recur with the retained 07b87c5b fixture. The roster acceptance check has an answer. A fully passing Roku selection would require resolving the existing line-ending contract. The scoped patch preserves those failures for the manager.
+
+### Shared scalar idiom fixtures in the LLVM and Roku browser tests (2026-11-27)
+
+Slot 4 migration 29e568e8 used a private copy of the f41041bb installation
+and the post-7b44e1d4 LLVM test entry. The five manager preimages matched byte
+for byte. Removing four surplus blank lines in the retained LLVM entry recovered
+the manager's 4fe17c7fd preimage (SHA-256 82227ccce0562bc83cba5c94d22d27e184ac4c935a75c29dc63e1cc645773596).
+Local input freeze c5bc1a34 includes the supplied table and the twenty raw
+fixture files. All 21 SHA-256 values match the assignment. The raw outputs
+came directly from the retained JSON. Its ten programs were split after
+semicolons and braces and indented as supplied. The patch applies on top of
+these inputs. The legacy JSON and native consumer remain available.
+
+Implementation a6ed0a42 imports tests.scalar_idioms into the two LLVM test
+declarations and the Roku emitter idiom test. LLVM's observation host mounts
+the module through its existing scaffolding file inventory. The Roku host
+includes the module in its selected file list. Tower registers each name and
+stem and supplies the intrinsic expectation. All ten rows must compile. The
+eight non-null intrinsic prefixes must occur in LLVM's optimized IR. The signed
+saturating i64 add and subtract rows carry null. A shared host reader looks up
+the mounted source by stem and reads the raw expected file as a Buffer. Roku
+receives a counted copy through the existing byte-copy helper.
+
+One cold Node 24.22.3 invocation ran the two files with the exact title filter
+in run.sh and test concurrency 1 under the host 4 timing lock. It reused the
+installed portable and LLVM reactors (eb6c4878 and d16b6e1f), BrighterScript
+0.73.8 and brs-node 2.7.1 on a Ryzen 7 5800H, Linux x86_64. All 12 original
+titles passed. No skips, cancellations or todos. LLVM ran ten differential
+rows and the intrinsic check. Roku ran its one registration, validating and
+simulating ten programs. Wall time was 23.80 s, user CPU 11.29 s, system CPU
+0.93 s and peak RSS 549312 KiB. The retained 02bdd161 and f41041bb timings
+include other registrations, so a matched before/after performance comparison
+is unavailable. The measurements cover the test process using existing binaries.
+This assignment changed the test harness only.
+
+The captured LLVM input for each row matched its supplied source bytes.
+Both linked runs for every row matched the raw oracle, including its final LF.
+The ten traced Wasm calls matched the retained ABI observations (stream 1,
+byte count 0, return 0). All 360 phase names and their per-row order matched
+02bdd161, covering Graph/Fast, both Foundation profiles, prepared and loaded
+packages, canonical roundtrip, and linked Wasm with and without tracing.
+An initial post-run jq extraction returned status 4 because its final streamed
+record was unselected. Reading the complete recorded stream and requiring
+exactly one match per case and phase verified all twenty outputs without
+rerunning tests. The checksum manifests record tested sources, oracles and
+installed artifacts. Manager integration and publication are separate.
