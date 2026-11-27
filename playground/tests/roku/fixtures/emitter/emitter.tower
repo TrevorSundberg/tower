@@ -1,25 +1,46 @@
+import session_test;
 import roku_simulator_test;
 import backend.text;
 
 // Compiler handles belong to the subject reactor. Text returned by the
 // adapter belongs to this test. Stdout has an explicit UTF-8 byte count.
-extern fn roku_compile(source: u8*, pointer_bytes: u32): u32;
+extern fn roku_create(source: u8*, pointer_bytes: u32): u32;
 
 extern fn roku_release(handle: u32): void;
 
 extern fn roku_foundation(handle: u32): u8*;
 
-extern fn roku_llvm(canonical: u8*, optimize: bool): u8*;
+extern fn roku_optimize(canonical: u8*, optimize: bool): void;
 
 extern fn roku_emit(handle: u32, comments: bool): u8*;
 
 extern fn roku_emit_error(handle: u32): u8*;
 
-extern fn roku_reference(handle: u32, length: usize*): u8*;
+extern fn roku_run(handle: u32): void;
+
+extern fn roku_stdout(length: usize*): u8*;
 
 extern fn roku_live_nodes(): u32;
 
 var RokuPointerBytes: u32 = 4;
+
+fn roku_compile(source: u8*, pointer_bytes: u32): u32 {
+    var handle = roku_create(source, pointer_bytes);
+    expect_status("executing");
+    return handle;
+}
+
+fn roku_llvm(canonical: u8*, optimize: bool): u8* {
+    roku_optimize(canonical, optimize);
+    expect_status("compiled");
+    return engine_field("foundation");
+}
+
+fn roku_reference(handle: u32, length: usize*): u8* {
+    roku_run(handle);
+    expect_done();
+    return roku_stdout(length);
+}
 
 fn roku_input(name: u8*): u8* {
     return roku_read(name, null);
