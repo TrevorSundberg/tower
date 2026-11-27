@@ -125837,3 +125837,42 @@ The registered Tower reader fetched main a580e70a and topic b28d8aa8.
 Unique ref refs/heads/rendering/access-linux-recovery-9ee220ac5e returned
 2/0/2 on lookup, publisher dry run and lookup. Topic push and reader
 readback of 9ee220ac succeeded, followed by native acknowledgement to Draw.
+
+### Linux bound-image view provider for the C caller
+
+Slot 12 job 793a7dca-648d-45bb-a52f-eb64469b3796 returned seven commits
+over a6123328. The bundle tip was 10f14da4 and executable build source
+69d838e7d638812b71ef02a5bb06dd5662ed4059. Obtained the native report
+and bounded bundle; verified the archive SHA-256
+6547792d3d6a8fbfb3dfb780946b0df3a8b51490d4ae69e816c5a42c22505ad4
+and its 375 manifest entries. The reported modification to readback_v1.md
+in the worker checkout was outside the bundle. Merged the acknowledged
+contract 0c38f209 into an isolated review checkout. All non-Markdown
+files matched the worker-tested source after integration.
+
+The C-callable Tower function creates a view on the supplied bound image.
+The caller's format, explicit type and range reach one Vulkan call. A private
+handle slot commits output only on success. The manager verified the original
+object and DSO hashes, all 36 recording field sequences per raw/direct/shared
+lane, and four fixed-image success/OOM observations per raw/shared lane.
+The independent RTX 3090 API 1.3.289 / NVIDIA 565.57.01 trace records five
+distinct views surviving every sampled read and retiring in view/image/memory
+order on the creating device. Decoded real resource events and compared all
+103,158,144 decompressed guarded bytes against the earlier separately retained
+OSD archive, SHA-256 140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b.
+The injected second-create failure recorded one retired view and two destroyed
+images. Full synchronization-validation LSan retained 4,187 B/15 on baseline
+and candidate. Five TSan starts exited 139 before main. The recording tests
+of depth, cube, 3D and the single-layer array are separate from the five
+hardware OSD shapes. Timings and instrumentation remain with the exact Linux
+build. No new performance claims for the documentation merge.
+[Linux implementation, build and device evidence](https://github.com/TrevorSundberg/tower/blob/6b39d552b312a4d79436b49337cf3fff20b9b5cc/scaffolding/library/graphics/vulkan/bound_image_view_v1.md#linux-provider-and-hardware-acceptance)
+
+The registered reader fetched TrevorSundberg/tower main a580e70a and the
+acknowledged contract. Unique probe refs/heads/rendering/access-bound-view-6b39d552b3
+gave 2/0/2. Actual publication and reader readback of
+rendering/vulkan-bound-image-view-793a7dca at 6b39d552 returned 0. Draw
+received the object/DSO link recipe and request for shipping adoption and
+the next image-create contract. Slot 11 job 01f5b8d5 received the published
+source for Win64 ordinal 10. Slot 12 job 793660b1 owns the raw SDK baseline
+and next Vulkan image-create operation.
