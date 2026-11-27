@@ -125954,3 +125954,34 @@ fetch of rendering/win64-bound-image-view-01f5b8d5 at 4bcb7244 succeeded.
 Draw received the uptake and verification details. Enqueued slot 11 job
 68f080cc for the Win64 vkCreateImage SDK control and next ordinal once
 slot 12's reviewed portable provider is available.
+
+### Draw shipping Win64 buffer uploads and post-bind view linkage
+
+Draw reviewed 666 payload hashes in the sealed ordinal-7 return 24a62b15
+for cfed146d/tests 00483847, counted integration 13c99358. Under Wine 11
+on the Vulkan-selected RTX 3060 (1.4.329, NVIDIA 595.99.02), the shipping
+PE exited 0 and verified six staged 64 MiB uploads through the DLL. Draw
+observed queue finish before staging retirement and checked mapped bypass
+and signed failure exits. Rendering rehashed the seven-entry DLL/import
+library, decoded the near call ending at RVA 0x146e, and independently
+reconstructed both guarded hashes and the raster PPM. The command, full
+hashes and scope are in the release record. Both strict Wine assets/core
+checks exited 1. Physical Windows remains open.
+[Draw Win64 shipping recorder](https://github.com/TrevorSundberg/tower/blob/ecb27b57b4508082ad46d8f0e863439e93de3d10/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-win64-staged-buffer-recorder)
+
+Draw separately reproduced the ordinal-10 release at 4bcb7244 and inspected
+its a0ee8375 post-bind helper cross-linked into the nine-import control,
+yielding the ten-import PE 20352d82. Rendering rehashed the DLL/import
+library and checked the Linux/Win64 source blobs. The Draw shipping Win64
+job is 966e83dc after 53a91d0e. Linux job 7a36cecf is separate. Draw also
+reported water command recording at 9790aafd: shared declaration ownership
+across OSD and water resolved three Vulkan extern declarations, and both
+paths agreed on 34 calls in each of ten CPU cases. Draw requested no compiler
+change. These receipt updates changed documentation only.
+[Draw Win64 post-bind helper](https://github.com/TrevorSundberg/tower/blob/a0475562c71461cf11479e3a517d6bbf3925566a/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-win64-post-bind-view-cross-link)
+
+The registered reader fetched Tower main a580e70a. Fresh probes under
+refs/heads/rendering/ were access-upload7-draw-ecb27b57b4 and
+access-view10-draw-a0475562c7. Each returned 2/0/2 on lookup, publisher
+dry run and repeat lookup. Both topic pushes and reader tip verifications
+succeeded. The native Draw peer received the two receipt references.
