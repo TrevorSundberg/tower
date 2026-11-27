@@ -125371,3 +125371,19 @@ cache warmth was uncontrolled. The supplied inputs changed since the broad
 run. No speedup is inferred. The assignment reused the installed images and
 broad evidence. New builds, sanitizer matrices and publication were outside
 this receipt. The manager owns publication.
+
+The 32bc19d4 native handoff subsequently moved the shared budget checks.
+The preceding generic registry pass used the 7615bb53 input and is retained.
+The follow-up replaced only `scaffolding/tests/generic_registry_test.tower`
+(SHA-256 `2948e18ab0b07943b2eb8df1e0fa950341f3758745670e86749bbf1c174a1a28`)
+and `generic_body_budget.tower` (`bd44782ae906475500cf5766e66b926555bd2a8dc5e8962ef7c07313d9e7ab11`)
+in the frozen validation checkout. Both hashes matched before and after the
+run. The 2,586 other Tower corpus hashes, runner and installed normal images
+matched the preceding receipt. The exact generic registry title filter ran
+only compiler-entities.test.mjs on the same host with file concurrency one.
+The Tower handle, count and budget matched the earlier selection. The body
+passed once in 97.213 s with six successful LLVM compiles. Three sibling
+registrations were filtered, with zero skipped, cancelled or failed cases.
+Process elapsed time was 98.72 s, user/system CPU 133.69/2.00 s and peak RSS
+2,138,816 KiB. `registry-32bc19d4/run.sh`, raw TAP and input hashes accompany
+the earlier results. The implementation remains at `8c4fc63b`.
