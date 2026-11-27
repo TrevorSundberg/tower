@@ -123577,3 +123577,18 @@ matches decimal digits. The separate tokens example introduces its own hex
 token. The test now expects decimal 4294967294, the unsigned 32-bit encoding
 of -2. The library and its runtime path are unchanged by this correction.
 The four declarations still require worker execution at one and four jobs.
+
+### Rendering worker assignments on November 27
+
+The owner assigned Vast slots 11 and 12 to the rendering project. The manager
+queue listed exactly those slots. Both assignments use Tower base
+`a580e70af42e67d5309c4121737fa9e21652a9dd`.
+
+| Slot | Queue receipt | Work and acceptance |
+| --- | --- | --- |
+| 11 | `378278af-e2d6-4b04-82f7-a83d9e370bee` | Compile the two indexed-indirect files from rendering commit `7d695270`, verify their hashes, then run the four test declarations with one and four jobs. Return the initial result, any repair and the rerun logs. |
+| 12 | `e17b0c4f-54db-49ed-a60c-368b9584bac6` | Implement the Tower Vulkan clear/readback slice. Capture the device selected for submission, driver, synchronization, actual pixels and guard bytes in the same run. Exercise the distinct-row and short-input CPU controls separately. |
+
+These are dispatch receipts. Compiler test output and GPU conformance require
+worker reports. Both workers use read-only repository access and return local
+commits and evidence to rendering for review.
