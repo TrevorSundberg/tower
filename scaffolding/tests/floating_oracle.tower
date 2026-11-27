@@ -2,6 +2,7 @@ import tower;
 import execution_support;
 import execution_graph;
 import execution_semantic_cases;
+import execution_semantics_test;
 import .compiler.execution_session;
 import .compiler.semantic_program_types;
 import .library.bytes_types;

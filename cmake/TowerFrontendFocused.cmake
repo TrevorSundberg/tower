@@ -27,6 +27,16 @@ if(TARGET tower-response-services)
   # The response service already pairs the serial frontend with the fault allocator.
   get_property(index_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
   add_dependencies(tower-frontend-tests tower-response-services tower-guest-native-test tower-selected-test-count)
+  foreach(unit IN ITEMS frontend_host_baseline frontend_session_view frontend_pending frontend_parser_text
+      frontend_diagnostic_text frontend_units_allocation frontend_replacement_owner)
+    set(summary "1 test")
+    if(unit STREQUAL "frontend_parser_text")
+      set(summary "5 tests")
+    endif()
+    tower_native_companion(${unit} "${summary}" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+      --test-native-runtime "${index_guest}" --link "$<TARGET_FILE:tower-response-services>"
+      --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
+  endforeach()
   # Owner discovery also reaches the five work-budget declarations.
   tower_native_test_selections(execution-index backend_execution_index "6 tests" "1 test"
     --test-native-runtime "${index_guest}" --link "$<TARGET_FILE:tower-response-services>"

@@ -105,6 +105,14 @@ function(tower_selected_test_count triple)
   set_target_properties(tower-selected-test-count PROPERTIES LINKER_LANGUAGE C)
 endfunction()
 
+# One linked invocation runs every declaration in the explicit companion.
+function(tower_native_companion unit summary directory)
+  set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}_test.tower")
+  add_test(NAME "tower-${unit}-direct" COMMAND tower-selected-test-count "${summary} passed for ${entry}"
+    "${TOWER_BOOTSTRAP_COMPILER}" --test "${entry}" --jobs "${TOWER_COMPILER_JOBS}" --test-details ${ARGN})
+  set_tests_properties("tower-${unit}-direct" PROPERTIES WORKING_DIRECTORY "${directory}" TIMEOUT 180 LABELS "native;focused")
+endfunction()
+
 function(tower_native_test_selections suite unit owner_summary direct_summary)
   foreach(selection IN ITEMS owner direct)
     set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}.tower")

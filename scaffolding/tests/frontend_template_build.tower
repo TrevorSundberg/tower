@@ -15,7 +15,7 @@ import frontend_format;
 import frontend_syntax_preview;
 import frontend_revision;
 import frontend_syntax_version;
-import frontend_replacement_owner;
+import frontend_replacement_owner_test;
 import frontend_baselines;
 
 extern fn syntax_replacement_attempt(owner: void*, category: u8*): u32;

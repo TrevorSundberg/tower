@@ -184,7 +184,7 @@ function(tower_lr_work_policy_test)
   if(TARGET tower-response-services)
     get_property(query_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-response-services tower-guest-native-test tower-selected-test-count)
-    tower_native_test_selections(input-query interpreter_call_query "9 tests" "4 tests"
+    tower_native_test_selections(input-query interpreter_call_query "13 tests" "8 tests"
       --test-native-runtime "${query_guest}" --link "$<TARGET_FILE:tower-response-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
   endif()

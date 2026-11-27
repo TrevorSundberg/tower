@@ -9,13 +9,13 @@ import .host.driver_platform;
 import .host.driver_mapped_file;
 import .host.driver_windows_arguments;
 import driver_platform_api;
-import driver_compilation;
-import driver_affected_tests;
-import driver_native_link;
+import driver_compilation_test;
+import driver_affected_tests_test;
+import driver_native_link_test;
 import driver_differentials;
 import driver_msvc;
 import driver_measure_cases;
-import driver_units;
+import driver_units_test;
 import driver_formatting;
 
 extern fn strstr(text: u8*, part: u8*): u8*;

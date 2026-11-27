@@ -29,6 +29,18 @@ function(tower_driver_guest_selections)
     --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
     --test-native-runtime "${guest}" --link "${driver-posix-capture_OBJECT}" --link "$<TARGET_FILE:tower-driver-request-services>"
     --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-driver-request-services>")
+  get_property(test_runtime GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
+  foreach(unit IN ITEMS driver_units driver_native_link driver_affected_tests driver_compilation driver_execution_cases)
+    set(summary "1 test")
+    if(unit STREQUAL "driver_execution_cases")
+      set(summary "2 tests")
+    endif()
+    set(work "${CMAKE_CURRENT_BINARY_DIR}/tower-${unit}-direct")
+    file(MAKE_DIRECTORY "${work}/tmp")
+    tower_native_companion(${unit} "${summary}" "${work}" ${guest_args})
+    set_tests_properties("tower-${unit}-direct" PROPERTIES TIMEOUT 1200
+      ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_DRIVER_COMPILER=$<TARGET_FILE:towerc>;TOWER_DRIVER_SOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding;TOWER_DRIVER_NATIVE_RUNTIME=${test_runtime}")
+  endforeach()
   tower_native_test_selections(driver-formatting driver_formatting "16 tests" "9 tests" ${guest_args})
   foreach(selection IN ITEMS owner direct)
     foreach(jobs IN ITEMS 1 4)

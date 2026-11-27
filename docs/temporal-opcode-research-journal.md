@@ -123606,3 +123606,39 @@ ran and printed the same bytes. Both original and direct profile CTests
 then passed. Generated profile C hashes and the two complete backend JSON
 outputs matched across original and direct invocations. The initial failures,
 retry and both source bundles are in the evidence packet.
+
+### Original native execution, frontend, driver and interpreter query groups, host 2
+
+On public `a580e70a`, assignment `039f354c-e7cb-4d4d-aa3e-dc30a36d0413` moved
+the original predicates, expected values and case loops into 20 new adjacent
+companions and extended `interpreter_call_query_test.tower`. The ordinary
+executables and their selected declarations call the same case functions.
+Direct selection runs each family in one guest. The driver uses private
+working directories for the subprocess fixtures. The execution guest opens
+the same native request and installs the same Bedrock and Foundation
+baselines as the existing source fixture. The serial response service
+supplies allocation refusal for frontend checks.
+
+The 21 Linux x86-64 CTests passed, including 42 declarations. The interpreter
+owner selected eight call/input declarations and five inherited budget
+declarations at four compiler jobs. The driver differential declarations
+reported 20 native and 184 package checks. The ordinary execution, frontend,
+driver and LR-work `query-smoke` entries each returned zero. Twelve related
+owner inventories contained none of the newly added companion paths.
+
+The local clone had five existing journal commits after rebasing on the public
+base. The Linux pin was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+Three required shared providers were absent. A single Release build of the
+four affected targets used Clang/LLVM 19.1.7, Ninja width five and one Tower
+compiler job. The native guest and exact-count checker matched the warm
+copies byte for byte. CTest ran the registrations at width four. Initial
+configuration needed LLVM's bin directory on PATH, and an object preflight
+caught a missing import for the aggregate's final `puts`. Both were fixed
+before the build. The raw packet includes the commands, logs, provider hashes,
+source bundle and remaining source groups in `coverage.md`.
+
+The older execution-world trials and some core helpers remain in their
+owners. The frontend world, revision, format and unit-memory families and
+the driver platform, target and byte-limit cases also have remaining source
+work. This batch exercised native behavior only. It includes no sanitizer,
+benchmark, browser, deployment or cross-target runtime result.

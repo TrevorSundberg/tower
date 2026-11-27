@@ -1,5 +1,8 @@
 import tower;
 import execution_support;
+import .compiler.syntax_version_types;
+import .host.driver_types;
+import .host.syntax_baseline_api;
 import .host.driver_request;
 import .library.bytes_types;
 import .library.bytes_interface;
@@ -10,4 +13,24 @@ fn execution_fixture_input(request: DriverRequest*, name: u8*): void {
     // Buffered text gets its own entry beside the resources, after bootstrap.
     execution_check(driver_request_path(&entry, "", request.root, name), "fixture entry path");
     frontend_modules_configure(request.modules, entry.data, request.root);
+}
+
+// Native selections run from the scaffolding resource directory.
+fn execution_fixture_open(request: DriverRequest*, name: u8*): void {
+    var options: DriverOptions = { source: "./foundation.tower", bedrock: "", foundation: "", ..default };
+    execution_check(driver_request_open(request, &options, "."), "bootstrap snapshots");
+    var world = compiler_host_world();
+    driver_request_bind(request, syntax_host_environment(world));
+    var result: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&result);
+    execution_check(syntax_host_install(world, request.text[DriverBedrockText].data, false, &result), "install Bedrock");
+    execution_check(syntax_host_install(world, request.text[DriverFoundationText].data, true, &result), "install Foundation");
+    execution_fixture_input(request, name);
+}
+
+export fn execution_selected_modules(run: function(void, void*)): void {
+    var request: DriverRequest = default;
+    execution_fixture_open(&request, "execution_input.tower");
+    defer driver_request_close(&request);
+    run(request.modules);
 }
