@@ -123592,3 +123592,56 @@ queue listed exactly those slots. Both assignments use Tower base
 These are dispatch receipts. Compiler test output and GPU conformance require
 worker reports. Both workers use read-only repository access and return local
 commits and evidence to rendering for review.
+
+### 2026-11-27 — Indexed indirect argument layout and range checks
+
+The graphics library models Draw's indexed indirect command as five 32-bit
+fields. The signed base vertex is at offset 12. The two spans can refer to
+one device allocation. The count word must fit at its aligned offset. Command
+validation accounts for the stride and the last 20-byte record without mapping
+device memory. For 16384 commands at byte 4 and stride 20, the minimum buffer
+is 327684 bytes. For two commands at byte 4 and stride 32, it is 56 bytes.
+Both one-byte-short buffers were rejected.
+
+Worker commit `62323bbe30d9674495563e7396a5f8bc22745151` adds two files on
+Tower `a580e70af42e67d5309c4121737fa9e21652a9dd`. On Debian 12 with LLVM
+19.1 and the pinned Tower driver (SHA-256
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`),
+the ordinary owner selection executed four declarations containing 30
+assertions. Each invocation exited 0 with empty guest stdout and a four-test
+summary on stderr. Run from the repository root with the driver's LLVM
+dependency available.
+
+```bash
+set -eu
+s="$PWD/scaffolding"
+for j in 1 4; do
+  bootstrap/linux-x64/towerc --test "$s/library/graphics/indexed_indirect.tower" \
+    --jobs "$j" --test-details --foundation "$s/foundation.tower"
+done
+```
+
+An independent control with eight boundary assertions passed at both widths.
+For three source-warm samples on the dual Xeon E5-2699 v4 worker, median
+wall/CPU seconds and peak RSS were 0.48/0.47 and 78076 KiB at one job, and
+0.69/0.79 and 86388 KiB at four. The source-cold wall/CPU measurements were
+0.51/0.50 and 0.65/0.74 seconds respectively. These times cover the selected
+compiler invocation and guest checks. Native ASan with leak detection completed
+all four assertion bodies. TSan exited 139 before guest startup because the
+container denied its ASLR request. This base lacks Tower source-level UBSan.
+Device submission, visibility and pixels require separate backend runs.
+
+Rendering verified the bundle parent, source bytes, expected stderr, exit
+statuses and raw evidence archive SHA-256
+`a8346281f3d469db565903c03b7863218e33e85c882706b73bb4dd8c0339df4d`
+from worker receipt `378278af-e2d6-4b04-82f7-a83d9e370bee`.
+
+The rendering publisher pushed the focused review branch
+`rendering/indexed-indirect-62323bbe`. The rendering reader fetched the exact
+tip `87952f72950d8168fc29449d9f0e0bc516e4a7a7`. It contains the worker
+commit and this test record. Tower main was `a580e70a` before and after
+publication. GitHub returned a PR creation URL. This session has an SSH
+deploy key and lacks a GitHub API identity for opening the PR. The compiler
+manager owns main integration. The queue accepted slot 11's CPU evidence and
+started WebGPU readback job `b680dfc3-caa3-4c42-a76e-a560d54f12c3`. Slot
+12 retained ownership of Vulkan readback.
