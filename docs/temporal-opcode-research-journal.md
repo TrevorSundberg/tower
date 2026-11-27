@@ -126950,3 +126950,32 @@ returned 0 on all four. Draw received the reviewed refs.
 | access-win11-argv-1949a2ee92 | 1949a2ee92ab2e62d359580ca2773e323785e27f |
 | access-tree-float-ea6fd2ff55 | ea6fd2ff558c548175eb71d4599b587bf3bd58e8 |
 | access-win-mem-sdk-0b2b80cfd1 | 0b2b80cfd1f11037f06f87d455675a7aef104ac4 |
+
+### Draw adopts the thirteen-entry Linux Vulkan shared library
+
+Draw 51365ca8 (tree dee4c19c) reported a recording-driver test of both
+image owners at Tower 2b7a733c. All four functions for preflight, create,
+plan and bound-view creation resolved to the rebuilt shared object in each
+osd-pack executable. Draw compared 348 status/trace pairs plus two
+clobbered-output controls with tests/vulkan-image.sh. Both owners produced
+the 45-event e5db18d0 trace. The size 4,294,983,680 and index 31 survived
+the full constructor. The allocation error stopped before accounting and
+the bind error saw 16,384 bytes and one allocation. The Draw shipping
+RTX 5060 Ti job b6ef1857-bd89-44b4-910d-2d2349bb20c9 consumes the
+independent twelve-entry DSO and standalone planner results.
+
+Rendering rehashed the 15,120-byte DSO (6816c228), ran cpu-combined and
+the retained sdk-all-clang-driver against it with LD_DEBUG=bindings,
+compared the respective 9 and 15 rows with the earlier captures, and
+matched the 28-row c5a4f4ae digest against the retained SDK reference
+after CRLF normalization. Draw ran the application constructor suite.
+The published receipt includes its exact environment selectors and test
+command. These documentation edits required no new performance run.
+[Draw thirteen-entry constructor receipt](https://github.com/TrevorSundberg/tower/blob/7aab14d463c09ddcce739c83bfd062056ef74200/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-constructor-checks-with-the-thirteen-entry-library)
+
+Registered SSH reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd and the existing rendering tip.
+The fresh probe refs/heads/rendering/access-draw-linux13-7aab14d463
+returned 2/0/2 for first lookup, publisher dry-run and repeat lookup.
+Actual topic push and exact reader refetch returned 0. Draw received
+the versioned acknowledgement through the authorized manager link.
