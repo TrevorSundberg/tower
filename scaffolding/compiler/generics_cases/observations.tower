@@ -5,10 +5,12 @@ import backend.text;
 // The assertion interpreter owns the copy, independently of the compiler handle.
 extern fn template_read(field: u8*, destination: u8*, capacity: usize): usize;
 extern fn template_select(path: u8*): void;
-extern fn template_engine(pointer_bytes: usize, fast: bool): void;
+extern fn template_engine(pointer_bytes: usize, fast: bool, replay: bool): void;
+extern fn template_llvm(field: u8*): void;
+extern fn template_truncated(): bool;
 extern fn template_has_llvm(): bool;
 extern fn template_format(): void;
-extern fn template_reject(path: u8*): usize;
+extern fn template_reject(path: u8*, offset: u32*): bool;
 extern fn template_steps(): usize;
 
 fn sample(field: u8*): FixtureBytes {
@@ -32,10 +34,37 @@ fn same_bytes(left: u8*, right: u8*): bool {
     return equals_sample(left, wanted);
 }
 
+fn require_status(field: u8*, wanted: u8*): void {
+    var status = sample(field);
+    defer free(status.data);
+    if !backend_equal(status.data, wanted) {
+        var diagnostic = sample("diagnostic");
+        defer free(diagnostic.data);
+        assert(false, diagnostic.length == 0 ? status.data : diagnostic.data);
+    }
+}
+
+fn completed(context: u8*): void {
+    require_status("status", "done");
+    assert(!template_truncated(), context);
+}
+
 fn engine_matches(width: usize, fast: bool, wanted: FixtureBytes): bool {
-    template_engine(width, fast);
-    return equals_sample("output", wanted) && equals_sample("replay output", wanted)
-        && same_bytes("replay Foundation", "Foundation");
+    template_engine(width, fast, false);
+    completed("Truncated template source output");
+    if !equals_sample("output", wanted) { return false; }
+    var canonical = sample("Foundation");
+    defer free(canonical.data);
+    template_engine(width, fast, true);
+    completed("Truncated template Foundation output");
+    return equals_sample("output", wanted) && equals_sample("Foundation", canonical);
+}
+
+fn llvm_matches(field: u8*, wanted: FixtureBytes): bool {
+    template_llvm(field);
+    require_status("compilation", "compiled");
+    completed("Truncated LLVM template output");
+    return equals_sample("output", wanted);
 }
 
 fn program_matches(path: u8*): bool {
@@ -47,8 +76,12 @@ fn program_matches(path: u8*): bool {
             return false;
         }
     }
-    return !template_has_llvm() || (equals_sample("LLVM source", wanted)
-        && equals_sample("LLVM Foundation", wanted));
+    if template_has_llvm() && (!llvm_matches("LLVM source", wanted) || !llvm_matches("LLVM Foundation", wanted)) {
+        return false;
+    }
+    // Following structural checks inspect the final portable canonical text.
+    template_engine(8, true, false);
+    return true;
 }
 
 fn occurrences(text: FixtureBytes, spelling: u8*): usize {
@@ -59,15 +92,19 @@ fn occurrences(text: FixtureBytes, spelling: u8*): usize {
     return count;
 }
 
-fn rejected(path: u8*, offset: usize): bool {
-    var actual_offset = template_reject(path);
+fn rejected(path: u8*, offset: u32): bool {
+    var actual_offset: u32 = 0;
+    var has_offset = template_reject(path, &actual_offset);
     var status = sample("status");
     defer free(status.data);
+    assert(backend_equal(status.data, "error"), status.data);
+    assert(has_offset, "Missing template diagnostic offset");
+    assert(!template_truncated(), "Truncated rejected template output");
     var file = sample("errorFile");
     defer free(file.data);
     var output = sample("output");
     defer free(output.data);
-    return backend_equal(status.data, "error") && backend_equal(file.data, "input.tower")
+    return backend_equal(file.data, "input.tower")
         && actual_offset == offset && template_steps() == 0 && output.length == 0
         && same_bytes("error", "expected");
 }

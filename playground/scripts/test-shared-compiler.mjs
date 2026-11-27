@@ -8,6 +8,8 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium} from '@playwright/test';
 import {files, builtins} from '../tests/compiler-fixtures.mjs';
+import {selectedCompilerThreadTest} from '../tests/compiler_thread_cases.mjs';
+import {copyText} from '../tests/guest_text.mjs';
 
 const [compilerPath, workPath, reportPath, selection] = process.argv.slice(2);
 if (!compilerPath || !workPath || !reportPath) throw new Error('Usage: node playground/scripts/test-shared-compiler.mjs COMPILER.wasm WORK.wasm REPORT.json [lr-bounded|ownership[:modes]]');
@@ -164,9 +166,10 @@ try {
               finish({cancelled:'startup'});
             } else if (busy && message.progress === 'lr_work_tests') {
               finish({cancelled:'lr_work_tests'});
-            } else if (message.error) {
-              finish({error:message.error, sharedFailure:message.failed},
-                data.mode !== 'shared-trap' || !message.failed || !/Injected compiler worker failure/.test(message.error));
+            } else if (data.mode === 'shared-trap' && message.trap) {
+              finish({error:message.trap.message, sharedFailure:message.trap.failed});
+            } else if (message.error !== undefined) {
+              finish({error:message.error}, true);
             } else if (message.result) finish({error:'Cancellation did not interrupt the selected workload'}, true);
           };
           worker.postMessage(busy ? {...data, mode:'compiler'} : data);
@@ -189,6 +192,12 @@ try {
       receipt.browserWorkersAfterClose = remaining.length;
       const groups = mode === 'retired-errors' ? 2 : 1;
       assert.ok(workers.length >= 1 && workers.length <= groups*(capacity+1), 'No workers beyond the declared groups');
+      if (mode === 'shared-trap') {
+        await selectedCompilerThreadTest('trap', {
+          run_until_trap:ctx => copyText(ctx, receipt.error),
+          transport_failed:() => receipt.sharedFailure,
+        }, {image:compiler});
+      }
       if (mode === 'retired-errors') {
         assert.equal(receipt.error, undefined);
         assert.equal(receipt.replacement?.mode, 'pool');

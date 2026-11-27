@@ -124497,3 +124497,43 @@ control`. Both exited through the Tower status assertion at byte 577 of
 The original fixture bytes were restored. No packages, compiler builds,
 Playwright matrix or deployment were needed. Integration of the counted-loop
 hunk and publication belong to the manager.
+
+### Formatter, template and shared-trap verdicts on host 4
+
+Assignment 93d07726-5e40-425d-b724-cae08eb30ac0 used the retained isolated
+main at 77e9fae5. The manager verified the three named JavaScript inputs
+against 7ae8edeb. The following paths describe the checks on the host 4 tree.
+
+| Observation | Tower assertion and host boundary |
+| --- | --- |
+| Formatter success or refusal | The five original formatting registrations call the same named companions. In syntax_session_format_cases_checks.tower, case_format requests source or diagnostic bytes and requires the corresponding pointer. The format_case_apply callback projects that field from the public formatter result, returning null for an absent field. check_format_refusal compares the diagnostic with refusal.expected and then checks the literal fixture. Node still checks parser termination, Foundation API errors and response shape. |
+| Template execution | The existing generics_cases companions call program_matches. In observations.tower, completed checks the terminal status and truncation. engine_matches checks both the source and replay at each pointer width and execution mode. Node accumulates the truncation bit across all steps. llvm_matches checks compilation and guest completion separately for the source and its Foundation. Each result supplies its own diagnostic. Existing fixture comparisons cover stdout, canonical bytes and structural details. |
+| Template rejection | template_reject transports the diagnostic offset through a u32 out parameter with a separate presence result. rejected requires presence before comparing the offset and checks the file, exact diagnostic against the independent expected file, empty stdout, zero guest steps and truncation. Both recursive_call and constructor_effect expect an actual offset of zero. |
+| Injected worker trap | compiler_group_control.mjs captures the outcome of the work reactor's main call and samples the shared failure flag before close. Startup, instantiation and other transport errors use the error channel. test-shared-compiler.mjs passes the Chromium receipt to compiler_threads_trap_test.tower through the extracted Node selection helper. Its two existing assertions require the injected child diagnostic and the shared failure flag. A normal return supplies an empty message. Browser error-event counts, close notifications and the independent worker target census still run on that browser group. |
+
+The evidence packet contains the commands in focused.sh and its two resume
+scripts, input and candidate hashes, logs, exit codes and GNU time reports.
+Node 24.22.3 used one test file at a time under the host timing lock on a
+Ryzen 7 5800H, 8 cores and 16 threads, affinity 0–15, quota 15.36 CPUs.
+Portable eb6c4878, LLVM d16b6e1f and shared 616c0885 are the retained
+release images. The LLVM image was decompressed from Pages 8417c9ae and
+verified. The work fixture was c3e9d124. Chromium 159.0.8154.6 and its
+Playwright installation were warm. The registry, compiler images and
+production worker code were unchanged.
+
+The first invocation passed all five formatter registrations. All 16 template
+registrations stopped during checker compilation because expected is a reserved
+token. The first template retry exposed a type-checking error comparing u32
+with usize. Using the wire type for the expected byte offset fixed the checker.
+The final template selection passed 16/16 across Graph, Fast and LLVM with
+zero skips in 3.85 s wall, 5.69 s user plus system CPU and 276924 KiB peak RSS.
+The Node trap registration passed 1/1 in 0.62 s wall, 0.82 s CPU and
+144732 KiB peak RSS. The single Chromium ownership:shared-trap trial passed
+in 1.92 s wall, 2.01 s CPU and 294600 KiB peak RSS. All four children reported
+ready. The trial recorded the injected RuntimeError, a true shared failure
+flag, all five close notifications and zero remaining worker targets.
+
+These are focused validation costs. The single-pass scope supplies no matched
+before/after performance comparison. No new runtime binaries, sanitizer runs
+or wider browser selections were part of this assignment. The manager owns
+integration and publication.

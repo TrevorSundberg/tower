@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {files, runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
+import {executeWasm, files, runToEnd} from './compiler-fixtures.mjs';
+import {fixtureSource, guestString, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
 
 const tower = await openTower();
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
@@ -14,14 +14,20 @@ function execute(text, pointerBytes = 4, fast = false) {
   const handle = tower.compile(text, {pointerBytes});
   try {
     if (fast) tower.useFast(handle);
-    let result, output = '';
+    let result, output = '', outputTruncated = false;
     do {
       result = tower.execute(handle, 100_000);
-      if (result.outputTruncated) throw new Error('Truncated template output');
+      outputTruncated ||= result.outputTruncated;
       output += result.output;
     } while (result.status === 'executing');
-    return {...result, output, foundation:result.status === 'done' ? tower.foundation(handle).source : undefined};
+    return {...result, output, outputTruncated, Foundation:result.status === 'done' ? tower.foundation(handle).source : undefined};
   } finally { tower.destroyExecution(handle); }
+}
+
+async function executeLLVM(text) {
+  const built = llvm.compile(text);
+  if (built.status !== 'compiled') return {compilation:built.status, error:built.error};
+  return {compilation:built.status, ...await executeWasm(built)};
 }
 
 async function observe(path) {
@@ -30,16 +36,13 @@ async function observe(path) {
   let canonical;
   for (const width of [4, 8]) for (const fast of [false, true]) {
     const direct = execute(text, width, fast);
-    requireStatus(direct, 'done');
-    canonical = direct.foundation;
-    const replay = execute(canonical, width, fast);
-    requireStatus(replay, 'done');
-    program.engines.set(width + '/' + fast, {output:direct.output, Foundation:canonical,
-      'replay output':replay.output, 'replay Foundation':replay.foundation});
+    canonical = direct.Foundation;
+    const replay = canonical === undefined ? undefined : execute(canonical, width, fast);
+    program.engines.set(width + '/' + fast, {direct, replay});
   }
   if (llvm) {
-    program['LLVM source'] = await llvmOutput(llvm, text);
-    program['LLVM Foundation'] = await llvmOutput(llvm, canonical);
+    program['LLVM source'] = await executeLLVM(text);
+    if (canonical !== undefined) program['LLVM Foundation'] = await executeLLVM(canonical);
   }
   return program;
 }
@@ -53,17 +56,24 @@ const checks = await openTower({threads:{capacity:1}, imports:{
     program = programs.get(guestString(context, name));
     engine = undefined;
   },
-  template_engine(_context, width, fast) { engine = program.engines.get(Number(width) + '/' + Boolean(fast)); },
+  template_engine(_context, width, fast, replay) {
+    const pair = program.engines.get(Number(width) + '/' + Boolean(fast));
+    engine = replay ? pair.replay : pair.direct;
+  },
+  template_llvm(context, key) { engine = program[guestString(context, key)]; },
+  template_truncated: () => (engine ?? program).outputTruncated,
   template_has_llvm: () => Boolean(llvm),
   template_read(context, key, dest, capacity) {
     const field = guestString(context, key);
-    const value = engine?.[field] ?? program[field];
+    const row = engine ?? program;
+    const value = field === 'diagnostic' ? (row.error ?? '') : row[field];
     const bytes = typeof value === 'string' ? encoder.encode(value) : value;
     if (!(bytes instanceof Uint8Array)) throw new Error('Missing template observation ' + field);
     if (dest && bytes.length <= Number(capacity)) context.memory().set(bytes, Number(dest));
     return bytes.length;
   },
   template_format() {
+    engine = undefined;
     const handle = tower.create(program.source);
     try {
       requireStatus(runToEnd(tower, handle).end, 'done');
@@ -72,13 +82,15 @@ const checks = await openTower({threads:{capacity:1}, imports:{
       program.formatted = result.source;
     } finally { tower.destroy(handle); }
   },
-  template_reject(context, name) {
+  template_reject(context, name, offset) {
     const path = guestString(context, name);
     const result = execute(source(path));
     program = {...result, error:result.error ?? '', errorFile:result.errorFile ?? '', expected:expected(path)};
     engine = undefined;
-    if (result.status === 'error' && !Number.isSafeInteger(result.errorOffset)) throw new Error("Missing template diagnostic offset");
-    return result.errorOffset ?? 0;
+    if (!Number.isSafeInteger(result.errorOffset) || result.errorOffset < 0 || result.errorOffset > 0xffffffff) return false;
+    const memory = context.memory();
+    new DataView(memory.buffer, memory.byteOffset).setUint32(offset, result.errorOffset, true);
+    return true;
   },
   template_steps: () => program.steps,
 }});

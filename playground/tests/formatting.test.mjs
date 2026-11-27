@@ -36,9 +36,14 @@ const checks = await openTower({imports:{
     try {
       requireStatus(runToEnd(checks, handle).end, 'done');
       const result = checks.format(handle);
-      if (refusal ? typeof result.error !== 'string' : result.error !== undefined)
-        throw new Error(result.error ?? 'Formatter accepted a layout that changes the parse');
-      return copyBytes(context, refusal ? result.error : result.source, size);
+      // A missing requested field crosses the existing nullable-pointer ABI.
+      // The Tower caller requires its presence before comparing its exact bytes.
+      if (result.error !== undefined && typeof result.error !== 'string')
+        throw new TypeError('Invalid formatter diagnostic');
+      if (result.error !== undefined && result.source !== undefined)
+        throw new TypeError('Ambiguous formatter response');
+      const field = refusal ? result.error : result.source;
+      return field === undefined ? 0 : copyBytes(context, field, size);
     } finally { checks.destroy(handle); }
   },
   format_case_foundation(context, text, size) {

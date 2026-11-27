@@ -3,9 +3,8 @@ import {Worker} from 'node:worker_threads';
 import {readFile} from 'node:fs/promises';
 import {compilerThreads} from '../src/compiler-threads.mjs';
 import {TowerWASI} from '../src/wasi-host.mjs';
-import {loadTower as loadChecks} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {selectedTestSteps} from './selected_test.mjs';
+import {selectedCompilerThreadTest as selected} from './compiler_thread_cases.mjs';
 
 const phase = (name, details = {}) => {
   if (process.env.TOWER_TEST_PHASES === '1') console.error(JSON.stringify({phase:name, ...details}));
@@ -15,23 +14,6 @@ let bytes;
 try { bytes = await readFile(process.env.TOWER_TEST_WORK_WASM ?? 'build/browser-wasi-threads/tower-work-tests.wasm'); }
 catch (error) {
   if (error.code !== 'ENOENT' || process.env.TOWER_REQUIRE_THREADS === '1') throw error;
-}
-
-async function selected(name, imports, settle) {
-  const entry = 'compiler_threads.tower', suffix = '_' + name + '_test.tower';
-  const files = await Promise.all([entry, 'compiler_threads' + suffix].map(async path =>
-    ({path, text:await readFile(new URL(path, import.meta.url), 'utf8')})));
-  const modules = ['bedrock','foundation_syntax','types','foundation','tower','library/testing','library/test_data','backend/text','library/vector'];
-  const builtins = Object.fromEntries(await Promise.all(modules.map(async path =>
-    [path, await readFile('scaffolding/' + path + '.tower', 'utf8')])));
-  const image = await readFile(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm');
-  const checks = await loadChecks(image, undefined, builtins.foundation, undefined, builtins.bedrock,
-    {tower:builtins.tower, builtins, imports, threads:{capacity:1}});
-  try {
-    for (const _ of selectedTestSteps(checks, entry, 65536, {files, suffix}, 2048)) {
-      if (settle) await settle();
-    }
-  } finally { checks.close(); }
 }
 
 async function withPool(options, run) {
@@ -196,7 +178,7 @@ test('declaration, body checking, lowering and staging are deterministic at 1/2/
       return copyText(ctx, '');
     },
   };
-  try { await selected('determinism', imports, settle); }
+  try { await selected('determinism', imports, {settle}); }
   finally {
     try { await settle(); }
     finally {

@@ -16,7 +16,7 @@ fn case_file(path: u8*): FixtureBytes {
 fn case_format(source: u8*, refusal: bool): FixtureBytes {
     var bytes: FixtureBytes = default;
     bytes.data = format_case_apply(source, refusal, &bytes.length);
-    assert(bytes.data is not null, "Expected formatter outcome");
+    assert(bytes.data is not null, refusal ? "Expected formatter refusal" : "Expected formatted source");
     return bytes;
 }
 

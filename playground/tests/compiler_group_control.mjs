@@ -52,8 +52,17 @@ async function open({mode, capacity}) {
       {env:transport.env, wasi:transport.wasi, wasi_snapshot_preview1:wasi.wasiImport});
     transport.attach(instance); wasi.initialize(instance);
     trace('coordinator:guest-entry');
-    instance.exports.main();
-    throw new Error('Injected shared worker trap did not propagate');
+    let message = '';
+    try {
+      instance.exports.main();
+    } catch (error) {
+      if (!transport.failed() && !(error instanceof WebAssembly.RuntimeError)) throw error;
+      message = error.message;
+    }
+    const failed = transport.failed();
+    transport.close();
+    self.postMessage({trap:{message, failed}});
+    return;
   }
   self.postMessage({ready:true});
 }
