@@ -1,0 +1,22 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, backend: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*, backend: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower", backend);
+}
+
+fn register_cases(): void {
+    browser_case("operators_trace",
+        "operators preserve values, grouping and effects through Foundation", null);
+    browser_case("operators_llvm",
+        "operators agree with LLVM/Wasm", "llvm");
+    browser_case("null_operators_trace",
+        "null_operators preserve values, grouping and effects through Foundation", null);
+    browser_case("null_operators_llvm",
+        "null_operators agree with LLVM/Wasm", "llvm");
+    browser_case("compound_suite",
+        "every compound operator reuses its binary operation semantics", null);
+    browser_case("rejections",
+        "invalid operator operands are rejected before execution", null);
+}

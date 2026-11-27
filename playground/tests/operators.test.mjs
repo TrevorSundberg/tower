@@ -1,11 +1,12 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {readFileSync} from 'node:fs';
 import {executeSteps, foundationRoundtrip} from './language_engine_host.mjs';
 import {openObservations} from './browser_observations.mjs';
 import {fixtureSource, guestString, runLLVM, openLLVM, openTower} from './compiler_test_host.mjs';
 
-const tower = await openTower();
-const root = 'tests/operator_inputs/';
+const directory = 'tests/operator_inputs/';
+const roster = caseRoster('../../scaffolding/' + directory + 'browser_cases.tower');
+const tower = await openTower({imports:roster.imports});
 function trace(context, key) {
   const path = guestString(context, key);
   const source = fixtureSource('.tower/tests/' + path + '.tower');
@@ -39,13 +40,6 @@ const check = await openObservations({}, {
   },
 }, 100_000);
 
-function register(title, entry, options = {}) {
-  test(title, options, () => check(root + entry));
-}
-
-register('operators preserve values, grouping and effects through Foundation', 'operators_trace');
-register('operators agree with LLVM/Wasm', 'operators_llvm', {skip:!!process.env.TOWER_INTERPRETER_ONLY});
-register('null_operators preserve values, grouping and effects through Foundation', 'null_operators_trace');
-register('null_operators agree with LLVM/Wasm', 'null_operators_llvm', {skip:!!process.env.TOWER_INTERPRETER_ONLY});
-register('every compound operator reuses its binary operation semantics', 'compound_suite');
-register('invalid operator operands are rejected before execution', 'rejections');
+roster.register(tower, 'cases',
+  (entry, chunks, suffix) => check(directory + entry, undefined, chunks, suffix),
+  ({inputs: [backend]}) => ({skip: backend === 'llvm' && !!process.env.TOWER_INTERPRETER_ONLY}));

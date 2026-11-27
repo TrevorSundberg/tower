@@ -1,11 +1,13 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {executeSteps, foundationFields} from './language_engine_host.mjs';
 import {fixtureSource, guestString, openLLVM, openTower, runLLVM} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
 
-const tower = await openTower();
-const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
 const root = 'tests/increment/';
+const directory = root + 'browser/';
+const roster = caseRoster('../../scaffolding/' + directory + 'browser_cases.tower');
+const tower = await openTower({imports:roster.imports});
+const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
 const fixture = path => fixtureSource('.tower/' + path + '.tower');
 let canonical, running;
 const check = await openObservations({increment_has_llvm:() => !!llvm}, {
@@ -39,19 +41,10 @@ const check = await openObservations({increment_has_llvm:() => !!llvm}, {
   increment_step(_context, budget) { return [tower.execute(running, Number(budget))]; },
 });
 
-function register(title, entry) {
-  test(title, async () => {
-    try { await check(root + 'browser/' + entry); }
-    finally {
-      if (running !== undefined) tower.destroyExecution(running);
-      running = canonical = undefined;
-    }
-  });
-}
-
-register('increment example uses ordinary places and standalone calls', 'example');
-register('the same increment rules compose in operands, calls, returns, conditions and indices', 'composition');
-register('nested operands preserve left-to-right values and capture the assignment target first', 'nested');
-register('address operands share checking and lowering for user and builtin calls', 'address');
-register('increment and nested calls retain static errors before execution', 'diagnostics');
-register('an infinite nested call stays resumable with one-step budgets', 'budget');
+roster.register(tower, 'cases', async (entry, chunks, suffix) => {
+  try { await check(directory + entry, undefined, chunks, suffix); }
+  finally {
+    if (running !== undefined) tower.destroyExecution(running);
+    running = canonical = undefined;
+  }
+});

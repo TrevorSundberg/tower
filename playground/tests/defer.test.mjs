@@ -1,10 +1,12 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {openObservations} from './browser_observations.mjs';
 import {executeSteps, foundationRoundtrip} from './language_engine_host.mjs';
 import {readFileSync} from 'node:fs';
 import {fixtureSource, guestString, runLLVM, openLLVM, openTower} from './compiler_test_host.mjs';
 
-const tower = await openTower();
+const directory = 'compiler/semantic_defer_test/';
+const roster = caseRoster('../../scaffolding/' + directory + 'browser_cases.tower');
+const tower = await openTower({imports:roster.imports});
 const fixture = path => fixtureSource('.tower/tests/' + path + '.tower');
 function golden(path) {
   return readFileSync(new URL('../../scaffolding/tests/' + path + '.expected.txt', import.meta.url),
@@ -34,13 +36,6 @@ const check = await openObservations({}, {
   },
 }, 100_000);
 
-function register(title, entry, options = {}) {
-  test(title, options, () => check('compiler/semantic_defer_test/' + entry));
-}
-
-register('defer preserves scope, exit order, return snapshots and captured bindings through Foundation', 'roundtrip');
-register('defer agrees with raw and optimized LLVM/Wasm', 'llvm', {skip:!!process.env.TOWER_INTERPRETER_ONLY});
-register('defer rejects escaping cleanup control flow and unavailable lexical bindings', 'diagnostics');
-register('traps stop execution without unwinding and deferred traps preserve definite termination', 'traps');
-register('Foundation retains defer as an ordinary identifier', 'identifier');
-register('defer completion retains source bindings and cleanup control-flow scope', 'completion');
+roster.register(tower, 'cases',
+  (entry, chunks, suffix) => check(directory + entry, undefined, chunks, suffix),
+  ({inputs: [backend]}) => ({skip: backend === 'llvm' && !!process.env.TOWER_INTERPRETER_ONLY}));

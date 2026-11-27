@@ -1,0 +1,24 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower");
+}
+
+fn register_cases(): void {
+    browser_case("scalars",
+        "default uses exact contextual and explicit scalar types");
+    browser_case("aggregate",
+        "aggregate defaults initialize complete target storage including padding and nested arrays");
+    browser_case("reset",
+        "reset evaluates a destination once and preserves surrounding effects and deferred cleanup");
+    browser_case("generics",
+        "generic inference and ordinary compile-time execution share default semantics");
+    browser_case("struct_values",
+        "default values support ordinary struct copies and staged scalar results");
+    browser_case("diagnostics",
+        "default diagnoses missing types and incompatible conversions");
+    browser_case("format",
+        "formatting preserves default syntax and Foundation keeps its ordinary identifier");
+}

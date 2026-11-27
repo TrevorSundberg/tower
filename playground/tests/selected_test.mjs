@@ -36,8 +36,10 @@ export function caseRoster(sourceFile = 'parser_case_roster.tower', registration
       },
     },
     register(tower, suite, run, options = {}) {
-      for (const {entry, title, chunks, suffix, inputs} of entries(tower, suite)) {
-        test(title, options, t => run(entry, chunks, suffix, t, ...inputs));
+      for (const row of entries(tower, suite)) {
+        const {entry, title, chunks, suffix, inputs} = row;
+        const testOptions = typeof options === 'function' ? options(row) : options;
+        test(title, testOptions, t => run(entry, chunks, suffix, t, ...inputs));
       }
     },
   };

@@ -1,0 +1,22 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, backend: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*, backend: u8*): void {
+    register_node_case(entry, title, 2000, "_browser_test.tower", backend);
+}
+
+fn register_cases(): void {
+    browser_case("roundtrip",
+        "defer preserves scope, exit order, return snapshots and captured bindings through Foundation", null);
+    browser_case("llvm",
+        "defer agrees with raw and optimized LLVM/Wasm", "llvm");
+    browser_case("diagnostics",
+        "defer rejects escaping cleanup control flow and unavailable lexical bindings", null);
+    browser_case("traps",
+        "traps stop execution without unwinding and deferred traps preserve definite termination", null);
+    browser_case("identifier",
+        "Foundation retains defer as an ordinary identifier", null);
+    browser_case("completion",
+        "defer completion retains source bindings and cleanup control-flow scope", null);
+}
