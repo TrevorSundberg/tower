@@ -125598,3 +125598,17 @@ For TrevorSundberg/tower the registered reader fetched main
 `access-osd-texture-846176ab` and `access-osd-control-82882580`.
 Each returned initial lookup 2, publisher dry run 0, final lookup 2.
 Each focused branch push and reader verification returned 0.
+
+### Draw OSD application integration and real-pack CPU recording
+
+Draw integrated the `846176ab` recorder in `osd_create` at local
+`e850df53`. Raw C and the linked production loop produced identical
+64-line callback traces over the 27,541,680-byte shipped pack. Both
+exited 0. Rendering verified the retained 1,528-byte provider hash and
+acknowledged Draw's receipt. The device readback and actual rendered OSD
+comparison remain with Draw. [Real-pack CPU receipt](https://github.com/TrevorSundberg/tower/blob/aa9d923b5f94b5de5832f4bc79f448b17253ebf9/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md#draw-cpu-recording-with-the-shipped-texture-pack)
+
+TrevorSundberg/tower reader fetch returned main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+Fresh `refs/heads/rendering/access-osd-draw-pack-aa9d923b` returned
+lookup/dry-run/lookup statuses 2/0/2. The review-branch fast-forward
+and independent reader fetch returned 0 at `aa9d923b`.
