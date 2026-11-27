@@ -125184,3 +125184,43 @@ The broader UI receipt remains `e0a739b2`. Its combined run recorded
 119 desktop passes and one failure, 118 mobile passes and two declared
 skips. Its separate focused desktop recovery passed. Manager integration
 and publication of this local fixture migration remain open.
+
+### 2026-11-27 — Tower roster for the 19 module-scope browser registrations
+
+Host 4 exercised local implementation `5e00d969` against retained integration
+`de7e009d`. The shared runner at `d5fc97da` differed from the manager's
+assigned inputs. The retained runner and module subtree matched receipt
+`5a69be61` from `2a7e2b94`. The eight forward-reference inputs matched
+`b4dbd666`. All five assigned SHA-256 values matched before the port.
+
+The new program beside the scope assertions registers the original titles,
+companion stems, chunk limits and step budgets in order. Node copies the rows
+from the assertion interpreter before registering each test with its own name.
+The subject compiler and fixture calls retain their original lifetimes.
+The Tower LLVM companion requests raw and optimized execution on the same
+LLVM instance. Node drains each promise between guest steps and in the
+failure path. A name filter selected the round trip alone. In a separate
+control, loading an empty LLVM image failed that case with the original
+WebAssembly error. The following hover case passed in the same process.
+
+The manager's two root result-module moves were applied in a qualification
+copy. It changed 68 exact browser-results imports, 32 engine imports and the
+two full paths in the module-scopes input filter. The raw-memory directory's
+same-named fixture retained its path and bytes. One invocation of
+`node --test --test-concurrency=1 --test-reporter=tap` on module-scopes,
+forward-references and foreach passed 19 + 4 + 8 with zero skips. Ordered
+TAP titles and each module-scope entry and budget matched their preimages.
+The combined run used shipping portable `eb6c4878` and LLVM `d16b6e1f`.
+
+On the Ryzen 7 5800H (8 cores/16 threads, affinity 0–15, quota 15.36 CPUs),
+Node 24.22.3 ran one file at a time under the host timing lock. The filtered
+round trip took 1.68 s wall and 2.37 s total CPU both before and after.
+Peak RSS was 259,788 and 262,192 KiB. Each measurement used a fresh process
+with uncontrolled filesystem caches, one sample per version. The combined
+verification took 13.30 s wall, 18.12 s total CPU and 365,228 KiB peak RSS.
+The ownership fixture checked its existing live allocation counters. The
+shipping-image runs supplied no sanitizer or scaling measurements. Receipt
+`bdaf7c00-071d-4144-a763-e33b92e26f88` contains raw TAP, source hashes,
+frozen test sources, timings and separate implementation and simulation
+patches. Manager integration at its reported `8c330d1c` and publication are
+outside this local qualification.
