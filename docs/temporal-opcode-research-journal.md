@@ -123487,3 +123487,12 @@ See the linked W3C and Khronos sources for copy and host visibility rules.
 This change consists of documentation. Runtime performance and memory
 measurements do not apply. The compiler manager owns the Tower publication
 path. GPU parity, validation and adapter-specific results await worker runs.
+
+Rendering sent its first documentation bundle to the compiler manager. Bundle
+SHA-256 `308ce8f47cfce3d30dc254cc25383d4c7dab8463893bd1164fa71287bf9da93f`
+verified against the reference Tower commit and names tip
+`bd2f19d320baffed2b4edb9d79112ae2e357b1c8`. The transfer returned success.
+The follow-up brief records the C-first port sequence, shader artifact inputs,
+compiler boundary and paired optimized native/deployed-web acceptance criteria.
+Rendering proposed library ownership under `scaffolding/library/graphics/` and
+requested joint review for test registration, host bindings and publication.

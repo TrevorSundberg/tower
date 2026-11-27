@@ -74,3 +74,30 @@ artifacts when a later slice adds a shader.
    either backend. Use the existing fleet queue. Return a small Git bundle on
    the agreed base with a checksum, source list, run log and outstanding
    obligations for rendering and compiler review.
+
+## Port sequence and shader inputs
+
+For each slice, Draw supplies a behavior inventory entry at a frozen revision
+and the corresponding optimized native and deployed web/Wasm runs. Port the
+project-owned C behavior to equivalent Tower library entry points first. Then
+port project-owned JS and the remaining code, retaining the necessary system
+and browser bindings. Run the reference and candidate with the same scene,
+frame/reset sequence, resolution, build profile and adapter. Compare observable
+output and side effects before comparing timings. Keep the input hashes, build
+and run commands, measured frame samples and peak memory alongside the result.
+
+The first library boundary needs only a device/queue, attachment descriptor,
+ordered clear and copy commands, submission completion, and readback into a
+bounded destination. Keep caller pitch separate from backend copy layout.
+Vulkan and WebGPU libraries own their resource handles and translate these
+operations. A Vulkan loader call or browser GPU call crosses a foreign boundary.
+A device capability or validation failure must be visible to the caller.
+
+For the first shader-using slice, record the shader source or input artifact
+hash, entry point and stage, target environment, required features, binding
+locations, data layouts, compiler/validator versions, flags and output hash.
+Draw's native baseline uses offline SPIR-V and its browser baseline uses WGSL.
+Tower libraries may load externally compiled artifacts. Future shader emission
+from shared Foundation entities belongs to the compiler project. DX12/DXIL and
+Metal libraries and their toolchains can be added when a target-specific
+runner can validate the same operation and resource contract.
