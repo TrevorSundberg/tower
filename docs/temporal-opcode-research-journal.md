@@ -125558,3 +125558,51 @@ covers browser transport and UI, using the installed checker. The manager
 owns integration and publication. The assignment archive includes
 `change.patch`, postimage hashes, browser traces, raw JSON, API logs and the
 control mutation.
+
+## Interaction, error-bubble and project browser scenarios on host 4
+
+Assignment 77b8401c starts from the retained 560c5a75 handoff 38ae3414.
+The three supplied spec hashes matched. All six interaction cases, the
+four-placement geometry case and all ten project cases still selected
+actions and fixtures in JavaScript. Their Tower companions already supplied
+matchers. The migration keeps the titles and common page setup, reuses the
+scenario and download operations, and moves the per-case interactions and
+expected choices into the companions. Playwright supplies real input,
+renders and samples the UI, and transports worker, storage and archive data.
+The two frontend repair cases count intercepted ready messages and replay
+the queue. The link-read case observes the held filename before switching
+projects and awaits the released read.
+
+The checker and all 101 retained site files were verified before use.
+The first compile-only check caught a reserved parameter name in the
+geometry fixture. After correction all 17 entries compiled and selected
+Fast with a zero-instruction preflight. The focused browser command uses
+the original timeouts and desktop and Pixel 7 profiles with one worker.
+
+Source commit `45184e4adf9edbd2361e6ad7e741ee6c0c7a3ea2` ran against
+site `8417c9ae4cd9accdf672b22d6676bd465c8a79d6` with checker SHA-256
+`eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`.
+The single Playwright invocation passed 12 interaction, two geometry and
+20 project executions. All 34 retained the 30-second case timeout and
+10-second default assertion timeout. There were zero retries, skips and
+runner errors. Each repair case held and replayed three real frontend
+messages on each profile, ID 7 for parse repair and ID 8 for semantic
+repair. Both link-read cases released three bytes for sample.o. The canvas
+measured 72 desktop columns and 25 mobile columns. Only the wrapped token
+occupied two rendered rows on either profile.
+
+Host 4 used a Ryzen 7 5800H with affinity 0–15 and a 15.36-CPU quota,
+Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6. The command
+selected the three spec filenames together with
+`--project=desktop --project=mobile --workers=1 --repeat-each=1 --retries=0`.
+GNU time reported 203.35 s wall, 134.36 s user, 51.26 s system and 590632 KiB
+maximum RSS. The single requested run measures the harness only. The scope
+excluded a comparison run, other browsers, rebuilds and deployment.
+
+The assignment evidence archive includes the source-only patch, pre/post
+hashes, logs, JSON report, all individual outcomes, rendered editor screenshots
+and decoded attachments. Applying the patch in a scratch index reproduced the
+tested tree. A separate applicability check removed the obsolete hover input
+from the index first. The retained site, package lock, checker, fixtures,
+tested sources and todo.txt verified after execution. Integration and
+publication belong to the manager.
