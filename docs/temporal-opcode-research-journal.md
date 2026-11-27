@@ -125141,3 +125141,23 @@ Slot 11 is running `a7c423bf` for Win64 begin/end/async-submit packaging
 and slot 12 is running `b820dd37` for the blocking staged-upload finish.
 The complete confirmed finish brief was saved on slot 12 and dispatched
 to its active assignment. PR creation and main integration remain pending.
+
+### Counted-record C header and Draw HUD link receipt
+
+Rendering fast-forwarded `rendering/vulkan-counted-osd-42aaa217` from
+`eb5622c4` to `be7796368bd6a3b6bff187842d6c9acdafd8b421`.
+The header describes the caller's index binding. Draw's HUD uses UINT16.
+Water and nuclear particles use UINT32. The C declaration matched its
+parent byte for byte after removing comments. The local Linux 38-case
+recording replay exited 0 and matched the worker log and Draw's stdout
+digest `36fe022774de58d3c5154512243ef834ff95770cef5bb8408ca4589e46ec0498`.
+The topic journal records Draw's two linked HUD passes at `94f2d31e` and
+its independent boundary refusals. Application GPU capture is assigned to
+Draw job `5d1c45b6`. Draw's native peer accepted delivery of the updated
+ref. Runtime and memory measurements are inapplicable to this comment and
+evidence change.
+
+The registered Tower reader fetched main at `a580e70a`. For
+`refs/heads/rendering/access-osd-index-type-be779636-ff`, absence,
+publisher dry-run and absence returned 2, 0 and 2. Topic push and exact
+reader verification returned 0. Compiler integration and PR remain open.
