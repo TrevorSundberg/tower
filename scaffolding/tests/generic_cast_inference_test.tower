@@ -1,4 +1,4 @@
-import tower;
+import library.test_fixtures;
 
 var input: function(void, bool);
 
@@ -8,4 +8,11 @@ fn addressed_once(sequence: i32, elements: i32**): void {
     require_cast(sequence == 1 && *elements[0] == 42);
 }
 
-test() { input(false); }
+test() {
+    input(false);
+    var actual = fixture_stdout("generic_cast_inference.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("generic_cast_inference.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "generic_cast_inference output differs from generic_cast_inference.expected");
+}

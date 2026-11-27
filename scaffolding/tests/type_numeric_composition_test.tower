@@ -1,0 +1,9 @@
+import library.test_fixtures;
+
+test() {
+    var actual = fixture_stdout("type_numeric_composition.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("type_numeric_composition.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "type_numeric_composition output differs from type_numeric_composition.expected");
+}

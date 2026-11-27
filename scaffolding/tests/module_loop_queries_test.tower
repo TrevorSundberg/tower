@@ -1,0 +1,18 @@
+import library.test_fixtures;
+import zero_line_output;
+
+fn header_width(width: usize): bool { return width == sizeof(i32); }
+fn shadow_value(value: u16): bool { return value == 99; }
+fn module_order(outer: u64, sum: i32, trace: u64): bool {
+    return outer == 91 && sum == 2 && trace == 12342342342;
+}
+fn reference_order(sum: i32, module_sum: i32, trace: u64, module_trace: u64): bool {
+    return sum == module_sum && trace == module_trace;
+}
+fn break_trace(trace: u64): bool { return trace == 12; }
+fn while_order(count: i32, checks: i32, sum: i32): bool {
+    return count == 3 && checks == 4 && sum == 4;
+}
+fn header_visited(checks: i32): bool { return checks == 1; }
+
+test() { check_zero_line("module_loop_queries.tower"); }

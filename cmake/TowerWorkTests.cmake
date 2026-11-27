@@ -287,8 +287,6 @@ if(TARGET towerc)
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
   set_tests_properties(tower-semantic-iteration-companions PROPERTIES
     FAIL_REGULAR_EXPRESSION "0 tests selected")
-  set(output_cases generic-cast-inference generic-pointer-alias
-    type_numeric_composition nominal_wrapper_known numeric_wrapper_known token_text)
   foreach(workers IN ITEMS 1 4)
     tower_companion_test(tower-generation-layout-frontier tests/generation_layout_frontier_test.tower ${workers})
     tower_companion_test(tower-type-return-dependencies tests/type_return_dependencies_test.tower ${workers})
@@ -366,21 +364,14 @@ if(TARGET towerc)
         "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
         "-DTOWER_TEST_SUFFIX=_spec.tower" "-DTOWER_FINAL_LINE=6 tests passed for ${aggregate_suite}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
-    foreach(name IN ITEMS ${output_cases} decltype_type_fields alias_type_query_controls module_loop_queries
-        module_header_capture_controls)
+    # The field-type companion also has an exact LF oracle. The interpreter
+    # registration accepts LF or CRLF after the zero, like the other counters.
+    tower_companion_test(tower-decltype_type_fields tests/decltype_type_fields_output.tower ${workers} --test-suffix _output.tower)
+    foreach(name IN ITEMS generic-cast-inference generic-pointer-alias type_numeric_composition
+        nominal_wrapper_known numeric_wrapper_known token_text
+        alias_type_query_controls module_loop_queries module_header_capture_controls)
       string(REPLACE "-" "_" fixture "${name}")
-      set(input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${fixture}")
-      set(expected)
-      if(name IN_LIST output_cases)
-        set(expected "-DTOWER_EXPECTED=${input}.expected")
-      endif()
-      add_test(NAME tower-${name}-${workers}
-        COMMAND "${CMAKE_COMMAND}"
-          "-DTOWER_COMPILER=$<TARGET_FILE:towerc>"
-          "-DTOWER_INPUT=${input}.tower"
-          "-DTOWER_WORKERS=${workers}"
-          "-DTOWER_RESOURCES=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
-          ${expected} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/TowerTestOutput.cmake")
+      tower_companion_test(tower-${name} tests/${fixture}_test.tower ${workers})
     endforeach()
   endforeach()
 endif()

@@ -1,4 +1,4 @@
-import library.testing;
+import library.test_fixtures;
 
 struct TokenValues {
     named: i32; negative: i32; staged: i32;
@@ -26,4 +26,11 @@ fn mismatches(value: TokenValues): u32 {
     return total;
 }
 
-test() { assert(mismatches(input()) == 0); }
+test() {
+    assert(mismatches(input()) == 0);
+    var actual = fixture_stdout("token_text.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("token_text.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "token_text output differs from token_text.expected");
+}

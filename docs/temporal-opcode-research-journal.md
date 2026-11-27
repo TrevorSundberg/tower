@@ -125005,3 +125005,45 @@ The packet includes the function instrumentation, link maps and process logs.
 Prebuilt link providers were uninstrumented. Source-level UBSan is unsupported
 by the Tower IR tool. This focused run supplies correctness evidence only.
 It includes no timing comparison, full build, matrix or publication.
+
+### Ten interpreter output comparisons on host 2, 2026-11-27
+
+Assignment `2116cf69-8e4d-4fdc-83f4-c0ad51602356` started from the accepted
+`f0037997` CMake selection. The required producer bundle verified at SHA-256
+`6ae809e85c47be7cfd235eb8335ed73d744c3f3570494505a877d4289b699eed`.
+Local base `621d24e1` adds just the eleven named blobs from `cca9bf15` to
+that checkout. The manager integration `0dbb0509` was unavailable locally.
+
+The six golden comparisons read their real sibling files and compare counted
+bytes. Five retain their selected input calls. The three new counter
+companions own the predicates for measured values. The owners still evaluate
+queries in their original lexical scopes, execute lazy conditions and loops,
+increment their failure counters and print them. The field-type companion
+already imports its owner. Both field selections share its two type assertions.
+The interpreter registration uses the `_output.tower` suffix to accept either
+LF or CRLF after zero. The earlier field-type registration retains its exact LF
+check. Its CRLF control passed only the interpreter registration. The first
+isolated control lacked the library import tree and failed during compilation.
+Adding that tree let both selections reach their output assertions.
+
+With the checked-in Linux x64 compiler, all ten ordinary runs retained stdout,
+empty stderr and exit zero. The five overlapping runs also matched the producer
+packet byte for byte. One serial CTest batch selected the original twenty
+names, ten each at jobs 1 and 4. All twenty passed with one declaration apiece.
+Focused follow-ups passed both field registrations at both widths (4/4) and
+the alias registration at both widths (2/2) after restoring its short-circuit
+between address and type identity. A changed captured value printed the same
+two failures before and after and failed selection. Counted writes verified
+CRLF acceptance and trailing-NUL rejection. A trap after printing zero and
+a write to stderr both failed selection. The prior missing-final-LF control
+on the same counted golden comparison was reused.
+
+Ten separate one-job ordinary interpreter runs on a Ryzen 5 3600 took 2.44 s
+wall, 2.01 s user, 0.38 s system in total before and 3.21/2.64/0.50 s after.
+Maximum process RSS was 87,760 and 91,932 KiB. The changed owners now import
+their test predicates and fixture dependencies. These single sequential samples
+used fresh processes and an uncontrolled filesystem cache. Allocation charges
+and parallel speedup were unmeasured. The packet contains per-command times,
+streams, controls and the patch. The change touches test inputs and registration.
+Compiler builds, sanitizer instrumentation, browser and publication checks were
+outside this host assignment.

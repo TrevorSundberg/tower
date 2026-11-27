@@ -1,4 +1,4 @@
-import tower;
+import library.test_fixtures;
 import nominal_wrapper_module as types;
 
 var input: function(void);
@@ -24,4 +24,11 @@ fn nominal_types(): void {
 
 fn shadowed_value(value: i32): bool { return value == 9; }
 
-test() { input(); }
+test() {
+    input();
+    var actual = fixture_stdout("nominal_wrapper_known.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("nominal_wrapper_known.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "nominal_wrapper_known output differs from nominal_wrapper_known.expected");
+}

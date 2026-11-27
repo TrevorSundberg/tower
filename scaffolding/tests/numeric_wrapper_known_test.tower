@@ -1,4 +1,4 @@
-import tower;
+import library.test_fixtures;
 import numeric_wrapper_module as numeric;
 import nominal_wrapper_module as types;
 
@@ -32,4 +32,11 @@ fn ordinary_result(callback: function(type, usize), count: usize): bool {
     return callback(count) == type_value(i32);
 }
 
-test() { input(); }
+test() {
+    input();
+    var actual = fixture_stdout("numeric_wrapper_known.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("numeric_wrapper_known.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "numeric_wrapper_known output differs from numeric_wrapper_known.expected");
+}

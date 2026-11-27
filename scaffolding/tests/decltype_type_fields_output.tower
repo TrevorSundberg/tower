@@ -1,0 +1,8 @@
+import library.test_fixtures;
+import decltype_type_fields_test as fields;
+import zero_line_output;
+
+test() {
+    fields.check_field_types();
+    check_zero_line("decltype_type_fields.tower");
+}

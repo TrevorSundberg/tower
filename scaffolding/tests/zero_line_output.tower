@@ -1,0 +1,11 @@
+import library.test_fixtures;
+
+// The interpreter counter fixtures accept exactly one zero followed by LF or CRLF.
+fn check_zero_line(source: u8*): void {
+    var actual = fixture_stdout(source);
+    defer free(actual.data);
+    var lf = "0\n";
+    var crlf = "0\r\n";
+    assert(fixture_equal(actual, { data: lf, length: fixture_text_length(lf) })
+        || fixture_equal(actual, { data: crlf, length: fixture_text_length(crlf) }), source);
+}

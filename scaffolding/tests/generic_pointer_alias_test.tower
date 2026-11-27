@@ -1,4 +1,4 @@
-import tower;
+import library.test_fixtures;
 
 var input: function(void);
 
@@ -12,4 +12,11 @@ fn same_type(pair: PointerTypes): void { require_pointer(pair.left == pair.right
 fn pointer_width(width: usize): void { require_pointer(width == sizeof(void*)); }
 fn distinct(pair: PointerTypes): void { require_pointer(pair.left != pair.right); }
 
-test() { input(); }
+test() {
+    input();
+    var actual = fixture_stdout("generic_pointer_alias.tower");
+    defer free(actual.data);
+    var wanted = fixture_text("generic_pointer_alias.expected");
+    defer free(wanted.data);
+    assert(fixture_equal(actual, wanted), "generic_pointer_alias output differs from generic_pointer_alias.expected");
+}

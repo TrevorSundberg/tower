@@ -1,0 +1,13 @@
+import library.test_fixtures;
+import zero_line_output;
+
+fn read_argument(value: i32): bool { return value == 7; }
+struct AliasTypes { forwarded: type; original: type; }
+fn same_address(T: type, alias: T*, original: T*): bool { return alias == original; }
+fn same_type(types: AliasTypes): bool { return types.forwarded == types.original; }
+fn wide_size(size: usize): bool { return size == sizeof(i64); }
+fn local_size(size: usize): bool { return size == sizeof(i32); }
+fn wide_alignment(alignment: usize): bool { return alignment == alignof(i64); }
+fn condition_once(effects: i32): bool { return effects == 1; }
+
+test() { check_zero_line("alias_type_query_controls.tower"); }

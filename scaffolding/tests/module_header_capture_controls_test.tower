@@ -1,0 +1,10 @@
+import library.test_fixtures;
+import zero_line_output;
+
+fn outer_index(value: i32): bool { return value == 7; }
+fn captured_limit(iterations: i32): bool { return iterations == 3; }
+fn outer_local(value: i32): bool { return value == 11; }
+fn address_width(width: usize): bool { return width == sizeof(usize); }
+fn both_iterations(count: i32): bool { return count == 2; }
+
+test() { check_zero_line("module_header_capture_controls.tower"); }
