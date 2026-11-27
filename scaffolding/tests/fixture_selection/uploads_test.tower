@@ -1,0 +1,71 @@
+import tests.browser_results;
+import backend.text;
+
+extern fn fixture_read(name: u8*): u8*;
+extern fn fixture_upload(name: u8*, text: u8*): void;
+extern fn fixture_mount(): void;
+extern fn fixture_select(entry: u8*, width: u32): u32;
+extern fn fixture_release(handle: u32): void;
+extern fn fixture_observe(name: u8*, handle: u32, budget: u32): void;
+
+fn upload_file(path: u8*, from: u8*): void {
+    var text = fixture_read(from);
+    defer free(text);
+    fixture_upload(path, text);
+}
+
+fn upload_wrong_output(path: u8*): void {
+    var source = fixture_read(path);
+    defer free(source);
+    var original = "print(convert(i32, check()));\n";
+    var edited = "print(1);\n";
+    var size = backend_length(source);
+    var tail = backend_length(original);
+    assert(size >= tail && backend_length(edited) <= tail);
+    var destination = source + (size - tail);
+    assert(backend_equal(destination, original), "Locate function_values print");
+    copy(destination, edited, backend_length(edited) + 1);
+    fixture_upload(path, source);
+}
+
+test() {
+    var owner = "function_values.tower";
+    var companion = "function_values_test.tower";
+    var oracle = "function_values.expected";
+    var word_source = "fixture_selection/live_grants.tower";
+    var word_oracle = "fixture_selection/live_grants.expected";
+
+    upload_file(oracle, oracle);
+    var older = fixture_select(owner, 4);
+    upload_wrong_output(owner);
+    var wrong = fixture_select(companion, 8);
+    upload_file(owner, owner);
+    fixture_upload(oracle, null);
+    var missing = fixture_select(companion, 4);
+    upload_file(oracle, oracle);
+    var restored = fixture_select(owner, 8);
+
+    upload_file(owner, word_source);
+    upload_file(oracle, word_oracle);
+    upload_file(word_oracle, word_oracle);
+    fixture_mount();
+    fixture_observe("older", older, 100000);
+    fixture_release(older);
+    var check = fixture_select("fixture_selection/live_grants_test.tower", 8);
+    upload_file(word_source, owner);
+    upload_file(word_oracle, oracle);
+    fixture_mount();
+    fixture_observe("restored", restored, 100000);
+    fixture_observe("missing", missing, 100000);
+    fixture_observe("wrong", wrong, 100000);
+
+    // The retained check reads the four named results and its own sibling grants.
+    fixture_observe("check", check, 100000);
+    assert(observation_count() == 5);
+    var diagnostic = observation(4, "error");
+    defer free(diagnostic.data);
+    assert(diagnostic.length == 0, diagnostic.data);
+    expect_text(4, "status", "done");
+    assert(!observation_bool(4, "outputTruncated"));
+    assert(observation_number(4, "count") == 1);
+}
