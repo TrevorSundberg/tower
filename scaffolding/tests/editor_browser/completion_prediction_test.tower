@@ -1,0 +1,16 @@
+import library.testing;
+import ui;
+
+test() {
+    var names: u8*[2] = {"first", "changed"};
+    foreach (var field in &names) {
+        phase("prediction"); var predicted = ui_string("predicted"); defer free(predicted);
+        check("prepared", "polled member", predicted);
+        phase("prepared label"); check("labels", "lines", field);
+        phase("reuse"); assert(ui_number("before") == ui_number("after"), "Prepared answer sent a new query");
+        phase("before second dot"); var doubled = ui_string("doubled"); defer free(doubled);
+        check("queries", "no member", doubled);
+        phase("typed label"); check("labels", "lines", field);
+        phase("after second dot"); check("queries", "member", doubled);
+    }
+}

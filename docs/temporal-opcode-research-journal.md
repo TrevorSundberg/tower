@@ -123542,3 +123542,61 @@ This CMake configuration supports address and thread instrumentation.
 There is no Tower undefined-behavior profile. The evidence packet contains
 the unsuccessful probes, successful controls, full traces, build logs and
 instrumented-function IR. No production compiler or bootstrap changed.
+
+### Packaging, hover and completion assertions on the shipping browser compiler
+
+Host 4 started assignment 500e4240-e2f6-4aa4-828c-2c46b9ead29d at
+8e18b5c4. The supplied packaging patch matched SHA-256
+a1a0f239322255695ddc9e578ae2e45a1f2684bf482964360fd9b5b2744ffd74.
+After `git apply`, both files matched the supplied manifest. From
+`playground`, `node --test tests/build-packaging.test.mjs` first passed
+on the original JavaScript expectations. It verified the CNAME and 99
+full and 87 reduced deployment asset hashes. On the supplied migration it
+failed at byte 887 of the Tower companion on the first capability, llvm.
+The host wrote the length relative to the outer Wasm buffer. Interpreter
+pointers are offsets into the execution's Uint8Array. Making the DataView
+start at that view's byteOffset and end at its byteLength restored the
+counted string comparison. The same command then passed its one registration.
+All three runs used the cached native packager 5376f4ba and the Tower check
+ran on the shipping four-byte interpreter eb6c4878.
+
+The related editor suites contain 24 hover and nine completion cases. Each
+selects one Tower declaration. Playwright still drives the real editor,
+workers, pointer, keyboard, touch, clocks, reloads and screenshots. At each
+named interaction the Tower test can request a Playwright locator check
+with its original retry behavior or read a captured value. The host steps
+the interpreter to the next request and awaits an outstanding matcher
+before resuming. A failed matcher reaches the Tower assertion with the
+original Playwright diagnostic. The companion checks worker IDs, counts,
+source bytes and subpixel geometry directly. Each test releases its
+execution handle and closes its checker. Fixture installation and initial
+page readiness still use the existing Playwright waits.
+
+The two original suites passed all 66 desktop/mobile selections on the
+local Pages 8417c9ae UI and compiler. The fixture serves the files used by
+these editor tests. The evidence inventory identifies every materialized
+site file. Both runs used Playwright 1.65.1, Chromium 159.0.8154.6 and Node
+24.22.3 on the Ryzen 7 5800H, CPUs 0–15, 15.36 CPUs of quota. Each run used
+two Playwright workers, zero retries and the existing headless browser
+libraries. The checker uses one interpreter lane. Qualification costs
+include the browser and checker. Allocator grants were not instrumented.
+
+The changed browser selections ran together once and passed 66/66 with
+zero skips or retries. The two sorted registration lists matched exactly.
+With one sample per version, wall time, user plus system CPU and GNU time
+maximum RSS were 139.91 s, 161.62 s and 461,156 KiB before, then 158.17 s,
+207.31 s and 501,212 KiB after. The added work includes opening and
+compiling the selected assertion program for each case. For the packaging
+registration the corresponding measurements were 1.17 s, 0.87 s and
+81,436 KiB before, then 2.04 s, 2.12 s and 187,280 KiB after. These runs
+measure the cost of the tests. Compiler and application binaries were reused.
+
+A direct control fed the actual worker-reuse companion a different worker
+ID, then a different source byte following an embedded NUL. Each failed
+its own Tower assertion, and restoring the observations passed. The
+packaging case also passed with V8 explicit Wasm bounds and stack checks
+and forced memory moves on growth. The reused images provide no native
+ASan, UBSan or TSan instrumentation. The other 23 Playwright suites
+contain 91 authored cases. The packet lists them with their counts;
+execution (17), playground (12) and projects (10) are the largest.
+Publication is owned by the manager.

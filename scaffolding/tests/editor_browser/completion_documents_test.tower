@@ -1,0 +1,11 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("memory"); check("foundation", "visible", ""); check("file", "text", "memory.tower");
+    phase("comment"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
+    phase("print"); check("options", "visible containing", "print");
+    phase("foundation"); check("file", "text", "foundation.tower"); check("listbox", "count", "0");
+    phase("wrapper"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
+    phase("identifier"); check("options", "visible containing", "Identifier");
+}

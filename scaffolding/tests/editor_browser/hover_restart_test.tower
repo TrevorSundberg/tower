@@ -1,0 +1,8 @@
+import library.testing;
+import ui;
+
+test() {
+    panel_state("new symbol", "tw-hover-preview"); signature("var second: bool");
+    panel_state("before dwell", "tw-hover-preview"); panel_state("pinned", "tw-hover-pinned");
+    panel_gone("escape"); panel_visible("reopened"); panel_gone("blank space");
+}

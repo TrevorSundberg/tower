@@ -1,0 +1,18 @@
+import library.testing;
+import ui;
+
+fn template_part(name: u8*): void {
+    phase(name); check("tip", "visible", "");
+    hides("Matched rule|Capture:|entity|components|function specialization");
+}
+
+test() {
+    template_part("buffer"); shows("fn buffer(T: type, size: usize): type");
+    shows("Runs during compilation"); shows("Builds fixed-size arrays.");
+    template_part("T"); shows("T: type"); shows("A type you supply");
+    template_part("size"); shows("size: usize"); shows("compile-time parameter"); shows("Type: usize");
+    template_part("data"); shows("data: T[size]"); shows("Type: T[size]");
+    shows("Depends on the arguments"); shows("The stored elements."); hides("bytes");
+    template_part("Result"); shows("struct Result { data: T[size]; }"); shows("struct type"); hides("bytes");
+    phase("cache"); cached();
+}

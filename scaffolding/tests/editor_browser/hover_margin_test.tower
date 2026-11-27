@@ -1,0 +1,9 @@
+import library.testing;
+import ui;
+
+test() {
+    panel_state("pinned", "tw-hover-pinned"); panel_visible("center");
+    phase("hit test"); assert(ui_number("hit") == 1, "Pinned panel must receive mouse events");
+    panel_visible("double click"); phase("selection"); assert(ui_number("size") > 0, "Empty text selection");
+    panel_visible("four pixels"); panel_gone("six pixels");
+}

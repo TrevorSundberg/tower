@@ -1,0 +1,16 @@
+import library.testing;
+import ui;
+
+test() {
+    for (var placement: usize = 0; placement < 2; ++placement) {
+        panel_state("pinned", "tw-hover-pinned"); phase("geometry");
+        var x = ui_coordinate("x"); var y = ui_coordinate("y");
+        var right = x + ui_coordinate("width"); var bottom = y + ui_coordinate("height");
+        var px = ui_coordinate("pointerX"); var py = ui_coordinate("pointerY");
+        assert((bottom <= py) == (placement == 0), "Unexpected side of the pointer");
+        assert(px - (x - 5.0) >= 2.0 && right + 5.0 - px >= 2.0, "Horizontal grace");
+        assert(py - (y - 5.0) >= 2.0 && bottom + 5.0 - py >= 2.0, "Vertical grace");
+        for (var movement: usize = 0; movement < 8; ++movement) { panel_visible("pointer moved"); }
+        phase("stable"); same_text("first", "current"); panel_gone("dismissed");
+    }
+}

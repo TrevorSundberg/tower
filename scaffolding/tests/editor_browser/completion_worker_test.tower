@@ -1,0 +1,8 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("returned");
+    assert(ui_number("lastWorker") == ui_number("firstWorker"), "Document worker changed");
+    same_text("lastSource", "firstSource");
+}

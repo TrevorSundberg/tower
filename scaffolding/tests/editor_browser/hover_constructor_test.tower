@@ -1,0 +1,20 @@
+import library.testing;
+import ui;
+
+fn constructor_part(name: u8*, kind: u8*, type_line: u8*, location: u8*): void {
+    phase(name);
+    check("tip", "visible text", kind);
+    check("tip", "visible text", type_line);
+    check("tip", "visible text", location);
+    hides("fn unsigned_integer");
+}
+
+test() {
+    constructor_part("integer_type", "primitive type constructor", "Type: type", "foreach.tower:4:10");
+    signature("integer_type(width, 0)"); shows("Constructs an integer type");
+    constructor_part("0", "value", "Type: i32", "foreach.tower:4:30");
+    constructor_part("width", "parameter", "Type: usize", "foreach.tower:3:21");
+    signature("width: usize");
+    phase("highlight"); check("attribute", "count", "1");
+    phase("attribute"); check("tip", "visible text", "grammar attribute"); shows("highlighted");
+}

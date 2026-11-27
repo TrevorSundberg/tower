@@ -1,0 +1,9 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("worker load"); check("loads", "polled greater", "0");
+    phase("blocked"); check("listbox", "count", "0");
+    phase("print"); check("print", "visible", ""); check("print", "attribute aria-selected", "true");
+    phase("tab"); check("lines", "lines", "import tower;\nprint");
+}

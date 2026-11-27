@@ -1,0 +1,7 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("held"); check("reply", "polled member", "print"); check("listbox", "count", "0");
+    phase("released"); check("options", "visible containing", "usize"); check("options", "none containing", "print");
+}

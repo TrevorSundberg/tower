@@ -1,0 +1,23 @@
+import library.testing;
+import ui;
+
+fn keyword(part: u8*, description: u8*, function_info: bool): void {
+    phase(part); shows(description); hides("Declared at|Defined in|Returns:|\nfunction\n");
+    if function_info {
+        shows("fn increment(p: i32*): i32"); shows("Result: 4 bytes"); shows("foreach.tower:2:1");
+    }
+    phase("dismissed"); check("tip", "count", "0");
+}
+
+test() {
+    phase("cursor"); check("position", "text", "foreach.tower:6:2");
+    keyword("fn increment fn", "Parameters are the named inputs you supply", true);
+    keyword("var old var", "change it later by assigning a new value", false);
+    keyword("var old =", "change it later by assigning a new value", false);
+    keyword("var old *", "reads the value stored at that address", false);
+    keyword("*p = *", "changes the value at that address", false);
+    keyword("*p = =", "previous value is overwritten", false);
+    keyword("*p = +", "Type: i32", false);
+    keyword("return old return", "sends this value back", true);
+    keyword("} }", "statements run when this function is called", true);
+}

@@ -1,0 +1,9 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("print"); check("options", "count", "1"); check("options", "contains", "value");
+    check("options", "excludes", "active grammar");
+    phase("call"); check("options", "count", "1"); check("options", "contains", "valid");
+    phase("accepted"); check("editor", "contains", "check(valid");
+}

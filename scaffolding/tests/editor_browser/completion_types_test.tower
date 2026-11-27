@@ -1,0 +1,14 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("locals"); check("options", "visible containing", "local");
+    check("options", "none containing", "localElsewhere");
+    phase("accepted"); check("editor", "contains", "1; local");
+    phase("program");
+    check("lines", "lines", "import tower;\nfn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; local = 2; print(local); }");
+    phase("fields"); check("options", "visible pattern", "^x"); check("items", "count", "2");
+    phase("type"); check("options", "visible containing", "usize"); check("options", "none containing", "print");
+    phase("nested"); check("options", "visible containing", "local");
+    phase("parameter"); check("options", "visible containing", "i32");
+}

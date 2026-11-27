@@ -1,0 +1,7 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("completion"); check("option", "visible", "");
+    phase("retirement"); assert(ui_number("after") > ui_number("before"), "Language worker was not retired");
+}

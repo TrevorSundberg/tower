@@ -1,4 +1,4 @@
-import {test, expect} from '@playwright/test';
+import {test, expect} from './tower_checks.mjs';
 import {selectDocument} from './project-helpers.mjs';
 
 async function source(page, text) {
@@ -52,112 +52,105 @@ async function openEditor(page) {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
   await page.locator('#auto-execute').uncheck();
 }
-test('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async ({page}) => {
+test('typing opens suggestions; Tab/Enter accept; Escape dismisses; undo restores input', async({checks, page}) => {
+  const verify = checks('completion_keyboard');
   await openEditor(page);
   const editor = await towerSource(page, '');
   await page.keyboard.type('pri');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-  await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
-  await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
+  await verify('typed', {options:page.getByRole('option')});
+  await page.keyboard.press('Tab'); await verify('tab', {lines:editor.locator('.cm-line')});
+  await page.keyboard.press('ControlOrMeta+z'); await verify('undo', {lines:editor.locator('.cm-line')});
   await page.keyboard.press('Control+Space');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-  await page.keyboard.press('Escape'); await expect(page.getByRole('listbox')).toHaveCount(0);
+  await verify('manual', {options:page.getByRole('option')});
+  await page.keyboard.press('Escape'); await verify('escape', {listbox:page.getByRole('listbox')});
   await page.keyboard.press('Control+Space');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
-  await page.keyboard.press('Enter'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
+  await verify('reopened', {options:page.getByRole('option')});
+  await page.keyboard.press('Enter'); await verify('enter', {lines:editor.locator('.cm-line')});
 });
-test('locals, types and members complete on unfinished code, including a touch selection', async ({page,hasTouch}) => {
+test('locals, types and members complete on unfinished code, including a touch selection', async({checks, page,hasTouch}) => {
+  const verify = checks('completion_types');
   await openEditor(page);
   const prefix = 'fn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; ';
   const editor = await towerSource(page, prefix);
   await page.keyboard.type('loc');
-  await expect(page.getByRole('option').filter({hasText:'local'})).toBeVisible();
-  await expect(page.getByRole('option').filter({hasText:'localElsewhere'})).toHaveCount(0);
+  await verify('locals', {options:page.getByRole('option')});
   const local = page.getByRole('option').filter({hasText:'local'});
   if (hasTouch) await local.tap();
   else await local.click();
-  await expect(editor).toContainText('1; local');
+  await verify('accepted', {editor});
   await page.keyboard.type(' = 2; print(local); }');
-  await expect(editor.locator('.cm-line')).toHaveText(('import tower;\n' + prefix + 'local = 2; print(local); }').split('\n'));
+  await verify('program', {lines:editor.locator('.cm-line')});
   await towerSource(page, 'struct Point { x: i32; y: i32; } var point: Point; point');
   await page.keyboard.type('.');
-  await expect(page.getByRole('option').filter({hasText:/^x/})).toBeVisible();
-  await expect(page.locator('.cm-tooltip-autocomplete [role=option]')).toHaveCount(2);
+  await verify('fields', {options:page.getByRole('option'), items:page.locator('.cm-tooltip-autocomplete [role=option]')});
   await towerSource(page, 'var count: '); await page.keyboard.type('u');
-  await expect(page.getByRole('option').filter({hasText:'usize'})).toBeVisible();
-  await expect(page.getByRole('option').filter({hasText:'print'})).toHaveCount(0);
+  await verify('type', {options:page.getByRole('option')});
   await towerSource(page, 'fn demo(local: i32): void { { { { ');
   await page.keyboard.type('loc');
-  await expect(page.getByRole('option').filter({hasText:'local'})).toBeVisible();
+  await verify('nested', {options:page.getByRole('option')});
   await towerSource(page, 'fn demo(value: ');
   await page.keyboard.type('i');
-  await expect(page.getByRole('option').filter({hasText:'i32'})).toBeVisible();
+  await verify('parameter', {options:page.getByRole('option')});
 });
-test('comments suppress completion and switching documents rejects old results', async ({page}) => {
+test('comments suppress completion and switching documents rejects old results', async({checks, page}) => {
+  const verify = checks('completion_documents');
   await openEditor(page);
   await selectDocument(page, 'memory.tower');
-  await expect(page.locator('[data-path=".tower/foundation.tower"]')).toBeVisible();
-  await expect(page.locator('#filename')).toHaveText('memory.tower');
+  await verify('memory', {foundation:page.locator('[data-path=".tower/foundation.tower"]'), file:page.locator('#filename')});
   await towerSource(page, '// ');
   const comment = await nextCompletion(page, 'import tower;\n// pri');
   await page.keyboard.type('pri'); await page.keyboard.press('Control+Space');
-  await expect.poll(() => comment.evaluate(state => state.answer)).toEqual([]);
-  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await verify('comment', {reply:()=>comment.evaluate(state=>JSON.stringify(state.answer)), listbox:page.getByRole('listbox')});
   await towerSource(page, ''); await page.keyboard.type('pri');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+  await verify('print', {options:page.getByRole('option')});
   await selectDocument(page, 'foundation.tower');
-  await expect(page.locator('#filename')).toHaveText('foundation.tower');
-  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await verify('foundation', {file:page.locator('#filename'), listbox:page.getByRole('listbox')});
   await source(page, 'parse Example = CoreO');
   const wrapper = await nextCompletion(page, 'parse Example = CoreO');
   await page.keyboard.press('Control+Space');
-  await expect.poll(() => wrapper.evaluate(state => state.answer)).toEqual([]);
-  // Foundation starts from Bedrock, so Foundation's own CoreOperand is not imported.
-  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await verify('wrapper', {reply:()=>wrapper.evaluate(state=>JSON.stringify(state.answer)), listbox:page.getByRole('listbox')});
   await source(page, 'parse Example = Id'); await page.keyboard.press('Control+Space');
-  await expect(page.getByRole('option').filter({hasText:'Identifier'})).toBeVisible();
+  await verify('identifier', {options:page.getByRole('option')});
 });
 
-test('call suggestions follow parser state and the resolved parameter type', async ({page}) => {
+test('call suggestions follow parser state and the resolved parameter type', async({checks, page}) => {
+  const verify = checks('completion_calls');
   await openEditor(page);
   await towerSource(page, 'var value: i32 = 1; print(');
   await page.keyboard.type('va');
   const options = page.locator('.cm-tooltip-autocomplete [role=option]');
-  await expect(options).toHaveCount(1);
-  await expect(options).toContainText('value');
-  await expect(options).not.toContainText('active grammar');
+  await verify('print', {options});
   await towerSource(page, 'var value: i32 = 1; var valid: bool = true; fn check(flag: bool): void {} check(');
   await page.keyboard.type('va');
-  await expect(options).toHaveCount(1);
-  await expect(options).toContainText('valid');
+  await verify('call', {options});
   await page.keyboard.press('Tab');
-  await expect(page.locator('#editor .cm-content')).toContainText('check(valid');
+  await verify('accepted', {editor:page.locator('#editor .cm-content')});
 });
 
-test('member suggestions use inferred types and field-path resolution', async ({page}) => {
+test('member suggestions use inferred types and field-path resolution', async({checks, page}) => {
+  const verify = checks('completion_field');
   await openEditor(page);
   await towerSource(page, 'struct Inner { count: i32; ready: bool; } struct Outer { inner: Inner; } var outer: Outer; var pointer = &outer; var flag: bool = pointer.inner');
   await page.keyboard.type('.');
   const options = page.locator('.cm-tooltip-autocomplete [role=option]');
-  await expect(options).toHaveCount(1);
-  await expect(options).toContainText('ready');
+  await verify('member', {options});
 });
 
-test('late completion replies cannot replace suggestions for newer input', async ({page}) => {
+test('late completion replies cannot replace suggestions for newer input', async({checks, page}) => {
+  const verify = checks('completion_late');
   await openEditor(page);
   const oldSource = 'import tower; pri';
   await source(page, oldSource);
   const held = await nextCompletion(page, oldSource, true);
   await page.keyboard.press('Control+Space');
-  await expect.poll(() => held.evaluate(state => state.answer)).toContain('print');
-  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await verify('held', {reply:()=>held.evaluate(state=>state.answer), listbox:page.getByRole('listbox')});
   await source(page, 'import tower; var value: u'); await page.keyboard.press('Control+Space');
   await held.evaluate(state => state.release());
-  await expect(page.locator('.cm-tooltip-autocomplete [role=option]').filter({hasText:'usize'})).toBeVisible();
-  await expect(page.locator('.cm-tooltip-autocomplete [role=option]').filter({hasText:'print'})).toHaveCount(0);
+  await verify('released', {options:page.locator('.cm-tooltip-autocomplete [role=option]')});
 });
 
-test('dot uses an exact prepared compiler answer, including changed types and a Unicode prefix',async({page})=>{
+test('dot uses an exact prepared compiler answer, including changed types and a Unicode prefix',async({checks, page})=>{
+  const verify = checks('completion_prediction');
   await openEditor(page);
   await page.evaluate(()=>{
     window.queries=[];window.prepared=[];
@@ -179,25 +172,26 @@ test('dot uses an exact prepared compiler answer, including changed types and a 
     const text=`import tower;\n// 雪🚀\nstruct Point { ${field}:i32; } var point:Point; print(point);`;
     await source(page,text);await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowLeft');
     const predicted=text.replace('print(point);','print(point.);');
-    await expect.poll(()=>page.evaluate(text=>window.prepared.includes(text),predicted)).toBe(true);
+    await verify('prediction', {prepared:()=>page.evaluate(()=>window.prepared), predicted});
     const before=await page.evaluate(()=>window.queries.length);
     await page.keyboard.press('.');
-    await expect(page.locator('.cm-completionLabel')).toHaveText([field]);
-    expect(await page.evaluate(()=>window.queries.length)).toBe(before);
+    await verify('prepared label', {labels:page.locator('.cm-completionLabel')});
+    await verify('reuse', {before, after:await page.evaluate(()=>window.queries.length)});
 
     // Move back in front of the existing member separator. Give the prediction
     // timer a full turn, then check that only a real second dot makes the request.
     await page.keyboard.press('Escape');await page.keyboard.press('ArrowLeft');
     const doubled=predicted.replace('print(point.);','print(point..);');
     await page.waitForTimeout(200);
-    expect(await page.evaluate(()=>window.queries)).not.toContain(doubled);
+    await verify('before second dot', {queries:await page.evaluate(()=>window.queries), doubled});
     await page.keyboard.press('.');
-    await expect(page.locator('.cm-completionLabel')).toHaveText([field]);
-    expect(await page.evaluate(()=>window.queries)).toContain(doubled);
+    await verify('typed label', {labels:page.locator('.cm-completionLabel')});
+    await verify('after second dot', {queries:await page.evaluate(()=>window.queries), doubled});
   }
 });
 
-test('a slow first worker load does not let speculation discard the visible completion request',async({page})=>{
+test('a slow first worker load does not let speculation discard the visible completion request',async({checks, page})=>{
+  const verify = checks('completion_slow_load');
   // The isolation service worker fetches the worker script. Route at the
   // context boundary before navigation so the first load is actually held.
   let loads = 0;
@@ -212,21 +206,21 @@ test('a slow first worker load does not let speculation discard the visible comp
     await openEditor(page);
     await towerSource(page, 'pri');
     await page.keyboard.press('Control+Space');
-    await expect.poll(() => loads).toBeGreaterThan(0);
+    await verify('worker load', {loads:()=>loads});
     // Keep the first load pending through the editor's speculative-dot timer.
     await page.waitForTimeout(400);
-    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await verify('blocked', {listbox:page.getByRole('listbox')});
   } finally {
     release();
   }
   const print = page.getByRole('option').filter({hasText:'print'});
-  await expect(print).toBeVisible();
-  await expect(print).toHaveAttribute('aria-selected','true');
+  await verify('print', {print});
   await page.keyboard.press('Tab');
-  await expect(page.locator('#editor .cm-line')).toHaveText(['import tower;', 'print']);
+  await verify('tab', {lines:page.locator('#editor .cm-line')});
 });
 
-test('returning to a file reuses the idle language worker with the edited project inputs', async ({page}) => {
+test('returning to a file reuses the idle language worker with the edited project inputs', async({checks, page}) => {
+  const verify = checks('completion_worker');
   await page.addInitScript(() => {
     const workers = new Map(), post = Worker.prototype.postMessage;
     window.documentReplies = [];
@@ -260,6 +254,5 @@ test('returning to a file reuses the idle language worker with the edited projec
   await page.waitForFunction(({entry, other, text}) => window.documentReplies.some(r =>
     r.path === entry && r.files.some(file => file.path === other && file.text === text)), {entry, other, text});
   const last = await page.evaluate(() => window.documentReplies.at(-1));
-  expect(last.worker).toBe(first.worker);
-  expect(last.source).toBe(first.source);
+  await verify('returned', {firstWorker:first.worker, lastWorker:last.worker, firstSource:first.source, lastSource:last.source});
 });

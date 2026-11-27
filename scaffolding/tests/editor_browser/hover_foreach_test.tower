@@ -1,0 +1,18 @@
+import library.testing;
+import ui;
+
+fn loop_part(spelling: u8*, description: u8*, capture: bool): void {
+    phase(spelling); check("tip", "visible", ""); shows(description);
+    hides("active alternative|entity|components|matched syntax|captured syntax");
+    check("tip", "excludes", "C++");
+    if capture { hides("Matched rule:|Grammar category:"); }
+}
+
+test() {
+    loop_part("bedrock", "Module: bedrock", false); hides("Grammar category");
+    loop_part("Expression", "Identifier | Number", false); check("definition", "text", "Identifier | Number");
+    loop_part("for", "Matched rule: ForEach", false);
+    loop_part("item", "Capture: $Variable", true); loop_part("items", "Capture: $Expression", true);
+    loop_part("child", "Capture: $Variable", true); loop_part("children", "Capture: $Expression", true);
+    phase("cache"); cached();
+}

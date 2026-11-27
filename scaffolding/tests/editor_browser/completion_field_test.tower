@@ -1,0 +1,6 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("member"); check("options", "count", "1"); check("options", "contains", "ready");
+}
