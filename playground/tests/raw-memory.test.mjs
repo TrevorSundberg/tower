@@ -1,3 +1,4 @@
+import {caseRoster} from './selected_test.mjs';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {openObservations} from './browser_observations.mjs';
@@ -13,7 +14,8 @@ const subjectFiles = files.filter(({path}) => path.startsWith('.tower/library/')
   || ['.tower/tests/storage.tower', '.tower/tests/floating_foreign.tower',
     '.tower/tests/floating_foreign_test.tower', '.tower/tests/narrow_foreign.tower', '.tower/backend/text.tower'].includes(path));
 const subjectProject = {entry:'input.tower', files:subjectFiles};
-const tower = await openTower();
+const roster = caseRoster('../../scaffolding/tests/raw_memory_cases/browser/browser_cases.tower');
+const tower = await openTower({imports:roster.imports});
 tower.configureModules(subjectProject);
 const llvm = await openLLVM();
 
@@ -198,11 +200,11 @@ const check = await openObservations({
 }, 8192, files.map(file => file.path === '.tower/' + directory + 'results.tower'
   ? {...file, text:fixtureSource('.tower/' + directory + 'browser_results.tower')} : file));
 
-async function run(entry, path = '', context) {
+async function run(entry, path, context, chunks, suffix) {
   state = {directory:path, observations:{}, inputs:{}};
   try {
     if (path) tower.configureModules({entry:'.tower/' + entry + '.tower'});
-    await check(entry);
+    await check(entry, undefined, chunks, suffix);
     if (state.skip) context.skip(state.skip);
   } finally {
     if (state.graph !== undefined) tower.destroyExecution(state.graph);
@@ -214,21 +216,5 @@ async function run(entry, path = '', context) {
 check(browser + 'inventory', []);
 for (const [name, stem, path] of cases) test('raw memory: ' + name, () => run(path + stem, path));
 
-test('raw pointer printing exposes addresses without embedding display metadata',
-  () => run(browser + 'pointer'));
-test('raw-memory semantic errors are diagnosed before execution',
-  () => run(browser + 'rejections'));
-test('external host implementations receive scalar values and actual byte views',
-  () => run(browser + 'host_calls'));
-test('browser LLVM statically links a Tower foreign archive, including calls back into exported Tower',
-  () => run(browser + 'archive'));
-test('native compiler output also executes in the browser Wasm host',
-  t => run(browser + 'native_wasm', '', t));
-test('separately compiled Tower library objects link without duplicate entry points',
-  () => run(browser + 'objects'));
-test('browser semantic compilation uses the selected target width, not the browser width',
-  () => run(browser + 'width'));
-test('array reflection and 64-bit interpreter foreign arguments retain target types',
-  () => run(browser + 'array'));
-test('Wasm allocator reuses and coalesces split blocks',
-  () => run(browser + 'allocator'));
+roster.register(tower, 'cases', (entry, chunks, suffix, context) =>
+  run(browser + entry, '', context, chunks, suffix));

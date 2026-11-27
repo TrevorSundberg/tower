@@ -22,14 +22,15 @@ export function caseRoster(sourceFile = 'parser_case_roster.tower') {
   }
   return {
     imports: {
-      register_node_case(context, entry, title, chunks, suffix) {
+      register_node_case(context, entry, title, chunks, suffix, ...inputs) {
         cases.push({entry:guestString(context, entry), title:guestString(context, title), chunks,
-          suffix:suffix ? guestString(context, suffix) : undefined});
+          suffix:suffix ? guestString(context, suffix) : undefined,
+          inputs:inputs.map(pointer => pointer ? guestString(context, pointer) : undefined)});
       },
     },
-    register(tower, suite, run) {
-      for (const {entry, title, chunks, suffix} of entries(tower, suite)) {
-        test(title, t => run(entry, chunks, suffix, t));
+    register(tower, suite, run, options = {}) {
+      for (const {entry, title, chunks, suffix, inputs} of entries(tower, suite)) {
+        test(title, options, t => run(entry, chunks, suffix, t, ...inputs));
       }
     },
   };

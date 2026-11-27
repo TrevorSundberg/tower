@@ -1,0 +1,17 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, queries: u8*): void;
+
+fn register_engines(): void {
+    register_node_case("tests/entity_engine_outputs",
+        "the shared entity library runs under both interpreter layouts and LLVM", 2000, "_browser_test.tower", null);
+    register_node_case("tests/entity_engine_rebuild",
+        "Tower world views pin query ranges and defer ownership reclamation", 2000, "_browser_test.tower", null);
+    register_node_case("tests/entity_engine_registry",
+        "Tower generic registries belong to their programs and reclaim their types", 2000, "_browser_test.tower", null);
+}
+
+fn register_store(): void {
+    register_node_case(".tower/tests/entity_store_test.tower",
+        "the browser compiler exposes its real Tower entity store and component query index", 5000, "_browser_test.tower", "tests/entity_export_queries");
+}

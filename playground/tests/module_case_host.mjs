@@ -28,6 +28,13 @@ export async function moduleHost(options = {}, wrapper = grammar.foundation) {
     {builtins:grammar, tower:grammar.tower, ...options});
 }
 
+export async function registerBrowserCases(source, run) {
+  const roster = caseRoster(source);
+  const host = await moduleHost({imports:roster.imports, threads:{capacity:1}});
+  try { roster.register(host, 'cases', run); }
+  finally { host.close(); }
+}
+
 // Keep the assertion VM separate from the project whose loader is under test.
 function moduleCaseHost(directory, imports, settle, support = 'session.tower') {
   const root = new URL(directory + '/', import.meta.url);

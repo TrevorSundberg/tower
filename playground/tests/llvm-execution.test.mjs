@@ -7,7 +7,7 @@ import {builtins, files, loadTower, loadTowerBytes, generatedSource, loadLLVM, e
 import {loadTower as createTower} from '../src/tower-host.mjs';
 import {platformImports} from '../src/platform.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {selectedTestSteps} from './selected_test.mjs';
+import {caseRoster, selectedTestSteps} from './selected_test.mjs';
 import {compilationFields, wasmFields} from './compiler_test_host.mjs';
 import {executeSteps, foundationFields} from './language_engine_host.mjs';
 import {originalDiagnostic} from '../src/foundation-source.mjs';
@@ -32,8 +32,9 @@ function traceWrites(sink) {
     return result;
   }};
 }
+const roster = caseRoster('../../scaffolding/tests/llvm_browser/browser_cases.tower');
 const tower = await loadTowerBytes(towerBytes, undefined, grammar, grammar, undefined, {
-  imports:traceWrites((_stream, bytes, context) => context.output(bytes)),
+  imports:{...roster.imports, ...traceWrites((_stream, bytes, context) => context.output(bytes))},
 });
 after(() => tower.close());
 const llvm = await loadLLVM(llvmBytes, undefined, grammar, grammar);
@@ -80,8 +81,8 @@ const observe = await openObservations({
   reject_signature:(context, source) => [llvm.compile(guestString(context, source), {emit:'foundation'})],
   execute_signature:(context, source, width, optimize) => signatureCalls(guestString(context, source), width, Boolean(optimize)),
 });
-const verify = (name, rows) => observe('tests/llvm_browser/' + name, rows);
-verify('inventory', []);
+const directory = 'tests/llvm_browser/';
+observe(directory + 'inventory', []);
 
 let sample, assertionHost;
 
@@ -268,13 +269,9 @@ for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () 
   }
 });
 
-test('increment helper calls inline with a runtime pointer argument', () => verify('inline'));
 
-test('functions are fully checked before effects', () => verify('pre_effect'));
 
-test('LLVM checks canonical foundation source before running passes', () => verify('validation'));
 
-test('scalar idioms exercise LLVM intrinsic legalization with runtime inputs', () => verify('intrinsics'));
 
 function importedExecution(source, helper, width, optimize) {
   tower.configureModules({entry:'main.tower', files:[{path:'helper.tower', text:helper}]});
@@ -333,6 +330,4 @@ async function signatureCalls(source, width, optimize) {
   return rows;
 }
 
-test('LLVM bytecode preserves imported effects and original module diagnostics', () => verify('imported'));
-
-test('LLVM bytecode preserves host signatures, nominal pointer types and public names', () => verify('signatures'));
+roster.register(tower, 'cases', (entry, chunks, suffix) => observe(directory + entry, undefined, chunks, suffix));

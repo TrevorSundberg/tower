@@ -1,4 +1,4 @@
-import {test} from 'node:test';
+import {registerBrowserCases} from './module_case_host.mjs';
 import {readFile} from 'node:fs/promises';
 import {TowerWASI} from '../src/wasi-host.mjs';
 import {configureBedrock, configureTower} from '../src/bootstrap.mjs';
@@ -6,7 +6,7 @@ import {moduleInputs} from '../src/module-inputs.mjs';
 import {builtins, files} from './compiler-fixtures.mjs';
 
 // Byte transport only; ownership, reconstruction and cleanup assertions are Tower.
-test('backend source requests retain their explicit ECS world', async context => {
+await registerBrowserCases('../../scaffolding/tests/backend_world_browser_cases.tower', async (entry, chunks, suffix, context) => {
   const bytes = await readFile(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm');
   const bedrock = await readFile('scaffolding/bedrock.tower', 'utf8');
   const foundation = await readFile('scaffolding/foundation.tower', 'utf8');
@@ -33,7 +33,7 @@ test('backend source requests retain their explicit ECS world', async context =>
     }
     const {openObservations} = await import('./browser_observations.mjs');
     const check = await openObservations();
-    check('tests/backend_world_exports', [{source:e.backend_source_tests(modules.environment),
-      worlds:e.backend_source_world_tests(...pointers)}]);
+    check(entry, [{source:e.backend_source_tests(modules.environment),
+      worlds:e.backend_source_world_tests(...pointers)}], chunks, suffix);
   } finally { for (const pointer of pointers) e.free(pointer); }
 });

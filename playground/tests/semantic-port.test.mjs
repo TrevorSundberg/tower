@@ -4,12 +4,13 @@ import {readFile, mkdir} from 'node:fs/promises';
 import {loadTower as createTower} from '../src/tower-host.mjs';
 import {builtins, executeWasm, files} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openLLVM, openTower} from './compiler_test_host.mjs';
-import {selectedTestSteps} from './selected_test.mjs';
+import {caseRoster, selectedTestSteps} from './selected_test.mjs';
 
 const root = '.tower/tests/';
 const cases = root + 'semantic_port_cases/';
 const expectedFiles = new URL('../../scaffolding/tests/semantic_port_cases/', import.meta.url);
-const tower = await openTower();
+const roster = caseRoster('../../scaffolding/tests/semantic_port_cases/browser_cases.tower');
+const tower = await openTower({imports:roster.imports});
 const llvm = await openLLVM();
 const artifacts = process.env.TOWER_TEST_ARTIFACTS;
 if (artifacts) await mkdir(artifacts, {recursive:true});
@@ -192,11 +193,11 @@ function sourceText(text, description) {
   return text;
 }
 
-async function check(program, runs = {}) {
+async function check(program, runs = {}, chunks = 4096, suffix = '_browser_test.tower') {
   records = runs;
   stage = program;
   try {
-    for (const _ of selectedTestSteps(checks, cases + program + '_test.tower', 4096, {suffix:'_browser_test.tower'})) {
+    for (const _ of selectedTestSteps(checks, cases + program + '_test.tower', chunks, {suffix})) {
       if (pending) { await pending; pending = undefined; }
     }
   } catch (error) {
@@ -208,7 +209,8 @@ async function check(program, runs = {}) {
 
 await check('inventory');
 
-test('Tower semantic compiler preserves layouts, bindings, templates, and Foundation round trips', () => check('layouts'));
+const run = (entry, chunks, suffix) => check(entry, {}, chunks, suffix);
+roster.register(tower, 'layouts', run);
 
 for (const name of subjects) {
   test(`Tower ${name} agrees across graph, fast, LLVM and Foundation text`, async context => {
@@ -224,6 +226,4 @@ for (const name of subjects) {
   });
 }
 
-test('Tower semantic diagnostics agree between interpreter and LLVM entry points', () => check('diagnostics'));
-test('Tower-generated deep layout dependencies compile without recursive traversal', () => check('deep'));
-test('Tower control-flow parser rejects incomplete and unbraced bodies', () => check('syntax'));
+roster.register(tower, 'diagnostics', run);

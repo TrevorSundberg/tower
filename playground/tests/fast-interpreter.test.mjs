@@ -1,4 +1,5 @@
-import {after, test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
+import {after} from 'node:test';
 import {caseText, openObservations} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
@@ -10,7 +11,8 @@ import {compare_results} from './comparison_host.mjs';
 import {copyText} from './guest_text.mjs';
 const wasm = await WebAssembly.compile(await readFile(process.env.TOWER_TEST_WASM ||
   new URL('../../build/browser-wasi/tower.wasm', import.meta.url)));
-const tower = await loadTowerBytes(wasm, undefined, builtins.foundation);
+const roster = caseRoster('../../scaffolding/tests/fast_graph_cases/browser_cases.tower');
+const tower = await loadTowerBytes(wasm, undefined, builtins.foundation, undefined, undefined, {imports:roster.imports});
 after(() => tower.close());
 
 // Return the terminal response with every output slice, or the last response
@@ -101,31 +103,15 @@ async function openExampleChecks() {
 
 let exampleChecks;
 after(async () => (await exampleChecks)?.host.close());
-function registerExample(name) {
-  test('fast and graph: ' + name, async () => {
-    const {host, closeExample} = await (exampleChecks ??= openExampleChecks());
-    try {
-      runSelectedTest(host, '.tower/examples/' + name + '_fast_graph_test.tower',
-        undefined, {suffix:'_browser_test.tower'});
-    } finally { closeExample(); } // A guest assertion can bypass defer.
-  });
-}
-registerExample('execution');
-registerExample('functions');
-registerExample('increment');
-registerExample('inference');
-registerExample('templates');
-registerExample('structs');
-registerExample('memory');
+roster.register(tower, 'examples', async (entry, chunks, suffix) => {
+  const {host, closeExample} = await (exampleChecks ??= openExampleChecks());
+  try { runSelectedTest(host, entry, chunks, {suffix}); }
+  finally { closeExample(); } // A guest assertion can bypass defer.
+});
 
-test('all integer operations, widths, signed comparisons, conversions and traps',
-  () => check('tests/fast_graph_cases/arithmetic'));
-test('effects, aliasing, negative indices, copies, strings and empty modules',
-  () => check('tests/fast_graph_cases/effects'));
-test('wide operands do not impose byte-sized program limits',
-  () => check('tests/fast_graph_cases/wide'));
-test('cancellation slices, cache lifetime, invalid programs and output limits', async () => {
-  const owner = '.tower/tests/fast_cancellation.tower';
+roster.register(tower, 'observations', (entry, chunks, suffix) => check(entry, undefined, chunks, suffix));
+
+roster.register(tower, 'cancellation', async (owner, chunks, suffix, _context, invalidCheck, invalidInput) => {
   const source = fixtureSource(owner);
   const subject = await openTower();
   let handle, result;
@@ -146,9 +132,9 @@ test('cancellation slices, cache lifetime, invalid programs and output limits', 
     cancel_executing: () => result.status === 'executing',
     cancel_truncated: () => result.outputTruncated,
   }});
-  try { runSelectedTest(checks, owner); }
+  try { runSelectedTest(checks, owner, chunks, {suffix}); }
   finally { if (handle !== undefined) subject.destroyExecution(handle); }
-  check('tests/fast_graph_cases/invalid', [compare(fixtureSource('.tower/tests/fast_cancellation_invalid.tower'))]);
+  check(invalidCheck, [compare(fixtureSource(invalidInput))]);
 });
 
 async function openCfgChecks() {
@@ -216,10 +202,9 @@ async function openCfgChecks() {
   };
   const host = await createTower(wasm, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins, imports, project:{files:assertionFiles}, threads:{capacity:1}});
-  function run(name) {
+  function run(entry, chunks, suffix) {
     try {
-      runSelectedTest(host, '.tower/compiler/semantic_statements_cfg_' + name + '_test.tower',
-        undefined, {suffix:'_browser_test.tower'});
+      runSelectedTest(host, entry, chunks, {suffix});
     } finally {
       for (const handle of handles) tower.destroyExecution(handle);
       handles.clear();
@@ -232,10 +217,7 @@ async function openCfgChecks() {
 // Both names share one assertion worker only when a CFG registration runs.
 let cfgChecks;
 after(async () => (await cfgChecks)?.close());
-async function checkCfg(name) {
+roster.register(tower, 'cfg', async (entry, chunks, suffix) => {
   const checks = await (cfgChecks ??= openCfgChecks());
-  checks.run(name);
-}
-
-test('foundation CFG labels, forward edges and parallel-copy loops round trip', () => checkCfg('roundtrip'));
-test('CFG validation and explicit traps use the shared semantic path', () => checkCfg('validation'));
+  checks.run(entry, chunks, suffix);
+});

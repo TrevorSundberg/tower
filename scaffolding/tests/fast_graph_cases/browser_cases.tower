@@ -1,0 +1,41 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, invalid_check: u8*, invalid_input: u8*): void;
+
+fn register_examples(): void {
+    register_node_case(".tower/examples/execution_fast_graph_test.tower",
+        "fast and graph: execution", 10, "_browser_test.tower", null, null);
+    register_node_case(".tower/examples/functions_fast_graph_test.tower",
+        "fast and graph: functions", 10, "_browser_test.tower", null, null);
+    register_node_case(".tower/examples/increment_fast_graph_test.tower",
+        "fast and graph: increment", 10, "_browser_test.tower", null, null);
+    register_node_case(".tower/examples/inference_fast_graph_test.tower",
+        "fast and graph: inference", 10, "_browser_test.tower", null, null);
+    register_node_case(".tower/examples/templates_fast_graph_test.tower",
+        "fast and graph: templates", 10, "_browser_test.tower", null, null);
+    register_node_case(".tower/examples/structs_fast_graph_test.tower",
+        "fast and graph: structs", 10, "_browser_test.tower", null, null);
+    register_node_case(".tower/examples/memory_fast_graph_test.tower",
+        "fast and graph: memory", 10, "_browser_test.tower", null, null);
+}
+
+fn register_observations(): void {
+    register_node_case("tests/fast_graph_cases/arithmetic",
+        "all integer operations, widths, signed comparisons, conversions and traps", 2000, "_browser_test.tower", null, null);
+    register_node_case("tests/fast_graph_cases/effects",
+        "effects, aliasing, negative indices, copies, strings and empty modules", 2000, "_browser_test.tower", null, null);
+    register_node_case("tests/fast_graph_cases/wide",
+        "wide operands do not impose byte-sized program limits", 2000, "_browser_test.tower", null, null);
+}
+
+fn register_cancellation(): void {
+    register_node_case(".tower/tests/fast_cancellation.tower",
+        "cancellation slices, cache lifetime, invalid programs and output limits", 10, null, "tests/fast_graph_cases/invalid", ".tower/tests/fast_cancellation_invalid.tower");
+}
+
+fn register_cfg(): void {
+    register_node_case(".tower/compiler/semantic_statements_cfg_roundtrip_test.tower",
+        "foundation CFG labels, forward edges and parallel-copy loops round trip", 10, "_browser_test.tower", null, null);
+    register_node_case(".tower/compiler/semantic_statements_cfg_validation_test.tower",
+        "CFG validation and explicit traps use the shared semantic path", 10, "_browser_test.tower", null, null);
+}

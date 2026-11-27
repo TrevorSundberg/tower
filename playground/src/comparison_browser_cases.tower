@@ -1,0 +1,8 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn register_cases(): void {
+    register_node_case("playground/src/comparison_test.tower",
+        "comparison waits for both terminal results and includes observable traps and truncation", 1, "_browser_test.tower");
+}

@@ -1,0 +1,17 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn register_layouts(): void {
+    register_node_case("layouts",
+        "Tower semantic compiler preserves layouts, bindings, templates, and Foundation round trips", 4096, "_browser_test.tower");
+}
+
+fn register_diagnostics(): void {
+    register_node_case("diagnostics",
+        "Tower semantic diagnostics agree between interpreter and LLVM entry points", 4096, "_browser_test.tower");
+    register_node_case("deep",
+        "Tower-generated deep layout dependencies compile without recursive traversal", 4096, "_browser_test.tower");
+    register_node_case("syntax",
+        "Tower control-flow parser rejects incomplete and unbraced bodies", 4096, "_browser_test.tower");
+}
