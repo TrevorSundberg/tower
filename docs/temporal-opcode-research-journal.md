@@ -125133,3 +125133,54 @@ Assignment 1a0b1ec3-9a60-491b-b374-e558a4b3a464 applied the supplied two-file pa
 With `TOWER_TEST_WASM=/home/agent/slot4-80e605d9/images/tower.wasm` and `NODE_OPTIONS=--test-reporter=tap`, the single invocation of `node --test --test-concurrency=1 playground/tests/fixture_selection.test.mjs` passed the original registration, with one pass, zero skips and exit 0. All four selections were live before the first replacement mount. The retained check verified complete output of `0\n` for older and restored, empty output and the missing-oracle diagnostic at companion byte 168 for missing, and empty output and the output-mismatch diagnostic at companion byte 243 for wrong. Each selected one test. The check also compared its own retained source output and oracle against `8\n`. These observations are asserted inside Tower. The TAP stream reports their enclosing registration.
 
 Node v24.22.3 ran on a Ryzen 7 5800H under x86_64 Linux, affinity 0–15. GNU time measured 2.67 s wall, 2.97 s user, 0.29 s system and 245296 KiB peak RSS for the one invocation. This was a focused correctness run. Both candidate SHA-256 postimages and the retained image matched the assignment. The first run passed as supplied. The local evidence packet contains raw TAP, stderr, timings, command, patch and input digests. Publication belongs to the manager.
+
+### Playwright editor inputs as Tower files on host 4
+
+Assignment `2d87df86-8d07-4e1c-972f-d2bc8cdb3680`, November 27, 2026.
+Local implementation `78ba3cf4` starts at `83a80213`. All 29 original
+browser spec/helper modules matched the SHA-256 list in the host 4 raw-memory
+packet `8f03ae05`. The manager independently matched those 29 to `54a3c2f1`.
+The implementation changes 19 specs, adds one module-relative UTF-8 reader
+and adds 149 Tower files. Ten existing files supply exact matches for other
+extracted inputs. The Ocean and rename projects keep their initial imported
+modules beside their entry files in the guest directory structure.
+
+The fixtures include complete programs, malformed documents, unfinished
+completion prefixes and grammar edits applied to the served language.
+The paste, typing, storage, project upload, worker and download paths still
+use the existing Playwright operations. Page initialization and evaluation
+receive host-read strings as serialized arguments. Edits that depend on
+fetched builtins or open editor content still operate on those values.
+The bubble geometry case still measures the live gutter to size three
+malformed lines. The module error test still injects a NUL byte. The large
+project asset and synthetic LLVM output retain their size generators.
+
+The evidence replay evaluated 187 frozen JavaScript expressions and finite
+variant bindings against the corresponding candidate file reads. They
+produced 159 distinct byte strings. Of these, 148 end without a newline.
+The five trailing-space diagnostics from Git are the original cursor
+positions in completion prefixes. Four existing file reads also matched
+through the common reader. A second comparison checked 35 composed inputs
+and browser callback values, including all eight diagnostic geometry
+attachments from the earlier desktop and mobile run. Both SHA-256 columns
+and byte counts are in the packet along with the expression offsets.
+The implementation patch applied to a copy containing just the 29 original
+modules and reproduced all 169 changed or added files.
+
+Node syntax checks passed on all 30 browser modules. Before and after,
+`playwright test --list` listed the same ordered 120 desktop and 120 mobile
+registrations across 25 specs. The desktop Unicode dot-prediction test
+passed on both inputs with one worker, zero retries and both field names.
+Host 4 used Node 24.22.3, Playwright 1.65.1, Chromium 159.0.8154.6, the
+`eb6c4878` portable checker and 101 hash-verified assets from Pages
+`8417c9ae`. Each sample used a fresh browser, warm local files and the
+host timing lock on a Ryzen 7 5800H with eight cores, affinity 0–15 and a
+15.36-CPU quota. Elapsed time was 5.33/6.05 s before/after, user plus system
+CPU 4.85/5.20 s and GNU time peak RSS 396460/393668 KiB. A single sample
+measures the selected harness invocation. Guest allocation and native
+sanitizer data are unavailable on the retained browser images.
+
+The broader UI receipt remains `e0a739b2`. Its combined run recorded
+119 desktop passes and one failure, 118 mobile passes and two declared
+skips. Its separate focused desktop recovery passed. Manager integration
+and publication of this local fixture migration remain open.
