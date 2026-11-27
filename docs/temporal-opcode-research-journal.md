@@ -124876,3 +124876,28 @@ Rendering acknowledged the coverage to Draw and assigned slot 11
 indexed-indirect counted record helper through a native C boundary, using
 Draw's actual buffer offsets, stride and count cap. Slot 12 retains reset
 and begin. Neither assignment changes fleet capacity.
+
+### Draw counted-record callback and Windows library reproduction
+
+At Draw `be2fb42065dacdb49c476efdde892ab649cfe772`, Draw reviewed 24
+counted indexed draw sites and reported 18/18 Linux recording-callback cases
+passing against Tower's internal helper at `1db528e8`. Rendering checked
+the source against Draw's logical buffer sizes, offsets and strides and
+sent the caller matrix to slot 11. The durable
+[contract and caller table](https://github.com/TrevorSundberg/tower/blob/1556ec5bec47f3d7da1d623f1122585c2942affe/scaffolding/library/graphics/vulkan/counted_draw.md#draw-counted-record-c-contract-v1)
+records the successful forwarding and refusal boundaries. Draw acknowledged
+the combined 2,560-byte Win64 DLL build identity. Draw job `4c9c47bb`
+owns its combined DLL application execution. The external C counted
+provider and GPU capture remain with Tower job `a2c7f8e1`.
+
+Rendering fetched Tower main at `a580e70a`. For the fresh ref
+`refs/heads/rendering/vulkan-counted-c-contract-be2fb420`, both absence
+checks exited 2 and the dry-run, push and reader fetch exited 0. Rendering
+acknowledged the peer receipt with the verified contract tip `1556ec5b`.
+
+Slot 12 reported unpublished reset/begin source `129e7029` and archive
+SHA-256 `f1ef3442caafa4f53a1ff6415f68b99d3a005101455ec6ebbf93fe68d7dc4784`.
+Its job remained running. The coordinator returned HTTP 404 on both bundle
+and archive retrieval, so the reported three-frame run and sanitizer
+outcomes await artifact review. The exact one-handle Draw contract is
+already in the stored task for the succeeding same-slot job `29adc0d6`.
