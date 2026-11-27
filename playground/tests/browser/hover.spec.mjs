@@ -248,35 +248,94 @@ test('saved foreach copies lose the retired explanation while preserving edits',
   await scenario('hover_saved_copy', actions, snapshots);
 });
 
-test('late document replies cannot show a tooltip from the previous source', async ({scenario, page}, info) => {
+// Install before the application creates its workers. A reply must stop at
+// the first message listener, ahead of both the application and its observers.
+function installDocumentGate({source, direction}) {
+  const gate = window.documentGate = {source, status:'armed', events:[]};
+  let owner, id, pending;
+  window.Worker = class extends Worker {
+    #url;
+    #record(action, id) {
+      gate.events.push({action, id, url:this.#url, ms:performance.now()});
+    }
+    constructor(url, options) {
+      super(url, options);
+      this.#url = new URL(url, document.baseURI).href;
+      this.addEventListener('message', event => {
+        if (this !== owner || event.data.id !== id || gate.status !== 'waiting for reply') return;
+        event.stopImmediatePropagation();
+        gate.signatures = event.data.result?.entries?.map(entry => entry.signature) ?? [];
+        gate.status = 'held reply';
+        this.#record(gate.status, id);
+        gate.release = () => {
+          gate.status = 'released reply';
+          // The event already arrived. After an edit, normal group listeners
+          // decide whether this queued reply belongs to a retired generation.
+          this.dispatchEvent(event);
+          this.#record(gate.status, id);
+          delete gate.release;
+        };
+      });
+    }
+    postMessage(request, ...args) {
+      if (!owner && request.method === 'document' && request.source === source) {
+        owner = this;
+        id = request.id;
+        if (direction === 'request') {
+          pending = request;
+          gate.status = 'held request';
+          this.#record(gate.status, id);
+          return;
+        }
+        gate.status = 'waiting for reply';
+        this.#record(gate.status, id);
+      } else if (owner && request.method === 'complete' && request.source === source &&
+                 request.cursor === new TextEncoder().encode(source).length) {
+        gate.completion = this === owner ? 'same worker' : 'replacement worker';
+        this.#record('complete on ' + gate.completion, request.id);
+      }
+      return super.postMessage(request, ...args);
+    }
+    terminate() {
+      if (this === owner) {
+        this.#record('retire ' + gate.status, id);
+        if (pending) {
+          pending = null;
+          gate.status = 'retired with request';
+        } else if (gate.release) gate.status = 'retired with reply';
+      }
+      return super.terminate();
+    }
+  };
+}
+
+async function gatedHover(scenario, entry, page, info) {
   const {actions, snapshots} = hoverBindings(page, info);
-  await scenario('hover_late_reply', {...actions,
-    'delay worker replies': pattern => page.route(pattern,async route=>{
-      const response=await route.fetch();
-      await route.fulfill({response,body:await response.text()+'\nconst post=self.postMessage.bind(self);self.postMessage=data=>setTimeout(()=>post(data),500);'});
-    }),
-    'await document request': text => page.waitForFunction(text => window.documentQueries.some(q => q.source === text), text),
-  }, snapshots);
+  const install = (source, direction) => page.addInitScript(installDocumentGate, {source, direction});
+  try {
+    await scenario(entry, {...actions,
+      'hold document request': text => install(text, 'request'),
+      'hold document reply': text => install(text, 'reply'),
+      'document transport': () => () => page.evaluate(() => window.documentGate?.status ?? 'uninstalled'),
+      'reply queued': () => page.evaluate(() => typeof window.documentGate.release === 'function'),
+      'held signatures': () => page.evaluate(() => window.documentGate.signatures),
+      'release document reply': () => page.evaluate(() => window.documentGate.release()),
+      'completion transport': () => () => page.evaluate(() => window.documentGate.completion),
+    }, {...snapshots,
+      'completion option': label => ({option:page.getByRole('option').filter({hasText:label})}),
+    });
+  } finally {
+    const trace = await page.evaluate(() => JSON.stringify(window.documentGate ?? {status:'uninstalled'}));
+    await info.attach('document-transport', {body:trace, contentType:'application/json'});
+  }
+}
+
+test('late document replies cannot show a tooltip from the previous source', async ({scenario, page}, info) => {
+  await gatedHover(scenario, 'hover_late_reply', page, info);
 });
 
 test('a slow background inspection yields the worker when typing needs completion', async ({scenario, page}, info) => {
-  const {actions, snapshots} = hoverBindings(page, info);
-  let retired;
-  await scenario('hover_worker_yield', {...actions,
-    'count worker retirements': () => page.addInitScript(()=>{
-      window.retiredWorkers=0;const terminate=Worker.prototype.terminate;
-      Worker.prototype.terminate=function(){window.retiredWorkers++;return terminate.call(this);};
-    }),
-    'delay inspection': pattern => page.route(pattern,async route=>{
-      const response=await route.fetch();
-      await route.fulfill({response,body:await response.text()+'\nconst receive=self.onmessage;self.onmessage=event=>{if(event.data.method===\'document\')setTimeout(()=>receive(event),2500);else receive(event);};'});
-    }),
-    'await pending query': text => page.waitForFunction(text => window.documentQueries.some(q => q.source === text && !q.done), text),
-    'record retirements': async () => { retired = await page.evaluate(() => window.retiredWorkers); },
-  }, {...snapshots,
-    'completion option': label => ({option:page.getByRole('option').filter({hasText:label})}),
-    retirements: async () => ({before:retired, after:await page.evaluate(() => window.retiredWorkers)}),
-  });
+  await gatedHover(scenario, 'hover_worker_yield', page, info);
 });
 
 test('preview follows the mouse and becomes opaque after dwelling on a moving symbol', async ({scenario, page}, info) => {

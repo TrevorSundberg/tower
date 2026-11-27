@@ -5,18 +5,17 @@ import hover_checks;
 import scenario_helpers;
 
 test() {
-    phase("count worker retirements");
-    interact("delay inspection", "**/language-worker.js");
+    var prefix = read_text("read fixture", "inputs/shared/print_prefix.tower"); defer free(prefix);
+    interact("hold document request", prefix);
     phase("reload");
     phase("wait for playground");
-    var pending = read_text("read fixture", "inputs/hover/pending_value.tower"); defer free(pending);
-    enter_hover_source(pending);
-    interact("await pending query", pending);
-    phase("record retirements");
-    var prefix = read_text("read fixture", "inputs/shared/print_prefix.tower"); defer free(prefix);
     enter_hover_source(prefix);
+    poll_string("document transport", "held request");
     interact("press key", "Control+Space");
+    // The foreground completion itself must preempt inspection of this text,
+    // before the ten-second language request timeout can retire the worker.
+    within(5000); poll_string("completion transport", "replacement worker");
+    poll_string("document transport", "retired with request");
     ui_phase_options("print", 0);
     phase("completion option"); check("option", "visible", "");
-    phase("retirements"); assert(ui_number("after") > ui_number("before"), "Language worker was not retired");
 }

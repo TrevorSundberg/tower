@@ -5,14 +5,23 @@ import hover_checks;
 import scenario_helpers;
 
 test() {
-    interact("delay worker replies", "**/language-worker.js");
+    var old = read_text("read fixture", "inputs/hover/previous_symbol.tower"); defer free(old);
+    interact("hold document reply", old);
     phase("reload");
     phase("wait for playground");
-    var old = read_text("read fixture", "inputs/hover/previous_symbol.tower"); defer free(old);
     enter_hover_source(old);
-    interact("await document request", old);
+    poll_string("document transport", "held reply");
+    contains_value("held signatures", "var previous: i32");
     interact("hover last", "previous");
-    hover_fixture("inputs/hover/current_symbol.tower");
+    phase("hover signature"); check("tip", "count", "0");
+    var current = read_text("read fixture", "inputs/hover/current_symbol.tower"); defer free(current);
+    poll_string("document transport", "held reply");
+    enter_hover_source(current);
+    interact("wait for document", current);
     interact("hover last", "current");
+    phase("hover signature"); signature("var current: bool");
+    boolean_is("reply queued", true);
+    phase("release document reply");
+    poll_string("document transport", "released reply");
     phase("hover signature"); signature("var current: bool"); hides("previous");
 }
