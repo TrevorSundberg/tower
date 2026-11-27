@@ -125916,3 +125916,41 @@ The registered reader fetched Tower main a580e70a and topic 6b39d552.
 Probe refs/heads/rendering/access-draw-view-cpu-4096eba0f8 returned 2/0/2
 on lookup, publisher dry run and repeat lookup. Topic push and reader
 readback of 4096eba0 succeeded. The native Draw peer received the receipt.
+
+### External Win64 C caller of the bound-image view provider
+
+Slot 11 job 01f5b8d5-c2f6-4a88-b80c-a248fd127cea returned implementation
+89b1cbb9 and tested handoff 949fb970e1ed31ceb0d9fee713b2618753ad82f6.
+The coordinator's bundle advertised HEAD over 8c6f9fe6. The native fetch
+named the review ref by job ID. Verified the archive SHA-256
+1d3b1b9796f47090daa557e47edba528b2aa11a04dc081f80d3c90a430c4cd3c
+and its 354 manifest entries. Reviewed the header, Tower provider, SDK
+test/control sources and DLL build. The portable files match the Linux
+release at 6b39d552. Independently decoded both old/new PE export tables
+and the linked C executable's imports. Ordinal 10 adds the bound-view entry;
+slots 1–9 kept their names. The release DLL SHA-256 is
+6c926154af173dc92ece47f2c4b5c3d2bfa278904d69167172521f8eef1f7940,
+and the import library is 39821cb5d83086f665346451b9825ea80d5430daa96f6897ecc3d47075d33afd.
+
+Compared raw/direct/DLL recording outputs (27 rows each), ten distinct
+source handles and ten submit/idle pairs in the Wine trace. Verified each
+source view was destroyed after both queue waits for its texture, before
+its image and bound memory. Both single-layer bitmaps supported the
+same full range as 2D and 2D-array views. The Vulkan-selected Quadro RTX
+6000, API 1.4.351 NVIDIA 615.71.10, rendered the five OSD-shaped textures.
+Compared all 27,542,768 bytes of the decompressed capture against the
+earlier SDK control. The digest matched 5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+The guest callback reported zero warnings/errors with host synchronization
+validation. Explicit guest layer creation returned −6. For 30 measured
+creations per path, medians were 12.4 and 12.7 microseconds, with too much
+spread for an overhead conclusion. Win64 C trapping UBSan passed; Win64
+ASan/TSan, shipping Draw execution and physical Windows remain open.
+[Build and release receipt](https://github.com/TrevorSundberg/tower/blob/4bcb724436879c5b2447ac9617100c989992f8be/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#win64-external-c-and-device-verification)
+
+The registered reader fetched Tower main a580e70a and both provider refs.
+Unique probe refs/heads/rendering/access-win64-view-4bcb724436 returned 2/0/2
+for absence, publisher dry run and absence. Normal topic push and reader
+fetch of rendering/win64-bound-image-view-01f5b8d5 at 4bcb7244 succeeded.
+Draw received the uptake and verification details. Enqueued slot 11 job
+68f080cc for the Win64 vkCreateImage SDK control and next ordinal once
+slot 12's reviewed portable provider is available.
