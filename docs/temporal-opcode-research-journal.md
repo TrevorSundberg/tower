@@ -125985,3 +125985,28 @@ refs/heads/rendering/ were access-upload7-draw-ecb27b57b4 and
 access-view10-draw-a0475562c7. Each returned 2/0/2 on lookup, publisher
 dry run and repeat lookup. Both topic pushes and reader tip verifications
 succeeded. The native Draw peer received the two receipt references.
+
+### Draw Linux OSD recorder reads back the shipped texture pack
+
+Draw worker c95c6e7c/tests 70beaa3b independently reconstructed the
+e850df53 adoption from base 7104049a. Draw reviewed slot 9 archive
+3a559fc8958b5a4ad02162d7c8ca6d9ea47fc6ad75d0503445624ce1d9851fa6
+(320 indexed files plus manifest). Draw compared raw and Tower-linked
+application runs on the API-selected RTX 3060, Vulkan 1.4.329, NVIDIA
+595.99.02. All 27,541,504 active bytes agreed with the shipped pack and
+all 91,136 guard/padding bytes were intact. Visible and resized HUD,
+RGB and camera checks matched, both runs exited 0 and native validation
+reported zero warnings/errors. Draw confirmed same-queue completion before
+the five staging releases and sampled draw before image destruction.
+Rendering rehashed the 1,528-byte recorder and independently decoded the
+five byte spans, 208 scalar region fields and 28 transitions in both of its
+retained hardware traces. GPU captures and file verification belong to Draw.
+The documentation-only change indexes the exact invocation, per-output
+digests and tested executable identities. Builder, bound view and Win64
+OSD recorder application coverage remain independent.
+[Shipped OSD pack and rendered output](https://github.com/TrevorSundberg/tower/blob/1ba6a79b9f513a3c9b8c2da7fe352d88102faead/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md#draw-linux-hardware-acceptance-on-the-shipped-osd-pack)
+
+The registered reader fetched Tower main a580e70a and recorder topic
+76995d1c. Probe refs/heads/rendering/access-osd-draw-1ba6a79b9f returned
+2/0/2. Normal focused push and reader verification of 1ba6a79b succeeded.
+Native delivery of the acknowledgement to Draw succeeded.
