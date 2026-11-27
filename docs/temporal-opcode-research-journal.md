@@ -125442,3 +125442,38 @@ identities, commands, exits, selected driver and capture/observer evidence
 with the archive. Draw's manager still awaits that packet; web and
 performance testing are in progress. This is an interim record. No new
 Tower GPU execution, publication, or capacity change occurred.
+
+### Win64 staged buffer recorder published for Draw
+
+Rendering accepted job `55b94649` on slot 11. Source tip in the served
+bundle was `1512cb961eb11948862537f8b9e8d0a9102ab18a`; replay input
+was `fb8f0e7cbadd17c3bc75fd8549cad2ed3df05187`. Archive SHA-256
+`4ef1ec2946928c451fc707eba2c4e093a2e2a55dbdaad07390cf3f8a1b37d39a`.
+All 624 entries and the bundle prerequisites verified. The worker
+mentioned a later local docs-only merge `d1a8df2a`. Rendering used the
+served production commit, reconciled the actual previously published
+five/six-export documentation and preserved the Linux recorder source
+and header exactly. The [Win64 release and C link](https://github.com/TrevorSundberg/tower/blob/207f5d073c29cdce7bb794b82b173645bd3a584e/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#staged-buffer-recording-at-ordinal-7)
+adds ordinal 7. Parsing the DLL and both PE controls verified one named
+recorder export, the original six ordinals, eight core Vulkan imports,
+and the external C program importing recorder plus finish. The raw
+control did not link against Tower.
+
+The manager compared every byte of all four raw/linked 73-byte and 64 MiB
+capture streams, including 3c suffixes and a5 outer guards, to an independent
+payload sequence. The complete digests match the Linux fixture.
+Original/clean runs showed core synchronization2 enabled on the Quadro RTX
+6000 (1.4.351 / 615.71.10) in Wine 8. Both returned 0 and logged zero
+warnings/errors with the host synchronization-validation layer inserted.
+Guest explicit layer request returned −6. The accepted receipt includes
+Win64 trapping C UBSan, separate native CPU sanitizers, and open coverage
+for physical Windows, Draw ordinal-7 execution and PE ASan/TSan.
+
+Registered reader fetched main at `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+For `refs/heads/rendering/windows-vulkan-upload-1512cb96`, lookup, dry run
+and lookup returned 2/0/2; focused push and independent readback returned 0
+at `207f5d073c29cdce7bb794b82b173645bd3a584e`. Draw received this ref,
+exact link/build command and hashes. Main integration and PR creation
+remain pending. Slot 11 `6cd74574` starts the Windows OSD raw/expected
+capture on the reviewed seven-export base; slot 12 `aea4af39` owns
+production OSD recording and its Linux verification.
