@@ -57,30 +57,8 @@ fn register_execution(): void {
 }
 
 fn register_execution_group(): void {
-    register_node_case("execution_rules",
-        "edited semantic rules fail with diagnostics instead of invalid node access", 10, null);
-}
-
-// The original subtest title is the fixture's second line.
-extern fn execution_file(name: u8*): u8*;
-
-fn rule_case(entry: u8*, file: u8*): void {
-    var source = execution_file(file);
-    defer free(source);
-    var line = source;
-    while *line != 0 && *line != 10 { line++; }
-    if *line == 10 { line++; } else { line = source; }
-    module_case(entry, line, 10);
-}
-
-fn register_execution_rules(): void {
-    rule_case("core_if", "core_if.tower");
-    rule_case("core_assign", "core_assign.tower");
-    rule_case("core_call_statement", "core_call_statement.tower");
-    rule_case("core_address", "core_address.tower");
-    rule_case("core_load", "core_load.tower");
-    rule_case("core_call", "core_call.tower");
-    rule_case("core_function", "core_function.tower");
+    module_case("edited_rules",
+        "edited semantic rules fail with diagnostics instead of invalid node access", 10);
 }
 
 fn register_projects(): void {

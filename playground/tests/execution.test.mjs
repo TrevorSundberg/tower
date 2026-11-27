@@ -1,23 +1,18 @@
 import {after, afterEach} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {builtins, loadTowerBytes, runToEnd} from './compiler-fixtures.mjs';
-import {caseRoster} from './selected_test.mjs';
 import {guestString} from './guest_text.mjs';
 import {moduleText, selectedCases} from './module_case_host.mjs';
+import {caseRoster} from './selected_test.mjs';
 import {numberField} from './parser_observations.mjs';
 
 const inputs = new URL('execution_cases/inputs/', import.meta.url);
 const example = new URL('../../scaffolding/examples/execution.tower', import.meta.url);
 const bytes = readFileSync(process.env.TOWER_TEST_WASM ||
   new URL('../../build/browser-wasi/tower.wasm', import.meta.url));
-function executionFile(ctx, ptr) {
-  const name = guestString(ctx, ptr);
-  if (!/^[a-z0-9_]+\.(tower|expected)$/.test(name)) throw new Error('Invalid execution fixture ' + name);
-  return moduleText(ctx, readFileSync(new URL(name, inputs), 'utf8'));
-}
 const roster = caseRoster('browser_case_roster.tower');
 const subject = await loadTowerBytes(bytes, undefined, builtins.foundation, undefined, undefined,
-  {imports:{...roster.imports, execution_file:executionFile}});
+  {imports:roster.imports});
 const machines = new Set(), parsers = new Set();
 let result, lowered, inspection;
 afterEach(() => {
@@ -29,8 +24,16 @@ afterEach(() => {
 });
 after(() => subject.close());
 
+const editedRules = [];
 const check = selectedCases('execution_cases', {
-  execution_file:executionFile,
+  execution_subtest(ctx, entry, title) {
+    editedRules.push({entry:guestString(ctx, entry), title:guestString(ctx, title)});
+  },
+  execution_file(ctx, ptr) {
+    const name = guestString(ctx, ptr);
+    if (!/^[a-z0-9_]+\.(tower|expected)$/.test(name)) throw new Error('Invalid execution fixture ' + name);
+    return moduleText(ctx, readFileSync(new URL(name, inputs), 'utf8'));
+  },
   execution_example: ctx => moduleText(ctx, readFileSync(example, 'utf8')),
   execution_grammar: ctx => moduleText(ctx, builtins.foundation),
   execution_run(ctx, source, fuel) {
@@ -77,8 +80,7 @@ const check = selectedCases('execution_cases', {
 }, undefined, 'vm_test.tower');
 
 roster.register(subject, 'execution', check);
-roster.register(subject, 'execution_group', async (suite, _chunks, _suffix, t) => {
-  for (const {entry, title, chunks, suffix} of roster.entries(subject, suite)) {
-    await t.test(title, () => check(entry, chunks, suffix));
-  }
+roster.register(subject, 'execution_group', async (entry, chunks, suffix, t) => {
+  await check(entry, chunks, suffix);
+  for (const {entry, title} of editedRules) await t.test(title, () => check(entry));
 });

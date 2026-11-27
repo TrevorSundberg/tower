@@ -27,7 +27,6 @@ export function caseRoster(sourceFile = 'parser_case_roster.tower') {
           suffix:suffix ? guestString(context, suffix) : undefined});
       },
     },
-    entries,
     register(tower, suite, run) {
       for (const {entry, title, chunks, suffix} of entries(tower, suite)) {
         test(title, t => run(entry, chunks, suffix, t));

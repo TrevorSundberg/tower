@@ -1,0 +1,104 @@
+import tower;
+
+fn split_result(value: i32, effects: i32*): bool { return value == 5 && *effects == 6; }
+
+fn call_results(ordinary: function(i32, i32), labeled: function(i32, i32)): bool {
+    return ordinary(7) == 8 && labeled(11) == 12;
+}
+
+fn early_effects(early: function(i32, i32), effects: i32*): bool {
+    return early(-1) == 7 && early(4) == 6 && *effects == 26;
+}
+
+fn array_result(value: i32, effects: i32*): bool { return value == 8 && *effects == 34; }
+
+fn alternating_result(value: i32, effects: i32*): bool { return value == 22 && *effects == 44; }
+
+fn structural_result(value: i32): bool { return value == 13; }
+
+fn tail_effects(value: i32): bool { return value == 50; }
+
+fn nested_result(value: i32, effects: i32*): bool { return value == 16 && *effects == 60; }
+
+fn nested_exit_result(value: i32, effects: i32*): bool { return value == 3 && *effects == 162; }
+
+fn nested_stack_result(value: i32): bool { return value == 7; }
+
+fn loop_result(value: i32, effects: i32*): bool { return value == 14 && *effects == 172; }
+
+fn branch_effects(branch: function(i32, i32), effects: i32*): bool {
+    return branch(2) == 6 && branch(-1) == 24 && *effects == 186;
+}
+
+fn staged_branch_result(value: i32): bool { return value == 5; }
+
+fn loop_return_result(value: i32): bool { return value == 9; }
+
+fn structural_branches(condition: function(i32, i32)): bool {
+    return condition(2) == 5 && condition(-1) == 0;
+}
+
+fn while_result(value: i32, effects: i32*): bool { return value == 4 && *effects == 196; }
+
+fn for_result(value: i32, effects: i32*): bool { return value == 4 && *effects == 202; }
+
+fn staged_for_result(value: i32): bool { return value == 6; }
+
+fn staged_while_result(value: i32): bool { return value == 8; }
+
+fn foreach_sum(value: i32): bool { return value == 10; }
+
+fn match_values(run: function(i32, i32)): bool {
+    return run(1) == 9 && run(2) == 11 && run(3) == 12 && run(9) == 8;
+}
+
+fn matched_arm(value: i32): bool { return value == 11; }
+
+fn matched_default(value: i32): bool { return value == 13; }
+
+fn answer(value: i32): bool { return value == 42; }
+
+fn initializer_result(value: i32): bool { return value == 211; }
+
+fn explicit_initializer_result(value: i32): bool { return value == 323; }
+
+fn condition_result(value: i32): bool { return value == 513; }
+
+fn for_tail_result(value: i32): bool { return value == 14515; }
+
+fn selection_result(value: i32): bool { return value == 230; }
+
+fn callee_order(visits: i32, argument_visits: i32): bool {
+    return visits == 1 && argument_visits == 1;
+}
+
+fn module_effects(first: i32, second: i32, third: i32, value: i32, visits: i32, staged: i32): bool {
+    return first == 1 && second == 2 && third == 12 && value == 12 && visits == 2 && staged == 42;
+}
+
+fn array_layout(size: usize, alignment: usize, nested: usize): bool {
+    return size == 68 && alignment == 2 && nested == 204;
+}
+
+fn record_layout(size: usize, alignment: usize): bool {
+    return size > sizeof(i16) && alignment == alignof(void*);
+}
+
+fn statement_effects(first: function(i32), discard: function(i32), effects: i32*, layout: function(usize), staged: function(i32)): bool {
+    return first() == 1 && *effects == 11 && discard() == 12 && *effects == 12
+        && layout() == sizeof(void*) * 2 && staged() == 42;
+}
+
+fn projection_value_width(width: usize): bool { return width == 4; }
+
+fn projection_bits_width(width: usize): bool { return width == 2; }
+
+fn selected_projection(value: i32): bool { return value == 23; }
+
+fn projection_calls(calls: i32): bool { return calls == 1; }
+
+fn enum_values(small: i32, signed: i32): bool { return small == 4 && signed == -3; }
+
+fn deferred_release(visits: i32, length: usize, data: void**): bool {
+    return visits == 11 && length == 0 && data == null;
+}

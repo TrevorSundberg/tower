@@ -1,4 +1,5 @@
-import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runSelectedTest} from '../selected_test.mjs';
 import {LanguageService} from '../../src/language-service.mjs';
 
 export function pageService(t) {
@@ -13,9 +14,8 @@ export function pageService(t) {
       workers.push(this);
     }
     postMessage(message, transfer) {
-      if (!this.owner) {
-        assert.ok(message.towerCompilerOwner instanceof MessagePort);
-        assert.deepEqual(transfer, [message.towerCompilerOwner]);
+      if (!this.handoff) {
+        this.handoff = {port:message.towerCompilerOwner, transfer:Array.isArray(transfer) ? transfer.slice() : undefined};
         this.owner = structuredClone(message, {transfer}).towerCompilerOwner;
         return;
       }
@@ -23,7 +23,7 @@ export function pageService(t) {
     }
     set onmessage(listener) { this.addEventListener('message', listener); }
     reply(id, result) { this.dispatchEvent(new MessageEvent('message', {data:{id, result}})); }
-    terminate() { this.owner.close(); this.terminated = true; }
+    terminate() { this.owner?.close?.(); this.terminated = true; }
   };
   const service = new LanguageService();
   t.after(() => {
@@ -34,4 +34,20 @@ export function pageService(t) {
     }
   });
   return {service, workers};
+}
+
+export function pageOwnerImports(current) {
+  const handoff = index => current().workers[index].handoff;
+  return {
+    page_worker_count:() => current().workers.length,
+    page_owner_is_port:(_, i) => handoff(i).port instanceof MessagePort,
+    page_transfer_count:(_, i) => handoff(i).transfer?.length ?? -1,
+    page_owner_slot:(_, i) => handoff(i).transfer?.indexOf(handoff(i).port) ?? -1,
+  };
+}
+
+const entry = 'page_service_test.tower';
+const files = [{path:entry, text:readFileSync(new URL(entry, import.meta.url), 'utf8')}];
+export function checkPageOwners(host) {
+  runSelectedTest(host, entry, 10, {files, suffix:'_module_test.tower'});
 }

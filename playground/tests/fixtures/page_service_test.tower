@@ -1,0 +1,14 @@
+import library.testing;
+
+extern fn page_worker_count(): usize;
+extern fn page_owner_is_port(worker: usize): bool;
+extern fn page_transfer_count(worker: usize): i32;
+extern fn page_owner_slot(worker: usize): i32;
+
+test() {
+    for (var i: usize = 0; i < page_worker_count(); ++i) {
+        assert(page_owner_is_port(i), "Worker owner must be a MessagePort");
+        assert(page_transfer_count(i) == 1, "Expected one owner transfer");
+        assert(page_owner_slot(i) == 0, "Transfer list must contain the posted owner port");
+    }
+}

@@ -1,0 +1,24 @@
+import vm_test;
+
+extern fn execution_subtest(entry: u8*, title: u8*): void;
+
+fn edited_rule(entry: u8*): void {
+    var file = joined(entry, ".tower");
+    defer free(file);
+    var source = execution_file(file);
+    defer free(source);
+    var i: usize = 0;
+    while source[i] != 0 && source[i] != 10 { i++; }
+    assert(source[i] == 10, file);
+    execution_subtest(entry, &source[i + 1]);
+}
+
+test() {
+    edited_rule("core_if");
+    edited_rule("core_assign");
+    edited_rule("core_call_statement");
+    edited_rule("core_address");
+    edited_rule("core_load");
+    edited_rule("core_call");
+    edited_rule("core_function");
+}
