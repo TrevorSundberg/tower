@@ -126080,3 +126080,26 @@ publisher dry run and repeat absence. Four actual topic pushes and exact
 reader tip verifications returned 0. Prior interrupted commands were checked
 against the reader before publishing. Draw received the release, trace and
 preflight messages.
+
+### Draw confirms preflight diagnostics and query precedence
+
+Draw reviewed its C and Tower constructors at b15f6edd and acknowledged
+the preflight proposal as published at 596fda73. A nonzero query result
+takes precedence even for zero dimensions and preserves both outputs; Draw
+diagnoses the input format, type, usage and signed driver result. Successful
+queries publish the complete properties on both support outcomes, including
+maxResourceSize. Added a paired acceptance case using the same zero-width
+request with a driver error and then with a successful query. Compared the
+C prototype text with the original proposal byte for byte. This was a
+documentation-only contract check. No provider or device execution is
+claimed. The native coordinator accepts direct child messages only on active
+jobs; it returned HTTP 400 for queued 098ed838. The active slot 12 worker
+received the exact Git ref for handoff, and the saved manager brief contains
+it. Existing assignments and reservations continue.
+[Confirmed caller contract](https://github.com/TrevorSundberg/tower/blob/7e2683c248404957a7e6caaced23f74ba95e839a/scaffolding/library/graphics/vulkan/image_format_preflight_v1.md#draw-diagnostics)
+
+The registered reader fetched TrevorSundberg/tower main a580e70a and
+previous topic tip 596fda73. Unique probe
+refs/heads/rendering/access-preflight-ack-7e2683c248 gave 2/0/2 for lookup,
+publisher dry run and repeat lookup. Normal topic push and reader
+verification of 7e2683c2 returned 0. Native delivery to Draw succeeded.
