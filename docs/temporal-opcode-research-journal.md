@@ -125316,3 +125316,58 @@ cache warmth and the selection probe active. Source/fixture, dependency and
 installed product hashes matched after execution. The source patch applies
 to the retained overlay. Builds, native and sanitizer work, unrelated editor
 and continuation reruns, and publication were outside this assignment.
+
+### Host 4 deferred one-case browser selection and five current guest registrations
+
+Assignment `7b44e1d4-da9f-41a3-be01-91422f1768fc` used the retained c057af2c
+implementation. Applying its verified source.patch to `6d1179f4` reproduced
+the tree of `cd4ed803`. The previous 129 public passes included both one-case
+bodies, but only with a portable image installed. Both candidate files opened
+a registration VM during module import. Node could therefore fail the file
+before filtering its title or reaching the backend fixture's optional-export
+skip. The original files deferred loading the portable image until inside the
+selected body, after the optional backend export check where applicable.
+
+Local implementation `8c4fc63b` retains the two public titles and uses the
+existing Tower roster interpreter inside each selected callback. Its single-row
+access checks the row count and public title and passes the guest's entry,
+chunk limit and suffix to the normal selected-test path. The backend's two
+return codes use the same observation imports on that VM. The assignment patch
+includes the two Tower rosters, both Node entries and one roster method. Its
+parent `c6506037` contains the separate eight-suite integration inputs.
+
+The four input archives and 15 required members matched their manifest sizes
+and SHA-256 hashes. We mounted the 11 current guest files at the assigned
+paths in a separate frozen copy, using the retained semantic-port and
+compiler-entities runners. All 11 hashes also matched after execution.
+`five.sh` ran the four exact semantic matrix titles and the generic registry
+title with the normal portable and LLVM images. Each passed once. Every
+semantic subject reached all 42 phases, including source and canonical linked
+Wasm execution, completion and release. The registry case reported six LLVM
+compilations. Eighteen other registrations in these two files were filtered.
+The unchanged semantic inventory also ran during file setup.
+
+`controls.sh` compared original and revised runners on Node 24.22.3 in
+temporary configurations without a default portable image. The nonmatching
+pattern produced two file results with empty inner plans. The ordinary LLVM
+image explicitly skipped the selected optional backend fixture. The c057af2c
+candidate failed all three at file import. The original and revised required
+ordinary-image case failed under the backend title at the call to
+`backend_source_tests`. Three more selected failures matched by title, error
+and code: missing LLVM for backend, missing portable for opt-in backend, and
+missing portable for comparison. The enabled backend and normal comparison
+bodies then each passed once. The seven public titles, selected entries,
+suffixes, chunk counts, 100,000-step budget and one-test grants matched the
+retained table. Zero requested bodies remain unexecuted.
+
+Host 4 was an AMD Ryzen 7 5800H, 8 cores/16 threads, affinity 0–15 and a
+15.36-CPU quota. Tests held the host lock with Node test-file concurrency one.
+Single fresh-process filter trials (original/revised) took 0.42/0.43 s wall,
+0.32/0.31 s user, 0.18/0.20 s system and 87,636/87,568 KiB peak RSS. For the
+optional skip these values were 0.48/0.49 s, 0.49/0.50 s, 0.21/0.21 s
+and 181,600/181,140 KiB. The five current-input runs together took 546.26 s
+wall, 629.49 s user, 4.63 s system and 2,731,780 KiB peak RSS. Filesystem
+cache warmth was uncontrolled. The supplied inputs changed since the broad
+run. No speedup is inferred. The assignment reused the installed images and
+broad evidence. New builds, sanitizer matrices and publication were outside
+this receipt. The manager owns publication.
