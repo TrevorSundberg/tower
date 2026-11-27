@@ -126215,3 +126215,84 @@ went from 138 to 247 ms and execution from 1.93 to 1.95 ms. Browser inventory
 execution belongs to slot 4. This interpreter-only assignment reused installed
 binaries and covered the two focused routes, with wider suites, instrumented
 builds and publication outside its scope.
+
+### Shared verdicts for the original defer and counted-loop guests
+
+Host 2, assignment `cc90d218-fcb8-49a1-a111-b229dc665d8f`, started at
+`1a622b1499aac8137f8d629a2faf44a77a84c781`. The two ordinary guests
+and both semantic companions matched that revision. The native Linux x64
+compiler was the existing bootstrap with SHA-256
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+
+The browser hosts pass the guest text to the interpreter and LLVM. The
+Tower suites in `semantic_control_cases` and `semantic_defer_test/`
+compare source and reparsed output to the public .expected.txt files.
+They also compare Foundation re-emission. Defer checks the lowered text
+for a surviving keyword. The loop formatter reads a separate unformatted
+fixture. The project packager includes the compiler tree and explicitly
+lists both guest sources. A detached loop source importing the compiler
+companion failed on that import with the installed default resources.
+Both companions already import their guest. The change keeps that import
+direction and both standalone inputs still start with just `import tower;`.
+
+Seventeen of the 19 defer output lines now share their case execution
+with the semantic companion. Its selected assertions receive the return
+condition and actual and expected scalar values while each trace is live.
+The original lexical bodies remain in the guest. The short circuit between
+the two cloned-local calls still guards the second call. The counted
+cleanup/update loop and the three module-level defers stay at their original
+scope. Moving the final trace read into a test body would sample a different
+point in the module's lifetime. The Foundation identifier retains its
+own native selection.
+
+Three of the 17 loop output lines cover the seven checks shared with the
+semantic companion. The counted loop now has one body in the guest. The
+test reads its four raw module bindings and reports each mismatch separately.
+The guest still prints their conjunction. The initializer jump and the
+two returns share their predicates. The ordinary guest keeps the lazy
+combined return check, both forbidden prints, its local show rule and its
+other 14 output lines, including the shadowed update and changing bound.
+
+The original and changed guests each reproduced the 95-byte defer and
+85-byte loop golden at both Wasm target widths and compiler jobs 1 and 4.
+Direct selection passed three defer and two loop declarations with empty
+stdout at each job count, before and after. Single-file copies compiled
+with only the installed language resources. Graph and fast execution of
+both the source and its reparsed Foundation matched the oracle at each
+pointer width. All four emitted Foundation texts were byte-identical on
+re-emission and both lowered defer texts passed the keyword check.
+
+Isolated original and changed sources gave identical failures under six
+edits. A wrong early return, a wrong deferred global read and a doubled
+initializer count each changed the expected output line and rejected the
+native selection with its case diagnostic. Entering the forbidden loop
+body inserted a false line and changed its post-loop count. Sampling the
+wrong update or reversing the two module registrations changed just defer
+line 15 or 19 respectively. An earlier candidate used the reserved word
+`expected` as a local and failed to parse. The corrected suite uses
+`wanted`. The final defer trial preserves the ordinary guest's first read
+of its initially zero trace. The native companion resets its own trace.
+
+Each pair below used one fresh process per side, sequential under the
+host timing lock, with uncontrolled filesystem cache. Host 2 was a Ryzen
+5 3600 with 6 cores, 12 hardware threads, affinity 0–11 and an 11.52-CPU
+quota. Ordinary samples use the 64-bit Wasm target and graph interpreter.
+Selection uses native pointer width. Values are wall seconds / user plus
+system seconds / peak RSS in KiB.
+
+| Path | Jobs | Original | Changed |
+| --- | ---: | ---: | ---: |
+| Defer guest | 1 | 0.21 / 0.21 / 86040 | 0.24 / 0.24 / 85516 |
+| Defer guest | 4 | 0.30 / 0.32 / 91560 | 0.30 / 0.33 / 91840 |
+| Loop guest | 1 | 0.25 / 0.25 / 88552 | 0.25 / 0.24 / 88560 |
+| Loop guest | 4 | 0.33 / 0.36 / 94600 | 0.33 / 0.35 / 99008 |
+| Defer selection | 1 | 8.32 / 8.31 / 686084 | 8.37 / 8.36 / 686100 |
+| Defer selection | 4 | 6.23 / 10.34 / 694140 | 6.05 / 9.92 / 696036 |
+| Loop selection | 1 | 8.41 / 8.40 / 684464 | 8.44 / 8.42 / 684572 |
+| Loop selection | 4 | 6.25 / 10.27 / 695216 | 6.27 / 10.27 / 696844 |
+
+The packet includes exact commands, inputs, streams, canonical texts,
+mutation diffs, hashes and both target widths' timings. The samples cover
+whole CLI processes. Guest allocation and retention were not separately
+instrumented. Browser, LLVM/Wasm and sanitizer execution were outside the
+focused native assignment. Publication belongs to the manager.

@@ -26,14 +26,28 @@ fn advance(value: i32*): void {
     (*value)++;
 }
 
-var sum = 0;
-for (var i = start(); test(i); advance(&i)) {
-    if i == 1 {
-        continue;
-    }
-    sum += i;
+struct ContinueCounts {
+    starts: i32;
+    checks: i32;
+    steps: i32;
+    sum: i32;
 }
-print(starts == 1 && checks == 5 && steps == 4 && sum == 5);
+
+var ExpectedContinue: ContinueCounts = {starts: 1, checks: 5, steps: 4, sum: 5};
+
+var sum = 0;
+fn counted_continue(): void {
+    for (var i = start(); test(i); advance(&i)) {
+        if i == 1 {
+            continue;
+        }
+        sum += i;
+    }
+}
+
+counted_continue();
+print(starts == ExpectedContinue.starts && checks == ExpectedContinue.checks
+    && steps == ExpectedContinue.steps && sum == ExpectedContinue.sum);
 
 checks = 0;
 steps = 0;
@@ -129,9 +143,12 @@ fn header_jump(): i32 {
     return 23;
 }
 
-print(header_jump() == 23);
+fn initializer_jumped(): bool { return header_jump() == 23; }
+fn returned_before_update(): bool { return early() == 42; }
+fn returned_without_condition(): bool { return unconditional() == 17; }
 
-print(early() == 42 && unconditional() == 17);
+print(initializer_jumped());
+print(returned_before_update() && returned_without_condition());
 
 var data = alloc(i32, 3);
 for (var index: usize = 0; index < 3; index++) {

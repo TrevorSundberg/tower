@@ -20,10 +20,6 @@ fn early(take: bool): i32 {
     return value;
 }
 
-print(early(true) == 5 && trace == 21);
-trace = 0;
-print(early(false) == 5 && trace == 321);
-
 fn lexical(): void {
     var value = 2;
     defer {
@@ -39,10 +35,6 @@ fn lexical(): void {
     value = 5;
 }
 
-trace = 0;
-lexical();
-print(trace == 966);
-
 fn shadow_return(): i32 {
     var value = 1;
     defer record(value);
@@ -52,8 +44,6 @@ fn shadow_return(): i32 {
     }
 }
 
-trace = 0;
-print(shadow_return() == 8 && trace == 1);
 var shared = 4;
 
 fn shadow_global(): i32 {
@@ -64,9 +54,6 @@ fn shadow_global(): i32 {
     }
 }
 
-trace = 0;
-print(shadow_global() == 7 && trace == 4);
-
 fn shadow_parameter(value: i32): i32 {
     defer record(value);
     {
@@ -74,9 +61,6 @@ fn shadow_parameter(value: i32): i32 {
         return value;
     }
 }
-
-trace = 0;
-print(shadow_parameter(2) == 9 && trace == 2);
 
 struct Resource {
     value: i32;
@@ -93,9 +77,6 @@ fn shadow_record(): i32 {
     }
 }
 
-trace = 0;
-print(shadow_record() == 7 && trace == 4);
-
 fn cloned_local(early: bool): i32 {
     defer {
         var local = 4;
@@ -108,8 +89,32 @@ fn cloned_local(early: bool): i32 {
     return 2;
 }
 
-trace = 0;
-print(cloned_local(true) == 1 && cloned_local(false) == 2 && trace == 44);
+// The standalone guest prints each outcome. Native tests assert it at the same
+// point, before the next case resets the trace.
+fn print_cleanup(return_matches: bool, actual: i64, wanted: i64, message: u8*): void {
+    print(return_matches && actual == wanted);
+}
+
+fn cleanup_bindings(check: function(void, bool, i64, i64, u8*)): void {
+    check(early(true) == 5, trace, 21, "snapshot return before reverse cleanup");
+    trace = 0;
+    check(early(false) == 5, trace, 321, "fallthrough cleanup");
+    trace = 0;
+    lexical();
+    check(true, trace, 966, "cleanup captures the binding and reads its final value");
+    trace = 0;
+    check(shadow_return() == 8, trace, 1, "shadowed local");
+    trace = 0;
+    check(shadow_global() == 7, trace, 4, "shadowed global");
+    trace = 0;
+    check(shadow_parameter(2) == 9, trace, 2, "shadowed parameter");
+    trace = 0;
+    check(shadow_record() == 7, trace, 4, "shadowed record");
+    trace = 0;
+    check(cloned_local(true) == 1 && cloned_local(false) == 2, trace, 44, "cloned cleanup locals");
+}
+
+cleanup_bindings(print_cleanup);
 
 fn loops(): void {
     defer record(9);
@@ -127,10 +132,6 @@ fn loops(): void {
     }
 }
 
-trace = 0;
-loops();
-print(trace == 17829);
-
 fn conditional(flag: bool): void {
     defer record(1);
     if flag {
@@ -142,13 +143,6 @@ fn conditional(flag: bool): void {
     return;
     defer record(5);
 }
-
-trace = 0;
-conditional(true);
-print(trace == 321);
-trace = 0;
-conditional(false);
-print(trace == 41);
 
 fn own_loop(): void {
     defer {
@@ -164,10 +158,6 @@ fn own_loop(): void {
     }
 }
 
-trace = 0;
-own_loop();
-print(trace == 12);
-
 fn recurse(depth: i32): i32 {
     defer record(depth);
     if depth == 1 {
@@ -176,9 +166,6 @@ fn recurse(depth: i32): i32 {
     return recurse(depth -1) + depth;
 }
 
-trace = 0;
-print(recurse(3) == 6 && trace == 123);
-
 fn memory(): i32 {
     var storage = alloc(i32, 1);
     defer free(storage);
@@ -186,7 +173,25 @@ fn memory(): i32 {
     return *storage;
 }
 
-print(memory() == 42);
+fn cleanup_exits(check: function(void, bool, i64, i64, u8*)): void {
+    trace = 0;
+    loops();
+    check(true, trace, 17829, "nested loop break and continue");
+    trace = 0;
+    conditional(true);
+    check(true, trace, 321, "taken return");
+    trace = 0;
+    conditional(false);
+    check(true, trace, 41, "unreached cleanup");
+    trace = 0;
+    own_loop();
+    check(true, trace, 12, "cleanup can control its own loop");
+    trace = 0;
+    check(recurse(3) == 6, trace, 123, "recursive cleanup order");
+    check(true, convert(i64, memory()), 42, "read return value before deferred free");
+}
+
+cleanup_exits(print_cleanup);
 
 var cleaned = 0;
 var stepped = 0;
@@ -213,18 +218,21 @@ fn match_exit(value: i32): i32 {
     }
 }
 
-trace = 0;
-print(match_exit(0) == 3 && trace == 21);
-trace = 0;
-print(match_exit(8) == 5 && trace == 41);
-
 fn `control value 0`(): i32 {
     var `control value 1` = 8;
     defer `control value 1`++;
     return `control value 1`;
 }
 
-print(`control value 0`() == 8);
+fn cleanup_returns(check: function(void, bool, i64, i64, u8*)): void {
+    trace = 0;
+    check(match_exit(0) == 3, trace, 21, "first match arm");
+    trace = 0;
+    check(match_exit(8) == 5, trace, 41, "default match arm");
+    check(true, convert(i64, `control value 0`()), 8, "synthetic return binding");
+}
+
+cleanup_returns(print_cleanup);
 
 // Module cleanup sees the latest value and runs after ordinary statements.
 trace = 0;
