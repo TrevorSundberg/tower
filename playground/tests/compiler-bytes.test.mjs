@@ -1,7 +1,7 @@
 import {after, test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
 
 const cases = '.tower/library/bytes_cases/';
 const source = fixtureSource(cases + 'roundtrip.tower');
@@ -75,7 +75,7 @@ test('compiler byte buffers share target layouts and interpreter/LLVM semantics'
     }
     observations.set('LLVM Foundation ' + pointerBytes, text.encode(await llvmOutput(llvm, canonical)));
   }
-  runSelectedTest(runner, cases + 'layout_and_execution_test.tower', undefined, {suffix:'_browser_test.tower'});
+  runStandaloneTest(runner, cases + 'layout_and_execution_test.tower');
 });
 
 test('the browser compiler owns its source using the compiled Tower buffer exports', () => {
@@ -84,7 +84,7 @@ test('the browser compiler owns its source using the compiled Tower buffer expor
   e.bytes_init(buffer);
   try {
     new Uint8Array(e.memory.buffer).set(text.encode('Tower'), seed);
-    runSelectedTest(runner, cases + 'exported_buffer_test.tower', undefined, {suffix:'_browser_test.tower'});
+    runStandaloneTest(runner, cases + 'exported_buffer_test.tower');
   } finally {
     e.bytes_dispose(buffer);
     e.tw_free(seed);
@@ -94,6 +94,6 @@ test('the browser compiler owns its source using the compiled Tower buffer expor
 
 test('source resets retain grammar provenance and formatting', () => {
   parser = subject.create(grammar);
-  try { runSelectedTest(runner, cases + 'reset_provenance_test.tower', undefined, {suffix:'_browser_test.tower'}); }
+  try { runStandaloneTest(runner, cases + 'reset_provenance_test.tower'); }
   finally { subject.destroy(parser); }
 });

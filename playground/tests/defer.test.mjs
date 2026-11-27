@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
 
 const tower = await openTower();
 const source = fixtureSource('.tower/tests/defer_scopes.tower');
@@ -61,7 +61,7 @@ const probes = await openTower({threads: {capacity: 1}, imports: {
 function checkCase(name, outputs = [], chunks = 1) {
   try {
     observe(outputs);
-    runSelectedTest(probes, `.tower/compiler/semantic_defer_test/${name}_test.tower`, chunks, {suffix:'_browser_test.tower'});
+    runStandaloneTest(probes, `.tower/compiler/semantic_defer_test/${name}_test.tower`, chunks);
   } finally { observedOutputs = undefined; }
 }
 

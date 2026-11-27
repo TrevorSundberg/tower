@@ -1,19 +1,9 @@
 import {test} from 'node:test';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
+
+import {copyText} from './guest_text.mjs';
 
 const input = file => fixtureSource('.tower/tests/forward_inputs/' + file);
-const encoder = new TextEncoder();
-function copyText(context, value) {
-  if (typeof value !== 'string') throw new Error('Missing text observation');
-  const bytes = encoder.encode(value);
-  const pointer = context.allocate(bytes.length + 1);
-  if (!pointer) throw new Error('Unable to copy observation into Tower');
-  const memory = context.memory();
-  memory.set(bytes, pointer);
-  memory[pointer + bytes.length] = 0;
-  return pointer;
-}
-
 const tower = await openTower();
 const sessions = new Set();
 let outputs, event;
@@ -51,7 +41,7 @@ function check(name, observed = new Map()) {
   try {
     outputs = observed;
     outputs.set('foundation_syntax.tower', fixtureSource('.tower/foundation_syntax.tower'));
-    runSelectedTest(checks, `.tower/tests/forward_browser/${name}.tower`);
+    runStandaloneTest(checks, `.tower/tests/forward_browser/${name}_test.tower`);
   } finally {
     for (const open of sessions) tower.destroy(open);
     sessions.clear();
