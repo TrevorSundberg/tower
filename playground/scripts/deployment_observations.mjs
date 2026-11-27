@@ -33,7 +33,7 @@ export async function openDeploymentChecks() {
   const image = process.env.TOWER_TEST_WASM ?? (existsSync(installed) ? installed : new URL('../dist/tower.wasm', import.meta.url));
   const entry = 'playground/scripts/verify_deployment.tower';
   const source = path => ({path, text:read('../../'+path)});
-  const support = [entry, 'playground/tests/node_cases/observations.tower', 'playground/tests/node_cases/text_patterns.tower'].map(source);
+  const support = [entry, 'playground/tests/node_cases/text_patterns.tower'].map(source);
   const companions = new Map(readdirSync(new URL('.', import.meta.url))
     .filter(file => file.startsWith('verify_deployment_') && file.endsWith('_test.tower'))
     .map(file => [file, source('playground/scripts/'+file)]));

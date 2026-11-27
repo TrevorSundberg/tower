@@ -1,6 +1,5 @@
 import verify_deployment;
 import library.testing;
-import .tests.node_cases.observations;
 
 fn check_files(group: u8*, count: i32): void {
     assert(array_length(group) == count && field_count(group) == count, group);

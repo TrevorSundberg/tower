@@ -1,6 +1,5 @@
 import verify_deployment;
 import library.testing;
-import .tests.node_cases.observations;
 import backend.text;
 import .tests.node_cases.text_patterns;
 

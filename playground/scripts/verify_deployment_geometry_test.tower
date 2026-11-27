@@ -1,6 +1,5 @@
 import verify_deployment;
 import library.testing;
-import .tests.node_cases.observations;
 
 test() {
     assert(observed_number("scrollWidth") <= observed_number("innerWidth"), "Horizontal overflow");
