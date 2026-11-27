@@ -125649,3 +125649,49 @@ The registered reader fetched TrevorSundberg/tower main
 `refs/heads/rendering/access-osd-texel-oracle-76995d1c` returned 2/0/2
 for lookup, publisher dry run and final lookup. Focused topic push and
 reader fetch returned 0 at `76995d1c`.
+
+### Win64 OSD texture recorder at ordinal 8
+
+Reviewed job `9821d998`, source `eb6f1ce8`, worker tip `67345e19`, alongside
+the Win64 raw control and the previously outstanding sampling supplement
+`c2bafc6f`. The manager verified 466 indexed entries, 170 supplement
+entries and the clean fourteen-product replay. The archive digest is
+`5ebcf3d0f85e27c5179cb3c4752294f8a30062a6f3ce6797b0196426e4921559`.
+The portable recorder and header match Linux. PE table inspection confirmed
+all seven prior ordinals, ordinal 8 and the linked executable's named
+import. The retained Tower verifier accepted the raw, linked and clean
+linked guarded streams, and rejected an extra byte. The checked captures
+matched the frozen control's 27,542,768 bytes and 256 sampled RGBA values.
+All three deliberate sampling faults exited 3 at the predicted bytes.
+Host validation ran on Wine 8 / Quadro RTX 6000; explicit guest layer
+creation returned −6. Physical Windows and application uptake remain open.
+The manager accepted the job, sent Draw the public ref and assigned
+`12a29d40` to the Windows builder consumer while `1ef1efe6` owns the
+portable implementation. [Ordinal 8 PE, hashes and limits](https://github.com/TrevorSundberg/tower/blob/0d0f117b07b48a48c3897efc8559646ed928f9a6/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#ordinal-8-release-verification)
+
+### Draw five-export Win64 frame and guarded-clear Linux repair
+
+Draw verified `97a65c6b` on its Wine 11 / RTX 3060 path. Its shipping
+PE at `87d4e8d0` imported four operations from `32e6f52b`. The offscreen
+frame trial exited 0; stock validated assets/core exited 1. Rendering
+rehashed the five-export DLL and import library. [Five-export application
+receipt](https://github.com/TrevorSundberg/tower/blob/0eb537f7d863b10d0f2a183671aa91e721a648ec/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-application-using-the-five-export-dll)
+
+Draw verified 329 indexed entries for guarded clear `a57404fc`. At
+repaired `a35e4be9` on the RTX 5060 Ti, all 40 linked and 12 raw
+pre-driver end injections produced −4 and normal exit 1 with no frame
+fence reset, submit or wait. At previous `6b6c4cfc`, 11 linked and two
+raw processes signaled. The healthy capture matched four 112233ff pixels
+in both arms, linked exit 0 and raw exit 2 (missing repack). Rendering
+reran its independent end descriptor recording check and recomputed the
+clear digest. Separate staged-upload fault work is still owned by Draw
+under `97562fd0`. Both Draw receipts were acknowledged via the native
+peer link. [Guarded-clear command and process statuses](https://github.com/TrevorSundberg/tower/blob/ef50b80e08c0110065dbf90e4142d77ddb704925/scaffolding/library/graphics/vulkan/command_end_v1.md#guarded-clear-cleanup-after-command-end-failure)
+
+For TrevorSundberg/tower the registered reader fetched main at
+`a580e70af42e67d5309c4121737fa9e21652a9dd` for each publication.
+The fresh probe refs under `refs/heads/rendering/` were
+`access-five-draw-0eb537f7`, `access-win8-osd-0d0f117b` and
+`access-clear-end-ef50b80e`. Each returned lookup 2, publisher dry
+run 0, final lookup 2. All three focused pushes and reader ref checks
+returned 0. No main integration was performed.
