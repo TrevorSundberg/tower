@@ -125818,3 +125818,22 @@ for lookup, publisher dry run, and repeat lookup. Normal topic push
 and reader verification returned 0. The native Draw acknowledgement
 delivery succeeded.
 [Win64 cross-link receipt](https://github.com/TrevorSundberg/tower/blob/8c6f9fe63ba685575fe301183866f7e182f218af/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-win64-cross-link-of-the-region-builder-and-recorder)
+
+### Repaired Linux staged-upload failure path in Draw
+
+Draw 6a575cb8/tests f053a281, job 97562fd0, reviewed 1,237 archive entries.
+On RTX 5060 Ti (10de:2d04, Vulkan 1.4.303, NVIDIA 570.169), all 612
+injected failures in the shipping staged-upload check exited 1 normally.
+After an accepted unfenced submit and injected idle error, application recovery
+successfully waited on the submitting queue before releasing resources.
+Draw verified the process statuses and device readbacks. Rendering recomputed
+408 with capture and 204 without, plus the 73-byte and 64 MiB guarded
+reference hashes in the linked guide. Unknown retirement was a CPU test.
+Physical device loss, general scene-startup failures and Windows recovery
+are open. No rendering code or runtime measurements changed in this update.
+[Linux staged-upload recovery](https://github.com/TrevorSundberg/tower/blob/9ee220ac5e49bdadadb65da30dae44642d2657f1/scaffolding/library/graphics/vulkan/buffer_upload_record_v1.md#draw-linux-staged-upload-recovery)
+
+The registered Tower reader fetched main a580e70a and topic b28d8aa8.
+Unique ref refs/heads/rendering/access-linux-recovery-9ee220ac5e returned
+2/0/2 on lookup, publisher dry run and lookup. Topic push and reader
+readback of 9ee220ac succeeded, followed by native acknowledgement to Draw.
