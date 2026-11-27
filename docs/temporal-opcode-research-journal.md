@@ -124040,3 +124040,49 @@ line 22, byte 774, identifying CNAME and both full hashes. The packet includes
 commands, timings, observations, reports, artifact checks, failure log and
 source diff. This local verification used the prebuilt release and browser
 without sanitizer instrumentation. Publication is reserved for the manager.
+
+### Current-source wrapped and direct retirement diagnostics, host 2
+
+Assignment `89f9915a-3f0d-40df-893d-9e74b138252c` used `dd3e7d28` after
+the deployment verifier handoff. The diagnostic and worker protocols matched
+`b146e1c2`. Its earlier current-source wrapped trial reached the start probe,
+observed one coordinator and expired at 180 s. The pool coordinator was waiting
+for the owner port that the raw Worker constructor never supplies.
+
+Both current-source modes now launch through the page's ordinary
+`createCompilerWorker`. The direct worker already imports the port receiver
+statically and takes the start probe immediately. In the wrapped case, the
+[new entry](../playground/tests/worker_retirement_group.mjs) installs the same
+receiver before the boundary wrapper's dynamic import can yield to an incoming
+owner message. The wrapper sends its usual readiness message before the page
+probes it. Playwright and CDP observe the four real child Workers on the page.
+The wrapper measures the coordinator probe and retire checkpoint. The
+historical frozen-root invocation and the no-Wasm control retain their raw
+coordinator URLs and native nested children. The 180 s trial, 30 s retirement
+and 5 s trace budgets and the selected Tower lifecycle test are unchanged.
+
+Ran `diagnose-worker-retirement.mjs` once per current mode, in sequence under
+the host timing lock, from the repository with no frozen-root argument. The
+work Wasm was `c3e9d124fe664afb835a0de30fc698e11ab069dc20e21980f1ddd75622ff8b5c`
+and the installed assertion VM was
+`eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`.
+The packet contains the commands, raw JSON reports, both native traces and
+the per-file identities served by the loopback server.
+
+| Mode | Opens / closes / joins observed at the child boundary | Pthread spawns | Playwright closes / remaining CDP targets | Retire checkpoint | GNU time wall / user + system s / max RSS KiB |
+| --- | --- | ---: | --- | --- | --- |
+| Wrapped | 4 / 4 / 4 | 24 | 5 / 0 | 1 | 1.32 / 1.46 + 0.29 / 182256 |
+| Direct | 4 / 4 / 4 | 24 | 5 / 0 | unavailable by design | 1.27 / 1.35 + 0.31 / 181336 |
+
+Both real pool lifecycle invocations succeeded on each instance, the worker's
+retained child count was zero and the selected Tower assertions passed. The
+Wasm memory grew from 8,388,608 to 33,947,648 bytes on the first call and
+remained there on reuse. The 2,173,582-byte wrapped and 2,101,206-byte direct
+Chromium traces each contained the requested marker and reported no data loss.
+The host was the Ryzen 5 3600, 6 cores / 12 threads, affinity 0–11, CPU quota
+11.52, Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6. Each row is
+one fresh process on warm installed files. These timings describe the traced
+runs. The previous wrapped trial failed before pool work and supplies no
+completed timing baseline. Historical and no-Wasm coverage comes from the
+preceding receipt. This run used the prebuilt images without native sanitizer
+instrumentation.
