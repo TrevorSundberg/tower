@@ -124281,3 +124281,59 @@ already define the corresponding exports. The failure precedes a runnable
 module. The memory and allocator ABI results above belong to those fixtures.
 Other native platforms, Chromium, the full simulator corpus and physical
 hardware were outside this batch.
+
+## Default guest runtime on both compiled targets, host 2, 2026-11-27
+
+The cross-runtime runner at `e93a513f` gave both interpreters the expected
+27 bytes, then stopped at the native link. The guest tests a caller-owned
+arena, including header layout, coalescing, overflow, realloc preservation and
+10,000 seeded operations. It also checks bounded numeric formatting and writes
+the success line through `platform_write`. The fixed/growth allocator CTests
+exercise a separate contract. They compile the ABI client as a library and
+link it with exactly one Wasm runtime.
+
+In the original guest, importing `platform_output` and `guest_memory`
+published eight foreign symbols from the test object. The x64 driver also
+linked `runtime-host-linux-x64.ll`, which supplies the three output symbols
+through the POSIX runtime's `guest_output` import. Its first duplicate was
+`runtime_format_value`. The Wasm driver linked `runtime-wasm32.ll`, whose
+`guest_wasm_runtime` imports the five heap operations. Its first duplicate
+was `guest_heap_init`. The original object lists, selected runtime objects,
+Clang arguments and reconstructed in-process linker arguments are in the
+receipt for assignment `2629b379-5fc0-4115-9443-d3616b5a760e`.
+
+The fixture now imports the ordinary arena and output functions directly.
+Production modules keep their existing entry points and call the same bodies.
+The guest exports only `tower_main`. Its external write resolves to POSIX
+`platform_write` on Linux and the playground's `env.platform_write` on Wasm.
+The bootstrapped driver, bundled runtime inputs and assertion guest were
+reused. Both regenerated runtime profiles retained the installed sets of
+global text symbols.
+
+On slot 2, run from the repository root:
+
+```sh
+PATH=/usr/lib/llvm-19/bin:$PATH node scaffolding/tests/run-guest-runtime.mjs "$PWD/bootstrap/linux-x64/towerc"
+```
+
+Both interpreter processes and the native executable exited 0. Wasm returned
+`done` with complete output. Each wrote `Tower guest runtime passed\n`
+(27 bytes). The group exited 0. Replaying the captured Wasm result with only
+byte 27 changed from LF to CR made the same compiled assertion guest report
+`Guest stdout differs`; the control exited 1. The regenerated x64 profile
+also ran `memory.tower` against its checked-in stdout. The fixed and growth
+Wasm allocator recipes passed with the regenerated Wasm profile and their
+respective 131,072 and 524,288 byte ceilings. A Linux AddressSanitizer build
+of the fixture and native profile produced the same 27 bytes with leak
+detection enabled.
+
+The host was a Ryzen 5 3600, 6 cores/12 threads, quota 11.52 CPUs. Node
+24.22.3, Clang 19.1.7 and the pinned Linux x64 compiler were used. Measurements
+were serialized, one sample each with warm filesystem caches and fresh
+compiler processes. Native fixture object compilation took 0.57/0.51 seconds
+before/after, with 125,464/124,508 KiB peak RSS. Wasm took 0.56/0.47 seconds
+with 123,024/121,620 KiB. The complete candidate command took 20.83 seconds
+(20.79 user, 0.64 system, 125,044 KiB peak RSS). The previous command stopped
+at link time, so the two end-to-end times cover different work. This was a
+serial guest test. Other release platforms, thread/undefined-behavior
+instrumentation and a full build were outside this check.

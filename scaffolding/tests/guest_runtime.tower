@@ -1,8 +1,8 @@
-import .host.platform_output;
-import .host.guest_memory;
+import .host.guest_value_output;
+import .host.guest_arena;
 import tower;
 
-// Compose after host/guest_memory.tower and host/platform_output.tower.
+// Import the implementations directly. Each linked runtime supplies its own ABI exports.
 // Identical source executes under the interpreter and native/Wasm lowering.
 var runtime_check_index: usize = 0;
 
