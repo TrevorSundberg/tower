@@ -1,5 +1,8 @@
 import browser;
 import ui;
+import backend.text;
+import library.vector;
+import library.testing;
 
 fn read_text(operation: u8*, argument: u8*): u8* {
     interact(operation, argument);
@@ -26,4 +29,17 @@ fn runner_outputs(wanted: u8*): void {
     raw_text_is("#execution-output", wanted);
     raw_text_is("#fast-output", wanted);
     raw_text_is("#llvm-output", wanted);
+}
+
+fn joined_text(first: u8*, second: u8*): vector(u8) {
+    var text: vector(u8) = default;
+    assert(backend_text(&text, first));
+    assert(backend_text(&text, second));
+    return text;
+}
+
+fn replace_editor_text(text: u8*): void {
+    interact("click editor at", "{\"x\":80,\"y\":20}");
+    interact("press in source", "ControlOrMeta+a");
+    interact("insert text", text);
 }

@@ -1,16 +1,23 @@
 import browser;
+import ui;
+import scenario_helpers;
 import interaction_checks;
 
 test() {
     show_type_error_checks();
+    var held = held_edit("inputs/interaction/printing_loop.tower");
     contains_text("#status", "Complete");
     contains_text(".tw-inline-error-message", "Expected i32, got bool; use an explicit conversion");
-    poll_contains("core-instructions", "loop {");
+    release_held_replies(held);
+    phase("arm cancellation");
+    pane_contains("core-instructions", "loop {");
     text_is("#execution-output", "17\n");
     text_is("#execution-status", "Updating…");
     element_count(".tw-inline-error", 0);
+    phase("cancel execution");
     text_is("#execution-status", "Cancelled");
     attribute_is("#execution-panel", "aria-busy", "false");
+    interaction_fixture("inputs/interaction/corrected.tower");
     text_is("#execution-output", "42\n");
     text_is("#execution-status", "Finished · backends match");
 }

@@ -1,8 +1,33 @@
 import browser;
+import ui;
+import library.testing;
+import scenario_helpers;
 
 fn show_type_error_checks(): void {
+    interaction_fixture("inputs/interaction/bad_type.tower");
+    phase("reveal diagnostics");
     text_is("#execution-status", "Failed · backends match");
     text_is(".tw-inline-error-message", "Expected i32, got bool; use an explicit conversion");
     text_is(".tw-error-range", "true");
     text_is(".tw-inline-error-heading", "Errorforeach.tower:2:18");
+}
+
+fn interaction_fixture(path: u8*): void {
+    var text = read_text("read fixture", path); defer free(text);
+    replace_editor_text(text);
+}
+
+fn held_edit(path: u8*): i32 {
+    var text = read_text("read fixture", path); defer free(text);
+    interact("hold frontend replies", text);
+    replace_editor_text(text);
+    phase("held ready replies");
+    var held = ui_number("actual");
+    assert(held > 0, "Expected a held frontend ready reply");
+    return held;
+}
+
+fn release_held_replies(held: i32): void {
+    phase("release frontend replies");
+    assert(ui_number("actual") >= held, "Expected delivery of the queued frontend messages");
 }

@@ -1,10 +1,19 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    project_prompt("#new-project", "Imports");
+    project_fixture("inputs/projects/effects/main.tower");
+    project_prompt("#new-file", "lib/effects.tower");
+    project_fixture("inputs/projects/effects/lib/effects.tower");
+    interact("check", "#auto-execute");
     text_is("#execution-output", "41\n");
     text_is("#llvm-output", "41\n");
+    project_fixture("../module_resolution_cases/inputs/print_answer.tower");
     text_is("#execution-output", "42\n");
     text_is("#llvm-output", "42\n");
+    interact("click", "[data-path=\"main.tower\"]");
     text_is("#execution-output", "42\n");
     text_is("#llvm-output", "42\n");
 }

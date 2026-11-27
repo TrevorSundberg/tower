@@ -1,11 +1,19 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    interact("prepare archive", "{\"name\":\"Large\",\"builtins\":{\"bedrock\":\"/bedrock.tower\",\"foundation\":\"/foundation.tower\"},\"files\":[{\"path\":\"main.tower\",\"fixture\":\"inputs/projects/large/main.tower\"},{\"path\":\"assets/large.txt\",\"text\":\"snow 雪\\n\",\"repeat\":900000}],\"links\":{\"sample.o\":[1,2,255]}}");
+    interact("upload archive", "Large.zip");
     text_is("#project-kind option:checked", "Large");
     text_is("#project-storage", "Saved in browser");
-    matches_reference("1 in savedProject.files.text.length", "toBe");
+    phase("read saved project");
+    ui_phase_options("1", 0); matches_reference("archive file length", "toBe");
+    phase("reload");
     contains_text("#file-tree", "large.txt");
+    interact("download", "#save");
     string_is("suggestedFilename", "Large.zip");
-    matches_reference("exported.files", "toEqual");
-    matches_reference("exported.links", "toEqual");
+    phase("decode download");
+    matches_reference("archive files", "toEqual");
+    matches_reference("archive links", "toEqual");
 }

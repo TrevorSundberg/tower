@@ -1,7 +1,12 @@
 import browser;
+import ui;
+import scenario_helpers;
 
 test() {
+    var source = read_text("fetch text", "/execution.tower"); defer free(source);
+    interact("install legacy source", source);
+    phase("reload");
     text_is("#execution-output", "15\n16\n");
     text_is("#filename", "execution.tower");
-    matches_reference("savedSource", "toBe");
+    string_is("stored source", source);
 }

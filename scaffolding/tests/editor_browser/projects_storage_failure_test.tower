@@ -1,6 +1,12 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    interact("reject storage writes", "[\"Storage full\",\"QuotaExceededError\"]");
+    project_fixture("inputs/projects/storage_failure.tower");
     contains_text("#project-storage", "Not saved");
-    string_is("0 in downloadedProject.files.text", "print(99);");
+    interact("download", "#save");
+    phase("decode download");
+    ui_phase_options("0", 0); string_is("downloaded file text", "print(99);");
 }

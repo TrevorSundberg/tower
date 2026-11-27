@@ -1,6 +1,14 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    project_prompt("#new-project", "Errors");
+    project_prompt("#new-file", "lib/bad.tower");
+    project_fixture("inputs/projects/diagnostics/lib/bad.tower");
+    interact("click", "[data-path=\"main.tower\"]");
+    project_fixture("inputs/projects/diagnostics/main.tower");
+    interact("click", "#execute");
     contains_text("#error-message", "lib/bad.tower");
     element_count(".tw-inline-error", 0);
 }

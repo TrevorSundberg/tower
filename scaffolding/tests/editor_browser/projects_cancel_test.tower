@@ -1,7 +1,13 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    project_fixture("inputs/projects/infinite_loop.tower");
+    interact("click", "#execute");
     text_is("#execution-output", "17\n");
+    interact("select project", "example:execution");
     empty_element("#execution-output");
+    interact("click", "#execute");
     text_is("#execution-output", "15\n16\n");
 }

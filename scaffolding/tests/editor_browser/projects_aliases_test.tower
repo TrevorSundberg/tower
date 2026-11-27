@@ -1,12 +1,26 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    project_prompt("#new-project", "Module scopes");
+    project_fixture("inputs/projects/aliases/main.tower");
+    project_prompt("#new-file", "left/tools.tower");
+    project_fixture("inputs/projects/aliases/left/tools.tower");
+    project_prompt("#new-file", "right/tools.tower");
+    project_fixture("inputs/projects/aliases/right/tools.tower");
+    interact("check", "#auto-execute");
     text_is("#execution-output", "20\n22\n");
     text_is("#llvm-output", "20\n22\n");
-    element_count("#editor .tw-keyword", 2);
-    element_count("#editor .tw-keyword,.tw-rule", 0);
+    interact("click", "[data-path=\"main.tower\"]");
+    ui_phase_options("[\"#editor .tw-keyword\",\"^as$\"]", 0); element_count("matching tokens", 2);
+    ui_phase_options("[\"#editor .tw-keyword,.tw-rule\",\"^(left|right)$\"]", 0); element_count("matching tokens", 0);
+    interact("click", "[data-path=\"left/tools.tower\"]");
+    project_fixture("inputs/projects/aliases/left/edited_tools.tower");
     text_is("#execution-output", "21\n22\n");
     text_is("#llvm-output", "21\n22\n");
+    interact("click", "[data-path=\"main.tower\"]");
+    project_fixture("inputs/projects/aliases/unqualified_main.tower");
     contains_text("#execution-status", "Failed");
     contains_text("#execution-error", "Unknown function 'answer'");
     excludes_text("#execution-output", "21");

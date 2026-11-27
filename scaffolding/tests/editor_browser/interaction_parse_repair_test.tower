@@ -1,12 +1,26 @@
+import interaction_checks;
+import library.vector;
+import library.testing;
+import backend.text;
 import browser;
+import ui;
+import scenario_helpers;
 
 test() {
+    interaction_fixture("../../../scaffolding/compiler/format_diagnostic_cases/inputs/missing_separator.tower");
+    phase("reveal diagnostics");
     contains_text(".tw-inline-error-message", "Missing ';' before 'var'.");
-    matches_reference(".tw-inline-error-heading", "toHaveText");
+    var file = read_text("inner text", "#filename"); defer free(file);
+    var heading = joined_text("Error", file); defer vector_dispose(&heading);
+    assert(backend_text(&heading, ":2:10"));
+    text_is(".tw-inline-error-heading", heading.data);
     element_count(".tw-error-point", 1);
+    interact("editor screenshot", "diagnostics-semicolon");
+    var held = held_edit("inputs/interaction/corrected.tower");
     contains_text("#status", "Complete");
     text_is("#execution-status", "Updating…");
     element_count(".tw-inline-error", 0);
+    release_held_replies(held);
     text_is("#execution-output", "42\n");
     text_is("#execution-status", "Finished · backends match");
 }

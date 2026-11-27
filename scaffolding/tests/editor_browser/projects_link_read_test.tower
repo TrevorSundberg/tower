@@ -1,6 +1,14 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    phase("hold file read");
+    interact("upload link", "{\"name\":\"sample.o\",\"bytes\":[1,2,3]}");
+    string_is("held filename", "sample.o");
+    interact("select project", "example:execution");
+    number_is("release file read", 3);
     text_is("#link-files", "Link files");
-    equals_json("savedProject.links", "{}");
+    phase("read saved project");
+    equals_json("saved links", "{}");
 }

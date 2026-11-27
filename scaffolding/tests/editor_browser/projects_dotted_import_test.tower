@@ -1,13 +1,28 @@
 import browser;
+import ui;
+import projects_checks;
 
 test() {
+    project_prompt("#new-project", "Dotted imports");
+    project_fixture("inputs/projects/dotted/main.tower");
+    project_prompt("#new-file", "math/answer.tower");
+    project_fixture("inputs/projects/dotted/math/answer.tower");
+    interact("check", "#auto-execute");
     text_is("#execution-output", "7\n42\n");
     text_is("#llvm-output", "7\n42\n");
-    element_count(".tw-identifier", 1);
-    element_count(".tw-identifier", 2);
-    element_count(".tw-keyword", 3);
-    element_count(".tw-keyword,.tw-rule", 0);
-    matches_reference("0 in colors", "not.toBe");
+    interact("click", "[data-path=\"main.tower\"]");
+    ui_phase_options("[\"#editor .cm-content .tw-identifier\",\"^tower$\"]", 0);
+    element_count("matching tokens", 1);
+    ui_phase_options("[\"#editor .cm-content .tw-identifier\",\"^math$\"]", 0);
+    element_count("matching tokens", 2);
+    ui_phase_options("[\"#editor .cm-content .tw-keyword\",\"^import$\"]", 0);
+    element_count("matching tokens", 3);
+    ui_phase_options("[\"#editor .cm-content :is(.tw-keyword,.tw-rule)\",\"^(tower|math|answer)$\"]", 0);
+    element_count("matching tokens", 0);
+    ui_phase_options("[[\".tw-keyword\",\"import\"],[\".tw-identifier\",\"tower\"]]", 0);
+    matches_reference("token colors", "not.toBe");
+    interact("click", "[data-path=\"math/answer.tower\"]");
+    project_fixture("inputs/projects/dotted/math/edited_answer.tower");
     text_is("#execution-output", "8\n43\n");
     text_is("#llvm-output", "8\n43\n");
 }

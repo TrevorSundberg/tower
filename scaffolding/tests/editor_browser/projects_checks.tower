@@ -1,11 +1,47 @@
 import browser;
+import ui;
+import scenario_helpers;
 
-fn expect_saved_files_checks(): void {
-    matches_reference("#filename", "toHaveText");
+struct BrowserProjectFile { path: u8*; text: u8*; }
+
+fn project_prompt(selector: u8*, answer: u8*): void {
+    interact("answer next prompt", answer);
+    interact("click", selector);
+}
+
+fn project_edit(text: u8*): void {
+    phase("click source");
+    interact("press in source", "ControlOrMeta+a");
+    interact("insert text", text);
+}
+
+fn project_fixture(path: u8*): void {
+    var text = read_text("read fixture", path); defer free(text);
+    project_edit(text);
+}
+
+fn expected_file(file: BrowserProjectFile): void {
+    interact("expected path", file.path);
+    interact("expected text", file.text);
+}
+
+fn saved_files(active: BrowserProjectFile, first: BrowserProjectFile, second: BrowserProjectFile*): void {
+    text_is("#filename", active.path);
     text_is("#project-storage", "Saved in browser");
-    matches_reference("editor", "toBe");
-    matches_reference("project.active", "toBe");
-    matches_reference("project.files", "toEqual");
+    phase("read saved project");
+    ui_phase_options("editor", 0);
+    string_is("output text", active.text);
+    string_is("saved active", active.path);
+    phase("clear expected files");
+    expected_file(first);
+    if second != null { expected_file(*second); }
+    matches_reference("saved files", "toEqual");
+}
+
+fn execute_project(output: u8*): void {
+    interact("click", "#execute");
+    text_is("#execution-status", "Finished · backends match");
+    runner_outputs(output);
 }
 
 fn libraries(badges: u8*, paths: u8*): void {
