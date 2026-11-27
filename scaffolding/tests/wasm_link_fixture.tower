@@ -4,6 +4,9 @@ import .backend.wasm_bytes;
 import .backend.wasm_object_types;
 import .library.bytes_interface;
 import .library.bytes_types;
+import .library.entity_types;
+
+extern fn entity_query_count(type: Entity*): usize;
 
 fn wasm_test_byte(output: ByteBuffer*, value: u8): void { utility_check(bytes_push(output, value), "fixture byte allocation"); }
 fn wasm_test_index(output: ByteBuffer*, value: u64): void { utility_check(wasm_write_uleb(output, value), "fixture index allocation"); }
@@ -37,3 +40,5 @@ fn wasm_test_named_object(output: ByteBuffer*, name: u8*, flags: u32): void {
     utility_check(bytes_append(&section, symbols.data, symbols.length), "fixture symbols");
     wasm_test_section(output, WasmSection.Custom, &section);
 }
+
+fn wasm_test_object(output: ByteBuffer*): void { wasm_test_named_object(output, "answer", convert(u32, WasmSymbolFlag.Exported)); }

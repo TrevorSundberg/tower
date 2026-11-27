@@ -591,13 +591,50 @@ dependencies, cycles, weak references, exports, COMDAT alternatives, unused
 malformed members, byte-only plans and deterministic retry cleanup. Memory-profile
 cases cover defined/imported memory, default/custom/empty UTF-8 names, optional
 maximum limits, memory re-exports and invalid requests without partial output.
-Build it with the public bootstrap's `--library`, then link the object with the
-existing `guest-host-library.o`, plus current `host/work_linux.tower` and
-`host/work_dispatch.tower` objects using clang with `-pthread -ldl
+For the native executable, compile `wasm_link_reader_native.tower` with
+`--library`. Its imports supply the Linux worker transport, callbacks and
+compiler allocator. Link the object with `guest-host-library.o -pthread -ldl
 -Wl,--export-dynamic-symbol=work_thread_entry`. `wasm_link_reader_wasi.tower` adds
 the existing Tower allocator and a WASI `_start`; compile it for
 `wasm32-unknown-wasi`, link against the compiler project's support archive, and
 run with `node scaffolding/tests/host-wasi.mjs OUTPUT.wasm`.
+
+#### Select the Wasm linker reader checks
+
+For the selected native route, use the reader fixture suffix. The suite
+selects 21 declarations across seven companions. Each creates its input
+bytes in memory. Set `S` to the absolute scaffolding directory and `B` to
+the directory containing the native providers. Build `link_driver_host.o`
+and `memory.o` as in the [native linker byte checks](#select-the-native-linker-byte-checks-on-linux).
+
+```sh
+"$TC" --test "$S/tests/wasm_link_reader_suite.tower" --test-suffix _reader_test.tower \
+  --test-details --jobs 1 --foundation "$S/foundation.tower" \
+  --test-native-runtime "$B/guest-native-test-libc.o" \
+  --link "$B/link_driver_host.o" --link "$B/memory.o" \
+  --link "$B/tower-compiler-bytes.o" --link "$B/tower-compiler-utf8.o" \
+  --link -Wl,--export-dynamic-symbol=work_thread_entry
+```
+
+Pass an explicit companion with the same suffix and providers to run one
+group. All paths in the table are relative to `scaffolding/tests/`. Each
+name in the right column is an original function with prefix `wasm_test_`.
+
+| Companion | Checks |
+| --- | --- |
+| `wasm_link_fixture_reader_test.tower` | `leb`, `objects`, `names`, `name_encoding`, `relocation_patches`, `padded_encoding`, `relocation_owner` |
+| `wasm_link_symbol_fixture_reader_test.tower` | `resolution`, `variants`, `import_policy` |
+| `wasm_link_archive_fixture_reader_test.tower` | `forced_roots`, `archives`, `lazy_archives`, `archive_comdat_fallback` |
+| `wasm_link_exports_reader_test.tower` | `byte_plans`, `memory_imports`, `export_profiles` |
+| `wasm_link_shared_reader_test.tower` | `shared_memory` |
+| `wasm_link_job_checks_reader_test.tower` | `job_overlap`, `job_errors` |
+| `wasm_link_tls_reader_test.tower` | `tls_profiles` |
+
+The grouped selection prints `Linker relocation kernels overlapped on real
+workers` after the relocated bytes match the serial result. It requires at
+least two available worker lanes. The native executable prints the same
+line and then `Wasm linker reader and world checks passed`. The portable
+WASI entry runs the functional checks and prints the latter line.
 
 `tools/wasm_link_static.tower` is the standalone experimental linker adapter;
 `tools/wasm_link_audit.tower` reads and optionally resolves real support archives.
@@ -627,7 +664,7 @@ To execute an imported-memory fixture, provide `TOWER_TEST_MEMORY_MODULE`,
 `TOWER_TEST_MEMORY_MAXIMUM` to the same host runner. Sizes are Wasm pages. This
 only supplies the host memory; assertions and linking remain Tower code.
 
-`wasm_link_shared.tower` adds shared-memory feature/limit/reserved-symbol
+`wasm_link_shared_reader_test.tower` checks shared-memory feature/limit/reserved-symbol
 rejections, start/data-count/flag layout, passive segments and collected-segment
 index checks. `wasm_link_shared_generate.tower` builds with the same native runtime
 and accepts `fixture.o image.wasm`. It writes a stack-free executable fixture with
@@ -659,11 +696,12 @@ initialization, isolation, mutable GOT addresses and TLS-to-TLS pointer fixups.
 shared profile writes those fixups to the static block, not the new TLS region.
 The full Tower case is additional coverage, not a claim of reference equivalence.
 
-`wasm_link_job_checks.tower` is part of the reader suite. Two native relocation
+`wasm_link_job_checks_reader_test.tower` uses the reader's job probes. Two native relocation
 kernels must both reach a semaphore barrier before either is released; their
 bytes then match serial output. It also checks ordered errors at one/two/four
-workers, cooperative cancellation, draining/unpinning, unchanged old artifacts,
-TLS ABI globals, unshared segment modes and invalid TLS signatures/offsets.
+workers, cooperative cancellation, release of input views and preservation of the old artifact.
+`wasm_link_tls_reader_test.tower` checks TLS ABI globals, unshared segment
+modes and invalid TLS signatures/offsets.
 Portable hosts run the same functional suite at their advertised single-lane
 capacity; the native overlap probe does not claim overlap on those hosts.
 

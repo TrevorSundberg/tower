@@ -1,18 +1,11 @@
 import tower;
-import utility_checks;
 import wasm_link_fixture;
-import .backend.wasm_bytes;
-import .backend.wasm_object;
+import utility_checks;
 import .backend.wasm_object_types;
 import .backend.wasm_link_types;
-import .backend.wasm_link_world;
-import .backend.wasm_link_prepare;
-import .backend.wasm_link_options;
-import .backend.wasm_link;
-import .backend.wasm_link_memory;
-import .library.vector;
-import .library.bytes_interface;
 import .library.bytes_types;
+import .backend.wasm_link_memory;
+import .library.bytes_interface;
 
 enum WasmSharedCase: u32 { Defined = 0, Imported = 1, MissingAtomics = 2, MissingBulk = 3, Disallowed = 4, Unlimited = 5, TlsSegment = 6, Empty = 7, ReservedDefinition = 8 }
 enum WasmSharedFunction: u32 { Cold = 0, Mutate = 1, Warm = 2, Finish = 3, Count = 4 }
@@ -130,43 +123,4 @@ fn wasm_shared_object(output: ByteBuffer*, mode: WasmSharedCase, data_size: usiz
     if mode != WasmSharedCase.MissingBulk { wasm_test_byte(&section, convert(u8, WasmFeaturePrefix.Used)); wasm_test_name(&section, "bulk-memory"); }
     if mode == WasmSharedCase.Disallowed { wasm_test_byte(&section, convert(u8, WasmFeaturePrefix.Disallowed)); wasm_test_name(&section, "shared-mem"); }
     wasm_test_section(output, WasmSection.Custom, &section);
-}
-
-fn wasm_test_shared_memory(): void {
-    for (var at: u32 = 0; at <= convert(u32, WasmSharedCase.ReservedDefinition); at++) {
-        var mode = convert(WasmSharedCase, at);
-        var input: ByteBuffer = default;
-        defer bytes_dispose(&input);
-        var size: usize = mode == WasmSharedCase.Empty ? 0 : 8;
-        wasm_shared_object(&input, mode, size);
-        var link: WasmLink = default;
-        utility_check(wasm_link_init(&link), "shared profile world");
-        defer wasm_link_close(&link);
-        var options: WasmLinkOptions = default; var item: WasmLinkOption = default;
-        utility_check(wasm_link_option(&link, &options, wasm_text_bytes("--shared-memory"), &item), "shared option");
-        link.import_memory = mode == WasmSharedCase.Imported;
-        if mode == WasmSharedCase.Unlimited { link.maximum_memory = 0; }
-        utility_check(wasm_link_read_object(&link.world, wasm_text_bytes("shared.o"), init(WasmBytes) { data: input.data, length: input.length }), "shared profile input");
-        var ok = wasm_link_run(&link);
-        if mode != WasmSharedCase.Defined && mode != WasmSharedCase.Imported && mode != WasmSharedCase.Empty && mode != WasmSharedCase.TlsSegment {
-            var error = mode == WasmSharedCase.Unlimited ? WasmLinkError.Layout : WasmLinkError.Unsupported;
-            if mode == WasmSharedCase.ReservedDefinition { error = WasmLinkError.Duplicate; }
-            utility_check(!ok && link.error == error && link.output.length == 0, "unsupported shared profile cannot publish bytes");
-            continue;
-        }
-        utility_check(ok, "shared profile links");
-        var output: WasmObject = default;
-        defer wasm_object_dispose(&output);
-        var reader: WasmReader = { bytes: { data: link.output.data, length: link.output.length }, ..default };
-        wasm_object_sections(&output, &reader);
-        utility_check(reader.error == WasmReadError.None && output.memories.length == 1, "shared output sections validate");
-        utility_check(output.memories.data[0].limits.flags == (convert(u32, WasmLimitFlag.Maximum) | convert(u32, WasmLimitFlag.Shared))
-            && output.memories.data[0].imported == link.import_memory, "shared import/definition retains flags and limits");
-        utility_check(output.start == link.symbols.data[convert(usize, link.memory_init_symbol)].output_index
-            && output.data_count == link.data_count && output.data.length == convert(usize, link.data_count), "shared start and data count emitted");
-        utility_check(link.data_count == (size == 0 ? 0 : WasmSharedRetainedSegments), "collected segment does not leave a passive index gap");
-        utility_check(link.memory_init_flag % WasmMemoryInitFlagBytes == 0 && link.memory_init_flag >= WasmDefaultGlobalBase + convert(u64, size)
-            && link.data_end == link.memory_init_flag + WasmMemoryInitFlagBytes && link.heap_base > link.memory_init_flag, "atomic flag has dedicated aligned storage");
-        foreach (var & data in &output.data) { utility_check(data.passive, "shared data must never initialize actively"); }
-    }
 }
