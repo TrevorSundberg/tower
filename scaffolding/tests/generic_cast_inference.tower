@@ -1,4 +1,6 @@
 import tower;
+import language_fixture_input;
+import generic_cast_inference_test as cases;
 import .library.vector;
 import .library.stack;
 
@@ -17,23 +19,30 @@ fn nested(T: type): type { return vector(indirect(T)*); }
 fn count(T: type, value: indirect(T)*): usize { return value.length; }
 fn count_nested(T: type, value: nested(T)*): usize { return value.length; }
 fn identity(T: type, value: T): T { return value; }
-fn check(value: bool): void { if !value { trap("Generic alias/cast inference regression", 0); } }
 var sequence: i32 = 0;
 fn address(value: void*): void* { sequence = sequence * 10 + 1; return value; }
 
 var context: Context = default;
 var erased: vector(void*) = default;
-check(vector_push(&context.lists, bits(void*, &erased)));
-dispose(&context);
 var value: i32 = 42;
 var values: indirect(i32) = default;
-check(vector_push(&values, &value));
-check(count(bits(vector(i32*)*, address(bits(void*, &values)))) == 1);
-check(sequence == 1 && *values.data[0] == 42);
 var outer: nested(i32) = default;
-check(vector_push(&outer, &values));
-check(count_nested(&outer) == 1);
-check(identity(i32) == i32);
-vector_dispose(&outer);
-stack_dispose(&values);
+
+fn exercise_casts(legacy: bool): void {
+    cases.require_cast(vector_push(&context.lists, bits(void*, &erased)));
+    dispose(&context);
+    cases.require_cast(vector_push(&values, &value));
+    cases.populated(count(bits(vector(i32*)*, address(bits(void*, &values)))));
+    cases.addressed_once(sequence, values.data);
+    cases.require_cast(vector_push(&outer, &values));
+    cases.populated(count_nested(&outer));
+    if legacy { cases.require_cast(identity(i32) == i32); }
+    vector_dispose(&outer);
+    stack_dispose(&values);
+}
+
+var run = bind_fixture_input(&cases.input, exercise_casts);
+run(true);
 print(42);
+
+fn check(value: bool): void { cases.require_cast(value); }

@@ -1,0 +1,27 @@
+import tower;
+import nominal_wrapper_module as types;
+
+var input: function(void);
+
+fn require_nominal(ok: bool): void { if !ok { trap("Known nominal wrapper", 0); } }
+fn extent_effects(first: usize, second: usize, state: usize): void {
+    require_nominal(first == 1 && second == 2 && state == 2);
+}
+fn prepared(earlier: usize, size: usize): void { require_nominal(earlier == 0 && size == 8); }
+fn elements(alias: types.wrapped(i32, 2)*, nested: types.nested(i32, 2)*): void {
+    require_nominal(alias.data[1] == 42 && nested.data[2] == 7);
+}
+fn read_answer(value: i32): bool { return value == 42; }
+fn views(a: types.buffer(i32, 2)*, boolean: types.boolean(true)*,
+        dependent: types.dependent(i32, 2)*, selected: types.selected(true)*): void {
+    require_nominal(boolean == a && dependent == a && selected == a);
+}
+fn nominal_types(): void {
+    require_nominal(sizeof(types.wrapped(usize, 2)) == sizeof(usize) * 2);
+    require_nominal(type_value(types.wrapped(i32, 2)) == type_value(types.buffer(i32, 2)));
+    require_nominal(type_value(types.wrapped(i32, 2)) != type_value(types.wrapped(i32, 3)));
+}
+
+fn shadowed_value(value: i32): bool { return value == 9; }
+
+test() { input(); }

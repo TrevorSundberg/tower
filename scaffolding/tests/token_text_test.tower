@@ -1,0 +1,29 @@
+import library.testing;
+
+struct TokenValues {
+    named: i32; negative: i32; staged: i32;
+    minimum_bits: u64; zero_bits: u64; exponent: f64; decimal: f64;
+    flags: bool; pointer: u8*; text: u8*; nested: i32; escaped: i32;
+}
+
+var input: function(TokenValues);
+fn count_mismatch(total: u32*, ok: bool): void { if !ok { *total += 1; } }
+
+fn mismatches(value: TokenValues): u32 {
+    var total: u32 = 0;
+    count_mismatch(&total, value.named == 20);
+    count_mismatch(&total, value.negative == -7);
+    count_mismatch(&total, value.staged == -7);
+    count_mismatch(&total, value.minimum_bits == 9223372036854775808);
+    count_mismatch(&total, value.zero_bits == 9223372036854775808);
+    count_mismatch(&total, value.exponent == value.decimal);
+    count_mismatch(&total, value.flags);
+    count_mismatch(&total, value.pointer == null);
+    var text = value.text;
+    count_mismatch(&total, text[0] == 97 && text[1] == 10 && text[2] == 34);
+    count_mismatch(&total, text[3] == 98 && text[4] == 92 && text[5] == 99 && text[6] == 0);
+    count_mismatch(&total, value.nested == -7 && value.escaped == 19);
+    return total;
+}
+
+test() { assert(mismatches(input()) == 0); }

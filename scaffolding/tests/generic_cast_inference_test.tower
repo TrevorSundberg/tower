@@ -1,0 +1,11 @@
+import tower;
+
+var input: function(void, bool);
+
+fn require_cast(ok: bool): void { if !ok { trap("Generic alias/cast inference regression", 0); } }
+fn populated(length: usize): void { require_cast(length == 1); }
+fn addressed_once(sequence: i32, elements: i32**): void {
+    require_cast(sequence == 1 && *elements[0] == 42);
+}
+
+test() { input(false); }

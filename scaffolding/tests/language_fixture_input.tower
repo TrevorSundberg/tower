@@ -1,0 +1,14 @@
+import tower;
+
+// Explicit test selection loads the companion and initializes its owner.
+// Both entries call the same input, with its original module bindings.
+fn bind_fixture_input(T: type, selected: T*, run: T): T {
+    *selected = run;
+    return run;
+}
+
+// Tower arrays are addressable values. Copy the full fixed array, then bind
+// any exported fixture pointer to the corresponding element in the copy.
+fn copy_fixture_array(T: type, destination: T*, source: T*): void {
+    copy(destination, source, sizeof(T));
+}
