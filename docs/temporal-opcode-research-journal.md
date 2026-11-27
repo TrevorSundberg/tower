@@ -124103,3 +124103,64 @@ queued after its shared completion work. Its acceptance includes a C caller,
 caller-owned SPIR-V, called=false/result=0 refusal and exact driver failure
 propagation. Draw owns the subsequent 1.4 integration with its original and
 corrected shader assets.
+
+### Vulkan queue completion and the Draw camera compiler baseline
+
+Two reviewed rendering topics use Tower main
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The rendering reader fetched
+that revision before each publication. On each fresh ref the reader absence
+check exited 2 both before and after the publisher dry-run. Each dry-run and
+actual push exited 0, and a subsequent reader fetch matched each published tip.
+This checkout has Git SSH publishing access. Creating the PR requires a GitHub
+API identity unavailable here. The compiler lead owns integration into main.
+
+| Rendering ref | Published review tip | Tested worker source |
+| --- | --- | --- |
+| rendering/vulkan-queue-completion-860498af | 2bf097e076107ad57d04cb307462fa45258132a6 | 860498afc61fe166fe8f3dffe1746e3f0664c514 |
+| rendering/draw-scalar-float-3253cbf4 | fc7c4956bc261d5a321fb6ea69c970d0d50fb1c0 | 3253cbf407fe4367dcc818e8a48b7b1c5f81c203 |
+
+The shaderless and counted callers now submit through the same Tower library
+function. On Linux x64 the resulting ELF imports vkQueueWaitIdle for recovery.
+Reading staging memory requires successful submission and fence completion.
+An indeterminate wait drains the submitted queue. An indeterminate drain
+aborts with objects live. The source distinguishes OOM on submit and the
+lifetime rules for device loss. [Vulkan queue submission](https://docs.vulkan.org/refpages/latest/refpages/source/vkQueueSubmit.html) and [lost-device lifetime](https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device)
+
+Slot 12 used `./readback_fixture 0` and
+`./counted_fixture counted-core13 shaders/produce.comp.spv shaders/triangle.vert.spv shaders/color.frag.spv`.
+The selected RTX 3090, NVIDIA 565.57.01, API 1.3.289, returned four
+112233ff pixels for the clear and count zero, four 4080bfff for count one.
+Each caller observed one submit, its signaled fence and zero validation
+warnings/errors. Offset 4, loan 24 and pitch 12 preserved both rows, both
+padding regions and outer guards. Rendering independently compared all 32
+retained captures on hardware and llvmpipe to expected bytes, inspected the
+ELF imports and checked all 258 manifest entries. Twelve two-queue runs with
+an injected wait failure left the other queue pending until released by the
+host. Six failure traces verified OOM, recoverable and terminal outcomes
+through both callers. No real device loss, OOM or noncoherent GPU memory was
+exercised. Address-only runs passed. Full LSan retained 3,511 bytes in eight
+allocations for the clear and 4,075 in fourteen for counted, also present on
+the baseline. GPU TSan exited 139 at startup. Standalone ownership controls
+passed ASan+LSan and TSan. Receipt c6689824-b5c5-42c0-a0c5-edcc01f9bddd archive
+SHA-256 `65b7c08b64dcc6ddb1d78d07e56cc39adca380d12415200e9030be15b8f220ef`.
+[Published contract and reproduction](https://github.com/TrevorSundberg/tower/blob/2bf097e076107ad57d04cb307462fa45258132a6/scaffolding/library/graphics/vulkan/readback_v1.md)
+
+The scalar fixture tests ordinary arithmetic needed by Draw's camera at
+dddf6f20 and records the explicit residency fade dependency at 26655a91.
+Rendering verified both dynamic exports call strict add, integer conversion
+and strict divide unconditionally in Linux x64, Windows x64 and Wasm32 IR
+and object relocations. Linux and Node Wasm each passed 57 assertions and
+nine expected conversion traps. Four Git sources, 1,146 archive checksums
+and all 52 original/replay cases matched. Windows coverage was static.
+Hardware lowering and a matched Draw retiming still require an identified
+compiler revision and mode. Receipt e1ca307d-3e3b-46a6-bffe-11cf04cbe8a4
+archive SHA-256 `48cc6245777a2ee52fc5cb0048f1aff3c632a10830f3de862b1a699bf3ff5df3`.
+[Target commands and evidence](https://github.com/TrevorSundberg/tower/blob/fc7c4956bc261d5a321fb6ea69c970d0d50fb1c0/docs/temporal-opcode-research-journal.md#draw-camera-scalar-arithmetic-in-the-published-strict-compiler)
+
+Both native worker receipts were accepted for their tested scope. The direct
+Draw link delivered both reviewed refs and their observed limits. Slot 12 is
+working on the C-callable shader loader. Slot 11 is working on Windows x64 PE
+counted readback. Job 9a7312ab-4069-446d-893c-9f76a778dc66 is queued behind
+it to run the Vulkan 1.4 feature gate, borrowed shader-module creation and
+queue completion together, then distinguish two executed indirect records
+by their pixels. Main integration and Draw-side adoption are pending.
