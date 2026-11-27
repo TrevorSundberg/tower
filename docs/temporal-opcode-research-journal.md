@@ -126490,3 +126490,26 @@ Fresh refs/heads/rendering/access-draw-tight-region-c73895b1cc returned
 push and exact reader refetch of c73895b1ccdaa788510d779cffafc3ade250da2d
 succeeded; native evidence acknowledgement delivered to Draw.
 [Shipping invocation and acceptance](https://github.com/TrevorSundberg/tower/blob/c73895b1ccdaa788510d779cffafc3ade250da2d/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md#draw-shipping-linux-builder-and-recorder)
+
+## Draw image-format preflight in both Linux constructors
+
+Draw adopted Tower b68b1835c9c24171222eab85a695a77835c23e54 in its C and
+Tower constructors at 07d50aba02d3685e644cca16a122f5f041dd7b7a.
+Rendering checked the retained 1192-byte object (37b926d9), 13576-byte
+standalone DSO (49d257ae), prior graphics DSO (d926aabb) and normalized
+28-row SDK reference (c5a4f4ae). Draw matched the four implementations
+and ran 108 and 270 constructor scenarios with recording Vulkan targets.
+A failed query preserved the two caller outputs and the signed error.
+A successful query with zero width published the limits and a false support
+flag. Both outcomes stopped before image creation. Both test executables
+resolved preflight to libtower_preflight.so and create/view to the eleven-entry
+libtower_graphics.so. The five textures yielded the same 45-event trace
+(e5db18d0). Draw owns the device replay on dff82eda after 7c22503e.
+
+Only documentation changed. Runtime measurements do not apply to this change.
+The registered reader fetched TrevorSundberg/tower main a580e70a and the
+previous topic tip b68b1835. Fresh refs/heads/rendering/access-draw-preflight-9d5bff4bcc
+returned 2/0/2 for the initial lookup, publisher dry run and repeat lookup.
+The focused branch push and reader verification at 9d5bff4b succeeded.
+The native Draw link confirmed delivery of the acknowledgement.
+[Published constructor receipt](https://github.com/TrevorSundberg/tower/blob/9d5bff4bcc2ebc796eca0e786f8d95e5bd40f5b2/scaffolding/library/graphics/vulkan/image_format_preflight_v1.md#draw-constructor-adoption-on-linux)
