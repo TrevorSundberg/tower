@@ -124322,3 +124322,78 @@ C consumer were assigned to slot 11 as `ae126103-8417-471b-a3df-eba172943df8`
 after the combined Vulkan 1.4 caller. Slot 12 moved to asynchronous submit.
 PR creation and compiler-lead main integration remain pending.
 [Draw C integration guide](https://github.com/TrevorSundberg/tower/blob/5e649360258171d66e924a1f1281080147cf957b/scaffolding/library/graphics/vulkan/counted_draw.md#calling-from-c-on-linux-x86-64)
+
+### Wine counted raster and Draw's independent C shader-object build
+
+Rendering accepted slot 11 job `b73e2ea3-4b84-40b7-9469-6293e810088b`.
+The bundle advertises `ea6ce0274d2de4166d526e2460f56868581b6937` on
+`d779b775ddf6434b976e6214670507446a707f13`. Both native coordinator
+artifacts were available. Archive SHA-256 was
+`4d65d883af80735a5350a5ca937ccf1a6bc403cd0c590dce9d3ce8d553d22d42` and
+bundle SHA-256 was `9a6f129bdd8cb9257b2adb1aa44bbad790c8518a2fe86d26011d160b242e4478`.
+The manager checked the 281-entry manifest and 27 source fingerprints against
+the tested commit. Bounded binary reads now handle the known shader sizes on
+both x64 CRTs; ferror and digest checks distinguish stream error, short input,
+trailing input and wrong bytes. Source-relative imports resolve the same
+indirect layout from both build entry points.
+
+From the prepared fixture output the worker ran
+
+```bash
+./linux counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv
+VK_LOADER_DEBUG=layer VK_LOADER_LAYERS_ENABLE=VK_LAYER_KHRONOS_validation \
+    VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+    wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+```
+
+The PE and ELF SHA-256 values were
+`9a32fe8ca314f4789c1dfcdcbcd856f28fb213843ab6b92d05ac1afd2cd0eceb` and
+`d51a7218234bbb4c0f2b1564985318bd94be8f89ad4499ed64bf9156dfe210b1`.
+Reading the PE32+ import table confirmed vulkan-1.dll, msvcrt.dll and
+kernel32.dll. The bridge loaded both vulkan-1.dll and winevulkan.dll.
+Vulkan selected device 0, Quadro RTX 6000, NVIDIA 615.71.10, device API
+1.4.351, UUID 26f60f6cead65faf0253a959b2e93a2d, family 0, queue 0.
+Both programs requested API 1.3. The manager reconstructed the little-endian
+count words 0 and 1, their (3,1,0,0,0) indexed commands and both guarded
+buffers. All 112 bytes matched on the original and clean-replay executions.
+Their combined SHA-256 was
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+Count zero returned four 112233ff pixels and count one four 4080bfff,
+with 24-byte span at offset 4/pitch 12, coherent staging and intact guards
+and padding. Each production execution submitted once, observed a signaled
+fence and zero validation warning/error callbacks, then exited 0.
+
+Guest explicit validation requested through Wine 8 failed with
+VK_ERROR_LAYER_NOT_PRESENT (-6), exit 1. The manager verified host instance
+and device layer insertion in the successful run and replay. A control removed
+the producer barrier and stopped before submission. With host synchronization
+validation active, the PE callback received six read-after-write errors;
+turning off the synchronization feature or disabling the layer yielded zero.
+Missing, wrong, swapped, short and long shaders failed before submission on
+both platforms. The Linux address-only run passed. Full LSan on parent and
+candidate reported 4,075 bytes in 14 allocations. TSan exited 139 at startup.
+Three matched process samples gave medians of 0.29 s (parent Linux), 0.30 s
+(candidate Linux) and 0.56 s (Wine). These elapsed times include startup and
+validation. Native Windows execution, strict Draw 1.4 and instrumented Windows
+execution remain open.
+
+The rendering reader fetched `TrevorSundberg/tower` main at
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The publisher's dry-run on
+fresh `refs/heads/rendering/vulkan-windows-counted-ea6ce027` exited 0, with
+reader absence checks returning 2 before and after. Actual push exited 0 and
+reader fetch verified the exact tested tip. Draw received the topic and
+acceptance summary. Slot 11 is running the combined Vulkan 1.4 library
+caller; its Windows DLL/extern-C follow-on remains queued as ae126103. The
+manager delivered the new PE source ref to the active slot for handoff.
+[PE link, invocation and validation controls](https://github.com/TrevorSundberg/tower/blob/ea6ce0274d2de4166d526e2460f56868581b6937/scaffolding/library/graphics/vulkan/counted_draw.md#windows-x64-executable-on-wine)
+
+Draw independently fetched the shader C ABI at `5e649360` and frame contract
+at `163976c1` using public HTTPS; its registered reader still failed with
+publickey, exit 128. Draw inspected the shader header, overlap handling and
+return logic. Using the pinned a580e70a compiler and published one-job
+Foundation build, Draw reported exit 0 and the same 1,360-byte object with
+SHA-256 `a5b21cb8757eaffbedb0217cf12dc97aacf8a62059ebe6f8eb955b2f1098a381`.
+Rendering acknowledged independent Linux source/object verification. Draw
+owns the linked runs of the original and corrected shipped shaders on slot
+9, job b8d46875. Their device, per-stage status, pixels and process exits are
+pending.
