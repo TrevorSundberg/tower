@@ -38,18 +38,9 @@ fn expect_compiled_output(width: usize, route: u8*, wanted: FixtureBytes): void 
     expect_output(width, route, wanted);
 }
 
-fn expect_replay(width: usize, original: u8*, replay: u8*, wanted: FixtureBytes): void {
-    expect_output(width, original, wanted);
-    expect_text(width, original, "formatError", "");
-    var canonical = observation(width, original, "foundation");
-    defer free(canonical.data);
-    expect_output(width, replay, wanted);
-    expect_text(width, replay, "formatError", "");
-    expect_field(width, replay, "foundation", canonical);
-}
-
 var LlvmDiagnostic: usize = 0;
 
+extern fn semantic_invalid_directory(directory: u8*, entry: u8*): void;
 extern fn semantic_reject(file: u8*, width: usize): f64;
 
 fn expect_rejection(file: u8*, offset: usize, width: usize): void {

@@ -17,3 +17,5 @@ fn struct_same(left: u8*, right: u8*, key: u8*): bool {
     defer free(second);
     return backend_equal(first, second);
 }
+
+extern fn struct_inspect_source(path: u8*, budget: usize): void;

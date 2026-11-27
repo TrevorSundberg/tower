@@ -1,0 +1,15 @@
+import library.testing;
+
+extern fn struct_register(name: u8*, path: u8*, golden: u8*): void;
+
+test() {
+    struct_register("milestone example", ".tower/examples/structs.tower", "milestone.expected");
+    struct_register("nested inline structs", ".tower/tests/struct_cases/nested.tower", "nested.expected");
+    struct_register("recursive pointer fields", ".tower/tests/struct_cases/recursive.tower", "recursive.expected");
+    struct_register("forward types and functions", ".tower/tests/struct_cases/forward.tower", "forward.expected");
+    struct_register("field destination captured before a call redirects its pointer", ".tower/tests/struct_cases/redirect.tower", "redirect.expected");
+    struct_register("pointer stored in a field aliases a scalar", ".tower/tests/struct_cases/scalar_alias.tower", "scalar_alias.expected");
+    struct_register("field pointers before initialization", ".tower/tests/struct_cases/field_address.tower", "field_address.expected");
+    struct_register("empty structs still have distinct storage", ".tower/tests/struct_cases/empty.tower", "empty.expected");
+    struct_register("quoted type and field names", ".tower/tests/struct_cases/quoted.tower", "quoted.expected");
+}

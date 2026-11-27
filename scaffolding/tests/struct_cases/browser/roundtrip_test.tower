@@ -5,20 +5,39 @@ import fields;
 // are compared as complete structured values and stdout as the original text.
 extern fn struct_has_llvm(): bool;
 
+extern fn struct_selected_path(): u8*;
+extern fn struct_read_golden(): void;
+extern fn struct_reparse(): void;
+extern fn struct_compile_llvm(): void;
+extern fn struct_run_llvm(): void;
+extern fn struct_skip_llvm(): void;
+extern fn case_ready(): bool;
+
 test() {
+    struct_read_golden();
+    var path = struct_selected_path();
+    defer free(path);
+    struct_inspect_source(path, 10000);
     assert(struct_status("source", "done"), "Source execution failed");
     assert(struct_same("source", "expected", "output"), "Source stdout");
+    struct_reparse();
     assert(struct_same("source", "roundtrip", "foundation"), "Canonical Foundation changed");
     assert(struct_same("source", "roundtrip", "types"), "Canonical type registry changed");
     assert(struct_status("roundtrip", "done"), "Round-trip execution failed");
     assert(struct_same("roundtrip", "expected", "output"), "Round-trip stdout");
     assert(struct_same("roundtrip", "source", "error"), "Round-trip error");
     if struct_has_llvm() {
+        struct_compile_llvm();
         assert(struct_status("compiler", "compiled"), "LLVM compilation failed");
+        struct_run_llvm();
+        while !case_ready() {}
         assert(struct_same("llvm", "source", "status"), "LLVM execution status");
         assert(struct_same("llvm", "source", "error"), "LLVM execution error");
         assert(struct_same("llvm", "source", "errorOffset"), "Mapped LLVM error location");
         assert(struct_same("llvm", "source", "output"), "LLVM stdout");
         assert(struct_same("llvm", "source", "outputTruncated"), "LLVM output truncation");
+    } else {
+        struct_skip_llvm();
+        while !case_ready() {}
     }
 }

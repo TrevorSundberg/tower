@@ -1,6 +1,7 @@
 import results;
 
 test() {
+    semantic_invalid_directory("semantic_invalid", "input.tower");
     expect_invalid("inference_cycle", 20, true);
     expect_invalid("layout_cycle", 20, true);
     expect_invalid("argument_type", 87, true);

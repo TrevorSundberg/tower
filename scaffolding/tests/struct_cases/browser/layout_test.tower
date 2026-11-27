@@ -13,6 +13,7 @@ extern fn struct_field_offset(name: u8*, index: usize): usize;
 extern fn struct_field(owner: u8*, index: usize): u8*;
 
 test() {
+    struct_inspect_source(".tower/tests/struct_cases/layout.tower", 10000);
     assert(struct_status("source", "done"));
     assert(struct_type_layout("i32", 4, 4));
     assert(struct_type_layout("u32", 4, 4));

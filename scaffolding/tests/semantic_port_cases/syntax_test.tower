@@ -1,6 +1,7 @@
 import results;
 
 test() {
+    semantic_invalid_directory("syntax_invalid", "input.tower");
     expect_invalid("match_default", 89, false);
     expect_invalid("while_braces", 81, false);
 }

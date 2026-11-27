@@ -1,10 +1,18 @@
 import results;
+import runs;
+
+extern fn semantic_use_output(width: usize, route: u8*): void;
 
 test() {
+    semantic_subject("layout_depth_source");
+    semantic_run(4, "generator", true, false);
     expect_execution(4, "generator");
+    semantic_use_output(4, "generator");
     var wanted = observation(0, "expected", "zero");
     defer free(wanted.data);
-    expect_output(4, "graph", wanted);
-    expect_output(8, "graph", wanted);
-    expect_compiled_output(4, "source wasm", wanted);
+    for (var width: usize = 4; width <= 8; width *= 2) {
+        semantic_run(width, "graph", false, false);
+        expect_output(width, "graph", wanted);
+    }
+    run_linked(4, "", "source", "source wasm", wanted);
 }

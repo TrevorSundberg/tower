@@ -1,0 +1,26 @@
+import results;
+import library.test_fixtures;
+
+extern fn semantic_subject(name: u8*): void;
+extern fn semantic_run(width: usize, route: u8*, fast: bool, format: bool): void;
+extern fn semantic_reparse(width: usize, original: u8*, replay: u8*, fast: bool): void;
+extern fn semantic_link(width: usize, canonical: u8*, label: u8*, route: u8*): void;
+extern fn semantic_ready(): bool;
+
+fn run_replay(width: usize, mode: u8*, fast: bool, replay: u8*, wanted: FixtureBytes): void {
+    semantic_run(width, mode, fast, true);
+    expect_output(width, mode, wanted);
+    expect_text(width, mode, "formatError", "");
+    var canonical = observation(width, mode, "foundation");
+    defer free(canonical.data);
+    semantic_reparse(width, mode, replay, false);
+    expect_output(width, replay, wanted);
+    expect_text(width, replay, "formatError", "");
+    expect_field(width, replay, "foundation", canonical);
+}
+
+fn run_linked(width: usize, canonical: u8*, label: u8*, route: u8*, wanted: FixtureBytes): void {
+    semantic_link(width, canonical, label, route);
+    while !semantic_ready() {}
+    expect_compiled_output(width, route, wanted);
+}

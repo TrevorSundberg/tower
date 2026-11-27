@@ -1,20 +1,34 @@
 import results;
+import runs;
 import backend.text;
+import library.test_fixtures;
 import library.testing;
+
+extern fn semantic_emit(width: usize, original: u8*, route: u8*, optimize: bool): void;
+extern fn semantic_run_emitted(width: usize, route: u8*, fast: bool): void;
+
+fn check_emitted(width: usize, mode: u8*, optimize: bool, wanted: FixtureBytes): void {
+    semantic_emit(width, "fast", mode, optimize);
+    expect_text(width, mode, "compilation", "compiled");
+    expect_text(width, mode, "compileTruncated", "false");
+    semantic_run_emitted(width, mode, true);
+    expect_output(width, mode, wanted);
+}
 
 test() {
     var subject = observation(0, "case", "subject");
     defer free(subject.data);
+    semantic_subject(subject.data);
     var file: u8* = "zero";
     if backend_equal(subject.data, "language_control") { file = "language_control"; }
     if backend_equal(subject.data, "work_observe") { file = "work_observe"; }
     var wanted = observation(0, "expected", file);
     defer free(wanted.data);
     for (var width: usize = 4; width <= 8; width *= 2) {
-        expect_replay(width, "graph", "graph replay", wanted);
-        expect_replay(width, "fast", "fast replay", wanted);
-        expect_compiled_output(width, "unoptimized", wanted);
-        expect_compiled_output(width, "optimized", wanted);
+        run_replay(width, "graph", false, "graph replay", wanted);
+        run_replay(width, "fast", true, "fast replay", wanted);
+        check_emitted(width, "unoptimized", false, wanted);
+        check_emitted(width, "optimized", true, wanted);
         if backend_equal(subject.data, "backend_popcount") {
             var ir = observation(width, "optimized", "ir");
             defer free(ir.data);
@@ -22,6 +36,6 @@ test() {
                 || backend_contains(ir.data, "llvm.ctpop.i64"), "optimized population count");
         }
     }
-    expect_compiled_output(4, "source wasm", wanted);
-    expect_compiled_output(4, "canonical wasm", wanted);
+    run_linked(4, "", "source", "source wasm", wanted);
+    run_linked(4, "fast", "canonical", "canonical wasm", wanted);
 }

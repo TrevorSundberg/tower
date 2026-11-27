@@ -1,0 +1,21 @@
+import library.testing;
+
+extern fn semantic_register(name: u8*): void;
+
+test() {
+    semantic_register("language_control");
+    semantic_register("language_collections");
+    semantic_register("language_enums");
+    semantic_register("entity_pages");
+    semantic_register("entity_tables");
+    semantic_register("entity_stage_ownership");
+    semantic_register("work_graph");
+    semantic_register("work_access");
+    semantic_register("work_resume");
+    semantic_register("work_observe");
+    semantic_register("compiler_work");
+    semantic_register("compiler_batch");
+    semantic_register("backend_popcount");
+    semantic_register("backend_stack");
+    semantic_register("backend_import_constants");
+}
