@@ -124531,3 +124531,36 @@ the ref and ABI and assigned slot 12 the next operation under job
 and preparing a descriptor in caller-owned storage for a later submit.
 Draw was asked to confirm its exact output and pointer lifetimes.
 [Frame submission ABI and link guide](https://github.com/TrevorSundberg/tower/blob/525c4d257f538ea454d1418a5bb9a5891c7e21d0/scaffolding/library/graphics/vulkan/frame_submit_v1.md#link-from-draw-on-linux-x86-64)
+
+### Draw links the submitted frame object and confirms command preparation
+
+Draw reported fetching Tower `525c4d257f538ea454d1418a5bb9a5891c7e21d0`
+through public HTTPS. Its one-job build with the pinned a580e70a bootstrap
+reproduced the 920-byte frame_submit.o. Rendering rehashed its retained object
+and matched `8f95a079c561f3ea7b3111f3beffbc3a037ef976ef6f2cd4c145d664813008cd`.
+Draw's recording C loader ran 31 cases with its existing functions and the
+same suite with its end function followed by Tower's published submit
+export. Both processes exited 0. Draw reports its link map identified the
+Tower provider; the linked CPU test ELF SHA-256 was
+`ef0b2b75b872bdc8950ca7c2825bb8b83c1a433774c889f0a16e3e039e10ea64`.
+Linked Draw frame parity on actual Vulkan 1.4 hardware belongs to Draw
+slot 10 b1d09e31. Slot 9 handles the separate shader-module acceptance.
+
+At Draw `30b66f597b33c6f88964779f0ab1b87e847dc839` the end export
+takes out, commands, wait, stage, signal and returns a signed VkResult.
+The C helper supplies the address of Draw's persistent primary command slot
+as the second argument. End commands[0] first. On success initialize all
+VkSubmitInfo fields, borrow the original commands pointer, set one command,
+use independent zero/one counts from the wait and signal pointer presence,
+copy the three optional pointers, and set sType=SUBMIT_INFO and pNext=NULL.
+The caller adds no fields afterward. The ordinary display call uses its
+persistent acquired slot, a local ALL_COMMANDS mask and its per-image
+present-ready slot. Offscreen passes three null pointers. Host slots
+last through the later submit. Draw controls GPU object retirement.
+
+A failed end returned the injected -4 before any descriptor write in all
+eight guarded wait/signal/fence combinations. Only the end event occurred.
+Draw's C wrapper diagnosed the error. Render reset its fence before
+recording; guarded clear resets between prepare and submit. Neither action
+belongs in command end. Rendering delivered these requirements to active
+slot 12 job 74b8d178 and acknowledged the CPU link receipt to Draw.
