@@ -1,0 +1,18 @@
+import tower;
+import utility_checks;
+import .library.bytes_types;
+import .tools.tool_files_posix;
+
+extern fn getenv(name: u8*): u8*;
+
+fn native_tool_input(name: u8*): u8* {
+    var value = getenv(name);
+    utility_check(value != null && value[0] != 0, name);
+    return value;
+}
+
+fn native_tool_path(name: u8*): ByteBuffer {
+    var path: ByteBuffer = default;
+    utility_check(tool_join(&path, native_tool_input("TOWER_TOOL_FIXTURE_ROOT"), name), "native tool fixture path");
+    return path;
+}
