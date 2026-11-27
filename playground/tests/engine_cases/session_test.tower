@@ -1,0 +1,164 @@
+import library.testing;
+import backend.text;
+
+extern fn engine_file(path: u8*): u8*;
+extern fn engine_open(text: u8*, width: u32): u32;
+extern fn engine_rebuild(text: u8*): u32;
+extern fn engine_close(handle: u32): void;
+extern fn engine_fast(handle: u32): void;
+extern fn engine_run(handle: u32, budget: u32, limit: u32): void;
+extern fn engine_foundation(handle: u32): u8*;
+extern fn engine_field(name: u8*): u8*;
+extern fn engine_steps(): usize;
+extern fn engine_offset(): usize;
+extern fn engine_truncated(): bool;
+extern fn engine_discover(path: u8*): u32;
+extern fn engine_test_count(handle: u32): usize;
+extern fn engine_format(source: u8*): void;
+extern fn engine_has_format_error(): bool;
+extern fn engine_has_llvm(): bool;
+extern fn engine_emit(source: u8*, optimize: bool): void;
+extern fn engine_wasm(): void;
+extern fn engine_pending(): bool;
+
+fn expect_field(field: u8*, wanted: u8*): void {
+    var actual = engine_field(field);
+    defer free(actual);
+    assert(backend_equal(actual, wanted), field);
+}
+
+fn expect_status(wanted: u8*): void {
+    var status = engine_field("status");
+    defer free(status);
+    if !backend_equal(status, wanted) {
+        var error = engine_field("error");
+        defer free(error);
+        assert(false, *error == 0 ? status : error);
+    }
+}
+
+fn expect_output(wanted: u8*): void {
+    expect_status("done");
+    assert(!engine_truncated(), "Truncated execution output");
+    expect_field("output", wanted);
+}
+
+fn wasm_output(source: u8*, optimize: bool, wanted: u8*): void {
+    engine_emit(source, optimize);
+    while engine_pending() {}
+    expect_status("compiled");
+    engine_wasm();
+    while engine_pending() {}
+    expect_output(wanted);
+}
+
+fn graph_output(handle: u32, fast: bool, budget: u32, limit: u32, wanted: u8*): void {
+    if fast { engine_fast(handle); }
+    engine_run(handle, budget, limit);
+    expect_output(wanted);
+}
+
+fn compare_foundation(handle: u32, wanted: u8*): void {
+    var canonical = engine_foundation(handle);
+    defer free(canonical);
+    assert(backend_equal(canonical, wanted), "Re-emitted Foundation");
+}
+
+fn operator_trace(source_path: u8*, expected_path: u8*, llvm: bool): void {
+    var source = engine_file(source_path);
+    defer free(source);
+    var wanted = engine_file(expected_path);
+    defer free(wanted);
+    if llvm { wasm_output(source, true, wanted); return; }
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        for (var mode: u32 = 0; mode < 2; mode++) {
+            var direct = engine_open(source, width);
+            defer engine_close(direct);
+            graph_output(direct, mode != 0, 7, 100000, wanted);
+            var canonical = engine_foundation(direct);
+            defer free(canonical);
+            var replay = engine_rebuild(canonical);
+            defer engine_close(replay);
+            graph_output(replay, false, 7, 100000, wanted);
+            compare_foundation(replay, canonical);
+        }
+    }
+}
+
+fn increment_trace(path: u8*, wanted: u8*): void {
+    var source = engine_file(path);
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    graph_output(handle, false, 1, 20000, wanted);
+    var canonical = engine_foundation(handle);
+    defer free(canonical);
+    var replay = engine_rebuild(canonical);
+    defer engine_close(replay);
+    compare_foundation(replay, canonical);
+    if engine_has_llvm() { wasm_output(canonical, true, wanted); }
+}
+
+// Return the 64-bit fast run's Foundation for inspection and LLVM replay.
+fn compare_engines(path: u8*, wanted: u8*): u8* {
+    var source = engine_file(path);
+    defer free(source);
+    var last: u8* = null;
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        for (var mode: u32 = 0; mode < 2; mode++) {
+            var direct = engine_open(source, width);
+            defer engine_close(direct);
+            graph_output(direct, mode != 0, 100000, ~convert(u32, 0), wanted);
+            if last != null { free(last); }
+            last = engine_foundation(direct);
+            var replay = engine_open(last, width);
+            defer engine_close(replay);
+            graph_output(replay, mode != 0, 100000, ~convert(u32, 0), wanted);
+            compare_foundation(replay, last);
+        }
+    }
+    if engine_has_llvm() {
+        wasm_output(source, false, wanted);
+        wasm_output(source, true, wanted);
+        wasm_output(last, true, wanted);
+    }
+    return last;
+}
+
+fn check_golden(source: u8*, path: u8*): void {
+    var wanted = engine_file(path);
+    defer free(wanted);
+    free(compare_engines(source, wanted));
+}
+
+fn discover(path: u8*, count: usize, wanted: u8*, budget: u32, limit: u32): void {
+    var handle = engine_discover(path);
+    defer engine_close(handle);
+    graph_output(handle, false, budget, limit, wanted);
+    assert(engine_test_count(handle) == count, path);
+}
+
+fn format_source(source: u8*): u8* {
+    engine_format(source);
+    expect_status("done");
+    assert(!engine_has_format_error(), "Formatting error");
+    return engine_field("formatted");
+}
+
+fn check_formatted(path: u8*, wanted: u8*, identifier_path: u8*, identifier_output: u8*): void {
+    var source = engine_file(path);
+    defer free(source);
+    var formatted = format_source(source);
+    defer free(formatted);
+    var again = format_source(formatted);
+    defer free(again);
+    assert(backend_equal(again, formatted), "Formatting must be idempotent");
+    var direct = engine_open(formatted, 4);
+    defer engine_close(direct);
+    graph_output(direct, false, 100000, ~convert(u32, 0), wanted);
+    var identifier = engine_file(identifier_path);
+    defer free(identifier);
+    var handle = engine_open(identifier, 4);
+    defer engine_close(handle);
+    graph_output(handle, false, 100000, ~convert(u32, 0), identifier_output);
+}

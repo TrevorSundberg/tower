@@ -1,0 +1,59 @@
+import session_test;
+import backend.text;
+
+extern fn engine_emit_default(source: u8*): void;
+extern fn engine_emit_foundation(source: u8*, target: u8*, optimize: bool): void;
+
+fn entity_program(source: u8*, width: u32, fast: bool, execute: bool): u8* {
+    var handle = engine_open(source, width);
+    defer engine_close(handle);
+    if fast { engine_fast(handle); }
+    if execute {
+        engine_run(handle, 100000, ~convert(u32, 0));
+        expect_status("done");
+        assert(!engine_truncated(), "Truncated entity interpreter output");
+    }
+    return engine_foundation(handle);
+}
+
+fn run_entity_wasm(): void {
+    while engine_pending() {}
+    expect_status("compiled");
+    engine_wasm();
+    while engine_pending() {}
+    expect_status("done");
+    assert(!engine_truncated(), "Truncated entity Wasm output");
+}
+
+fn entity_engines(source: u8*, rebuild: bool): void {
+    var wasm32: u8* = null;
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        var canonical = entity_program(source, width, false, true);
+        var replay = entity_program(canonical, width, rebuild, rebuild);
+        defer free(replay);
+        assert(backend_equal(canonical, replay), "Entity Foundation round trip");
+        if rebuild {
+            var target = width == 8 ? "wasm64-unknown-unknown" : "wasm32-unknown-unknown";
+            for (var mode: u32 = 0; mode < 2; mode++) {
+                engine_emit_foundation(canonical, target, mode != 0);
+                while engine_pending() {}
+                expect_status("compiled");
+                var emitted = engine_field("foundation");
+                defer free(emitted);
+                free(entity_program(emitted, width, true, true));
+            }
+        }
+        if width == 4 { wasm32 = canonical; } else { free(canonical); }
+    }
+    defer free(wasm32);
+    if rebuild {
+        engine_emit(source, false);
+        run_entity_wasm();
+        engine_emit(source, true);
+    } else {
+        engine_emit_default(source);
+        run_entity_wasm();
+        engine_emit_default(wasm32);
+    }
+    run_entity_wasm();
+}

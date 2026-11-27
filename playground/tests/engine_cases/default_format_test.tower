@@ -1,0 +1,6 @@
+import session_test;
+
+test() {
+    check_formatted("tests/default_inputs/format.tower", "0\n",
+        "tests/default_inputs/identifier.tower", "42\n");
+}

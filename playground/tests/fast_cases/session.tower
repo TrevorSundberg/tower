@@ -1,0 +1,66 @@
+import library.testing;
+import backend.text;
+import library.vector;
+
+extern fn fast_open(source: u8*, width: u32): void;
+extern fn fast_close(): void;
+extern fn fast_step(budget: u32, limit: u32): u32;
+extern fn fast_select(): u8*;
+extern fn fast_record(selected: bool): u8*;
+extern fn fast_field(field: u8*): u8*;
+extern fn fast_steps(): usize;
+extern fn fast_stat(field: u8*): usize;
+extern fn fast_input(path: u8*): u8*;
+extern fn fast_generated(name: u8*): u8*;
+extern fn compare_results(graph: u8*, fast: u8*): u8*;
+
+fn expect_fast_field(name: u8*, wanted: u8*): void {
+    var text = fast_field(name);
+    defer free(text);
+    assert(backend_equal(text, wanted), name);
+}
+
+fn run(source: u8*, width: u32, budget: u32, fast: bool): u8* {
+    fast_open(source, width);
+    defer fast_close();
+    fast_step(0, 1);
+    assert(fast_steps() == 0);
+    var status = fast_field("status");
+    defer free(status);
+    if backend_equal(status, "error") {
+        if fast {
+            var message = fast_select();
+            assert(message != null);
+            defer free(message);
+            assert(backend_contains(message, "before executing"), message);
+        }
+        return fast_record(false);
+    }
+    if fast { assert(fast_select() == null, "Cannot select fast interpreter"); }
+    fast_step(0, 1);
+    assert(fast_steps() == 0);
+    assert(fast_step(budget, 100000) < 100000, "Execution must terminate");
+    return fast_record(fast);
+}
+
+fn agree(source: u8*, width: u32, budget: u32, status: u8*): void {
+    var graph = run(source, width, budget, false);
+    defer free(graph);
+    expect_fast_field("status", status);
+    var fast = run(source, width, budget, true);
+    defer free(fast);
+    expect_fast_field("status", status);
+    var differences = compare_results(graph, fast);
+    defer free(differences);
+    assert(backend_equal(differences, "[]"), differences);
+}
+
+fn foundation(body: u8*): u8* {
+    var text: vector(u8) = default;
+    assert(backend_text(&text, "import foundation;") && backend_text(&text, body));
+    return text.data;
+}
+
+fn both_widths(source: u8*, status: u8*): void {
+    for (var width: u32 = 4; width <= 8; width *= 2) { agree(source, width, 1, status); }
+}

@@ -1,0 +1,26 @@
+import session_test;
+import backend.text;
+
+extern fn engine_open_pair(path: u8*, helper: u8*): u32;
+
+fn reject(name: u8*, fragment: u8*, alternative: u8*): void {
+    var handle = engine_open_pair(name, "tests/increment_builtin.tower");
+    defer engine_close(handle);
+    engine_run(handle, 10000, 1);
+    expect_status("error");
+    assert(engine_steps() == 0, name);
+    expect_field("output", "");
+    var error = engine_field("error");
+    defer free(error);
+    assert(backend_contains(error, fragment) ||
+        (alternative != null && backend_contains(error, alternative)), name);
+}
+
+test() {
+    reject("tests/increment/bool_operand.tower", "integer operands", null);
+    reject("tests/increment/argument_type.tower", "integer type", "Expected i32*");
+    reject("tests/increment/void_value.tower", "void call cannot be used as a value", null);
+    reject("tests/increment/missing_local.tower", "Unknown local", null);
+    reject("tests/increment/literal_place.tower", "addressable location", null);
+    reject("tests/increment/nesting_limit.tower", "expression nesting limit", null);
+}

@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    increment_trace("tests/increment/address.tower", "42\n42\n42\n7\n42\ntrue\n");
+}

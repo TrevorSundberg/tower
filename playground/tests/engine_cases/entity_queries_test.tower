@@ -1,0 +1,10 @@
+import session_test;
+
+extern fn query_calls(): usize;
+extern fn query_count(index: usize): usize;
+
+test() {
+    assert(query_calls() == 2, "Expected two calls to the exported entity query");
+    assert(query_count(0) == 300, "All entities before removal");
+    assert(query_count(1) == 150, "Surviving entities after removal");
+}

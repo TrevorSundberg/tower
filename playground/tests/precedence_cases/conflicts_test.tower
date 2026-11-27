@@ -1,0 +1,23 @@
+import session;
+import backend.text;
+
+fn rejects(name: u8*, fragment: u8*): void {
+    var source = precedence_input(name);
+    defer free(source);
+    parse_open(source);
+    defer parse_close();
+    parse_finish();
+    expect_field("status", "error");
+    var error = parse_field("error");
+    defer free(error);
+    assert(backend_contains(error, fragment), name);
+}
+
+test() {
+    rejects("nonassoc_chain", "Unexpected '-'");
+    rejects("shift_reduce", "shift/reduce");
+    rejects("mixed_shift_reduce", "shift/reduce");
+    rejects("reduce_reduce", "reduce/reduce");
+    rejects("zero_level", "precedence must be positive");
+    rejects("overflowing_level", "precedence exceeds u32");
+}

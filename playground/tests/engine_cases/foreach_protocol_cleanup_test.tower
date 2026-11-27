@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    free(compare_engines("tests/foreach_inputs/protocol_cleanup.tower", "4\n1332\n99\n3\n132\n3\n1122\n12\n42\n"));
+}

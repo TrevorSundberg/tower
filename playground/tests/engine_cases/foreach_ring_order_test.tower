@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    free(compare_engines("tests/foreach_inputs/ring_order.tower", "6\n7\n8\n9\n16\n17\n18\n19\n4\n5\n"));
+}

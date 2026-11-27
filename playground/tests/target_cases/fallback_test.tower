@@ -1,0 +1,13 @@
+import session;
+import backend.text;
+
+test() {
+    var modes: HintMode[3] = {HintMode.Absent, HintMode.Denied, HintMode.Stalled};
+    foreach (var mode in &modes) {
+        detect_linux(mode);
+        expect_text(result_field("key"), "linux");
+        var reason = result_field("reason");
+        defer free(reason);
+        assert(backend_contains(reason, "fallback"), reason);
+    }
+}

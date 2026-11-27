@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    free(compare_engines("tests/foreach_inputs/vector_values.tower", "11\n12\n13\n1\n1\n2\n4\n6\n21\n22\n21\n"));
+}

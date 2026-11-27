@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    free(compare_engines("tests/foreach_inputs/worker_checksum.tower", "39\n"));
+}

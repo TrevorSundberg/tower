@@ -1,0 +1,14 @@
+import session_test;
+
+test() {
+    var source = engine_file("tests/increment/forever.tower");
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    for (var step: usize = 1; step <= 20; step++) {
+        engine_run(handle, 1, 1);
+        expect_status("executing");
+        assert(engine_steps() == step);
+        expect_field("output", "");
+    }
+}

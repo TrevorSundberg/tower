@@ -1,0 +1,6 @@
+import session_test;
+
+test() {
+    check_formatted("tests/foreach_inputs/format_borrow.tower", "42\n",
+        "tests/foreach_inputs/foundation_identifier.tower", "42\n");
+}

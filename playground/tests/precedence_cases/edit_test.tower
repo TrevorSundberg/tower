@@ -1,0 +1,17 @@
+import session;
+
+test() {
+    var left = precedence_input("left");
+    defer free(left);
+    var right = precedence_input("right");
+    defer free(right);
+    parse_open(left);
+    defer parse_close();
+    parse_reset(left);
+    check_trees(true);
+    parse_reset(right);
+    check_trees(false);
+    parse_reset(left);
+    check_trees(true);
+    assert(parse_cache_hits() > 0);
+}

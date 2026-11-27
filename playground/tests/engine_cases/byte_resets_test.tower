@@ -1,0 +1,16 @@
+import session_test;
+import backend.text;
+
+extern fn reset_count(): usize;
+extern fn reset_status(index: usize): u8*;
+extern fn reset_format_error(index: usize): bool;
+
+test() {
+    assert(reset_count() == 100);
+    for (var i: usize = 0; i < reset_count(); i++) {
+        var status = reset_status(i);
+        defer free(status);
+        assert(backend_equal(status, "done"), status);
+        assert(!reset_format_error(i), "Unexpected format error after reset");
+    }
+}

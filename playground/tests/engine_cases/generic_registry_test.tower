@@ -1,0 +1,5 @@
+import entity_engines;
+
+test() {
+    entity_engines("import host.memory; import tests.generic_registry;", true);
+}

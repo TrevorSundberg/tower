@@ -1,0 +1,20 @@
+import session;
+import backend.text;
+
+test() {
+    request_inputs("linux");
+    while target_pending() {}
+    expect_text(requested_paths(), "[\"./targets/x86_64-unknown-linux-gnu-runtime.o\"]");
+    expect_text(result_names(), "[\"x86_64-unknown-linux-gnu-runtime.o\"]");
+    request_inputs("wasm");
+    while target_pending() {}
+    expect_text(requested_paths(), "[]");
+    expect_text(saved_json(), "{}");
+    request_inputs("unknown");
+    while target_pending() {}
+    var error = result_field("error");
+    defer free(error);
+    assert(backend_contains(error, "Unknown"));
+    link_inputs("{\"common.o\":1,\"linux--x.o\":2,\"linux-arm--x.o\":3,\"windows--x.o\":4}", "linux");
+    expect_text(result_names(), "[\"common.o\",\"linux--x.o\"]");
+}

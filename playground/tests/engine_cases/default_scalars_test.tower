@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    check_golden("tests/default_inputs/scalars.tower", "tests/default_inputs/scalars.expected.txt");
+}

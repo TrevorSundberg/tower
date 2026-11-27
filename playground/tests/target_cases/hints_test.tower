@@ -1,0 +1,6 @@
+import session;
+
+test() {
+    detect_linux(HintMode.Arm64);
+    expect_text(result_field("key"), "linux-arm");
+}

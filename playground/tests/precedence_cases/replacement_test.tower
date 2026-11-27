@@ -1,0 +1,9 @@
+import session;
+
+test() {
+    var source = precedence_input("replacement");
+    defer free(source);
+    precedence_execute(source);
+    expect_field("status", "done");
+    expect_field("output", "25\n");
+}

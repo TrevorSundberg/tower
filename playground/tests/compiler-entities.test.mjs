@@ -1,9 +1,8 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
+import {engineSuite} from './engine_case_host.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {executeWasm} from './compiler-fixtures.mjs';
-import {openLLVM,openTower,runSelectedTest} from './compiler_test_host.mjs';
+import {openTower, runSelectedTest} from './compiler_test_host.mjs';
 
 const imports = {
   tower_entity_finalize() { throw new Error('Plain components do not need host finalization'); },
@@ -56,66 +55,32 @@ async function compileLLVM(llvm,input,options={}) {
  return result;
 }
 
-function interpret(source, pointerBytes, outputs, {fast = false, execute = true} = {}) {
- const handle = tower.compile(source, {pointerBytes});
- try {
-  if (fast) tower.useFast(handle);
-  if (execute) {
-   let output = '', result;
-   do {
-    result = tower.execute(handle, 100000);
-    assert.ok(!result.outputTruncated, 'Truncated interpreter output');
-    output += result.output;
-   } while (result.status === 'executing');
-   assert.equal(result.status, 'done', result.error);
-   outputs.push(Buffer.from(output));
-  }
-  const formatted = tower.foundation(handle);
-  assert.equal(typeof formatted.source, 'string', formatted.error);
-  return formatted.source;
- } finally { tower.destroyExecution(handle); }
-}
+const check = await engineSuite({subject:tower, wasmImports:imports, compile:compileLLVM, freshLLVM:true,
+  support:['entity_engines.tower'],
+  onOutput:output => observations.push(Buffer.from(output)),
+  bindings:() => ({
+    query_calls:() => exportedQueryCounts.length,
+    query_count:(_, index) => exportedQueryCounts[index],
+  }),
+});
 
 for (const [title, fixture] of [
  ['the shared entity library runs under both interpreter layouts and LLVM', 'entities'],
  ['Tower world views pin query ranges and defer ownership reclamation', 'entity_views'],
  ['Tower generic registries belong to their programs and reclaim their types', 'generic_registry'],
 ]) test(title, async () => {
- const rebuild = fixture !== 'entities';
- const source = `import ${rebuild ? 'host.memory' : 'library.entities'}; import tests.${fixture};`;
- const outputs = [await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url))];
- const llvm = await openLLVM();
- let wasm32;
- for (const pointerBytes of [4, 8]) {
-  const canonical = interpret(source, pointerBytes, outputs);
-  assert.equal(interpret(canonical, pointerBytes, outputs, {fast:rebuild, execute:rebuild}), canonical);
-  if (pointerBytes === 4) wasm32 = canonical;
-  if (rebuild) for (const optimize of [false, true]) {
-   const result = await compileLLVM(llvm, canonical, {emit:'foundation', optimize,
-    target:pointerBytes === 8 ? 'wasm64-unknown-unknown' : 'wasm32-unknown-unknown'});
-   assert.equal(result.status, 'compiled', result.error);
-   interpret(result.foundation, pointerBytes, outputs, {fast:true});
-  }
- }
- const requests = rebuild ? [[source, {optimize:false}], [source, {optimize:true}]] : [[source, {}], [wasm32, {}]];
- for (const [input, options] of requests) {
-  const compiled = await compileLLVM(llvm, input, options);
-  assert.equal(compiled.status, 'compiled', compiled.error);
-  const result = await executeWasm(compiled, undefined, {imports});
-  assert.equal(result.status, 'done', result.error);
-  assert.ok(!result.outputTruncated, 'Truncated compiled output');
-  outputs.push(Buffer.from(result.output));
- }
- observations = outputs;
- rebuildsFoundation = rebuild;
- try { runSelectedTest(probes, '.tower/tests/entity_engine_outputs.tower', 32); }
- finally { observations = undefined; }
+ rebuildsFoundation = fixture !== 'entities';
+ observations = [await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url))];
+ try {
+  await check(fixture);
+  runSelectedTest(probes, '.tower/tests/entity_engine_outputs.tower', 32);
+ } finally { observations = undefined; }
 });
 
-test('the browser compiler exposes its real Tower entity store and component query index', () => {
+test('the browser compiler exposes its real Tower entity store and component query index', async () => {
  // Use the ABI declarations alone. Default companion discovery also loads
  // the native owner, whose definitions would shadow the compiler exports.
  exportedQueryCounts.length = 0;
  runSelectedTest(probes, '.tower/tests/entity_store_test.tower', 5000, {suffix:'_browser_test.tower'});
- assert.deepEqual(exportedQueryCounts, [300, 150]);
+ await check('entity_queries');
 });

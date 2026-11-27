@@ -1,0 +1,50 @@
+import library.testing;
+import backend.text;
+import library.vector;
+
+extern fn precedence_input(name: u8*): u8*;
+extern fn parse_open(text: u8*): void;
+extern fn parse_reset(text: u8*): void;
+extern fn parse_finish(): void;
+extern fn parse_field(name: u8*): u8*;
+extern fn statement_count(): usize;
+extern fn node_count(statement: usize): usize;
+extern fn node_role(statement: usize, index: usize): u8*;
+extern fn node_spelling(statement: usize, index: usize): u8*;
+extern fn parse_format(): u8*;
+extern fn parse_cache_hits(): usize;
+extern fn parse_close(): void;
+extern fn precedence_execute(text: u8*): void;
+
+fn expect_field(name: u8*, wanted: u8*): void {
+    var actual = parse_field(name);
+    defer free(actual);
+    assert(backend_equal(actual, wanted), name);
+}
+
+fn check_captures(statement: usize, wanted: u8*): void {
+    var text: vector(u8) = default;
+    defer vector_dispose(&text);
+    var nodes = node_count(statement);
+    for (var i: usize = 0; i < nodes; i++) {
+        var role = node_role(statement, i);
+        defer free(role);
+        if backend_equal(role, "value") || backend_equal(role, "left") || backend_equal(role, "right") {
+            var spelling = node_spelling(statement, i);
+            defer free(spelling);
+            if text.length != 0 { assert(backend_text(&text, " ")); }
+            assert(backend_text(&text, role) && backend_text(&text, "=") && backend_text(&text, spelling));
+        }
+    }
+    assert(text.data != null && backend_equal(text.data, wanted), wanted);
+}
+
+fn check_trees(left: bool): void {
+    parse_finish();
+    expect_field("status", "done");
+    assert(statement_count() == 3);
+    check_captures(0, left ? "value=8-3-1 left=8-3 left=8 right=3 right=1" :
+        "value=8-3-1 left=8 right=3-1 left=3 right=1");
+    check_captures(1, "value=2+3*4 left=2 right=3*4 left=3 right=4");
+    check_captures(2, "value=(2+3)*4 left=(2+3) value=2+3 left=2 right=3 right=4");
+}

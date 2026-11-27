@@ -1,0 +1,33 @@
+import codec_test;
+
+extern fn compile_codec(source: u8*): u8*;
+extern fn instantiate_codec(): usize;
+extern fn compiled_size(): usize;
+extern fn compiled_copy(bytes: u8*): void;
+extern fn decode_at_end(bytes: u8*, length: usize): usize;
+
+test() {
+    var source = "import compiler.utf8;\n";
+    expect_text(compile_codec(source), "compiled");
+    var size = compiled_size();
+    var original = alloc(u8, size);
+    defer free(original);
+    compiled_copy(original);
+    assert(instantiate_codec() == 0, "Standalone Wasm import count");
+    check_exports();
+    var two: u8[1] = {194};
+    var three: u8[2] = {224, 128};
+    var four: u8[3] = {240, 128, 128};
+    assert(decode_at_end(&two[0], sizeof(decltype(two))) == 0);
+    assert(decode_at_end(&three[0], sizeof(decltype(three))) == 0);
+    assert(decode_at_end(&four[0], sizeof(decltype(four))) == 0);
+    assert(decode_at_end(null, 0) == 0);
+    expect_text(compile_codec(source), "compiled");
+    assert(compiled_size() == size, "Recompiled Wasm length");
+    var repeated = alloc(u8, size);
+    defer free(repeated);
+    compiled_copy(repeated);
+    for (var i: usize = 0; i < size; i++) {
+        assert(repeated[i] == original[i], "Recompiled Wasm bytes");
+    }
+}

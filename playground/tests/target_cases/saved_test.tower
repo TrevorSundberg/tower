@@ -1,0 +1,23 @@
+import session;
+
+test() {
+    saved(null, "{\"wasm\":false,\"linux-arm\":true,\"x86\":true,\"unknown\":true}", false);
+    var names = choice_names();
+    defer free(names);
+    expect_text(result_names(), names);
+    expect_text(saved_field("linux-arm"), "true");
+    expect_text(saved_field("linux"), "false");
+    expect_text(saved_field("wasm"), "true");
+    saved(null, "{\"wasm\":false}", false);
+    expect_text(enabled_entries(), "[[\"interpreter\",true],[\"fast\",true],[\"wasm\",true]]");
+    saved("tower-build-targets-v1", "{\"wasm\":true,\"x86\":true,\"arm\":true}", false);
+    expect_text(saved_json(), "null");
+    var all = all_native();
+    defer free(all);
+    saved("tower-build-targets-v2", all, false);
+    expect_text(saved_json(), "null");
+    saved(null, "broken", false);
+    expect_text(saved_json(), "null");
+    saved(null, "", true);
+    expect_text(saved_json(), "null");
+}

@@ -1,0 +1,20 @@
+import session_test;
+import backend.text;
+
+fn word_byte(c: u8): bool {
+    return (c >= *"a" && c <= *"z") || (c >= *"A" && c <= *"Z") ||
+        (c >= *"0" && c <= *"9") || c == *"_";
+}
+
+test() {
+    var wanted = engine_file("tests/default_inputs/aggregate.expected.txt");
+    defer free(wanted);
+    var canonical = compare_engines("tests/default_inputs/aggregate.tower", wanted);
+    defer free(canonical);
+    assert(backend_contains(canonical, "fill("));
+    for (var at: usize = 0; canonical[at] != 0; at++) {
+        if (at == 0 || !word_byte(canonical[at - 1])) && backend_prefix(canonical + at, "default") {
+            assert(word_byte(canonical[at + 7]), "Unlowered default keyword");
+        }
+    }
+}

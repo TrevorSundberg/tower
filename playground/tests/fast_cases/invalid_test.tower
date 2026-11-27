@@ -1,0 +1,7 @@
+import session;
+
+test() {
+    var source = fast_input(".tower/tests/fast_cancellation_invalid.tower");
+    defer free(source);
+    agree(source, 4, 7, "error");
+}

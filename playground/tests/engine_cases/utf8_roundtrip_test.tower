@@ -1,0 +1,18 @@
+import session_test;
+
+test() {
+    var source = engine_file("tests/utf8_roundtrip.tower");
+    defer free(source);
+    var wanted = engine_file("tests/utf8_roundtrip.expected");
+    defer free(wanted);
+    var direct = engine_open(source, 4);
+    graph_output(direct, false, 1000000, 1, wanted);
+    var canonical = engine_foundation(direct);
+    defer free(canonical);
+    engine_close(direct);
+    var replay = engine_open(canonical, 8);
+    graph_output(replay, false, 1000000, 1, wanted);
+    engine_close(replay);
+    wasm_output(source, true, wanted);
+    wasm_output(canonical, true, wanted);
+}

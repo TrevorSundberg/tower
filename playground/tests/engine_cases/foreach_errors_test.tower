@@ -1,0 +1,26 @@
+import session_test;
+import backend.text;
+
+fn reject(path: u8*, fragment: u8*): void {
+    var source = engine_file(path);
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    engine_run(handle, 100000, ~convert(u32, 0));
+    expect_status("error");
+    var error = engine_field("error");
+    defer free(error);
+    assert(backend_contains(error, fragment), path);
+    expect_field("output", "");
+}
+
+test() {
+    reject("tests/foreach_inputs/scalar_source.tower", "nominal collection");
+    reject("tests/foreach_inputs/missing_protocol.tower", "Missing iteration protocol");
+    reject("tests/foreach_inputs/aggregate_copy.tower", "explicit borrow");
+    reject("tests/foreach_inputs/escaped_item.tower", "Unknown");
+    reject("tests/foreach_inputs/mismatched_state.tower", "parameter types must agree");
+    reject("tests/foreach_inputs/scalar_element.tower", "element: pointer");
+    reject("tests/foreach_inputs/void_element.tower", "element: pointer");
+    reject("tests/foreach_inputs/missing_return.tower", "without returning");
+}

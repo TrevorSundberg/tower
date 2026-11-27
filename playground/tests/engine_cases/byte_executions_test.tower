@@ -1,0 +1,44 @@
+import session_test;
+
+extern fn bytes_observe(key: u8*): void;
+extern fn bytes_reflect(handle: u32, width: u32): void;
+
+fn observe_run(handle: u32, key: u8*): void {
+    engine_run(handle, 100000, 1);
+    expect_status("done");
+    assert(!engine_truncated(), key);
+    bytes_observe(key);
+}
+
+fn observe_wasm(source: u8*, key: u8*): void {
+    engine_emit(source, true);
+    while engine_pending() {}
+    expect_status("compiled");
+    engine_wasm();
+    while engine_pending() {}
+    expect_status("done");
+    assert(!engine_truncated(), key);
+    bytes_observe(key);
+}
+
+// The existing layout_and_execution test consumes these exact streams and layouts.
+fn observe_layout(source: u8*, width: u32, direct_key: u8*, replay_key: u8*, llvm_key: u8*): void {
+    var direct = engine_open(source, width);
+    observe_run(direct, direct_key);
+    bytes_reflect(direct, width);
+    var canonical = engine_foundation(direct);
+    defer free(canonical);
+    engine_close(direct);
+    var replay = engine_open(canonical, width);
+    observe_run(replay, replay_key);
+    engine_close(replay);
+    observe_wasm(canonical, llvm_key);
+}
+
+test() {
+    var source = engine_file("library/bytes_cases/roundtrip.tower");
+    defer free(source);
+    observe_wasm(source, "LLVM source");
+    observe_layout(source, 4, "graph source 4", "graph Foundation 4", "LLVM Foundation 4");
+    observe_layout(source, 8, "graph source 8", "graph Foundation 8", "LLVM Foundation 8");
+}

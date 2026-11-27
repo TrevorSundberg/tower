@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    operator_trace("tests/null_operators.tower", "tests/null_operators.expected", false);
+}

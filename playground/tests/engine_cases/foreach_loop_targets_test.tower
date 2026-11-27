@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    free(compare_engines("tests/foreach_inputs/loop_targets.tower", "26\n1\n2\n1\n"));
+}

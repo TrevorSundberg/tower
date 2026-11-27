@@ -1,0 +1,35 @@
+import session_test;
+import backend.text;
+
+fn diagnostic(path: u8*, offset: usize): u8* {
+    var source = engine_file(path);
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    engine_run(handle, 100000, ~convert(u32, 0));
+    expect_status("error");
+    assert(engine_offset() == offset, path);
+    return engine_field("error");
+}
+
+fn reject(path: u8*, offset: usize, fragment: u8*, exact: bool): void {
+    var error = diagnostic(path, offset);
+    defer free(error);
+    assert(exact ? backend_equal(error, fragment) : backend_contains(error, fragment), path);
+}
+
+test() {
+    reject("tests/default_inputs/invalid/missing_type.tower", 19, "requires a target type", false);
+    reject("tests/default_inputs/invalid/void_type.tower", 19, "non-void", false);
+    reject("tests/default_inputs/invalid/scalar_mismatch.tower", 23, "Expected i32", false);
+    reject("tests/default_inputs/invalid/nominal_mismatch.tower", 53, "Expected A", false);
+    reject("tests/default_inputs/invalid/print_aggregate.tower", 35, "print requires a scalar or pointer value", true);
+    reject("tests/default_inputs/invalid/consumed_reset.tower", 45, "void", false);
+    reject("tests/default_inputs/invalid/missing_argument_type.tower", 49, "Cannot infer type argument", false);
+    var error = diagnostic("tests/default_inputs/invalid/compound_reset.tower", 45);
+    defer free(error);
+    for (var i: usize = 0; error[i] != 0; i++) {
+        if error[i] >= *"A" && error[i] <= *"Z" { error[i] += 32; }
+    }
+    assert(backend_contains(error, "integer") || backend_contains(error, "aggregate"));
+}

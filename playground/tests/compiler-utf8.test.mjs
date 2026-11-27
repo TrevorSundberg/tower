@@ -1,115 +1,120 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {loadTower,runToEnd} from './compiler-fixtures.mjs';
-import {loadLLVM,executeWasm} from './compiler-fixtures.mjs';
-const read=name=>readFile(new URL('../../'+name,import.meta.url));
-const utility='import compiler.utf8;\n';
-const foundation=(await read('scaffolding/foundation.tower')).toString();
-const tower=await loadTower(process.env.TOWER_TEST_WASM ? undefined : await read('build/browser-wasi/tower.wasm'),undefined,foundation);
-const llvm=await loadLLVM(process.env.TOWER_TEST_LLVM_WASM ? undefined : await read('build/browser-wasi-llvm/tower-llvm.wasm'),undefined,foundation);
-const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),encoder=new TextEncoder();
-function decode(bytes){
- const lead=bytes[0],count=lead<128?1:lead>=194&&lead<=223?2:lead>=224&&lead<=239?3:lead>=240&&lead<=244?4:0;
- if(!count||bytes.length<count)return [0,0];
- try{return [count,decoder.decode(Uint8Array.from(bytes.slice(0,count))).codePointAt(0)];}catch{return [0,0];}
-}
-function validate(bytes,rejectNul){try{decoder.decode(Uint8Array.from(bytes));return rejectNul&&bytes.includes(0)?0:1;}catch{return 0;}}
-const caseSource=(await read('scaffolding/tests/utf8_wasm_cases.tower')).toString();
-let caseModule,state=0;
-function visitCases(input,scalar){
- if(!caseModule){
-  const fixture=llvm.compile(caseSource);
-  assert.equal(fixture.status,'compiled',fixture.error);
-  caseModule=new WebAssembly.Module(fixture.wasm);
- }
- const e=new WebAssembly.Instance(caseModule,{env:{
-  record_utf8_input(pointer,length){input(new Uint8Array(e.memory.buffer,pointer,length));},
-  record_utf8_scalar(value){scalar(value>>>0);},
- }}).exports;
- state=e.all_utf8_inputs(state);
-}
+import {fixtureSource, guestString, openLLVM, openTower} from './compiler_test_host.mjs';
+import {engineSuite} from './engine_case_host.mjs';
+import {moduleText, selectedCases} from './module_case_host.mjs';
+import {runToEnd} from './compiler-fixtures.mjs';
 
-function checkExports(e,allocate,free){
- const pointer=allocate(64);
- try{
-  const memory=new Uint8Array(e.memory.buffer),view=new DataView(e.memory.buffer);
-  function checkInput(bytes){
-   memory.set(bytes,pointer);view.setUint32(pointer+16,0xdeadbeef,true);
-   const count=e.tower_utf8_decode(pointer,bytes.length,pointer+16);
-   assert.deepEqual([count,view.getUint32(pointer+16,true)],decode(bytes),bytes.toString());
-   for(const reject of [0,1,42])assert.equal(e.tower_utf8_validate(pointer,bytes.length,reject),validate(bytes,reject));
+const tower = await openTower();
+const llvm = await openLLVM();
+const checkEngine = await engineSuite({subject:tower, llvmHost:llvm});
+const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+const encoder = new TextEncoder();
+let state = 0, corpus, generator, codec, scratch, input, compiled, module, diagnosticEnd;
+const inputs = [], scalars = [];
+const memory = () => new Uint8Array(codec.memory.buffer);
+
+const check = selectedCases('utf8_cases', {
+  corpus_status(ctx) {
+    corpus ??= llvm.compile(fixtureSource('.tower/tests/utf8_wasm_cases.tower'));
+    return moduleText(ctx, corpus.status);
+  },
+  visit_corpus() {
+    generator ??= new WebAssembly.Module(corpus.wasm);
+    const e = new WebAssembly.Instance(generator, {env:{
+      record_utf8_input(ptr, length) { inputs.push(new Uint8Array(e.memory.buffer, ptr, length).slice()); },
+      record_utf8_scalar(value) { scalars.push(value >>> 0); },
+    }}).exports;
+    state = e.all_utf8_inputs(state);
+    return state;
+  },
+  input_count:() => inputs.length,
+  scalar_count:() => scalars.length,
+  scalar_at:(_, index) => scalars[index],
+  select_input(_, index, sentinel) {
+    input = inputs[index];
+    memory().set(input, scratch);
+    new DataView(codec.memory.buffer).setUint32(scratch + 16, sentinel, true);
+    return input.length;
+  },
+  input_byte:(_, index) => input[index],
+  reference_scalar(_, count) {
+    try { return decoder.decode(input.subarray(0, count)).codePointAt(0); }
+    catch (error) { if (error instanceof TypeError) return -1; throw error; }
+  },
+  reference_valid() {
+    try { decoder.decode(input); return true; }
+    catch (error) { if (error instanceof TypeError) return false; throw error; }
+  },
+  reference_encode(ctx, scalar, ptr) {
+    const bytes = encoder.encode(String.fromCodePoint(scalar));
+    ctx.memory().set(bytes, ptr);
+    return bytes.length;
+  },
+  decode_input:() => codec.tower_utf8_decode(scratch, input.length, scratch + 16),
+  decoded_scalar:() => new DataView(codec.memory.buffer).getUint32(scratch + 16, true),
+  validate_input:(_, reject) => codec.tower_utf8_validate(scratch, input.length, reject),
+  encode_size:(_, scalar) => codec.tower_utf8_encode(scalar, 0, 0),
+  encode_guarded(ctx, scalar, capacity, guard, ptr, length) {
+    memory().fill(guard, scratch + 31, scratch + 31 + length);
+    const written = codec.tower_utf8_encode(scalar, scratch + 32, capacity);
+    ctx.memory().set(memory().subarray(scratch + 31, scratch + 31 + length), ptr);
+    return written;
+  },
+  invalid_source(ctx, ptr, length) {
+    memory().set(ctx.memory().subarray(ptr, ptr + length), scratch);
+    const handle = codec.tw_create(scratch, length);
+    if (handle) tower.destroy(handle);
+    return handle;
+  },
+  last_diagnostic(ctx) {
+    const start = codec.tw_last_error();
+    const bytes = memory();
+    diagnosticEnd = bytes.indexOf(0, start);
+    return diagnosticEnd < 0 ? 0 : moduleText(ctx, decoder.decode(bytes.subarray(start, diagnosticEnd)));
+  },
+  parse_unicode(ctx, source) {
+    const handle = tower.create(guestString(ctx, source));
+    try { return moduleText(ctx, runToEnd(tower, handle).end.status); }
+    finally { tower.destroy(handle); }
+  },
+  compile_codec(ctx, source) {
+    compiled = llvm.compile(guestString(ctx, source));
+    return moduleText(ctx, compiled.status);
+  },
+  instantiate_codec() {
+    module = new WebAssembly.Module(compiled.wasm);
+    codec = new WebAssembly.Instance(module, {}).exports;
+    scratch = codec.tower_allocate(64, 1);
+    return WebAssembly.Module.imports(module).length;
+  },
+  compiled_size:() => compiled.wasm.length,
+  compiled_copy:(ctx, ptr) => ctx.memory().set(compiled.wasm, ptr),
+  decode_at_end(ctx, ptr, length) {
+    const bytes = memory(), start = bytes.length - length;
+    bytes.set(ctx.memory().subarray(ptr, ptr + length), start);
+    return codec.tower_utf8_decode(start, length, scratch + 16);
+  },
+}, undefined, 'codec_test.tower');
+
+async function checkCodec(name) {
+  try { await check(name, 12000); }
+  finally {
+    if (scratch) {
+      if (codec === tower.exports) codec.tw_free(scratch);
+      else codec.tower_deallocate(scratch);
+    }
+    scratch = 0;
+    inputs.length = scalars.length = 0;
+    input = codec = compiled = module = undefined;
   }
-  function checkScalar(scalar){
-   const valid=scalar<=1114111&&(scalar<55296||scalar>57343),bytes=valid?encoder.encode(String.fromCodePoint(scalar)):[];
-   assert.equal(e.tower_utf8_encode(scalar,0,0),bytes.length);
-   for(let capacity=0;capacity<=4;capacity++){
-    memory.fill(165,pointer+31,pointer+38);
-    const fits=valid&&capacity>=bytes.length;
-    assert.equal(e.tower_utf8_encode(scalar,pointer+32,capacity),fits?bytes.length:0);
-    assert.deepEqual([...memory.slice(pointer+31,pointer+38)],[165,...(fits?[...bytes]:[]),...Array(6-(fits?bytes.length:0)).fill(165)]);
-   }
-  }
-  visitCases(checkInput,checkScalar);
- }finally{free(pointer);}
 }
 
-test('the browser compiler links the Tower codec, with Unicode and malformed-input agreement',()=>{
- const e=tower.exports;
- checkExports(e,e.tw_alloc,e.tw_free);
- // Exercise the actual source-loading boundary, not just the exported codec.
- const pointer=e.tw_alloc(8);
- try{
-  for(const bytes of [[0],[192,128],[237,160,128],[244,144,128,128],[226,130]]){
-   new Uint8Array(e.memory.buffer).set(bytes,pointer);
-   assert.equal(e.tw_create(pointer,bytes.length),0);
-   // Reporting the error can grow Wasm memory and detach earlier views.
-   const start=e.tw_last_error();
-   const memory=new Uint8Array(e.memory.buffer);
-   const end=memory.indexOf(0,start);
-   assert.notEqual(end,-1,'Expected a NUL-terminated diagnostic');
-   assert.match(decoder.decode(memory.slice(start,end)),/valid UTF-8 without NUL/);
-  }
- }finally{e.tw_free(pointer);}
- const h=tower.create("token Letter = /[é🏰]/; parse Statement = Letter ';'; é; 🏰;");
- try{assert.equal(runToEnd(tower,h).end.status,'done');}finally{tower.destroy(h);}
+test('the browser compiler links the Tower codec, with Unicode and malformed-input agreement', () => {
+  codec = tower.exports;
+  scratch = codec.tw_alloc(64);
+  return checkCodec('compiler');
 });
-
-test('the compiler can recompile its own codec into standalone Wasm without runtime imports',async()=>{
- const compiled=llvm.compile(utility);
- assert.equal(compiled.status,'compiled',compiled.error);
- const module=await WebAssembly.compile(compiled.wasm);
- // LLD also exports the utility allocator, but this module needs no host callbacks.
- assert.deepEqual(WebAssembly.Module.imports(module),[]);
- const instance=await WebAssembly.instantiate(module,{}),e=instance.exports;
- checkExports(e,size=>e.tower_allocate(size,1),e.tower_deallocate);
- // Truncated input exactly at the Wasm memory boundary must never read beyond it.
- const result=e.tower_allocate(4,4);
- const memory=new Uint8Array(e.memory.buffer);
- for(const bytes of [[194],[224,128],[240,128,128]]){
-  const start=memory.length-bytes.length;memory.set(bytes,start);
-  assert.equal(e.tower_utf8_decode(start,bytes.length,result),0);
- }
- assert.equal(e.tower_utf8_decode(memory.length,0,result),0);
- e.tower_deallocate(result);
- const repeated=llvm.compile(utility);
- assert.deepEqual(repeated.wasm,compiled.wasm);
-});
-
-test('the same Tower utility executes in the interpreter and LLVM, including canonical round trips',async()=>{
- const source=(await read('scaffolding/tests/utf8_roundtrip.tower')).toString();
- const expected=(await read('scaffolding/tests/utf8_roundtrip.expected')).toString();
- const h=tower.compile(source);
- let canonical;
- try{
-  const result=tower.execute(h,1000000);assert.equal(result.status,'done',result.error);assert.equal(result.output,expected);
-  canonical=tower.foundation(h).source;
- }finally{tower.destroyExecution(h);}
- const h2=tower.compile(canonical,{pointerBytes:8});
- try{const result=tower.execute(h2,1000000);assert.equal(result.status,'done',result.error);assert.equal(result.output,expected);}
- finally{tower.destroyExecution(h2);}
- for(const text of [source,canonical]){
-  const compiled=llvm.compile(text);assert.equal(compiled.status,'compiled',compiled.error);
-  const result=await executeWasm(compiled);assert.equal(result.status,'done',result.error);assert.equal(result.output,expected);
- }
-});
+test('the compiler can recompile its own codec into standalone Wasm without runtime imports',
+  () => checkCodec('standalone'));
+test('the same Tower utility executes in the interpreter and LLVM, including canonical round trips',
+  () => checkEngine('utf8_roundtrip'));

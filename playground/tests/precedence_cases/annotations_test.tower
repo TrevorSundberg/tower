@@ -1,0 +1,26 @@
+import session;
+import backend.text;
+
+fn annotations(name: u8*, left: bool): void {
+    var source = precedence_input(name);
+    defer free(source);
+    parse_open(source);
+    check_trees(left);
+    var formatted = parse_format();
+    defer free(formatted);
+    parse_close();
+    assert(backend_contains(formatted, left ? "@ 10 left" : "@ 10 right"));
+    parse_open(formatted);
+    defer parse_close();
+    check_trees(left);
+    var again = parse_format();
+    defer free(again);
+    assert(backend_equal(again, formatted));
+}
+
+test() {
+    annotations("left", true);
+    annotations("left_alias", true);
+    annotations("right", false);
+    annotations("right_alias", false);
+}

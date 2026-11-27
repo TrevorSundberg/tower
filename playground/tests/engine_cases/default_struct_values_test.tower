@@ -1,0 +1,5 @@
+import session_test;
+
+test() {
+    check_golden("tests/default_struct_values.tower", "tests/default_struct_values.expected.txt");
+}

@@ -1,0 +1,25 @@
+import codec_test;
+import backend.text;
+
+extern fn invalid_source(bytes: u8*, length: usize): u32;
+extern fn last_diagnostic(): u8*;
+extern fn parse_unicode(source: u8*): u8*;
+
+fn reject(length: usize, a: u8, b: u8, c: u8, d: u8): void {
+    var bytes: u8[4] = {a, b, c, d};
+    assert(invalid_source(&bytes[0], length) == 0);
+    var diagnostic = last_diagnostic();
+    assert(diagnostic != null, "Expected a NUL-terminated diagnostic");
+    defer free(diagnostic);
+    assert(backend_contains(diagnostic, "valid UTF-8 without NUL"), diagnostic);
+}
+
+test() {
+    check_exports();
+    reject(1, 0, 0, 0, 0);
+    reject(2, 192, 128, 0, 0);
+    reject(3, 237, 160, 128, 0);
+    reject(4, 244, 144, 128, 128);
+    reject(2, 226, 130, 0, 0);
+    expect_text(parse_unicode("token Letter = /[é🏰]/; parse Statement = Letter ';'; é; 🏰;"), "done");
+}

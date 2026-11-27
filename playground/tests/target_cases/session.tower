@@ -1,0 +1,29 @@
+import library.testing;
+import backend.text;
+
+extern fn detect(platform: u8*, mode: u32, timeout: u32): void;
+extern fn strong_match(nav: u8*, hints: u8*): u8*;
+extern fn saved(key: u8*, value: u8*, deny: bool): void;
+extern fn saved_json(): u8*;
+extern fn enabled_entries(): u8*;
+extern fn saved_field(name: u8*): u8*;
+extern fn all_native(): u8*;
+extern fn choice_names(): u8*;
+extern fn result_names(): u8*;
+extern fn result_field(name: u8*): u8*;
+extern fn request_inputs(profile: u8*): void;
+extern fn requested_paths(): u8*;
+extern fn link_inputs(values: u8*, profile: u8*): void;
+extern fn target_pending(): bool;
+
+enum HintMode: u32 { Absent, Denied, Stalled, Arm64 }
+
+fn expect_text(actual: u8*, wanted: u8*): void {
+    defer free(actual);
+    assert(backend_equal(actual, wanted), wanted);
+}
+
+fn detect_linux(mode: HintMode): void {
+    detect("Linux", convert(u32, mode), 5);
+    while target_pending() {}
+}

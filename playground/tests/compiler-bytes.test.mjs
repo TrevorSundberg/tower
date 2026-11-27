@@ -1,20 +1,19 @@
-import {after, test} from 'node:test';
-import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {engineSuite} from './engine_case_host.mjs';
+import {moduleText} from './module_case_host.mjs';
 import {readFile} from 'node:fs/promises';
 import {runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
 
 const cases = '.tower/library/bytes_cases/';
-const source = fixtureSource(cases + 'roundtrip.tower');
 const grammar = fixtureSource(cases + 'source_reset.tower');
 const expected = await readFile(new URL('../../scaffolding/library/bytes_cases/roundtrip.expected', import.meta.url));
 const subject = await openTower();
-const llvm = await openLLVM();
-after(() => llvm.close?.());
 
 const text = new TextEncoder();
 const observations = new Map();
 const layouts = new Map();
+const resets = [];
 const e = subject.exports;
 let buffer, seed, parser;
 const header = offset => new DataView(e.memory.buffer).getUint32(buffer + offset, true);
@@ -42,9 +41,9 @@ const runner = await openTower({imports: {
     const input = leadingBlank ? '\n' + grammar : grammar;
     subject.reset(parser, input);
     const {events, end} = runToEnd(subject, parser);
-    assert.equal(end.status, 'done', end.error);
     const formatted = subject.format(parser);
-    assert.equal(formatted.error, undefined);
+    resets.push({end, formatError:formatted.error});
+    if (end.status === 'error' || formatted.error !== undefined) return false;
     const node = events.find(event => event.status === 'statement').nodes[0];
     const bytes = text.encode(input);
     observations.set('invocation', bytes.subarray(node.start, node.end));
@@ -54,27 +53,19 @@ const runner = await openTower({imports: {
   },
 }});
 
+const check = await engineSuite({subject, bindings:current => ({
+  bytes_observe(ctx, key) { observations.set(guestString(ctx, key), text.encode(current().output)); },
+  bytes_reflect(_, handle, width) {
+    layouts.set(width, subject.foundation(handle).types.find(type => type.name === 'ByteBuffer'));
+  },
+  reset_count:() => resets.length,
+  reset_status:(ctx, index) => moduleText(ctx, resets[index].end.status),
+  reset_format_error:(_, index) => resets[index].formatError !== undefined,
+})});
+
 test('compiler byte buffers share target layouts and interpreter/LLVM semantics', async () => {
   observations.set('expected', expected);
-  observations.set('LLVM source', text.encode(await llvmOutput(llvm, source)));
-  for (const pointerBytes of [4, 8]) {
-    let canonical;
-    for (const form of ['source', 'Foundation']) {
-      const handle = subject.compile(form === 'source' ? source : canonical, {pointerBytes});
-      try {
-        const result = subject.execute(handle, 100000);
-        assert.equal(result.status, 'done', result.error);
-        assert.ok(!result.outputTruncated);
-        observations.set(`graph ${form} ${pointerBytes}`, text.encode(result.output));
-        if (form === 'source') {
-          const foundation = subject.foundation(handle);
-          layouts.set(pointerBytes, foundation.types.find(type => type.name === 'ByteBuffer'));
-          canonical = foundation.source;
-        }
-      } finally { subject.destroyExecution(handle); }
-    }
-    observations.set('LLVM Foundation ' + pointerBytes, text.encode(await llvmOutput(llvm, canonical)));
-  }
+  await check('byte_executions');
   runSelectedTest(runner, cases + 'layout_and_execution.tower');
 });
 
@@ -92,8 +83,10 @@ test('the browser compiler owns its source using the compiled Tower buffer expor
   }
 });
 
-test('source resets retain grammar provenance and formatting', () => {
+test('source resets retain grammar provenance and formatting', async () => {
+  resets.length = 0;
   parser = subject.create(grammar);
   try { runSelectedTest(runner, cases + 'reset_provenance.tower'); }
   finally { subject.destroy(parser); }
+  await check('byte_resets');
 });

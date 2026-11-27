@@ -1,0 +1,5 @@
+import entity_engines;
+
+test() {
+    entity_engines("import library.entities; import tests.entities;", false);
+}

@@ -1,0 +1,11 @@
+import session;
+
+test() {
+    expect_text(strong_match("{\"platform\":\"Win32\"}", "{\"architecture\":\"x86\",\"bitness\":\"64\"}"), "true");
+    expect_text(strong_match("{\"platform\":\"Linux aarch64\"}", "{}"), "true");
+    expect_text(strong_match("{\"platform\":\"Win32\"}", "{}"), "false");
+    expect_text(strong_match("{\"platform\":\"MacIntel\"}", "{}"), "false");
+    expect_text(strong_match("{}", "{\"architecture\":\"x86\",\"bitness\":\"64\"}"), "false");
+    expect_text(strong_match("{\"platform\":\"Win32\"}", "{\"architecture\":\"x86\"}"), "false");
+    expect_text(strong_match("{\"platform\":\"Android\"}", "{\"architecture\":\"arm\",\"bitness\":\"64\"}"), "false");
+}

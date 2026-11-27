@@ -1,0 +1,37 @@
+import session;
+import library.vector;
+import backend.text;
+
+fn operations(type_name: u8*, a: u8*, b: u8*): void {
+    var operators: u8*[14] = {"+", "-", "*", "/", "%", "&", "|", "^", "==", "!=", "<", "<=", ">", ">="};
+    foreach (var op in &operators) {
+        var source: vector(u8) = default;
+        defer vector_dispose(&source);
+        assert(backend_text(&source, "import foundation; var a: ") && backend_text(&source, type_name));
+        assert(backend_text(&source, " = ") && backend_text(&source, a));
+        assert(backend_text(&source, "; var b: ") && backend_text(&source, type_name));
+        assert(backend_text(&source, " = ") && backend_text(&source, b));
+        assert(backend_text(&source, "; var c = a ") && backend_text(&source, op));
+        assert(backend_text(&source, " b; print(c);"));
+        agree(source.data, 4, 7, "done");
+    }
+}
+
+test() {
+    operations("u8", "250", "3");
+    operations("u32", "4294967294", "3");
+    operations("i32", "-17", "3");
+    operations("u64", "18446744073709551614", "3");
+    operations("i64", "-5000000000", "3");
+    both_widths("import foundation;var a = 1 / 0;", "error");
+    both_widths("import foundation;var a = -2147483648 / -1;", "error");
+    both_widths("import foundation;var a: i64 = -9223372036854775808; var b = a % -1;", "error");
+    both_widths("import foundation;var a: i32 = -1; print(convert(u32,a));", "error");
+    both_widths("import foundation;var a: u64 = 18446744073709551615; print(convert(i64,a));", "error");
+    both_widths("import foundation;var p = bits(u8*, convert(usize, 268435456)); print(*p);", "error");
+    both_widths("import foundation;fn recurse(): void { recurse(); } recurse();", "error");
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        agree("import foundation;var a:i64=-9223372036854775808;print(convert(i64,a));print(convert(bool,a));", width, 1, "done");
+        expect_fast_field("output", "-9223372036854775808\ntrue\n");
+    }
+}

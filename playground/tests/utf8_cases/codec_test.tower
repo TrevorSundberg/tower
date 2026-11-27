@@ -1,0 +1,79 @@
+import library.testing;
+import backend.text;
+
+extern fn corpus_status(): u8*;
+extern fn visit_corpus(): u32;
+extern fn input_count(): usize;
+extern fn scalar_count(): usize;
+extern fn select_input(index: usize, sentinel: u32): usize;
+extern fn scalar_at(index: usize): u32;
+extern fn input_byte(index: usize): u8;
+extern fn reference_scalar(length: usize): i32;
+extern fn reference_valid(): bool;
+extern fn reference_encode(scalar: u32, bytes: u8*): usize;
+extern fn decode_input(): usize;
+extern fn decoded_scalar(): u32;
+extern fn validate_input(reject_nul: u32): u32;
+extern fn encode_size(scalar: u32): usize;
+extern fn encode_guarded(scalar: u32, capacity: usize, guard: u8, bytes: u8*, size: usize): usize;
+
+fn expect_text(text: u8*, wanted: u8*): void {
+    defer free(text);
+    assert(backend_equal(text, wanted), wanted);
+}
+
+fn check_input(index: usize): void {
+    var length = select_input(index, 3735928559);
+    var width: usize = 0;
+    var scalar: u32 = 0;
+    if length != 0 {
+        var lead = input_byte(0);
+        if lead < 128 { width = 1; }
+        if lead >= 194 && lead <= 223 { width = 2; }
+        if lead >= 224 && lead <= 239 { width = 3; }
+        if lead >= 240 && lead <= 244 { width = 4; }
+        if width > length { width = 0; }
+        if width != 0 {
+            var decoded = reference_scalar(width);
+            if decoded < 0 { width = 0; } else { scalar = convert(u32, decoded); }
+        }
+    }
+    assert(decode_input() == width, "Decode width");
+    assert(decoded_scalar() == scalar, "Decoded scalar");
+    var valid = reference_valid();
+    assert(validate_input(0) == convert(u32, valid), "Validation allowing NUL");
+    for (var i: usize = 0; i < length; i++) {
+        if input_byte(i) == 0 { valid = false; }
+    }
+    assert(validate_input(1) == convert(u32, valid), "Reject NUL");
+    assert(validate_input(42) == convert(u32, valid), "Nonzero NUL policy");
+}
+
+fn check_scalar(scalar: u32): void {
+    var valid = scalar <= 1114111 && (scalar < 55296 || scalar > 57343);
+    var wanted: u8[4];
+    var width: usize = 0;
+    if valid { width = reference_encode(scalar, &wanted[0]); }
+    assert(encode_size(scalar) == width, "Encoder size query");
+    for (var capacity: usize = 0; capacity <= sizeof(decltype(wanted)); capacity++) {
+        var fits = valid && capacity >= width;
+        var written: usize = fits ? width : 0;
+        var actual: u8[7];
+        var guard: u8 = 165;
+        assert(encode_guarded(scalar, capacity, guard, &actual[0], sizeof(decltype(actual))) == written);
+        for (var i: usize = 0; i < sizeof(decltype(actual)); i++) {
+            var wanted_byte = i > 0 && i <= written ? wanted[i - 1] : guard;
+            assert(actual[i] == wanted_byte, "UTF-8 output and surrounding guards");
+        }
+    }
+}
+
+fn check_exports(): void {
+    expect_text(corpus_status(), "compiled");
+    visit_corpus();
+    var inputs = input_count();
+    var scalars = scalar_count();
+    assert(inputs > 10000 && scalars > 10000, "Missing random corpus");
+    for (var i: usize = 0; i < inputs; i++) { check_input(i); }
+    for (var i: usize = 0; i < scalars; i++) { check_scalar(scalar_at(i)); }
+}
