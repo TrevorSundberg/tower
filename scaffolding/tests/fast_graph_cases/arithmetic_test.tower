@@ -1,0 +1,14 @@
+import results;
+import tests.browser_results;
+
+test() {
+    var arithmetic: usize = 5 * 14;
+    var traps: usize = 7 * 2;
+    assert(observation_count() == arithmetic + traps + 2);
+    for (var row: usize = 0; row < arithmetic; row++) { engines_agree(row, "done"); }
+    for (var row: usize = arithmetic; row < arithmetic + traps; row++) { engines_agree(row, "error"); }
+    for (var row: usize = arithmetic + traps; row < observation_count(); row++) {
+        engines_agree(row, "done");
+        expect_text(row, "output", "-9223372036854775808\ntrue\n");
+    }
+}

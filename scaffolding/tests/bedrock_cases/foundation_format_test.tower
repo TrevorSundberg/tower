@@ -1,0 +1,13 @@
+import tests.browser_results;
+
+test() {
+    expect_text(0, "status", "done");
+    expect_contains(0, "formatted", "parse CoreFunction");
+    expect_text(0, "replay", "done");
+    expect_same(0, "formatted", "reparsed");
+    expect_same(0, "rules", "replayRules");
+    expect_same(0, "tokens", "replayTokens");
+    for (var i: usize = 1; i < observation_count(); i++) {
+        assert(observation_number(i, "offset") < observation_number(0, "size"), "Formatter span outside source");
+    }
+}

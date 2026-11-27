@@ -1,0 +1,10 @@
+import tests.browser_results;
+
+test() {
+    expect_text(0, "requested", "[\"./targets/x86_64-unknown-linux-gnu-runtime.o\"]");
+    assert(observation_number(0, "inputs") == 1);
+    expect_text(0, "bundled", "{}");
+    assert(observation_number(0, "wasmRequests") == 0);
+    expect_contains(0, "diagnostic", "Unknown");
+    expect_text(0, "linked", "[\"common.o\",\"linux--x.o\"]");
+}

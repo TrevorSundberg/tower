@@ -1,5 +1,4 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {TowerWASI} from '../src/wasi-host.mjs';
 import {configureBedrock, configureTower} from '../src/bootstrap.mjs';
@@ -8,7 +7,7 @@ import {builtins, files} from './compiler-fixtures.mjs';
 
 // Byte transport only; ownership, reconstruction and cleanup assertions are Tower.
 test('backend source requests retain their explicit ECS world', async context => {
-  const bytes = await readFile('build/browser-wasi-llvm/tower-llvm.wasm');
+  const bytes = await readFile(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm');
   const bedrock = await readFile('scaffolding/bedrock.tower', 'utf8');
   const foundation = await readFile('scaffolding/foundation.tower', 'utf8');
   const wasi = new TowerWASI();
@@ -28,11 +27,13 @@ test('backend source requests retain their explicit ECS world', async context =>
     for (const source of [bedrock, foundation]) {
       const input = new TextEncoder().encode(source + '\0');
       const pointer = e.malloc(input.length);
-      assert.ok(pointer);
+      if (!pointer) throw new Error('Unable to allocate backend fixture source');
       pointers.push(pointer);
       new Uint8Array(e.memory.buffer).set(input, pointer);
     }
-    assert.equal(e.backend_source_tests(modules.environment), 0);
-    assert.equal(e.backend_source_world_tests(...pointers), 0);
+    const {openObservations} = await import('./browser_observations.mjs');
+    const check = await openObservations();
+    check('tests/backend_world_exports', [{source:e.backend_source_tests(modules.environment),
+      worlds:e.backend_source_world_tests(...pointers)}]);
   } finally { for (const pointer of pointers) e.free(pointer); }
 });

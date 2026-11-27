@@ -1,0 +1,12 @@
+import tests.browser_results;
+import backend.text;
+
+test() {
+    for (var row: usize = 0; row < 2; row++) {
+        var error = observation(row, "error");
+        defer free(error.data);
+        var at = error.data;
+        while *at != 0 && !backend_prefix(at, "ImportName") { at++; }
+        assert(*at != 0 && backend_contains(at, "capture"), "ImportName capture diagnostic");
+    }
+}

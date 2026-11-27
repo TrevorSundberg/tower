@@ -1,0 +1,11 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 12);
+    for (var row: usize = 0; row < 11; row++) { expect_text(row, "status", "error"); }
+    for (var row: usize = 0; row < 2; row++) {
+        expect_contains(row, "error", "Token literal is empty");
+        assert(observation_number(row, "errorOffset") == observation_number(row, "quotes"));
+    }
+    expect_text(11, "status", "compiled");
+}

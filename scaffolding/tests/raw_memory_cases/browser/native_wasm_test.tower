@@ -1,0 +1,6 @@
+import tests.browser_results;
+import linking;
+
+test() {
+    linked_wasm();
+}

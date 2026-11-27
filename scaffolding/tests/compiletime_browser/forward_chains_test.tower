@@ -1,0 +1,24 @@
+import tests.browser_results;
+import backend.text;
+
+test() {
+    expect_contains(0, "source", "var value0: bool");
+    expect_contains(1, "source", "var value0: bool");
+    for (var row: usize = 2; row < 4; row++) {
+        var source = observation(row, "source");
+        defer free(source.data);
+        var line = source.data;
+        var scalar = false;
+        var binding = false;
+        while *line != 0 {
+            if backend_prefix(line, "var u64: type = integer_type(64, 0);") {
+                var end = line + backend_length("var u64: type = integer_type(64, 0);");
+                scalar = scalar || *end == 0 || *end == 10;
+            }
+            binding = binding || backend_prefix(line, "var value0: u64;") || backend_prefix(line, "var value0: u64 = ");
+            while *line != 0 && *line != 10 { line++; }
+            if *line == 10 { line++; }
+        }
+        assert(scalar && binding, "Forward operator declarations");
+    }
+}

@@ -1,0 +1,12 @@
+import tests.browser_results;
+import backend.text;
+import library.test_fixtures;
+
+test() {
+    expect_text(0, "status", "done");
+    expect_text(0, "invocation", "alias");
+    expect_text(0, "template", "1");
+    expect_text(0, "expansion", "alias");
+    assert(observation_number(0, "generated") == 1 && observation_number(0, "previous") == 1);
+    assert(observation_number(0, "expansions") == 2 && observation_number(0, "replacements") == 2);
+}

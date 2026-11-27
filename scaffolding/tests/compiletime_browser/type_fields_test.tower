@@ -1,0 +1,10 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 4);
+    for (var row: usize = 0; row < 4; row++) {
+        expect_text(row, "status", "done");
+        expect_text(row, "truncated", "false");
+        expect_text(row, "output", "0\n");
+    }
+}

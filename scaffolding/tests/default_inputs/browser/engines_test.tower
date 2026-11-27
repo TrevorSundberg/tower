@@ -1,0 +1,8 @@
+import tests.browser_results;
+import tests.browser_engine_results;
+
+test() {
+    var wanted = observation(0, "expected");
+    defer free(wanted.data);
+    check_engine_output(wanted);
+}

@@ -1,0 +1,51 @@
+import library.testing;
+import tests.utf8_cases;
+import tests.utility_checks;
+
+extern fn codec_decode(bytes: u8*, size: usize, scalar: u32*): usize;
+extern fn codec_validate(bytes: u8*, size: usize, reject: u32): u32;
+extern fn codec_encode(scalar: u32, capacity: usize, guarded: u8*): usize;
+extern fn web_decode(bytes: u8*, size: usize, scalar: u32*): bool;
+extern fn web_encode(scalar: u32, bytes: u8*): usize;
+extern fn codec_state(): u32;
+extern fn save_codec_state(state: u32): void;
+
+fn check_input(bytes: u8*, size: usize): void {
+    var actual: u32 = 0;
+    var width = codec_decode(bytes, size, &actual);
+    var lead: u32 = size == 0 ? 255 : convert(u32, bytes[0]);
+    var prefix: usize = lead < 128 ? 1 : lead >= 194 && lead <= 223 ? 2 :
+        lead >= 224 && lead <= 239 ? 3 : lead >= 240 && lead <= 244 ? 4 : 0;
+    var wanted: u32 = 0;
+    if prefix > size || (prefix != 0 && !web_decode(bytes, prefix, &wanted)) { prefix = 0; }
+    assert(width == prefix && actual == wanted, "Decoded prefix and scalar");
+    var ignored: u32 = 0;
+    var valid = web_decode(bytes, size, &ignored);
+    var nul = false;
+    for (var i: usize = 0; i < size; i++) { if bytes[i] == 0 { nul = true; } }
+    assert(codec_validate(bytes, size, 0) == convert(u32, valid));
+    assert(codec_validate(bytes, size, 1) == convert(u32, valid && !nul));
+    assert(codec_validate(bytes, size, 42) == convert(u32, valid && !nul));
+}
+
+fn check_scalar(scalar: u32): void {
+    var encoded: u8[4];
+    var length: usize = 0;
+    if scalar <= 1114111 && (scalar < 55296 || scalar > 57343) {
+        length = web_encode(scalar, &encoded[0]);
+    }
+    assert(codec_encode(scalar, 0, null) == length);
+    var actual: u8[7];
+    var wanted: u8[7];
+    for (var capacity: usize = 0; capacity <= 4; capacity++) {
+        fill(&wanted[0], 165, sizeof(decltype(wanted)));
+        var written: usize = capacity >= length ? length : 0;
+        copy(&wanted[1], &encoded[0], written);
+        assert(codec_encode(scalar, capacity, &actual[0]) == written, "Encoded width");
+        assert(utility_equal(&actual[0], &wanted[0], sizeof(decltype(actual))), "Encoded bytes and adjacent guards");
+    }
+}
+
+test() {
+    save_codec_state(utf8_visit_cases(check_input, check_scalar, Utf8RandomTrials, codec_state()));
+}

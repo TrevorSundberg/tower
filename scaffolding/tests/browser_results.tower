@@ -1,0 +1,35 @@
+import library.testing;
+import library.test_fixtures;
+import backend.text;
+
+extern fn observation_count(): usize;
+extern fn observation_bool(row: usize, key: u8*): bool;
+extern fn observation_number(row: usize, key: u8*): usize;
+extern fn observation_data(row: usize, key: u8*, length: usize*): u8*;
+
+fn observation(row: usize, key: u8*): FixtureBytes {
+    var bytes: FixtureBytes = default;
+    bytes.data = observation_data(row, key, &bytes.length);
+    return bytes;
+}
+
+fn expect_text(row: usize, key: u8*, wanted: u8*): void {
+    var bytes = observation(row, key);
+    defer free(bytes.data);
+    var literal: FixtureBytes = {data: wanted, length: backend_length(wanted)};
+    assert(fixture_equal(bytes, literal), key);
+}
+
+fn expect_same(row: usize, first: u8*, second: u8*): void {
+    var left = observation(row, first);
+    defer free(left.data);
+    var right = observation(row, second);
+    defer free(right.data);
+    assert(fixture_equal(left, right), second);
+}
+
+fn expect_contains(row: usize, key: u8*, fragment: u8*): void {
+    var bytes = observation(row, key);
+    defer free(bytes.data);
+    assert(backend_contains(bytes.data, fragment), fragment);
+}

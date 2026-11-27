@@ -1,0 +1,8 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 7);
+    for (var row: usize = 0; row < observation_count(); row++) {
+        assert(observation_bool(row, "strongMatch") == (row < 2));
+    }
+}

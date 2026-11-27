@@ -121572,6 +121572,58 @@ bounds checks, stack checks and forced memory moves on growth. The release
 images carry no native ASan/UBSan or TSan test configuration. This change
 exercises the interpreter and Node transport. Manager publication is pending.
 
+### Browser test expectations on the shipping reactors, 2026-11-27
+
+Host 4 assignment 6bd87b62 used public main a580e70a and the existing warm
+main at 101e0c9c. The two intervening commits belong to earlier floating-point
+work. The scope was the top-level playground Node tests, excluding
+build-packaging. The original case registrations, golden files, pointer widths,
+execution modes and foreign API calls in those suites supplied the reference.
+
+Twenty suites with Node assertions now select Tower declarations for the case
+checks. A shared browser reader lends rows to a synchronous assertion run and
+copies counted byte fields into its guest. Source and assertion sessions stay
+separate for live entity counts and parser state. The UTF-8 declaration runs
+the shared visitor against each actual codec and receives scalar and byte
+observations from the Web text APIs. The default and foreach suites share the
+same graph, fast, Foundation replay and LLVM host calls. The linker and
+reflection checks still use the returned Wasm modules, fields and call arguments.
+
+The host extracted tower.wasm, tower-threads.wasm and tower-llvm.wasm.gz from
+published Pages 8417c9ae. The LLVM image was decompressed. The linking suite
+reused native-compiled.wasm and wasm-fixture.a from host 4's 764add0d evidence.
+Early runs caught the shipping selector's implicit owner lookup on standalone
+_test.tower entries, a missing direct entity-test import, Node cleanup running
+before later Bedrock registrations, and an unavailable isize spelling in the
+LLVM signature test. Explicit standalone selection, the direct import,
+initializing shared hosts before registration and the actual i32 ABI type
+resolved those failures. The evidence packet retains the unsuccessful logs.
+
+Two further suites supplied compiler-worker diagnostics and cross-compiler IR
+to ECMAScript predicates. Their Tower declarations now check the text, including
+the cancellation alternatives, return-instruction boundaries, allocator width,
+library entry definition and integer-vector shape. Four changed declarations
+were reselected after the text helper and the fast-cancellation check were
+finalized. The cross-compiler, compiler/project.json and seven target inputs
+came from the same Pages tree.
+
+Node 24.22.3 ran the files serially (--test --test-concurrency=1) on the
+Ryzen 7 5800H, with CPUs 0–15 available. Each interpreter passed 310 of 311
+registrations in the 20-suite group. The shipping LLVM reactor lacks the
+optional backend_source_world_tests export, so its existing capability skip
+accounts for the remaining registration. On each interpreter all 15 registrations
+in the two additional suites passed, as did the four affected reselections.
+The actual worker tests still dispatched and joined their own workers.
+Three isolated mutations changed the expected byte-buffer status, the first
+entity query count and the compound-test count. All three Node selections
+failed at the corresponding Tower assertion. The working checkout retained
+the original expectations.
+
+The packet records input hashes, exact commands, successful and failed TAP,
+all 22 suite names and the local Git bundle. Qualification used the shipping
+reactors under Node. The assignment excluded fresh compiler builds, benchmarks
+and publication. Native sanitizers and a browser UI run were outside this pass.
+
 ### Original shared compiler thread registrations on the Tower test runner
 
 Host 2 froze the four registrations at public main `d3170bb1` for assignment

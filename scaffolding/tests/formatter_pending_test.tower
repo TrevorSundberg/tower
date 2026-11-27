@@ -1,0 +1,9 @@
+import tests.browser_results;
+import backend.text;
+
+test() {
+    var status = observation(0, "status");
+    defer free(status.data);
+    assert(backend_equal(status.data, "statement") || backend_equal(status.data, "declaration"));
+    expect_text(0, "inspection", "Invalid session handle");
+}

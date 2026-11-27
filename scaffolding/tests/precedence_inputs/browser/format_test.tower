@@ -1,0 +1,13 @@
+import tests.browser_results;
+import captures;
+
+test() {
+    assert(observation_count() == 8);
+    for (var row: usize = 0; row < 8; row += 2) {
+        var left = row < 4;
+        expect_captures(row, left);
+        expect_contains(row, "formatted", left ? "@ 10 left" : "@ 10 right");
+        expect_captures(row + 1, left);
+        expect_same(row, "formatted", "reparsed");
+    }
+}

@@ -1,0 +1,9 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 3);
+    for (var row: usize = 0; row < 3; row++) {
+        expect_text(row, "key", "linux");
+        expect_contains(row, "reason", "fallback");
+    }
+}

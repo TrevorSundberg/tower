@@ -1,5 +1,5 @@
 import {after, test} from 'node:test';
-import assert from 'node:assert/strict';
+import {openObservations} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import {loadTower as createTower} from '../src/tower-host.mjs';
@@ -26,30 +26,30 @@ function executeSlices(handle, budget, limit) {
   return {result:{...result, output}, turns};
 }
 
+const check = await openObservations();
+
 function run(source,fast,width=4,budget=100000) {
   const handle=tower.compile(source,{pointerBytes:width});
   try {
     const initial=tower.execute(handle,0);
-    assert.equal(initial.steps,0);
     if(initial.status==='error') {
       // Semantic/CFG rejection precedes interpreter selection. Preserve its
       // diagnostic instead of replacing it with the host's selection error.
-      if(fast)assert.throws(()=>tower.useFast(handle),/before executing/);
-      return {...initial,cache:null};
+      let selection = '';
+      if (fast) try { tower.useFast(handle); } catch (error) { selection = error.message; }
+      return {...initial, initialSteps:initial.steps, initialError:true, selection, cache:null};
     }
     if(fast)tower.useFast(handle);
-    assert.equal(tower.execute(handle,0).steps,0);
+    const selectedSteps = tower.execute(handle,0).steps;
     const {result, turns} = executeSlices(handle, budget, 100000);
-    assert.ok(turns < 100000, 'execution must terminate');
-    return {...result,cache:fast?tower.fastStats(handle):null};
+    return {...result, turns, initialSteps:initial.steps, selectedSteps, initialError:false, cache:fast?tower.fastStats(handle):null};
   } finally {tower.destroyExecution(handle);}
 }
-function agree(source,width=4,budget=7,status='done'){
-  const graph=run(source,false,width,budget), fast=run(source,true,width,budget);
-  assert.equal(graph.status,status,JSON.stringify({source,graph}));
-  assert.equal(fast.status,status,JSON.stringify({source,fast}));
-  assert.deepEqual(compareResults(graph,fast),[],JSON.stringify({source,graph,fast}));
-  return fast;
+function compare(source, width=4, budget=7) {
+  const graph = run(source, false, width, budget), fast = run(source, true, width, budget);
+  return {...fast, graphStatus:graph.status, differences:JSON.stringify(compareResults(graph, fast)),
+    graphInitial:graph.initialSteps, graphError:graph.initialError, graphSelected:graph.selectedSteps,
+    graphTurns:graph.turns, ...fast.cache};
 }
 async function openExampleChecks() {
   let handle, step, fast;
@@ -108,37 +108,38 @@ registerExample('structs');
 registerExample('memory');
 
 test('all integer operations, widths, signed comparisons, conversions and traps',()=>{
+  const rows = [];
   for(const [type,a,b] of [['u8','250','3'],['u32','4294967294','3'],['i32','-17','3'],['u64','18446744073709551614','3'],['i64','-5000000000','3']])
     for(const op of ['+','-','*','/','%','&','|','^','==','!=','<','<=','>','>='])
-      agree(`import foundation; var a: ${type} = ${a}; var b: ${type} = ${b}; var c = a ${op} b; print(c);`);
+      rows.push(compare(`import foundation; var a: ${type} = ${a}; var b: ${type} = ${b}; var c = a ${op} b; print(c);`));
   for(const source of ['var a = 1 / 0;','var a = -2147483648 / -1;','var a: i64 = -9223372036854775808; var b = a % -1;',
     'var a: i32 = -1; print(convert(u32,a));','var a: u64 = 18446744073709551615; print(convert(i64,a));',
     'var p = bits(u8*, convert(usize, 268435456)); print(*p);',
-    'fn recurse(): void { recurse(); } recurse();'])for(const width of [4,8])agree('import foundation;'+source,width,1,'error');
-  for(const width of [4,8])assert.equal(agree('import foundation;var a:i64=-9223372036854775808;print(convert(i64,a));print(convert(bool,a));',width,1).output,'-9223372036854775808\ntrue\n');
+    'fn recurse(): void { recurse(); } recurse();'])for(const width of [4,8])rows.push(compare('import foundation;'+source,width,1));
+  for(const width of [4,8]) rows.push(compare('import foundation;var a:i64=-9223372036854775808;print(convert(i64,a));print(convert(bool,a));',width,1));
+  check('tests/fast_graph_cases/arithmetic', rows);
 });
 test('effects, aliasing, negative indices, copies, strings and empty modules',async()=>{
+  const rows = [];
   for(const source of ['', 'fn never(): void {}',
     'fn change(pp: i32**, q: i32*): i32 { *pp = q; return 42; } var a = 1; var b = 2; var p = &a; *p = change(&p, &b); print(a); print(b);',
     'var p = alloc(u8, 6); fill(p, 1, 6); p[0] = 7; p[1] = 8; var q = p + 1; copy(q,p,5); print(p[2]); p = realloc(u8,p,100); print(p[2]); free(p);',
     'var p = "A\\n雪"; print(p[0]); print(p[2]); print(p[5]);',
     'var i = 0; var total = 0; loop { i = i + 1; var end = i == 9; if end { break; } var omitted = i == 3; if omitted { continue; } var j = 0; loop { j = j + 1; var end = j == 3; if end { break; } total = total + i; } } print(total);'])
-    for(const width of [4,8])agree(source===''?source:'import foundation;'+source,width,1);
+    for(const width of [4,8])rows.push(compare(source===''?source:'import foundation;'+source,width,1));
   const indexed=(await read('scaffolding/tests/interpreter_signed_index.tower')).toString();
   for(const width of [4,8]) {
-    assert.equal(agree(indexed,width,1).output,'11\n11\n');
-    const rejected=agree('import foundation;var a:i32[4];var p=&a[1];print(p[-1]);',width,1,'error');
-    assert.equal(rejected.error,'Integer literal out of range for usize');
-    assert.equal(rejected.steps,0);
+    rows.push(compare(indexed,width,1), compare('import foundation;var a:i32[4];var p=&a[1];print(p[-1]);',width,1));
   }
+  check('tests/fast_graph_cases/effects', rows);
 });
 test('wide operands do not impose byte-sized program limits',async()=>{
-  const result=agree('import foundation;'+await generatedSource(tower,new URL('../../scaffolding/tests/stress/wide_declarations.tower',import.meta.url)),8);
-  assert.equal(result.output,'349\n');assert.ok(result.cache.wideInstructions>0);
-  assert.equal(agree('import foundation;'+await generatedSource(tower,new URL('../../scaffolding/tests/stress/wide_functions.tower',import.meta.url))).output,'299\n');
-  const wideRegisters=agree('import foundation;'+await generatedSource(tower,new URL('../../scaffolding/tests/stress/wide_registers.tower',import.meta.url)),4,100000);
-  assert.equal(wideRegisters.output,'63\n');
-  assert.ok(wideRegisters.cache.registerCapacityBytes>256*8);
+  const rows = [];
+  for (const [name, width, budget] of [['wide_declarations', 8, 7], ['wide_functions', 4, 7], ['wide_registers', 4, 100000]]) {
+    const source = await generatedSource(tower, new URL('../../scaffolding/tests/stress/' + name + '.tower', import.meta.url));
+    rows.push(compare('import foundation;' + source, width, budget));
+  }
+  check('tests/fast_graph_cases/wide', rows);
 });
 test('cancellation slices, cache lifetime, invalid programs and output limits', async () => {
   const owner = '.tower/tests/fast_cancellation.tower';
@@ -151,12 +152,9 @@ test('cancellation slices, cache lifetime, invalid programs and output limits', 
     cancel_allocations: () => subject.exports.tw_live_allocations(),
     cancel_open() { handle = subject.compile(source); },
     cancel_destroy() { subject.destroyExecution(handle); handle = undefined; },
-    cancel_fast() {
-      try { subject.useFast(handle); return true; }
-      catch (error) {
-        if (/before executing/.test(error.message)) return false;
-        throw error;
-      }
+    cancel_fast(context) {
+      try { subject.useFast(handle); return 0; }
+      catch (error) { return copyText(context, error.message); }
     },
     cancel_step(_context, budget) {
       result = subject.execute(handle, budget);
@@ -167,7 +165,7 @@ test('cancellation slices, cache lifetime, invalid programs and output limits', 
   }});
   try { runSelectedTest(checks, owner); }
   finally { if (handle !== undefined) subject.destroyExecution(handle); }
-  agree(fixtureSource('.tower/tests/fast_cancellation_invalid.tower'),4,7,'error');
+  check('tests/fast_graph_cases/invalid', [compare(fixtureSource('.tower/tests/fast_cancellation_invalid.tower'))]);
 });
 
 async function openCfgChecks() {

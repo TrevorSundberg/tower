@@ -1,0 +1,10 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 65);
+    for (var row: usize = 0; row < 64; row++) {
+        assert(observation_number(row, "a") != 0 && observation_number(row, "b") != 0 && observation_number(row, "c") != 0);
+        assert(observation_number(row, "part") != 0 && observation_number(row, "merged") != 0);
+    }
+    assert(observation_number(64, "final") == observation_number(64, "initial"));
+}

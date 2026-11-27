@@ -1,0 +1,15 @@
+import tests.browser_results;
+import backend.text;
+import library.testing;
+
+test() {
+    expect_contains(0, "labels", "\"left\"");
+    expect_text(1, "labels", "[\"helper\"]");
+    expect_text(2, "labels", "[\"Item\"]");
+    for (var row: usize = 3; row <= 5; row++) {
+        var labels = observation(row, "labels");
+        defer free(labels.data);
+        var hidden = row == 3 ? "\"helper\"" : row == 4 ? "\"hidden\"" : "\"hidden_generic\"";
+        assert(!backend_contains(labels.data, hidden));
+    }
+}

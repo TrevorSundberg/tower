@@ -1,0 +1,11 @@
+import results;
+import tests.browser_results;
+
+test() {
+    for (var row: usize = 0; row < 3; row++) { engines_agree(row, "done"); }
+    expect_text(0, "output", "349\n");
+    assert(observation_number(0, "wideInstructions") > 0);
+    expect_text(1, "output", "299\n");
+    expect_text(2, "output", "63\n");
+    assert(observation_number(2, "registerCapacityBytes") > 256 * 8);
+}

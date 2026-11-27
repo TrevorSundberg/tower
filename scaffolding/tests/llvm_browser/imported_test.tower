@@ -1,0 +1,13 @@
+import tests.browser_results;
+
+test() {
+    assert(observation_count() == 8);
+    for (var row: usize = 0; row < 8; row++) {
+        expect_text(row, "compiled", "compiled");
+        expect_same(row, "original status", "status");
+        expect_same(row, "original output", "output");
+        expect_same(row, "original error", "error");
+        expect_same(row, "original errorOffset", "errorOffset");
+        expect_same(row, "original errorFile", "errorFile");
+    }
+}

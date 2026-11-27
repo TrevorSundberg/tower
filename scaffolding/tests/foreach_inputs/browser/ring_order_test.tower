@@ -1,0 +1,3 @@
+import outputs;
+
+test() { check_foreach(ring_order_output); }

@@ -1,0 +1,8 @@
+import observations;
+import tests.browser_observations;
+
+test() {
+    expect_rejection();
+    expect_text("truncated", "false");
+    expect_text("output", "");
+}

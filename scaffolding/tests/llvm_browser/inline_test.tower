@@ -1,0 +1,37 @@
+import tests.browser_results;
+import ir_text;
+import backend.text;
+
+test() {
+    expect_text(0, "status", "compiled");
+    var ir = observation(0, "after");
+    defer free(ir.data);
+    var body = ir.data;
+    while *body != 0 {
+        if backend_prefix(body, "define") {
+            var at = body;
+            while *at != 10 && *at != 0 && !backend_prefix(at, "@increment_pair(") { at++; }
+            if *at == *"@" { break; }
+        }
+        body++;
+    }
+    assert(*body != 0, "Missing increment_pair");
+    var loads: usize = 0;
+    var stores: usize = 0;
+    var plus_two = false;
+    var at = body;
+    while *at != 0 && !backend_prefix(at, "\n}") {
+        if word(*at) && (at == body || !word(*(at - 1))) {
+            assert(!(backend_prefix(at, "call") && !word(at[4])));
+            assert(!(backend_prefix(at, "alloca") && !word(at[6])));
+            if backend_prefix(at, "load") && !word(at[4]) { loads++; }
+            if backend_prefix(at, "store") && !word(at[5]) { stores++; }
+        }
+        if backend_prefix(at, "add i32 ") {
+            var tail = at;
+            while *tail != 0 && *tail != 10 { if backend_prefix(tail, ", 2") { plus_two = true; } tail++; }
+        }
+        at++;
+    }
+    assert(*at != 0 && loads == 1 && stores == 1 && plus_two);
+}

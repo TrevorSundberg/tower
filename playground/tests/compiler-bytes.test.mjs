@@ -1,5 +1,4 @@
 import {after, test} from 'node:test';
-import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {runToEnd} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
@@ -42,10 +41,11 @@ const runner = await openTower({imports: {
     const input = leadingBlank ? '\n' + grammar : grammar;
     subject.reset(parser, input);
     const {events, end} = runToEnd(subject, parser);
-    assert.equal(end.status, 'done', end.error);
+    observations.set('parser status', text.encode(end.status));
     const formatted = subject.format(parser);
-    assert.equal(formatted.error, undefined);
-    const node = events.find(event => event.status === 'statement').nodes[0];
+    observations.set('format error present', Uint8Array.of(Number(formatted.error !== undefined)));
+    const node = events.find(event => event.status === 'statement')?.nodes[0];
+    if (!node?.origin) return false;
     const bytes = text.encode(input);
     observations.set('invocation', bytes.subarray(node.start, node.end));
     observations.set('replacement', bytes.subarray(node.origin.templateStart, node.origin.templateEnd));
@@ -63,8 +63,8 @@ test('compiler byte buffers share target layouts and interpreter/LLVM semantics'
       const handle = subject.compile(form === 'source' ? source : canonical, {pointerBytes});
       try {
         const result = subject.execute(handle, 100000);
-        assert.equal(result.status, 'done', result.error);
-        assert.ok(!result.outputTruncated);
+        observations.set(`status ${form} ${pointerBytes}`, text.encode(result.status));
+        observations.set(`truncated ${form} ${pointerBytes}`, Uint8Array.of(Number(!!result.outputTruncated)));
         observations.set(`graph ${form} ${pointerBytes}`, text.encode(result.output));
         if (form === 'source') {
           const foundation = subject.foundation(handle);
@@ -75,7 +75,7 @@ test('compiler byte buffers share target layouts and interpreter/LLVM semantics'
     }
     observations.set('LLVM Foundation ' + pointerBytes, text.encode(await llvmOutput(llvm, canonical)));
   }
-  runSelectedTest(runner, cases + 'layout_and_execution.tower');
+  runSelectedTest(runner, cases + 'layout_and_execution_test.tower', undefined, {suffix:'_browser_test.tower'});
 });
 
 test('the browser compiler owns its source using the compiled Tower buffer exports', () => {
@@ -84,7 +84,7 @@ test('the browser compiler owns its source using the compiled Tower buffer expor
   e.bytes_init(buffer);
   try {
     new Uint8Array(e.memory.buffer).set(text.encode('Tower'), seed);
-    runSelectedTest(runner, cases + 'exported_buffer.tower');
+    runSelectedTest(runner, cases + 'exported_buffer_test.tower', undefined, {suffix:'_browser_test.tower'});
   } finally {
     e.bytes_dispose(buffer);
     e.tw_free(seed);
@@ -94,6 +94,6 @@ test('the browser compiler owns its source using the compiled Tower buffer expor
 
 test('source resets retain grammar provenance and formatting', () => {
   parser = subject.create(grammar);
-  try { runSelectedTest(runner, cases + 'reset_provenance.tower'); }
+  try { runSelectedTest(runner, cases + 'reset_provenance_test.tower', undefined, {suffix:'_browser_test.tower'}); }
   finally { subject.destroy(parser); }
 });

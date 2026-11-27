@@ -1,0 +1,9 @@
+import tests.browser_results;
+import captures;
+
+test() {
+    expect_captures(0, true);
+    expect_captures(1, false);
+    expect_captures(2, true);
+    assert(observation_number(3, "grammarCacheHits") > 0);
+}
