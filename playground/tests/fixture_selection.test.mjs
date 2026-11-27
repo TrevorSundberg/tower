@@ -1,5 +1,5 @@
 // Transport the actual project uploads and copy each terminal observation to the selected Tower test.
-import {test} from 'node:test';
+import {registerBrowserCases} from './module_case_host.mjs';
 import {readFile} from 'node:fs/promises';
 import {files} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, openTower} from './compiler_test_host.mjs';
@@ -7,7 +7,7 @@ import {openObservations} from './browser_observations.mjs';
 import {copyText} from './guest_text.mjs';
 
 const root = '.tower/tests/';
-test('live fixture grants retain their compiled source and registered oracle across uploads', async () => {
+await registerBrowserCases('../../scaffolding/tests/fixture_selection/browser_cases.tower', async (entry, chunks, suffix, _context, ...goldens) => {
   const results = new Map();
   const handles = new Set();
   const encoder = new TextEncoder();
@@ -30,7 +30,7 @@ test('live fixture grants retain their compiled source and registered oracle acr
 
   const project = new Map(files.map(file => [file.path, file]));
   const expected = new Map();
-  for (const name of ['function_values.expected', 'fixture_selection/live_grants.expected']) {
+  for (const name of goldens) {
     expected.set(name, await readFile(new URL('../../scaffolding/tests/' + name, import.meta.url), 'utf8'));
   }
   const release = handle => {
@@ -62,6 +62,6 @@ test('live fixture grants retain their compiled source and registered oracle acr
       return [row];
     },
   });
-  try { await run('tests/fixture_selection/uploads'); }
+  try { await run(entry, undefined, chunks, suffix); }
   finally { for (const handle of handles) release(handle); }
 });

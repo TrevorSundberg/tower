@@ -1,0 +1,33 @@
+import backend.text;
+import library.vector;
+import library.testing;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, target: u8*): void;
+extern fn profile_count(): usize;
+extern fn profile_key(index: usize): u8*;
+extern fn profile_label(index: usize): u8*;
+
+fn register_targets(): void {
+    for (var i: usize = 0; i < profile_count(); ++i) {
+        var key = profile_key(i);
+        defer free(key);
+        var label = profile_label(i);
+        defer free(label);
+        var title: vector(u8) = default;
+        defer vector_dispose(&title);
+        var suffix: vector(u8) = default;
+        defer vector_dispose(&suffix);
+        assert(backend_text(&title, "browser cross compiler: ") && backend_text(&title, label), "Cross target title");
+        assert(backend_text(&suffix, "_") && backend_text(&suffix, key), "Cross target key");
+        for (var j: usize = 1; j < suffix.length; ++j) {
+            if suffix.data[j] == 45 { suffix.data[j] = 95; }
+        }
+        assert(backend_text(&suffix, "_test.tower"), "Cross target companion");
+        register_node_case("cross.tower", title.data, 1024, suffix.data, key);
+    }
+}
+
+fn register_errors(): void {
+    register_node_case("cross.tower",
+        "native linker errors are recoverable and unknown targets are diagnosed", 1024, "_errors_test.tower", null);
+}

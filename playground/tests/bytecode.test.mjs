@@ -1,10 +1,11 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {readFileSync, writeFileSync} from 'node:fs';
-import {fixtureSource, guestString, openTower, runSelectedTest, runStandaloneTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
 
 const cases = '.tower/compiler/bytecode_package_cases/';
 const directory = new URL('../../scaffolding/compiler/bytecode_package_cases/', import.meta.url);
-const tower = await openTower();
+const roster = caseRoster('../../scaffolding/compiler/bytecode_package_cases/browser_cases.tower');
+const tower = await openTower({imports:roster.imports});
 const encoder = new TextEncoder();
 let sample, restoreGrammar;
 const handles = new Set();
@@ -99,9 +100,9 @@ const checks = await openTower({imports:{
   package_live_allocations: () => tower.exports.tw_live_allocations(),
 }});
 
-function check(name, width) {
-  sample = {case:{width}};
-  try { runStandaloneTest(checks, cases + name + '_checks_test.tower'); }
+function check(entry, chunks, suffix, _context, width) {
+  sample = {case:{width:width && Number(width)}};
+  try { runSelectedTest(checks, entry, chunks, {suffix}); }
   finally {
     try { if (restoreGrammar !== undefined) tower.configure(restoreGrammar); }
     finally {
@@ -111,18 +112,7 @@ function check(name, width) {
   }
 }
 
-test('Tower package preparation owns independent verified execution sessions', {
+roster.register(tower, 'ownership', (entry, chunks, suffix) => runSelectedTest(checks, entry, chunks, {suffix}), {
   skip: !tower.exports.ide_package_tests && 'Build with TOWER_IDE_PACKAGE_TESTS=ON to export ide_package_tests',
-}, () => {
-  runSelectedTest(checks, '.tower/tests/ide_package_check_result.tower', undefined,
-    {suffix:'_ownership_test.tower'});
 });
-
-test('prepared and loaded package handles retain their own diagnostic source map', () => check('source_map'));
-
-for (const width of [4, 8]) test('.towerbc v1 round trip, target layout and deterministic cache ' + width,
-  () => check('round_trip', width));
-
-test('untrusted packages validate bounds, versions, checksums and actual code before executing', () => check('rejection'));
-
-test('canonical packages preserve checked handles across custom grammar installation', () => check('grammar'));
+roster.register(tower, 'cases', check);

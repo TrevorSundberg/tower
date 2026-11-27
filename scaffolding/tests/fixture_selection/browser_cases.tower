@@ -1,0 +1,8 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, original_golden: u8*, edited_golden: u8*): void;
+
+fn register_cases(): void {
+    register_node_case("tests/fixture_selection/uploads",
+        "live fixture grants retain their compiled source and registered oracle across uploads", 2000, "_browser_test.tower", "function_values.expected", "fixture_selection/live_grants.expected");
+}

@@ -1,11 +1,11 @@
-import {after, test} from 'node:test';
+import {after} from 'node:test';
 import {mkdir, readFile} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
 import {builtins, executeWasm, files, loadLLVM} from './compiler-fixtures.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {targets, targetInputs} from '../src/targets.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {selectedTestSteps} from './selected_test.mjs';
+import {caseRoster, selectedTestSteps} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = path => readFile(new URL(path, root));
@@ -30,7 +30,7 @@ const libraries = files.filter(({path}) =>
 
 // One registration owns its results and the outstanding Wasm execution. Guest
 // handles index this array until the selected test and its last call finish.
-let host, target, inputs, filename, results, pending;
+let target, inputs, filename, results, pending;
 function compile(text, options) {
   return results.push(compiler.compile(text, options)) - 1;
 }
@@ -41,7 +41,14 @@ function binary(id) {
   return results[id].binary ?? results[id].wasm;
 }
 
+// Registration formats the target labels and companion paths in the guest.
+const roster = caseRoster('./fixtures/cross_compilation/browser_cases.tower', 100_000);
+const profiles = Object.entries(targets);
 const imports = {
+  ...roster.imports,
+  profile_count:() => profiles.length,
+  profile_key:(ctx, i) => copyText(ctx, profiles[i][0]),
+  profile_label:(ctx, i) => copyText(ctx, profiles[i][1].label),
   emit_program:() => executable(source, inputs),
   emit_library:(ctx, text) => compile(guestString(ctx, text), {target:target.triple, library:true}),
   link_external:(ctx, text, name, id) =>
@@ -69,22 +76,21 @@ const imports = {
   save_binary:(_, id, library) => writeFileSync(new URL((library ? 'library-' : '') + filename, output), binary(id)),
 };
 
-async function run(name, key) {
-  if (!host) {
-    const bytes = await readFile(process.env.TOWER_TEST_WASM || new URL('build/browser-wasi/tower.wasm', root));
-    host = await loadTower(bytes, undefined, builtins.foundation, undefined, builtins.bedrock,
-      {tower:builtins.tower, builtins, imports, threads:{capacity:1}});
-  }
+const portable = await readFile(process.env.TOWER_TEST_WASM || new URL('build/browser-wasi/tower.wasm', root));
+const host = await loadTower(portable, undefined, builtins.foundation, undefined, builtins.bedrock,
+  {tower:builtins.tower, builtins, imports, project:{files:libraries}, threads:{capacity:1}});
+after(() => host.close());
+
+async function run(entry, chunks, suffix, _context, key) {
   if (key) {
     target = targets[key];
     inputs = await targetInputs(target, path => read('build/' + path.slice(2)));
     filename = key + '.' + target.extension;
   }
-  const suffix = '_' + name + '_test.tower';
-  const sources = [...libraries, ...shared, await suiteFile('cross' + suffix)];
+  const sources = [...libraries, ...shared, await suiteFile(entry.slice(0, -'.tower'.length) + suffix)];
   results = [];
   try {
-    for (const _ of selectedTestSteps(host, 'cross.tower', 1024, {files:sources, suffix}, 16384)) {
+    for (const _ of selectedTestSteps(host, entry, chunks, {files:sources, suffix}, 16384)) {
       if (pending) { await pending; pending = undefined; }
     }
   } finally {
@@ -92,10 +98,6 @@ async function run(name, key) {
     finally { pending = results = target = inputs = filename = undefined; }
   }
 }
-after(() => host?.close());
 
-for (const [key, profile] of Object.entries(targets)) {
-  test('browser cross compiler: ' + profile.label, {skip:!compiler, timeout:120000},
-    () => run(key.replaceAll('-', '_'), key));
-}
-test('native linker errors are recoverable and unknown targets are diagnosed', {skip:!compiler}, () => run('errors'));
+roster.register(host, 'targets', run, {skip:!compiler, timeout:120000});
+roster.register(host, 'errors', run, {skip:!compiler});

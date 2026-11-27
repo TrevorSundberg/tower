@@ -1,0 +1,24 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn register_cases(): void {
+    register_node_case("pointer",
+        "raw pointer printing exposes addresses without embedding display metadata", 2000, "_browser_test.tower");
+    register_node_case("rejections",
+        "raw-memory semantic errors are diagnosed before execution", 2000, "_browser_test.tower");
+    register_node_case("host_calls",
+        "external host implementations receive scalar values and actual byte views", 2000, "_browser_test.tower");
+    register_node_case("archive",
+        "browser LLVM statically links a Tower foreign archive, including calls back into exported Tower", 2000, "_browser_test.tower");
+    register_node_case("native_wasm",
+        "native compiler output also executes in the browser Wasm host", 2000, "_browser_test.tower");
+    register_node_case("objects",
+        "separately compiled Tower library objects link without duplicate entry points", 2000, "_browser_test.tower");
+    register_node_case("width",
+        "browser semantic compilation uses the selected target width, not the browser width", 2000, "_browser_test.tower");
+    register_node_case("array",
+        "array reflection and 64-bit interpreter foreign arguments retain target types", 2000, "_browser_test.tower");
+    register_node_case("allocator",
+        "Wasm allocator reuses and coalesces split blocks", 2000, "_browser_test.tower");
+}

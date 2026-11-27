@@ -1,0 +1,21 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*, width: u8*): void;
+
+fn register_ownership(): void {
+    register_node_case(".tower/tests/ide_package_check_result.tower",
+        "Tower package preparation owns independent verified execution sessions", 10, "_ownership_test.tower", null);
+}
+
+fn register_cases(): void {
+    register_node_case(".tower/compiler/bytecode_package_cases/source_map_checks_test.tower",
+        "prepared and loaded package handles retain their own diagnostic source map", 10, "_browser_test.tower", null);
+    register_node_case(".tower/compiler/bytecode_package_cases/round_trip_checks_test.tower",
+        ".towerbc v1 round trip, target layout and deterministic cache 4", 10, "_browser_test.tower", "4");
+    register_node_case(".tower/compiler/bytecode_package_cases/round_trip_checks_test.tower",
+        ".towerbc v1 round trip, target layout and deterministic cache 8", 10, "_browser_test.tower", "8");
+    register_node_case(".tower/compiler/bytecode_package_cases/rejection_checks_test.tower",
+        "untrusted packages validate bounds, versions, checksums and actual code before executing", 10, "_browser_test.tower", null);
+    register_node_case(".tower/compiler/bytecode_package_cases/grammar_checks_test.tower",
+        "canonical packages preserve checked handles across custom grammar installation", 10, "_browser_test.tower", null);
+}

@@ -1,17 +1,18 @@
-import {test} from 'node:test';
+import {caseRoster} from './selected_test.mjs';
 import {openObservations} from './browser_observations.mjs';
 import {readFileSync} from 'node:fs';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {executeSteps, foundationFields} from './language_engine_host.mjs';
-import {compilationFields,guestString,openLLVM,openTower,runCompiledWasm,runStandaloneTest} from './compiler_test_host.mjs';
+import {compilationFields,guestString,openLLVM,openTower,runCompiledWasm,runSelectedTest} from './compiler_test_host.mjs';
 
+const roster = caseRoster('../../scaffolding/tests/entity_engine_browser_cases.tower');
 let finalizations = 0;
 const imports = {
   tower_entity_finalize() { ++finalizations; },
   abort() { throw new Error('Compiler ownership allocation failed'); },
 };
-const tower = await openTower({imports});
+const tower = await openTower({imports:{...imports, ...roster.imports}});
 const store = tower.exports;
 const storeCalls = Object.fromEntries([
   'entity_store_create', 'entity_store_dispose', 'entity_store_count', 'entity_store_component_count',
@@ -82,20 +83,16 @@ function interpret(source, pointerBytes, {fast = false, execute = true} = {}) {
   } finally { tower.destroyExecution(handle); }
 }
 
-for (const [title, entry] of [
- ['the shared entity library runs under both interpreter layouts and LLVM', 'entity_engine_outputs'],
- ['Tower world views pin query ranges and defer ownership reclamation', 'entity_engine_rebuild'],
- ['Tower generic registries belong to their programs and reclaim their types', 'entity_engine_registry'],
-]) test(title, async () => {
+roster.register(tower, 'engines', async (entry, chunks, suffix) => {
   llvm = await openLLVM();
-  try { await check('tests/' + entry); }
+  try { await check(entry, undefined, chunks, suffix); }
   finally { llvm = expected = undefined; }
 });
 
-test('the browser compiler exposes its real Tower entity store and component query index', () => {
+roster.register(tower, 'store', (entry, chunks, suffix, _context, queries) => {
  // Use the ABI declarations alone. Default companion discovery also loads
  // the native owner, whose definitions would shadow the compiler exports.
  exportedQueryCounts.length = 0;
- runStandaloneTest(probes, '.tower/tests/entity_store_test.tower', 5000);
- check('tests/entity_export_queries', exportedQueryCounts.map(count => ({count})));
+ runSelectedTest(probes, entry, chunks, {suffix});
+ check(queries, exportedQueryCounts.map(count => ({count})));
 });
