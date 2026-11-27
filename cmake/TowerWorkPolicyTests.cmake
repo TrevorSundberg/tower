@@ -137,13 +137,25 @@ function(tower_lr_work_policy_test)
     target_link_options(tower-lr-row-services PRIVATE "LINKER:-z,defs")
     get_property(row_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-lr-row-services tower-guest-native-test tower-selected-test-count)
+    foreach(unit IN ITEMS nominal_wrapper_checks numeric_wrapper_checks)
+      string(REPLACE "_" "-" suite "${unit}")
+      tower_native_test_selections("${suite}" "${unit}" "6 tests" "1 test"
+        --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
+        --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
+      foreach(selection IN ITEMS owner direct)
+        foreach(jobs IN ITEMS 1 4)
+          set_tests_properties("tower-${suite}-${selection}-jobs-${jobs}" PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" TIMEOUT 180)
+        endforeach()
+      endforeach()
+    endforeach()
     set(lr_services --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
     foreach(unit IN ITEMS compiler_work_plan module_cache_diamond
         lr_work semantic_failure_order semantic_receipt semantic_source_proof_checks
         evaluation_query_checks generic_pump_publication generic_clone_parallel generic_quota_checks
         declaration_call_checks staging_extent_checks imported_alias_checks integer_argument_checks
-        numeric_wrapper_checks nominal_wrapper_checks compiler_dependency_seeded)
+        compiler_dependency_seeded)
       tower_native_companion("${unit}" "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${lr_services})
     endforeach()
     foreach(unit IN ITEMS lr_benchmark_grammar type_execution_receipts semantic_publish_checks malformed_call_checks
@@ -158,6 +170,8 @@ function(tower_lr_work_policy_test)
       tower_native_companion(frontend_profile_source "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
         --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-execution-services>"
         --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
+      set_tests_properties(tower-frontend_profile_source-direct PROPERTIES
+        SKIP_REGULAR_EXPRESSION "Profile worker comparison needs two native lanes")
       tower_native_companion(backend_units "5 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
         --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-execution-services>"
         --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>" --link "-Wl,--export-dynamic-symbol=named_worker_entry")
