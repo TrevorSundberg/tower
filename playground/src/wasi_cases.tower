@@ -1,0 +1,18 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 100, "_browser_test.tower");
+}
+
+fn register_cases(): void {
+    browser_case("wasi_offsets_test.tower",
+        "Tower WASI file offsets, pread, truncation, holes and memory growth");
+    browser_case("wasi_directory_test.tower",
+        "Tower WASI directory ABI, rename, unlink and path confinement");
+    browser_case("wasi_streams_test.tower",
+        "Tower WASI reports faults, supplies clocks/entropy and handles UTF-8 streams");
+    browser_case("wasi_hard_links_test.tower",
+        "Tower WASI hard links share contents and survive unlinking the original");
+}

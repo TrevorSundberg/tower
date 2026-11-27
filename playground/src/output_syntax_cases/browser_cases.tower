@@ -1,0 +1,26 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn browser_case(suffix: u8*, title: u8*): void {
+    register_node_case("tokens", title, 100, suffix);
+}
+
+fn register_cases(): void {
+    browser_case("_tower_test.tower",
+        "Tower output cannot fall back to an independent JavaScript keyword list");
+    browser_case("_llvm_test.tower",
+        "LLVM raw and optimized syntax includes SSA, metadata, labels and opcodes");
+    browser_case("_x86_test.tower",
+        "x86 disassembly highlights decoded instructions");
+    browser_case("_arm_test.tower",
+        "arm disassembly highlights decoded instructions");
+    browser_case("_wasm_test.tower",
+        "wasm disassembly highlights decoded instructions");
+    browser_case("_literal_test.tower",
+        "long and hostile display text remains literal and lexer always advances");
+    browser_case("_c_test.tower",
+        "C highlights types, preprocessing, comments and statements after semicolons");
+    browser_case("_prefix_test.tower",
+        "prefixed x86 instructions are highlighted");
+}

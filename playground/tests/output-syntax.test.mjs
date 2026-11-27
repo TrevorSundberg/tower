@@ -1,10 +1,10 @@
-import {after, test} from 'node:test';
+import {after} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {StringStream} from '@codemirror/language';
 import {outputParser} from '../src/output-syntax.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {runSelectedTest} from './selected_test.mjs';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const directory = 'playground/src/output_syntax_cases/';
@@ -13,10 +13,12 @@ const modules = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower',
   'library/testing', 'backend/text', 'library/vector'];
 const builtins = Object.fromEntries(await Promise.all(modules.map(async name =>
   [name, await source('scaffolding/' + name + '.tower')])));
+const roster = caseRoster('../src/output_syntax_cases/browser_cases.tower');
 let tokens = [];
 const tower = await loadTower(await readFile(process.env.TOWER_TEST_WASM ||
   new URL('build/browser-wasi/tower.wasm', root)), undefined, builtins.foundation, undefined,
   builtins.bedrock, {builtins, tower:builtins.tower, threads:{capacity:1}, imports:{
+    ...roster.imports,
     output_tokenize(context, syntax, input) {
       tokens = [];
       let parser;
@@ -45,19 +47,7 @@ const tower = await loadTower(await readFile(process.env.TOWER_TEST_WASM ||
 after(() => tower.close());
 
 const helper = {path:directory + 'tokens.tower', text:await source(directory + 'tokens.tower')};
-for (const [name, title] of [
-  ['tower', 'Tower output cannot fall back to an independent JavaScript keyword list'],
-  ['llvm', 'LLVM raw and optimized syntax includes SSA, metadata, labels and opcodes'],
-  ['x86', 'x86 disassembly highlights decoded instructions'],
-  ['arm', 'arm disassembly highlights decoded instructions'],
-  ['wasm', 'wasm disassembly highlights decoded instructions'],
-  ['literal', 'long and hostile display text remains literal and lexer always advances'],
-  ['c', 'C highlights types, preprocessing, comments and statements after semicolons'],
-  ['prefix', 'prefixed x86 instructions are highlighted'],
-]) {
-  test(title, async () => {
-    const suffix = '_' + name + '_test.tower';
-    const path = directory + 'tokens' + suffix;
-    runSelectedTest(tower, helper.path, 100, {suffix, files:[helper, {path, text:await source(path)}]});
-  });
-}
+roster.register(tower, 'cases', async (entry, chunks, suffix) => {
+  const path = directory + entry + suffix;
+  runSelectedTest(tower, helper.path, chunks, {suffix, files:[helper, {path, text:await source(path)}]});
+});

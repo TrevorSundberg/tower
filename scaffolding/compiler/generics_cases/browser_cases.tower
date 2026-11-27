@@ -1,0 +1,42 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 300, "_browser_test.tower");
+}
+
+fn register_cases(): void {
+    browser_case("scans_test.tower",
+        "compiler scans preserve token ownership and interleaved specialization identities");
+    browser_case("inline_stack_test.tower",
+        "the short fixed-size stack example specializes type and integer arguments");
+    browser_case("integer_forwarding_test.tower",
+        "integer type arguments preserve identity, forward through constructors and resolve array lengths");
+    browser_case("zero_length_test.tower",
+        "invalid integer type argument: zero length");
+    browser_case("excessive_length_test.tower",
+        "invalid integer type argument: excessive length");
+    browser_case("unsigned_negative_test.tower",
+        "invalid integer type argument: negative unsigned argument");
+    browser_case("type_for_size_test.tower",
+        "invalid integer type argument: type instead of integer");
+    browser_case("boolean_parameter_test.tower",
+        "invalid integer type argument: boolean argument type");
+    browser_case("mutable_test.tower",
+        "invalid integer type argument: mutable storage");
+    browser_case("known_test.tower",
+        "immutable known storage supplies an integer type argument");
+    browser_case("negation_test.tower",
+        "nested integer negation supplies a valid array extent");
+    browser_case("call_effects_test.tower",
+        "generic calls bind types without replacing value identifiers or duplicating effects");
+    browser_case("forward_recursion_test.tower",
+        "template names bind forward and recursion reuses concrete nodes");
+    browser_case("nominal_collision_test.tower",
+        "nominal identities, type-argument shapes and generated name collisions stay distinct");
+    browser_case("vector_growth_test.tower",
+        "the typed vector grows scalar and pointer storage with target layouts");
+    browser_case("invalid_templates_test.tower",
+        "invalid templates fail before effects and retain instantiation context");
+}

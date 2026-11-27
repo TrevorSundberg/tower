@@ -1,9 +1,9 @@
-import {test} from 'node:test';
+import {after} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {TowerWASI, WASIExit} from '../src/wasi-host.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {guestString} from './guest_text.mjs';
-import {runSelectedTest} from './selected_test.mjs';
+import {caseRoster, runSelectedTest} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const directory = 'playground/src/';
@@ -37,14 +37,16 @@ function openSubject() {
 
 // Each serial registration owns a fresh subject. Only the assertion reactor
 // and its language resources live across selections.
-let subject, checks;
+const roster = caseRoster('../src/wasi_cases.tower');
+let subject;
 function wasiImports() {
   const bytes = () => new Uint8Array(subject.memory.buffer);
   const view = () => new DataView(subject.memory.buffer);
   const observe = (context, data, decode, size) =>
     copyBytes(context, decode ? encoder.encode(decoder.decode(data)) : data, size);
   return {
-    ...Object.fromEntries(Object.keys(subject.wasi.wasiImport).map(name =>
+    ...roster.imports,
+    ...Object.fromEntries(Object.keys(new TowerWASI().wasiImport).map(name =>
       [name, {wasm:(...args) => subject.wasi.wasiImport[name](...args)}])),
     grow_memory: (_, pages) => subject.memory.grow(pages),
     put_text(context, offset, text) {
@@ -74,21 +76,14 @@ function wasiImports() {
   };
 }
 
-test.after(() => checks?.close());
+const checks = await loadTower(compiler, undefined, builtins.foundation, undefined, builtins.bedrock,
+  {builtins, tower:builtins.tower, imports:wasiImports(), threads:{capacity:1}});
+after(() => checks.close());
 
-for (const [name, companion] of [
-  ['Tower WASI file offsets, pread, truncation, holes and memory growth', 'offsets'],
-  ['Tower WASI directory ABI, rename, unlink and path confinement', 'directory'],
-  ['Tower WASI reports faults, supplies clocks/entropy and handles UTF-8 streams', 'streams'],
-  ['Tower WASI hard links share contents and survive unlinking the original', 'hard_links'],
-]) {
-  test(name, async () => {
-    const entry = await source(directory + 'wasi_' + companion + '_test.tower');
-    subject = openSubject();
-    try {
-      checks ??= await loadTower(compiler, undefined, builtins.foundation, undefined, builtins.bedrock,
-        {builtins, tower:builtins.tower, imports:wasiImports(), threads:{capacity:1}});
-      runSelectedTest(checks, entry.path, 100, {files:[entry, declarations], suffix:'_browser_test.tower'});
-    } finally { subject = undefined; }
-  });
-}
+roster.register(checks, 'cases', async (path, chunks, suffix) => {
+  const entry = await source(directory + path);
+  subject = openSubject();
+  try {
+    runSelectedTest(checks, entry.path, chunks, {files:[entry, declarations], suffix});
+  } finally { subject = undefined; }
+});

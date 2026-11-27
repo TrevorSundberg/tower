@@ -1,0 +1,16 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+fn browser_case(entry: u8*, title: u8*): void {
+    register_node_case(entry, title, 1, null);
+}
+
+fn register_cases(): void {
+    browser_case("invocation_test.tower",
+        "Tower invocation contexts isolate values, strict storage, effects and fuel");
+    browser_case("worlds_test.tower",
+        "shared semantic/interpreter kernels follow independent compiler worlds");
+    browser_case("stage_test.tower",
+        "worker entity staging preserves pinned indexes and publishes stable canonical nodes");
+}
