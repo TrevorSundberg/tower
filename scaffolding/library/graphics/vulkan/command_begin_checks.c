@@ -17,9 +17,11 @@ static VkResult draw_check(VkResult result, int line, const char *operation)
 #define CHECK(call) (call)
 #endif
 
+/* Keep Draw's checked expression while linking the reusable Tower C symbol. */
+#define draw_vk_command_begin_v1 tower_vk_command_begin_v1
 VkResult begin_from_c(VkCommandBuffer cmd)
 {
-    return CHECK(tower_vk_command_begin_v1(cmd));
+    return CHECK(draw_vk_command_begin_v1(cmd));
 }
 
 VkResult begin_raw(VkCommandBuffer cmd)
