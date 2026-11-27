@@ -269,10 +269,6 @@ for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () 
   }
 });
 
-
-
-
-
 function importedExecution(source, helper, width, optimize) {
   tower.configureModules({entry:'main.tower', files:[{path:'helper.tower', text:helper}]});
   const original=tower.compile(source,{pointerBytes:width});
