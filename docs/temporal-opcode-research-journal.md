@@ -125387,3 +125387,24 @@ registrations were filtered, with zero skipped, cancelled or failed cases.
 Process elapsed time was 98.72 s, user/system CPU 133.69/2.00 s and peak RSS
 2,138,816 KiB. `registry-32bc19d4/run.sh`, raw TAP and input hashes accompany
 the earlier results. The implementation remains at `8c4fc63b`.
+
+### Tower registration of 44 target, C, scanner, platform, byte and UTF-8 browser cases
+
+Host 4 ran assignment `b0fc5b64-82cf-4aac-82d2-1546121abcb1` on 2026-11-27. The acceptance check was one unfiltered, serial Node invocation of the six public files with the installed reactors. All 44 titles ran once and passed in their original per-file order. Node reported zero failures, skips, cancellations and todos. Stderr was empty.
+
+The isolated local main started at `135d5b7a` and preserved both platform implementation files byte for byte. The five other runner blobs came from the retained and historic hash tables in assignment 992225bc. The target, C/scanner and byte/UTF-8 hunks from 30d91f5c, aea1dc94 and ff164b9d respectively produced the five manager preimages. The sixth manager preimage was the platform parent at `f9f0e13c`. All six required SHA-256 values matched. Each of the four archive and patch-member SHA-256 pairs matched the manifest. Only the specified supporting paths were restored. Every raw postimage matched its patch's Git blob ID, including the later fbf3a3e9 byte layout fix. The renamed test imports were applied to the indicated Tower sources. The retained common helpers were preserved. Local input commit `b6947122` contains this recovery on top of the platform implementation.
+
+Implementation `e16d031b` puts the remaining 40 registrations in Tower rosters beside their existing assertion cases. Each roster runs on the suite's checking reactor. Node registers the guest titles and dispatches the existing host operations. The direct target cases keep their one-chunk budget. The five target observations, byte layout and three UTF-8 registrations use the manager sources' 2,000-chunk observation or codec budget. The byte-buffer and parser operations use ten chunks, C uses 500, and scanner uses ten. For layout the older retained selections table recorded ten before the supplied engine patch switched to the observation runner. The linked and standalone UTF-8 operations both run the codec entry. Platform calls retain both the independent Foundation check and the Wasm replay. Host handles, buffers, codec scratch and pending operations use the existing cleanup paths. The Node timeout options and engine assertions carry through the registration change.
+
+| Runner | Executed and passed |
+| --- | ---: |
+| Targets | 25 |
+| C source | 6 |
+| Data-driven scanners | 3 |
+| Platform | 4 |
+| Compiler bytes | 3 |
+| Compiler UTF-8 | 3 |
+
+The exact title sequence agrees independently with the six manager runner sources and the retained title table. Forty-one names also match earlier passing TAP rows from the supplied focused, repaired-six and platform receipts. The retained platform TAP covered only the calls case. The other three platform titles have fresh passes in this batch. An initial evidence comparison accidentally counted the four platform titles twice by appending their roster to the already complete 44-title table. Comparing that table directly to TAP produced an empty diff. This was an evidence-script correction after the run.
+
+On the Ryzen 7 5800H, 8 cores and 16 threads, Linux x64 and Node 24.22.3, the single locked run at Node file concurrency one took 18.29 s wall, 23.90 s user and 1.64 s system, with 409,228 KiB maximum RSS. This is one run on existing images. No matched timing series, allocation telemetry or sanitizer run was requested. The installed product hashes matched before and after. The combined patch, applied to the verified original tree through a fresh Git index, reproduced the tested tree `27a3571a83aa0a0efbde776e07ddb8bfb6ed39dd`. The packet includes the exact command, TAP, per-title comparison and source identities. Manager integration and publication are pending.
