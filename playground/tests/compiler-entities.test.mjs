@@ -3,7 +3,7 @@ import {openObservations} from './browser_observations.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {executeWasm} from './compiler-fixtures.mjs';
-import {openLLVM,openTower,runSelectedTest} from './compiler_test_host.mjs';
+import {openLLVM,openTower,runStandaloneTest} from './compiler_test_host.mjs';
 
 const imports = {
   tower_entity_finalize() { throw new Error('Plain components do not need host finalization'); },
@@ -105,6 +105,6 @@ test('the browser compiler exposes its real Tower entity store and component que
  // Use the ABI declarations alone. Default companion discovery also loads
  // the native owner, whose definitions would shadow the compiler exports.
  exportedQueryCounts.length = 0;
- runSelectedTest(probes, '.tower/tests/entity_store_test.tower', 5000, {suffix:'_browser_test.tower'});
+ runStandaloneTest(probes, '.tower/tests/entity_store_test.tower', 5000);
  check('tests/entity_export_queries', exportedQueryCounts.map(count => ({count})));
 });

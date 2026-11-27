@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {runToEnd, executeWasm} from './compiler-fixtures.mjs';
-import {fixtureSource, openTower, openLLVM, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, openTower, openLLVM, runStandaloneTest} from './compiler_test_host.mjs';
 import {openObservations} from './browser_observations.mjs';
 
 const tower = await openTower(), llvm = await openLLVM();
@@ -52,7 +52,7 @@ const probes = await openTower({threads:{capacity:1}, imports:{
 function checkCodec(exports, allocate, free) {
   codec = exports;
   pointer = allocate(64);
-  try { runSelectedTest(probes, '.tower/' + root + 'codec_test.tower', 2000, {suffix:'_browser_test.tower'}); }
+  try { runStandaloneTest(probes, '.tower/' + root + 'codec_test.tower', 2000); }
   finally { free(pointer); codec = pointer = undefined; }
 }
 

@@ -36,52 +36,24 @@ const tower = await loadTowerBytes(towerBytes, undefined, grammar, grammar, unde
 after(() => tower.close());
 const llvm = await loadLLVM(llvmBytes, undefined, grammar, grammar);
 
-function fixture(name, file, golden, generate = false) {
-  const stem = name.replaceAll(' ', '_').replaceAll(',', '');
-  return {name, file:file ?? fixtures + 'inputs/' + stem + '.tower', golden:golden ?? stem, generate};
-}
-
-const observe = await openObservations();
+const cases = [];
+const observe = await openObservations({
+  register_case(context, name, path, golden, generate) {
+    cases.push({name:guestString(context, name), file:guestString(context, path),
+      golden:guestString(context, golden), generate:Boolean(generate)});
+  },
+  local_case(context, name, stem, golden) {
+    cases.push({name:guestString(context, name), file:fixtures + 'inputs/' + guestString(context, stem) + '.tower',
+      golden:guestString(context, golden), generate:false});
+  },
+  idiom_count:() => idioms.length,
+  register_idiom(_context, index) {
+    const [name, source, expected] = idioms[index];
+    cases.push({name, source, expected, scalar:true});
+  },
+});
 const verify = (name, rows) => observe('tests/llvm_browser/' + name, rows);
-
-const cases = [
-  fixture('type objects', 'scaffolding/tests/type_object_values.tower', 'zero'),
-  fixture('computed type arguments', 'scaffolding/tests/computed_type_arguments.tower', 'zero'),
-  fixture('function values', 'scaffolding/tests/function_values.tower', 'zero'),
-  fixture('integer negation', 'scaffolding/tests/integer_negation.tower', 'zero'),
-  fixture('floating values', 'scaffolding/tests/floating_point.tower', 'zero'),
-  fixture('narrow integers', 'scaffolding/tests/narrow_integers.tower', 'zero'),
-  fixture('narrow floating conversions', 'scaffolding/tests/narrow_floats.tower', 'zero'),
-  fixture('narrow output', 'scaffolding/tests/narrow_output.tower'),
-  fixture('floating output', 'scaffolding/tests/floating_output.tower'),
-  fixture('named field initialization', 'scaffolding/tests/named_initialization.tower', 'zero'),
-  fixture('resumable control bodies', 'scaffolding/tests/body_continuation.tower', 'zero'),
-  fixture('struct values', 'scaffolding/tests/struct_values.tower', 'zero'),
-  fixture('known bindings', 'scaffolding/tests/known_bindings.tower', 'zero'),
-  ...idioms.map(([name, source, expected]) => ({name, source, expected, scalar:true})),
-  fixture('more than 256 functions', 'scaffolding/tests/stress/llvm_functions.tower', undefined, true),
-  fixture('quoted names preserve bindings'),
-  fixture('escaped quoted names'),
-  fixture('forward calls and recursion', 'scaffolding/examples/functions.tower'),
-  fixture('replacements and loops', 'scaffolding/examples/execution.tower'),
-  fixture('prefix and postfix increment replacements', 'scaffolding/examples/increment.tower'),
-  fixture('mutual recursion'),
-  fixture('unsigned result and wrapping', undefined, 'zero'),
-  fixture('live caller pointer return'),
-  fixture('capture call destination before effects'),
-  fixture('division zero', undefined, 'empty'),
-  fixture('division overflow', undefined, 'empty'),
-  fixture('remainder overflow', undefined, 'empty'),
-  fixture('checked conversion', undefined, 'empty'),
-  fixture('reinterpretation and signed arithmetic'),
-  fixture('continue and break'),
-  fixture('break skips unentered sibling loops'),
-  fixture('continue skips unentered sibling loops'),
-  fixture('initializers, type names and shadowing'),
-  fixture('bare calls and call as an ordinary name'),
-  fixture('replacement trap source mapping', undefined, 'empty'),
-  fixture('bounded output'),
-];
+verify('inventory', []);
 
 function execute(handle, scalar) {
   let result, output = '';
@@ -260,20 +232,9 @@ for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () 
   }
 });
 
-test('increment helper calls inline with a runtime pointer argument', () => {
-  const source = `
-import foundation;
-fn post(p: i32*): i32 { var old: i32 = *p; *p = old + 1; return old; }
-fn pre(p: i32*): i32 { var next: i32 = *p; next = next + 1; *p = next; return next; }
-parse CoreCall |= $target:CoreLocation '++' => replace { post(&$target) };
-parse CoreCall |= '++' $target:CoreLocation => replace { pre(&$target) };
-export fn increment_pair(p: i32*): i32 {
-    var old: i32 = p[0]++;
-    var next: i32 = ++p[0];
-    var sum: i32 = old + next;
-    return sum;
-}`;
-  const handle = tower.compile(source);
+test('increment helper calls inline with a runtime pointer argument', async () => {
+  const source = await read(fixtures + 'inputs/increment_pair.tower');
+  const handle = tower.compile(source.toString());
   try {
     const compiled = llvm.compile(tower.foundation(handle).source);
     verify('inline', [compiled]);
@@ -354,12 +315,7 @@ test('LLVM bytecode preserves imported effects and original module diagnostics',
 });
 
 test('LLVM bytecode preserves host signatures, nominal pointer types and public names', async()=>{
-  const source=`import foundation; struct Pair { value: i32; }
-    extern fn host_check(a: i32, b: i64, count: usize, flag: bool, p: Pair*): i32;
-    export fn tower_user(flag: bool): bool { return flag; }
-    fn function0(): i32 { return -9; }
-    var pair: Pair; pair.value = -7;
-    print(host_check(function0(), -5000000000, 4, tower_user(true), &pair));`;
+  const source = (await read(fixtures + 'inputs/host_signature.tower')).toString();
   const wrongPointer=source.replace('var pair: Pair;', 'struct Other { value: i32; } var pair: Other;');
   const rejected=llvm.compile(wrongPointer,{emit:'foundation'});
   const rows = [rejected];

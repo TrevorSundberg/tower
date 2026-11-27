@@ -1,0 +1,6 @@
+import foundation; struct Pair { value: i32; }
+    extern fn host_check(a: i32, b: i64, count: usize, flag: bool, p: Pair*): i32;
+    export fn tower_user(flag: bool): bool { return flag; }
+    fn function0(): i32 { return -9; }
+    var pair: Pair; pair.value = -7;
+    print(host_check(function0(), -5000000000, 4, tower_user(true), &pair));
