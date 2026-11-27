@@ -1,21 +1,41 @@
+import scopes;
 import tests.browser_results;
+import tests.browser_engine_results;
 import backend.text;
 
-fn output_pair(row: usize, wanted: u8*): void {
-    for (var i = row; i < row + 2; i++) {
-        expect_text(i, "status", "done");
-        expect_text(i, "output", wanted);
+// A call replaces the subject compiler's current result (observation zero).
+// The selected source may also be a formatter or Foundation result under replay.
+fn run_outputs(wanted: u8*): void {
+    for (var mode: usize = 0; mode < 2; mode++) {
+        scope_configure();
+        scope_run(mode == 1, 100000);
+        expect_text(0, "status", "done");
+        expect_text(0, "output", wanted);
     }
 }
 
-fn scope_error(row: usize, diagnostic: u8*): void {
-    expect_text(row, "status", "error");
-    expect_contains(row, "error", diagnostic);
+extern fn scope_complete(cursor: usize): void;
+
+fn complete_at(program: u8*, cursor: usize): void {
+    scope_select(program);
+    scope_configure();
+    scope_complete(cursor);
+    if observation_has(0, "error") { engine_diagnostic(0, "error", "Completion failed"); }
 }
 
-fn ordered_error(row: usize, prefix: u8*, suffix: u8*): void {
-    expect_text(row, "status", "error");
-    var error = observation(row, "error");
+fn check_member_completion(): void {
+    complete_at("completion/member.tower", 54);
+    expect_text(0, "labels", "[\"helper\"]");
+}
+
+fn scope_error(diagnostic: u8*): void {
+    expect_text(0, "status", "error");
+    expect_contains(0, "error", diagnostic);
+}
+
+fn ordered_error(prefix: u8*, suffix: u8*): void {
+    expect_text(0, "status", "error");
+    var error = observation(0, "error");
     defer free(error.data);
     for (var i: usize = 0; i < error.length; i++) {
         if backend_prefix(error.data + i, prefix) {

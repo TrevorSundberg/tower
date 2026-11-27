@@ -1,12 +1,25 @@
+import scopes;
 import tests.browser_results;
+import tests.browser_engine_results;
 import library.testing;
 
+extern fn scope_index_hover(): void;
+extern fn scope_hover(offset: usize): void;
+
+fn check_helper(offset: usize, path: u8*, documentation: u8*): void {
+    scope_hover(offset);
+    expect_text(0, "signature", "fn helper(): i32");
+    expect_text(0, "declarationFile", path);
+    expect_contains(0, "documentation", documentation);
+}
+
 test() {
-    assert(observation_number(0, "hasError") == 0);
-    expect_text(1, "signature", "fn helper(): i32");
-    expect_text(2, "signature", "fn helper(): i32");
-    expect_text(1, "declarationFile", "left/tools.tower");
-    expect_text(2, "declarationFile", "right/tools.tower");
-    expect_contains(1, "documentation", "module 1");
-    expect_contains(2, "documentation", "module 2");
+    use_twins();
+    scope_configure();
+    scope_select("twins/hover.tower");
+    scope_inspect();
+    assert(!observation_has(0, "error"));
+    scope_index_hover();
+    check_helper(82, "left/tools.tower", "module 1");
+    check_helper(105, "right/tools.tower", "module 2");
 }

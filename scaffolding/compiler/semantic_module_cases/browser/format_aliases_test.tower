@@ -1,14 +1,22 @@
+import scopes;
 import scope_results;
 import tests.browser_results;
+import tests.browser_engine_results;
 import library.testing;
 
+extern fn scope_format(): void;
+
 test() {
-    for (var row: usize = 0; row < 2; row++) {
-        expect_text(row, "status", "done");
-        assert(observation_number(row, "hasError") == 0);
-        expect_contains(row, "formatted", "as `left.lib`");
-        expect_contains(row, "formatted", "keep");
+    use_twins();
+    scope_configure();
+    scope_select("twins/format_alias.tower");
+    for (var pass: usize = 0; pass < 2; pass++) {
+        scope_format();
+        expect_text(0, "status", "done");
+        assert(!observation_has(0, "formatError"));
+        expect_contains(0, "formatted", "as `left.lib`");
+        expect_contains(0, "formatted", "keep");
+        if pass == 1 { expect_same(0, "input", "formatted"); }
     }
-    expect_same(1, "input", "formatted");
-    output_pair(2, "1\n");
+    run_outputs("1\n");
 }

@@ -1,0 +1,1 @@
+import tower; parse ImportDeclaration = 'import' $name:ImportPath 'as' Identifier ';';

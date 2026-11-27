@@ -1,0 +1,1 @@
+import tower; import left.tools as left; import right.tools as right; fn `helper@left/tools.tower`(): i32 { return 9; } print(left.helper()); print(right.helper()); print(`helper@left/tools.tower`());

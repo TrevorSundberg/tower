@@ -1,0 +1,1 @@
+ fn hidden_generic(T: type): i32 { return 1; }

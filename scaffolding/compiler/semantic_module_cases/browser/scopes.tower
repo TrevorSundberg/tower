@@ -6,12 +6,22 @@ import backend.text;
 // lexical import path and its backing fixture, including deliberate replacements.
 extern fn scope_reset(): void;
 extern fn scope_file(path: u8*, fixture: u8*): void;
-extern fn scope_execute(program: u8*, fast: bool): void;
+extern fn scope_edit(path: u8*, fixture: u8*, append: bool): void;
+extern fn scope_configure(): void;
+extern fn scope_select(program: u8*): void;
+extern fn scope_run(fast: bool, budget: usize): void;
+extern fn scope_inspect(): void;
 extern fn scope_roundtrip(program: u8*): u8*;
 extern fn scope_field(name: u8*, size: u32*): u8*;
 extern fn scope_expected(path: u8*, size: u32*): u8*;
 extern fn scope_error_source(): u8*;
 extern fn scope_error_offset(): usize;
+
+fn scope_execute(program: u8*, fast: bool): void {
+    scope_select(program);
+    scope_configure();
+    scope_run(fast, 100000);
+}
 
 fn use_twins(): void {
     scope_reset();

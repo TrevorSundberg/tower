@@ -1,0 +1,1 @@
+import tower; import b as b; fn even(n: i32): bool { var zero = n == 0; if zero { return true; } var next = n - 1; return b.odd(next); }

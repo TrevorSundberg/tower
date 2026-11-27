@@ -1,18 +1,31 @@
+import scopes;
 import scope_results;
-import tests.browser_results;
 import tests.browser_engine_results;
 import library.testing;
 
+extern fn scope_live_nodes(): usize;
+extern fn scope_live_allocations(): usize;
+
+fn exercise(): void {
+    scope_reset();
+    scope_file("a.tower", "lifetimes/a.tower");
+    scope_file("b.tower", "lifetimes/b.tower");
+    scope_select("lifetimes/main.tower");
+    run_outputs("1\n");
+    use_twins();
+    scope_select("twins/helper.tower");
+    run_outputs("1\n");
+    scope_configure();
+    scope_inspect();
+    assert(!observation_has(0, "error"));
+    check_member_completion();
+}
+
 test() {
-    var last = observation_count() - 1;
-    assert(last == (3 + 20) * 6);
-    for (var row: usize = 0; row < last; row += 6) {
-        output_pair(row, "1\n");
-        output_pair(row + 2, "1\n");
-        assert(observation_number(row + 4, "hasError") == 0);
-        if observation_has(row + 5, "error") { engine_diagnostic(row + 5, "error", "Completion failed"); }
-        expect_text(row + 5, "labels", "[\"helper\"]");
-    }
-    assert(observation_number(last, "afterNodes") == observation_number(last, "nodes"));
-    assert(observation_number(last, "afterAllocations") == observation_number(last, "allocations"));
+    for (var warm: usize = 0; warm < 3; warm++) { exercise(); }
+    var nodes = scope_live_nodes();
+    var allocations = scope_live_allocations();
+    for (var repeat: usize = 0; repeat < 20; repeat++) { exercise(); }
+    assert(scope_live_nodes() == nodes);
+    assert(scope_live_allocations() == allocations);
 }

@@ -124739,3 +124739,39 @@ with 2,209,756 KiB peak RSS on the AMD Ryzen 7 5800H host. This is a
 qualification run with both retained products. The native suite and browser
 UI were outside this run. The packet contains the single TAP, original
 registration list, source hashes and the audit of 53 Node test entries.
+
+### 2026-11-27 — Port the remaining eight module-scope browser cases
+
+Host 4 continued from the verified 2a7e2b94 checkout on local main. Its
+staged setup on `492a12aa` had tree `bee0df7919f79a16c433c90375d61dbfd60763ed`.
+The local setup commit `529c401f` preserves that tree as the parent of the
+focused patch. The eleven previously selected tests keep their registrations.
+
+Eight remaining registrations now select their existing Tower companions.
+The inputs include two append fragments, one replacement grammar, six
+completion documents and the escaped collision spelling. Comparing 26
+distinct inputs to the old runner at `9b0ba0bb` and to the retained runner
+covered the literal bytes, the alternating import template and the original
+completion markers. No newline was added at EOF. Completion offsets in order
+were 44, 54, 59, 43, 27 and 44 bytes. Hover looked up offsets 82 and 105.
+The lifetime case reuses the same member-completion document and check.
+
+Tower chooses the files, edits, graph/fast execution, formatter replay,
+ordered cache failures, inspection, counter sampling and backend modes.
+The host applies the module configuration, owns and destroys compiler handles,
+and transports each returned result. The collision case uses one LLVM reactor.
+The host awaits each requested run between assertion interpreter steps.
+The lifetime check samples the same subject reactor after three exercises
+and after twenty more and compares its live node and allocation counters.
+
+Using the retained portable and LLVM images, one
+`node --test --test-concurrency=1 --test-reporter=tap playground/tests/module-scopes.test.mjs`
+under the host timing lock passed all 19 names in their original order
+(exit 0, zero failures, skips, cancellations or TODOs). The module input
+and both product hashes were verified again after the run. Node v24.22.3
+ran on the Ryzen 7 5800H, affinity 0–15, quota 15.36 CPUs. Single fresh Node
+process samples for the prior and changed suites took 6.62 and 6.31 s wall,
+7.32/0.34 and 7.06/0.28 s user/system, and 337892 and 265840 KiB peak RSS.
+These are qualification measurements with the existing Wasm products.
+Assignment 5a69be61 carries the full hashes, fixture/registration mappings
+and raw TAP. Manager integration and publication are separate.

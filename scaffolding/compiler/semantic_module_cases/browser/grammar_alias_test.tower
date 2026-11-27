@@ -1,6 +1,12 @@
+import scopes;
 import scope_results;
-import library.testing;
+
+extern fn scope_parse(): void;
 
 test() {
-    ordered_error(0, "ImportDeclaration", "alias");
+    scope_reset();
+    scope_configure();
+    scope_select("grammar_alias/main.tower");
+    scope_parse();
+    ordered_error("ImportDeclaration", "alias");
 }

@@ -1,20 +1,39 @@
+import scopes;
 import scope_results;
 import tests.browser_engine_results;
 import library.test_fixtures;
 import tests.browser_results;
 import library.testing;
 
+extern fn scope_foundation(): void;
+extern fn scope_start_llvm(optimize: bool): void;
+extern fn scope_llvm_ready(): bool;
+
 test() {
+    var program = "twins/collision.tower";
+    var wanted = "1\n2\n9\n";
+    use_twins();
+    scope_configure();
+    scope_select(program);
+    scope_foundation();
     check_foundation(0);
-    output_pair(1, "1\n2\n9\n");
-    check_foundation(3);
     var first = observation(0, "foundation");
     defer free(first.data);
-    var second = observation(3, "foundation");
+
+    scope_reset();
+    run_outputs(wanted);
+    scope_foundation();
+    check_foundation(0);
+    var second = observation(0, "foundation");
     defer free(second.data);
     assert(fixture_equal(first, second), "Canonical Foundation round trip");
-    for (var row: usize = 4; row <= 5; row++) {
-        check_llvm(row);
-        expect_text(row, "output", "1\n2\n9\n");
+
+    use_twins();
+    scope_select(program);
+    for (var mode: usize = 0; mode < 2; mode++) {
+        scope_start_llvm(mode == 1);
+        while !scope_llvm_ready() {}
+        check_llvm(0);
+        expect_text(0, "output", wanted);
     }
 }

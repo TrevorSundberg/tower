@@ -1,19 +1,29 @@
+import scopes;
+import scope_results;
 import tests.browser_results;
-import tests.browser_engine_results;
 import backend.text;
 import library.testing;
 
+fn excludes_label(program: u8*, cursor: usize, hidden: u8*): void {
+    complete_at(program, cursor);
+    var labels = observation(0, "labels");
+    defer free(labels.data);
+    assert(!backend_contains(labels.data, hidden), hidden);
+}
+
 test() {
-    for (var row: usize = 0; row < 6; ++row) {
-        if observation_has(row, "error") { engine_diagnostic(row, "error", "Completion failed"); }
-    }
+    use_twins();
+    complete_at("completion/alias.tower", 44);
     expect_contains(0, "labels", "\"left\"");
-    expect_text(1, "labels", "[\"helper\"]");
-    expect_text(2, "labels", "[\"Item\"]");
-    for (var row: usize = 3; row <= 5; row++) {
-        var labels = observation(row, "labels");
-        defer free(labels.data);
-        var hidden = row == 3 ? "\"helper\"" : row == 4 ? "\"hidden\"" : "\"hidden_generic\"";
-        assert(!backend_contains(labels.data, hidden));
-    }
+    check_member_completion();
+    complete_at("completion/type_member.tower", 59);
+    expect_text(0, "labels", "[\"Item\"]");
+    excludes_label("completion/unqualified.tower", 43, "\"helper\"");
+
+    scope_reset();
+    scope_file("a.tower", "completion/a.tower");
+    scope_file("b.tower", "completion/b.tower");
+    excludes_label("completion/transitive.tower", 27, "\"hidden\"");
+    scope_edit("b.tower", "completion/generic_extension.tower", true);
+    excludes_label("completion/transitive_generic.tower", 44, "\"hidden_generic\"");
 }

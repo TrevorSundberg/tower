@@ -1,6 +1,15 @@
+import scopes;
 import scope_results;
-import library.testing;
 
 test() {
-    for (var row: usize = 0; row < 4; row++) { scope_error(row, "Import cycle"); }
+    scope_reset();
+    scope_file("a.tower", "grammar_cycles/a.tower");
+    scope_file("b.tower", "grammar_cycles/b.tower");
+    scope_configure();
+    // Keep both imports in the same compiler module cache across all four failures.
+    for (var i: usize = 0; i < 4; i++) {
+        scope_select(i % 2 == 0 ? "cycles/import_a.tower" : "grammar_cycles/import_b.tower");
+        scope_run(false, 0);
+        scope_error("Import cycle");
+    }
 }

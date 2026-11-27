@@ -1,8 +1,17 @@
+import scopes;
 import scope_results;
-import library.testing;
 
 test() {
-    output_pair(0, "true\nfalse\n");
-    ordered_error(2, "Import cycle", "initialization");
-    scope_error(3, "Import cycle");
+    scope_reset();
+    scope_file("a.tower", "cycles/a.tower");
+    scope_file("b.tower", "cycles/b.tower");
+    scope_select("cycles/main.tower");
+    run_outputs("true\nfalse\n");
+
+    scope_edit("b.tower", "cycles/initialize.tower", true);
+    scope_execute("cycles/import_a.tower", false);
+    ordered_error("Import cycle", "initialization");
+    scope_edit("b.tower", "cycles/b_grammar.tower", false);
+    scope_execute("cycles/import_a.tower", false);
+    scope_error("Import cycle");
 }

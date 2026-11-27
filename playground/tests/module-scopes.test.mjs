@@ -1,9 +1,12 @@
 import {after, test} from 'node:test';
-import {openObservations} from './browser_observations.mjs';
+import {observationImports} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import {fixtureSource, guestString, openTower, runLLVM, runStandaloneTest} from './compiler_test_host.mjs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
+import {selectedTestSteps} from './selected_test.mjs';
+import {copyText} from './guest_text.mjs';
+import {copyFormatBytes, formatGuest} from './formatter_host.mjs';
 import {foundationFields} from './language_engine_host.mjs';
 import {loadLLVM} from '../src/llvm-host.mjs';
 import {hoverAt, hoverIndex} from '../src/language-queries.mjs';
@@ -16,46 +19,71 @@ after(() => compiler.close());
 const file = (path, text) => ({path, text});
 const libraries = Object.entries(grammar).map(([name, text]) => file(name + '.tower', text));
 function configure(files) { compiler.configureModules({entry: 'main.tower', library: '.', files: [...libraries, ...files]}); }
-function run(source, files, fast = false) {
-  configure(files);
+function execute(source, fast, budget) {
   const handle = compiler.compile(source);
   try {
     if (fast) compiler.useFast(handle);
-    return compiler.execute(handle, 100000);
+    return compiler.execute(handle, budget);
   } finally { compiler.destroyExecution(handle); }
 }
-const observe = await openObservations();
-const verify = (name, rows) => observe('compiler/semantic_module_cases/browser/' + name, rows);
-const executions = (source, files) => [run(source, files), run(source, files, true)];
-
 const scopes = '.tower/compiler/semantic_module_cases/';
 const fixture = path => fixtureSource(scopes + path);
-const twins = ['left/tools.tower', 'right/tools.tower'].map(path => file(path, fixture('twins/' + path)));
 const fixtureRoot = new URL('../../scaffolding/compiler/semantic_module_cases/', import.meta.url);
-const encoder = new TextEncoder();
-function copyText(context, text, size) {
-  const bytes = typeof text === 'string' ? encoder.encode(text) : text;
-  const pointer = context.allocate(bytes.length + 1);
-  if (!pointer) throw new Error('Cannot copy module test observation');
-  const memory = context.memory();
-  if (size !== undefined) new DataView(memory.buffer, memory.byteOffset, memory.byteLength).setUint32(Number(size), bytes.length, true);
-  memory.set(bytes, pointer);
-  memory[pointer + bytes.length] = 0;
-  return pointer;
-}
 
 // This interpreter runs the assertions. The compiler above receives only the
 // selected project's lexical files and its normal grammar libraries.
 let inputs, entrySource, result;
+let hoverEntries, llvm, pendingLLVM;
+async function executeLLVM(source, files, optimize) {
+  llvm ??= await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'),
+    undefined, grammar.foundation, undefined, grammar.bedrock, {tower:grammar.tower, builtins:grammar});
+  llvm.configureModules({entry:'main.tower', library:'.', files:[...libraries, ...files]});
+  result = await runLLVM(llvm, source, {optimize});
+}
+
 const checks = await openTower({imports:{
+  ...observationImports(() => [result]),
   scope_reset() { inputs = []; },
   scope_file(context, path, backing) {
     inputs.push(file(guestString(context, path), fixture(guestString(context, backing))));
   },
-  scope_execute(context, program, fast) {
-    entrySource = fixture(guestString(context, program));
-    result = run(entrySource, inputs, Boolean(fast));
+  scope_edit(context, path, backing, append) {
+    const name = guestString(context, path);
+    const input = inputs.find(file => file.path === name);
+    if (!input) throw new Error('Missing module to edit: ' + name);
+    const text = fixture(guestString(context, backing));
+    input.text = append ? input.text + text : text;
   },
+  scope_select(context, program) { entrySource = fixture(guestString(context, program)); },
+  scope_configure() { configure(inputs); },
+  scope_run(_context, fast, budget) { result = execute(entrySource, Boolean(fast), budget); },
+  scope_parse() {
+    const handle = compiler.create(entrySource);
+    try { result = runToEnd(compiler, handle).end; }
+    finally { compiler.destroy(handle); }
+  },
+  scope_format() {
+    const {formatted, ...end} = formatGuest(compiler, entrySource);
+    result = {...end, formatted:formatted.source, formatError:formatted.error, input:entrySource};
+    entrySource = formatted.source;
+  },
+  scope_foundation() {
+    const handle = compiler.compile(entrySource);
+    try { result = foundationFields(compiler.foundation(handle)); }
+    finally { compiler.destroyExecution(handle); }
+    entrySource = result.foundation;
+  },
+  scope_start_llvm(_context, optimize) { pendingLLVM = executeLLVM(entrySource, inputs, Boolean(optimize)); },
+  scope_llvm_ready: () => pendingLLVM === undefined,
+  scope_complete(_context, cursor) {
+    const completion = compiler.complete(entrySource, cursor);
+    result = {error:completion.error, labels:JSON.stringify(completion.options?.map(item => item.label))};
+  },
+  scope_inspect() { result = compiler.inspectDocument(entrySource); },
+  scope_index_hover() { hoverEntries = hoverIndex(entrySource, result); },
+  scope_hover(_context, offset) { result = hoverAt(hoverEntries, offset); },
+  scope_live_nodes: () => compiler.exports.tw_live_nodes(),
+  scope_live_allocations: () => compiler.exports.tw_live_allocations(),
   scope_roundtrip(context, program) {
     entrySource = fixture(guestString(context, program));
     configure(inputs);
@@ -70,8 +98,8 @@ const checks = await openTower({imports:{
       return 0;
     } finally { compiler.destroyExecution(handle); }
   },
-  scope_field: (context, name, size) => copyText(context, result[guestString(context, name)], size),
-  scope_expected: (context, name, size) => copyText(context, readFileSync(new URL(guestString(context, name), fixtureRoot)), size),
+  scope_field: (context, name, size) => copyFormatBytes(context, result[guestString(context, name)], size),
+  scope_expected: (context, name, size) => copyFormatBytes(context, readFileSync(new URL(guestString(context, name), fixtureRoot)), size),
   scope_error_offset: () => result.errorOffset,
   scope_error_source(context) {
     const text = result.errorFile === 'main.tower' ? entrySource : inputs.find(input => input.path === result.errorFile).text;
@@ -81,7 +109,8 @@ const checks = await openTower({imports:{
 // Selecting an assertion entry reuploads its configured files. Only the checks
 // and their shared libraries belong to this interpreter's module environment.
 checks.configureModules({files: sources.filter(({path}) =>
-  path.startsWith(scopes + 'browser/') || path.startsWith('.tower/library/') || path === '.tower/backend/text.tower')});
+  path.startsWith(scopes + 'browser/') || path.startsWith('.tower/library/') ||
+  ['.tower/backend/text.tower', '.tower/tests/browser_results.tower', '.tower/tests/browser_engine_results.tower'].includes(path))});
 
 test('canonical module scopes distinguish identical basenames, functions, nominal types and globals', () => {
   runStandaloneTest(checks, scopes + 'browser/identity_test.tower');
@@ -124,30 +153,11 @@ test('alias collisions and duplicate aliases are diagnosed, including imported-f
 });
 
 test('declaration-only cycles permit mutually recursive functions through explicit imports', () => {
-  const rows = [];
-  const files = [
-    file('a.tower', 'import tower; import b as b; fn even(n: i32): bool { var zero = n == 0; if zero { return true; } var next = n - 1; return b.odd(next); }'),
-    file('b.tower', 'import tower; import a as a; fn odd(n: i32): bool { var zero = n == 0; if zero { return false; } var next = n - 1; return a.even(next); }'),
-  ];
-  rows.push(...executions('import tower; import a as a; print(a.even(8)); print(a.even(7));', files));
-  files[1].text += '\nprint(1);';
-  rows.push(run('import tower; import a;', files));
-  files[1].text = 'import tower; import a; parse Extra = \'extra\';';
-  rows.push(run('import tower; import a;', files));
-  verify('cycles', rows);
+  runStandaloneTest(checks, scopes + 'browser/cycles_test.tower', 2000);
 });
 
 test('rejected grammar cycles cannot publish unfinished dependency snapshots into the module cache', () => {
-  const rows = [];
-  configure([file('a.tower', "import tower; import b; parse ExtraA = 'a';"),
-    file('b.tower', "import tower; import a; parse ExtraB = 'b';")]);
-  for (const entry of ['a', 'b', 'a', 'b']) {
-    const handle = compiler.compile(`import tower; import ${entry};`);
-    try {
-      rows.push(compiler.execute(handle, 0));
-    } finally { compiler.destroyExecution(handle); }
-  }
-  verify('grammar_cycles', rows);
+  runStandaloneTest(checks, scopes + 'browser/grammar_cycles_test.tower', 2000);
 });
 
 test('explicit foreign declarations coalesce and link to a matching Tower export', () => {
@@ -155,108 +165,37 @@ test('explicit foreign declarations coalesce and link to a matching Tower export
 });
 
 test('formatting preserves aliases, comments and escaped identifiers', () => {
-  const rows = [];
-  configure(twins);
-  let source = 'import tower; import left . tools /* keep */ as `left.lib`; print(`left.lib`.helper());';
-  for (let i = 0; i < 2; ++i) {
-    const handle = compiler.create(source);
-    try {
-      const {end} = runToEnd(compiler, handle);
-      const result = compiler.format(handle);
-      rows.push({...end, hasError:result.error !== undefined, formatted:result.source, input:source});
-      source = result.source;
-    } finally { compiler.destroy(handle); }
-  }
-  rows.push(...executions(source, twins));
-  verify('format_aliases', rows);
+  runStandaloneTest(checks, scopes + 'browser/format_aliases_test.tower', 2000);
 });
 
 test('editing import grammar cannot silently discard the alias capture', () => {
-  const rows = [];
-  configure([]);
-  const handle = compiler.create("import tower; parse ImportDeclaration = 'import' $name:ImportPath 'as' Identifier ';';");
-  try {
-    const {end} = runToEnd(compiler, handle);
-    rows.push(end);
-  } finally { compiler.destroy(handle); }
-  verify('grammar_alias', rows);
+  runStandaloneTest(checks, scopes + 'browser/grammar_alias_test.tower', 2000);
 });
 
-function complete(source, files) {
-  configure(files);
-  const cursor = source.indexOf('|');
-  source = source.replace('|', '');
-  const result = compiler.complete(source, Buffer.byteLength(source.slice(0, cursor)));
-  return {error:result.error, labels:JSON.stringify(result.options?.map(item => item.label))};
-}
-
 test('completion offers only visible declarations and qualified members', () => {
-  const rows = [];
-  rows.push(complete('import tower; import left.tools as left; lef|', twins));
-  rows.push(complete('import tower; import left.tools as left; print(left.he|);', twins));
-  rows.push(complete('import tower; import left.tools as left; var value: left.It|;', twins));
-  rows.push(complete('import tower; import left.tools as left; he|', twins));
-  const files = [file('a.tower', 'import tower; import b; fn visible(): i32 { return hidden(); }'),
-    file('b.tower', 'import tower; fn hidden(): i32 { return 1; }')];
-  rows.push(complete('import tower; import a; hid|', files));
-  files[1].text += ' fn hidden_generic(T: type): i32 { return 1; }';
-  rows.push(complete('import tower; import a; var value: i32 = hid|;', files));
-  verify('completions', rows);
+  runStandaloneTest(checks, scopes + 'browser/completions_test.tower', 2000);
 });
 
 test('colliding names round trip through compilable Foundation and raw/optimized LLVM', async () => {
-  const rows = [];
-  const source = 'import tower; import left.tools as left; import right.tools as right; fn `helper@left/tools.tower`(): i32 { return 9; } print(left.helper()); print(right.helper()); print(`helper@left/tools.tower`());';
-  configure(twins);
-  const handle = compiler.compile(source);
-  let fields;
-  try { fields = foundationFields(compiler.foundation(handle)); }
-  finally { compiler.destroyExecution(handle); }
-  rows.push(fields);
-  if (typeof fields.foundation === 'string') {
-    rows.push(...executions(fields.foundation, []));
-    const second = compiler.compile(fields.foundation);
-    try { rows.push(foundationFields(compiler.foundation(second))); }
-    finally { compiler.destroyExecution(second); }
+  // Wasm imports are synchronous. Await each requested LLVM run between
+  // interpreter steps, before its Tower caller reads the result.
+  try {
+    for (const _ of selectedTestSteps(checks, scopes + 'browser/roundtrip_test.tower', 2000,
+      {suffix:'_browser_test.tower'}, 8192)) {
+      if (pendingLLVM) {
+        await pendingLLVM;
+        pendingLLVM = undefined;
+      }
+    }
+  } finally {
+    try { await pendingLLVM; } finally { pendingLLVM = llvm = undefined; }
   }
-  const llvm = await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'), undefined, grammar.foundation,
-    undefined, grammar.bedrock, {tower: grammar.tower, builtins: grammar});
-  for (const optimize of [false, true]) {
-    llvm.configureModules({entry:'main.tower', library:'.', files:[...libraries,...twins]});
-    rows.push(await runLLVM(llvm, source, {optimize}));
-  }
-  verify('roundtrip', rows);
 });
 
 test('hover keeps original names and follows an alias to the correct declaration and documentation', () => {
-  const rows = [];
-  configure(twins);
-  const source = 'import tower; import left.tools as left; import right.tools as right; print(left.helper()); print(right.helper());';
-  const result = compiler.inspectDocument(source);
-  rows.push({hasError:result.error !== undefined});
-  const index = hoverIndex(source, result);
-  for (const name of ['left', 'right']) {
-    const entry = hoverAt(index, source.indexOf(name + '.helper') + name.length + 2);
-    rows.push(entry);
-  }
-  verify('hover', rows);
+  runStandaloneTest(checks, scopes + 'browser/hover_test.tower', 2000);
 });
 
 test('module ownership and cyclic import components are released with programs and queries', () => {
-  const rows = [];
-  const cyclic = [file('a.tower', 'import tower; import b; fn helper(): i32 { return 1; }'),
-    file('b.tower', 'import tower; import a; fn other(): i32 { return helper(); }')];
-  const source = 'import tower; import left.tools as left; print(left.helper());';
-  const exercise = () => {
-    rows.push(...executions('import tower; import b; print(other());', cyclic));
-    rows.push(...executions(source, twins));
-    configure(twins);
-    rows.push({hasError:compiler.inspectDocument(source).error !== undefined});
-    rows.push(complete('import tower; import left.tools as left; print(left.he|);', twins));
-  };
-  for (let i = 0; i < 3; ++i) exercise();
-  const nodes = compiler.exports.tw_live_nodes(), allocations = compiler.exports.tw_live_allocations();
-  for (let i = 0; i < 20; ++i) exercise();
-  rows.push({nodes, allocations, afterNodes:compiler.exports.tw_live_nodes(), afterAllocations:compiler.exports.tw_live_allocations()});
-  verify('lifetimes', rows);
+  runStandaloneTest(checks, scopes + 'browser/lifetimes_test.tower', 2000);
 });
