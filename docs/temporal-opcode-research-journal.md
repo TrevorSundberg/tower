@@ -126713,3 +126713,28 @@ refs/heads/rendering/access-draw-win64-bound-view-b21d02d2ab returned 2/0/2
 for first lookup, publisher dry-run and final lookup. The actual focused
 push and reader refetch of b21d02d2ab48510f705bc6b7b4367c72bb7af199 succeeded.
 [Shipping Win64 command and outcomes](https://github.com/TrevorSundberg/tower/blob/b21d02d2ab48510f705bc6b7b4367c72bb7af199/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-bound-image-views-on-wine-11)
+
+### Draw records both Linux constructors using the standalone allocation planner
+
+Draw 51d4785e (tree 509f0a80) adopted the provider from Tower 26efb7bb.
+Rendering reran its retained external C recorder and matched the object
+(2884c8ad) and nine rows (ed6ced81). Draw ran 29 cases in four configurations
+and then in twelve combined configurations, plus two view controls. In both
+combined recording ELFs the planner was statically linked alongside the shared
+creation and preflight imports. Both owners preserved the full 4,294,983,680-byte
+size and type 31 across allocation, bind and retirement. Both early no-match
+paths stopped after the query. An injected allocation failure stopped before
+accounting, whereas the bind failure observed 16,384 bytes already accounted.
+The five real headers produced the earlier 45-event e5db18d0 trace. These
+constructor results are Draw's recording-driver observations. Its shipping
+GPU check is queued on slot 10 as 7e3234ce. Rendering's thirteen-entry
+package assignments remain on the existing slots. Requested Draw's next
+duplicated native caller and exact ownership transitions for scoping.
+
+The registered reader fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd
+and the previous topic tip. Fresh refs/heads/rendering/access-draw-planner-552485aceb
+returned 2/0/2 for lookup, publisher dry-run and repeat lookup. The focused
+documentation push and exact reader refetch of 552485aceb1b875150965ea32edcbc7443e2e083
+succeeded. The native Draw link confirmed delivery of the adoption acknowledgement.
+This receipt changes no runtime code and requires no new performance measurement.
+[Draw planner caller and GPU assignment](https://github.com/TrevorSundberg/tower/blob/552485aceb1b875150965ea32edcbc7443e2e083/scaffolding/library/graphics/vulkan/image_allocation_plan_v1.md#draw-constructor-adoption-on-linux)
