@@ -30,6 +30,32 @@ Expected SHA-256 is `f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5b
 A constant clear exercises channel order, normalization, copy bounds and pitch.
 It cannot distinguish a row flip or pixel permutation.
 
+## Draw C replay
+
+The Draw manager reported exit 0 for the following command on candidate
+`36f61b4b312e41846742985bab4884f99f2c62ed`, based on the Draw revision above.
+`tests/rgba8-reference.c` has SHA-256
+`bdeb65aad2a20c1144c49093eac4db29bbac15aa7f59388cf99659a2afa7e65c`.
+The test used the manager's local TCC sysroot.
+
+```sh
+tcc -Wall -Werror -run tests/rgba8-reference.c
+```
+
+Reported first output line:
+
+```text
+draw-tower-rgba8/v1 CPU: 112233ff x4; pitch 12; guards and padding a5; short pitch/dst/src rejected.
+```
+
+Draw also reported a successful independent second-row marker check. This C
+test supplies CPU staging data with pitch 256, accessible length 264. It lends
+24 bytes at offset 4 in a 32-byte destination filled with `a5`, pitch 12.
+Active bytes occupy absolute offsets 4–11 and 16–23. With pitch 7, destination
+length 19 or source length 263, the whole guarded array stays intact.
+This receipt covers the C repack and guard checks on the candidate. The native
+and deployed web GPU paths still need the completed texture readback below.
+
 ## Submission and readback
 
 The common library takes a clear description and returns a submission handle or
@@ -101,3 +127,20 @@ Tower libraries may load externally compiled artifacts. Future shader emission
 from shared Foundation entities belongs to the compiler project. DX12/DXIL and
 Metal libraries and their toolchains can be added when a target-specific
 runner can validate the same operation and resource contract.
+
+## Hardware acceptance record
+
+For each backend run, attach the revision, build profile, command, API/backend,
+the device actually selected by that API, driver identity and evidence of the
+adapter type. An enumeration listing alone cannot identify the device that
+executed a command. In the same receipt, include completion/map status, expected
+and observed active row bytes, padding and guards, and validation diagnostics.
+Measure hardware performance only after that path passes correctness on the
+selected adapter. Label CPU, llvmpipe and SwiftShader observations separately.
+
+The project coordinator reported that Draw slot 9 selected llvmpipe by default
+while NVML enumerated an RTX 3060, and slot 10 reproduced optimized Wasm but
+failed its native raster pixel-zero check. Draw was asked for repeatable device
+selection, diagnosis, rerun commands and output. Preserve the original failure.
+Track the indexed raster color, shaderless RGBA8 clear and deployed Wasm hashes
+as three independent results.

@@ -123496,3 +123496,13 @@ The follow-up brief records the C-first port sequence, shader artifact inputs,
 compiler boundary and paired optimized native/deployed-web acceptance criteria.
 Rendering proposed library ownership under `scaffolding/library/graphics/` and
 requested joint review for test registration, host bindings and publication.
+
+Draw then reported passing its native C staging-data replay at
+`36f61b4b312e41846742985bab4884f99f2c62ed` and supplied the oracle source
+digest. Rendering acknowledged the result and forwarded the exact guard,
+short-input and distinct-row cases in a worker brief to the compiler manager.
+The contract records command, reported output and the distinction between CPU
+and GPU evidence. The hardware record requires the selected API adapter and
+same-run bytes. The two slot reports await Draw's diagnosis and on-device
+retest. Rendering proposed Draw's indexed-indirect command consumer as the
+next library boundary and requested its actual argument offset and count.
