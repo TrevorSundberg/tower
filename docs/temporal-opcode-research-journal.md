@@ -125083,3 +125083,61 @@ The registered reader fetched main at `a580e70a`. For
 checks returned 2 before and after the successful publisher dry-run.
 The push and reader fetch of `ec75ff48` both exited 0. Draw received the
 review ref. Main integration and Tower finish hardware testing are pending.
+
+### Public counted-record implementation and frozen supplements
+
+The public C entry `tower_vk_record_indexed_indirect_count_v1` in
+[indexed_draw_c.h](https://github.com/TrevorSundberg/tower/blob/eb5622c440494fba4fa510e26547561746bbaff4/scaffolding/library/graphics/vulkan/indexed_draw_c.h)
+takes the cached PFN, the recording primary, the two logical buffer sizes,
+and the original draw arguments. Its unsigned result reports 1 after one
+recording call or 0 on local refusal. The ELF provider is 1,080 bytes,
+SHA-256 `9df513b5e66e91ed413818b8969ab960ce0059d31717a7a2de4e4cac633d0e2a`.
+The Windows x64 graphics DLL has 3,072 bytes,
+`0a83ff558ff5a9b101b4507c2ad4a7abffa96e20c43d9f41827bbc56e7fc9a82`;
+the counted record takes ordinal 3 and previous entries retain 1 and 2.
+Rendering verified the binary export/import tables and the Win64 consumer.
+
+The registered a2c7f8e1 bundle delivered `ea062c4b`, 448 verified evidence
+entries and existing exact Linux and Wine counted captures. The manager
+reconstructed the 112- and 152-byte positive oracles and the 152-byte
+deliberate clamp negative, with the count word still 2 and the second
+pixel color persisting at 51a2f2ff. Quadro RTX 6000 10de:1e78,
+NVIDIA 615.71.10, exposed device Vulkan 1.4.351. Native draw14 and Wine
+core13 had signaled completion and zero validation warnings/errors.
+The original packet SHA-256 was
+`4e8c37179cb87da8d07ad2588819a27b5da117ecdb99b9aaeab5528d4ad2c855`.
+Rendering replayed the native recording C executable and checked eight
+additional cases against the object using a manager-side foreign callback.
+
+Slot 11 supplied the frozen `42aaa217` OSD supplement through job
+`5ffd24e7`, archive `cb126ec66c237095aa9947324dd2feff0c334564b43fba452e7d7f146da0f1ed`.
+All 80 manifest entries and ten release hashes verified. The retained Linux
+C executable reproduced all 38 recording cases locally. The Wine log agreed
+line for line. Both 1,088-byte HUD pass shapes returned 1, forwarding all
+seven arguments once. A 47-byte logical size refused the second pass.
+Draw was sent the [final provider and link instructions](https://github.com/TrevorSundberg/tower/blob/eb5622c440494fba4fa510e26547561746bbaff4/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#external-link-and-recording-controls).
+Draw application adoption, physical Windows and 16,384 actual GPU records
+remain outside the reviewed tests.
+
+Slot 12 follow-on `29adc0d6` delivered the exact 434,482-byte `ba98cc4a`
+packet with SHA-256 `14fe575bb64b42ccd452e7c2ebb4001c6b6e0b02d9e1e665f473c693591657e1`.
+All 391 manifest entries verified. Raw and linked caller executables, twelve
+count/guarded records per arm, handle reuse ordering and five signed-result
+traces matched. Draw received the [paired begin evidence and reproducible link](https://github.com/TrevorSundberg/tower/blob/3db5a9a827ba57406c2f42427056dabb52872ec1/scaffolding/library/graphics/vulkan/command_begin_v1.md).
+This supplement changes documentation only. The earlier immediate-exit
+attribution continues to apply.
+
+Each publication fetched Tower main at `a580e70a`; the reader's fresh-ref
+absence checks returned 2 before and after publisher dry-run. Dry-run, push
+and reader verification returned 0 on all three refs.
+
+| Topic below refs/heads/rendering | Verified SHA |
+| --- | --- |
+| vulkan-counted-c-ea062c4b | 7f7bf7df70652ed32f4f0b416cddeef14964267f |
+| vulkan-counted-osd-42aaa217 | eb5622c440494fba4fa510e26547561746bbaff4 |
+| vulkan-begin-paired-ba98cc4a | 3db5a9a827ba57406c2f42427056dabb52872ec1 |
+
+Slot 11 is running `a7c423bf` for Win64 begin/end/async-submit packaging
+and slot 12 is running `b820dd37` for the blocking staged-upload finish.
+The complete confirmed finish brief was saved on slot 12 and dispatched
+to its active assignment. PR creation and main integration remain pending.
