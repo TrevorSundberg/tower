@@ -1,6 +1,6 @@
 import library.test_fixtures;
 import tests.browser_engine_cases;
-import tests.browser_engine_results;
+import tests.browser_engine_results_test;
 
 extern fn default_golden(path: u8*): u8*;
 

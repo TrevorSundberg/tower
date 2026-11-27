@@ -1,7 +1,7 @@
 import tests.forward_browser;
-import tests.forward_parser_cases;
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.forward_parser_cases_test;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 
 extern fn module_run(file: u8*): void;
 extern fn module_link(file: u8*, replay: bool): void;

@@ -1,6 +1,6 @@
 import scopes;
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 import library.testing;
 
 extern fn scope_index_hover(): void;

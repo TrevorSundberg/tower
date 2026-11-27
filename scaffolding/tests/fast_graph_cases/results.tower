@@ -1,4 +1,4 @@
-import tests.browser_results;
+import tests.browser_results_test;
 
 fn engines_agree(row: usize, status: u8*): void {
     assert(observation_number(row, "initialSteps") == 0 && observation_number(row, "graphInitial") == 0);

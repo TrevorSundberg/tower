@@ -1,4 +1,4 @@
-import tests.browser_results;
+import tests.browser_results_test;
 
 test() {
     expect_text(0, "requested", "[\"./targets/x86_64-unknown-linux-gnu-runtime.o\"]");

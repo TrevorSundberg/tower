@@ -1,5 +1,5 @@
 import backend.text;
-import tests.browser_results;
+import tests.browser_results_test;
 
 extern fn increment_reject(name: u8*, helper: u8*): void;
 

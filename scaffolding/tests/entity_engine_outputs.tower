@@ -1,5 +1,5 @@
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 import library.test_fixtures;
 
 extern fn entity_finalizations(): usize;

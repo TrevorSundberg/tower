@@ -1,7 +1,7 @@
 import library.vector;
 import backend.text;
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 import outputs;
 
 extern fn foreach_discover(path: u8*, budget: usize): void;

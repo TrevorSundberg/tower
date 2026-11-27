@@ -1,6 +1,6 @@
 import backend.text;
 import library.test_fixtures;
-import tests.browser_results;
+import tests.browser_results_test;
 
 extern fn observation_has(row: usize, key: u8*): bool;
 

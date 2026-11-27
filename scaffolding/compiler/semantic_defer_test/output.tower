@@ -1,5 +1,5 @@
 import library.test_fixtures;
-import tests.browser_results;
+import tests.browser_results_test;
 
 fn check_defer_outputs(first: usize, runs: usize): void {
     assert(observation_count() == first + runs);

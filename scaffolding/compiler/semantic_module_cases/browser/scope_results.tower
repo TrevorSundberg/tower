@@ -1,6 +1,6 @@
 import scopes;
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 import backend.text;
 
 // A call replaces the subject compiler's current result (observation zero).

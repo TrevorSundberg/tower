@@ -1,8 +1,8 @@
 import scopes;
 import scope_results;
-import tests.browser_engine_results;
+import tests.browser_engine_results_test;
 import library.test_fixtures;
-import tests.browser_results;
+import tests.browser_results_test;
 import library.testing;
 
 extern fn scope_foundation(): void;

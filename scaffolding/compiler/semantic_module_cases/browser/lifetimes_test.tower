@@ -1,6 +1,6 @@
 import scopes;
 import scope_results;
-import tests.browser_engine_results;
+import tests.browser_engine_results_test;
 import library.testing;
 
 extern fn scope_live_nodes(): usize;

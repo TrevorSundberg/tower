@@ -1,7 +1,7 @@
 import backend.text;
 import engines;
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 
 fn word_byte(c: u8): bool {
     return c >= *"a" && c <= *"z" || c >= *"A" && c <= *"Z" || c >= *"0" && c <= *"9" || c == *"_";

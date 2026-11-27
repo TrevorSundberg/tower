@@ -1,6 +1,6 @@
 import backend.text;
 import library.test_fixtures;
-import tests.browser_engine_results;
+import tests.browser_engine_results_test;
 import tests.browser_engine_cases;
 
 var vector_values_output: u8* = "11\n12\n13\n1\n1\n2\n4\n6\n21\n22\n21\n";

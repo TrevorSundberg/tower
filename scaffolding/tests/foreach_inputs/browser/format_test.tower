@@ -1,4 +1,4 @@
-import tests.browser_engine_results;
+import tests.browser_engine_results_test;
 
 extern fn engine_format(source: u8*, identifier: u8*): void;
 

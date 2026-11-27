@@ -1,4 +1,4 @@
-import tests.browser_results;
+import tests.browser_results_test;
 
 test() {
     expect_contains(0, "source", "var value0: bool");

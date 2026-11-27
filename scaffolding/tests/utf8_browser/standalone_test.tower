@@ -1,5 +1,5 @@
-import tests.browser_results;
-import tests.browser_engine_results;
+import tests.browser_results_test;
+import tests.browser_engine_results_test;
 
 test() {
     check_wasm_product(0);

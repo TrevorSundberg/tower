@@ -1,5 +1,5 @@
 import tests.forward_browser;
-import tests.forward_parser_cases;
+import tests.forward_parser_cases_test;
 
 test() {
     var parser = browser_parser();
