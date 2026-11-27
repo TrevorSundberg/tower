@@ -126146,3 +126146,72 @@ compiler job, default optimization and uncontrolled filesystem cache.
 
 The selected manifest timing includes interpreter startup and the file copies.
 The experiment measures validation cost. The manager owns acceptance and publication.
+
+### Collection failure codes and fresh calls into reconstructed unsigned products
+
+Host 2 started assignment `08346f75-b842-411f-a016-2b498be37d1a` at
+`acda0fd68ee3fe969382bc4a4195895212149504`. The two original caller hashes
+and both library companion hashes matched the handoff. This checkout's
+overflow producer held the body that the handoff placed in
+`backend_unsigned_overflow_test.tower`. Reconstruction used both supplied
+files at their specified SHA-256s in a private source-runner directory.
+The installed x64 test compiler was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The packet records its inputs, the retained backend source runner and runtime,
+commands, streams, exit codes, timings, Foundation, optimized LLVM and patch.
+
+The ordinary collection entry and its explicit companion run the shared
+stack and queue checks in the original order. The same i32 output goes from
+the empty stack pop to the final borrowed-pointer queue. Each check returns
+its original first failure code (1–25). The two original declarations in
+each library companion still run separately. Successful moves drain and
+dispose their owners. A failed move returns its code before disposal so
+an erroneous alias cannot obscure the failure with a double free.
+
+The source runner reconstructed the supplied producer at pointer widths 4
+and 8 with one worker and `optimized`. Each optimized module contained calls
+to both `llvm.umul.with.overflow.i32` and `llvm.umul.with.overflow.i64`
+and a top-level print of literal zero. Both outputs were 2,926 bytes with
+SHA-256 `b4e571ae3aa898c4b8be1b2779212b7e0812815033bb0e203c0db90642089251`.
+Each reconstruction drained to zero bytes, grants and lanes. The original
+and ported callers received byte-identical copies in separate directories.
+The ported caller's ordinary Foundation contained six fresh calls per export
+at each width. The caller checks both the returned flag and the stored word.
+
+At jobs 1 and 4 the original and ported ordinary entries matched at both
+widths, with empty stderr. Collections printed `0\n` and overflow printed
+`0\n0\n`. Direct `--test` selection of each new companion reproduced the
+same bytes at native pointer width and reported one passing declaration
+per command at jobs 1 and 4. The library companions reported two each.
+An initial direct call in the selected overflow declaration printed only
+the fresh verdict because test mode omitted the initializer. The final
+selection uses `fixture_stdout` to execute the ordinary staged caller,
+relays the captured bytes and checks the literal four-byte expectation.
+The CLI rejected a Wasm target for `--test`. Target-width comparisons used
+ordinary interpretation. Other preliminary diagnostics were a reserved
+local name and a missing vector import in the private negative control.
+
+Disposable copies changed the stack pop order, left the moved queue aliased,
+or displaced its head. The original and ported entries printed 8, 18 and 19
+respectively. Forcing the reconstructed 32-bit or 64-bit flag false preserved
+the initializer's zero and changed the second line to 4 or 10. Each corresponding
+selection exited 1 with the diagnostic at the companion assertion.
+
+Commands ran sequentially under the host timing lock on a Ryzen 5 3600,
+6 cores/12 threads, affinity 0–11, quota 11.52 CPUs. The table records one
+fresh process per command with an uncontrolled filesystem cache and the
+64-bit input. Values are wall seconds / user plus system seconds / peak KiB.
+
+| Guest | Jobs | Original entry | Ported entry | Direct selection |
+| --- | ---: | --- | --- | --- |
+| Collections | 1 | 0.26 / 0.25 / 87772 | 0.35 / 0.35 / 91908 | 0.37 / 0.37 / 84108 |
+| Collections | 4 | 0.33 / 0.35 / 91876 | 0.54 / 0.63 / 106796 | 0.54 / 0.64 / 95392 |
+| Overflow | 1 | 0.23 / 0.23 / 81920 | 0.36 / 0.34 / 86240 | 0.61 / 0.61 / 94408 |
+| Overflow | 4 | 0.29 / 0.31 / 86684 | 0.52 / 0.62 / 97152 | 0.93 / 1.12 / 106392 |
+
+Separate one-job timing runs attributed most of the extra time to compilation.
+Each ordinary entry gained four depfile inputs. Collection compilation went
+from 164 to 273 ms and guest execution from 7.45 to 7.34 ms. Overflow compilation
+went from 138 to 247 ms and execution from 1.93 to 1.95 ms. Browser inventory
+execution belongs to slot 4. This interpreter-only assignment reused installed
+binaries and covered the two focused routes, with wider suites, instrumented
+builds and publication outside its scope.

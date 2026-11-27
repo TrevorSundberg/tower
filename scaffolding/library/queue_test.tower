@@ -2,60 +2,70 @@ import library.testing;
 import queue;
 
 // Wrap the ring, grow it, then replace a populated queue and drain it.
-test() {
+fn check_queue(output: i32*): i32 {
     var fifo: queue(i32);
     var destination: queue(i32);
     queue_init(i32, &fifo);
     queue_init(i32, &destination);
-    defer queue_dispose(i32, &fifo);
-    defer queue_dispose(i32, &destination);
 
     var next = 0;
     for (; next < 8; next++) {
-        assert(queue_push(i32, &fifo, next));
+        if !queue_push(i32, &fifo, next) { return 9; }
     }
-    var output: i32 = 0;
     var expected_value = 0;
     for (; expected_value < 5; expected_value++) {
-        assert(queue_pop(i32, &fifo, &output));
-        assert(output == expected_value);
+        if !queue_pop(i32, &fifo, output) { return 10; }
+        if *output != expected_value { return 11; }
     }
     var count = 100;
     for (; next < count; next++) {
-        assert(queue_push(i32, &fifo, next));
+        if !queue_push(i32, &fifo, next) { return 12; }
     }
 
     var length = fifo.length;
-    assert(!queue_pop(i32, &fifo, null));
-    assert(fifo.length == length);
+    if queue_pop(i32, &fifo, null) { return 13; }
+    if fifo.length != length { return 14; }
     var maximum: usize = 0;
     maximum--;
     var data = fifo.data;
-    assert(!queue_reserve(i32, &fifo, maximum));
-    assert(fifo.data == data);
+    if queue_reserve(i32, &fifo, maximum) { return 15; }
+    if fifo.data != data { return 16; }
 
     queue_move(i32, &fifo, &fifo);
-    assert(queue_push(i32, &destination, 999));
+    if !queue_push(i32, &destination, 999) { return 17; }
     queue_move(i32, &destination, &fifo);
-    assert(fifo.data == null);
-    while queue_pop(i32, &destination, &output) {
-        assert(output == expected_value, "Moved queue must pop in FIFO order");
+    if fifo.data != null { return 18; }
+    while queue_pop(i32, &destination, output) {
+        if *output != expected_value { return 19; }
         expected_value++;
     }
-    assert(expected_value == count);
-    output = 123;
-    assert(!queue_pop(i32, &destination, &output));
-    assert(output == 123);
+    if expected_value != count { return 20; }
+    *output = 123;
+    if queue_pop(i32, &destination, output) { return 21; }
+    if *output != 123 { return 22; }
+    queue_dispose(i32, &fifo);
+    queue_dispose(i32, &destination);
+    return 0;
 }
 
 // Read a borrowed pointee through the pointer popped from the queue.
-test() {
+fn check_pointer_queue(value: i32*): i32 {
     var pointers: queue(i32*);
     queue_init(i32*, &pointers);
-    defer queue_dispose(i32*, &pointers);
-    var value = 123;
-    assert(queue_push(i32*, &pointers, &value));
+    if !queue_push(i32*, &pointers, value) { return 23; }
     var pointer: i32* = null;
-    assert(queue_pop(i32*, &pointers, &pointer));
-    assert(*pointer == 123);
+    if !queue_pop(i32*, &pointers, &pointer) { return 24; }
+    if *pointer != 123 { return 25; }
+    queue_dispose(i32*, &pointers);
+    return 0;
+}
+
+test() {
+    var output: i32 = 0;
+    assert(check_queue(&output) == 0, "Moved queue must pop in FIFO order");
+}
+
+test() {
+    var value = 123;
+    assert(check_pointer_queue(&value) == 0);
 }

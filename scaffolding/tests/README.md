@@ -418,11 +418,17 @@ through Graph/Fast at the same target width; its fixture automatically reruns th
 matching import even when only that execution test is selected. Separate output
 directories permit parallel CTest scheduling. `tower-backend-constant-address-equal-{4,8}`
 requires both imports and compares worker1/4 Foundation bytes exactly.
-For runtime boundary checks, copy that unchanged output into a fresh directory
-as `backend_unsigned_overflow.tower` and copy `backend_unsigned_overflow_calls.tower`
-beside it. Interpret the caller at the output's target width: expected output is
-`0\n0\n`. This checks calls to the reconstructed exports after optimization;
-the original fixture's top-level constant calls may already be folded by LLVM.
+When the overflow producer imports `backend_unsigned_overflow_test.tower`,
+stage that file in the source runner's working directory. The runner resolves
+imports relative to its entry `world_input.tower`.
+For runtime boundary checks, copy the unchanged optimized Foundation output
+into a fresh directory as `backend_unsigned_overflow.tower`. Copy both
+`backend_unsigned_overflow_calls.tower` and `backend_unsigned_overflow_calls_test.tower`
+beside it. Interpret the caller at the output's target width. Expect `0\n0\n`.
+The first line comes from the producer's initializer. The second comes from
+twelve fresh calls to the reconstructed exports. For a native-pointer-width
+reconstruction, run `towerc --test backend_unsigned_overflow_calls_test.tower`
+in that directory to check both lines through the ordinary caller.
 
 The native-only `backend_execution_roots` case reads its Tower fixture from
 this directory and requires the independent output `45\n2\n` before comparing

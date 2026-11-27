@@ -1,0 +1,18 @@
+import library.testing;
+import .library.stack_test;
+import .library.queue_test;
+
+fn collection_tests(): i32 {
+    var output = 123;
+    var result = check_stack(&output);
+    if result != 0 { return result; }
+    result = check_queue(&output);
+    if result != 0 { return result; }
+    return check_pointer_queue(&output);
+}
+
+test() {
+    var result = collection_tests();
+    print(result);
+    assert(result == 0, "Collection checks failed");
+}
