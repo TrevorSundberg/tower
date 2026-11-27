@@ -126386,3 +126386,28 @@ reader refetch of rendering/win64-image-format-control-2b729d40 returned
 slot 11 job 5994bd8f-3713-4812-9d85-fb4da666bb71 to the agreed post-create
 allocation planner SDK/caller boundary; the real Win64 ordinal-12 link
 takes priority on delivery of slot 12's reviewed portable preflight.
+
+### Draw checks the clean preflight command and recovers the Linux view object
+
+Draw reviewed 45944492 and reproduced 28 one-query rows using its Linux
+fixture. Rendering checked the retained SDK and external C Win64 streams
+against the original Win64 SDK recording. Their LF encoding is 5,249 bytes,
+SHA-256 c5a4f4aee3da06792977fb78b71737a219de63c12190f22114bd7ad231d7ca3e,
+matching Draw. Restoring CRLF reproduces all 5,277 original bytes,
+4dae8702be561d826041176fcd6996c0285bf6304843799d561d83c5a7564419.
+The exit-4 faulty-provider observation belongs to Tower's Win64 recording
+test. Draw confirmed the allocation plan and its existing GPU assignments.
+Its local vegetation result at b9ea5b29 uses the existing vkCmdUpdateBuffer
+declaration with the HUD. Draw reported a 74-tile reconstruction and RTX
+5060 Ti comparison. This did not change the Tower ABI.
+
+Draw receipt fc4f1553 identified the exact bound.o and two CPU view
+refusals. Rendering byte-compared the original and retained Linux packaging
+copy (1,040 bytes, SHA-256 61fdd20166c5844906dfb3320bab3d7b36222268015c546de29a21bc312d0418).
+The individual-object GPU check remains with 447eb373 and the combined
+DSO shipping run with 7c22503e. Only the bound-view receipt changed.
+The registered reader fetched TrevorSundberg/tower main a580e70a and
+previous topic f5588623. Fresh refs/heads/rendering/access-draw-bound-object-e4e3092dd6
+gave 2/0/2 for lookup, dry-run push and repeat lookup. Topic push and exact
+reader fetch of e4e3092dd63ac0b701f80c99cde6e40cb5fe129d succeeded.
+[Linux bound-view adoption](https://github.com/TrevorSundberg/tower/blob/e4e3092dd63ac0b701f80c99cde6e40cb5fe129d/scaffolding/library/graphics/vulkan/bound_image_view_v1.md#draw-constructor-adoption-on-linux)
