@@ -832,6 +832,53 @@ and whole-archive links. `tool_words_checks.tower` checks distinct shell/Make
 argument decoding and captured Clang diagnostics; optional build-directory and
 binary arguments inspect a real final Ninja recipe. These checks link the same
 guest host object as the other tooling fixtures.
+
+#### Select the six native tooling suites on Linux x64
+
+The six CLI entries in the table share their checks with the adjacent
+companions. Select `tests/native_tool_suite.tower` with the
+`_native_tool_test.tower` suffix to run all 15 declarations in one native
+guest. Pass an individual companion with the same suffix to select its row.
+The two optional CLI modes each have their own companion.
+
+| Original CLI | Companion under `scaffolding/` (append `_native_tool_test.tower`) | Declarations |
+| --- | --- | --- |
+| `compiler_support_checks` | `tools/compiler_support` | 3 covering indexed ar, bounds and symbol selection |
+| optional real support archive | `library/ar_archive` | 1 comparing every member with LLVM ar |
+| `tool_archive_checks` | `library/zip_archive` | 3 covering CRC, ZIP and Roku packaging |
+| `llvm_scripts_checks` | `tools/llvm_scripts` | 1 covering preparation, refusal, recovery and the real CRLF fixture |
+| `tool_words_checks` | `tools/tool_words` | 4 covering shell, depfile, Clang capture and WASI responses |
+| optional real Ninja recipe | `tools/compiler_project_inputs` | 1 querying the binary's final command |
+| `tool_process_checks` | `tools/tool_process_linux` | 1 exercising the CLI's child modes |
+| `tool_files_checks` | `tools/tool_files_linux` | 1 covering bounded reads, traversal and publication |
+
+Use absolute paths for the scaffolding directory (`S`), installed compiler
+(`TC`), and directory containing the existing native runtimes (`B`). Set
+`SUPPORT_ARCHIVE` to a real Wasm support archive, `CONFIG_GUESS` to LLVM's LF
+`llvm/cmake/config.guess`, and `WASI_BUILD` and `WASI_BINARY` to the existing
+Ninja build directory and its exact target name. The Linux fixtures use
+`/usr/bin/clang-19`, `/usr/bin/llvm-ar-19`, `/usr/bin/ninja`, and the system
+`env`, `false` and `printf` under `/usr/bin`.
+
+```sh
+export TOWER_TOOL_FIXTURE_ROOT="$(mktemp -d)"
+export TOWER_TOOL_SUPPORT_ARCHIVE="$SUPPORT_ARCHIVE"
+export TOWER_TOOL_CONFIG_GUESS="$CONFIG_GUESS"
+export TOWER_TOOL_NINJA_BUILD="$WASI_BUILD" TOWER_TOOL_NINJA_BINARY="$WASI_BINARY"
+export TOWER_TOOL_PROCESS_CHILD="$TOWER_TOOL_FIXTURE_ROOT/tool_process_checks"
+"$TC" "$S/tests/tool_process_checks.tower" --library --jobs 1 \
+  --foundation "$S/foundation.tower" -o "$TOWER_TOOL_PROCESS_CHILD.o" &&
+clang-19 "$TOWER_TOOL_PROCESS_CHILD.o" "$B/guest-host-library.o" -o "$TOWER_TOOL_PROCESS_CHILD" &&
+"$TC" --test "$S/tests/native_tool_suite.tower" --test-suffix _native_tool_test.tower \
+  --jobs 1 --test-details --foundation "$S/foundation.tower" \
+  --test-native-runtime "$B/guest-native-test-libc.o"
+```
+
+An existing `tool_process_checks` executable can supply the child directly.
+Each run needs a fresh writable root. The suites retain their archives, test
+trees and recovery data there for inspection. The response-file and Roku
+checks remove their temporary response file and alias on return.
+
 `compiler_project_compare.tower OLD_DIRECTORY NEW_DIRECTORY` independently
 decompresses support packs with gzip and compares every object payload hash as
 a multiset. Full package validation also runs the two browser generations above.

@@ -1,0 +1,73 @@
+import tower;
+import .tests.utility_checks;
+import .tests.native_tool_fixture;
+import .tools.compiler_support;
+import .tools.compiler_support_native_tool_test;
+import .tools.tool_files_posix;
+import .tools.tool_streams_posix;
+import .tools.tool_capture_linux;
+import .tools.tool_process_linux;
+import .backend.wasm_bytes;
+import .backend.wasm_archive;
+import .backend.wasm_object_types;
+import .compiler.host_text;
+import ar_archive;
+import vector;
+import bytes;
+import bytes_types;
+
+fn support_reference_member(archive: u8*, name: WasmBytes, wanted: WasmBytes): void {
+    var member: ByteBuffer = default; var actual: ByteBuffer = default; var args: vector(u8*) = default;
+    defer bytes_dispose(&member); defer bytes_dispose(&actual); defer vector_dispose(&args);
+    var reference = "/usr/bin/llvm-ar-19";
+    utility_check(bytes_assign_text(&member, name.data, name.length)
+        && tool_process_argument(&args, reference) && tool_process_argument(&args, "p")
+        && tool_process_argument(&args, archive) && tool_process_argument(&args, member.data)
+        && tool_process_argument(&args, null), "reference ar arguments");
+    utility_check(tool_capture(reference, args.data, CompilerSupportInputBytes, &actual) == 0
+        && wasm_bytes_equal(support_fixture_span(&actual), wanted), "independent ar extraction equals exact input");
+}
+
+fn support_fixture_real(directory: u8*, path: u8*): void {
+    var input: ByteBuffer = default; defer bytes_dispose(&input);
+    utility_check(tool_read_file(path, CompilerSupportInputBytes, &input), "read real support archive");
+    var archive: WasmArchive = default; defer wasm_archive_dispose(&archive);
+    utility_check(wasm_archive_read(&archive, support_fixture_span(&input)), "read real archive envelope");
+    var support: CompilerSupport = default; defer compiler_support_close(&support);
+    var order: vector(CompilerSupportMember*) = default; defer vector_dispose(&order);
+    foreach(var & member in &archive.members) {
+        if member.special { continue; }
+        support_reference_member(path, member.name, member.bytes);
+        if !compiler_support_object(&support, wasm_text_bytes(path), member.name, member.bytes, false, false) {
+            puts("Real object reader failed"); print(convert(u32, support.input_error)); print(support.offset); utility_check(false, "real object reader");
+        }
+    }
+    utility_check(compiler_support_select(&support) && compiler_support_order(&support, &order), "real support metadata");
+    var output: ByteBuffer = default; var name: ByteBuffer = default; var output_path: ByteBuffer = default;
+    defer bytes_dispose(&output); defer bytes_dispose(&name); defer bytes_dispose(&output_path);
+    var begin: usize = 0; var chunk: usize = 0;
+    while begin < order.length {
+        var end = compiler_support_chunk(&order, begin);
+        utility_check(compiler_support_write(&order, begin, end, &output) == ArResult.Ok, "real deterministic support chunk");
+        name.length = 0;
+        utility_check(bytes_append(&name, "real_", 5) && ar_decimal(&name, chunk++)
+            && bytes_append(&name, ".a", 2) && host_text_terminate(&name), "real chunk name");
+        support_fixture_file(directory, name.data, &output);
+        utility_check(tool_join(&output_path, directory, name.data), "real output path");
+        var checked: WasmArchive = default; defer wasm_archive_dispose(&checked);
+        utility_check(wasm_archive_read(&checked, support_fixture_span(&output)) && checked.indexed, "real output index");
+        var row = begin;
+        foreach(var & member in &checked.members) {
+            if member.special { continue; }
+            utility_check(row < end && wasm_bytes_equal(member.bytes, order.data[row++].bytes), "exact unchanged real member bytes");
+            support_reference_member(output_path.data, member.name, member.bytes);
+        }
+        utility_check(row == end, "real member count"); begin = end;
+    }
+    puts("Real members and chunks:"); print(order.length); print(chunk);
+}
+
+test() {
+    var directory = native_tool_path("support"); defer bytes_dispose(&directory);
+    support_fixture_real(directory.data, native_tool_input("TOWER_TOOL_SUPPORT_ARCHIVE"));
+}

@@ -1,0 +1,17 @@
+import tower;
+import .tests.utility_checks;
+import .tests.native_tool_fixture;
+import compiler_project_inputs;
+import tool_words;
+import .library.vector;
+import .library.bytes_types;
+
+fn words_ninja_checks(build: u8*, binary: u8*): void {
+    var linker: vector(ByteBuffer) = default; defer tool_words_close(&linker);
+    utility_check(compiler_project_linker(build, binary, &linker) && linker.length != 0, "real Ninja/Tower recipe discovery");
+    puts("Actual linker arguments:"); print(linker.length);
+}
+
+test() {
+    words_ninja_checks(native_tool_input("TOWER_TOOL_NINJA_BUILD"), native_tool_input("TOWER_TOOL_NINJA_BINARY"));
+}

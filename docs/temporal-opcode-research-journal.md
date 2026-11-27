@@ -123902,3 +123902,80 @@ using the existing work imports and allocator wrapping. Their 113 linked
 exports agreed in name and kind, including `main` and `work_thread_entry`.
 Threaded Wasm execution and sanitizer instrumentation were outside this
 bounded native pass. No compiler build or performance measurement was run.
+
+## Six native tooling suites on host 4
+
+Assignment `5b79c933-bb90-4529-b0b4-9ba45e459a87` started at local main
+`00d68c9bb2c216be9833a06ebf3e613d4c1d1dac`. All six original entries
+matched the blobs in the [native fixture census](evidence/native_test_paths_91b3e1f8.tsv).
+The test README describes standalone Linux executables. Searches of CMake
+and CI found no direct registrations of these six entries. The preceding
+linker work supplied the installed compiler and native runtimes.
+
+The [native tool selection](../scaffolding/tests/README.md#select-the-six-native-tooling-suites-on-linux-x64)
+runs 15 declarations across eight companions. The six CLI entries retain
+their argument handling, output and exit codes. The real ar and Ninja cases
+have independent selections. The process companion runs the parent checks
+against the same child modes that the CLI calls on itself. Paths for the
+selected guests come from the explicit fixture environment. The WASI recipe
+check resolves its response file under that root, passes the same literal
+response argument and deletes the file on exit. The CLI still uses its cwd.
+
+| Original suite | Original utility_check call sites | Selected declarations |
+| --- | ---: | ---: |
+| compiler_support | 44 | 3 plus 1 real-archive differential |
+| tool_archive | 42 | 3 |
+| llvm_scripts | 31 | 1 |
+| tool_words | 29 | 4 plus 1 real Ninja query |
+| tool_process | 22 | 1 |
+| tool_files | 17 | 1 |
+
+All 185 original check messages matched by suite, including those in loops
+and child modes. The words companion adds one allocation check for joining
+the response-file path. The default inventories of all eight production
+owners matched their baseline bytes. Each directly selected companion listed
+only its own path with the fixture suffix.
+
+Built the six original and six migrated CLI objects through the existing
+Linux x64 compiler (`a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`)
+with `--library --jobs 1 --foundation scaffolding/foundation.tower`.
+Clang 19 linked each with the prepared `guest-host-library.o`. The selected
+guest used `guest-native-test-libc.o`. The entries already compile the byte
+functions they use and the links require no separate compiler-memory object.
+Both CLI batches used fresh directories and identical input bytes. LLVM's
+pinned LF config.guess was fetched from the checkout's LLVM submodule
+revision `1e57ee22ca274b663eeb279fd86e7010a8441c99`. The support archive
+was the previously prepared compiler project archive. The Ninja query used
+the SDK 34 build's real `tower-parser-tests` final command.
+
+Both CLI batches exited 0 for all six suites. Each CLI's stdout matched its
+baseline and stderr was empty. The four CLI usage checks returned 2 with
+their original messages. The grouped selection exited 0 and reported 15
+passes. Its captured stdout was exactly `89\n1\n46\nReal members and chunks:\nActual linker arguments:\n`.
+LLVM ar compared all 89 input and all 89 output members. The resulting
+single archive matched the input SHA-256. The three output trees agreed
+on 13 regular-file hashes, directory and file modes and all five symlink
+targets. An initial recursive diff tried to follow the intentionally dangling
+links. The final comparison inventoried the entries themselves.
+
+In a private copy, the child wrote byte 1 in place of the terminating NUL in
+its binary stderr. Its CLI parent aborted with status 134. The unchanged
+selected parent used this child, printed the same `exact binary stderr kept
+separate` diagnostic and returned status 1 through the driver. AddressSanitizer
+with leak detection passed the six CLI suites on the same inputs. Both the
+driver objects and their shared guest runtime were instrumented. The
+instrumentation tool supports address and thread modes. UBSan was unavailable,
+and this fixture migration has subprocesses but no threaded worker path.
+Sanitizer coverage excludes the installed compiler and external programs.
+
+One timed command ran at a time under the host timing lock on a Ryzen 7
+5800H, 8 cores and 16 hardware threads, affinity 0–15, quota 15.36 CPUs,
+one compiler worker, warm filesystem. Across six object builds the original
+and migrated totals were 5.41 and 5.54 s wall, 5.37 and 5.51 s CPU, with
+peak RSS 224,504 and 224,912 KiB. Prebuilt runs took 2.30 and 2.31 s wall,
+2.28 and 2.29 s CPU, with peak RSS 77,196 and 77,232 KiB. The grouped
+selection including compilation took 6.20 s wall, 6.19 s CPU and 297,296
+KiB peak RSS. These are single samples. Cumulative allocations and worker
+scaling were unmeasured. All assigned native cases, including both optional
+inputs, completed. The evidence packet contains the source bundle, commands,
+input hashes, per-suite mapping, raw results and control for manager review.
