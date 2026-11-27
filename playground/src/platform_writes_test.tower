@@ -7,7 +7,8 @@ fn check_one_step_writes(wanted: FixtureBytes): void {
     var consumed: usize = 0;
     var resumed = false;
     loop {
-        var running = platform_step(1);
+        platform_step(1);
+        var running = field_is("status", "executing");
         var chunk = observed("output");
         defer free(chunk.data);
         assert(chunk.length <= wanted.length - consumed, "Extra interpreter output");

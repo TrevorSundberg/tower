@@ -5,7 +5,7 @@ import backend.text;
 import compiler.format_diagnostic_cases.session;
 
 test() {
-    accept("quoted_capture");
+    expect_fixture("quoted_capture", "done");
     assert(grammar_event_count(GrammarEntry.Source) == 4);
     capture_declarations(68, 156);
     var first = checked_format("quoted_capture");
@@ -23,7 +23,8 @@ test() {
     check_capture_use();
 
     grammar_pin("wrong_capture");
-    assert(!grammar_finish_pinned(), "Unknown quoted capture must be refused");
+    grammar_finish_pinned();
+    expect_owned(grammar_status(), "error");
     assert(diagnostic_offset() == 136 && diagnostic_length() == NoErrorLength);
     var message = diagnostic_text();
     defer free(message);
@@ -32,6 +33,7 @@ test() {
     assert(grammar_event_count(GrammarEntry.Source) == 3);
 
     grammar_reset_pinned(use);
-    assert(grammar_finish_pinned(), "Repaired grammar must parse in the refused session");
+    grammar_finish_pinned();
+    expect_owned(grammar_status(), "done");
     check_capture_use();
 }

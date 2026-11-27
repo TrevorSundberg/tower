@@ -6,17 +6,21 @@ import library.testing;
 // Text returned across the host boundary belongs to the caller.
 enum GrammarEntry: i32 { Source, Foundation, Bedrock }
 extern fn grammar_file(path: u8*): u8*;
-extern fn grammar_parse(source: u8*, entry: GrammarEntry): bool;
+extern fn grammar_parse(source: u8*, entry: GrammarEntry): void;
 
 extern fn grammar_event_count(entry: GrammarEntry): usize;
 extern fn grammar_node_count(entry: GrammarEntry, event: usize): usize;
-extern fn grammar_node_parent(entry: GrammarEntry, event: usize, node: usize): i32;
-extern fn grammar_node_text(entry: GrammarEntry, event: usize, node: usize, field: u8*): u8*;
-extern fn grammar_symbol_index(entry: GrammarEntry, table: u8*, name: u8*): i32;
+extern fn grammar_node_index(entry: GrammarEntry, event: usize, node: usize, field: u8*): i32;
+extern fn grammar_read_node_text(entry: GrammarEntry, event: usize, node: usize, field: u8*): u8*;
+extern fn grammar_symbol_count(entry: GrammarEntry, table: u8*): usize;
+extern fn grammar_symbol_name(entry: GrammarEntry, table: u8*, index: usize): u8*;
 extern fn grammar_expected(file: u8*, size: usize*): u8*;
 
 fn require_parse(source: u8*, entry: GrammarEntry): void {
-    if !grammar_parse(source, entry) {
+    grammar_parse(source, entry);
+    var status = grammar_status();
+    defer free(status);
+    if !backend_equal(status, "done") {
         var message = diagnostic_text();
         defer free(message);
         assert(false, message);
@@ -36,6 +40,31 @@ extern fn grammar_live_allocations(): usize;
 fn expect_owned(actual: u8*, wanted: u8*): void {
     defer free(actual);
     assert(backend_equal(actual, wanted), wanted);
+}
+
+fn expect_fixture(name: u8*, wanted: u8*): void {
+    var source = grammar_input(name);
+    defer free(source);
+    grammar_parse(source, GrammarEntry.Source);
+    var status = grammar_status();
+    defer free(status);
+    assert(backend_equal(status, wanted), name);
+}
+
+fn grammar_node_text(entry: GrammarEntry, event: usize, node: usize, field: u8*): u8* {
+    var text = grammar_read_node_text(entry, event, node, field);
+    assert(text != null, field);
+    return text;
+}
+
+fn grammar_symbol_index(entry: GrammarEntry, table: u8*, name: u8*): i32 {
+    var count = grammar_symbol_count(entry, table);
+    for (var i: usize = 0; i < count; i++) {
+        var actual = grammar_symbol_name(entry, table, i);
+        defer free(actual);
+        if backend_equal(actual, name) { return convert(i32, i); }
+    }
+    return -1;
 }
 
 fn last_has_label(entry: GrammarEntry, label: u8*): bool {

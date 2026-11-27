@@ -2,8 +2,6 @@ import grammar;
 import backend.text;
 import library.testing;
 
-extern fn bedrock_token_count(): usize;
-extern fn bedrock_token_name(index: usize): u8*;
 extern fn grammar_token_record(entry: GrammarEntry, index: usize): u8*;
 
 fn word_byte(b: u8): bool {
@@ -25,7 +23,7 @@ fn check_foundation_declaration(event: usize): void {
     if backend_equal(semantic, "import") { return; }
     var count = grammar_node_count(GrammarEntry.Foundation, event);
     for (var node: usize = 1; node < count; node++) {
-        if grammar_node_parent(GrammarEntry.Foundation, event, node) != 0 { continue; }
+        if grammar_node_index(GrammarEntry.Foundation, event, node, "parent") != 0 { continue; }
         var role = grammar_node_text(GrammarEntry.Foundation, event, node, "role");
         defer free(role);
         if !backend_equal(role, "name") { continue; }

@@ -8,7 +8,7 @@ extern fn grammar_pattern(index: usize): u8*;
 fn check_boundary(entry: GrammarEntry): void {
     var source = grammar_input("identifier_boundary");
     defer free(source);
-    assert(!grammar_parse(source, entry));
+    grammar_parse(source, entry);
     expect_owned(grammar_status(), "error");
     assert(grammar_event_count(entry) == 1 && grammar_revision() == 1);
     var offset: usize = 0;
@@ -22,7 +22,7 @@ fn check_boundary(entry: GrammarEntry): void {
     require_parse(trivia, entry);
     var quotes = grammar_input("quote_boundary");
     defer free(quotes);
-    assert(!grammar_parse(quotes, entry));
+    grammar_parse(quotes, entry);
     expect_owned(grammar_status(), "error");
     var tildes = grammar_input("tilde_boundary");
     defer free(tildes);

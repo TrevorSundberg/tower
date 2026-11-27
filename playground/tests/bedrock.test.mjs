@@ -42,14 +42,6 @@ const entries = ['', 'foundation', 'bedrock'];
 let checks, last, inspections, currentSource, pinned, configured;
 after(() => { checks?.close(); tower.close(); });
 
-function parse(source, entry) {
-  const kind = entries[entry];
-  if (kind === undefined) throw new Error('Unknown parser entry ' + entry);
-  currentSource = source;
-  last = inspections[kind] = inspect(source, kind);
-  return last.end.status === 'done';
-}
-
 function countedText(context, text, size) {
   if (context.pointerBytes !== 4) throw new Error('Bedrock observations require the four-byte guest');
   const pointer = copyText(context, text);
@@ -59,15 +51,15 @@ function countedText(context, text, size) {
 }
 
 const observations = {
-  diagnostic_read(context, file, edit) {
-    if (edit) throw new Error('Expected a fresh Bedrock parser session');
-    return parse(input(guestString(context, file)), 0);
-  },
   ...diagnosticFields(() => last.end),
   grammar_file(context, path) {
     return copyText(context, fixtureSource(guestString(context, path)));
   },
-  grammar_parse: (context, source, entry) => parse(guestString(context, source), entry),
+  grammar_parse(context, source, entry) {
+    const kind = entries[entry];
+    currentSource = guestString(context, source);
+    last = inspections[kind] = inspect(currentSource, kind);
+  },
   grammar_pin(context, file) {
     if (pinned !== undefined) throw new Error('Bedrock session already pinned');
     pinned = tower.create(input(guestString(context, file)));
@@ -75,7 +67,6 @@ const observations = {
   grammar_reset_pinned: (context, source) => tower.reset(pinned, guestString(context, source)),
   grammar_finish_pinned() {
     last = inspections[''] = {...runToEnd(tower, pinned), snapshot:tower.inspect(pinned)};
-    return last.end.status === 'done';
   },
   grammar_input: (context, file) => copyText(context, input(guestString(context, file))),
   grammar_seed: context => copyText(context, tower.bedrockSeed()),
@@ -85,10 +76,6 @@ const observations = {
   },
   grammar_close() { tower.destroy(pinned); pinned = undefined; },
   grammar_snapshot: (context, field) => copyText(context, observationJSON(last.snapshot[guestString(context, field)])),
-  grammar_production_is(context, event, index, name) {
-    const node = last.events[event].nodes[index];
-    return node.production !== null && node.semantic === guestString(context, name);
-  },
   grammar_span_count: () => last.formatted.spans.length,
   grammar_span_offset: (_context, index) => numberField(last.formatted.spans[index].source),
   grammar_has_format_error: () => last.formatted.error !== undefined,
@@ -117,16 +104,18 @@ const observations = {
   grammar_event_status: (context, event) => copyText(context, last.events[event].status),
   grammar_event_number: (context, event, field) => numberField(last.events[event][guestString(context, field)]),
   grammar_node_count: (_context, entry, event) => inspections[entries[entry]].events[event].nodes.length,
-  grammar_node_parent: (_context, entry, event, node) => inspections[entries[entry]].events[event].nodes[node].parent ?? -1,
-  grammar_node_text: (context, entry, event, node, field) =>
-    copyText(context, inspections[entries[entry]].events[event].nodes[node][guestString(context, field)]),
-  grammar_node_number: (context, event, node, field) => numberField(last.events[event].nodes[node][guestString(context, field)]),
-  grammar_symbol_index(context, entry, table, key) {
-    const name = guestString(context, key);
-    return inspections[entries[entry]].snapshot[guestString(context, table)].findIndex(row => row.name === name);
+  grammar_node_index(context, entry, event, node, field) {
+    const value = inspections[entries[entry]].events[event].nodes[node][guestString(context, field)];
+    return value === null ? -1 : numberField(value);
   },
-  bedrock_token_count: () => inspections.bedrock.snapshot.tokens.length,
-  bedrock_token_name: (context, index) => copyText(context, inspections.bedrock.snapshot.tokens[index].name),
+  grammar_read_node_text(context, entry, event, node, field) {
+    const value = inspections[entries[entry]].events[event].nodes[node][guestString(context, field)];
+    return value === undefined ? 0 : copyText(context, value);
+  },
+  grammar_node_number: (context, event, node, field) => numberField(last.events[event].nodes[node][guestString(context, field)]),
+  grammar_symbol_count: (context, entry, table) => inspections[entries[entry]].snapshot[guestString(context, table)].length,
+  grammar_symbol_name: (context, entry, table, index) =>
+    copyText(context, inspections[entries[entry]].snapshot[guestString(context, table)][index].name),
   grammar_token_record(context, entry, index) {
     const token = inspections[entries[entry]].snapshot.tokens[index];
     return copyText(context, JSON.stringify(token));

@@ -1,7 +1,7 @@
 import platform_observations;
 import backend.text;
 
-extern fn platform_has_import(module_name: u8*, name: u8*): bool;
+extern fn platform_import_count(): usize;
 extern fn platform_link_error(): bool;
 
 fn expect_interpreter(fixture: u8*, width: usize, fast: bool, status: u8*, output: u8*, error: u8*): void {
@@ -25,10 +25,19 @@ fn compiled(fixture: u8*): void {
     assert(field_is("compilation", "compiled"), fixture);
 }
 
+fn has_import(module_name: u8*, name: u8*): bool {
+    var count = platform_import_count();
+    for (var i: usize = 0; i < count; i++) {
+        var index = convert(i32, i);
+        if field_at_is("module", index, module_name) && field_at_is("name", index, name) { return true; }
+    }
+    return false;
+}
+
 fn valid_abort(fixture: u8*, status: u8*, output: u8*, error: u8*): void {
     interpreter_matrix(fixture, status, output, error);
     compiled(fixture);
-    assert(platform_has_import("env", "abort"), fixture);
+    assert(has_import("env", "abort"), fixture);
     assert(field_is("status", status), fixture);
     assert(field_is("output", output), fixture);
     assert(field_is("error", error), fixture);

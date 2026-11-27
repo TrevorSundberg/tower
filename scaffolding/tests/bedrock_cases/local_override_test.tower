@@ -1,11 +1,12 @@
 import local_override;
 import round_trip;
 import grammar;
+import backend.text;
 import compiler.format_diagnostic_cases.session;
 
 test() {
     grammar_pin("inherited");
-    accept("local_override");
+    expect_fixture("local_override", "done");
     assert(grammar_event_count(GrammarEntry.Source) == 4);
     override_declarations(78, 112);
 
@@ -20,12 +21,18 @@ test() {
     expect_node(4, 1, "rule name", 116, 118);
     expect_node(4, 2, "42", 116, 118);
 
-    reject("inherited_refusal", 19, NoErrorLength, "No token rule matches source. Expected a statement or grammar declaration.");
+    expect_fixture("inherited_refusal", "error");
+    assert(diagnostic_offset() == 19 && diagnostic_length() == NoErrorLength);
+    var message = diagnostic_text();
+    defer free(message);
+    assert(public_message(message), message);
+    assert(backend_equal(message, "No token rule matches source. Expected a statement or grammar declaration."), message);
     assert(grammar_event_count(GrammarEntry.Source) == 1);
     expect_event(0, "declaration", 0, 1, 18);
     assert(grammar_symbol_index(GrammarEntry.Source, "rules", "rule name") < 0);
 
-    assert(grammar_finish_pinned(), "Earlier session must still accept Foundation");
+    grammar_finish_pinned();
+    expect_owned(grammar_status(), "done");
     assert(grammar_symbol_index(GrammarEntry.Source, "rules", "rule name") < 0);
     assert(grammar_event_count(GrammarEntry.Source) == 3);
     expect_event(0, "declaration", 0, 1, 18);

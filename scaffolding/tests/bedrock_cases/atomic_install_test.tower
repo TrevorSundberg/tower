@@ -22,15 +22,17 @@ test() {
     expect_owned(grammar_configure(bedrock, GrammarEntry.Bedrock), "");
     assert(grammar_live_nodes() == nodes && grammar_live_allocations() == allocations);
     grammar_open(bedrock, GrammarEntry.Bedrock);
-    assert(grammar_finish_pinned());
+    grammar_finish_pinned();
+    expect_owned(grammar_status(), "done");
     grammar_reset_pinned(invalid);
-    assert(!grammar_finish_pinned());
+    grammar_finish_pinned();
     expect_owned(grammar_status(), "error");
     var message = grammar_pinned_error();
     defer free(message);
     assert(backend_contains(message, "valid source"), message);
     grammar_reset_pinned(bedrock);
-    assert(grammar_finish_pinned());
+    grammar_finish_pinned();
+    expect_owned(grammar_status(), "done");
     grammar_close();
     assert(grammar_live_nodes() == nodes && grammar_live_allocations() == allocations);
 }

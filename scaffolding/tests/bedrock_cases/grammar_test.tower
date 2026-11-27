@@ -1,11 +1,10 @@
 import grammar;
-import compiler.format_diagnostic_cases.session;
 
 test() {
-    accept("assignment");
-    accept("suffix");
-    accept("redefine");
-    accept("repeat");
-    accept("quoted");
-    accept("atom");
+    expect_fixture("assignment", "done");
+    expect_fixture("suffix", "done");
+    expect_fixture("redefine", "done");
+    expect_fixture("repeat", "done");
+    expect_fixture("quoted", "done");
+    expect_fixture("atom", "done");
 }

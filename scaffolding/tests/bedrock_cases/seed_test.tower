@@ -2,8 +2,6 @@ import round_trip;
 import grammar;
 import backend.text;
 
-extern fn grammar_production_is(event: usize, node: usize, name: u8*): bool;
-
 test() {
     var seed = grammar_seed();
     defer free(seed);
@@ -24,8 +22,13 @@ test() {
         defer free(root);
         if !backend_equal(root, "parse") { continue; }
         for (var node: usize = 0; node < grammar_node_count(entry, event); node++) {
-            alternative = alternative || grammar_production_is(event, node, "alternative");
-            term = term || grammar_production_is(event, node, "term");
+            if grammar_node_index(entry, event, node, "production") < 0 { continue; }
+            var semantic = grammar_read_node_text(entry, event, node, "semantic");
+            if semantic == null { continue; }
+            defer free(semantic);
+            alternative = alternative || backend_equal(semantic, "alternative");
+            term = term || backend_equal(semantic, "term");
+            if alternative && term { break; }
         }
         break;
     }

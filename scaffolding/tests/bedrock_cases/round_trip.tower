@@ -4,7 +4,7 @@ import library.test_fixtures;
 import library.vector;
 
 extern fn grammar_pin(file: u8*): void;
-extern fn grammar_finish_pinned(): bool;
+extern fn grammar_finish_pinned(): void;
 extern fn grammar_reset_pinned(source: u8*): void;
 extern fn grammar_formatted(): u8*;
 extern fn grammar_event_status(event: usize): u8*;

@@ -86,7 +86,6 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
     },
     platform_step(_context, budget) {
       result = owner.execute(handle, budget);
-      return result.status === 'executing';
     },
     platform_steps() {
       if (!Number.isInteger(result.steps) || result.steps < 0 || result.steps > 0xffffffff)
@@ -96,14 +95,12 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
     platform_close: closeExecution,
     platform_llvm(context, name) { result = program(context, name).llvm; },
     platform_link_error: () => result.linkError === true,
-    platform_has_import(context, mod, name) {
-      const moduleName = guestString(context, mod), importName = guestString(context, name);
-      return result.imports.some(item => item.module === moduleName && item.name === importName);
-    },
-    platform_observation(context, field, length) {
+    platform_import_count: () => result.imports.length,
+    platform_observation(context, field, length, importIndex) {
       const key = guestString(context, field);
       let value;
-      if (key === 'expected') value = expected;
+      if (importIndex >= 0) value = result.imports[importIndex][key];
+      else if (key === 'expected') value = expected;
       else if (key === 'foundation') value = owner.foundation(handle).source;
       else value = result[key];
       const bytes = typeof value === 'string' ? Buffer.from(value) : value;

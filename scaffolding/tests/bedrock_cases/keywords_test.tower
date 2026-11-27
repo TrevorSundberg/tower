@@ -80,14 +80,16 @@ test() {
     var old_source = grammar_input("keyword_old_reset");
     defer free(old_source);
     grammar_reset_pinned(old_source);
-    assert(!grammar_finish_pinned());
+    grammar_finish_pinned();
     expect_owned(grammar_status(), "error");
     var new_source = grammar_input("keyword_reset");
     defer free(new_source);
     grammar_reset_pinned(new_source);
-    assert(grammar_finish_pinned());
+    grammar_finish_pinned();
+    expect_owned(grammar_status(), "done");
     var premature = edit_all(edited, "\nparse ", "\nrule ");
     defer free(premature);
-    assert(!grammar_parse(premature, GrammarEntry.Bedrock));
+    grammar_parse(premature, GrammarEntry.Bedrock);
+    expect_owned(grammar_status(), "error");
     expect_owned(grammar_seed(), seed);
 }
