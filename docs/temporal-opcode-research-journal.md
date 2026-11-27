@@ -126163,3 +126163,40 @@ shared library before portable preflight job 098ed838. No change to fleet
 capacity. The device work and performance measurements belong to those
 workers. The manager review used retained source, PE tables, traces and
 binary captures.
+
+### Shipping Draw Win64 OSD upload and ordinal-11 image-create cross-link
+
+Draw verified ordinal 8 on its Wine 11 shipping application at f723de075,
+tests 488c0ae2, Tower 0d0f117b. On the API-selected RTX 3060, Vulkan
+1.4.329, NVIDIA 595.99.02, the trace run and mapped diagnostic each exited
+0. Five copy calls retained all 16 regions and the staging retirement
+order. Matched both reported SHA-256 digests (df148817 for 27,541,504
+active bytes and 3946dbc8 including guards) to the Linux packed readback
+at 1ba6a79b. Rehashed release DLL 768ffe8d and import lib f6119564 and
+decoded the call from DLL RVA 0x1647 to the vkCmdCopyBufferToImage thunk
+at 0x1740. This confirms the location of the five recorded returns at
+0x164c. Job 4ff01175 and archive b5559266 were reviewed by Draw. Frozen
+normal/resized scene, HUD and camera matched. The unfrozen 952×606 WSI
+comparison differed at 36 FPS-digit pixels. Both stock Wine validation
+gates exited 1. Physical Windows remains open.
+[Shipping command, readback and limits](https://github.com/TrevorSundberg/tower/blob/6fdd5ad973cbaa8495de012c4f2fbbf2bcad18b3/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-osd-recorder-on-win64)
+
+Draw independently rebuilt ordinal 11 a639a49e and cross-linked its
+c026f0fd image creation bodies. Inspected consumer ff28fc30, eleven
+named imports and REL32 are Draw's receipt. Rendering rehashed DLL
+e7524e2b and import lib 3662deaa, checked the PE export and compared
+create_image.tower and create_image.h with Linux 07587159. Win64
+shipping execution is assigned to 3a6e478a after bound view 966e83dc,
+Linux to 447eb373. The rendering fixture on the Quadro has its separate
+release receipt. These two documentation changes use retained evidence;
+they introduce no executable change or additional performance measurement.
+[Draw cross-link and pending jobs](https://github.com/TrevorSundberg/tower/blob/74507757ade426837ebecdd93f5b1a833f016674/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-win64-cross-link-for-image-creation)
+
+Reader fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd
+and each previous topic before publication. Fresh probe refs
+refs/heads/rendering/access-draw-osd8-6fdd5ad973 and
+refs/heads/rendering/access-draw-create11-74507757ad both gave 2/0/2
+for lookup, publisher dry run and repeat lookup. Normal fast-forward
+topic pushes and registered-reader fetch verification of 6fdd5ad9
+and 74507757 returned 0. Draw peer ACK delivery succeeded. The existing
+slot 11 and 12 assignments continue.
