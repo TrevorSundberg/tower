@@ -1,0 +1,47 @@
+import tower;
+
+extern fn scope_register(entry: u8*, title: u8*, chunks: usize, steps: usize): void;
+
+var short_run: usize = 10;
+var long_run: usize = 2000;
+var standard_steps: usize = 100000;
+var llvm_steps: usize = 8192;
+
+scope_register("identity", "canonical module scopes distinguish identical basenames, functions, nominal types and globals",
+    short_run, standard_steps);
+scope_register("dependencies", "sibling and transitive declarations cannot satisfy an undeclared dependency",
+    short_run, standard_steps);
+scope_register("open_imports", "open imports diagnose ambiguity at use, while aliases and local declarations disambiguate",
+    short_run, standard_steps);
+scope_register("callables", "callable visibility is shared by ordinary functions and templates",
+    short_run, standard_steps);
+scope_register("lexical_values", "a lexical value shadows an alias and indexed calls are not name spellings",
+    short_run, standard_steps);
+scope_register("initialization", "aliases preserve canonical identity, dependency order and diamond initialization",
+    short_run, standard_steps);
+scope_register("cleanup", "module cleanup retains dependency bindings and runs once after program statements",
+    short_run, standard_steps);
+scope_register("qualified_templates", "qualified templates resolve their own dependencies and keep concrete type identity",
+    short_run, standard_steps);
+scope_register("enums", "qualified enums bind nominal types and members across module scopes",
+    short_run, standard_steps);
+scope_register("alias_conflicts", "alias collisions and duplicate aliases are diagnosed, including imported-file coordinates",
+    short_run, standard_steps);
+scope_register("cycles", "declaration-only cycles permit mutually recursive functions through explicit imports",
+    long_run, standard_steps);
+scope_register("grammar_cycles", "rejected grammar cycles cannot publish unfinished dependency snapshots into the module cache",
+    long_run, standard_steps);
+scope_register("foreign", "explicit foreign declarations coalesce and link to a matching Tower export",
+    short_run, standard_steps);
+scope_register("format_aliases", "formatting preserves aliases, comments and escaped identifiers",
+    long_run, standard_steps);
+scope_register("grammar_alias", "editing import grammar cannot silently discard the alias capture",
+    long_run, standard_steps);
+scope_register("completions", "completion offers only visible declarations and qualified members",
+    long_run, standard_steps);
+scope_register("roundtrip", "colliding names round trip through compilable Foundation and raw/optimized LLVM",
+    long_run, llvm_steps);
+scope_register("hover", "hover keeps original names and follows an alias to the correct declaration and documentation",
+    long_run, standard_steps);
+scope_register("lifetimes", "module ownership and cyclic import components are released with programs and queries",
+    long_run, standard_steps);

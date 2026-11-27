@@ -2,7 +2,7 @@ import {after, test} from 'node:test';
 import {observationImports} from './browser_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
-import {fixtureSource, guestString, openTower, runLLVM, runStandaloneTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower, requireStatus, runLLVM} from './compiler_test_host.mjs';
 import {loadTower, runToEnd} from '../src/tower-host.mjs';
 import {selectedTestSteps} from './selected_test.mjs';
 import {copyText} from './guest_text.mjs';
@@ -41,7 +41,12 @@ async function executeLLVM(source, files, optimize) {
   result = await runLLVM(llvm, source, {optimize});
 }
 
+const cases = [];
 const checks = await openTower({imports:{
+  scope_register(context, entry, title, chunks, steps) {
+    cases.push({entry:scopes + 'browser/' + guestString(context, entry) + '_test.tower',
+      title:guestString(context, title), chunks, steps});
+  },
   ...observationImports(() => [result]),
   scope_reset() { inputs = []; },
   scope_file(context, path, backing) {
@@ -112,76 +117,15 @@ checks.configureModules({files: sources.filter(({path}) =>
   path.startsWith(scopes + 'browser/') || path.startsWith('.tower/library/') ||
   ['.tower/backend/text.tower', '.tower/tests/browser_results.tower', '.tower/tests/browser_engine_results.tower'].includes(path))});
 
-test('canonical module scopes distinguish identical basenames, functions, nominal types and globals', () => {
-  runStandaloneTest(checks, scopes + 'browser/identity_test.tower');
-});
+const roster = checks.compile(fixture('browser/roster.tower'));
+try { requireStatus(checks.execute(roster), 'done'); }
+finally { checks.destroyExecution(roster); }
 
-test('sibling and transitive declarations cannot satisfy an undeclared dependency', () => {
-  runStandaloneTest(checks, scopes + 'browser/dependencies_test.tower');
-});
-
-test('open imports diagnose ambiguity at use, while aliases and local declarations disambiguate', () => {
-  runStandaloneTest(checks, scopes + 'browser/open_imports_test.tower');
-});
-
-test('callable visibility is shared by ordinary functions and templates', () => {
-  runStandaloneTest(checks, scopes + 'browser/callables_test.tower');
-});
-
-test('a lexical value shadows an alias and indexed calls are not name spellings', () => {
-  runStandaloneTest(checks, scopes + 'browser/lexical_values_test.tower');
-});
-
-test('aliases preserve canonical identity, dependency order and diamond initialization', () => {
-  runStandaloneTest(checks, scopes + 'browser/initialization_test.tower');
-});
-
-test('module cleanup retains dependency bindings and runs once after program statements', () => {
-  runStandaloneTest(checks, scopes + 'browser/cleanup_test.tower');
-});
-
-test('qualified templates resolve their own dependencies and keep concrete type identity', () => {
-  runStandaloneTest(checks, scopes + 'browser/qualified_templates_test.tower');
-});
-
-test('qualified enums bind nominal types and members across module scopes', () => {
-  runStandaloneTest(checks, scopes + 'browser/enums_test.tower');
-});
-
-test('alias collisions and duplicate aliases are diagnosed, including imported-file coordinates', () => {
-  runStandaloneTest(checks, scopes + 'browser/alias_conflicts_test.tower');
-});
-
-test('declaration-only cycles permit mutually recursive functions through explicit imports', () => {
-  runStandaloneTest(checks, scopes + 'browser/cycles_test.tower', 2000);
-});
-
-test('rejected grammar cycles cannot publish unfinished dependency snapshots into the module cache', () => {
-  runStandaloneTest(checks, scopes + 'browser/grammar_cycles_test.tower', 2000);
-});
-
-test('explicit foreign declarations coalesce and link to a matching Tower export', () => {
-  runStandaloneTest(checks, scopes + 'browser/foreign_test.tower');
-});
-
-test('formatting preserves aliases, comments and escaped identifiers', () => {
-  runStandaloneTest(checks, scopes + 'browser/format_aliases_test.tower', 2000);
-});
-
-test('editing import grammar cannot silently discard the alias capture', () => {
-  runStandaloneTest(checks, scopes + 'browser/grammar_alias_test.tower', 2000);
-});
-
-test('completion offers only visible declarations and qualified members', () => {
-  runStandaloneTest(checks, scopes + 'browser/completions_test.tower', 2000);
-});
-
-test('colliding names round trip through compilable Foundation and raw/optimized LLVM', async () => {
+for (const {entry, title, chunks, steps} of cases) test(title, async () => {
   // Wasm imports are synchronous. Await each requested LLVM run between
   // interpreter steps, before its Tower caller reads the result.
   try {
-    for (const _ of selectedTestSteps(checks, scopes + 'browser/roundtrip_test.tower', 2000,
-      {suffix:'_browser_test.tower'}, 8192)) {
+    for (const _ of selectedTestSteps(checks, entry, chunks, {suffix:'_browser_test.tower'}, steps)) {
       if (pendingLLVM) {
         await pendingLLVM;
         pendingLLVM = undefined;
@@ -190,12 +134,4 @@ test('colliding names round trip through compilable Foundation and raw/optimized
   } finally {
     try { await pendingLLVM; } finally { pendingLLVM = llvm = undefined; }
   }
-});
-
-test('hover keeps original names and follows an alias to the correct declaration and documentation', () => {
-  runStandaloneTest(checks, scopes + 'browser/hover_test.tower', 2000);
-});
-
-test('module ownership and cyclic import components are released with programs and queries', () => {
-  runStandaloneTest(checks, scopes + 'browser/lifetimes_test.tower', 2000);
 });
