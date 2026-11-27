@@ -1,0 +1,13 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("file"); check("file", "text", "templates.tower");
+    for (var document: usize = 0; document < 2; ++document) {
+        phase("buffer"); check("tip", "visible", "");
+        shows("fn buffer(T: type, size: usize): type"); hides("Matched rule|Capture:|matches the pattern");
+        shows("Type and integer arguments determine the fields"); shows("templates.tower:4:1");
+        phase("data"); check("tip", "visible", ""); shows("data: T[size]"); hides("Matched rule|Capture:|matches the pattern");
+        phase("cache"); cached();
+    }
+}

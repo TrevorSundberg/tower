@@ -1,0 +1,9 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("saved");
+    check("source", "polled text", "// My own explanation.\n// This feature is defined here, not in the C++ parser.\nparse Kept = 'custom';\n");
+    phase("reload"); check("source", "polled text", "// My own explanation.\nparse Kept = 'custom';\n");
+    check("editor", "excludes", "C++");
+}

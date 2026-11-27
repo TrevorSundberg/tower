@@ -1,0 +1,11 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("function"); signature("fn twice(value: i32): i32"); hides("Returns:");
+    check("kind", "count", "0"); shows("Result: 4 bytes");
+    shows("Doubles the input. <b>This is plain text.</b>"); check("markup", "count", "0");
+    hides("entity|components|Syntax");
+    phase("return"); shows("sends this value back to the code that called it");
+    phase("unresolved"); shows("This code matches the pattern shown below."); hides("Type:");
+}

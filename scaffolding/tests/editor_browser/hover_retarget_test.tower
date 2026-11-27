@@ -1,0 +1,16 @@
+import library.testing;
+import ui;
+
+test() {
+    panel_state("pinned", "tw-hover-pinned"); phase("distance");
+    var delta = ui_coordinate("y") - ui_coordinate("targetY");
+    assert(delta > -8.0 && delta < 8.0, "Target outside the margin probe");
+    panel_state("pending", "tw-hover-pending");
+    check("panel", "css border-top-color", "rgb(47, 66, 72)"); signature("var original: i32");
+    phase("third"); signature("var original: i32");
+    phase("returned"); check("panel", "lacks class", "tw-hover-pending");
+    check("panel", "css border-top-color", "rgb(72, 101, 108)");
+    phase("before dwell"); signature("var original: i32");
+    phase("switched"); signature("var target: i32"); check("panel", "class", "tw-hover-pinned");
+    check("panel", "lacks class", "tw-hover-pending"); check("panel", "css opacity", "1");
+}

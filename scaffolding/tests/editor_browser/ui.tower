@@ -1,0 +1,44 @@
+import library.testing;
+
+extern fn ui_phase(name: u8*): void;
+extern fn ui_match(field: u8*, operation: u8*, value: u8*): void;
+extern fn ui_ready(): bool;
+extern fn ui_matched(): bool;
+extern fn ui_number(key: u8*): i32;
+extern fn ui_string(key: u8*): u8*;
+extern fn ui_string_bytes(key: u8*): usize;
+
+// The host advances this interpreter in bounded slices. Once a request is
+// outstanding, the next slice waits for the browser interaction to finish.
+fn phase(name: u8*): void {
+    ui_phase(name);
+    while !ui_ready() {}
+}
+
+fn check(field: u8*, operation: u8*, value: u8*): void {
+    ui_match(field, operation, value);
+    while !ui_ready() {}
+    assert(ui_matched(), field);
+}
+
+fn same_text(first: u8*, second: u8*): void {
+    var a = ui_string(first); defer free(a);
+    var b = ui_string(second); defer free(b);
+    var length = ui_string_bytes(first);
+    assert(length == ui_string_bytes(second), first);
+    for (var i: usize = 0; i < length; ++i) { assert(a[i] == b[i], first); }
+}
+
+fn shows(value: u8*): void { check("tip", "contains", value); }
+fn hides(pattern: u8*): void { check("tip", "excludes pattern", pattern); }
+fn signature(value: u8*): void { check("signature", "text", value); }
+fn cached(): void { assert(ui_number("queries") == ui_number("before"), "Hover sent a document request"); }
+
+extern fn ui_coordinate(key: u8*): f64;
+
+fn panel_state(name: u8*, class_name: u8*): void {
+    phase(name); check("panel", "class", class_name);
+}
+
+fn panel_visible(name: u8*): void { phase(name); check("panel", "visible", ""); }
+fn panel_gone(name: u8*): void { phase(name); check("panel", "count", "0"); }

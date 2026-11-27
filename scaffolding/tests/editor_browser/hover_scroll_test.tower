@@ -1,0 +1,7 @@
+import library.testing;
+import ui;
+
+test() {
+    panel_state("pinned", "tw-hover-pinned"); panel_gone("scroll");
+    panel_state("preview", "tw-hover-preview"); panel_gone("edit"); panel_gone("timer expired");
+}

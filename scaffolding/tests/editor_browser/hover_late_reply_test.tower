@@ -1,0 +1,6 @@
+import library.testing;
+import ui;
+
+test() {
+    phase("current"); signature("var current: bool"); hides("previous");
+}

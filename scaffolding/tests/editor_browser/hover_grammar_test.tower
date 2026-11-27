@@ -1,0 +1,15 @@
+import library.testing;
+import ui;
+
+fn grammar_part(part: u8*, description: u8*): void {
+    phase(part); check("tip", "visible", ""); shows(description); hides("entity|components");
+}
+
+test() {
+    grammar_part("binding", "capture binding"); grammar_part("reference", "grammar reference");
+    check("definition", "contains", "$name:Identifier");
+    grammar_part("literal", "literal token"); grammar_part("function", "fn increment(p: i32*): i32");
+    grammar_part("substitution", "capture substitution"); shows("Capture: $target:CoreLocation");
+    hides("Grammar category:|Type:"); phase("cache"); cached();
+    phase("width"); assert(ui_number("width") <= ui_number("viewport"), "Grammar hover overflows the viewport");
+}

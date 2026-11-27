@@ -1,6 +1,6 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {mkdtemp, mkdir, cp, symlink, writeFile, readFile, rm, readdir} from 'node:fs/promises';
+import {mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtemp, mkdir, cp, symlink, writeFile, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,11 +10,14 @@ import {gunzipSync} from 'node:zlib';
 import {targets} from '../src/targets.mjs';
 import {fetchBytes} from '../src/fetch-bytes.mjs';
 
+import {openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {copyText, guestString} from './guest_text.mjs';
+
 const repository = fileURLToPath(new URL('../../', import.meta.url));
 const packager = process.env.TOWER_PLAYGROUND_ASSET_PACKAGER || path.join(execFileSync('bash',
   [path.join(repository, 'playground/scripts/build-bootstrap.sh'), '--tools', 'package_playground_assets'],
   {encoding:'utf8', stdio:['ignore','pipe','inherit']}).trim(), 'package_playground_assets');
-test('deployment bundles remove stale backends, require complete packs and checksum all assets', async t => {
+test('deployment bundles remove stale backends, require complete packs and checksum all assets', async () => {
   const fixture = await mkdtemp(path.join(tmpdir(), 'tower-package-'));
   try {
     for (const name of ['playground/scripts/build.mjs', 'playground/src', 'playground/index.html',
@@ -42,80 +45,70 @@ test('deployment bundles remove stale backends, require complete packs and check
     await put('build/compiler-project/obsolete-support.o.gz');
     for (const target of Object.values(targets)) if (target.pointerBytes !== 4)
       for (const name of [target.triple + '-runtime.o', ...target.inputs]) await put('build/targets/' + name);
-    // Each case owns both requirements, independent of the outer release suite.
-    const build = (backends = false, threads = false) => {
-      const result = spawnSync(process.execPath, [path.join(fixture, 'playground/scripts/build.mjs')], {
+    const dist = path.join(fixture, 'playground/dist');
+    const installed = name => path.join(dist, name);
+    let processResult, assets;
+    const build = (backends, threads) => {
+      assets = undefined;
+      processResult = spawnSync(process.execPath, [path.join(fixture, 'playground/scripts/build.mjs')], {
         encoding:'utf8', env:{...process.env, TOWER_PLAYGROUND_ASSET_PACKAGER:packager,
           TOWER_REQUIRE_BACKENDS:backends ? '1' : '0', TOWER_REQUIRE_THREADS:threads ? '1' : '0'},
       });
-      assert.ifError(result.error);
-      assert.equal(result.signal, null, result.stderr);
-      return result;
+      if (processResult.error) throw processResult.error;
+      if (processResult.signal) throw new Error(processResult.signal + ': ' + processResult.stderr);
+      return processResult.status;
     };
-    let result = build(true, true);
-    assert.equal(result.status, 0, result.stderr);
-    const dist = path.join(fixture, 'playground/dist');
-    const cname = await readFile(path.join(repository, 'playground/CNAME'), 'utf8');
-    const checkManifest = async () => {
-      assert.equal(await readFile(path.join(dist, 'CNAME'), 'utf8'), cname);
-      const manifest = JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json')));
-      const files = (await readdir(dist, {recursive:true, withFileTypes:true})).filter(entry => entry.isFile());
-      assert.equal(Object.keys(manifest.assets).length, files.length - 1);
-      for (const [name, hash] of Object.entries(manifest.assets))
-        assert.equal(createHash('sha256').update(await readFile(path.join(dist, name))).digest('hex'), hash, name);
-      t.diagnostic(`Verified ${Object.keys(manifest.assets).length} emitted asset hashes and CNAME`);
-    };
-    assert.deepEqual(JSON.parse(await readFile(path.join(dist, 'capabilities.json'))), {llvm:true, cross:true, threads:true});
-    assert.equal(await readFile(path.join(dist,'tower-threads.wasm'),'utf8'), 'fixture');
-    assert.equal(await readFile(path.join(dist,'compiler/support-tower-0.a.gz'),'utf8'), 'fixture');
-    await assert.rejects(readFile(path.join(dist,'compiler/obsolete-support.o.gz')), {code:'ENOENT'});
-    for (const name of ['tower-llvm.wasm.gz', 'tower-cross.wasm.gz']) {
-      const compressed = await readFile(path.join(dist,name));
-      assert.equal(gunzipSync(compressed).toString(), 'fixture');
-      const loaded = await fetchBytes('data:application/gzip;base64,' + compressed.toString('base64'));
-      assert.equal(new TextDecoder().decode(loaded), 'fixture');
+    const entries = () => assets ??= Object.entries(JSON.parse(readFileSync(installed('deployment-manifest.json'))).assets);
+    const capabilities = () => JSON.parse(readFileSync(installed('capabilities.json')));
+    const fetched = new Map();
+    if (build(true, true) === 0) {
+      for (const name of ['tower-llvm.wasm.gz', 'tower-cross.wasm.gz']) {
+        const compressed = await readFile(installed(name));
+        fetched.set(name, new TextDecoder().decode(await fetchBytes('data:application/gzip;base64,' + compressed.toString('base64'))));
+      }
     }
-    for (const name of ['tower-llvm.wasm', 'tower-cross.wasm'])
-      await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
-    await checkManifest();
-    await rm(path.join(fixture, 'build/browser-wasi-threads/tower.wasm'));
-    result = build(true, true);
-    assert.notEqual(result.status, 0, 'mandatory threads must reject a missing artifact');
-    assert.match(result.stderr, /Threaded deployment requires build-threads\.sh/);
-    t.diagnostic('Rejected missing required threads');
-    await put('build/browser-wasi-threads/tower.wasm');
-    await rm(path.join(fixture, 'build/compiler-project/support-tower-0.a.gz'));
-    result = build(true, true);
-    assert.notEqual(result.status, 0, 'compiler recipe support files must exist');
-    assert.match(result.stderr, /support-tower-0\.a\.gz/);
-    t.diagnostic('Rejected missing declared compiler support archive');
-    await put('build/compiler-project/support-tower-0.a.gz');
-    await rm(path.join(fixture, 'build/compiler-project'), {recursive:true});
-    result = build(true, true);
-    assert.notEqual(result.status, 0, 'full deployment must include the compiler project');
-    assert.match(result.stderr, /Full deployment requires the compiler project/);
-    t.diagnostic('Rejected missing required compiler project');
-    await rm(path.join(fixture, 'build/targets/kernel32.lib'));
-    result = build();
-    assert.notEqual(result.status, 0, 'present cross compiler requires all target inputs');
-    assert.match(result.stderr, /kernel32\.lib/);
-    t.diagnostic('Rejected incomplete target inputs with a present cross compiler');
-    await rm(path.join(fixture, 'build/browser-wasi-llvm'), {recursive:true});
-    await rm(path.join(fixture, 'build/browser-wasi-threads'), {recursive:true});
-    await put('playground/dist/obsolete-worker.js');
-    for (const name of ['tower-llvm.wasm', 'tower-llvm.wasm.gz', 'tower-cross.wasm.gz', 'tower-threads.wasm', 'targets/stale.o', 'compiler/project.json'])
-      await put('playground/dist/' + name, 'stale');
-    result = build();
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(await readFile(path.join(dist, 'capabilities.json'))), {llvm:false, cross:false, threads:false});
-    for (const name of ['obsolete-worker.js', 'tower-llvm.wasm', 'tower-llvm.wasm.gz', 'tower-cross.wasm.gz', 'tower-threads.wasm', 'targets', 'compiler/project.json'])
-      await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
-    await checkManifest();
-    t.diagnostic('Optional capabilities absent; stale assets removed');
-    result = build(true);
-    assert.notEqual(result.status, 0, 'full deployment must reject parser-only builds');
-    assert.match(result.stderr, /Full deployment requires both LLVM reactors and target support packs/);
-    t.diagnostic('Rejected missing required backends');
+    const text = (field, name, index) => {
+      switch (field) {
+        case 'file': return readFileSync(installed(name), 'utf8');
+        case 'read error':
+          try { readFileSync(installed(name)); return ''; } catch (error) { return error.code; }
+        case 'deployed cname': return readFileSync(installed('CNAME'), 'utf8');
+        case 'source cname': return readFileSync(path.join(repository, 'playground/CNAME'), 'utf8');
+        case 'capability': return JSON.stringify(capabilities()[name]) ?? 'undefined';
+        case 'file hash': return createHash('sha256').update(readFileSync(installed(entries()[index][0]))).digest('hex');
+        case 'manifest hash': return entries()[index][1];
+        case 'gunzip': return gunzipSync(readFileSync(installed(name))).toString();
+        case 'fetchBytes': return fetched.get(name);
+        case 'stderr': return processResult.stderr;
+        default: throw new Error('Unknown packaging observation ' + field);
+      }
+    };
+    const host = await openTower({imports:{
+      package_status: () => processResult.status,
+      package_build: (_, backends, threads) => build(backends, threads),
+      package_remove(ctx, name) { rmSync(path.join(fixture, guestString(ctx, name)), {recursive:true}); },
+      package_write(ctx, name, content) {
+        const file = path.join(fixture, guestString(ctx, name));
+        mkdirSync(path.dirname(file), {recursive:true});
+        writeFileSync(file, guestString(ctx, content));
+      },
+      package_count(ctx, field) {
+        switch (guestString(ctx, field)) {
+          case 'capabilities': return Object.keys(capabilities()).length;
+          case 'files': return readdirSync(dist, {recursive:true, withFileTypes:true}).filter(entry => entry.isFile()).length;
+          case 'assets': return entries().length;
+          default: throw new Error('Unknown packaging count');
+        }
+      },
+      package_text(ctx, field, name, index, length) {
+        const value = text(guestString(ctx, field), guestString(ctx, name), index);
+        const result = copyText(ctx, value);
+        const memory = ctx.memory();
+        new DataView(memory.buffer, memory.byteOffset, memory.byteLength).setUint32(Number(length), Buffer.byteLength(value), true);
+        return result;
+      },
+    }});
+    runSelectedTest(host, '.tower/tools/package_playground_assets_test.tower', 100, {pointerBytes:4});
   } finally {
     await rm(fixture, {recursive:true, force:true});
   }

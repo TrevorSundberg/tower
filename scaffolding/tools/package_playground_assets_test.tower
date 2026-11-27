@@ -1,0 +1,94 @@
+import library.testing;
+import .backend.text;
+
+// The host supplies the current deployment tree, process results and independent
+// digests. Byte counts keep a trailing or embedded NUL visible to the checks.
+extern fn package_status(): i32;
+extern fn package_build(backends: bool, threads: bool): i32;
+extern fn package_remove(path: u8*): void;
+extern fn package_write(path: u8*, content: u8*): void;
+extern fn package_count(field: u8*): usize;
+extern fn package_text(field: u8*, name: u8*, index: usize, length: usize*): u8*;
+
+fn package_bytes_equal(a: u8*, n: usize, b: u8*, m: usize): bool {
+    if n != m { return false; }
+    for (var i: usize = 0; i < n; ++i) { if a[i] != b[i] { return false; } }
+    return true;
+}
+
+fn package_expect(field: u8*, path: u8*, wanted: u8*): void {
+    var n: usize = 0;
+    var actual = package_text(field, path, 0, &n);
+    defer free(actual);
+    assert(package_bytes_equal(actual, n, wanted, backend_length(wanted)), path);
+}
+
+fn package_match(first: u8*, second: u8*, index: usize): void {
+    var n: usize = 0; var m: usize = 0;
+    var actual = package_text(first, "", index, &n); defer free(actual);
+    var declared = package_text(second, "", index, &m); defer free(declared);
+    assert(package_bytes_equal(actual, n, declared, m), "Deployment bytes differ from the source or manifest");
+}
+
+fn package_inventory(enabled: bool): void {
+    assert(package_status() == 0, "Packager exited unsuccessfully");
+    assert(package_count("capabilities") == 3, "Expected exactly three capabilities");
+    var value = enabled ? "true" : "false";
+    package_expect("capability", "llvm", value);
+    package_expect("capability", "cross", value);
+    package_expect("capability", "threads", value);
+    package_match("deployed cname", "source cname", 0);
+    var assets = package_count("assets");
+    assert(assets + 1 == package_count("files"), "Manifest must cover every file except itself");
+    for (var i: usize = 0; i < assets; ++i) { package_match("file hash", "manifest hash", i); }
+}
+
+fn package_rejected(backends: bool, threads: bool, diagnostic: u8*): void {
+    assert(package_build(backends, threads) != 0, "Incomplete deployment unexpectedly succeeded");
+    var n: usize = 0;
+    var message = package_text("stderr", "", 0, &n); defer free(message);
+    var wanted = backend_length(diagnostic);
+    for (var i: usize = 0; i + wanted <= n; ++i) {
+        if package_bytes_equal(message + i, wanted, diagnostic, wanted) { return; }
+    }
+    assert(false, diagnostic);
+}
+
+test() {
+    package_inventory(true);
+    package_expect("file", "tower-threads.wasm", "fixture");
+    package_expect("file", "compiler/support-tower-0.a.gz", "fixture");
+    package_expect("read error", "compiler/obsolete-support.o.gz", "ENOENT");
+    var compressed: u8*[2] = { "tower-llvm.wasm.gz", "tower-cross.wasm.gz" };
+    foreach (var path in &compressed) {
+        package_expect("gunzip", path, "fixture");
+        package_expect("fetchBytes", path, "fixture");
+    }
+    package_expect("read error", "tower-llvm.wasm", "ENOENT");
+    package_expect("read error", "tower-cross.wasm", "ENOENT");
+
+    package_remove("build/browser-wasi-threads/tower.wasm");
+    package_rejected(true, true, "Threaded deployment requires build-threads.sh");
+    package_write("build/browser-wasi-threads/tower.wasm", "fixture");
+    package_remove("build/compiler-project/support-tower-0.a.gz");
+    package_rejected(true, true, "support-tower-0.a.gz");
+    package_write("build/compiler-project/support-tower-0.a.gz", "fixture");
+    package_remove("build/compiler-project");
+    package_rejected(true, true, "Full deployment requires the compiler project");
+    package_remove("build/targets/kernel32.lib");
+    package_rejected(false, false, "kernel32.lib");
+
+    package_remove("build/browser-wasi-llvm");
+    package_remove("build/browser-wasi-threads");
+    package_write("playground/dist/obsolete-worker.js", "fixture");
+    var old_files: u8*[6] = { "playground/dist/tower-llvm.wasm", "playground/dist/tower-llvm.wasm.gz",
+        "playground/dist/tower-cross.wasm.gz", "playground/dist/tower-threads.wasm",
+        "playground/dist/targets/stale.o", "playground/dist/compiler/project.json" };
+    foreach (var path in &old_files) { package_write(path, "stale"); }
+    package_build(false, false);
+    package_inventory(false);
+    var stale: u8*[7] = { "obsolete-worker.js", "tower-llvm.wasm", "tower-llvm.wasm.gz",
+        "tower-cross.wasm.gz", "tower-threads.wasm", "targets", "compiler/project.json" };
+    foreach (var path in &stale) { package_expect("read error", path, "ENOENT"); }
+    package_rejected(true, false, "Full deployment requires both LLVM reactors and target support packs");
+}
