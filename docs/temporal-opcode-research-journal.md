@@ -125354,3 +125354,37 @@ received the build command and hashes. The live slot 11 successor
 and Windows finish refs to add the buffer recorder to the DLL. Slot 12
 `aea4af39` continues the OSD texture uploader. Main integration and
 GitHub API PR access remain pending.
+
+### Draw staged uploader adoption and distinct Windows DLL consumers
+
+Draw locally adopted the recorder at `98c81d98e2dc017baee86ef7a24c017028ffd968`.
+It reproduced the Tower object and ran 11 recording-loader checks for each
+of the four raw/Tower recorder and finish combinations using actual caller
+excerpts. Its combined ELF was `d22b6de3125a9311a8db633a0e69c47cf16cf43a86a4f077896914b13f9f5693`.
+Rendering rehashed the object and DSO and reran its narrower raw/linked C
+checks (exit 0). The [Linux caller receipt](https://github.com/TrevorSundberg/tower/blob/4556ad3c3383c19209f0c929919886cab4c90b67/scaffolding/library/graphics/vulkan/buffer_upload_record_v1.md#draw-caller-with-both-published-entries)
+identifies combined hardware job `3c86f4a7` and finish-only `00d4d868`.
+
+Draw manager reviewed job `4c9c47bb`, locally integrated at `525a105`,
+with actual DLL `d29a2d93`. The [two-export application receipt](https://github.com/TrevorSundberg/tower/blob/cf329b518c20b07d8ce44dc03fa2d4b006eb571b/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-application-with-the-two-export-dll)
+records 331 files plus the 177 predecessor files reported by Draw, both
+count-prefixed payloads, the shade-free clear, resize and module lifetime.
+Rendering independently reconstructed the expected count-prefixed SHA-256s.
+Draw's Wine RTX 3060 functional frame exited 0 and stock validated runs
+exited 1. These tests exercised the two-export DLL.
+
+Draw at `98c81d98` also reproduced the six-export Tower DLL at `b0d526fc`
+and built a separate all-six Windows C PE, SHA-256
+`d1080b337f72ab589a3ed2fc25aad59ce42b7db7782c433339dec2efc074b865`.
+The [six-export link receipt](https://github.com/TrevorSundberg/tower/blob/f4494a9e8a767bdb59c30cacc9018e1522befc41/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-c-link-against-all-six-exports)
+records the matching release hashes and Draw's independent cross-link.
+Draw slot 9 six-export application job `c2a6ad55` depends on the separate
+five-export application evidence `97a65c6b`. Physical Windows remains open.
+
+The three updates change documentation only. Each registered reader fetch
+of main returned `a580e70af42e67d5309c4121737fa9e21652a9dd`. The unique
+probes below `refs/heads/rendering` were `access-draw-upload-4556ad3c`,
+`access-draw-win2-cf329b51` and `access-draw-win6-f4494a9e`. In each case
+absence, dry run and absence returned 2, 0 and 2. Normal topic fast-forwards
+and independent readbacks returned 0 at the three linked revisions.
+The Draw manager received the versioned acknowledgements.
