@@ -12,6 +12,7 @@ import .library.bytes_interface;
 // Reuse the driver runner and keep all fixtures inside one newly created root.
 struct DriverImportFiles {
     root: ByteBuffer;
+    resources: u8*;
     files: DriverArguments;
     directories: DriverArguments;
 }
@@ -30,24 +31,30 @@ fn driver_import_close(files: DriverImportFiles*): void {
     driver_arguments_dispose(&files.directories);
 }
 
-// A null source creates a directory. Names are fixed fixture suffixes, not user
-// paths; recording before creation also cleans up a partially written file.
-fn driver_import_add(files: DriverImportFiles*, name: u8*, source: u8*): bool {
-    var paths = source == null ? &files.directories : &files.files;
+// Bare filenames are sibling fixtures. A leading slash names a suffix of the
+// supplied scaffolding directory, for grammar files and shared test inputs.
+fn driver_import_copy(resources: u8*, input: u8*, destination: u8*): bool {
+    var path: ByteBuffer = default; var source: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&source);
+    if !driver_text(&path, resources)
+        || (!driver_platform_separator(input[0]) && !driver_text(&path, "/tests/driver_module_paths_inputs/"))
+        || !driver_text(&path, input) || !host_text_terminate(&path) { return false; }
+    if !driver_read_file(path.data, &source) { driver_error("Cannot read fixture: ", path.data); return false; }
+    if !driver_write_file(destination, source.data, source.length) {
+        driver_error("Cannot write fixture: ", destination); return false;
+    }
+    return true;
+}
+
+// Record the destination first so cleanup also owns partially written files.
+fn driver_import_add(files: DriverImportFiles*, name: u8*, input: u8*): bool {
+    var paths = input == null ? &files.directories : &files.files;
     driver_argument(paths, files.root.data, name);
     if !paths.ok { return false; }
     var path = paths.values.data[paths.values.length - 1];
-    return source == null ? driver_test_directory(path) : driver_write_file(path, source, strlen(source));
-}
-
-fn driver_import_grammar(files: DriverImportFiles*, resources: u8*, name: u8*): bool {
-    var path: ByteBuffer = default; var source: ByteBuffer = default;
-    defer bytes_dispose(&path); defer bytes_dispose(&source);
-    if !driver_text(&path, resources) || !driver_text(&path, name) || !host_text_terminate(&path)
-        || !driver_read_file(path.data, &source) { return false; }
-    path.length = 0;
-    return driver_text(&path, "/library") && driver_text(&path, name) && host_text_terminate(&path)
-        && driver_import_add(files, path.data, source.data);
+    if input == null { return driver_test_directory(path); }
+    if input[0] == 0 { return driver_write_file(path, input, 0); }
+    return driver_import_copy(files.resources, input, path);
 }
 
 fn driver_all_imports(files: DriverImportFiles*, compiler: u8*): bool {

@@ -1,0 +1,1 @@
+import tower; fn private_value():i32 { return 11; } print(7); test() { print(private_value()); }

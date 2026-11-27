@@ -1,0 +1,3 @@
+import library.testing;
+print(7);
+assert(false, "Implicit assertion reached");

@@ -1,0 +1,7 @@
+import tower;
+fn initial(): i32 { print(5); return 0; }
+var count = initial();
+test() { print(count); }
+{ var local = 2; count += local; }
+test() { print(count); }
+count++; return; print(99);

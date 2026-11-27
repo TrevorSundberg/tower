@@ -1,0 +1,1 @@
+import tower; import owner as subject; import extra as extra; test() { print(subject.private_value() + extra.value()); }
