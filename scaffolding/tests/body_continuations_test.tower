@@ -1,4 +1,5 @@
 import library.testing;
+import body_runs_test;
 import body_runs;
 import body_continuations;
 import semantic_lifecycle_checks_test;

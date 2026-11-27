@@ -1,0 +1,6 @@
+import frontend_units_memory;
+import .compiler.interpreter_context_types;
+
+fn units_memory_check_answer(invocation: IMInvocation*): void {
+    units_memory_check(!invocation.state.failed && invocation.context.result == 42, "Bounded source executes expected answer");
+}

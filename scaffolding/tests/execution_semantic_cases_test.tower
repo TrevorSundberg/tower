@@ -1,4 +1,6 @@
 import tower;
+import execution_core_test;
+import execution_support_test;
 import execution_support;
 import execution_semantics;
 import execution_semantic_cases;

@@ -1,4 +1,5 @@
 import tower;
+import frontend_units_memory_test;
 import .compiler.semantic_program_types;
 import .compiler.syntax_version_types;
 import .compiler.foundation_types;
@@ -106,7 +107,7 @@ fn units_memory_answer(program: SemanticProgram*): void {
     units_memory_check(answer != null
         && interpreter_invocation_init(&invocation, answer, convert(usize, program.pointer_bytes), null, 0, true, fuel), "Bounded source answer");
     while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, quantum); }
-    units_memory_check(!invocation.state.failed && invocation.context.result == 42, "Bounded source executes expected answer");
+    units_memory_check_answer(&invocation);
     interpreter_invocation_dispose(&invocation);
 }
 

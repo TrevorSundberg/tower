@@ -1,0 +1,113 @@
+import tower;
+import frontend_cache;
+import frontend_bedrock_cases;
+import .compiler.frontend_cache;
+import .compiler.frontend_revision_types;
+import .compiler.grammar_types;
+import .compiler.lr_analysis;
+import .compiler.lr_tree;
+import .compiler.syntax_view;
+import library.testing;
+
+extern fn tower_test_buffer_count(): usize;
+extern fn tower_test_buffer_fail_after(count: usize): void;
+
+fn frontend_cache_tests(kinds: FrontendKinds*): usize {
+    var buffers = tower_test_buffer_count();
+    var cache: FrontendCache;
+    var fork: FrontendCache;
+    fill(&cache, 0, sizeof(FrontendCache));
+    fill(&fork, 0, sizeof(FrontendCache));
+    var ok: bool = true;
+    var i: usize = 0;
+    for(; i != 64; i++) {
+        var node = frontend_test_cache_node(kinds, i);
+        var slot = frontend_cache_store(&cache, null, 0, &node, 1);
+        entity_release(node);
+        if slot != i {
+            ok = false;
+            break;
+        }
+    }
+    if ok {
+        var node = frontend_test_cache_node(kinds, 0);
+        ok = frontend_cache_find(&cache, null, 0, &node, 1, kinds.syntax) == 0;
+        entity_release(node);
+    }
+    if ok {
+        var node = frontend_test_cache_node(kinds, 64);
+        ok = frontend_cache_store(&cache, null, 0, &node, 1) == 1;
+        entity_release(node);
+    }
+    if ok {
+        var node = frontend_test_cache_node(kinds, 1);
+        ok = frontend_cache_find(&cache, null, 0, &node, 1, kinds.syntax) == lr_none();
+        entity_release(node);
+    }
+    ok &&= frontend_cache_copy(&fork, &cache);
+    frontend_cache_dispose(&cache);
+    if ok {
+        var node = frontend_test_cache_node(kinds, 0);
+        ok = frontend_cache_find(&fork, null, 0, &node, 1, kinds.syntax) == 0;
+        entity_release(node);
+    }
+    frontend_cache_dispose(&fork);
+    if !ok {
+        return 730;
+    }
+    var leaked = tower_test_buffer_count() != buffers;
+    if leaked {
+        return 731;
+    }
+    // Allocation failure must never evict a valid cached revision or retain
+    // partially copied names, alternative references or token references.
+    var node = frontend_test_cache_node(kinds, 0);
+    var rule: SyntaxRuleView;
+    rule.name = "Rule";
+    rule.name_length = 4;
+    rule.alternatives = &node;
+    rule.count = 1;
+    var budget: usize = 0;
+    var result: usize = 0;
+    loop {
+        if budget == 64 {
+            result = 732;
+            break;
+        }
+        buffers = tower_test_buffer_count();
+        var first = frontend_cache_store(&cache, null, 0, &node, 1);
+        tower_test_buffer_fail_after(budget);
+        var second = frontend_cache_store(&cache, &rule, 1, &node, 1);
+        tower_test_buffer_fail_after(lr_none());
+        var stored = second != lr_none();
+        if stored {
+            ok = second == 1;
+        } else {
+            ok = cache.entries.length == 1;
+        }
+        ok &&= frontend_cache_find(&cache, null, 0, &node, 1, kinds.syntax) == first;
+        frontend_cache_dispose(&cache);
+        leaked = tower_test_buffer_count() != buffers;
+        if leaked {
+            result = 733;
+            break;
+        }
+        if !ok {
+            result = 734;
+            break;
+        }
+        if stored {
+            break;
+        }
+        budget++;
+    }
+    entity_release(node);
+    return result;
+}
+
+test() {
+    var kinds = frontend_bedrock_fixture();
+    var status = frontend_cache_tests(&kinds);
+    if status != 0 { print(status); }
+    assert(status == 0, "Revision cache fill, eviction, fork, allocation failure and release");
+}

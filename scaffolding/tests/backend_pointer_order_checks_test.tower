@@ -1,0 +1,29 @@
+import tower;
+import backend_pointer_order_checks;
+import module_body_type_checks_test;
+import frontend_units;
+import .library.vector;
+
+fn backend_pointer_text_execute(root: u8*, source: u8*, width: u32): i32 {
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    var canonical: vector(u8) = default;
+    defer vector_dispose(&bedrock);
+    defer vector_dispose(&foundation);
+    defer vector_dispose(&canonical);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    var offset: usize = 0;
+    for(var workers: usize = 1; workers <= 4; workers *= 4) {
+        units_check(module_body_type_trial_steps(root, bedrock.data, foundation.data, source,
+            width, workers, "0\n", null, &canonical, &offset, BackendPointerExecutionFuel), "Pointer canonical execution");
+    }
+    puts("Canonical Graph/Fast: output0, workers1/4, identical text and zero owners passed.");
+    return 0;
+}
+
+test() {
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        backend_pointer_order_execute(".", "tests/backend_pointer_order.tower", width);
+    }
+}

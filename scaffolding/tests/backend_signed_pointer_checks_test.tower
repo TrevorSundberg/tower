@@ -1,0 +1,49 @@
+import tower;
+import library.testing;
+import backend_signed_pointer_checks;
+import frontend_units;
+import module_body_type_checks_test;
+import .library.vector;
+import .library.work_buffer;
+import .library.work_budget;
+import .compiler.format_storage;
+import .compiler.format_types;
+
+extern fn getenv(name: u8*): u8*;
+
+fn signed_pointer_predicates(ir: u8*): void {
+    units_check(ir != null && strstr(ir, "icmp sgt ptr") != null && strstr(ir, "icmp sge ptr") != null
+        && strstr(ir, "icmp slt ptr") != null && strstr(ir, "icmp sle ptr") != null, "All actual signed ptr predicates retained");
+}
+
+fn signed_pointer_rejection(resource: u8*, width: u32): void {
+    var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
+    var canonical: vector(u8) = default; var offset: usize = 0;
+    units_read(resource, "/bedrock.tower", &bedrock); units_read(resource, "/foundation.tower", &foundation);
+    var invalid = "import foundation;\nvar left: u8* = null; var right: u8* = null;\nvar wrong: bool = left > right;\n";
+    var error: ModuleBodyTypeFailure = {message: "This operation requires integer operands", location: "left > right"};
+    for(var workers: usize = 1; workers <= 4; workers *= 4) {
+        units_check(module_body_type_trial(resource, bedrock.data, foundation.data, invalid, width,
+            workers, "", &error, &canonical, &offset), "Ordinary pointer ordering remains rejected");
+    }
+    vector_dispose(&canonical); vector_dispose(&foundation); vector_dispose(&bedrock);
+}
+
+test() {
+    var root = getenv("TOWER_POINTER_TEST_ROOT");
+    assert(root != null, "Pointer fixture resource root");
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        backend_signed_pointer_checks(root, width == 4 ? "signed32.tower" : "signed64.tower", width);
+    }
+}
+
+fn signed_pointer_finish(text: FormatResult*, source: WorkBuffer*, length: usize): void {
+    units_check(format_storage_finish(text, source) == WorkBudgetError.None
+        && source.data[length] == 0 && strlen(source.data) == length && text.text.data == null,
+        "Signed pointer terminated text transfers its receipt");
+}
+
+fn signed_pointer_released(budget: WorkBudget*): void {
+    units_check(budget.live == 0 && budget.used_bytes == 0 && budget.used_lanes == 0
+        && work_budget_dispose(budget), "Signed pointer import zero final owners");
+}

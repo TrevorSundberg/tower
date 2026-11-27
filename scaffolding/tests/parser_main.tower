@@ -146,9 +146,8 @@ fn parser_main(argc: i32, argv: u8**): i32 {
     emission.root = syntax_native_bedrock(); emission.syntax_kind = syntax_component_type(); emission.rule_kind = parser_rule_get_type();
     emission.reference_kind = parser_reference_get_type(); emission.string_kind = parser_string_get_type(); emission.range_kind = parser_range_get_type();
     var failure = syntax_emission_tests(&emission);
-    if failure != 0 { parser_main_failure("Tower grammar emission test failed: ", convert(i64, failure)); }
-    utility_check(failure == 0, "Tower grammar emission test"); failure = parser_main_expansion();
-    if failure != 0 { parser_main_failure("Tower replacement expansion test failed: ", convert(i64, failure)); }
-    utility_check(failure == 0, "Tower replacement expansion test");
+    if failure != 0 { parser_main_failure("Tower grammar emission test failed: ", convert(i64, failure)); return 1; }
+    failure = parser_main_expansion();
+    if failure != 0 { parser_main_failure("Tower replacement expansion test failed: ", convert(i64, failure)); return 1; }
     lr_analysis_tests(); shared_entity_tests(); entity_registry_tests("."); puts("Tower and parser tests passed."); return 0;
 }

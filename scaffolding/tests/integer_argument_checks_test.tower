@@ -1,4 +1,5 @@
 import library.testing;
+import body_runs_test;
 import frontend_units;
 import body_runs;
 import .compiler.foundation_tags;

@@ -1,4 +1,5 @@
 import tower;
+import frontend_iteration_profile_test;
 import frontend_units;
 import frontend_units_memory;
 import .compiler.grammar_types;
@@ -72,7 +73,7 @@ fn frontend_suffix_profile(): void {
     var symbols: vector(LRSymbol) = default;
     defer {
         vector_dispose(&rules); vector_dispose(&symbols);
-        units_check(tower_test_buffer_count() == baseline, "Suffix profile cleanup");
+        iteration_suffix_released(baseline);
     }
     var names = lr_suffix_fixture(&rules, &symbols, true);
     var analysis = lr_analysis_create(rules.data, rules.length, symbols.data, symbols.length, names);
@@ -122,7 +123,7 @@ fn frontend_iteration_profile(root: u8*, installed: bool): void {
     var foundation: vector(u8) = default;
     defer {
         vector_dispose(&bedrock); vector_dispose(&foundation);
-        units_check(tower_test_buffer_count() == buffers, "Iteration releases every owned buffer");
+        iteration_buffers_released(buffers);
     }
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
@@ -156,8 +157,7 @@ fn frontend_iteration_profile(root: u8*, installed: bool): void {
         program.error.length--;
         puts(program.error.data);
     }
-    units_check(program.error.length == 0 && program.resource.error == WorkBudgetError.None, "Iteration compilation");
-    units_memory_answer(&program);
+    iteration_check_program(&program);
     var canonical: FormatResult = default;
     format_entity(&canonical, program.root, null, null, null);
     units_check(!canonical.failed, "Iteration canonical output");
@@ -179,5 +179,5 @@ fn frontend_iteration_profile(root: u8*, installed: bool): void {
     frontend_modules_destroy(environment);
     compiler_world_grammar(world).observer = default;
     units_check(frontend_world_clear(world) && compiler_world_dispose(world), "Iteration world cleanup");
-    units_check(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget), "Iteration ledger cleanup");
+    iteration_ledger_released(&budget);
 }

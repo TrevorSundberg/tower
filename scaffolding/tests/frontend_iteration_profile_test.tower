@@ -1,0 +1,26 @@
+import frontend_iteration_profile;
+import frontend_units;
+import frontend_units_memory;
+import .library.work_budget;
+import .compiler.semantic_program_types;
+
+fn iteration_check_program(program: SemanticProgram*): void {
+    units_check(program.error.length == 0 && program.resource.error == WorkBudgetError.None, "Iteration compilation");
+    units_memory_answer(program);
+}
+
+fn iteration_suffix_released(baseline: usize): void {
+    units_check(tower_test_buffer_count() == baseline, "Suffix profile cleanup");
+}
+
+fn iteration_buffers_released(buffers: usize): void {
+    units_check(tower_test_buffer_count() == buffers, "Iteration releases every owned buffer");
+}
+
+fn iteration_ledger_released(budget: WorkBudget*): void {
+    units_check(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(budget), "Iteration ledger cleanup");
+}
+
+test() { frontend_suffix_profile(); }
+test() { frontend_iteration_profile(".", false); }
+test() { frontend_iteration_profile(".", true); }

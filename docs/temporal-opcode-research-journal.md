@@ -125289,3 +125289,88 @@ Node startup and, for the port, compiler loading and Tower test compilation.
 Allocation counts, scaling and sanitizer runs were outside this focused
 editor check. The raw packet includes both range maps, the tokenizer rows,
 the control, timings and the focused patch. The manager owns publication.
+
+## Native cache, scanner, expansion and interpreter verdicts on slot 2
+
+Assignment `9cd215bd-0b05-4b46-8f80-98686f61ce6b` compared the manager's
+37 named ranges on `0b65acdc` with the retained checkout at `fc5627d3`.
+Thirteen of the 22 ordinary files had identical SHA-256 digests. Nine
+differed, including the parser and LR executable entries. The earlier slot
+assignments ended at `d0dfca71` and `0ff26ee4`. The packet's `inputs.tsv`
+identifies all four versions. Local results apply to the patch against
+`fc5627d3`. Manager integration requires reconciling its own callers and
+test registrations.
+
+The parser aggregate calls the full cache and scanner cases in their test
+companions. The storage and parser expansion routes share the original loop
+that refuses every allocation prefix, resets the allocator and compares the
+live buffer count before retry. A standalone scanner starting with only its
+match kind returned 602 on the buffer comparison. Installing the host Bedrock
+grammar before that comparison matches the executable setup. Standalone
+expansion also needed a successful expansion and disposal before measuring
+prefixes. Neither setup changes the measured loop. The live boundary and
+revision tests consume the same nodes and check their original source spans
+through the adjacent support companion.
+
+Graph/Fast and Foundation replay checks now run from shared companions on
+the original sessions. The comparisons cover target memory bytes, exact
+diagnostics and offsets, root ownership, graph binding correspondence,
+canonical text and executed output. The measurement driver still constructs
+commands, collects samples and calculates medians. Its existing companion
+supplies the literal expected output. Source-base lookup, syntax draining,
+diagnostic formatting, graph hash construction and the existing format-suite
+dispatch have no fixture verdict to relocate. A byte comparison of all quoted
+literals in the changed test sources found every original guest literal. Only
+two redundant aggregate abort labels disappeared. The parser now returns
+status 1 after writing the suite's numeric failure diagnostic.
+
+The executable tests use the installed Linux x64 compiler `7430bdb3` and
+the slot's existing native service and runtime objects. CMake generated
+registrations in separate build directories. The affected Tower entries
+were compiled and linked there using the generated commands. The ordinary
+parser link uses retained parser-only objects. The native frontend and storage
+links retain their serial allocation provider. The execution and LR suites
+use their original worker transports. No host bootstrap or browser build
+was part of this assignment.
+
+The final serial CTest run passed 49/49 registrations in 434.01 seconds.
+Thirty-nine selected invocations reported exactly 151 declarations including
+repeated selections at jobs 1 and 4. Ten registrations used an executable.
+All 12 additional ordinary invocations exited 0, including the allocation,
+iteration, body, dependency and resource selectors. The dependency success
+case observed four threads at width four. The resource selector completed
+24 startup/growth trials. Fifteen moved function definitions matched their
+original bytes. In isolated copies, printing the successful prefix after
+its release check gave cache 5, scan 1 and expansion 19, each starting at
+zero. Changing the expected Unicode span from 4 to 3 produced 603 and exit 1
+on both the direct and original parser routes.
+
+On the same Ryzen 5 3600 host (6 cores, 12 threads, affinity 0–11), the
+prepatch and candidate executable entries used the same retained link inputs,
+compiler, Linux x64 target and unchanged guest inputs. Each warm command ran
+once per revision, serially, with matching stdout/stderr and exit 0.
+
+| Route | Wall seconds, base / patch | User + system seconds, base / patch | Max RSS KiB, base / patch |
+| --- | --- | --- | --- |
+| Execution core-static | 1.17 / 1.15 | 1.39 / 1.35 | 117180 / 118604 |
+| Frontend allocations | 0.41 / 0.41 | 0.41 / 0.40 | 73044 / 72600 |
+| Parser live | 0.32 / 0.32 | 0.31 / 0.32 | 15960 / 15992 |
+
+The cold and installed iteration selectors each produced 960 canonical bytes
+with hash 12359216075843495177. Their respective ledger peaks were
+11,688,311 and 11,847,927 bytes. The single samples support a functional
+comparison only.
+
+The dependency-units and resource-smoke entries passed ASan with leak
+detection and TSan (four completed processes). The link maps include the
+instrumented production allocator and native transport. The disassembly
+records instrumented reads in dependency_unit_answer. The instrumented
+serial parser live suite also passed. **The full parser ASan aggregate failed
+on both the matched unmodified baseline and the patch.** Both reported a
+one-byte heap read immediately beyond a 16-byte allocation in
+`emission_reference`, reached via `syntax_emit_inherit_result` and
+`frontend_world_tests` before the cache case. This blocks a clean full-parser
+ASan result on the retained inputs. The emitter is byte-identical on both
+sides. Fixing the compiler belongs to a separate change. The available
+Tower IR instrumentation supports address and thread passes only. The
+packet includes the paired sanitizer reports and exact native commands.

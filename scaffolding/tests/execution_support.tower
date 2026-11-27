@@ -48,17 +48,6 @@ extern fn entity_retain(node: void*): usize;
 
 extern fn entity_references(node: void*): usize;
 
-fn execution_close_checked(session: ExecutionSession*): void {
-    var root = session.program.root;
-    execution_check(root != null && entity_references(root) == 1, "request exclusively owns semantic root");
-    entity_retain(root);
-    execution_session_close(session);
-    execution_check(entity_references(root) == 1, "close releases request root exactly once");
-    entity_release(root);
-    execution_check(session.machine.memory.data == null && session.fast == null && session.program.root == null
-    && session.error.data == null && session.output.data == null, "close clears owned storage");
-    execution_session_close(session);
-}
 fn execution_check(ok: bool, message: u8*): void {
     if !ok {
         execution_error("Execution test: ", message);
@@ -97,22 +86,6 @@ fn execution_run(session: ExecutionSession*, budget: usize, limit: usize): void 
         execution_session_step(session, budget);
         used += budget;
     }
-}
-
-fn execution_same(graph: ExecutionSession*, fast: ExecutionSession*): void {
-    execution_check(graph.machine.done == fast.machine.done, "completion agrees");
-    if !execution_equal(&graph.output, &fast.output) {
-        execution_error("Graph output:", graph.output.data ?? "");
-        execution_error("Fast output:", fast.output.data ?? "");
-        execution_error("Graph error:", graph.error.data ?? "");
-        execution_error("Fast error:", fast.error.data ?? "");
-    }
-    execution_check(execution_equal(&graph.output, &fast.output), "output agrees");
-    execution_check(execution_equal(&graph.error, &fast.error), "exact diagnostic agrees");
-    execution_check(graph.machine.error_offset == fast.machine.error_offset, "diagnostic source offset agrees");
-    execution_check(graph.machine.output_truncated == fast.machine.output_truncated, "output limit agrees");
-    execution_check(graph.machine.memory.length == fast.machine.memory.length, "memory size agrees");
-    execution_check(memcmp(graph.machine.memory.data, fast.machine.memory.data, graph.machine.memory.length) == 0, "target memory bytes agree");
 }
 
 export fn im_pointer_bytes(machine: IMState*): usize {

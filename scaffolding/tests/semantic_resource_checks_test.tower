@@ -334,7 +334,11 @@ export fn semantic_resource_tests(width: u32, workers: usize): u32 {
     return failures;
 }
 
-test() { assert(semantic_resource_tests(4, 1) == 0, "32-bit resource receipts and retirement with 1 worker"); }
-test() { assert(semantic_resource_tests(4, 4) == 0, "32-bit resource receipts and retirement with 4 workers"); }
-test() { assert(semantic_resource_tests(8, 1) == 0, "64-bit resource receipts and retirement with 1 worker"); }
-test() { assert(semantic_resource_tests(8, 4) == 0, "64-bit resource receipts and retirement with 4 workers"); }
+export fn semantic_resource_check(width: u32, workers: usize, label: u8*): void {
+    assert(semantic_resource_tests(width, workers) == 0, label);
+}
+
+test() { semantic_resource_check(4, 1, "32-bit resource receipts and retirement with 1 worker"); }
+test() { semantic_resource_check(4, 4, "32-bit resource receipts and retirement with 4 workers"); }
+test() { semantic_resource_check(8, 1, "64-bit resource receipts and retirement with 1 worker"); }
+test() { semantic_resource_check(8, 4, "64-bit resource receipts and retirement with 4 workers"); }

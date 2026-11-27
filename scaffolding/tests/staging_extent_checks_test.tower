@@ -1,4 +1,6 @@
 import library.testing;
+import compiler_dependency_units_test;
+import body_runs_test;
 import frontend_units;
 import body_runs;
 import integer_argument_checks_test;

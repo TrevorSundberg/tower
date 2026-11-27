@@ -1,4 +1,6 @@
 import tower;
+import backend_signed_pointer_checks_test;
+import backend_pointer_order_checks_test;
 import backend_pointer_order_checks;
 import module_body_type_checks_test;
 import frontend_units;
@@ -33,8 +35,7 @@ fn backend_signed_pointer_checks(resource: u8*, output_path: u8*, width: u32): i
     var backend = backend_import_fixture_pointer_order(root, width == 4 ? "wasm32-unknown-unknown" : "wasm64-unknown-unknown");
     units_check(root != null && output != null && backend != null, "Signed pointer LLVM verification");
     var ir = backend_optimized(backend);
-    units_check(ir != null && strstr(ir, "icmp sgt ptr") != null && strstr(ir, "icmp sge ptr") != null
-        && strstr(ir, "icmp slt ptr") != null && strstr(ir, "icmp sle ptr") != null, "All actual signed ptr predicates retained");
+    signed_pointer_predicates(ir);
     var path: ByteBuffer = default;
     units_check(driver_text(&path, output_path) && driver_text(&path, ".ll") && host_text_terminate(&path)
         && driver_write_file(path.data, ir, strlen(ir)), "Retain exact verified LLVM");
@@ -51,27 +52,15 @@ fn backend_signed_pointer_checks(resource: u8*, output_path: u8*, width: u32): i
         "Signed pointer text boundary capacity");
     text.text.data[length] = 255; text.text.data[length + 1] = 0;
     var source: WorkBuffer = default;
-    units_check(format_storage_finish(&text, &source) == WorkBudgetError.None
-        && source.data[length] == 0 && strlen(source.data) == length && text.text.data == null,
-        "Signed pointer terminated text transfers its receipt");
+    signed_pointer_finish(&text, &source, length);
     backend_close(backend); entity_release(output); entity_release(root);
     units_check(compiler_world_dispose(world), "Original signed pointer world closes before fresh recheck");
     var result = backend_pointer_text_execute(resource, source.data, width);
     work_buffer_dispose(&source);
     format_dispose(&text);
-    units_check(budget.live == 0 && budget.used_bytes == 0 && budget.used_lanes == 0
-        && work_budget_dispose(&budget), "Signed pointer import zero final owners");
+    signed_pointer_released(&budget);
 
-    var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
-    var canonical: vector(u8) = default; var offset: usize = 0;
-    units_read(resource, "/bedrock.tower", &bedrock); units_read(resource, "/foundation.tower", &foundation);
-    var invalid = "import foundation;\nvar left: u8* = null; var right: u8* = null;\nvar wrong: bool = left > right;\n";
-    var error: ModuleBodyTypeFailure = {message: "This operation requires integer operands", location: "left > right"};
-    for(var workers: usize = 1; workers <= 4; workers *= 4) {
-        units_check(module_body_type_trial(resource, bedrock.data, foundation.data, invalid, width,
-            workers, "", &error, &canonical, &offset), "Ordinary pointer ordering remains rejected");
-    }
-    vector_dispose(&canonical); vector_dispose(&foundation); vector_dispose(&bedrock);
+    signed_pointer_rejection(resource, width);
     puts("Signed ptr icmp: eight literal rows/effects, Graph/Fast1/4, exact ordinary rejection and zero owners passed.");
     return result;
 }

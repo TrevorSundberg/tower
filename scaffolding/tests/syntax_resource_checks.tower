@@ -1,4 +1,5 @@
 import tower;
+import syntax_expansion_fixture_test;
 import .compiler.component_kinds;
 import .compiler.frontend_revision_types;
 import .compiler.syntax_session_types;

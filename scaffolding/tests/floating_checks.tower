@@ -1,9 +1,11 @@
 import tower;
+import execution_core_test;
+import execution_support_test;
 import .library.work_vector;
 import .library.work_vector_types;
 import .library.work_text;
 import .library.work_budget_types;
-import body_runs;
+import body_runs_test;
 import frontend_units;
 import execution_support;
 import execution_core;

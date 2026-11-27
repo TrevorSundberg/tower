@@ -1,0 +1,31 @@
+import library.testing;
+import syntax_expansion_fixture;
+extern fn parser_match_get_type(): void*;
+
+fn expansion_test_failures(input: SyntaxExpansionInput*, context: void*): bool {
+    var budget: usize = 0;
+    loop {
+        if budget == 256 { return false; }
+        var buffers = tower_test_buffer_count();
+        var f: ExpansionFixture;
+        expansion_test_init(&f, input, context, 2, true);
+        tower_test_buffer_fail_after(budget);
+        var ran = syntax_expand(&f.input, &f.result);
+        tower_test_buffer_fail_after(~convert(usize, 0));
+        expansion_test_dispose(&f);
+        if tower_test_buffer_count() != buffers { return false; }
+        if ran { return true; }
+        budget++;
+    }
+}
+
+test() {
+    var match_kind = parser_match_get_type();
+    var input: SyntaxExpansionInput = {match_kind: match_kind, ..default};
+    var warm: ExpansionFixture;
+    expansion_test_init(&warm, &input, match_kind, 0, false);
+    var expanded = syntax_expand(&warm.input, &warm.result);
+    expansion_test_dispose(&warm);
+    assert(expanded, "Initialize expansion provenance before sampling live allocations");
+    assert(expansion_test_failures(&input, match_kind), "Every expansion allocation prefix releases its buffers");
+}

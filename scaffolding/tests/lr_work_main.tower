@@ -1,4 +1,5 @@
 import tower;
+import editor_units_test;
 import frontend_units;
 import unit_scheduling_test;
 import compiler_dependency_units;
@@ -32,7 +33,7 @@ import .compiler.format_types;
 
 extern fn lr_work_tests(): u32;
 extern fn evaluation_query_tests(width: u32, workers: usize): u32;
-extern fn semantic_resource_tests(width: u32, workers: usize): u32;
+extern fn semantic_resource_check(width: u32, workers: usize, label: u8*): void;
 extern fn semantic_receipt_tests(): i32;
 extern fn semantic_failure_order_tests(): i32;
 extern fn semantic_lifecycle_frontier_tests(): i32;
@@ -81,7 +82,7 @@ fn lr_lifecycle_range(root: u8*, first: SemanticLifecycleCase, last: SemanticLif
 
 fn lr_resource_cases(width: u32, workers: usize): void {
     var started = unit_stream_clock();
-    utility_check(semantic_resource_tests(width, workers) == 0,
+    semantic_resource_check(width, workers,
         "Semantic resource phase, deterministic failure and ownership checks");
     var elapsed = unit_stream_elapsed(started);
     var text: FormatResult = default;

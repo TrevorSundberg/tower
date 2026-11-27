@@ -1,0 +1,33 @@
+import frontend_units;
+import body_runs;
+import .compiler.format_types;
+import .compiler.interpreter_context_types;
+import .library.vector;
+
+fn body_runs_check_output(invocation: IMInvocation*, wanted: u8*): void {
+    if invocation.state.failed {
+        puts(invocation.context.error.data);
+    }
+    units_check(!invocation.state.failed && invocation.context.output.length == strlen(wanted), "Body continuation locals, flow and cleanup");
+    for(var i: usize = 0; i < invocation.context.output.length; i++) {
+        units_check(invocation.context.output.data[i] == wanted[i], "Body continuation independent output bytes");
+    }
+}
+
+fn body_runs_check_canonical(formatted: FormatResult*, canonical: vector(u8)*): void {
+    units_check(!formatted.failed, "Body continuation canonical output");
+    if canonical.length == 0 {
+        foreach(var byte in &formatted.text) {
+            units_check(vector_push(canonical, byte), "Body continuation baseline");
+        }
+    } else {
+        units_check(canonical.length == formatted.text.length, "Body continuation canonical length");
+        for(var i: usize = 0; i < canonical.length; i++) {
+            units_check(canonical.data[i] == formatted.text.data[i], "Body continuation canonical bytes");
+        }
+    }
+}
+
+fn body_runs_trial(source: u8*, budget: usize, width: u32, bedrock: u8*, foundation: u8*, root: u8*, canonical: vector(u8)*): void {
+    body_runs_trial_output(source, budget, width, bedrock, foundation, root, canonical, "0\n");
+}

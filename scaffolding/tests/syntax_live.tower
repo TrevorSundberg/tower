@@ -1,4 +1,5 @@
 import tower;
+import syntax_live_grammar_test;
 import utility_checks;
 import syntax_live_replacements;
 import syntax_live_grammar;

@@ -44,20 +44,6 @@ fn editor_units_snapshot(text: u8*, output: vector(u8)*): void {
     }
 }
 
-export fn editor_units_sample(root: u8*, workers: usize): void {
-    var bedrock: vector(u8) = default;
-    var foundation: vector(u8) = default;
-    var output: vector(u8) = default;
-    defer vector_dispose(&bedrock);
-    defer vector_dispose(&foundation);
-    defer vector_dispose(&output);
-    units_read(root, "/bedrock.tower", &bedrock);
-    units_read(root, "/foundation.tower", &foundation);
-    editor_units_trial(workers, bedrock.data, foundation.data, root, &output);
-    units_check(output.length != 0, "Module/inspection sample has checked output");
-    puts("Module/inspection sample passed.");
-}
-
 export fn editor_units_tests(root: u8*): void {
     editor_unit_cases(root);
 }

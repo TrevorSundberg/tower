@@ -1,5 +1,7 @@
 import tower;
-import body_runs;
+import execution_core_test;
+import execution_support_test;
+import body_runs_test;
 import frontend_units;
 import execution_support;
 import execution_core;

@@ -25,25 +25,6 @@ extern fn frontend_modules_source(environment: void*, name: u8*, source: u8*, le
 var DependencyUnitWorkers: usize = 4;
 var DependencyUnitRevision: u64 = 1;
 
-fn dependency_unit_answer(program: SemanticProgram*, wanted: u64): void {
-    var answer: void* = null;
-    var name = "answer";
-    foreach(var function in &program.functions) {
-        var node = sem_get(function);
-        if node.name.length == strlen(name) && strcmp(node.name.data, name) == 0 { answer = function; }
-    }
-    var invocation: IMInvocation = default;
-    var fuel: u64 = 10000;
-    var quantum: usize = 7;
-    units_check(answer != null && interpreter_invocation_init(&invocation, answer,
-        convert(usize, program.pointer_bytes), null, 0, true, fuel), "Dependency answer invocation");
-    defer interpreter_invocation_dispose(&invocation);
-    while !invocation.state.done && !invocation.state.failed { interpreter_invocation_step(&invocation, quantum); }
-    if invocation.state.failed { puts(invocation.context.error.data); }
-    units_check(!invocation.state.failed && invocation.context.result == wanted,
-        "Imported helpers, forward values and unevaluated decltype retain the independent answer");
-}
-
 export fn compiler_dependency_units_tests(root: u8*): void {
     compiler_dependency_units_checks(root, false);
 }

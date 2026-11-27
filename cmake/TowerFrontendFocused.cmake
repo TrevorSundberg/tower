@@ -32,9 +32,11 @@ if(TARGET tower-response-services)
   tower_native_companion(parser_retention_observer "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
   tower_native_companion(parser_benchmark_pages "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
   foreach(unit IN ITEMS frontend_session_world frontend_replacement_owner frontend_session_scan
-      frontend_session_view frontend_diagnostic_revision editor_world)
+      frontend_session_view frontend_diagnostic_revision editor_world frontend_cache syntax_scan
+      syntax_expansion_fixture frontend_units_allocation)
     tower_native_companion(${unit} "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
   endforeach()
+  tower_native_companion(frontend_iteration_profile "3 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
   foreach(unit IN ITEMS frontend_baselines frontend_session_format frontend_session_state)
     tower_native_companion(${unit} "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
   endforeach()

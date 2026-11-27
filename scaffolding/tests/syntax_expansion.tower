@@ -1,9 +1,10 @@
 import tower;
+import syntax_expansion_fixture_test;
 import syntax_expansion_fixture;
 import .compiler.regex_lowering;
 import .compiler.syntax_emission;
 import syntax_replacements;
-import syntax_scan;
+import syntax_scan_test;
 import .compiler.lr_analysis;
 import .compiler.lr_tree;
 import .compiler.parser_nodes;

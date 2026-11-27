@@ -26,11 +26,13 @@ tests/default_struct_values.tower
 tests/defer_cases/foundation_identifier.tower
 tests/defer_scopes.tower
 tests/execution_support.tower
+tests/execution_support_test.tower
 tests/execution_world.tower
 tests/fixture_file_checks.tower
 tests/for_loops.tower
 tests/frontend_units.tower
 tests/frontend_units_memory.tower
+tests/frontend_units_memory_test.tower
 tests/generic_call_inputs/argument_order.tower
 tests/generic_call_inputs/explicit_call.tower
 tests/generic_call_inputs/identity.tower

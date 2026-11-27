@@ -1,4 +1,5 @@
 import tower;
+import execution_core_test;
 import forward_parser_cases;
 import .host.syntax_baseline_api;
 import .compiler.execution_session;

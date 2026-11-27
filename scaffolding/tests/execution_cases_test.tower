@@ -1,4 +1,5 @@
 import tower;
+import execution_support_test;
 import execution_support;
 import .compiler.execution_session;
 

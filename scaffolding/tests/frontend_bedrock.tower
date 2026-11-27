@@ -1,6 +1,6 @@
 import tower;
 import .compiler.grammar_types;
-import frontend_cache;
+import frontend_cache_test;
 import parser_state_test;
 import frontend_bedrock_cases_test;
 

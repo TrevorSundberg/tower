@@ -76,3 +76,13 @@ fn live_dump_contains(node: void*, text: u8*): void {
     defer tower_memory_free(bits(void*, dump));
     assert(strstr(dump, text) is not null, "Retained syntax tree debug contents");
 }
+
+fn live_source(node: void*, source: u8*, text: u8*): void {
+    assert(live_source_matches(node, source, text), "Live syntax exact original source span");
+}
+
+fn live_next_source(session: SyntaxSession*, source: u8*, text: u8*): void { var node = live_next(session); defer tower_node_release_ref(node); live_source(node, source, text); }
+
+fn live_format_checked(out: FormatResult*): void {
+    assert(!out.failed, "Live shared syntax formatting");
+}

@@ -37,10 +37,6 @@ fn live_consume(session: SyntaxSession*): usize {
     var count: usize = 0;
     loop { var node = syntax_next(bits(void*, session)); if node is null { return count; } tower_node_release_ref(node); ++count; }
 }
-fn live_source(node: void*, source: u8*, text: u8*): void {
-    utility_check(live_source_matches(node, source, text), "Live syntax exact original source span");
-}
-fn live_next_source(session: SyntaxSession*, source: u8*, text: u8*): void { var node = live_next(session); defer tower_node_release_ref(node); live_source(node, source, text); }
 fn live_find(root: void*, label: u8*): void* {
     var stack: vector(void*); vector_init(&stack); defer vector_dispose(&stack);
     utility_check(vector_push(&stack, root), "Live syntax search allocation");
@@ -52,7 +48,7 @@ fn live_find(root: void*, label: u8*): void* {
     return null;
 }
 fn live_format(out: FormatResult*, root: void*): void {
-    format_entity(out, root, syntax_component_type(), null, parser_match_get_type()); utility_check(!out.failed, "Live shared syntax formatting");
+    format_entity(out, root, syntax_component_type(), null, parser_match_get_type()); live_format_checked(out);
     // FormatResult is length-delimited; legacy source/string APIs need an
     // explicit terminator. A reused allocation may contain nonzero suffix data.
     utility_check(host_text_terminate(bits(ByteBuffer*, &out.text)), "Terminate live formatted source for legacy string APIs");
