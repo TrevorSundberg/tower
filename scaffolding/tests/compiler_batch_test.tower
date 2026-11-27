@@ -1,0 +1,24 @@
+import semantic_port_cases.fixture;
+import parallel_unit;
+
+fn compiler_batch_tests(selected: bool): u32 {
+    var values: u32[19];
+    for(var i: usize = 0; i < 19; i++) {
+        values[i] = convert(u32, i) + 4294967277;
+    }
+    parallel_transform(&values[1], 17);
+    fixture_require(values[0] == 4294967277 && values[18] == 4294967295, 1, "Transform preserves both guard words");
+    var sum: u32 = 0;
+    for(var i: usize = 1; i < 18; i++) {
+        var original = convert(u32, i) + 4294967277;
+        var wanted = original * 3 + 7;
+        fixture_require(values[i] == wanted, 2, "Transform each interior word with wrapping arithmetic");
+        sum += wanted;
+    }
+    fixture_require(parallel_checksum(&values[1], 17) == sum, 3, "Checksum the complete transformed interior");
+    parallel_transform(&values[0], 0);
+    fixture_require(parallel_checksum(&values[0], 0) == 0, 4, "An empty transform and checksum return zero");
+    return 0;
+}
+
+test() { compiler_batch_tests(true); }

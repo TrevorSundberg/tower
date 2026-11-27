@@ -49,9 +49,9 @@ fn driver_c_integer_output(graph: DriverExecutionResult*): void {
 
 fn driver_c_file(context: DriverCValidation*, directory: u8*, name: u8*): void {
     if context.mode != DriverCMode.Native || !driver_c_selected(context, name) { return; }
-    var source = driver_c_fixture(context.compiler.grammar, directory, name);
+    var source = driver_c_fixture_path(context.compiler.grammar, directory, name);
     defer bytes_dispose(&source);
-    driver_c_case(context, name, source.data, false, false);
+    driver_c_source(context, name, source.data, false);
 }
 
 fn driver_c_cases(context: DriverCValidation*): void {

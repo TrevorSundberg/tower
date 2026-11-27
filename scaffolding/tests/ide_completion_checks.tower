@@ -34,7 +34,7 @@ fn ide_completion_checks(): void {
 
     q_case(&f, "completion: nominal enums");
     {
-        var source = q_read("tests/language_enums.tower"); defer bytes_dispose(&source);
+        var source = q_read("tests/language_enum_values.tower"); defer bytes_dispose(&source);
         var a = q_join(source.data, "\nState.|"); defer bytes_dispose(&a); q_labels(&f, a.data, "Idle|Busy|Done");
         var b = q_join(source.data, "\nvar state: St|"); defer bytes_dispose(&b); q_offer(&f, b.data, "State", true);
         var c = q_join(source.data, "\n|"); defer bytes_dispose(&c); q_offer(&f, c.data, "Busy", false);

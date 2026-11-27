@@ -98,20 +98,25 @@ fn driver_c_case(context: DriverCValidation*, name: u8*, text: u8*, profile: boo
     if !driver_c_selected(context, name) || (context.mode == DriverCMode.Profiles && !profile) { return; }
     var source = driver_c_path(name, ".tower"); defer bytes_dispose(&source);
     driver_check(driver_write_file(source.data, text, strlen(text)), "write C differential fixture");
+    driver_c_source(context, name, source.data, fails);
+}
+
+// File-backed cases keep their original path so sibling imports resolve.
+fn driver_c_source(context: DriverCValidation*, name: u8*, source: u8*, fails: bool): void {
     for(var index: usize = 0; index < DriverCProfileCount; index++) {
         var modern = context.mode == DriverCMode.Profiles;
         if !modern && index != 0 { break; }
         var width = index == 0 && modern ? DriverCWidth32 : DriverCWidth64;
         var target: u8* = modern ? (width == DriverCWidth32 ? "wasm32-unknown-unknown" : "x86_64-unknown-linux-gnu") : null;
-        var graph = driver_execution_command(&context.compiler, source.data, target, "--interpret", null, null, true, null);
+        var graph = driver_execution_command(&context.compiler, source, target, "--interpret", null, null, true, null);
         defer driver_execution_close(&graph);
         driver_check(graph.code == (fails ? DriverExecutionFailure : DriverExecutionSuccess), "C fixture reference execution");
         if driver_same(name, "integers") { driver_c_integer_output(&graph); }
         for(var option: usize = 0; option < DriverOptimizationVariants; option++) {
-            var fast = driver_execution_command(&context.compiler, source.data, target, "--interpret-fast", null, null, option != 0, null);
+            var fast = driver_execution_command(&context.compiler, source, target, "--interpret-fast", null, null, option != 0, null);
             defer driver_execution_close(&fast);
             driver_c_expect(&fast, &graph);
-            driver_c_variant(context, name, source.data, &graph, width, option != 0);
+            driver_c_variant(context, name, source, &graph, width, option != 0);
         }
     }
 }

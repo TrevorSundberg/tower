@@ -61,6 +61,10 @@ test('Roku source uses selected layout, preserves comments, is deterministic and
 test('recursion, simultaneous phi copies, many arguments, unsigned arithmetic and text output', () => check('recursion'));
 test('runtime traps unwind instead of continuing with a fabricated result', () => check('traps'));
 test('LLVM scalar idioms retain high-bit semantics after reconstruction', {timeout:180000}, () => check('idioms'));
-test('LLVM population count retains bounded full-width patterns after reconstruction', {timeout:180000}, () => check('population'));
+test('LLVM population count retains bounded full-width patterns after reconstruction', {timeout:180000}, async () => {
+  tower.configureModules({entry:'.tower/tests/backend_popcount.tower'});
+  try { await check('population'); }
+  finally { tower.configureModules({entry:'input.tower'}); }
+});
 
 test('build a sideloadable conformance package for later device validation', () => check('package'));

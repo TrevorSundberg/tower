@@ -123265,6 +123265,60 @@ ran and printed the same bytes. Both original and direct profile CTests
 then passed. Generated profile C hashes and the two complete backend JSON
 outputs matched across original and direct invocations. The initial failures,
 retry and both source bundles are in the evidence packet.
+
+### Selected semantic-port source fixtures, host 4, 2026-11-27
+
+On public `a580e70a`, eight programs in `scaffolding/tests` supplied
+inputs to the existing semantic-port matrix and still owned their internal
+verdicts. Their new companions expose 16 declarations. In fixture order,
+`work_graph` selects seven, `work_observe` two, `compiler_batch` one,
+`language_control` one, `language_enums` one, `backend_popcount` two,
+`backend_stack` one and `backend_import_constants` one. The direct native
+selections reported every source location. The original paths still run the
+same cases and preserve the original failure codes, counts and output.
+
+The graph runs 1024 requests and repeats the 258-node join at widths 1, 2,
+4 and 8, checking 98688 before publication and after drain. A private change
+that rejected the sum only at width 4 made both standalone versions print 52.
+The selected companion failed at the join comparison. Observation still
+prints 8192 broad edges, 256 precise edges and zero failures. The batch
+checks both guards, all 17 transformed words, the modular checksum and the
+empty transform/checksum. Population still uses a per-bit reference for all
+256 byte values, their wider and repeated-byte patterns and six boundary
+words. The semantic-port matrix retains the separate optimized ctpop check.
+
+All eight unchanged semantic-port registrations passed their W32/W64 and
+source/canonical Wasm comparisons. Before/after native interpretation matched
+the three existing golden files byte for byte. The C differential now uses
+the original path for file-backed cases so their siblings resolve. Its enum
+and import-constant selections each passed 16 checks across raw and optimized
+C output. The IDE reader uses the shared nominal declarations. The four
+original completion queries retained their expected results through the
+public reactor. Roku set the original population entry path for its existing
+registration and the exhaustive reconstructed program passed the simulator.
+The stack fixture produced a byte-identical Windows x64 object, including
+the stack probe and both observable platform writes.
+
+Host 4 used the relocated Linux x64 compiler `a88364b2`, LLVM 19.1.7 and
+prebuilt Pages reactors from `8417c9ae`. Commands ran individually on the
+Ryzen 7 5800H with CPUs 0–15 and quota 15.36. The eight one-job interpreter
+commands took 4.19 s before and 5.37 s after in total (one sample per input).
+The largest respective RSS peaks were 114024 and 135676 KiB. The companions
+and assertion grammar add source to the standalone compilations. Address/leak
+and initialized thread sanitizer runs of a single combined native executable
+matched the concatenated goldens. Six TSan launches stopped before main at
+the host personality restriction. This exercises simulated graph widths on
+one coordinator. Tower's instrumenter supports address and thread modes.
+
+The six non-graph selections initially linked the allocator used by the
+graph cases and lacked a compiler-memory symbol. The installed libc test
+guest supplied their allocator. The older installed C differential capture
+provider lacked `driver_test_run_status`. Compiling just the matching POSIX
+capture object with the installed compiler allowed the original C rows to
+run. Assignment `d09cf9a5-7f7b-4ca1-a1b7-5a915851a154` holds the source
+bundle, inputs, declaration counts, commands, controls, phase streams,
+profiles and provider identities for manager integration.
+
 ### Guest allocator declarations on real W32 memory, host 1, 2026-11-26
 
 Assignment `f0a87df7-b1aa-4072-af4c-d8ba9a786b6b` froze
