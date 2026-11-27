@@ -4,7 +4,7 @@ import {documentLocation, sourceLocation} from '../src/source-location.mjs';
 import {sourceDiagnostic} from '../src/diagnostics.mjs';
 import {byteOffsets} from '../src/offsets.mjs';
 import {files, runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower, runSelectedTest, runStandaloneTest} from './compiler_test_host.mjs';
 import {copyText, diagnosticFields, numberField} from './parser_observations.mjs';
 
 const cases = '.tower/compiler/format_diagnostic_cases/';
@@ -53,7 +53,7 @@ compiler.configureModules({files:files.filter(({path}) => path.startsWith(cases)
   path === '.tower/backend/text.tower' || path.startsWith('.tower/library/'))});
 
 function check(name) {
-  try { runSelectedTest(compiler, cases + name + '.tower'); }
+  try { runStandaloneTest(compiler, cases + name + '_test.tower'); }
   finally {
     if (parser) compiler.destroy(parser);
     parser = source = end = undefined;
