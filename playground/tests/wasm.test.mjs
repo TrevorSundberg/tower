@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { caseRoster } from './selected_test.mjs';
 import { readFile } from 'node:fs/promises';
 import { loadTowerBytes, runToEnd } from './compiler-fixtures.mjs';
 import { byteOffsets } from '../src/offsets.mjs';
@@ -7,7 +7,8 @@ import { moduleText, selectedCases } from './module_case_host.mjs';
 import { numberField } from './parser_observations.mjs';
 const bytes = await readFile(process.env.TOWER_TEST_WASM || new URL('../../build/browser-wasi/tower.wasm', import.meta.url));
 const bootstrap = await readFile(new URL('../../scaffolding/foundation.tower', import.meta.url), 'utf8');
-const tower = await loadTowerBytes(bytes, undefined, bootstrap);
+const roster = caseRoster();
+const tower = await loadTowerBytes(bytes, undefined, bootstrap, undefined, undefined, {imports:roster.imports});
 const example = await readFile(new URL('../../scaffolding/examples/foreach.tower', import.meta.url), 'utf8');
 const numeric = await readFile(new URL('fixtures/numeric_token.tower', import.meta.url), 'utf8');
 const base = numeric + await readFile(new URL('wasm_grammar_cases/base_rules.tower', import.meta.url), 'utf8');
@@ -165,18 +166,5 @@ async function checkGrammar(name, chunks) {
     parsed = sourceBytes = offsets = undefined;
   }
 }
-test('all native node, parser and syntax tests also pass in WASM without exceptions', () => checkGrammar('self_tests'));
-test('real example crosses eight grammar revisions and retains named nested captures', () => checkGrammar('revisions'));
-test('construct lookahead continues shared prefixes, preserves boundaries and reports real conflicts', () => checkGrammar('lookahead'));
-test('keyword classification follows declaration boundaries, including removal and whole words', () => checkGrammar('keyword_boundaries'));
-test('names keep identifier styling while actual keywords, grammar names and captures stay distinct', () => checkGrammar('name_styles'));
-test('highlight preview never consumes input or commits future declarations', () => checkGrammar('preview'));
-test('invalid grammar returns an error, preserves revision, and does not poison the next session', () => checkGrammar('invalid_grammar'));
-test('UTF-8 spans, emoji, strings and comments survive the JSON and editor boundaries', () => checkGrammar('editor_offsets'));
-test('new multi-character punctuation and malformed lexical input use the native scanner', () => checkGrammar('scanner'));
-test('one foundation module bootstraps itself, installs idempotently and pins existing sessions', () => checkGrammar('foundation_install'));
-test('ABI rejects unsupported input and handles; repeated analysis releases native nodes', () => checkGrammar('abi_disposal'));
-test('edits reuse compiled grammars while matching fresh parsing, including changed syntax and recovery', () => checkGrammar('parse_reuse', 160));
-test('Tower token declarations redefine all three default terminals and introduce new tokens and comments', () => checkGrammar('token_declarations'));
-test('lexical replacements activate at declaration boundaries; failures preserve the previous token rules', () => checkGrammar('lexical_replacement'));
-test('foundation inherits bedrock tokens, adds its own tokens and installs atomically', () => checkGrammar('foundation_tokens'));
+
+roster.register(tower, 'wasm', checkGrammar);

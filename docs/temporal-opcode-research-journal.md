@@ -110356,6 +110356,37 @@ The isolated name now pays for reactor startup. In the combined run the cursor c
 
 During final validation, upstream advanced to `442f3beaa87649a800070056555fcb5a4a0378d6` and shared its parser observation readers. The rebased registration imports those readers. The combined suite passed 11/11 on the integrated source (1.77 s wall, 1.61 s user, 0.15 s system, 143936 KiB). Direct and owner editor selections passed again, including rejection and recovery at byte column 10. Both native CTests passed, and the ordinary object and depfile still matched the original bytes. The published reactor, installed compiler and production location sources were identical on these two public revisions.
 
+### Tower registers 50 parser cases with Node
+
+On 2026-11-27 host 4 matched the four assigned runner SHA-256 values for
+`d9b72e23`. The retained source was `8aff9150`. Local input `860171d2`
+recovers the diagnostics runner by selecting ten standalone companions and
+placing the retained test bodies at the corresponding paths byte for byte.
+The manager's complete tree was unavailable. Assignment
+`aec0e113-5fd6-4a1c-ae39-987a406389f3` records the original and tested
+source hashes and the public entry, selection suffix and budget for each row.
+
+[The parser case roster](../playground/tests/parser_case_roster.tower) now
+supplies the titles, order and selections for Wasm (15), Bedrock (14),
+diagnostics (11) and replacements (10). Each suite runs its roster on a
+reactor it already owns. The host copies the strings while the handle is
+live and registers each title with Node after successful execution. The
+existing selection transport still requires one Tower test per call. Wasm
+parse reuse gets 160 chunks, nine Bedrock and six replacements selections
+get 2,000, and the remaining entries get 10. Each chunk allows 100,000
+steps. The cursor/diagnostic case selects the editor owner with the
+compiler's default companion suffix. The other ten diagnostics select
+their standalone test files.
+
+One unfiltered Node 24.22.3 TAP run of the four suites under the host timing
+lock and `--test-concurrency=1` passed 50/50. The 50 distinct TAP names
+matched the original registrations in file order. Exit was zero and stderr
+was empty. The installed portable reactor (`eb6c4878`) ran all four suites.
+On the Ryzen 7 5800H, with affinity 0–15, the process took 8.96 s wall,
+10.33 s user and 0.90 s system, with 198,520 KiB peak RSS. These are
+single-run totals. The requested scope excluded separate timing, filter,
+sanitizer and release jobs. Manager integration remains open.
+
 ### Source location discovery through the formatter's imports
 
 Host 2, 2026-11-26, assignment `83302671-81c9-499e-8e46-485468b18a08`. The delivered archive (365806 bytes, SHA-256 `a19a2606ababf53699b194d765684bd4483eecf6f0fe61e2c30f4a4060fd825f`) and all five required members matched the manifest and archive payload. The Git bundle requires published `442f3bea` and supplies `8cb270ab`. Its two native source-location CTests and 11 Node diagnostics passed in the original receipt. Those selections did not exercise a source importing the snapshot owner. The initial pull in the shared checkout conflicted with an unpublished SHA-256 test. Aborting restored local main at `03791b35`. All edits and test controls used a private local main.

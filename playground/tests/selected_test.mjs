@@ -1,4 +1,29 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import {guestString} from './guest_text.mjs';
+
+// Copy the roster while its guest strings are live. Node selects each title
+// independently after the complete roster has executed.
+export function caseRoster() {
+  const cases = [];
+  return {
+    imports: {
+      register_node_case(context, entry, title, chunks, suffix) {
+        cases.push({entry:guestString(context, entry), title:guestString(context, title), chunks,
+          suffix:suffix ? guestString(context, suffix) : undefined});
+      },
+    },
+    register(tower, suite, run) {
+      const source = readFileSync(new URL('parser_case_roster.tower', import.meta.url), 'utf8');
+      const handle = tower.compile(source + `\nregister_${suite}();`);
+      try { requireStatus(tower.execute(handle), 'done'); }
+      finally { tower.destroyExecution(handle); }
+      assert.ok(cases.length, `Empty ${suite} roster`);
+      for (const {entry, title, chunks, suffix} of cases) test(title, () => run(entry, chunks, suffix));
+    },
+  };
+}
 
 export function requireCount(actual, expected, description) {
   assert.equal(actual, expected, `${description}: expected ${expected}, received ${actual}`);

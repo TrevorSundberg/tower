@@ -1,10 +1,10 @@
-import { after, test } from 'node:test';
+import { after } from 'node:test';
 import {observationJSON} from './browser_observations.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { loadTower as createTower, runToEnd } from '../src/tower-host.mjs';
 import { guestString } from './guest_text.mjs';
-import { runStandaloneTest } from './selected_test.mjs';
+import { caseRoster, runStandaloneTest } from './selected_test.mjs';
 import { copyText, diagnosticFields, numberField } from './parser_observations.mjs';
 const root = new URL('../../scaffolding/', import.meta.url);
 const source = path => readFileSync(new URL(path, root), 'utf8');
@@ -23,7 +23,8 @@ function fixtureSource(path) {
 
 const wasm = await WebAssembly.compile(await readFile(process.env.TOWER_TEST_WASM ||
   new URL('../../build/browser-wasi/tower.wasm', import.meta.url)));
-const tower = await createTower(wasm, undefined, foundation, undefined, bedrock, {builtins, tower:builtins.tower});
+const roster = caseRoster();
+const tower = await createTower(wasm, undefined, foundation, undefined, bedrock, {builtins, tower:builtins.tower, imports:roster.imports});
 function createParser(source, kind) {
   if (kind === 'bedrock') return tower.createBedrock(source);
   if (kind === 'foundation') return tower.createFoundation(source);
@@ -167,17 +168,4 @@ async function check(entry, chunks) {
   }
 }
 
-test('foundation inherits bedrock without redeclaring any of its definitions', () => check('inheritance'));
-test('shared bedrock whitespace, comments and identifiers affect declarations and ordinary code', () => check('lexicon'));
-test('shared grammar rules can be referenced, extended and replaced without a reserved prefix', () => check('grammar'));
-test('local overrides preserve inherited bindings in other sessions and canonical grammar names round trip', () => check('local_override'));
-test('quoted capture names use shared Identifier decoding and survive template formatting', () => check('quoted_capture'));
-test('bedrock extends the immutable native seed and round trips through the common formatter', () => check('seed', 2000));
-test('foundation declaration formatting preserves grammar and is stable', () => check('foundation_format', 2000));
-test('formatting retains declaration order, replace versus extend, holes and comments', () => check('format_order', 2000));
-test('bedrock keyword edits affect following declarations, foundation and source without mutating the seed', () => check('keywords', 2000));
-test('bedrock name tokens affect its following grammar names and downstream source', () => check('name_tokens', 2000));
-test('every file installs token, trivia and declaration-reader edits at the same boundary', () => check('token_boundary', 2000));
-test('bedrock installation is atomic, validates semantic captures and is idempotent', () => check('atomic_install', 2000));
-test('import grammar edits must preserve path segments, prefixes and declaration names', () => check('import_captures', 2000));
-test('parent import grammar cannot drop the parent/segments roles', () => check('parent_capture', 2000));
+roster.register(tower, 'bedrock', check);

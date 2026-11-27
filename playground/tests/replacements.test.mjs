@@ -1,4 +1,5 @@
-import { after, test } from 'node:test';
+import { after } from 'node:test';
+import { caseRoster } from './selected_test.mjs';
 import { readFile } from 'node:fs/promises';
 import { builtins, files, loadTowerBytes, runToEnd } from './compiler-fixtures.mjs';
 import { loadTower as createTower } from '../src/tower-host.mjs';
@@ -14,7 +15,8 @@ const assertionFiles = files.filter(({path}) => (path.startsWith(cases) && !path
 
 const wasm = await WebAssembly.compile(await readFile(process.env.TOWER_TEST_WASM ||
   new URL('../../build/browser-wasi/tower.wasm', import.meta.url)));
-const tower = await loadTowerBytes(wasm, undefined, builtins.foundation);
+const roster = caseRoster();
+const tower = await loadTowerBytes(wasm, undefined, builtins.foundation, undefined, undefined, {imports:roster.imports});
 const sources = new Map(files.filter(({path}) => path.startsWith(cases + 'inputs/') ||
   path.startsWith('.tower/examples/')).map(({path, text}) => [path.slice('.tower/'.length), text]));
 sources.set('fixtures/numeric_token.tower', await readFile(new URL('fixtures/numeric_token.tower', import.meta.url), 'utf8'));
@@ -112,13 +114,4 @@ async function checkReplacement(entry, chunks) {
   }
 }
 
-test('replacement previews attach to nested and repeated subtrees, grouping chain histories', () => checkReplacement('previews', 2000));
-test('real replacement example preserves expression grouping and lowers nested foreach trees', () => checkReplacement('trees', 2000));
-test('generated nodes expose template origins and shared expansion traces; captures retain input spans', () => checkReplacement('origins', 2000));
-test('changed bodies, grammar and lexical rules invalidate templates without poisoning the last revision', () => checkReplacement('invalidation', 2000));
-test('invalid captures, wrong categories and unclosed bodies fail atomically at their source', () => checkReplacement('invalid_captures'));
-test('invalid replacement diagnostics identify the required syntax and template without losing the error location', () => checkReplacement('diagnostics'));
-test('template scanner respects strings, comments, nested braces, optional and repeated captures', () => checkReplacement('scanner'));
-test('named helper inference never silently leaves a replacement unexpanded in an incompatible context', () => checkReplacement('helper'));
-test('long identity nesting moves normalized captures without copying or recursive expansion calls', () => checkReplacement('nesting', 2000));
-test('expansion and copying limits fail cleanly and release partially constructed trees', () => checkReplacement('limits', 2000));
+roster.register(tower, 'replacements', checkReplacement);

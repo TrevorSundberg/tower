@@ -1,0 +1,123 @@
+import tower;
+
+extern fn register_node_case(entry: u8*, title: u8*, chunks: usize, suffix: u8*): void;
+
+var standard_chunks: usize = 10;
+var long_chunks: usize = 2000;
+
+fn register_case(entry: u8*, title: u8*, chunks: usize): void {
+    register_node_case(entry, title, chunks, null);
+}
+
+fn register_wasm(): void {
+    register_case("self_tests",
+        "all native node, parser and syntax tests also pass in WASM without exceptions", standard_chunks);
+    register_case("revisions",
+        "real example crosses eight grammar revisions and retains named nested captures", standard_chunks);
+    register_case("lookahead",
+        "construct lookahead continues shared prefixes, preserves boundaries and reports real conflicts", standard_chunks);
+    register_case("keyword_boundaries",
+        "keyword classification follows declaration boundaries, including removal and whole words", standard_chunks);
+    register_case("name_styles",
+        "names keep identifier styling while actual keywords, grammar names and captures stay distinct", standard_chunks);
+    register_case("preview",
+        "highlight preview never consumes input or commits future declarations", standard_chunks);
+    register_case("invalid_grammar",
+        "invalid grammar returns an error, preserves revision, and does not poison the next session", standard_chunks);
+    register_case("editor_offsets",
+        "UTF-8 spans, emoji, strings and comments survive the JSON and editor boundaries", standard_chunks);
+    register_case("scanner",
+        "new multi-character punctuation and malformed lexical input use the native scanner", standard_chunks);
+    register_case("foundation_install",
+        "one foundation module bootstraps itself, installs idempotently and pins existing sessions", standard_chunks);
+    register_case("abi_disposal",
+        "ABI rejects unsupported input and handles; repeated analysis releases native nodes", standard_chunks);
+    register_case("parse_reuse",
+        "edits reuse compiled grammars while matching fresh parsing, including changed syntax and recovery", 160);
+    register_case("token_declarations",
+        "Tower token declarations redefine all three default terminals and introduce new tokens and comments", standard_chunks);
+    register_case("lexical_replacement",
+        "lexical replacements activate at declaration boundaries; failures preserve the previous token rules", standard_chunks);
+    register_case("foundation_tokens",
+        "foundation inherits bedrock tokens, adds its own tokens and installs atomically", standard_chunks);
+}
+
+fn register_bedrock(): void {
+    register_case("inheritance",
+        "foundation inherits bedrock without redeclaring any of its definitions", standard_chunks);
+    register_case("lexicon",
+        "shared bedrock whitespace, comments and identifiers affect declarations and ordinary code", standard_chunks);
+    register_case("grammar",
+        "shared grammar rules can be referenced, extended and replaced without a reserved prefix", standard_chunks);
+    register_case("local_override",
+        "local overrides preserve inherited bindings in other sessions and canonical grammar names round trip", standard_chunks);
+    register_case("quoted_capture",
+        "quoted capture names use shared Identifier decoding and survive template formatting", standard_chunks);
+    register_case("seed",
+        "bedrock extends the immutable native seed and round trips through the common formatter", long_chunks);
+    register_case("foundation_format",
+        "foundation declaration formatting preserves grammar and is stable", long_chunks);
+    register_case("format_order",
+        "formatting retains declaration order, replace versus extend, holes and comments", long_chunks);
+    register_case("keywords",
+        "bedrock keyword edits affect following declarations, foundation and source without mutating the seed", long_chunks);
+    register_case("name_tokens",
+        "bedrock name tokens affect its following grammar names and downstream source", long_chunks);
+    register_case("token_boundary",
+        "every file installs token, trivia and declaration-reader edits at the same boundary", long_chunks);
+    register_case("atomic_install",
+        "bedrock installation is atomic, validates semantic captures and is idempotent", long_chunks);
+    register_case("import_captures",
+        "import grammar edits must preserve path segments, prefixes and declaration names", long_chunks);
+    register_case("parent_capture",
+        "parent import grammar cannot drop the parent/segments roles", long_chunks);
+}
+
+fn register_diagnostics(): void {
+    var standalone = "_browser_test.tower";
+    register_node_case("format_diagnostic_cases/delimiters_test.tower",
+        "missing delimiters are inferred from the active grammar and point at the insertion gap", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/separator_test.tower",
+        "an omitted declaration separator reports both type and initializer alternatives", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/line_break_test.tower",
+        "line breaks suggest a unique construct boundary without claiming other repairs are impossible", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/literals_test.tower",
+        "user grammar literals, including keywords, participate without compiler annotations", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/ambiguous_test.tower",
+        "ambiguous or unsuccessful repairs report valid alternatives without claiming a fix", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/conflicts_test.tower",
+        "conflicts describe both choices, rule definitions and source locations", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/cache_test.tower",
+        "cached grammar diagnostics use current source locations after comments move rules", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/contextual_test.tower",
+        "contextual lexer rules use the speculative parser state without altering the source", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/limits_test.tower",
+        "large expected sets and deep invalid input fall back without a definite repair or parser internals", standard_chunks, standalone);
+    register_node_case("format_diagnostic_cases/boundaries_test.tower",
+        "statement boundaries never cite an unstarted call or other possible next rule", standard_chunks, standalone);
+    register_case("syntax_source_cases/editor.tower",
+        "cursor and diagnostic locations share filenames and Unicode scalar columns", standard_chunks);
+}
+
+fn register_replacements(): void {
+    register_case("previews",
+        "replacement previews attach to nested and repeated subtrees, grouping chain histories", long_chunks);
+    register_case("trees",
+        "real replacement example preserves expression grouping and lowers nested foreach trees", long_chunks);
+    register_case("origins",
+        "generated nodes expose template origins and shared expansion traces; captures retain input spans", long_chunks);
+    register_case("invalidation",
+        "changed bodies, grammar and lexical rules invalidate templates without poisoning the last revision", long_chunks);
+    register_case("invalid_captures",
+        "invalid captures, wrong categories and unclosed bodies fail atomically at their source", standard_chunks);
+    register_case("diagnostics",
+        "invalid replacement diagnostics identify the required syntax and template without losing the error location", standard_chunks);
+    register_case("scanner",
+        "template scanner respects strings, comments, nested braces, optional and repeated captures", standard_chunks);
+    register_case("helper",
+        "named helper inference never silently leaves a replacement unexpanded in an incompatible context", standard_chunks);
+    register_case("nesting",
+        "long identity nesting moves normalized captures without copying or recursive expansion calls", long_chunks);
+    register_case("limits",
+        "expansion and copying limits fail cleanly and release partially constructed trees", long_chunks);
+}
