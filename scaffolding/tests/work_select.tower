@@ -1,6 +1,7 @@
 import tower;
 import .host.memory;
 import .library.work_graph;
+import work_ready_test;
 
 // Linux x64 measurement boundary: timespec is two signed words; rusage is
 // eighteen signed words (user/system timeval, then ru_maxrss and counters).
@@ -26,21 +27,7 @@ fn selection_trial(count: usize, reverse: bool): void {
     var after: i64[18];
     selection_check(getrusage(0, &before[0]) == 0);
     var start = selection_time();
-    for(var i: usize = 0; i < count; i++) {
-        var id = work_request(&graph, null, 1, convert(u64, i));
-        selection_check(id == i + 1 && work_seal(&graph, id) && work_demand(&graph, id));
-    }
-    var admitted: usize = 0;
-    for(var i: usize = 0; i < count; i++) {
-        var selected = reverse ? count - i : i + 1;
-        var ticket: WorkTicket;
-        selection_check(work_take_task(&graph, &ticket, selected) && ticket.task == selected);
-        selection_check(work_finish(&graph, &ticket, true));
-        admitted++;
-    }
-    var spare: WorkTicket = default;
-    selection_check(admitted == count && !work_take(&graph, &spare));
-    selection_check(graph.running == 0 && graph.ready.length == 0 && work_ok(&graph));
+    ready_select_tasks(&graph, count, reverse);
     var elapsed = selection_time() - start;
     selection_check(getrusage(0, &after[0]) == 0);
     print(count);

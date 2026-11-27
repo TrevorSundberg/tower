@@ -1,0 +1,60 @@
+import library.testing;
+import work_kernel_digest;
+import .compiler.compiler_kernel;
+import .host.memory;
+import .library.sha256;
+import .library.work_pool;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+fn kernel_digest_input(): u8* {
+    var input = alloc(u8, KernelDigestInputBytes);
+    assert(input != null);
+    fill(input, *"a", KernelDigestInputBytes);
+    return input;
+}
+
+fn kernel_digest_prepare(jobs: ProfileKernel*, pointers: ProfileKernel**, count: usize, input: u8*): void {
+    for (var i: usize = 0; i < count; i++) {
+        jobs[i] = default;
+        jobs[i].kernel.payload = bits(void*, &jobs[i]);
+        jobs[i].input = input;
+        pointers[i] = &jobs[i];
+    }
+}
+
+fn kernel_digest_compute(job: ProfileKernel*): void {
+    var state: Sha256;
+    sha256_init(&state);
+    assert(sha256_update(&state, job.input, KernelDigestInputBytes));
+    job.digest = sha256_finish(&state);
+}
+
+fn kernel_digest_check(job: ProfileKernel*): void {
+    var hex: u8[65];
+    sha256_hex(&job.digest, &hex[0]);
+    assert(strcmp(&hex[0], "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0") == 0,
+        "Each dispatched job must produce the SHA-256 million-a reference digest");
+}
+
+fn kernel_digest_execute(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    kernel_digest_compute(bits(ProfileKernel*, kernel.payload));
+}
+
+test() {
+    var input = kernel_digest_input();
+    defer free(input);
+    var jobs: ProfileKernel[32];
+    var pointers: ProfileKernel*[32];
+    var count = sizeof(decltype(jobs)) / sizeof(ProfileKernel);
+    assert(count == sizeof(decltype(pointers)) / sizeof(ProfileKernel*));
+    kernel_digest_prepare(&jobs[0], &pointers[0], count, input);
+    var capacity = work_thread_capacity();
+    var lanes: usize = capacity == 1 ? 1 : 2;
+    var pool: WorkPool = default;
+    assert(work_pool_open_kernel(&pool, lanes, kernel_digest_execute) && pool.count == lanes);
+    defer work_pool_close(&pool);
+    assert(compiler_kernel_dispatch(&pool, &pointers[0], count) && pool.running == 0);
+    foreach (var &job in &jobs) { kernel_digest_check(job); }
+}

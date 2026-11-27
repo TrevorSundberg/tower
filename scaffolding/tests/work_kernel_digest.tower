@@ -1,0 +1,14 @@
+import tower;
+import .compiler.compiler_kernel;
+import .library.sha256;
+
+var KernelDigestInputBytes: usize = 1000000;
+
+struct ProfileKernel {
+    kernel: CompilerKernel;
+    input: u8*;
+    digest: Sha256Digest;
+    started: i64;
+    finished: i64;
+    thread: usize;
+}

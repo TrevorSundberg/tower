@@ -145,13 +145,14 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(profile_transport "${CMAKE_CURRENT_BINARY_DIR}/tower_work_host.o")
     add_custom_target(tower-work-native-test-support DEPENDS "${work_allocator}" "${profile_transport}"
       tower-guest-native-test tower-selected-test-count)
-    # The three pool cases use the same Linux pthread transport as their hosts.
+    # The pool cases use the same Linux pthread transport as their hosts.
     # Only the bounded product checks run in CTest.
     set(profile_guest "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${work_guest_args} --link "${work_allocator}")
     set(profile_pool --link "${profile_transport}" --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     tower_native_companion(work_arena_payload "4 tests" ${profile_guest} ${profile_pool})
     tower_native_companion(work_buffer_resize "2 tests" ${profile_guest} ${profile_pool})
     tower_native_companion(work_vector_growth "2 tests" ${profile_guest} ${profile_pool})
+    tower_native_companion(work_kernel_digest "1 test" ${profile_guest} ${profile_pool})
     tower_native_companion(work_budget_rounds "2 tests" ${profile_guest})
     function(tower_work_native_selections suite unit owner_summary direct_summary)
       add_dependencies(tower-${suite}-tests tower-work-native-test-support)
@@ -228,7 +229,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(work-signal-observe work_signal_observe "7 tests" "2 tests"
       ${work_guest_args} --link "-Wl,--export-dynamic-symbol=signal_observer_entry")
     # Ready owner discovery includes eight graph and five budget declarations.
-    tower_work_native_selections(work-ready work_ready "18 tests" "5 tests" ${work_guest_args})
+    tower_work_native_selections(work-ready work_ready "21 tests" "8 tests" ${work_guest_args})
     tower_work_native_selections(work-kernel-admission work_kernel_admission_fixture "6 tests" "1 test"
       ${work_guest_args} --link "-Wl,--export-dynamic-symbol=work_thread_entry"
       --link "-Wl,--export-dynamic-symbol=admission_named_entry")

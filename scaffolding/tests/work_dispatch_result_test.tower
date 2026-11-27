@@ -98,11 +98,15 @@ fn dispatch_failure(round: usize): void {
         "Retry the same jobs after the one-shot signal fault");
     assert(pool.running == 0 && pool.resource_error == WorkBudgetError.None,
         "The successful retry drains the pool and clears its error");
+    for (var i: usize = 0; i < count; i++) {
+        assert(jobs[i].calls == 1 && jobs[i].result == (round + i) * (round + i) + 7);
+        jobs[i].input++;
+    }
     assert(compiler_kernel_dispatch_admitted(&pool, &pointers[0], count, 0),
         "The caller-only retry succeeds through the boolean API");
     for(var i: usize = 0; i < count; i++) {
-        assert(jobs[i].calls == 2 && jobs[i].prefix == 12345
-            && jobs[i].result == (round + i) * (round + i) + 7,
+        var next = round + i + 1;
+        assert(jobs[i].calls == 2 && jobs[i].prefix == 12345 && jobs[i].result == next * next + 7,
             "Both retries execute each embedded kernel and preserve its prefix and result");
     }
     // Closing a failed pool retains the fixed failure after freeing storage.

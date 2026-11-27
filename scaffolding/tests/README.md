@@ -1367,10 +1367,12 @@ ctest --test-dir "$TOWER_NATIVE_BUILD" --output-on-failure \
 
 For the ready queue alone, build `tower-work-ready-tests` and run
 `ctest -R '^tower-work-ready-'` in the native build directory. The standalone
-prints one zero line. On native Linux x64 GNU, the ordinary build also runs
-the five ready tests through the native guest at compiler jobs 1 and 4.
-Selecting the owner adds eight graph and five budget tests. The address and
-thread sanitizer builds exercise the ready checks through the standalone.
+prints one zero line for the yield and sorted-selection cases. On native Linux
+x64 GNU, direct selection runs eight ready tests at compiler jobs 1 and 4.
+These include the empty graph and forward and reverse targeted takes at all
+three sizes from `work_select`. Selecting the owner adds eight graph and
+five budget tests. Sanitizer builds run the standalone yield and sorted-selection
+cases.
 
 For both shared pthread fixtures, build `tower-work-budget-shared-tests` and
 `tower-work-buffer-shared-tests` and run `ctest -R '^tower-work-(budget|buffer)-shared-'`.
@@ -1492,6 +1494,11 @@ sums do not establish portable host coverage or total live allocator bytes.
 Record exact source/artifact identity, repeats and runtime coverage alongside
 results. This registration does not itself validate any incoming source bundle;
 current implementation and execution receipts remain in the D1 audit/journal.
+
+The native `tower-work_kernel_digest-direct` registration hashes the shared
+million-byte input through typed dispatch and checks the digest in all 32
+jobs. The repeated square-plus-seven result from the overhead program runs
+through the existing `work-dispatch-result` selections.
 
 The buffer measurement target supplies `budget 1`. For equivalent baseline and
 accounted runs, invoke `tower-work-buffer-profile-tests baseline 1` and

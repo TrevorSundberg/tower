@@ -68,3 +68,40 @@ test() { ready_sorted_selection(2); }
 test() { ready_sorted_selection(3); }
 test() { ready_sorted_selection(33); }
 test() { ready_sorted_selection(513); }
+
+// All tasks are ready before the first targeted take. An ordinary take here
+// could pass the forward case even if the requested ticket were ignored.
+fn ready_select_tasks(graph: WorkGraph*, count: usize, reverse: bool): void {
+    for (var i: usize = 0; i < count; i++) {
+        var id = work_request(graph, null, 1, convert(u64, i));
+        assert(id == i + 1 && work_seal(graph, id) && work_demand(graph, id));
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var selected = reverse ? count - i : i + 1;
+        var ticket: WorkTicket;
+        assert(work_take_task(graph, &ticket, selected) && ticket.task == selected);
+        assert(work_finish(graph, &ticket, true));
+    }
+    var spare: WorkTicket = default;
+    assert(!work_take(graph, &spare));
+    assert(graph.running == 0 && graph.ready.length == 0 && work_ok(graph));
+}
+
+fn ready_selection_trial(count: usize, reverse: bool): void {
+    var graph: WorkGraph;
+    work_init(&graph, 1, 8);
+    defer work_dispose(&graph);
+    ready_select_tasks(&graph, count, reverse);
+}
+
+test() { ready_selection_trial(0, false); }
+test() {
+    ready_selection_trial(32, false);
+    ready_selection_trial(4096, false);
+    ready_selection_trial(65536, false);
+}
+test() {
+    ready_selection_trial(32, true);
+    ready_selection_trial(4096, true);
+    ready_selection_trial(65536, true);
+}

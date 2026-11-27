@@ -124913,3 +124913,48 @@ assignment called for a focused correctness execution. Benchmark runs,
 performance comparisons, sanitizer runs and release validation were outside
 that execution. The local evidence packet contains the exact commands,
 per-declaration output, predicate map, provider checksums and failure logs.
+
+### Targeted ticket order and dispatched kernel results on host 2
+
+Assignment `cc7b8e94-be76-434a-8503-ac5475ba6857` started at local
+`1effaf41765f707e22922c82e4f0de7b710d8dde`. The manager identified
+`d920f50c` as its matching freeze for the three measurement sources. Their
+local blobs match the original native path inventory. The first validation
+input was a Git archive of the local base with only the supplied manager
+patch applied. The resulting `work_profile_workers.tower` SHA-256 matched
+`184ac1d26743437d411a091d2895012c700c6e6646b5c02b72acca98f9ed9987`.
+The helper patch belongs to the manager commit.
+
+| Measurement entry | Selected product check | Observed result |
+| --- | --- | --- |
+| `work_select` | `work_ready_test` now shares the measurement's targeted take and finish loops. The previous sorted selection exercises yielding and dependent pairs. | A freshly empty graph and the six original trials passed. Forward and reverse each finished 32, 4,096 and 65,536 explicitly selected ticket IDs. Each trial refused a spare take and had zero running and ready work. |
+| `work_kernel_overhead` | Reused `dispatch_rounds` in `work_dispatch_result_test`. Each of 16 rounds retains four job records across two successful batches. The additional intermediate assertion and input increment expose stale second-batch results. | All 128 successful per-job completions produced the expected square plus seven. Each counter read one after the threaded batch and two after the caller-only batch. The measurement entry still owns its warmup and repetition counts. |
+| `work_kernel_profile` | The SHA library test checks a streamed million-a vector. The new `work_kernel_digest_test` and the measurement entry share the input, job preparation, worker hash and digest oracle. | All 32 jobs in one two-lane dispatch returned `cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0` for the shared one-million-byte input. Each job owned its result until the post-join check. |
+
+The existing arena, buffer and vector registrations passed 4, 2 and 2
+declarations under `taskset -c 0,1`. All eight calls to the patched helper
+opened a two-slot threaded pool and drained their two jobs. The serial budget
+registration was excluded. The digest registration passed one declaration
+under the same affinity. Ready direct and owner selections passed 8 and 21
+respectively (the owner includes the same eight and 13 library tests).
+Dispatch direct passed 3. CTest ran each selection with one compiler job.
+The dispatch-result fixture used four affinity CPUs for its four-slot pool.
+
+The focused runs used the retained Linux x64 guest runtime, allocator, count
+checker and Linux pthread providers on an AMD Ryzen 5 3600 with 6 cores and
+12 logical CPUs. The public bootstrap SHA-256 was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+Three disposable edits requested a forward ticket in the reverse loop, reused
+a stale second-batch input, or omitted the last SHA job. The native runner
+rejected each at its corresponding product assertion. Both edited measurement
+entries linked. Their clock calls and printed fields matched the base after
+substituting the named million-byte input size. The first format extraction
+command failed on its regular expression and working directory. The corrected
+command and both logs are in the assignment packet.
+
+LLVM 19 AddressSanitizer with leak detection completed the six selection
+trials. ThreadSanitizer completed the ordinary dispatch-result standalone
+using the production allocator and the retained Linux fault-wrapper transport.
+The packet includes the function instrumentation, link maps and process logs.
+Prebuilt link providers were uninstrumented. Source-level UBSan is unsupported
+by the Tower IR tool. This focused run supplies correctness evidence only.
+It includes no timing comparison, full build, matrix or publication.
