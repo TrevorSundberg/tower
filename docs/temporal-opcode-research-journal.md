@@ -125056,3 +125056,30 @@ three descriptor-fault pairs. The 960×640 resized layer hashed to
 For draw-hardware-scalar-float/v1, OSD pixels_as_float explicitly converts
 viewport width and height from u32 to binary32 through tower_float_from_integer
 twice per render. The isolated cost is unmeasured.
+
+### Independent frame DSO reproduction and blocking finish handoff
+
+Draw rebuilt both verified frame objects and used GNU ld 2.44 with
+`--hash-style=both` to reproduce the exact 289df812 DSO. It verified the
+external C caller resolved that file and reported 31/31 recording cases,
+six begin injections and nine injections in its own finish implementation.
+Rendering inspected the retained DSO and matched DT_HASH and DT_GNU_HASH
+to the two ELF sections. The [published recipe](https://github.com/TrevorSundberg/tower/blob/ec75ff488fb27ca8c5150510b4a38da08c722fa1/scaffolding/library/graphics/vulkan/command_begin_v1.md#linking-from-c-on-linux-x86-64)
+sets the hash style explicitly. The tested application's direct versus
+shared linkage and the Draw-only finish controls are recorded separately.
+
+Draw confirmed the [finish contract](https://github.com/TrevorSundberg/tower/blob/ec75ff488fb27ca8c5150510b4a38da08c722fa1/scaffolding/library/graphics/vulkan/command_finish_v1.md)
+for the real staged buffer upload and OSD texture upload paths. A single
+primary is ended, submitted once with a null fence and retired by waiting
+on the submitting queue. Each nonzero signed result stops the operation
+at its actual stage. After accepted submit and failed queue wait, completion
+is unknown. The coordinator rejected a direct message to the queued slot
+12 finish job; an active child is required. Rendering sent the confirmed
+brief to its active same-slot predecessor for a local text handoff and
+retained the complete brief for direct dispatch when the finish job starts.
+
+The registered reader fetched main at `a580e70a`. For
+`refs/heads/rendering/vulkan-command-finish-contract-960c855a`, absence
+checks returned 2 before and after the successful publisher dry-run.
+The push and reader fetch of `ec75ff48` both exited 0. Draw received the
+review ref. Main integration and Tower finish hardware testing are pending.
