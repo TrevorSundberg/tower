@@ -123752,3 +123752,32 @@ The rendering reader fetched the published review branch
 `a580e70a`. Slot 11 received follow-up `a2de15ed-4e3a-4d86-98ff-7580f66b8473`
 to enforce positive hardware identification and test whether the NVIDIA ICD
 can create an instance with compatible EGL/GLVND libraries on this host.
+
+### Native Draw Vulkan port and loader work
+
+Owner priority is migrating Draw's Vulkan C path into Tower and exercising
+its foreign ABI on the platform. The first concrete caller is the counted
+indexed draw reported at `draw.c:8093` on Draw `7be8d020`. The tested Tower
+inputs are the Vulkan reference `cf53212c` and indexed command source
+`62323bbe`. The rendering manager combined their disjoint code in an isolated
+checkout and wrote `scaffolding/library/graphics/vulkan/indexed_draw.tower`
+at local candidate `67ad25ac8946b52d62013205785f429b6a75faf6` (file SHA-256
+`89aa51cad4e2cf3b529c6b1cbd577accb624e370bdb4957e029d2256c9481ce8`).
+The module declares the Vulkan loader entry as a Tower extern and gives
+the resolved device command its seven-argument function type. Before recording
+a draw, it validates both buffer spans. The caller owns the enabled features,
+producer barrier, bound pipeline and index buffer, and the lifetimes of the
+device and submission. [Vulkan device lookup](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetDeviceProcAddr.html)
+
+The manager asked the browser worker to finish its bounded diagnostic and
+the Vulkan worker to preserve its contractual span replay. The next native
+assignments are slot 11 `684d8da0-ae2a-4559-a5f3-560188aaf646` for Linux
+loader invocation and Windows x64 DLL import verification, and slot 12
+`03fb9339-f3ab-4142-9fb2-ce706b94d307` for a compute-produced indirect
+count and indexed raster readback. Acceptance separates actual device pixels,
+loader/import-table evidence and native Windows execution. The RTX 3090
+reference reported Vulkan 1.3.289; Draw's published capability contract
+requires 1.4. An operation run on a smaller supported profile must identify
+that profile. Source parity with Draw requires the pinned C and shader inputs.
+The current Tower registration lists no reference repositories. The new
+device-call module is a candidate pending worker compilation and execution.
