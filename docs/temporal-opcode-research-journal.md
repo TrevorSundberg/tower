@@ -126200,3 +126200,60 @@ for lookup, publisher dry run and repeat lookup. Normal fast-forward
 topic pushes and registered-reader fetch verification of 6fdd5ad9
 and 74507757 returned 0. Draw peer ACK delivery succeeded. The existing
 slot 11 and 12 assignments continue.
+
+### Reviewed eleven-function Linux Vulkan shared library
+
+Reviewed slot 12 job 322c325f-64d2-4ca0-8656-438ea23b6260. The coordinator
+reported the slot's previous checkout and the preflight handoff. Its separate
+bundle fetch returned 404. The delivered evidence archive included the actual
+source bundle. Verified the 578 manifest entries, archive SHA-256
+23a4ce0fa16498af62585299bc7483e94e78e6eaf1e351c1d5443c464f463735,
+bundle abd5968fcd3f83328f6e52e2adeccf73529164fa78ef7b3cb2e4bf9ab232f546,
+base a0475562 and review tip a877e719a92c76aaa1d016f23e3e8f016e1fbae5.
+Implementation f3391515 and its SDK tests use nine existing provider units
+for eleven functions (command_finish also emits end and submit). Integrated
+the reviewed Linux work with the latest Win64 release at 74507757. Compared
+the compiler inputs, Linux build script, portable provider source and headers
+after the merge. The Windows additions do not change Linux link inputs.
+Added the public recipe to generate the recording client's color_frag.h
+from the checked-in GLSL with glslangValidator.
+
+From the release checkout run
+`scaffolding/library/graphics/vulkan/build_graphics_so.sh "$PWD/out" /absolute/path/to/libvulkan.so.1`.
+Worker clean builds produced the same 14,816-byte DSO, SHA-256
+d926aabb989ac25ac3a5aa79dd00b5f557124c39a04855018ac7f678d5efe715.
+Rendering decoded the ELF symbol and dynamic tables and compared exported
+names with the public SDK headers. Eleven exports and eleven loader imports;
+SONAME libtower_graphics.so, sole DT_NEEDED libvulkan.so.1. On the manager,
+the recording executable 9869693d2e244e9d45a7de50f988a9ac12d434fd6795fb21a9924a93fbe5a5ad
+resolved all eleven calls to the delivered library and exactly matched
+the twelve expected operation rows. The separate counted recording client
+also reproduced the worker's output. The relative-loader rejection returned
+2 before creating an output directory. The one-command producer build and
+GPU inputs were verified on the worker; the manager replay was CPU only.
+[Source build and C check](https://github.com/TrevorSundberg/tower/blob/bef3026fc41d02334a2fd3f88f18b8d6e9392abe/scaffolding/library/graphics/vulkan/graphics_so_linux.md)
+
+The API-selected RTX 3090 used Vulkan 1.3.289, NVIDIA 565.57.01. Six entries
+resolved to the DSO in the synthetic texture run. The manager streamed the
+new guarded output against both the packet's raw control and the independently
+retained earlier raw capture and matched every one of 103,158,144 bytes
+(SHA-256 140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b).
+Matched 189 event kinds, reran the image and lifetime verifiers for success
+and second-image failure using OSD_FAIL_SRGB_IMAGE=1 for the injected
+case. The latter returned −2, did not bind that image and retired the
+first source. Sixteen reads completed on the healthy run with zero
+synchronization validation messages. Both full-GPU processes reported
+4,187 bytes/15 allocations in LSan and exited 66 during GPU TSan. CPU
+threaded checks passed; leak ownership and complete GPU TSan are open.
+
+Reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd and ordinal-11 review 74507757.
+refs/heads/rendering/access-linux-eleven-bef3026fc4 gave 2/0/2 for absence,
+publisher dry run and repeat absence. The new focused topic
+rendering/linux-vulkan-library-322c325f was absent before the actual push.
+Normal push and exact reader refetch of bef3026fc41d02334a2fd3f88f18b8d6e9392abe
+returned 0. PR API access and compiler integration into main remain pending.
+Delivered the link recipe to Draw for a shipping DSO test and to active
+slot-12 preflight job 098ed838. Queued 12f356f1-7809-4dfe-ade6-5a01f4ef922f
+behind preflight for the on-device counted-raster caller through this DSO,
+including the zero-forward short-view control. Slot 11 retains Win64 preflight.
