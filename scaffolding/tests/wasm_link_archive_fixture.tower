@@ -1,0 +1,122 @@
+import tower;
+import wasm_link_fixture;
+import utility_checks;
+import .backend.wasm_bytes;
+import .backend.wasm_object_types;
+import .backend.wasm_archive;
+import .backend.wasm_object_linking;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+fn wasm_test_archive_header(output: ByteBuffer*, name: u8*, size: usize): void {
+    var header: u8[60];
+    var space: u8 = 32;
+    var slash: u8 = 47;
+    var zero: u8 = 48;
+    var decimal: usize = 10;
+    var quote: u8 = 96;
+    var newline: u8 = 10;
+    fill(&header[0], space, WasmArchiveHeaderBytes);
+    var text = wasm_text_bytes(name);
+    utility_check(text.length < WasmArchiveNameBytes, "short fixture archive name");
+    copy(&header[0], text.data, text.length);
+    if text.length != 0 && text.data[text.length - 1] != slash { header[text.length] = slash; }
+    var digits: u8[20];
+    var count: usize = 0;
+    loop { digits[count++] = zero + convert(u8, size % decimal); size /= decimal; if size == 0 { break; } }
+    for (var at: usize = 0; at < count; at++) { header[WasmArchiveSizeOffset + at] = digits[count - at - 1]; }
+    header[WasmArchiveHeaderBytes - 2] = quote; header[WasmArchiveHeaderBytes - 1] = newline;
+    utility_check(bytes_append(output, &header[0], WasmArchiveHeaderBytes), "fixture archive header");
+}
+
+fn wasm_test_archive_u32(output: ByteBuffer*, value: u32): void {
+    var octet_bits: u32 = 8;
+    var octet_mask: u32 = 255;
+    for (var shift: u32 = 32; shift != 0;) { shift -= octet_bits; wasm_test_byte(output, convert(u8, (value >> shift) & octet_mask)); }
+}
+
+// Each member has one indexed public definition. Additional undefined symbols
+// remain inside the object, as in llvm-ar's real GNU archive index.
+fn wasm_test_indexed_archive(output: ByteBuffer*, members: ByteBuffer*, names: u8**, count: usize, indexed: bool): void {
+    var magic = wasm_text_bytes("!<arch>\n");
+    utility_check(bytes_append(output, magic.data, magic.length), "fixture archive magic");
+    var word_bytes: usize = 4;
+    var newline: u8 = 10;
+    if indexed {
+        var size = word_bytes * (count + 1);
+        for (var at: usize = 0; at < count; at++) { size += wasm_text_bytes(names[at]).length + 1; }
+        wasm_test_archive_header(output, "/", size);
+        wasm_test_archive_u32(output, convert(u32, count));
+        var offset = magic.length + WasmArchiveHeaderBytes + size + (size & 1);
+        for (var at: usize = 0; at < count; at++) {
+            wasm_test_archive_u32(output, convert(u32, offset));
+            offset += WasmArchiveHeaderBytes + members[at].length + (members[at].length & 1);
+        }
+        for (var at: usize = 0; at < count; at++) {
+            var name = wasm_text_bytes(names[at]);
+            utility_check(bytes_append(output, name.data, name.length), "fixture archive symbol");
+            wasm_test_byte(output, 0);
+        }
+        if (size & 1) != 0 { wasm_test_byte(output, newline); }
+    }
+    for (var at: usize = 0; at < count; at++) {
+        wasm_test_archive_header(output, names[at], members[at].length);
+        utility_check(bytes_append(output, members[at].data, members[at].length), "fixture archive member");
+        if (members[at].length & 1) != 0 { wasm_test_byte(output, newline); }
+    }
+}
+
+fn wasm_test_dependency_object(output: ByteBuffer*, name: u8*, dependency: u8*, group: u8*): void {
+    var header: u8[8] = default;
+    header[1] = 97; header[2] = 115; header[3] = 109; header[4] = 1;
+    utility_check(bytes_append(output, &header[0], 8), "dependency fixture header");
+    var section: ByteBuffer = default;
+    var symbols: ByteBuffer = default;
+    defer bytes_dispose(&section); defer bytes_dispose(&symbols);
+    var imported: u64 = dependency != null ? 1 : 0;
+    wasm_test_index(&section, 1); wasm_test_byte(&section, WasmFunctionType);
+    wasm_test_index(&section, 0); wasm_test_index(&section, 1); wasm_test_byte(&section, convert(u8, WasmValueType.I32));
+    wasm_test_section(output, WasmSection.Type, &section);
+    if dependency != null {
+        wasm_test_index(&section, 1); wasm_test_name(&section, "env"); wasm_test_name(&section, dependency);
+        wasm_test_byte(&section, convert(u8, WasmExternal.Function)); wasm_test_index(&section, 0);
+        wasm_test_section(output, WasmSection.Import, &section);
+    }
+    wasm_test_index(&section, 1); wasm_test_index(&section, 0);
+    wasm_test_section(output, WasmSection.Function, &section);
+    var call_opcode: u8 = 16;
+    var body_bytes: u64 = dependency != null ? 8 : 4;
+    var padded_index: usize = 5;
+    wasm_test_index(&section, 1); wasm_test_index(&section, body_bytes); wasm_test_index(&section, 0);
+    if dependency != null {
+        wasm_test_byte(&section, call_opcode);
+        for (var at: usize = 0; at < padded_index; at++) { wasm_test_byte(&section, at + 1 < padded_index ? WasmLebContinuation : 0); }
+    } else { wasm_test_byte(&section, convert(u8, WasmOpcode.I32Const)); wasm_test_byte(&section, 42); }
+    wasm_test_byte(&section, convert(u8, WasmOpcode.End));
+    wasm_test_section(output, WasmSection.Code, &section);
+    wasm_test_index(&symbols, 1 + imported); wasm_test_byte(&symbols, convert(u8, WasmSymbolKind.Function));
+    wasm_test_index(&symbols, 0); wasm_test_index(&symbols, imported); wasm_test_name(&symbols, name);
+    if dependency != null {
+        wasm_test_byte(&symbols, convert(u8, WasmSymbolKind.Function));
+        wasm_test_index(&symbols, convert(u64, WasmSymbolFlag.Undefined)); wasm_test_index(&symbols, 0);
+    }
+    wasm_test_name(&section, "linking"); wasm_test_index(&section, convert(u64, WasmLinkingVersion));
+    wasm_test_byte(&section, convert(u8, WasmLinkingSection.Symbols)); wasm_test_index(&section, convert(u64, symbols.length));
+    utility_check(bytes_append(&section, symbols.data, symbols.length), "dependency fixture symbols");
+    if group != null {
+        symbols.length = 0;
+        wasm_test_index(&symbols, 1); wasm_test_name(&symbols, group); wasm_test_index(&symbols, 0); wasm_test_index(&symbols, 1);
+        wasm_test_byte(&symbols, convert(u8, WasmComdatKind.Function)); wasm_test_index(&symbols, imported);
+        wasm_test_byte(&section, convert(u8, WasmLinkingSection.Comdats)); wasm_test_index(&section, convert(u64, symbols.length));
+        utility_check(bytes_append(&section, symbols.data, symbols.length), "dependency fixture comdat");
+    }
+    wasm_test_section(output, WasmSection.Custom, &section);
+    if dependency != null {
+        var code_section_index: u64 = 3;
+        var call_operand_offset: u64 = 4;
+        wasm_test_name(&section, "reloc.CODE"); wasm_test_index(&section, code_section_index);
+        wasm_test_index(&section, 1); wasm_test_index(&section, convert(u64, WasmRelocation.FunctionIndexLeb));
+        wasm_test_index(&section, call_operand_offset); wasm_test_index(&section, 1);
+        wasm_test_section(output, WasmSection.Custom, &section);
+    }
+}

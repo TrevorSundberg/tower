@@ -1,0 +1,36 @@
+import tower;
+import utility_checks;
+import .library.work_pool;
+import wasm_link_fixture_reader_test;
+import wasm_link_symbol_fixture_reader_test;
+import wasm_link_archive_fixture_reader_test;
+import wasm_link_exports_reader_test;
+import wasm_link_shared_reader_test;
+import wasm_link_job_checks_reader_test;
+import wasm_link_tls_reader_test;
+
+fn wasm_link_reader_run(): i32 {
+    wasm_test_forced_roots();
+    wasm_test_leb();
+    wasm_test_objects();
+    wasm_test_archives();
+    wasm_test_names();
+    wasm_test_name_encoding();
+    wasm_test_resolution();
+    wasm_test_variants();
+    wasm_test_relocation_patches();
+    wasm_test_import_policy();
+    wasm_test_padded_encoding();
+    wasm_test_relocation_owner();
+    wasm_test_lazy_archives();
+    wasm_test_byte_plans();
+    wasm_test_archive_comdat_fallback();
+    wasm_test_memory_imports();
+    wasm_test_shared_memory();
+    if work_thread_available() && work_thread_capacity() >= 2 { wasm_test_job_overlap(); }
+    wasm_test_job_errors();
+    wasm_test_tls_profiles();
+    wasm_test_export_profiles();
+    puts("Wasm linker reader and world checks passed");
+    return 0;
+}

@@ -1,0 +1,234 @@
+import tower;
+import wasm_link_fixture;
+import utility_checks;
+import .backend.wasm_bytes;
+import .backend.wasm_object;
+import .backend.wasm_object_types;
+import .backend.wasm_link_world;
+import .backend.wasm_names;
+import .backend.wasm_link_types;
+import .backend.wasm_link_prepare;
+import .backend.wasm_link;
+import .backend.wasm_link_relocate;
+import .backend.wasm_object_linking;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.entity_api;
+
+fn wasm_test_leb(): void {
+    var buffer: ByteBuffer = default;
+    defer bytes_dispose(&buffer);
+    var seed: u32 = 1729;
+    for (var sample: usize = 0; sample < 1000; sample++) {
+        var value = (convert(u64, utility_random(&seed)) << 32) | convert(u64, utility_random(&seed));
+        if sample == 0 { value = 0; }
+        if sample == 1 { value = ~convert(u64, 0); }
+        if sample == 2 { value = convert(u64, 1) << 63; }
+        buffer.length = 0;
+        utility_check(wasm_write_uleb(&buffer, value), "write unsigned LEB");
+        var reader: WasmReader = { bytes: { data: buffer.data, length: buffer.length }, ..default };
+        utility_check(wasm_read_uleb(&reader, 64) == value && reader.error == WasmReadError.None && reader.at == buffer.length, "unsigned LEB round trip");
+        buffer.length = 0;
+        utility_check(wasm_write_sleb(&buffer, bits(i64, value)), "write signed LEB");
+        reader = init(WasmReader) { bytes: { data: buffer.data, length: buffer.length }, ..default };
+        utility_check(wasm_read_sleb(&reader, 64) == bits(i64, value) && reader.error == WasmReadError.None && reader.at == buffer.length, "signed LEB round trip");
+    }
+    buffer.length = 0;
+    for (var at: usize = 0; at < 5; at++) { utility_check(bytes_push(&buffer, at == 4 ? 15 : 255), "padded LEB fixture"); }
+    var reader: WasmReader = { bytes: { data: buffer.data, length: buffer.length }, ..default };
+    utility_check(wasm_read_uleb(&reader, 32) == 4294967295 && reader.error == WasmReadError.None, "maximum padded u32");
+    reader.at = 0;
+    wasm_read_sleb(&reader, 32);
+    utility_check(reader.error == WasmReadError.Integer, "signed unused bits checked");
+    buffer.data[4] = 127;
+    reader = init(WasmReader) { bytes: { data: buffer.data, length: buffer.length }, ..default };
+    utility_check(wasm_read_sleb(&reader, 32) == -1 && reader.error == WasmReadError.None, "padded negative i32");
+    reader.at = 0;
+    wasm_read_uleb(&reader, 32);
+    utility_check(reader.error == WasmReadError.Integer, "unsigned unused bits checked");
+    buffer.data[4] = 128;
+    reader = init(WasmReader) { bytes: { data: buffer.data, length: buffer.length }, ..default };
+    wasm_read_uleb(&reader, 32);
+    utility_check(reader.error == WasmReadError.Integer, "overlong continuation checked");
+    reader = init(WasmReader) { bytes: { data: buffer.data, length: 1 }, ..default };
+    wasm_read_uleb(&reader, 64);
+    utility_check(reader.error == WasmReadError.Truncated, "truncated continuation checked");
+    reader = default;
+    wasm_read_bytes(&reader, ~convert(usize, 0));
+    utility_check(reader.error == WasmReadError.Truncated, "span overflow rejected before dereference");
+    buffer.length = 0;
+    utility_check(bytes_push(&buffer, 1) && bytes_push(&buffer, 255), "invalid UTF-8 fixture");
+    reader = init(WasmReader) { bytes: { data: buffer.data, length: buffer.length }, ..default };
+    wasm_read_name(&reader);
+    utility_check(reader.error == WasmReadError.Utf8, "invalid UTF-8 name rejected");
+}
+
+fn wasm_test_objects(): void {
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    wasm_test_object(&bytes);
+    var input: WasmBytes = { data: bytes.data, length: bytes.length };
+    var object: WasmObject = default;
+    utility_check(wasm_object_read(&object, input), "minimal relocatable function parses");
+    utility_check(object.types.length == 1 && object.functions.length == 1 && object.symbols.length == 1
+        && wasm_bytes_text(object.symbols.data[0].name, "answer"), "function and symbol metadata preserved");
+    var type_index = object.sections.data[1].bytes.data + 1;
+    wasm_object_dispose(&object);
+    for (var cut: usize = 0; cut < bytes.length; cut++) {
+        utility_check(!wasm_object_read(&object, init(WasmBytes) { data: bytes.data, length: cut }), "every truncated fixture rejected");
+        utility_check(object.error != WasmReadError.None && object.error_offset <= cut, "bounded original diagnostic offset");
+        wasm_object_dispose(&object);
+    }
+    *type_index = 1;
+    utility_check(!wasm_object_read(&object, input) && object.error == WasmReadError.Index, "invalid function type index rejected");
+    wasm_object_dispose(&object); *type_index = 0;
+    var left: WasmLinkWorld = default;
+    var right: WasmLinkWorld = default;
+    utility_check(wasm_link_world_open(&left) && wasm_link_world_open(&right), "independent link worlds");
+    utility_check(wasm_link_read_object(&left, wasm_text_bytes("left.o"), input)
+        && wasm_link_read_object(&right, wasm_text_bytes("right.o"), input), "world-owned object components");
+    utility_check(left.object_type != right.object_type && left.objects.data[0].node.store == left.store
+        && right.objects.data[0].node.store == right.store, "component identities never cross worlds");
+    utility_check(entity_query_count(left.object_type) == 1 && entity_query_count(right.object_type) == 1, "shared ECS query sees inputs");
+    var view = entity_view_open(left.object_type);
+    utility_check(view != null && !wasm_link_world_close(&left) && left.objects.length == 1, "pinned input prevents disposal");
+    entity_view_close(view);
+    utility_check(wasm_link_world_close(&left) && wasm_link_world_close(&right), "world and component cleanup");
+    var link: WasmLink = default;
+    utility_check(wasm_link_init(&link) && wasm_link_read_object(&link.world, wasm_text_bytes("answer.o"), input), "static output input");
+    utility_check(wasm_link_run(&link), "static image emission");
+    utility_check(link.output.length != 0 && link.functions.length == 1 && link.output_exports.length == 2, "live exported function and memory emitted");
+    utility_check(wasm_link_close(&link), "static output cleanup");
+}
+
+fn wasm_test_names(): void {
+    var keys: u8[512] = default;
+    var map: WasmNameMap = default;
+    defer wasm_names_dispose(&map);
+    for (var at: usize = 0; at < 256; at++) {
+        keys[at * 2] = convert(u8, at);
+        keys[at * 2 + 1] = convert(u8, at ^ 123);
+        utility_check(wasm_names_set(&map, init(WasmBytes) { data: &keys[at * 2], length: 2 }, convert(u32, at)), "name collision/growth insertion");
+    }
+    var capacity = map.capacity;
+    for (var at: usize = 0; at < 256; at++) {
+        var key: WasmBytes = { data: &keys[at * 2], length: 2 };
+        utility_check(wasm_names_get(&map, key) == convert(u32, at), "name collision/growth lookup");
+        utility_check(wasm_names_set(&map, key, convert(u32, at + 1)), "existing name update");
+        utility_check(wasm_names_get(&map, key) == convert(u32, at + 1), "updated name lookup");
+    }
+    utility_check(map.count == 256 && map.capacity == capacity, "updating names does not grow or duplicate rows");
+    utility_check(wasm_names_get(&map, wasm_text_bytes("absent")) == WasmNoIndex, "missing name sentinel");
+    var left = wasm_text_bytes("costarring"); var right = wasm_text_bytes("liquid");
+    utility_check(wasm_bytes_hash(left) == wasm_bytes_hash(right), "fixture has an actual full FNV collision");
+    utility_check(wasm_names_set(&map, left, 42) && wasm_names_set(&map, right, 17)
+        && wasm_names_get(&map, left) == 42 && wasm_names_get(&map, right) == 17, "cached hashes still compare colliding names");
+    utility_check(wasm_names_set(&map, default(WasmBytes), 0) && wasm_names_get(&map, wasm_text_bytes("")) == 0, "empty name and zero value remain valid");
+}
+
+fn wasm_test_name_encoding(): void {
+    var bytes: u8[40];
+    var ascii: u8 = 116;
+    var unicode_width: usize = 4;
+    for (var prefix: usize = 0; prefix < 24; prefix++) {
+        fill(&bytes[0], ascii, sizeof(u8[40]));
+        // U+1F4A9 across all alignments and byte spans; valid ASCII suffixes
+        // must not hide invalid/truncated Unicode before the next word boundary.
+        bytes[prefix] = 240; bytes[prefix + 1] = 159; bytes[prefix + 2] = 146; bytes[prefix + 3] = 169;
+        var name: WasmBytes = { data: &bytes[0], length: sizeof(u8[40]) };
+        utility_check(wasm_bytes_utf8(name), "valid UTF-8 among long ASCII names");
+        name.length = prefix + unicode_width - 1;
+        utility_check(!wasm_bytes_utf8(name), "truncated multibyte name remains invalid");
+        name.length = sizeof(u8[40]); bytes[prefix + 1] = ascii;
+        utility_check(!wasm_bytes_utf8(name), "invalid continuation among ASCII words rejected");
+    }
+    fill(&bytes[0], ascii, sizeof(u8[40]));
+    for (var length: usize = 0; length <= sizeof(u8[40]) - 1; length++) {
+        utility_check(wasm_bytes_utf8(init(WasmBytes) { data: &bytes[1], length: length }), "unaligned ASCII names of every tail length");
+    }
+}
+
+fn wasm_test_relocation_patches(): void {
+    var bytes: u8[10] = default;
+    var link: WasmLink = default;
+    var padded32: usize = 5;
+    var padded64: usize = 10;
+    var rounds: usize = 3;
+    for (var round: usize = 0; round < rounds; round++) {
+        var wide = round == 2;
+        var width = wide ? padded64 : padded32;
+        for (var at: usize = 0; at < width; at++) { bytes[at] = at + 1 < width ? WasmLebContinuation : 0; }
+        var value: u64 = round == 0 ? 2147483648 : ~convert(u64, 0);
+        var kind = wide ? WasmRelocation.MemoryAddressSleb64 : WasmRelocation.MemoryAddressSleb;
+        var target: WasmBytes = { data: &bytes[0], length: width };
+        utility_check(wasm_link_patch(&link, kind, target, value), "signed relocation patch");
+        var reader: WasmReader = { bytes: target, ..default };
+        var decoded = wasm_read_sleb(&reader, wide ? 64 : 32);
+        utility_check(reader.error == WasmReadError.None && decoded == (round == 0 ? -2147483648 : -1), "signed padded relocation preserves high bits");
+    }
+    var target: WasmBytes = { data: &bytes[0], length: padded32 };
+    utility_check(!wasm_link_patch(&link, WasmRelocation.MemoryAddressLeb, target, WasmMemory32Limit)
+        && link.error == WasmLinkError.Layout, "relocation overflow diagnosed");
+}
+
+fn wasm_test_padded_encoding(): void {
+    var kinds: WasmRelocation[4];
+    kinds[0] = WasmRelocation.MemoryAddressLeb; kinds[1] = WasmRelocation.MemoryAddressSleb;
+    kinds[2] = WasmRelocation.MemoryAddressLeb64; kinds[3] = WasmRelocation.MemoryAddressSleb64;
+    var storage: u8[10];
+    var byte_values: u32 = 256;
+    for (var kind_index: usize = 0; kind_index < 4; kind_index++) {
+        var kind = kinds[kind_index];
+        var width = convert(usize, wasm_relocation_width(kind));
+        var signed = wasm_link_relocation_signed(kind);
+        var bits: u64 = kind_index < 2 ? 32 : 64;
+        for (var last: u32 = 0; last < byte_values; last++) {
+            for (var at: usize = 0; at + 1 < width; at++) { storage[at] = WasmLebContinuation; }
+            storage[width - 1] = convert(u8, last);
+            var target: WasmBytes = { data: &storage[0], length: width };
+            var reader: WasmReader = { bytes: target, ..default };
+            if signed { wasm_read_sleb(&reader, bits); } else { wasm_read_uleb(&reader, bits); }
+            var valid_encoding = reader.error == WasmReadError.None && reader.at == width;
+            var link: WasmLink = default;
+            utility_check(wasm_link_patch(&link, kind, target, 42) == valid_encoding, "padded operand validation matches ordinary signed/unsigned decoder for every last byte");
+        }
+        for (var stop: usize = 0; stop + 1 < width; stop++) {
+            fill(&storage[0], WasmLebContinuation, width); storage[width - 1] = 0; storage[stop] = 0;
+            var link: WasmLink = default;
+            utility_check(!wasm_link_patch(&link, kind, init(WasmBytes) { data: &storage[0], length: width }, 42), "early LEB terminators are not padded operands");
+        }
+    }
+}
+
+fn wasm_test_relocation_owner(): void {
+    var object: WasmObject = default;
+    defer wasm_object_dispose(&object);
+    var code_section: u32 = 3;
+    var stride: u32 = 16;
+    var code_bytes: usize = 8;
+    var operand_bytes = convert(usize, wasm_relocation_width(WasmRelocation.FunctionIndexLeb));
+    var functions: u32 = 12;
+    object.code_section = code_section;
+    for (var row: u32 = 0; row < functions; row++) {
+        var function: WasmFunctionRecord = { code_offset: row * stride, code: { data: null, length: code_bytes }, ..default };
+        utility_check(vector_push(&object.functions, function), "owner fixture functions");
+    }
+    var hint = WasmNoIndex;
+    for (var iteration: u32 = 0; iteration < functions * 2; iteration++) {
+        var row = iteration < functions ? iteration : functions * 2 - iteration - 1;
+        var relocation: WasmRelocationRecord = { section: code_section, offset: row * stride + 1, ..default };
+        hint = wasm_object_relocation_chunk(&object, &relocation, operand_bytes, hint);
+        utility_check(hint == row && wasm_object_relocation_chunk(&object, &relocation, operand_bytes, hint) == row, "ordered and reverse relocations resolve the same owner");
+        relocation.offset = row * stride + convert(u32, code_bytes) - 1;
+        utility_check(wasm_object_relocation_chunk(&object, &relocation, operand_bytes, hint) == WasmNoIndex, "cached owner still rejects an operand crossing its chunk boundary");
+    }
+}
+
+test() { wasm_test_leb(); }
+test() { wasm_test_objects(); }
+test() { wasm_test_names(); }
+test() { wasm_test_name_encoding(); }
+test() { wasm_test_relocation_patches(); }
+test() { wasm_test_padded_encoding(); }
+test() { wasm_test_relocation_owner(); }

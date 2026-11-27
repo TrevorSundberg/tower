@@ -1,0 +1,69 @@
+import tower;
+import wasm_link_tls;
+import utility_checks;
+import .backend.wasm_bytes;
+import .backend.wasm_object;
+import .backend.wasm_object_types;
+import .backend.wasm_link_world;
+import .backend.wasm_link_types;
+import .backend.wasm_link_prepare;
+import .backend.wasm_link;
+import .backend.wasm_object_linking;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+enum TlsProfileCase: u32 { Shared = 0, Unshared = 1, SymbolMismatch = 2, ImmutableBase = 3, WrongArgument = 4, NonTlsTarget = 5, Overflow = 6, MutableLayout = 7 }
+
+fn wasm_test_tls_profiles(): void {
+    for (var scenario: u32 = 0; scenario <= convert(u32, TlsProfileCase.MutableLayout); scenario++) {
+        var mode = convert(TlsProfileCase, scenario);
+        var input: ByteBuffer = default; defer bytes_dispose(&input); wasm_tls_object(&input, true);
+        var link: WasmLink = default;
+        utility_check(wasm_link_init(&link), "TLS profile world"); defer wasm_link_close(&link);
+        link.shared_memory = mode != TlsProfileCase.Unshared;
+        utility_check(wasm_link_read_object(&link.world, wasm_text_bytes("tls_profile.o"), init(WasmBytes) { data: input.data, length: input.length }), "TLS profile input");
+        var object = link.world.objects.data[0].object;
+        var error = WasmLinkError.None;
+        match mode {
+            TlsProfileCase.SymbolMismatch => { object.symbols.data[convert(usize, TlsSymbol.First)].flags = 0; error = WasmLinkError.Input; }
+            TlsProfileCase.ImmutableBase => { object.globals.data[0].mutable = false; error = WasmLinkError.Signature; }
+            TlsProfileCase.MutableLayout => { object.symbols.data[convert(usize, TlsSymbol.Base)].name = wasm_text_bytes("__tls_size"); error = WasmLinkError.Signature; }
+            TlsProfileCase.WrongArgument => { object.types.data[0].bytes.data[2] = convert(u8, WasmValueType.I64); error = WasmLinkError.Signature; }
+            TlsProfileCase.NonTlsTarget => {
+                foreach (var & relocation in &object.relocations) {
+                    if relocation.kind == convert(u32, WasmRelocation.MemoryAddressTlsSleb) { relocation.index = convert(u32, TlsSymbol.Counter); break; }
+                }
+                error = WasmLinkError.Signature;
+            }
+            TlsProfileCase.Overflow => {
+                foreach (var & relocation in &object.relocations) {
+                    if relocation.kind == convert(u32, WasmRelocation.MemoryAddressI32) { relocation.addend = 1099511627776; }
+                }
+                error = WasmLinkError.Layout;
+            }
+            _ => { }
+        }
+        var size_export: WasmExportRequest = { name: wasm_text_bytes("__tls_size"), required: true };
+        var align_export: WasmExportRequest = { name: wasm_text_bytes("__tls_align"), required: true };
+        utility_check(wasm_link_push(&link, &link.exports, size_export) && wasm_link_push(&link, &link.exports, align_export), "TLS layout exports");
+        var ok = wasm_link_run(&link);
+        utility_check(link.error == error && ok == (error == WasmLinkError.None), "TLS profile result");
+        if !ok { utility_check(link.output.length == 0, "invalid TLS publishes no image"); continue; }
+        var output: WasmObject = default; defer wasm_object_dispose(&output);
+        var reader: WasmReader = { bytes: { data: link.output.data, length: link.output.length }, ..default };
+        wasm_object_sections(&output, &reader);
+        utility_check(reader.error == WasmReadError.None && link.tls_size == 16 && link.tls_align == 16, "TLS layout profile");
+        var exports: usize = 0;
+        foreach (var & exported in &output.exports) {
+            if !wasm_bytes_text(exported.name, "__tls_size") && !wasm_bytes_text(exported.name, "__tls_align") { continue; }
+            var global = &output.globals.data[convert(usize, exported.index)];
+            var expression: WasmReader = { bytes: global.expression, ..default };
+            utility_check(!global.mutable && global.type == convert(u8, WasmValueType.I32)
+                && wasm_read_byte(&expression) == convert(u8, WasmOpcode.I32Const) && wasm_read_sleb(&expression, 32) == 16, "TLS size/alignment ABI globals"); exports++;
+        }
+        utility_check(exports == 2, "both TLS ABI layout globals exported");
+        utility_check(output.data.data[0].passive && output.data.data[1].passive && output.data.data[2].passive == link.shared_memory, "only TLS stays passive for unshared memory");
+    }
+}
+
+test() { wasm_test_tls_profiles(); }

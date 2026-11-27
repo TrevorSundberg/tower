@@ -123832,3 +123832,73 @@ and 43.75 s CPU, maximum RSS 309,536 KiB. These single samples give no
 scaling estimate. Cumulative Tower allocator counts were unavailable.
 The packet retains the exact commands, inputs, images, diagnostics, symbol
 comparisons, timings and source commit for manager review.
+
+## Wasm linker reader declarations on host 4
+
+Assignment `f502ef68-eff0-4f4b-af74-4cebeb1fce41` used local parent
+`34327e43c153194dcba6289e7f4f491206e12bc5`. The manager's `8070a060`
+object was unavailable on this host. The starting reader, exports, job
+checks and shared-memory sources matched the original census blobs
+`04f4249f`, `e163d445`, `47696f72` and `09f85e1f`. The full Wasm
+linker fixture source set also matched published `a580e70a`.
+
+The original native entry called 21 check functions, printed the suite
+summary and returned zero. The reader now keeps its exported entry and
+entity callback and delegates the same ordered calls to
+`wasm_link_reader_run`. Seven companions contain the predicates and one
+declaration per function. The reader-specific suffix selects all 21 from
+one fixture root or one companion by path. The [reader instructions](../scaffolding/tests/README.md#select-the-wasm-linker-reader-checks)
+list the calls by companion. The packet's `mapping.tsv` gives every call in
+original order, both body hashes and the executed declaration line.
+Twenty check functions matched their original source text byte for byte.
+The overlap check now requires two worker lanes when explicitly selected.
+The ordinary reader retains the original capability condition before the call.
+
+The fixtures construct their object and archive inputs in Tower memory.
+The native declaration command links the Linux transport, callbacks and
+memory, bytes and UTF-8 providers explicitly. The shared-memory object/image
+generator imports the shared predicate for its existing check. Its native
+entry compiled, linked with the serial transport and wrote both artifacts.
+Default discovery on `backend/wasm_link.tower` still listed exactly the work
+budget and graph companions. The generic Wasm fixture listed none. The
+shared generator's data-builder module dropped those two transitive
+discoveries when the linker assertions moved out. Each explicit reader
+companion listed just itself with the reader suffix.
+
+The compiler was the relocated Linux x64 kit from the preceding linker
+assignment, SHA-256 `a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`.
+The host was a Ryzen 7 5800H with CPUs 0–15 in affinity. One compiler worker
+built each entry. The native reader used the production pthread transport
+and exported `work_thread_entry` for its pool. Both the original and final
+executables exited 0 with empty stderr and these exact two lines:
+
+```text
+Linker relocation kernels overlapped on real workers
+Wasm linker reader and world checks passed
+```
+
+One native selection of `wasm_link_reader_suite.tower --test-suffix
+_reader_test.tower --test-details` ran **21/21**. Its stdout oracle required
+exactly the first line above, including LF. The executable owns the second
+line. The selected test waits for both kernel entry signals before releasing
+either job, checks pinned-owner refusal and compares both relocated spans
+to serial output. In an isolated mutation, flipping the first output byte
+after both receives made the original process abort (134) and the directly
+selected job companion fail (1). Both printed exactly
+`concurrent relocated bytes equal serial output` and LF.
+
+The first two compile checks exposed the missing typed declaration of
+`entity_query_count` in the object-world and archive checks respectively.
+Both now import the common fixture declaration, with its implementation
+supplied by the entity store. The packet retains the diagnostics and the
+successful compile, link and run commands.
+
+The original and final native, WASI and threaded Wasm objects had identical
+sets of 99, 99 and 105 externally defined names and kinds, respectively.
+Both WASI executables linked with the packaged compiler support archive
+and ran through the existing WASI host. Each exited 0 and printed exactly
+the second line above with LF. SDK 34 also linked both threaded reactors
+using the existing work imports and allocator wrapping. Their 113 linked
+exports agreed in name and kind, including `main` and `work_thread_entry`.
+Threaded Wasm execution and sanitizer instrumentation were outside this
+bounded native pass. No compiler build or performance measurement was run.
