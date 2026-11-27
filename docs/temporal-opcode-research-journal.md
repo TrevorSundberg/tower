@@ -124997,3 +124997,22 @@ whether the hook forwarded the failing call and what earlier work reached
 the driver, plus any recorded exit or stack evidence. Rendering requested
 the packet members for the same process, with separate attribution for the
 raw C shutdown observation. No additional device trial was requested.
+
+Slot 12 progress `f80856b1-5a68-4048-9e34-f4880c9db07b` identifies
+tested code `06d47a5d287d4f44e71b5b61a15841f18938b113` and a subsequent
+documentation/bundle tip `ba98cc4a45f53bdca9fc8c5149c71149107ca7a0`.
+Its new 434,482-byte archive is reported as
+`14fe575bb64b42ccd452e7c2ebb4001c6b6e0b02d9e1e665f473c693591657e1`;
+the sibling bundle based on `2477ba66` is reported as
+`2196b1384f601ff570388bc5979bafeb5519ff3ea08e495531a7699738b94e0f`.
+Earlier packet identities remain attached to their original progress events.
+
+The raw executable `pair/bin/raw` has reported SHA-256
+`49907ed0c5aa9104a5df278ddeec2057267d46199d521d0d1dafe48b61318efa`;
+the external C caller `pair/bin/shared` has reported SHA-256
+`331001c9b96cb3aecd7e5eeda804fcbe48a43989f593b4646fd2dfb8d3092e0a`.
+The worker reports matching 12 byte records across three retired frames
+on the RTX 3090, plus 0/RB, −1/R, −1/RB, −4/R and −4/RB in
+`pair/run/signed.log`. On delivery of this progress event the coordinator
+still listed the job as running, and both artifact fetches returned 404.
+Publication and the immediate-exit log review remain pending.
