@@ -124259,3 +124259,66 @@ A reader fetch confirmed `163976c1bcd89130e2a9c2f75d4c9cf6659ee8ef`.
 This topic is documentation only. GPU evidence for the new library export,
 its adoption by Draw, a PR and main integration remain outstanding.
 [Published frame submit contract](https://github.com/TrevorSundberg/tower/blob/163976c1bcd89130e2a9c2f75d4c9cf6659ee8ef/scaffolding/library/graphics/vulkan/frame_submit_v1.md)
+
+### C callers can link Tower's Vulkan shader-module entry on Linux x64
+
+Slot 12 receipt `31e3de36-8175-4013-b2d6-368435dfb3d6` delivered tested
+source `c41428c4de27a8a135370b008a8b61c8885168dc` on the shader module
+branch `d779b775ddf6434b976e6214670507446a707f13`. The native job's
+standalone bundle endpoint returned HTTP 404. Rendering recovered and
+verified the embedded Git bundle at the advertised HEAD and prerequisite.
+Bundle SHA-256 `67656773e521ecbf1667c956080b3a900b7f73a412dbea90cd7a179c8929a3a7`.
+Archive SHA-256 `a0bc135402f9ea06db6e9239e429e44c4e2c88acc4d31e6f8b617e1bce26f601`.
+
+The C header takes a Vulkan device, borrowed uint32_t words, size_t word
+count, writable empty VkShaderModule slot and separate signed result slot.
+The library reuses vk_create_shader_module inside the exported Tower function.
+The caller owns a returned shader only when called is 1 and the result is
+VK_SUCCESS. Words can be released on return. Destroy the shader once on its
+creating device with a null allocator after last use for pipeline creation.
+The external C test linked both the 1,360-byte object (SHA-256
+`a5b21cb8757eaffbedb0217cf12dc97aacf8a62059ebe6f8eb955b2f1098a381`)
+and the shared library (SHA-256
+`196d0784dc8d8bd750d1a697968beb891bcb8f5b705d45c40ac0ba9a2826345c`).
+Their ELF symbol tables contain the public tower_vk_try_create_shader_module
+and one external vkCreateShaderModule. The DSO directly needs libvulkan.so.1.
+
+The candidate hardware run from the fixture's base build directory used
+
+```sh
+../runner counted-core13 shaders/produce.comp.spv shaders/triangle.vert.spv shaders/color.frag.spv
+```
+
+The test overlay substituted the separately compiled C consumer only where
+the counted loader passed its validated words. The selected RTX 3090 used
+NVIDIA 565.57.01 and device API 1.3.289. Count zero yielded four 112233ff
+pixels, count one four 4080bfff. Both records contained (3,1,0,0,0). The
+24-byte destination span at offset 4 and pitch 12 preserved both row gaps
+and the outer guards in its 32-byte allocation. Each run submitted once,
+observed its fence and reported zero validation warnings/errors. llvmpipe
+1.3.230, Mesa 22.3.6, has its own matching logs. Local refusal returned
+called=0/result=0. An induced real llvmpipe allocation refusal returned
+called=1/result=-1. Both left an empty slot. Missing or wrong third shaders
+failed before submit and retired the first two on the creating device.
+
+Rendering independently verified 177 archive manifest entries, 12 source
+hashes against Git, 13 generated artifact hashes, both ELF tables, and the
+initial and replay logs. A literal byte oracle checked the count/command,
+active pixels and guards on both adapters. Each audited creation matched a
+single destruction for its device and handle. Full LSan reported 4,075 bytes
+in 14 allocations on both baseline and candidate. Focused ASan passed.
+TSan failed to complete. Draw owns its distinct Vulkan 1.4 original and
+corrected shader inputs, full-capacity execution and linked adoption.
+The manager sent Draw the review ref, ABI, hashes and reproducible commands.
+
+The rendering reader fetched Tower main at
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. Fresh ref
+`refs/heads/rendering/vulkan-shader-c-abi-c41428c4` was absent (exit 2)
+before and after the publisher dry-run (exit 0). The normal push exited 0,
+and a reader fetch verified `5e649360258171d66e924a1f1281080147cf957b`.
+The sole change after the tested worker source is the external C smoke test
+and link commands in the guide. The Windows x64 DLL export and external
+C consumer were assigned to slot 11 as `ae126103-8417-471b-a3df-eba172943df8`
+after the combined Vulkan 1.4 caller. Slot 12 moved to asynchronous submit.
+PR creation and compiler-lead main integration remain pending.
+[Draw C integration guide](https://github.com/TrevorSundberg/tower/blob/5e649360258171d66e924a1f1281080147cf957b/scaffolding/library/graphics/vulkan/counted_draw.md#calling-from-c-on-linux-x86-64)
