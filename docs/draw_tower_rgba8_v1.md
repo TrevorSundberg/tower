@@ -160,3 +160,31 @@ second-row marker checks passing, together with all 16 first-bad-channel checks.
 This tests completed CPU staging. Draw later reported separate Vulkan RTX 3060
 and nonfallback WebGPU NVIDIA Blackwell adapter checks. The hardware acceptance
 record still requires a clear/readback on each selected device.
+
+Draw's wasm32 CPU comparison at `b6adaac1d2e369631f9d78e07d5a34a1c3ff7a10`
+also produced the active-byte digest. Slot 9 receipt
+`c30f2603-2c87-409b-9370-77aeda0e932b` identifies RTX 3060 via the NVIDIA
+ICD in vulkaninfo, Vulkan 1.4.329, driver 595.99.02 and MDI/count support.
+The llvmpipe run used Vulkan 1.3.230. Slot 10 receipt
+`602265f8-30ce-435a-a47d-970096e45c2f` reports the baseline raster failure
+at pixel zero, native cause and observed bytes pending. Chromium reported a
+nonfallback NVIDIA Blackwell adapter under the explicit configuration and
+SwiftShader under its default launch.
+
+## Next Draw caller
+
+At Draw `7be8d020`, `gpu_check` in `draw.c` submits an indexed indirect
+count draw from a 327684-byte allocation. The count word starts at 0. The
+commands start at 4 with stride 20 and capacity 16384. Indices are uint16.
+`mega.glsl` matches the five fields of `IndexedIndirectArguments`. Its base
+vertex is signed. The particle path uses stride 32. The web scene supplies
+offsets, count and maximum to experimental multi-draw, with a pre-recorded
+indexed draw fallback. The Tower library checks counted-command and count-word
+spans independently so either may refer to a shared allocation.
+
+Draw's native path requires Vulkan 1.4, multiDrawIndirect, drawIndirectCount,
+drawIndirectFirstInstance, shaderDrawParameters and a maxDrawIndirectCount
+of at least 16384. The backend owns feature/usage checks and ordering from
+shader command production to indirect consumption. The span checks implement
+the layout subset. The buffer may remain device-resident throughout.
+[Khronos counted draw](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdDrawIndexedIndirectCount.html)

@@ -123527,3 +123527,17 @@ Draw's actual consumer and compiler-queue tests are the adoption gate. Even
 performance measurement ran here. The worker should check the smallest
 selection at one and four jobs on the frozen inputs, record time/RSS, and
 report supported sanitizer coverage and limitations.
+
+Draw confirmed its next caller at `draw.c:8093`, shader producer at
+`mega.glsl:104`, and two browser paths at `web/renderer.mjs:988` and
+`:1007`. Based on that review the library candidate now handles a separate
+count range, maximum command count and stride. Regressions cover the real
+327684-byte scene allocation, particle stride 32 and a delta above 4 GiB.
+Each of the multiplied values originates in a u32 and the product is widened
+before multiplication. The worker command uses
+`towerc --test scaffolding/library/graphics/indexed_indirect.tower --jobs 1 --test-details --foundation scaffolding/foundation.tower`
+and repeats with four jobs. Four executed test declarations are expected.
+The compiler manager received the earlier bundle over three peer messages
+after a single-message transfer exceeded the transport limit (HTTP 413).
+Draw acknowledged the hardware receipt requirements and reported a wasm32
+CPU match. GPU readback, worker execution and integration review are pending.
