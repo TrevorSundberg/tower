@@ -29,3 +29,9 @@ export function* selectedTestSteps(tower, entry, chunks = 10, {files, ...testOpt
 export function runSelectedTest(...args) {
   for (const _ of selectedTestSteps(...args)) { /* Run synchronously to completion. */ }
 }
+
+// A standalone assertion file has no same-stem production owner. Use the
+// browser test profile to execute its explicit test() with its real imports.
+export function runStandaloneTest(tower, entry, chunks, options) {
+  return runSelectedTest(tower, entry, chunks, {...options, suffix:'_browser_test.tower'});
+}

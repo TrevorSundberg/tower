@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {files, runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, requireStatus, runStandaloneTest} from './compiler_test_host.mjs';
 
 const tower = await openTower();
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
@@ -59,7 +59,7 @@ checks.configureModules({files:files.filter(({path}) => path.startsWith('.tower/
 
 function check(suite, values) {
   records = streams = values;
-  try { runSelectedTest(checks, '.tower/compiler/semantic_types_test/' + suite + '.tower', 60); }
+  try { runStandaloneTest(checks, '.tower/compiler/semantic_types_test/' + suite + '_test.tower', 60); }
   finally { records = streams = undefined; }
 }
 

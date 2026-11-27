@@ -3,7 +3,7 @@ import {openObservations} from './browser_observations.mjs';
 import {copyText} from './guest_text.mjs';
 import { readFile } from 'node:fs/promises';
 import { files, loadTower, loadLLVM, executeWasm } from './compiler-fixtures.mjs';
-import { guestString, requireStatus, runSelectedTest } from './compiler_test_host.mjs';
+import { guestString, requireStatus, runStandaloneTest } from './compiler_test_host.mjs';
 import { originalDiagnostic } from '../src/foundation-source.mjs';
 const read = p => readFile(new URL('../../' + p, import.meta.url));
 const grammar = (await read('scaffolding/foundation.tower')).toString();
@@ -11,25 +11,7 @@ const bytes = process.env.TOWER_TEST_WASM ? undefined : await read('build/browse
 let nativeWasm;
 try { nativeWasm = await read('build/linking/native-compiled.wasm'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 const directory = 'tests/raw_memory_cases/';
-const cases = [
-  ['Tower storage library: byte strings, arenas and rehashing maps', 'storage_imports'],
-  ['growable buffer example', 'memory', 'examples/'],
-  ['raw pointer integer round trip', 'pointer_round_trip'],
-  ['null and void pointers', 'void_pointers'],
-  ['bytes alias integer storage', 'byte_alias'],
-  ['pointer offsets and subviews', 'pointer_offsets'],
-  ['nested fixed arrays', 'nested_arrays'],
-  ['arrays of pointers', 'pointer_array'],
-  ['array struct fields', 'array_field'],
-  ['allocate grow preserve free', 'grow_allocation'],
-  ['reallocation zero and allocation failure', 'reallocate_zero'],
-  ['allocation size overflow returns null', 'allocation_overflow'],
-  ['copy permits overlap', 'overlapping_copy'],
-  ['strings, escapes, terminator and UTF-8', 'utf8_string'],
-  ['wide literals and wrapping', 'wide_wrapping'],
-  ['wide arithmetic comparison and conversion', 'wide_arithmetic'],
-  ['raw field offsets', 'field_offsets'],
-];
+
 
 // Callbacks borrow the observations only while the selected Tower test runs.
 let sample;
@@ -72,7 +54,7 @@ async function checkOutputs(stem, path, {outputs, formatted, round, ir}) {
   try {
     // Select only this companion's inline test. Its owner has already executed.
     // Comparing the storage wrapper's full Foundation needs 34 execution slices.
-    runSelectedTest(tower, companion, 1000, {files:assertionFiles, suffix:'_browser_test.tower'});
+    runStandaloneTest(tower, companion, 1000, {files:assertionFiles});
     if (streams.size) throw new Error('Unconsumed raw memory observations');
   } finally { sample = undefined; }
 }
@@ -131,8 +113,14 @@ async function runCase(stem, path = directory) {
     await checkOutputs(stem, path, await observeSource(source));
   } finally { tower.configureModules(subjectProject); }
 }
-const observe = await openObservations();
+const cases = [];
+const observe = await openObservations({
+  raw_case(context, name, stem, path) {
+    cases.push([guestString(context, name), guestString(context, stem), guestString(context, path)]);
+  },
+});
 const verify = (name, rows) => observe(directory + 'browser/' + name, rows);
+verify('inventory', []);
 for (const [name, stem, path] of cases) test('raw memory: ' + name, () => runCase(stem, path));
 
 test('raw pointer printing exposes addresses without embedding display metadata', async () => {

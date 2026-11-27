@@ -4,7 +4,7 @@ import {requireStatus} from './selected_test.mjs';
 import {readFile} from 'node:fs/promises';
 import {builtins, executeWasm, files, loadLLVM, loadTower} from './compiler-fixtures.mjs';
 
-export {requireStatus, runSelectedTest} from './selected_test.mjs';
+export {requireStatus, runSelectedTest, runStandaloneTest} from './selected_test.mjs';
 
 const read = path => readFile(new URL('../../' + path, import.meta.url));
 const bytes = process.env.TOWER_TEST_WASM ? undefined : await read('build/browser-wasi/tower.wasm');

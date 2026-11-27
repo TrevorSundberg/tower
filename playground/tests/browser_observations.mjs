@@ -10,10 +10,11 @@ export function observationJSON(value) {
 
 // One invocation owns the rows until its selected Tower declaration finishes.
 // Copy counted bytes, including embedded NULs, into the assertion guest.
-export async function openObservations() {
+export async function openObservations(imports = {}) {
   let rows;
   const field = (context, row, key) => rows[row][guestString(context, key)];
   const host = await openTower({threads:{capacity:1}, imports:{
+    ...imports,
     observation_count: () => rows.length,
     observation_bool(context, row, key) {
       const value = field(context, row, key);
