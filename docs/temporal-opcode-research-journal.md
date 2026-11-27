@@ -123462,3 +123462,28 @@ are single qualification samples. The evidence archive SHA-256 is
 `f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
 This journal update reuses the Pages assets from 4290907e. When checked,
 the public HTTPS build receipt still identified a580e70a.
+## 2026-11-27 — Draw and Tower rendering agree on an RGBA8 readback oracle
+
+The rendering manager and Draw manager acknowledged
+[draw-tower-rgba8/v1](draw_tower_rgba8_v1.md) through the native project peer
+link. The reference pair is Tower `a580e70af42e67d5309c4121737fa9e21652a9dd`
+and Draw `7be8d020b07454789195427588712c72ee465637`. At that Tower commit
+the tracked tree contains no RGBA8 fixture. Rendering requested the separate
+fixture and replay receipt from the compiler manager through its native peer
+link. Both outbound routes returned success. Draw's native acknowledgement
+identified the existing mapped-pixel consumer in `draw.c` and the different
+clear-plus-raster oracle it consumes. Draw worker receipt
+`b31bf99f-67ea-4f96-8c24-47e5efd0ad59` concerns render extent on the pinned
+revision. Draw reported RTX 5060 Ti enumeration and a pending browser adapter
+check. Neither observation exercises the new pixel comparison.
+
+The contract specifies an offscreen clear, submission ownership, backend
+completion and a final bounded row copy into caller storage. Reference-byte
+generation on the rendering control host gave SHA-256
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+The document includes separate CPU, backend and library review briefs. The
+design follows the earlier journal's explicit shader target and readback goals.
+See the linked W3C and Khronos sources for copy and host visibility rules.
+This change consists of documentation. Runtime performance and memory
+measurements do not apply. The compiler manager owns the Tower publication
+path. GPU parity, validation and adapter-specific results await worker runs.
