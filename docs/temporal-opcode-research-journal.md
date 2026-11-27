@@ -124781,3 +124781,17 @@ identity supports branch publication and has no GitHub pull-request API credenti
 | --- | --- |
 | refs/heads/rendering/vulkan-shader-dll-edb8c333 | edb8c3336e0026821422142c3bd66afb631996cc |
 | refs/heads/rendering/vulkan-command-end-09769704 | 2477ba669536173b407fdee6c4a8324c2d058f37 |
+
+### Draw shader archive reviewed and Windows DLL reproduced
+
+Draw closed the production shader-module archive review at local integration
+`be2fb42065dacdb49c476efdde892ab649cfe772`, with 17 passing file/ABI
+controls. Rendering rechecked the reported image digests and the retained
+DLL. The complete review and exact hardware command are in the
+[published acceptance record](https://github.com/TrevorSundberg/tower/blob/9141afa48b92611aea1d45fb67e8275a940387e2/docs/temporal-opcode-research-journal.md#draw-production-shader-module-c-abi-v1-archive-acceptance).
+The registered reader fetched Tower main at `a580e70a`. For the fresh ref
+`refs/heads/rendering/draw-shader-abi-acceptance-be2fb420`, the absence
+checks returned 2 before and after the successful dry-run. The push and
+reader verification of `9141afa4` exited 0. Rendering acknowledged the
+record to Draw. Draw's Windows integration and physical Windows execution
+remain open.
