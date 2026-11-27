@@ -9,7 +9,7 @@ import {selectedTestSteps} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = path => readFile(new URL(path, root));
-const source = (await read('scaffolding/tests/cross_target_program.tower')).toString();
+const source = (await read('scaffolding/tests/cross_target_program_test.tower')).toString();
 const output = new URL('build/cross/', root);
 await mkdir(output, {recursive:true});
 

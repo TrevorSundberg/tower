@@ -25,6 +25,7 @@ extern fn foundation_size(): usize;
 extern fn output_size(): usize;
 extern fn destroy_fixture(handle: u32): void;
 extern fn mount_fixture(filename: u8*, path: u8*): void;
+extern fn fixture_entry(entry: u8*): void;
 extern fn configure_entry(filename: u8*): void;
 extern fn close_compiler(): void;
 extern fn closed_compile_error(source: u8*): u8*;

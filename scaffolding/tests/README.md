@@ -366,6 +366,7 @@ through Graph/Fast at the same target width; its fixture automatically reruns th
 matching import even when only that execution test is selected. Separate output
 directories permit parallel CTest scheduling. `tower-backend-constant-address-equal-{4,8}`
 requires both imports and compares worker1/4 Foundation bytes exactly.
+Use `backend_unsigned_overflow_test.tower` as the single-file reconstruction input.
 For runtime boundary checks, copy that unchanged output into a fresh directory
 as `backend_unsigned_overflow.tower` and copy `backend_unsigned_overflow_calls.tower`
 beside it. Interpret the caller at the output's target width: expected output is
@@ -383,6 +384,17 @@ complete direct and callback pointer-return fixture. The C differential case
 `backend_void_returns_direct` covers direct `void*`/`void**` returns, nulls,
 identity, memory access and effects. Keep these registrations separate: the
 C emitter intentionally rejects function values and indirect calls.
+
+The standalone statement-query, callback-return and unsigned-overflow inputs
+print a failure count. To select their implicit declarations and reject a
+nonzero count, run from the repository root with the installed compiler.
+
+```sh
+for name in statement_queries backend_void_returns backend_unsigned_overflow; do
+  towerc --test "scaffolding/tests/${name}_test.tower" --jobs 1 --test-details \
+    --test-oracle scaffolding/tests/semantic_port_cases/zero.expected || exit 1
+done
+```
 
 The shared scalar-idiom JSON remains browser test data. The Tower runner reads
 only its ASCII string/null table format and rejects unsupported values/escapes;

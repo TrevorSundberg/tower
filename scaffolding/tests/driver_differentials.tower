@@ -158,12 +158,12 @@ fn driver_execution_case(context: DriverDifferentials*, name: u8*, source: u8*, 
     }
 }
 
-fn driver_execution_file(context: DriverDifferentials*, name: u8*, wanted: u8*): void {
+fn driver_execution_file(context: DriverDifferentials*, name: u8*, filename: u8*, wanted: u8*): void {
     if !context.native || (context.filter != null && !driver_same(context.filter, name)) { return; }
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
     driver_check(driver_text(&path, context.grammar) && driver_text(&path, "/tests/")
-        && driver_text(&path, name) && driver_text(&path, ".tower") && host_text_terminate(&path)
+        && driver_text(&path, filename) && host_text_terminate(&path)
         && driver_read_file(path.data, &source), "read native differential fixture");
     driver_message(DriverDifferentialStdout, "Differential case: ", name, true);
     driver_check(driver_write_file("execution_case.tower", source.data, source.length), "snapshot native differential fixture");
@@ -210,8 +210,8 @@ fn driver_execution_modules(context: DriverDifferentials*): void {
 fn driver_test_differentials(compiler: u8*, grammar: u8*, filter: u8*, native: bool): i32 {
     var context: DriverDifferentials = { compiler: compiler, grammar: grammar, filter: filter, native: native, checks: 0 };
     driver_execution_cases(&context);
-    driver_execution_file(&context, "backend_execution_roots", "45\n2\n");
-    driver_execution_file(&context, "backend_void_returns", "0\n");
+    driver_execution_file(&context, "backend_execution_roots", "backend_execution_roots.tower", "45\n2\n");
+    driver_execution_file(&context, "backend_void_returns", "backend_void_returns_test.tower", "0\n");
     if !native {
         driver_check(fixture_json_checks(), "fixture string decoder bounds and escapes");
         driver_execution_idioms(&context); driver_execution_modules(&context);

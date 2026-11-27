@@ -47,18 +47,22 @@ fn driver_c_integer_output(graph: DriverExecutionResult*): void {
     driver_check(driver_execution_equal(&graph.output, &wanted) && graph.error.length == 0, "integer graph output");
 }
 
-fn driver_c_file(context: DriverCValidation*, directory: u8*, name: u8*): void {
+fn driver_c_file_source(context: DriverCValidation*, directory: u8*, name: u8*, stem: u8*): void {
     if context.mode != DriverCMode.Native || !driver_c_selected(context, name) { return; }
-    var source = driver_c_fixture(context.compiler.grammar, directory, name);
+    var source = driver_c_fixture(context.compiler.grammar, directory, stem);
     defer bytes_dispose(&source);
     driver_c_case(context, name, source.data, false, false);
+}
+
+fn driver_c_file(context: DriverCValidation*, directory: u8*, name: u8*): void {
+    driver_c_file_source(context, directory, name, name);
 }
 
 fn driver_c_cases(context: DriverCValidation*): void {
     driver_c_file(context, "/tests/", "language_enums");
     driver_c_file(context, "/tests/", "backend_import_constants");
-    driver_c_file(context, "/tests/", "backend_void_returns_direct");
-    driver_c_file(context, "/tests/", "backend_unsigned_overflow");
+    driver_c_file_source(context, "/tests/", "backend_void_returns_direct", "backend_void_returns_direct_test");
+    driver_c_file_source(context, "/tests/", "backend_unsigned_overflow", "backend_unsigned_overflow_test");
     driver_c_file(context, "/examples/", "execution");
     driver_c_file(context, "/examples/", "functions");
     driver_c_file(context, "/examples/", "structs");

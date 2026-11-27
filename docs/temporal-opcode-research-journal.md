@@ -123659,3 +123659,92 @@ order, text patterns and token classes in Tower. Six affected selections
 passed on both profiles, 12/12 in 39.2 s. The assignment packet includes
 the combined input patch, final delta, raw reports, measurements, browser
 artifacts, registration mapping and the four deletion decisions.
+
+## Eight standalone verdicts on host 4
+
+Assignment `f04d487c-af5a-433f-95d1-6e2f6e2f50c3` started on local main
+`e5b61136af569fbfa1cffa87d4b0232ce75662c2`. Each of the eight original
+sources compared byte-for-byte with public `a580e70a`. The installed Linux
+x64 compiler came from the host's relocated-kit receipt. Its SHA-256 is
+`a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`.
+
+Direct interpretation with one worker produced zero followed by LF for seven
+inputs. The cross-target program printed six lines, 5, 84, 42, 8, 41 and 42.
+A preliminary straight move into implicit companions printed 1, 2 and 2
+for continuations, inference and expression types. Selected execution runs
+module initializers before the implicit statement block. The same split
+ran the cross-target array initializer before the assignments it reads.
+
+The three existing compile-time companions keep their independent output
+and Foundation checks. Their fixture declarations now count mismatches at
+the phase that observes them, including the read between unevaluated and
+evaluated calls. The original entries print the final count. The cross-target
+companion runs its sequence in one lexical block. The statement query and
+direct C pointer-return companions preserve the single-file Foundation and
+Tower inputs byte-for-byte. The Foundation selection compares its printed
+failure count using the existing zero-output oracle.
+
+The callback-return and unsigned-overflow companions also preserve their
+complete original bytes. An experiment added an explicit test after reporting
+the return code. The installed driver accepted it, but the separate native
+LLVM reconstruction service rejected the raw input at `TowerTest`. That service
+returned process status zero with an error in its result. The accepted trial
+checked the compiled status, nonempty Foundation, both optimized overflow
+intrinsics and the output of the fresh twelve-call consumer. At 4/8-byte
+pointer widths and 1/4 workers it printed `0\n0\n`. Within each width the
+two reconstructed files matched. All four budgets closed with zero live
+bytes, grants and lanes.
+
+The native differential and C readers now load the canonical companions
+while keeping their original filter names. The rich pointer fixture passed
+both native executables. Each C filter passed 16 comparisons across raw and
+optimized C, Clang, GCC, C89 and C++98. The first C attempt lacked `clang`
+on the child PATH. The retry used the installed LLVM 19 bin directory.
+Manager integration with the path-aware C driver from host receipt `9d61f59`
+can keep its existing two registrations. Both passed all 16 comparisons using
+the original entry paths with the current fixtures. Eleven exported LLVM
+signatures matched the original programs. Ordinary imports called the pointer
+exports and checked that the returned LLVM callback identified `forwarded`.
+The original overflow entry still supplies the two named product functions.
+
+The body runner still mounts a single Foundation input at `continuations.tower`.
+Compiling those exact bytes at both widths with jobs 1 and 4 gave `0\n` and
+equal Foundation within each width. The aggregate body runner was not rebuilt.
+The threaded browser fixture uses the test directory for the positive
+dependency group and restores its diagnostic entry afterward. The original
+1/2/4/8-worker determinism selection passed. All six compile-time browser
+registrations passed on the cached `8417c9ae` reactors, including their
+Foundation, replay and LLVM checks. The cross harness reads the cross-target
+companion as a single source. Its six profiles and linker-error selection
+passed. A preliminary invocation inadvertently selected the Wasm-only LLVM
+image for native triples. Removing the override restored the cross image.
+Wasm printed `5\n84\n42\n4\n41\n42\n`. The Linux x64 executable and QEMU
+Linux ARM64 executable both printed `5\n84\n42\n8\n41\n42\n`. Windows and
+macOS binaries were emitted and compared, without execution on those hosts.
+
+Eight direct companion selections each ran one declaration. For the three
+count-only raw scripts, the documented `--test-oracle` supplies the expected
+zero and LF. Bare selection of an implicit print can succeed with a nonzero
+guest count. The other five selections reject the changed values directly.
+One mutation per fixture preserved original direct stdout, stderr and exit
+status and failed selection. The declaration mutations and the statement
+return printed 1. A changed pointer return printed 2 and changing the unsigned
+bound to `>=` printed 3. The direct C return trap retained Bedrock line 1,
+column 1. The cross-target sum trap retained line 1, column 2 and both output
+lines preceding it. No whole-output expectation was weakened.
+
+Eight one-worker standalone invocations on this Ryzen 7 5800H took 1.45 s
+wall and 1.41 s CPU before, 1.90 s wall and 1.87 s CPU after. Maximum observed
+RSS was 89,892 and 90,944 KiB, respectively. These are serial sums of single
+fresh-process measurements on a warm filesystem. The three declaration
+fixtures account for 0.43 s of the wall increase. Their ordinary imports now
+load the same fixture-reading and formatting dependencies as the selected
+compile checks. The other five inputs together added 0.02 s. The eight
+post-change selections totaled 2.67 s wall. CLI allocation counts were not
+available. Clang 19 ASan/UBSan passed both C cases in both optimization modes.
+The cross-target guest and its native runtime also passed separate address
+and thread instrumentation runs with the expected six lines. Five TSan
+launches failed at the sandbox personality call before a successful launch.
+These guest checks do not instrument the compiler workers. The assignment
+packet contains the commands, failure streams, timing rows, inputs, link maps
+and source bundle. No compiler build, release or publication was performed.

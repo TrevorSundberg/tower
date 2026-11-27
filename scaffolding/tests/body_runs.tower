@@ -446,7 +446,7 @@ fn body_runs_statements(root: u8*, bedrock: u8*, foundation: u8*, width: u32): v
     var canonical: vector(u8) = default;
     defer vector_dispose(&source);
     defer vector_dispose(&canonical);
-    units_read(root, "/tests/statement_queries.tower", &source);
+    units_read(root, "/tests/statement_queries_test.tower", &source);
     body_runs_trial(source.data, 1, width, bedrock, foundation, root, &canonical);
     body_runs_trial(source.data, 4, width, bedrock, foundation, root, &canonical);
 }
