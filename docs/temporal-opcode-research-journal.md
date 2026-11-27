@@ -125548,3 +125548,53 @@ reader fetched main `a580e70af42e67d5309c4121737fa9e21652a9dd`.
 The probe `refs/heads/rendering/access-draw-finish-e1b51d51` returned
 lookup/dry-run/lookup statuses 2/0/2. Reviewed topic push and reader
 fetch returned 0 at `e1b51d514fe8b3d4b24cb5a752191aa746a346ac`.
+
+### Draw guarded upload bytes and the native OSD recorder
+
+Draw provided the guarded upload generators from `d78139ec`. Rendering
+regenerated the 73-byte and 64 MiB payloads and each guarded readback
+and matched all four byte counts and digests. Source guards are a5,
+readback guards c7, 16 bytes at each end. [Verified finish byte
+spans](https://github.com/TrevorSundberg/tower/blob/e02ada10a19bb2ddeefc916e388f9cce63dee68f/scaffolding/library/graphics/vulkan/command_finish_v1.md#draw-linux-hardware-upload-and-fatal-exits)
+
+Rendering published the Linux OSD texture recorder at `846176ab` after
+verifying slot 12 packet `aea4af39` (SHA-256
+`c95cefbb2ed5e2c7d63a9ec329017845cf75dbfc709e38949514092abacb3461`).
+The CLI's HEAD fetch failed on the named bundle. The embedded verified
+ref restored worker tip `75476dcd` on base `aa520bf5`. All 487 manifest
+entries passed. Rendering decoded all 208 copy fields and 28 barriers
+from each retained GPU loader trace against the five Draw shapes. Both
+189-event sequences showed same-queue retirement before staging release
+and 16 fragment draws. Each raw C / C-to-Tower 103,158,144-byte GPU
+capture independently rehashed to `140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b`.
+Both ran on the RTX 3090 with the tested synthetic texels. Full LSan
+reported 4187 bytes in 15 allocations in each lane with sync validation,
+and TSan stopped before main. An independent DSO load resolved the public
+C entry. All executable/library sources match the worker tip. Rendering
+sent Draw the ref and object hash for the real application run.
+[Linux recorder and worker checks](https://github.com/TrevorSundberg/tower/blob/846176abc06dfa3ac6dbb939f3f683e9380cd99e/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md)
+
+Draw's recording-loop result at `3b0c80e4` passed 20/20 for the canonical
+27,541,680-byte file, ignored header words, malformed records, truncation
+and trailing bytes. The field trace and source block are pinned in the
+public guide. Rendering acknowledged both Draw receipts and passed the
+pure region-builder signature, guard rules and 16-region reference to
+slot 12 job `1ef1efe6`. Draw validates its file, Tower's proposed
+builder preflights the capacity/ranges, and the recorder uses the supplied
+array verbatim.
+
+Slot 11's frozen raw Wine/Quadro control at `82882580` is available on
+the [Win64 control branch](https://github.com/TrevorSundberg/tower/tree/rendering/win64-osd-control-82882580/scaffolding/library/graphics/vulkan/osd_checks).
+Rendering checked 304 archive entries and the 27,542,768 guarded bytes,
+SHA-256 `5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+The archive available under `6cd74574` contains the raw-control HEAD.
+The later sampling supplement `c2bafc6f` is worker-reported and was
+requested with slot 11's next job `9821d998`. That job owns Win64
+ordinal 8 on the reviewed Linux source. Physical Windows remains open.
+
+For TrevorSundberg/tower the registered reader fetched main
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The unique probes under
+`refs/heads/rendering/` were `access-finish-bytes-e02ada10`,
+`access-osd-texture-846176ab` and `access-osd-control-82882580`.
+Each returned initial lookup 2, publisher dry run 0, final lookup 2.
+Each focused branch push and reader verification returned 0.
