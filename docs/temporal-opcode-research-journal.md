@@ -123979,3 +123979,83 @@ KiB peak RSS. These are single samples. Cumulative allocations and worker
 scaling were unmeasured. All assigned native cases, including both optional
 inputs, completed. The evidence packet contains the source bundle, commands,
 input hashes, per-suite mapping, raw results and control for manager review.
+
+## Packaging, target and bootstrap test declarations on host 4
+
+Assignment `0c032b67-ed5f-4bae-801d-761a77e6222f` used local parent
+`f31663c9cc0c463479a31333109fb46f22497a1f`. The manager's `eb46dfc8`
+was unavailable here. All seven original entries matched published
+`a580e70a`. The bootstrap-symbols entry had advanced since its earlier
+inventory to blob `b0d354e061749b2d58d56ffb207023ac4dc892c6`.
+The test README and journal specified standalone native library objects
+and the four-mode guest runner. CMake and workflow searches found no direct
+registrations for these seven names. The existing browser packaging tests
+exercise different inputs. The prior native tool fixture supplied the
+environment lookup, fixture paths, installed compiler and both native runtimes.
+
+The [packaging selection](../scaffolding/tests/README.md#select-the-packaging-target-and-bootstrap-checks)
+ran **19 declarations** in one guest. Seven production owners kept their
+original default inventories. Each explicit companion with the packaging
+suffix listed only itself. The six executable objects retained their global
+definitions and symbol kinds. Their argument handling, stdout, stderr
+and exit status matched the original entries, including usage errors.
+
+| Original entry | Selected | Evidence |
+| --- | ---: | --- |
+| compiler_project_paths | 4 | Four root/depfile spellings, original required names and bytes, and duplicate-content refusal. Each negative selection ran the CLI and required the exact diagnostic, status 1 and empty stderr. |
+| compiler_project_compare | 3 | Independently gzip-decoded tower, llvm and cross packs had 3 members each and respectively 3,684, 96,787 and 28,410 payload bytes on each side. |
+| target_registry_checks | 1 | Compared the generated declarations and initialization order, the empty registry, all five malformed lists and borrowed input. |
+| target_pack_import_checks | 3 | All 12 definition examples, the 256-symbol boundary, rejected overflow and COFF output ownership. |
+| coff_import_checks | 1 | The complete AMD64 import archive for `__chkstk` in `kernelbase.dll` matched SHA-256 `525fa98f299a2fcf66b3fecd630647b495d2c318d3843dd742cca0cb20e03a95`. |
+| bootstrap_symbols_checks | 6 | The original 307 lines of cases, including 277 calls to symbol-case helpers, matched byte for byte in order across the six functions. |
+| build_tool_budget_checks | 1 | Each of five invalid budgets produced status 1 and no product. The real `package_roku.o` bytes agreed for jobs 1 and 2. |
+
+The native command used the same installed x64 compiler as the preceding
+tooling assignment, SHA-256 `a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`.
+Clang 19 linked each CLI library object with the existing guest host object.
+The selected command used `--test-suffix _packaging_test.tower --test-details
+--jobs 1 --test-native-runtime guest-native-test-libc.o`. The path modes used
+a fresh root at the same absolute location for each batch. The `missing`
+diagnostic named `alias/tower_runtime.tower` and included the system error.
+The other two named `alias/../outside.tower` and `alias/../source/escape.tower`.
+The selected tests check the entire paths including the fixture root. The
+regular files, symlinks, and generated budget products matched across batches.
+
+For a bounded package differential, extracted two real members from each
+reactor's cached support archive and included a second copy of one member.
+The reference had one chunk per reactor. The candidate reordered the members
+across two chunks. The negative control changed one byte in one copy while
+preserving the count and payload length. The original CLI aborted (134)
+and the direct companion failed (1). Both printed the identical counts,
+sizes and `support member bytes differ from the original packager`.
+
+Both standalone COFF guests ran through the unchanged
+`run-guest-runtime.mjs COMPILER SOURCE EXPECTED`. Its wasm32/x64
+interpretations, native executable and Wasm execution each required
+exactly `true\n`. Both emitted binaries matched their pre-migration bytes.
+The explicit COFF companion also passed the native interpreter. A separate
+attempt to use `--target` with `--test` returned 1 at option validation.
+The four-mode guest route supplies the cross-target evidence.
+
+The smallest-unit compile caught a fixture local named with the reserved
+word `expected`; it now uses `wanted`. AddressSanitizer with leak
+detection passed the six CLI trials, three path refusals and hosted native
+COFF guest. The first instrumented COFF link combined freestanding
+`_start` with the host C runtime and failed before execution. Linking its
+unchanged instrumented guest object with the kit's instrumented
+`runtime-host-linux-x64.ll` resolved the entry point. Link maps and
+instrumented function excerpts are in the packet. The external compiler
+and subprocess tools were uninstrumented. The Tower instrumenter supports
+address and thread passes. UBSan is unavailable and these fixture changes
+introduced no threaded worker code.
+
+One timed command at a time ran on the Ryzen 7 5800H, 8 cores/16 threads,
+affinity 0–15 and a 15.36 CPU quota, on a warm filesystem. Six original
+and migrated library compiles took 4.27 and 4.37 s wall, 4.24 and 4.33 s
+CPU and at most 266,036 and 266,836 KiB RSS. The build-budget runs took
+1.35 and 1.36 s wall. The standalone guest matrix including compilation
+took 2.08 and 2.70 s wall with peak RSS of 103,876 and 113,788 KiB.
+The migrated source imports the companion and test grammar; the native
+and Wasm products remained byte-identical. The grouped native selection
+took 4.09 s wall, 4.10 s CPU and 299,124 KiB RSS. These are single samples.
+Allocator totals and scaling were unmeasured. All assigned cases completed.

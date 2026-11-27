@@ -895,6 +895,57 @@ byte-equivalent unit output and conflicting-content rejection. Separate `missing
 they are negative controls, not successful packaging. Link the fixture with the
 same guest host object used by the tooling fixtures above.
 
+#### Select the packaging, target and bootstrap checks
+
+The seven original entries share their checks with the following companions.
+Use the `_packaging_test.tower` suffix and `tests/packaging_tool_suite.tower`
+to run all 19 declarations. An explicit companion selects just its row.
+
+| Original entry | Companion under `scaffolding/` (append `_packaging_test.tower`) | Declarations |
+| --- | --- | --- |
+| `compiler_project_paths` | `tools/compiler_project_files` | 4 covering the closure and the three CLI refusals |
+| `compiler_project_compare` | `tools/compiler_project_package` | 3 comparing the tower, llvm and cross support members |
+| `target_registry_checks` | `backend/target_registry_source` | 1 covering exact output, refusal and aliasing |
+| `target_pack_import_checks` | `tools/target_pack_imports` | 3 covering definitions, count limit and object ownership |
+| `coff_import_checks` | `backend/coff_import` | 1 comparing the fixed archive SHA-256 |
+| `bootstrap_symbols_checks` | `tools/bootstrap_symbols` | 6 covering compiler admissions, presentation, native ABI, compiler services, entity and generic imports, and target closures |
+| `build_tool_budget_checks` | `tools/build_tools` | 1 checking five invalid budgets and the one- and two-worker objects |
+
+For the three refusals, the companion runs the paths CLI and checks exit 1,
+empty stderr and all stdout bytes, including the lexical path. Set `S` to the
+absolute scaffolding directory and `B` to the directory containing the
+existing native runtimes. Use a fresh fixture root for each group.
+
+```sh
+export LC_ALL=C
+export TOWER_TOOL_FIXTURE_ROOT="$(mktemp -d)"
+p="$TOWER_TOOL_FIXTURE_ROOT/paths"
+mkdir -p "$p/build" "$p/source/nested"
+ln -s build "$p/alias"
+ln -s 'leaf $.tower' "$p/source/borrowed.tower"
+ln -s ../outside.tower "$p/source/escape.tower"
+ln -s . "$p/source/again"
+ln -s .. "$p/source/nested/again"
+
+export TOWER_PACKAGE_PATHS_CLI="$TOWER_TOOL_FIXTURE_ROOT/compiler_project_paths"
+export TOWER_PACKAGE_REFERENCE="$OLD_PROJECT" TOWER_PACKAGE_GENERATED="$NEW_PROJECT"
+export TOWER_PACKAGE_COMPILER="$TC" TOWER_PACKAGE_BUILDER="$BUILD_TOOLS"
+export TOWER_PACKAGE_REPOSITORY="$(dirname "$S")" TOWER_PACKAGE_RUNTIME="$B/guest-host-library.o"
+"$TC" "$S/tests/compiler_project_paths.tower" --library --jobs 1 \
+  --foundation "$S/foundation.tower" -o "$TOWER_PACKAGE_PATHS_CLI.o" &&
+clang-19 "$TOWER_PACKAGE_PATHS_CLI.o" "$TOWER_PACKAGE_RUNTIME" -o "$TOWER_PACKAGE_PATHS_CLI" &&
+"$TC" --test "$S/tests/packaging_tool_suite.tower" --test-suffix _packaging_test.tower \
+  --jobs 1 --test-details --foundation "$S/foundation.tower" \
+  --test-native-runtime "$B/guest-native-test-libc.o"
+```
+
+An existing paths CLI can supply `TOWER_PACKAGE_PATHS_CLI` directly.
+Only the project comparison requires the two directories of compressed
+support archives. Only the budget fixture invokes the builder and compiler.
+The COFF companion can also run directly through the native interpreter with
+`--test-suffix _packaging_test.tower`. Its standalone guest retains the
+`true\n` oracle and the four modes of `run-guest-runtime.mjs`.
+
 Native and WASM parser builds use explicit error returns with C++ exceptions disabled.
 
 The standalone `tower-bytes-tests` and `tower-utf8-tests` targets now run Tower

@@ -1,0 +1,63 @@
+import tower;
+import .tests.utility_checks;
+import .tests.native_tool_fixture;
+import tool_process_linux;
+import tool_files_posix;
+import tool_files_linux;
+import tool_streams_posix;
+import .library.vector;
+import .library.bytes;
+import .library.bytes_types;
+
+fn budget_build(builder: u8*, compiler: u8*, repository: u8*, output: u8*, runtime: u8*, jobs: u8*): i32 {
+    var args: vector(u8*) = default;
+    defer vector_dispose(&args);
+    utility_check(tool_process_argument(&args, builder) && tool_process_argument(&args, compiler)
+        && tool_process_argument(&args, repository) && tool_process_argument(&args, output)
+        && tool_process_argument(&args, runtime) && tool_process_argument(&args, jobs)
+        && tool_process_argument(&args, "package_roku") && tool_process_argument(&args, null), "budget command arguments");
+    return tool_process_status(tool_process(builder, args.data));
+}
+
+fn budget_product(root: u8*, directory: u8*, name: u8*, out: ByteBuffer*): bool {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    return tool_join(&path, root, directory) && tool_join(out, path.data, name);
+}
+
+fn build_tool_budget_checks(builder: u8*, compiler: u8*, repository: u8*, runtime: u8*, root: u8*): void {
+    var private_mode: u32 = 448;
+    utility_check(mkdir(root, private_mode) == 0, "fresh budget fixture directory");
+    var path: ByteBuffer = default; var object: ByteBuffer = default; var binary: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&object); defer bytes_dispose(&binary);
+    utility_check(tool_join(&path, root, "invalid"), "invalid budget output path");
+    var invalid: u8*[5];
+    var invalid_count: usize = 5;
+    invalid[0] = "0"; invalid[1] = "-1"; invalid[2] = "two"; invalid[3] = ""; invalid[4] = "999999999999999999999999";
+    for(var at: usize = 0; at < invalid_count; at++) {
+        utility_check(budget_build(builder, compiler, repository, path.data, runtime, invalid[at]) == 1,
+            "compiler rejects invalid forwarded budget");
+        utility_check(budget_product(root, "invalid", "package_roku.o", &object)
+            && budget_product(root, "invalid", "package_roku", &binary)
+            && tool_file_kind(object.data, false) == ToolFileKind.Missing
+            && tool_file_kind(binary.data, false) == ToolFileKind.Missing, "invalid budget publishes no product");
+    }
+    utility_check(tool_join(&path, root, "serial")
+        && budget_build(builder, compiler, repository, path.data, runtime, "1") == 0, "serial tool build");
+    utility_check(tool_join(&path, root, "parallel")
+        && budget_build(builder, compiler, repository, path.data, runtime, "2") == 0, "two-worker tool build");
+    var serial: ByteBuffer = default; var parallel: ByteBuffer = default;
+    defer bytes_dispose(&serial); defer bytes_dispose(&parallel);
+    var product_limit: usize = 16777216;
+    utility_check(budget_product(root, "serial", "package_roku.o", &object)
+        && budget_product(root, "parallel", "package_roku.o", &binary)
+        && tool_read_file(object.data, product_limit, &serial) && tool_read_file(binary.data, product_limit, &parallel)
+        && serial.length != 0 && serial.length == parallel.length
+        && utility_equal(serial.data, parallel.data, serial.length), "worker budgets preserve object bytes");
+}
+
+test() {
+    var root = native_tool_path("budget"); defer bytes_dispose(&root);
+    build_tool_budget_checks(native_tool_input("TOWER_PACKAGE_BUILDER"), native_tool_input("TOWER_PACKAGE_COMPILER"),
+        native_tool_input("TOWER_PACKAGE_REPOSITORY"), native_tool_input("TOWER_PACKAGE_RUNTIME"), root.data);
+}
