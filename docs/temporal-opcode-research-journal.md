@@ -127124,3 +127124,28 @@ Each absent lookup, publisher dry-run, repeat lookup returned 2/0/2.
 Each actual topic push and exact reader refetch returned 0. Compiler main
 integration remains pending. The rendering SSH deploy grant permits Git
 publication. A rendering-owned API credential for opening PRs is outstanding.
+
+## Draw constructor and retirement checks with the fifteen-entry packages
+
+Draw 76099faa552ee9ab17ef94d73cc70be579a6e4a1, tree
+f7071800940b84561cf1e618034f37b6407645a1, links both image owners to the
+fifteen-entry Linux library at 6e94f10f. The external retirement variant
+uses the separate library at 6aa610c9. Draw reported that tests/vulkan-image.sh
+passed 31 scenarios in 16 configurations and two additional view-clobber
+controls. The four C/Tower and ordinary/external retirement configurations
+preserved the 45-event trace for five real headers. Six construction imports
+resolved to the same DSO. The external retirement entry resolved to the
+separate DSO in both owners. Draw also cross-linked its two Win64 allocation
+and bind wrappers against c5dfef51; PE 15559561 imports ordinals 14 and 15
+by name. Linux job 8a97ee7a and Win64 job 83bebca9 own shipping qualification.
+
+Rendering rehashed all six artifacts on the control host. The object and
+shared retirement recorders exited 0, the deliberately reversed order
+exited 4, and the SDK and memory constructor recorders reproduced the
+prior logs (memory pointer aliases checked after address normalization).
+This release receipt changes documentation and has no performance delta.
+Registered reader fetched TrevorSundberg/tower main a580e70a. Probe
+refs/heads/rendering/access-draw-retirement-de7e792d2e returned 2/0/2 for
+absent lookup, publisher dry-run, absent lookup. The actual rendering topic
+push and exact reader refetch returned 0. Draw received the native ACK.
+[Draw adoption and pending device runs](https://github.com/TrevorSundberg/tower/blob/de7e792d2eab23587494cbf637185024383d259b/scaffolding/library/graphics/vulkan/image_retirement_v1.md#draw-adoption-with-the-fifteen-entry-graphics-library)
