@@ -1,12 +1,13 @@
 import tests.browser_engine_results;
 import tests.browser_results;
 
-extern fn defer_reject(fixture: u8*, fast: bool): void;
+extern fn defer_execute(fixture: u8*, fast: bool, budget: usize, limit: usize): void;
 
 fn defer_failure(fixture: u8*, message: u8*, offset: usize, fast: bool): bool {
-    defer_reject(fixture, fast);
-    check_execution(0, "error");
-    expect_diagnostic(0, message, false);
-    expect_text(0, "output", "");
-    return observation_number(0, "errorOffset") == offset;
+    var row = observation_count();
+    defer_execute(fixture, fast, 11, 10000);
+    check_execution(row, "error");
+    expect_diagnostic(row, message, false);
+    expect_text(row, "output", "");
+    return observation_number(row, "errorOffset") == offset;
 }

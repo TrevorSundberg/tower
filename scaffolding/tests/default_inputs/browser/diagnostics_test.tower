@@ -2,7 +2,10 @@ import backend.text;
 import tests.browser_results;
 import tests.browser_engine_results;
 
+extern fn default_reject(name: u8*): void;
+
 fn rejection(row: usize, name: u8*, offset: usize): void {
+    default_reject(name);
     expect_text(row, "name", name);
     check_execution(row, "error");
     expect_text(row, "output", "");
@@ -10,7 +13,6 @@ fn rejection(row: usize, name: u8*, offset: usize): void {
 }
 
 test() {
-    assert(observation_count() == 8);
     rejection(0, "missing_type", 19);
     expect_diagnostic(0, "requires a target type", true);
     rejection(1, "void_type", 19);
@@ -32,4 +34,5 @@ test() {
         if message.data[i] >= *"A" && message.data[i] <= *"Z" { message.data[i] += 32; }
     }
     assert(backend_contains(message.data, "integer") || backend_contains(message.data, "aggregate"), message.data);
+    assert(observation_count() == 8);
 }

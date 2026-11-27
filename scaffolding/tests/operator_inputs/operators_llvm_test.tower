@@ -1,0 +1,3 @@
+import llvm;
+
+test() { check_operator_llvm("operators"); }

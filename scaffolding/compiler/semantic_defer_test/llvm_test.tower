@@ -1,9 +1,16 @@
 import output;
 import tests.browser_engine_results;
 
+extern fn defer_link(path: u8*, optimize: bool): void;
+extern fn case_ready(): bool;
+
 test() {
+    defer_link("defer_scopes", false);
+    while !case_ready() {}
+    defer_link("defer_scopes", true);
+    while !case_ready() {}
     // Raw and optimized LLVM must both execute the same cleanup sequence.
     check_llvm(0);
     check_llvm(1);
-    check_defer_outputs(2);
+    check_defer_outputs(0, 2);
 }

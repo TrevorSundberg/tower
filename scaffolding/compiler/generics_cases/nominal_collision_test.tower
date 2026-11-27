@@ -2,7 +2,7 @@ import observations;
 
 test() {
     assert(program_matches("tests/template_inputs/nominal_collision"), "Keep all five box layouts distinct");
-    var text = sample("Foundation");
+    var text = sample("foundation");
     defer free(text.data);
     assert(occurrences(text, "struct `box(i32)_2`") == 1);
     assert(occurrences(text, "struct `box(Left)`") == 1);

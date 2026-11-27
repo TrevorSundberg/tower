@@ -1,10 +1,15 @@
 import tests.browser_results;
 
+extern fn increment_open(path: u8*): void;
+extern fn increment_step(budget: usize): void;
+
 test() {
-    assert(observation_count() == 20);
-    for (var turn: usize = 0; turn < observation_count(); turn++) {
+    increment_open("forever");
+    for (var turn: usize = 0; turn < 20; turn++) {
+        increment_step(1);
         expect_text(turn, "status", "executing");
         assert(observation_number(turn, "steps") == turn + 1);
         expect_text(turn, "output", "");
     }
+    assert(observation_count() == 20);
 }

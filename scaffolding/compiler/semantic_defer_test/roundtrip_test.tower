@@ -6,7 +6,7 @@ import tests.browser_engine_results;
 import library.test_fixtures;
 
 // Each request runs the source, reparses its canonical Foundation and runs it again.
-extern fn defer_roundtrip(pointer_bytes: usize, fast: bool): void;
+extern fn defer_roundtrip(path: u8*, pointer_bytes: usize, fast: bool, replay_fast: bool, budget: usize, limit: usize): void;
 
 fn defer_word_byte(byte: u8): bool {
     return byte >= *"a" && byte <= *"z" || byte >= *"A" && byte <= *"Z"
@@ -25,22 +25,23 @@ fn defer_keyword_absent(text: u8*, size: usize): bool {
 }
 
 fn defer_check_run(pointer_bytes: usize, fast: bool): void {
-    defer_roundtrip(pointer_bytes, fast);
-    for (var row: usize = 0; row < 2; ++row) {
+    var first = observation_count();
+    defer_roundtrip("defer_scopes", pointer_bytes, fast, fast, 11, 10000);
+    for (var row: usize = first; row < first + 2; ++row) {
         check_execution(row, "done");
         check_foundation(row);
     }
-    check_defer_outputs(2);
-    expect_replay_field(0, "foundation");
+    check_defer_outputs(first, 2);
+    expect_replay_field(first, "foundation");
 }
 
 fn defer_check_width(pointer_bytes: usize): void {
     defer_check_run(pointer_bytes, false);
-    var graph = observation(0, "foundation");
+    var graph = observation(observation_count() - 2, "foundation");
     defer free(graph.data);
     assert(defer_keyword_absent(graph.data, graph.length), "defer keyword survived lowering");
     defer_check_run(pointer_bytes, true);
-    var fast = observation(0, "foundation");
+    var fast = observation(observation_count() - 2, "foundation");
     defer free(fast.data);
     assert(fixture_equal(graph, fast), "graph and fast Foundation");
 }

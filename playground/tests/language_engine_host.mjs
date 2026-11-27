@@ -1,4 +1,4 @@
-import {runLLVM} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, runLLVM} from './compiler_test_host.mjs';
 import {formatGuest} from './formatter_host.mjs';
 
 // Keep a missing chunk or flag visible to the checker across subsequent steps.
@@ -49,18 +49,25 @@ export function foundationRoundtrip(tower, source, pointerBytes, fast, replayFas
   return [direct, replay];
 }
 
-export async function engineRows(tower, llvm, source) {
-  const rows = [];
+// Each operation appends the observation of one guest-selected request.
+export function engineRequests(tower, llvm) {
+  const fixture = (context, path) => fixtureSource('.tower/' + guestString(context, path) + '.tower');
   let canonical;
-  for (const pointerBytes of [4, 8]) for (const fast of [false, true]) {
-    const direct = executeGuest(tower, source, pointerBytes, fast);
-    canonical = direct.foundation;
-    rows.push({...direct, pointerBytes, fast, hasLLVM:!!llvm}, executeGuest(tower, canonical, pointerBytes, fast));
-  }
-  if (llvm) for (const [input, optimize] of [[source, false], [source, true], [canonical, true]]) {
-    rows.push(await runLLVM(llvm, input, {optimize}));
-  }
-  return rows;
+  return {
+    engine_run(context, path, pointerBytes, fast, replay) {
+      const input = replay ? canonical : fixture(context, path);
+      const result = executeGuest(tower, input, Number(pointerBytes), Boolean(fast));
+      if (!replay) canonical = result.foundation;
+      return [{...result, pointerBytes:Number(pointerBytes), fast:Boolean(fast), hasLLVM:!!llvm}];
+    },
+    async engine_link(context, path, replay, optimize) {
+      const input = replay ? canonical : fixture(context, path);
+      return [await runLLVM(llvm, input, {optimize:Boolean(optimize)})];
+    },
+    engine_format(context, source, identifier) {
+      return formatRows(tower, fixture(context, source), fixture(context, identifier));
+    },
+  };
 }
 
 export function formatRows(tower, source, identifier) {

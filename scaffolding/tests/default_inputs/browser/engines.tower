@@ -1,0 +1,13 @@
+import library.test_fixtures;
+import tests.browser_engine_cases;
+import tests.browser_engine_results;
+
+extern fn default_golden(path: u8*): u8*;
+
+fn check_default(path: u8*): void {
+    var golden = default_golden(path);
+    defer free(golden);
+    var wanted: FixtureBytes = {data: golden, length: fixture_text_length(golden)};
+    request_engine_runs(path);
+    check_engine_output(wanted);
+}

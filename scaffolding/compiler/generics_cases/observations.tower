@@ -6,11 +6,13 @@ import backend.text;
 extern fn template_read(field: u8*, destination: u8*, capacity: usize): usize;
 extern fn template_select(path: u8*): void;
 extern fn template_engine(pointer_bytes: usize, fast: bool, replay: bool): void;
-extern fn template_llvm(field: u8*): void;
+extern fn template_llvm(replay: bool, optimize: bool): void;
+extern fn case_ready(): bool;
+extern fn template_last_direct(): void;
 extern fn template_truncated(): bool;
 extern fn template_has_llvm(): bool;
 extern fn template_format(): u8*;
-extern fn template_reject(path: u8*, offset: u32*): bool;
+extern fn template_reject(path: u8*, width: usize, fast: bool, offset: u32*): bool;
 extern fn template_steps(): usize;
 
 fn sample(field: u8*): FixtureBytes {
@@ -53,15 +55,16 @@ fn engine_matches(width: usize, fast: bool, wanted: FixtureBytes): bool {
     template_engine(width, fast, false);
     completed("Truncated template source output");
     if !equals_sample("output", wanted) { return false; }
-    var canonical = sample("Foundation");
+    var canonical = sample("foundation");
     defer free(canonical.data);
     template_engine(width, fast, true);
     completed("Truncated template Foundation output");
-    return equals_sample("output", wanted) && equals_sample("Foundation", canonical);
+    return equals_sample("output", wanted) && equals_sample("foundation", canonical);
 }
 
-fn llvm_matches(field: u8*, wanted: FixtureBytes): bool {
-    template_llvm(field);
+fn llvm_matches(replay: bool, wanted: FixtureBytes): bool {
+    template_llvm(replay, true);
+    while !case_ready() {}
     require_status("compilation", "compiled");
     completed("Truncated LLVM template output");
     return equals_sample("output", wanted);
@@ -76,11 +79,11 @@ fn program_matches(path: u8*): bool {
             return false;
         }
     }
-    if template_has_llvm() && (!llvm_matches("LLVM source", wanted) || !llvm_matches("LLVM Foundation", wanted)) {
+    if template_has_llvm() && (!llvm_matches(false, wanted) || !llvm_matches(true, wanted)) {
         return false;
     }
     // Following structural checks inspect the final portable canonical text.
-    template_engine(8, true, false);
+    template_last_direct();
     return true;
 }
 
@@ -94,7 +97,7 @@ fn occurrences(text: FixtureBytes, spelling: u8*): usize {
 
 fn rejected(path: u8*, offset: u32): bool {
     var actual_offset: u32 = 0;
-    var has_offset = template_reject(path, &actual_offset);
+    var has_offset = template_reject(path, 4, false, &actual_offset);
     var status = sample("status");
     defer free(status.data);
     assert(backend_equal(status.data, "error"), status.data);

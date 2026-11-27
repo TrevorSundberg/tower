@@ -1,0 +1,12 @@
+import tests.browser_engine_results;
+import tests.browser_results;
+
+extern fn operator_link(path: u8*, optimize: bool): void;
+extern fn case_ready(): bool;
+
+fn check_operator_llvm(path: u8*): void {
+    operator_link(path, true);
+    while !case_ready() {}
+    check_llvm(0);
+    expect_same(0, "expected", "output");
+}

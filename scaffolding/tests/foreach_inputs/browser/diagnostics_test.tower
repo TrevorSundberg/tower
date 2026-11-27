@@ -1,7 +1,10 @@
 import tests.browser_results;
 import tests.browser_engine_results;
 
+extern fn foreach_reject(name: u8*): void;
+
 fn rejects(row: usize, name: u8*, message: u8*): void {
+    foreach_reject(name);
     expect_text(row, "name", name);
     check_execution(row, "error");
     expect_text(row, "output", "");
@@ -9,7 +12,6 @@ fn rejects(row: usize, name: u8*, message: u8*): void {
 }
 
 test() {
-    assert(observation_count() == 8);
     rejects(0, "scalar_source", "nominal collection");
     rejects(1, "missing_protocol", "Missing iteration protocol");
     rejects(2, "aggregate_copy", "explicit borrow");
@@ -18,4 +20,5 @@ test() {
     rejects(5, "scalar_element", "element: pointer");
     rejects(6, "void_element", "element: pointer");
     rejects(7, "missing_return", "without returning");
+    assert(observation_count() == 8);
 }

@@ -1,0 +1,3 @@
+import engines;
+
+test() { check_default("tests/default_struct_values"); }

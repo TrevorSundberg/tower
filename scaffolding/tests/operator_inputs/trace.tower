@@ -2,7 +2,14 @@ import tests.browser_results;
 import tests.browser_engine_results;
 import library.test_fixtures;
 
-test() {
+extern fn operator_roundtrip(path: u8*, width: usize, fast: bool, replay_fast: bool, budget: usize, limit: usize): void;
+
+fn check_operator_trace(path: u8*): void {
+    for (var width: usize = 4; width <= 8; width *= 2) {
+        for (var mode: usize = 0; mode < 2; mode++) {
+            operator_roundtrip(path, width, mode != 0, false, 7, 100000);
+        }
+    }
     assert(observation_count() == 8, "Graph and fast at both widths, source and replay");
     for (var row: usize = 0; row < observation_count(); row += 2) {
         assert(observation_number(row, "pointerBytes") == (row < 4 ? 4 : 8));

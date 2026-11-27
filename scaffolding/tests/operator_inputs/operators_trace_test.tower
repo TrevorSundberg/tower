@@ -1,0 +1,3 @@
+import trace;
+
+test() { check_operator_trace("operators"); }

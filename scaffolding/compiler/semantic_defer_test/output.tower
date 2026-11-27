@@ -1,13 +1,13 @@
 import library.test_fixtures;
 import tests.browser_results;
 
-fn check_defer_outputs(runs: usize): void {
-    assert(observation_count() == runs);
-    var wanted = observation(0, "expected");
+fn check_defer_outputs(first: usize, runs: usize): void {
+    assert(observation_count() == first + runs);
+    var wanted = observation(first, "expected");
     defer free(wanted.data);
     assert(wanted.length != 0, "empty defer output oracle");
     for (var row: usize = 0; row < runs; row++) {
-        var output = observation(row, "output");
+        var output = observation(first + row, "output");
         defer free(output.data);
         assert(fixture_equal(output, wanted), "defer output bytes");
     }

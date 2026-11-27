@@ -1,13 +1,23 @@
 import tests.browser_results;
 import tests.browser_engine_results;
 
-fn increment_trace(wanted: u8*): void {
+extern fn increment_has_llvm(): bool;
+extern fn increment_run(path: u8*, budget: usize, limit: usize): void;
+extern fn increment_reparse(): void;
+extern fn increment_link(): void;
+extern fn case_ready(): bool;
+
+fn increment_trace(path: u8*, wanted: u8*): void {
+    increment_run(path, 1, 20000);
     check_execution(0, "done");
     check_foundation(0);
     expect_text(0, "output", wanted);
+    increment_reparse();
     check_foundation(1);
     expect_replay_field(0, "foundation");
-    if observation_number(0, "hasLLVM") != 0 {
+    if increment_has_llvm() {
+        increment_link();
+        while !case_ready() {}
         check_llvm(2);
         expect_text(2, "output", wanted);
     }

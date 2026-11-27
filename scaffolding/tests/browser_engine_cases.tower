@@ -1,0 +1,23 @@
+import tests.browser_results;
+import tests.browser_engine_results;
+
+extern fn engine_run(path: u8*, width: usize, fast: bool, replay: bool): void;
+extern fn engine_link(path: u8*, replay: bool, optimize: bool): void;
+extern fn case_ready(): bool;
+
+fn request_engine_runs(path: u8*): void {
+    for (var width: usize = 4; width <= 8; width *= 2) {
+        for (var mode: usize = 0; mode < 2; mode++) {
+            engine_run(path, width, mode != 0, false);
+            engine_run(path, width, mode != 0, true);
+        }
+    }
+    if observation_bool(0, "hasLLVM") {
+        engine_link(path, false, false);
+        while !case_ready() {}
+        engine_link(path, false, true);
+        while !case_ready() {}
+        engine_link(path, true, true);
+        while !case_ready() {}
+    }
+}

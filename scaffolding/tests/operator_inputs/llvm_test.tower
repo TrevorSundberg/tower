@@ -1,7 +1,0 @@
-import tests.browser_engine_results;
-import tests.browser_results;
-
-test() {
-    check_llvm(0);
-    expect_same(0, "expected", "output");
-}

@@ -1,7 +1,10 @@
 import tests.browser_engine_results;
 import tests.browser_results;
 
+import failure;
+
 test() {
+    defer_execute("foundation_identifier", false, 11, 10000);
     check_execution(0, "done");
     expect_text(0, "output", "42\n");
 }

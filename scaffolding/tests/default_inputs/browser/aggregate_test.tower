@@ -1,4 +1,5 @@
 import backend.text;
+import engines;
 import tests.browser_results;
 import tests.browser_engine_results;
 
@@ -7,9 +8,7 @@ fn word_byte(c: u8): bool {
 }
 
 test() {
-    var wanted = observation(0, "expected");
-    defer free(wanted.data);
-    check_engine_output(wanted);
+    check_default("tests/default_inputs/aggregate");
     expect_contains(6, "foundation", "fill(");
     var text = observation(6, "foundation");
     defer free(text.data);

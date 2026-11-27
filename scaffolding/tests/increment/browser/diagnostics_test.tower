@@ -1,7 +1,10 @@
 import backend.text;
 import tests.browser_results;
 
+extern fn increment_reject(name: u8*, helper: u8*): void;
+
 fn rejection(row: usize, name: u8*, fragment: u8*): void {
+    increment_reject(name, "tests/increment_builtin");
     expect_text(row, "name", name);
     expect_text(row, "status", "error");
     assert(observation_number(row, "steps") == 0, name);
@@ -13,11 +16,11 @@ fn rejection(row: usize, name: u8*, fragment: u8*): void {
 }
 
 test() {
-    assert(observation_count() == 6);
     rejection(0, "bool_operand", "integer operands");
     rejection(1, "argument_type", "integer type");
     rejection(2, "void_value", "void call cannot be used as a value");
     rejection(3, "missing_local", "Unknown local");
     rejection(4, "literal_place", "addressable location");
     rejection(5, "nesting_limit", "expression nesting limit");
+    assert(observation_count() == 6);
 }

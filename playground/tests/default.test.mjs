@@ -1,41 +1,36 @@
 import {test} from 'node:test';
-import {readFile} from 'node:fs/promises';
-import {fixtureSource, openTower, openLLVM} from './compiler_test_host.mjs';
+import {readFileSync} from 'node:fs';
+import {fixtureSource, guestString, openTower, openLLVM} from './compiler_test_host.mjs';
+import {copyText} from './guest_text.mjs';
 import {openObservations} from './browser_observations.mjs';
-import {engineRows, executeGuest, formatRows} from './language_engine_host.mjs';
+import {engineRequests, executeGuest} from './language_engine_host.mjs';
 
 const tower = await openTower();
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
-const check = await openObservations();
-const inputs = 'tests/default_inputs/';
-const source = name => fixtureSource('.tower/' + inputs + name + '.tower');
-async function compareFile(stem, entry = 'engines') {
-  const wanted = (await readFile(new URL('../../scaffolding/' + stem + '.expected.txt', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
-  const rows = await engineRows(tower, llvm, fixtureSource('.tower/' + stem + '.tower'));
-  rows[0].expected = wanted;
-  check(inputs + 'browser/' + entry, rows);
+const root = 'tests/default_inputs/';
+const check = await openObservations({
+  default_golden(context, path) {
+    const name = guestString(context, path);
+    if (!/^tests\/(?:[a-z_]+\/)*[a-z_]+$/.test(name)) throw new Error('Invalid default fixture ' + name);
+    const file = new URL('../../scaffolding/' + name + '.expected.txt', import.meta.url);
+    return copyText(context, readFileSync(file, 'utf8').replaceAll('\r\n', '\n'));
+  },
+}, {
+  ...engineRequests(tower, llvm),
+  default_reject(context, key) {
+    const name = guestString(context, key);
+    return [{name, ...executeGuest(tower, fixtureSource('.tower/' + root + 'invalid/' + name + '.tower'))}];
+  },
+}, 100_000);
+
+function register(title, entry) {
+  test(title, () => check(root + 'browser/' + entry));
 }
 
-test('default uses exact contextual and explicit scalar types', async () => {
- await compareFile(inputs + 'scalars');
-});
-test('aggregate defaults initialize complete target storage including padding and nested arrays', async () => {
- await compareFile(inputs + 'aggregate', 'aggregate');
-});
-test('reset evaluates a destination once and preserves surrounding effects and deferred cleanup', async () => {
- await compareFile(inputs + 'reset');
-});
-test('generic inference and ordinary compile-time execution share default semantics', async () => {
- await compareFile(inputs + 'generics');
-});
-test('default values support ordinary struct copies and staged scalar results', async () => {
- await compareFile('tests/default_struct_values');
-});
-test('default diagnoses missing types and incompatible conversions', () => {
-  const names = ['missing_type', 'void_type', 'scalar_mismatch', 'nominal_mismatch', 'print_aggregate',
-    'consumed_reset', 'missing_argument_type', 'compound_reset'];
-  check(inputs + 'browser/diagnostics', names.map(name => ({name, ...executeGuest(tower, source('invalid/' + name))})));
-});
-test('formatting preserves default syntax and Foundation keeps its ordinary identifier', () => {
-  check(inputs + 'browser/format', formatRows(tower, source('format'), source('identifier')));
-});
+register('default uses exact contextual and explicit scalar types', 'scalars');
+register('aggregate defaults initialize complete target storage including padding and nested arrays', 'aggregate');
+register('reset evaluates a destination once and preserves surrounding effects and deferred cleanup', 'reset');
+register('generic inference and ordinary compile-time execution share default semantics', 'generics');
+register('default values support ordinary struct copies and staged scalar results', 'struct_values');
+register('default diagnoses missing types and incompatible conversions', 'diagnostics');
+register('formatting preserves default syntax and Foundation keeps its ordinary identifier', 'format');

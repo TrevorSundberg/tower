@@ -1,3 +1,8 @@
 import tests.browser_engine_results;
 
-test() { check_format_runs("42\n", "42\n"); }
+extern fn engine_format(source: u8*, identifier: u8*): void;
+
+test() {
+    engine_format("tests/foreach_inputs/format_borrow", "tests/foreach_inputs/foundation_identifier");
+    check_format_runs("42\n", "42\n");
+}

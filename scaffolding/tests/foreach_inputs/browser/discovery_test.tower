@@ -4,7 +4,10 @@ import tests.browser_results;
 import tests.browser_engine_results;
 import outputs;
 
+extern fn foreach_discover(path: u8*, budget: usize): void;
+
 test() {
+    foreach_discover(".tower/tests/iteration_parallel_unit.tower", 100000);
     check_execution(0, "done");
     assert(observation_number(0, "tests") == 9);
     var trace: vector(u8) = default;

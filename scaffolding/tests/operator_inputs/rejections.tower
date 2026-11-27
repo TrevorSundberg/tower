@@ -1,12 +1,13 @@
 import tests.browser_engine_results;
 import tests.browser_results;
 
-extern fn operator_execute(path: u8*): usize;
+extern fn operator_execute(path: u8*, helper: u8*, budget: usize): void;
 
 fn expect_rejection(path: u8*, diagnostic: u8*): void {
-    var steps = operator_execute(path);
-    check_execution(0, "error");
-    assert(steps == 0, path);
-    expect_text(0, "output", "");
-    expect_diagnostic(0, diagnostic, false);
+    var row = observation_count();
+    operator_execute(path, ".tower/tests/increment_builtin.tower", 100000);
+    check_execution(row, "error");
+    assert(observation_number(row, "steps") == 0, path);
+    expect_text(row, "output", "");
+    expect_diagnostic(row, diagnostic, false);
 }

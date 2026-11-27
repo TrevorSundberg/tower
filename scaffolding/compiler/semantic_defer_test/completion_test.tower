@@ -3,17 +3,19 @@ import tests.browser_results;
 import tests.browser_engine_results;
 import library.test_fixtures;
 
-// Row zero holds the completion response, followed by one row per option.
-extern fn defer_complete(fixture: u8*, cursor: usize): usize;
+// The first row of each request holds the completion response, followed by one row per option.
+extern fn defer_complete(fixture: u8*, cursor: usize): void;
 
 fn defer_completion_count(fixture: u8*, cursor: usize, label: u8*): usize {
-    var count = defer_complete(fixture, cursor);
-    if observation_has(0, "error") { engine_diagnostic(0, "error", fixture); }
+    var row = observation_count();
+    defer_complete(fixture, cursor);
+    var count = observation_count() - row - 1;
+    if observation_has(row, "error") { engine_diagnostic(row, "error", fixture); }
     if label == null { return count; }
     var wanted: FixtureBytes = {data: label, length: fixture_text_length(label)};
     var matches: usize = 0;
     for (var i: usize = 0; i < count; i++) {
-        var option_label = observation(i + 1, "label");
+        var option_label = observation(row + i + 1, "label");
         defer free(option_label.data);
         if fixture_equal(option_label, wanted) { matches++; }
     }

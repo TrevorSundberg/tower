@@ -1,7 +1,10 @@
 import tests.browser_results;
 import tests.browser_engine_results;
 
+extern fn operator_suite(path: u8*, budget: usize, limit: usize): void;
+
 test() {
+    operator_suite(".tower/tests/compound_operators.tower", 7, 100000);
     check_execution(0, "done");
     expect_text(0, "output", "");
     assert(observation_number(0, "tests") == 14);
