@@ -125080,3 +125080,48 @@ the read-only checkout. The evidence packet includes the commands, raw TAP,
 preflight failure and repair, time report, touched-file and image hashes.
 The single default-profile run supplies no before/after timing or separate
 interpreter-only measurement. Manager integration and publication remain open.
+
+### Browser raw-memory companions drive the released engines and linker
+
+On 2026-11-27 host 4 qualified local implementation `37a48bbd` from the
+four-suite checkout at `f99bfab4` for assignment
+`8f03ae05-b746-46d8-b24c-a9f13af92cb5`. The existing 17-entry Tower
+inventory registers the table once. Each existing companion reads its
+original expected bytes and requests the Graph and Fast runs through one
+browser results module. Tower then requests Foundation from the live Graph
+handle, reparses that text and requests the linked LLVM execution. The
+existing assertions compare the canonical source and reflected types, scan
+the LLVM IR and check all three guest outputs. The host retains the lexical
+module entry, the 20-slice execution bound and diagnostic source mapping.
+
+The other nine selectable names invoke their own Tower companions. Those
+companions select pointer printing, 14 invalid programs, foreign providers
+and missing implementations, archive success, malformed archive and recovery,
+native Wasm, object linking, both target widths, array reflection and the
+wide identity callback. Host imports still receive real scalars and live guest
+memory. The two missing-provider observations come from the Wasm host exception
+and the interpreter result respectively. The allocator companion calls the same
+guest exports for 64 rounds, with 256/512/256 KiB allocations, a 128 KiB split
+and a 1,000 KiB merged allocation. It checks each returned address and compares
+the final memory byte length with the initial length on the same instance.
+
+Zero-step discovery found `Unknown type 'broken'` where the archive case
+passed a binding to `sizeof`. Using `sizeof(decltype(broken))` passed the
+same check. The frozen entry ran once, unfiltered, with Node 24.22.3.
+
+```sh
+node --test --test-concurrency=1 --test-reporter=tap playground/tests/raw-memory.test.mjs
+```
+
+The portable and LLVM reactors had SHA-256 prefixes `eb6c4878` and
+`d16b6e1f`. The retained archive `1315d8f6` and native guest `2e1b8e0f`
+matched the host's fixture receipt. All 26 original names matched the
+passing TAP rows in order, with exit 0, empty stderr and zero skips or
+cancellations. GNU time recorded 5.66 s wall, 7.67 s user CPU, 0.46 s
+system CPU and 357,496 KiB peak RSS. The timing lock covered the fresh
+Node process on a Ryzen 7 5800H, eight cores, 16 threads, affinity 0–15
+and cgroup quota 15.36 CPUs. This single focused run measures the harness
+with retained binaries. Paired performance, sanitizer, UI and release
+qualification are outside this result. The evidence archive retains input
+hashes, raw TAP, time, the focused patches and the local Git bundle.
+Manager integration and publication remain open.
