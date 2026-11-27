@@ -1,0 +1,2 @@
+import foundation;
+rule Extra = Number;print(7);

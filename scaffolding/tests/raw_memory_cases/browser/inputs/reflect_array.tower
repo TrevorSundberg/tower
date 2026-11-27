@@ -1,0 +1,2 @@
+import foundation;
+var values: i32[3];

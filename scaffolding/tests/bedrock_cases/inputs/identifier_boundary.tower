@@ -1,0 +1,2 @@
+token Identifier = /ffff[A-Za-z_][A-Za-z0-9_]*/ as identifier;
+token String = /[a-z]+/;

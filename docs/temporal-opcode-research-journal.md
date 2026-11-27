@@ -124590,3 +124590,29 @@ operations. The shared selected-test runner still verifies the assertion
 VM's own discovery and completion. All subject verdicts in the three files
 are now checked by the selected Tower cases. Manager integration and
 publication remain open. Validation used the retained binaries throughout.
+
+### Four browser compiler test suites on host 4
+
+The c4e47c56 assignment starts at retained 86dbe7f8 with the manager's
+test path changes applied separately. The inference companions read terminal
+status, formatter results, truncation and stdout from the original project
+images, including replay and LLVM compilation. The raw-memory companions
+observe the same Graph, Fast, LLVM and optional native paths. Bedrock's
+selected shared-lexicon case now owns the execution verdict. Raw-memory
+and Bedrock source inputs previously embedded in Node are adjacent fixtures.
+Qualification uses the existing portable and LLVM reactors from job 37c9a785.
+
+Host 4 used Node 24.22.3 on an AMD Ryzen 7 5800H. The Pages 8417c9ae
+portable and LLVM image hashes match job 37c9a785 (eb6c4878 and d16b6e1f).
+The retained slot4-38042b72 linking archive and native Wasm were installed
+at the suite's build/linking paths. An executeWasm preflight returned all
+ten native output lines with status done and truncation false.
+
+One node --test --test-concurrency=1 --test-reporter=tap invocation selected
+raw-memory, generic-inference, inference and bedrock. The four files passed
+26/26, 7/7, 7/7 and 14/14 with zero failures, cancellations and skips. This
+includes both target widths, Foundation replay, LLVM execution and the
+native-compiled Wasm registration. The run took 13.87 s wall, 18.75 s user,
+1.43 s system and 346236 KiB peak RSS. These are qualification costs from one
+run on retained binaries. The assignment excludes rebuilds and comparative
+performance or sanitizer runs. Manager integration and publication are open.

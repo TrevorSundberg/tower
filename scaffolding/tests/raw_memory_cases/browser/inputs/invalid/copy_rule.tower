@@ -1,0 +1,3 @@
+import foundation;
+print(99);
+parse CoreCopy = 'broken'; broken

@@ -1,0 +1,4 @@
+import foundation;
+var value: i32 = 1;
+var p: i32* = &value;
+print(p);

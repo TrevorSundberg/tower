@@ -1,4 +1,5 @@
 import tests.browser_results;
+import linking;
 
 test() {
     expect_text(0, "element", "i32");
@@ -6,5 +7,6 @@ test() {
     assert(observation_number(1, "width") == 8);
     expect_text(1, "type", "bigint");
     expect_text(1, "value", "4294967296");
+    expect_done(2);
     expect_text(2, "output", "4294967296\n");
 }

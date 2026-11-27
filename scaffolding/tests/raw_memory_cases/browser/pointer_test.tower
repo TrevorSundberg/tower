@@ -1,8 +1,11 @@
 import tests.browser_results;
+import linking;
 import backend.text;
 
 test() {
+    expect_compiled(1);
     for (var row: usize = 0; row < 2; row++) {
+        expect_done(row);
         var value = observation(row, "output");
         defer free(value.data);
         assert(value.length == 11 && backend_prefix(value.data, "0x") && value.data[10] == 10);

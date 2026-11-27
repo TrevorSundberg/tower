@@ -1,46 +1,24 @@
 import {test} from 'node:test';
-import {readFile} from 'node:fs/promises';
+import {source, expected, portable, readInference, roundtrip, llvmRuns} from './inference_observations.mjs';
 import {files, runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
+import {guestString, openLLVM, openTower, runStandaloneTest} from './compiler_test_host.mjs';
 
 const tower = await openTower();
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
 const cases = '.tower/compiler/semantic_call_inference_cases/';
 const inputs = 'generic_call_inputs/';
-const source = name => fixtureSource('.tower/tests/' + name + '.tower');
-const expected = name => readFile(new URL('../../scaffolding/tests/' + name + '.expected', import.meta.url));
-
-function execute(text, pointerBytes = 4, fast = false) {
-  const handle = tower.compile(text, {pointerBytes});
-  try {
-    if (fast) tower.useFast(handle);
-    let output = '', result;
-    do {
-      result = tower.execute(handle, 100_000);
-      if (result.outputTruncated) throw new Error('Truncated inference output');
-      output += result.output;
-    } while (result.status === 'executing');
-    return {...result, output, foundation:result.status === 'done' ? tower.foundation(handle).source : undefined};
-  } finally { tower.destroyExecution(handle); }
-}
-
 // The selected Tower test reads counted observations from a separate compiler instance.
-const encoder = new TextEncoder();
 let records, current;
 const checks = await openTower({threads:{capacity:1}, imports:{
   inference_has_llvm: () => Boolean(llvm),
   inference_select(context, name) { current = records[guestString(context, name)]; },
   inference_read(context, name, dest, capacity) {
-    const field = guestString(context, name);
-    const value = current[field];
-    const bytes = typeof value === 'string' ? encoder.encode(value) : value;
-    if (!(bytes instanceof Uint8Array)) throw new Error('Missing deduction observation ' + field);
-    if (dest && bytes.length <= Number(capacity)) context.memory().set(bytes, Number(dest));
-    return bytes.length;
+    const key = guestString(context, name);
+    return readInference(context, current, key, dest, capacity);
   },
   deduction_execute(context, name) {
-    current = execute(source(inputs + guestString(context, name)));
-    return current.errorOffset ?? 0;
+    current = portable(tower, source(inputs + guestString(context, name)), 4, false);
+    return typeof current.errorOffset === 'number' ? current.errorOffset : NaN;
   },
 }});
 checks.configureModules({files:files.filter(({path}) => path.startsWith(cases) ||
@@ -49,7 +27,7 @@ checks.configureModules({files:files.filter(({path}) => path.startsWith(cases) |
 
 function check(name, observations) {
   records = current = observations;
-  try { runSelectedTest(checks, cases + name + '_test.tower', 300, {suffix:'_browser_test.tower'}); }
+  try { runStandaloneTest(checks, cases + name + '_test.tower', 300); }
   finally { records = current = undefined; }
 }
 
@@ -58,16 +36,12 @@ async function compare(path, text = source(path)) {
   const records = {};
   let canonical;
   for (const width of [4, 8]) for (const fast of [false, true]) {
-    const direct = execute(text, width, fast);
-    requireStatus(direct, 'done');
-    canonical = direct.foundation;
-    const replay = execute(canonical, width, fast);
-    requireStatus(replay, 'done');
-    records[(fast ? 'fast' : 'graph') + width * 8] = {expected:wanted, output:direct.output, Foundation:canonical,
-      'replay output':replay.output, 'replay Foundation':replay.foundation};
+    const row = roundtrip(tower, text, width, fast);
+    canonical = row.direct.foundation;
+    records[(fast ? 'fast' : 'graph') + width * 8] = {...row, expected:wanted};
   }
   if (llvm) {
-    const outputs = {'LLVM source':await llvmOutput(llvm, text), 'LLVM Foundation':await llvmOutput(llvm, canonical)};
+    const outputs = await llvmRuns(llvm, text, canonical);
     for (const record of Object.values(records)) Object.assign(record, outputs);
   }
   check('engines', records);
@@ -90,19 +64,18 @@ test('unresolved or conflicting deductions diagnose and explicit calls remain su
 });
 test('inferred calls retain deterministic specializations and typed completion', async () => {
   const text = source(inputs + 'identity');
-  const first = execute(text), second = execute(text);
-  requireStatus(first, 'done');
-  requireStatus(second, 'done');
+  const direct = portable(tower, text, 4, false), second = portable(tower, text, 4, false);
   const edit = source(inputs + 'completion');
   const completion = tower.complete(edit, Buffer.byteLength(edit.slice(0, edit.lastIndexOf(')'))));
-  if (completion.error !== undefined) throw new Error(completion.error);
   const handle = tower.create(text);
   try {
-    requireStatus(runToEnd(tower, handle).end, 'done');
+    const parse = runToEnd(tower, handle).end;
     const formatted = tower.format(handle);
-    if (formatted.error !== undefined) throw new Error(formatted.error);
-    check('specialization', {expected:await expected(inputs + 'identity'), output:first.output, Foundation:first.foundation, 'second Foundation':second.foundation, formatted:formatted.source,
-      'completion labels':'\n' + completion.options.map(option => option.label).join('\n') + '\n'});
+    check('specialization', {expected:await expected(inputs + 'identity'), direct, second,
+      parse:parse.status, parseTruncated:parse.outputTruncated ?? false,
+      formatted:formatted.source, formatError:formatted.error !== undefined,
+      completionError:completion.error !== undefined,
+      'completion labels':completion.options?.map(option => '\n' + option.label + '\n').join('')});
   } finally { tower.destroy(handle); }
 });
 test('the shared inferred worker fixture preserves its scalar kernel behavior', () => compare(inputs + 'worker'));

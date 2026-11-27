@@ -3,11 +3,11 @@ import backend.text;
 
 // The browser provides counted copies of the raw oracle and each completed output.
 extern fn raw_bytes(file: u8*, stream: u8*, length: usize*): u8*;
-extern fn raw_ir(): u8*;
 
 fn raw_observation(file: u8*, stream: u8*): FixtureBytes {
     var result: FixtureBytes = default;
     result.data = raw_bytes(file, stream, &result.length);
+    assert(result.data != null, stream);
     return result;
 }
 
@@ -15,7 +15,16 @@ fn raw_expected(name: u8*): FixtureBytes {
     return raw_observation(name, "file");
 }
 
+fn raw_field_matches(route: u8*, field: u8*, value: u8*): void {
+    var actual = raw_observation(route, field);
+    defer free(actual.data);
+    var wanted: FixtureBytes = {data: value, length: fixture_text_length(value)};
+    assert(fixture_equal(actual, wanted), route);
+}
+
 fn raw_matches_engine(source: u8*, engine: u8*, wanted: FixtureBytes): bool {
+    raw_field_matches(engine, "status", "done");
+    raw_field_matches(engine, "outputTruncated", "false");
     var actual = raw_observation(source, engine);
     defer free(actual.data);
     return fixture_equal(actual, wanted);
@@ -30,11 +39,15 @@ fn raw_round_trip_equal(property: u8*): bool {
 }
 
 fn raw_output_matches(source: u8*, wanted: FixtureBytes): bool {
+    raw_field_matches("compile", "compilation", "compiled");
+    raw_field_matches("compile", "compileTruncated", "false");
+    raw_field_matches("formatted", "error", "");
+    raw_field_matches("reparsed", "error", "");
     assert(raw_round_trip_equal("source"), "Foundation round trip changed the source");
     assert(raw_round_trip_equal("types"), "Foundation round trip changed the types");
-    var ir = raw_ir();
-    defer free(ir);
-    for (var at = ir; *at != 0; at++) {
+    var ir = raw_observation("ir", "before");
+    defer free(ir.data);
+    for (var at = ir.data; *at != 0; at++) {
         if *at == *"t" { assert(!backend_prefix(at, "tower.pointer") && !backend_prefix(at, "tower.cell")); }
         if *at == *"." {
             assert(!backend_prefix(at, ".initialized") && !backend_prefix(at, ".generation") && !backend_prefix(at, ".active"));

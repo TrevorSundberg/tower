@@ -1,0 +1,8 @@
+import foundation;
+// before
+parse Expression = Identifier | Number;
+parse Statement = Expression ';';
+parse Expression |= 'one' => replace { /* template */ 1 };
+parse /* inside */ Expression = Identifier | Number;
+parse Expression |= 'two' => replace { 2 };
+// after

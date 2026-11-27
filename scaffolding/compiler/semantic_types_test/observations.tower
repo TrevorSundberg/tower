@@ -2,15 +2,17 @@ import library.test_fixtures;
 
 // Names identify byte streams from the active compiler, formatter or LLVM guest.
 // The host also supplies raw sibling .expected files without trimming them.
-extern fn inference_read(name: u8*, destination: u8*, capacity: usize): usize;
+extern fn inference_read(name: u8*, destination: u8*, capacity: usize): i32;
 extern fn inference_has_llvm(): bool;
 extern fn inference_select(fixture: u8*): void;
 
 fn observation(name: u8*): FixtureBytes {
-    var length = inference_read(name, null, 0);
+    var size = inference_read(name, null, 0);
+    assert(size >= 0, name);
+    var length = convert(usize, size);
     var data = alloc(u8, length + 1);
     assert(data != null, name);
-    assert(inference_read(name, data, length) == length, name);
+    assert(inference_read(name, data, length) == size, name);
     data[length] = 0;
     return {data: data, length: length};
 }
@@ -21,17 +23,41 @@ fn expect_bytes(name: u8*, wanted: FixtureBytes): void {
     assert(fixture_equal(actual, wanted), name);
 }
 
+fn expect_value(name: u8*, text: u8*): void {
+    var wanted: FixtureBytes = {data: text, length: fixture_text_length(text)};
+    expect_bytes(name, wanted);
+}
+
+fn expect_execution(status: u8*, truncated: u8*): void {
+    expect_value(status, "done");
+    expect_value(truncated, "false");
+}
+
+fn expect_replay(): void {
+    expect_execution("direct.status", "direct.outputTruncated");
+    expect_value("direct.formatError", "");
+    expect_execution("replay.status", "replay.outputTruncated");
+    expect_value("replay.formatError", "");
+}
+
 fn expect_roundtrip(fixture: u8*): void {
     inference_select(fixture);
+    expect_replay();
     var wanted = observation("expected");
     defer free(wanted.data);
-    expect_bytes("output", wanted);
-    expect_bytes("replay output", wanted);
-    var canonical = observation("Foundation");
+    expect_bytes("direct.output", wanted);
+    expect_bytes("replay.output", wanted);
+    var canonical = observation("direct.foundation");
     defer free(canonical.data);
-    expect_bytes("replay Foundation", canonical);
+    expect_bytes("replay.foundation", canonical);
     if inference_has_llvm() {
-        expect_bytes("LLVM source", wanted);
-        expect_bytes("LLVM Foundation", wanted);
+        expect_value("sourceWasm.compilation", "compiled");
+        expect_value("sourceWasm.compileTruncated", "false");
+        expect_execution("sourceWasm.status", "sourceWasm.outputTruncated");
+        expect_bytes("sourceWasm.output", wanted);
+        expect_value("foundationWasm.compilation", "compiled");
+        expect_value("foundationWasm.compileTruncated", "false");
+        expect_execution("foundationWasm.status", "foundationWasm.outputTruncated");
+        expect_bytes("foundationWasm.output", wanted);
     }
 }

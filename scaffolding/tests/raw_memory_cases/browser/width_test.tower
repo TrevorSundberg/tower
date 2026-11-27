@@ -2,10 +2,12 @@ import tests.browser_results;
 
 test() {
     expect_text(0, "status", "done");
+    assert(!observation_bool(0, "outputTruncated"));
     expect_text(0, "output", "8\n4294967296\n");
     expect_contains(0, "foundation", "\nvar size: usize = sizeof(void*);\n");
     expect_text(1, "status", "error");
     expect_contains(1, "error", "out of range");
     assert(observation_number(1, "steps") == 0);
+    assert(!observation_bool(1, "outputTruncated"));
     expect_text(1, "output", "");
 }

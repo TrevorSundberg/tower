@@ -1,9 +1,8 @@
 import { after, test } from 'node:test';
 import {openObservations} from './browser_observations.mjs';
-import {copyText} from './guest_text.mjs';
 import { readFile } from 'node:fs/promises';
 import { files, loadTower, loadLLVM, executeWasm } from './compiler-fixtures.mjs';
-import { guestString, requireStatus, runStandaloneTest } from './compiler_test_host.mjs';
+import { fixtureSource, guestString, runStandaloneTest } from './compiler_test_host.mjs';
 import { originalDiagnostic } from '../src/foundation-source.mjs';
 const read = p => readFile(new URL('../../' + p, import.meta.url));
 const grammar = (await read('scaffolding/foundation.tower')).toString();
@@ -11,51 +10,39 @@ const bytes = process.env.TOWER_TEST_WASM ? undefined : await read('build/browse
 let nativeWasm;
 try { nativeWasm = await read('build/linking/native-compiled.wasm'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 const directory = 'tests/raw_memory_cases/';
-
+const input = name => fixtureSource('.tower/' + directory + 'browser/inputs/' + name + '.tower');
 
 // Callbacks borrow the observations only while the selected Tower test runs.
 let sample;
-const encoder = new TextEncoder();
 const imports = {
   raw_bytes(context, file, stream, length) {
-    const key = guestString(context, file) + '/' + guestString(context, stream);
-    const bytes = sample.streams.get(key);
-    if (!bytes) throw new Error('Missing raw memory observation ' + key);
-    const address = context.allocate(bytes.length || 1);
-    if (!address) throw new Error('Cannot allocate raw memory observation ' + key);
+    const route = guestString(context, file), field = guestString(context, stream);
+    const value = sample[route]?.[field];
+    const bytes = typeof value === 'boolean' ? Buffer.from(JSON.stringify(value))
+      : typeof value === 'string' ? Buffer.from(value) : value;
+    if (!(bytes instanceof Uint8Array)) return 0;
+    const address = context.allocate(bytes.length + 1);
+    if (!address) throw new Error('Cannot allocate raw memory observation ' + field);
     const memory = context.memory();
     memory.set(bytes, address);
+    memory[address + bytes.length] = 0;
     if (context.pointerBytes !== 4) throw new Error('Expected four-byte assertion guest');
     new DataView(memory.buffer, memory.byteOffset, memory.byteLength).setUint32(Number(length), bytes.length, true);
-    sample.streams.delete(key);
     return address;
   },
-  raw_ir: context => copyText(context, sample.ir),
 };
-async function checkOutputs(stem, path, {outputs, formatted, round, ir}) {
+async function checkOutputs(stem, path, observations) {
   const entry = '.tower/' + path + stem;
   const companion = entry + '_test.tower';
-  const [expected, testSource, reader] = await Promise.all([
-    read('scaffolding/' + path + stem + '.expected'),
-    read('scaffolding/' + path + stem + '_test.tower'),
-    read('scaffolding/' + directory + 'browser_results.tower'),
-  ]);
-  const assertionFiles = [...subjectProject.files, {path:companion, text:testSource.toString()},
-    {path:'.tower/' + directory + 'results.tower', text:reader.toString()}];
-  const streams = new Map(Object.entries(outputs).map(([engine, output]) =>
-    [stem + '.tower/' + engine, encoder.encode(output)]));
-  streams.set(stem + '.expected/file', expected);
-  for (const [name, value] of [['formatted', formatted], ['reparsed', round]]) {
-    if (typeof value.source !== 'string' || !Array.isArray(value.types)) throw new Error('Missing Foundation reflection');
-    streams.set(name + '/source', encoder.encode(value.source));
-    streams.set(name + '/types', encoder.encode(JSON.stringify(value.types)));
-  }
-  sample = {ir, streams};
+  const expected = await read('scaffolding/' + path + stem + '.expected');
+  const assertionFiles = [...subjectProject.files, {path:companion, text:fixtureSource(companion)},
+    {path:'.tower/' + directory + 'results.tower', text:fixtureSource('.tower/' + directory + 'browser_results.tower')}];
+  sample = {...observations, [stem + '.expected']:{file:expected},
+    [stem + '.tower']:{Graph:observations.Graph?.output, Fast:observations.Fast?.output, LLVM:observations.LLVM?.output}};
   try {
     // Select only this companion's inline test. Its owner has already executed.
     // Comparing the storage wrapper's full Foundation needs 34 execution slices.
     runStandaloneTest(tower, companion, 1000, {files:assertionFiles});
-    if (streams.size) throw new Error('Unconsumed raw memory observations');
   } finally { sample = undefined; }
 }
 // The ordinary project also serves the foreign-host registrations below.
@@ -70,38 +57,50 @@ tower.configureModules(subjectProject);
 const llvm = await loadLLVM(process.env.TOWER_TEST_LLVM_WASM ? undefined : await read('build/browser-wasi-llvm/tower-llvm.wasm'), undefined, grammar);
 
 function executeFixture(handle) {
-  let result, output = '';
+  let result, output = '', outputTruncated = false;
   // Expression normalization can exceed one bounded worker slice. Continue
   // through the existing execution API, preserving output from every slice.
   for (let slice = 0; slice < 20; ++slice) {
-    result = tower.execute(handle, 100000); output += result.output;
-    if (result.outputTruncated) throw new Error('Truncated guest output');
+    result = tower.execute(handle, 100000);
+    if (typeof result.output !== 'string') output = undefined;
+    else if (output !== undefined) output += result.output;
+    if (outputTruncated === false) outputTruncated = result.outputTruncated;
     if (result.status !== 'executing') break;
   }
-  return {...result, output};
+  return {...result, output, outputTruncated};
 }
+function compilation(result) {
+  return {compilation:result?.status, compileTruncated:result?.outputTruncated ?? false};
+}
+
+async function runWasm(compiled, options) {
+  const result = compiled?.wasm && await executeWasm(compiled, undefined, options);
+  return {...result, ...compilation(compiled)};
+}
+
 async function observeSource(source) {
   const handle = tower.compile(source);
   try {
     const graph = executeFixture(handle);
-    requireStatus(graph, 'done');
     const fastHandle = tower.compile(source);
     let fast;
     try {
       tower.useFast(fastHandle);
       fast = executeFixture(fastHandle);
-      requireStatus(fast, 'done');
     } finally { tower.destroyExecution(fastHandle); }
     const formatted = tower.foundation(handle);
-    const rebuilt = tower.compileFoundation(formatted.source);
-    let round;
-    try { round = tower.foundation(rebuilt); }
-    finally { tower.destroyExecution(rebuilt); }
-    const compiled = llvm.compile(formatted.source);
-    requireStatus(compiled, 'compiled');
-    const wasm = originalDiagnostic(await executeWasm(compiled), formatted.spans, formatted.sourceMap);
-    requireStatus(wasm, 'done');
-    return {outputs:{Graph:graph.output, Fast:fast.output, LLVM:wasm.output}, formatted, round, ir:compiled.before};
+    let round, compiled, wasm;
+    if (typeof formatted?.source === 'string') {
+      const rebuilt = tower.compileFoundation(formatted.source);
+      try { round = tower.foundation(rebuilt); }
+      finally { tower.destroyExecution(rebuilt); }
+      compiled = llvm.compile(formatted.source);
+      if (compiled?.wasm) wasm = originalDiagnostic(await executeWasm(compiled), formatted.spans, formatted.sourceMap);
+    }
+    const reflection = result => ({source:result?.source, error:result?.error ?? '',
+      types:Array.isArray(result?.types) ? JSON.stringify(result.types) : undefined});
+    return {Graph:graph, Fast:fast, LLVM:wasm, compile:compilation(compiled), ir:{before:compiled?.before},
+      formatted:reflection(formatted), reparsed:reflection(round)};
   } finally { tower.destroyExecution(handle); }
 }
 
@@ -109,8 +108,7 @@ async function runCase(stem, path = directory) {
   const entry = '.tower/' + path + stem + '.tower';
   try {
     tower.configureModules({entry});
-    const source = (await read('scaffolding/' + path + stem + '.tower')).toString();
-    await checkOutputs(stem, path, await observeSource(source));
+    await checkOutputs(stem, path, await observeSource(fixtureSource(entry)));
   } finally { tower.configureModules(subjectProject); }
 }
 const cases = [];
@@ -124,29 +122,20 @@ verify('inventory', []);
 for (const [name, stem, path] of cases) test('raw memory: ' + name, () => runCase(stem, path));
 
 test('raw pointer printing exposes addresses without embedding display metadata', async () => {
-  const source = 'import foundation; var value: i32 = 1; var p: i32* = &value; print(p);';
+  const source = input('print_pointer');
   const h = tower.compile(source);
   const rows = [];
   try { rows.push(tower.execute(h)); }
   finally { tower.destroyExecution(h); }
   const c = llvm.compile(source);
-  requireStatus(c, 'compiled');
-  rows.push(await executeWasm(c));
+  rows.push(await runWasm(c));
   verify('pointer', rows);
 });
 
 test('raw-memory semantic errors are diagnosed before execution', () => {
   const rows = [];
-  for (const source of [
-    'var a: i32[0];', 'var a: void[1];', 'var a: i32; a[0] = 1;',
-    'var p: void* = null; var b: i32 = p[0];',
-    'var p: i32* = alloc(void, 1);', 'var p: i32* = alloc(i32, -1);',
-    'var p: i32*; free(1);', 'var p: u8* = alloc(u8, 1); copy(p, 1, 1);',
-    'var p: i32* = null; var n: u64 = bits(u64, p);',
-    'var a: u8 = 256;', 'var a: u64 = 18446744073709551616;', 'var a: i64 = -9223372036854775809;',
-    "parse CoreCopy = 'broken'; broken", "parse CoreFree = 'broken'; broken",
-  ]) {
-    const h = tower.compile('import foundation; print(99); ' + source);
+  for (const {text} of files.filter(file => file.path.startsWith('.tower/' + directory + 'browser/inputs/invalid/'))) {
+    const h = tower.compile(text);
     try { rows.push(tower.execute(h)); }
     finally { tower.destroyExecution(h); }
   }
@@ -168,20 +157,20 @@ test('external host implementations receive scalar values and actual byte views'
       return imports.add(ctx, a, b);
     };
   }
-  const expected = (await read('scaffolding/tests/foreign_host_calls.expected')).toString();
+  const expected = await read('scaffolding/tests/foreign_host_calls.expected');
   function checkHostCalls(result) {
     rows.push({...result, calls:JSON.stringify(calls), expected});
     calls.length = 0;
   }
-  const source = (await read('scaffolding/tests/foreign_host_calls.tower')).toString();
+  const source = fixtureSource('.tower/tests/foreign_host_calls.tower');
   const interpreter = await loadTower(bytes, undefined, grammar, undefined, undefined, {imports});
   const h = interpreter.compile(source);
   try { checkHostCalls(interpreter.execute(h)); }
   finally { interpreter.destroyExecution(h); interpreter.close(); }
-  const compiled = llvm.compile(source); requireStatus(compiled, 'compiled');
-  checkHostCalls(await executeWasm(compiled, undefined, {imports}));
+  const compiled = llvm.compile(source);
+  checkHostCalls(await runWasm(compiled, {imports}));
   let error = '';
-  try { await executeWasm(compiled); } catch (failure) { error = failure.message; }
+  try { if (compiled?.wasm) await executeWasm(compiled); } catch (failure) { error = failure.message; }
   rows.push({error});
   const missing = tower.compile(source);
   try { rows.push(tower.execute(missing)); } finally { tower.destroyExecution(missing); }
@@ -197,14 +186,12 @@ async function linkedResult(compiled) {
 
 test('browser LLVM statically links a Tower foreign archive, including calls back into exported Tower', async () => {
   const library = await read('build/linking/wasm-fixture.a');
-  const source = (await read('scaffolding/tests/linking.tower')).toString();
+  const source = fixtureSource('.tower/tests/linking.tower');
   const compiled = llvm.compile(source, {inputs: {'fixture.a': library}});
-  requireStatus(compiled, 'compiled');
-  const result = await linkedResult(compiled);
+  const result = compiled?.wasm && await linkedResult(compiled);
   const bad = llvm.compile(source, {inputs:{'broken.a':new Uint8Array([1,2,3])}});
-  const recovery = llvm.compile('import foundation; print(42);');
-  requireStatus(recovery, 'compiled');
-  verify('archive', [result, bad, await executeWasm(recovery)]);
+  const recovery = llvm.compile(input('print_answer'));
+  verify('archive', [{...result, ...compilation(compiled)}, bad, await runWasm(recovery)]);
 });
 
 test('native compiler output also executes in the browser Wasm host', {skip: !nativeWasm}, async () => {
@@ -212,16 +199,14 @@ test('native compiler output also executes in the browser Wasm host', {skip: !na
 });
 
 test('separately compiled Tower library objects link without duplicate entry points', async () => {
-  const library = llvm.compile('import foundation; export fn multiply(a: i32, b: i32): i32 { var result: i32 = a * b; return result; }', {library:true});
-  requireStatus(library, 'compiled');
-  const program = llvm.compile('import foundation; extern fn multiply(a: i32, b: i32): i32; var result: i32 = multiply(6, 7); print(result);', {inputs:{'library.o':library.object}});
-  requireStatus(program, 'compiled');
-  const invalid = llvm.compile('import foundation; print(42);', {library:true});
-  verify('objects', [library, await executeWasm(program), invalid]);
+  const library = llvm.compile(input('multiply_library'), {library:true});
+  const program = library?.object && llvm.compile(input('multiply_caller'), {inputs:{'library.o':library.object}});
+  const invalid = llvm.compile(input('print_answer'), {library:true});
+  verify('objects', [{...library, ...compilation(library)}, await runWasm(program), invalid]);
 });
 
 test('browser semantic compilation uses the selected target width, not the browser width', () => {
-  const source = 'import foundation; var big: usize = 4294967296; var size: usize = sizeof(void*); print(size); print(big);';
+  const source = input('target_width');
   const rows = [];
   const handle = tower.compile(source, {pointerBytes:8});
   try {
@@ -238,7 +223,7 @@ test('browser semantic compilation uses the selected target width, not the brows
 
 test('array reflection and 64-bit interpreter foreign arguments retain target types', async () => {
   const rows = [];
-  const handle = tower.compile('import foundation; var values: i32[3];');
+  const handle = tower.compile(input('reflect_array'));
   try {
     const type = tower.foundation(handle).types.find(type => type.kind === 'array');
     rows.push(type);
@@ -246,15 +231,17 @@ test('array reflection and 64-bit interpreter foreign arguments retain target ty
   const host = await loadTower(bytes, undefined, grammar, undefined, undefined, {imports:{identity: (ctx,value) => {
     rows.push({width:ctx.pointerBytes, value:String(value), type:typeof value}); return value;
   }}});
-  const wide = host.compile('import foundation; extern fn identity(n: usize): usize; var n: usize = identity(4294967296); print(n);', {pointerBytes:8});
+  const wide = host.compile(input('foreign_identity'), {pointerBytes:8});
   try { rows.push(host.execute(wide)); verify('array', rows); } finally { host.destroyExecution(wide); host.close(); }
 });
 
 test('Wasm allocator reuses and coalesces split blocks', async () => {
-  const compiled = llvm.compile(''); requireStatus(compiled, 'compiled');
+  const compiled = llvm.compile('');
+  const rows = [compilation(compiled)];
+  if (!compiled?.wasm) return verify('allocator', rows);
   const {instance} = await WebAssembly.instantiate(compiled.wasm, {tower:{print(){},trap(){throw new Error('Unexpected allocator trap');}}});
   const {tower_allocate: allocate, tower_deallocate: free, memory} = instance.exports;
-  const rows = [], initial = memory.buffer.byteLength;
+  const initial = memory.buffer.byteLength;
   // Split a middle free block, then free its neighbours and request the merged
   // space repeatedly. Prepending a split block breaks the sorted free-list invariant.
   for (let i=0;i<64;i++) {

@@ -1,0 +1,5 @@
+import foundation;
+var big: usize = 4294967296;
+var size: usize = sizeof(void*);
+print(size);
+print(big);

@@ -2,9 +2,11 @@ import tests.browser_results;
 import linking;
 
 test() {
+    expect_compiled(0);
     linked_wasm();
     expect_text(1, "status", "error");
     expect_contains(1, "error", "Link failed");
-    expect_text(2, "status", "done");
+    expect_compiled(2);
+    expect_done(2);
     expect_text(2, "output", "42\n");
 }

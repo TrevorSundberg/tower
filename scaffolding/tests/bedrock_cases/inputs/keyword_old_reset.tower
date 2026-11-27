@@ -1,0 +1,2 @@
+import foundation;
+parse Extra = Number;print(7);

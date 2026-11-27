@@ -1,0 +1,4 @@
+import foundation;
+extern fn identity(n: usize): usize;
+var n: usize = identity(4294967296);
+print(n);

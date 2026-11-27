@@ -1,0 +1,5 @@
+import foundation;
+export fn multiply(a: i32, b: i32): i32 {
+    var result: i32 = a * b;
+    return result;
+}

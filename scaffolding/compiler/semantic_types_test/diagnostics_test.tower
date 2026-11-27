@@ -2,7 +2,7 @@ import observations;
 import chain;
 import backend.text;
 
-extern fn inference_reject(marked_source: u8*, llvm_source: u8*): usize;
+extern fn inference_reject(marked_source: u8*, llvm_source: u8*): f64;
 
 fn with_prefix(prefix: u8*, body: u8*, length: usize): u8* {
     var size = backend_length(prefix);
@@ -24,7 +24,8 @@ fn reject_source(path: u8*, language: u8*, message: u8*): void {
     defer free(marked);
     var plain = with_prefix("import foundation;\n", body, length);
     defer free(plain);
-    assert(inference_reject(marked, plain) == 0, path);
+    assert(inference_reject(marked, plain) == 0.0, path);
+    expect_value("outputTruncated", "false");
     var status = observation("status");
     defer free(status.data);
     assert(backend_equal(status.data, "error"), path);
@@ -66,5 +67,6 @@ test() {
     reject("invalid/unsigned_bool.tower", "Expected u32, got bool");
     reject_source("aggregate_inferred_copy.tower", "import tower;\n", "Expected Other, got Item");
     reject("invalid/missing_initializer.tower", "Unexpected");
+    expect_value("formatError", "");
     expect_inferred_chain();
 }

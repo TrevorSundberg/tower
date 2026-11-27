@@ -2,12 +2,19 @@ import compiler.semantic_types_test.observations;
 import backend.text;
 
 test() {
+    expect_execution("direct.status", "direct.outputTruncated");
+    expect_execution("second.status", "second.outputTruncated");
+    expect_execution("parse", "parseTruncated");
+    expect_value("direct.formatError", "");
+    expect_value("second.formatError", "");
+    expect_value("completionError", "false");
+    expect_value("formatError", "false");
     var wanted = observation("expected");
     defer free(wanted.data);
-    expect_bytes("output", wanted);
-    var first = observation("Foundation");
+    expect_bytes("direct.output", wanted);
+    var first = observation("direct.foundation");
     defer free(first.data);
-    expect_bytes("second Foundation", first);
+    expect_bytes("second.foundation", first);
     var definitions: usize = 0;
     for (var i: usize = 0; i < first.length; ++i) {
         if backend_prefix(first.data + i, "fn `id(i64)`") { ++definitions; }

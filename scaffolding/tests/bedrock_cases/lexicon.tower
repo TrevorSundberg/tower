@@ -25,12 +25,17 @@ fn shared_lexicon(bedrock: u8*): u8* {
 }
 
 // The public parser host returns counted UTF-8 stdout in the four-byte guest.
-extern fn grammar_output(source: u8*, size: usize*): u8*;
+extern fn grammar_output(source: u8*, size: usize*, status: u8**, truncated: i32*): u8*;
 
 fn check_lexicon_output(source: u8*): void {
     var output: FixtureBytes = default;
-    output.data = grammar_output(source, &output.length);
+    var status: u8* = null;
+    var truncated: i32 = -1;
+    output.data = grammar_output(source, &output.length, &status, &truncated);
+    defer free(status);
     defer free(output.data);
+    assert(backend_equal(status, "done"), status);
+    assert(truncated == 0, "Shared lexicon guest output truncated");
     var wanted: FixtureBytes = default;
     wanted.data = grammar_expected("shared_lexicon", &wanted.length);
     defer free(wanted.data);

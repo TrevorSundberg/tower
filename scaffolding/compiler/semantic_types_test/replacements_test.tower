@@ -3,7 +3,7 @@ import backend.text;
 
 fn check_replacements(): void {
     expect_roundtrip("replacements");
-    var canonical = observation("Foundation");
+    var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var old: i32 = post_increment(&value);"));
     assert(backend_contains(canonical.data, "var next: i32 = pre_increment(&value);"));
@@ -11,7 +11,7 @@ fn check_replacements(): void {
 
 fn check_scope(): void {
     expect_roundtrip("scope");
-    var canonical = observation("Foundation");
+    var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var result: u32 = a + 1;"));
     assert(backend_contains(canonical.data, "var result: bool = true;"));

@@ -1,10 +1,11 @@
 import compiler.semantic_types_test.observations;
 import backend.text;
 
-extern fn deduction_execute(name: u8*): usize;
+extern fn deduction_execute(name: u8*): f64;
 
 fn reject(name: u8*, offset: usize, message: u8*): void {
-    assert(deduction_execute(name) == offset, name);
+    assert(deduction_execute(name) == convert(f64, offset), name);
+    expect_value("outputTruncated", "false");
     var status = observation("status");
     defer free(status.data);
     assert(backend_equal(status.data, "error"), name);
@@ -33,6 +34,7 @@ test() {
     var wanted = observation("expected");
     defer free(wanted.data);
     deduction_execute("explicit_call");
+    expect_value("outputTruncated", "false");
     var status = observation("status");
     defer free(status.data);
     assert(backend_equal(status.data, "done"));

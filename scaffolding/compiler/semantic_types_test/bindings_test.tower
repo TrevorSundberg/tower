@@ -3,7 +3,7 @@ import backend.text;
 
 fn check_bindings(): void {
     expect_roundtrip("inference_bindings");
-    var canonical = observation("Foundation");
+    var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var answer: i32 ="));
     assert(backend_contains(canonical.data, "var correct: bool ="));
@@ -14,7 +14,7 @@ fn check_bindings(): void {
 
 fn check_locations(): void {
     expect_roundtrip("locations");
-    var canonical = observation("Foundation");
+    var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var none: void* = null;"));
     assert(backend_contains(canonical.data, "var text: u8* = 'hi';"));

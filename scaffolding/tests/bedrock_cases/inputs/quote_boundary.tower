@@ -1,0 +1,1 @@
+token String = /~[^~]*~/ as string;parse Extra = 'x';

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { loadTower as createTower, runToEnd } from '../src/tower-host.mjs';
 import { guestString } from './guest_text.mjs';
-import { requireStatus, runSelectedTest } from './selected_test.mjs';
+import { runSelectedTest } from './selected_test.mjs';
 import { copyText, diagnosticFields, numberField } from './parser_observations.mjs';
 const root = new URL('../../scaffolding/', import.meta.url);
 const source = path => readFileSync(new URL(path, root), 'utf8');
@@ -104,11 +104,14 @@ const observations = {
     if (!/^[a-z_]+$/.test(name)) throw new Error('Invalid Bedrock oracle name');
     return countedText(context, readFileSync(new URL(name + '.expected', inputs), 'utf8'), size);
   },
-  grammar_output(context, source, size) {
+  grammar_output(context, source, size, status, truncated) {
     const execution = tower.compile(guestString(context, source));
     try {
       const result = tower.execute(execution);
-      requireStatus(result, 'done');
+      const terminal = copyText(context, result.status);
+      const memory = context.memory(), view = new DataView(memory.buffer, memory.byteOffset);
+      view.setUint32(status, terminal, true);
+      view.setInt32(truncated, typeof result.outputTruncated === 'boolean' ? Number(result.outputTruncated) : -1, true);
       return countedText(context, result.output, size);
     } finally { tower.destroyExecution(execution); }
   },
@@ -180,10 +183,7 @@ test('foundation declaration formatting preserves grammar and is stable', () => 
 });
 
 test('formatting retains declaration order, replace versus extend, holes and comments', () => {
-  const source = "import foundation;\n// before\nparse Expression = Identifier | Number;\nparse Statement = Expression ';';\n" +
-    "parse Expression |= 'one' => replace { /* template */ 1 };\n" +
-    "parse /* inside */ Expression = Identifier | Number;\n" +
-    "parse Expression |= 'two' => replace { 2 };\n// after\n";
+  const source = input('format_order');
   const first = inspect(source);
   const formatted = first.formatted.source, second = inspect(formatted);
   const use = inspect(formatted + 'two;');
@@ -206,7 +206,7 @@ test('bedrock keyword edits affect following declarations, foundation and source
       if (line.startsWith('parse GrammarSkipDeclaration ')) skipSeen = true;
       return result;
     }).join('\n');
-  const pinned = tower.create('import foundation;\nprint(7);');
+  const pinned = tower.create(input('keyword_pinned'));
   try {
     tower.configureBedrock(edited);
     const editedStatus = inspect(edited, 'bedrock').end.status;
@@ -214,17 +214,18 @@ test('bedrock keyword edits affect following declarations, foundation and source
     const adapted = foundationSyntax.replace(/^parse /gm, 'rule ').replace(/^((?:\[[^\]]+\]\s*)*)token /gm, '$1lex ').replace(/^((?:\[[^\]]+\]\s*)*)skip /gm, '$1ignore ');
     tower.configureModules({builtins:{foundation_syntax:adapted}});
     tower.configure(foundation);
-    const result = inspect("import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };show 42;");
+    const program = input('keyword_use');
+    const result = inspect(program);
     const labels = JSON.stringify(result.events.at(-1).nodes.map(node => node.label));
-    const exec = tower.compile("import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };show 42;");
-    let output;
-    try { output = tower.execute(exec).output; } finally { tower.destroyExecution(exec); }
+    const exec = tower.compile(program);
+    let execution;
+    try { execution = tower.execute(exec); } finally { tower.destroyExecution(exec); }
     // Reset rebuilds the owned module from the current explicit import inputs.
-    tower.reset(pinned, "import foundation;\nparse Extra = Number;print(7);");
+    tower.reset(pinned, input('keyword_old_reset'));
     const oldSyntax = runToEnd(tower, pinned).end.status;
-    tower.reset(pinned, "import foundation;\nrule Extra = Number;print(7);");
+    tower.reset(pinned, input('keyword_reset'));
     const reset = runToEnd(tower, pinned);
-    verify('keywords', [{editedStatus, error, status:result.end.status, labels, output, oldSyntax,
+    verify('keywords', [{editedStatus, error, status:result.end.status, labels, execution:execution.status, output:execution.output, outputTruncated:execution.outputTruncated, oldSyntax,
       reset:reset.end.status, premature:inspect(edited.replace(/^parse /gm, 'rule '), 'bedrock').end.status,
       seed, current:tower.bedrockSeed()}]);
   } finally { tower.destroy(pinned); restore(); }
@@ -234,7 +235,7 @@ test('bedrock name tokens affect its following grammar names and downstream sour
   const edited = bedrock.replace('[A-Za-z_][A-Za-z0-9_]*', '[A-Za-z_][A-Za-z0-9_-]*');
   try {
     tower.configureBedrock(edited); tower.configure(foundation);
-    verify('name_tokens', [inspect('import foundation;\nparse extra-rule = Number;').end,
+    verify('name_tokens', [inspect(input('hyphen_rule')).end,
       inspect(edited + 'parse extra-rule = Identifier;', 'bedrock').end]);
   } finally { restore(); }
 });
@@ -242,15 +243,13 @@ test('bedrock name tokens affect its following grammar names and downstream sour
 test('every file installs token, trivia and declaration-reader edits at the same boundary', () => {
   const rows = [];
   for (const kind of ['bedrock', 'foundation', '']) {
-    const identifier = 'token Identifier = /ffff[A-Za-z_][A-Za-z0-9_]*/ as identifier;';
-    const source = identifier + '\ntoken String = /[a-z]+/;';
+    const source = input('identifier_boundary');
     const result = inspect(source, kind);
-    const strings = 'token String = /~[^~]*~/ as string;';
     rows.push({...result.end, events:result.events.length, start:source.indexOf('String'),
       pattern:result.snapshot.tokens.find(t => t.name === 'Identifier').pattern,
-      trivia:inspect('skip Whitespace = /[ ~\\t\\r\\n]+/;parse~Extra~=~Identifier;', kind).end.status,
-      quotes:inspect(strings + "parse Extra = 'x';", kind).end.status,
-      tildes:inspect(strings + 'parse Extra = ~x~;', kind).end.status});
+      trivia:inspect(input('trivia_boundary'), kind).end.status,
+      quotes:inspect(input('quote_boundary'), kind).end.status,
+      tildes:inspect(input('tilde_boundary'), kind).end.status});
   }
   verify('token_boundary', rows);
 });
@@ -258,7 +257,7 @@ test('every file installs token, trivia and declaration-reader edits at the same
 test('bedrock installation is atomic, validates semantic captures and is idempotent', () => {
   const invalid = bedrock.replace('$name:Identifier', '$wrong:Identifier');
   const error = diagnostic(() => tower.configureBedrock(invalid));
-  const retained = inspect('import foundation;\nprint(1);');
+  const retained = inspect(input('install_retained'));
   const nodes = tower.exports.tw_live_nodes(), allocations = tower.exports.tw_live_allocations();
   tower.configureBedrock(bedrock); tower.configureBedrock(bedrock);
   const rows = [{error, status:retained.end.status, nodes, allocations},
@@ -283,7 +282,7 @@ test('import grammar edits must preserve path segments, prefixes and declaration
     ['$name:ImportName','ImportName'],
   ]) {
     const error = diagnostic(() => tower.configureBedrock(bedrock.replaceAll(before,after)));
-    rows.push({error, status:inspect('import foundation;\nprint(1);').end.status});
+    rows.push({error, status:inspect(input('install_retained')).end.status});
   }
   verify('import_captures', rows);
 });

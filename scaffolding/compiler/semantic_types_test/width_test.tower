@@ -4,12 +4,14 @@ extern fn inference_run_width(bytes: usize): void;
 
 test() {
     inference_run_width(4);
+    expect_execution("direct.status", "direct.outputTruncated");
     var narrow = observation("32-bit expected");
     defer free(narrow.data);
-    expect_bytes("output", narrow);
+    expect_bytes("direct.output", narrow);
 
     inference_run_width(8);
+    expect_execution("direct.status", "direct.outputTruncated");
     var wide = observation("64-bit expected");
     defer free(wide.data);
-    expect_bytes("output", wide);
+    expect_bytes("direct.output", wide);
 }
