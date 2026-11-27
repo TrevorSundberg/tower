@@ -1,5 +1,6 @@
 import {after, test} from 'node:test';
 import {caseText, openObservations} from './browser_observations.mjs';
+import {scalarIdiomExpected, scalarIdiomSource} from './scalar_idiom_files.mjs';
 import {readFile} from 'node:fs/promises';
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -19,7 +20,6 @@ const llvmBytes = process.env.TOWER_TEST_LLVM_WASM ? undefined : await read('bui
 const fixtures = 'playground/tests/fixtures/llvm_execution/';
 // Select the standalone pipeline assertion with its ordinary imports.
 const assertionOptions = {suffix:'_browser_test.tower'};
-const idioms = JSON.parse(await read('scaffolding/tests/llvm-scalar-idioms.json'));
 
 // Forward the real ABI operation and retain its arguments and return separately
 // from program stdout. Reconstructed packages can also call the platform.
@@ -50,12 +50,9 @@ const observe = await openObservations({
     cases.push({name:guestString(context, name), file:fixtures + 'inputs/' + guestString(context, stem) + '.tower',
       golden:guestString(context, golden), generate:false});
   },
-  idiom_count:() => idioms.length,
-  idiom_source:(context, index) => copyText(context, idioms[index][1]),
-  idiom_intrinsic:(context, index) => copyText(context, idioms[index][3] ?? ''),
-  register_idiom(_context, index) {
-    const [name, source, expected] = idioms[index];
-    cases.push({name, source, expected, scalar:true});
+  register_idiom(context, name, stem) {
+    const file = guestString(context, stem);
+    cases.push({name:guestString(context, name), source:scalarIdiomSource(file), expected:scalarIdiomExpected(file), scalar:true});
   },
 }, {
   compile_formatted(context, source) {
@@ -66,7 +63,7 @@ const observe = await openObservations({
       return [{...fields, ...compiled, ...compilationFields(compiled)}];
     } finally { tower.destroyExecution(handle); }
   },
-  emit_foundation:(context, source) => [llvm.compile(guestString(context, source), {emit:'foundation'})],
+  emit_idiom:(context, stem) => [llvm.compile(scalarIdiomSource(guestString(context, stem)), {emit:'foundation'})],
   execute_after_grammar(context, prefix, body) {
     const handle = tower.compile(grammar + guestString(context, prefix) + guestString(context, body));
     try { return [tower.execute(handle)]; } finally { tower.destroyExecution(handle); }

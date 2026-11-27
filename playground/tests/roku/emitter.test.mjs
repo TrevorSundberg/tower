@@ -1,11 +1,11 @@
 import {caseRoster} from '../selected_test.mjs';
-import {readFile} from 'node:fs/promises';
+import {scalarIdiomExpected, scalarIdiomSource} from '../scalar_idiom_files.mjs';
+import {copyFormatBytes} from '../formatter_host.mjs';
 import {openLLVM, openTower} from '../compiler_test_host.mjs';
 import {resultImports} from '../engine_result.mjs';
 import {copyText, guestString} from '../guest_text.mjs';
 import {copyOutput, openRokuTests, rokuOptions} from './test_host.mjs';
 
-const idioms = JSON.parse(await readFile(new URL('../../../scaffolding/tests/llvm-scalar-idioms.json', import.meta.url)));
 const tower = await openTower();
 const llvm = await openLLVM();
 
@@ -38,10 +38,8 @@ const {probe, check} = await openRokuTests('emitter.tower', {
   roku_run(_, handle) { result = tower.execute(handle, 2_000_000); },
   roku_stdout: (ctx, size) => copyOutput(ctx, result.output, size),
   roku_live_nodes: () => tower.exports.tw_live_nodes(),
-  roku_idiom_count: () => idioms.length,
-  roku_idiom_name: (ctx, index) => copyText(ctx, idioms[index][0]),
-  roku_idiom_source: (ctx, index) => copyText(ctx, idioms[index][1]),
-  roku_idiom_expected: (ctx, index, size) => copyOutput(ctx, idioms[index][2], size),
+  roku_idiom_source: (ctx, stem) => copyText(ctx, scalarIdiomSource(guestString(ctx, stem))),
+  roku_idiom_expected: (ctx, stem, size) => copyFormatBytes(ctx, scalarIdiomExpected(guestString(ctx, stem)), size),
 });
 
 roster.register(probe, 'emitter', async (entry, stepBudget, moduleEntry) => {

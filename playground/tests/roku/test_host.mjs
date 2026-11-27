@@ -12,7 +12,7 @@ import {runBrightScript, validateBrightScript} from './harness.mjs';
 const root = new URL('./fixtures/emitter/', import.meta.url);
 const fixtures = new Map(await Promise.all((await readdir(root)).map(async name =>
   [name, await readFile(new URL(name, root), 'utf8')])));
-const suite = files.filter(({path}) => ['backend/text', 'library/testing', 'library/test_fixtures', 'library/vector']
+const suite = files.filter(({path}) => ['backend/text', 'library/testing', 'library/test_fixtures', 'library/vector', 'tests/scalar_idioms']
   .some(name => path === '.tower/' + name + '.tower'));
 suite.push(engineSession);
 for (const [path, text] of fixtures) if (path.endsWith('.tower')) suite.push({path, text});
