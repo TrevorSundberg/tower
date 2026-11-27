@@ -125632,3 +125632,20 @@ main `a580e70af42e67d5309c4121737fa9e21652a9dd`. Fresh probe
 `refs/heads/rendering/access-draw-buffer-matrix-b28d8aa8` returned 2/0/2
 for lookup, publisher dry run and final lookup. The focused push and
 reader readback returned 0 at `b28d8aa8`.
+
+### Pinned Draw OSD replay and the logical packed-texel span
+
+Draw `4524eebe` supplied the CPU command against Tower `846176ab`, with
+two exit-0 runs yielding the 64-line trace at `1ca1ad20`. Draw reported
+the file-derived expected texel digest `df148817`. Rendering verified
+the 16 subresource offsets and extents in both Tower loader traces:
+27,541,504 logical bytes plus 176 header bytes. Draw job `a07d1af8`
+remains queued for the device readback and frozen HUD comparison.
+Rendering acknowledged the CPU replay receipt.
+[Commands, spans and expected digest](https://github.com/TrevorSundberg/tower/blob/76995d1ce97d78adb43455d790e61667a9850176/scaffolding/library/graphics/vulkan/osd_texture_upload_record_v1.md#replaying-the-draw-test)
+
+The registered reader fetched TrevorSundberg/tower main
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The probe
+`refs/heads/rendering/access-osd-texel-oracle-76995d1c` returned 2/0/2
+for lookup, publisher dry run and final lookup. Focused topic push and
+reader fetch returned 0 at `76995d1c`.
