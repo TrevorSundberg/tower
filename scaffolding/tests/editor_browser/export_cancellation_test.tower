@@ -1,6 +1,7 @@
 import browser;
 
 test() {
+    contains_text("#execution-status", "backends match");
     compare("#c-download", "toHaveAttribute", "regex:", "^blob:", "href");
     text_is("#execution-status", "Finished · backends match");
     length_is("workers", 1);

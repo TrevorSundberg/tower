@@ -3,9 +3,13 @@ import ui;
 
 test() {
     phase("memory"); check("foundation", "visible", ""); check("file", "text", "memory.tower");
+    check_pasted_lines();
     phase("comment"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
+    check_pasted_lines();
     phase("print"); check("options", "visible containing", "print");
     phase("foundation"); check("file", "text", "foundation.tower"); check("listbox", "count", "0");
+    check_pasted_lines();
     phase("wrapper"); check("reply", "polled text", "[]"); check("listbox", "count", "0");
+    check_pasted_lines();
     phase("identifier"); check("options", "visible containing", "Identifier");
 }

@@ -1,6 +1,7 @@
 import browser;
 
 test() {
+    contains_text("#execution-status", "backends match");
     visible("#wasm-disassembly-column #llvm-download");
     element_count(".output-phase:visible", 0);
     element_count(".target-phase", 0);

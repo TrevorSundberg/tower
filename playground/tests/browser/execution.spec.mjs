@@ -1,9 +1,9 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument, savedSource, setSource} from './project-helpers.mjs';
-import { test, expect } from './tower_checks.mjs';
+import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 const grammar = 'import foundation;'; // These fixtures exercise basic operations.
 test.beforeEach(async ({ page }) => {
-  await page.goto('/'); await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto('/'); await waitForPlaygroundReady(page);
 });
 
 

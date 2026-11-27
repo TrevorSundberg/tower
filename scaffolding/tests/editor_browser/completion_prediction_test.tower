@@ -4,6 +4,7 @@ import ui;
 test() {
     var names: u8*[2] = {"first", "changed"};
     foreach (var field in &names) {
+        check_pasted_lines();
         phase("prediction"); var predicted = ui_string("predicted"); defer free(predicted);
         check("prepared", "polled member", predicted);
         phase("prepared label"); check("labels", "lines", field);

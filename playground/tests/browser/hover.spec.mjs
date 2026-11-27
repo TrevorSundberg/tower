@@ -1,4 +1,4 @@
-import {test,expect} from './tower_checks.mjs';
+import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import {readFile} from 'node:fs/promises';
 import {renameBedrockKeyword,savedSource,selectDocument} from './project-helpers.mjs';
 
@@ -49,7 +49,7 @@ test.beforeEach(async({page})=>{
       return post.call(this,data,...rest);
     };
   });
-  await page.goto(process.env.TOWER_HOVER_TEST_URL || '/');await expect(page.locator('#status')).toContainText('Complete');
+  await page.goto(process.env.TOWER_HOVER_TEST_URL || '/');await waitForPlaygroundReady(page);
   await page.locator('#auto-execute').uncheck();
 });
 
@@ -340,7 +340,7 @@ test('saved foreach copies lose the retired explanation while preserving edits',
   const verify = checks('hover_saved_copy');
   const text="// My own explanation.\n// This feature is defined here, not in the C++ parser.\nparse Kept = 'custom';\n";
   await source(page,text);await verify('saved', {source:()=>savedSource(page)});
-  await page.reload();await expect(page.locator('#status')).toContainText('Complete');
+  await page.reload();await waitForPlaygroundReady(page);
   await verify('reload', {source:()=>savedSource(page), editor:page.getByRole('textbox',{name:'Tower source'})});
 });
 
@@ -351,7 +351,7 @@ test('late document replies cannot show a tooltip from the previous source',asyn
     await route.fulfill({response,body:await response.text()+'\nconst post=self.postMessage.bind(self);self.postMessage=data=>setTimeout(()=>post(data),500);'});
   });
   // Reload so the route also delays the first language worker.
-  await page.reload();await expect(page.locator('#status')).toContainText('Complete');
+  await page.reload();await waitForPlaygroundReady(page);
   const old='import tower;\nvar previous:i32 = 42;\nprint(previous);';await source(page,old);
   await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text),old);
   let position=await point(page,'previous');await page.mouse.move(position.x,position.y);
@@ -370,7 +370,7 @@ test('a slow background inspection yields the worker when typing needs completio
     const response=await route.fetch();
     await route.fulfill({response,body:await response.text()+'\nconst receive=self.onmessage;self.onmessage=event=>{if(event.data.method===\'document\')setTimeout(()=>receive(event),2500);else receive(event);};'});
   });
-  await page.reload();await expect(page.locator('#status')).toContainText('Complete');
+  await page.reload();await waitForPlaygroundReady(page);
   const text='import tower;\nvar value:i32 = 42;';await source(page,text);
   await page.waitForFunction(text=>window.documentQueries.some(query=>query.source===text&&!query.done),text);
   const retired=await page.evaluate(()=>window.retiredWorkers);

@@ -2,6 +2,7 @@ import library.testing;
 import ui;
 
 test() {
+    check_pasted_lines();
     phase("typed"); check("options", "visible containing", "print");
     phase("tab"); check("lines", "lines", "import tower;\nprint");
     phase("undo"); check("lines", "lines", "import tower;\npri");

@@ -6,6 +6,11 @@ import {builtins, loadTowerBytes} from '../compiler-fixtures.mjs';
 import {selectedTestSteps} from '../selected_test.mjs';
 import {copyText, guestString} from '../guest_text.mjs';
 
+export function waitForPlaygroundReady(page) {
+  return expect(page.locator('#status'), 'Waiting for the playground to finish parsing')
+    .toContainText('Complete');
+}
+
 async function match(locator, operation, value) {
   switch (operation) {
     case 'polled text': return expect.poll(locator).toBe(value);

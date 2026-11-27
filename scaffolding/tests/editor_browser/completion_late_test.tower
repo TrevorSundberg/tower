@@ -2,6 +2,8 @@ import library.testing;
 import ui;
 
 test() {
+    check_pasted_lines();
     phase("held"); check("reply", "polled member", "print"); check("listbox", "count", "0");
+    check_pasted_lines();
     phase("released"); check("options", "visible containing", "usize"); check("options", "none containing", "print");
 }

@@ -124232,3 +124232,53 @@ POSIX guest runtime. Tower's LLVM instrumenter has no UBSan mode and this
 workload dispatches no threads. The packet records the original and migrated
 streams, commands, source hashes, control patch and selected test reports.
 Integration and publication belong to the manager.
+
+### Browser readiness and editor observations on host 4, 2026-11-27
+
+Assignment `a1efc253-0c78-425f-a3f7-fb43b58e5d84` started at local main
+`f5aba5e8`. The browser specs, fixture, provider and Tower browser cases
+matched reviewed commit `4a0664c0`. The 15 direct Playwright expectations in
+nine specs had two roles. Nine initial loads and three hover reloads all waited
+for `#status` to contain `Complete`. They now call the same asynchronous
+locator helper after navigation, including when the hover URL is overridden.
+It uses the configured 10-second matcher timeout and reports the locator,
+expected and received text on failure.
+
+The other three sites had multiple callers. All three diagnostic-delay cases
+now require the exact initial filename `foreach.tower` before editing or
+installing the test clock. All three export cases require backend agreement
+after selecting `memory.tower`, with the original 30-second allowance.
+Later checks after target changes still run. All nine completion cases request
+a pasted-lines phase at each paste. The shared Tower assertion reads the
+original clipboard input and requests the existing lines matcher against the
+rendered editor. This preserves order, line count and the trailing empty line
+in the keyboard case. The prediction loop checks both pastes. Each case uses
+its existing selection and reactor throughout. No direct `expect(...)` site
+remains in the spec files. Playwright still owns navigation, clipboard and DOM
+events, locators, retries and their deadlines. It can sample the live page
+while the Tower case is suspended.
+
+Host 4 reconstructed the prior a17ecd7f site from Pages `8417c9ae` and
+verified all 101 asset hashes. The checker SHA-256 was
+`eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`.
+The baseline and candidate used identical site and checker bytes, Node
+24.22.3, Playwright 1.65.1 and headless Chromium 159.0.8154.6. From the
+private playground directory, each ran this selection under GNU time and
+the host timing lock with a fresh browser and warm local assets.
+
+```sh
+node node_modules/playwright/cli.js test completion.spec.mjs diagnostic-delay.spec.mjs export.spec.mjs hover.spec.mjs \
+  --project=desktop --grep 'typing opens suggestions|new parse errors wait|target selection controls|saved foreach copies' \
+  --workers=1 --retries=0
+```
+
+Both runs passed 4/4 with zero skips or retries. They exercised a multiline
+paste ending with an empty line, the initial filename, the export backend
+status and readiness across a real reload. On the Ryzen 7 5800H (8 cores,
+16 threads, 15.36-CPU quota) elapsed time was 15.93 s before and 16.04 s
+after, user plus system CPU was 16.09 s and 15.82 s respectively, and peak RSS
+was 452456 KiB in each run. One sample per input measures harness cost only.
+Guest allocator telemetry and native sanitizer instrumentation were unavailable
+on the reused Wasm site. The remaining registrations, mobile profile, release
+build and publication were outside this focused run. The assignment packet
+contains the commands, source identities, Playwright reports and raw timings.

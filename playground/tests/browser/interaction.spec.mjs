@@ -1,12 +1,12 @@
 import { outputText } from './output-text.mjs';
 import {selectDocument, savedSource, revealDiagnostics, downloadedProject} from './project-helpers.mjs';
-import {test,expect} from './tower_checks.mjs';
+import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 async function edit(page,text){
  await page.locator('#editor').click({position:{x:80,y:20}});
  await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+a');
  await page.keyboard.insertText(text);
 }
-test.beforeEach(async({page})=>{await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');});
+test.beforeEach(async({page})=>{await page.goto('/');await waitForPlaygroundReady(page);});
 
 const badType = 'import tower;\nvar value: i32 = true;';
 // Foundation's call statement has a required semicolon at this insertion point.

@@ -1,4 +1,4 @@
-import {test,expect} from './tower_checks.mjs';
+import {test, waitForPlaygroundReady} from './tower_checks.mjs';
 import {savedSource} from './project-helpers.mjs';
 
 const missingSemicolon = 'import foundation;\nprint(42)';
@@ -19,11 +19,11 @@ async function expectMissingSemicolon(observe, page) {
 }
 test.beforeEach(async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:false,interpreter:true,fast:false})));
-  await page.goto('/');await expect(page.locator('#status')).toContainText('Complete');
-  await expect(page.locator('#filename')).toHaveText('foreach.tower');
+  await page.goto('/');await waitForPlaygroundReady(page);
 });
 test('new parse errors wait ten seconds from the last edit while analysis continues',async({observations, page})=>{
   const observe = observations("diagnostic_delay_idle", page);
+  await observe.locator("#filename");
   await page.clock.install();await page.clock.pauseAt(new Date(Date.now()+1000));
   await edit(observe, page,missingSemicolon);await page.clock.runFor(500);
   await observe.locator("#status");
@@ -41,6 +41,7 @@ test('new parse errors wait ten seconds from the last edit while analysis contin
 });
 test('moving the caret or clicking away reveals errors without waiting for idle',async({observations, page})=>{
   const observe = observations("diagnostic_delay_caret", page);
+  await observe.locator("#filename");
   await page.clock.install();
   await edit(observe, page,missingSemicolon);await observe.locator("#status");
   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
@@ -69,6 +70,7 @@ test('moving the caret or clicking away reveals errors without waiting for idle'
 });
 test('corrected input and document switches discard pending diagnostics',async({observations, page},info)=>{
   const observe = observations("diagnostic_delay_correction", page);
+  await observe.locator("#filename");
   await edit(observe, page,missingSemicolon);await observe.locator("#status");
   await observe.locator(".tw-inline-error");
   // Hold one real parse reply across the correction. Inspect the UI after the
