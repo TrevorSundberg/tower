@@ -124036,3 +124036,70 @@ stage digests, revision pins and the command with its original/corrected
 Vulkan 1.4 pixel receipt. Equal fragment lengths do not identify the assets.
 Draw's reader still reported SSH public-key failure; independent review of
 the Tower source remains open. This source review made no runtime change.
+
+### Accepted Tower draw14 control and recorded Draw's matched raster runs
+
+Slot 11 job `4cb0a9d6-6dfa-40fa-b59e-acbc35606247` returned actual tested
+code `dd2bebe013ebf1b6c6f8ec99c395da15fd0264bc` on `4bd67941`, with
+bundle HEAD `a0430927aed49308946ed81b760bf9dc750dd7cc`. The coordinator
+header named the unrelated registered checkout `62323bbe`. Rendering
+verified the fetched bundle and all 167 manifest entries in archive
+`c24dae6e35a7ce8f7ea1d4276d8a72d3b281bf2fa159c31c9272f9b7d4540223`.
+The strict executable SHA-256 was
+`a72cfec698ed47e0b693fbde1524f5f700a1deca796f73745dc495f0ad58c96d`.
+
+The 1.4.313 loader admitted the Vulkan 1.4 request. The Quadro RTX 6000,
+NVIDIA 615.71.10, device API 1.4.351, reported all five required features,
+and the create chain enabled all five. On success the counted runner issued
+one submit and observed one fence. The manager reconstructed each 24-byte
+little-endian count/command and 32-byte guarded caller array at counts 0 and
+1 from independent expectations. All 112 bytes matched every saved capture.
+The strict replay log matched the original log, and an in-process layout
+probe recorded offset 4, span 24, capacity 32 and pitch 12 for both copies.
+Khronos synchronization validation reported zero warnings/errors. A 1.3.239
+loader and, separately, a 1.3.230 physical device refused strict execution.
+The 15 feature and four range tests passed at one and four jobs. ASan passed
+on this setup. TSan exited 139 on its startup personality check. The earlier
+host 12 results describe a different environment.
+
+The rendering reader fetched main at `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+The publisher dry-run to fresh `refs/heads/rendering/vulkan-draw14-a0430927`
+exited 0, with reader absence checks exiting 2 before and after it. The reader
+fetched the published tip `70f0137fc0f656eba2e3c2b731859fed6af8a7a0`. Its
+only change from the worker snapshot updates the old strict-refusal instructions.
+[Strict fixture, recorded limits and invocation](https://github.com/TrevorSundberg/tower/blob/70f0137fc0f656eba2e3c2b731859fed6af8a7a0/scaffolding/library/graphics/vulkan/counted_features.md)
+
+Draw supplied its own raw Vulkan receipt `55f87081-356e-455e-acfe-4efa5c31e710`
+on an RTX 5060 Ti, 10de:2d04, driver 570.169, Vulkan 1.4.303. Draw compared
+`7be8d020b07454789195427588712c72ee465637` and corrected
+`40e70982845209fcb12b7ee67740adfab443cc1b`. It reported the same optimized
+ELF `f1575f52acc35576c4165c4c32eb552836f7308788a04b53f65fb1b5a47d5ad3`.
+Both used compute `b43861dcaf0a24e546a8cb9f944f255be3b36b7527e3500c3dd69bf84a4d3c3e`
+and vertex `59a299cf01b4deb9d8df303fb4cd7ebc4b35d726fc2c2c970da4bcf9c7c61b59`.
+The original fragment was `353c8959615a36c2846473525850d68b6e9123a8bfac860d0af1f4d7a6e65802`
+and the corrected fragment was `8998555fd6edbbb9700e6e5eface1b9e574cde492daf79f1c06d0938b465624d`.
+The stage word counts were 292, 285 and 84, with the same fragment length
+in both runs. The matched test invocation reported by Draw was
+
+```sh
+build/draw --gpu-check --offscreen --no-nuclear --frames 3 --validate --capture /home/agent/.local/share/kinmen/workspaces/55f87081-native/exact-run/build/linux-check/direct.ppm
+```
+
+The original logged a pixel-zero mismatch and ended with SIGSEGV, shell exit
+139. The corrected shader exited 0. Draw's fresh committed build passed with
+zero validation warnings/errors. A separate diagnostic produced the retained
+raw frames and count 16384 for each. All 1,024,000 pixels were 407fbfff on the
+original and 4080bfff on the correction. Rendering reconstructed those uniform
+byte streams and matched their hashes
+`7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6` and
+`4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1`.
+Draw retained and hashed the actual files. The cause of the separate crash
+was not established by the hash check. The Draw run used its raw Vulkan
+caller. Tower used independent controls and executed counts zero and one.
+
+Rendering acknowledged Draw's results directly. Slot 12 has the narrow
+C-callable shader creation task `31e3de36-8175-4013-b2d6-368435dfb3d6`
+queued after its shared completion work. Its acceptance includes a C caller,
+caller-owned SPIR-V, called=false/result=0 refusal and exact driver failure
+propagation. Draw owns the subsequent 1.4 integration with its original and
+corrected shader assets.
