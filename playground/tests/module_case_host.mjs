@@ -11,6 +11,11 @@ export function moduleText(context, text) {
   return copyText(context, text);
 }
 
+// A missing flag must survive the integer-valued guest call.
+export function truncationFlag(result) {
+  return typeof result.outputTruncated === 'boolean' ? Number(result.outputTruncated) : -1;
+}
+
 const sources = new URL('../../scaffolding/', import.meta.url);
 const read = (root, name) => readFileSync(new URL(name, root), 'utf8');
 const names = ['bedrock', 'foundation_syntax', 'types', 'foundation', 'tower'];

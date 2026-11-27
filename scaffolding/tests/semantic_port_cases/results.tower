@@ -7,6 +7,7 @@ extern fn semantic_bytes(width: usize, route: u8*, field: u8*, size: usize*): u8
 fn observation(width: usize, route: u8*, field: u8*): FixtureBytes {
     var bytes: FixtureBytes = default;
     bytes.data = semantic_bytes(width, route, field, &bytes.length);
+    assert(bytes.data != null, route);
     return bytes;
 }
 
@@ -16,24 +17,43 @@ fn expect_field(width: usize, route: u8*, field: u8*, wanted: FixtureBytes): voi
     assert(fixture_equal(actual, wanted), route);
 }
 
+fn expect_text(width: usize, route: u8*, field: u8*, text: u8*): void {
+    var wanted: FixtureBytes = {data: text, length: fixture_text_length(text)};
+    expect_field(width, route, field, wanted);
+}
+
+fn expect_execution(width: usize, route: u8*): void {
+    expect_text(width, route, "status", "done");
+    expect_text(width, route, "outputTruncated", "false");
+}
+
 fn expect_output(width: usize, route: u8*, wanted: FixtureBytes): void {
+    expect_execution(width, route);
     expect_field(width, route, "output", wanted);
+}
+
+fn expect_compiled_output(width: usize, route: u8*, wanted: FixtureBytes): void {
+    expect_text(width, route, "compilation", "compiled");
+    expect_text(width, route, "compileTruncated", "false");
+    expect_output(width, route, wanted);
 }
 
 fn expect_replay(width: usize, original: u8*, replay: u8*, wanted: FixtureBytes): void {
     expect_output(width, original, wanted);
-    expect_output(width, replay, wanted);
+    expect_text(width, original, "formatError", "");
     var canonical = observation(width, original, "foundation");
     defer free(canonical.data);
+    expect_output(width, replay, wanted);
+    expect_text(width, replay, "formatError", "");
     expect_field(width, replay, "foundation", canonical);
 }
 
 var LlvmDiagnostic: usize = 0;
 
-extern fn semantic_reject(file: u8*, width: usize): usize;
+extern fn semantic_reject(file: u8*, width: usize): f64;
 
 fn expect_rejection(file: u8*, offset: usize, width: usize): void {
-    assert(semantic_reject(file, width) == offset, file);
+    assert(semantic_reject(file, width) == convert(f64, offset), file);
     var wanted = observation(width, "diagnostic", "error");
     defer free(wanted.data);
     expect_field(width, "rejected", "error", wanted);
@@ -44,6 +64,7 @@ fn expect_rejection(file: u8*, offset: usize, width: usize): void {
     defer free(location.data);
     assert(backend_equal(location.data, "input.tower"), file);
     if width != LlvmDiagnostic {
+        expect_text(width, "rejected", "outputTruncated", "false");
         var output = observation(width, "rejected", "output");
         defer free(output.data);
         assert(output.length == 0, file);

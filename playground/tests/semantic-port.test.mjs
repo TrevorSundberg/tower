@@ -2,8 +2,8 @@ import {after, test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {loadTower as createTower} from '../src/tower-host.mjs';
-import {builtins, executeWasm, files, generatedSource} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
+import {builtins, executeWasm, files} from './compiler-fixtures.mjs';
+import {fixtureSource, guestString, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 
 const root = '.tower/tests/';
 const cases = root + 'semantic_port_cases/';
@@ -13,30 +13,30 @@ const llvm = await openLLVM();
 const artifacts = process.env.TOWER_TEST_ARTIFACTS;
 if (artifacts) await mkdir(artifacts, {recursive:true});
 
-let records;
+let records, stage;
 const imports = {
   semantic_reject(context, file, width) {
     const name = guestString(context, file);
     if (!/^[a-z0-9_]+$/.test(name)) throw new Error('Invalid diagnostic fixture ' + name);
     const path = records.directory + '/' + name;
+    stage = path + ' / ' + width + ' / diagnostic offset';
     const source = fixtureSource(root + path + '.tower');
     let result;
     if (width) {
       const handle = tower.compile(source, {pointerBytes:width});
       try { result = tower.execute(handle); }
       finally { tower.destroyExecution(handle); }
-      if (result.outputTruncated) throw new Error('Truncated diagnostic output');
     } else {
       result = llvm.compile(source);
     }
     records[width] = {rejected:result};
     records.diagnostic = new URL('../' + path + '.expected', expectedFiles);
-    if (!Number.isSafeInteger(result.errorOffset)) throw new Error('Missing diagnostic offset');
-    return result.errorOffset;
+    return typeof result?.errorOffset === 'number' ? result.errorOffset : NaN;
   },
   semantic_bytes(context, width, route, field, size) {
     route = guestString(context, route);
     field = guestString(context, field);
+    stage = [records.diagnostic?.pathname.split('/').pop(), width, route, field].filter(v => v != null).join(' / ');
     let bytes;
     if (route === 'diagnostic') {
       bytes = readFileSync(records.diagnostic);
@@ -44,8 +44,11 @@ const imports = {
       if (!/^[a-z0-9_]+$/.test(field)) throw new Error('Invalid expected file ' + field);
       bytes = readFileSync(new URL(field + '.expected', expectedFiles));
     } else {
-      const value = records[width]?.[route]?.[field];
-      if (typeof value !== 'string') throw new Error(`Missing ${width}/${route}/${field}`);
+      const row = records[width]?.[route];
+      let value = row?.[field];
+      if (field === 'outputTruncated' || field === 'compileTruncated') value = JSON.stringify(value);
+      if (typeof value !== 'string') return 0;
+      if (field === 'status' || field === 'compilation') stage += ' = ' + value + ' ' + (row.error || row.compileError || '');
       bytes = Buffer.from(value);
     }
     if (context.pointerBytes !== 4) throw new Error('Expected a wasm32 assertion program');
@@ -69,7 +72,9 @@ after(() => checks.close());
 
 function check(program, runs) {
   records = runs;
+  stage = program;
   try { runSelectedTest(checks, cases + program + '_test.tower', 4096, {suffix:'_browser_test.tower'}); }
+  catch (error) { throw new Error(`${program} (${stage}): ${error.message}`, {cause:error}); }
   finally { records = undefined; }
 }
 
@@ -85,44 +90,61 @@ function portable(source, pointerBytes, fast, format, executePhase, formatPhase,
   try {
     if (fast) {
       selectPhase?.();
-      tower.useFast(handle);
+      try { tower.useFast(handle); }
+      catch (error) {
+        const compiled = tower.execute(handle, 0);
+        if (compiled?.status === 'error') return compiled;
+        throw error;
+      }
     }
     executePhase?.();
-    let result, output = '';
+    let result, output = '', outputTruncated = false;
     do {
-      result = tower.execute(handle, 100000);
-      if (result.outputTruncated) throw new Error('Truncated guest output');
-      output += result.output;
+      result = tower.execute(handle, 100000) ?? {};
+      // Keep the first non-false flag across chunks, including a missing field.
+      if (outputTruncated === false) outputTruncated = result.outputTruncated;
+      if (typeof result.output !== 'string') output = undefined;
+      else if (output !== undefined) output += result.output;
     } while (result.status === 'executing');
-    requireStatus(result, 'done');
-    if (!format) return {output};
-    formatPhase?.();
-    const foundation = tower.foundation(handle);
-    if (foundation.error) throw new Error(foundation.error);
-    return {output, foundation:foundation.source};
+    const row = {...result, output, outputTruncated};
+    if (format && result.status === 'done') {
+      formatPhase?.();
+      const formatted = tower.foundation(handle) ?? {};
+      row.formatError = formatted.error ?? '';
+      if (!formatted.error) row.foundation = formatted.source;
+    }
+    return row;
   } finally { tower.destroyExecution(handle); }
+}
+
+function compilation(result) {
+  return {compilation:result.status, compileError:result.error, compileTruncated:result.outputTruncated ?? false};
 }
 
 async function executable(source, save, label, phase) {
   phase?.('LLVM executable ' + label);
-  const compiled = llvm.compile(source);
-  if (compiled.status !== 'compiled') await save?.('executable_' + label + '_error.json', JSON.stringify(compiled, null, 2));
-  requireStatus(compiled, 'compiled');
+  const compiled = llvm.compile(source) ?? {};
+  const row = compilation(compiled);
+  if (compiled.status !== 'compiled' || !compiled.wasm) {
+    await save?.('executable_' + label + '_error.json', JSON.stringify(compiled, null, 2));
+    return row;
+  }
   await save?.('executable_' + label + '.wasm', compiled.wasm);
   phase?.('LLVM executable run ' + label);
-  const result = await executeWasm(compiled);
-  requireStatus(result, 'done');
-  return {output:result.output};
+  try { return {...row, ...await executeWasm(compiled)}; }
+  catch (error) { throw new Error(`LLVM ${label} Wasm execution: ${error.message}`, {cause:error}); }
 }
 
 test('Tower semantic compiler preserves layouts, bindings, templates, and Foundation round trips', async () => {
   const source = subject('semantics'), runs = {};
   for (const width of [4, 8]) {
     const graph = portable(source, width, false, true);
-    runs[width] = {graph, 'graph replay':portable(graph.foundation, width, false, true)};
+    runs[width] = {graph};
+    if (typeof graph.foundation === 'string') runs[width]['graph replay'] = portable(graph.foundation, width, false, true);
   }
-  runs[4]['source wasm'] = await executable(source);
-  runs[4]['canonical wasm'] = await executable(runs[4].graph.foundation);
+  runs[4]['source wasm'] = await executable(source, undefined, 'source');
+  if (typeof runs[4].graph.foundation === 'string')
+    runs[4]['canonical wasm'] = await executable(runs[4].graph.foundation, undefined, 'canonical');
   check('layouts', runs);
 });
 
@@ -147,28 +169,34 @@ for (const name of subjects) {
         row[mode] = portable(source, width, mode === 'fast', true,
           () => phase(`execute ${bits}-bit ${mode}`), () => phase(`format ${bits}-bit ${mode}`));
         const canonical = row[mode].foundation;
+        if (typeof canonical !== 'string') continue;
         if (mode === 'fast') await save(bits + '_canonical.tower', canonical);
         phase(`canonical reparse ${bits}-bit`);
         row[mode + ' replay'] = portable(canonical, width, false, true, () => phase(`canonical execute ${bits}-bit`));
       }
+      if (typeof row.fast.foundation !== 'string') continue;
       for (const optimize of [false, true]) {
         const mode = optimize ? 'optimized' : 'unoptimized', profile = bits + '_' + mode;
         phase(`LLVM Foundation ${bits}-bit optimize=${optimize}`);
-        const rebuilt = llvm.compile(row.fast.foundation, {emit:'foundation', optimize, target:`wasm${bits}-unknown-unknown`});
-        if (rebuilt.status !== 'compiled') await save(profile + '_error.json', JSON.stringify(rebuilt, null, 2));
-        requireStatus(rebuilt, 'compiled');
+        const rebuilt = llvm.compile(row.fast.foundation, {emit:'foundation', optimize, target:`wasm${bits}-unknown-unknown`}) ?? {};
+        row[mode] = compilation(rebuilt);
+        if (rebuilt.status !== 'compiled' || typeof rebuilt.foundation !== 'string') {
+          await save(profile + '_error.json', JSON.stringify(rebuilt, null, 2));
+          continue;
+        }
         await save(profile + '_before.ll', rebuilt.before);
         await save(profile + '_after.ll', rebuilt.after);
         await save(profile + '_rebuilt.tower', rebuilt.foundation);
         phase(`LLVM Foundation reparse ${bits}-bit optimize=${optimize}`);
-        row[mode] = portable(rebuilt.foundation, width, true, false,
+        Object.assign(row[mode], portable(rebuilt.foundation, width, true, false,
           () => phase(`LLVM Foundation execute ${bits}-bit optimize=${optimize}`), undefined,
-          () => phase(`LLVM Foundation Fast select ${bits}-bit optimize=${optimize}`));
+          () => phase(`LLVM Foundation Fast select ${bits}-bit optimize=${optimize}`)));
         if (optimize) row[mode].ir = rebuilt.after;
       }
     }
     runs[4]['source wasm'] = await executable(source, save, 'source', phase);
-    runs[4]['canonical wasm'] = await executable(runs[4].fast.foundation, save, 'canonical', phase);
+    if (typeof runs[4].fast.foundation === 'string')
+      runs[4]['canonical wasm'] = await executable(runs[4].fast.foundation, save, 'canonical', phase);
     check('matrix', runs);
     phase('complete');
   });
@@ -185,12 +213,12 @@ test('Tower semantic diagnostics agree between interpreter and LLVM entry points
   () => checkInvalid('diagnostics', 'semantic_invalid'));
 
 test('Tower-generated deep layout dependencies compile without recursive traversal', async () => {
-  const entry = 'layout_depth_source';
-  subject(entry);
-  const source = await generatedSource(tower, new URL('../../scaffolding/tests/' + entry + '.tower', import.meta.url));
-  const runs = {};
-  for (const width of [4, 8]) runs[width] = {graph:portable(source, width, false, false)};
-  runs[4]['source wasm'] = await executable(source);
+  const generator = portable(subject('layout_depth_source'), 4, true, false);
+  const runs = {4:{generator}, 8:{}};
+  if (generator.status === 'done' && typeof generator.output === 'string') {
+    for (const width of [4, 8]) runs[width].graph = portable(generator.output, width, false, false);
+    runs[4]['source wasm'] = await executable(generator.output, undefined, 'source');
+  }
   check('deep', runs);
 });
 

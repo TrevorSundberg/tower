@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {runToEnd} from '../src/tower-host.mjs';
 import {builtins as grammar} from './compiler-fixtures.mjs';
-import {moduleHost, selectedCases, moduleText as copyText} from './module_case_host.mjs';
+import {moduleHost, selectedCases, truncationFlag, moduleText as copyText} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
 
 const inputs = new URL('./module_resolution_cases/inputs/', import.meta.url);
@@ -41,9 +41,9 @@ const check = selectedCases('module_resolution_cases', {
   module_execute(ctx, source, dependencies) {
     const handle = host.compile(guestString(ctx, source));
     try {
-      result = host.execute(handle, 10000);
+      result = host.execute(handle, 10000) ?? {};
       if (dependencies) result.dependencies = host.dependencies();
-      if (result.outputTruncated) throw new Error('Truncated module execution output');
+      return truncationFlag(result);
     } finally { host.destroyExecution(handle); }
   },
   module_parse(ctx, source, format) {

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {openTower} from './compiler_test_host.mjs';
 import {builtins as grammar} from './compiler-fixtures.mjs';
 import {guestString} from './guest_text.mjs';
-import {moduleText, selectedCases} from './module_case_host.mjs';
+import {moduleText, selectedCases, truncationFlag} from './module_case_host.mjs';
 import {projectDiagnostic} from '../src/projects.mjs';
 import {checkStorage} from './project_storage_host.mjs';
 
@@ -11,12 +11,11 @@ const tower = await openTower();
 let rootHost;
 const inputs = new URL('./project_cases/inputs/', import.meta.url);
 const read = name => readFileSync(new URL(name, inputs), 'utf8');
-let files, result, foundation;
+let files, result, foundation, rawOffset;
 
 function execute(host, handle, format = false) {
   try {
-    result = host.execute(handle, 10000);
-    if (result.outputTruncated) throw new Error('Truncated project output');
+    result = host.execute(handle, 10000) ?? {};
     if (format) foundation = host.foundation(handle).source;
   } finally { host.destroyExecution(handle); }
 }
@@ -28,6 +27,7 @@ const frontend = selectedCases('project_cases', {
   },
   project_run() {
     execute(tower, tower.compileFiles(files), true);
+    rawOffset = result.errorOffset;
     result = projectDiagnostic(result, files);
   },
   project_replay() { execute(tower, tower.compile(foundation)); },
@@ -41,11 +41,10 @@ const frontend = selectedCases('project_cases', {
     result.dependencies = rootHost.dependencies().join('\n') + '\n';
   },
   project_file_bytes: (_ctx, i) => Buffer.byteLength(files[i].text),
-  project_offset() {
-    if (!Number.isSafeInteger(result.errorOffset) || result.errorOffset < 0)
-      throw new Error('Invalid project diagnostic offset');
-    return result.errorOffset;
-  },
+  project_truncated: () => truncationFlag(result),
+  // Localization can default or coerce its input. Preserve an invalid raw offset.
+  project_offset: () => Number.isSafeInteger(rawOffset) && rawOffset >= 0 && typeof result.errorOffset === 'number'
+    ? result.errorOffset : NaN,
   project_field: (ctx, field) => moduleText(ctx, result[guestString(ctx, field)]),
   project_expected: (ctx, fixture) => moduleText(ctx, read(guestString(ctx, fixture))),
 });

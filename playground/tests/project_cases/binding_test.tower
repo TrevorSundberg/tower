@@ -8,6 +8,6 @@ test() {
     var direct = project_field("output");
     defer free(direct);
     project_replay();
-    check_field("status", "done");
+    check_status("done", "Foundation replay");
     check_field("output", direct);
 }

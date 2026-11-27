@@ -6,8 +6,8 @@ test() {
         defer free(wanted.data);
         expect_replay(width, "graph", "graph replay", wanted);
         if width == 4 {
-            expect_output(width, "source wasm", wanted);
-            expect_output(width, "canonical wasm", wanted);
+            expect_compiled_output(width, "source wasm", wanted);
+            expect_compiled_output(width, "canonical wasm", wanted);
         }
     }
 }

@@ -124537,3 +124537,56 @@ These are focused validation costs. The single-pass scope supplies no matched
 before/after performance comparison. No new runtime binaries, sanitizer runs
 or wider browser selections were part of this assignment. The manager owns
 integration and publication.
+
+### Browser execution and diagnostic verdicts on host 4
+
+Assignment 37c9a785-51b0-4259-b94a-460e0a16d54f used the retained isolated
+main at 71758a4a. The manager identified the three Node suites and selected
+Tower inputs as matching 010a938b. The evidence packet records the local
+blobs. The semantic programs, raw expected files and registration names are
+the original inputs.
+
+The module session checks the execution truncation flag when it runs each
+fixture. The project cases check it for successful execution, replay and
+expected errors. Both bridges distinguish a missing flag from false.
+Project localization can default an absent offset. The bridge retains the
+original offset's validity before exposing the localized number. Both
+diagnostic suites compare a host number with the expected byte coordinate as
+f64 so an absent, fractional or wrapping value cannot become a matching
+wasm32 address through integer coercion.
+
+Each semantic route exposes its terminal status, stdout and truncation. The
+portable accumulator retains the first non-false flag from any chunk. The
+existing replay tests also read the formatter error and compare the two
+Foundation texts. Both LLVM Foundation profiles and both executable inputs
+expose the compilation status separately from the subsequent execution.
+Dependent operations require their producer's artifact. The generator runs
+on the same Fast interpreter and its selected deep-layout case also checks
+completion and truncation. Expected-error cases still execute the portable
+handles and call the LLVM compiler on each invalid source. Missing semantic
+text returns a null observation, distinct from an allocated zero-length
+string. Failure context includes the selected case, route, width and field.
+
+Host 4 ran Node 24.22.3 on an AMD Ryzen 7 5800H with the verified portable
+and LLVM images from Pages 8417c9ae. The focused command used node --test
+--test-concurrency=1 --test-reporter=tap with module-resolution.test.mjs,
+projects.test.mjs and semantic-port.test.mjs from playground/tests. The
+portable image hash begins eb6c4878 and LLVM begins d16b6e1f. In one warm
+run the three files passed 14/14, 8/8 and 19/19, with zero failures and
+skips. GNU time recorded 327.74 s wall, 365.07 s user, 3.10 s system and
+2779012 KiB maximum RSS. These are qualification costs for that run.
+
+Final review restored the original project Foundation request on rejected
+inputs and preserved missing host responses or chunks for the Tower field
+checks. Five affected registrations passed on those final bytes. A separate
+control discarded the return from a real LLVM compilation in the layouts
+registration. It failed 1/1 at results.tower byte 400 and named the four-byte
+source Wasm compilation. All changed test files matched their saved hashes
+after restoration. The packet records both tested freezes and commands.
+
+The three JS files retain fixture access and guest ABI checks, execution
+pumps, formatting, artifact writes and branches that dispatch dependent
+operations. The shared selected-test runner still verifies the assertion
+VM's own discovery and completion. All subject verdicts in the three files
+are now checked by the selected Tower cases. Manager integration and
+publication remain open. Validation used the retained binaries throughout.

@@ -18,7 +18,7 @@ extern fn module_replace_library(entry: u8*): void;
 
 extern fn module_install_with_suffix(suffix: u8*): u8*;
 
-extern fn module_execute(source: u8*, dependencies: bool): void;
+extern fn module_execute(source: u8*, dependencies: bool): i32;
 
 extern fn module_parse(source: u8*, format: bool): void;
 
@@ -39,7 +39,7 @@ fn install_file(path: u8*, name: u8*): void {
 fn run_fixture(name: u8*, dependencies: bool): void {
     var source = module_fixture(name);
     defer free(source);
-    module_execute(source, dependencies);
+    assert(module_execute(source, dependencies) == 0, name);
 }
 
 fn execute_file(name: u8*): void {
