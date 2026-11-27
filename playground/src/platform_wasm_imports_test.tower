@@ -1,7 +1,9 @@
 import platform_observations;
 
-fn check_result(fixture: u8*, field: u8*, wanted: u8*, error_field: u8*): void {
-    platform_llvm(fixture);
+extern fn platform_export(name: u8*): void;
+extern fn platform_through_table(): void;
+
+fn check_result(field: u8*, wanted: u8*, error_field: u8*): void {
     if (!field_is(field, wanted)) {
         var diagnostic = observed(error_field);
         defer free(diagnostic.data);
@@ -10,11 +12,17 @@ fn check_result(fixture: u8*, field: u8*, wanted: u8*, error_field: u8*): void {
 }
 
 test() {
-    check_result("provider", "compilation", "compiled", "diagnostic");
-    check_result("consumer", "compilation", "compiled", "diagnostic");
+    platform_compile("platform_twice_provider");
+    check_result("compilation", "compiled", "diagnostic");
+    platform_export("twice");
+    platform_compile("platform_twice_consumer");
+    check_result("compilation", "compiled", "diagnostic");
 
-    check_result("direct", "status", "done", "error");
+    run_wasm("twice");
+    check_result("status", "done", "error");
     assert(field_is("output", "42\n"), "Call the exported function directly");
-    check_result("table", "status", "done", "error");
+    platform_through_table();
+    run_wasm("twice");
+    check_result("status", "done", "error");
     assert(field_is("output", "42\n"), "Call the function retrieved from the Wasm table");
 }

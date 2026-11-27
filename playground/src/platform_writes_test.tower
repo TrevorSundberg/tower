@@ -1,6 +1,8 @@
 import platform_observations;
 import library.test_fixtures;
 
+extern fn platform_read_expected(file: u8*): void;
+
 fn check_one_step_writes(wanted: FixtureBytes): void {
     platform_open("platform_writes", 4, false);
     defer platform_close();
@@ -24,6 +26,7 @@ fn check_one_step_writes(wanted: FixtureBytes): void {
 }
 
 test() {
+    platform_read_expected("platform_writes.expected");
     var wanted = observed("expected");
     defer free(wanted.data);
     check_one_step_writes(wanted);

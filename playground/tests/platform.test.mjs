@@ -1,12 +1,12 @@
 import {test} from 'node:test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import {loadTower} from '../src/tower-host.mjs';
 import {loadLLVM, executeWasm} from '../src/llvm-host.mjs';
 import {guestString} from './guest_text.mjs';
-import {runSelectedTest} from './selected_test.mjs';
+import {selectedTestSteps} from './selected_test.mjs';
 
 const root = new URL('../../', import.meta.url);
-const read = path => readFile(new URL(path, root));
 const source = path => readFile(new URL(path + '.tower', root), 'utf8');
 const wasm = await WebAssembly.compile(await readFile(process.env.TOWER_TEST_WASM ||
   new URL('build/browser-wasi/tower.wasm', root)));
@@ -31,33 +31,26 @@ if(process.env.TOWER_TEST_PHASES){
   portableCapacityBytes:tower.exports.memory.buffer.byteLength,llvmCapacityBytes:llvm.memoryCapacityBytes()}));
  test.beforeEach(context=>phase('start',context));test.afterEach(context=>phase('released',context));
 }
-// Interpreter observations are synchronous. Collect the asynchronous Wasm
-// instantiations before entering the selected Tower assertion.
-async function observeLLVM(source) {
-  const compiled = llvm.compile(source);
-  const fields = {compilation:compiled.status, diagnostic:compiled.error ?? ''};
-  if (compiled.status !== 'compiled') return fields;
-  fields.imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.wasm));
-  try { return {...fields, ...await executeWasm(compiled)}; }
-  catch (error) { return {...fields, status:'rejected', error:error.message, linkError:error instanceof WebAssembly.LinkError}; }
+function fixture(name, encoding) {
+  if (!/^[a-z0-9_]+\.(tower|expected)$/.test(name)) throw new Error('Invalid platform fixture ' + name);
+  return readFileSync(new URL('scaffolding/tests/' + name, root), encoding);
 }
 
-async function checkPlatform(entry, fixtures, expected) {
-  const programs = new Map();
-  for (const name of fixtures) {
-    const text = await source('scaffolding/tests/' + name);
-    programs.set(name, {source:text, llvm:await observeLLVM(text)});
+async function runPlatformChecks(entry, {independent, canonical, chunks = 10} = {}) {
+  let built, exported, result, pending;
+  function compile(text, name) {
+    built = llvm.compile(text);
+    const diagnostic = built.status === 'error'
+      ? `${name} (${built.errorFile ?? 'input'} at byte ${built.errorOffset}): ${built.error}`
+      : built.error ?? '';
+    result = {compilation:built.status, diagnostic};
   }
-
-  return runPlatformChecks(entry, programs, {expected});
-}
-
-async function runPlatformChecks(entry, programs, {expected, independent, canonical, chunks = 10} = {}) {
-  let result;
-  function program(context, name) {
-    const key = guestString(context, name);
-    if (!programs.has(key)) throw new Error('Missing platform fixture ' + key);
-    return programs.get(key);
+  async function run(imports) {
+    result.imports = WebAssembly.Module.imports(await WebAssembly.compile(built.wasm));
+    try { Object.assign(result, await executeWasm(built, undefined, {imports})); }
+    catch (error) {
+      Object.assign(result, {status:'rejected', error:error.message, linkError:error instanceof WebAssembly.LinkError});
+    }
   }
   let handle;
   let owner;
@@ -73,7 +66,7 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
   }
   const imports = {
     platform_open(context, name, width, fast) {
-      openExecution(tower, program(context, name).source, width, fast);
+      openExecution(tower, fixture(guestString(context, name) + '.tower', 'utf8'), width, fast);
     },
     platform_reopen(context, text, width, fast) {
       openExecution(independent, guestString(context, text), width, fast);
@@ -93,14 +86,34 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
       return result.steps;
     },
     platform_close: closeExecution,
-    platform_llvm(context, name) { result = program(context, name).llvm; },
+    platform_compile(context, name) {
+      const file = guestString(context, name) + '.tower';
+      compile(fixture(file, 'utf8'), file);
+    },
+    platform_compile_foundation(_context, width) {
+      if (!canonical.has(width)) throw new Error('Missing saved Foundation for pointer width ' + width);
+      compile(canonical.get(width), 'Foundation');
+    },
+    platform_export(context, name) {
+      const instance = new WebAssembly.Instance(new WebAssembly.Module(built.wasm), {});
+      exported = instance.exports[guestString(context, name)];
+    },
+    platform_through_table() {
+      const table = new WebAssembly.Table({element:'anyfunc', initial:1});
+      table.set(0, exported);
+      exported = table.get(0);
+    },
+    platform_execute(context, name) {
+      pending = run(name ? {[guestString(context, name)]:{wasm:exported}} : {});
+    },
+    platform_pending: () => Boolean(pending),
+    platform_read_expected(context, file) { result = {expected:fixture(guestString(context, file))}; },
     platform_link_error: () => result.linkError === true,
     platform_import_count: () => result.imports.length,
     platform_observation(context, field, length, importIndex) {
       const key = guestString(context, field);
       let value;
       if (importIndex >= 0) value = result.imports[importIndex][key];
-      else if (key === 'expected') value = expected;
       else if (key === 'foundation') value = owner.foundation(handle).source;
       else value = result[key];
       const bytes = typeof value === 'string' ? Buffer.from(value) : value;
@@ -122,53 +135,29 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
     files.push({path:name + '.tower', text:await source('playground/src/' + name)});
   }
   const checks = await openTower({project:{files}, threads:{capacity:1}, imports});
-  try { runSelectedTest(checks, entry + '.tower', chunks, {suffix:'_browser_test.tower'}); }
-  finally { closeExecution(); checks.close(); }
+  try {
+    for (const _ of selectedTestSteps(checks, entry + '.tower', chunks, {suffix:'_browser_test.tower'})) {
+      try { await pending; } finally { pending = undefined; }
+    }
+  } finally {
+    try { await pending; } finally { closeExecution(); checks.close(); }
+  }
 }
 
 test('platform abort preserves its exact foreign signature and terminates on invocation', () =>
-  checkPlatform('platform_abort_test', ['platform_abort_unused', 'platform_abort', 'platform_abort_parameter',
-    'platform_abort_result', 'platform_unknown_external', 'platform_abort_staged']));
-
-test('platform writes share byte ordering and UTF-8 decoding across interpreter and Wasm', async () =>
-  checkPlatform('platform_writes_test', ['platform_writes'], await read('scaffolding/tests/platform_writes.expected')));
-test('pure Wasm exports bind directly as external imports, and tables can supply the function', async () => {
-  const programs = new Map();
-  async function compileFixture(name, fixture) {
-    const result = llvm.compile(await source('scaffolding/tests/' + fixture));
-    const diagnostic = result.status === 'error'
-      ? `${fixture}.tower (${result.errorFile ?? 'input'} at byte ${result.errorOffset}): ${result.error}`
-      : result.error;
-    programs.set(name, {llvm:{compilation:result.status, diagnostic}});
-    return result;
-  }
-
-  const provider = await compileFixture('provider', 'platform_twice_provider');
-  if (provider.status === 'compiled') {
-    const {instance} = await WebAssembly.instantiate(provider.wasm, {});
-    const consumer = await compileFixture('consumer', 'platform_twice_consumer');
-    if (consumer.status === 'compiled') {
-      const runWith = twice => executeWasm(consumer, () => {}, {imports:{twice:{wasm:twice}}});
-      programs.set('direct', {llvm:await runWith(instance.exports.twice)});
-      const table = new WebAssembly.Table({element:'anyfunc', initial:1});
-      table.set(0, instance.exports.twice);
-      programs.set('table', {llvm:await runWith(table.get(0))});
-    }
-  }
-  await runPlatformChecks('platform_wasm_imports_test', programs);
-});
+  runPlatformChecks('platform_abort_test'));
+test('platform writes share byte ordering and UTF-8 decoding across interpreter and Wasm', () =>
+  runPlatformChecks('platform_writes_test'));
+test('pure Wasm exports bind directly as external imports, and tables can supply the function', () =>
+  runPlatformChecks('platform_wasm_imports_test'));
 test('built-ins and ordinary functions share calls and typed argument validation', async () => {
-  const text = await source('scaffolding/tests/platform_calls');
-  const programs = new Map([['platform_calls', {source:text}]]);
   const canonical = new Map();
   const independent = await openTower();
   try {
-    await runPlatformChecks('platform_calls_test', programs, {independent, canonical, chunks:32});
+    await runPlatformChecks('platform_calls_test', {independent, canonical, chunks:32});
   } finally { independent.close(); }
 
-  programs.get('platform_calls').llvm = await observeLLVM(text);
-  programs.set('foundation32', {llvm:await observeLLVM(canonical.get(4))});
-  await runPlatformChecks('platform_calls_wasm_test', programs);
+  await runPlatformChecks('platform_calls_wasm_test', {canonical});
   if (process.env.TOWER_TEST_ARTIFACTS) {
     await mkdir(process.env.TOWER_TEST_ARTIFACTS, {recursive:true});
     for (const [width, foundation] of canonical)

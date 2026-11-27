@@ -1,17 +1,21 @@
 import platform_observations;
 
+extern fn platform_compile_foundation(width: usize): void;
+
 fn check_wasm(fixture: u8*): void {
-    platform_llvm(fixture);
     if !field_is("compilation", "compiled") {
         var diagnostic = observed("diagnostic");
         defer free(diagnostic.data);
         assert(false, diagnostic.length == 0 ? fixture : diagnostic.data);
     }
+    run_wasm(null);
     assert(field_is("status", "done"), fixture);
     assert(field_is("output", "12\n"), fixture);
 }
 
 test() {
+    platform_compile("platform_calls");
     check_wasm("platform_calls");
+    platform_compile_foundation(4);
     check_wasm("foundation32");
 }

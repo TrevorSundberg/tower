@@ -9,7 +9,14 @@ extern fn platform_observation(field: u8*, length: usize*, import_index: i32): u
 extern fn platform_open(fixture: u8*, pointer_bytes: usize, fast: bool): void;
 extern fn platform_step(budget: usize): void;
 extern fn platform_close(): void;
-extern fn platform_llvm(fixture: u8*): void;
+extern fn platform_compile(fixture: u8*): void;
+extern fn platform_execute(import_name: u8*): void;
+extern fn platform_pending(): bool;
+
+fn run_wasm(import_name: u8*): void {
+    platform_execute(import_name);
+    while platform_pending() {}
+}
 
 fn observed_at(field: u8*, import_index: i32): FixtureBytes {
     var bytes: FixtureBytes = default;
@@ -36,4 +43,9 @@ fn field_at_is(field: u8*, import_index: i32, text: u8*): bool {
 
 fn field_is(field: u8*, text: u8*): bool {
     return field_at_is(field, ResultField, text);
+}
+
+fn platform_llvm(fixture: u8*): void {
+    platform_compile(fixture);
+    if field_is("compilation", "compiled") { run_wasm(null); }
 }
