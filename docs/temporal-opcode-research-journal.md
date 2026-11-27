@@ -125876,3 +125876,24 @@ received the object/DSO link recipe and request for shipping adoption and
 the next image-create contract. Slot 11 job 01f5b8d5 received the published
 source for Win64 ordinal 10. Slot 12 job 793660b1 owns the raw SDK baseline
 and next Vulkan image-create operation.
+
+### Draw confirms the image-creation call before memory binding
+
+Draw identified image_create_checked in revision 852d5de3 (draw.c blob
+ff998ac2), its Tower equivalent, and the exact pointer-forwarding ABI.
+Rendering accepted the proposed C signature, null allocator, private result
+slot and success-only publication. Draw retains device capability and shape
+checks, allocation, accounting, binding, view selection and destruction.
+Compared Tower's VkImageCreateInfo fields and existing loader declaration,
+and rehashed its bound-view object at 6b39d552 (1040 bytes, 61fdd201).
+Draw independently reproduced the same bound-view object. Slot 12 received
+the confirmed creation signature, original descriptor/pointer-identity checks
+and job 793660b1's hardware acceptance criteria. No new implementation or
+device run is asserted for this documentation commit.
+[Agreed image-creation contract](https://github.com/TrevorSundberg/tower/blob/a6ddd4598fe08625fdebaf5a49a0a28d3dbb1c97/scaffolding/library/graphics/vulkan/create_image_v1.md)
+
+The Tower reader fetched main a580e70a and verified the base provider at
+6b39d552. Unique ref refs/heads/rendering/access-create-contract-a6ddd4598f
+returned 2/0/2 on lookup, publisher dry run and repeat lookup. Normal push
+to rendering/vulkan-create-image-contract-6b39d552 and reader readback of
+a6ddd459 succeeded. Native delivery of the published contract to Draw succeeded.
