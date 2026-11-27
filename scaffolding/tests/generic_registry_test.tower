@@ -1,7 +1,92 @@
-import library.testing;
+import tower;
 import .host.memory;
-import generic_registry as fixture;
+import .compiler.generic_registry;
+import .library.entities;
+import .library.entity_types;
+import generic_body_budget;
 
-test() {
-    assert(fixture.registry_failures() == 0, "Program-local registry bindings and component ownership");
+// This standalone program owns the lifecycle ABI; registry kinds use none.
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    trap("Generic registry fixture has no lifecycle payloads", 0);
 }
+
+// The ordinary program records its first failure code and finishes the lifetime
+// checks. A selected test reports the violated invariant at its first failure.
+fn registry_check(ok: bool, code: i32, failure: i32*, message: u8*): void {
+    if ok { return; }
+    if failure == null { trap(message, 0); }
+    if *failure == 0 { *failure = code; }
+}
+
+fn registry_cases(failure: i32*): void {
+    var BodyBudgetFailure: i32 = 29;
+    registry_check(registry_body_budget(), BodyBudgetFailure, failure, "Generic body budget and reclamation");
+    var store = entity_store_create();
+    var other_store = entity_store_create();
+    var first = entity_create(store);
+    var second = entity_create(store);
+    var other = entity_create(other_store);
+    var a = generic_begin(first);
+    var b = generic_begin(second);
+    var c = generic_begin(other);
+    registry_check(a.template_type != b.template_type, 1, failure, "Distinct template kinds");
+    registry_check(a.instance_type != b.instance_type, 2, failure, "Distinct instance kinds");
+    registry_check(a.origin_type != b.origin_type, 3, failure, "Distinct origin kinds");
+    registry_check(c.template_type.store == other_store, 4, failure, "Other registry creates its kind in the other store");
+    registry_check(a.template_type.store == store, 5, failure, "First registry creates its kind in its store");
+    // Registry ownership must not add phantom declarations to the program root.
+    registry_check(entity_child_count(first) == 0, 6, failure, "No phantom declarations under the registry root");
+
+    var held = entity_create(store);
+    var component = entity_component_add(held, a.origin_type);
+    var origin = bits(GenericOrigin*, entity_component_data(component));
+    origin.definition = second;
+    origin.use = second;
+    registry_check(generic_definition(a, held) == second, 7, failure, "Owning registry resolves the definition");
+    registry_check(generic_definition(b, held) == held, 8, failure, "Other registry sees the original entity");
+    registry_check(generic_origin(b, held) == null, 9, failure, "Other registry cannot see the origin");
+    registry_check(entity_component_add(held, c.origin_type) == null, 10, failure, "Reject a component kind from another store");
+    // Specialization queries are scoped by the owning registry component. A second
+    // compilation in the same store cannot observe the first world's bindings.
+    var instance_component = entity_component_add(held, a.instance_type);
+    var instance = bits(GenericInstance*, entity_component_data(instance_component));
+    fill(instance, 0, sizeof(GenericInstance));
+    instance.node = held;
+    instance.count = 1;
+    instance.arguments[0] = second;
+    var nested = entity_create(store);
+    registry_check(entity_attach(nested, held, "nested"), 21, failure, "Attach nested use");
+    registry_check(generic_specialization(a, nested) == held, 22, failure, "Resolve nested specialization");
+    registry_check(generic_specialization(b, nested) == null, 23, failure, "Other registry cannot see specialization");
+    registry_check(generic_argument_count(a, held) == 1, 24, failure, "Owning registry sees one argument");
+    registry_check(generic_argument_count(b, held) == 0, 25, failure, "Other registry sees zero arguments");
+    registry_check(generic_argument(a, held, 0) == second, 26, failure, "First argument is bound");
+    registry_check(generic_argument(a, held, 1) == null, 27, failure, "Out-of-range argument is absent");
+    registry_check(generic_argument(b, held, 0) == null, 28, failure, "Other registry cannot read the argument");
+    entity_release(nested);
+    var retained_type = a.origin_type;
+    entity_release(first);
+    // A component can outlive the registry owner. Its type remains alive without
+    // retaining the dead context or collecting anything by reachability.
+    registry_check(entity_component_type(component) == retained_type, 11, failure, "Component retains its kind after root release");
+    registry_check(entity_query_count(retained_type) == 1, 12, failure, "Retained kind still finds its component");
+    registry_check(origin.definition == second, 13, failure, "Origin still names the second definition");
+    entity_release(held);
+    entity_release(second);
+    entity_release(other);
+    registry_check(entity_store_count(store) == 0, 14, failure, "Store releases all entities");
+    registry_check(entity_store_component_count(store) == 0, 15, failure, "Store releases all components");
+    registry_check(entity_store_count(other_store) == 0, 16, failure, "Other store releases all entities");
+    var iteration: usize = 0;
+    for (; iteration < 40; iteration++) {
+        var root = entity_create(store);
+        var context = generic_begin(root);
+        registry_check(context.root == root, 17, failure, "New context binds its root");
+        entity_release(root);
+        registry_check(entity_store_count(store) == 0, 18, failure, "Releasing each root empties the store");
+    }
+    registry_check(entity_store_dispose(store), 19, failure, "Dispose the first store");
+    registry_check(entity_store_dispose(other_store), 20, failure, "Dispose the other store");
+}
+
+test() { registry_cases(null); }

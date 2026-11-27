@@ -125877,3 +125877,84 @@ cost. Guest allocation counts and native platform timings were unmeasured.
 The assignment packet contains the input and tool hashes, commands, streams,
 timings, failed trials, passing checks and target artifacts. The manager
 handles publication.
+
+### Registry ownership, backend API and mixed-width reconstruction fixtures
+
+Host 2 assignment `7615bb53-b9ad-466b-b185-81ca33554f18` used base
+`79efdf169ec1d8053e137ef9a685b0390ca25411`. All six assignment source
+hashes matched. The registry companion now evaluates the original predicates
+on live entities. A selected failure identifies the invariant. The ordinary
+`registry_failures()` saves the first numeric code and continues through
+disposal. Extracting the predicate and code at each call produced identical
+ordered lists for all 28 checks and the body-budget check. Both lifetime
+checks still execute inside the 40-iteration loop.
+
+The backend companion runs the API checks with the installed LLVM 19 and
+native compiler services. The ordinary `backend_tests` returns the same
+codes at all 13 failure sites. The selected entry traps there with a message.
+The constructor checks still use world-owned nodes, look for the two unique
+calls in order before the trap at offset 41, and emit at widths 8 and 4 with
+optimization off and on. The direct constructor selections keep x64 and Wasm
+separate. The foreign spelling suite, link input bytes, optimization comparisons
+and CLI runner are shared with ordinary execution.
+
+The mixed-width guest moved byte for byte. The native CMake denial test and
+the plain, denied-recheck and census selections in `backend_source_native_test`
+read the companion as source text. All four received the original 518 bytes.
+Plain and census each reproduced 58,057 bytes of Foundation. Denial and fresh
+retry reproduced the original canonical result. The eight-case source runner's
+stdout differed only in measured process peak RSS (245,092 versus 244,928 KiB).
+Its allocation, entity and phase counters matched, including zero final bytes,
+grants and lanes.
+
+One serial CTest invocation passed all nine registrations with retained
+products. Registry owner/direct selections reported six/one cases at both one
+and four jobs. The backend API passed one case, constructor selections passed
+two and the source suite passed eight. The ordinary registry and mixed-width
+programs printed zero and LF. The selected struct matched the existing two-byte
+oracle. Both the original and migrated native backend CLI, and the selected
+API case, printed `Tower backend API checks passed` and LF. The browser
+registry test passed its Graph, Fast, LLVM and Wasm comparisons with one
+selected registration and zero skips. ASan with leak detection passed the
+three migrated ordinary Linux guests using the retained hosted runtimes.
+The guest instrumentation tool has no UBSan mode. These fixture changes
+introduce no guest worker dispatch. The native services were reused
+uninstrumented. The numeric CLI failure paths were compared in source.
+
+The working directory from `b883bd1b` was absent. Its retained evidence archive
+contained the four after-images and their inputs. They matched the archive
+checksums. The `1bb69596` archive and its 71,680-byte
+`patched-sources.tar` matched the supplied receipt. In an overlay of the worker
+base, the three archived driver/check files and the three supplied support
+files replaced the driver's inputs. Only the migrated driver was compiled
+and linked with the retained guest-host object. The four saved commands used
+the original objects, archives, TBDs and four workers, with new output paths.
+All exited zero and matched the saved stdout, stderr and complete images.
+
+| CPU | Profile | Image bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| x64 | raw | 22,544 | `93177fed7e3f7266331e4b58a3bd1cb53a7d6d83722b1ccedbace891535e0dd5` |
+| x64 | optimized | 22,528 | `9a95e5dfb5c12e4eeb5287b66de66d79138fc9bb4f1c8e751c0aed159a598846` |
+| arm64 | raw | 34,928 | `3fe04dee8d0b1f22853a33bdb1fc2ced36a8d81f82d8ac55925eed85288d45d4` |
+| arm64 | optimized | 34,912 | `1274061b92dc4efabe67ed0a84a3af49e5ff00dcd95634a96229a329bc4999d5` |
+
+The following matched checks used the pinned x64 compiler, Linux on a Ryzen
+5 3600 with 6 cores and 12 hardware threads, affinity 0–11 and quota 11.52
+CPUs. Each measurement used one fresh process and one compiler job, with
+uncontrolled filesystem cache and one sample per side. Timings describe the
+cost of validating these fixtures.
+
+| Before / after | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Compile backend fixture object | 2.68 / 2.67 | 2.68 / 2.67 | 223,192 / 223,496 |
+| Compile and link registry program | 1.33 / 1.34 | 1.32 / 1.32 | 147,028 / 147,240 |
+| Interpret mixed-width program | 0.21 / 0.24 | 0.21 / 0.24 | 81,692 / 82,168 |
+
+The packet records commands, hashes, timings, allocation counters, stdout,
+stderr and byte comparisons. Two initial standalone registry link attempts
+needed the versioned Clang path and then encountered an unresolved
+`bytes_reserve`. The first composed entry used a directory outside the import
+root. Putting the browser's original two imports together under the frozen
+scaffolding root resolved those dependencies and produced the baseline.
+The manager owns integration and publication. Platform runner execution
+and the previously reviewed guest suites were outside this replay.

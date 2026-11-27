@@ -35,7 +35,7 @@ set_tests_properties(tower-backend-source-worlds PROPERTIES WORKING_DIRECTORY "$
 add_test(NAME tower-backend-source-recheck COMMAND tower-backend-source-tests
   "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
   "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower" "${source_runtime}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/struct_reconstruction_small.tower"
+  "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/struct_reconstruction_small_test.tower"
   "${source_workdir}/denied_recheck.tower" 4 1 deny-recheck)
 set_tests_properties(tower-backend-source-recheck PROPERTIES WORKING_DIRECTORY "${source_workdir}"
   TIMEOUT 180 LABELS "native;backend;focused")
@@ -87,11 +87,15 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-
   add_dependencies(tower-backend-source-tests tower-backend-source-services tower-selected-test-count tower-guest-native-test)
   set(guest_checks --test-native-runtime "${constant_guest}"
     --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/semantic_port_cases/zero.expected")
-  foreach(entry IN ITEMS backend_pointer_order backend_popcount)
+  foreach(entry IN ITEMS backend_pointer_order backend_popcount struct_reconstruction_small)
     tower_native_companion(${entry} "1 test" "${source_workdir}" ${guest_checks})
   endforeach()
   tower_native_companion(backend_constant_address_program "1 test" "${source_workdir}" ${guest_checks}
     --test-suffix _program_test.tower)
+  set(api_links --test-native-runtime "${constant_guest}" --link "$<TARGET_FILE:tower-backend-source-services>"
+    --link "$<TARGET_FILE:LLVM>" --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-backend-source-services>")
+  tower_native_companion(backend "1 test" "${source_workdir}" ${api_links})
+  tower_native_companion(backend_type_construction "2 tests" "${source_workdir}" ${api_links})
   foreach(entry IN ITEMS backend_constant_address backend_constant_address_test backend_source_native_test)
     set(path "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${entry}.tower")
     set(dir "${source_workdir}/${entry}")

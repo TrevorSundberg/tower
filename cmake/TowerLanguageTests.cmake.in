@@ -94,6 +94,7 @@ register_language_tests(entity-stage-ownership-direct library/entity_stage_owner
 register_language_tests(entities tests/entities 6 INTERPRETED)
 register_language_tests(entity-views tests/entity_views 6 --link "@scc_objects@/libtower-compiler-memory.a")
 register_language_tests(generic-registry tests/generic_registry 6 --link "@scc_objects@/libtower-compiler-memory.a")
+register_language_tests(generic-registry-direct tests/generic_registry_test 1 --link "@scc_objects@/libtower-compiler-memory.a")
 register_language_tests(entity-store tests/entity_store 6 --link "@scc_objects@/runtime-instrumented.o"
   --link "@scc_objects@/libtower-compiler-memory.a")
 
