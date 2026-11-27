@@ -124793,3 +124793,77 @@ object was uninstrumented throughout. Source-level UBSan and a fully
 instrumented compiler remain outside this bounded run. No compiler,
 bootstrap or browser build was required. Integration and publication
 belong to the manager.
+
+## Host 2 selected lexical, process and serial ownership checks
+
+Assignment `04885b7c-28ea-4be7-b0bb-7427bf99447e`, 2026-11-27.
+Host 2 started on `260783ffa300f91b67135a7815edee48e0b5db73` after
+`git pull --rebase`. The six entry blobs matched `91b3e1f8`. The manager's
+`6a55db43` was unavailable in this checkout. Comparisons below use the
+original entries on the host 2 provider freeze.
+
+The selected project export checks a depfile and the copied dependency.
+The driver option test parses argument vectors, and the affinity fixture
+checks a parent's and a worker's masks. The execution tests have an installed
+module environment. The standalone type-binding fixture checks canonical
+text for small scalar and metatype programs. The original foreign-tool
+allocation fixture contains both expected symbols and exhausts allocation
+fault positions. The selected parser request and session tests cover
+different lifetimes. None of the local selections exercised the complete
+requested fixtures. The new selections reuse the real path resolver and
+package store, Linux process launcher and affinity ABI, execution fixture
+environment, and the original parser observers.
+
+| Original entry under `scaffolding/tests` | Passing direct companion | Observed cases |
+| --- | --- | --- |
+| `tool_path_lexical` | `lexical_package_paths_test` | Both absolute and dot roots. At each root all 11 admitted spellings had the expected key and package text, six refusals preserved the sentinel, and all four distinct required names were present. |
+| `work_linux_capacity_arguments` | `linux_capacity_cli_test` | Eight invalid strings in each of two positions gave normal child exit 2. One query at the allowed capacity gave normal exit 0. The standalone also passed with inherited masks of one and four CPUs. |
+| `foreign_name_profile` | `foreign_name_spelling_test` | Ordinary and Itanium names matched at the opaque ABI. Closing each owner restored the initial buffer count. In the 1,000-call CLI controls the two peaks were 2 and 58 buffers, with 2,000 and 96,000 allocation calls and zero final deltas on both arms. |
+| `type_reachability_profile` | `type_reachability_fanout_test` | The generated fanouts printed 16, 256 and 1,000. Each classified as scalar at warmup and across three groups of 256 queries. Canonical bytes matched before/after. Entity/component counts stayed at 14,484/16,564, 31,763/38,642 and 85,331/107,090 respectively in the CLI. |
+| `parser_retention` | `parser_retention_observer_test` | Host and explicit worlds each completed 128 resets at each of 256, 512, 1,024 and 2,048 symbols. Live owners and the buffer change attributable to pages reconciled after warmup and at session teardown. Disposing the explicit world returned every tracked buffer. |
+| `parser_benchmark` | `parser_benchmark_pages_test` | Both 16 and 128 iterations exercised the real page layout, per-page live counts, cache bounds, retained revision/table identities, non-page buffers, exact session teardown and world release at all four sizes. |
+
+The CLI entries retain their outputs and timing windows. The selected parser
+and reachability cases run the same stimuli without clocks or sampling output.
+The foreign provider compiles the existing `backend/foreign_symbol.tower`
+and links its allocator imports to the serial response services. The parser
+selections use those same services. Type reachability uses the execution
+services. CMake builds the actual Linux capacity child and creates the
+lexical fixture's five symlinks in a dedicated build directory.
+
+The installed compiler SHA-256 was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The native Release configuration used LLVM/Clang 19, the backend project
+include, work/backend/driver/execution tests and one compile job. Six
+new CTest entries ran nine declarations. Two affinity selections additionally
+passed their existing six/one counts. The grouped command, working directories,
+runtime and service hashes, fixture links and per-declaration output are in
+the assignment packet.
+
+The first standalone links put the guest libc allocator ahead of the
+instrumented services. They reported zero foreign allocation calls and
+failed both parser ownership oracles. Removing that allocator from the
+instrumented links restored observable grants. The first selected filenames
+also caused discovery to include the CLI's exported main. Pairing the
+companions with fixture modules fixed the duplicate entry point. The packet
+preserves these failures and the intermediate missing-import diagnostics.
+
+Matched CLI processes ran one at a time under the host timing lock on an AMD
+Ryzen 5 3600, 6 cores/12 threads, warm files, CPUs 0–3 (CPU 0 for the
+one-lane child), cgroup CPU quota 1152000/100000. A single pair per workload
+characterizes the run. Original/final wall seconds, CPU seconds and peak RSS
+KiB were 3.34/3.32, 3.41/3.39, 126708/128336 for type reachability;
+0.36/0.38, 0.36/0.38, 54464/55068 for host retention; 0.37/0.38,
+0.36/0.37, 54448/54464 for owned retention; and 0.36/0.38, 0.35/0.38,
+54492/54540 for the stress benchmark. The host/owned retention stdout matched
+across all 518/519 lines. The default/stress benchmark preserved all 44/492
+allocation and live-buffer rows and every byte of the retention diagnostics.
+Independent output checks excluded timing, CPU and RSS fields.
+
+Seven entry translation units completed LLVM AddressSanitizer runs with leak
+detection. The capacity child, its real argument launcher, and type profile
+also completed ThreadSanitizer runs. The packet includes IR instrumentation
+and link identities. The prebuilt compiler service DSOs, foreign provider
+and guest runtime were uninstrumented. Tower's LLVM instrumentation tool
+supports address and thread passes. Source-level UBSan and a full instrumented
+compiler run remain outside this test-fixture change. Integration and
+publication belong to the manager.

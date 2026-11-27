@@ -1,0 +1,78 @@
+import tower;
+import type_reachability_fanout;
+import execution_support;
+import .compiler.execution_session;
+import .compiler.format_types;
+import .compiler.execution_package;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+extern fn type_object_program(root: void*): bool;
+extern fn entity_store_component_count(store: void*): usize;
+extern fn compiler_node_world(node: void*): void*;
+
+var TypeProfileRepeats: usize = 256;
+var TypeProfileSamples: usize = 3;
+
+struct TypeProfileWorld { store: void*; entities: usize; components: usize; }
+
+fn type_profile_queries(root: void*): void {
+    for(var repeat: usize = 0; repeat < TypeProfileRepeats; repeat++) {
+        execution_check(!type_object_program(root), "Type profile scalar result");
+    }
+}
+
+fn type_profile_check_world(world: TypeProfileWorld): void {
+    execution_check(entity_store_count(world.store) == world.entities
+        && entity_store_component_count(world.store) == world.components,
+        "Type profile query retains zero entities and components");
+}
+
+fn type_profile_trial(modules: void*, count: usize, samples: function(void, void*, usize, TypeProfileWorld)): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    type_profile_source(&source, count);
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    execution_compile(&session, source.data, 8, modules);
+    execution_check(execution_session_start(&session), "Type profile execution starts");
+    execution_run(&session, 1000, 100000);
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&output);
+    type_profile_number(&output, convert(u64, count)); type_profile_text(&output, "\n");
+    execution_check(session.machine.done && session.error.length == 0
+        && execution_bytes_equal(session.output.data, session.output.length, output.data, output.length), "Type profile independent output");
+    var canonical: FormatResult = default;
+    var after: FormatResult = default;
+    defer format_dispose(&canonical);
+    defer format_dispose(&after);
+    format_entity(&canonical, session.program.root, syntax_component_type(), null, parser_match_get_type());
+    execution_check(!canonical.failed && !type_object_program(session.program.root), "Type profile warm scalar query");
+    var store = compiler_world_store(compiler_node_world(session.program.root));
+    samples(session.program.root, count, init(TypeProfileWorld) {
+        store: store, entities: entity_store_count(store), components: entity_store_component_count(store) });
+    format_entity(&after, session.program.root, syntax_component_type(), null, parser_match_get_type());
+    execution_check(!after.failed && canonical.text.length == after.text.length
+        && memcmp(canonical.text.data, after.text.data, canonical.text.length) == 0,
+        "Type profile queries preserve canonical graph");
+    execution_close_checked(&session);
+}
+
+fn type_profile_unmeasured(root: void*, count: usize, world: TypeProfileWorld): void {
+    for(var sample: usize = 0; sample < TypeProfileSamples; sample++) {
+        type_profile_queries(root);
+        type_profile_check_world(world);
+    }
+}
+
+fn type_profile_sizes(modules: void*, samples: function(void, void*, usize, TypeProfileWorld)): void {
+    type_profile_trial(modules, 16, samples);
+    type_profile_trial(modules, 256, samples);
+    type_profile_trial(modules, 1000, samples);
+}
+
+extern fn execution_selected_modules(run: function(void, void*)): void;
+
+fn check_type_profile(modules: void*): void { type_profile_sizes(modules, type_profile_unmeasured); }
+
+test() { execution_selected_modules(check_type_profile); }

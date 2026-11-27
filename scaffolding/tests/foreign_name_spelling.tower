@@ -1,0 +1,15 @@
+import tower;
+
+// One compiled entry can link against frozen before/after production providers.
+// It never imports or copies the private ForeignName layout. The instrumented
+// allocator observes one owner; process_profile supplies wall/CPU/RSS separately.
+extern fn foreign_profile_for_target(triple: u8*): u32;
+extern fn foreign_symbol(profile: u32, source: u8*): void*;
+extern fn foreign_name_text(result: void*): u8*;
+extern fn foreign_name_error(result: void*): u8*;
+extern fn foreign_name_close(result: void*): void;
+extern fn tower_test_buffer_count(): usize;
+extern fn strlen(text: u8*): usize;
+extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
+
+struct ForeignProfileCase { source: u8*; wanted: u8*; }

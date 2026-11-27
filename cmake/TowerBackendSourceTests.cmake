@@ -139,6 +139,14 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-
   target_link_libraries(tower-response-services PRIVATE tower-compiler-work-serial ${source_libraries} ${source_backend_libraries})
   target_link_options(tower-response-services PRIVATE "LINKER:-z,defs")
   add_dependencies(tower-backend-response-tests tower-response-services tower-selected-test-count tower-guest-native-test)
+  # The spelling fixture uses the opaque foreign-name ABI and observes the
+  # result through the same single-owner allocator as the response services.
+  tower_runtime_object(foreign-symbol-provider "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/backend/foreign_symbol.tower" "${triple}")
+  add_custom_target(tower-foreign-symbol-provider DEPENDS "${foreign-symbol-provider_OBJECT}")
+  add_dependencies(tower-backend-response-tests tower-foreign-symbol-provider)
+  tower_native_companion(foreign_name_spelling "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+    --test-native-runtime "${response_guest}" --link "${foreign-symbol-provider_OBJECT}"
+    --link "$<TARGET_FILE:tower-response-services>" --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
   # Default owner discovery also collects nine float_bits and five work_budget cases.
   tower_native_test_selections(backend-response backend_response_checks "16 tests" "2 tests"
     --test-native-runtime "${response_guest}" --link "$<TARGET_FILE:tower-response-services>"

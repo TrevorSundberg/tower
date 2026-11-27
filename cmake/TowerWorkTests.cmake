@@ -152,6 +152,27 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Use the same guest libc allocator as the standalone work tests.
     tower_guest_runtime(native-test-libc "${work_triple}" posix ON UNINSTRUMENTED)
     get_property(libc_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
+    set(path_fixture "${CMAKE_CURRENT_BINARY_DIR}/tool-path-lexical")
+    file(MAKE_DIRECTORY "${path_fixture}/build" "${path_fixture}/outside" "${path_fixture}/source/root/nested/deeper")
+    file(CREATE_LINK "source/root" "${path_fixture}/source_alias" SYMBOLIC)
+    file(CREATE_LINK "." "${path_fixture}/source/root/self" SYMBOLIC)
+    file(CREATE_LINK "../../outside" "${path_fixture}/source/root/escape" SYMBOLIC)
+    file(CREATE_LINK "nested/deeper" "${path_fixture}/source/root/redirect" SYMBOLIC)
+    file(CREATE_LINK "source/root/module.tower" "${path_fixture}/file_alias.tower" SYMBOLIC)
+    tower_native_companion(lexical_package_paths "1 test" "${path_fixture}" --test-native-runtime "${libc_guest}")
+
+    # Run the existing profile as a child so argument failures, signals and
+    # launch failures remain distinguishable. Only its exit status is checked.
+    tower_runtime_object(capacity-profile "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/work_linux_capacity_profile.tower" "${work_triple}")
+    add_executable(tower-work-linux-capacity-profile "${capacity-profile_OBJECT}" "${work_runtime}")
+    set_target_properties(tower-work-linux-capacity-profile PROPERTIES LINKER_LANGUAGE C)
+    target_link_libraries(tower-work-linux-capacity-profile PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_options(tower-work-linux-capacity-profile PRIVATE -Wl,--export-dynamic-symbol=work_thread_entry)
+    add_dependencies(tower-work-linux-affinity-tests tower-work-linux-capacity-profile tower-guest-native-test-libc)
+    tower_native_companion(linux_capacity_cli "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+      --test-native-runtime "${libc_guest}")
+    set_tests_properties(tower-linux_capacity_cli-direct PROPERTIES
+      ENVIRONMENT "TOWER_CAPACITY_PROFILE=$<TARGET_FILE:tower-work-linux-capacity-profile>")
     foreach(suite IN ITEMS target-once tool-output-identity)
       add_dependencies(tower-${suite}-tests tower-guest-native-test-libc tower-selected-test-count)
     endforeach()

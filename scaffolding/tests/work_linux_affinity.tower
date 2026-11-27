@@ -3,16 +3,10 @@ import .host.memory;
 import .host.work_linux;
 import .host.work_dispatch;
 import .library.work_pool;
+import work_linux_affinity_mask;
 
-extern fn sched_getaffinity(pid: i32, bytes: usize, mask: usize*): i32;
-extern fn sched_setaffinity(pid: i32, bytes: usize, mask: usize*): i32;
-extern fn __sched_cpucount(bytes: usize, mask: usize*): i32;
 extern fn puts(text: u8*): i32;
 
-// glibc cpu_set_t ABI for this real-host fixture; larger masks are exercised
-// independently by work_linux_affinity_faults. A larger real host fails clearly.
-var AffinitySetBytes: usize = 128;
-var AffinitySetWords: usize = AffinitySetBytes / sizeof(usize);
 struct AffinityJob {
     mask: usize[AffinitySetWords];
     entered: void*;

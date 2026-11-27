@@ -2106,9 +2106,11 @@ parent isolation and restoration before joins. Its separate serial fault target
 binds the actual transport and allocator through the existing Tower runtime
 symbol tool, covering sparse CPU IDs, growth denial and zero retained storage.
 It uses ordinary source initialization; native `SOURCE` objects explicitly select
-object emission. The manual capacity profile and argument oracle require the
-actual allowed capacity and are not default tests. Tests that deliberately require
-four physical worker slots need at least four allowed CPUs; preserve those oracles.
+object emission. The manual capacity profile takes the actual allowed capacity.
+In the Linux x64 work configuration, `tower-linux_capacity_cli-direct` reads
+the inherited CPU affinity and launches that profile for each argument case.
+`tower-lexical_package_paths-direct` runs from its configured symlink fixture.
+Tests that require four physical worker slots need at least four allowed CPUs.
 
 `semantic_executable_admission_checks.tower` exercises the actual executable-body
 producer with `healthy`, `query`, `edge`, `access`, `take`, `partial`, `observe`

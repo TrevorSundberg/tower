@@ -1,5 +1,6 @@
 import library.testing;
 import work_linux_affinity;
+import work_linux_affinity_mask;
 import .host.work_linux;
 import .host.work_dispatch;
 import .library.work_pool;

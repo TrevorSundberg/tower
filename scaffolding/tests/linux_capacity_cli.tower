@@ -1,0 +1,12 @@
+import tower;
+import .tools.tool_process_linux;
+
+fn capacity_child_exits(profile: u8*, capacity: u8*, rounds: u8*, status: i32): bool {
+    var arguments: u8*[4];
+    arguments[0] = profile;
+    arguments[1] = capacity;
+    arguments[2] = rounds;
+    arguments[3] = null;
+    var result = tool_process(profile, &arguments[0]);
+    return result.kind == ToolProcessKind.Exited && result.exit_code == status;
+}

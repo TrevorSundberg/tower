@@ -1,0 +1,35 @@
+import .library.testing;
+import foreign_name_spelling;
+
+fn foreign_profile_case(cpp: bool): ForeignProfileCase {
+    if cpp {
+        return { source: "cpp_name(using size_t = unsigned long; static llvm::Expected<llvm::FileOutputBuffer> llvm::FileOutputBuffer::create(llvm::StringRef, size_t, unsigned int))",
+            wanted: "_ZN4llvm16FileOutputBuffer6createENS_9StringRefEmj" };
+    }
+    return { source: "ordinary_name", wanted: "ordinary_name" };
+}
+
+fn foreign_profile_spelling(result: void*, wanted: u8*, length: usize): bool {
+    var text = foreign_name_text(result);
+    return result != null && foreign_name_error(result)[0] == 0
+        && strlen(text) == length && memcmp(text, wanted, length) == 0;
+}
+
+fn foreign_profile_release(result: void*, baseline: usize): bool {
+    foreign_name_close(result);
+    return tower_test_buffer_count() == baseline;
+}
+
+fn check_returned_name(cpp: bool): void {
+    var profile = foreign_profile_for_target("wasm32-unknown-unknown");
+    assert(profile != 0, "Wasm foreign profile exists");
+    var value = foreign_profile_case(cpp);
+    var baseline = tower_test_buffer_count();
+    var result = foreign_symbol(profile, value.source);
+    var matches = foreign_profile_spelling(result, value.wanted, strlen(value.wanted));
+    assert(foreign_profile_release(result, baseline), "Closing the returned name restores the buffer count");
+    assert(matches, value.wanted);
+}
+
+test() { check_returned_name(false); }
+test() { check_returned_name(true); }

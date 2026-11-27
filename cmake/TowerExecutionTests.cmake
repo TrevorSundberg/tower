@@ -46,6 +46,7 @@ function(tower_execution_tests)
         tower_native_companion(${unit} "1 test" "${ide_dir}" ${ide_links})
       endforeach()
     endif()
+    tower_native_companion(type_reachability_fanout "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${execution_services})
     tower_native_companion(editor_observations "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${execution_services})
     foreach(unit IN ITEMS execution_core_cases execution_semantics execution_packages execution_type_construction
         execution_cases execution_semantic_cases execution_suite execution_world execution_rejection)

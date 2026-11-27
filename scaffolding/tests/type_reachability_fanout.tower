@@ -1,0 +1,30 @@
+import tower;
+import execution_support;
+import .library.bytes_types;
+
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+
+fn type_profile_text(out: ByteBuffer*, text: u8*): void {
+    execution_check(execution_append_text(out, text), "Type profile text");
+}
+
+fn type_profile_number(out: ByteBuffer*, value: u64): void {
+    execution_check(host_json_unsigned(out, value), "Type profile number");
+}
+
+fn type_profile_source(source: ByteBuffer*, count: usize): void {
+    type_profile_text(source, "import tower;");
+    for(var i: usize = 0; i < count; i++) {
+        type_profile_text(source, "fn work_"); type_profile_number(source, convert(u64, i));
+        type_profile_text(source, "(value:i32):i32{return value+1;}");
+    }
+    // The exported, parameter-dependent caller retains all actual call edges.
+    // Calls are sequential so this workload does not hit the guest stack limit.
+    type_profile_text(source, "export fn fanout(seed:i32):i32{var total=seed;");
+    for(var i: usize = 0; i < count; i++) {
+        type_profile_text(source, "total=work_"); type_profile_number(source, convert(u64, i));
+        type_profile_text(source, "(total);");
+    }
+    type_profile_text(source, "return total;}print(fanout(0));");
+    execution_check(host_text_terminate(source), "Type profile source terminator");
+}

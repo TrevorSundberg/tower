@@ -1,0 +1,22 @@
+import tower;
+import .library.entity_types;
+import .compiler.frontend_revision_types;
+import .compiler.syntax_version_types;
+
+// Reference policy from library/entities.tower. Verify each observed page's
+// actual type layout/capacity; a policy change requires reviewing this bound.
+var BenchmarkPageBytes: usize = 16384;
+var BenchmarkPageRows: usize = 64;
+var BenchmarkCacheCapacity: usize = 64;
+var BenchmarkWarmups: usize = 5;
+var BenchmarkIterations: usize = 16;
+var BenchmarkStressIterations: usize = 128;
+
+struct BenchmarkPage { page: EntityComponentPage*; type: Entity*; observed: usize; }
+struct BenchmarkRetention {
+    buffers: usize; entities: usize; components: usize; pages: usize;
+    requested: usize; live_bytes: usize; unused_bytes: usize; page_bound: usize;
+    individual: usize; individual_bytes: usize; cached: usize; versions: usize;
+    revisions: FrontendRevision*[BenchmarkCacheCapacity];
+    compiled: SyntaxVersion*[BenchmarkCacheCapacity];
+}

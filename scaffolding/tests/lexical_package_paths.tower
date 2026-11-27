@@ -1,0 +1,13 @@
+import tower;
+import .tools.tool_files_posix;
+import .host.driver_files;
+import .library.bytes;
+import .library.bytes_types;
+
+struct LexicalPathCase { path: u8*; key: u8*; text: u8*; }
+
+fn lexical_write(root: u8*, name: u8*, text: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return tool_join(&path, root, name) && tool_output_parents(path.data)
+        && driver_write_file(path.data, text, strlen(text));
+}
