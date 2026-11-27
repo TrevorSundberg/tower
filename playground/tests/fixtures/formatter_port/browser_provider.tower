@@ -1,0 +1,19 @@
+import library.testing;
+import backend.text;
+
+extern fn browser_format(input: u8*): u8*;
+extern fn browser_parse_truncated(): bool;
+extern fn browser_parse_diagnostic(): u8*;
+extern fn browser_format_field(refusal: bool, size: usize*): u8*;
+
+fn format_case_apply(input: u8*, refusal: bool, size: usize*): u8* {
+    var status = browser_format(input);
+    defer free(status);
+    if !backend_equal(status, "done") {
+        var diagnostic = browser_parse_diagnostic();
+        defer free(diagnostic);
+        assert(false, diagnostic);
+    }
+    assert(!browser_parse_truncated(), "Truncated formatter parse");
+    return browser_format_field(refusal, size);
+}

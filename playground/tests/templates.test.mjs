@@ -1,7 +1,9 @@
 import {test} from 'node:test';
+import {formatGuest} from './formatter_host.mjs';
+import {copyText} from './guest_text.mjs';
 import {readFileSync} from 'node:fs';
-import {executeWasm, files, runToEnd} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, openLLVM, openTower, requireStatus, runSelectedTest} from './compiler_test_host.mjs';
+import {executeWasm, files} from './compiler-fixtures.mjs';
+import {fixtureSource, guestString, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 
 const tower = await openTower();
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null : await openLLVM();
@@ -72,15 +74,11 @@ const checks = await openTower({threads:{capacity:1}, imports:{
     if (dest && bytes.length <= Number(capacity)) context.memory().set(bytes, Number(dest));
     return bytes.length;
   },
-  template_format() {
+  template_format(context) {
     engine = undefined;
-    const handle = tower.create(program.source);
-    try {
-      requireStatus(runToEnd(tower, handle).end, 'done');
-      const result = tower.format(handle);
-      if (result.error !== undefined) throw new Error(result.error);
-      program.formatted = result.source;
-    } finally { tower.destroy(handle); }
+    const {formatted, ...parse} = formatGuest(tower, program.source);
+    Object.assign(program, parse, {formatted:formatted.source});
+    return formatted.error === undefined ? 0 : copyText(context, formatted.error);
   },
   template_reject(context, name, offset) {
     const path = guestString(context, name);

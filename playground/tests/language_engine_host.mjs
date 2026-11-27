@@ -1,4 +1,5 @@
-import {runToEnd, executeWasm} from './compiler-fixtures.mjs';
+import {executeWasm} from './compiler-fixtures.mjs';
+export {formatGuest} from './formatter_host.mjs';
 
 export function executeGuest(tower, source, pointerBytes = 4, fast = false) {
   const handle = tower.compile(source, {pointerBytes});
@@ -11,12 +12,6 @@ export function executeGuest(tower, source, pointerBytes = 4, fast = false) {
     } while (result.status === 'executing');
     return {...result, output, foundation: result.status === 'done' ? tower.foundation(handle).source : undefined};
   } finally { tower.destroyExecution(handle); }
-}
-
-export function formatGuest(tower, source) {
-  const handle = tower.create(source);
-  try { return {...runToEnd(tower, handle).end, formatted:tower.format(handle)}; }
-  finally { tower.destroy(handle); }
 }
 
 export async function engineRows(tower, llvm, source) {

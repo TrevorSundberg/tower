@@ -124616,3 +124616,43 @@ native-compiled Wasm registration. The run took 13.87 s wall, 18.75 s user,
 1.43 s system and 346236 KiB peak RSS. These are qualification costs from one
 run on retained binaries. The assignment excludes rebuilds and comparative
 performance or sanitizer runs. Manager integration and publication are open.
+
+### Browser parser completion before formatter refusal on host 4
+
+Assignment 5d70ae62-099d-49b7-b9ec-fca050c26d88 uses the retained c4e47c56
+checkout at d50f7619. The three suite blobs match 71758a4a. The manager
+identifies 40e8033c as its integration. The native and IDE formatting
+providers already require a completed parse before returning either formatted
+bytes or the requested refusal. The Node callbacks previously consumed that
+terminal status and truncation check themselves.
+
+The five formatting selections and the formatter-port selections now run the
+same browser Tower provider for source formatting. It checks the parser's
+terminal status and truncation before requesting source or refusal bytes.
+The browser module is registered at the native provider's import path for
+these selections. The native provider still exports the same signatures.
+A missing Foundation source crosses the nullable pointer ABI to the existing
+declarations check. The mapping, numeric and seeded spacing cases keep their
+complete response, byte, span and fixed-point comparisons. The short stack
+companion reuses completed for its parse and checks the formatter diagnostic
+before comparing the source bytes. The remaining template execution and
+rejection predicates, the pending handle check and the five formatting
+goldens already exercise their corresponding observations in Tower.
+
+One Node 24.22.3 invocation selected all three formatter-port names, all
+five formatting names and the short fixed-size stack name. Nine passed,
+zero failed or skipped. The other 15 template names use the existing
+execution and rejection predicates and were outside the name filter. The
+refusal matched all 87 expected bytes and the subsequent literal matched.
+The declarations case compared all 1,087 Foundation bytes. Mappings checked
+14 spans, spacing ran 100 trials, and the stack case checked source and
+Foundation at 4- and 8-byte pointer widths on Graph and Fast, then both LLVM
+inputs and the example's source formatting fixed point.
+
+The packet records the exact command, source hashes, raw TAP and resource
+report. The portable and LLVM hashes begin eb6c4878 and d16b6e1f. On the
+Ryzen 7 5800H, affinity 0–15, quota 15.36 CPUs, serial file scheduling under
+the host timing lock, GNU time recorded 4.96 s wall, 6.08 s user, 0.57 s
+system and 250,204 KiB peak RSS. This one qualification run used the retained
+products. Rebuilds, sanitizer runs and performance comparisons were outside
+the assignment. The manager owns integration and publication.

@@ -9,6 +9,9 @@ test() {
     assert(backend_contains(text.data, "data: array_type(integer_type(32, 1), 4);"));
     assert(!backend_contains(text.data, "T: type"));
     assert(!backend_contains(text.data, "fn buffer("));
-    template_format();
+    var error = template_format();
+    defer free(error);
+    completed("Truncated template parse");
+    assert(error is null, error);
     assert(same_bytes("formatted", "source"), "The example is a source formatting fixed point");
 }

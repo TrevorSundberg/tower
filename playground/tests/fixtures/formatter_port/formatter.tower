@@ -1,10 +1,29 @@
-import tower;
+import browser_provider;
+import library.testing;
 
 // Each returned string is an owned UTF-8 copy. Span and response queries
-// describe the most recent successful format or Foundation call.
+// describe the most recent format or Foundation call.
 extern fn formatter_file(name: u8*): u8*;
-extern fn formatted_source(input: u8*): u8*;
-extern fn canonical_foundation(input: u8*): u8*;
+extern fn format_case_foundation(input: u8*, size: usize*): u8*;
 extern fn formatter_response(): u8*;
 extern fn formatter_span_count(): usize;
 extern fn formatter_span_field(index: usize, field: u8*): usize;
+
+fn formatter_text(text: u8*): u8* {
+    if text is null {
+        var response = formatter_response();
+        defer free(response);
+        assert(false, response);
+    }
+    return text;
+}
+
+fn formatted_source(input: u8*): u8* {
+    var size: usize = 0;
+    return formatter_text(format_case_apply(input, false, &size));
+}
+
+fn canonical_foundation(input: u8*): u8* {
+    var size: usize = 0;
+    return formatter_text(format_case_foundation(input, &size));
+}

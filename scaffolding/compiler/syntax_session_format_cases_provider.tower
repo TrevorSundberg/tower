@@ -1,0 +1,4 @@
+import tower;
+
+// The native test provider completes parsing before it formats or returns a refusal.
+extern fn format_case_apply(input: u8*, refusal: bool, size: usize*): u8*;

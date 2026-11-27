@@ -1,9 +1,10 @@
 import {after, test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {loadTower, runToEnd} from '../src/tower-host.mjs';
+import {loadTower} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
 import {numberField} from './parser_observations.mjs';
-import {requireStatus, runSelectedTest} from './selected_test.mjs';
+import {formatterImports} from './formatter_host.mjs';
+import {runSelectedTest} from './selected_test.mjs';
 
 const library = new URL('../../scaffolding/', import.meta.url);
 const cases = new URL('./fixtures/formatter_port/', import.meta.url);
@@ -16,12 +17,7 @@ const open = imports => loadTower(wasm, undefined, builtins.foundation, undefine
   {builtins, tower:builtins.tower, imports});
 
 const subject = await open({});
-let response;
-function sourceText(context, result) {
-  if (result.error !== undefined) throw new Error(result.error);
-  response = result;
-  return copyText(context, result.source);
-}
+const observation = {};
 
 const checks = await open({
   formatter_file(context, path) {
@@ -30,21 +26,10 @@ const checks = await open({
       throw new Error('Unknown formatter fixture ' + name);
     return copyText(context, read(cases, name));
   },
-  formatted_source(context, input) {
-    const handle = subject.create(guestString(context, input));
-    try {
-      requireStatus(runToEnd(subject, handle).end, 'done');
-      return sourceText(context, subject.format(handle));
-    } finally { subject.destroy(handle); }
-  },
-  canonical_foundation(context, input) {
-    const handle = subject.compile(guestString(context, input));
-    try { return sourceText(context, subject.foundation(handle)); }
-    finally { subject.destroyExecution(handle); }
-  },
-  formatter_response: context => copyText(context, JSON.stringify(response)),
-  formatter_span_count: () => response.spans.length,
-  formatter_span_field: (context, index, field) => numberField(response.spans[index][guestString(context, field)]),
+  ...formatterImports(() => subject, observation),
+  formatter_response: context => copyText(context, JSON.stringify(observation.result)),
+  formatter_span_count: () => observation.result.spans.length,
+  formatter_span_field: (context, index, field) => numberField(observation.result.spans[index][guestString(context, field)]),
 });
 after(() => { checks.close(); subject.close(); });
 
@@ -52,11 +37,11 @@ function check(name) {
   const suffix = '_' + name + '_test.tower';
   const files = ['library/testing', 'backend/text', 'library/vector']
     .map(path => ({path:'.tower/' + path + '.tower', text:read(library, path + '.tower')}));
-  for (const path of ['formatter.tower', 'formatter' + suffix]) {
+  for (const path of ['browser_provider.tower', 'formatter.tower', 'formatter' + suffix]) {
     files.push({path, text:read(cases, path)});
   }
   try { runSelectedTest(checks, 'formatter.tower', 100, {files, suffix}); }
-  finally { response = undefined; }
+  finally { observation.parse = observation.result = undefined; }
 }
 
 test('formatter preserves exact UTF-8 source token mappings through comments and blank lines', () => check('mappings'));

@@ -1,9 +1,9 @@
+import syntax_session_format_cases_provider;
 import library.testing;
 import library.test_fixtures;
 
 // Both hosts return an owned, NUL-terminated copy and its exact byte count.
 extern fn format_case_read(path: u8*, size: usize*): u8*;
-extern fn format_case_apply(input: u8*, refusal: bool, size: usize*): u8*;
 extern fn format_case_foundation(input: u8*, size: usize*): u8*;
 
 fn case_file(path: u8*): FixtureBytes {

@@ -9,7 +9,7 @@ extern fn template_engine(pointer_bytes: usize, fast: bool, replay: bool): void;
 extern fn template_llvm(field: u8*): void;
 extern fn template_truncated(): bool;
 extern fn template_has_llvm(): bool;
-extern fn template_format(): void;
+extern fn template_format(): u8*;
 extern fn template_reject(path: u8*, offset: u32*): bool;
 extern fn template_steps(): usize;
 
