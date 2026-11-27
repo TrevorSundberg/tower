@@ -126738,3 +126738,94 @@ documentation push and exact reader refetch of 552485aceb1b875150965ea32edcbc744
 succeeded. The native Draw link confirmed delivery of the adoption acknowledgement.
 This receipt changes no runtime code and requires no new performance measurement.
 [Draw planner caller and GPU assignment](https://github.com/TrevorSundberg/tower/blob/552485aceb1b875150965ea32edcbc7443e2e083/scaffolding/library/graphics/vulkan/image_allocation_plan_v1.md#draw-constructor-adoption-on-linux)
+
+### Linux Vulkan preflight in one library and Draw constructor uptake
+
+Rendering reviewed job a3a243ec-a83c-472e-b33a-e49241ac1273, verified all
+1,167 packet manifest entries and the bounded Git bundle, and compared the
+added preflight module and header with b68b1835. The tested commit was
+92f70929. Topic tip 73f49979 incorporated the previous eleven-entry Draw
+receipt with a documentation-only difference from that build. The 14,976-byte
+libtower_graphics.so has twelve exports and depends only on libvulkan.so.1.
+SHA-256 is 652949ebd1103e806b1e55ad5528a7b7b07bb0d338091bf0f62cec6254496ed6.
+The old client reproduced all twelve rows, the expanded check produced
+fifteen, and the manager repeated the 32-case preflight check. On the worker,
+Vulkan selected RTX 3090, API 1.3.289, NVIDIA 565.57.01. Manager compared
+all 103,158,144 guarded bytes with the retained raw SDK capture, digest
+140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b.
+Five source images survived through sixteen reads, 189 lifetime events
+checked, and synchronization validation reported zero warnings/errors.
+The full-device LSan result remained 4,187 bytes in 15 allocations, and
+GPU TSan did not complete. The recording boundary passed four-thread checks.
+See the worker's [twelve-entry build, measurements and device check](https://github.com/TrevorSundberg/tower/blob/73f499791fcdb6b69bdc16fd7e0a34a847668053/scaffolding/library/graphics/vulkan/graphics_so_linux.md#twelve-entry-hardware-check).
+
+Draw 51d4785e independently reproduced the library and ran
+tests/vulkan-image.sh with both shared-object selectors set to the same
+absolute path. It matched 290 scenarios in ten configurations plus two
+clobbered-view controls, retained the 45-event e5db18d0 OSD-header trace,
+and observed all three image functions resolving to the release in both
+constructors. Draw's eleven-entry-linked executable also ran unchanged.
+The native build selected two, one, one and zero Tower libraries across
+split, single, cached single and object builds. Rendering matched the SDK
+reference digest c5a4f4ae after normalizing line endings in its retained
+28-row data. These are Draw recording-driver observations. The shipping
+comparison is Draw job b6f28d59 following dff82eda. Planner job 7e3234ce
+keeps its own scope. [Draw uptake record at 3650b90c](https://github.com/TrevorSundberg/tower/blob/3650b90c2e0eb00f7620394caa54e46e9955c64f/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-constructor-checks-with-the-twelve-entry-library)
+
+### Win64 ordinal 13 plans the allocation
+
+Job 84bd5154-65b1-4ee8-bc56-c709b6a487a8 supplied three commits at
+61ebea411f92bc8e750181aaa543aca42a955818 on a2b0899a. Rendering
+verified all 378 manifest entries in archive
+3d38e8877a39da809658ce7274f050fa8e24ca05ea9e2ef7e583cce209dfbcfc.
+The public planner and header match Linux 26efb7bb byte for byte. The
+manager independently decoded the previous and new PE tables, both consumer
+imports, the ten recording rows and five consumed descriptor addresses.
+The new import is vkGetImageMemoryRequirements; ordinals 1–12 retain
+their names. The four no-match cases preserved output. The largest success
+reported size 4,294,983,687. The old preflight PE still matched its 28 rows.
+The earlier library failed to link the new consumer; substituting the old
+DLL at runtime failed on the planner symbol before its first row.
+
+Under Wine 8, Vulkan selected Quadro RTX 6000 with NVIDIA 615.71.10.
+Each of the five images selected type 1, mask 3, alignment 1,024. The
+SDK allocated with the exact descriptor the planner wrote and bound each
+returned handle at zero on its original image. Ten submissions completed.
+Manager compared all 27,542,768 captured bytes with the prior SDK packet,
+SHA-256 5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+Win64 C trapping UBSan passed. Native ASan/LSan and TSan exercised the
+instrumented planner. Physical Windows and the Draw shipping caller remain
+open. [Worker test commands and before/after measurements](https://github.com/TrevorSundberg/tower/blob/61ebea411f92bc8e750181aaa543aca42a955818/scaffolding/library/graphics/vulkan/osd_checks/README.md#post-create-allocation-plan-on-win64)
+
+### Separate allocation and bind entries for the Draw owner
+
+Tower contract 21e0d03b, acknowledged by Draw at 51d4785e, covers the
+C and Tower constructors in the OSD path. A successful allocation transfers
+the memory handle to Draw, which accounts its full size before calling bind.
+A private allocation slot protects the public output if the driver writes
+on failure. Binding passes the same device, image and memory with offset
+zero. The two signed results reach the original distinct diagnostics.
+Draw's four recording pairs used identical −2 injections at the two stages
+and sizes up to 4 GiB + 16 KiB. Slot 12 job fb2f4a01-62de-4f17-9d0f-0ae92eed5cba
+owns the portable two-entry implementation and Linux device comparison.
+Slot 11 job a82cef30-d0a2-4a7a-95af-3950dec4529a owns the separate Win64
+SDK caller and reference. The Windows planner above exercised SDK allocation
+and bind. [Acknowledged contract at edae3cf7](https://github.com/TrevorSundberg/tower/blob/edae3cf778089b6991ccbc9eb2e0049416d03ea7/scaffolding/library/graphics/vulkan/image_memory_v1.md#draw-compatibility-acknowledgement)
+
+For TrevorSundberg/tower the registered SSH reader fetched main
+a580e70af42e67d5309c4121737fa9e21652a9dd. Each probe below returned
+2 for the initial reader lookup, 0 for the publisher dry-run and 2 for
+the second lookup. Each actual rendering topic push and exact reader
+refetch returned 0.
+
+| Unique probe under refs/heads/rendering/ | Published topic tip |
+| --- | --- |
+| access-linux-twelve-73f499791f | 73f499791fcdb6b69bdc16fd7e0a34a847668053 |
+| access-image-memory-ops-21e0d03be3 | 21e0d03be39e256504d74702b4d75ad0416c8fb5 |
+| access-win-allocation-13-61ebea411f | 61ebea411f92bc8e750181aaa543aca42a955818 |
+| access-linux-twelve-3650b90c2e | 3650b90c2e0eb00f7620394caa54e46e9955c64f |
+| access-image-memory-ops-edae3cf778 | edae3cf778089b6991ccbc9eb2e0049416d03ea7 |
+
+Draw received the Win64 handoff and Linux acknowledgement on its native
+link. Compiler main integration remains with its owner. The review-only
+receipts changed documentation and require no runtime performance rerun.
