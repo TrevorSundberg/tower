@@ -52,7 +52,7 @@ export function caseText(directory) {
   };
 }
 
-export async function openObservations(imports = {}, operations = {}, stepBudget = 8192) {
+export async function openObservations(imports = {}, operations = {}, stepBudget = 8192, files) {
   let rows, pending;
   const requests = {case_ready:() => pending === undefined};
   for (const [name, operation] of Object.entries(operations)) {
@@ -64,6 +64,7 @@ export async function openObservations(imports = {}, operations = {}, stepBudget
     };
   }
   const host = await openTower({threads:{capacity:1}, imports:{...imports, ...requests, ...observationImports(() => rows)}});
+  if (files) host.configureModules({files});
   const options = {suffix:'_browser_test.tower'};
   // Synchronous guest imports may start async host work. The selected test
   // waits on case_ready before its next request or observation.

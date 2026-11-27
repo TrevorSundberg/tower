@@ -3,15 +3,26 @@ import tests.forward_parser_cases;
 import tests.browser_results;
 import tests.browser_engine_results;
 
+extern fn module_run(file: u8*): void;
+extern fn module_link(file: u8*, replay: bool): void;
+extern fn case_ready(): bool;
+
 fn browser_rejection(file: u8*, message: u8*, offset: usize): void {
     execute_fixture(file);
-    check_execution(0, "error");
-    expect_text(0, "output", "");
-    expect_diagnostic(0, message, false);
-    assert(observation_number(0, "errorOffset") == offset, file);
+    var row = observation_count() - 1;
+    check_execution(row, "error");
+    expect_text(row, "output", "");
+    expect_diagnostic(row, message, false);
+    assert(observation_number(row, "errorOffset") == offset, file);
 }
 
 test() {
+    var file = "module.tower";
+    module_run(file);
+    module_link(file, false);
+    while !case_ready() {}
+    module_link(file, true);
+    while !case_ready() {}
     assert(observation_count() == 3);
     check_execution(0, "done");
     check_foundation(0);

@@ -1,6 +1,12 @@
 import tests.browser_results;
+import parser;
+
+extern fn precedence_execute(source: u8*, budget: usize): void;
 
 test() {
+    var source = precedence_source("replacement");
+    defer free(source);
+    precedence_execute(source, 100000);
     expect_text(0, "status", "done");
     expect_text(0, "output", "25\n");
 }

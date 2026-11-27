@@ -1,13 +1,32 @@
 import tests.browser_results;
 import captures;
+import backend.text;
+import parser;
+
+extern fn precedence_format(handle: usize): u8*;
+
+fn parse_and_format(source: u8*, left: bool): u8* {
+    var handle = precedence_open(source);
+    defer precedence_close(handle);
+    expect_captures(handle, source, left);
+    return precedence_format(handle);
+}
+
+fn check_format(name: u8*, left: bool): void {
+    var source = precedence_source(name);
+    defer free(source);
+    var first = parse_and_format(source, left);
+    defer free(first);
+    assert(backend_contains(first, left ? "@ 10 left" : "@ 10 right"), name);
+    var second = parse_and_format(first, left);
+    defer free(second);
+    assert(backend_equal(first, second), name);
+}
 
 test() {
+    check_format("left", true);
+    check_format("left_alias", true);
+    check_format("right", false);
+    check_format("right_alias", false);
     assert(observation_count() == 8);
-    for (var row: usize = 0; row < 8; row += 2) {
-        var left = row < 4;
-        expect_captures(row, left);
-        expect_contains(row, "formatted", left ? "@ 10 left" : "@ 10 right");
-        expect_captures(row + 1, left);
-        expect_same(row, "formatted", "reparsed");
-    }
 }

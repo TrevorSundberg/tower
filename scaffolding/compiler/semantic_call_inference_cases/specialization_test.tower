@@ -1,7 +1,23 @@
 import compiler.semantic_types_test.observations;
 import backend.text;
 
+extern fn inference_complete(source: u8*, offset: usize): void;
+extern fn inference_format(source: u8*): void;
+
 test() {
+    var path = "generic_call_inputs/identity";
+    var source = inference_source(path);
+    defer free(source);
+    inference_golden(path);
+    inference_run("direct", source, 4, false, true);
+    inference_run("second", source, 4, false, true);
+    var edit = inference_source("generic_call_inputs/completion");
+    defer free(edit);
+    var cursor = backend_length(edit);
+    while cursor > 0 && edit[cursor - 1] != *")" { cursor--; }
+    assert(cursor > 0);
+    inference_complete(edit, cursor - 1);
+    inference_format(source);
     expect_execution("direct.status", "direct.outputTruncated");
     expect_execution("second.status", "second.outputTruncated");
     expect_execution("parse", "parseTruncated");

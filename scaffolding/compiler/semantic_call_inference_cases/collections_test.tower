@@ -1,0 +1,6 @@
+import engines;
+
+test() {
+    compare_fixture("generic_stack_module");
+    compare_fixture("generic_call_inputs/collections");
+}

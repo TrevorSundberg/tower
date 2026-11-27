@@ -3,6 +3,6 @@ import observations;
 // Both the effect-order program and the explicitly annotated cycle execute
 // through this check, each with its own exact stdout file.
 test() {
-    expect_roundtrip("dependencies");
-    expect_roundtrip("annotation");
+    expect_roundtrip("inference_inputs/dependencies");
+    expect_roundtrip("inference_inputs/annotation");
 }

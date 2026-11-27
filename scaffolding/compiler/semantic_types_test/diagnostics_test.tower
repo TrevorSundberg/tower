@@ -2,7 +2,9 @@ import observations;
 import chain;
 import backend.text;
 
-extern fn inference_reject(marked_source: u8*, llvm_source: u8*): f64;
+extern fn inference_reject(source: u8*, width: usize): f64;
+extern fn inference_compile(source: u8*): void;
+extern fn inference_canonical(source: u8*, width: usize): void;
 
 fn with_prefix(prefix: u8*, body: u8*, length: usize): u8* {
     var size = backend_length(prefix);
@@ -14,17 +16,17 @@ fn with_prefix(prefix: u8*, body: u8*, length: usize): u8* {
 }
 
 fn reject_source(path: u8*, language: u8*, message: u8*): void {
-    var source = observation(path);
-    defer free(source.data);
-    assert(backend_prefix(source.data, language), path);
+    var source = inference_source(path);
+    defer free(source);
+    assert(backend_prefix(source, language), path);
     var offset = backend_length(language);
-    var body = source.data + offset;
-    var length = source.length - offset;
+    var body = source + offset;
+    var length = backend_length(source) - offset;
     var marked = with_prefix("import foundation;\nprint(99); ", body, length);
     defer free(marked);
     var plain = with_prefix("import foundation;\n", body, length);
     defer free(plain);
-    assert(inference_reject(marked, plain) == 0.0, path);
+    assert(inference_reject(marked, 4) == 0.0, path);
     expect_value("outputTruncated", "false");
     var status = observation("status");
     defer free(status.data);
@@ -36,6 +38,7 @@ fn reject_source(path: u8*, language: u8*, message: u8*): void {
     defer free(error.data);
     assert(backend_contains(error.data, message), path);
     if inference_has_llvm() {
+        inference_compile(plain);
         var llvm_status = observation("LLVM status");
         defer free(llvm_status.data);
         assert(backend_equal(llvm_status.data, "error"), path);
@@ -50,23 +53,28 @@ fn reject(path: u8*, message: u8*): void {
 }
 
 test() {
-    reject("invalid/self.tower", "initializer dependency cycle x -> x");
-    reject("invalid/cycle.tower", "initializer dependency cycle a -> b -> a");
-    reject("invalid/address_cycle.tower", "initializer dependency cycle");
-    reject("invalid/shadow_cycle.tower", "initializer dependency cycle x -> x");
-    reject("invalid/later_local.tower", "Unknown local 'later'");
-    reject("invalid/positive_range.tower", "out of range");
-    reject("invalid/negative_range.tower", "out of range");
-    reject("invalid/expression_range.tower", "out of range");
-    reject("invalid/mixed_integers.tower", "Expected u32, got i32");
-    reject("invalid/bool_add.tower", "requires integer operands");
-    reject("invalid/void_value.tower", "void call cannot be used as a value");
-    reject("invalid/assign_bool.tower", "Expected i32, got bool");
-    reject("invalid/duplicate.tower", "Duplicate module variable");
-    reject("invalid/byte_range.tower", "out of range");
-    reject("invalid/unsigned_bool.tower", "Expected u32, got bool");
-    reject_source("aggregate_inferred_copy.tower", "import tower;\n", "Expected Other, got Item");
-    reject("invalid/missing_initializer.tower", "Unexpected");
+    reject("inference_inputs/invalid/self", "initializer dependency cycle x -> x");
+    reject("inference_inputs/invalid/cycle", "initializer dependency cycle a -> b -> a");
+    reject("inference_inputs/invalid/address_cycle", "initializer dependency cycle");
+    reject("inference_inputs/invalid/shadow_cycle", "initializer dependency cycle x -> x");
+    reject("inference_inputs/invalid/later_local", "Unknown local 'later'");
+    reject("inference_inputs/invalid/positive_range", "out of range");
+    reject("inference_inputs/invalid/negative_range", "out of range");
+    reject("inference_inputs/invalid/expression_range", "out of range");
+    reject("inference_inputs/invalid/mixed_integers", "Expected u32, got i32");
+    reject("inference_inputs/invalid/bool_add", "requires integer operands");
+    reject("inference_inputs/invalid/void_value", "void call cannot be used as a value");
+    reject("inference_inputs/invalid/assign_bool", "Expected i32, got bool");
+    reject("inference_inputs/invalid/duplicate", "Duplicate module variable");
+    reject("inference_inputs/invalid/byte_range", "out of range");
+    reject("inference_inputs/invalid/unsigned_bool", "Expected u32, got bool");
+    reject_source("semantic_invalid/aggregate_inferred_copy", "import tower;\n", "Expected Other, got Item");
+    reject("inference_inputs/invalid/missing_initializer", "Unexpected");
+    var path = "inference_inputs/chain";
+    var source = inference_source(path);
+    defer free(source);
+    inference_golden(path);
+    inference_canonical(source, 4);
     expect_value("formatError", "");
     expect_inferred_chain();
 }

@@ -1,17 +1,17 @@
 import observations;
 
-extern fn inference_run_width(bytes: usize): void;
+fn check_width(source: u8*, width: usize, golden: u8*): void {
+    inference_golden(golden);
+    inference_run("direct", source, width, false, false);
+    expect_execution("direct.status", "direct.outputTruncated");
+    var wanted = observation("expected");
+    defer free(wanted.data);
+    expect_bytes("direct.output", wanted);
+}
 
 test() {
-    inference_run_width(4);
-    expect_execution("direct.status", "direct.outputTruncated");
-    var narrow = observation("32-bit expected");
-    defer free(narrow.data);
-    expect_bytes("direct.output", narrow);
-
-    inference_run_width(8);
-    expect_execution("direct.status", "direct.outputTruncated");
-    var wide = observation("64-bit expected");
-    defer free(wide.data);
-    expect_bytes("direct.output", wide);
+    var source = inference_source("inference_inputs/width");
+    defer free(source);
+    check_width(source, 4, "inference_inputs/width_32");
+    check_width(source, 8, "inference_inputs/width_64");
 }

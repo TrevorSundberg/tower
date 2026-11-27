@@ -1,61 +1,59 @@
 import {test} from 'node:test';
-import {fixtureSource, openTower} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openTower} from './compiler_test_host.mjs';
+import {copyText} from './guest_text.mjs';
 import {runToEnd} from './compiler-fixtures.mjs';
 import {openObservations} from './browser_observations.mjs';
 
-const tower = await openTower();
-const check = await openObservations();
 const root = 'tests/precedence_inputs/';
+const tower = await openTower();
 tower.configureModules({entry:'.tower/' + root + 'input.tower'});
-const fixture = name => fixtureSource('.tower/' + root + name + '.tower');
-
-function parse(source) {
-  const handle = tower.create(source);
-  try {
+const sessions = new Set();
+let events;
+const check = await openObservations({
+  precedence_source(context, name) {
+    return copyText(context, fixtureSource('.tower/' + root + guestString(context, name) + '.tower'));
+  },
+  precedence_open(context, source) {
+    const handle = tower.create(guestString(context, source));
+    sessions.add(handle);
+    return handle;
+  },
+  precedence_close(_context, handle) {
+    tower.destroy(handle);
+    sessions.delete(handle);
+  },
+  precedence_reset: (context, handle, source) => tower.reset(handle, guestString(context, source)),
+  precedence_format: (context, handle) => copyText(context, tower.format(handle).source),
+  precedence_event_count: () => events.length,
+  precedence_status: (context, i) => copyText(context, events[i].status),
+  precedence_node_count: (_context, i) => events[i].nodes.length,
+  precedence_role: (context, i, j) => copyText(context, events[i].nodes[j].role ?? ''),
+  precedence_start: (_context, i, j) => events[i].nodes[j].start,
+  precedence_end: (_context, i, j) => events[i].nodes[j].end,
+}, {
+  precedence_parse(_context, handle) {
     const result = runToEnd(tower, handle);
-    return {...result, formatted:result.end.status === 'done' ? tower.format(handle).source : undefined};
-  } finally { tower.destroy(handle); }
-}
+    events = result.events;
+    return [result.end];
+  },
+  precedence_inspect: (_context, handle) => [tower.inspect(handle)],
+  precedence_execute(context, source, budget) {
+    const handle = tower.compile(guestString(context, source));
+    try { return [tower.execute(handle, Number(budget))]; }
+    finally { tower.destroyExecution(handle); }
+  },
+});
 
-// Each statement carries its ordered capture roles and byte spans.
-function captures(result, source) {
-  const statements = result.events.filter(event => event.status === 'statement');
-  const trees = statements.map(({nodes}) => nodes.filter(node => ['value', 'left', 'right'].includes(node.role))
-    .map(node => node.role + '=' + source.slice(node.start, node.end).replace(/\s+/g, '')).join(' '));
-  return {...result.end, count:trees.length, ...trees};
-}
-
-test('formatted annotations retain their direction and captured trees on reparse', () => {
-  const rows = [];
-  for (const name of ['left', 'left_alias', 'right', 'right_alias']) {
-    const source = fixture(name), first = parse(source);
-    const second = parse(first.formatted);
-    rows.push({...captures(first, source), formatted:first.formatted, reparsed:second.formatted},
-      captures(second, first.formatted));
+async function run(entry) {
+  try { await check(root + 'browser/' + entry); }
+  finally {
+    for (const handle of sessions) tower.destroy(handle);
+    sessions.clear();
+    events = undefined;
   }
-  check(root + 'browser/format', rows);
-});
+}
 
-test('the linked parser reports conflicting grammars and invalid precedence', () => {
-  const names = ['nonassoc_chain', 'shift_reduce', 'mixed_shift_reduce', 'reduce_reduce', 'zero_level', 'overflowing_level'];
-  check(root + 'browser/diagnostics', names.map(name => ({name, ...parse(fixture(name)).end})));
-});
-
-test('editing metadata on one parser invalidates and reuses cached tables', () => {
-  const handle = tower.create(fixture('left'));
-  try {
-    const rows = ['left', 'right', 'left'].map(name => {
-      const source = fixture(name);
-      tower.reset(handle, source);
-      return captures(runToEnd(tower, handle), source);
-    });
-    rows.push(tower.inspect(handle));
-    check(root + 'browser/cache', rows);
-  } finally { tower.destroy(handle); }
-});
-
-test('annotated replacement output reaches the execution host', () => {
-  const handle = tower.compile(fixture('replacement'));
-  try { check(root + 'browser/output', [tower.execute(handle, 100000)]); }
-  finally { tower.destroyExecution(handle); }
-});
+test('formatted annotations retain their direction and captured trees on reparse', () => run('format'));
+test('the linked parser reports conflicting grammars and invalid precedence', () => run('diagnostics'));
+test('editing metadata on one parser invalidates and reuses cached tables', () => run('cache'));
+test('annotated replacement output reaches the execution host', () => run('output'));

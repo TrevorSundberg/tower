@@ -1,9 +1,25 @@
 import tests.browser_results;
 import captures;
+import parser;
+
+extern fn precedence_reset(handle: usize, source: u8*): void;
+extern fn precedence_inspect(handle: usize): void;
+
+fn edit(handle: usize, source: u8*, left: bool): void {
+    precedence_reset(handle, source);
+    expect_captures(handle, source, left);
+}
 
 test() {
-    expect_captures(0, true);
-    expect_captures(1, false);
-    expect_captures(2, true);
+    var left = precedence_source("left");
+    defer free(left);
+    var right = precedence_source("right");
+    defer free(right);
+    var handle = precedence_open(left);
+    defer precedence_close(handle);
+    edit(handle, left, true);
+    edit(handle, right, false);
+    edit(handle, left, true);
+    precedence_inspect(handle);
     assert(observation_number(3, "grammarCacheHits") > 0);
 }

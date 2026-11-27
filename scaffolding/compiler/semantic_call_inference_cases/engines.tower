@@ -1,0 +1,18 @@
+import compiler.semantic_types_test.observations;
+
+fn compare_generic(path: u8*, source: u8*): void {
+    inference_golden(path);
+    for (var width: usize = 4; width <= 8; width *= 2) {
+        for (var mode: usize = 0; mode < 2; mode++) {
+            run_replay(source, width, mode != 0, true);
+            check_roundtrip();
+        }
+    }
+    check_links(source);
+}
+
+fn compare_fixture(path: u8*): void {
+    var source = inference_source(path);
+    defer free(source);
+    compare_generic(path, source);
+}

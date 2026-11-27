@@ -1,12 +1,20 @@
 import observations;
 import backend.text;
 
+extern fn inference_format(source: u8*): void;
+
 test() {
+    var path = "inference_inputs/format";
+    var source = inference_source(path);
+    defer free(source);
+    inference_golden(path);
+    inference_format(source);
     expect_execution("parse", "parseTruncated");
     expect_value("formatError", "false");
-    expect_replay();
     var formatted = observation("formatted");
     defer free(formatted.data);
+    run_replay(formatted.data, 4, false, false);
+    expect_replay();
     assert(backend_contains(formatted.data, "// infer this\nvar answer = 42;"));
     assert(backend_contains(formatted.data, "var result = answer == 42;"));
 

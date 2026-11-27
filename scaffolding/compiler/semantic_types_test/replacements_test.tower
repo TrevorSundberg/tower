@@ -2,7 +2,7 @@ import observations;
 import backend.text;
 
 fn check_replacements(): void {
-    expect_roundtrip("replacements");
+    expect_roundtrip("inference_inputs/replacements");
     var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var old: i32 = post_increment(&value);"));
@@ -10,7 +10,7 @@ fn check_replacements(): void {
 }
 
 fn check_scope(): void {
-    expect_roundtrip("scope");
+    expect_roundtrip("inference_inputs/scope");
     var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var result: u32 = a + 1;"));

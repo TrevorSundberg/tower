@@ -13,7 +13,7 @@ fn check_bindings(): void {
 }
 
 fn check_locations(): void {
-    expect_roundtrip("locations");
+    expect_roundtrip("inference_inputs/locations");
     var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var none: void* = null;"));

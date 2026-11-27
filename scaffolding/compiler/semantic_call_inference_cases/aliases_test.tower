@@ -1,0 +1,6 @@
+import engines;
+
+test() {
+    compare_generic("generic_pointer_alias", "import tests.generic_pointer_alias;");
+    compare_fixture("generic_call_inputs/nested_aliases");
+}

@@ -1,9 +1,57 @@
 import tests.browser_results;
+import parser;
+import library.vector;
+import backend.text;
 
-fn expect_captures(row: usize, left: bool): void {
+extern fn precedence_event_count(): usize;
+extern fn precedence_status(event: usize): u8*;
+extern fn precedence_node_count(event: usize): usize;
+extern fn precedence_role(event: usize, node: usize): u8*;
+extern fn precedence_start(event: usize, node: usize): usize;
+extern fn precedence_end(event: usize, node: usize): usize;
+
+fn check_statement(event: usize, source: u8*, length: usize, wanted: u8*): void {
+    var tree: vector(u8) = default;
+    defer vector_dispose(&tree);
+    var count = precedence_node_count(event);
+    for (var node: usize = 0; node < count; node++) {
+        var role = precedence_role(event, node);
+        defer free(role);
+        if backend_equal(role, "value") || backend_equal(role, "left") || backend_equal(role, "right") {
+            var start = precedence_start(event, node);
+            var end = precedence_end(event, node);
+            assert(start <= end && end <= length, "Invalid capture byte span");
+            if tree.length != 0 { assert(backend_text(&tree, " ")); }
+            assert(backend_text(&tree, role) && backend_text(&tree, "="));
+            for (var i = start; i < end; i++) {
+                var byte = source[i];
+                if byte != 32 && (byte < 9 || byte > 13) {
+                    assert(backend_text_append(&tree, source + i, 1));
+                }
+            }
+        }
+    }
+    assert(tree.length == backend_length(wanted) && backend_equal(tree.data, wanted), wanted);
+}
+
+fn expect_captures(handle: usize, source: u8*, left: bool): void {
+    var row = observation_count();
+    precedence_parse(handle);
     expect_text(row, "status", "done");
-    assert(observation_number(row, "count") == 3);
-    expect_text(row, "0", left ? "value=8-3-1 left=8-3 left=8 right=3 right=1" : "value=8-3-1 left=8 right=3-1 left=3 right=1");
-    expect_text(row, "1", "value=2+3*4 left=2 right=3*4 left=3 right=4");
-    expect_text(row, "2", "value=(2+3)*4 left=(2+3) value=2+3 left=2 right=3 right=4");
+    var length = backend_length(source);
+    var count = precedence_event_count();
+    var statements: usize = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var status = precedence_status(i);
+        defer free(status);
+        if backend_equal(status, "statement") {
+            assert(statements < 3);
+            var wanted = left ? "value=8-3-1 left=8-3 left=8 right=3 right=1" : "value=8-3-1 left=8 right=3-1 left=3 right=1";
+            if statements == 1 { wanted = "value=2+3*4 left=2 right=3*4 left=3 right=4"; }
+            if statements == 2 { wanted = "value=(2+3)*4 left=(2+3) value=2+3 left=2 right=3 right=4"; }
+            check_statement(i, source, length, wanted);
+            statements++;
+        }
+    }
+    assert(statements == 3);
 }

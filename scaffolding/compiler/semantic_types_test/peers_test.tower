@@ -2,7 +2,7 @@ import observations;
 import backend.text;
 
 test() {
-    expect_roundtrip("peers");
+    expect_roundtrip("inference_inputs/peers");
     var canonical = observation("direct.foundation");
     defer free(canonical.data);
     assert(backend_contains(canonical.data, "var sum: u64 ="));

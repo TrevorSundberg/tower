@@ -1,0 +1,6 @@
+import tower;
+
+extern fn precedence_source(name: u8*): u8*;
+extern fn precedence_open(source: u8*): usize;
+extern fn precedence_close(handle: usize): void;
+extern fn precedence_parse(handle: usize): void;

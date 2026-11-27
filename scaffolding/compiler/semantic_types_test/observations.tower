@@ -4,7 +4,11 @@ import library.test_fixtures;
 // The host also supplies raw sibling .expected files without trimming them.
 extern fn inference_read(name: u8*, destination: u8*, capacity: usize): i32;
 extern fn inference_has_llvm(): bool;
-extern fn inference_select(fixture: u8*): void;
+extern fn inference_source(path: u8*): u8*;
+extern fn inference_golden(path: u8*): void;
+extern fn inference_run(slot: u8*, source: u8*, width: usize, fast: bool, drain: bool): f64;
+extern fn inference_link(slot: u8*, source: u8*): void;
+extern fn case_ready(): bool;
 
 fn observation(name: u8*): FixtureBytes {
     var size = inference_read(name, null, 0);
@@ -40,8 +44,16 @@ fn expect_replay(): void {
     expect_value("replay.formatError", "");
 }
 
-fn expect_roundtrip(fixture: u8*): void {
-    inference_select(fixture);
+fn run_replay(source: u8*, width: usize, fast: bool, drain: bool): void {
+    inference_run("direct", source, width, fast, drain);
+    expect_execution("direct.status", "direct.outputTruncated");
+    expect_value("direct.formatError", "");
+    var foundation = observation("direct.foundation");
+    defer free(foundation.data);
+    inference_run("replay", foundation.data, width, fast, drain);
+}
+
+fn check_roundtrip(): void {
     expect_replay();
     var wanted = observation("expected");
     defer free(wanted.data);
@@ -50,7 +62,18 @@ fn expect_roundtrip(fixture: u8*): void {
     var canonical = observation("direct.foundation");
     defer free(canonical.data);
     expect_bytes("replay.foundation", canonical);
+}
+
+fn check_links(source: u8*): void {
     if inference_has_llvm() {
+        var canonical = observation("direct.foundation");
+        defer free(canonical.data);
+        inference_link("sourceWasm", source);
+        while !case_ready() {}
+        inference_link("foundationWasm", canonical.data);
+        while !case_ready() {}
+        var wanted = observation("expected");
+        defer free(wanted.data);
         expect_value("sourceWasm.compilation", "compiled");
         expect_value("sourceWasm.compileTruncated", "false");
         expect_execution("sourceWasm.status", "sourceWasm.outputTruncated");
@@ -60,4 +83,13 @@ fn expect_roundtrip(fixture: u8*): void {
         expect_execution("foundationWasm.status", "foundationWasm.outputTruncated");
         expect_bytes("foundationWasm.output", wanted);
     }
+}
+
+fn expect_roundtrip(path: u8*): void {
+    var source = inference_source(path);
+    defer free(source);
+    inference_golden(path);
+    run_replay(source, 4, false, false);
+    check_roundtrip();
+    check_links(source);
 }
