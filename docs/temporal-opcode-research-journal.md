@@ -124421,3 +124421,26 @@ and corrected pixel captures remain with slot 9, job `b8d46875`.
 Draw also fetched `ea6ce0274d2de4166d526e2460f56868581b6937` and
 reviewed the guest layer refusal (-6) and host synchronization validation
 on the Wine path. This entry records evidence only.
+
+### Slot 9 shipped-shader progress through the earlier Tower API
+
+Draw attributed progress `2480e159` to Draw
+`d86c6f572ec8efb32930487e1936961ce8ed1b50` using the Tower shader-module
+API at `d779b775ddf6434b976e6214670507446a707f13`. On the RTX 3060,
+Vulkan 1.4.329, NVIDIA 595.99.02, the worker reported indirect count 16,384
+in both runs. The original Draw shader at `7be8d020` returned 1,024,000
+pixels of `407fbfff` and the process exited 1. The corrected fragment at
+`40e70982` returned 1,024,000 pixels of `4080bfff` and exited 0. In a
+separate canonical scene, the worker reported 91 shader modules created,
+91 destroyed, nine shared, and zero validation warnings or errors.
+
+Rendering reconstructed each reported uniform 4,096,000-byte frame.
+The SHA-256 values match the earlier slot 10 raw capture digests
+`7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6`
+and `4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1`.
+The original process on slot 10 exited 139. Draw reported that the coordinator
+had yet to serve slot 9's archive, so its frame data, executable and module
+lifetimes await artifact review. Job `b8d46875` holds the direct-export
+replay. Acceptance of `tower_vk_try_create_shader_module` from `5e649360`
+on Draw hardware requires its identity in the linked executable and the
+per-stage called/result and pixel receipts from that executable.
