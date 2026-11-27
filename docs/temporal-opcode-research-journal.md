@@ -126607,3 +126607,82 @@ Fresh refs/heads/rendering/access-draw-win64-preflight-e135188175 returned
 push and exact reader refetch of e135188175a286a81c157cebfa375a04f50bff22
 succeeded. This receipt changes no runtime code or measurements.
 [Draw production caller cross-link](https://github.com/TrevorSundberg/tower/blob/e135188175a286a81c157cebfa375a04f50bff22/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-production-caller-cross-link)
+
+### Win64 recording through the release DLL and Draw shipping Linux DSO
+
+Worker 11 job 32c83ebe returned a2b0899a, combining the prior Win64 DLL
+and the allocation control histories. Reviewed the real-release selector,
+public header/link, forwarded loader imports, ordinal check, and the original
+recording paths. Verified 304 evidence entries and archive
+f85759f1bd23c52608227626619ec8c9bb40cdca4974a8ffab4b29bfb8a2ef12.
+The coordinator's bundle fetch failed because the bundle only advertised
+refs/heads/main. Imported the separately verified archive bundle under
+the private job ref and confirmed the exact advertised tip (bundle 80859705).
+Decoded the new PE's preflight import, compared the DLL and import library
+to the accepted 752a872f pair, and compared all 28 rows on six streams.
+The old import library failed linkage, a mismatched DLL failed the ordinal
+check and loading the old DLL at runtime exited 1 before any output row.
+On the Quadro RTX 6000 under Wine 8 (NVIDIA 615.71.10), five source queries
+and ten same-queue submit/idle pairs preceded teardown. Manager compared all
+27,542,768 captured bytes with the earlier SDK reference, SHA-256 5b950be5.
+Win64 C-boundary trapping UBSan passed. Win64 ASan/TSan were unavailable.
+The package contains the exact commands, timings and worker replay results.
+[Release recorder and reproducible invocation](https://github.com/TrevorSundberg/tower/blob/a2b0899aeb01dcbeddfed6c89445e2f83ffa09d7/scaffolding/library/graphics/vulkan/osd_checks/README.md)
+
+Draw 7c22503e reported the eleven-entry DSO bef3026f running on RTX 5060 Ti,
+Vulkan 1.4.303, driver 570.169 at runtime 05c09e1d, tests 643863ee. Draw
+verified its archive 8e1011c1 (2,745 indexed files). Rendering matched the
+release DSO d926aabb. Draw observed four operations entering the DSO inside
+osd_create, six public imports in the shared executable, matching active
+texels (df148817), full guarded readback (bd512fc0), frozen RGB/HUD/camera
+and 9.388 / 9.428 ms median completed intervals across 120 matched intervals.
+Second-create failures and the separate first stock format-rejection signal
+remain unresolved. Documented the exact distinctions on the topic. The
+native link confirmed delivery to Draw and its dff82eda shipping preflight
+job consumes this result.
+[Shipping command, bindings and failures](https://github.com/TrevorSundberg/tower/blob/51a50ee8c8a9e66ef8b3609c494e54eb2b8d8e9b/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-shipping-renderer-on-linux)
+
+### Standalone post-create Vulkan image memory planning
+
+Worker 12 job a66f0252 returned tested source 182eaee5 based on 9840659b.
+Verified all 1,116 evidence entries, archive f0d5a55c and bundle eed0a774.
+The coordinator's separate bundle fetch returned 404. Verified the bundle
+in the archive and fetched its advertised refs/jobs/a66f0252-1d11-4f29-b6f2-0ef64da646d1
+into the private review ref. Reviewed exact SDK types, scope of the single
+requirements query, first permitted bit and flags, full 64-bit size,
+commit-on-match and the caller's separate bookkeeping/allocation/bind path.
+Added standalone link instructions after the tested code. Rebuilt the
+1,088-byte ELF using the pinned Tower bootstrap with one job and LLVM 19.
+Compiled and linked the external SDK recorder and case driver using Clang
+19 and GNU ld with system libc.so.6. Object SHA-256 2884c8ad; nine rows
+matched the frozen recording (ed6ced81). On the RTX 3090 Vulkan 1.3.289 /
+565.57.01, independently compared all three clean hardware streams in
+chunks against the retained reference (103,158,144 bytes, 140d8d65).
+Recomputed the first eligible type from all five tables and masks and matched
+the actual allocated size, descriptor address, returned allocation, image
+and zero bind offset. All three injected owner controls agreed in each arm.
+The worker records the paired timings and instrumentation. Four-thread CPU
+ASan/TSan checks passed. Open full GPU sync-validation LSan 4,187 B / 15
+allocations in both arms and GPU TSan aborts. Physical Windows and Draw's
+shipping planner calls remain open. Published the standalone provider,
+received confirmation of native delivery to Draw, and assigned its Win64
+ordinal 13 (84bd5154) and combined Linux DSO (89f3c727 after a3a243ec) to
+the two existing slots.
+[Allocation planner and nine-case command](https://github.com/TrevorSundberg/tower/blob/26efb7bb7d06da8ccd6748c283a8e5eae07c40e4/scaffolding/library/graphics/vulkan/image_allocation_plan_v1.md#linux-standalone-provider-and-checks)
+
+For each publication the registered reader fetched TrevorSundberg/tower
+main a580e70af42e67d5309c4121737fa9e21652a9dd and the relevant parents.
+Lookup, publisher dry-run and repeat lookup of each fresh ref gave 2/0/2.
+Actual focused pushes and exact reader refetches succeeded.
+
+| Fresh ref under refs/heads/rendering/ | Verified topic tip |
+| --- | --- |
+| access-win64-release-recorder-32c83ebe-a2b0899aeb | a2b0899a |
+| access-linux-vulkan-library-322c325f-51a50ee8c8 | 51a50ee8 |
+| access-linux-planner-26efb7bb7d | 26efb7bb |
+
+The shipping Draw receipt changes documentation only. No runtime benchmark
+applies to its publication. Both incoming worker reviews are accepted.
+Compiler main integration and rendering-owned API access for PR creation
+remain open. The task-specific 340 MiB extracted/downloaded manager toolchain
+was disposable after the object and external recording replay were verified.
