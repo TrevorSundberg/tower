@@ -27,6 +27,20 @@ if(TARGET tower-response-services)
   # The response service already pairs the serial frontend with the fault allocator.
   get_property(index_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
   add_dependencies(tower-frontend-tests tower-response-services tower-guest-native-test tower-selected-test-count)
+  set(frontend_services --test-native-runtime "${index_guest}" --link "$<TARGET_FILE:tower-response-services>"
+    --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
+  foreach(unit IN ITEMS frontend_session_world frontend_replacement_owner frontend_session_scan
+      frontend_session_view frontend_diagnostic_revision editor_world)
+    tower_native_companion(${unit} "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
+  endforeach()
+  foreach(unit IN ITEMS frontend_baselines frontend_session_format frontend_session_state)
+    tower_native_companion(${unit} "2 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
+  endforeach()
+  foreach(unit IN ITEMS frontend_bedrock_cases frontend_format)
+    tower_native_companion(${unit} "4 tests" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${frontend_services})
+  endforeach()
+  add_test(NAME tower-frontend-session-world-legacy COMMAND tower-frontend-tests "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" session-world)
+  set_tests_properties(tower-frontend-session-world-legacy PROPERTIES LABELS "native;focused" TIMEOUT 60)
   # Owner discovery also reaches the five work-budget declarations.
   tower_native_test_selections(execution-index backend_execution_index "6 tests" "1 test"
     --test-native-runtime "${index_guest}" --link "$<TARGET_FILE:tower-response-services>"

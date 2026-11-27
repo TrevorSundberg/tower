@@ -1,0 +1,17 @@
+import library.testing;
+import .compiler.grammar_types;
+import parser_state_test;
+
+// The legacy aggregate also runs a separately linked frontend_world_tests.
+// The four selected cases need only the registered host grammar kinds.
+fn frontend_bedrock_fixture(): FrontendKinds {
+    assert(frontend_world_bedrock(compiler_host_world()) != null, "Initialize the host Bedrock grammar");
+    var kinds: FrontendKinds = default;
+    kinds.rule = parser_rule_get_type();
+    kinds.reference = parser_reference_get_type();
+    kinds.string = parser_string_get_type();
+    kinds.range = parser_range_get_type();
+    kinds.`match` = parser_match_get_type();
+    kinds.syntax = syntax_component_type();
+    return kinds;
+}

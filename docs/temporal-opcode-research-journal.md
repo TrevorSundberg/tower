@@ -123761,3 +123761,39 @@ observers and fixture readers also retain their shared definitions. Dedicated
 CLI subset/reproducer invocations and the browser four-child grant remain
 outside this run. The assignment archive contains the command log, source
 patch and bundle, detailed coverage, symbol comparisons and sanitizer receipts.
+
+### Native frontend and editor selections on host 2
+
+Assignment `03ba6702-5822-45f8-a286-40154a90c02b` started at `d0dfca71`.
+The formatter, Bedrock, baseline, replacement, session, diagnostic and
+editor selections call the original Tower comparisons from their companions.
+The session-view tests share the named-rule lookup. The scanner still calls
+`frontend_session_scan_choice_tests` across the parser object boundary and
+compares the split skip/selection reference with both token and node reads.
+The session-world declaration moved from the structure-reuse companion. Its
+legacy aggregate still calls the same case. The editor aggregate also retains
+the existing batch checks and the buffer count around both groups.
+
+The first native Bedrock selection could not link `frontend_world_tests`.
+Importing the world suite into the guest then exposed incompatible foreign
+declarations of `lr_grammar_create`. The four Bedrock cases now select through
+`frontend_bedrock_cases_test.tower` with the host grammar kinds. An ordinary
+library compile of `frontend_bedrock.tower` still defines
+`frontend_bedrock_tests` and leaves `frontend_world_tests` for its usual
+provider. All 44 original function bodies matched after undoing helper
+renames and inlining the two split aggregates for the comparison.
+
+On Linux x86-64 (Ryzen 5 3600, six cores and twelve hardware threads),
+`ninja -j1 tower-frontend-tests tower-execution-tests` updated the affected
+products in the warm Release build. The final serial CTest run passed all
+13 registrations in 33.92 seconds, covering 21 declarations across 12 companions
+and the legacy `session-world` selector. The fault cases used the response
+provider. The execution provider used pthreads for the editor snapshot
+comparison at widths 1, 2, 4 and 8. The reader provider separately passed
+21 declarations through the structure-reuse owner and five through its
+explicit companion. The global text symbol sets of the parser nodes, frontend
+tests and execution tests objects matched their base inventories (596, 16
+and 63 respectively). This was focused functional validation. Timing
+comparisons, sanitizer profiles, the full matrix and browser work were
+outside the assignment. The evidence archive contains the file mapping,
+function comparison, input hashes, commands and raw results.

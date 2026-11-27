@@ -32,6 +32,7 @@ function(tower_execution_tests)
     add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-selected-test-count)
     set(execution_services --test-native-runtime "${execution_guest}" --link "$<TARGET_FILE:tower-execution-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
+    tower_native_companion(editor_observations "1 test" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" ${execution_services})
     foreach(unit IN ITEMS execution_core_cases execution_semantics execution_packages execution_type_construction
         execution_cases execution_semantic_cases execution_suite execution_world execution_rejection)
       set(summary "1 test")

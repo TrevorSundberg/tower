@@ -409,4 +409,3 @@ test() { structure_index_failure_case(); }
 test() { structure_scope_cases(); }
 test() { structure_reachable_cases(); }
 test() { structure_import_reader_cases(); }
-test() { frontend_session_world_tests(); }

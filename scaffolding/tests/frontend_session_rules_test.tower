@@ -1,0 +1,13 @@
+import library.testing;
+import .compiler.syntax_session_types;
+import .compiler.syntax_view;
+import utility_checks;
+import frontend_session_rules;
+
+fn find_session_view_rule(session: SyntaxSession*, name: u8*): usize {
+    for (var i: usize = 0; i < syntax_session_rule_count(session); ++i) {
+        if strcmp(syntax_session_rule(session, i).name, name) == 0 { return i; }
+    }
+    utility_check(false, "session rule exists");
+    return 0;
+}
