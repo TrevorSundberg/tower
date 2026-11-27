@@ -1,0 +1,16 @@
+import observations;
+import backend.text;
+extern fn idiom_count(): usize;
+extern fn emit_idiom(index: usize): void;
+
+test() {
+    for (var i: usize = 0; i < idiom_count(); i++) {
+        emit_idiom(i);
+        expect_text("status", "compiled");
+        if !observed_missing("intrinsic") {
+            var intrinsic = observed_text("intrinsic");
+            defer free(intrinsic);
+            expect_contains("after", intrinsic);
+        }
+    }
+}

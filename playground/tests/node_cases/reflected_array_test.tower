@@ -1,0 +1,7 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_text("element", "i32");
+    assert(observed_number("length") == 3 && observed_number("size") == 12);
+}

@@ -1,0 +1,26 @@
+import grammar_session;
+import observations;
+import backend.text;
+import library.testing;
+
+test() {
+    var source = grammar_source("foundation_syntax");
+    defer free(source);
+    require_inspection(source, "foundation");
+    var text = observed_text("formatted.source");
+    defer free(text);
+    assert(backend_contains(text, "parse CoreFunction"));
+    var bytes = convert(i32, backend_length(source));
+    for (var i = 0; i < observed_number("formatted.spans.length"); i++) {
+        var offset = grammar_span(i);
+        assert(offset >= 0 && offset < bytes);
+    }
+    var rules = grammar_table("rules");
+    defer free(rules);
+    var tokens = grammar_table("tokens");
+    defer free(tokens);
+    require_inspection(text, "foundation");
+    expect_text("formatted.source", text);
+    check_table("rules", rules);
+    check_table("tokens", tokens);
+}

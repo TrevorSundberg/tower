@@ -1,14 +1,18 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
+import {observationSuite} from './node_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {TowerWASI} from '../src/wasi-host.mjs';
 import {configureBedrock, configureTower} from '../src/bootstrap.mjs';
 import {moduleInputs} from '../src/module-inputs.mjs';
 import {builtins, files} from './compiler-fixtures.mjs';
 
-// Byte transport only; ownership, reconstruction and cleanup assertions are Tower.
+let runSources, runWorld;
+const check = observationSuite(() => ({
+  run_backend_sources:() => runSources(),
+  run_backend_world:() => runWorld(),
+}));
 test('backend source requests retain their explicit ECS world', async context => {
-  const bytes = await readFile('build/browser-wasi-llvm/tower-llvm.wasm');
+  const bytes = await readFile(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm');
   const bedrock = await readFile('scaffolding/bedrock.tower', 'utf8');
   const foundation = await readFile('scaffolding/foundation.tower', 'utf8');
   const wasi = new TowerWASI();
@@ -28,11 +32,15 @@ test('backend source requests retain their explicit ECS world', async context =>
     for (const source of [bedrock, foundation]) {
       const input = new TextEncoder().encode(source + '\0');
       const pointer = e.malloc(input.length);
-      assert.ok(pointer);
+      if (!pointer) throw new Error('Cannot allocate backend grammar input');
       pointers.push(pointer);
       new Uint8Array(e.memory.buffer).set(input, pointer);
     }
-    assert.equal(e.backend_source_tests(modules.environment), 0);
-    assert.equal(e.backend_source_world_tests(...pointers), 0);
-  } finally { for (const pointer of pointers) e.free(pointer); }
+    runSources = () => e.backend_source_tests(modules.environment);
+    runWorld = () => e.backend_source_world_tests(...pointers);
+    await check('backend_source');
+  } finally {
+    runSources = runWorld = undefined;
+    for (const pointer of pointers) e.free(pointer);
+  }
 });

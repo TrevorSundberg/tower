@@ -6,14 +6,19 @@ import library.testing;
 // The browser supplies observations from the selected original entry, its
 // canonical replay and, for the LLVM selector, the two emitted Wasm modules.
 extern fn select_compiletime_run(index: usize): usize;
+extern fn compiletime_run_count(): usize;
+extern fn observed_flag(field: u8*): bool;
 extern fn compiletime_is_llvm(): bool;
 
 fn check_browser_compiletime(value: CompiletimeCase): void {
     var llvm = compiletime_is_llvm();
     var runs: usize = llvm ? 1 : 2;
+    assert(compiletime_run_count() == runs, "Browser run count");
     for (var run: usize = 0; run < runs; run++) {
         assert(select_compiletime_run(run) == (run == 0 ? 4 : 8), "Canonical pointer width");
         expect_text("source file", value.file);
+        expect_text("graph status", "done");
+        assert(!observed_flag("graph truncated"));
         expect_text("graph output", value.output);
         var canonical = observed_text("graph Foundation");
         defer free(canonical);
@@ -25,11 +30,18 @@ fn check_browser_compiletime(value: CompiletimeCase): void {
             assert(!backend_contains(canonical, value.absent_function), value.absent_function);
         }
         if llvm {
+            expect_text("LLVM source compilation", "compiled");
+            expect_text("LLVM canonical compilation", "compiled");
+            expect_text("LLVM source status", "done");
+            expect_text("LLVM canonical status", "done");
+            assert(!observed_flag("LLVM source truncated") && !observed_flag("LLVM canonical truncated"));
             expect_text("LLVM source error", "");
             expect_text("LLVM canonical error", "");
             expect_text("LLVM source output", value.output);
             expect_text("LLVM canonical output", value.output);
         } else {
+            expect_text("fast status", "done");
+            assert(!observed_flag("fast truncated"));
             expect_text("fast output", value.output);
             expect_text("fast Foundation", canonical);
         }

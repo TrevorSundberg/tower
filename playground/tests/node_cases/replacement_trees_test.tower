@@ -1,0 +1,84 @@
+import replacement_session;
+import observations;
+import source_text;
+import backend.text;
+import library.testing;
+import library.vector;
+
+fn check_statement(index: i32, replacements: i32, wanted: u8*): void {
+    replacement_statement(index);
+    assert(observed_number("replacementCount") == replacements);
+    var code = replacement_code();
+    defer free(code);
+    assert(backend_equal(code, wanted), wanted);
+}
+
+test() {
+    var example = replacement_example();
+    defer free(example);
+    var prefix = example_prefix(example);
+    defer free(prefix);
+    replacement_parse(example, false);
+    expect_text("end.status", "done");
+    var count = observed_number("statements.length");
+    assert(count == 4);
+    check_statement(0, 1, "2 * 3 + 1;");
+    check_statement(1, 2, "4 + 1;");
+    check_statement(2, 3, "loop (item in items) {\n  item + 1;\n  loop (child in children) {\n    child;\n  }\n}");
+    var nodes = observed_number("nodes.length");
+    var loops = 0;
+    for (var i = 0; i < nodes; i++) {
+        replacement_node(i);
+        var label = observed_text("label");
+        defer free(label);
+        if backend_equal(label, "Loop") { loops++; }
+        assert(!backend_equal(label, "foreach"));
+    }
+    assert(loops == 2);
+    assert(find_node(nodes, "role", "item") >= 0);
+    expect_text("label", "item");
+    expect_slice("start", "end", "item");
+    check_statement(3, 3, "{\n  7 + 1;\n  7 + 1;\n}");
+    assert(observed_number("copiedNodes") > 0);
+    var shapes: vector(u8*) = default;
+    defer vector_dispose(&shapes);
+    var expanded: vector(u8) = default;
+    defer vector_dispose(&expanded);
+    assert(backend_text(&expanded, prefix));
+    for (var i = 0; i < count; i++) {
+        replacement_statement(i);
+        assert(vector_push(&shapes, replacement_shape()));
+        var code = replacement_code();
+        defer free(code);
+        if i != 0 { assert(backend_text(&expanded, "\n")); }
+        assert(backend_text(&expanded, code));
+        nodes = observed_number("nodes.length");
+        var ids: vector(i32) = default;
+        defer vector_dispose(&ids);
+        for (var j = 0; j < nodes; j++) {
+            replacement_node(j);
+            if !observed_null("parent") { assert(observed_number("parent") < j); }
+            var id = observed_number("id");
+            foreach (var seen in &ids) { assert(seen != id); }
+            assert(vector_push(&ids, id));
+        }
+    }
+    var plain = join_text(prefix, "\n2 * 3 + 1;");
+    defer free(plain);
+    replacement_parse(plain, false);
+    expect_text("end.status", "done");
+    replacement_statement(observed_number("statements.length") - 1);
+    var shape = replacement_shape();
+    defer free(shape);
+    assert(backend_equal(shape, shapes.data[0]));
+    replacement_parse(expanded.data, false);
+    expect_text("end.status", "done");
+    assert(observed_number("statements.length") == count);
+    for (var i = 0; i < count; i++) {
+        replacement_statement(i);
+        var actual = replacement_shape();
+        defer free(actual);
+        assert(backend_equal(actual, shapes.data[i]));
+        free(shapes.data[i]);
+    }
+}

@@ -1,9 +1,8 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {isDeepStrictEqual} from 'node:util';
+import {observationSuite} from './node_observations.mjs';
 import {readFile} from 'node:fs/promises';
 import {executeWasm} from './compiler-fixtures.mjs';
-import {fixtureSource, guestString, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
+import {fixtureSource, guestString, openLLVM, openTower} from './compiler_test_host.mjs';
 import {originalDiagnostic} from '../src/foundation-source.mjs';
 
 const root = '.tower/tests/struct_cases/';
@@ -22,57 +21,32 @@ function withSource(path, observe) {
   finally { tower.destroyExecution(handle); }
 }
 
-let observations;
-const reflected = (context, name) => {
-  const type = guestString(context, name);
-  const item = observations.source.types.find(t => t.name === type);
-  assert.ok(item, `Missing reflected type ${type}`);
-  return item;
-};
-
-// The assertion guest must never compile on the instance whose live nodes it measures.
-const checks = await openTower({imports: {
-  struct_status(context, engine, wanted) {
-    return observations[guestString(context, engine)].status === guestString(context, wanted);
+let types, reflected;
+const check = observationSuite(observe => ({
+  struct_has_llvm:() => !!llvm,
+  struct_reflect(ctx, name) {
+    const key = guestString(ctx, name);
+    reflected = types.find(type => type.name === key);
+    if (reflected) observe(reflected);
+    return reflected !== undefined;
   },
-  struct_same(context, left, right, property) {
-    const key = guestString(context, property);
-    const a = observations[guestString(context, left)], b = observations[guestString(context, right)];
-    return Object.hasOwn(a, key) && Object.hasOwn(b, key) && isDeepStrictEqual(a[key], b[key]);
+  struct_field(_ctx, index) {
+    const field = reflected.fields[index];
+    observe(field);
+    return Object.keys(field).length;
   },
-  struct_has_llvm: () => !!llvm,
-  struct_type_layout(context, name, size, alignment) {
-    const item = reflected(context, name);
-    return item.size === size && item.alignment === alignment;
+  struct_execute_invalid(ctx, file) {
+    observe(withSource(root + 'invalid/' + guestString(ctx, file) + '.tower', h => tower.execute(h)));
   },
-  struct_field_count: (context, name) => reflected(context, name).fields.length,
-  struct_field_offset: (context, name, index) => reflected(context, name).fields[index].offset,
-  struct_field_is(context, owner, index, name, type, offset, size, alignment) {
-    return isDeepStrictEqual(reflected(context, owner).fields[index], {
-      name:guestString(context, name), type:guestString(context, type), offset, size, alignment,
-    });
-  },
-  struct_execute_invalid(context, file) {
-    observations.source = withSource(root + 'invalid/' + guestString(context, file) + '.tower', h => tower.execute(h));
-  },
-  struct_error_contains: (context, text) => observations.source.error.includes(guestString(context, text)),
-  struct_steps: () => observations.source.steps,
-  struct_empty_output: () => observations.source.output === '',
-  struct_live_nodes: () => tower.exports.tw_live_nodes(),
-  struct_compile_execute_inspect_release(context, path) {
-    return withSource(guestString(context, path), handle => {
-      observations.source = tower.execute(handle);
+  struct_live_nodes:() => tower.exports.tw_live_nodes(),
+  struct_compile_execute_inspect_release(ctx, path) {
+    return withSource(guestString(ctx, path), handle => {
+      observe(tower.execute(handle));
       tower.foundation(handle);
       return tower.exports.tw_live_nodes();
     });
   },
-}});
-
-function check(name, observed = {}) {
-  observations = observed;
-  try { runSelectedTest(checks, root + 'browser/' + name + '.tower'); }
-  finally { observations = undefined; }
-}
+}));
 
 const cases = [
   ['milestone example', 'milestone', milestone],
@@ -97,10 +71,10 @@ for (const [name, file, path = root + file + '.tower'] of cases) {
       let roundtrip;
       try {
         const canonical = tower.foundation(second);
-        roundtrip = {...tower.execute(second), foundation:canonical.source, types:canonical.types};
+        roundtrip = {...tower.execute(second), foundation:canonical.source, registry:JSON.stringify(canonical.types)};
       } finally { tower.destroyExecution(second); }
       const observed = {
-        source:{...source, foundation:formatted.source, types:formatted.types},
+        source:{...source, foundation:formatted.source, registry:JSON.stringify(formatted.types)},
         roundtrip, expected:{output},
       };
       if (llvm) {
@@ -111,16 +85,20 @@ for (const [name, file, path = root + file + '.tower'] of cases) {
       } else {
         await t.test('LLVM/Wasm', {skip:llvmSkip}, () => {});
       }
-      check('roundtrip', observed);
+      await check('struct_roundtrip', observed);
     } finally { tower.destroyExecution(handle); }
   });
 }
 
-test('type objects expose deterministic layout and fields from one registry', () => {
-  withSource(root + 'layout.tower', handle => {
-    check('layout', {source:{...tower.execute(handle), types:tower.foundation(handle).types}});
+test('type objects expose deterministic layout and fields from one registry', async () => {
+  const source = withSource(root + 'layout.tower', handle => {
+    const result = tower.execute(handle);
+    types = tower.foundation(handle).types;
+    return result;
   });
+  try { await check('struct_layout', source); }
+  finally { types = reflected = undefined; }
 });
 
-test('invalid structs and field operations are checked before effects', () => check('diagnostics'));
-test('struct/type nodes are released with successful and rejected programs', () => check('release'));
+test('invalid structs and field operations are checked before effects', () => check('struct_diagnostics'));
+test('struct/type nodes are released with successful and rejected programs', () => check('struct_release'));

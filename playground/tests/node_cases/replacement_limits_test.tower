@@ -1,0 +1,23 @@
+import replacement_session;
+import observations;
+import library.testing;
+
+fn rejected(source: u8*, message: u8*): void {
+    replacement_parse(source, true);
+    expect_text("end.status", "error");
+    expect_contains("end.error", message);
+}
+
+test() {
+    var nodes = live_nodes();
+    var allocations = live_allocations();
+    rejected("parse Expression |= 'again' => replace { again };parse Expression |= 'drop' '(' $value:Expression ')' => replace { 1 };drop(again);", "recursion limit exceeded");
+    var duplication = repeated("parse Expression |= 'pair' '(' Expression ',' Expression ')';parse Expression |= 'dup' '(' $value:Expression ')' => replace { pair($value, $value) };", "dup(", 16, "1", ")", ";");
+    defer free(duplication);
+    rejected(duplication, "output limit exceeded");
+    assert(live_nodes() == nodes && live_allocations() == allocations);
+    var broad = repeated("parse Block = '{' Statement* '}';parse Statement |= Block;parse Expression |= 'leaf' => replace { 1 };{", "leaf;", 4100, "", "", "}");
+    defer free(broad);
+    rejected(broad, "step limit exceeded");
+    assert(live_nodes() == nodes && live_allocations() == allocations);
+}

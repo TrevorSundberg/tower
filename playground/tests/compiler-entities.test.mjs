@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import {engineSuite} from './engine_case_host.mjs';
+import {moduleText} from './module_case_host.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {openTower, runSelectedTest} from './compiler_test_host.mjs';
@@ -19,7 +20,7 @@ const storeCalls = Object.fromEntries([
 
 // The probe's own pointers and the compiler store's payload pointers refer to
 // different Wasm memories. Only the two payload operations access compiler memory.
-let observations, rebuildsFoundation;
+let observations, programName;
 const exportedQueryCounts = [];
 const probes = await openTower({threads:{capacity:1}, imports:{
   ...storeCalls,
@@ -31,7 +32,7 @@ const probes = await openTower({threads:{capacity:1}, imports:{
   entity_payload_write(_context, data, value) { new DataView(store.memory.buffer).setUint32(data, value, true); },
   entity_payload_read(_context, data) { return new DataView(store.memory.buffer).getUint32(data, true); },
   entity_output_count() { return observations.length - 1; },
-  entity_rebuilds_foundation() { return rebuildsFoundation; },
+  entity_program_name:ctx => moduleText(ctx, programName),
   entity_read_output(context, slot, destination, capacity) {
     const bytes = observations[slot];
     if (destination && bytes.length <= capacity) context.memory().set(bytes, destination);
@@ -69,12 +70,12 @@ for (const [title, fixture] of [
  ['Tower world views pin query ranges and defer ownership reclamation', 'entity_views'],
  ['Tower generic registries belong to their programs and reclaim their types', 'generic_registry'],
 ]) test(title, async () => {
- rebuildsFoundation = fixture !== 'entities';
+ programName = fixture;
  observations = [await readFile(new URL(`../../scaffolding/tests/${fixture}.expected`, import.meta.url))];
  try {
   await check(fixture);
   runSelectedTest(probes, '.tower/tests/entity_engine_outputs.tower', 32);
- } finally { observations = undefined; }
+ } finally { observations = programName = undefined; }
 });
 
 test('the browser compiler exposes its real Tower entity store and component query index', async () => {

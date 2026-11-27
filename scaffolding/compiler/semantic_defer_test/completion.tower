@@ -4,8 +4,11 @@ import output;
 // The query returns its option count and exposes each label through defer_read_output.
 extern fn defer_complete(fixture: u8*, cursor: usize): usize;
 
+extern fn defer_completion_has_error(): bool;
+
 fn defer_completion_count(fixture: u8*, cursor: usize, label: u8*): usize {
     var count = defer_complete(fixture, cursor);
+    assert(!defer_completion_has_error(), fixture);
     if label == null { return count; }
     var matches: usize = 0;
     for (var i: usize = 0; i < count; i++) {

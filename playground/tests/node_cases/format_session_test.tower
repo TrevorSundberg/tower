@@ -1,0 +1,10 @@
+import observations;
+import backend.text;
+import library.testing;
+
+test() {
+    var status = observed_text("step.status");
+    defer free(status);
+    assert(backend_equal(status, "statement") || backend_equal(status, "declaration"), status);
+    expect_text("released.error", "Invalid session handle");
+}

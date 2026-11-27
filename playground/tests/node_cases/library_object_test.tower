@@ -1,0 +1,11 @@
+import observations;
+import text_patterns;
+import library.testing;
+
+test() {
+    expect_text("status", "compiled");
+    expect_text("format", "object");
+    var text = observed_text("before");
+    defer free(text);
+    assert(!ordered_on_line(text, "define ", "@tower_main"));
+}

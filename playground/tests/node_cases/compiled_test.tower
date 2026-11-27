@@ -1,0 +1,6 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_text("status", "compiled");
+}

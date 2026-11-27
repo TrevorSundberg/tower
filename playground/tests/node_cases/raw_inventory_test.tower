@@ -1,0 +1,23 @@
+import library.testing;
+
+extern fn raw_case(name: u8*, stem: u8*, directory: u8*): void;
+
+test() {
+    raw_case("Tower storage library: byte strings, arenas and rehashing maps", "storage_imports", "tests/raw_memory_cases/");
+    raw_case("growable buffer example", "memory", "examples/");
+    raw_case("raw pointer integer round trip", "pointer_round_trip", "tests/raw_memory_cases/");
+    raw_case("null and void pointers", "void_pointers", "tests/raw_memory_cases/");
+    raw_case("bytes alias integer storage", "byte_alias", "tests/raw_memory_cases/");
+    raw_case("pointer offsets and subviews", "pointer_offsets", "tests/raw_memory_cases/");
+    raw_case("nested fixed arrays", "nested_arrays", "tests/raw_memory_cases/");
+    raw_case("arrays of pointers", "pointer_array", "tests/raw_memory_cases/");
+    raw_case("array struct fields", "array_field", "tests/raw_memory_cases/");
+    raw_case("allocate grow preserve free", "grow_allocation", "tests/raw_memory_cases/");
+    raw_case("reallocation zero and allocation failure", "reallocate_zero", "tests/raw_memory_cases/");
+    raw_case("allocation size overflow returns null", "allocation_overflow", "tests/raw_memory_cases/");
+    raw_case("copy permits overlap", "overlapping_copy", "tests/raw_memory_cases/");
+    raw_case("strings, escapes, terminator and UTF-8", "utf8_string", "tests/raw_memory_cases/");
+    raw_case("wide literals and wrapping", "wide_wrapping", "tests/raw_memory_cases/");
+    raw_case("wide arithmetic comparison and conversion", "wide_arithmetic", "tests/raw_memory_cases/");
+    raw_case("raw field offsets", "field_offsets", "tests/raw_memory_cases/");
+}

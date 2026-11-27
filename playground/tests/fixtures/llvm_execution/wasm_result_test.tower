@@ -6,5 +6,9 @@ test() {
     check_execution();
     expect_same_bytes("output", "expected");
     check_terminal(name);
-    if llvm_number("traced") != 0 { check_external_call(); }
+    var traced = llvm_number("traced") != 0;
+    if traced { check_external_call(); }
+    if traced || llvm_number("scalar") == 0 {
+        assert(llvm_advance() == null, "Unconsumed host operation");
+    }
 }

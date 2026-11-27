@@ -1,0 +1,6 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_contains("error", "top-level executable");
+}

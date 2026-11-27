@@ -1,0 +1,22 @@
+import scope_project;
+import observations;
+import backend.text;
+import library.testing;
+
+fn alias_conflict(source: u8*): void {
+    rejected(source);
+    var message = lowercase_error();
+    defer free(message);
+    assert(backend_contains(message, "alias conflicts"), message);
+}
+
+test() {
+    scope_inputs(true);
+    reject("import tower; import left.tools as lib; import right.tools as lib;", "Duplicate import alias");
+    var collision = "import tower; import left.tools as helper; fn helper(): i32 { return 0; }";
+    alias_conflict(collision);
+    both("import tower; import left.tools as i32; print(i32.helper());", "1\n");
+    scope_put("bad.tower", collision);
+    alias_conflict("import tower; import bad;");
+    expect_text("errorFile", "bad.tower");
+}

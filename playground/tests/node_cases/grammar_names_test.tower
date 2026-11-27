@@ -1,0 +1,19 @@
+import grammar_session;
+import source_text;
+import observations;
+import library.testing;
+
+test() {
+    var source = grammar_source("bedrock");
+    defer free(source);
+    var edited = replace_text(source, "[A-Za-z_][A-Za-z0-9_]*", "[A-Za-z_][A-Za-z0-9_-]*", false);
+    defer free(edited);
+    install_bedrock(edited);
+    assert(observed_missing("error"));
+    install_foundation();
+    assert(observed_missing("error"));
+    require_inspection("import foundation;\nparse extra-rule = Number;", "");
+    var downstream = join_text(edited, "parse extra-rule = Identifier;");
+    defer free(downstream);
+    require_inspection(downstream, "bedrock");
+}

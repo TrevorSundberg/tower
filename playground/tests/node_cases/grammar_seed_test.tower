@@ -1,0 +1,40 @@
+import grammar_session;
+import observations;
+import library.testing;
+import backend.text;
+
+test() {
+    var seed = grammar_source("seed");
+    defer free(seed);
+    require_inspection(seed, "bedrock");
+    assert(!backend_contains(seed, "GrammarPrecedence"));
+    var bedrock = grammar_source("bedrock");
+    defer free(bedrock);
+    require_inspection(bedrock, "bedrock");
+    var events = observed_number("events.length");
+    var formatted = observed_text("formatted.source");
+    defer free(formatted);
+    var rules = grammar_table("rules");
+    defer free(rules);
+    var tokens = grammar_table("tokens");
+    defer free(tokens);
+    for (var i = 0; i < 4; i++) {
+        grammar_node(i, 0);
+        expect_text("semantic", i == 3 ? "token" : "skip");
+    }
+    var declaration = 0;
+    while declaration < events {
+        grammar_node(declaration, 0);
+        var semantic = observed_text("semantic");
+        defer free(semantic);
+        if backend_equal(semantic, "parse") { break; }
+        declaration++;
+    }
+    assert(declaration < events);
+    assert(has_node(declaration, "semantic", "alternative", true));
+    assert(has_node(declaration, "semantic", "term", true));
+    require_inspection(formatted, "bedrock");
+    expect_text("formatted.source", formatted);
+    check_table("rules", rules);
+    check_table("tokens", tokens);
+}

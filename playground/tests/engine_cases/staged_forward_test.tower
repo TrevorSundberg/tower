@@ -1,0 +1,8 @@
+import staged_chains;
+
+test() {
+    check_chain("tests/stress/annotated.tower", false);
+    check_chain("tests/stress/inferred.tower", false);
+    check_chain("tests/stress/annotated_operators.tower", true);
+    check_chain("tests/stress/inferred_operators.tower", true);
+}

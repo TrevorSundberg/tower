@@ -123797,3 +123797,48 @@ and 63 respectively). This was focused functional validation. Timing
 comparisons, sanitizer profiles, the full matrix and browser work were
 outside the assignment. The evidence archive contains the file mapping,
 function comparison, input hashes, commands and raw results.
+
+### Remaining Node assertions on host 2
+
+Assignment `51c47a3e-831e-4143-af22-5b635ae32867` began at `46e3b070`.
+That revision already ports the operator, byte-buffer and entity registrations.
+The previous host 2 packet `0a1fe38d` records the 13 passes in those suites.
+The current pass uses its shipping portable and LLVM image identities and
+targets live comparisons in the remaining Node registrations.
+
+The 12 affected Node suites were backend-worlds, Bedrock, compiler bytes,
+compiler entities, compiletime, defer, formatting, LLVM execution, module
+scopes, raw memory, replacements and structs. The source audit counted 278
+direct `assert.*` occurrences in the original top-level Node files outside
+build-packaging. All of those files now use guest assertions or the common
+test runner. JS still supplies live compiler handles, ABI reads, parser and
+editor calls, file and byte transport, Wasm instantiation and Node test
+registration. Existing suites can still reject malformed transport data,
+incomplete execution and incorrect test discovery in their hosts.
+
+The new assertions read optimized LLVM text, stage labels, real imported
+values, parser events and expansion histories, and fields from the actual
+graph, Fast, Wasm and rebuilt-bytecode executions. Tower selects the LLVM
+and raw-memory case inventories, edits the grammars and checks both parser
+and module-cache lifetimes. The byte-buffer test now checks each of its
+100 reset statuses before reading the spans and discards each prior reset
+snapshot. The operator registrations already executed the selected tests
+on the starting revision.
+
+The host ran Node 24.22.3 with the installed portable reactor `eb6c4878`
+and LLVM reactor `d16b6e1f`. The raw-memory linking cases used the existing
+foreign archive and native-emitted Wasm from packet `67d90232`. The shipping
+LLVM image lacks the optional backend-worlds exports. The opt-in registration
+ran with that packet's test-enabled provider and required both exports.
+The packet contains the full file hashes and Node selectors.
+
+Across the scoped executions all 239 distinct Node registrations passed.
+Initial failures exposed a signed-width comparison in the LLVM rejection
+case, a nullable semantic tag and a reserved identifier in the Bedrock cases,
+and the iteration binding syntax in the replacement-tree case. Each failed
+registration passed after correction. Focused checks also covered the
+final text comparisons, both linked Wasm entry points and the backend-world
+call order. The TAP inventory counts each name once and retains initial
+failures and subsequent checks separately. This was a test migration run
+with installed artifacts. The full Node gate, native builds, benchmarks,
+packaging, Playwright and deployment were outside the run.

@@ -1,0 +1,24 @@
+import replacement_session;
+import observations;
+import backend.text;
+import library.testing;
+
+test() {
+    var depth: usize = 400;
+    var source = repeated("parse Expression |= 'keep' '(' $value:Expression ')' => replace { $value };", "keep(", depth, "42", ")", ";");
+    defer free(source);
+    replacement_parse(source, true);
+    expect_text("end.status", "done");
+    replacement_statement(observed_number("statements.length") - 1);
+    assert(observed_number("replacementCount") == convert(i32, depth));
+    assert(observed_number("copiedNodes") == 0 && observed_number("generatedNodes") == 0);
+    var nodes = observed_number("nodes.length");
+    var matches = 0;
+    for (var i = 0; i < nodes; i++) {
+        replacement_node(i);
+        var label = observed_text("label");
+        defer free(label);
+        if backend_equal(label, "42") { matches++; }
+    }
+    assert(matches == 1);
+}

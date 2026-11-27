@@ -1,0 +1,14 @@
+import scope_project;
+import observations;
+import text_patterns;
+import library.testing;
+
+test() {
+    scope_inputs(false);
+    scope_apply();
+    scope_parse("import tower; parse ImportDeclaration = 'import' $name:ImportPath 'as' Identifier ';';", false);
+    expect_text("end.status", "error");
+    var text = observed_text("end.error");
+    defer free(text);
+    assert(ordered_on_line(text, "ImportDeclaration", "alias"));
+}

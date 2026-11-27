@@ -1,0 +1,32 @@
+import library.testing;
+import backend.text;
+
+extern fn observed_text(field: u8*): u8*;
+extern fn observed_number(field: u8*): i32;
+extern fn observed_bool(field: u8*): bool;
+extern fn observed_null(field: u8*): bool;
+extern fn observed_missing(field: u8*): bool;
+
+fn expect_text(field: u8*, wanted: u8*): void {
+    var actual = observed_text(field);
+    defer free(actual);
+    assert(backend_equal(actual, wanted), field);
+}
+
+fn expect_contains(field: u8*, part: u8*): void {
+    var actual = observed_text(field);
+    defer free(actual);
+    assert(backend_contains(actual, part), part);
+}
+
+fn expect_equal_text(left: u8*, right: u8*): void {
+    var wanted = observed_text(right);
+    defer free(wanted);
+    expect_text(left, wanted);
+}
+
+fn expect_no_effects(): void {
+    expect_text("status", "error");
+    assert(observed_number("steps") == 0);
+    expect_text("output", "");
+}

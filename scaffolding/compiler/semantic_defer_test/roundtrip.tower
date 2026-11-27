@@ -24,6 +24,7 @@ fn defer_keyword_absent(text: u8*, size: usize): bool {
 
 fn defer_check_width(pointer_bytes: usize): void {
     defer_roundtrip(pointer_bytes, false);
+    assert(defer_output_text(5, "done") && defer_output_text(6, "done"), "Source and replay status");
     check_defer_outputs(2);
     var size = defer_read_output(3, null, 0);
     var graph = alloc(u8, size);
@@ -32,6 +33,7 @@ fn defer_check_width(pointer_bytes: usize): void {
     assert(defer_keyword_absent(graph, size), "defer keyword survived lowering");
     assert(defer_output_equals(4, graph, size), "graph Foundation round trip");
     defer_roundtrip(pointer_bytes, true);
+    assert(defer_output_text(5, "done") && defer_output_text(6, "done"), "Source and replay status");
     check_defer_outputs(2);
     assert(defer_output_equals(3, graph, size), "graph and fast Foundation");
     assert(defer_output_equals(4, graph, size), "fast Foundation round trip");

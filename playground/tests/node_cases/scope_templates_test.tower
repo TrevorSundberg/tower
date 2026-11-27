@@ -1,0 +1,14 @@
+import scope_project;
+import observations;
+import library.testing;
+
+extern fn scope_fixture(path: u8*, file: u8*): void;
+extern fn scope_source(file: u8*): u8*;
+
+test() {
+    scope_inputs(false);
+    scope_fixture("model_types.tower", "qualified/model_types.tower");
+    var source = scope_source("qualified/main.tower");
+    defer free(source);
+    both(source, "42\n9\n7\n");
+}

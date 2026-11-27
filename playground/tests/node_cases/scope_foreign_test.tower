@@ -1,0 +1,15 @@
+import scope_project;
+import observations;
+import library.testing;
+
+test() {
+    scope_inputs(false);
+    var declaration = "import tower; extern fn answer(): i32;";
+    scope_put("api.tower", declaration);
+    scope_put("other.tower", declaration);
+    scope_put("implementation.tower", "import tower; export fn answer(): i32 { return 42; }");
+    both("import tower; import api; import other; import implementation; print(answer());", "42\n");
+    both("import tower; import api; import other; import implementation; var value = answer(); print(value);", "42\n");
+    scope_put("other.tower", "import tower; extern fn answer(): bool;");
+    reject("import tower; import api; import other; import implementation;", "Incompatible declarations of foreign symbol");
+}

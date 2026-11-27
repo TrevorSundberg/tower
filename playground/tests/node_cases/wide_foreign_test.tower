@@ -1,0 +1,10 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_text("output", "4294967296\n");
+    assert(observed_number("calls.length") == 1);
+    assert(observed_number("calls.0.width") == 8);
+    expect_text("calls.0.type", "bigint");
+    expect_text("calls.0.value", "4294967296");
+}

@@ -1,0 +1,59 @@
+import replacement_session;
+import observations;
+import source_text;
+import backend.text;
+import library.testing;
+
+extern fn replacement_base(): u8*;
+
+test() {
+    replacement_parse("parse Leaf = 'b';parse Expression |= Leaf;parse Leaf = 'b' => replace { 1 };parse Expression |= 'c' => replace { b };c;parse Leaf = 'b' => replace { 2 };c;", true);
+    expect_text("end.status", "done");
+    replacement_statement(0);
+    assert(find_node(observed_number("nodes.length"), "label", "1") >= 0);
+    replacement_statement(1);
+    assert(find_node(observed_number("nodes.length"), "label", "2") >= 0);
+
+    var base = replacement_base();
+    defer free(base);
+    var prefix = join_text(base, "parse Expression |= 'one' => replace { 1 };parse Expression |= 'alias' => replace { one };");
+    defer free(prefix);
+    var recursive = join_text(prefix, "alias;parse Expression = Identifier | Number | 'one' => replace { 2 };alias;");
+    defer free(recursive);
+    replacement_parse(recursive, false);
+    expect_text("end.status", "error");
+    expect_contains("end.error", "limit exceeded");
+    assert(observed_number("end.errorOffset") == convert(i32, backend_length(recursive) - backend_length("alias;")));
+
+    var original = join_text(prefix, "alias;");
+    defer free(original);
+    replacement_pin(original);
+    replacement_finish();
+    expect_text("end.status", "done");
+    var edited = replace_text(original, "replace { 1 }", "replace { 2 }", false);
+    defer free(edited);
+    replacement_reset(edited);
+    replacement_finish();
+    expect_text("end.status", "done");
+    replacement_statement(observed_number("statements.length") - 1);
+    assert(find_node(observed_number("nodes.length"), "label", "2") >= 0);
+    var moved = join_text("\n\n", original);
+    defer free(moved);
+    replacement_reset(moved);
+    replacement_finish();
+    expect_text("end.status", "done");
+    replacement_statement(observed_number("statements.length") - 1);
+    assert(find_node(observed_number("nodes.length"), "label", "1") >= 0);
+    assert(observed_number("origin.templateStart") == convert(i32, find_text(moved, "1 }")));
+    replacement_reset(original);
+    replacement_finish();
+    expect_text("end.status", "done");
+    assert(observed_number("snapshot.grammarCacheHits") > 0);
+    replacement_release();
+    var lexical = join_text(prefix, "token Number = /@[0-9]+/ as number;");
+    defer free(lexical);
+    replacement_parse(lexical, false);
+    expect_text("end.status", "error");
+    assert(observed_number("end.revision") == 5);
+    expect_contains("end.error", "Replacement");
+}

@@ -1,0 +1,6 @@
+import observations;
+
+test() {
+    expect_text("status", "error");
+    expect_contains("error", "Expected Pair*, got Other*");
+}

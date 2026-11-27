@@ -1,5 +1,4 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 
@@ -15,11 +14,11 @@ function finish(handle, fast = false) {
     output += result.output;
     if (result.status !== 'executing') return {...result, output};
   }
-  assert.fail('Deferred cleanup did not finish within the fixture budget');
+  return {...result, output};
 }
 // Keep the executing test and the compiler or IDE it calls in different Wasm instances.
 const encoder = new TextEncoder();
-let observedOutputs;
+let observedOutputs, completionError;
 function observe(texts) { observedOutputs = texts.map(text => encoder.encode(text)); }
 const probes = await openTower({threads: {capacity: 1}, imports: {
   defer_read_output(context, slot, destination, capacity) {
@@ -31,13 +30,11 @@ const probes = await openTower({threads: {capacity: 1}, imports: {
     const handle = tower.compile(source, {pointerBytes:Number(pointerBytes)});
     try {
       const result = finish(handle, fast);
-      assert.equal(result.status, 'done', result.error);
       const canonical = tower.foundation(handle).source;
       const round = tower.compileFoundation(canonical);
       try {
         const reparsed = finish(round, fast);
-        assert.equal(reparsed.status, 'done', reparsed.error);
-        observe([expected, result.output, reparsed.output, canonical, tower.foundation(round).source]);
+        observe([expected, result.output, reparsed.output, canonical, tower.foundation(round).source, result.status, reparsed.status]);
       } finally { tower.destroyExecution(round); }
     } finally { tower.destroyExecution(handle); }
   },
@@ -50,11 +47,12 @@ const probes = await openTower({threads: {capacity: 1}, imports: {
       return result.errorOffset;
     } finally { tower.destroyExecution(handle); }
   },
+  defer_completion_has_error:() => completionError !== undefined,
   defer_complete(context, path, cursor) {
     const result = tower.complete(fixture(guestString(context, path)), Number(cursor));
-    assert.equal(result.error, undefined);
-    observe(result.options.map(option => option.label));
-    return result.options.length;
+    completionError = result.error;
+    observe((result.options ?? []).map(option => option.label));
+    return observedOutputs.length;
   },
 }});
 
@@ -86,8 +84,7 @@ test('Foundation retains defer as an ordinary identifier', () => {
   const handle = tower.compile(fixture('foundation_identifier'));
   try {
     const result = finish(handle);
-    assert.equal(result.status, 'done', result.error);
-    checkCase('identifier', [result.output]);
+    checkCase('identifier', [result.output, result.status]);
   } finally { tower.destroyExecution(handle); }
 });
 test('defer completion retains source bindings and cleanup control-flow scope', () => {

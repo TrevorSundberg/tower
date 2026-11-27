@@ -1,0 +1,55 @@
+import observations;
+import library.testing;
+import backend.text;
+
+extern fn scope_inputs(twins: bool): void;
+extern fn scope_put(path: u8*, source: u8*): void;
+extern fn scope_apply(): void;
+extern fn scope_run(source: u8*, fast: bool, budget: u32): void;
+extern fn scope_parse(source: u8*, format: bool): void;
+extern fn scope_complete(marked: u8*): void;
+extern fn scope_label(index: i32): u8*;
+extern fn scope_inspect(source: u8*): void;
+
+fn both(source: u8*, wanted: u8*): void {
+    for (var engine = 0; engine < 2; engine++) {
+        scope_apply();
+        scope_run(source, engine != 0, 100000);
+        expect_text("status", "done");
+        expect_text("output", wanted);
+    }
+}
+
+fn rejected(source: u8*): void {
+    scope_apply();
+    scope_run(source, false, 100000);
+    expect_text("status", "error");
+}
+
+fn reject(source: u8*, message: u8*): void {
+    rejected(source);
+    expect_contains("error", message);
+}
+
+fn lowercase_error(): u8* {
+    var text = observed_text("error");
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if text[i] >= *"A" && text[i] <= *"Z" { text[i] += 32; }
+    }
+    return text;
+}
+
+fn complete(marked: u8*, label: u8*, only: bool, wanted: bool): void {
+    scope_apply();
+    scope_complete(marked);
+    assert(observed_missing("error"));
+    var length = observed_number("options.length");
+    if only { assert(length == 1); }
+    var found = false;
+    for (var i = 0; i < length; i++) {
+        var option = scope_label(i);
+        defer free(option);
+        if backend_equal(option, label) { found = true; }
+    }
+    assert(found == wanted, marked);
+}

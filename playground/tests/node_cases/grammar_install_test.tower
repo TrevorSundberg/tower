@@ -1,0 +1,33 @@
+import grammar_session;
+import source_text;
+import observations;
+import library.testing;
+
+test() {
+    var bedrock = grammar_source("bedrock");
+    defer free(bedrock);
+    var invalid = replace_text(bedrock, "$name:Identifier", "$wrong:Identifier", false);
+    defer free(invalid);
+    install_bedrock(invalid);
+    expect_contains("error", "missing capture 'name'");
+    require_inspection("import foundation;\nprint(1);", "");
+    var nodes = live_nodes();
+    var allocations = live_allocations();
+    for (var i = 0; i < 2; i++) {
+        install_bedrock(bedrock);
+        assert(observed_missing("error"));
+    }
+    assert(live_nodes() == nodes && live_allocations() == allocations);
+    grammar_pin_text(bedrock, true);
+    grammar_finish();
+    expect_text("end.status", "done");
+    grammar_reset_text(invalid);
+    grammar_finish();
+    expect_text("end.status", "error");
+    expect_contains("formatted.error", "valid source");
+    grammar_reset_text(bedrock);
+    grammar_finish();
+    expect_text("end.status", "done");
+    grammar_release();
+    assert(live_nodes() == nodes && live_allocations() == allocations);
+}

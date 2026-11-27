@@ -1,0 +1,9 @@
+import library.testing;
+
+extern fn run_backend_sources(): i32;
+extern fn run_backend_world(): i32;
+
+test() {
+    assert(run_backend_sources() == 0, "Backend source tests");
+    assert(run_backend_world() == 0, "Backend source world tests");
+}

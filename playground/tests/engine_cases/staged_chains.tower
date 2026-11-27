@@ -1,0 +1,43 @@
+import session_test;
+import backend.text;
+
+fn generate(path: u8*): u8* {
+    var producer = engine_file(path);
+    defer free(producer);
+    var handle = engine_open(producer, 4);
+    defer engine_close(handle);
+    engine_fast(handle);
+    engine_run(handle, 100000, ~convert(u32, 0));
+    expect_status("done");
+    assert(!engine_truncated(), path);
+    return engine_field("output");
+}
+
+fn has_declaration(source: u8*, declaration: u8*, exact: bool): bool {
+    var length = backend_length(declaration);
+    var line = source;
+    while *line != 0 {
+        if backend_prefix(line, declaration) {
+            var next = line[length];
+            if !exact || next == 0 || next == *"\n" || next == *"\r" { return true; }
+        }
+        while *line != 0 && *line != *"\n" { line++; }
+        if *line != 0 { line++; }
+    }
+    return false;
+}
+
+// These sources exercise resolution only. Executing them would read forward initializers.
+fn check_chain(path: u8*, operators: bool): void {
+    var source = generate(path);
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    var canonical = engine_foundation(handle);
+    defer free(canonical);
+    if operators {
+        assert(has_declaration(canonical, "var u64: type = integer_type(64, 0);", true), path);
+        assert(has_declaration(canonical, "var value0: u64;", false)
+            || has_declaration(canonical, "var value0: u64 = ", false), path);
+    } else { assert(backend_contains(canonical, "var value0: bool"), path); }
+}

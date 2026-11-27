@@ -1,7 +1,7 @@
 import {test} from 'node:test';
-import assert from 'node:assert/strict';
-import {readFile, writeFile, mkdir} from 'node:fs/promises';
-import {executeWasm, files, generatedSource} from './compiler-fixtures.mjs';
+import {engineSuite} from './engine_case_host.mjs';
+import {writeFile, mkdir} from 'node:fs/promises';
+import {executeWasm, files} from './compiler-fixtures.mjs';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
 
 const project = {entry:'input.tower'};
@@ -19,11 +19,15 @@ const tower = await openTower({project, imports: {
   context.memory().set(bytes, pointer);
   return pointer;
  },
+ compiletime_run_count() { return selectedBackend.runs.length; },
+ observed_flag(ctx, key) {
+  const value = observations[guestString(ctx, key)];
+  if (typeof value !== 'boolean') throw new Error('Expected boolean observation');
+  return value;
+ },
  compiletime_is_llvm() { return selectedBackend.engine === 'LLVM'; },
  select_compiletime_run(_context, index) {
-  assert.equal(Number(index), selectedBackend.consumed, 'Unexpected observation index');
   observations = selectedBackend.runs[Number(index)];
-  selectedBackend.consumed++;
   return observations.pointerBytes;
  },
 }});
@@ -31,30 +35,18 @@ let llvm;
 async function llvmHost() {
  return llvm ??= await openLLVM();
 }
-const stress = {};
-async function stressSource(name) {
- return stress[name] ??= await generatedSource(tower, `scaffolding/tests/stress/${name}.tower`);
-}
-
 function observeExecution(source, pointerBytes, fast) {
  const handle = tower.compile(source, {pointerBytes});
  try {
   if (fast) tower.useFast(handle);
-  let result, output = '';
+  let result, output = '', truncated = false;
   do {
    result = tower.execute(handle, 100000);
-   assert.ok(!result.outputTruncated, 'Truncated guest output');
+   truncated ||= result.outputTruncated;
    output += result.output;
   } while (result.status === 'executing');
-  assert.equal(result.status, 'done', result.error);
-  return {output, canonical:tower.foundation(handle).source};
+  return {status:result.status, truncated, output, canonical:tower.foundation(handle).source};
  } finally { tower.destroyExecution(handle); }
-}
-
-function execute(source, pointerBytes, fast) {
- const {output, canonical} = observeExecution(source, pointerBytes, fast);
- assert.equal(output, '0\n');
- return canonical;
 }
 
 // Only the assertion session binds the browser implementation of the result
@@ -68,9 +60,8 @@ const compiletimeCheckChunks = 300;
 function checkObserved(entry, values, backend) {
  try {
   observations = values;
-  selectedBackend = backend && {...backend, consumed:0};
+  selectedBackend = backend;
   runSelectedTest(tower, entry, backend ? compiletimeCheckChunks : undefined, backend ? {files:assertionFiles} : undefined);
-  if (backend) assert.equal(selectedBackend.consumed, backend.runs.length, entry);
  } finally {
   observations = undefined;
   selectedBackend = undefined;
@@ -92,6 +83,8 @@ test('signature-only generic queries do not clone unused body descendants (porta
   const round = observeExecution(graph.canonical, width, true);
   checkGenericBody('lazy_portable', {
    'graph output':graph.output, 'fast output':fast.output, 'round-trip output':round.output,
+   'graph status':graph.status, 'fast status':fast.status, 'round-trip status':round.status,
+   'graph truncated':graph.truncated, 'fast truncated':fast.truncated, 'round-trip truncated':round.truncated,
    'graph Foundation':graph.canonical, 'fast Foundation':fast.canonical, 'round-trip Foundation':round.canonical,
   });
  }
@@ -106,7 +99,6 @@ test('demanded generic body copies retain the node budget and reject execution (
   let result;
   try { result = tower.execute(handle); }
   finally { tower.destroyExecution(handle); }
-  assert.ok(!result.outputTruncated, 'Truncated guest output');
   checkGenericBody('demanded_portable', result);
  }
 });
@@ -127,6 +119,7 @@ for (const name of ['decltype', 'decltype_expressions', 'declaration_continuatio
    const graph = observeExecution(source, width, false);
    const fast = observeExecution(graph.canonical, width, true);
    runs.push({pointerBytes:width, 'source file':file, 'graph output':graph.output,
+    'graph status':graph.status, 'graph truncated':graph.truncated, 'fast status':fast.status, 'fast truncated':fast.truncated,
     'graph Foundation':graph.canonical, 'fast output':fast.output, 'fast Foundation':fast.canonical});
   }
   checkObserved(companion, undefined, {engine:'portable', runs});
@@ -144,8 +137,8 @@ for (const name of ['decltype', 'decltype_expressions', 'declaration_continuatio
    if (process.env.TOWER_TEST_PHASES) console.error(`${name}: ${message}`);
   };
   phase(`Graph canonical begin pointerBytes=${canonicalPointerBytes}`);
-  const {output, canonical} = observeExecution(source, canonicalPointerBytes, false);
-  const run = {pointerBytes:canonicalPointerBytes, 'source file':file, 'graph output':output, 'graph Foundation':canonical};
+  const {output, canonical, status, truncated} = observeExecution(source, canonicalPointerBytes, false);
+  const run = {pointerBytes:canonicalPointerBytes, 'source file':file, 'graph status':status, 'graph truncated':truncated, 'graph output':output, 'graph Foundation':canonical};
   phase(`Graph canonical done output=${JSON.stringify(output)}`);
   for (const [kind, input] of [['source', source], ['canonical', canonical]]) {
    const label = `${name} ${kind} -> ${target} (canonical pointerBytes=${canonicalPointerBytes})`;
@@ -156,14 +149,15 @@ for (const name of ['decltype', 'decltype_expressions', 'declaration_continuatio
    if (path) await writeFile(`${path}.compile.json`, JSON.stringify({target, canonicalPointerBytes,
     status:result.status, error:result.error, errorOffset:result.errorOffset}));
    phase(`${label}: compile ${result.status}`);
-   assert.equal(result.status, 'compiled', `${label}: ${result.error}`);
+   run[`LLVM ${kind} compilation`] = result.status;
+   if (result.status !== 'compiled') continue;
    if (path) await writeFile(`${path}.wasm`, result.wasm);
    const executed = await executeWasm(result);
    if (path) await writeFile(`${path}.execution.json`, JSON.stringify(executed));
    phase(`${label}: execute ${executed.status} output=${JSON.stringify(executed.output)}`);
-   assert.equal(executed.status, 'done', `${label}: ${executed.error}`);
+   run[`LLVM ${kind} status`] = executed.status;
    run[`LLVM ${kind} error`] = executed.error;
-   assert.equal(executed.outputTruncated, false, label);
+   run[`LLVM ${kind} truncated`] = executed.outputTruncated;
    run[`LLVM ${kind} output`] = executed.output;
   }
   checkObserved(companion, undefined, {engine:'LLVM', runs:[run]});
@@ -188,49 +182,13 @@ for (const name of [
  }
 }
 
-test('forward declaration queries resolve long annotated and inferred chains without recursive inference (portable)', async () => {
- for (const name of ['annotated', 'inferred', 'annotated_operators', 'inferred_operators']) {
-  const handle = tower.compile(await stressSource(name));
-  try {
-   // Check type resolution/serialization without executing forward reads of
-   // uninitialized runtime storage in the inference-only variant.
-   const canonical = tower.foundation(handle);
-   assert.equal(typeof canonical.source, 'string', canonical.error);
-   if (name.endsWith('_operators')) {
-    assert.match(canonical.source, /^var u64: type = integer_type\(64, 0\);$/m);
-    assert.match(canonical.source, /^var value0: u64(?:;| = )/m);
-   } else assert.match(canonical.source, /var value0: bool/);
-  } finally { tower.destroyExecution(handle); }
- }
-});
+const checkChain = await engineSuite({subject:tower, support:['staged_chains.tower']});
 
-test('inferred generic call arguments retain forward declaration dependencies and cycle diagnostics (portable)', async () => {
- for (const name of ['generic_inferred', 'generic_explicit']) {
-  const handle = tower.compile(await stressSource(name));
-  try {
-   // Only resolve the declarations; executing these forward initializers would
-   // read runtime storage before its source-ordered initialization.
-   const canonical = tower.foundation(handle);
-   assert.equal(typeof canonical.source, 'string', canonical.error);
-   assert.match(canonical.source, /var value0: bool/);
-  } finally { tower.destroyExecution(handle); }
- }
- const handle = tower.compile(await readFile('scaffolding/tests/semantic_invalid/inference_generic_cycle.tower','utf8'));
- try {
-  const result = tower.execute(handle);
-  assert.equal(result.status, 'error');
-  assert.match(result.error, /initializer dependency cycle a -> b -> a/);
- } finally { tower.destroyExecution(handle); }
-});
-
-test('parameterized fields await long forward type chains without recursive checking (portable)', async () => {
- const source = await stressSource('type_fields');
- for (const width of [4,8]) for (const fast of [false,true]) execute(source, width, fast);
-});
-test('parameterized fields await long forward type chains without recursive checking (LLVM)', async () => {
- const source = await stressSource('type_fields');
- const llvm = await llvmHost();
- const compiled = llvm.compile(source);
- assert.equal(compiled.status,'compiled',compiled.error);
- assert.equal((await executeWasm(compiled)).output,'0\n');
-});
+test('forward declaration queries resolve long annotated and inferred chains without recursive inference (portable)',
+ () => checkChain('staged_forward'));
+test('inferred generic call arguments retain forward declaration dependencies and cycle diagnostics (portable)',
+ () => checkChain('staged_generic'));
+test('parameterized fields await long forward type chains without recursive checking (portable)',
+ () => checkChain('staged_fields'));
+test('parameterized fields await long forward type chains without recursive checking (LLVM)',
+ () => checkChain('staged_fields_llvm'));

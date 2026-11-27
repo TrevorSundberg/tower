@@ -1,0 +1,26 @@
+import observations;
+import library.testing;
+
+extern fn allocator_size(): usize;
+extern fn allocator_take(size: usize): u32;
+extern fn allocator_free(pointer: u32): void;
+
+test() {
+    var initial = allocator_size();
+    for (var i = 0; i < 64; i++) {
+        var left = allocator_take(256 * 1024);
+        var middle = allocator_take(512 * 1024);
+        var right = allocator_take(256 * 1024);
+        assert(left != 0 && middle != 0 && right != 0);
+        allocator_free(middle);
+        var part = allocator_take(128 * 1024);
+        assert(part != 0);
+        allocator_free(left);
+        allocator_free(right);
+        allocator_free(part);
+        var merged = allocator_take(1000 * 1024);
+        assert(merged != 0);
+        allocator_free(merged);
+    }
+    assert(allocator_size() == initial);
+}

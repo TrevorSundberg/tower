@@ -1,0 +1,25 @@
+import grammar_session;
+import source_text;
+import observations;
+import library.testing;
+
+fn check_boundary(kind: u8*): void {
+    var source = "token Identifier = /ffff[A-Za-z_][A-Za-z0-9_]*/ as identifier;\ntoken String = /[a-z]+/;";
+    inspect_grammar(source, kind);
+    assert(observed_number("events.length") == 1);
+    expect_text("end.status", "error");
+    assert(observed_number("end.revision") == 1);
+    assert(observed_number("end.errorOffset") == convert(i32, find_text(source, "String")));
+    grammar_token("Identifier");
+    expect_text("pattern", "ffff[A-Za-z_][A-Za-z0-9_]*");
+    require_inspection("skip Whitespace = /[ ~\\t\\r\\n]+/;parse~Extra~=~Identifier;", kind);
+    inspect_grammar("token String = /~[^~]*~/ as string;parse Extra = 'x';", kind);
+    expect_text("end.status", "error");
+    require_inspection("token String = /~[^~]*~/ as string;parse Extra = ~x~;", kind);
+}
+
+test() {
+    check_boundary("bedrock");
+    check_boundary("foundation");
+    check_boundary("");
+}

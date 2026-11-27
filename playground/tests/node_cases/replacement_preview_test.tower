@@ -1,0 +1,51 @@
+import replacement_session;
+import observations;
+import library.testing;
+import backend.text;
+import library.vector;
+
+extern fn preview_count(): i32;
+extern fn preview_root(index: i32): i32;
+extern fn preview_steps(index: i32): i32;
+extern fn preview_code(indices: i32*, count: usize): u8*;
+
+fn subtree(indices: vector(i32)*, root: i32, count: i32): void {
+    assert(vector_push(indices, root));
+    for (var i = 0; i < count; i++) {
+        replacement_node(i);
+        if !observed_null("parent") && observed_number("parent") == root { subtree(indices, i, count); }
+    }
+}
+
+fn preview(index: i32, count: i32, wanted: u8*, prefix: bool): void {
+    var indices: vector(i32) = default;
+    defer vector_dispose(&indices);
+    subtree(&indices, preview_root(index), count);
+    var code = preview_code(indices.data, indices.length);
+    defer free(code);
+    assert(prefix ? backend_prefix(code, wanted) : backend_equal(code, wanted), wanted);
+}
+
+test() {
+    var source = replacement_example();
+    defer free(source);
+    replacement_parse(source, false);
+    replacement_statement(0);
+    assert(preview_count() == 1 && preview_steps(0) == 1);
+    preview(0, observed_number("nodes.length"), "2 * 3 + 1", false);
+    replacement_statement(1);
+    assert(preview_count() == 1 && preview_steps(0) == 2);
+    preview(0, observed_number("nodes.length"), "4 + 1", false);
+    replacement_statement(2);
+    var count = observed_number("nodes.length");
+    assert(preview_count() == 3);
+    preview(1, count, "item + 1", false);
+    preview(2, count, "loop (child in children)", true);
+    replacement_statement(3);
+    count = observed_number("nodes.length");
+    assert(preview_count() == 3);
+    for (var i = 1; i <= 2; i++) {
+        assert(preview_steps(i) == 2);
+        preview(i, count, "7 + 1", false);
+    }
+}

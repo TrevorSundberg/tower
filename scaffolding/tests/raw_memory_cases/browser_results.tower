@@ -1,7 +1,11 @@
 import library.test_fixtures;
+import backend.text;
 
 // The browser provides counted copies of the raw oracle and each completed output.
 extern fn raw_bytes(file: u8*, stream: u8*, length: usize*): u8*;
+extern fn raw_source_type(name: u8*): u8*;
+extern fn raw_type_array(name: u8*): bool;
+extern fn raw_remaining(): usize;
 extern fn raw_ir_contains(text: u8*): bool;
 
 fn raw_observation(file: u8*, stream: u8*): FixtureBytes {
@@ -28,7 +32,15 @@ fn raw_round_trip_equal(property: u8*): bool {
     return fixture_equal(original, reparsed);
 }
 
+fn check_reflection(name: u8*): void {
+    var kind = raw_source_type(name);
+    defer free(kind);
+    assert(backend_equal(kind, "string") && raw_type_array(name), name);
+}
+
 fn raw_output_matches(source: u8*, wanted: FixtureBytes): bool {
+    check_reflection("formatted");
+    check_reflection("reparsed");
     assert(raw_round_trip_equal("source"), "Foundation round trip changed the source");
     assert(raw_round_trip_equal("types"), "Foundation round trip changed the types");
     assert(!raw_ir_contains("tower.pointer") && !raw_ir_contains("tower.cell")
@@ -36,5 +48,7 @@ fn raw_output_matches(source: u8*, wanted: FixtureBytes): bool {
         && !raw_ir_contains(".active"), "Unexpected storage metadata in LLVM IR");
     assert(raw_matches_engine(source, "Graph", wanted), "Graph stdout");
     assert(raw_matches_engine(source, "Fast", wanted), "Fast stdout");
-    return raw_matches_engine(source, "LLVM", wanted);
+    var matches = raw_matches_engine(source, "LLVM", wanted);
+    assert(raw_remaining() == 0, "Unconsumed raw memory observation");
+    return matches;
 }

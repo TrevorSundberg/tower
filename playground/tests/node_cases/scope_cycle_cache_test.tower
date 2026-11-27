@@ -1,0 +1,15 @@
+import scope_project;
+import observations;
+import library.testing;
+
+test() {
+    scope_inputs(false);
+    scope_put("a.tower", "import tower; import b; parse ExtraA = 'a';");
+    scope_put("b.tower", "import tower; import a; parse ExtraB = 'b';");
+    scope_apply();
+    for (var i = 0; i < 4; i++) {
+        scope_run(i % 2 == 0 ? "import tower; import a;" : "import tower; import b;", false, 0);
+        expect_text("status", "error");
+        expect_contains("error", "Import cycle");
+    }
+}

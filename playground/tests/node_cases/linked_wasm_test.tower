@@ -1,0 +1,22 @@
+import observations;
+import backend.text;
+import library.testing;
+
+extern fn module_member(exports_table: bool, index: i32): u8*;
+
+test() {
+    expect_text("status", "done");
+    expect_text("output", "33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42\n");
+    var found = false;
+    for (var i = 0; i < observed_number("exports.length"); i++) {
+        var name = module_member(true, i);
+        defer free(name);
+        if backend_equal(name, "tower_twice") { found = true; }
+    }
+    assert(found, "Exported Tower callback");
+    for (var i = 0; i < observed_number("imports.length"); i++) {
+        var name = module_member(false, i);
+        defer free(name);
+        assert(backend_equal(name, "tower"), name);
+    }
+}

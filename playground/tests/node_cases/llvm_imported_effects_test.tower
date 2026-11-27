@@ -1,0 +1,15 @@
+import observations;
+import library.testing;
+extern fn replay_import(): void;
+
+test() {
+    expect_text("status", "compiled");
+    replay_import();
+    expect_equal_text("actual.status", "reference.status");
+    expect_equal_text("actual.output", "reference.output");
+    expect_equal_text("actual.error", "reference.error");
+    assert(observed_number("actual.errorOffset") == observed_number("reference.errorOffset"));
+    if observed_missing("reference.errorFile") {
+        assert(observed_missing("actual.errorFile"));
+    } else { expect_equal_text("actual.errorFile", "reference.errorFile"); }
+}

@@ -1,0 +1,24 @@
+import scope_project;
+import observations;
+import library.testing;
+
+fn check_format(): void {
+    expect_text("end.status", "done");
+    assert(observed_missing("format.error"));
+    expect_contains("format.source", "as `left.lib`");
+    expect_contains("format.source", "keep");
+}
+
+test() {
+    scope_inputs(true);
+    scope_apply();
+    var original = "import tower; import left . tools /* keep */ as `left.lib`; print(`left.lib`.helper());";
+    scope_parse(original, true);
+    check_format();
+    var source = observed_text("format.source");
+    defer free(source);
+    scope_parse(source, true);
+    check_format();
+    expect_text("format.source", source);
+    both(source, "1\n");
+}

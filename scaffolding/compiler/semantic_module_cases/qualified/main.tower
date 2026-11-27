@@ -1,0 +1,4 @@
+import tower; import model_types as types; fn hidden(): i32 { return 99; }
+var box: types.Box(i32); box.value = types.identity(i32, 42);
+print(box.value); print(types.local(i32, 1));
+var p = alloc(types.Box(i32), 1); p.value = 7; print(p.value); free(p);

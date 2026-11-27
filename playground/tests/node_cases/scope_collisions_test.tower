@@ -1,0 +1,31 @@
+import scope_project;
+import observations;
+import library.testing;
+
+extern fn scope_foundation(source: u8*): void;
+extern fn scope_emit(source: u8*, optimize: bool): void;
+extern fn scope_wasm(): void;
+extern fn scope_pending(): bool;
+
+test() {
+    var source = "import tower; import left.tools as left; import right.tools as right; fn `helper@left/tools.tower`(): i32 { return 9; } print(left.helper()); print(right.helper()); print(`helper@left/tools.tower`());";
+    scope_inputs(true);
+    scope_apply();
+    scope_foundation(source);
+    assert(observed_missing("error"));
+    var canonical = observed_text("source");
+    defer free(canonical);
+    scope_inputs(false);
+    both(canonical, "1\n2\n9\n");
+    scope_foundation(canonical);
+    expect_text("source", canonical);
+    scope_inputs(true);
+    for (var mode = 0; mode < 2; mode++) {
+        scope_emit(source, mode != 0);
+        expect_text("status", "compiled");
+        scope_wasm();
+        while scope_pending() {}
+        expect_text("status", "done");
+        expect_text("output", "1\n2\n9\n");
+    }
+}

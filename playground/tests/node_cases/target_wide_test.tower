@@ -1,0 +1,17 @@
+import observations;
+import backend.text;
+import text_patterns;
+import library.testing;
+
+test() {
+    expect_text("status", "done");
+    expect_text("output", "8\n4294967296\n");
+    var source = observed_text("canonical");
+    defer free(source);
+    var declaration = "var size: usize = sizeof(void*);";
+    var found = false;
+    for (var line = source; *line != 0; line = next_line(line)) {
+        if backend_prefix(line, declaration) && line_end(line + backend_length(declaration)) { found = true; }
+    }
+    assert(found, declaration);
+}

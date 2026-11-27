@@ -1,0 +1,13 @@
+import observations;
+import library.testing;
+import backend.text;
+
+test() {
+    var text = observed_text("output");
+    defer free(text);
+    assert(backend_length(text) == 11 && backend_prefix(text, "0x") && text[10] == *"\n");
+    for (var i: usize = 2; i < 10; i++) {
+        var byte = text[i];
+        assert(byte >= *"0" && byte <= *"9" || byte >= *"a" && byte <= *"f");
+    }
+}

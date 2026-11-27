@@ -1,0 +1,14 @@
+import staged_chains;
+import session_test;
+
+test() {
+    var source = generate("tests/stress/type_fields.tower");
+    defer free(source);
+    for (var width: u32 = 4; width <= 8; width *= 2) {
+        for (var mode: u32 = 0; mode < 2; mode++) {
+            var handle = engine_open(source, width);
+            defer engine_close(handle);
+            graph_output(handle, mode != 0, 100000, ~convert(u32, 0), "0\n");
+        }
+    }
+}

@@ -1,0 +1,43 @@
+import observations;
+import library.testing;
+import backend.text;
+
+extern fn grammar_source(name: u8*): u8*;
+extern fn inspect_grammar(source: u8*, kind: u8*): void;
+extern fn grammar_node(event: i32, node: i32): void;
+extern fn grammar_nodes(event: i32): i32;
+extern fn grammar_table(name: u8*): u8*;
+extern fn grammar_token(name: u8*): void;
+extern fn grammar_span(index: i32): i32;
+extern fn install_bedrock(source: u8*): void;
+extern fn install_foundation(): void;
+extern fn set_foundation_syntax(source: u8*): void;
+extern fn grammar_pin_text(source: u8*, bedrock: bool): void;
+extern fn grammar_reset_text(source: u8*): void;
+extern fn grammar_finish(): void;
+extern fn grammar_release(): void;
+extern fn grammar_execute(source: u8*): void;
+extern fn live_nodes(): usize;
+extern fn live_allocations(): usize;
+
+fn require_inspection(source: u8*, kind: u8*): void {
+    inspect_grammar(source, kind);
+    expect_text("end.status", "done");
+}
+
+fn check_table(name: u8*, wanted: u8*): void {
+    var actual = grammar_table(name);
+    defer free(actual);
+    assert(backend_equal(actual, wanted), name);
+}
+
+fn has_node(event: i32, key: u8*, value: u8*, require_production: bool): bool {
+    for (var i = 0; i < grammar_nodes(event); i++) {
+        grammar_node(event, i);
+        if observed_missing(key) || observed_null(key) { continue; }
+        var field = observed_text(key);
+        defer free(field);
+        if backend_equal(field, value) && (!require_production || !observed_null("production")) { return true; }
+    }
+    return false;
+}

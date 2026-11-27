@@ -1,0 +1,21 @@
+import scope_project;
+import observations;
+import library.testing;
+
+extern fn scope_hover(text: u8*, offset: usize): void;
+
+fn check_hover(text: u8*, offset: usize, path: u8*, documentation: u8*): void {
+    scope_hover(text, offset);
+    expect_text("signature", "fn helper(): i32");
+    expect_text("declarationFile", path);
+    expect_contains("documentation", documentation);
+}
+
+test() {
+    scope_inputs(true);
+    scope_apply();
+    scope_inspect("import tower; import left.tools as left; import right.tools as right; print(left.helper()); print(right.helper());");
+    assert(observed_missing("error"));
+    check_hover("left.helper", 6, "left/tools.tower", "module 1");
+    check_hover("right.helper", 7, "right/tools.tower", "module 2");
+}

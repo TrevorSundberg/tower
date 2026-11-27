@@ -1,0 +1,60 @@
+import observations;
+import library.testing;
+import text_patterns;
+import backend.text;
+extern fn run_signature(packaged: bool): void;
+
+fn check_call(packaged: bool): void {
+    run_signature(packaged);
+    expect_text("status", "done");
+    expect_text("output", "-42\n");
+    assert(observed_number("calls.length") == 1);
+    assert(observed_number("calls.0.width") == observed_number("width"));
+    assert(observed_number("calls.0.a") == -9);
+    expect_text("calls.0.b", "-5000000000");
+    expect_text("calls.0.bType", "bigint");
+    expect_text("calls.0.count", "4");
+    expect_text("calls.0.countType", observed_number("width") == 8 ? "bigint" : "number");
+    assert(observed_number("calls.0.flag") == 1);
+    assert(observed_number("calls.0.pointed") == -7);
+}
+
+// Foundation may rename parameters. Check every parameter name and its exact type.
+fn parameter(cursor: u8**, suffix: u8*): bool {
+    var text = *cursor;
+    if !word_byte(*text) { return false; }
+    while word_byte(*text) { text++; }
+    if !backend_prefix(text, suffix) { return false; }
+    *cursor = text + backend_length(suffix);
+    return true;
+}
+
+fn signatures(source: u8*): void {
+    var foreign_signature = false;
+    var public_signature = false;
+    var foreign_prefix = "extern fn host_check(";
+    var public_prefix = "export fn tower_user(";
+    for (var line = source; *line != 0; line = next_line(line)) {
+        if backend_prefix(line, foreign_prefix) {
+            var cursor = line + backend_length(foreign_prefix);
+            foreign_signature = parameter(&cursor, ": i32, ") && parameter(&cursor, ": i64, ")
+                && parameter(&cursor, ": usize, ") && parameter(&cursor, ": bool, ")
+                && parameter(&cursor, ": Pair*): i32;") && line_end(cursor);
+        }
+        if backend_prefix(line, public_prefix) {
+            var cursor = line + backend_length(public_prefix);
+            public_signature = parameter(&cursor, ": bool): bool {");
+        }
+    }
+    assert(foreign_signature, "External host_check signature");
+    assert(public_signature, "Exported tower_user signature");
+}
+
+test() {
+    expect_text("status", "compiled");
+    var foundation = observed_text("foundation");
+    defer free(foundation);
+    signatures(foundation);
+    check_call(false);
+    check_call(true);
+}

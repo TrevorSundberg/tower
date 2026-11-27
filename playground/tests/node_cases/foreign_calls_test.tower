@@ -1,0 +1,14 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_text("status", "done");
+    expect_equal_text("output", "golden");
+    assert(observed_number("calls.length") == 3);
+    expect_text("calls.0.name", "i8_add");
+    assert(observed_number("calls.0.a") == -120 && observed_number("calls.0.b") == -7);
+    expect_text("calls.1.name", "i16_add");
+    assert(observed_number("calls.1.a") == -30000 && observed_number("calls.1.b") == -2000);
+    expect_text("calls.2.name", "u16_add");
+    assert(observed_number("calls.2.a") == 60000 && observed_number("calls.2.b") == 5000);
+}

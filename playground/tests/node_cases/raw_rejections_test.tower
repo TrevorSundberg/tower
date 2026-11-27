@@ -1,0 +1,24 @@
+import observations;
+extern fn run_after_print(statement: u8*): void;
+
+fn reject(statement: u8*): void {
+    run_after_print(statement);
+    expect_no_effects();
+}
+
+test() {
+    reject("var a: i32[0];");
+    reject("var a: void[1];");
+    reject("var a: i32; a[0] = 1;");
+    reject("var p: void* = null; var b: i32 = p[0];");
+    reject("var p: i32* = alloc(void, 1);");
+    reject("var p: i32* = alloc(i32, -1);");
+    reject("var p: i32*; free(1);");
+    reject("var p: u8* = alloc(u8, 1); copy(p, 1, 1);");
+    reject("var p: i32* = null; var n: u64 = bits(u64, p);");
+    reject("var a: u8 = 256;");
+    reject("var a: u64 = 18446744073709551616;");
+    reject("var a: i64 = -9223372036854775809;");
+    reject("parse CoreCopy = 'broken'; broken");
+    reject("parse CoreFree = 'broken'; broken");
+}

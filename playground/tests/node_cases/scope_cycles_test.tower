@@ -1,0 +1,21 @@
+import scope_project;
+import observations;
+import text_patterns;
+import library.testing;
+
+extern fn scope_append(path: u8*, text: u8*): void;
+
+test() {
+    scope_inputs(false);
+    scope_put("a.tower", "import tower; import b as b; fn even(n: i32): bool { var zero = n == 0; if zero { return true; } var next = n - 1; return b.odd(next); }");
+    var odd = "import tower; import a as a; fn odd(n: i32): bool { var zero = n == 0; if zero { return false; } var next = n - 1; return a.even(next); }";
+    scope_put("b.tower", odd);
+    both("import tower; import a as a; print(a.even(8)); print(a.even(7));", "true\nfalse\n");
+    scope_append("b.tower", "\nprint(1);");
+    rejected("import tower; import a;");
+    var message = observed_text("error");
+    defer free(message);
+    assert(ordered_on_line(message, "Import cycle", "initialization"));
+    scope_put("b.tower", "import tower; import a; parse Extra = 'extra';");
+    reject("import tower; import a;", "Import cycle");
+}

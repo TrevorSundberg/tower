@@ -1,0 +1,15 @@
+import scope_project;
+import observations;
+import backend.text;
+import library.testing;
+
+test() {
+    scope_inputs(false);
+    scope_put("left.tower", "import tower; enum Mode: u32 { Ready = 4 }");
+    scope_put("right.tower", "import tower; enum Mode: u32 { Ready = 8 }");
+    both("import tower; import left as a; import right as b; var m: a.Mode = a.Mode.Ready; print(convert(u32, m)); print(convert(u32, b.Mode.Ready));", "4\n8\n");
+    rejected("import tower; import left as a; import right as b; var m: a.Mode = b.Mode.Ready;");
+    var message = lowercase_error();
+    defer free(message);
+    assert(backend_contains(message, "expected") || backend_contains(message, "type") || backend_contains(message, "compatible"));
+}

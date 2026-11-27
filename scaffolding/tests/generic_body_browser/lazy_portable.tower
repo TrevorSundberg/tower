@@ -2,7 +2,15 @@ import observations;
 import tests.browser_observations;
 import backend.text;
 
+extern fn observed_flag(field: u8*): bool;
+
 test() {
+    expect_text("graph status", "done");
+    assert(!observed_flag("graph truncated"));
+    expect_text("fast status", "done");
+    assert(!observed_flag("fast truncated"));
+    expect_text("round-trip status", "done");
+    assert(!observed_flag("round-trip truncated"));
     expect_text("graph output", SignatureOutput);
     expect_text("fast output", SignatureOutput);
     expect_text("round-trip output", SignatureOutput);

@@ -13,7 +13,7 @@ const subject = await openTower();
 const text = new TextEncoder();
 const observations = new Map();
 const layouts = new Map();
-const resets = [];
+let lastReset, resetCount;
 const e = subject.exports;
 let buffer, seed, parser;
 const header = offset => new DataView(e.memory.buffer).getUint32(buffer + offset, true);
@@ -29,7 +29,12 @@ const runner = await openTower({imports: {
   reflected_alignment: (_, width) => layouts.get(width).alignment,
   reflected_field_count: (_, width) => layouts.get(width).fields.length,
   reflected_offset: (_, width, field) => layouts.get(width).fields[field].offset,
-  seed_address: () => seed,
+  subject_seed(ctx, source, size) {
+    seed = e.tw_alloc(size);
+    if (!seed) throw new Error('Cannot allocate byte-buffer fixture input');
+    new Uint8Array(e.memory.buffer).set(ctx.memory().subarray(source, source + size), seed);
+    return seed;
+  },
   buffer_data: () => header(0),
   buffer_length: () => header(4),
   buffer_capacity: () => header(8),
@@ -42,25 +47,28 @@ const runner = await openTower({imports: {
     subject.reset(parser, input);
     const {events, end} = runToEnd(subject, parser);
     const formatted = subject.format(parser);
-    resets.push({end, formatError:formatted.error});
-    if (end.status === 'error' || formatted.error !== undefined) return false;
-    const node = events.find(event => event.status === 'statement').nodes[0];
-    const bytes = text.encode(input);
+    lastReset = {input, end, formatted, events};
+    resetCount++;
+  },
+  reset_status:ctx => moduleText(ctx, lastReset.end.status),
+  reset_has_format_error:() => lastReset.formatted.error !== undefined,
+  reset_count:() => resetCount,
+  reset_generated() {
+    const node = lastReset.events.find(event => event.status === 'statement').nodes[0];
+    const bytes = text.encode(lastReset.input);
     observations.set('invocation', bytes.subarray(node.start, node.end));
     observations.set('replacement', bytes.subarray(node.origin.templateStart, node.origin.templateEnd));
-    observations.set('formatted', text.encode(formatted.source));
+    observations.set('formatted', text.encode(lastReset.formatted.source));
     return node.origin.generated;
   },
 }});
 
 const check = await engineSuite({subject, bindings:current => ({
   bytes_observe(ctx, key) { observations.set(guestString(ctx, key), text.encode(current().output)); },
-  bytes_reflect(_, handle, width) {
-    layouts.set(width, subject.foundation(handle).types.find(type => type.name === 'ByteBuffer'));
+  bytes_reflect(ctx, handle, width, name) {
+    const key = guestString(ctx, name);
+    layouts.set(width, subject.foundation(handle).types.find(type => type.name === key));
   },
-  reset_count:() => resets.length,
-  reset_status:(ctx, index) => moduleText(ctx, resets[index].end.status),
-  reset_format_error:(_, index) => resets[index].formatError !== undefined,
 })});
 
 test('compiler byte buffers share target layouts and interpreter/LLVM semantics', async () => {
@@ -71,22 +79,20 @@ test('compiler byte buffers share target layouts and interpreter/LLVM semantics'
 
 test('the browser compiler owns its source using the compiled Tower buffer exports', () => {
   buffer = e.tw_alloc(12);
-  seed = e.tw_alloc(5);
   e.bytes_init(buffer);
   try {
-    new Uint8Array(e.memory.buffer).set(text.encode('Tower'), seed);
     runSelectedTest(runner, cases + 'exported_buffer.tower');
   } finally {
     e.bytes_dispose(buffer);
-    e.tw_free(seed);
+    if (seed) e.tw_free(seed);
+    seed = undefined;
     e.tw_free(buffer);
   }
 });
 
-test('source resets retain grammar provenance and formatting', async () => {
-  resets.length = 0;
+test('source resets retain grammar provenance and formatting', () => {
+  resetCount = 0;
   parser = subject.create(grammar);
   try { runSelectedTest(runner, cases + 'reset_provenance.tower'); }
-  finally { subject.destroy(parser); }
-  await check('byte_resets');
+  finally { subject.destroy(parser); lastReset = undefined; }
 });

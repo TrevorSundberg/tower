@@ -1,0 +1,19 @@
+import grammar_session;
+import source_text;
+import observations;
+
+fn check_capture(bedrock: u8*, before: u8*, after: u8*, message: u8*): void {
+    var changed = replace_text(bedrock, before, after, true);
+    defer free(changed);
+    install_bedrock(changed);
+    expect_contains("error", message);
+    require_inspection("import foundation;\nprint(1);", "");
+}
+
+test() {
+    var source = grammar_source("bedrock");
+    defer free(source);
+    check_capture(source, "$segment:Identifier", "Identifier", "preserve capture 'segment'");
+    check_capture(source, "$previous:ImportPath", "ImportPath", "preserve capture 'previous'");
+    check_capture(source, "$name:ImportName", "ImportName", "preserve capture 'name'");
+}

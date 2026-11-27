@@ -1,0 +1,37 @@
+import backend.text;
+import library.testing;
+import library.vector;
+
+fn join_text(left: u8*, right: u8*): u8* {
+    var text: vector(u8) = default;
+    assert(backend_text(&text, left) && backend_text(&text, right));
+    return text.data;
+}
+
+fn find_text(source: u8*, fragment: u8*): usize {
+    var offset: usize = 0;
+    while !backend_prefix(source + offset, fragment) {
+        assert(source[offset] != 0, fragment);
+        offset++;
+    }
+    return offset;
+}
+
+fn replace_text(source: u8*, before: u8*, after: u8*, all: bool): u8* {
+    var text: vector(u8) = default;
+    var tail = source;
+    var count: usize = 0;
+    var i: usize = 0;
+    while tail[i] != 0 {
+        if backend_prefix(tail + i, before) {
+            assert(backend_text_append(&text, tail, i) && backend_text(&text, after));
+            tail += i + backend_length(before);
+            count++;
+            if !all { break; }
+            i = 0;
+        } else { i++; }
+    }
+    assert(count != 0, before);
+    assert(backend_text(&text, tail));
+    return text.data;
+}

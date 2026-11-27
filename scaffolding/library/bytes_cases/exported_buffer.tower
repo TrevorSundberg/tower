@@ -1,7 +1,8 @@
 import library.testing;
+import backend.text;
 
 // Addresses and header words belong to the subject reactor's wasm32 memory.
-extern fn seed_address(): u32;
+extern fn subject_seed(text: u8*, length: u32): u32;
 extern fn buffer_data(): u32;
 extern fn buffer_length(): u32;
 extern fn buffer_capacity(): u32;
@@ -11,7 +12,9 @@ extern fn subject_append(address: u32, length: u32): bool;
 extern fn subject_reserve(capacity: u32): bool;
 
 test() {
-    assert(subject_assign(seed_address(), 5));
+    var seed = "Tower";
+    var size = convert(u32, backend_length(seed));
+    assert(subject_assign(subject_seed(seed, size), size));
     for (var i: u32 = 0; i < 8; i++) {
         assert(subject_append(buffer_data(), buffer_length()), "Exported self-append");
     }

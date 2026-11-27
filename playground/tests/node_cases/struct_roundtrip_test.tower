@@ -1,0 +1,22 @@
+import observations;
+import library.testing;
+
+extern fn struct_has_llvm(): bool;
+
+test() {
+    expect_text("source.status", "done");
+    expect_equal_text("source.output", "expected.output");
+    expect_equal_text("source.foundation", "roundtrip.foundation");
+    expect_equal_text("source.registry", "roundtrip.registry");
+    expect_text("roundtrip.status", "done");
+    expect_equal_text("roundtrip.output", "expected.output");
+    expect_equal_text("roundtrip.error", "source.error");
+    if struct_has_llvm() {
+        expect_text("compiler.status", "compiled");
+        expect_equal_text("llvm.status", "source.status");
+        expect_equal_text("llvm.error", "source.error");
+        assert(observed_number("llvm.errorOffset") == observed_number("source.errorOffset"));
+        expect_equal_text("llvm.output", "source.output");
+        assert(observed_bool("llvm.outputTruncated") == observed_bool("source.outputTruncated"));
+    }
+}

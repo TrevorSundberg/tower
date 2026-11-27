@@ -1,7 +1,7 @@
 import session_test;
 
 extern fn bytes_observe(key: u8*): void;
-extern fn bytes_reflect(handle: u32, width: u32): void;
+extern fn bytes_reflect(handle: u32, width: u32, name: u8*): void;
 
 fn observe_run(handle: u32, key: u8*): void {
     engine_run(handle, 100000, 1);
@@ -25,7 +25,7 @@ fn observe_wasm(source: u8*, key: u8*): void {
 fn observe_layout(source: u8*, width: u32, direct_key: u8*, replay_key: u8*, llvm_key: u8*): void {
     var direct = engine_open(source, width);
     observe_run(direct, direct_key);
-    bytes_reflect(direct, width);
+    bytes_reflect(direct, width, "ByteBuffer");
     var canonical = engine_foundation(direct);
     defer free(canonical);
     engine_close(direct);

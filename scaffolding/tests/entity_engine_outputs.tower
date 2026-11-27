@@ -1,14 +1,17 @@
 import library.testing;
+import backend.text;
 import utility_checks;
 
 // Slot zero is the original byte-for-byte stdout oracle. The remaining slots
 // are the outputs captured from the interpreter and LLVM-generated Wasm.
 extern fn entity_output_count(): usize;
 extern fn entity_read_output(slot: usize, destination: u8*, capacity: usize): usize;
-extern fn entity_rebuilds_foundation(): bool;
+extern fn entity_program_name(): u8*;
 
 test() {
-    var runs: usize = entity_rebuilds_foundation() ? 10 : 4;
+    var program = entity_program_name();
+    defer free(program);
+    var runs: usize = backend_equal(program, "entities") ? 4 : 10;
     assert(entity_output_count() == runs, "Missing entity fixture execution");
     var size = entity_read_output(0, null, 0);
     assert(size != 0, "Missing entity fixture stdout oracle");

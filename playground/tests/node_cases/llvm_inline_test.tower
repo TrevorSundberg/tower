@@ -1,0 +1,33 @@
+import observations;
+import text_patterns;
+import backend.text;
+import library.testing;
+
+fn word_count(text: u8*, word: u8*): usize {
+    var count: usize = 0;
+    var size = backend_length(word);
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if (i == 0 || !word_byte(text[i - 1])) && backend_prefix(text + i, word)
+            && !word_byte(text[i + size]) { count++; }
+    }
+    return count;
+}
+
+test() {
+    expect_text("status", "compiled");
+    var ir = observed_text("after");
+    defer free(ir);
+    var body = ir;
+    while *body != 0 {
+        if backend_prefix(body, "define") && line_find(body, "@increment_pair(") != null { break; }
+        body = next_line(body);
+    }
+    assert(*body != 0, "Missing increment_pair definition");
+    var end = next_line(body);
+    while *end != 0 && *end != *"}" { end = next_line(end); }
+    assert(*end == *"}", "Unterminated LLVM definition");
+    *end = 0;
+    assert(word_count(body, "call") == 0 && word_count(body, "alloca") == 0);
+    assert(word_count(body, "load") == 1 && word_count(body, "store") == 1);
+    assert(ordered_on_line(body, "add i32 ", ", 2"));
+}

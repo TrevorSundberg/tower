@@ -1,0 +1,88 @@
+import grammar_session;
+import observations;
+import source_text;
+import backend.text;
+import library.testing;
+import library.vector;
+
+// Rewrite each declaration introducer only after the declaration that installs it.
+// Foundation enters with all three replacements already installed.
+fn declarations(source: u8*, installed: bool): u8* {
+    var out: vector(u8) = default;
+    var rules = installed;
+    var tokens = installed;
+    var skips = installed;
+    var line = source;
+    while *line != 0 {
+        var size: usize = 0;
+        while line[size] != 0 && line[size] != *"\n" { size++; }
+        if line[size] != 0 { size++; }
+        var at: usize = 0;
+        while at < size && line[at] == *"[" {
+            while at < size && line[at] != *"]" { at++; }
+            if at < size { at++; }
+            while at < size && line[at] == *" " { at++; }
+        }
+        var word = line + at;
+        var consumed: usize = 0;
+        var replacement = "";
+        if rules && backend_prefix(word, "parse ") { consumed = 5; replacement = "rule"; }
+        if tokens && backend_prefix(word, "token ") { consumed = 5; replacement = "lex"; }
+        if skips && backend_prefix(word, "skip ") { consumed = 4; replacement = "ignore"; }
+        assert(backend_text_append(&out, line, at) && backend_text(&out, replacement));
+        assert(backend_text_append(&out, word + consumed, size - at - consumed));
+        rules = rules || backend_prefix(line, "parse GrammarDeclaration ");
+        tokens = tokens || backend_prefix(line, "parse GrammarTokenDeclaration ");
+        skips = skips || backend_prefix(line, "parse GrammarSkipDeclaration ");
+        line += size;
+    }
+    return out.data;
+}
+
+test() {
+    var seed = grammar_source("seed");
+    defer free(seed);
+    var original = grammar_source("bedrock");
+    defer free(original);
+    var rule = replace_text(original, "'parse'", "'rule'", true);
+    defer free(rule);
+    var lex = replace_text(rule, "'token'", "'lex'", true);
+    defer free(lex);
+    var ignore = replace_text(lex, "'skip'", "'ignore'", true);
+    defer free(ignore);
+    var edited = declarations(ignore, false);
+    defer free(edited);
+    grammar_pin_text("import foundation;\nprint(7);", false);
+    install_bedrock(edited);
+    assert(observed_missing("error"));
+    require_inspection(edited, "bedrock");
+    install_foundation();
+    expect_contains("error", "Unexpected 'token'");
+    var syntax = grammar_source("foundation_syntax");
+    defer free(syntax);
+    var adapted = declarations(syntax, true);
+    defer free(adapted);
+    set_foundation_syntax(adapted);
+    install_foundation();
+    assert(observed_missing("error"));
+    var program = "import foundation;\nrule Statement |= 'show' $value:CoreOperand ';' => replace { print($value); };show 42;";
+    require_inspection(program, "");
+    assert(has_node(observed_number("events.length") - 1, "label", "CoreCall", false));
+    grammar_execute(program);
+    expect_text("output", "42\n");
+    grammar_reset_text("import foundation;\nparse Extra = Number;print(7);");
+    grammar_finish();
+    expect_text("end.status", "error");
+    grammar_reset_text("import foundation;\nrule Extra = Number;print(7);");
+    grammar_finish();
+    expect_text("end.status", "done");
+    var premature = replace_text(edited, "\nparse ", "\nrule ", true);
+    defer free(premature);
+    inspect_grammar(premature, "bedrock");
+    var status = observed_text("end.status");
+    defer free(status);
+    assert(!backend_equal(status, "done"));
+    var retained = grammar_source("seed");
+    defer free(retained);
+    assert(backend_equal(seed, retained));
+}

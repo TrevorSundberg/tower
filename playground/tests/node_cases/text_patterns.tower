@@ -1,0 +1,33 @@
+import backend.text;
+
+// All comparisons operate on owned, NUL-terminated copies from the observation VM.
+fn next_line(line: u8*): u8* {
+    while *line != 0 && *line != *"\n" { line++; }
+    if *line != 0 { line++; }
+    return line;
+}
+
+fn line_end(text: u8*): bool {
+    return *text == 0 || *text == *"\n" || *text == *"\r";
+}
+
+fn line_find(line: u8*, part: u8*): u8* {
+    while !line_end(line) {
+        if backend_prefix(line, part) { return line; }
+        line++;
+    }
+    return null;
+}
+
+fn ordered_on_line(text: u8*, first: u8*, second: u8*): bool {
+    for (var line = text; *line != 0; line = next_line(line)) {
+        var start = line_find(line, first);
+        if start != null && line_find(start + backend_length(first), second) != null { return true; }
+    }
+    return false;
+}
+
+fn word_byte(byte: u8): bool {
+    return byte >= *"A" && byte <= *"Z" || byte >= *"a" && byte <= *"z"
+        || byte >= *"0" && byte <= *"9" || byte == *"_";
+}

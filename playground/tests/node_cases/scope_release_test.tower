@@ -1,0 +1,29 @@
+import scope_project;
+import observations;
+import library.testing;
+
+extern fn live_nodes(): usize;
+extern fn live_allocations(): usize;
+
+fn exercise(): void {
+    scope_inputs(false);
+    scope_put("a.tower", "import tower; import b; fn helper(): i32 { return 1; }");
+    scope_put("b.tower", "import tower; import a; fn other(): i32 { return helper(); }");
+    both("import tower; import b; print(other());", "1\n");
+    scope_inputs(true);
+    var source = "import tower; import left.tools as left; print(left.helper());";
+    both(source, "1\n");
+    scope_apply();
+    scope_inspect(source);
+    assert(observed_missing("error"));
+    complete("import tower; import left.tools as left; print(left.he|);", "helper", true, true);
+}
+
+test() {
+    for (var i = 0; i < 3; i++) { exercise(); }
+    var nodes = live_nodes();
+    var allocations = live_allocations();
+    for (var i = 0; i < 20; i++) { exercise(); }
+    assert(live_nodes() == nodes);
+    assert(live_allocations() == allocations);
+}

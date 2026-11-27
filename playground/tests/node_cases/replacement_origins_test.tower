@@ -1,0 +1,17 @@
+import replacement_session;
+import observations;
+import library.testing;
+
+test() {
+    replacement_parse("parse Expression |= 'one' => replace { 1 };parse Expression |= 'alias' => replace { one };alias;", true);
+    expect_text("end.status", "done");
+    replacement_statement(observed_number("statements.length") - 1);
+    assert(observed_number("expansions.length") == 2 && observed_number("replacementCount") == 2);
+    assert(find_node(observed_number("nodes.length"), "label", "1") >= 0);
+    expect_slice("start", "end", "alias");
+    expect_slice("origin.templateStart", "origin.templateEnd", "1");
+    assert(observed_bool("origin.generated"));
+    replacement_expansion(observed_number("origin.expansion"));
+    expect_slice("start", "end", "alias");
+    assert(!observed_null("previous"));
+}

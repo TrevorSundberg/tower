@@ -1,0 +1,7 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_text("status", "error");
+    expect_contains("error", "Link failed");
+}

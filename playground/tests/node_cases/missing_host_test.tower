@@ -1,0 +1,7 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_contains("wasm", "No implementation registered");
+    expect_contains("graph", "No implementation registered");
+}

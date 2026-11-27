@@ -1,0 +1,17 @@
+import staged_chains;
+import session_test;
+import backend.text;
+
+test() {
+    check_chain("tests/stress/generic_inferred.tower", false);
+    check_chain("tests/stress/generic_explicit.tower", false);
+    var source = engine_file("tests/semantic_invalid/inference_generic_cycle.tower");
+    defer free(source);
+    var handle = engine_open(source, 4);
+    defer engine_close(handle);
+    engine_run(handle, 100000, 1);
+    expect_status("error");
+    var message = engine_field("error");
+    defer free(message);
+    assert(backend_contains(message, "initializer dependency cycle a -> b -> a"));
+}

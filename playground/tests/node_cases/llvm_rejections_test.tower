@@ -1,0 +1,32 @@
+import observations;
+import library.testing;
+import backend.text;
+extern fn compile_bytes(source: u8*, size: usize): void;
+
+fn reject(source: u8*): void {
+    compile_bytes(source, backend_length(source));
+    expect_text("status", "error");
+}
+
+fn empty_literal(source: u8*): void {
+    reject(source);
+    expect_contains("error", "Token literal is empty");
+    assert(observed_number("errorOffset") == convert(i32, backend_length("parse Empty = ")));
+}
+
+test() {
+    empty_literal("parse Empty = '';");
+    empty_literal("parse Empty = \"\";");
+    reject("import foundation; var a: i32 = ;");
+    reject("import foundation; var a: Unknown;");
+    reject("import foundation; print(missing);");
+    reject("import foundation; fn f(): i32 {}");
+    reject("import foundation; var a: i32; a = true;");
+    compile_bytes("", 1);
+    expect_text("status", "error");
+    reject("import foundation; i32 a;");
+    reject("import foundation; fn f() -> void {}");
+    reject("import foundation; fn f(): void {} call f();");
+    compile_bytes("", 0);
+    expect_text("status", "compiled");
+}

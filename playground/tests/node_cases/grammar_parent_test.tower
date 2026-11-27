@@ -1,0 +1,21 @@
+import grammar_session;
+import source_text;
+import observations;
+import text_patterns;
+import library.testing;
+
+fn drop_role(bedrock: u8*, capture: u8*): void {
+    var changed = replace_text(bedrock, capture, "", false);
+    defer free(changed);
+    install_bedrock(changed);
+    var text = observed_text("error");
+    defer free(text);
+    assert(ordered_on_line(text, "ImportName", "capture"));
+}
+
+test() {
+    var source = grammar_source("bedrock");
+    defer free(source);
+    drop_role(source, "$parent:");
+    drop_role(source, "$segments:");
+}

@@ -1,0 +1,19 @@
+import scope_project;
+import observations;
+import library.testing;
+
+extern fn scope_append(path: u8*, text: u8*): void;
+
+test() {
+    scope_inputs(true);
+    complete("import tower; import left.tools as left; lef|", "left", false, true);
+    complete("import tower; import left.tools as left; print(left.he|);", "helper", true, true);
+    complete("import tower; import left.tools as left; var value: left.It|;", "Item", true, true);
+    complete("import tower; import left.tools as left; he|", "helper", false, false);
+    scope_inputs(false);
+    scope_put("a.tower", "import tower; import b; fn visible(): i32 { return hidden(); }");
+    scope_put("b.tower", "import tower; fn hidden(): i32 { return 1; }");
+    complete("import tower; import a; hid|", "hidden", false, false);
+    scope_append("b.tower", " fn hidden_generic(T: type): i32 { return 1; }");
+    complete("import tower; import a; var value: i32 = hid|;", "hidden_generic", false, false);
+}

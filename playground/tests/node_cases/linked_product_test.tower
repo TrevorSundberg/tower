@@ -1,0 +1,7 @@
+import observations;
+import library.testing;
+
+test() {
+    expect_text("status", "done");
+    expect_text("output", "42\n");
+}

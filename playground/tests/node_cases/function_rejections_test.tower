@@ -1,0 +1,21 @@
+import observations;
+extern fn run_after_print(statement: u8*): void;
+
+fn reject(statement: u8*): void {
+    run_after_print(statement);
+    expect_no_effects();
+}
+
+test() {
+    reject("fn f(a: i32): void {} f(true);");
+    reject("fn f(a: i32): void {} f();");
+    reject("fn f(): i32 { return true; }");
+    reject("fn f(b: bool): i32 { if b { return 1; } }");
+    reject("fn f(): void {} var a: i32; a = f();");
+    reject("fn f(): void {} fn f(): void {}");
+    reject("fn f(a: i32, a: i32): void {}");
+    reject("{ var a: i32; } fn f(): i32 { return a; }");
+    reject("fn f(): void { fn nested(): void {} }");
+    reject("return 1;");
+    reject("var x: void;");
+}

@@ -1,0 +1,53 @@
+import observations;
+import source_text;
+import library.testing;
+import backend.text;
+import library.vector;
+
+extern fn replacement_example(): u8*;
+extern fn replacement_parse(source: u8*, with_base: bool): void;
+extern fn replacement_statement(index: i32): void;
+extern fn replacement_node(index: i32): void;
+extern fn replacement_expansion(index: i32): void;
+extern fn replacement_slice(start: i32, end: i32): u8*;
+extern fn replacement_shape(): u8*;
+extern fn replacement_code(): u8*;
+extern fn replacement_pin(source: u8*): void;
+extern fn replacement_reset(source: u8*): void;
+extern fn replacement_finish(): void;
+extern fn replacement_release(): void;
+extern fn live_nodes(): usize;
+extern fn live_allocations(): usize;
+
+fn example_prefix(source: u8*): u8* {
+    var text: vector(u8) = default;
+    assert(backend_text_append(&text, source, find_text(source, "\nincrement(2 * 3);")));
+    return text.data;
+}
+
+fn find_node(count: i32, key: u8*, value: u8*): i32 {
+    for (var i = 0; i < count; i++) {
+        replacement_node(i);
+        if observed_null(key) || observed_missing(key) { continue; }
+        var text = observed_text(key);
+        defer free(text);
+        if backend_equal(text, value) { return i; }
+    }
+    return -1;
+}
+
+fn expect_slice(start: u8*, end: u8*, wanted: u8*): void {
+    var actual = replacement_slice(observed_number(start), observed_number(end));
+    defer free(actual);
+    assert(backend_equal(actual, wanted), start);
+}
+
+fn repeated(prefix: u8*, first: u8*, depth: usize, middle: u8*, last: u8*, suffix: u8*): u8* {
+    var text: vector(u8) = default;
+    assert(backend_text(&text, prefix));
+    for (var i: usize = 0; i < depth; i++) { assert(backend_text(&text, first)); }
+    assert(backend_text(&text, middle));
+    for (var i: usize = 0; i < depth; i++) { assert(backend_text(&text, last)); }
+    assert(backend_text(&text, suffix));
+    return text.data;
+}
