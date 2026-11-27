@@ -1,0 +1,44 @@
+import verify_deployment;
+import library.testing;
+import backend.text;
+
+fn string_token_line(source: u8*): usize {
+    var line: usize = 1;
+    while *source != 0 {
+        if backend_prefix(source, "token String") { return line; }
+        if *source == *"\n" { ++line; }
+        ++source;
+    }
+    assert(false, "Missing token String declaration in release Bedrock");
+    return 0;
+}
+
+// Consume the decimal spelling of the expected coordinate, including every digit.
+fn match_line(text: u8*, line: usize): u8* {
+    if line >= 10 { text = match_line(text, line / 10); }
+    assert(*text == *"0" + convert(u8, line % 10), "Diagnostic line");
+    return text + 1;
+}
+
+test() {
+    var heading = observed_text("heading");
+    defer free(heading);
+    var filename = observed_text("filename");
+    defer free(filename);
+    var prefix = "Error";
+    assert(backend_prefix(heading, prefix), heading);
+    var path = heading + backend_length(prefix);
+    assert(*filename != 0 && backend_prefix(path, filename), heading);
+    var location = path + backend_length(filename);
+    assert(*location == *":", heading);
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "bedrock") {
+        var source = observed_text("bedrock");
+        defer free(source);
+        assert(backend_equal(match_line(location + 1, string_token_line(source)), ":2"), heading);
+        return;
+    }
+    assert(backend_equal(phase, "semicolon"), phase);
+    assert(backend_equal(location, ":2:10"), heading);
+}

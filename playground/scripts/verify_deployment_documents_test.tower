@@ -1,0 +1,45 @@
+import verify_deployment;
+import library.testing;
+import backend.text;
+
+test() {
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "files") {
+        assert(observed_number("exampleSelectors") == 0, "Obsolete example selector");
+        assert(observed_bool("bedrockVisible"), "Bedrock missing from file tree");
+        assert(observed_bool("foundationVisible"), "Foundation missing from file tree");
+        return;
+    }
+    if backend_equal(phase, "execution-reload") {
+        expect_text("filename", "execution.tower");
+        return;
+    }
+    if backend_equal(phase, "execution-output") {
+        expect_text("output", "15\n16\n");
+        expect_contains("status", "backends match");
+        return;
+    }
+    if backend_equal(phase, "foreach") {
+        assert(observed_number("exampleButtons") == 0, "Unexpected Example button");
+        return;
+    }
+    expect_contains("status", "Complete");
+    if backend_equal(phase, "foreach-restored") {
+        expect_text("execution", "Syntax only");
+        assert(observed_number("messages") == 0, "Restored grammar still has an error");
+        return;
+    }
+    assert(observed_bool("panelVisible"), "Execution panel hidden");
+    if backend_equal(phase, "bedrock-reload") {
+        expect_text("filename", "bedrock.tower");
+        return;
+    }
+    expect_text("instructions", "");
+    if backend_equal(phase, "foundation") {
+        expect_absent("source", "skip Whitespace");
+        return;
+    }
+    assert(backend_equal(phase, "bedrock"), phase);
+    expect_contains("tree", "Whitespace");
+}

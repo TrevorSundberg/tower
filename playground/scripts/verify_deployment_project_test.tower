@@ -1,0 +1,34 @@
+import verify_deployment;
+import library.testing;
+import backend.text;
+
+test() {
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "selected") {
+        expect_text("selected", "Deployment project");
+        return;
+    }
+    if backend_equal(phase, "imported") {
+        expect_text("output", "42\n");
+        expect_contains("status", "backends match");
+        return;
+    }
+    if backend_equal(phase, "saved") {
+        expect_text("storage", "Saved in browser");
+        return;
+    }
+    if backend_equal(phase, "controls") {
+        assert(observed_bool("controlsVisible"), "Compiler controls hidden");
+        return;
+    }
+    if backend_equal(phase, "compiler") {
+        expect_contains("source", "import tower resolves the project file tower.tower");
+        assert(observed_bool("projectTowerVisible"), "Project tower.tower missing");
+        assert(observed_number("builtinTowerCount") == 0, "Duplicate builtin tower.tower");
+        return;
+    }
+    assert(backend_equal(phase, "cancelled"), phase);
+    expect_text("build", "Compiler build cancelled");
+    expect_text("active", "Original compiler");
+}

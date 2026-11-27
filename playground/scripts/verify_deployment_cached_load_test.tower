@@ -1,0 +1,38 @@
+import verify_deployment;
+import library.testing;
+import backend.text;
+
+var CachedLoadLimitMs: f64 = 20.0;
+
+fn digit(byte: u8): bool { return byte >= *"0" && byte <= *"9"; }
+
+fn check_load(field: u8*): void {
+    var text = observed_text(field);
+    defer free(text);
+    assert(backend_contains(text, "(cached)"), text);
+    var number = text;
+    while *number != 0 && !digit(*number) { ++number; }
+    assert(digit(*number), text);
+    var ms: f64 = 0.0;
+    while digit(*number) {
+        ms = ms * 10.0 + convert(f64, *number - *"0");
+        ++number;
+    }
+    if *number == *"." {
+        ++number;
+        assert(digit(*number), text);
+        var divisor: f64 = 10.0;
+        while digit(*number) {
+            ms += convert(f64, *number - *"0") / divisor;
+            divisor *= 10.0;
+            ++number;
+        }
+    }
+    assert(backend_prefix(number, " ms"), text);
+    assert(ms < CachedLoadLimitMs, text);
+}
+
+test() {
+    check_load("tower");
+    check_load("llvm");
+}

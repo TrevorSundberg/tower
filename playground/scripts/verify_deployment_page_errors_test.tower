@@ -1,0 +1,10 @@
+import verify_deployment;
+import library.testing;
+
+test() {
+    if array_length("errors") > 0 {
+        var first = item_text("errors", 0);
+        defer free(first);
+        assert(false, first);
+    }
+}

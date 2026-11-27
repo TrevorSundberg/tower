@@ -124086,3 +124086,64 @@ runs. The previous wrapped trial failed before pool work and supplies no
 completed timing baseline. Historical and no-Wasm coverage comes from the
 preceding receipt. This run used the prebuilt images without native sanitizer
 instrumentation.
+
+### Remaining live deployment verdicts, host 2
+
+Assignment `b5826df1-bd1f-4945-987d-b3984e221235` followed the retirement
+repair `4b7b163a`. Its deployment verifier and companions still matched
+`dd3e7d28`. Local alignment commit `0ae6c73a` exposes the manager's observation
+API on the verifier owner. It changes imports in the eleven accepted companions
+and preserves their test bodies. All 40 previously captured real observations
+passed after this alignment. The feature commit can be taken independently on
+the manager integration. All eight new companions import the verifier owner.
+
+The driver samples rendered cache timing strings after the explicit memory
+example run, whole diagnostic headings and active filenames, the release's
+Bedrock text, selected documents, editor contents, errors, project state and
+compiler controls. Tower checks those values before the next action can
+change them. This includes the print offer and the source line after Tab,
+the hidden diagnostic before caret movement and the message after it, and
+the compiler status and active label after Cancel. A page error fails the
+selected test with the actual first error message. Startup and ZIP inputs now
+come from five real files. Their bytes match the former literals, including
+the last byte. The packet maps the new checks to the original lines.
+
+Playwright retains the wait for an old download href to change, actionability
+of the Cancel click, download events, caret/worker synchronization, polling
+and the existing deadlines. Tower checks the fresh blob scheme. URL directory
+syntax, supported host dispatch and strict single-element reads remain host
+contracts. The JavaScript driver has no remaining independent release verdict.
+
+The eight groups compiled with the installed assertion reactor. One ordinary
+verifier invocation at `http://127.0.0.1:43823/` used the retained site
+with manifest SHA-256 `e488d80abac542de1dadc3027b59a60b47dab32d46b332e46d4e278c8bd6b62c`.
+A recording hook copied the successful receipts from the existing runner.
+The 147 completed selections comprised the original 40 and 107 new ones.
+Desktop Chrome, Pixel 7 and the real Linux target selection passed. The report
+covering all 109 HTTP responses matched the f92d report byte for byte
+(SHA-256 `9d3c0fa98fe4b3c5c2c729dd60599ffe25d0f8e7945f1c8e5a981f7a40df5e66`).
+All sixteen C, BrightScript and native products matched by both cmp and digest.
+
+The Bedrock and missing-semicolon headings were `Errorbedrock.tower:8:2`
+and `Errorforeach.tower:2:10` on both viewports. Tower and LLVM cached load
+times were 2.5 and 0.0 ms desktop, 2.3 and 0.0 ms mobile. A separate replay
+accepted the real desktop timing pair, then changed only the Tower time to
+20.0 ms with the marker intact. The checker exited 1 at the
+[cached-load limit](../playground/scripts/verify_deployment_cached_load_test.tower),
+line 32, byte 887. Both viewports restored the original compiler after
+cancellation and all four observed page-error arrays were empty.
+
+The prior f92d receipt-capture run and this run used the same timing lock,
+loopback URL, release, warm browser installation and explicit assertion Wasm
+`eb6c48780d67876e1c0726f0e3aad12f761db973c3e5f647e79c362805ad6e1a`.
+Host 2 used a Ryzen 5 3600 (6 cores / 12 threads, affinity 0–11, quota
+11.52), Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6.
+Each CLI used one assertion VM at capacity one, with viewports in sequence
+and ordinary site worker settings. GNU time wall / user / system / max RSS
+was 60.21 / 22.17 / 6.85 s / 367492 KiB before and
+75.15 / 37.59 / 7.25 s / 386372 KiB after. The samples include recompiling
+selected test programs while polling and recording each successful snapshot.
+They do not isolate compiler cost, guest retention or browser-family peak
+memory. The unchanged installed binaries have no sanitizer instrumentation.
+The scope was this local release and its observed controls. Publication
+belongs to the manager.

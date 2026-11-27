@@ -1,0 +1,22 @@
+import verify_deployment;
+import library.testing;
+import backend.text;
+
+test() {
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "run-finished") {
+        expect_text("status", "Finished · backends match");
+        return;
+    }
+    if backend_equal(phase, "run-matched") {
+        expect_contains("status", "backends match");
+        return;
+    }
+    if backend_equal(phase, "analysis-stopped") {
+        expect_contains("status", "Stopped");
+        return;
+    }
+    assert(backend_equal(phase, "analysis-complete"), phase);
+    expect_contains("status", "Complete");
+}

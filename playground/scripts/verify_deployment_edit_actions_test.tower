@@ -1,0 +1,37 @@
+import verify_deployment;
+import library.testing;
+import backend.text;
+
+test() {
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "offer") {
+        var matches = 0;
+        for (var i = 0; i < observed_number("options.length"); ++i) {
+            var option = item_text("options", i);
+            defer free(option);
+            if backend_contains(option, "print") { ++matches; }
+        }
+        assert(matches == 1, "Expected one visible print option before Tab");
+        return;
+    }
+    if backend_equal(phase, "tab") {
+        assert(observed_number("lines.length") == 1, "Tab should leave a single source line");
+        var line = item_text("lines", 0);
+        defer free(line);
+        assert(backend_equal(line, "import tower; print"), line);
+        return;
+    }
+    if backend_equal(phase, "revealed") {
+        expect_contains("message", "Missing ';'");
+        return;
+    }
+    assert(!observed_bool("errorVisible"), "Error badge shown while typing");
+    if backend_equal(phase, "valid") {
+        expect_contains("status", "Complete");
+        return;
+    }
+    assert(backend_equal(phase, "deferred"), phase);
+    expect_contains("status", "Stopped");
+    assert(observed_number("errors") == 0, "Inline diagnostic appeared before caret movement");
+}

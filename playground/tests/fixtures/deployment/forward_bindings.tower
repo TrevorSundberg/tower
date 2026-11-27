@@ -1,0 +1,9 @@
+import foundation; import types;
+// deployment C comment
+fn answer(): i32 { return state.value; }
+var state: Later;
+state.value = add(20, 22);
+var result: i32 = answer();
+print(result);
+struct Later { value: i32; }
+fn add(a: i32, b: i32): i32 { var sum: i32 = a + b; return sum; }

@@ -1,0 +1,26 @@
+import verify_deployment;
+import library.testing;
+import backend.text;
+
+test() {
+    var phase = observed_text("phase");
+    defer free(phase);
+    if backend_equal(phase, "blob") {
+        var href = observed_text("href");
+        defer free(href);
+        assert(backend_prefix(href, "blob:"), "Expected a generated download URL");
+        return;
+    }
+    if backend_equal(phase, "native-download") {
+        assert(observed_number("links") == 1, "Expected one macOS ARM download");
+        return;
+    }
+    if backend_equal(phase, "foundation-highlight") {
+        assert(observed_number("identifiers") > 0, "Expected highlighted Foundation identifier");
+        return;
+    }
+    assert(backend_equal(phase, "keyword"), phase);
+    var pane = observed_text("pane");
+    defer free(pane);
+    assert(observed_bool("visible"), pane);
+}
