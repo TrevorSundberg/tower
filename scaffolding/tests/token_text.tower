@@ -1,27 +1,47 @@
 import tower;
-
-var failures: u32 = 0;
-fn check(value: bool): void { if !value { failures++; } }
+import token_text_test as cases;
+import language_fixture_input;
+// Fixed offsets.
 fn identity(T: type, value: T): T { return value; }
 fn `match`(value: i32): i32 { return value + 1; }
 var `false.name`: i32 = 19;
 var named_value = `match`(`false.name`);
-check(named_value == 20);
-check(identity(-7) == -7);
-check(comptime(identity(-(7))) == -7);
+
+var negative_application =
+    identity(-7);
+var ct =
+    comptime(identity(-(7))); // -7
+
 var minimum: i64 = -(9223372036854775808);
-check(bits(u64, minimum) == 9223372036854775808);
+var minimum_representation = bits(u64, minimum);
+
 var negative_zero: f64 = -(0.0);
-check(bits(u64, negative_zero) == 9223372036854775808);
+var negative_zero_bit_image = bits(u64, negative_zero);
 var exponent: f64 = identity(1.25e+2);
-check(exponent == 125.0);
+var decimal_form = 125.0;
 var enabled = identity(true);
-check(enabled && !identity(false));
+var b=enabled && !identity(false);
+
 var pointer: u8* = null;
-check(pointer == null);
+// A null byte pointer.
 var text = "a\n\"b\\c";
-check(text[0] == 97 && text[1] == 10 && text[2] == 34);
-check(text[3] == 98 && text[4] == 92 && text[5] == 99 && text[6] == 0);
+// Escape sequences consume source bytes before decoding.
+// The terminating zero is part of the resulting string observation.
+
 var nested: decltype(identity(-7)) = `match`(identity(-8));
-check(nested == -7 && `false.name` == 19);
+var escaped_binding = `false.name`;
+
+
+fn token_values(): cases.TokenValues {
+    return { named: named_value, negative: negative_application, staged: ct,
+        minimum_bits: minimum_representation, zero_bits: negative_zero_bit_image,
+        exponent: exponent, decimal: decimal_form, flags: b, pointer: pointer,
+        text: text, nested: nested, escaped: escaped_binding };
+}
+
+var observe = bind_fixture_input(&cases.input, token_values);
+var failures: u32 = 0;
+failures = cases.mismatches(observe());
 print(failures);
+
+fn check(value: bool): void { cases.count_mismatch(&failures, value); }

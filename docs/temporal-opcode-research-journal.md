@@ -123345,3 +123345,44 @@ page. Each 128-command native batch took 0.07 s with matching stdout.
 The packet includes user/system CPU, peak RSS and checked output by sample.
 These timings include host startup. Guest allocator grant counts and broad
 compiler or parallel execution scaling were outside the measured paths.
+
+## Original language fixtures on the installed Linux compiler
+
+Host 4 receipt `434b2bfd-2dc8-48ad-a1aa-551dda18ba3d` uses public
+`a580e70af42e67d5309c4121737fa9e21652a9dd` and installed Linux x64
+`towerc` SHA-256 `a88364b22dfd56e2589dd5a54842c3b1ee7b93e723b3a81bfd0065c3cc69a44e`.
+The nine original scripts contain 111 textual check calls. One already has a
+selected assertion at `compiler/semantic_call_inference_test.tower:48`.
+The populated nested vector still needs the original length-one check.
+
+Five explicit companion declarations call the owner's bound input. The original
+modules own their names, nominal types, captures and effect counters. The token
+input retains the byte offsets of 18 lexical specimens, including both quoted
+names, the signed minimum, negative zero, the exponent, the escaped string and
+nested calls. The four floating/narrow arithmetic programs use the standard
+implicit companion declaration. The complete single-file inputs and their
+ordered diagnostics are byte-identical to the original files. The raw native,
+LLVM and Roku readers open those inputs. The original named entries remain
+callable and the 13 exported LLVM function signatures match the originals.
+Named imports retain the original scalar bindings, arrays, pointers into those
+arrays and the observable failure counter. Two external Tower consumers compare
+these bindings against the original entries, including writes through old names.
+
+Each of the nine explicit companion paths ran one declaration under
+`towerc --test --test-details --jobs 1`. All nine standalone runs matched the
+original stdout bytes and exit status. The seven existing inference declarations
+also passed in a resource tree populated from the compiler project manifests.
+The three LLVM arithmetic rows, the existing generic inference row and the
+Roku narrow reconstruction row passed with the published reactors. The
+two wrapper programs printed 42 each at both four- and eight-byte pointer widths.
+Changing two raw token inputs printed 2 with exit zero on both legacy paths and
+failed selection. Changing byte addition to subtraction printed the same 257
+failure lines and final count on both legacy paths before the same trap.
+
+Matched native CLI samples ran sequentially at one worker on an AMD Ryzen 7
+5800H. Across the nine entries, baseline wall times were 0.20–0.23 seconds and
+the changed entries took 0.20–0.30 seconds. Maximum observed RSS was 89,896
+KiB before and 90,388 KiB after. The receipt includes per-command user/system
+times, case locations, exact byte spans, raw streams and controls. These are
+single observations. This batch changed fixture sources and their direct
+readers. The aggregate native runner, compiler and release were not rebuilt.

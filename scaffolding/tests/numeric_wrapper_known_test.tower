@@ -1,0 +1,35 @@
+import tower;
+import numeric_wrapper_module as numeric;
+import nominal_wrapper_module as types;
+
+var input: function(void);
+
+fn require_numeric(ok: bool): void { if !ok { trap("Numeric-only nominal forwarding", 0); } }
+fn extent_effects(first: usize, second: usize, state: usize): void {
+    require_numeric(first == 1 && second == 2 && state == 2);
+}
+fn buffers(direct: numeric.direct(2)*, forwarded: numeric.forwarded(2)*,
+        generic: numeric.generic(2)*, nested: numeric.nested(2)*): void {
+    require_numeric(direct == forwarded && generic == direct && nested.data[2] == 7);
+}
+fn numeric_types(): void {
+    require_numeric(type_value(numeric.direct(2)) == type_value(numeric.forwarded(2)));
+    require_numeric(type_value(numeric.direct(2)) != type_value(numeric.direct(3)));
+    require_numeric(sizeof(numeric.bytes(sizeof(usize))) == sizeof(usize));
+}
+fn prepared(earlier: usize, size: usize): void {
+    require_numeric(earlier == 0 && size == sizeof(i32) * 2);
+}
+fn ordinary_effect(runtime: function(bool, usize), effects: i32*): void {
+    require_numeric(runtime(2) && *effects == 1);
+}
+fn chosen_buffer(chosen: types.buffer(i32, 2)*, a: types.buffer(i32, 2)*): void {
+    require_numeric(chosen == a);
+}
+
+fn shadowed_value(value: i32): bool { return value == 9; }
+fn ordinary_result(callback: function(type, usize), count: usize): bool {
+    return callback(count) == type_value(i32);
+}
+
+test() { input(); }

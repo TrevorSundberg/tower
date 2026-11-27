@@ -53,8 +53,8 @@ function check(name, observations) {
   finally { records = current = undefined; }
 }
 
-async function compare(path) {
-  const text = source(path), wanted = await expected(path);
+async function compare(path, text = source(path)) {
+  const wanted = await expected(path);
   const records = {};
   let canonical;
   for (const width of [4, 8]) for (const fast of [false, true]) {
@@ -82,7 +82,7 @@ test('typed peers constrain literals in either position without narrowing signed
 test('deduction preserves argument effect order and exact pointer/array nominal constraints', () =>
   compare(inputs + 'argument_order'));
 test('nested specializations and straight-return aliases preserve nominal type identity', async () => {
-  await compare('generic_pointer_alias');
+  await compare('generic_pointer_alias', 'import tests.generic_pointer_alias;');
   await compare(inputs + 'nested_aliases');
 });
 test('unresolved or conflicting deductions diagnose and explicit calls remain supported', async () => {

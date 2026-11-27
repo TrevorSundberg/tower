@@ -35,7 +35,7 @@ fn narrow_tests(modules: void*, root: u8*): void {
     for (var fixture: usize = 0; fixture < 2; fixture++) {
         var source: vector(u8) = default;
         defer vector_dispose(&source);
-        units_read(root, fixture == 0 ? "/tests/narrow_integers.tower" : "/tests/narrow_floats.tower", &source);
+        units_read(root, fixture == 0 ? "/tests/narrow_integers_test.tower" : "/tests/narrow_floats_test.tower", &source);
         for (var width: u32 = 4; width <= 8; width += 4) {
             var graph: ExecutionSession = default;
             var fast: ExecutionSession = default;

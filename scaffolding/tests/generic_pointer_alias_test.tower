@@ -1,0 +1,15 @@
+import tower;
+
+var input: function(void);
+
+fn require_pointer(ok: bool): void { if !ok { trap("Pointer alias contract", 0); } }
+fn wide_load(value: i64): void { require_pointer(answer(value)); }
+fn ordered(effects: i32): bool { return effects == 12; }
+fn answer(value: i64): bool { return value == 42; }
+fn narrow_load(explicit: i32, inferred: i32): void { require_pointer(explicit == inferred); }
+struct PointerTypes { left: type; right: type; }
+fn same_type(pair: PointerTypes): void { require_pointer(pair.left == pair.right); }
+fn pointer_width(width: usize): void { require_pointer(width == sizeof(void*)); }
+fn distinct(pair: PointerTypes): void { require_pointer(pair.left != pair.right); }
+
+test() { input(); }

@@ -60,7 +60,7 @@ fn floating_tests(modules: void*, root: u8*): void {
     defer vector_dispose(&bedrock);
     defer vector_dispose(&foundation);
     defer vector_dispose(&output);
-    units_read(root, "/tests/floating_point.tower", &source);
+    units_read(root, "/tests/floating_point_test.tower", &source);
     units_read(root, "/tests/floating_output.tower", &output);
     units_read(root, "/tests/floating_compound_capture.tower", &capture);
     units_read(root, "/bedrock.tower", &bedrock);
