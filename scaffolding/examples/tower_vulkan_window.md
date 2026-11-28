@@ -29,6 +29,8 @@ build_entry scaffolding/examples/tower_vulkan_window.tower tower_vulkan_window
 "$out/tower_vulkan_window"
 ```
 
+Press Alt+Enter to switch between the current window and desktop fullscreen. With `--exclusive W H HZ_NUM HZ_DEN`, Alt+Enter returns to the granted exclusive timing. Returning to windowed mode restores its position, size and decoration.
+
 For a bounded run, use `--frames 120`. Select an enumerated physical device with `--adapter INDEX`. FIFO is the default. `--present-mode ID` requests a specific Vulkan mode. The program prints every advertised ID and exits 1 if the request is unavailable. Immediate, mailbox, FIFO and relaxed FIFO have IDs 0 through 3 respectively.
 
 | Command-line option | Requested window state |
@@ -83,7 +85,7 @@ The Linux evidence covers a single graphics/present queue family. Native Windows
 
 ## Windows x64
 
-Extract the Win64 package and open `tower_vulkan_window.exe`. Keep the accompanying SDL3.dll beside it. The display driver must supply the 64-bit Windows Vulkan loader, a Vulkan 1.3 device with dynamic rendering and a present-capable queue. The sample uses the same Tower castle and SDL3 window owner as the Linux executable. Close the window or press Alt+F4 to exit.
+Extract the Win64 package and open `tower_vulkan_window.exe`. Keep the accompanying SDL3.dll beside it. The display driver must supply the 64-bit Windows Vulkan loader, a Vulkan 1.3 device with dynamic rendering and a present-capable queue. The sample uses the same Tower castle and SDL3 window owner as the Linux executable. Press Alt+Enter to toggle fullscreen. Close the window or press Alt+F4 to exit.
 
 Run these commands in Command Prompt from the extracted directory to save diagnostics. Each bounded run prints the adapter, driver, graphics and present queue families, surface modes, drawable dimensions, image count and completed frame count.
 

@@ -130665,3 +130665,52 @@ hardware TSan run remains incomplete. The published Tower instrumentation
 supports Linux x64 address/thread checks. Win64 instrumentation and
 source-level UBSan remain open. Genuine Windows/WDDM, physical monitor
 scanout, split queues and private Draw integration remain unverified.
+
+### Alt+Enter on the ordinary SDL3 game window, host 11
+
+Assignment e711e3be-e151-4c5c-bcf6-d5ced6cbf5fd used a private main at
+73043bbff0f54736791fdc242ec6c114fbd181f7, which contains the game at
+97d5640497fba92818bf9578705218996f16a384 over 58744ad2. The verified
+235dc726 archive and host11.bundle matched SHA-256 75971ed9cde5f2758febffbb6282f551f538338bb2ed3595ca43c3a96137ab3f
+and d737b28a6ef73e4e920f169593c7d33e845b12e7a120cd048b5305e0159f9a43.
+The shared checkout lacked the private prerequisite. Bundle verification
+succeeded in the retained checkout. The 9915644a archive matched
+286bb8ef6e9f67c75f7b51d24df5142789ab1ad5fc37acfcb94a55007deac094.
+The manager supplied the two-file da69417c startup delta as gzip SHA-256
+6f4b085304836f24fc335f51cb73e295965ba54135bba6ef8bbd44b1a99745b3.
+After hash verification and git apply --check, 21fe28a4 recorded those
+inputs. The full da69417c commit was unavailable in the shared checkout.
+
+The prior poll loop consumed quit alone. In both retained executables a
+real Alt+Return on the manually positioned 866×502 window left it windowed.
+The new loop decodes SDL_KeyboardEvent only on key-down and accepts either
+Alt modifier with Return or keypad Enter on the first press. Clang checked
+the SDL 3.4.20 target headers for Linux x64 and Win64. The corresponding
+Tower LLVM functions read key at byte 28, modifiers at 32, down at 36 and
+repeat at 37. Both event buffers are 128 bytes with alignment 8. The pinned
+Tower compiler rejected hexadecimal integer syntax on the first build.
+Decimal SDL constants compiled through the ordinary package build.
+
+SDL owns windowed geometry. The loop remembers the windowed border flag
+before entering fullscreen and passes the startup-selected exclusive
+timing by value to window_apply_mode on each request. That helper
+re-enumerates modes, synchronizes the change and checks the actual result.
+A confirmed transition marks the existing swapchain dirty. The surface,
+device, command recording, startup mapping frame, latest-ready test and
+frame budget continue through their existing paths.
+
+On the Quadro RTX 6000, driver 615.71.10, graphics and present family 0,
+real XTEST keys drove the Win64 PE under Wine 8 and the Linux x64 ELF on
+TigerVNC/Openbox. The matrix exercised all four startup modes, a separate
+Return press, a held chord through keyboard repeat, key release, three
+round trips after a move and resize, and Alt+F4 from fullscreen. Each
+window retained its original client ID, windowed geometry and WM frame
+hints. Each cropped root capture matched every pixel of the independent
+castle oracle. The 720×450 captures also matched the retained rasters.
+The desktop and client list matched before launch and after close.
+Wine switched the output between 1280×800 and 1024×768 at 60 Hz. Native
+X11 granted exclusive at 1280×800, 61440000/1024000 Hz, and retained the
+existing refusal for an alternate TigerVNC timing. A GDB control started
+exclusive with preferred refresh, left fullscreen, and changed only the
+second SDL_SetWindowFullscreen entry argument to windowed. Despite SDL
+returning success, the sample diagnosed the denied grant and exited 1.
