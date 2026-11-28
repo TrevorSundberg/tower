@@ -131636,3 +131636,35 @@ zero validation diagnostics. Draw also reports 115 matching SPIR-V binaries.
 Independent Draw trace review awaits its sealed packet. Rendering rechecked
 its provider source archive and object hashes. This documentation update
 introduces no runtime change or additional device measurement.
+
+### Live Alt+Enter in the Linux and Win64 desktop samples
+
+Rendering accepted e711e3be at worker source dd734c55, evidence tip 2f47f9a7,
+and integrated the change on rendering main at
+31ff227423c6034e7d9b3d70f282849cc61da8b3. New key-down events for Alt with
+Return or keypad Enter use the existing SDL mode grant and Vulkan swapchain
+recreation paths. Holding the chord or releasing it caused no extra switch.
+
+The manager verified the 1,349 manifest hashes in archive 0fa35433, package
+contents, and all 178 PNG captures (115,940,396 pixels). The geometry and
+decoration also matched after returning to the manually resized 866×502
+window in all eight platform/startup combinations. In native X11 and Win64
+under Wine 8 on the Quadro RTX 6000, the same window, device and surface
+survived repeated toggles. The API dumps showed nine successful device-idle
+waits followed by retirement of the corresponding nine swapchains per test,
+522 successful Linux presents and 503 under Wine. Both runs exited zero
+with zero Vulkan validation messages. Linux granted 1280×800 at 60 Hz and
+Wine granted 1024×768 at 60 Hz. A deliberately denied exclusive transition
+exited one. Whole 120-frame process medians were 1.57/1.48 s before/after
+on Linux and 3.64/3.62 s under Wine. ASan passed address-only. Matched LSan
+runs reported 61,424 bytes each in NVIDIA allocations. TSan did not complete.
+
+The Linux X11 package e84b47ae and Win64 package 31b8b8bb each matched a
+fresh authenticated download. Extract and launch tower_vulkan_window or
+tower_vulkan_window.exe, then press Alt+Enter. The integrated window also
+compiled as Linux x64, Win64 and Apple arm64 objects with both Tower shader
+stages available. The GPU results are on the tested worker source. The
+compiler manager received bounded source bundle 084626e0 for canonical
+publication. Main and Pages still resolve to a580e70a and 8417c9ae. Reserved
+slot 12 job 3de329a6 will exercise live toggling on the Wayland compositor.
+Native Windows, native macOS, and physical scanout remain unqualified.
