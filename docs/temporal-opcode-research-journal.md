@@ -131034,3 +131034,76 @@ recompiled to their pinned SPIR-V bytes and passed spirv-val. In a private
 copy, touching the loader, libatomic and selected Linux runtime individually
 triggered one executable link apiece, followed by a clean Ninja invocation.
 The object output kept its timestamp throughout.
+
+### Native Vulkan debug delivery and synchronization validation on Linux
+
+Rendering reviewed job `dffd6ea4-cff2-4608-b654-cfe90df3d88e`, worker
+`f66aff30581aade784e9df6b7afcb51c0d7e62a5` on `5367d7ef`. The archive
+SHA-256 is `fd28a5ef36c739902781f10a288600554858eb9d2301023d1002168c546f35f5`.
+All 288 manifest entries matched. The change adds an executable test and a
+Linux runner for the existing Vulkan debug messenger.
+
+On the RTX 3090 (Vulkan 1.3.289, NVIDIA 565.57.01), the manager checked
+13 process outcomes from each of two builds and nine debugger traces.
+The explicit application warning, information message and silent control
+produced warning/error counts of 1, 0 and 0. Forcing the layer through
+the loader added two instance-creation warnings to each. Both counts and
+message origins matter when comparing loader configurations.
+
+Two recorded fills wrote the same four bytes of one buffer. With Khronos
+1.3.239 synchronization validation enabled, the callback delivered
+`SYNC-HAZARD-WRITE-AFTER-WRITE` (`0x5c0ec5d6`) inside the second fill.
+With the feature off, the same commands produced zero warnings or errors.
+A transfer-write barrier between the fills also gave zero with the feature
+on. The caller discarded each primary without submitting it. A separate
+ordinary counted draw completed its fence and matched all 80 mapped bytes
+and 112 guarded bytes with zero validation warnings or errors.
+
+The manager built the worker and integrated sources with the ordinary Linux
+bootstrap and LLVM 19.1.7 after supplying the missing Clang and software ICD
+dependencies. Both builds produced the 34,824-byte probe
+`a1c787e242b334a8bc9b633c2d2ce7b6f1e56367f2ea311c58c2e39cef62494f`.
+On llvmpipe, the manager replayed all six warning, information, control and
+fill cases and the separate healthy counted application. The worker also
+checked the executable's loader, libatomic and runtime dependencies by
+touching each in isolation. Each changed input triggered one link followed
+by a clean build.
+
+The worker's transport checks passed under ASan, and its four-thread
+callback test delivered all 256 calls. On the recording path LSan reported
+3,384 bytes in six allocations for overlapping fills and 3,408 in seven
+with the barrier. Both device-recording TSan processes received SIGSEGV
+after entering main. Job `7ea1d569-5691-4706-9cf2-1150c8ea075f` owns
+isolation and attribution. The source review covers the test fixture.
+
+### Draw Win64 HUD draws and background copies in one frame
+
+Draw reported job `46194a88` on Draw `4ddc0195489ca042961a1bdf1520a2d9a3158f88`
+with Tower SDK `99999a8a3cbd16abeb9b677694448c081f6087a0`. Its ordinary
+and observed one-frame runs used the same optimized PE
+`788b531abc897e1111ba9d25d33d899f08a3b3a56c64e6f6ac97d568c8bc71e0` on
+an RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02 under Wine 11. Draw ran
+`--offscreen --osd assets/osd/state.bin --day-hour 12 --size 1280 800 --fixed-time 0 --frames 1 --capture <ppm>`
+and observed exit 0.
+
+On one command buffer, both UINT16 HUD passes reached the cached device
+function through the public counted entry. The 1,088-byte buffer supplied
+command/count offsets 0/20 and 24/44, maximum one, stride 20. Draw traced
+the caller return to PE RVA `0x4ce36`. Draw's own Tower background recorder
+issued five color and three depth copies, with return RVA `0x4c30a`, and
+restored the depth layouts. Draw compared frozen color, HUD and camera to
+the same-source C control, checked resize and effects, and matched all
+96 guarded attachments against the earlier packets. Draw's evidence SHA-256
+is `f3e847a15fcecea88576c899bfea103783fe1583706b2f1f91f3a81157b95b7a`.
+
+Rendering independently hashed the retained release DLL
+(`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`),
+decoded ordinal 3 at RVA `0x1300` and the indirect call at `0x1417` returning
+to `0x1419`. The manager replayed the 38-row CPU recorder against the
+Linux release DSO. Each HUD pass forwarded once, a 48-byte second view
+forwarded once, and a 47-byte view stopped before the driver. Output SHA-256
+was `36fe022774de58d3c5154512243ef834ff95770cef5bb8408ca4589e46ec0498`.
+The shipping PE traces and attachment comparisons are Draw's measurements.
+Both stock Wine gates exited 1 with their registry and loader diagnostics.
+Physical Windows qualification remains open. Draw owns final-frame readback
+and the present transition in `e9acb460`.

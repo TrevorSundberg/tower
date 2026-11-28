@@ -102,6 +102,14 @@ after combining the example with the sixteen-import SDK.
 For an application that creates compute and graphics shader modules and issues
 a counted indexed draw, use the [external counted application recipe](counted_draw.md#build-the-external-linux-counted-application).
 
+To check warning delivery and synchronization validation on native Linux, set
+`TOWER_SDK_ROOT`, `VK_ICD_FILENAMES` and `VK_LAYER_PATH`, then run
+`bash scaffolding/library/graphics/vulkan/osd_checks/check_validation_probe.sh <new-output-directory>`
+from the SDK root. The runner retains stdout, loader logs and exit statuses
+for each case. An overlapping pair of recorded buffer writes must produce one
+hazard with the feature enabled. Adding a transfer-write barrier must clear it.
+[Native validation review](../../../../docs/temporal-opcode-research-journal.md#native-vulkan-debug-delivery-and-synchronization-validation-on-linux)
+
 ## Build the same clear application for Win64
 
 Use the LLVM 19, x64 MinGW and Vulkan import-library paths from the
