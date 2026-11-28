@@ -127718,3 +127718,38 @@ its existing device assignments stand. Slot 12's next job is
 7c2e71da-2b40-4166-9c91-c34abd0eb321 for the typed shader-module
 import and an on-device shader and command consumer. Slot 11 retains
 the staged upload imports.
+
+## Draw Win64 shipping retirement and recovery through the C bridge
+
+Draw confirmed the unified SDK at a6a021876a4ea1e6855c52f71ebef76c5de0c1e5.
+Rendering compared the four public declaration/type module blobs with
+663437f8, the Linux build recipe with f2d6df4b and the Win64 recipe
+with 8ac14905. All matched. The direct command jobs retain their pins.
+
+Draw verified 661 manifest entries for Win64 job feb0c2ae, worker
+source 71f43735fa7f1e39e0df8f45e075eab9581bc4df and tests 63607cc2.
+On the selected RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02 and Wine
+11, the tested Tower owner reached ordinal 16 through Draw's C bridge.
+The healthy production and resize arms exited 0 for both C and Tower.
+Both controlled failures of the second OSD create returned signed −2
+and exited 1 normally per owner. Full scene completed 285/285 healthy
+submits and retired 382 image/view pairs, 87 buffers and 469 allocations.
+At the injected full-scene failure Draw observed 187/187 submits and
+102/49/151 releases; the isolated failure saw 3/3 and 1/7/8. Neither
+used the failed output. Both captures matched the 27,541,504 packed
+active bytes (df148817) plus 91,136 guard and padding bytes (3946dbc8).
+Those device, application, pixel and process results are Draw's archive
+review. Rendering rehashed its retained DLL and import library and
+decoded the PE export, calls and tail jump directly from the binary.
+The two call return RVAs are 0x1d90 and 0x1da3; the free-memory tail
+jump is at 0x1db8. Four stock Wine gates still exited 1, and the
+separate animated browser scene differed at 205 pixels. Native Windows
+and direct Win64 image-import execution remain open for this receipt.
+[Commands, image owners, recovery and check results](https://github.com/TrevorSundberg/tower/blob/0037fe36d5c88d3dcec3c4a19f7e0ec699fd2dc0/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-retirement-through-the-win64-dll)
+
+The reader fetched TrevorSundberg/tower main at a580e70af42e67d5309c4121737fa9e21652a9dd.
+The non-mutating check at refs/heads/rendering/access-win-retire-0037fe36d5
+returned 2/0/2 for before lookup, publisher dry run and after lookup.
+The documentation-only fast-forward of the existing rendering/win64-retired-image-7a12ef3c
+topic and the exact reader refetch both exited 0. Draw received the
+receipt. No binary changed or performance trial was needed for this record.
