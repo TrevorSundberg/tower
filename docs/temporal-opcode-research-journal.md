@@ -126633,3 +126633,54 @@ packet 446920a6 contains a normal comparison/u32-conversion driver and its
 59-resource manifest. It provides the control for the new float-to-float
 conversion checks. Build and qualification evidence is recorded separately
 from that earlier result.
+
+The normal CMake/Ninja towerc target completed all 51 steps on frozen
+source 2d3574e942756e4dc759d350c4184c25059c1a5d. The build used the
+checked-in compiler 7430bdb3, LLVM/Clang 19.1.7, six outer jobs, one
+compiler job and a new cache. The repeat found no work. The linked ELF
+is 2,289,816 bytes, SHA-256
+109fd582516b681a9eb941a5bdfc43bf89f699314714cf3342e8f557b61ccfb1.
+The 50 non-IR resources matched the retained manifest on the clean build.
+Nine runtime IR files differed, including generated definitions and
+diagnostic offsets. The handoff includes all 59 files with the nine
+verified prior runtime files and their original manifest. The raw clean
+outputs remain in /home/agent/tower-e468/cache.
+
+The relocated driver compiled four numeric conversions and a bit copy.
+Both optimized and unoptimized hardware objects used native widening
+and narrowing and omitted tower_strict_float_convert. Raw and optimized
+hardware LLVM contained four unordered checks and canonical-NaN selects.
+Strict objects referenced the helper. Both modes preserved signed zeros,
+returned 0x7fc00000 and 0x7ff8000000000000 for numeric NaNs, and kept
+0xffffffff intact on a raw copy. The separate runner checked 16 f32
+and 22 f64 edge inputs and 100,000 samples in both widths against the
+Tower integer implementation. Its first draft trapped on an unchecked
+test-data narrowing. Masking the low word fixed the generator. Removing
+buffered puts labels from between raw print statements fixed its stdout
+oracle ordering. The packet preserves both initial diagnostics.
+
+All 12 retained host/explicit-target comparison cases passed their
+324 edge pairs, 11 exact conversions and 100,000 samples. The 44 checked
+artifacts and outputs matched the previous packet byte for byte. Three
+unsupported targets rejected hardware mode. Four separate four-job
+compilations per sanitizer completed and ran the expected guest. Both
+ASan and TSan instrumented backend_float_conversion and used the production
+allocator and pthread transport, as recorded in their link maps.
+
+A local rendering probe passed depth load/store, quality rounding,
+visibility and viewport extents in both policies at one and four jobs.
+The hardware unit disassembled to cvtss2sd, cvtsd2ss, ucomiss and
+cvtsi2ss. The supplied packet and 9e635ecd tree contain no identified
+original Draw probe or application oracle. Its exact replay is open.
+
+Host 2 is a Ryzen 5 3600 with 6 cores, 12 threads and an 11.52 CPU quota.
+The clean build took 23.32 s wall, 76.22 s user and 5.15 s system,
+with GNU time maximum RSS 792,260 KiB. In a one-core guest microbenchmark
+of eight million casts, three warm measured runs had median wall times
+of 0.22 s for the retained hardware driver output and 0.01 s for the new
+hardware driver output, with identical checksums; GNU time printed to
+centiseconds. A four-unit hardware compile/link took 1.08/1.09 s at one
+job and 0.90/0.93 s at four jobs for the retained/new drivers, one sample
+per cell. Allocation counts were unavailable in the ordinary CLI. The
+archive for e468f5d5 includes the measurements, replay scripts and build
+source bundle. The manager owns integration and publication.
