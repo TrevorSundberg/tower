@@ -1,0 +1,7 @@
+import tower;
+
+export fn pixel(x: u32, y: u32): u32 {
+    var column = x * 65793;
+    var row = y * 197379;
+    return (column + row) ^ 8912947;
+}
