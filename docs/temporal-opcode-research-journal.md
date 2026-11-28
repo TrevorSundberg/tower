@@ -131621,3 +131621,18 @@ and IMMEDIATE, across resize from 1280×800 to 960×640, status zero and zero
 warnings or errors. IMMEDIATE matched the reference RGB. FIFO differed in
 27 live FPS pixels. Draw identified archive e0533b81 and is independently
 reviewing the ELF, traces and captures. This remains downstream worker evidence.
+
+Draw progress 0d064aaf identifies the island source as
+40b8a603f9f019098a10529efbeaeac29312c0c7 on b1cff1f6, draw.c blob
+290411936d71719870aac6bb958ffeb193fd2d41 and optimized Linux ELF
+b84c8d53398a2ca421da5cd95886276eb6df533d7428e9c28cc8ed64ecd65a37.
+The worker reports that the IMMEDIATE PPM matched its sealed control
+(9bbdb080accb202ba10db72a53f9ece7c05ebc0c38709bd5fa93cd45e64384e0).
+The FIFO PPM matched its sealed repeat byte for byte
+(8290143524018b4357015df0f981aebc84eae6075193acd99c786f6a5e7522a8).
+The earlier 27 live-FPS pixel differences refer to the other FIFO comparison.
+Each mode presented four frames across the resize, exited zero and recorded
+zero validation diagnostics. Draw also reports 115 matching SPIR-V binaries.
+Independent Draw trace review awaits its sealed packet. Rendering rechecked
+its provider source archive and object hashes. This documentation update
+introduces no runtime change or additional device measurement.
