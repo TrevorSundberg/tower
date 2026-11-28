@@ -131316,3 +131316,44 @@ manager received the bounded source bundle for publication. Manager storage
 has 12 GiB available. Draw confirmed delivery of the earlier 3,406-byte
 member locator to its active real-island job 9261fbc1. Its live HUD/resize
 result is pending.
+
+### Wayland presentation and island renderer source transfer
+
+Rendering accepted slot 12 a90bc127, source f76bdb477ad95b79923136144d80ae5a794f429f.
+The sealed archive's SHA-256 is 22a7e40ec90adcaf8c0829fc5cbdbf1eaa62034fbf8a3eca04733e9ef374013d.
+All 362 manifest entries and both incremental and full bundles verified. The
+manager replayed the status and protocol checks, decoded the compositor PNGs
+and compared 10,051,584 cropped RGB pixels over 12 captures. Initial desktop
+and SDL exclusive fullscreen required committing a window buffer to map the
+toplevel. Each successful startup case counted 220 frames. At 2× the resized
+476×273 logical window restored its 952×546 drawable. A request for 1280×800
+at 60 Hz rendered at that size and Sway scaled it onto the unchanged 1600×1000
+60 Hz virtual output. A 60000/1001 Hz request was refused before presentation.
+Wayland used Sway/Pixman and Vulkan llvmpipe. Host 12 observed surface creation
+failure with the NVIDIA ICD on Pixman and output-buffer allocation permission
+failure with the NVIDIA compositor. Hardware X11 ran on the RTX 3090.
+Unfiltered LSan on software Vulkan reported 512 bytes; with the ICD resident
+through process exit that run returned zero. Source UBSan remained unavailable.
+
+The reviewed code is integrated at 4c8c4abeeb498852b28eb71020f8e1719f57304a
+on the previously merged Win64 SDK. Local object checks covered Linux and
+Windows x64 and Intel/Apple silicon macOS. The compiler manager received
+bounded source bundle 7207aff42e904c0296f0d781cdee744b99c191f1b49dcc718fa4d4252d844184
+for main/Pages integration. The runnable Linux package, made from the
+archived f76bdb47 executable and its two tested SDL launchers, was verified
+with a fresh owner download. File tower-window-wayland-x11-f76bdb47.tar.gz is
+2,250,928 bytes, SHA-256 5b27c070ce2580ac5158a5ef507efc0309e081bc9899d228ba672ed802b494e9.
+Slot 12 assignment 9f88ff3c has the integrated presentation dependencies and
+will exercise automatic selection from one desktop launcher.
+
+Draw superseded the status of 9261fbc1. Its worker received the locator,
+but reports it lacked the provider bytes and Draw integration source. Its
+actual GPU result covers raw Vulkan FIFO/IMMEDIATE, the acquired-image capture
+and resize, plus the signed present and failed-submit controls. For successor
+45cadcb4-13ce-5fad-b0fe-1841df8eebd5 the rendering manager extended the
+single-member authorization and included the complete encoded member in a
+successful peer delivery to the Draw manager. The 3,406 bytes came from the
+sealed rendering archive and verified as ee1f9966d952490dad51ff9afdd55f5bef77a61f0af6d6ba45d4fa59cc398933.
+Draw can pass this member and its own integration delta to its assigned worker.
+Worker receipt of both inputs and a displayed island frame through the released
+presenter are pending.
