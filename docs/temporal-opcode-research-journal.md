@@ -128734,3 +128734,48 @@ instance. Both stock Wine validation suites exited 1 on registry and loader
 diagnostics. Physical Windows remains open. Rendering's counted fixture
 constructs one compute and one raster pipeline; scene startup pipeline
 selection is Draw work. This downstream receipt records existing behavior.
+
+### Rendering review of Win64 shared-buffer partial acquisition
+
+Rendering accepted slot 11 job `357afd0e-554b-47b7-8cba-624d5b97f092`.
+The fetched coordinator bundle and the evidence bundle identify the same
+documentation-only commit, `161ec5fe30e5ec09c0909d0818c2161bfa560a33`,
+on `cca2a0db`. The public rendering SDK returned that commit on a fresh
+anonymous HTTPS fetch. Archive SHA-256 was
+`e8ebeb5cf0e11fcb495715855c92b354ed7b7c3b4b258b5ad50da22efb49ee57`.
+All 2,733 member hashes matched.
+
+The four hardware-tested PEs use the buffer helper from `9c61c1c3`. Two
+use two DLL imports and two use five (`a4369920`). Rendering matched
+all four to the previous manager build hashes, decoded the PE import names
+and hints, and matched the three executed constructor calls per binary
+to their relative call instructions. The worker ran Wine 8 on a Quadro
+RTX 6000 with NVIDIA 615.71.10 and Vulkan 1.4.351. Its ordinary command was
+`wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+Rendering checked device-layer insertion and the eight production captures
+across the first run and offline replay. All exited zero, reported zero
+validation messages, and matched the independently constructed counts, signed
+records, eight pixels and guards (112 bytes, SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`).
+
+The three buffer requests used 327,684, 8 and 80 logical bytes. Their
+allocations were 327,696, 16 and 80 bytes, at alignment 16. Rendering
+matched each native zero-offset bind to its later same-device destruction
+and free, including staging map/unmap after the fence wait. All 48
+constructor failures in the first run and all 48 in the replay released
+the acquired handles in reverse order and exited 1 before fence creation,
+submission or mapping. The separate 48 watchpoint runs saw no change to
+the caller's initially empty owner. Read watchpoints on the 24 poisoned
+create/allocation outputs saw no read before return. Bind failure −4
+released the partial buffer before its matching allocation. Successful
+same-queue recovery allowed release. Failed recovery retained resources
+through exit 3.
+
+The native Linux recorder passed ASan/LSan. Full Win64 application
+sanitization, native Windows, real device loss and physically noncoherent
+staging remain open. The four paired timing ranges overlap. This
+documentation review changes no runtime path. Follow-up
+`c814ffcb-0f6d-4cd6-9b6d-ab52517bab6d` is assigned to slot 11 to
+execute the newer primary-pool binaries from `cca2a0db` and verify
+pool cleanup after a rejected primary allocation.
+[Published device qualification](https://github.com/TrevorSundberg/tower/blob/161ec5fe30e5ec09c0909d0818c2161bfa560a33/docs/temporal-opcode-research-journal.md#win64-counted-buffer-acquisition-and-retirement-on-slot-11)
