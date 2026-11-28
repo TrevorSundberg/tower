@@ -131020,3 +131020,32 @@ failed with HTTP 403. After the project enabled the manager link, the
 coordinator accepted the delivery. A reader lookup still found
 public main `a580e70a` and Pages `8417c9ae`. Integration, atomic publication
 and hosted verification have separate completion conditions.
+
+### Published Draw island and its browser presentation boundary
+
+Draw supplied its public [Lieyu island](https://trevorsundberg.github.io/draw/).
+The [build inventory](https://trevorsundberg.github.io/draw/build-info.json)
+records 325 files, 477,698,462 bytes and the build time
+2026-11-25T04:57:46.884Z. It omits the source revision. Rendering downloaded
+the ordinary page and independently matched its HTML, renderer, scene manifest
+and 2,837-byte Wasm module to their inventory sizes and digests. The Wasm
+SHA-256 is `88a9c78c0b3d56627759d0b42a4637f7dee870507c8b576990b561d5a9633307`.
+The renderer requests a hardware WebGPU adapter, configures the canvas,
+takes its current texture for presentation and submits GPU work. The page
+offers a Play button, resolution control and browser fullscreen.
+
+Rendering instantiated the downloaded module under Node with its three math
+imports and the five camera values from the checked scene manifest. Two
+`web_update` calls at 1280×800 and a 1/60-second step, first stationary and
+then with forward input, moved the camera and changed the 128-byte uniform
+hash from `26342469` to `966f9a47`. That check exercised the shipped Wasm
+CPU component. Worker 23f3886c received the actual public URL for browser
+execution alongside the Tower canvas sample. Draw reports Win32/XInput
+and a Win32 Vulkan surface on Windows, and system SDL2 with its Vulkan
+surface helper on Linux/Deck. The native presentation worker received those
+entry points. Live macOS and exclusive display transitions remain open.
+
+The compiler manager also received rendering's independently checked Draw
+OSD comparison and bloom/depth strict conversion reproducers, the two
+external-C link recipes and the request for an identified hardware-float
+mode with a numerical contract. The message coordinator confirmed delivery.
