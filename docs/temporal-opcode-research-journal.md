@@ -130865,3 +130865,90 @@ Synchronization validation emitted no warnings or errors. An early
 repeat of the capture harness saw an old “first frame presented” line
 before the new process had loaded its validation layer and exited 143
 on cleanup. Truncating the live log before launching fixed the harness.
+
+Both extracted vertex modules are 856 bytes. Their SHA-256 values are
+3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7
+and a31ef9c1cebecc53523a73d47da3e781160614feb41f3671b7409c3c2830b6bd.
+The unchanged fragment is
+a0ab209b07aea7bf3569695e5d017a6814f26bbba7c16d191749c1d4bf12b0ad.
+The edited frame colors cover 162000/324000 and 74861/149723 pixels.
+Each acquire used a fence, waited before submission, waited for the
+submit fence, and presented that acquired image on the same swapchain.
+These 560 waits and all 280 presents per trace returned VK_SUCCESS.
+
+Controls in the packet replay both named exports from the same source at
+widths one and four. Native Tower calls independently checked all four
+coordinates at all three indices for each export. Missing components,
+wrong index and field types, and a read from the output each failed with
+empty shader output. A fresh Linux extraction rebuilt both shaders and
+presented both configurations. An integer division edit returned 1 and
+preserved the prior vertex and fragment bytes. Both wrong-digest tests
+failed before the first frame. The retained shader-module checks verified
+a simulated -2 and no transferred handle. Redirecting only the window
+object's shader-create relocation to the existing Vulkan denial provider
+returned actual VkResult=-1 and process exit 1. This control required the
+SDK's target-prefixed objcopy. The legacy fragment invocation, undecorated,
+desktop and exclusive 1440×900 60 Hz X11 modes all presented. The default
+castle matched the retained capture.
+
+The compute pilot 42ae6970 packet named by the retained input manifest
+matched SHA-256 e2a76811fd34ae576748396aefd784aa700d300bb0f5b82aac428db422283877.
+Both retained fragment programs and all three compute programs reproduced
+their old assembly and binaries at widths one and four. The pilot's
+unchanged CPU executables matched its literal eight-word oracles. Its
+unchanged dispatch binary on this RTX 3090 ran the newly emitted compute
+modules, signaled the fence and returned the expected bytes in each case.
+The existing counted-core13 and guarded 2×2 RGBA8 fixtures passed with
+zero validation warnings/errors. The latter's rows/oracle were checked
+against Git 3dd5f11f. This work consumes the existing Tower/Draw v1
+contract and leaves the Draw sources untouched.
+
+Host 12 exposed 32 logical CPUs on an AMD EPYC 7282, quota 15.36 CPUs.
+The sealed Linux x64 compiler targeted x86_64-unknown-linux-gnu with
+LLVM 19 and no bootstrap override. Vertex compilation used the ordinary
+standalone emitter at one and four workers, in separate processes. Each
+case had one warm-up and three timed samples. The larger input adds
+compiler.units.entities. The table gives median wall / CPU seconds and
+maximum process RSS KiB, with matching shader outputs checked at each width.
+
+| Input | One worker | Four workers |
+| --- | --- | --- |
+| Original small fragment | 0.26 / 0.26 / 22764 | 0.36 / 0.39 / 27984 |
+| Current small fragment | 0.26 / 0.26 / 22752 | 0.36 / 0.39 / 27888 |
+| Small vertex | 0.26 / 0.26 / 22992 | 0.35 / 0.39 / 27448 |
+| Original larger fragment | 1.56 / 1.55 / 210132 | 1.51 / 2.13 / 215160 |
+| Current larger fragment | 1.52 / 1.51 / 210116 | 1.57 / 2.23 / 215476 |
+| Larger vertex | 1.58 / 1.58 / 212196 | 1.59 / 2.23 / 217308 |
+
+Four workers increased CPU and context switches without a repeatable
+wall-time gain. The unchanged small and larger fragment inputs had
+identical cumulative grant bytes before/after. Separate serial memusage
+runs observed 319005998 total / 20064414 peak bytes for the small vertex,
+1226493905 / 209680415 for the larger vertex. Freed bytes matched total
+grants. After pixel checks, 120-frame FIFO medians for retained/current
+full-screen and edited windows were 1.53/1.52/1.53 s, each at 0.56 s
+CPU. Retained/current castle took 1.48/1.51 s. These are paced process
+measurements including setup and waits. Individual RSS, CPU, wall and
+switch counts are under e/ in the review packet.
+
+ASan/LSan and initialized TSan four-worker emitter runs matched the release
+assembly. The PIE emitter TSan needed a retry after a pre-main personality
+failure. A fixed mapping passed on attempt three. IR instrumentation and
+link maps cover the vertex lowering, allocator and live pthread transport.
+Address-only window ASan completed 120 frames. Leak-enabled window
+ASan returned 1 for 9023 bytes in 12 allocations, as in the retained
+baseline. Immediate allocation callers mapped to NVIDIA glcore, Khronos
+validation and libstdc++. Window TSan had three pre-main failures, then
+signal/exit 66. A fixed-address run also exited 66 with its faulting PC in
+libclang_rt.tsan. Window race coverage and source-level UBSan remain open.
+Driver and SDL internals and physical scanout were outside this check.
+
+The source implementation is 9463f9eaf3bad45c965a4cef95865444efd44013.
+A second clean private checkout applied the bounded bundle, verified the
+checked-in bootstrap seal and built all sixteen frontend units, runtime
+and window from source. The rebuilt window and both SPIR-V binaries
+matched byte-for-byte. The emitter matched after stripping local symbols
+whose names include the checkout path. The rebuilt window presented 24
+frames. Package and reproduction commands, negative exits, link maps,
+whole-frame bytes and trace decodes are in assignment a3b620d3. Publication
+belongs to the rendering manager. No additional worker was allocated.
