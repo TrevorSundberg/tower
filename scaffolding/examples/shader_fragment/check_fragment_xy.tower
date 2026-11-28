@@ -24,7 +24,7 @@ fn rejects_preserving(args: u8**, entry: u8*, binary: ByteBuffer*, deps: ByteBuf
 
 // Run in a fresh scratch directory. A real published shader seeds both destinations.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 5 && argc != 6 { puts("usage: check_fragment_xy TOWERC COLOR SIGNATURES JOBS [CONTROL_REJECTIONS]"); return 2; }
+    if argc < 5 || argc > 7 { puts("usage: check_fragment_xy TOWERC COLOR SIGNATURES JOBS [CONTROL_REJECTIONS [MISSING_RETURN]]"); return 2; }
     var binary = "xy.spv";
     var deps = "xy.d";
     var args: u8*[15] = {argv[1], argv[2], "--target", "vulkan1.1", "--shader-stage", "fragment",
@@ -42,13 +42,18 @@ export fn main(argc: i32, argv: u8**): i32 {
         if !rejects_preserving(&args[0], entries[i], &previous, &rule) { return 1; }
     }
     puts("Rejected all five fragment signatures and preserved both published files");
-    if argc == 6 {
+    if argc >= 6 {
         var controls: u8*[4] = {"effect", "nested_effect", "nested_predicate", "open_arm"};
         args[1] = argv[5];
         for (var i: usize = 0; i < sizeof(decltype(controls)) / sizeof(u8*); i++) {
             if !rejects_preserving(&args[0], controls[i], &previous, &rule) { return 1; }
         }
         puts("Rejected all four fragment control cases and preserved both published files");
+    }
+    if argc == 7 {
+        args[1] = argv[6];
+        if !rejects_preserving(&args[0], "pixel", &previous, &rule) { return 1; }
+        puts("Rejected a missing nested return and preserved both published files");
     }
     return 0;
 }

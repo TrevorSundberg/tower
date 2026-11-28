@@ -124,11 +124,13 @@ than 2147483648. Its image matches the original at both tested extents.
 To run the CLI rejection checks, use the `check` executable built above in
 a scratch directory. It seeds a real shader and depfile, tries five invalid
 signatures and four invalid bodies, then compares both files byte for byte.
+The final optional file exercises a nested path with no return.
 
 ```sh
 for jobs in 1 4; do
   (cd "$work" && ./check "$TOWERC" "$EX/color_diagonal.tower" \
-    "$EX/fragment_signatures.tower" "$jobs" "$EX/fragment_control_rejections.tower") || exit 1
+    "$EX/fragment_signatures.tower" "$jobs" "$EX/fragment_control_rejections.tower" \
+    "$EX/fragment_missing_return.tower") || exit 1
 done
 ```
 
@@ -141,11 +143,16 @@ With top-left coordinates, x < y is blue (20,100,180), x > y is orange
 path after the two ordered comparisons. Change 2643169 to 5941784 and
 rebuild the fragment to turn the orange region green (24,170,90).
 
+Run the same rejection checks with `color_regions_both_arms.tower` as the
+positive input to exercise inner merges on both edges of the outer selection.
+Its output matches the original three-region image.
+
 To check paired, tightly packed RGB captures, build the independent Tower
 checker with the same host runtime as the CPU oracle and run it at each size.
 
 ```sh
-"$TOWERC" "$EX/check_region_rgb.tower" --library -o "$work/regions.o"
+"$TOWERC" "$EX/check_region_rgb.tower" --library --bedrock "$S/bedrock.tower" \
+  --foundation "$S/foundation.tower" -o "$work/regions.o"
 "$TOWERC" --link-executable "$work/regions.o" "$guest" -o "$work/regions"
 "$work/regions" 720 450 original-720x450.window.rgb edited-720x450.window.rgb
 "$work/regions" 511 293 original-511x293.window.rgb edited-511x293.window.rgb
