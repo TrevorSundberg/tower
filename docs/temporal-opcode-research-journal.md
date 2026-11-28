@@ -127912,3 +127912,65 @@ and Draw received the branch and instructions. Rendering assigned the
 Win64 shader and counted draw together to slot 11 job
 4c63ff5e-750b-46e3-b1f9-b6d4eca41319. Slot 12 retains the Linux
 source-to-executable test de888912.
+
+## Linux source-to-executable Vulkan SDK handoff
+
+Rendering accepted worker de888912 after checking all 246 checksums in
+archive 1b8a61c49c34bb97c6ba8d21f36b2cfaf1cf925f017dabcb8f0be69f1f5ffba9.
+The coordinator fetch and the embedded bundle resolve to
+203ff2a394be11b73f6daf0ef8d7de65b59de782 on 851e26d8. The worker
+built a top-level Tower clear application outside the SDK tree using
+the published compiler, an explicit sysroot, and direct links to
+libtower_graphics.so, the Vulkan loader and libatomic. The ordinary
+compiler driver compiled the selected runtime and linked the executable.
+The separate exported-main smoke used a library-mode object followed by
+towerc --link-executable.
+
+The worker's RTX 3090 (Vulkan 1.3.289, NVIDIA 565.57.01) and llvmpipe
+each returned four 112233ff pixels. Rendering verified the 16 mapped and
+32 guarded bytes from both trace dumps. Guarded SHA-256 was
+19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374.
+The submitted fence signaled before mapping. The trace follows the same
+view, image and memory through retirement before device destruction.
+Address-only ASan passed on both worker devices. Unfiltered LSan reported
+3511 bytes in eight allocations with validation-layer frames. TSan stopped
+at startup. The packet records distinct executable identities for direct
+and split linking and measured both paths at one and four compiler jobs.
+
+On the merged SDK, the manager independently built the direct application
+and split smoke against extracted Debian 13 dependencies. Both ran on
+Mesa 25.0.7 llvmpipe with one software-rendering thread. The clear
+resolved all seven exercised SDK symbols to DSO 2d924e64, completed its
+fence, matched every guarded byte and reported zero validation warnings or
+errors. A smoke run with an empty ICD selection failed to create an
+instance. The missing link input and duplicate main controls exited 1,
+and removing the DSO from the runtime search path exited 127. A fresh
+Ninja consumer linked the three libraries and an explicit shader-client
+object. Touching each separately and then the selected runtime IR each
+triggered one executable rebuild, kept the object output unchanged and
+left the immediately repeated build clean.
+[Published command, link inputs and device evidence](https://github.com/TrevorSundberg/tower/blob/8b90624980b053cb1ae5070c6f7cc733a3beceb9/scaffolding/library/graphics/vulkan/graphics_so_linux.md#build-and-run-an-ordinary-tower-application-on-linux)
+
+Draw reported that f2c84fa0 selects the typed counted import at 99999a8a.
+Its C and typed Linux callers each passed eight recording cases. Short
+47-byte HUD and 327683-byte strict-raster spans produced zero forwards.
+The SDK's separate 38-row reference matched 36fe0227. The Win64 PE linked
+the named export at hint 3. Draw owns the queued Linux and Win64 shipping
+replays 5bf26347 and ce92a8df.
+[Draw recording cases and cross-link](https://github.com/TrevorSundberg/tower/blob/8b90624980b053cb1ae5070c6f7cc733a3beceb9/scaffolding/library/graphics/vulkan/counted_draw.md#draws-typed-hud-and-gpu-check-callers)
+
+Draw also reported its standalone image-memory device result on source
+67d0c3e9 under 909e5601. Its four RTX 5060 Ti arms matched the packed
+df148817 and guarded bd512fc0 streams. An injected allocation clobber left
+the external owner empty. A failed bind retained 569856 bytes and one
+allocation. The unmodified-production fault series recorded 4/8 signaled
+linked, 3/8 same-source control and 1/8 predecessor processes. Draw owns
+fatal cleanup under 1823ef69. Its separate Win64 private background-copy
+test matched 48 guarded snapshots.
+
+The targeted SDK review topic advanced to
+8b90624980b053cb1ae5070c6f7cc733a3beceb9. Reader main fetch, publisher
+dry run, topic fast-forward and exact refetch succeeded. Draw acknowledged
+receipt of the guide. Slot 12 job 5977bf6c-b21c-478f-a374-f01144317a24
+now covers the direct Linux source executable with the typed shader and
+counted imports. Slot 11 retains Win64 job 4c63ff5e.
