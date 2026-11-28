@@ -127506,3 +127506,54 @@ with end/submit/wait return sites 0x1285/0x12e2/0x12ee. Call targets
 vkQueueWaitIdle. Draw verified the production call origins and live
 results. Its frame-path successor is 5f2d4702. Draw also rechecked the
 earlier Linux planner receipt at 25ad4d66.
+
+## Ordinary Tower objects run the seven image imports on Linux hardware
+
+Accepted slot 12 job 54eb1dbf-88ea-4b15-8782-7b35a1c18cc3, worker tip
+96620d2ca9e964c49d377383dca24490486f7327. Verified the bounded source
+bundle based on 6bf5d79d and all 710 manifest entries of the packet
+46f73ab2aa213f17dbe1c75816cfb7c5f0df504a533ae43943b19d2751b8a85b.
+The application builds issued ordinary towerc --library --jobs 1 from the
+application directory, with the Foundation of the public e42a7e43 checkout.
+Both module hashes matched the published ones. The manager rebuilt the
+combined ELF object c678f799 and the separate c4a5dab9/230a3190 objects,
+inspected three plus four public call relocations, and repeated the four
+negative compilations. The manager-linked recording executable d6388fa5
+resolved the seven calls to the retained sixteen-entry DSO (2d924e64)
+and matched all eight frozen rows both normally and with canaries enabled.
+The C SDK layout and trap support objects for the control came from the
+sealed packet. Worker clean-rebuild and manual IR reference measurements
+have their own retained commands, hashes, timings and RSS.
+
+On the selected RTX 3090 10de:2204, Vulkan 1.3.289 and NVIDIA 565.57.01,
+all three fresh raw C, linked C and ordinary Tower captures matched the
+frozen 103,158,144-byte reference, SHA-256
+140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b.
+Manager streamed and compared each capture and replayed its 199-event
+lifetime trace. All sixteen samples completed before the five retired
+image owners released their resources. Validation warning/error count
+was zero. Device executable 117744a74ae96fbb20ec1d3f0156cecb12c2a4500a9fdc400cb14c54d23cfe2a.
+Both linked routes returned expected exit 1 on the plan, allocation and
+bind refusals. Device LSan returned 1 with 4,187 bytes in 15 allocations
+after verified bytes. Device TSan returned 66 before readback.
+
+Draw independently adopted the same SDK in its actual private owner at
+4bb5521528443028a3a1f0cc7924fea875817f32. It reported 544 matched CPU
+scenarios plus three view-clobber controls, one DSO for all seven calls,
+the original 45-event packed-header trace e5db18d0 and Win64 link-only
+coverage for the seven names at 10–16. Draw supplied the runtime and PE
+identities, exact source-to-object and test commands. Draw device jobs
+bcf1df80 (Linux) and a187face (Win64) depend on 181cf92c and feb0c2ae.
+The rendering fixture tested above is separate from those shipping runs.
+[Reproduction commands, checksums and attribution](https://github.com/TrevorSundberg/tower/blob/6bccf64d78232a5940d621e537d2ecafd938a50d/scaffolding/library/graphics/vulkan/linux_checks/application/README.md#linux-verification-and-adoption-by-draws-image-owner)
+
+The registered reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd, verified ancestry, and
+separately fetched the exact public SDK commit by SHA. The fresh probe
+refs/heads/rendering/access-linux-ordinary-6bccf64d78 returned 2/0/2
+for absent lookup, publisher dry-run and repeat lookup. The focused push
+and exact reader refetch succeeded at 6bccf64d78232a5940d621e537d2ecafd938a50d.
+Draw received the ACK by native manager link. Slot 12 next job
+64d213b2-4e9e-42e8-bbbe-21e7d4e7f1bf will make the Linux SO, Win64 DLL
+and the public import usable from one checkout. Slot 11 continues the
+command-buffer and queue imports.
