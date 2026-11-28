@@ -21,8 +21,24 @@ var SdlMinimized: u64 = 64;
 var SdlHighPixelDensity: u64 = 8192;
 var SdlVulkan: u64 = 268435456;
 var SdlQuitEvent: u32 = 256;
+var SdlKeyDown: u32 = 768;
+var SdlReturn: u32 = 13;
+var SdlKeypadEnter: u32 = 1073741912;
+var SdlAlt: u16 = 768;
 // SDL_Event is a 128-byte union, aligned for its largest pointer on 64-bit hosts.
 struct NativeEvent { kind: u32; reserved: u32; payload: u64[15]; }
+// SDL_KeyboardEvent member of SDL_Event on Linux x64 and Win64.
+struct NativeKeyboardEvent {
+    kind: u32; reserved: u32; timestamp: u64; window_id: u32; keyboard_id: u32;
+    scancode: u32; key: u32; modifiers: u16; raw: u16; down: bool; repeat: bool;
+}
+fn window_alt_enter(event: NativeEvent*): bool {
+    if event.kind != SdlKeyDown { return false; }
+    var key = bits(NativeKeyboardEvent*, event);
+    return key.down && !key.repeat && (key.modifiers & SdlAlt) != 0
+        && (key.key == SdlReturn || key.key == SdlKeypadEnter);
+}
+
 extern fn SDL_InitSubSystem(flags: u32): bool;
 extern fn SDL_QuitSubSystem(flags: u32): void;
 extern fn SDL_GetError(): u8*;

@@ -19,7 +19,13 @@ struct VkVertexInputBindingDescription {}
 struct VkVertexInputAttributeDescription {}
 struct VkPipelineTessellationStateCreateInfo {}
 struct VkPipelineDepthStencilStateCreateInfo {}
-struct VkPipelineDynamicStateCreateInfo {}
+struct VkPipelineDynamicStateCreateInfo {
+    sType: u32;
+    pNext: void*;
+    flags: u32;
+    dynamicStateCount: u32;
+    pDynamicStates: u32*;
+}
 struct VkDescriptorImageInfo {}
 struct VkCopyDescriptorSet {}
 
