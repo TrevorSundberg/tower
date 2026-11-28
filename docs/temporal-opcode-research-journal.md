@@ -131352,3 +131352,80 @@ records. The earlier post-main signals remain unexplained. Slot 12
 assignment `00aa0a7f-96e2-485d-8af3-65bebec957f3` uses those binaries to
 capture the signal, thread and mapped module if the failure reproduces.
 Performance measurements do not apply to this archival review.
+
+### Native TSan checkpoint and the two archived recording faults
+
+The worker for `00aa0a7f-96e2-485d-8af3-65bebec957f3` was interrupted.
+The manager verified and fetched the bundle's advertised checkpoint ref
+after the default fetch looked for a missing HEAD. Checkpoint `fc6c4546`
+has tree `900940b3c8e79823381c5f01a75a3e0546e90c47`, identical to
+`40db1796` and `1ce81d5e`. Its only change against its first parent is
+the earlier `readback_v1.md` edit. The coordinator received no new debugger
+archive. Rendering marked the job as needing repair and preserved the
+checkpoint separately. Slot 12 job `1d4038f9-a8a7-4499-9962-dddb54bdf1ba`
+is collecting surviving logs and runtime build identities.
+
+The earlier sealed `dffd6ea4` packet already contains process maps for both
+post-main failures. Rendering verified its 288 hashes and matched the
+faulting PCs to executable mappings in `san/overlap.tsan.4` and
+`san/barrier.tsan.4`. In each case the preceding three attempts encountered
+the personality restriction before main. On the fourth attempt, GDB recorded
+entry into main, then SIGSEGV on thread 2 (LWP 303617 for overlapping
+fills, 303777 for the barrier).
+
+The seven innermost frames had identical mapped-file offsets across the
+two processes. The faulting instruction was at `0xd57cb` in
+`libclang_rt.tsan-x86_64.so`. Offsets `0xd5464` and `0xd60a7` led back to
+`__interceptor_calloc` at `0x721fa`, with its caller in
+`libnvidia-eglcore.so.565.57.01` at `0xa03ce1`. Both traces stop at the
+signal without a TSan data-race diagnostic. This identifies the instruction
+mapping in the historical runs. The cause and the outcome of the
+interrupted rerun remain unresolved.
+
+### Draw Linux particle and volume counted draws
+
+Draw verified job `e141cb31` on worker source
+`f3f820dbe52f59fd9034be53064858a5377b710c`, tests
+`d5159549b2b83ffdf140087730e91caa456756bf`, and compared it with manager
+integration `ec9cac260907072026b62ab2178c72743fc5efe2`. The shipping
+ELF SHA-256 was `c5fd5cf70745796d2cc66bb2cfe97470ad63b4bd23fc1428a05c31a954c3571a`.
+The selected device was an RTX 5060 Ti, Vulkan 1.4.303, NVIDIA 570.169.
+The recorder used SDK `99999a8a` and the 16-entry DSO `2d924e64`. Draw
+verified its 778-member packet and matched five graphics traces with
+309 forwards per arm across cold, even/odd warm, idle and volume-only cases.
+
+| Logical bytes | Command offset | Count offset | Maximum draws | Stride |
+| ---: | ---: | ---: | ---: | ---: |
+| 3,624 | 2,560 | 3,584 | 32 | 32 |
+| 11,200 | 10,240 | 480 | 16 | 20 |
+| 11,200 | 10,560 | 484 | 16 | 20 |
+| 11,200 | 10,880 | 488 | 16 | 20 |
+| 11,200 | 416 | 436 | 1 | 20 |
+
+Each row uses the same buffer for commands and count. Draw bound UINT32
+indices. In the validated 320×200 observer run, seed 7, 12 frames and a
+trigger at frame zero, the warm capture exited 0 and had PPM SHA-256
+`4a25b311de1412b603b802bf374de429f4ed658924ce31ebb8f24f852b2c8771`.
+Frame 11 included particle records `(240,0,0,0,0)` and
+`(240,4736,240,0,65536)`. Surface and volume were active. Cold feedback
+count was one and intermediate warm feedback was zero. Draw matched both
+control buffers, both fire histories, radiance, transmittance, RGB, frozen
+HUD and camera. The captures exercised zero density-particle instances
+and did not reach a maximum draw count. At 1080p the C/Tower completed
+rates were 104.21/103.44 FPS for the full scene and 62.86/62.16 with the
+effect enabled. Those are whole-frame measurements. Draw C supplied the
+converted viewport floats by value.
+
+Rendering independently linked the retained guarded Tower callback object
+`e2a47dc1` and its pinned runtime to Linux DSO
+`2d924e642e1820a8651015802bf56c332215178db373709ee80a5f5d91be76bf`.
+The callback verified the handles, offsets, maximum and stride for every
+row above, with one forward per call. The particle count word at byte
+3,584 fit a 3,588-byte view exactly. A 3,587-byte view returned zero
+without forwarding. The third 16-draw span also fit exactly in 11,200
+bytes and refused 11,199. These are independent CPU checks. Draw observed
+the particle refusal before submission on its device and owns the frame and
+timing evidence. Draw reports 64 paired recording traces on its integration
+and eleven trap source-location immediates differing in the compared
+objects. Win64 device replay is assigned to Draw
+`3be3206f-45a8-489d-9f82-60eda7a33d3b`.
