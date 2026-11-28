@@ -124088,3 +124088,161 @@ build supports address and thread instrumentation; source UBSan and browser
 driver instrumentation remain open. The self-contained ZIP was extracted,
 checksummed, served on loopback and used for the hardware run. Review and
 publication belong to the rendering manager.
+
+### Explicit checked WebGPU compute on host 11
+
+Assignment 53957b55 starts at clean rendering source 48c5485b, whose parent
+ee475c75 contains the compiler implementation. The producer 11d4c2fc archive
+matched its 3,889,237-byte receipt and SHA-256
+4de2914ef0019b7d045dd02c05743c3b0f2695fbe8ba792c7acd85d0f80b4a08.
+Its driver rejected an explicit WebGPU compute invocation before opening the
+frontend. The normal driver already calls word_shader with the checked program
+world. That function reads the exported Foundation definition and its parameter
+and body entities while the owning program is live. It emits one invocation
+index, loads and stores the same storage-array element and disposes private
+emission state before driver publication. The profile affects the optional
+third fragment parameter. Only the driver's explicit stage admission and
+diagnostics needed changing. Vulkan retains its compute default.
+
+The sample binds 36 bytes at offset 256 in one 304-byte allocation. It
+dispatches nine workgroups of local size one, copies all bytes to a separate
+readback buffer and waits for queue completion. Native Tower supplies the
+input and expected files through a separately linked call to mix_word.
+An early fixture generator attempted a checked u32-to-u8 conversion before
+masking the low byte and stopped on the first larger word. Masking first
+made the serialization valid through 0xffffffff. Run commands, SPIR-V and
+local WGSL are in the compute example. Hardware, timing and instrumentation
+results follow in the verification entry.
+
+#### Compute readback and driver verification
+
+Compiler change ff00d042 has original parent 48c5485b. Browser harness
+a9854bfe uses a fresh Chromium user-data directory for each probe. The
+documented Linux x64 Release build with the checked-in bootstrap, LLVM 19
+and one build job completed all 51 actions twice. Both produced towerc
+348a2de67629e104f56461421dd07b4d6310c6aaa8f48cd11123892763d728f1.
+Nine runtime IR ModuleID comments record their build directory. All other
+resource bytes matched. Both compiler profiles and jobs 1/4 reproduced
+the producer's 588-byte compute module
+0eca6fd3812c2a70c198308bad644a521028027afbc65149685f9e4d9a2dafd1.
+Each shader's depfile matched byte-for-byte across widths at a fixed
+output path. The 1,870-byte Foundation text matched across drivers and
+widths. Using --library last in an early formatting probe selected object
+output; --emit foundation alone produced the checked text.
+
+The vertex and both draw-time fragment binaries matched the retained
+controls. Offline translation also reproduced both fragment WGSL files,
+including the uniform and push-constant distinction. Each profile rejected
+eight bad fragment signatures, four control cases and a missing return at
+both widths while preserving the binary and dependency file. Missing or
+unknown WebGPU stage, wrong compute arity, hidden entry and division also
+preserved both files. The initial replay expected the word "operation" in
+the division diagnostic. The backend actually reports the operator "/".
+Four pairs of concurrent four-worker compute compiles reproduced both outputs.
+
+Naga WASI 0.1.0 produced the 425-byte WGSL fed to Chromium 156.0.8078.108.
+On loopback with the default GPU flags the browser returned no adapter.
+The separate default GL compositor reported llvmpipe (Mesa 22.3.6).
+With the NVIDIA ICD, Vulkan/ANGLE, unsafe WebGPU, developer features,
+blocklist override and no Vulkan surface, Dawn reported Quadro RTX 6000,
+device 0x1e78, discrete, fallback false, NVIDIA 615.71.10. Device limits
+included storage alignment 256, binding size up to 134217728 bytes and
+65535 workgroups per dimension. A wrong binding produced GPUValidationError
+before dispatch; the reported layout required compute-visible storage at
+binding 0 with minimum size 4. The example destroyed both buffers and the
+device on this failure.
+
+The accepted run used storage usage 140, readback usage 9, group 0 binding 0,
+range [256,292), dispatch (9,1,1) and one full 304-byte copy. The trace
+records submit, completed queue, mapped read, unmap and destruction. The
+native u32 results in hex were 11, 0, aa, 2df, 1111, 80000022, 80000011,
+33, 22. All 36 payload bytes, 256 leading bytes and 12 trailing bytes
+matched. Native and actual mapped readback SHA-256 was
+d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b.
+The browser used the extracted standalone ZIP. The hardware check covers
+one adapter and driver. GPU timestamp queries, device loss and native
+Vulkan dispatch of this nine-word fixture remain unmeasured.
+
+On host 11's dual Xeon E5-2699 v4 (88 logical CPUs, 10.56 CPU quota),
+the compiler measurements used affinity 18–21, fresh processes, a warmup
+and three timed samples of the same input. Every output matched the
+established control. Vulkan median wall seconds before/after were .35/.39
+(small, jobs 1), .43/.48 (small, jobs 4), 1.79/1.77 (larger, jobs 1),
+and 1.80/1.77 (larger, jobs 4). The larger input additionally imports
+compiler.units.entities. Six alternating small pairs at the two widths
+gave .370/.350 and .435/.460 seconds. The WebGPU profile took .37/.42
+seconds at jobs 1/4 for the small input and 1.68/1.85 seconds for the
+larger one. These samples do not establish a parallel speedup. Peak serial
+heap increased by 16 bytes at both sizes to 20,328,985 and 209,892,204 bytes.
+The packet includes CPU times, RSS, context switches and allocator summaries.
+
+Native ASan/LSan and TSan each completed mix_word and rejected divide_word
+at jobs 1/4 through the ordinary driver. Link maps and instrumented
+driver_prepare and word_shader accesses identify the production allocator
+and pthread transport. No findings appeared in completed runs. The packet
+separates 32 TSan personality startup failures. This build supports address
+and thread instrumentation. Source-level UBSan and browser/driver
+instrumentation remain open.
+
+The legacy 2×2 fixture files also matched their original 3dd5f11f Git blobs.
+The historical Tower base is a580e70a and the retained Draw contract names
+36f61b4b312e41846742985bab4884f99f2c62ed. The prior transcript checks
+(17,34,51,255) at pitch 12 and preserves the guards on short pitch/span.
+These results belong to the prior raster fixture. For the named accepted
+rendering commit f6967b9e, the local object lookup failed and the Tower
+repository API returned HTTP 422. Its compiler-input equivalence is a
+manager-supplied assertion. The bundled 48c5485b source and its ee475c75
+parent were verified directly. The rendering manager owns publication.
+
+### Rendering review of the checked WebGPU compute dispatch
+
+The 53957b55 evidence archive
+4d087534576ccaf4175b5d89c95c139c3b0c3d8e822309e4cfb186170ca5f7fb
+passed all 396 manifest entries. The coordinator's separate fetch returned
+HTTP 404 because the worker submitted its source inside the evidence.
+The enclosed Git bundle (75ecfbf5578e1958288154200ef111b893b7fefb99b17c7797c84ffe9c464931)
+verified against public a580e70a and preserved 7852defc on 48c5485b.
+The manager integrated the implementation ff00d042 and runner a9854bfe
+on the previously reviewed f6967b9e. The compiler, host, bootstrap and
+native build inputs match. The three pre-existing differences in the two
+scaffolding trees are the fragment example's rebuild script and two
+indexed-indirect library files. No input from those paths appears in the
+compute fixture. The WebGPU path requires an explicit compute, vertex or
+fragment stage. Compute uses the existing checked Foundation-to-SPIR-V
+lowering and the same storage layout as the Vulkan u32 kernel.
+
+On the control host the worker's clean compiler 348a2de6, checked-in
+example sources, SPIRV-Tools and Naga WASI 0.1.0 reproduced all three
+stages for both targets at jobs 1 and 4. Every binary validated, and
+depfiles matched between widths. Both compute modules matched the
+previous Vulkan control (588 bytes, 0eca6fd3). Offline translation
+reproduced all 425 WGSL bytes intercepted at createShaderModule
+(e7302dd5), including two attribute lines with generator-emitted trailing
+spaces. Missing or unknown WebGPU stage, wrong arity, hidden entry and
+unsupported division each returned 1 and preserved the binary and depfile
+at both worker counts. The rebuilt check_driver fixture passed. An initial
+manager launch missed libxml2.so.2, resolved with the retained LLVM
+library directory. The native link first rejected an explicit external
+linker option. Using towerc --link-executable with the runtime object
+and --sysroot reproduced the CPU input and expected output.
+
+Chrome 156 on the Quadro RTX 6000, NVIDIA 615.71.10, dispatched nine
+workgroups of one invocation. Group 0 binding 0 exposed only 36 bytes at
+offset 256 of a 304-byte buffer. Manager replay of the actual mapped
+result, the freshly linked Tower CPU entry and a separate wrapping-u32
+calculation agreed on all nine words. The 256-byte prefix and 12-byte suffix
+were unchanged. The checked result was
+d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b.
+The trace recorded one dispatch and submit, a complete queue before map,
+and unmap before destruction. The wrong-binding run produced a real Dawn
+validation error and released resources before any dispatch. The default
+browser run found no adapter. The successful run used the explicit NVIDIA
+ICD and Chromium WebGPU/Vulkan flags. The four native ASan/LSan and four
+completed TSan cases passed. TSan had 32 additional startup failures.
+Browser sanitizer instrumentation, GPU-only timing, and a native Vulkan
+dispatch of this nine-word fixture are open.
+
+All ten standalone ZIP files matched the integrated examples and served
+unchanged on loopback. Owner download tower-webgpu-compute-53957b55.zip
+has SHA-256 bc887a7ee351c1a1eb239f9a661f914ea9a4fc9d1dec076a49df361c0fe6d64d.
+Serve its shader_compute/webgpu directory to run the example.
