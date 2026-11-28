@@ -127,7 +127,9 @@ The Tower window keeps its logical size across displays. The SDL3 presenter read
 | Restored on the 2× output | 511×293 | 1022×586 |
 | Moved back to the 1× output | 511×293 | 511×293 |
 
-Each fullscreen exit restored the floating position on that output. All 405 Vulkan presentations matched the committed Wayland buffer dimensions, and all 9,007,076 client pixels across ten captures matched the shader at drawable resolution. Receipt `e4f5c409` used Sway virtual outputs and Mesa llvmpipe. Physical monitor scanout and fractional scaling require separate qualification.
+Each fullscreen exit restored the floating position on that output. All 405 Vulkan presentations matched the committed Wayland buffer dimensions, and all 9,007,076 client pixels across ten captures matched the shader at drawable resolution. Receipt `e4f5c409` used Sway virtual outputs and Mesa llvmpipe. A second run of this kit moved the same window from 1× to 150% and back. SDL received a fractional scale of 180/120. The 511×293 window acquired a 767×440 swapchain. After resizing to 613×347, the drawable was 920×521. Sway rounded the two edges of the client rectangle independently and displayed it in a 919×520 crop. Use the SDL drawable dimensions for rendering and the compositor rectangle for screenshot comparisons. All 477,880 pixels in that crop matched bilinear sampling of the rendered buffer.
+
+Alt+Enter used the full 2160×1440 output and restored the 613×347 window at its original position. The final move back to the 1× output restored a 511×293 drawable. This test used Sway 1.10.1, Mesa software Vulkan and two virtual outputs. Hardware Wayland presentation and physical scanout remain open. [Fractional-scale and minimize verification](../../docs/temporal-opcode-research-journal.md#fractional-wayland-buffers-and-win64-minimize-and-restore)
 
 ## Windows x64
 

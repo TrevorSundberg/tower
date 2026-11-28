@@ -54,3 +54,8 @@ loader, SDL DLL, adapter and driver identities. Capture create-info modes,
 successful presents per handle, retirement order and full client pixels
 against the packaged evidence oracle. See the
 [host 2 journal](temporal-opcode-research-journal.md#win64-focused-v-on-the-integrated-sdl-window).
+
+
+### Minimize and restore under Wine
+
+The Win64 shader window kept its IMMEDIATE swapchain after a minimize and restore on Wine 8 with an RTX 3060. Five frames finished during each minimize transition. Once the window was hidden, the Vulkan trace showed no acquire, submit, present or fence wait across two intervals of about 2.09 seconds. Restoring the window returned the same 511×293 client to (126, 100). Its pixels matched the frame captured before minimize. Closing the minimized window released the swapchain and exited successfully without restoring it. Native Windows and WDDM still need a run. [Trace and replay details](temporal-opcode-research-journal.md#fractional-wayland-buffers-and-win64-minimize-and-restore)
