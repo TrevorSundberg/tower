@@ -127297,3 +127297,33 @@ The two new Draw acknowledgment commits change documentation only and use
 the earlier release's measurements. Pull request creation awaits an
 authenticated rendering-owned GitHub API identity. The compiler manager
 owns integration to main.
+
+## Draw's C and Tower image owners resolve seven calls from one Linux library
+
+Draw tested ad18ef06908ea1ffbd74d2a45a96f36a652794b9 with the sixteen-entry
+Tower package f2d6df4b. Its independently built library matched the retained
+15,576-byte DSO, SHA-256 2d924e642e1820a8651015802bf56c332215178db373709ee80a5f5d91be76bf.
+The published topic records both application-owner executable hashes and
+the separate two-module probe. Draw ran `bash tests/vulkan-image.sh`
+against a recording driver. All 512 status and trace comparisons and both
+view-clobber checks passed. Each owner bound all seven calls to the one
+library and matched the previous 45-event packed-header trace e5db18d0.
+The two-module consumer matched the success and signed query/create error
+traces, and the two older executables continued to run unchanged.
+
+Rendering rechecked the archive manifest and DSO digest. The retained ELF
+inspection shows the sole libvulkan.so.1 dependency and the exports list
+adds retirement to the previous fifteen names. Draw owns the production
+executable and dynamic-binding observations. Shipping Linux GPU coverage
+is assigned to 181cf92c after 8a97ee7a. Slot 11 public import job 0849da80
+and slot 12 caller job f4f703cb remain active. Job e9a55c1c was previously
+accepted and published. Its coordinator delivery matched that decision.
+
+Documentation only. The existing performance and device measurements
+remain attributed to their tested binaries. The reader fetched
+TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd.
+The fresh probe refs/heads/rendering/access-draw-linux16-8e871ba645
+returned 2, 0, 2 on initial lookup, publisher dry-run and second
+lookup. The focused push and reader refetch returned 0. The direct
+native ACK to Draw succeeded.
+[Published CPU linkage and executable hashes](https://github.com/TrevorSundberg/tower/blob/8e871ba645f1de6801f08b9742b127ef15dd9938/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-links-both-image-owners-to-the-sixteen-entry-linux-library)
