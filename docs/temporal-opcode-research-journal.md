@@ -130588,3 +130588,101 @@ The bundle SHA-256 is
 `39c93be5386a78d3d6d51fdf6a1cd161fc3c82f4d234277bcf3bf356676055da`.
 The compiler-manager publication handoff returned HTTP 403 because the
 managers are unlinked. Main and Pages publication is pending.
+
+### Win64 clear mapping after a successful fence wait
+
+Rendering reviewed slot 11 job `596a4cb2-274e-4f6d-9b59-8ed986f07ebc`.
+The worker ran the ordinary clear application from `5367d7ef` in two fresh
+Wine 8.0 prefixes on the Quadro RTX 6000, Vulkan 1.4.351, NVIDIA 615.71.10.
+From the release directory it used
+`TOWER_CLEAR_EXTERNAL_LAYER=1 VK_LOADER_DEBUG=layer wine64 ./clear.exe`.
+Rendering checked all 181 archive entries (archive SHA-256
+`70bf8e6efa9124a26b45b08dbdb5eb51fc7cb6a9d67ab0f11f762a8764a1946a`),
+19 source and guide files against Git, and the PE, DLL and import library
+against the two preceding sealed packets. The PE remains `d3feb2ff`.
+
+Both observed paths completed a real submit and fence wait. The 16-byte
+staging allocation had alignment 16, memory type 3 and flags 0x6. The
+manager checked the bound handle, zero offset, whole-allocation map size,
+zero map flags and all destination dumps in each prefix.
+
+| Map outcome | Driver map / invalidate / unmap | Child exit | Caller after teardown |
+| --- | --- | ---: | --- |
+| Success | 1 / 0 / 1 | 0 | Four `112233ff` pixels at offsets 4, 8, 16 and 20. All 16 guards intact. |
+| Guest returned −5 before driver dispatch | 0 / 0 / 0 | 1 | All 32 bytes remained `a5`. The consumer was never entered. |
+
+Both failures printed `map staging` and `VkResult=-5`. The handle traces
+show staging, image, device and instance cleanup. Both plain healthy runs
+also matched the reference. The manager checked both layer insertions and
+zero warning/error counts. Every host-visible memory type on this device
+was coherent. The manager separately reran the returned CPU mapping fixture
+from each build and verified all five 32-byte caller arrays. Its noncoherent
+success invalidates the full allocation before consuming it. Invalidation
+failure −2 still unmaps once and preserves all 32 bytes. Noncoherent device
+execution, a driver-originated map error, and native Windows remain open.
+
+This receipt changes documentation only. Slot 11 assignment
+`3f5e1be6-3f24-4f7b-842f-e8f24e416498` follows the open Draw native C
+link question by testing the Windows runtime and C ABI for strict binary32
+comparison, using the existing Linux 144-pair comparison as its control.
+
+### Recovered Vulkan sanitizer runs isolate the first allocation increase
+
+The delivery of `335c8a71` repeats the previously reviewed checkpoint
+`40db1796`. Rendering reverified its named-ref bundle. It has the same
+tree as `1ce81d5e` and changes only the older readback guide against its
+first parent. Its needs-repair disposition stands. Slot 12 collection job
+`15613262-5219-4399-bdf7-3ec4d55672ed` separately recovered results from
+both interrupted workspaces. The manager verified 422 checksums in archive
+`6fb3707499104244e6e61567c19eca73b860ef0e7f5bd5bc6d22360ba6051405`,
+the nested `dffd6ea4` archive and its 288 checksums, and the probe sources
+and depfile inputs against worker commit `f66aff30`.
+
+Rendering counted each indexed process once, matching the run command to
+the executable digest, raw streams and actual exit. There were 75 ASan
+runs with leak detection. Of those, 61 exited 76 with a leak summary, 12
+exited 0, and two exited 1 after a forced-layer-disable loader warning.
+Eight additional unsanitized controls are separate. The collection job
+performed no new runs. Its source and build products identify the production
+Tower probe and the independent Tower control that calls Vulkan through its
+SDK-header C adapter.
+
+The following totals come from that control with explicit synchronization
+validation enabled. Each column represents a separate process stopped at
+the indicated stage. The two ICD selections were the RTX 3090 (565.57.01)
+and llvmpipe (Mesa 22.3.6). Some individual stdout files omit the adapter
+identity, so the matrix uses the recorded selection for those rows.
+
+| Last acquisition or recording step | NVIDIA bytes / allocations | llvmpipe bytes / allocations |
+| --- | ---: | ---: |
+| Instance and messenger | 0 / 0 | 512 / 1 |
+| Command pool, no primary | 0 / 0 | 512 / 1 |
+| Allocate primary | 3,280 / 5 | 3,792 / 6 |
+| First fill | 3,384 / 6 | 3,896 / 7 |
+| First fill and transfer-write barrier | 3,408 / 7 | 3,920 / 8 |
+
+The increase first appeared at primary allocation. Explicit command-buffer
+free, pool reset and ordinary pool destruction gave identical totals at
+the three compared stages (allocation, fill, barrier) on each ICD.
+For overlapping writes and for the synchronized recording, the probe and
+SDK-header control agreed. Loading the same implicit layer with the feature
+off gave 0 bytes on NVIDIA and 512 on llvmpipe. Enabling the feature
+reproduced the corresponding larger totals. These comparisons narrow the
+configuration and API step associated with the finding. Some allocation
+frames remain unsymbolized, and ownership of the retained allocations
+remains unresolved.
+
+The collector found TSan executables and link maps but no new TSan run
+records. The earlier post-main signals remain unexplained. Slot 12
+assignment `00aa0a7f-96e2-485d-8af3-65bebec957f3` uses those binaries to
+capture the signal, thread and mapped module if the failure reproduces.
+Performance measurements do not apply to this archival review.
+
+The coordinator accepted the Win64 mapping receipt and the Linux collection
+receipt. The SDK guide and journal are committed at
+`1f93d5d498fe8dc6e1323763c8c2c8ff77b1bc14`. A receiver cloned from
+published main verified and fetched the cumulative bundle, SHA-256
+`03af95e6e27b2e663e063fdd96457bc2b4737e53a2bb94c2120a36e78838f398`.
+The compiler-manager publication handoff returned HTTP 403 because the
+managers are unlinked. Public main and Pages were still at `a580e70a` and
+`8417c9ae`. Deployment and hosted verification remain pending.
