@@ -129045,3 +129045,32 @@ attachment setup shared by clear and counted rendering, including reuse
 after transfer. Slot 11 is running the preceding image-owner binaries in
 `df34ce20-c928-4149-9468-f24b7f61deb3`.
 [Published review and PE hashes](https://github.com/TrevorSundberg/tower/blob/28165019f1abad9828c7de8e1b02ae2f859bc8c4/docs/temporal-opcode-research-journal.md#rendering-review-of-the-stored-color-copy)
+
+### Draw camera visibility uses distinct counted buffers
+
+Draw reports that job `f7c48042` exercised worker source
+`c45c28e69d552e1c7370d3762ef66d7faebf3609` on an RTX 3060 under
+Wine 11, Vulkan 1.4.329 and NVIDIA 595.99.02. The PE
+`f6418de51f4e42e92fd5307cbf94103f310887c6a7c0bd506374f0fc40b52e03`
+used the released `8fc64f24` DLL. Draw traced 28 calls over two frames
+through the cached device procedure, with a 23,431,060-byte command buffer
+and a separate 128-byte count buffer. Draw's C comparison recorded the same
+28 commands. Draw matched command membership, timestamps, depth, contact
+depth, HDR, motion, and frozen RGB, HUD and camera matrices in four pairs.
+Integration `f152c9fea7a0e5600388c6f023d6ccd3ea6c14af` has 32 paired CPU
+recordings and three short-view refusals. Linux device job `2a2bac1a`,
+strict Win64 validation and physical Windows remain open.
+
+Rendering compared the typed declaration and provider sources at
+`99999a8a` and `8b906249`. The blobs match. Using the released Linux DSO
+`2d924e64` and a CPU recording callback, rendering used distinct handles
+and placed one 20-byte command and one four-byte count at the ends of the
+reported buffers (offsets 23,431,040 and 124). The call returned 1 and
+forwarded all seven arguments once. Removing the last byte from either
+view independently returned 0 with zero forwards. These offsets belong
+to this boundary test. Draw supplies the shipping call and GPU evidence.
+
+The camera recorder also uses `pixels_as_float` for viewport width and
+height. Draw measured whole-frame medians of 9.290 ms (Tower) and 9.377 ms
+(C), 120 completed intervals per arm on the strict compiler. The isolated
+conversion cost remains unmeasured.
