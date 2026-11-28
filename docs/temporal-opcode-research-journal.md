@@ -127438,3 +127438,71 @@ source and executable identities, exact device capture command, timing
 and fault group outcomes. Draw received the tip via the native manager
 link. The change documents existing worker measurements.
 [Draw shipping planner receipt](https://github.com/TrevorSundberg/tower/blob/25ad4d66e700ea4c2201f8f3f7aeca924cce86d1/scaffolding/library/graphics/vulkan/image_allocation_plan_v1.md#draw-shipping-linux-result-for-the-standalone-planner)
+
+## Shipped Tower imports for the seven image operations
+
+Reviewed slot 11 job 0849da80-4d4f-414b-bc93-ec919e62025e. The native
+queue imported bundle a3805474e56ebe0ec25c4f2127e5df7aec06c212, with the
+shared-type implementation at 9c3a7f7daf197860c90fa3a9207b6f05578331e9.
+Packet 2f306e2e28ad070f3cf1ee351f0c393238d7b0d7094f7a61020f254854070848
+passed all 534 manifest entries. The module
+`library.graphics.vulkan.image_lifecycle` imports Tower and the single
+shared type source. The provider imports the same types. The raw driver
+declarations live outside the application import graph.
+
+Using the documented ordinary bootstrap --library --jobs 1 command and an
+external application directory, rendering rebuilt the two-caller ELF
+821c82083c46a89a3eab87cb1a59d12fde06e55d2646b0b453f62e224dd1c52b
+and GNU COFF d9f9686ae801388eea32cdfaba43e8c22b015c5f8c2ea6deb1a06ff33c87ff0a.
+Both have exactly the seven public undefined symbols. Checked module and
+application depfiles, rejected swapped handles and void** output on both
+targets and compiled the private owner's raw vkDestroyImage alongside both
+typed callers. Rebuilt the combined recording object, mapped the fixture
+callbacks to the SDK driver names and linked it to the released Linux DSO
+2d924e64. The ELF 946159f098c036608d3741a0f6cd1b96a3309ea8d06366364b123489ad581e69
+resolved all seven bindings to that file. CPU recording passed the ten
+cases for both owners.
+
+Compared 13 COFF provider objects to sealed inputs, six ELF objects across
+the type split, and the Win64 DLL and import library to the ordinal-16
+release. Checked both hardware PEs' import lists and both five-shape
+device traces. In Wine 8 the selected Quadro RTX 6000 (10de:1e78,
+Vulkan 1.4.351, NVIDIA 615.71.10) recorded two successful finishes per
+texture before view, image and memory release. Validation counted zero
+warnings/errors. The 27,542,768-byte private-owner capture matched the
+previous release's guarded capture byte-for-byte, SHA-256 5b950be5.
+Physical Windows and Win64 ASan/TSan are open. The worker's native ASan
+and TSan cover the recording fixture and its qualification library.
+[Source, ordinary build recipe and external execution evidence](https://github.com/TrevorSundberg/tower/blob/e42a7e438536cab25e2e1248babfb32e507e92c6/scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md)
+
+Registered reader fetched TrevorSundberg/tower main a580e70af42e67d5309c4121737fa9e21652a9dd
+and checked the Win64 prerequisite. Fresh
+refs/heads/rendering/access-image-lifecycle-e42a7e4385 returned 2/0/2 on
+lookup, publisher dry-run and repeat lookup. The topic push and exact
+reader refetch succeeded at e42a7e438536cab25e2e1248babfb32e507e92c6.
+Delivered the reviewed ref to Draw and running Linux job 54eb1dbf. Slot
+11 next job b80c042b-013b-419b-bce9-b76a534cde74 applies the ordinary
+typed import to the existing frame submit/finish ABI and its two actual
+workflows, asynchronous frames and blocking uploads. The real Draw
+owner and native Linux device comparison with the public declarations
+retain their dedicated checks.
+
+## Draw Win64 water and vegetation device receipt
+
+Draw verified c130ef0a on source 1e6b2d4d29eb40173e0f2bb4c00b5c7ad77a1a86,
+tree b5bd5e72a0f475d12595a4cb49c27b3de32b34a7, tests 8ec9295a. It
+reported stock production PE 0027993f with both private recorder call
+sites traced on Wine 11, RTX 3060 / Vulkan 1.4.329 / NVIDIA 595.99.02.
+The four water frames each matched all 34 operations. The decoded
+vegetation path matched 16 events, 148 placement layers, 155,189,248
+bytes (9c256f08) and 22,232 sorted plants. The frozen frames and
+camera agreed. The retained stock Wine render/core gates exited 1 with
+the three registry GUID messages and ICD interface-version diagnostic.
+
+Rendering rehashed Tower 752a872f's 12-entry DLL at 66117872. Disassembly
+and import-table inspection confirmed ordinal 6 starts at RVA 0x1270,
+with end/submit/wait return sites 0x1285/0x12e2/0x12ee. Call targets
+0x1d10/0x1d30/0x1d40 lead to vkEndCommandBuffer, vkQueueSubmit and
+vkQueueWaitIdle. Draw verified the production call origins and live
+results. Its frame-path successor is 5f2d4702. Draw also rechecked the
+earlier Linux planner receipt at 25ad4d66.
