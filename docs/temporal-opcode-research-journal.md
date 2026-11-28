@@ -131172,3 +131172,57 @@ SDL3, its license and a launcher. Extract and run `./run_linux/open`.
 Unfiltered leak checks reported 22,856 bytes on NVIDIA and 1,544 on Mesa.
 The worker's address checks on both adapters and TSan on software completed.
 UBSan, Wayland and physical Windows/macOS runs remain open.
+
+### Presentation from Draw's existing queue and platform package status
+
+The rendering SDK at 9d40546bcaf23fda7685349cd51b0d578b435101 includes
+tower_vk_choose_present_mode_v1 and tower_vk_present_wait_one_v1. The first
+selects advertised FIFO for vsync or advertised IMMEDIATE for uncapped play.
+Refusal preserves the caller's output. The second takes the queue, swapchain,
+acquired image index and selected binary semaphore, issues one vkQueuePresentKHR
+and returns its VkResult. Draw identified these insertion points at f2c6cce3.
+Its reported 64 CPU frame-tail cases exercised its existing implementation.
+Draw retains the surface format, capture usage, semaphore reuse and rebuild.
+
+The rendering manager linked an ordinary Tower client with a recording
+implementation and compiled a separate C check against Vulkan SDK 1.4.309.
+The Linux DSO supplied both entries; success, suboptimal, out-of-date, device
+loss and surface loss matched the injected results. All seven selection
+checks passed. Linux object 82e0628cb30e701fe6231b25f048c557944b230d207cf146b5ef71cae67fe159;
+DSO 9156a7c49ffe4c0e2aa0cf60bac08f3907daa2ca77563c5237db5c819461970a.
+The new and full presenter objects compiled for Linux x64, Windows x64, macOS
+arm64 and macOS x64. The live external-queue comparison is assigned to
+8c292670. Draw separately owns its shipping window integration.
+
+Draw's worker cannot fetch the manager commit on public main or download the
+owner-authenticated complete Git bundle. The complete bundle is manager-produced,
+SHA256 fe6377eedc0c6d1c6204d044fd160aaec55486d76512481b0e1290fa26ebd2b7.
+Rendering exported six exact source/header files and replayed them on the
+advertised d5b5de13 SDK. The rebuilt Linux object matched byte for byte.
+The 3,406-byte source archive, SHA256 ee1f9966d952490dad51ff9afdd55f5bef77a61f0af6d6ba45d4fa59cc398933,
+was sent directly on the Draw peer channel. Worker 8c292670 is to include this
+same archive as inputs/tower-wsi-sources-9d40546b.tar.gz. A queued assignment
+or delivered message alone does not verify the receiving worker's file.
+
+Browser packet 4fc8af3c contained 117 verified digests. On Quadro RTX 6000
+the hosted C-built Draw camera matched its repeat across six frames (5,054,130
+pixels), including movement, resize, entering fullscreen and Escape. The
+24 state spans and six GPU count readbacks matched. The separately authorized
+14,627-byte Tower camera has not reached this worker. Local source checks and
+the public C baseline do not establish the Tower camera's displayed result.
+
+Mac packaging on source 415fb1c6 returned 141 verified packet entries and
+a universal ad-hoc-signed Intel/Apple silicon app. The 6,312,973-byte app
+archive is 4e17bebd8e8917158f7b380f666a88190867fef20ecb141e82c2ccbb56c45dd4.
+Native launch, Retina resize and physical fullscreen transitions remain
+untested. Packaging came from worker 63a989b3 and integrated at 7d843c58.
+Win64 preflight 7de5d797 contained 42 verified entries. The mapped SDL3
+window and Win32 Vulkan surface worked under Wine on the Quadro. That PE
+was a diagnostic. The full Tower window is assigned to 9915644a with the
+original 415fb1c6 source bundle. Source delivery and device execution have
+separate outcomes.
+
+The compiler coordinator accepted both reviewed source handoffs. A fresh
+reader lookup returned a580e70a on main and 8417c9ae on gh-pages. The earlier
+peer-link error has been resolved. Compiler-owned integration, atomic
+publication and hosted verification remain pending.
