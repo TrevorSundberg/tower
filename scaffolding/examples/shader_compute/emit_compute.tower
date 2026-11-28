@@ -1,0 +1,51 @@
+import tower;
+import library.graphics.vulkan.compute_expression;
+import host.driver_request;
+import host.driver_support;
+import host.driver_types;
+import library.bytes_types;
+import library.bytes_interface;
+import compiler.execution_session;
+import compiler.semantic_program_types;
+import host.driver_posix;
+import host.driver_linux;
+import host.driver_paths_posix;
+import host.driver_stat_linux_x64;
+import compiler.syntax_version_types;
+
+extern fn syntax_baseline_install(world: void*, modules: void*, text: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
+extern fn syntax_version_diagnostic_text(diagnostic: SyntaxVersionDiagnostic*): u8*;
+extern fn syntax_version_diagnostic_dispose(diagnostic: SyntaxVersionDiagnostic*): void;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var fragment = argc == 6 && sem_equal(argv[5], "fragment");
+    if argc != 5 && !fragment { driver_error("usage: emit_compute RESOURCE_ROOT SOURCE EXPORT WORKERS(1|4) [fragment]", ""); return 2; }
+    var jobs: usize = sem_equal(argv[4], "1") ? 1 : sem_equal(argv[4], "4") ? 4 : 0;
+    if jobs == 0 { driver_error("expected 1 or 4 workers", ""); return 2; }
+    var options: DriverOptions = {source: argv[2], jobs: jobs, bedrock: "", foundation: "", ..default};
+    var request: DriverRequest = default;
+    defer driver_request_close(&request);
+    if !driver_request_open(&request, &options, argv[1]) { driver_error("", driver_request_error(&request)); return 1; }
+    if !driver_request_prepare(&request) { driver_error("could not prepare compiler world", ""); return 1; }
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    if !syntax_baseline_install(request.world, request.modules, request.text[DriverBedrockText].data, false, &diagnostic)
+        || !syntax_baseline_install(request.world, request.modules, request.text[DriverFoundationText].data, true, &diagnostic) {
+        driver_error("", syntax_version_diagnostic_text(&diagnostic)); return 1;
+    }
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    var source = &request.text[DriverSourceText];
+    var input: FrontendSource = {data: source.data, length: source.length};
+    if !execution_session_compile_sources_world(&session, request.world, &input, 1, 8, request.modules) {
+        driver_report(session.error.data ?? "frontend failed", session.machine.error_offset, source.data, source.length, argv[2], request.modules);
+        return 1;
+    }
+    var assembly: ByteBuffer = default;
+    defer bytes_dispose(&assembly);
+    var stage = fragment ? WordShaderStage.Fragment : WordShaderStage.Compute;
+    var error = word_shader(&session.program, argv[3], &assembly, stage);
+    if error != null { driver_error(fragment ? "Vulkan u32 fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ", error); return 1; }
+    if !driver_platform_write_result(1, assembly.data, assembly.length) { driver_error("cannot write shader", ""); return 1; }
+    return 0;
+}

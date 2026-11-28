@@ -11,6 +11,12 @@ The bundled SDL library supports Wayland and X11. The launcher selects the
 desktop backend and respects an explicit SDL driver choice. The package requires
 a Vulkan 1.3 display driver with dynamic rendering. [Desktop package instructions](linux_window/README.md)
 
+## Run a Tower fragment shader
+
+The Linux fragment example draws vertical bands from an exported Tower function.
+From its extracted package run `./open_fragment`. Edit `color.tower` and run
+`./rebuild_fragment` to see the new colors. [Source, commands and shader interface](shader_fragment/README.md)
+
 ## Build and open
 
 Run in Bash from the repository root with LLVM 19, glibc development files, libatomic, SDL3 and the Vulkan loader installed. The executable exports an ordinary OS main that accepts command-line arguments. Link that entry with the public bootstrap's host runtime. Set `SDL3_LIBRARY` to an absolute path when using a private SDL build. On a host with an extracted system SDK, set `TOWER_SDK_ROOT` and put its tools and libraries on the search paths.
