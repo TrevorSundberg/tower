@@ -131920,3 +131920,86 @@ compiler kit, the current window sources and the prior Win64 build. The
 previous Win64 executable exercised the castle. The new assignment checks
 the rendered shader, resizing and fullscreen restoration in the extracted
 Windows package. Native Windows display validation remains outstanding.
+
+### Desktop shader packages for Apple silicon, Intel Mac and Windows x64
+
+Rendering accepted Mac job 24ab19cc and Win64 job bb3ab970. Both packages
+contain the same checked Tower triangle and color sources. Their Vulkan 1.1
+modules are 856 and 532 bytes, SHA-256 3fd5358a and a0ab209b respectively.
+The ordinary x86-64 Linux compiler at 4208fcb6 builds both. The compiler
+host and the platform that presents the window can differ.
+
+The Mac implementation c85b3d0f adds a Tower bundle entry. It locates
+Resources with SDL_GetBasePath for the default shaders. Explicit shader
+paths retain the caller's working directory. The packager compiles and
+validates each stage, records its exact size and digest in the generated
+entry, links both Mach-O architectures and seals the resulting app. Rendering
+applied the five changed recipe/entry files to 31ff2274 as cb4aa311. The
+Windows implementation 303898d2 adds the double-click launcher, instructions
+and the Linux rebuild script at 9946307d. All 39 window source IDs matched
+31ff2274 for both workers. The integrated packaging files compared byte for
+byte with the corresponding worker revisions. The compiler manager received
+the 7,157-byte Git bundle, digest 83484b0d, in three peer messages for the
+canonical publication lane. Upstream main/Pages still resolved to a580e70a
+and 8417c9ae at review.
+
+The standalone fetch endpoint returned 404 for both jobs. Their sealed
+evidence archives contained the verified Git bundles and the following
+standalone downloads.
+
+| Package | SHA-256 | Scope |
+| --- | --- | --- |
+| Tower-Shader-Window-macOS-universal-24ab19cc.tar.gz | 2d196e4296df076384c593d2f0c6a4874b913da4ce859cb4adca056f6351e161 | Universal macOS 12+ development app |
+| tower-shader-demo-win64-bb3ab970.zip | 178828e28fb22dddda54c325fc3a5777c5ad52bbb68dff9d888c8b88439126b4 | Windows x64 executable exercised under Wine 8 |
+
+Rendering verified the 254 Mac evidence manifest entries (archive
+4d4208382b65084206f4ad1871214f5c7784a6d7daaffe39513524bdd422938b)
+and all 116 regular app files. Reading the distributed Mach-O headers,
+load commands and symbols confirmed that LC_MAIN reaches bundle_main in
+each CPU slice, both expected module identities are present, and all
+non-system dependencies resolve in the app. The ICD manifest resolves to
+the bundled MoltenVK. All hashed code pages in the eight slices of the
+executable, SDL, Vulkan loader and MoltenVK matched. The two application
+signatures covered Info.plist and CodeResources. The 31 app and 81
+framework resource records also matched. These checks ran on Linux.
+The worker's clean rebuild reproduced the archive hash. Cold/warm builds
+took 6.55/3.39 s, with peak RSS 157736/78056 KiB. Both slices passed the
+single-link-input touch and next-invocation clean checks.
+
+The Linux build of the same Mac bundle entry opened from / and presented
+300 frames on RTX 3090, NVIDIA 565.57.01. Rendering decoded the two Linux
+window PNGs and compared every pixel against the Tower shader expression
+at 720×450 and 511×293. Missing, incorrectly sized and wrong-digest
+resources, and an unavailable exclusive timing, failed on Linux. Median
+wall time over three 60-frame launches was 0.92 s with each entry.
+Address-only ASan completed on NVIDIA. Both old and new software-rendered
+paths produced the same TSan report in libvulkan_lvp.so at +0x27d2fc.
+NVIDIA TSan failed before a clean result. Darwin sanitizers and Tower
+source UBSan remain open. No macOS frame was observed. Finder, Metal,
+Retina, fullscreen, minimize/restore, native signature verification and
+Gatekeeper remain unqualified; the distributed app is ad-hoc signed.
+
+Rendering verified the 171 Win64 evidence hashes (archive
+c2d2bd91e55aeabeb156e8ebb031925134187dbe49cf0b8edde140f096bcd921)
+and 93 ZIP manifest entries. The stock compiler had reproduced PE e6bf7bec.
+Rendering reran the packaged shell rebuild for both unedited stages and
+the half-triangle edit from a path with spaces. SPIR-V validation,
+shader bytes and .id contents matched their respective originals/edits.
+The first local .id comparison used the edited receipt for the factory
+shader. Checking each against its own captured module resolved that mismatch.
+The first PNG decoder lacked libpng; the retained PyPNG decoder completed
+the comparisons. Six complete Win64 captures matched the pixel equation
+and the half-triangle coverage before/after resize, fullscreen return
+and activation. Fresh GFXReconstruct decoding of both host-side streams
+yielded the expected SPIR-V inputs, 350 and 141 successful presents, and
+four and two retired swapchains. Openbox unmapped the minimized client
+under Wine. Missing vertex and wrong fragment identity exited one. The
+Win64 PE build took 2.05 s and 156272 KiB peak RSS. Prior controls retain
+their sanitizer scope. Native Windows/WDDM and physical scanout remain open.
+
+The downloadable files were staged in the rendering owner editor and
+matched the coordinator packets. The coordinator bearer received HTTP 403
+from the interactive editor download endpoint; delivery through an owner's
+signed-in browser was not reverified for these files. Slot 12 then started
+ef2dfbb5 to compile and display fragment shaders that read both x and y,
+preserving the existing one-coordinate form.
