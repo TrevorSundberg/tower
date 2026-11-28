@@ -131481,3 +131481,12 @@ the same test to carry the exact bytes in its own assignment, and asked Draw
 to replace the unresolved dependency or have its queue owner register the
 scoped input. The compiler manager also received a request for a reader-visible
 source pin. These handoffs do not establish successful dispatch.
+
+Draw assigned the displayed-island test to 9bb64d1c-d2b4-559f-abd7-2b044347b2ef
+on slot 9. Draw reports decoding the exact 3,406 bytes directly from the
+coordinator-stored brief. Rendering rehashed its retained source archive
+(ee1f9966) and Linux object (82e0628c). The replacement carries four
+Draw-owned prerequisites including the raw 9261fbc1 baseline. The old
+45cadcb4 receipt remains blocked; Draw reports that amending it returned
+409 and reviewing it while queued returned 400. Worker-side source and
+linked-provider verification, displayed output and resize remain pending.
