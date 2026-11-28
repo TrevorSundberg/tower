@@ -90,6 +90,7 @@ struct BackendUnits {
     retire_baselines: bool;
     consume_programs: bool;
     input_failed: bool;
+    hardware_float: bool;
     lanes: usize;
     running: usize;
 }
@@ -149,6 +150,7 @@ fn backend_unit_execute(payload: void*): void {
     backend_observation_event(&observation, BackendPhase.Setup, false);
     if job.backend == null { return; }
     job.backend.observation = observation;
+    if batch.hardware_float && !backend_enable_hardware_float(job.backend) { return; }
     if !backend_retain_ir(job.backend, !batch.discard_ir) {
         job.resource_error = "Cannot configure fresh backend IR retention"; return;
     }
@@ -352,6 +354,12 @@ export fn backend_units_observer(batch: BackendUnits*, context: void*,
 export fn backend_units_retain_ir(batch: BackendUnits*, retain: bool): bool {
     if batch == null || batch.started || batch.finished { return false; }
     batch.discard_ir = !retain;
+    return true;
+}
+
+export fn backend_units_enable_hardware_float(batch: BackendUnits*): bool {
+    if batch == null || batch.started || batch.finished { return false; }
+    batch.hardware_float = true;
     return true;
 }
 

@@ -126621,3 +126621,15 @@ The suites expose no per-fixture allocation counter. The assignment packet
 includes commands, statuses, raw streams, times, source and service hashes,
 the incremental patch and the call map. Manager integration, including the
 duplicate search against manager-only fixtures, is open.
+
+### Normal Linux x64 driver with opt-in float conversions on host 2
+
+Assignment e468f5d5 targets local main at 9e635ecd. The supplied 3,715-byte
+backend.bundle matched SHA-256 554ddd2cb3517888bb9446a6b24f531a7e3543e8c18a32bb4dde93ac88e83f67.
+Its review head is 57fc09f9. The context, lowering and target files at
+both heads compared equal before applying the manager's eleven-file delta.
+All eleven postimage IDs matched after git apply --unidiff-zero. Earlier
+packet 446920a6 contains a normal comparison/u32-conversion driver and its
+59-resource manifest. It provides the control for the new float-to-float
+conversion checks. Build and qualification evidence is recorded separately
+from that earlier result.
