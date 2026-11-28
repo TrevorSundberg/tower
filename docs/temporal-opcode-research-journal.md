@@ -128311,3 +128311,40 @@ cache invalidation, unmap and caller output preservation. Slot 11 received
 the merged source and rebuilt control hashes for its active Win64 command
 import comparison.
 [Linux clear readback and recovery](https://github.com/TrevorSundberg/tower/blob/b1db999ae7b5d77e9ec261a1f5d0b6f822db6b4b/scaffolding/library/graphics/vulkan/readback_v1.md)
+
+### Review of shared Vulkan staging visibility
+
+Rendering accepted slot 12 receipt `6a147ede-e672-4290-980c-f788e80113f7`
+and published its tested commit `53c0d291d98a2e0f0fcfba6506cc6b726ccab86e`
+directly over SDK `b1db999a`. An independent HTTPS fetch matched. The
+coordinator ref and bounded bundle identified the same tree. All 347
+manifest entries verified in archive
+`9c99ce5c2588908ae08f7e85366d0ac316039e45e165c1036b28b4ed7e54af5f`.
+
+All four Linux executables rebuilt byte for byte from an exported tree with the
+published bootstrap, LLVM 19.1.7 and Debian 12 startup objects. Rendering
+ran the raw and SDK clear and counted applications on Mesa llvmpipe, checked
+all 32 clear and 112 counted bytes, and matched the worker's CPU mapping and
+completion matrices. Both Win64 PEs cross-linked to the worker's hashes.
+The public Linux DSO, Win64 DLL and import library retained their identities.
+
+On the worker's RTX 3090 with NVIDIA 565.57.01, all three host-visible memory
+types were coherent. Rendering checked 56 before/after debugger traces across
+the four applications. A successful fence wait preceded every map. A rejected
+map had zero unmaps. The controlled noncoherent path invalidated the whole
+mapped allocation. A rejected invalidate caused one unmap and preserved the
+clear destination or skipped counted output. Twelve independent queue checks
+preserved the pending work on a second queue. Actual noncoherent hardware
+cache behavior remains open.
+
+Healthy process medians moved by at most 0.01 s. Median serial SDK counted
+compilation increased from 1.26 to 1.33 s. Worker ASan passed the four
+applications and the recording matrix. Full raw-clear LSan recorded 3511
+bytes in eight allocations on both revisions. TSan stopped before main.
+The control host performed software device replay and cross-link checks.
+Win64 execution belongs to its separate worker assignment.
+
+Slot 12 follow-up `dc3364af-203d-4f3e-8ec2-290c16cfc8c0` covers shared
+buffer construction and cleanup after partial acquisition in the same
+readback callers.
+[Readback implementation and reproduction](https://github.com/TrevorSundberg/tower/blob/53c0d291d98a2e0f0fcfba6506cc6b726ccab86e/scaffolding/library/graphics/vulkan/readback_v1.md)
