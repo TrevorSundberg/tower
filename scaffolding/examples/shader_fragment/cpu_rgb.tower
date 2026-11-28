@@ -1,0 +1,32 @@
+import tower;
+
+// Link the very same exported Tower definition into this Linux x64 oracle.
+extern fn pixel(x: u32): u32;
+extern fn strtol(text: u8*, end: u8**, base: i32): i64;
+extern fn write(fd: i32, data: u8*, size: usize): i64;
+
+fn capture_dimension(text: u8*): usize {
+    var end: u8*;
+    var value = strtol(text, &end, 10);
+    if *end != 0 || value < 1 || value > 16384 { return 0; }
+    return convert(usize, value);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var width = capture_dimension(argv[1]); var height = capture_dimension(argv[2]);
+    if width == 0 || height == 0 { return 2; }
+    var stride = width * 3;
+    var row = alloc(u8, stride); if row == null { return 1; }
+    defer free(row);
+    for (var x: usize = 0; x < width; x++) {
+        var word = pixel(convert(u32, x));
+        row[3*x] = convert(u8, word & 255);
+        row[3*x+1] = convert(u8, (word >> 8) & 255);
+        row[3*x+2] = convert(u8, (word >> 16) & 255);
+    }
+    for (var y: usize = 0; y < height; y++) {
+        if write(1, row, stride) != convert(i64, stride) { return 1; }
+    }
+    return 0;
+}

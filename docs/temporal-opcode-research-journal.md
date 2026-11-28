@@ -130736,3 +130736,86 @@ bytes and alpha is opaque. The compute wrapper stores the result to its
 original buffer slot. Host 12 assembled and independently validated the
 fragment for Vulkan 1.1. Compute assembly at worker widths one and four
 matched the retained mix_word text. Device acceptance follows below.
+
+The host-12 live acceptance test used SDL 3.2.24/Xlib on TigerVNC/Openbox
+:91, NVIDIA GeForce RTX 3090 (PCI 10de:2204, UUID
+cd3d9791fe794e0b3ec29fc16b74d31c), driver 565.57.01, API 1.3.289.
+Both queues used family 0, FIFO on three BGRA8 UNORM images. The fullscreen
+vertex is the original counted triangle (SHA-256 starts 7378f68e). The
+shader modules came from SPIRV-Tools 2023.1 targeting Vulkan 1.1. See
+[the interface and edit instructions](../scaffolding/examples/shader_fragment/README.md).
+
+| Input expression on wrapping u32 x | x=0 RGB | Fragment SHA-256 | CPU and observed packed RGB SHA-256 at 720×450 / 511×293 |
+| --- | --- | --- | --- |
+| (x * 65793 + 3351057) XOR 8912947 | 34, 34, 187 | a0ab209b07aea7bf3569695e5d017a6814f26bbba7c16d191749c1d4bf12b0ad | a0ce04c99d9aee7c568b552648c864f8dd4ad106484a12f34bc1f1af0e68715c / 9993a12dd43a35e70f9760953be246468ef270a0f5c00cf659a27fafad92bd9a |
+| (x * 197121 - 6706500) XOR 8912947 | 143, 170, 17 | 2c46ce8e0eda72ee3874064a7fb1daeda66f3ec63d37008003e261723ddcf114 | 5e3ee4c55817fcf98ced4c81f4033f12f5d2983b14234d908f49108925e658c3 / 7c0672fc9bb92b29670771dce02faa1bb9c75a53e1dc461611c5d9a3202adc97 |
+
+The CPU oracle linked each exact unmodified input as a native Tower object
+and wrote one RGB triplet per pixel. Its first version trapped on checked
+narrowing. Masking each shifted channel before conversion fixed the oracle.
+Root captures passed directly. Netpbm decoded the DirectColor client dump
+with incorrect channels. The retained XWD header specifies 32-bit BGRX
+and an identity 256-entry ramp. Checking the header, all three masks, row
+stride, file size and every ramp entry before selecting the BGR channels
+gave the same pixels as the cropped desktop. Each process survived the live
+resize, presented 280 frames and exited zero. The bound graphics pipeline on
+command buffer 7 used fragment module 9 and vertex module 8. GFXReconstruct
+extracted both input files exactly. Both pipelines (19 then 28) used the
+current drawable extent. The API stream contains 280 bind/draw/submit/present
+sequences per source. Two successful device-idle waits cover recreation and
+final teardown. Pipeline destruction preceded module and device destruction.
+Khronos 1.3.239 with synchronization validation was mapped for both runs;
+no validation errors or warning diagnostics were observed.
+
+At widths 1 and 4 the new selector rejected the private, missing, float,
+two-argument, division and conditional entries with status 1 and empty
+stdout. All three retained compute binaries and assembly texts matched at
+both widths. The original castle capture still matched the 9f88ff3c X11
+capture. The 2×2 guarded RGBA fixture and counted-core13 hardware fixture
+passed with zero validation warnings/errors. An initial RGBA invocation
+double-enabled the fixture's validation layer through the environment and
+returned 1 for two loader warnings. Removing the redundant environment
+override allowed its own validation setup to run. A wrong fragment digest
+failed before presentation. Fresh package extraction, original and edited
+rebuild, and preservation of the previous module on a rejected edit passed.
+
+**Measurements.** The AMD EPYC 7282 host exposed 32 CPUs with a quota of
+15.36. Three warm process samples followed trial zero. Times below are
+median wall / user+system seconds, with maximum RSS in KiB. Each compiler
+process used either one or four workers. Larger adds the ordinary
+compiler.units.entities import to the frozen source.
+
+| Input and stage | One worker | Four workers |
+| --- | --- | --- |
+| Small, original compute pilot | 0.26 / 0.26 / 23212 | 0.37 / 0.40 / 27732 |
+| Small, current compute | 0.26 / 0.26 / 22972 | 0.37 / 0.40 / 27552 |
+| Small, fragment | 0.26 / 0.26 / 23228 | 0.37 / 0.41 / 27988 |
+| Larger, original compute pilot | 1.51 / 1.51 / 210108 | 1.55 / 2.17 / 215236 |
+| Larger, current compute | 1.54 / 1.53 / 210112 | 1.57 / 2.21 / 215396 |
+| Larger, fragment | 1.50 / 1.50 / 210360 | 1.53 / 2.15 / 214516 |
+
+The four-worker larger run used more CPU and about 3500 voluntary context
+switches. It showed no wall-time speedup here. Separate serial memusage
+runs recorded 318,976,230 total / 20,063,552 peak heap bytes for the small
+fragment and 1,221,919,355 / 209,586,027 for the larger one; freed bytes
+matched cumulative grants. After hardware pixel verification, 120-frame
+validated FIFO runs took 1.49 / 0.52 / 89260 for the old castle, 1.47 /
+0.51 / 89016 for this castle, 1.49 / 0.53 / 89808 for primary and 1.47 /
+0.50 / 89684 for edited. These times include startup, frame pacing and
+queue waits. No GPU timestamp queries were taken.
+
+ASan with leak detection passed the four-worker emitter and matched the
+release assembly. The TSan emitter passed with the same output on a fixed
+executable mapping after 20 PIE and three fixed-mapping pre-main personality
+failures. Host instrumentation covered linked Tower LLVM IR, the compiler's
+allocator and pthread transport. The address-only window presented 120 frames
+and exited zero. The leak-enabled window returned 1 for 9023 bytes in 12
+allocations. A mapping replay placed immediate callers in NVIDIA glcore,
+the Vulkan validation layer and libstdc++. Preloading the validation layer
+globally prevented SDL's Vulkan instance enumeration, so that trial did not
+exercise rendering. The host TSan window had 15 pre-main personality failures
+followed by a sanitizer fatal signal and exit 66. Window race coverage is
+open. No source-level UBSan lowering was available. GPU, SDL and driver
+internals were uninstrumented; other GPUs, compositors and physical
+scanout were outside this run. Raw evidence, capture and rebuild commands,
+initial failures and source/package digests are in assignment 8be1fb61.

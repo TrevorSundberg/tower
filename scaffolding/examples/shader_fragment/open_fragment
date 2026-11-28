@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+frag=$here/color.spv
+bytes=$(wc -c < "$frag")
+digest=$(sha256sum < "$frag")
+exec "$here/open" --fragment "$here/triangle.spv" "$frag" "$bytes" "${digest%% *}" "$@"

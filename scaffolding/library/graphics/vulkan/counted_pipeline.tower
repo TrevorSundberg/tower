@@ -52,7 +52,7 @@ fn counted_destroy_pipelines(device: VkDeviceHandle*, p: CountedPipelines*): voi
     vkDestroyDescriptorSetLayout(device, p.bindings, null);
 }
 
-fn counted_shader(calls: CountedCalls*, device: VkDeviceHandle*, path: u8*, size: usize, wanted: u8*, out: VkShaderModuleHandle**): bool {
+fn checked_shader_file(create_shader: decltype(vk_create_shader_module), device: VkDeviceHandle*, path: u8*, size: usize, wanted: u8*, out: VkShaderModuleHandle**): bool {
     var file = fopen(path, "rb");
     if file == null { puts(path); return vk_failure("Cannot open control SPIR-V"); }
     defer fclose(file);
@@ -72,9 +72,13 @@ fn counted_shader(calls: CountedCalls*, device: VkDeviceHandle*, path: u8*, size
     var hex: u8[65]; sha256_hex(&digest, &hex[0]);
     puts(path); puts(&hex[0]);
     if strcmp(wanted, &hex[0]) != 0 { return vk_failure("Unrecognized control shader digest"); }
-    var created = calls.create_shader(device, words, size / sizeof(u32), out);
+    var created = create_shader(device, words, size / sizeof(u32), out);
     if !created.called { return vk_failure("Invalid shader module arguments"); }
     return vk_ok("vkCreateShaderModule", created.result);
+}
+
+fn counted_shader(calls: CountedCalls*, device: VkDeviceHandle*, path: u8*, size: usize, wanted: u8*, out: VkShaderModuleHandle**): bool {
+    return checked_shader_file(calls.create_shader, device, path, size, wanted, out);
 }
 
 fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: VkBufferHandle*, size: u64): bool {
@@ -113,25 +117,30 @@ fn counted_pipelines(calls: CountedCalls*, device: VkDeviceHandle*, p: CountedPi
         module: modules[0], pName: "main", ..default };
     var compute: VkComputePipelineCreateInfo = { sType: VkComputePipelineTag, stage: stage, layout: p.layout, ..default };
     if !vk_ok("vkCreateComputePipelines", vkCreateComputePipelines(device, null, 1, &compute, null, &p.compute)) { return false; }
+    var extent: VkExtent2D = { width: ReadbackWidth, height: ReadbackHeight };
+    return fullscreen_pipeline(device, p.layout, modules[1], modules[2], extent, VkRgba8Unorm, &p.raster);
+}
+
+fn fullscreen_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, vertex_module: VkShaderModuleHandle*,
+    fragment_module: VkShaderModuleHandle*, extent: VkExtent2D, format: u32, pipeline: VkPipelineHandle**): bool {
     var stages: VkPipelineShaderStageCreateInfo[2];
-    stage.stage = VkVertexShader; stage.module = modules[1]; stages[0] = stage;
-    stage.stage = VkFragmentShader; stage.module = modules[2]; stages[1] = stage;
+    stages[0] = { sType: VkShaderStageTag, stage: VkVertexShader, module: vertex_module, pName: "main", ..default };
+    stages[1] = { sType: VkShaderStageTag, stage: VkFragmentShader, module: fragment_module, pName: "main", ..default };
     var vertex: VkPipelineVertexInputStateCreateInfo = { sType: VkVertexInputTag, ..default };
     var assembly: VkPipelineInputAssemblyStateCreateInfo = { sType: VkAssemblyTag, topology: VkTriangleList, ..default };
-    var viewport: VkViewport = { width: convert(f32, ReadbackWidth), height: convert(f32, ReadbackHeight), maxDepth: 1.0, ..default };
-    var scissor: VkRect2D = { extent: { width: ReadbackWidth, height: ReadbackHeight }, ..default };
+    var viewport: VkViewport = { width: convert(f32, extent.width), height: convert(f32, extent.height), maxDepth: 1.0, ..default };
+    var scissor: VkRect2D = { extent: extent, ..default };
     var views: VkPipelineViewportStateCreateInfo = { sType: VkViewportTag, viewportCount: 1, pViewports: &viewport,
         scissorCount: 1, pScissors: &scissor, ..default };
     var raster: VkPipelineRasterizationStateCreateInfo = { sType: VkRasterTag, lineWidth: 1.0, ..default };
     var ms: VkPipelineMultisampleStateCreateInfo = { sType: VkMultisampleTag, rasterizationSamples: VkSample1, ..default };
     var channels: VkPipelineColorBlendAttachmentState = { colorWriteMask: VkWriteRGBA, ..default };
     var blend: VkPipelineColorBlendStateCreateInfo = { sType: VkColorBlendTag, attachmentCount: 1, pAttachments: &channels, ..default };
-    var format = VkRgba8Unorm;
     var render: VkPipelineRenderingCreateInfo = { sType: VkPipelineRenderingTag, colorAttachmentCount: 1,
         pColorAttachmentFormats: &format, ..default };
-    var graphics: VkGraphicsPipelineCreateInfo = { sType: VkGraphicsPipelineTag, layout: p.layout,
-        pNext: bits(void*, &render), stageCount: convert(u32, sizeof(decltype(stages)) / sizeof(decltype(stage))),
+    var graphics: VkGraphicsPipelineCreateInfo = { sType: VkGraphicsPipelineTag, layout: layout,
+        pNext: bits(void*, &render), stageCount: convert(u32, sizeof(decltype(stages)) / sizeof(VkPipelineShaderStageCreateInfo)),
         pStages: &stages[0], pVertexInputState: &vertex, pInputAssemblyState: &assembly, pViewportState: &views,
         pRasterizationState: &raster, pMultisampleState: &ms, pColorBlendState: &blend, ..default };
-    return vk_ok("vkCreateGraphicsPipelines", vkCreateGraphicsPipelines(device, null, 1, &graphics, null, &p.raster));
+    return vk_ok("vkCreateGraphicsPipelines", vkCreateGraphicsPipelines(device, null, 1, &graphics, null, pipeline));
 }

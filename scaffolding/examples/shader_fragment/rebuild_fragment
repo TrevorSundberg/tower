@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+tmp=$(mktemp -d "$here/.shader-build.XXXXXX")
+trap 'rm -r -- "$tmp"' EXIT
+"$here/emit_compute" "$here/resources" "$here/color.tower" pixel 1 fragment > "$tmp/shader.asm"
+spirv-as --target-env vulkan1.1 "$tmp/shader.asm" -o "$tmp/shader.spv"
+spirv-val --target-env vulkan1.1 "$tmp/shader.spv"
+mv -- "$tmp/shader.spv" "$here/color.spv"
+sha256sum "$here/color.spv"
