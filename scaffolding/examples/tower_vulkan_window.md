@@ -81,7 +81,22 @@ Host 12 used Linux X11, Openbox and TigerVNC for the displayed captures. On each
 
 The SDK base is Tower `d5b5de138311d0f222e3c8b21c5d2a23cc76e523`. Its journal records the Draw contract at `7be8d020b07454789195427588712c72ee465637`. This worker verified the Tower fixture source at `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`, the direct child of compiler base `a580e70af42e67d5309c4121737fa9e21652a9dd`. The base itself lacks those two fixture files. The existing offscreen path still clears 2×2 RGBA8 to (17,34,51,255), waits for its fence and reads the two top-to-bottom rows at offsets 4 and 16 of a 32-byte guarded destination. With pitch 12 and a 20-byte span it preserves the guards and rejects short pitch, span and source. The active-byte SHA-256 remains `f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`. Display RGB and offscreen RGBA readback are separate observations. [Offscreen contract and commands](../library/graphics/vulkan/readback_v1.md)
 
-The Linux evidence covers a single graphics/present queue family. Native Windows, macOS/MoltenVK, Wayland, physical multi-monitor and split-family presentation remain unverified. Other graphics backends and the Draw application were outside this run. [Worker measurements and sanitizer results](../../docs/temporal-opcode-research-journal.md#native-sdl3-window-and-vulkan-presentation-on-host-12)
+The Linux evidence covers a single graphics/present queue family. Native Windows, macOS/MoltenVK, physical multi-monitor and split-family presentation remain unverified. Other graphics backends and the Draw application were outside this run. [Worker measurements and sanitizer results](../../docs/temporal-opcode-research-journal.md#native-sdl3-window-and-vulkan-presentation-on-host-12)
+
+### Native Wayland
+
+Use an SDL3 build with the Wayland driver. The original host 12 Linux package bundled an X11-only SDL 3.2.24. On a Wayland session with a 1600×1000, 60 Hz output advertising the 1280×800 emulated mode, run the ordinary executable with each mode.
+
+```bash
+export SDL_VIDEO_DRIVER=wayland
+"$out/tower_vulkan_window" --frames 220
+"$out/tower_vulkan_window" --undecorated --frames 220
+"$out/tower_vulkan_window" --desktop --frames 220
+"$out/tower_vulkan_window" --exclusive 1280 800 60 1 --frames 220
+"$out/tower_vulkan_window" --exclusive 1280 800 60000 1001 --frames 1
+```
+
+On host 12 the first four runs reported `wayland`, `VK_KHR_wayland_surface`, llvmpipe and `presented_frames=220`. The last returned 1 with `requested exclusive resolution and refresh unavailable` before creating a swapchain. Initial fullscreen uses one uncounted mapping frame. For an exclusive grant the drawable dimensions and output refresh identify the accepted SDL mode. The compositor's output query supplies the actual output timing. Sway scaled the 1280×800 buffer to 1600×1000 while retaining its 60 Hz output mode. Screencopy matched the castle reference across the full output. These observations cover a headless compositor and software Vulkan. Hardware Wayland presentation and physical monitor scanout remain open. [Geometry, pixel checks and driver results](../../docs/temporal-opcode-research-journal.md#mapping-the-native-wayland-window-before-fullscreen)
 
 ## Windows x64
 
