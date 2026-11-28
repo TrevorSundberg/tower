@@ -127665,3 +127665,56 @@ and rendering/draw-linux-planner-b6ef1857. Draw received the refs.
 Slot 11 job 587de97d-b762-49fc-9969-16f40b8cb30a now covers Tower
 application imports for staged buffer copy, texture recording and tight
 region construction. Slot 12 retains the one-checkout SDK packaging job.
+
+## Single-checkout Vulkan package for image and command clients
+
+Job 64d213b2-4e9e-42e8-bbbe-21e7d4e7f1bf returned its named bundle
+inside its evidence archive. The separate coordinator bundle endpoint
+returned 404. Rendering verified archive d9160dd94b40bda1879ce96638413a47ceb4487fa959c0487c2ff21f032e104b,
+all 207 manifest entries, and the embedded bundle over e42a7e43.
+The worker implemented be6a07a0 and tested de191169. The Linux recipe
+is byte-identical to the earlier reviewed build script. The Windows
+recipe and its exports are preserved. With GNU binutils and LLVM 19,
+rendering independently rebuilt the DSO, DLL, import library and two
+external image objects on the manager. All five fingerprints matched.
+
+Rendering integrated the previously tested typed command import from
+663437f8 into the package, moved the Linux device invocation after the
+offline recording recipe, and repeated the clean object and platform
+library builds. At a6a021876a4ea1e6855c52f71ebef76c5de0c1e5 a single
+external Tower source can import all eleven operations. The linked ELF
+probe 6ce76e6304d17f2442257a280f87ccb1c510a73ff7fe481c349dc43d10a77139
+and PE a83d25c2ceb653c9639703119b5c19c5103f59835c1947136aee35640234aa7d
+were inspected. With ICD discovery disabled the Linux image recorder
+passed both owners and resolved all seven symbols to the rebuilt DSO.
+Three native begin/end/finish recordings also passed against that
+DSO, including preservation of errors and original storage.
+Worker hardware was the selected RTX 3090, Vulkan 1.3.289, NVIDIA
+565.57.01. The new smoke built and retired an unused image. Its
+separate prior release consumer produced 103,158,144 guarded bytes,
+rehashed to 140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b.
+Five retirements followed the sixteen sampled reads. This GPU run used
+de191169 and the exact same library bytes. Win64 was cross-linked in
+this assignment. ASan and leak checks passed for the native fixtures.
+TSan failed to start before main. The combined manager probe adds no
+new hardware or performance measurement.
+[Single-checkout build and application](https://github.com/TrevorSundberg/tower/blob/a6a021876a4ea1e6855c52f71ebef76c5de0c1e5/scaffolding/library/graphics/vulkan/graphics_so_linux.md)
+
+Draw reported adopting the four command imports at 4a981b425969d49e7db006b669088b993aef4bcf.
+Its recording ABI suite passed 31 cases. Actual frame helpers passed
+eight healthy orders and 32 expected exit-1 outcomes. The staged
+helper passed six cases, retaining both buffers when completion was
+unknown. Its combined Win64 PE was inspected. Linux 2ccf8771 and
+Win64 7a4988f5 remain Draw's shipping command jobs.
+[Draw command adopter and link coverage](https://github.com/TrevorSundberg/tower/blob/a6a021876a4ea1e6855c52f71ebef76c5de0c1e5/scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#draw-command-owner-adoption)
+
+The rendering reader fetched TrevorSundberg/tower main at
+a580e70af42e67d5309c4121737fa9e21652a9dd. The unique probe
+refs/heads/rendering/access-sdk-a6a021876a returned 2, 0, 2 for
+absent lookup, publisher dry-run and second absent lookup. The
+focused push and reader refetch for rendering/vulkan-sdk-64d213b2
+both returned 0 at a6a02187. Draw received this package ref and
+its existing device assignments stand. Slot 12's next job is
+7c2e71da-2b40-4166-9c91-c34abd0eb321 for the typed shader-module
+import and an on-device shader and command consumer. Slot 11 retains
+the staged upload imports.
