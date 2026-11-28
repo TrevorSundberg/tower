@@ -241,3 +241,11 @@ The C-owned executable passed all 144 ordered pairs under Wine 8, including
 signed zeros, subnormals, infinities and NaNs. Physical Windows execution
 and a Microsoft SDK/UCRT link remain unverified.
 [Link controls, ABI and receipt](temporal-opcode-research-journal.md#win64-c-link-for-the-draw-strict-binary32-comparison)
+
+For a Win64 C application that also uses the depth or explicit bloom conversion,
+retain both helpers in the same object. In the recipe above, change the
+`opt` argument to
+`-internalize-public-api-list=tower_strict_float_binary,tower_strict_float_convert`.
+Keep the MinGW libraries in the same order. The typed `f32` bloom cutoff
+selects its result directly and adds no conversion call.
+[Mixed-helper run and link controls](temporal-opcode-research-journal.md#win64-c-link-with-both-strict-float-helpers)
