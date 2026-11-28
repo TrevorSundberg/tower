@@ -127327,3 +127327,30 @@ returned 2, 0, 2 on initial lookup, publisher dry-run and second
 lookup. The focused push and reader refetch returned 0. The direct
 native ACK to Draw succeeded.
 [Published CPU linkage and executable hashes](https://github.com/TrevorSundberg/tower/blob/8e871ba645f1de6801f08b9742b127ef15dd9938/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-links-both-image-owners-to-the-sixteen-entry-linux-library)
+
+## Draw background and tree-card recording at 8af473f4
+
+Draw accepted two hardware packets and integrated their source locally at
+8af473f4087d20d819636d3e28d4784110f31d38. Its Linux background recorder
+(8eed2b01, tests 8222a8b6) issued 18 calls and 24 color/depth image copies
+per arm on an RTX 5060 Ti, Vulkan 1.4.303, NVIDIA 570.169. Draw compared
+the masks, prepass read-only layout, first extent after resize, barriers,
+guards and raw attachment bytes. Its integrated C and Tower CPU traces
+both hashed to dc84ed6fbaeba32b79aaac643a9ba4e63d5592859fcf494ca1d8f2cd2d5e898d.
+
+Draw's Win64 tree-card recorder (05143764, tests 252b7d7c) used the
+per-device counted function pointer on an RTX 3060 under Wine 11. Draw
+counted 70 draws and 32 prewarm waits plus three normal frames, and
+tested both query modes and the first wait failing. Both stock Win64
+verifiers exited 1 with the retained Wine diagnostics. Draw checked
+118 Linux and 224 Win64 files. These are Draw's device observations on
+the respective worker revisions. The local combined source compiled to
+Linux ELF and Win64 COFF with the a580e70a bootstrap.
+
+Draw also matched its three executable hashes to the independent
+single-library CPU receipt at Tower 8e871ba6. Rendering checked that
+only graphics_so_linux.md changed in that commit. The two new Draw
+recorders introduce no shared export or arithmetic requirement. The
+shipping sixteen-entry library GPU comparison stays with Draw 181cf92c.
+Rendering slot 11 (0849da80) and slot 12 (f4f703cb) are working on the
+public Tower import and its independent Linux consumer respectively.
