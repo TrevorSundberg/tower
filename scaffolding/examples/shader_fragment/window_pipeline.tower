@@ -1,0 +1,61 @@
+import tower;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.swapchain;
+
+extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
+var WindowGraphicsBindPoint: u32 = 0;
+
+struct WindowModuleFile { path: u8*; bytes: u32; digest: u8*; }
+struct WindowShaderFiles { vertex: WindowModuleFile; fragment: WindowModuleFile; push_color: bool; }
+struct WindowDraw {
+    pipeline: VkPipelineHandle*;
+    push_layout: VkPipelineLayoutHandle*; // Present only when the caller requests the packed color ABI.
+    color: u32;
+}
+struct WindowShader {
+    vertex: VkShaderModuleHandle*; fragment: VkShaderModuleHandle*;
+    layout: VkPipelineLayoutHandle*; pipeline: VkPipelineHandle*;
+    extent: VkExtent2D; format: u32;
+}
+
+fn window_shader_close(device: VkDeviceHandle*, shader: WindowShader*): void {
+    vkDestroyPipeline(device, shader.pipeline, null);
+    vkDestroyPipelineLayout(device, shader.layout, null);
+    vkDestroyShaderModule(device, shader.fragment, null);
+    vkDestroyShaderModule(device, shader.vertex, null);
+}
+
+fn window_shader_open(device: VkDeviceHandle*, files: WindowShaderFiles*, shader: WindowShader*): bool {
+    if !checked_shader_file(vk_create_shader_module, device, files.vertex.path, convert(usize, files.vertex.bytes), files.vertex.digest, &shader.vertex)
+        || !checked_shader_file(vk_create_shader_module, device, files.fragment.path, convert(usize, files.fragment.bytes), files.fragment.digest, &shader.fragment) { return false; }
+    var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, ..default };
+    var range: VkPushConstantRange = { stageFlags: VkFragmentShader, size: convert(u32, sizeof(u32)), ..default };
+    if files.push_color { info.pushConstantRangeCount = 1; info.pPushConstantRanges = &range; }
+    var layout: VkPipelineLayoutHandle*;
+    if !vk_ok("create window pipeline layout", vkCreatePipelineLayout(device, &info, null, &layout)) { return false; }
+    shader.layout = layout;
+    return true;
+}
+
+// The synchronous frame owner has retired its previous draw before returning.
+fn window_shader_fit(device: VkDeviceHandle*, swap: WindowSwapchain*, shader: WindowShader*): bool {
+    if shader.pipeline != null && shader.extent.width == swap.extent.width
+        && shader.extent.height == swap.extent.height && shader.format == swap.format { return true; }
+    if swap.format != VkRgba8Unorm && swap.format != VkBgra8Unorm { return vk_failure("fragment output requires an RGBA8 or BGRA8 UNORM swapchain"); }
+    vkDestroyPipeline(device, shader.pipeline, null); shader.pipeline = null;
+    if !fullscreen_pipeline(device, shader.layout, shader.vertex, shader.fragment, swap.extent, swap.format, &shader.pipeline) { return false; }
+    shader.extent = swap.extent; shader.format = swap.format;
+    return true;
+}
+
+fn paint_fragment(cmd: VkCommandBufferHandle*, extent: VkExtent2D, draw: WindowDraw*): void {
+    vkCmdBindPipeline(cmd, WindowGraphicsBindPoint, draw.pipeline);
+    if draw.push_layout != null {
+        vkCmdPushConstants(cmd, draw.push_layout, VkFragmentShader, 0, convert(u32, sizeof(u32)), bits(void*, &draw.color));
+    }
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+}

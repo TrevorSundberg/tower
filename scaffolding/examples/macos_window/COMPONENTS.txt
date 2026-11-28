@@ -1,0 +1,9 @@
+Tower Vulkan Window, native presentation source 415fb1c616225da5449bf7ff455daf90cde26fe5.
+SDL 3.2.24 macOS universal framework (SDL authors, zlib).
+Vulkan Loader 1.4.363 from LunarG macOS SDK 1.4.363.1, Khronos Group and contributors.
+MoltenVK 1.4.2 from the same SDK, The Brenwill Workshop Ltd. and contributors.
+The app bundles the SDK driver manifest and the upstream libraries with their original signatures. The app executable is ad-hoc signed.
+The accompanying notices include third-party components referenced by MoltenVK.
+SDL source: https://github.com/libsdl-org/SDL/releases/tag/release-3.2.24
+Loader source: https://github.com/KhronosGroup/Vulkan-Loader/tree/vulkan-sdk-1.4.363.0
+Driver source: https://github.com/KhronosGroup/MoltenVK/tree/v1.4.2
