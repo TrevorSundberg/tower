@@ -132723,3 +132723,43 @@ Win64 minimize/restore 72eaa659 started on Vast 2. Checked WebGPU compute
 and storage-buffer readback 53957b55 was queued. The macOS package job
 904af7ab and fractional Wayland job 8434cb41 were running on Vast 4 and
 11. The sealed packets, owner downloads and publication bundles are retained.
+
+### Universal macOS window shader selection, receipt 904af7ab
+
+The rendering manager accepted implementation 64c32b31 and its evidence
+commit 0195312c. The fetched Git tip matched the packet. All 232 entries in
+archive 482a8c51980535c0547a4cd3f326bbee5aeb93bb8ca8817e55a0c405901c10ab
+verified. All 50 frozen source inputs matched Git. The launcher honors
+explicit shader paths relative to the caller and selects the correct
+bundled shader for --push-colors. The previous launcher discarded the
+parsed selection. A clean serial cross-build reproduced the owner's
+6,322,992-byte tower-push-color-macos-universal-904af7ab.tar.gz,
+SHA-256 6b634d0f2f42480570bb338f04918cca8c93a99833ddf952a7473724d60ba446.
+The package audit covered arm64 and x86_64 for the app, SDL, Vulkan loader
+and MoltenVK, their code-page hashes, linked symbols and signed resource
+manifests. Review restored the packager's compiler-directory invocation.
+The portable demo root, its compiler subdirectory and a standalone
+push-capable directory each reproduced the identical package. A corrupted
+compiler checksum returned 1 and preserved the previous archive.
+
+On Vast 4's X11 RTX 3060 Laptop GPU the same Tower bundle entry, compiled
+for Linux, drew 95 frames. The first 90 issued e1542800 and the next five
+18aa5a00 before draw. Independent row comparisons checked all 623,446
+captured pixels for the default shader and the two pushed colors.
+The fullscreen run returned to 511x293 and exercised IMMEDIATE and FIFO.
+Missing or corrupt selected resources exited 1 and invalid CLI arguments
+exited 2. Median default launch time for 60 frames was 1.29 seconds in
+both builds. Single cold/warm packaging samples ran 4.47/2.20 seconds
+before and 4.74/2.49 after. Address sanitizer ran on Linux with leak
+checks on llvmpipe. TSan did not complete. The app has ad-hoc signatures.
+Native macOS launch, Retina, fullscreen, VSync and Gatekeeper remain open.
+
+Desktop main 03cfacfc879d868ead7713b139039febcab9dd61 is based on
+242a6adb. The compiler publisher received the checked 6,428-byte bundle
+2a7cbabe44d2c082a6b3bd7f47a52f157afdea5124e005ac5c38b50a53a4c63a
+in peer receipts 61ecacb5, b3a4eb4d, 1b2e4590 and e2230a91. Public
+refs at handoff were main a580e70a and Pages 8417c9ae. Public release
+awaits the canonical publisher. Shared-pool assignment
+6dd2caa3-17f3-4c58-af04-677b49622388 uses the accepted WebGPU package
+from 11d4c2fc for a fractional and integer canvas scaling check. The
+Wayland and Win64 returns 8434cb41 and 72eaa659 have separate evidence.
