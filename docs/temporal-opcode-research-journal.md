@@ -131288,3 +131288,31 @@ backend task 42ae6970 is scheduled after the Win64 package on existing slot
 11. Its acceptance is an edited ordinary Tower integer function compiled
 into Vulkan-validated SPIR-V with matching CPU and GPU readback. This entry
 records the assignment only.
+
+### Downloadable Win64 window and current Draw handoff
+
+Host 11 returned the Win64 window at 58744ad2044a8c74d2da355780cb750a78c4ef7d.
+The final archive for 9915644a is 286bb8ef6e9f67c75f7b51d24df5142789ab1ad5fc37acfcb94a55007deac094.
+The manager verified 584 indexed files, all 20 captures (10,102,640 RGB
+pixels), the ZIP manifest and the four named PE ordinals. Five final transition
+tests exited zero. The Win32 client kept its HWND, instance and surface and
+presented 80 red frames followed by 80 green frames across two attachments.
+The Windows sample ran under Wine 8 on an NVIDIA Quadro RTX 6000. This
+covered decorated, undecorated, desktop and exact/preferred exclusive requests,
+FIFO/immediate, and resize/restore on the virtual desktop. Physical display
+timing and native WDDM execution remain open. Wine refused FIFO latest-ready
+before swapchain creation. The worker's additional native Linux trace reports
+four latest-ready swapchains with both the device extension and feature enabled.
+
+The owner-downloadable ZIP is tower-vulkan-window-win64.zip, 1,212,321
+bytes, SHA-256 6397e2a9756d0e48f2b803acb257e90d7674a3791a3ce9c1aab1ef177b6b6014.
+A fresh authenticated GET matched the sealed ZIP. Manager SDK integration
+f63eb74642fe352cb070ba80619f91ddf1617a63 keeps optional maintenance and
+latest-ready in the device feature chain and assigns the two borrowed
+operations Win64 ordinals 5 and 6. Checked Windows sample, owner and provider
+objects; Linux borrowed client compiled too. The downloadable worker DLL
+has ordinals 1–4. 235dc726 covers execution of the merged DLL. The compiler
+manager received the bounded source bundle for publication. Manager storage
+has 12 GiB available. Draw confirmed delivery of the earlier 3,406-byte
+member locator to its active real-island job 9261fbc1. Its live HUD/resize
+result is pending.
