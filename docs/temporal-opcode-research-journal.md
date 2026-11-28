@@ -132579,3 +132579,59 @@ selection when per-draw colors are requested. The manager replayed the
 four-file delta over the 49 Mac source inputs and verified the stored
 assignment's compressed delta 5497124e. Native Mac presentation still
 requires an actual Mac.
+
+### The Wayland shader window across 1× and 2× outputs, November 28, 2026
+
+Rendering accepted e4f5c409-17bf-49bc-bfeb-d78c0e21ed93. Vast 4 used the
+sealed dfa8a01a desktop shader kit with window source a031354d. Its checkout
+field a580e70a identifies the worker checkout. The evidence archive SHA-256
+is 608fad27d0a12edfddca105e3d9d6f4b508464223aa764a96d44c5343986c181.
+The manager checked its signature and 352 indexed entries, the previous
+signed ab4e9d21 receipt and the packaged hashes. The prior kit and archive
+also matched the retained copies byte for byte. All 39 packaged Tower
+sources matched their Git blobs at a031354d. The ordinary window requests
+SDL high pixel density. It reads logical size and pixel size separately and
+sizes the Vulkan drawable from the latter. This qualification used the
+existing executable e2b855ea6c6603caed412515a7637513cc59f69f144287a3daba0062fd2408ba.
+
+Vast 4 ran Sway with two headless Pixman outputs and Mesa 22.3.6 llvmpipe
+for Vulkan. Output A was 1600×1000 at scale 1. Output B was 2560×1440
+at scale 2 with logical origin (1600,128). A single process kept its
+511×293 logical window through both moves. The SDL drawable, committed
+Wayland buffer and Vulkan extent changed to 1022×586 on B and 2560×1440 in
+desktop fullscreen. Alt+Enter restored the 1022×586 drawable and floating
+position. The return to A recovered 511×293 and the earlier RGB digest.
+Sway chose the new position (544,365) on return. The next fullscreen
+cycle restored that position. Before the first surface enter on A,
+two 1440×900 startup frames preceded the stable 720×450 drawable.
+
+The manager extracted the matching tools privately and replayed the archived
+and fresh scale-one controls with commands/audit.sh and control-commands/audit.sh.
+The three mixed-DPI image audits exactly reproduced their receipts.
+For the ten final checkpoints a second calculation derived the crop bounds from
+each Sway tree and output, decoded each PNG and evaluated the fragment's RGB
+expression at every physical x. All 9,007,076 client pixels matched, including
+all 3,686,400 B fullscreen pixels. Nearest-neighbor doubling from logical
+resolution disagreed at every B checkpoint. The inactive display matched its
+empty baseline. Replaying commands/trace-replay.sh paired all Wayland buffer
+commits with the Vulkan presentations by extent and order. Counts were 281 in
+the fresh scale-one control, 310 and 313 in the two shorter mixed runs, and
+405 across 11 swapchain generations in the final round trip. The extracted
+shader pair matched the package. The final trace used one surface and device,
+waited successfully before retirement and reported zero validation warnings
+or errors. The worker retained its first failed awk buffer-lookup audit
+and repeated it with Wayland object lifetime tracking. Runtime code and
+shader bytes stayed unchanged. No performance or sanitizer rerun was needed
+for the documentation change. Physical displays and hardware scanout were
+outside these runs.
+
+Owner downloads tower-window-mixed-dpi-e4f5c409.png and
+tower-window-mixed-dpi-e4f5c409.tar.gz contain the scale-two window and the
+sealed replay packet. The guide update at desktop main 8d61eace504bd11df3c479ef9742e90e016070df
+was sent to the canonical publisher, receipt 2863b67f-f204-4a08-af82-8b6ead3032ba,
+as a 1195-byte bounded Git bundle with SHA-256
+a3612c3bc77663e75c9387e6e6535a3d1b55a985e8baa9fd16702c5f9a551c17.
+Public main a580e70a and Pages 8417c9ae still precede the update.
+Fractional-scale assignment 8434cb41-33d1-4c75-9cd4-fb70f492b756 received
+the whole accepted packet through the shared pool and started on Vast 11.
+The universal macOS packaging job 904af7ab was running on Vast 4.
