@@ -44,6 +44,22 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         driver_message(1, driver_help(), "", false);
         return 2;
     }
+    if driver_same(options.target, "vulkan1.1") {
+        if strstr(target, "linux") == null || options.entry == null || options.entry[0] == 0 {
+            driver_error("Vulkan 1.1 requires a Linux host and --entry exported_function", ""); return 1;
+        }
+        if !driver_same(options.emit, "spirv") || options.source[0] == 0
+            || options.unit_count != 0 || options.unit_retained_policy || options.link_count != 0 || options.link_executable
+            || options.interpret || options.library || options.check_format || options.test_mode != DriverTestMode.None
+            || options.raw[0] != 0 || options.optimized[0] != 0 || options.sysroot[0] != 0
+            || options.linker[0] != 0 || !driver_same(options.cc, "clang") {
+            driver_error("Vulkan 1.1 requires a single Tower source and SPIR-V output", ""); return 1;
+        }
+    } else {
+        if options.entry != null || driver_same(options.emit, "spirv") {
+            driver_error("--entry and SPIR-V output require --target vulkan1.1", ""); return 1;
+        }
+    }
     if options.unit_retained_policy && options.unit_count == 0 {
         driver_error("--unit-retained-bytes requires additional --unit sources", "");
         return 1;

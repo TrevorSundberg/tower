@@ -123345,3 +123345,18 @@ page. Each 128-command native batch took 0.07 s with matching stdout.
 The packet includes user/system CPU, peak RSS and checked output by sample.
 These timings include host startup. Guest allocator grant counts and broad
 compiler or parallel execution scaling were outside the measured paths.
+
+## Linux driver for the reviewed u32 Vulkan compute target
+
+The rendering pilot at a1476cd1 over d779b775 compiled a checked export in a
+standalone process. Its sealed source bundle SHA-256 is
+508c640488d6f1b35a5c76e9f6e5c1e3f6ac1a55619e8b11760ffbb9b30fc2fb.
+Host 11 verified the bundle and the packet's member checksums before reuse.
+The integration base is compiler main a580e70a. The pilot emitter and
+word fixtures come directly from that bundle. The compiler-manager review
+candidate selects the target with `--target vulkan1.1` and the exported Tower
+definition with `--entry NAME`. Its checked program remains owned by the
+ordinary driver request during synchronous lowering. The pilot's fixed
+eight-byte frontend address profile and u32 storage interface are retained.
+SPIRV-Tools assembles private sibling files through argv. A successful
+assembly and requested depfile precede renaming the shader into place.
