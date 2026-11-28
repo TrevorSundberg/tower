@@ -130626,3 +130626,95 @@ UBSan remains unavailable in this bootstrap. The evidence packet for
 a90bc127-0f8e-4b9d-8a7e-1943bd2faee0 contains the runnable sample, raw protocol,
 screenshots, pixel receipts, build commands, failed experiments and source bundle.
 [Sample and replay commands](../scaffolding/examples/tower_vulkan_window.md)
+
+### One SDL runtime for the Linux desktop window
+
+Assignment 9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2 reused the a90bc127
+checkout and fixture on rendering host 12. The manager supplied the runtime
+source delta for integration 4c8c4abeeb498852b28eb71020f8e1719f57304a.
+The read-only remote declined the integrated commit object. The worker verified
+gzip SHA-256 f1cf99cf98c2b5a16e2c63804e13e98cae12c3cc5971caa774e04fa4c883f419
+and applied the patch after a clean `git apply --check` on private main at
+f76bdb477ad95b79923136144d80ae5a794f429f. This yielded local runtime
+643ef528c6b1390f686c35016d32516deaa8d6ed. A second clone produced the same
+Git tree. The packet records the actual 29 compiler depfile inputs, their
+Git blobs and SHA-256 values, bootstrap resource manifest and link inputs.
+All six paths in the manager's patch occur in the depfile. It retains the
+KHR/EXT latest-ready extension scan, feature query and enable chain and
+swapchain mode check. Both tested surfaces rejected a latest-ready request
+as unadvertised. A positive latest-ready surface remains untested on host 12.
+
+The previous package used two SDL builds and a separate launcher per driver.
+The new SDL 3.2.24 came from the same checksummed upstream release with both
+SDL_X11 and SDL_WAYLAND enabled. The first configuration lacked an unprefixed
+linker. The next failed the XGenericEventCookie compile because the extracted
+X11 link library lacked transitive sonames for CMake's probe. Providing the
+sysroot linker and distribution sonames made the probe and full build pass.
+A second clean SDL build matched byte for byte. The packaged executable
+uses the pinned Linux bootstrap, host-runtime IR and the ordinary sample.
+The two ELFs import glibc through 2.34. Both have name-only library
+dependencies and resolved relocations on the worker's extracted desktop SDK.
+License texts and per-file hashes accompany the executable and SDL library.
+
+The launcher sets a desktop driver list only when both SDL driver hint
+variables are unset. The session selects which backend SDL tries first.
+It leaves the Vulkan loader to choose the ICD. The same extracted command
+ran from a fresh directory with spaces. A launch with zero arguments from
+another working directory also closed successfully through the compositor.
+
+| Desktop and Vulkan selection | Observed result |
+| --- | --- |
+| Native Wayland, Xwayland disabled, Sway 1.7 headless Pixman, Mesa 22.3.6 llvmpipe | SDL wayland, VK_KHR_wayland_surface, graphics/present queue family 0, default FIFO (2), five images. The full 1600×1000 xdg-shell desktop and the compositor-scaled 1280×800 exclusive drawable at 60 Hz matched the castle oracle. |
+| Same compositor at scale 2 | The 1440×900 drawable resized to 952×546, filled the 1600×1000 output, then restored the 476×273 logical client and its 952×546 drawable. The resized and restored captures were identical. |
+| X11 only, TigerVNC/Openbox, NVIDIA GeForce RTX 3090, driver 565.57.01 | SDL x11, VK_KHR_xlib_surface, family 0, FIFO, three images. The 720×450 and 1440×900 desktop captures matched. The transition suite and current-timing exclusive run passed and RandR state was restored. The system-default ICD also presented 24 frames. |
+| Sway with live Xwayland, both display sockets, llvmpipe | Automatic selection used xdg-shell. Both explicit SDL hint spellings selected X11. A missing Wayland socket fell back to Xwayland. The Sway tree and captures identified each route. |
+
+All nine compositor selection/mode runs and both RTX capture runs finished
+220 counted frames apiece. Fourteen complete RGB rasters matched the PBM
+reference. The 720×450 PPM SHA-256 was
+a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410 on both
+native transports. The scaled exclusive PPM was
+1a950a14afb61410a74876917bc9d461c7c7c6dd6c231fe1429db5a57566e879.
+Sway kept the output at 1600×1000 and 60000 mHz. A 60000/1001 exclusive
+request exited 1 on each backend. A missing desktop and invalid explicit
+driver also returned 1 with SDL diagnostics. Twenty-four additional
+Wayland fullscreen runs with validation enabled completed without a VUID
+or synchronization hazard. The two display-mode policy tests passed.
+The nominal 2×2 RGBA8 offscreen fixture was rechecked against the hashes
+at 3dd5f11fabb4b08cce2a12f2ef8109a277b35380. The window pixel oracle
+is the earlier handoff's PBM.
+
+The native Wayland and mixed tests pinned the Mesa software ICD on this
+headless host. With normal ICD discovery, and separately with the NVIDIA
+ICD selected, SDL reported Wayland and vkCreateWaylandSurfaceKHR failed
+with VK_ERROR_OUT_OF_HOST_MEMORY on Pixman. Hardware Wayland and physical
+scanout need independent verification. The X11 hardware measurements used
+verified server-visible pixels on a virtual desktop.
+
+The warm comparison used the a90bc127 launchers and their original SDL
+binaries against the new archive on the same host. AMD EPYC 7282,
+32 visible threads, 15.36 CPU quota, Debian 12, LLVM 19, one Tower compile
+job, up to eight SDL compile jobs, one application and one frame in flight.
+Each trial presented 30 frames with equal stdout. One warm-up preceded
+two pairs in opposite order. Values are wall/user/system seconds and peak
+process KiB. These short FIFO runs include startup, driver waits and teardown.
+
+| Workload | Baseline trials | New archive trials |
+| --- | --- | --- |
+| llvmpipe Wayland, 720×450 | 0.53/0.07/0.21/61668 and 0.54/0.17/0.11/62128 | 0.53/0.06/0.16/63384 and 0.52/0.07/0.18/61948 |
+| RTX X11, 1440×900 desktop | 0.74/0.03/0.40/74388 and 0.73/0.04/0.39/74428 | 0.72/0.03/0.39/74416 and 0.75/0.03/0.41/74368 |
+
+LLVM address instrumentation completed 24 exclusive frames on software
+Wayland. Ordinary LSan reported one 512-byte allocation with an unloaded
+module in the stack, as in a90bc127. Keeping the Mesa ICD resident through
+exit gave zero with leak detection enabled. TSan twice failed its startup
+personality check before a third invocation completed 24 desktop frames.
+Link maps and instrumentation of the inlined feature query in run_window
+are in the packet. The driver and SDL are release builds. The bootstrap
+lacks source-level UBSan. The launcher changes process environment before
+exec and adds no per-frame allocation or concurrency to the application.
+
+The packet for this assignment contains source patches, the private Git
+bundle, runnable archive, build/test commands, SDL configuration, displayed
+captures, pixel comparisons, negative exits and raw measurement logs.
+The worker used private main for review and left publication to the manager.

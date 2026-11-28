@@ -95,3 +95,7 @@ export SDL_VIDEO_DRIVER=wayland
 ```
 
 On host 12 the first four runs reported `wayland`, `VK_KHR_wayland_surface`, llvmpipe and `presented_frames=220`. The last returned 1 with `requested exclusive resolution and refresh unavailable` before creating a swapchain. Initial fullscreen uses one uncounted mapping frame. For an exclusive grant the drawable dimensions and output refresh identify the accepted SDL mode. The compositor's output query supplies the actual output timing. Sway scaled the 1280×800 buffer to 1600×1000 while retaining its 60 Hz output mode. Screencopy matched the castle reference across the full output. These observations cover a headless compositor and software Vulkan. Hardware Wayland presentation and physical monitor scanout remain open. [Geometry, pixel checks and driver results](../../docs/temporal-opcode-research-journal.md#mapping-the-native-wayland-window-before-fullscreen)
+
+### Linux desktop archive
+
+Extract the Linux x86-64 archive and run `./open` from its directory on either desktop. The package supplies one SDL 3.2.24 library with both video drivers. The launcher forwards all sample arguments and preserves explicit SDL driver hints. Its README lists the runtime requirements and example commands. [Desktop package instructions](linux_window/README.md)
