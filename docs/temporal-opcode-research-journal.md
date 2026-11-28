@@ -130594,3 +130594,21 @@ records the Draw reference and device pixel evidence. No Mac graphics device
 was selected or timed here. The assigned worker is Linux and had no
 authorized interactive Mac receiver. Native adapter and pixel checks,
 Retina, monitor, minimize, exclusive negotiation and restore remain open.
+
+A clean checkout fetched the packaging commit from the Git bundle and rebuilt
+the app using paths containing spaces. The extracted cold and warm apps
+matched the handoff app byte for byte. Each architecture's executable rule
+records sample.o, the matching runtime.o and runtime source, the system TBD,
+the SDL framework binary and Vulkan loader. Six separate touches per
+architecture each caused exactly one relink, followed by a clean invocation.
+The sample object remained clean in each probe. A missing SDL framework
+returned exit 1 before publication. Changing a byte in a private copy of
+the arm64 executable caused the recomputed page digest to differ from its
+signed digest.
+
+For the two-architecture packaging command with one Ninja job, cold
+wall/user/system seconds were 4.31/3.24/1.08 and peak RSS 128876 KiB.
+With the same frozen inputs and populated slice cache they were
+1.80/1.10/0.73 and 62880 KiB. Each measurement included bundle assembly
+and signing. These measurements concern the build. Target-side sanitizer
+execution and display timing require macOS.
