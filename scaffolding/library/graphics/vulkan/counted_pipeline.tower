@@ -75,14 +75,14 @@ fn counted_shader(device: VkDeviceHandle*, path: u8*, wanted: u8*, out: VkShader
     return vk_ok("vkCreateShaderModule", created.result);
 }
 
-fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: VkBufferHandle*, size: u64): bool {
+fn compute_storage_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: VkBufferHandle*, size: u64, push_bytes: u32): bool {
     var binding: VkDescriptorSetLayoutBinding = { descriptorType: VkDescriptorStorageBuffer,
         descriptorCount: 1, stageFlags: VkComputeShader, ..default };
     var set_info: VkDescriptorSetLayoutCreateInfo = { sType: VkSetLayoutTag, bindingCount: 1, pBindings: &binding, ..default };
     if !vk_ok("vkCreateDescriptorSetLayout", vkCreateDescriptorSetLayout(device, &set_info, null, &p.bindings)) { p.bindings = null; return false; }
-    var push: VkPushConstantRange = { stageFlags: VkComputeShader, size: convert(u32, sizeof(u32)), ..default };
+    var push: VkPushConstantRange = { stageFlags: VkComputeShader, size: push_bytes, ..default };
     var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, setLayoutCount: 1, pSetLayouts: &p.bindings,
-        pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default };
+        pushConstantRangeCount: push_bytes == 0 ? 0 : 1, pPushConstantRanges: push_bytes == 0 ? null : &push, ..default };
     if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &info, null, &p.layout)) { p.layout = null; return false; }
     var counts: VkDescriptorPoolSize = { descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1 };
     var pool: VkDescriptorPoolCreateInfo = { sType: VkDescriptorPoolTag, maxSets: 1, poolSizeCount: 1, pPoolSizes: &counts, ..default };
@@ -95,6 +95,10 @@ fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: Vk
         descriptorType: VkDescriptorStorageBuffer, pBufferInfo: &span, ..default };
     vkUpdateDescriptorSets(device, 1, &write, 0, null);
     return true;
+}
+
+fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: VkBufferHandle*, size: u64): bool {
+    return compute_storage_descriptors(device, p, buffer, size, convert(u32, sizeof(u32)));
 }
 
 fn counted_pipelines(device: VkDeviceHandle*, p: CountedPipelines*, paths: u8**): bool {

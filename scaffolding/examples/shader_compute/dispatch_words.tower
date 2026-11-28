@@ -1,0 +1,81 @@
+import tower;
+import input_words;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_capture;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.counted_validated_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.shader_module;
+
+var VkShaderRead: u32 = 32;
+
+fn dispatch_words(ctx: ReadbackDevice*, args: u8**): bool {
+    var input = input_words();
+    var size = sizeof(decltype(input.words));
+    var buffer_size = convert(u64, size);
+    var device = ctx.device;
+    var buffer: CountedBuffer = default;
+    defer counted_release_buffer(device, &buffer);
+    if !counted_buffer(ctx, &buffer, buffer_size, VkStorageBufferUsage | VkTransferDstUsage, VkHostVisible) { return false; }
+    var p: CountedPipelines = default;
+    defer counted_destroy_pipelines(device, &p);
+    if !compute_storage_descriptors(device, &p, buffer.handle, buffer_size, 0) { return false; }
+    var shader: VkShaderModuleHandle* = null;
+    if !counted_shader(device, args[0], args[1], &shader) { return false; }
+    defer vkDestroyShaderModule(device, shader, null);
+    var stage: VkPipelineShaderStageCreateInfo = {sType: VkShaderStageTag, stage: VkComputeShader, module: shader, pName: "main", ..default};
+    var pipeline: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, stage: stage, layout: p.layout, ..default};
+    if !vk_ok("vkCreateComputePipelines", vkCreateComputePipelines(device, null, 1, &pipeline, null, &p.compute)) { return false; }
+
+    var pool_info: VkCommandPoolCreateInfo = {sType: VkCommandPoolTag, queueFamilyIndex: ctx.family, ..default};
+    var pool: VkCommandPoolHandle*;
+    if !vk_ok("vkCreateCommandPool", vkCreateCommandPool(device, &pool_info, null, &pool)) { return false; }
+    defer vkDestroyCommandPool(device, pool, null);
+    var allocate: VkCommandBufferAllocateInfo = {sType: VkCommandAllocateTag, commandPool: pool, commandBufferCount: 1, ..default};
+    var cmd: VkCommandBufferHandle*;
+    if !vk_ok("vkAllocateCommandBuffers", vkAllocateCommandBuffers(device, &allocate, &cmd)) { return false; }
+    var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    vkCmdUpdateBuffer(cmd, buffer.handle, 0, buffer_size, bits(void*, &input.words[0]));
+    counted_buffer_barrier(cmd, buffer.handle, VkStageTransfer, VkStageCompute, VkTransferWrite, VkShaderRead | VkShaderWrite);
+    vkCmdBindPipeline(cmd, VkComputeBindPoint, p.compute);
+    vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, p.layout, 0, 1, &p.set, 0, null);
+    vkCmdDispatch(cmd, convert(u32, size / sizeof(u32)), 1, 1);
+    counted_buffer_barrier(cmd, buffer.handle, VkStageCompute, VkStageHost, VkShaderWrite, VkHostRead);
+    if !vk_ok("vkEndCommandBuffer", vkEndCommandBuffer(cmd)) { return false; }
+    var fence_info: VkFenceCreateInfo = {sType: VkFenceTag, ..default};
+    var fence: VkFenceHandle*;
+    if !vk_ok("vkCreateFence", vkCreateFence(device, &fence_info, null, &fence)) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default};
+    if !vk_ok("vkQueueSubmit", vkQueueSubmit(ctx.queue, 1, &submit, fence)) { return false; }
+    if !vk_ok("vkWaitForFences", vkWaitForFences(device, 1, &fence, 1, ~convert(u64, 0))) {
+        var idle = vkDeviceWaitIdle(device);
+        if !vk_ok("vkDeviceWaitIdle", idle) && idle != VkDeviceLost { abort(); }
+        return false;
+    }
+    puts("compute fence signaled");
+    var mapped: void*;
+    if !vk_ok("vkMapMemory", vkMapMemory(device, buffer.memory, 0, VkWholeSize, 0, &mapped)) { return false; }
+    defer vkUnmapMemory(device, buffer.memory);
+    readback_number("memory_flags", buffer.flags);
+    if (buffer.flags & VkHostCoherent) == 0 {
+        var range: VkMappedMemoryRange = {sType: VkMappedRangeTag, memory: buffer.memory, size: VkWholeSize, ..default};
+        if !vk_ok("vkInvalidateMappedMemoryRanges", vkInvalidateMappedMemoryRanges(device, 1, &range)) { return false; }
+    }
+    return readback_compare("CPU / GPU little-endian bytes", bits(u8*, mapped), size, args[2]);
+}
+
+extern fn abort(): void;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { puts("usage: dispatch_words MODULE.spv SHA256 CPU_HEX"); return 2; }
+    var messages: u32 = 0;
+    var ok = counted_validated_device(false, &messages, argv + 1, dispatch_words);
+    readback_number("validation_warnings_errors", messages);
+    return ok && messages == 0 ? 0 : 1;
+}
