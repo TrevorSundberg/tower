@@ -130298,3 +130298,75 @@ Whole-process timing ranges overlapped in all four PE configurations.
 Linux recorder ASan passed. Recorder TSan passed after eight pre-main
 startup failures. Native Windows/WDDM, physical multi-adapter selection
 and full-PE sanitizer coverage remain open.
+
+### Dynamic viewport and scissor descriptor on rendering host 12
+
+Assignment `e2bb2935-a253-4480-ab02-c0aa029b4f9b` used reviewed SDK
+`d5b5de138311d0f222e3c8b21c5d2a23cc76e523` and its verified Linux x64
+bootstrap (`7430bdb3…ad1b896`). In `counted_abi.tower` blob
+`8d79b169ec1784e960fb58d71a0cd808f87d611a`, the only explicit references
+were the opaque struct and the parent field. The counted raster pipeline
+default-initializes that field. The SDK now defines the five fields on
+the same nominal type. The caller lends the state array and any extension
+chain through the synchronous pipeline creation call.
+
+The [Tower consumer](../scaffolding/library/graphics/vulkan/osd_checks/dynamic_state.tower)
+passes the descriptor directly to its parent. The [foreign recorder](../scaffolding/library/graphics/vulkan/osd_checks/dynamic_state_sdk.c)
+defines the Vulkan entry against Khronos `vulkan_core.h` 1.3.239. On
+SysV x86-64 and GNU Win64 the five offsets were 0, 8, 16, 20 and 24
+bytes, size 32, alignment 8, enum width and stride 4. Both pointers
+were 8 bytes. Tower uses `u32*` for the borrowed enum array and `void*`
+for `pNext`. The header declares both pointees const. Both recorders
+saw one parent per call, a null or populated descriptor, tag 27, zero
+flags, and the original two-element array in viewport/scissor order.
+The populated cases checked null and sentinel `pNext` identity.
+
+To run the recording check on Linux with LLVM 19 and Vulkan headers,
+from the SDK root (set `TOWER_SDK_ROOT` for an extracted sysroot):
+
+```sh
+set -eu
+out=$(mktemp -d)
+sdk=${TOWER_SDK_ROOT:-/}
+v=scaffolding/library/graphics/vulkan/osd_checks
+tc=bootstrap/linux-x64/towerc
+(cd bootstrap/linux-x64 && sha256sum --check --quiet SHA256SUMS)
+"$tc" "$v/dynamic_state.tower" --library --jobs 1 --target x86_64-linux-gnu \
+    --foundation "$PWD/scaffolding/foundation.tower" -o "$out/hud.o"
+clang --target=x86_64-linux-gnu --sysroot="$sdk" -std=c11 -O2 -Wall -Wextra -Werror \
+    -c "$v/dynamic_state_sdk.c" -o "$out/sdk.o"
+"$tc" --link-executable "$out/hud.o" --link "$out/sdk.o" --sysroot "$sdk" -o "$out/hud"
+"$out/hud"
+```
+
+Linux and the cross-linked AMD64 PE under Wine 8 exited 0. The opaque
+control failed to compile at `sType`. Swapping flags/count failed the
+offset check and reversing the state array failed at the Vulkan call.
+Linux LLVM ASan with leak detection and C-side UBSan passed. The first
+ASan build used a three-component triple and faulted writing shadow
+memory. The full `x86_64-unknown-linux-gnu` triple selected the Linux
+shadow mapping. Wine's first launch needed the extracted wineserver
+wrapper linked to wineserver64. Native Windows and Draw HUD device
+execution remain open.
+
+Raw and SDK counted clients compiled at one and four jobs and linked
+on both targets. Each revision produced identical objects across widths.
+Between revisions five source-location operands of `tower_trap` shifted
+by 105 in each optimized module. After comparing numbered SSA values,
+all other IR matched. The provider depfiles included `counted_abi` in
+`buffer_upload_record`. Scratch SO/DLL/import-library builds matched
+all three [published fingerprints](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#release-fingerprints)
+and the same sixteen exports. One Linux SDK counted run on the RTX 3090,
+driver 565.57.01, family/queue 0/0, signaled its fence with zero validation
+warnings/errors. The existing static pipeline produced four `112233ff`
+pixels for count zero and four `4080bfff` for count one. The 112 bytes
+including count, records and guards hashed to
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+
+The evidence packet holds the commands, inputs, before/after wall and CPU
+times and peak RSS. On the same EPYC 7282 (32 logical CPUs, quota 15.36),
+one fresh compiler process per input/target/width with unflushed caches
+took 0.97–1.13 s before and 0.97–1.12 s after. Peak RSS ranged from
+131,460–137,632 KiB before and 131,644–138,448 KiB after. These single
+samples measure compilation. The new recorder borrows stack storage and
+adds no allocator or worker transport. Rendering owns review and publication.
