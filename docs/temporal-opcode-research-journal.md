@@ -131911,3 +131911,12 @@ isolated camera performance. Draw received the reviewed results in message
 559293f5. The captured screenshot is available in the owner editor as
 draw-island-tower-camera-de5fadb6.png. The scoped binary remains outside
 public downloads. The tested public site supplies its existing C module.
+
+On receipt delivery the coordinator already held the accepted browser
+decision and the archive still passed its 100 checks. Slot 11 received
+bb3ab970-4bfd-4b9c-8a7c-e106555aa7ef to package and exercise the editable
+two-stage shader window for Win64. Its registered inputs are the combined
+compiler kit, the current window sources and the prior Win64 build. The
+previous Win64 executable exercised the castle. The new assignment checks
+the rendered shader, resizing and fullscreen restoration in the extracted
+Windows package. Native Windows display validation remains outstanding.
