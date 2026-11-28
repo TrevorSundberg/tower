@@ -132075,3 +132075,62 @@ separately reports that its new 16,808-byte module,
 supplies all six exported functions in Tower and removes the C Wasm host.
 Draw slot 9 owns the comparison for those new bytes. This journal entry
 records attribution and adds no runtime or performance measurement.
+
+### Returning a conditional color from a Tower fragment shader
+
+Rendering accepted receipt aba66f89 on Linux x86-64. Implementation
+67a701c9b5cefdb4f7fdd9a65aebdcbb17dbc5e1 and journal tip
+464a84517fc294159538272da52d0b0e82c0d758 fast-forwarded the rendering
+driver main from 54587a7a. The standalone coordinator fetch returned HTTP
+404. The sealed evidence archive supplied the bounded source.bundle and
+all 678 manifest entries verified. Archive SHA-256
+41a8210388f17c57e5bc85a446de68e40b8375f3278b7edb72a39c32b80dd97d.
+
+Ordinary towerc lowers one returning fragment conditional over checked u32
+operands. It emits the comparison, structured branch and a u32 phi from
+the two arms. Arm-local calculations remain on their respective paths.
+A returning true arm can use an explicit else or a subsequent false-path
+return. Manager replay at jobs 1 and 4 regenerated all three device-bound
+fragments, the four preceding shader controls and both other ordered
+comparison fixtures. The <= and > cases have compiler and validator coverage.
+Sixteen independent rejection invocations preserved the source, old module
+and depfile. These included an unsupported extern call and a local used
+outside its arm.
+
+The three GFXReconstruct traces were decoded again from their binary
+streams. Each contained two pipelines over resize, 360 three-vertex draws
+bound to those pipelines, 360 successful submissions and 360 successful
+presentations on the RTX 3090, Vulkan 1.3.289, driver 565.57.01, X11/FIFO.
+The extracted vertex matched 3fd5358a in all three. The extracted fragments
+matched the manager builds of the original diagonal (4e56635a), its edited
+comparison (f4d1a8d9), and the wrapping unsigned variant (e96f801b).
+An independent RGB calculation matched the linked native Tower CPU bytes
+and both the root and client PNGs at 720×450 and 511×293. All 2,842,338
+pixel comparisons matched. At (1,1), changing x < y to x >= y changed
+RGB (160,96,32) to (32,32,176). Both sides of equality and wrapped
+subtraction agreed with the declared unsigned comparisons.
+
+Worker medians were 0.29 s before and after for the unchanged small input
+at one job, 1.51/1.52 s for the larger input at four jobs, with peak RSS
+264548/264608 KiB on the larger check. The new diagonal took 0.31/0.35 s
+at one/four jobs. Six ASan/LSan and six TSan invocations completed without
+a finding. There were also 78 TSan startup failures. Source-level UBSan,
+driver instrumentation and native Windows/macOS execution of these new
+shaders remain unverified. A stock 51-action replay at the same build paths
+reproduced compiler 2108cb35 and all its resources. At a different build
+path the driver bytes differed and the shaders still matched.
+
+The owner download tower-shader-conditional-linux-x64-67a701c9.tar.gz is
+54,258,941 bytes, SHA-256
+f0d3c89af1de6cb99b587dce0721ca6c8714f0959669ff0454a46c4c0b888017.
+A fresh extraction passed all 139 manifest checks and its ordinary
+./rebuild_shader fragment reproduced the fragment from the GPU pipeline.
+The edited and original 511×293 client captures are staged beside it.
+The kit can be opened with ./open_fragment on a supported Linux desktop.
+
+The central compiler manager received all three parts of bounded bundle
+cb55c6cc7775a7ab639aa9a855e9a29137f7cab87d929af90eae2d3e3cc1a0b8
+for canonical main and Pages integration. At review those public refs
+were a580e70a and 8417c9ae. Slot 12 accepted the next assignment
+146ab8dc-d865-402b-8873-d44dcc046216 to display three colors with a
+nested conditional and check that editing one region preserves the others.
