@@ -131754,3 +131754,49 @@ coordinated public integration. At review, public main remained a580e70a
 and Pages 8417c9ae. Slot 11 job 0fd50fe9 will check a clean combined package
 and stock instrumentation from this exact source. Native Windows, macOS and
 the public Draw browser build were outside these two shader receipts.
+
+### Focused fullscreen toggles on the packaged Wayland desktop
+
+Rendering accepted 3de329a6. Its signed 524-entry manifest verified in
+archive b928792ea889c4ea5c76ece0fd1f3cbac6a3768be84a13ff4ac7ee6ffb32c578.
+The separate bundle endpoint returned 404. The archive provided the verified
+bundle on cf554cf2, runtime a031354d558d1e3b25fc73857ed4ccd17373d500
+and journal dfa8a01a. All 39 inputs to the packaged window matched the
+worker runtime and manager integration 31ff2274 by Git blob. The two shader
+runs bound the exact vertex and fragment modules shipped in the package.
+
+On the Sway virtual desktop a focused Alt+Return held for 1.35 seconds
+toggled fullscreen once. A second press restored the manually resized
+511×293 client with its prior decoration. Return alone preserved the client.
+Keypad Enter with Alt also worked. The worker started in decorated,
+undecorated, desktop fullscreen and exclusive modes, and repeated the
+shader case with a pointer drag. The manager replayed all 44 compositor
+captures against the pixel oracles, totalling 36,639,014 pixels. The first
+local replay needed the Netpbm package's rgb.txt on RGBDEF. The replay
+then matched every saved digest. Separately, the six decoded Vulkan traces
+matched the ordered acquisition, submit, wait, present and retirement
+checks for 1,762 successful presentations and 34 swapchains. Each run
+kept one device and surface. Each generation drained before the fence,
+views and swapchain were destroyed. The worker saw zero validation warnings
+or errors. Rendering replayed the decoded traces. The worker performed the
+raw GFXReconstruct decode.
+
+Mesa llvmpipe rendered the Wayland output. The 1280×800 exclusive request
+at 60 Hz produced a scaled buffer on a 1600×1000 virtual output with
+unchanged timing. An unavailable fractional refresh exited one. The NVIDIA
+ICD failed Wayland surface creation on Pixman. The separate X11 castle
+and shader runs on RTX 3090 each presented 120 frames, and the manager
+verified both captured images. Hardware Wayland and physical scanout remain
+open. At 120 frames the median Wayland wall times before/after were
+2.04/2.04 s for the castle and 2.06/2.06 s for the shader. Worker address
+checks and one TSan execution passed. Nine TSan startups failed. Leak-enabled
+ASan with synchronization validation reported 4,079 bytes in ten allocations.
+Tower source-level UBSan remains unqualified.
+
+The downloadable Linux x64 package has SHA-256
+e0a46faf1f448f8df88589593be10c54943bfd2a6c81d01562f0e5c80dd2e629.
+All 125 package manifest entries verified. An authenticated fresh download
+matched all 3,561,433 bytes. Run ./open for the castle or ./open_fragment for
+the shader, then press Alt+Enter. The compiler manager received this evidence
+for the existing window integration. Slot 12 job dbfd64df covers actual
+minimize, suspension, restore and close. This evidence adds no runtime delta.
