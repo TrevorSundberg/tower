@@ -129839,3 +129839,49 @@ Win64 queue-family qualification. The rendering and compiler publication
 histories still meet at `a580e70a`. Public main lacks both changed Vulkan
 openers and the previous 185 SDK commits. Main and Pages integration must
 account for that prerequisite history.
+
+### Win64 queue-family selection and device ownership on the Quadro RTX 6000
+
+Rendering accepted evidence-only receipt `4041bb03-af15-44e9-9e57-46a05c75b4af`
+for the previously published implementation `42a5e483ece33b22647a4eab39f4f41bacfa7fc6`.
+The evidence archive has SHA-256 `0edc76608fcd87cc1bff154b4cc39c890726226d934b8770bd9341ef69a64918`.
+Rendering verified all 2,082 manifest entries and reproduced the source export
+from the tested commit. The coordinator supplied the evidence archive. Its
+Git-bundle endpoint returned 404 because the worker had no source change.
+
+Rendering compared both slot 11 builds of each of the four x64 PEs directly
+with the retained slot 12 queue-family packet. All four pairs matched
+byte-for-byte. The four older controls matched the accepted Win64
+physical-device packet. Decoding the executable import tables confirmed two
+or five public Tower graphics imports for both Tower and CRT startup.
+
+The worker ran Wine 8.0 with external Khronos validation on the Quadro RTX
+6000, Vulkan 1.4.351, NVIDIA 615.71.10. One hardware invocation was
+`wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+Across the 16 healthy candidate and control traces, the guest, host loader,
+validation layer and ICD returned the same five family rows. The request
+selected family 0, queue 0, priority 1.0. The ICD submitted to the queue it
+had returned. Wine acquired that native queue during device creation and
+later returned the guest handle from its cache. The fence signaled after
+both passes with zero validation warnings or errors. Rendering reconstructed
+the two count records and 2×2 images. All 32 guest and native 80-byte
+staging dumps, 144 captured 112-byte results and 16 direct guarded
+destination dumps matched.
+
+All 32 family-list allocation and device-create injections exited 1 and
+released the messenger before the instance. No rejected path submitted
+or destroyed a device. On create error −7, the debugger wrote a sentinel
+into the driver's output slot. Every candidate kept the caller's device
+and queue empty. The predecessor left the sentinel in the caller's device
+field. The 21-case Win64 recorder matched the Linux transcript. Its
+simulated families selected graphics family 2 for clear and combined family
+3 for counted. Explicit guest validation and stock `draw14` stopped at
+instance creation under Wine. Physical Windows and full-PE sanitization
+remain open. Linux recorder ASan and TSan completed, with two TSan
+startup failures before the replay passed. Whole-process timing ranges
+overlapped.
+
+Win64 slot 11 assignment `4fbc088f-facb-4fcc-a10d-71bdebce7b9c`
+qualifies the subsequent RGBA8 format check. Its brief includes the
+checksum-verified source bundle for `c04f0ec8` on the published
+`d5b5de13` prerequisite, alongside the four expected PE digests.
