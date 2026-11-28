@@ -131658,3 +131658,38 @@ took 0.97–1.13 s before and 0.97–1.12 s after. Peak RSS ranged from
 131,460–137,632 KiB before and 131,644–138,448 KiB after. These single
 samples measure compilation. The new recorder borrows stack storage and
 adds no allocator or worker transport. Rendering owns review and publication.
+
+### Manager review of the typed HUD pipeline descriptor
+
+Receipt `e2bb2935-a253-4480-ab02-c0aa029b4f9b` implements the five fields
+of `VkPipelineDynamicStateCreateInfo` on its existing nominal type. The
+Tower caller passes the descriptor directly to the graphics pipeline's
+`pDynamicState` field. Its state array and extension chain stay borrowed
+through the synchronous creation call. The candidate is `794dcdb0` on
+the public SDK base `d5b5de13`. The control host verified all 177 payload
+hashes in archive SHA-256
+`b84d9334f0123f7a69923d658958a3a4f68bc2c3dcd6773b14e8476b1f824856`.
+The coordinator's standalone bundle endpoint returned 404. The evidence
+archive supplied the verified source bundle with the advertised ref
+`refs/heads/main`.
+
+The manager integrated the worker's production declaration and both fixture
+files at `2a978bcfced5a69f86df8615258c02ea417b6e16`. Compiling the
+integrated Tower caller with the pinned bootstrap reproduced both of the
+worker's objects, Linux x64 `1ebb3494` and GNU Win64 `f9c4452f`. An
+MSVC-target x64 compile also succeeded. The returned Linux recorder passed.
+The manager independently compiled the C recording boundary against Debian
+Khronos header 1.4.309, linked the rebuilt Linux Tower object with
+`towerc --link-executable`, and ran it successfully. The initial link
+identified missing C runtime inputs in the local sysroot. Supplying libc,
+the loader and the target libatomic resolved it. The worker's Linux and
+Wine 8 recorders used header 1.3.239. The five offsets were 0, 8, 16, 20
+and 24, size 32, alignment 8, array element size and stride 4. The recordings
+checked the absent descriptor, original viewport/scissor address and order,
+zero flags and both null and borrowed extension pointers.
+
+The manager independently reconstructed the 112 bytes in the counted
+readback and checked the fingerprints of the three sixteen-entry release
+artifacts. The worker's RTX 3090 counted control used its existing static
+pipeline. Executing Draw's actual HUD with the new SDK declaration and
+native Windows execution remain open. No runtime speedup is claimed.
