@@ -132512,3 +132512,70 @@ source packet and the two-file delta to the integrated Win64 window.
 The coordinator-stored delta matched its 4126a290 digest. The mixed-DPI
 job was running on Vast 4, the WebGPU uniform job on Vast 11, and the
 new Win64 VSync job was queued for Vast 2.
+
+### Win64 per-draw color through fullscreen and restore, November 28, 2026
+
+Rendering accepted b9c95e4b-0393-4af2-b79b-fd93b0d08782. The separate
+fetch endpoint returned HTTP 404. The sealed evidence archive
+91e2bfa626956f13ce7d29f8b316599057be1d0c5e0dacba9c7d3b3b9fff39bc
+contained the worker Git bundle, qualification journal 2fa3affc and
+implementation e3340ae5 over 10a640a4. All 180 indexed entries passed.
+The coordinator checkout field 62323bbe differs from the tested source.
+The worker's supplemental resource check was independently reproduced
+from the main packet and predecessors.
+
+Rendering extracted the preceding Windows ZIP and reapplied the nine
+runtime IR ModuleID comment changes. All 59 compiler resources matched
+the accepted 8b288e80 compiler and the Win64 kit. The ordered manifest
+SHA-256 was 02571d2c909b278f4d625c39675f65444e52bbf8100d170a9593fb2970b3fbf7.
+At jobs 1 and 4 the packaged Linux towerc generated the identical 876-byte
+Vulkan 1.1 module, accepted by spirv-val and matching the captured
+419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70.
+The 48 stock and 48 patched PE inputs passed verification. Only the
+window entry and pipeline changed, matching desktop 1b62f167. The
+initial clean cross-build found that the guide omitted clang. With clang,
+llvm-dlltool and lld-link 19.1.7 the packaged source reproduced the
+exact tested x86_64-w64-windows-gnu executable, SHA-256
+470ba4942cd5bbeff55d66ef3eb0dc354b166927c87ca5bb3b7ac71b4328d98c.
+
+The Win64 executable ran in Wine 8.0 on an NVIDIA Quadro RTX 6000,
+driver 615.71.10, on a virtual 1440×900 X11 desktop. Replaying both
+GFXReconstruct captures confirmed one fragment module and one four-byte
+push range across four swapchains. All 640 binds, decoded payloads,
+draws, submits and successful presents matched by order and handle.
+Values 2643169 and 5941784 alternated every 90 completed frames, and
+each pipeline saw both. Present counts were 112 at 720×450, 92 at
+511×293, 83 at 1440×900 fullscreen and 353 after restoring 511×293.
+The trace contains 1,280 successful fence waits and four device drains.
+The default control presented 120 frames using an empty push range.
+
+The manager decoded all eight color PNGs and compared the RGB files
+with the native Tower oracle and an independent row calculation. All
+3,838,892 pixels matched. The 720×450 and 511×293 images also matched
+the prior Linux push-color evidence. Seven malformed launches exited 2
+before a frame. The worker preserved the initial Wine CMD CALL test that
+translated status 2 to 1, then repeated the checks at the normal entry.
+Median wall times for three warm 120-frame launches were 3.35 s stock,
+3.35 s new default and 3.39 s with per-draw color. Largest RSS was
+194676, 193732 and 193892 KiB respectively. These are whole-process
+figures. Physical Windows, scanout and Win64 sanitizer coverage remain open.
+
+Desktop main 4bf4d0ddc605b0d99fd3ccf505929c9eca1c42e6 applies the
+Win64 launcher, rebuild selector, guide and shared shader to 9157b967.
+The hardware-tested PE predates the VSync integration. The original
+worker ZIP remains sealed. The owner ZIP tower-push-color-win64-b9c95e4b.zip
+changes only recipe/WINDOW.md and the manifest to name the required
+cross-build tool. All member bytes were compared and all 109 checksums
+passed. Size 58,730,852 bytes, SHA-256
+7cdc92ec9218fd78cca605f8b8c031f23e56ec68b8436a7cd569b634294ef058.
+From its extracted folder run "Open Shader.cmd" --push-colors 2643169 5941784.
+
+The canonical publisher received both parts of source bundle
+314940eaefcd5ef1201390614b08688a59452b2dc6028e751841a7a498622f6f.
+Public main a580e70a and Pages 8417c9ae predate the integration.
+Shared-pool job 904af7ab-de53-407d-84da-8c2ec71b1370 takes the verified
+shader pair and prior universal Mac bundle. It addresses bundled shader
+selection when per-draw colors are requested. The manager replayed the
+four-file delta over the 49 Mac source inputs and verified the stored
+assignment's compressed delta 5497124e. Native Mac presentation still
+requires an actual Mac.
