@@ -131565,3 +131565,24 @@ Slot 12 assignment `e2bb2935-a253-4480-ab02-c0aa029b4f9b` will implement
 the existing type's payload and verify both x64 layouts and an ordinary
 typed pipeline caller. Draw retains its HUD target and resize assignment.
 [Khronos Vulkan 1.4.329 header](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.329/include/vulkan/vulkan_core.h)
+
+### Win64 C link with both strict float helpers
+
+Slot 11 receipt `4d0c5b6c-023c-47c3-beb6-b0da218fc425` linked the published
+OSD comparison, depth word and two bloom cutoff expressions at `a580e70a`.
+Two builds from separate source fetches on the same Debian host reused the
+verified LLVM 19.1.7 and MinGW SDK. Both produced PE SHA-256
+`20ccc942d757f0a2d57e97aa313fa6e2c7419a563070efdc084bd3c3d1516075`
+and exited 0 in fresh Wine 8 prefixes. Keeping just the comparison helper
+left the conversion helper unresolved. Keeping just the conversion helper
+left the comparison helper unresolved. Both links exited 1.
+
+The manager verified all 259 archive entries, both sets of eight product
+hashes and the runtime IR against the pinned Git source. Both outputs matched
+the earlier 144-pair comparison transcript. The depth word was 0x3f800000.
+Both cutoff forms returned that word at 800×450 and zero at 799×450,
+800×449 and 799×449. Archive SHA-256 was
+`bd25ef7af474a19bbfa848bfa0af45896e0b3cddd0dfe2a5134287060ecda8a0`.
+This documentation records CPU interoperability under Wine. Physical Windows,
+Microsoft SDK/UCRT and hardware float lowering remain unverified. Runtime
+performance measurements do not apply to the documentation.
