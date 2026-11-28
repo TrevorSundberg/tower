@@ -15,6 +15,7 @@ struct DriverOptions {
     output: u8*;
     target: u8*;
     emit: u8*;
+    entry: u8*;
     cc: u8*;
     linker: u8*;
     sysroot: u8*;

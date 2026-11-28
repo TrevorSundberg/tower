@@ -1,0 +1,45 @@
+# Compiling Tower u32 compute shaders on Linux
+
+Build the Linux development driver with the checked-in bootstrap and LLVM 19.
+The build copies the executable and its resource tree to `build/native/`.
+Move that directory as a unit. Install SPIRV-Tools on the host and put
+`spirv-as` and `spirv-val` on PATH. The qualified assembler is Debian amd64 `spirv-tools
+2023.1-2` (SPIRV-Tools v2023.1, executable SHA-256
+`ba58866237b6c7b281eb7c71fe07dd05291c9c051c02e805782c80f444eba90b`).
+The compiler runs both tools before publishing the shader. The disassembler is
+used for inspecting the resulting interface.
+
+```sh
+bash playground/scripts/build-native.sh
+TC="$PWD/build/native/towerc"
+EX="$PWD/scaffolding/examples/shader_compute"
+"$TC" "$EX/transforms.tower" --target vulkan1.1 --entry mix_word -o mix.spv
+spirv-val --target-env vulkan1.1 mix.spv
+spirv-dis mix.spv
+"$TC" "$EX/transforms.tower" --library -o native.o
+```
+
+The shader target defaults to SPIR-V output (`--emit spirv`), written to
+`tower.spv` unless `-o` selects a path. `--depfile FILE` records the checked
+source and its imports. The frontend uses the pilot's eight-byte address
+profile, then lowers the selected checked definition before LLVM
+optimization. The compute ABI supports an exported `fn(u32): u32` with
+initialized u32 locals, reads, constants, multiply, add, subtract, xor and
+one return. Each output module contains a GLCompute entry named `main`,
+a 1×1×1 workgroup, and a read/write storage buffer at set 0 binding 0.
+Each invocation uses its global x index to transform one four-byte word.
+Bind one word per invocation. The module uses SPIR-V 1.3 logical addressing.
+
+Run the CPU-only driver regression from a temporary directory with the same
+development environment. The test builds and validates two exports and checks
+that a rejected division leaves the previous binary intact.
+
+```sh
+S="$PWD/scaffolding"
+work=$(mktemp -d)
+"$TC" "$EX/check_driver.tower" --library --bedrock "$S/bedrock.tower" \
+  --foundation "$S/foundation.tower" -o "$work/check_driver.o"
+"$TC" --link-executable "$work/check_driver.o" \
+  "${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}/guest-host-library.o" -o "$work/check_driver"
+(cd "$work" && ./check_driver "$TC" "$EX/transforms.tower" "$(command -v spirv-val)")
+```

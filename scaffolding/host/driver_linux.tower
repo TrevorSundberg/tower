@@ -63,7 +63,7 @@ extern fn dup2(source: i32, destination: i32): i32;
 export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
     var fd = fileno(file);
     if fd < 0 { driver_error("Cannot open the native test stdout descriptor", ""); return 1; }
-    return driver_linux_execute(argv[0], argv, fd);
+    return driver_linux_execute(argv[0], argv, fd) == 0 ? 0 : 1;
 }
 
 export fn driver_posix_execute(executable: u8*, argv: u8**): i32 {
@@ -136,8 +136,9 @@ fn driver_linux_execute(executable: u8*, argv: u8**, output: i32): i32 {
         }
         return 1;
     }
-    if status == 0 {
-        return 0;
-    }
-    return 1;
+    var signal_mask: i32 = 127;
+    var exit_shift: i32 = 8;
+    var signal_base: i32 = 128;
+    var signal = status & signal_mask;
+    return signal == 0 ? status >> exit_shift : signal_base + signal;
 }

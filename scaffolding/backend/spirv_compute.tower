@@ -1,0 +1,124 @@
+import tower;
+import compiler.foundation_tags;
+import compiler.foundation_types;
+import compiler.semantic_program_types;
+import library.bytes_interface;
+import library.bytes_types;
+import library.vector;
+import host.driver_support;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(left: u8*, right: u8*): bool;
+extern fn semantic_operator(operation: u32): u8*;
+
+// Vulkan 1.1 compute ABI. Each global x owns exactly one input/output word.
+// The compiler's SemanticProgram and all entity handles are borrowed by this
+// synchronous traversal. Only per-emission text and binding IDs are owned here.
+struct ComputeBinding { declaration: void*; id: usize; }
+struct ComputeEmission {
+    constants: ByteBuffer;
+    body: ByteBuffer;
+    bindings: vector(ComputeBinding);
+    next: usize;
+    returned: bool;
+    error: u8*;
+}
+
+fn compute_u32(n: FoundationNode*): bool {
+    return n != null && n.type.scalar == SU32 && n.type.pointers == 0 && n.type.record == null;
+}
+
+fn compute_id(text: ByteBuffer*, id: usize): bool {
+    return driver_text(text, "%v") && host_json_unsigned(text, convert(u64, id));
+}
+
+fn compute_expression(out: ComputeEmission*, entity: void*): usize {
+    var n = sem_get(entity);
+    if !compute_u32(n) { out.error = "expected a scalar u32 operand"; return 0; }
+    if n.kind == KOperand && !n.constant {
+        foreach (var &entry in &out.bindings) {
+            if entry.declaration == n.binding { return entry.id; }
+        }
+        out.error = "read outside parameter and initialized local bindings"; return 0;
+    }
+    var id = out.next++;
+    if n.kind == KOperand && n.constant {
+        if compute_id(&out.constants, id) && driver_text(&out.constants, " = OpConstant %u32 ")
+            && host_json_unsigned(&out.constants, n.bits & 4294967295) && bytes_push(&out.constants, 10) { return id; }
+        return 0;
+    }
+    if n.kind != KBinary { out.error = "unsupported Foundation expression"; return 0; }
+    var opcode: u8* = null;
+    if n.op == OMul { opcode = " = OpIMul %u32 "; }
+    if n.op == OAdd { opcode = " = OpIAdd %u32 "; }
+    if n.op == OSub { opcode = " = OpISub %u32 "; }
+    if n.op == OXor { opcode = " = OpBitwiseXor %u32 "; }
+    if opcode == null { out.error = semantic_operator(n.op); return 0; }
+    var left = compute_expression(out, n.left);
+    if left == 0 { return 0; }
+    var right = compute_expression(out, n.right);
+    if right == 0 { return 0; }
+    var body = &out.body;
+    if compute_id(body, id) && driver_text(body, opcode) && compute_id(body, left)
+        && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) { return id; }
+    return 0;
+}
+
+fn compute_statement(out: ComputeEmission*, entity: void*): bool {
+    var n = sem_get(entity);
+    if n.kind == KBlock {
+        foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
+        return true;
+    }
+    if out.returned { out.error = "statements after entry return"; return false; }
+    if n.kind == KDeclare && compute_u32(n) && n.value != null {
+        var id = compute_expression(out, n.value);
+        if id == 0 { return false; }
+        var entry: ComputeBinding = {declaration: entity, id: id};
+        return vector_push(&out.bindings, entry);
+    }
+    if n.kind == KReturn && n.value != null {
+        var id = compute_expression(out, n.value);
+        if id == 0 { return false; }
+        out.returned = true;
+        return driver_text(&out.body, "OpStore %element ") && compute_id(&out.body, id)
+            && driver_text(&out.body, "\nOpReturn\nOpFunctionEnd\n");
+    }
+    out.error = "unsupported Foundation statement"; return false;
+}
+
+fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8* {
+    var selected: FoundationNode* = null;
+    foreach (var entity in &program.functions) {
+        var fn_node = sem_get(entity);
+        if fn_node.kind == KFunction && fn_node.exported && !fn_node.external && sem_equal(sem_name(fn_node), name) {
+            if selected != null { return "ambiguous exported function"; }
+            selected = fn_node;
+        }
+    }
+    if selected == null { return "exported function not found"; }
+    if !compute_u32(selected) || selected.parameters.length != 1 || selected.body == null {
+        return "expected exported fn(u32): u32";
+    }
+    var param = selected.parameters.data[0];
+    if !compute_u32(sem_get(param)) { return "expected one scalar u32 parameter"; }
+    var input: ComputeBinding = {declaration: param, id: 1};
+    var out: ComputeEmission = {next: input.id + 1, error: "shader emission allocation failed", ..default};
+    defer bytes_dispose(&out.constants);
+    defer bytes_dispose(&out.body);
+    defer vector_dispose(&out.bindings);
+    if !vector_push(&out.bindings, input) || !compute_statement(&out, selected.body) { return out.error; }
+    if !out.returned { return "missing entry return"; }
+
+    // The first SPIR-V section describes only the fixed resource and grid ABI.
+    // Constants and the instruction stream below come from the selected body.
+    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid\nOpExecutionMode %main LocalSize 1 1 1\n");
+    ok &&= driver_text(result, "OpDecorate %gid BuiltIn GlobalInvocationId\nOpDecorate %array ArrayStride 4\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %block Block\nOpDecorate %buffer DescriptorSet 0\nOpDecorate %buffer Binding 0\n");
+    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%xyz = OpTypeVector %u32 3\n%in = OpTypePointer Input %xyz\n%gid = OpVariable %in Input\n");
+    ok &&= driver_text(result, "%array = OpTypeRuntimeArray %u32\n%block = OpTypeStruct %array\n%storage = OpTypePointer StorageBuffer %block\n%buffer = OpVariable %storage StorageBuffer\n%word = OpTypePointer StorageBuffer %u32\n%zero = OpConstant %u32 0\n");
+    ok &&= bytes_append(result, out.constants.data, out.constants.length);
+    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%invocation = OpLoad %xyz %gid\n%x = OpCompositeExtract %u32 %invocation 0\n%element = OpAccessChain %word %buffer %zero %x\n%v1 = OpLoad %u32 %element\n");
+    ok &&= bytes_append(result, out.body.data, out.body.length);
+    return ok ? null : out.error;
+}

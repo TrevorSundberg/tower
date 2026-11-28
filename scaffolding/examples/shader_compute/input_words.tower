@@ -1,0 +1,7 @@
+import tower;
+
+struct WordSample { words: u32[8]; }
+
+fn input_words(): WordSample {
+    return {words: {0, 1, 7, 256, 2147483647, 2147483648, 4294967294, 4294967295}};
+}
