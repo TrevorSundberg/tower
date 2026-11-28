@@ -131107,3 +131107,40 @@ The shipping PE traces and attachment comparisons are Draw's measurements.
 Both stock Wine gates exited 1 with their registry and loader diagnostics.
 Physical Windows qualification remains open. Draw owns final-frame readback
 and the present transition in `e9acb460`.
+
+### Draw Linux cleanup after a completed counted-pixel mismatch
+
+Draw reviewed job `56e89243` for repair `cfd0d5a8`, worker
+`62a401958c82591e0ae6558e97ed1d842964f4aa`, expected tree
+`b4d4f3cb9c3c7fcb5fe1f2990dd65323386de7b5`, tests `30e1d93f`.
+The typed Linux ELF was
+`4e7203f14437631497b878cba8d2940beb44913a093b16783e5aafcc26d2665b`
+on RTX 5060 Ti, Vulkan 1.4.303, NVIDIA 570.169, SDK `851e26d8`.
+With the original and corrected stages in their respective directories,
+the renderer used `--gpu-check --offscreen --staged-uploads --validate --no-nuclear --frames 3 --size 1280 800 --capture <ppm>`.
+
+Draw checked all 96 serial, observer-free original-shader processes.
+Before repair, 8/24 raw-loader and 10/24 typed-loader processes received
+SIGSEGV. After repair, all 24 processes in each arm diagnosed pixel 0 and
+exited normally with status 1. None wrote the capture or printed the success
+footer. Four repaired loader/comparator combinations retired both pipelines
+and all three supplied shader modules, reached zero tracked bytes and
+objects, and returned from device and instance destruction. Count 16,383 and
+a last-pixel mutation also triggered the expected refusal after cleanup.
+
+Draw checked 20 full readbacks. Both shaders produced 16,384 draws. At
+1,280 × 800, the original returned RGBA `407fbfff` at every pixel. The
+corrected shader returned `4080bfff` throughout and exited 0. Rendering
+independently reconstructed the two reference streams and the corrected P6
+file. Their respective SHA-256 values were
+`7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6`,
+`4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1` and
+`42c6fe3a6e638e17551cb10c267d48451b1d8ef0f9fb2835df85a2b3a606f57b`.
+Rendering also matched its retained 16-export DSO to `2d924e64`. Draw
+verified the process and teardown evidence in its 659-member archive,
+`127f661df4dc5f2703675eecef1286d5281dffad32c6a94644679d5599b75864`.
+This closes the Linux negative-control cleanup recorded under shader loader
+`bae6df11`. The separate corrupt-core child still signaled on this older
+tree. Draw previously recorded 96/96 normal corrupt-input exits with its
+required-pack fix `a64743b1` in job `080d58c0`. Win64 and direct counted
+function-pointer adoption retain their separate evidence.
