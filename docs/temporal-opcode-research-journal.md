@@ -130548,3 +130548,81 @@ on both adapters, reporting 22,856 bytes in 13 allocations on NVIDIA and
 DBus called from SDL2 on each driver and a 512-byte allocation through the
 Vulkan loader on Mesa with an unloaded module in the stack. Tower's
 bootstrap does not supply source-level UBSan for this check.
+
+### Mapping the native Wayland window before fullscreen
+
+Rendering worker 12 used the local Linux handoff from assignment 65015b16,
+Tower `415fb1c616225da5449bf7ff455daf90cde26fe5`. The executable SHA-256
+was `7216fa1b725966cc610bc6b19dfc42c05551dcab712ef35cda9b42f9d7ff05d3`.
+Its bundled SDL 3.2.24 had Wayland disabled and returned `wayland not available`.
+The worker built the same SDL release with Wayland enabled from archive SHA-256
+`81cc0fc17e5bf2c1754eeca9af9c47a76789ac5efdd165b3b91cbbe4b90bfb76`.
+The Tower executable and this SDL reproduced the ordinary sample defect.
+Sway 1.7 with wlroots 0.15.1 used a headless Pixman output and disabled Xwayland.
+Mesa 22.3.6 llvmpipe selected family 0 for graphics and presentation, FIFO and
+five images. SDL reported `wayland` and requested `VK_KHR_wayland_surface`.
+The protocol trace links the SDL wl_surface to its xdg_toplevel and committed
+Vulkan presentation buffers.
+
+Both `--desktop` and `--exclusive 1280 800 60 1` exited 1 before the first
+buffer on the original binary. The compositor had acknowledged a configure
+without granting fullscreen on the unmapped surface. The sample now selects the
+mode first, maps the window with one uncounted presentation, then enters and
+checks fullscreen before counting frames. A trial that merely delayed the check
+still rejected the emulated exclusive resolution. SDL 3.2.24 implements it in
+Wayland's GetBufferSize and ConfigureWindowGeometry. SDL_SetDisplayModeForDisplay
+leaves the output timing in place. The window library checks the target display,
+fullscreen state, drawable pixels and output refresh for this driver. It copies
+only the selected display and timing values across the mapping frame.
+
+Sway screencopy, its tree and output replies, and the Wayland client trace were
+captured while the ordinary sample ran. Decorated and undecorated clients each
+had a 720×450 drawable. The first had server decorations, the second had zero
+decoration extent. Desktop filled 1600×1000. SDL enumerated 1280×800 at
+60000/1000. Requesting 60/1 produced a 1280×800 buffer with a 1600×1000
+viewport. The compositor kept 1600×1000 at 60000 mHz before, during and after.
+The 60000/1001 request exited 1 before presentation and preserved the exact
+`requested exclusive resolution and refresh unavailable` diagnostic. At output
+scale 2 the 720×450 logical client drew 1440×900 pixels. A resize gave 476×273
+and 952×546 respectively. Fullscreen gave 800×500 and 1600×1000. Exiting
+fullscreen restored the resized client and drawable. All five final positive
+launches completed 220 counted frames each.
+
+Each captured client RGB raster matched the independent PBM castle, including
+the 2× resize/restore and the 5:4 exclusive viewport. For the latter, Netpbm's
+nomix resampler differed at edges. Sampling the native reference at destination
+pixel centers reproduced the complete observed output. The 720×450 PPM hash was
+`a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410`.
+X11 on TigerVNC and Openbox used the original SDL and RTX 3090, NVIDIA 565.57.01,
+family 0, FIFO, three images. Its windowed and fullscreen RGB captures and
+existing transition suite passed. Validation and synchronization checks yielded
+no VUID or synchronization hazard in the final mode runs. A hardware Wayland
+surface on Pixman failed in vkCreateWaylandSurfaceKHR with
+VK_ERROR_OUT_OF_HOST_MEMORY. A separate GLES compositor initialized the RTX
+3090 but GBM output allocation failed with DRM_IOCTL_MODE_CREATE_DUMB permission
+denied. Physical scanout and hardware Wayland pixels remain open.
+
+The performance control ran one app at a time, one main-thread frame loop,
+one image in flight, release x86_64-linux-gnu bootstrap, one Tower compile job,
+AMD EPYC 7282 with 32 visible threads and a 15.36 CPU cgroup quota. After one
+warm-up per executable each pair ran twice, with the second pair reversed.
+Identical 30-frame stdout was required within each transport. The values below
+are wall/user/system seconds and process peak KiB. Startup and FIFO waits are
+included. The mode change adds stack state and uses the existing SDL mode list
+and swapchain owner. Initial fullscreen on Wayland can build two swapchains.
+
+| Host 12 | Parent | Candidate |
+| --- | --- | --- |
+| llvmpipe Wayland, decorated | 0.52/0.13/0.12/61644 and 0.52/0.07/0.18/62744 | 0.52/0.06/0.19/61356 and 0.52/0.08/0.15/62988 |
+| RTX 3090 X11, desktop | 0.73/0.03/0.39/73948 and 0.72/0.04/0.38/73748 | 0.72/0.04/0.38/74364 and 0.74/0.03/0.40/73632 |
+
+ASan on exclusive and TSan on desktop completed 24 frames on llvmpipe.
+LLVM instrumentation in window_finish_mode and the link maps identify the
+checked code and host runtime allocator. SDL, the drivers and their threads
+used distribution or release builds. Ordinary LSan exited 1 with 512 bytes
+under vkEnumeratePhysicalDevices in an unloaded module. Keeping the Mesa ICD
+resident through exit yielded zero with leak detection enabled. Source-level
+UBSan remains unavailable in this bootstrap. The evidence packet for
+a90bc127-0f8e-4b9d-8a7e-1943bd2faee0 contains the runnable sample, raw protocol,
+screenshots, pixel receipts, build commands, failed experiments and source bundle.
+[Sample and replay commands](../scaffolding/examples/tower_vulkan_window.md)
