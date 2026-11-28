@@ -65,11 +65,27 @@ fn check_modes(window: NativeWindow*, ctx: PresentDevice*, swap: WindowSwapchain
     if selected == null { return vk_failure("no alternate resolution with known refresh for exclusive test"); }
     if !window_can_switch_timing(state.display) {
         if window_set_mode(window, WindowMode.Exclusive, selected.width, selected.height, selected.numerator, selected.denominator) { return vk_failure("unsafe timing switch accepted"); }
+        if window_set_mode(window, WindowMode.Exclusive, selected.width, selected.height, 0, 0) { return vk_failure("unspecified refresh bypassed timing refusal"); }
         if !window_state(window, &state) || !same_window(&floating, &state) { return vk_failure("timing refusal changed window"); }
         selected = &state.current;
     }
-    if !window_set_mode(window, WindowMode.Exclusive, selected.width, selected.height, selected.numerator, selected.denominator)
+    var exact = *selected;
+    var preferred: NativeDisplayMode = default;
+    for (var i: i32 = 0; i < count; i++) {
+        if modes[i].display == state.display && modes[i].width == exact.width && modes[i].height == exact.height {
+            preferred = *modes[i]; break;
+        }
+    }
+    if preferred.width == 0 { return vk_failure("no preferred mode for enumerated resolution"); }
+    if !window_set_mode(window, WindowMode.Exclusive, exact.width, exact.height, exact.numerator, exact.denominator)
         || !check_frame(window, ctx, swap, &state) { return false; }
+    if !window_set_mode(window, WindowMode.Exclusive, preferred.width, preferred.height, 0, 0)
+        || !check_frame(window, ctx, swap, &state) { return false; }
+    if state.display != preferred.display || state.current.width != preferred.width || state.current.height != preferred.height
+        || (preferred.numerator > 0 && preferred.denominator > 0
+            && !window_matches(&state.current, preferred.width, preferred.height, preferred.numerator, preferred.denominator)) {
+        return vk_failure("unspecified refresh did not grant first matching SDL timing");
+    }
     if !window_set_mode(window, WindowMode.Decorated, 0, 0, 0, 0) || !check_frame(window, ctx, swap, &state) { return false; }
     if !same_window(&original, &state) { return vk_failure("decorated geometry or desktop not restored"); }
     if !SDL_MinimizeWindow(window) || !SDL_SyncWindow(window) || !window_state(window, &state) { return window_error("minimize"); }

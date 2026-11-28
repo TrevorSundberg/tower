@@ -38,6 +38,8 @@ For a bounded run, use `--frames 120`. Select an enumerated physical device with
 | `--desktop` | Borderless fullscreen at the desktop timing |
 | `--exclusive W H NUM DEN` | Fullscreen at an enumerated resolution and rational refresh in Hz, e.g. `--exclusive 1920 1080 60000 1001` on a display advertising that timing |
 
+Use `--exclusive 1920 1080 0 0` to take the first 1920×1080 timing in SDL's preferred order on the window's current display. A specified refresh must match exactly as a fraction. Either both rate fields are zero or both are positive. The selector retains the chosen display ID and timing and checks them after SDL synchronizes the window. SDL or window-manager refusal exits 1. [Display-mode matching policy](../library/graphics/display_mode.tower)
+
 `window_state` returns the current display ID, logical geometry, drawable pixel size, minimized flag, decorations through the effective mode, and current and desktop timing. `window_set_mode` checks the effective state after SDL synchronizes with the window manager. The caller can save the floating window mode and request it again when leaving fullscreen. SDL restores the floating geometry. On X11 outputs named `VNC-*`, Tower refuses a different exclusive timing before requesting the transition. This backend lost the SDL display identity and original desktop timing on TigerVNC with SDL 3.2.24 and 3.4.20. Exclusive mode at the current timing works. [Native window operations](../library/graphics/native_window.tower)
 
 ## Presentation contract v1
@@ -49,6 +51,12 @@ For a bounded run, use `--frames 120`. Select an enumerated physical device with
 5. `Presented` counts a frame. `Retry` requests another event-loop iteration after setup, timeout or an out-of-date chain. A suboptimal acquisition still consumes its image and a suboptimal presentation schedules replacement. `Suspended` stops acquisition on minimize or zero drawable extent. `Failed` is terminal for that owner until release. Release the swapchain first, including after a partial acquisition of resources. The owner drains the device before destroying views, fence and swapchain. Then close the device and surface, restore the floating window as needed, destroy it, and release SDL video. [Swapchain implementation](../library/graphics/vulkan/swapchain.tower)
 
 ### Repeat the checks
+
+Run the shared policy tests from the repository root.
+
+```bash
+bootstrap/linux-x64/towerc --test scaffolding/library/graphics/display_mode.tower --jobs 1
+```
 
 Using the build function above, run the following on an X11 desktop with a window manager. The test exercises an alternate resolution when supported, so the display must offer one for that case.
 

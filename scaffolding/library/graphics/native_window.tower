@@ -1,4 +1,5 @@
 import tower;
+import library.graphics.display_mode;
 
 // SDL 3.2+, main thread. Keep the video subsystem live for all its windows.
 struct NativeWindow {}
@@ -75,9 +76,20 @@ fn window_state(window: NativeWindow*, state: WindowState*): bool {
     return true;
 }
 
+fn window_display_timing(mode: NativeDisplayMode*): FullscreenDisplayMode {
+    if mode.width <= 0 || mode.height <= 0 { return default; }
+    var timing: FullscreenDisplayMode = { width: convert(u32, mode.width), height: convert(u32, mode.height), ..default };
+    if mode.numerator > 0 && mode.denominator > 0 {
+        timing.refresh_numerator = convert(u32, mode.numerator);
+        timing.refresh_denominator = convert(u32, mode.denominator);
+    }
+    return timing;
+}
+
 fn window_matches(mode: NativeDisplayMode*, w: i32, h: i32, n: i32, d: i32): bool {
-    return mode.width == w && mode.height == h && n > 0 && d > 0 && mode.numerator > 0 && mode.denominator > 0
-        && convert(i64, mode.numerator) * convert(i64, d) == convert(i64, n) * convert(i64, mode.denominator);
+    if w <= 0 || h <= 0 || n <= 0 || d <= 0 { return false; }
+    return fullscreen_mode_matches({ width: convert(u32, w), height: convert(u32, h),
+        refresh_numerator: convert(u32, n), refresh_denominator: convert(u32, d) }, window_display_timing(mode));
 }
 
 // TigerVNC removes and re-adds its XRandR output during timing changes.
@@ -90,20 +102,30 @@ fn window_can_switch_timing(display: u32): bool {
 
 // SDL owns the saved floating window geometry and the desktop display mode.
 // Verify the observed mode after synchronizing with the window manager.
-fn window_set_mode(window: NativeWindow*, target: WindowMode, w: i32, h: i32, n: i32, d: i32): bool {
+fn window_apply_mode(window: NativeWindow*, target: WindowMode, request: FullscreenDisplayMode): bool {
+    var display: u32 = 0;
+    var selected_timing: FullscreenDisplayMode = default;
     if target == WindowMode.Exclusive {
+        display = SDL_GetDisplayForWindow(window);
+        if display == 0 { return window_error("get target display"); }
         var count: i32 = 0;
-        var modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(window), &count);
+        var modes = SDL_GetFullscreenDisplayModes(display, &count);
         if modes == null { return window_error("enumerate display modes"); }
         defer SDL_free(bits(void*, modes));
         var selected: NativeDisplayMode* = null;
         for (var i: i32 = 0; i < count; i++) {
-            if window_matches(modes[i], w, h, n, d) { selected = modes[i]; break; }
+            var offered = modes[i];
+            if offered.display != display { continue; }
+            var timing = window_display_timing(offered);
+            if fullscreen_mode_matches(request, timing) {
+                selected = offered; selected_timing = timing; break;
+            }
         }
         if selected == null { puts("requested exclusive resolution and refresh unavailable"); return false; }
-        if !window_can_switch_timing(selected.display) {
-            var current = SDL_GetCurrentDisplayMode(selected.display);
-            if current == null || !window_matches(current, w, h, n, d) {
+        if !window_can_switch_timing(display) {
+            var current = SDL_GetCurrentDisplayMode(display);
+            if current == null || selected_timing.refresh_numerator == 0
+                || !fullscreen_mode_matches(selected_timing, window_display_timing(current)) {
                 puts("exclusive timing change refused on X11 VNC output: desktop restoration unavailable"); return false;
             }
         }
@@ -121,7 +143,8 @@ fn window_set_mode(window: NativeWindow*, target: WindowMode, w: i32, h: i32, n:
     if !SDL_SyncWindow(window) { return window_error("synchronize mode change"); }
     var state: WindowState;
     if !window_state(window, &state) { return false; }
-    if state.mode != target || (target == WindowMode.Exclusive && !window_matches(&state.current, w, h, n, d)) {
+    if state.mode != target || (target == WindowMode.Exclusive && (state.display != display
+        || !fullscreen_mode_matches(selected_timing, window_display_timing(&state.current)))) {
         puts("window manager did not grant requested mode"); return false;
     }
     if target == WindowMode.Desktop && !window_matches(&state.current, state.desktop.width, state.desktop.height,
@@ -129,6 +152,16 @@ fn window_set_mode(window: NativeWindow*, target: WindowMode, w: i32, h: i32, n:
         puts("desktop display mode could not be confirmed"); return false;
     }
     return true;
+}
+
+fn window_set_mode(window: NativeWindow*, target: WindowMode, w: i32, h: i32, n: i32, d: i32): bool {
+    var request: FullscreenDisplayMode = default;
+    if target == WindowMode.Exclusive {
+        if w <= 0 || h <= 0 || n < 0 || d < 0 { puts("invalid exclusive display timing"); return false; }
+        request = { width: convert(u32, w), height: convert(u32, h), refresh_numerator: convert(u32, n),
+            refresh_denominator: convert(u32, d) };
+    }
+    return window_apply_mode(window, target, request);
 }
 
 fn native_vulkan_window(title: u8*, width: i32, height: i32): NativeWindow* {

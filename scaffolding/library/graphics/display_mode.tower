@@ -1,0 +1,26 @@
+import tower;
+
+// Dimensions in physical pixels. Rates are in Hz, e.g. 60000/1001.
+struct FullscreenDisplayMode {
+    width: u32;
+    height: u32;
+    refresh_numerator: u32;
+    refresh_denominator: u32;
+}
+
+// Call on entries enumerated for the selected display. A request of 0/0
+// accepts the first matching resolution in the platform's preferred order.
+fn fullscreen_mode_matches(request: FullscreenDisplayMode, offered: FullscreenDisplayMode): bool {
+    if request.width == 0 || request.height == 0 ||
+        request.width != offered.width || request.height != offered.height {
+        return false;
+    }
+    if request.refresh_numerator == 0 {
+        return request.refresh_denominator == 0;
+    }
+    if request.refresh_denominator == 0 || offered.refresh_numerator == 0 || offered.refresh_denominator == 0 {
+        return false;
+    }
+    return convert(u64, request.refresh_numerator) * convert(u64, offered.refresh_denominator) ==
+           convert(u64, offered.refresh_numerator) * convert(u64, request.refresh_denominator);
+}

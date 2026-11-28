@@ -130410,3 +130410,70 @@ ICD unloaded and exited zero when that ICD stayed mapped. These raw leak
 findings remain open. TSan failed on the NVIDIA driver path with a nested
 fault. The 25 llvmpipe attempts failed during TSan's pre-main personality
 request. No race-free result or Tower source-level UBSan result was obtained.
+
+### Selecting exclusive SDL timings with the shared display-mode matcher
+
+The rendering manager supplied the u32 display-mode policy and its tests for
+the native presentation checkpoint `fc64f3ab5515b6629bbfc5b3a371e1d85f6e27bb`.
+The checked-in Linux x64 bootstrap ran both tests with
+`bootstrap/linux-x64/towerc --test scaffolding/library/graphics/display_mode.tower --jobs 1`.
+Their source SHA-256 values are
+`708f9767306e8dfd91d7ded95ab63640e5d04bae6dbf18da6c0502883f6baad9` (policy)
+and `24f160353133b6ee0bd5fe28bce419508bd9497b3061fba033c7af712c275e81` (tests).
+
+The SDL selector gets the window's display ID once, traverses that display's
+SDL list in order and validates positive signed dimensions before conversion.
+The first qualifying entry supplies the SDL pointer for the request. Only its
+numeric timing and display ID are retained across synchronization. A request
+with refresh 0/0 accepts the first offered timing for the specified dimensions.
+After SDL synchronizes, the selector verifies the actual display, exclusive
+state, resolution and selected refresh when known. The VNC restoration check
+also compares the selected timing. Explicit fractions use exact u64 products.
+The signed-argument entry remains available to its existing callers.
+
+**Linux observations.** On a private Xorg dummy desktop with Openbox, XRandR
+advertised four rates at 1024×768. `tower_vulkan_window --exclusive 1024 768 0 0
+--frames 180` selected 94500000/1111808 Hz, shown as 85.00 Hz by XRandR.
+Both the RTX 3090 (NVIDIA 565.57.01) and llvmpipe (Mesa 22.3.6) presented
+180 frames and restored the original desktop. The WM reported fullscreen.
+Their captured 1024×768 RGB frame matched the independent castle bitmap at
+every pixel, normalized PPM SHA-256
+`616c99b441d66adc36891cbfe2dca0d040cdd10949a2c27ee5c54e0d992de41d`.
+The presentation transition check passed on both Xorg drivers and on TigerVNC.
+The ordinary sample on the 60 Hz TigerVNC output accepted 4294967280/71582788
+and rejected 60000/1001. A wildcard for an alternate resolution retained the
+VNC restoration refusal. Zero width, either half-zero rate, and decimal input
+beyond u32 exited 2. A focused Tower control covered negative SDL width,
+height and unknown refresh. These runs exercised virtual X11 outputs.
+
+A Tower SDL test interposer moved the actual window to logical output 2.
+A 1232×704 mode added solely to output 1 was refused there. The sample
+presented four frames on output 2 when requesting its 1024×768 mode.
+Initial attempts using 1400×900 as a primary-only mode were inconclusive.
+On probing the connected dummy output, XRandR advertised that timing on
+both outputs. One such attempt reached a RANDR BadValue during timing
+change and its client had to be terminated. The final test installed a
+unique modeline on the primary, pumped events until the window was on
+DUMMY1, and checked the accepted swapchain display. Separate injected
+SDL false return and acknowledgement without a transition both produced
+exit 1 before a frame. These controls cover rejection paths. Physical
+monitor switching and other window systems remain unverified.
+
+**Cost and sanitizer checks.** The matched parent/candidate workload ran the
+same explicit 1440×900 60/1 request and four presented frames on the same
+host 12 RTX 3090, main-thread Tower loop, one compiler job, one process at
+a time, two warm samples per binary. Complete stdout matched. Wall times
+were 0.42–0.53/0.42–0.46 s, user CPU 0.03/0.03 s, system CPU
+0.30–0.40/0.30–0.34 s and peak RSS 73860–74296/73916–74052 KiB.
+The selector uses local timing values and retains SDL's existing list
+allocation and release. The samples include startup, mode transitions and
+presentation. They do not isolate matcher cost.
+
+The instrumented ordinary sample on Xorg passed address-only ASan while
+selecting 1024×768 with 0/0. Unfiltered LSan reported 5,472 bytes in five
+allocations. The retained stacks show 5,456 bytes in NVIDIA glcore and
+16 bytes allocated by SDL's X11_FillXRandRDisplayInfo during XRandR events.
+All eight TSan attempts failed before main on the denied personality call.
+Tower source-level UBSan and a completed TSan run remain open. The job
+packet preserves raw commands, logs, images, both handoff revisions and
+the earlier archive with its original checksum.
