@@ -123664,3 +123664,60 @@ pixels at 720×450 and 149723 pixels at 511×293 on both client and root.
 The unsigned case compares the wrapping subtraction to 2147483648. At (0,1)
 the value is 4294967295. Each of the three launches recorded 360 draws and
 presents and two pipelines binding the expected modules across resize.
+
+The implementation is 67a701c9b5cefdb4f7fdd9a65aebdcbb17dbc5e1.
+The physical adapter was NVIDIA GeForce RTX 3090, driver 565.57.01, Vulkan
+1.3.289, UUID cd3d9791fe794e0b3ec29fc16b74d31c. GFXReconstruct recovered
+vertex 3fd5358a for every draw pipeline and fragments 4e56635a (tail),
+f4d1a8d9 (>= edit), and e96f801b (explicit else). At (1,0), (0,1) and
+(1,1), the original client RGB triplets in hex were A06120, 2120B0 and
+A06020. The edit yielded 1F20B0, A05F20 and 2020B0. The >= edit is the
+only source difference. The other two ordered comparison opcodes, <= and >,
+validated at both widths and matched the expected singly edited assembly.
+Their tests did not run another device capture.
+
+A separate native CLI suite seeded real outputs and rejected the five old
+invalid signatures plus a false-arm call, nested if and non-returning
+true arm, at both widths. Additional cases observed the frontend's missing-
+return diagnostic, assignment and equality rejection, both source/output
+collisions and failures from spirv-as and spirv-val. SHA-256 checks preserved
+the prior module, depfile and source on each individual failure. The shared
+driver file publication code was outside this change.
+
+Same EPYC 7282, 16 physical and 32 logical CPUs, cgroup quota 15.36, affinity
+4–7. The retained 54587a7a driver and candidate compiled identical frozen
+2D inputs with explicit resources. Small used color_xy.tower; larger added
+compiler.units.entities. Each fresh process produced the verified 588-byte
+module including assembly and validation. One page-cache warmup, then three
+samples each. A separate stock build used cores 12–15. Median wall before
+and after at jobs 1/4 was .29/.29 and .34/.33 seconds small, 1.60/1.59 and
+1.51/1.52 larger. Maximum larger RSS before/after was 259180/259088 KiB
+at one job, 264548/264608 KiB at four. Serial libc heap peaks before and
+after were 20329082/20329014 bytes small, 209864389/209864321 larger.
+The new diagonal alone took .31/.35 seconds median at jobs 1/4. The
+packet records per-run wall, user, system, RSS and context switches. These
+measurements cover compiler execution on a shared host. GPU timings,
+physical scanout, composited alpha and additional backends are open.
+
+The first clean bundle replay at a new path regenerated all three device-
+bound modules at jobs 1/4. The distribution-level byte comparison revealed
+embedded source paths and LLVM ModuleID build-path comments. A second clean
+51-action replay mapped the bundled source and an independent empty cache
+to the original source and cache paths inside PRoot. Both drivers had SHA-256
+2108cb35ff6d585759070348128d5e3f80a9e53456f84b642bce2dad2178d8c1.
+All packaged resources compared byte-identical. Each build used the checked-in
+Linux x64 bootstrap and one outer job.
+
+The native stock address and thread configurations completed all 78 actions
+in 298.942 and 180.292 seconds. The normal allocator runtime-allocate.o and
+pthread transport tower_work_host.o appear in their link maps. The initial
+inspection filter missed __tsan_unaligned_read8 in fragment_selection.
+Including unaligned reads/writes confirmed real memory-access hooks in both
+fragment_predicate and fragment_selection. Six completed cases per mode
+exercised both return shapes plus the rejected effect at jobs 1 and 4. No
+finding was reported. TSan also failed 78 launches before test execution
+at personality(ADDR_NO_RANDOMIZE). The scoped stock build supports address
+and thread modes. Source-level UBSan and vendor code remain unverified.
+Assignment aba66f89 carries commands, source bundle, exact driver and raw
+logs. The manager owns publication. The Linux run command is in
+scaffolding/examples/shader_fragment/README.md under Draw the diagonal.
