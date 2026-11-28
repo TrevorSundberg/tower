@@ -132293,3 +132293,87 @@ verified ordinary desktop window source from receipt 3de329a6. Its scope is
 a live FIFO/IMMEDIATE VSync control, including refusal on an unsupported
 surface. The existing WebGPU shader job and two-output fullscreen job ran
 on Vast 11 and 4. The Vast 12 push-constant worker returned its own receipt.
+
+### Per-draw fragment color and two-output desktop fullscreen, November 28, 2026
+
+Rendering reviewed receipts 8b288e80 (NVIDIA RTX 3090, driver 565.57.01,
+Vulkan 1.3.289, X11) and ab4e9d21 (Mesa 22.3.6 llvmpipe, Sway headless,
+Wayland). Both standalone bundle endpoints returned 404. The sealed
+archives verified at 94e16a2b9763613cd8e38ef8e738c86ada9ff3f40a12378878f37fc1fa0fffb8
+and 4ce7e545e0c8def681b0d7c4471b02435cdea799cfac427b84ae2c1b13377dba.
+All 682 and 94 indexed files passed. The latter archive's signature also
+verified. The push packet contains the incremental compiler Git bundle and
+window source patches. The monitor packet exercises the existing binary.
+
+The third argument of the checked Tower fragment entry pixel(x, y, color)
+is a u32. The Vulkan fragment reads one four-byte push-constant range at
+offset zero. A per-frame Tower value supplies the color to the recording
+callback while its stack owner is live. The window passes the selected
+word before each draw. The original one- and two-coordinate interfaces
+retain their output. Rendering reviewed the lowering, verified the bound
+module with spirv-val and reproduced its 876 bytes at jobs 1 and 4. The
+SHA-256 is 419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70.
+The CLI rejection fixture preserved the earlier binary and depfile at both
+widths. Eight predecessor control modules matched their recorded bytes
+at both widths.
+
+The manager decompressed the final GFXReconstruct capture, recovered and
+checked all 300 inline payloads and joined each to its command-buffer
+bind, draw, submit and successful present. One fragment module (9) and
+layout (10) served the entire run. Pipeline 19 drew orange on frames 1–90
+and green on 91–113. After resize, pipeline 28 drew green on 114–180,
+orange on 181–270 and green on 271–300. At 720×450, precisely 222,525
+pixels changed between the two colors. At 511×293, precisely 106,652
+changed. Each complete captured surface and native Tower CPU output
+matched the independently generated RGB values. The green and orange
+images also match the earlier two separately compiled shaders.
+
+Three timed runs after warmup on the worker gave median small-input CLI
+wall times before/after of 0.29/0.30 s with one compiler job and 0.34/0.34 s
+with four. The compiler ASan/LSan and TSan cases completed. The window
+address check completed 115 frames. LeakSanitizer reported 9,147 bytes in
+17 allocations with the push path and 9,023 in 12 with the coordinate-only
+control. The window thread sanitizer faulted before a confirmed frame,
+including on the stock control. Lifetime cause and window race coverage
+remain open.
+
+Rendering driver main 33910a4a combines the accepted worker source
+a7d3db5d and earlier Win64 journal with the package's push-fragment
+rebuild command. Desktop main 1b62f167 applies the worker's window changes
+to 9946307d, preserves the Alt+Enter handler, and explicitly selects the
+original no-push layout for the generated macOS bundle entry. The
+integrated ordinary source compiled for Linux and Windows x64, and the
+bundle entry for Intel and ARM64 macOS. The live Linux push run uses the
+worker's cf554cf2-based window closure. Both bounded source bundles were
+delivered to the canonical compiler publisher, with digests 5626cd5f and
+f94818d3. The published refs at review remained a580e70a and 8417c9ae.
+
+The owner download tower-push-color-linux-x64-8b288e80.tar.gz contains the
+worker-qualified Linux window, compiler and editable sources. Its 54,265,227
+bytes hash to 88e6c5373e64a1fca7e527c93d2a49026746f4a02f334f904616135de1129a3b.
+Its 141-file manifest passed after fresh extraction. Running rebuild_shader
+push-fragment there regenerated the device-bound module. From the extracted
+directory run linux/open_fragment --push-colors 2643169 5941784 --frames 300.
+
+The two-output test used the signed dfa8a01a sample. All 39 recorded
+dependency blobs match desktop 9946307d. On replay the manager checked
+each Sway tree against compositor geometry, both complete output images,
+the full cropped client against the native pixel oracle, and the GPU API
+trace against the submitted frame and resource lifetime checks. Each
+fullscreen toggle chose the output containing the window. On the 1600×1000
+output the window restored to (105,112) and on the 1280×720 output it
+restored to (1984,353), each at 511×293. The final inter-output move gave
+a compositor-chosen (544,365). One surface and device presented 282 frames
+through eight swapchains. Both same-size moves reused the compatible
+pipeline. Both outputs had scale 1. This establishes virtual Wayland
+desktop fullscreen and restore. Physical scanout, hardware display timing
+and exclusive mode were outside this run.
+
+Two independent follow-ups entered shared slot 0. Job b9c95e4b prepares
+the live-color Win64 package. Its candidate compiler resource comparison
+found nine differing runtime .ll files in the earlier Win64 ZIP, each
+differing only in the first ModuleID comment. After the raw evidence share
+returned 404 the manager delivered the verified delta and the expected
+59-file manifest hash directly to that job. Job e4f5c409 uses the sealed
+Wayland evidence to exercise the same window between scale-one and
+scale-two outputs. The existing live VSync job stays independent.
