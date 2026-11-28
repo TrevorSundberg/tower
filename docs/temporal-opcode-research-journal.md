@@ -131364,3 +131364,45 @@ and raw-control prerequisites in the input manifest. The Draw brief includes
 the 624ddaf9 caller/build changes for its retained worker tree. The manager's
 retained object matches rendering's 82e0628c. The worker's own input measurement
 and live presentation result are still pending.
+
+### Checked Tower expressions compiled and dispatched as Vulkan compute shaders
+
+Rendering accepted host 11 receipt 42ae6970-2620-44fd-9992-d51e26155a4d.
+Local shader review main a1476cd1127f5b7e8a49f29274badb8cc85d73e0
+fast-forwarded from the worker bundle over the published rendering
+prerequisite d779b775ddf6434b976e6214670507446a707f13.
+Its 55dbda86 implementation reads the ordinary compiler's checked Foundation
+nodes while their session is alive. A selected exported fn(u32): u32 reads
+and writes one storage-buffer word per invocation. This pilot handles bound
+scalar reads, initialized locals, constants, wrapping add/subtract/multiply
+and bitwise XOR. It emits GLCompute assembly. SPIRV-Tools assembles the binary.
+
+The sealed archive hash is e2a76811fd34ae576748396aefd784aa700d300bb0f5b82aac428db422283877.
+All 290 checksums verified. The manager ran the returned emitter on original
+and edited inputs at worker counts one and four. All six assembly files matched
+the respective worker reference. Reassembly with SPIRV-Tools 2023.1 and
+validation for vulkan1.1 reproduced all three binaries. The actual native
+Tower outputs, 24 captured Quadro GPU words and independent u32 arithmetic
+matched. The physical Quadro RTX 6000, NVIDIA 615.71.10, completed each fence
+with zero reported validation warnings/errors. The manager checked these
+retained GPU results on the control host. Input 7 gave 170 for
+(x*17+34)^51, 80 for (x*19-34)^51 and 14 for x+x. The source edit produced
+OpISub; all six unsupported/absent entry cases at each width exited 1 with
+their expected diagnostics and empty shader output. The reported small serial
+compile median was 0.43 s, peak 22,480 KiB. The frontend pilot passed the
+worker's ASan/LSan and TSan checks. GPU-host leak checking retained 3,584
+bytes with call sites in the validation layer; GPU TSan faulted in its runtime.
+
+The ready-to-run Linux x64 pilot archive is tower-spirv-compute-linux-x64-a1476cd1.tar.gz
+(576,441 bytes; 9c1397fc5fb548d28175ec9a3cadc8909f181c489bc92c3f7f5f14d5ee378150).
+A clean extraction, bundled language resources and emitter, independent
+assembler and validator reconstructed the mix binary byte for byte. New
+authenticated downloads of the kit and bounded Git bundle matched their local
+copies. The compiler manager received the exact tested shader source bundle
+508c640488d6f1b35a5c76e9f6e5c1e3f6ac1a55619e8b11760ffbb9b30fc2fb for
+public integration. The shader test shares the original d779b775 GPU control;
+the later platform SDK keeps its newer ownership code. Public main and Pages
+were a580e70a and 8417c9ae at handoff. Rendering assigned cd4b3472 the
+ordinary compiler-driver .spv path and equivalent device replay after the
+current slot-11 window qualification. This stage does not qualify a released
+towerc shader target, floats, a raster pipeline or the browser shader path.
