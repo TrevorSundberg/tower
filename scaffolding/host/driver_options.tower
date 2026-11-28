@@ -22,7 +22,7 @@ fn driver_equal(a: u8*, b: u8*): bool {
 }
 
 export fn driver_help(): u8* {
-    return "towerc source.tower -o output [--target triple|roku|vulkan1.1] [--emit object|llvm|llvm-optimized|exe|bytecode|foundation|source|c|brightscript|spirv]\n  [--unit library-source.tower] [--jobs count] [--link object-or-library] [--cc clang] [--linker tool] [--sysroot path]\n  [--unit-retained-bytes count] (with --unit; default 268435456; snapshots and retained objects, not total process memory)\n  [--raw-ir file] [--optimized-ir file] [--no-optimize] [--strip-comments] [--interpret|--interpret-fast] [--library] [--timings]\n  [--bedrock file] [--foundation file] [--depfile file] [--check-format] [--help] [--version]\n  towerc source.tower --target vulkan1.1 --entry exported_function [-o shader.spv]\n  towerc --test source-or-companion [--test-suffix suffix] [--jobs count] [--test-details] [--test-oracle expected-stdout] [--test-affected state-directory] [--test-native-runtime runtime.o [--link provider]...]\n  towerc --list-test-files source-or-companion [--test-suffix suffix] [-o inventory [--depfile file]]\n  towerc --link-executable input.o --link other.o --link library.so -o executable [--target linux-gnu-triple] [--sysroot path] [--jobs count]\n";
+    return "towerc source.tower -o output [--target triple|roku|vulkan1.1] [--emit object|llvm|llvm-optimized|exe|bytecode|foundation|source|c|brightscript|spirv]\n  [--unit library-source.tower] [--jobs count] [--link object-or-library] [--cc clang] [--linker tool] [--sysroot path]\n  [--unit-retained-bytes count] (with --unit; default 268435456; snapshots and retained objects, not total process memory)\n  [--raw-ir file] [--optimized-ir file] [--no-optimize] [--strip-comments] [--interpret|--interpret-fast] [--library] [--timings]\n  [--bedrock file] [--foundation file] [--depfile file] [--check-format] [--help] [--version]\n  towerc source.tower --target vulkan1.1 --entry exported_function [--shader-stage compute|vertex|fragment] [-o shader.spv]\n  towerc --test source-or-companion [--test-suffix suffix] [--jobs count] [--test-details] [--test-oracle expected-stdout] [--test-affected state-directory] [--test-native-runtime runtime.o [--link provider]...]\n  towerc --list-test-files source-or-companion [--test-suffix suffix] [-o inventory [--depfile file]]\n  towerc --link-executable input.o --link other.o --link library.so -o executable [--target linux-gnu-triple] [--sysroot path] [--jobs count]\n";
 }
 
 export fn driver_version(): u8* {
@@ -58,6 +58,7 @@ export fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
     options.target = target;
     options.emit = null;
     options.entry = null;
+    options.shader_stage = null;
     options.cc = "clang";
     options.linker = "";
     options.sysroot = "";
@@ -152,6 +153,7 @@ export fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
         }
         var slot: u8** = null;
         if driver_equal(arg, "--entry") { slot = &options.entry; }
+        if driver_equal(arg, "--shader-stage") { slot = &options.shader_stage; }
         if driver_equal(arg, "-o") {
             slot = &options.output;
         }

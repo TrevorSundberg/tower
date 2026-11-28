@@ -1,0 +1,6 @@
+import tower;
+
+export fn pixel(x: u32): u32 {
+    var bands = x * 65793;
+    return (bands + 3351057) ^ 8912947;
+}
