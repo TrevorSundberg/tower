@@ -123633,3 +123633,34 @@ The local main used the shared partial object's available a580e70a tree
 after a direct local fetch encountered an unavailable historical blob.
 The shared checkout stayed untouched. Rendering review and publication
 are the manager's next steps.
+
+### Conditional packed-color fragment on rendering slot 12
+
+The assigned bundles verify from a580e70a through 4208fcb6 to 54587a7a.
+The shader emitter already walks a checked SemanticProgram synchronously,
+borrowing each function, block, declaration and expression until module
+emission completes. The branch reads the existing KIf condition, body and
+otherwise fields. No world mutation, parallel job or additional parse occurs.
+The probe emits condition operands once, emits arm computations after their
+labels, restores the prefix binding count and joins the two returned IDs with
+OpPhi. The numeric IDs of straight-line programs remain undisturbed.
+
+The first backend unit compile rejected an else-if spelling. After correction
+the first normal driver still rejected the sample as an unsupported statement.
+Canonical Foundation showed that checking materializes the comparison as a
+bool declaration, then reads that binding in KIf. The emitter now generates
+the comparison at initialization and resolves its bool ID by declaration.
+The first combined rejection module also showed why a function that can
+finish without returning needs a separate file. The checker diagnoses it
+before entry selection. The corrected CLI suite selects the unsupported
+effect, nested branch and non-returning arm independently.
+
+On this host the new normal driver reproduced the assigned one- and two-
+coordinate fragment, vertex and compute modules at jobs 1 and 4. At both
+widths spirv-val accepted the new shaders for Vulkan 1.1. The checked device
+captures used the existing Linux X11 window. Original, >= edit and explicit-
+else high-bit cases each matched the native pixel function for all 324000
+pixels at 720×450 and 149723 pixels at 511×293 on both client and root.
+The unsigned case compares the wrapping subtraction to 2147483648. At (0,1)
+the value is 4294967295. Each of the three launches recorded 360 draws and
+presents and two pipelines binding the expected modules across resize.
