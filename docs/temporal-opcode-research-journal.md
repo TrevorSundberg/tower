@@ -127607,3 +127607,61 @@ The native link delivered both ACKs. Draw independently reproduced the
 ordinary Linux application object c678f799 and verified attribution at
 6bccf64d. These documentation commits add no runtime performance
 measurements. Rendering workers continue b80c042b and 64d213b2.
+
+## Vulkan command imports for ordinary Tower applications
+
+Rendering reviewed the slot 11 change at 663437f8594f321a60bd9816db5cfb008a88bfd8
+on e42a7e43. The command_submission module exposes the four existing
+frame_submit.h functions. The application and the provider share the
+nominal command, semaphore, queue and fence types and the x64 submit
+descriptor. The application can still declare its own raw Vulkan
+functions and import image_lifecycle.
+
+The named bundle for job b80c042b-013b-419b-bce9-b76a534cde74 advertised
+the tested revision. The returned archive SHA-256 was
+81cd94ee4f73fd8c7c22964e5333a432431acd75f6804781e1a785de4d2a9b1d.
+Rendering checked all 744 manifest entries, compared the declarations
+to the public C header and followed their imports into the provider.
+Using the packaged compiler, --library --jobs 1 --foundation and
+external application sources, rendering reproduced six objects across
+x86_64-linux-gnu and x86_64-w64-windows-gnu. The combined application
+objects were a46829c264f9437450809f3a76c9eaccdccdb00ba8af1dbc4dcc43f688a10fb7
+and 0d827b540da000afeaafd8d1cc4ac253c2344d204dcf4309270ea5562e38b704.
+Three native recording tests reran with byte-identical stdout.
+
+On Wine 8 the worker selected Quadro RTX 6000, Vulkan 1.4.351, NVIDIA
+615.71.10. Rendering compared both sets of guarded raster bytes with
+three copies of the CPU oracle (336 bytes, 746d1306), physical staging
+(240 bytes, 06d7ba3c) and all 64 guarded copies (1,024 bytes, 32f66ce7).
+Each gated submit returned before the subject fence signaled. For each
+signed idle fault the owner retained its resources through an independent
+queue drain. The DLL and import library matched the established sixteen-entry
+release. Native recordings have ASan/TSan coverage with startup retries.
+The Win64 run used host synchronization validation. Physical Windows,
+Win64 ASan/TSan and adoption of this import in Draw's shipping binary
+remain open.
+[Source, link and device recipe](https://github.com/TrevorSundberg/tower/blob/663437f8594f321a60bd9816db5cfb008a88bfd8/scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#calling-the-frame-and-upload-commands)
+
+Draw independently confirmed its thirteen-entry Linux shared-library
+shipping result in job b6ef1857 on Draw 91ce1650. Rendering rehashed the
+shared library 6816c228 locally. Draw verified the GPU bytes, traces and
+wait statuses. The healthy RTX 5060 Ti paths matched all active and
+guarded bytes. Eight injected failures and one of sixteen separate
+driver rejection trials received SIGSEGV. Draw retains the cleanup
+investigations. The two full shipping executable digests for Draw's
+prior Win64 83bebca9 allocation/bind receipt are
+abd20a9a7d8bc8f39e02389ea438098ece962da02c9b763ae870a8c6159f09d8
+(Tower owner) and f3a35e37df02a5ab3e6e5b4c6fb8b706417b3f28e32f064aba594c404fee05b7
+(C owner). Draw rechecked them against its manifest and process records.
+[Shipping Linux commands, identities and results](https://github.com/TrevorSundberg/tower/blob/5ee4bff629b1bfe6291e86784a9e9a7ea8a8bf93/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-shipping-image-owners-with-the-thirteen-entry-linux-library)
+
+The rendering reader fetched TrevorSundberg/tower main at
+a580e70af42e67d5309c4121737fa9e21652a9dd. Both tips descend from it.
+Fresh access probes refs/heads/rendering/access-cmd-imports-663437f859
+and refs/heads/rendering/access-draw-plan-5ee4bff629 each returned
+2/0/2 for absent lookup, dry-run push and repeat lookup. Actual push
+and reader refetch each returned zero for rendering/vulkan-command-imports-b80c042b
+and rendering/draw-linux-planner-b6ef1857. Draw received the refs.
+Slot 11 job 587de97d-b762-49fc-9969-16f40b8cb30a now covers Tower
+application imports for staged buffer copy, texture recording and tight
+region construction. Slot 12 retains the one-checkout SDK packaging job.
