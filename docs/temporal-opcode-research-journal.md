@@ -129789,3 +129789,53 @@ transfer. The worker received the published source and exact four PE hashes
 in its assignment and retains its own accepted Win64 controls. Rendering
 retains the verified Linux packet for direct comparison on return.
 [Published Win64 review](https://github.com/TrevorSundberg/tower/blob/d5b5de138311d0f222e3c8b21c5d2a23cc76e523/docs/temporal-opcode-research-journal.md#win64-physical-device-selection-on-the-quadro-rtx-6000)
+
+### Independent review of the shared Vulkan RGBA8 format check
+
+Slot 12 receipt `e9dc5d29-c8a2-4e2e-9a00-12ec37d6a46d` contains
+implementation `c04f0ec8370d3cce3549214551cc90b7f78ab74e` on
+`d5b5de138311d0f222e3c8b21c5d2a23cc76e523`. Rendering checked the
+bounded Git bundle and all 675 evidence digests in archive
+`bdec7036615f3d296e8ebed8b1a357fe12329893551855230a7a8e084afdc368`.
+Both openers now issue the same single optimal-tiling RGBA8 image-format
+query for color attachment and transfer source usage. They still require
+width and height of at least two and sample-count bit 1. A query error
+takes precedence over the returned limits. Strict Draw refusal still
+precedes the query.
+
+Rendering rebuilt six Linux executables byte-for-byte with the published
+bootstrap. The expanded selection recorder produced the same 6,602-byte,
+29-case transcript on the parent and candidate, including the eight new
+refusals. The manager compared five local llvmpipe runs against independently
+constructed guarded pixel and producer records. Each signaled its fence with
+zero validation warnings or errors. The clear and counted outputs were 32 and
+112 bytes, respectively. Their SHA-256 digests were
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374` and
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+
+The worker's physical RTX 3090 accepted the format with Vulkan 1.3.289
+and NVIDIA 565.57.01. Rendering compared 28 retained hardware outputs on
+the original and clean replay routes with the same oracle and the prior
+queue-family packet. Explicit and implicit validation passed. Forcing
+the layer returned the same bytes, counted two warnings and exited 1.
+Fifteen debugger-injected format failures across the five executables
+returned the signed −11 diagnostic after overwriting the temporary limits.
+All stopped before feature and queue-family queries or device creation,
+destroyed the original messenger and instance in order, and exited 1.
+All 20 application allocation traces ended with zero live Tower grants.
+
+Warm process medians held at 0.30 s for clear and 0.31 s for counted.
+The isolated recorder passed ASan and threaded TSan. Full-driver TSan
+faulted on both revisions, and raw LSan reported 3,511 bytes in eight
+allocations on each. Tower source-level UBSan remains unavailable here.
+Rendering decoded the four Win64 cross-links. The two SDK configurations
+import five public names and their controls import two. Execution of these
+four binaries on Windows remains to be qualified.
+
+Slot 12 assignment `637672b2-00fe-4364-92f8-479d0b493ad9` takes the
+verified source and packet as inputs for exercising strict profile
+refusal through externally configured validation. Slot 11 retains its
+Win64 queue-family qualification. The rendering and compiler publication
+histories still meet at `a580e70a`. Public main lacks both changed Vulkan
+openers and the previous 185 SDK commits. Main and Pages integration must
+account for that prerequisite history.
