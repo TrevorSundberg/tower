@@ -131226,3 +131226,20 @@ The compiler coordinator accepted both reviewed source handoffs. A fresh
 reader lookup returned a580e70a on main and 8417c9ae on gh-pages. The earlier
 peer-link error has been resolved. Compiler-owned integration, atomic
 publication and hosted verification remain pending.
+
+Draw acknowledged the complete six-file overlay ee1f9966 on receipt and
+rebuilt the exact 82e0628c Linux object on d5b5de13. Its shipping-window
+job is 9261fbc1-7a91-4499-95d2-6cbd46c567fd, queued on Draw's slot 9.
+On the rendering side, 8c292670 retains the 3,406-byte source member for that
+assignment. The producer is running. The rendering manager can authorize
+the single member for Draw; formal cross-team registration is an owner
+operation. No displayed Draw frame is attributed to this source receipt.
+
+Windows host 11 independently verified all eight pieces of the original
+65015b16 source bundle against SHA256
+513c8426bace95e1b38737d2d62bc81433f93f330da04c52b8b4bb35337a2535 and
+imported the exact 415fb1c6 producer commit. The source transfer blocker on
+9915644a is cleared. Linux Wayland coverage is assigned to a90bc127 on the
+same reserved Linux worker after the borrowed-queue test. It will check
+the effective output under the compositor and distinguish scaled fullscreen
+from a physical display timing change.
