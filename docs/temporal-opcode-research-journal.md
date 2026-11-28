@@ -132834,3 +132834,75 @@ Both jobs have their reviewed evidence inputs. At this check WebGPU
 compute 53957b55 and canvas scaling 6dd2caa3 were running on Vast 11
 and Vast 2 respectively. The two new jobs were queued for the next
 available workers.
+
+### Rendering review of the checked WebGPU compute dispatch
+
+The 53957b55 evidence archive
+4d087534576ccaf4175b5d89c95c139c3b0c3d8e822309e4cfb186170ca5f7fb
+passed all 396 manifest entries. The coordinator's separate fetch returned
+HTTP 404 because the worker submitted its source inside the evidence.
+The enclosed Git bundle (75ecfbf5578e1958288154200ef111b893b7fefb99b17c7797c84ffe9c464931)
+verified against public a580e70a and preserved 7852defc on 48c5485b.
+The manager integrated the implementation ff00d042 and runner a9854bfe
+on the previously reviewed f6967b9e. The compiler, host, bootstrap and
+native build inputs match. The three pre-existing differences in the two
+scaffolding trees are the fragment example's rebuild script and two
+indexed-indirect library files. No input from those paths appears in the
+compute fixture. The WebGPU path requires an explicit compute, vertex or
+fragment stage. Compute uses the existing checked Foundation-to-SPIR-V
+lowering and the same storage layout as the Vulkan u32 kernel.
+
+On the control host the worker's clean compiler 348a2de6, checked-in
+example sources, SPIRV-Tools and Naga WASI 0.1.0 reproduced all three
+stages for both targets at jobs 1 and 4. Every binary validated, and
+depfiles matched between widths. Both compute modules matched the
+previous Vulkan control (588 bytes, 0eca6fd3). Offline translation
+reproduced all 425 WGSL bytes intercepted at createShaderModule
+(e7302dd5), including two attribute lines with generator-emitted trailing
+spaces. Missing or unknown WebGPU stage, wrong arity, hidden entry and
+unsupported division each returned 1 and preserved the binary and depfile
+at both worker counts. The rebuilt check_driver fixture passed. An initial
+manager launch missed libxml2.so.2, resolved with the retained LLVM
+library directory. The native link first rejected an explicit external
+linker option. Using towerc --link-executable with the runtime object
+and --sysroot reproduced the CPU input and expected output.
+
+Chrome 156 on the Quadro RTX 6000, NVIDIA 615.71.10, dispatched nine
+workgroups of one invocation. Group 0 binding 0 exposed only 36 bytes at
+offset 256 of a 304-byte buffer. Manager replay of the actual mapped
+result, the freshly linked Tower CPU entry and a separate wrapping-u32
+calculation agreed on all nine words. The 256-byte prefix and 12-byte suffix
+were unchanged. The checked result was
+d8c1664cce6b95e98a467528ee35cd26581f3a7272985190d45204df8869215b.
+The trace recorded one dispatch and submit, a complete queue before map,
+and unmap before destruction. The wrong-binding run produced a real Dawn
+validation error and released resources before any dispatch. The default
+browser run found no adapter. The successful run used the explicit NVIDIA
+ICD and Chromium WebGPU/Vulkan flags. The four native ASan/LSan and four
+completed TSan cases passed. TSan had 32 additional startup failures.
+Browser sanitizer instrumentation, GPU-only timing, and a native Vulkan
+dispatch of this nine-word fixture are open.
+
+All ten standalone ZIP files matched the integrated examples and served
+unchanged on loopback. Owner download tower-webgpu-compute-53957b55.zip
+has SHA-256 bc887a7ee351c1a1eb239f9a661f914ea9a4fc9d1dec076a49df361c0fe6d64d.
+Serve its shader_compute/webgpu directory to run the example.
+
+The compiler publisher received integrated source 897115bf8ace3004db2a3692ae0ca005e85a5b19
+on f6967b9e. Its verified 14,106-byte bounded Git bundle is
+d3514885f0d0c4ae5e458baf7500f5c33532da3b3ed332815808087c96f35611.
+All eight handoff messages were acknowledged, first 5c8bb4d2 and last
+6154ef51. The public refs still advertised main a580e70a and gh-pages
+8417c9ae. The proposed examples/shader_compute/webgpu/SHA256SUMS URL on
+tower-lang.org returned HTTP 404. Public integration and deployment await
+the canonical publisher. Previous paired compiler medians (six warm pairs)
+were 0.370/0.350 seconds for one job and 0.435/0.460 for four jobs,
+prior/current Vulkan. Native sanitizer and perf scope are recorded in the
+source handoff. Browser compute alone did not measure GPU throughput.
+
+Rendering queued shared-pool job 106781c1-7bc1-4e17-a197-4848f4901963
+with reviewed compute and raster evidence to display a WebGPU frame using
+a drawIndirect command written by a checked Tower compute shader. At
+closeout browser canvas scaling 6dd2caa3 and fullscreen-output removal
+9decab3b were running on Vast 2 and 11. Win64 focus c0476f95 and the
+new compute-to-indirect test were ready in the shared pool.
