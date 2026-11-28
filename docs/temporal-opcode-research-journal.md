@@ -123733,3 +123733,85 @@ declaration bindings, and reads the current label after each recursive arm.
 That label identifies the incoming edge paired with the returned value at Phi.
 The compiler continues borrowing the checked SemanticProgram throughout this
 walk. No new pass, shared worker state or public driver argument is needed.
+
+Implementation 7ea688b5 and fixture follow-up 7cff4b18 used the Linux x64
+pinned bootstrap, LLVM/Clang 19.1.7 and the supplied window kit. Both
+compiler widths (jobs 1 and 4) produced identical Vulkan 1.1 validated
+modules. The previously rejected valid nested source now compiles. Seven
+older modules matched the retained bytes at each width (compute, vertex,
+one- and two-coordinate straight-line fragments and three single-selection
+fragments). The patched path changes only fragment body traversal.
+
+The three-region module branches on OpULessThan, then OpUGreaterThan in the
+false block. The inner Phi joins blocks 29 and 30 at 28. The outer Phi at
+24 takes the blue value from 25 and the inner result from 28. In the fixture
+with a returning selection on both edges the outer Phi at 26 takes results
+from 30 and 35. The corresponding branches target 26. In a third compiler
+probe, inside block 26, the left operand's multiply/add precedes the right
+operand's multiply/subtract, then OpUGreaterThan consumes both results.
+The selected leaf executes its own arithmetic below its label. Arm-local
+declarations named shade resolve independently; a read past the inner scope
+reported Unknown local 'shade'. A nested extern call, a nested unsupported
+equality predicate and a missing nested return each failed at both widths.
+Each CLI failure preserved its seeded shader and dependency destinations.
+
+The packaged X11 window selected physical NVIDIA GeForce RTX 3090, UUID
+cd3d9791fe794e0b3ec29fc16b74d31c, NVIDIA 565.57.01, Vulkan 1.3.289,
+family 0 for graphics and present. Its FIFO swapchain used B8G8R8A8_UNORM.
+GFXReconstruct extracted vertex 3fd5358a and fragment bd6ae9e1
+(original), 335b6b27 (one-literal edit) or b200f7c0 (nested on both sides).
+Each run recorded 360 successful submissions and presents, triangles drawn
+with the two successively bound pipelines, and successful idle on resize
+and exit. No Khronos synchronization validation diagnostic was observed.
+The editable shader, original packet and Linux window executable identify
+the window provenance independently of the new compiler.
+
+At 720×450 the device showed 101025 blue (20,100,180), 222525 orange
+(225,84,40) and 450 ivory (255,255,224) pixels. At 511×293 it showed
+42778, 106652 and 293 respectively. Changing the orange literal to green
+(24,170,90) changed precisely the orange pixels. A separately compiled
+Tower checker read the paired captures, compared independent channel
+triples at each position, and compared both unchanged regions directly.
+The root crop and window client matched the linked native Tower pixel
+function at every byte in all six frames sampled. Corrupting the same
+diagonal byte in both images triggered the independent check.
+This evidence measures presented desktop RGB. Physical scanout, alpha and
+other adapters/backends remain unverified.
+
+Fresh-process end-to-end compiler measurements used explicit identical
+resources on AMD EPYC 7282, 16 cores/32 threads, quota 15.36, affinity 4–7.
+The final comparison ran sequentially with build caches idle, one page-cache
+warmup and three timed samples. For the existing single-selection fragment
+the median wall times before/after were .30/.30 s at one job and .34/.34 s
+at four. With an additional compiler.units.entities import they were
+1.62/1.62 s and 1.54/1.52 s. Small maximum RSS was 72564/72160 KiB and
+77328/77412 KiB respectively. Larger maximum RSS was 259556/259124 KiB
+and 264560/264748 KiB. Serial libc heap peaks before/after were
+20329308/20329244 bytes small and 209900188/209900124 bytes larger.
+The original compiler rejected the new nested input. Its accepted compilation
+on the candidate took median .30 s at jobs 1 and .34 s at jobs 4. Raw wall,
+user/system, RSS, process switches and heap histograms are in the packet.
+The measurements cover the driver, assembler and validator on a shared host.
+
+Stock address/leak and thread builds completed all 78 actions each. The link
+maps identify runtime-allocate.o and tower_work_host.o; the latter calls
+pthread_create. Instrumented IR contains memory checks in fragment_body,
+fragment_sequence and fragment_selection. Each configuration completed six
+ordinary CLI invocations, the original nested shader, the sibling-merge
+shader and the nested extern rejection at jobs 1 and 4. No sanitizer
+finding occurred in these invocations. TSan had 40 additional startup
+failures at personality(ADDR_NO_RANDOMIZE). Source-level UBSan is outside
+the two supported stock configurations. Vendor-driver instrumentation and
+exhaustive race coverage remain open.
+
+The first unit probe used the unsupported emit spelling llvm-ir. The
+documented llvm spelling succeeded. The first CLI harness comparison
+paired its old single-branch seed with the three-region reference. Pointing
+the harness at the matching shader fixed the comparison. The RGB checker
+needs the source bedrock/foundation paths to import host.driver_files.
+The per-color histogram uses Netpbm ppmhist. The legacy guarded 2×2 sources
+are absent from this rendering tree; their packet copies matched authorized
+Git revision 3dd5f11f. The retained Quadro transcript includes the 12-byte
+CPU pitch, guards and short-pitch/span rejections. Its device results are
+historical. Assignment 146ab8dc carries the reproducible inputs, raw checks,
+bound modules and captures. The rendering coordinator owns publication.
