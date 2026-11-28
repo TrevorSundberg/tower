@@ -106,3 +106,57 @@ from the same compiler pin. This is a tested integration recipe. The pin
 has no documented standalone helper-only C library or support contract
 for its compiler-internal operation numbers.
 [Comparison fixture and Draw OSD results](temporal-opcode-research-journal.md#draw-osd-validation-and-the-linux-strict-comparison-helper)
+
+## Win64 C caller of a strict binary32 comparison
+
+At `a580e70a`, a C executable can call Tower's strict binary32 less-than
+with the Windows runtime shipped in the Linux x64 bootstrap. Save the Tower
+export as `osd_less.tower`. In the C application, include `<stdint.h>` and
+declare `extern uint32_t osd_less(float a, float b);`. The application
+supplies its usual `main`.
+
+```tower
+import tower;
+export fn osd_less(a: f32, b: f32): u32 { return a < b ? 1 : 0; }
+```
+
+The tested cross-link used Debian Clang, LLVM and LLD 19.1.7, MinGW-w64
+10.0.0-3 and the GCC 12 POSIX support directory. Set `TOWER` to the pinned
+checkout and put the LLVM 19 tools on `PATH`. The defaults below assume
+Debian's installed layout. Set `sysroot` and `gccdir` to the corresponding
+absolute paths when using extracted packages.
+
+```bash
+set -euo pipefail
+bootstrap="$TOWER/bootstrap/linux-x64"
+sysroot=${sysroot:-/usr/x86_64-w64-mingw32}
+gccdir=${gccdir:-/usr/lib/gcc/x86_64-w64-mingw32/12-posix}
+
+"$bootstrap/towerc" osd_less.tower --library --jobs 1 \
+    --target x86_64-pc-windows-msvc --emit object -o osd_less.obj
+opt -S '-passes=internalize,globaldce,default<O2>' \
+    -internalize-public-api-list=tower_strict_float_binary \
+    "$bootstrap/share/tower/runtime-windows-x64.ll" -o strict.ll
+llc -filetype=obj strict.ll -o strict.obj
+
+win=(--target=x86_64-w64-windows-gnu --sysroot="$sysroot")
+clang "${win[@]}" -std=c11 -O2 -fno-fast-math -ffp-contract=off \
+    -mno-incremental-linker-compatible -c caller.c -o caller.obj
+clang "${win[@]}" -fuse-ld=lld -L"$gccdir" -Wl,--no-insert-timestamp \
+    caller.obj osd_less.obj strict.obj -lmingwex -lmsvcrt -lntdllcrt -o osd.exe
+llvm-nm -g strict.obj
+llvm-readobj --coff-imports osd.exe
+```
+
+`strict.obj` defines one public symbol, `tower_strict_float_binary`.
+Its trap path imports `ExitProcess`, `GetStdHandle` and `WriteFile` from
+KERNEL32. The Tower comparison object also references the CRT marker
+`_fltused`. Keep the three MinGW libraries in the order shown. The tested
+executable resolved `_errno` from MSVCRT and only `_fltused` from NTDLL.
+Adding just `-lntdllcrt` after the helper linked successfully, then the C
+formatter called an unimplemented NTDLL `_errno` under Wine.
+
+The C-owned executable passed all 144 ordered pairs under Wine 8, including
+signed zeros, subnormals, infinities and NaNs. Physical Windows execution
+and a Microsoft SDK/UCRT link remain unverified.
+[Link controls, ABI and receipt](temporal-opcode-research-journal.md#win64-c-link-for-the-draw-strict-binary32-comparison)
