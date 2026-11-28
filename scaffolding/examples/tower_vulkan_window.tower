@@ -10,9 +10,11 @@ import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.presentation_abi;
 import library.graphics.vulkan.readback_device;
 
+var WindowColorHoldFrames: u32 = 90;
+
 struct WindowOptions {
     mode: WindowMode; timing: FullscreenDisplayMode;
-    shader: WindowShaderFiles;
+    shader: WindowShaderFiles; colors: u32[2];
     adapter: u32; present_mode: u32; frames: u32;
 }
 
@@ -31,6 +33,11 @@ fn window_argument(text: u8*, number: u32*): bool {
 fn window_options(argc: i32, argv: u8**, options: WindowOptions*): bool {
     for (var i: i32 = 1; i < argc; i++) {
         var arg = argv[i];
+        if strcmp(arg, "--push-colors") == 0 {
+            if options.shader.push_color || argc - i <= 2 || !window_argument(argv[i+1], &options.colors[0])
+                || !window_argument(argv[i+2], &options.colors[1]) { return false; }
+            options.shader.push_color = true; i += 2; continue;
+        }
         if strcmp(arg, "--shaders") == 0 {
             if argc - i <= 6 || !window_argument(argv[i+2], &options.shader.vertex.bytes)
                 || !window_argument(argv[i+5], &options.shader.fragment.bytes) { return false; }
@@ -64,7 +71,7 @@ fn window_options(argc: i32, argv: u8**, options: WindowOptions*): bool {
         if strcmp(arg, "--present-mode") == 0 { options.present_mode = number; continue; }
         return false;
     }
-    return true;
+    return !options.shader.push_color || options.shader.fragment.path != null;
 }
 
 // Seven by nine pixel tiles keep the castle aspect ratio as the window resizes.
@@ -160,9 +167,15 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
         color.float32[3] = 1.0;
         var drawable = sdl_present_drawable(&state);
         var status: FrameStatus;
+        var draw: WindowDraw = default;
         if options.shader.fragment.path != null {
             if swap.chain != null && !window_shader_fit(ctx.device, &swap, &shader) { return false; }
-            status = present_frame_selection_with(VkPipelineHandle*, &ctx, &swap, drawable, &selected, true, color, shader.pipeline, paint_fragment);
+            draw.pipeline = shader.pipeline;
+            if options.shader.push_color {
+                draw.push_layout = shader.layout;
+                draw.color = options.colors[(frames / WindowColorHoldFrames) % convert(u32, sizeof(decltype(options.colors)) / sizeof(u32))];
+            }
+            status = present_frame_selection_with(WindowDraw*, &ctx, &swap, drawable, &selected, true, color, &draw, paint_fragment);
         } else {
             var phase = ((SDL_GetTicks() - start) / 1600) % 2;
             if phase == 0 {
@@ -180,6 +193,9 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 if !window_finish_mode(window, requested) { return false; }
                 fullscreen_after_map = false;
                 continue;
+            }
+            if options.shader.push_color && frames % WindowColorHoldFrames == 0 {
+                readback_number("presented_push_color", draw.color); fflush(null);
             }
             frames++;
             if frames == 1 { puts("first frame presented"); fflush(null); }
@@ -211,7 +227,7 @@ fn run_window(options: WindowOptions*): bool {
 export fn main(argc: i32, argv: u8**): i32 {
     var options: WindowOptions = { present_mode: VkFifoMode, ..default };
     if !window_options(argc, argv, &options) {
-        puts("Tower Vulkan Window [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--adapter INDEX] [--frames N]");
+        puts("Tower Vulkan Window [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
         return 2;
     }
     if !run_window(&options) { return 1; } return 0;
