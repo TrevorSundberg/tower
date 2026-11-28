@@ -128442,3 +128442,60 @@ and its functional variant exited 0. Physical Windows remains open.
 Draw owns the Win64 memory-cleanup follow-up `c61fe0d3`. The reported
 command packet SHA-256 is
 `428378a0988d3834f1f5c31b7bbe0330cbbfeb25b6e24dfde3eb5b2175a8783e`.
+
+### SDK review of Vulkan buffer acquisition and retirement
+
+Rendering verified all 384 manifest entries for slot 12 job
+`dc3364af-203d-4f3e-8ec2-290c16cfc8c0` in archive
+`55a80ec0df7c499c467b76928a7cb89c4e2e0f0e5397d7da03685db75553b918`.
+The fetched commit and bounded bundle both identify `9c61c1c3`, based on
+`53c0d291`. Merging the source with `49a7e06f` reproduced the worker's
+compatibility tree `215cba6444eab4fc69cc0e635de3f0e74a55eaf0`.
+
+The two clear callers and both counted entry points now acquire buffers
+through the same Tower helper. It keeps the buffer and allocation private
+until a successful zero-offset bind. A failed create transfers nothing.
+A type or allocation failure destroys the created buffer. A bind failure
+destroys the buffer before freeing its allocation. Normal release clears
+the owner. Each caller still controls submission, completion and mapping.
+The Win64 OSD retirement check stages its earlier CountedBuffer implementation
+from its pinned fixture archive.
+
+Rendering compiled the isolated helper and its five recording cases first,
+then rebuilt the four Linux applications and graphics DSO byte for byte.
+The 64-bit recording sizes, clobbering create and allocation failures,
+and repeated empty release passed. All four applications ran on Mesa
+25.0.7 llvmpipe with validation and matched the independently constructed
+32-byte clear and 112-byte counted results. The mapping and queue completion
+recorders reproduced their earlier output. The first local link attempt
+lacked the target libc. Providing the target libc and pinned Debian 12
+startup objects allowed the replay to complete.
+
+Rendering compared the worker's before/after RTX 3090 captures with those
+same bytes and checked the matching buffer and memory handles in all eight
+retirement traces. All 16 injected construction failures stopped before
+submit or output. Rejected allocations published no handle. Rendering also
+checked 56 mapping/completion traces and 12 two-queue controls. The adapter
+was an RTX 3090 with Vulkan 1.3.289 and NVIDIA 565.57.01. Healthy runs had
+zero validation warnings or errors. The caller's forced noncoherent branch
+ran on coherent memory. Real noncoherent memory and device loss remain open.
+
+Rendering reproduced the following Win64 binaries and checked each import
+table. The DLL and import library match the prior release. Slot 11's device
+results remain tied to the PE hashes from its own runs.
+
+| Entry | Two DLL imports | Five DLL imports |
+| --- | --- | --- |
+| Ordinary Tower | `40935d4ada497db93f77b83fd8f7abbb4948146bcd7bce7f9014c5884ce26b27` | `12e30ebf61575177b5ca8c4597b399e00b74155252708d31590b7ceb5cc90a45` |
+| MinGW CRT | `3e00a8883ce4d4fd29ea1a746abf2df433b474e3bc2a8dcd28b99f8e3e56e98f` | `2d9dc4cb50b9a3033966994c4a24a02cb37475b77ff17bc0bc5ba795c01fc3eb` |
+
+Seven warm paired worker samples had whole-process medians of 0.30–0.31 s.
+Acquisition timing ranges overlapped for all four applications. Address
+checks passed. Full-process raw-clear LSan reported 3,511 bytes in eight
+allocations before and after. TSan stopped before main.
+
+The published SDK commit  matched an independent anonymous fetch.
+The coordinator accepted the buffer ownership receipt and queued slot 12 job
+ to share command pool and primary allocation in the same three
+construction paths. Slot 11 keeps the existing Win64 command-failure assignment.
+[Readback source and reproduction](https://github.com/TrevorSundberg/tower/blob/a2d79120f068fe7f57dceb656b1c0d427a81ae1a/scaffolding/library/graphics/vulkan/readback_v1.md)
