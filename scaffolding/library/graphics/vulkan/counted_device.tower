@@ -21,12 +21,7 @@ fn counted_open_device(instance: VkInstanceHandle*, strict: bool, out: ReadbackD
         if core.apiVersion < VkCore14 { return vk_failure("strict Draw profile refused: device API below Vulkan 1.4"); }
         return vk_failure("strict Draw predicate requires original feature inventory; unsupported by this control");
     }
-    var format: VkImageFormatProperties;
-    var usage = VkColorAttachmentUsage | VkTransferSrcUsage;
-    if !vk_ok("vkGetPhysicalDeviceImageFormatProperties", vkGetPhysicalDeviceImageFormatProperties(
-        physical, VkRgba8Unorm, VkImage2D, 0, usage, 0, &format)) { return false; }
-    if format.maxExtent.width < ReadbackWidth || format.maxExtent.height < ReadbackHeight
-        || (format.sampleCounts & VkSample1) == 0 { return vk_failure("Unsupported RGBA8 extent/sample count"); }
+    if !readback_require_format(physical) { return false; }
     var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = { sType: VkDynamicRenderingTag, ..default };
     var v12: VkPhysicalDeviceVulkan12Features = { sType: VkCore12FeaturesTag, ..default };
     dynamic.pNext = bits(void*, &v12);

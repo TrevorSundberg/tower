@@ -9,6 +9,8 @@ extern fn strcmp(left: u8*, right: u8*): i32;
 
 enum SelectionEntry: u32 { Select, Clear, Counted, Strict }
 
+enum FormatReply: u32 { Equal, ShortWidth, ShortHeight, MissingSample, DriverError }
+
 struct QueueCheck {
     available: u32;
     listed: u32;
@@ -21,6 +23,7 @@ struct QueueCheck {
 
 struct SelectionCheck {
     queueCheck: QueueCheck*;
+    formatReply: FormatReply;
     events: u8*;
     index: u32;
     count: u32;
@@ -102,10 +105,20 @@ export fn vkGetPhysicalDeviceProperties2(handle: VkPhysicalDeviceHandle*, out: V
 
 export fn vkGetPhysicalDeviceImageFormatProperties(handle: VkPhysicalDeviceHandle*, format: u32, kind: u32,
     tiling: u32, usage: u32, flags: u32, out: VkImageFormatProperties*): i32 {
-    selected_event(handle, "Format");
+    var state = selected_event(handle, "Format");
     require_selection(format == VkRgba8Unorm && kind == VkImage2D && tiling == 0
         && usage == (VkColorAttachmentUsage | VkTransferSrcUsage) && flags == 0 && out != null, "format arguments");
-    *out = { maxExtent: { width: ReadbackWidth, height: ReadbackHeight, depth: 1 }, sampleCounts: VkSample1, ..default };
+    // Depth, mip and layer limits are immaterial to this readback query.
+    var otherSamples: u32 = 4;
+    *out = { maxExtent: { width: ReadbackWidth, height: ReadbackHeight, ..default },
+        sampleCounts: VkSample1 | otherSamples, ..default };
+    match state.formatReply {
+        FormatReply.ShortWidth => { out.maxExtent.width--; }
+        FormatReply.ShortHeight => { out.maxExtent.height--; }
+        FormatReply.MissingSample => { out.sampleCounts = otherSamples; }
+        FormatReply.DriverError => { *out = default; return -11; }
+        _ => {}
+    }
     return 0;
 }
 
@@ -132,6 +145,12 @@ fn check_selection(entry: SelectionEntry, index: u32, count: u32, listed: u32, c
     listResult: i32, api: u32, events: u8*): void {
     var state: SelectionCheck = { index: index, count: count, listed: listed, countResult: countResult,
         listResult: listResult, api: api, events: events, ..default };
+    run_selection(entry, state);
+}
+
+fn run_selection(entry: SelectionEntry, state: SelectionCheck): void {
+    var events = state.events;
+    var index = state.index;
     state.devices[0] = &state;
     state.devices[1] = &state;
     var instance = bits(VkInstanceHandle*, &state);
@@ -150,6 +169,12 @@ fn check_selection(entry: SelectionEntry, index: u32, count: u32, listed: u32, c
     }
     require_selection(*state.events == 0, "missing query");
     puts(events);
+}
+
+fn check_format(entry: SelectionEntry, reply: FormatReply): void {
+    var state: SelectionCheck = { formatReply: reply, count: 2, listed: 2, api: VkApi13,
+        index: entry == SelectionEntry.Clear ? 1 : 0, events: "CLPIF", ..default };
+    run_selection(entry, state);
 }
 
 export fn vkGetPhysicalDeviceQueueFamilyProperties(handle: VkPhysicalDeviceHandle*, count: u32*, list: VkQueueFamilyProperties*): void {
@@ -263,5 +288,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     check_queue(false, 0, 0, 0, false, "CLPIFEF");
     check_queue(true, 5, 0, 0, false, "CLPIFEFR");
     check_queue(true, 5, 4, -7, false, "CLPIFEFRD");
+    var entries: SelectionEntry[2] = { SelectionEntry.Clear, SelectionEntry.Counted };
+    foreach (var entry in &entries) {
+        check_format(entry, FormatReply.ShortWidth);
+        check_format(entry, FormatReply.ShortHeight);
+        check_format(entry, FormatReply.MissingSample);
+        check_format(entry, FormatReply.DriverError);
+    }
     return 0;
 }
