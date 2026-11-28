@@ -73,8 +73,7 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
     LLVMSetTarget(b.module, triple);
     LLVMSetModuleDataLayout(b.module, b.layout);
     b.builder = LLVMCreateBuilderInContext(b.context);
-    b.hardware_float_supported = backend_equal(triple, "x86_64-linux-gnu")
-        || backend_equal(triple, "x86_64-pc-linux-gnu") || backend_equal(triple, "x86_64-unknown-linux-gnu");
+    b.hardware_float_supported = backend_hardware_float_target(triple);
     return b;
 }
 
