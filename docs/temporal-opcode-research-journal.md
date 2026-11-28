@@ -127354,3 +127354,51 @@ recorders introduce no shared export or arithmetic requirement. The
 shipping sixteen-entry library GPU comparison stays with Draw 181cf92c.
 Rendering slot 11 (0849da80) and slot 12 (f4f703cb) are working on the
 public Tower import and its independent Linux consumer respectively.
+
+## Two Tower application modules on the Linux Vulkan release
+
+Accepted slot 12 job f4f703cb-c8cc-43ad-aabc-f974522c9ebe as a hardware
+control and reusable acceptance harness. Worker code f52d72850740d8244adfe701b5e2a3cd99c31481
+and bundle tip 34ddb8380995c94bd6a0bfe993fbcd92538784ff descend from
+f2d6df4b. Native fetch recovered the named ref and HEAD. The packet
+1ed5e76c853b07b4f89db6e32aea7700b24fab70f7f15fe60e2df95383debc39
+passed all 546 manifest checks. The tested binding was supplied by the
+packet. No canonical slot 11 module participated. The test private owner
+models three handles, a byte charge and completion. Draw exercises its
+64-byte owner at ad18ef06.
+
+Rendering ran the retained CPU ELF 50580a84 against the actual release
+DSO 2d924e64 with TOWER_RECORD_CASES=1, LD_DEBUG=bindings and fd 3 for
+the binary case records. Repeated with TOWER_OWNER_CANARY=1. Both executions
+passed eight cases. Checked all seven bindings against the ELF reference,
+decoded both the locally observed 96-byte records and the worker records,
+and checked signed decisions, original descriptor/extension addresses, and
+4,294,983,680 bytes at allocation and bind. The worker mutation removing
+the image publication guard hit the assertion. Four diagnostic fixtures
+covered raw declaration conflict and wrong handle, output and descriptor types.
+
+Both device arms selected RTX 3090 (10de:2204), Vulkan 1.3.289,
+NVIDIA 565.57.01. Checked 16 sampled reads and compared both guarded
+streams byte-for-byte with the 103,158,144-byte SDK reference (140d8d65).
+Replayed both lifetime traces and verified that the two arms bound all
+seven operations to the package. Plan, allocation and bind refusal exited
+1. CPU four-owner ASan/LSan and TSan passed on the worker. GPU leak checking
+reported 4,187 bytes in 15 allocations; GPU TSan exited 66. The published
+worker journal and packet preserve timing samples, flags and environment.
+From the extracted packet the control command is
+`bash ./replay.sh "$TOWER_CHECKOUT" "$PWD/private_binding/imports.tower" "$OUTPUT"`.
+The published fixture takes the authoritative module path as an input for
+the subsequent replay.
+
+SSH reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd and checked ancestry. Fresh
+refs/heads/rendering/access-linux-two-clients-6bf5d79d14 returned 2 for
+absence, 0 for publisher dry-run, then 2 for absence. The previously
+absent focused topic rendering/linux-vulkan-application-f4f703cb was
+pushed and refetched at 6bf5d79d14e62c909e3e39b6bae85f26678d9862.
+Draw received the evidence and qualification boundary. The native job
+review records acceptance of the tested harness. Slot 12 next job
+54eb1dbf-88ea-4b15-8782-7b35a1c18cc3 tests ordinary source-to-object
+compilation alongside the prior explicit LLVM pipeline. Its canonical
+Linux run depends on the reviewed slot 11 declarations from 0849da80.
+[Reviewed harness, tested input hashes and replay](https://github.com/TrevorSundberg/tower/blob/6bf5d79d14e62c909e3e39b6bae85f26678d9862/scaffolding/library/graphics/vulkan/linux_checks/application/README.md#first-hardware-run-with-test-declarations)
