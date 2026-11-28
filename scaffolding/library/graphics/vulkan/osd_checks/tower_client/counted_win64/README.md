@@ -8,7 +8,7 @@ selection and the Windows runtime. `--linker lld-link` selects LLVM 19 LLD to
 write the final PE. [Application entry](application.tower)
 
 From the root of the exported SDK source tree on x86-64 Linux, install the packaged
-compiler's LLVM 19 dependencies, including Clang, LLD and llvm-dlltool, plus
+compiler's LLVM 19.1.7 tools, including Clang, LLD, opt, llc, llvm-readobj and llvm-dlltool, plus
 MinGW-w64 x64. To reproduce the pinned SPIR-V, put glslangValidator 12.0.0
 and spirv-val 2023.1 on PATH. The checked Debian packages were
 `glslang-tools=12.0.0-2` and `spirv-tools=2023.1-2`. With glslang 15.2.0,

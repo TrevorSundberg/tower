@@ -127177,3 +127177,103 @@ The first combined object exposed incompatible declarations of shader
 destruction. The client now imports the SDK type for allocation callbacks.
 The provider and public DLL contracts are unchanged. The shared counted
 files and this consumer declaration are the overlap with Linux packaging.
+
+**Archive build.** On host 11, a fresh `git archive` of implementation
+`47f6b767690506d38d8c99cf8f0b1ed24e3e3d3b` built with no Git directory.
+A Linux seccomp filter denied socket creation and connect in every build
+child, including the compiler. The same test on the baseline archive exited
+128 at `git rev-parse`. The baseline checkout with its historical object
+built both forms. Linux x64 packaged towerc `7430bdb3`, LLVM 19.1.7,
+glslang 12.0.0 and SPIRV-Tools 2023.1 used the same MinGW and Vulkan inputs
+in both arms. Run the [Win64 build](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+with a new output directory. Assignment `f22cca24-24d8-4369-b934-8f7359fa710f`
+includes complete argv, source and input hashes, unmodified depfiles, maps,
+the GNU linker response, both PEs and the bounded review bundle.
+
+The baseline staged 31 Tower files. The new recipe stages zero. The
+executable reads 32 Tower files and the CRT object reads 31. The 13
+provider objects read 34 distinct Tower files, with 48 distinct Tower
+files across the entire build. Recompiling every provider object with a
+depfile reproduced its released bytes. In a private copy, GNU Make consumed
+the executable and object depfiles. Touching each of the seven explicit
+libraries and the selected runtime IR independently dirtied the executable
+once. The object stayed clean and the rebuilt PE matched in every case.
+
+| Product | Published recipe SHA-256 | Single-tree SHA-256 |
+| --- | --- | --- |
+| Ordinary PE | `ee5e16f4fc747421e72a6f2c25308de142bfc7f0386d85df79db8156cb72e2b3` | `d299bac7d9a4951306e9af1f280a463ac04d6eefeeaea2faaa16ce812408002e` |
+| GNU CRT PE | `f820b00df71069374b91d177bd3ebe33e30689ec7b471cb53f5bd76be273888b` | `3a0ab9bbc9c2a58d70dd162da7f4c34006f85e1f859a9e0bc84468bca7f241a5` |
+
+The DLL remained `8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`
+and its import library remained `2d56f882882f90a67ae8a063899841b0968dc6d35476967eaf1fa53b5d0d945c`.
+Both PEs named shader creation at hint 2 and counted recording at hint 3.
+The existing 38-row ABI recorder and UBSan harness receipts belong to
+packet `4c63ff5e` (`ecd1d927241372ec186ded6a1bc1054c2235453c190c9df1ee3e57f2da368d19`).
+The Linux shader/image/frame client object and linked shared object
+matched byte-for-byte before and after.
+
+**Device results.** The Wine 8.0 argv after each executable name was
+`counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+The loader inserted the Khronos device layer with host synchronization
+validation enabled. The guest messenger reported zero warnings/errors.
+Physical device 0, family 0, queue 0 selected NVIDIA's discrete Quadro RTX
+6000, UUID `26f60f6cead65faf0253a959b2e93a2d`, driver 615.71.10,
+API 1.4.351. Each baseline and archive PE exited 0 after the fence signaled.
+Four pixels at count zero were `112233ff` and four at count one were
+`4080bfff`. Both count words, 20-byte indexed records, pitched rows and
+guards matched the independent 112-byte oracle `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+Setting only the maximum to zero at each DLL call passed zero to the
+device-selected PFN both times. The count-one record survived, its four
+pixels stayed clear and the checker exited 1 with capture
+`9d9541d989b15ae92d43eae70b32743be9d15949df48b84d185113d3b6840494`.
+The shader import observed 438, 273 and 95 words and three successful
+creates and releases. A synthetic third-create failure retained the driver's
+signed result −2 and published an empty slot.
+
+Both PEs exited 1 with the distinct short-read (376 bytes), trailing-data
+(381 bytes) and unrecognized-digest (380 bytes) diagnostics before pipeline
+creation or submission. Omitting the external flag requested the guest
+layer and exited 1 with VkResult −6. An unknown flag exited 2. The native
+Linux raw entry passed the same 112-byte comparison under explicit validation
+and preserved the strict draw14 refusal. The CPU pitch-7, span-19, short
+source and guarded row controls passed using the oracle and row-copy blobs
+from `3dd5f11f`, the rendering child of compiler base `a580e70a`.
+
+**Build measurements.** Each sample included shader compilation and validation,
+the full DLL build, both PE links and import inspection, with warm tool and
+file caches and a fresh output directory. The final six sequential samples
+used the order old/new, new/old, old/new. Dual Xeon E5-2699 v4, 88 logical
+CPUs, cgroup quota 10.56 CPUs, Tower jobs 1. Median wall time, CPU time
+(user plus system) and peak RSS were 9.07 s, 9.11 s and 128644 KiB before,
+and 9.02 s, 9.06 s and 130748 KiB after. Wall ranges were 8.41–9.23 s
+and 8.66–9.89 s. These measurements cover the build. GPU duration and driver
+allocation counts were unmeasured.
+
+**Instrumentation.** Four native pthreads each exercised 64 sequences of
+valid, short, trailing and digest-rejected shader reads with a private result
+slot. ASan with leak checking and TSan completed this check. The full
+native instrumented application also passed ASan and the pixel comparison
+with no external layer enabled. With explicit validation, old and new both
+produced the expected capture and LeakSanitizer reported 4075 bytes in 14
+allocations. Keeping the loader, ICD and validation library resident
+identified validation-layer stacks and yielded 4023 bytes in 12 allocations
+on both arms. The initial ASan pass used the abbreviated GNU triple and
+faulted in the shadow write in main. The rerun used the explicit
+`x86_64-unknown-linux-gnu` triple for LLVM instrumentation. TSan had
+address-layout startup failures. Full-device TSan runs that reached the
+driver faulted on another thread and exited 66. The focused native check
+supplies race coverage for the reader. The Windows Tower code and device
+driver internals lack sanitizer coverage. Physical Windows remains open.
+
+**Integration.** The coordinator published Linux implementation `2796d696`
+as `ea88e000` during this qualification. The assigned parent for this
+bundle remains `447be31a`. Both changes touch the counted fixture, capture,
+record, pipeline, Win64 guide/build and this journal. On the newer SDK,
+retain the Linux `CountedCalls` type and its begin, prepare and submit
+callbacks, the reset-capable command pool, and the three-argument
+`counted_run` entry for existing Linux callers. Carry the bounded read into
+its existing `calls.create_shader` path. Give the Win64 argv entry an
+explicit layer choice, with the existing Linux entry selecting guest
+validation. Preserve the two named Win64 SDK imports when selecting command
+callbacks. After reconciliation, recheck both PE imports and captures on
+the combined source and have the Linux owner check its application.
