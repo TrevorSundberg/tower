@@ -129946,3 +129946,56 @@ HTTP 403 because the managers are unlinked. Main and Pages deployment
 remain pending. Slot 11 accepted recovery `a89a3de3` and queued
 `15badd3b-77c1-4684-bc23-a10cddc0a098` for the subsequent strict
 Win64 probe. Each assignment includes its verified source input.
+
+### Win64 RGBA8 query and refusal recovery on the Quadro RTX 6000
+
+Rendering accepted receipt `a89a3de3-52f7-47b6-aed4-7e78821c4bb8`
+for the two-pass counted applications. The worker recovered both existing
+exports from the interrupted job, completed their verification on copies,
+and added a run in a fresh Wine prefix. The sealed 32,202,697-byte archive
+has SHA-256 `7c742b89a426a4d6c31712082f59570a08086cfe37cac3d3a34c1f9c33d97735`.
+Rendering checked all 2,126 file digests. The archive included the exact
+source bundle for `c04f0ec8370d3cce3549214551cc90b7f78ab74e` and the
+previously accepted `4041bb03` packet. The bootstrap and scaffolding export
+reproduced from Git. Both builds of the four x64 PEs matched the retained
+Linux cross-builds byte-for-byte. The four older binaries matched the
+previous Win64 packet. This recovery supplied evidence only.
+
+On Wine 8.0 the external validation route selected the Quadro RTX 6000
+with Vulkan 1.4.351 and NVIDIA 615.71.10. The recovered five-import
+executable also ran in the fresh prefix with the following arguments.
+
+```sh
+wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+```
+
+Rendering compared the application call window across guest, loader,
+Khronos layer and ICD. Each saw RGBA8 UNORM, 2D, optimal tiling, color
+attachment and transfer-source usage, and zero flags. Returned limits
+were 32768 × 32768 × 1, 16 mip levels, 2048 layers, sample mask 15 and
+a 1 TiB resource limit. All 16 healthy format traces continued through
+feature lookup, family selection, logical-device creation and submit.
+The fence signaled after both passes. All 32 mapped dumps matched the
+independently reconstructed 80 bytes. The 145 result captures and
+16 direct guarded-destination dumps matched all 112 bytes, SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The fresh-prefix witness exited 0 with zero validation warnings or errors.
+
+The driver supported the actual query. In 16 injected cases its guest
+return was overwritten with −11 and clobbered limits. All reported the
+signed query error. In 16 more, the guest return retained success and
+reported a maximum width of one. All reported insufficient capacity.
+Every injected process exited 1 with an empty device and queue, reached
+neither feature lookup nor device creation, and released its messenger
+before the instance. Both Win64 recorder builds and their predecessor
+controls matched the 29-case Linux transcript. Plain `draw14` and explicit
+guest validation stopped at instance creation with −6. Linux recorder
+ASan and TSan completed, with TSan startup failures recorded separately.
+The timed whole-process ranges overlapped. Native Windows and full-PE
+sanitization remain open.
+
+The strict Win64 counted-profile job `15badd3b-77c1-4684-bc23-a10cddc0a098`
+was already running. Slot 12 assignment `4cd0dfc3-61ba-4026-8c32-22562d243c87`
+takes up the distinct clear-only application's Win64 build and Linux
+device comparison. This receipt's Win64 device draws used the counted
+opener. Its clear-only opener coverage came from the recorder.
