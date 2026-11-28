@@ -131668,3 +131668,28 @@ compiler manager received bounded source bundle 084626e0 for canonical
 publication. Main and Pages still resolve to a580e70a and 8417c9ae. Reserved
 slot 12 job 3de329a6 will exercise live toggling on the Wayland compositor.
 Native Windows, native macOS, and physical scanout remain unqualified.
+
+### Draw manager accepted live island presentation through Tower
+
+Draw's manager completed independent review of job 9bb64d1c on optimized
+Draw 40b8a603f9f019098a10529efbeaeac29312c0c7, ELF
+b84c8d53398a2ca421da5cd95886276eb6df533d7428e9c28cc8ed64ecd65a37.
+Its final 13,417,002-byte archive has SHA-256
+19d65070057a82cb57080d41b00d3409f553db425a5f51abd9dd5b31045be3a0.
+The earlier e0533b81 was a worker checkpoint. Draw verified all 358 indexed
+files, the Git bundle and both provider hashes. Rendering rehashed its source
+overlay ee1f9966 and object 82e0628c. Draw performed the packet and trace review.
+
+On the RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02, the real island used SDL2
+on a Linux X11 virtual display. Across four FIFO and four IMMEDIATE frames,
+each submission waited on its acquisition semaphore. Tower presented the
+acquired image index with the semaphore signaled by that submission. The
+two final captures copied the acquired image before submission and presentation.
+Both modes resized from 1280×800 to 960×640. FIFO matched the sealed FIFO
+repeat and IMMEDIATE matched its original reference. HUD and camera matched.
+A second present returning OUT_OF_DATE or SUBOPTIMAL recovered in both
+tested cases. Rejected submission and mode refusal exited one without a
+present. The offscreen control exited zero without a present. Both stock
+Linux gates passed. This closes the Linux Draw presenter qualification for
+this source and provider. Native Windows, physical scanout and browser
+presentation are separate. This receipt changes documentation only.
