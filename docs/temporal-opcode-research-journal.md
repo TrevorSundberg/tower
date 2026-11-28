@@ -127557,3 +127557,53 @@ Draw received the ACK by native manager link. Slot 12 next job
 64d213b2-4e9e-42e8-bbbe-21e7d4e7f1bf will make the Linux SO, Win64 DLL
 and the public import usable from one checkout. Slot 11 continues the
 command-buffer and queue imports.
+
+## Draw shipping checks for the Linux preflight DSO and Win64 allocation DLL
+
+Draw's b6f28d59 job exercised its optimized C and Tower worker executables
+at d451563daefc1ab7ab83a9d0227e996058ff4e94 with the twelve-entry
+graphics DSO from Tower 73f49979. Rendering rehashed 652949eb and read
+its export table against the eleven-entry artifact. Draw reported live
+lazy binding of preflight/create/view in both owners and seven scene
+exports in the Tower arm, nine triples per owner. Both children exited 0
+on the selected RTX 5060 Ti (Vulkan 1.4.303, NVIDIA 570.169); selecting only
+the older library returned 127. All 27,541,504 active bytes and 27,906,048
+guarded bytes reconstructed from the pack matched df148817 / bd512fc0.
+HUD, RGB, camera and canonical/core matched. Run order reversed the
+sign of both performance comparisons. Worker link argv were replayed with
+new selectors, so the result attaches to the shipping executables in
+the receipt. Draw verified archive a90ea7b9 (840 entries).
+[Linux selectors, command and complete ELF hashes](https://github.com/TrevorSundberg/tower/blob/e5ac4847a59218e2e30fb3965b8040b25391aee0/scaffolding/library/graphics/vulkan/graphics_so_linux.md#draw-shipping-replay-with-the-twelve-entry-linux-library)
+
+Draw's Win64 job 83bebca9 exercised b97bd5a7c60fb22310fa2528d8471124e9a4d475,
+tests ee19a279, and the fifteen-entry DLL from Tower c5dfef51. Rendering
+rehashed e0e69bfb / 95a262d4 and decoded the PE export RVAs for ordinals
+14 and 15 (0x1d30 / 0x1d60). Draw verified archive 7bd822a8, 1,350
+checksums, and the shipping PE return sites. Each healthy owner exited
+0. With a clobbering allocation error the linked slot stayed null and
+uncharged. After failed bind, the linked owner retained 4,096 bytes
+and one allocation. Each owner exited 1 normally in both controls with
+no view. The worker raw SDK fallback uses a private slot, while the
+older manager raw fallback at 9fc0c9be passes the owner slot directly.
+On Wine 11 RTX 3060, Vulkan 1.4.329 and NVIDIA 595.99.02, active bytes
+matched df148817 and guarded bytes 3946dbc8. 382/382 views retired and
+285/285 submissions completed. Stock Wine render/core exited 1/1.
+Physical Windows is open. Requested the full two shipping PE hashes from
+Draw to complement the reported prefixes; no new run required.
+[Win64 healthy and injected commands and ownership behavior](https://github.com/TrevorSundberg/tower/blob/4b62470898302ab36fc80e841ce0b0612ff15295/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-allocation-and-bind-on-wine-11)
+
+Published separate receipt topics to preserve both pinned package refs.
+In TrevorSundberg/tower, the registered reader fetched main
+a580e70af42e67d5309c4121737fa9e21652a9dd. Each fresh probe below
+returned 2/0/2 for initial lookup, publisher dry-run and final lookup.
+Each real topic push and reader refetch passed.
+
+| Probe ref | Receipt tip |
+| --- | --- |
+| refs/heads/rendering/access-draw-linux12-e5ac4847a5 | e5ac4847a59218e2e30fb3965b8040b25391aee0 |
+| refs/heads/rendering/access-draw-win15-4b62470898 | 4b62470898302ab36fc80e841ce0b0612ff15295 |
+
+The native link delivered both ACKs. Draw independently reproduced the
+ordinary Linux application object c678f799 and verified attribution at
+6bccf64d. These documentation commits add no runtime performance
+measurements. Rendering workers continue b80c042b and 64d213b2.
