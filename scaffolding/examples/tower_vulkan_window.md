@@ -115,6 +115,20 @@ export SDL_VIDEO_DRIVER=wayland
 
 On host 12 the first four runs reported `wayland`, `VK_KHR_wayland_surface`, llvmpipe and `presented_frames=220`. The last returned 1 with `requested exclusive resolution and refresh unavailable` before creating a swapchain. Initial fullscreen uses one uncounted mapping frame. For an exclusive grant the drawable dimensions and output refresh identify the accepted SDL mode. The compositor's output query supplies the actual output timing. Sway scaled the 1280×800 buffer to 1600×1000 while retaining its 60 Hz output mode. Screencopy matched the castle reference across the full output. These observations cover a headless compositor and software Vulkan. Hardware Wayland presentation and physical monitor scanout remain open. [Geometry, pixel checks and driver results](../../docs/temporal-opcode-research-journal.md#mapping-the-native-wayland-window-before-fullscreen)
 
+### Moving between Wayland outputs with different scales
+
+The Tower window keeps its logical size across displays. The SDL3 presenter reads the drawable size in pixels to size the Vulkan swapchain. In the Linux shader kit at `dfa8a01a`, a 511×293 window moved between Sway outputs as follows.
+
+| Window state | Logical size | Vulkan extent in pixels |
+| --- | ---: | ---: |
+| Windowed on the 1× output | 511×293 | 511×293 |
+| Moved to the 2× output | 511×293 | 1022×586 |
+| Alt+Enter on the 2× output | 1280×720 | 2560×1440 |
+| Restored on the 2× output | 511×293 | 1022×586 |
+| Moved back to the 1× output | 511×293 | 511×293 |
+
+Each fullscreen exit restored the floating position on that output. All 405 Vulkan presentations matched the committed Wayland buffer dimensions, and all 9,007,076 client pixels across ten captures matched the shader at drawable resolution. Receipt `e4f5c409` used Sway virtual outputs and Mesa llvmpipe. Physical monitor scanout and fractional scaling require separate qualification.
+
 ## Windows x64
 
 Extract the Win64 package and open `tower_vulkan_window.exe`. Keep the accompanying SDL3.dll beside it. The display driver must supply the 64-bit Windows Vulkan loader, a Vulkan 1.3 device with dynamic rendering and a present-capable queue. The sample uses the same Tower castle and SDL3 window owner as the Linux executable. Press Alt+Enter to toggle fullscreen. Close the window or press Alt+F4 to exit.
