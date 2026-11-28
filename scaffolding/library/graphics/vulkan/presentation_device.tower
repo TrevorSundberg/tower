@@ -2,13 +2,12 @@ import tower;
 import presentation_abi;
 import readback_device;
 import readback_abi;
-import library.graphics.native_window;
 import primary_command;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 var VkEnumeratePortability: u32 = 1;
 struct PresentDevice {
-    instance: VkInstanceHandle*; surface: VkSurfaceHandle*; physical: VkPhysicalDeviceHandle*;
+    surface: VkSurfaceHandle*; physical: VkPhysicalDeviceHandle*;
     device: VkDeviceHandle*; graphics: VkQueueHandle*; present: VkQueueHandle*;
     graphics_family: u32; present_family: u32; primary: PrimaryCommand;
 }
@@ -20,13 +19,11 @@ fn present_idle(device: VkDeviceHandle*): bool {
     return false;
 }
 
-// Destroy any partial owner; release swapchains first.
+// Release the swapchain first. The host retains the surface and its instance.
 fn present_close_device(ctx: PresentDevice*): void {
     if ctx.device != null {
         vk_release_primary(&ctx.primary); vkDestroyDevice(ctx.device, null);
     }
-    if ctx.surface != null { SDL_Vulkan_DestroySurface(ctx.instance, ctx.surface, null); }
-    if ctx.instance != null { vkDestroyInstance(ctx.instance, null); }
     *ctx = default;
 }
 
@@ -88,23 +85,35 @@ fn present_create_device(ctx: PresentDevice*): bool {
         { create: "create presentation pool", allocate: "allocate presentation command" }, &ctx.primary);
 }
 
-fn present_open_device(window: NativeWindow*, adapter: u32, ctx: PresentDevice*): bool {
-    var count: u32;
-    var extensions = SDL_Vulkan_GetInstanceExtensions(&count);
-    if extensions == null { return window_error("get SDL Vulkan instance extensions"); }
+// The window owner supplies the extensions from its Vulkan loader and owns the result.
+export fn tower_vk_create_present_instance_v1(extensions: u8**, count: u32): VkInstanceHandle* {
+    if extensions == null || count == 0 { vk_failure("missing surface instance extensions"); return null; }
     var app: VkApplicationInfo = { pApplicationName: "Tower Vulkan Window", apiVersion: VkApi13, ..default };
     var info: VkInstanceCreateInfo = { sType: 1, pApplicationInfo: &app,
         enabledExtensionCount: count, ppEnabledExtensionNames: extensions, ..default };
+    var has_surface = false;
     for (var i: u32 = 0; i < count; i++) {
+        if extensions[i] == null { vk_failure("null instance extension"); return null; }
         puts(extensions[i]);
+        if strcmp(extensions[i], "VK_KHR_surface") == 0 { has_surface = true; }
         if strcmp(extensions[i], "VK_KHR_portability_enumeration") == 0 { info.flags |= VkEnumeratePortability; }
     }
+    if !has_surface { vk_failure("presentation instance requires VK_KHR_surface"); return null; }
     var instance: VkInstanceHandle*;
-    if !vk_ok("create presentation instance", vkCreateInstance(&info, null, &instance)) { return false; }
-    ctx.instance = instance;
-    var surface: VkSurfaceHandle*;
-    if !SDL_Vulkan_CreateSurface(window, instance, null, &surface) { return window_error("create SDL Vulkan surface"); }
-    ctx.surface = surface;
+    if !vk_ok("create presentation instance", vkCreateInstance(&info, null, &instance)) { return null; }
+    return instance;
+}
+
+// The host keeps the instance and its own surface live until every attached device closes.
+// Publish the new device only after all resources have been acquired.
+fn present_attach_surface(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, adapter: u32, out: PresentDevice*): bool {
+    if instance == null || surface == null || out == null { return vk_failure("missing presentation instance, surface or output"); }
+    var ctx: PresentDevice = { surface: surface, ..default };
     var core: VkPhysicalDeviceProperties;
-    return readback_select_physical(instance, adapter, &core, &ctx.physical) && present_families(ctx) && present_create_device(ctx);
+    if !readback_select_physical(instance, adapter, &core, &ctx.physical) || !present_families(&ctx) || !present_create_device(&ctx) {
+        present_close_device(&ctx);
+        return false;
+    }
+    *out = ctx;
+    return true;
 }

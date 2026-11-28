@@ -8,7 +8,6 @@ import presentation_device;
 import command_begin;
 import command_end;
 import frame_submit;
-import library.graphics.native_window;
 
 var VkFifoMode: u32 = 2;
 var VkOutOfDate: i32 = -1000001004;
@@ -22,6 +21,9 @@ var VkBgra8Unorm: u32 = 44;
 var VkRgba8Srgb: u32 = 43;
 var VkBgra8Srgb: u32 = 50;
 var VkSrgbSpace: u32 = 0;
+
+// Host display token and current drawable extent in pixels. A zero axis suspends acquisition.
+struct PresentDrawable { pixels: VkExtent2D; display: u32; }
 
 struct WindowSwapchain {
     chain: VkSwapchainHandle*; images: VkImageHandle**; views: VkImageViewHandle**; live_views: u32;
@@ -149,14 +151,14 @@ fn present_draw(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32
 
 // One in-flight image. Host waits on acquisition before recording and on all
 // rendering before present. No presentation semaphore needs retirement.
-fn present_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState*, mode: u32, color: VkClearValue, data: T,
+fn present_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, mode: u32, color: VkClearValue, data: T,
     paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
-    if state.minimized || state.pixels_w <= 0 || state.pixels_h <= 0 { return FrameStatus.Suspended; }
-    var pixels: VkExtent2D = { width: convert(u32, state.pixels_w), height: convert(u32, state.pixels_h) };
+    var pixels = drawable.pixels;
+    if pixels.width == 0 || pixels.height == 0 { return FrameStatus.Suspended; }
     if swap.chain == null || swap.dirty || pixels.width != swap.drawable.width || pixels.height != swap.drawable.height
-        || state.display != swap.display || mode != swap.mode {
+        || drawable.display != swap.display || mode != swap.mode {
         if !present_release(ctx, swap) { return FrameStatus.Failed; }
-        return present_open_chain(ctx, swap, pixels, state.display, mode);
+        return present_open_chain(ctx, swap, pixels, drawable.display, mode);
     }
     var index: u32;
     var acquire_timeout_ns: u64 = 16000000;
@@ -186,6 +188,6 @@ fn present_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, stat
 }
 
 fn present_clear_only(cmd: VkCommandBufferHandle*, extent: VkExtent2D, unused: u32): void {}
-fn present_frame(ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState*, mode: u32, color: VkClearValue): FrameStatus {
-    return present_frame_with(u32, ctx, swap, state, mode, color, 0, present_clear_only);
+fn present_frame(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, mode: u32, color: VkClearValue): FrameStatus {
+    return present_frame_with(u32, ctx, swap, drawable, mode, color, 0, present_clear_only);
 }

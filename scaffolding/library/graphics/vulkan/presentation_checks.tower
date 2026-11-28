@@ -1,5 +1,6 @@
 import tower;
 import library.graphics.native_window;
+import library.graphics.vulkan.sdl3_presentation;
 import presentation_device;
 import swapchain;
 import readback_device;
@@ -11,7 +12,7 @@ fn check_frame(window: NativeWindow*, ctx: PresentDevice*, swap: WindowSwapchain
         var event: NativeEvent; while SDL_PollEvent(&event) {}
         if !window_state(window, state) { return false; }
         var color: VkClearValue = default; color.float32[3] = 1.0;
-        var result = present_frame(ctx, swap, state, VkFifoMode, color);
+        var result = present_frame(ctx, swap, sdl_present_drawable(state), VkFifoMode, color);
         if result == FrameStatus.Presented {
             readback_number("window_mode", convert(u32, state.mode)); readback_number("display", state.display);
             readback_number("current_mode_width", convert(u32, state.current.width));
@@ -40,7 +41,7 @@ fn check_modes(window: NativeWindow*, ctx: PresentDevice*, swap: WindowSwapchain
     if !SDL_SetWindowSize(window, 608, 376) || !SDL_SyncWindow(window) { return window_error("resize"); }
     // Drive the old swapchain once before polling updated drawable dimensions.
     var color: VkClearValue = default;
-    var old = present_frame(ctx, swap, &state, VkFifoMode, color);
+    var old = present_frame(ctx, swap, sdl_present_drawable(&state), VkFifoMode, color);
     if old == FrameStatus.Failed { return false; }
     readback_number("resize_wsi_dirty", convert(u32, swap.dirty));
     if !check_frame(window, ctx, swap, &state) || state.width != 608 || state.height != 376 { return vk_failure("resize not granted"); }
@@ -89,10 +90,10 @@ fn check_modes(window: NativeWindow*, ctx: PresentDevice*, swap: WindowSwapchain
     if !window_set_mode(window, WindowMode.Decorated, 0, 0, 0, 0) || !check_frame(window, ctx, swap, &state) { return false; }
     if !same_window(&original, &state) { return vk_failure("decorated geometry or desktop not restored"); }
     if !SDL_MinimizeWindow(window) || !SDL_SyncWindow(window) || !window_state(window, &state) { return window_error("minimize"); }
-    if !state.minimized || present_frame(ctx, swap, &state, VkFifoMode, color) != FrameStatus.Suspended { return vk_failure("minimize did not suspend"); }
+    if !state.minimized || present_frame(ctx, swap, sdl_present_drawable(&state), VkFifoMode, color) != FrameStatus.Suspended { return vk_failure("minimize did not suspend"); }
     if !SDL_RestoreWindow(window) || !SDL_SyncWindow(window) || !check_frame(window, ctx, swap, &state) { return false; }
     state.pixels_w = 0;
-    if present_frame(ctx, swap, &state, VkFifoMode, color) != FrameStatus.Suspended { return vk_failure("zero width did not suspend"); }
+    if present_frame(ctx, swap, sdl_present_drawable(&state), VkFifoMode, color) != FrameStatus.Suspended { return vk_failure("zero width did not suspend"); }
     return true;
 }
 
@@ -102,9 +103,12 @@ fn check_presentation(): bool {
     var window = native_vulkan_window("Tower Window Transition Checks", 512, 320);
     if window == null { return false; }
     defer SDL_DestroyWindow(window);
+    var owner: SdlSurfaceOwner;
+    if !sdl_open_surface(window, &owner) { return false; }
+    defer sdl_close_surface(&owner);
     var ctx: PresentDevice = default;
     defer present_close_device(&ctx);
-    if !present_open_device(window, 0, &ctx) { return false; }
+    if !present_attach_surface(owner.instance, owner.surface, 0, &ctx) { return false; }
     var swap: WindowSwapchain = default;
     defer present_release(&ctx, &swap);
     return check_modes(window, &ctx, &swap) && present_release(&ctx, &swap);

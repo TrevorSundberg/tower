@@ -130477,3 +130477,29 @@ All eight TSan attempts failed before main on the denied personality call.
 Tower source-level UBSan and a completed TSan run remain open. The job
 packet preserves raw commands, logs, images, both handoff revisions and
 the earlier archive with its original checksum.
+
+### Presenting to an existing host-owned surface
+
+On host 12 the sample's instance/surface lifecycle moved into the SDL3
+adapter. The Vulkan core attaches to the supplied instance/surface pair
+and closes only its own device. The frame API takes drawable pixels and a
+display token. A separately linked SDL2 owner can use a four-export C ABI
+and keep its window alive across device and swapchain destruction. The Draw
+manager identified SDL2 on Linux/Deck and Win32 plus XInput on Windows.
+This source uses the public SDK and those interface facts. The sample
+continues on SDL3. The shared checkout had other uncommitted work, so this
+worker used isolated local main at parent 33075f2479d530ec067692ce2b1ed75da0017778.
+[API, source and build commands](../scaffolding/library/graphics/vulkan/presentation_c.md)
+
+The separately compiled SDL2 client used Debian SDL2 2.26.5 extracted in
+an isolated sysroot and an X11 TigerVNC desktop managed by Openbox. On the
+RTX 3090 and llvmpipe it rejected bad extension lists, an unavailable
+adapter and present mode 512, handled zero height, presented after resize
+and through desktop fullscreen, detached and then presented again with the
+same SDL window, Vulkan instance and surface. Each driver accepted 244
+frames. The two full X11 client rasters matched red and green references.
+The independent SDL3 sample and window transition check also passed on both
+drivers. The SDL3 sample's 720×450 castle matched its bitmap. The foreign
+owner creates no additional window when attaching Tower. This host did not
+exercise the Draw executable, a physical Deck or monitor, split queue
+families, native Windows or macOS/MoltenVK.

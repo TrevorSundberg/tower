@@ -1,6 +1,5 @@
 import tower;
 import readback_abi;
-import library.graphics.native_window;
 
 // 64-bit Vulkan WSI declarations, from vulkan_core.h (see readback_abi_license.txt).
 struct VkSurfaceHandle {}
@@ -20,9 +19,6 @@ struct PresentInfo {
     chains: VkSwapchainHandle**; indices: u32*; results: i32*;
 }
 struct ExtensionProperty { name: u8[256]; version: u32; }
-extern fn SDL_Vulkan_GetInstanceExtensions(count: u32*): u8**;
-extern fn SDL_Vulkan_CreateSurface(window: NativeWindow*, instance: VkInstanceHandle*, allocator: VkAllocationCallbacks*, surface: VkSurfaceHandle**): bool;
-extern fn SDL_Vulkan_DestroySurface(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, allocator: VkAllocationCallbacks*): void;
 extern fn vkEnumerateDeviceExtensionProperties(physical: VkPhysicalDeviceHandle*, layer: u8*, count: u32*, props: ExtensionProperty*): i32;
 extern fn vkGetPhysicalDeviceSurfaceSupportKHR(physical: VkPhysicalDeviceHandle*, family: u32, surface: VkSurfaceHandle*, supported: u32*): i32;
 extern fn vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, caps: SurfaceCaps*): i32;

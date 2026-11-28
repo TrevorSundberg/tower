@@ -1,6 +1,7 @@
 import tower;
 import library.graphics.display_mode;
 import library.graphics.native_window;
+import library.graphics.vulkan.sdl3_presentation;
 import library.graphics.vulkan.presentation_device;
 import library.graphics.vulkan.swapchain;
 import library.graphics.vulkan.readback_abi;
@@ -81,9 +82,12 @@ fn paint_tower(cmd: VkCommandBufferHandle*, extent: VkExtent2D, unused: u32): vo
 }
 
 fn run_window_frames(window: NativeWindow*, options: WindowOptions*): bool {
+    var owner: SdlSurfaceOwner;
+    if !sdl_open_surface(window, &owner) { return false; }
+    defer sdl_close_surface(&owner);
     var ctx: PresentDevice = default;
     defer present_close_device(&ctx);
-    if !present_open_device(window, options.adapter, &ctx) { return false; }
+    if !present_attach_surface(owner.instance, owner.surface, options.adapter, &ctx) { return false; }
     var swap: WindowSwapchain = default;
     defer present_release(&ctx, &swap);
     var frames: u32 = 0;
@@ -108,7 +112,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*): bool {
         } else {
             color.float32[0] = 0.875; color.float32[1] = 0.375; color.float32[2] = 0.125;
         }
-        var status = present_frame_with(u32, &ctx, &swap, &state, options.present_mode, color, 0, paint_tower);
+        var status = present_frame_with(u32, &ctx, &swap, sdl_present_drawable(&state), options.present_mode, color, 0, paint_tower);
         if status == FrameStatus.Failed { return false; }
         if status == FrameStatus.Presented {
             frames++;
