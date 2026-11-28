@@ -10,7 +10,12 @@ extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, 
 var WindowGraphicsBindPoint: u32 = 0;
 
 struct WindowModuleFile { path: u8*; bytes: u32; digest: u8*; }
-struct WindowShaderFiles { vertex: WindowModuleFile; fragment: WindowModuleFile; }
+struct WindowShaderFiles { vertex: WindowModuleFile; fragment: WindowModuleFile; push_color: bool; }
+struct WindowDraw {
+    pipeline: VkPipelineHandle*;
+    push_layout: VkPipelineLayoutHandle*; // Present only when the caller requests the packed color ABI.
+    color: u32;
+}
 struct WindowShader {
     vertex: VkShaderModuleHandle*; fragment: VkShaderModuleHandle*;
     layout: VkPipelineLayoutHandle*; pipeline: VkPipelineHandle*;
@@ -28,6 +33,8 @@ fn window_shader_open(device: VkDeviceHandle*, files: WindowShaderFiles*, shader
     if !checked_shader_file(vk_create_shader_module, device, files.vertex.path, convert(usize, files.vertex.bytes), files.vertex.digest, &shader.vertex)
         || !checked_shader_file(vk_create_shader_module, device, files.fragment.path, convert(usize, files.fragment.bytes), files.fragment.digest, &shader.fragment) { return false; }
     var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, ..default };
+    var range: VkPushConstantRange = { stageFlags: VkFragmentShader, size: convert(u32, sizeof(u32)), ..default };
+    if files.push_color { info.pushConstantRangeCount = 1; info.pPushConstantRanges = &range; }
     var layout: VkPipelineLayoutHandle*;
     if !vk_ok("create window pipeline layout", vkCreatePipelineLayout(device, &info, null, &layout)) { return false; }
     shader.layout = layout;
@@ -45,7 +52,10 @@ fn window_shader_fit(device: VkDeviceHandle*, swap: WindowSwapchain*, shader: Wi
     return true;
 }
 
-fn paint_fragment(cmd: VkCommandBufferHandle*, extent: VkExtent2D, pipeline: VkPipelineHandle*): void {
-    vkCmdBindPipeline(cmd, WindowGraphicsBindPoint, pipeline);
+fn paint_fragment(cmd: VkCommandBufferHandle*, extent: VkExtent2D, draw: WindowDraw*): void {
+    vkCmdBindPipeline(cmd, WindowGraphicsBindPoint, draw.pipeline);
+    if draw.push_layout != null {
+        vkCmdPushConstants(cmd, draw.push_layout, VkFragmentShader, 0, convert(u32, sizeof(u32)), bits(void*, &draw.color));
+    }
     vkCmdDraw(cmd, 3, 1, 0, 0);
 }
