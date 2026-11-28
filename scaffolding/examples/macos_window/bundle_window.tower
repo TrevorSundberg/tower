@@ -10,16 +10,16 @@ extern fn chdir(path: u8*): i32;
 
 // SDL 3.2 on macOS resolves this to the containing app's Resources directory.
 // Explicit --shaders/--fragment paths keep the terminal caller's working directory.
-fn run_bundle_window(argc: i32, argv: u8**, shaders: WindowShaderFiles): i32 {
+fn run_bundle_window(argc: i32, argv: u8**, vertex: WindowModuleFile, fragment: WindowModuleFile, push_fragment: WindowModuleFile): i32 {
     var options: WindowOptions = { present_mode: VkFifoMode, ..default };
-    if !window_options(argc, argv, &options) {
-        return main(argc, argv);
-    }
+    if !window_options(argc, argv, &options, true) { return window_usage(); }
     if options.shader.fragment.path == null {
         var resources = SDL_GetBasePath();
         if resources == null { window_error("locate application resources"); return 1; }
         if chdir(resources) != 0 { puts(resources); puts("Cannot enter application resources"); return 1; }
-        options.shader = shaders;
+        options.shader.vertex = vertex;
+        options.shader.fragment = fragment;
+        if options.shader.push_color { options.shader.fragment = push_fragment; }
     }
     if !run_window(&options) { return 1; }
     return 0;

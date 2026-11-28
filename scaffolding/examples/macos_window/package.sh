@@ -2,7 +2,7 @@
 # Linux x64 cross-build of the ordinary Tower sample using the packaged compiler.
 set -euo pipefail
 if [[ $# != 6 ]]; then
-    echo "Usage: $0 OUTPUT_DIRECTORY SDL3.framework VulkanSDK/macOS libSystem.tbd notices_directory shader_kit" >&2
+    echo "Usage: $0 OUTPUT_DIRECTORY SDL3.framework VulkanSDK/macOS libSystem.tbd notices_directory shader_demo_root" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,7 +13,8 @@ sdl=$(realpath "$2")
 vulkan=$(realpath "$3")
 system_tbd=$(realpath "$4")
 notices=$(realpath "$5")
-kit=$(realpath "$6")
+demo=$(realpath "$6")
+kit=$demo/linux
 tc=$kit/towerc
 archive=$out/Tower-Shader-Window-macOS-universal.tar.gz
 for f in "$sdl/SDL3" "$vulkan/lib/libvulkan.1.dylib" "$vulkan/lib/libMoltenVK.dylib" \
@@ -35,19 +36,19 @@ cp -L "$vulkan/lib/libvulkan.1.dylib" "$frameworks/libvulkan.1.dylib"
 cp "$vulkan/lib/libMoltenVK.dylib" "$frameworks/"
 cp "$vulkan/../Applications/vkcube.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" "$resources/vulkan/icd.d/"
 cd "$root"
-(cd "$kit" && sha256sum -c --quiet SHA256SUMS)
+(cd "$demo" && sha256sum -c --quiet SHA256SUMS)
 declare -A fields
-for stage in vertex fragment; do
-    case $stage in
-        vertex) name=triangle; export_name=vertex ;;
-        fragment) name=color; export_name=pixel ;;
+for name in triangle color color_regions_push; do
+    case $name in
+        triangle) stage=vertex; export_name=vertex ;;
+        *) stage=fragment; export_name=pixel ;;
     esac
-    cp "$root/scaffolding/examples/shader_fragment/$name.tower" "$resources/"
+    install -m 0644 "$root/scaffolding/examples/shader_fragment/$name.tower" "$resources/$name.tower"
     "$tc" "$resources/$name.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$export_name" -o "$resources/$name.spv"
     "$kit/bin/spirv-val" --target-env vulkan1.1 "$resources/$name.spv"
     size=$(stat -c %s "$resources/$name.spv")
     digest=$(sha256sum <"$resources/$name.spv")
-    printf -v 'fields[$stage]' '{path: "%s.spv", bytes: %s, digest: "%s"}' "$name" "$size" "${digest%% *}"
+    printf -v 'fields[$name]' '{path: "%s.spv", bytes: %s, digest: "%s"}' "$name" "$size" "${digest%% *}"
 done
 entry=$out/bundle_entry.tower
 runtime_exports=tower_allocate,tower_deallocate,tower_strict_float_binary,tower_strict_float_from_integer,tower_trap
@@ -59,11 +60,10 @@ cat >"$work/entry" <<TOWER
 import tower;
 import examples.macos_window.bundle_window;
 export fn bundle_main(argc: i32, argv: u8**): i32 {
-    return run_bundle_window(argc, argv, {
-        vertex: ${fields[vertex]},
-        fragment: ${fields[fragment]},
-        push_color: false
-    });
+    return run_bundle_window(argc, argv,
+        ${fields[triangle]},
+        ${fields[color]},
+        ${fields[color_regions_push]});
 }
 TOWER
 if ! cmp -s "$work/entry" "$entry"; then mv "$work/entry" "$entry"; fi

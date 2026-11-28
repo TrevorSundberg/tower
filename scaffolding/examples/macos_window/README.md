@@ -23,7 +23,23 @@ cd /
 VK_LOADER_SEARCH_ONLY_IN_BUNDLE=1 "$bin" --frames 120
 ```
 
-A successful run prints both SPIR-V hashes, `first frame presented` and
+To use the bundled per-draw color shader from the same directory outside the
+app, run
+
+```sh
+"$bin" --push-colors 2643169 5941784
+```
+
+The region to the right of the diagonal alternates between orange and green
+every 90 presented frames. The two decimal values encode R, G and B in the
+low three bytes of a four-byte fragment push constant. The other two regions
+keep their shader-defined colors. Press V to toggle the existing VSync
+selection or Option+Return to toggle fullscreen. Use `--frames 180` to bound
+a two-color run. Explicit `--shaders` and `--fragment` paths resolve from the
+caller's working directory. With explicit stages, use `--push-colors` only for
+a fragment expecting this four-byte range at offset zero.
+
+The 120-frame command prints both SPIR-V hashes, `first frame presented` and
 `presented_frames=120`. The executable finds the stages through SDL's bundle
 Resources path. The usual `--undecorated`, `--desktop`, `--adapter`,
 `--present-mode` and `--exclusive W H HZ_NUM HZ_DEN` options are available.
@@ -32,14 +48,17 @@ The development signature is ad hoc. Gatekeeper may request local approval.
 
 ## Edit and rebuild
 
-The app includes the exact `triangle.tower` and `color.tower` that produced
+The app includes the exact `triangle.tower`, `color.tower` and `color_regions_push.tower` that produced
 its stage binaries in `Contents/Resources`. Make a working copy outside the
-sealed app. With the reviewed 0fd50fe9 x86-64 Linux kit, compile the edits
-and copy the two resulting SPIR-V files to the Mac.
+sealed app. Set `KIT` to the extracted b9c95e4b `Tower shader demo/linux` directory on
+x86-64 Linux. Compile and validate the edited stages, then copy the vertex
+and selected fragment to the Mac.
 
 ```sh
 "$KIT/towerc" triangle.tower --target vulkan1.1 --shader-stage vertex --entry vertex -o triangle.spv
 "$KIT/towerc" color.tower --target vulkan1.1 --shader-stage fragment --entry pixel -o color.spv
+"$KIT/towerc" color_regions_push.tower --target vulkan1.1 --shader-stage fragment --entry pixel -o color_regions_push.spv
+"$KIT/bin/spirv-val" --target-env vulkan1.1 color_regions_push.spv
 "$KIT/bin/spirv-val" --target-env vulkan1.1 triangle.spv
 "$KIT/bin/spirv-val" --target-env vulkan1.1 color.spv
 ```
@@ -53,12 +72,12 @@ In the Mac directory containing the rebuilt stages, run
 
 For a double-clickable build of an edit, put the edited Tower files in the
 source checkout's `scaffolding/examples/shader_fragment/`, then run the Linux
-packager below. It regenerates the two modules, embeds their new byte counts
+packager below. It regenerates all three modules, embeds their new byte counts
 and SHA-256 identities in the native entry, and seals the app.
 
 ## Cross-build
 
-Use the extracted, factory-verified 0fd50fe9 kit, LLVM 19.1.7 including
+Use the extracted b9c95e4b `Tower shader demo` package, LLVM 19.1.7 including
 ld64.lld, Ninja, GNU coreutils/tar, flock, and rcodesign 0.29.0 on Linux x64.
 Use the b47ee68a inputs from SDL's macOS universal framework and LunarG SDK
 1.4.363.1, including the SDK's sibling vkcube.app driver manifest, offline
@@ -68,7 +87,7 @@ source checkout with absolute input paths
 
 ```sh
 scaffolding/examples/macos_window/package.sh "$PWD/build/mac-window" \
-  "$SDL3_FRAMEWORK" "$VULKAN_SDK_MACOS" "$LIBSYSTEM_TBD" "$NOTICES" "$KIT"
+  "$SDL3_FRAMEWORK" "$VULKAN_SDK_MACOS" "$LIBSYSTEM_TBD" "$NOTICES" "$KIT/.."
 ```
 
 The kit supplies the ordinary compiler, compiler resources, assembler,
@@ -94,6 +113,10 @@ ID signing and notarization are open.
    unscaled RGB crop to the CPU oracle for that physical extent. The packet
    has factory references at 720×450 and 511×293. Record display color
    transforms if the compositor capture differs.
+   Launch the bundled push mode for at least 180 frames. Check the printed
+   fragment digest against `419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70`.
+   Sample both phases. For x > y expect RGB (225,84,40) then (24,170,90),
+   for x < y (20,100,180), and on the diagonal (255,255,224).
 3. Drag a corner to resize the window. On Retina compare logical points and
    drawable pixels, including a move between displays of differing scale if
    available. Record extents and check the color bands after each transition.
