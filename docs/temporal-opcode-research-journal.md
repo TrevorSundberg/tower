@@ -131144,3 +131144,66 @@ This closes the Linux negative-control cleanup recorded under shader loader
 tree. Draw previously recorded 96/96 normal corrupt-input exits with its
 required-pack fix `a64743b1` in job `080d58c0`. Win64 and direct counted
 function-pointer adoption retain their separate evidence.
+
+### Win64 clear destination after a submit rejection or fence-wait failure
+
+Rendering reviewed slot 11 job `c446790f-ab5a-4c2e-a8c4-c19200e922e2`.
+The unchanged clear application at `5367d7ef4c419f5059cbb4345f7737b383d9c6c5`
+ran on the physical Quadro RTX 6000, NVIDIA 615.71.10, through Wine 8.0 with
+externally enabled Khronos validation. The manager verified all 254 entries
+in archive `4ac10b8f72274854096145cb90534703bd1e3ab1365238e0c8de934e54f65429`,
+compared 17 source and guide files with the Git tree, and matched all three
+release products byte-for-byte to the sealed `33e91d72` control. The PE
+SHA-256 was `d3feb2fff26fe5deaa98f7c6a5cb61244493a66392ccd455d01cba694891dab5`.
+
+The worker ran `TOWER_CLEAR_EXTERNAL_LAYER=1 VK_LOADER_DEBUG=layer wine64 ./clear.exe`
+in the release directory. It also ran the same PE under a guest/ICD observer
+in two Wine prefixes. The manager replayed the raw events and per-handle
+checks, checking where each guest injection took effect, the child and
+debugger exit statuses, and the post-cleanup destination against a separately
+constructed pitched image. In both runs the observed application outcomes were:
+
+| Guest case | Actual ICD submit / fence wait / queue idle / map | Child exit | Destination after cleanup |
+| --- | --- | ---: | --- |
+| Healthy clear | 1 / 1 / 0 / 1 | 0 | Four RGBA `112233ff` pixels, all 16 guards intact |
+| Submit returned −2 before the driver | 0 / 0 / 0 / 0 | 1 | All 32 bytes remained `a5` |
+| Accepted submit, guest wait returned −1 | 1 / 0 / 1 / 0 | 1 | All 32 bytes remained `a5` |
+
+The last case returned success from the driver queue drain before destroying
+the fence. Submit and drain used ICD queue `0x9975cee0` in the first run and
+`0xaeb5ab00` in the replay. Both failure paths reported the original signed
+result, skipped mapping, and released the fence, primary, pool, staging
+buffer and memory, image view, image and memory, device, messenger and
+instance. All six debugger wrappers exited 0. Both direct healthy runs also
+matched the reference. Each application reported zero validation warnings
+or errors, with independent loader evidence of layer insertion.
+
+The separate CPU recorder deliberately returns wait −1 and drain −2. After
+supplying the local Vulkan and libatomic loader paths, the manager reran its
+ordinary and terminal modes and matched both complete output streams. The
+ordinary process returned 0. The terminal process reported that retirement
+could not be established and received SIGABRT (signal 6, shell status 134).
+Actual device loss and native Windows remain untested. This evidence-only
+review changes no executable. Win64 slot 11 job
+`596a4cb2-274e-4f6d-9b59-8ed986f07ebc` takes the successful fence as its
+starting point for guarded publication and staging-map refusal.
+
+### Interrupted native Vulkan sanitizer isolation
+
+Slot 12 job `7ea1d569-5691-4706-9cf2-1150c8ea075f` returned an interrupted
+session and a Git checkpoint. The coordinator supplied the checkpoint under
+a named ref. Rendering verified the bundle and fetched that ref explicitly
+after the default fetch looked for HEAD and failed. Checkpoint
+`1ce81d5e23f3bf3dd23e5a0701261ca5c2267189` differs from its first parent
+`9d4f7286` only in a pre-existing `readback_v1.md` edit concerning earlier
+clear-readback work. The report listed untracked files on the worker, and
+the coordinator received no sanitizer evidence archive. The manager left
+the checkpoint out of integration and marked the receipt as needing repair.
+
+The preceding native probe's LSan findings (3,384 bytes in six allocations
+with overlap, 3,408 in seven with a barrier) and two post-main TSan signals
+remain unexplained. Recovery job `335c8a71-0b90-4679-a9b8-5b7ff33be462`
+uses the same slot, the retained workspace and the sealed `dffd6ea4` probe.
+Its deliverable is the matched native/Tower evidence with module identities,
+process outcomes and destruction order, or a sealed record of what could be
+recovered. No new sanitizer outcome can be attributed to the checkpoint.

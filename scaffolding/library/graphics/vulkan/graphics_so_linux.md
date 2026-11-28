@@ -166,6 +166,12 @@ to the release DLL. Both active rows and all 16 guard bytes matched after
 retirement. Native Windows remains untested.
 [Quadro captures and refusal controls](../../../../docs/temporal-opcode-research-journal.md#win64-clear-only-application-on-the-quadro-rtx-6000)
 
+For the same Win64 PE, a submit refusal (−2) leaves the 32-byte caller
+destination untouched. If the submit succeeds and the fence wait returns
+−1, the caller drains the submitting queue before teardown and returns
+failure with the same untouched destination. Both paths exited 1 in two
+Wine prefixes. [Submit and fence-wait traces](../../../../docs/temporal-opcode-research-journal.md#win64-clear-destination-after-a-submit-rejection-or-fence-wait-failure)
+
 ## Build the application outside Tower
 
 Keep the application's source imports as shipped. Its `import image_owner;`
