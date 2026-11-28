@@ -131877,3 +131877,31 @@ SDL3, its license and a launcher. Extract and run `./run_linux/open`.
 Unfiltered leak checks reported 22,856 bytes on NVIDIA and 1,544 on Mesa.
 The worker's address checks on both adapters and TSan on software completed.
 UBSan, Wayland and physical Windows/macOS runs remain open.
+
+### Present a submitted frame on an externally owned Vulkan queue
+
+Draw identifies two insertion points at f2c6cce3, draw.c blob
+9634d774fc1c9d4c2b30bed07c46578f65304610. Its swapchain owner enumerates
+modes before creation. Its submitted frame already has an acquired index and
+a per-image binary semaphore. The new declaration-only queue_presentation
+module and presentation_c.h let that owner request FIFO or IMMEDIATE and pass
+the selected semaphore directly to one vkQueuePresentKHR. The return preserves
+the raw signed result. The host controls format selection, usage, capture,
+submission, rebuild and offscreen execution. Draw's 64 capture/transition
+recordings used its own source. The new provider has separate evidence.
+
+With public a580e70a on Linux x64, a separately compiled Tower recorder and an
+independent C caller using Khronos 1.4.309 headers exercised the Linux DSO.
+Seven Tower selection cases covered unavailable modes and preserved output.
+Both recorders observed one wait on the selected semaphore, one swapchain,
+index two, null pNext/pResults and the original queue. Success, suboptimal,
+out-of-date, device-lost and surface-lost values passed through unchanged.
+LD_DEBUG resolved both caller symbols to libtower_borrowed_present.so and
+vkQueuePresentKHR to the recording executable. The ELF object and DSO hashes
+were 82e0628cb30e701fe6231b25f048c557944b230d207cf146b5ef71cae67fe159
+and 9156a7c49ffe4c0e2aa0cf60bac08f3907daa2ca77563c5237db5c819461970a.
+The DSO imports only vkQueuePresentKHR and needs libvulkan.so.1. The new
+object and full presenter object also compiled for Win64 MSVC, macOS arm64
+and macOS x86-64. The original four-entry package retains its own live-window
+results. Native game presentation with these two calls, timing and sanitizer
+runs need device-worker evidence. See the commands in presentation_c.md.

@@ -9,7 +9,28 @@ The window owner controls input, mode requests, events, its Vulkan instance and 
 3. On the event thread call `tower_vk_present_clear_v1(presenter, width_px, height_px, display_token, mode, &clear_color)`. Use a stable 32-bit identifier for the active display, zero width or height while minimized and `VK_PRESENT_MODE_FIFO_KHR` for the default. A changed display token or extent causes recreation. `PRESENTED` counts one queue presentation, `RETRY` asks for another event iteration, and `SUSPENDED` asks the owner to wait for a drawable. On `FAILED`, detach. Use the `TOWER_VK_` prefix from the header. Serialize access to each presenter.
 4. Call `tower_vk_detach_surface_v1(presenter)` to drain and consume it. The host can now reuse the surface and instance or destroy them in that order before disposing of its window. A return of zero reports device loss during retirement.
 
-The C entry presents a float RGBA clear. The Tower entry `present_frame_with` also accepts a typed command-recording callback inside the color rendering pass. Attachment creates a device on the requested adapter. Rendering with resources already created on Draw's own logical device would require a separate device/queue borrowing contract. [Frame recording and status handling](swapchain.tower)
+The C entry presents a float RGBA clear. The Tower entry `present_frame_with` also accepts a typed command-recording callback inside the color rendering pass. Use the two calls below for a renderer with its own device and swapchain. [Frame recording and status handling](swapchain.tower)
+
+## Present a frame on the renderer's existing queue
+
+Include `presentation_c.h` in C or import `library.graphics.vulkan.queue_presentation` in Tower. The Tower client module contains external declarations and handle types. The implementation lives in `borrowed_present.tower`.
+
+1. Pass the enumerated present modes to `tower_vk_choose_present_mode_v1(modes, count, vsync, &mode)`. A nonzero vsync value requests FIFO. Zero requests immediate. A return of one writes the requested mode. A return of zero leaves the destination intact and lets the host diagnose the unavailable mode. The host selects the surface format and image usage independently.
+2. After a successful submit that signals a binary semaphore for the acquired image, call `tower_vk_present_wait_one_v1(queue, chain, index, presentReady[index])`. Supply the selected semaphore **value**. The function calls `vkQueuePresentKHR` once, with that wait, one swapchain, the index and a null results array. It returns the signed `VkResult` to the caller. The caller serializes queue access, handles resize and retains ownership of all four inputs. A render fence covers the submitted graphics work. Reuse of the presentation semaphore also requires evidence that presentation consumed it. Draw owns its image-indexed semaphores and drains the device when rebuilding. Its offscreen renderer bypasses WSI.
+
+On Linux x64 these entries can be linked separately from the surface-owning presenter:
+
+```bash
+v=scaffolding/library/graphics/vulkan
+tc=bootstrap/linux-x64/towerc
+"$tc" "$v/borrowed_present.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --target x86_64-linux-gnu --depfile borrowed_present.d -o borrowed_present.o
+ld -shared -z defs -soname libtower_borrowed_present.so borrowed_present.o -l:libvulkan.so.1 -o libtower_borrowed_present.so
+"$tc" "$v/borrowed_present_checks.tower" --foundation scaffolding/foundation.tower --library --jobs 1 --target x86_64-linux-gnu -o checks.o
+"$tc" --link-executable checks.o --link "$PWD/libtower_borrowed_present.so" -o checks
+LD_LIBRARY_PATH="$PWD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./checks
+```
+
+The executable supplies the recording Vulkan function. It checks seven selection cases and five signed results, the acquired index and the selected semaphore. The full presenter build below exposes both entries alongside the four surface-owner calls. The separate Linux DSO and recording test were exercised on the control host. Live presentation of Draw's native frame is a downstream check. [Recording client](borrowed_present_checks.tower)
 
 ## Host mappings
 
@@ -32,7 +53,7 @@ v=scaffolding/library/graphics/vulkan
 flags=(--foundation "$PWD/scaffolding/foundation.tower" --jobs 1 --target x86_64-linux-gnu)
 "$tc" "$v/presentation_c.tower" --library --emit llvm-optimized "${flags[@]}" --target x86_64-unknown-linux-gnu -o "$out/presentation.ll"
 llvm-link-19 "$out/presentation.ll" "$out/runtime.bc" -o "$out/presenter.bc"
-api=tower_vk_create_present_instance_v1,tower_vk_attach_surface_v1,tower_vk_present_clear_v1,tower_vk_detach_surface_v1
+api=tower_vk_create_present_instance_v1,tower_vk_attach_surface_v1,tower_vk_present_clear_v1,tower_vk_detach_surface_v1,tower_vk_choose_present_mode_v1,tower_vk_present_wait_one_v1
 opt-19 -passes=internalize,globaldce -internalize-public-api-list="$api" "$out/presenter.bc" -o "$out/presenter-api.bc"
 llc-19 -relocation-model=pic -filetype=obj "$out/presenter-api.bc" -o "$out/presenter-api.o"
 x86_64-linux-gnu-ld -shared -z defs -soname libtower_presentation.so "$out/presenter-api.o" \
