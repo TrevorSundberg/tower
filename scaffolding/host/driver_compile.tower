@@ -541,7 +541,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
             ++i;
         }
         if shader {
-            // The reviewed frontend profile uses 64-bit addresses. The shader interface is u32 only.
+            // Check each selected Tower shader entry using the same 64-bit frontend address profile.
             state.width = 8;
             if !driver_compile_program(state) { return 1; }
             return driver_spirv_output(state.request, &state.execution.program);
