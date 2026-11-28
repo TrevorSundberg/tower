@@ -1,30 +1,34 @@
-Tower shader window for Windows x64
+Tower Vulkan shader demo for Windows x64
 
-Extract the entire ZIP. Double-click Open Shader.cmd to draw the color bands.
-Drag a corner to resize. Alt+Enter switches to fullscreen and back. Close the
-window to quit. Use a Windows x64 Vulkan driver that supports Vulkan 1.3,
-dynamic rendering and presentation.
+Extract the whole ZIP. Double-click Open Shader.cmd to open the default
+orange and blue shader. From Command Prompt in the extracted folder run
 
-For a short on-device check, open Command Prompt in this folder and run
-
+    "Open Shader.cmd" --push-colors 2643169 5941784
+    "Open Shader.cmd" --push-colors 2643169 5941784 --frames 300
     "Open Shader.cmd" --frames 120
 
-Expect the bands, both shader hashes, "first frame presented" and
-"presented_frames=120". Run echo %errorlevel% afterward. Success returns 0.
-The launcher also forwards --undecorated, --desktop and
---exclusive WIDTH HEIGHT RATE_NUM RATE_DEN. Use a supported display mode.
+The first two commands change the x > y triangle between orange and green
+every 90 presented frames using one fragment module. The other triangle
+stays blue and the one-pixel diagonal stays ivory. Colors are decimal u32
+with red in the low byte, green in the next and blue in the third.
+Resize the window, press Alt+Enter for desktop fullscreen, then press it
+again to restore the resized window. Close it or supply a frame limit.
+The launcher accepts --desktop, --undecorated, and display-specific
+--exclusive WIDTH HEIGHT RATE_NUM RATE_DEN. The application requires a
+Windows x64 Vulkan driver supporting dynamic rendering and presentation.
+The qualification capture used the Windows executable under Wine on Linux.
 
-Edit and rebuild on x86-64 Linux, using this same folder. The included Linux
-Tower driver targets Vulkan 1.1. It needs glibc 2.36+ and the host libraries
-listed in linux/HOST-LIBRARIES.txt. If the transfer dropped executable bits,
-run chmod +x linux/towerc linux/bin/towerc linux/bin/spirv-* first.
+To edit a shader, use an x86-64 Linux host with glibc 2.36 or later and
+the system libraries in linux/HOST-LIBRARIES.txt. The offline Linux
+compiler, adjacent resources, LLVM and SPIR-V tools are in linux/.
+After extraction restore tool permissions, edit the source, then rebuild
+one stage and move its .tower, .spv and .id together to the Windows folder.
 
-    sh rebuild.sh vertex
+    chmod +x linux/towerc linux/bin/towerc linux/bin/spirv-*
+    sh rebuild.sh push-fragment
     sh rebuild.sh fragment
+    sh rebuild.sh vertex
 
-Edit triangle.tower for geometry or color.tower for the fragment color. For
-a half triangle, change the two position multipliers from 4 and 2 to 2 and 1.
-Rebuild the edited stage. Copy its .spv and matching .id back beside the PE
-if using separate computers, then reopen Open Shader.cmd. The PE checks the
-byte count and SHA-256 for each stage before loading it. SHA256SUMS describes
-the original distribution. Linux tool notices are in linux/licenses.
+The edited/ folder contains the earlier coordinate-only green shader.
+recipe/REBUILD.md describes compiler source reconstruction.
+For the window source and Win64 cross-link requirements see recipe/WINDOW.md.
