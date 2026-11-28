@@ -81,7 +81,10 @@ fn paint_tower(cmd: VkCommandBufferHandle*, extent: VkExtent2D, unused: u32): vo
     }
 }
 
-fn run_window_frames(window: NativeWindow*, options: WindowOptions*): bool {
+fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: RequestedWindowMode): bool {
+    var fullscreen_after_map = (requested.mode == WindowMode.Desktop || requested.mode == WindowMode.Exclusive)
+        && SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0;
+    if !fullscreen_after_map && !window_finish_mode(window, requested) { return false; }
     var owner: SdlSurfaceOwner;
     if !sdl_open_surface(window, &owner) { return false; }
     defer sdl_close_surface(&owner);
@@ -92,12 +95,14 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*): bool {
     defer present_release(&ctx, &swap);
     var frames: u32 = 0;
     var start = SDL_GetTicks();
+    var report_mode = true;
     loop {
         var event: NativeEvent;
         while SDL_PollEvent(&event) { if event.kind == SdlQuitEvent { return present_release(&ctx, &swap); } }
         var state: WindowState;
         if !window_state(window, &state) { return false; }
-        if swap.chain == null || state.display != swap.display {
+        if !fullscreen_after_map && (report_mode || state.display != swap.display) {
+            report_mode = false;
             readback_number("effective_window_mode", convert(u32, state.mode));
             readback_number("display_width", convert(u32, state.current.width));
             readback_number("display_height", convert(u32, state.current.height));
@@ -115,6 +120,13 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*): bool {
         var status = present_frame_with(u32, &ctx, &swap, sdl_present_drawable(&state), options.present_mode, color, 0, paint_tower);
         if status == FrameStatus.Failed { return false; }
         if status == FrameStatus.Presented {
+            // The initial buffer maps the Wayland toplevel. Request fullscreen
+            // on the mapped window before counting any frames in that mode.
+            if fullscreen_after_map {
+                if !window_finish_mode(window, requested) { return false; }
+                fullscreen_after_map = false;
+                continue;
+            }
             frames++;
             if frames == 1 { puts("first frame presented"); fflush(null); }
             if options.frames != 0 && frames >= options.frames { break; }
@@ -132,8 +144,9 @@ fn run_window(options: WindowOptions*): bool {
     var window = native_vulkan_window("Tower Vulkan Window", 720, 450);
     if window == null { return false; }
     defer SDL_DestroyWindow(window);
-    var ok = window_apply_mode(window, options.mode, options.timing);
-    if ok { ok = run_window_frames(window, options); }
+    var requested: RequestedWindowMode;
+    var ok = window_prepare_mode(window, options.mode, options.timing, &requested);
+    if ok { ok = run_window_frames(window, options, requested); }
     // Rejoin the window manager before destruction, even after a frame fails.
     if (SDL_GetWindowFlags(window) & SdlFullscreen) != 0 {
         if !window_set_mode(window, WindowMode.Decorated, 0, 0, 0, 0) { return false; }
