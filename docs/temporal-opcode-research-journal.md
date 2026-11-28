@@ -128583,3 +128583,61 @@ adds no performance measurement. The follow-up for the newer shared buffer
 code is slot 11 job `357afd0e-554b-47b7-8cba-624d5b97f092`, covering
 healthy Win64 readback and cleanup after partial construction on `a2d79120`.
 [Published Win64 qualification and build recipe](https://github.com/TrevorSundberg/tower/blob/a4369920a1c7b43a071701de6b2121310c0b7288/scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md#reproduce-the-two-import-control)
+
+### Draw Linux hardware run with seven direct image lifecycle imports
+
+Draw reviewed job `bcf1df80` on worker runtime
+`28b0c0313e54d79e952694ab984aa62418510380`, tree
+`f9dd0598d78c4ab4f1a1baebee90b56f3937b166`, tests
+`e6478b899584d990c79d35d2aff27b05d182f38c`. The worker could
+not fetch Draw manager source `4bb55215`. Draw verified 659 checksums in
+archive `356505544987fd7700ee8186b98b9ca24555775703329f441cd0cce2d55cd3f4`.
+Its optimized direct caller was
+`e42366558ecb92a3c2a3d88e48b672a40a0c498967b49a55503d43be9342ccf3`.
+The build selected DRAW_TOWER_IMAGE_LIFECYCLE_FOUNDATION with compiler
+`a580e70a`, declarations `e42a7e43` and DRAW_TOWER_GRAPHICS_SO at the
+sixteen-entry release `f2d6df4b`.
+
+Rendering independently rehashed the retained 15,576-byte Linux library
+(`2d924e642e1820a8651015802bf56c332215178db373709ee80a5f5d91be76bf`)
+and read its x86-64 ELF dynamic symbols. All seven declarations resolve
+to exported functions. The preflight symbol value is 0x1be0. Draw matched
+that entry to the first preflight return PC 0x5c75e in the running caller.
+The caller PCs, GPU data and process exit records below come from Draw's
+inspection of its packet.
+
+On the RTX 5060 Ti (10de:2d04, Vulkan 1.4.303, NVIDIA 570.169), the
+following invocation from `/home/agent/work/bcf1df80/draw` exited 0.
+
+```sh
+/home/agent/work/bcf1df80/packet/build/tower-direct --offscreen --osd-test assets/osd/state.bin --fixed-time 5 --size 960 540 --frames 3 --validate --capture /dev/shm/draw-bcf1df80/out/tower-direct-package.rgba
+```
+
+Draw observed nine calls to each construction operation, twelve calls to
+retirement and nine owned view/image/memory triples released after the
+last completed wait. Resize retired 382 images and 401 views, including
+30 resized owners retired after idle. The 27,541,504 active texture bytes
+matched `df14881703119d96e6def5700eafd7927d7b83c890bf3e85f77d4db11e679ac4`.
+The 27,906,048-byte guarded capture matched
+`bd512fc0888f77285f3fa422326f9923471e5d306b7242455fd13825d87bd76f`.
+Frozen OSD, scene, resized output and camera matched. All 18 missing-type,
+clobbered-allocation and failed-bind children exited normally with status 1,
+released their resources and destroyed the instance. The two timing orders
+gave p95 frame times of 9.759/9.843 ms for direct imports and
+9.881/9.837 ms for the bridge.
+
+Two failure paths remain under Draw job `080d58c0-07cc-47f6-a320-b38f3c0af312`.
+After a rejected view creation, both earlier Draw recorder owners left a
+bound image and allocation live. The released Tower view helper calls the
+driver with a private output and publishes on success. Draw's owner must
+still release the acquired image and memory. Draw's fix at `674cf3d2`
+passed ordinary and clobbering view failures in 18 CPU configurations,
+with zero residual charge and preserved caller output. Device confirmation
+is pending.
+
+Separately, the direct core verifier's corrupt.ppm child received SIGSEGV
+while rejecting a corrupt required scene pack. C and bridge controls and
+the invalid-manifest child exited 1. The former verifier counted the signal
+as rejection. Draw changed it at `089ffe12` to require a normal exit.
+The healthy core images still matched. No stack or provider cause was
+established. This entry records downstream evidence and changes no SDK code.
