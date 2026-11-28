@@ -123544,3 +123544,22 @@ comment. At the original logical paths the complete unstripped ELF and all
 59 resources matched. A comment-length change during replay altered one byte
 in tower-driver.o. Correcting the stale u32-only comment while keeping its
 source extent restored full identity (e/fixed-final.log and checksums).
+### Rebuilding the checked-output fix on Linux x64
+
+Slot 11 restored cd4b3472's verified source bundle over a580e70a and
+fast-forwarded the retained checkout from 5a4a9eb2 to d941d739. The
+5a4a9eb2 development compiler returned zero in two separate runs on disposable
+input copies. The shader destination replaced the
+import with the exact mix_word module, and the depfile destination replaced
+it with the Ninja rule. The new check_driver failed on that compiler.
+The documented pinned-bootstrap native build at d941d739 completed all
+51 actions and passed the same check_driver.
+
+Both sanitizer configurations then failed to compile instrument_llvm.tower
+at line 85. Tower imports expose a defining module's own declarations.
+Moving tool_output_distinct into tool_file_identity_linux had removed it
+from the interface of tool_files_posix, also used by packaging and linker
+tools. A forwarding function in the original module calls the implementation
+through a qualified import. Compiling instrument_llvm.tower with the
+reviewed compiler then succeeded. Only the instrumentation tool's source
+visibility is involved in this build failure.
