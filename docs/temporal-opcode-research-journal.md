@@ -131256,3 +131256,35 @@ the original 82e0628c provider; the seven selection checks and five
 single-wait results still pass. The Draw executable identity and call-site
 inspection are Draw's evidence. Its WSI, captured HUD and resize run remains
 9261fbc1.
+
+### One-window Linux presentation and downstream window handoff
+
+Rendering reviewed host 12 job 8c292670-ffba-4c10-830d-799ee6c47015.
+The sealed archive SHA-256 is
+f8dc4e3f49a7ba9cfe72d4f36fcf65e741f64801a086b6735cc7e085b8edc569.
+All 586 indexed members verified. Worker revision 4f77f7a8 and manager SDK
+integration 2362fca362ee3f00f207c64a985024a697c3e853 have separate identities.
+The test kept the SDL3 window, device and queue while replacing each retired
+swapchain. The raw and SDK paths each made 48 ordinary presents and 12
+maintenance1 retirement presents on the X11 desktop of the RTX 3090. The
+manager replayed both ordered traces and independently compared all 3,064,064
+displayed RGB pixels from eight captures. The backgrounds and 32×20 white
+marker matched on create, resize, desktop fullscreen and restoration. The
+four-entry predecessor consumer ran against the six-entry shared library.
+GPU ASan address checking completed. Unfiltered LSan showed 21,824 bytes in
+12 allocations on both paths. The GPU TSan process could not finish. This
+exercise covered a still-acquirable chain and compositor output.
+
+Draw received the precise source locator for its pending island window test
+9261fbc1. The 3,406-byte archive member
+inputs/tower-wsi-sources-9d40546b.tar.gz verified byte-for-byte against
+ee1f9966d952490dad51ff9afdd55f5bef77a61f0af6d6ba45d4fa59cc398933.
+The compiler manager received SDK integration 2362fca3 in bounded bundle
+c6f823b50334a6754664946f1c02766a7efe95abd1d78f441f5749a993a59abe
+on 7d843c58, verified via authenticated download. Public main and
+gh-pages at handoff were a580e70a and 8417c9ae. The compiler manager owns
+the atomic publication. Wayland test a90bc127 is running. The first shader
+backend task 42ae6970 is scheduled after the Win64 package on existing slot
+11. Its acceptance is an edited ordinary Tower integer function compiled
+into Vulkan-validated SPIR-V with matching CPU and GPU readback. This entry
+records the assignment only.
