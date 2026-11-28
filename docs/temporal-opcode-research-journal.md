@@ -129885,3 +129885,64 @@ Win64 slot 11 assignment `4fbc088f-facb-4fcc-a10d-71bdebce7b9c`
 qualifies the subsequent RGBA8 format check. Its brief includes the
 checksum-verified source bundle for `c04f0ec8` on the published
 `d5b5de13` prerequisite, alongside the four expected PE digests.
+
+### Strict counted profile with external validation
+
+Rendering accepted Linux worker `637672b2-00fe-4364-92f8-479d0b493ad9`,
+implementation `2ad020075a83d6b7cbb899c89317adf9b8bc12b0` on
+`c04f0ec8370d3cce3549214551cc90b7f78ab74e`. The archive
+`81c61dc967deaff1a14c9f7b2b579df59c27d4b257ae86fbb5a20ea4e0891527`
+contained 737 checksummed files. The parser permits one trailing
+`--external-layer` after `draw14` or the three counted shader paths.
+A switch in a shader slot now exits 2 before instance creation.
+The strict profile still requires its original device inventory.
+
+The manager rebuilt the parent and candidate Linux executables with the
+pinned bootstrap and matched each byte-for-byte. The candidate ELF digest
+was `76430de8003f69c42f43ac0f75ee54040642dc7a56342dda15b21ed166ab0afc`.
+Across the packet and clean replay, each series recorded 29 parent/candidate
+argument pairs, 19 malformed candidate calls that stopped before instance
+creation, nine strict teardown traces, and ten counted readbacks. The
+manager rebuilt the 112-byte result independently from the count records,
+pixels and guard bytes. Both counts, both images and all guards matched.
+Forced layer enablement produced the same bytes and exited 1 with two
+callbacks. The public libraries matched their parent byte-for-byte, and
+the four Win64 PE import tables retained their names and hints.
+
+On the RTX 3090 (NVIDIA 565.57.01, Vulkan 1.3.289), the new strict
+invocation selected the physical device, reported the below-1.4 refusal,
+released its messenger and instance and exited 1. The old invocation
+stopped in argument parsing with exit 2. The loader trace confirmed
+implicit Khronos instance validation. The worker also injected a 1.4
+property on an older llvmpipe device. Independently, the manager ran
+all 24 SDK argument cases on Mesa 25.0.7 llvmpipe reporting Vulkan
+1.4.305. Both strict layer modes reached the missing-inventory refusal
+using the device's unmodified reported properties. The strict paths
+acquired no logical device and submitted no work. The worker measured
+unchanged 0.31 s whole-process medians for both successful counted routes.
+Isolated recording ASan and TSan completed. Full-driver sanitization and
+native Windows remain open.
+
+The Win64 guide's original exact-line grep rejected both diagnostics in
+the retained `4041bb03` Win64 recorder output because of its CRLF line
+endings. The reviewed guide strips a terminal carriage return before the
+exact comparison. The actual PE recorder output and the Linux SDK output
+passed. An instance-layer error and an otherwise matching line with extra
+text were both rejected. This command check uses the earlier PE recorder.
+Win64 execution of the new SDK parser is still outstanding.
+
+The independent Win64 RGBA8 format job
+`4fbc088f-facb-4fcc-a10d-71bdebce7b9c` returned an interruption notice.
+Both coordinator artifact requests returned HTTP 404, and the only
+reported commit was the original worker checkout. Rendering marked the
+handoff as needing repair. Existing slot 11 recovery
+`a89a3de3-52f7-47b6-aed4-7e78821c4bb8` has the exact parent-control
+identities and verified source bundle. Its device results are pending.
+
+The resulting reviewed source tip is `a268464ad5bbd37ead47d98bfe7126f2ab397b29`.
+Rendering also prepared a verified Git bundle requiring only public
+main `a580e70a`. The compiler-manager integration request returned
+HTTP 403 because the managers are unlinked. Main and Pages deployment
+remain pending. Slot 11 accepted recovery `a89a3de3` and queued
+`15badd3b-77c1-4684-bc23-a10cddc0a098` for the subsequent strict
+Win64 probe. Each assignment includes its verified source input.
