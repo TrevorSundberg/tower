@@ -19,7 +19,8 @@ extern fn syntax_version_diagnostic_dispose(diagnostic: SyntaxVersionDiagnostic*
 
 export fn main(argc: i32, argv: u8**): i32 {
     var fragment = argc == 6 && sem_equal(argv[5], "fragment");
-    if argc != 5 && !fragment { driver_error("usage: emit_compute RESOURCE_ROOT SOURCE EXPORT WORKERS(1|4) [fragment]", ""); return 2; }
+    var vertex = argc == 6 && sem_equal(argv[5], "vertex");
+    if argc != 5 && !fragment && !vertex { driver_error("usage: emit_compute RESOURCE_ROOT SOURCE EXPORT WORKERS(1|4) [fragment|vertex]", ""); return 2; }
     var jobs: usize = sem_equal(argv[4], "1") ? 1 : sem_equal(argv[4], "4") ? 4 : 0;
     if jobs == 0 { driver_error("expected 1 or 4 workers", ""); return 2; }
     var options: DriverOptions = {source: argv[2], jobs: jobs, bedrock: "", foundation: "", ..default};
@@ -43,9 +44,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var assembly: ByteBuffer = default;
     defer bytes_dispose(&assembly);
-    var stage = fragment ? WordShaderStage.Fragment : WordShaderStage.Compute;
+    var stage = fragment ? WordShaderStage.Fragment : vertex ? WordShaderStage.Vertex : WordShaderStage.Compute;
     var error = word_shader(&session.program, argv[3], &assembly, stage);
-    if error != null { driver_error(fragment ? "Vulkan u32 fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ", error); return 1; }
+    if error != null { driver_error(vertex ? "Vulkan vertex cannot lower entry: " : fragment ? "Vulkan u32 fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ", error); return 1; }
     if !driver_platform_write_result(1, assembly.data, assembly.length) { driver_error("cannot write shader", ""); return 1; }
     return 0;
 }

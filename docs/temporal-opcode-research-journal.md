@@ -130819,3 +130819,49 @@ open. No source-level UBSan lowering was available. GPU, SDL and driver
 internals were uninstrumented; other GPUs, compositors and physical
 scanout were outside this run. Raw evidence, capture and rebuild commands,
 initial failures and source/package digests are in assignment 8be1fb61.
+
+### Checked vertex and fragment stages on the host-12 X11 window
+
+Assignment a3b620d3 started at rendering commit 0e78d2f2. The 8be1fb61
+packet and its source.bundle matched the input manifest, including the
+cbc98942 prerequisite verified against the retained slot-12 checkout. An
+opening rebase of the shared checkout refused its pre-existing
+readback_v1.md edit. A private main cloned from the retained source
+pulled cleanly. The rendering changes use the standalone emitter and the
+previous window and pipeline. Neither the production CLI nor bootstrap
+is an input change.
+
+The published bootstrap rejected a prototype exported by-value record
+return with “Foreign/exported aggregate signatures require an explicit
+pointer ABI”. The implemented example takes a signed short index and an
+explicit pointer to four signed short clip coordinates. Entity identity
+links scalar reads to their declarations, and links output pointers and
+fields to the selected parameter and record. The synchronous emitter borrows
+the session's checked Foundation entities, owns its ID and pointer-alias
+tables, and releases them before session teardown. No workers retain these
+views. Modulo multiplication, add/subtract and bit operations commute
+with truncation to the low 16 bits. Signed extraction at the output and
+exact conversion of i16 to f32 avoid target rounding or shaderInt16
+requirements. The example README specifies supported operations and ABI.
+
+For one- and four-worker emission, independent Vulkan 1.1 assembly and
+validation produced identical bytes at each width. Two Tower sources
+differed only in the two scale literals. Both created a 856-byte vertex
+module and reused the same 532-byte color
+module. At both 720×450 and 511×293 the full-screen client and root crops
+matched the retained 8be1fb61 pixels byte-for-byte. The smaller triangle
+runs from (-1,-1) to (1,-1) and (-1,1). For a sample at pixel (x,y) the
+CPU oracle retains the ordinary native pixel(x) color exactly when
+(2x+1)H + (2y+1)W < 2WH. Equality is the excluded diagonal. Remaining
+samples are opaque black. Both captures matched every expected RGB byte.
+CPU references and captures are independent of assembly disassembly.
+
+On this NVIDIA GeForce RTX 3090, driver 565.57.01, both GFXReconstruct
+captures selected family 0, modules 8/9 with vertex/fragment entry main,
+and pipelines 19/28 before/after resize. Each capture recorded 280
+successful submits/presents, alternating graphics binds and draws of
+three vertices, two successful device-idle waits and orderly retirement.
+Synchronization validation emitted no warnings or errors. An early
+repeat of the capture harness saw an old “first frame presented” line
+before the new process had loaded its validation layer and exited 143
+on cleanup. Truncating the live log before launching fixed the harness.
