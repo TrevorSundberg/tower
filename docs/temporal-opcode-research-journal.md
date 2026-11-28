@@ -127149,3 +127149,27 @@ refs/heads/rendering/access-draw-retirement-de7e792d2e returned 2/0/2 for
 absent lookup, publisher dry-run, absent lookup. The actual rendering topic
 push and exact reader refetch returned 0. Draw received the native ACK.
 [Draw adoption and pending device runs](https://github.com/TrevorSundberg/tower/blob/de7e792d2eab23587494cbf637185024383d259b/scaffolding/library/graphics/vulkan/image_retirement_v1.md#draw-adoption-with-the-fifteen-entry-graphics-library)
+
+## Draw shipping ordinal-13 image planner on Wine 11
+
+Draw reported the planner shipping baseline from job 304c4244, runtime
+f27cec0be20a7120d24d1ddb169f49805cf97f1d and tests 655b3a13 over
+Tower 61ebea41. Wine 11 selected RTX 3060, Vulkan 1.4.329, NVIDIA
+595.99.02. Draw checked 1,366 manifest entries, both sets of 16
+subresources, the guarded stream 3946dbc8 and completed retirement of
+382 views and 285 submissions. Each owner selected type 1 in nine queries.
+Second-image no-match and allocation/bind injections all exited 1. The
+bind failure occurred after allocation of 569,856 bytes. Both stock Wine
+checks still exit 1 on registry/loader diagnostics. Physical Windows and
+the shipping allocation/bind exports have their own outstanding coverage.
+Rendering rehashed the DLL and library. Used Debian python3-pefile
+to decode the actual release export directory, E8 call displacement and
+indirect jump. Entry 0x1ca0, call 0x1cb1, return 0x1cb6, thunk 0x1db0
+and IAT 0x2348 resolve to vulkan-1.dll!vkGetImageMemoryRequirements.
+No application rerun was required for this documentation receipt.
+Registered SSH reader fetched TrevorSundberg/tower main a580e70a. Fresh
+probe refs/heads/rendering/access-draw-win13-acf17cb4bd returned 2/0/2
+on lookup, publisher dry-run and repeat lookup. Topic push and exact
+refetch succeeded. Draw acknowledged the previous documentation delta
+and received the planner acceptance through the authorized native link.
+[Exact invocation, provenance and coverage](https://github.com/TrevorSundberg/tower/blob/acf17cb4bd7216dbc0fc03eaa1a88e7b9eb86ef2/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-planner-on-wine-11)
