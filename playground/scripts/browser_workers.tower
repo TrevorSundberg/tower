@@ -12,3 +12,12 @@ extern fn fixture_name(index: usize): u8*;
 extern fn result_count(parallel: bool): usize;
 extern fn result_fast(parallel: bool, index: usize): bool;
 extern fn result_bytes(parallel: bool, index: usize, key: u8*, size: usize*): u8*;
+
+extern fn plan_fixture(directory: u8*, name: u8*): void;
+
+fn plan_compiler_fixtures(): void {
+    var tests = "scaffolding/tests";
+    plan_fixture(tests, "decltype_lazy_body");
+    plan_fixture(tests, "decltype_generic_headers");
+    plan_fixture(tests, "comptime_flow");
+}

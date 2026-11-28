@@ -1,14 +1,10 @@
 import browser_workers;
 import backend.text;
 
-extern fn plan_fixture(directory: u8*, name: u8*): void;
 extern fn plan_trial(mode: u8*, capacity: usize, ownership: bool): void;
 
 test() {
-    var tests = "scaffolding/tests";
-    plan_fixture(tests, "decltype_lazy_body");
-    plan_fixture(tests, "decltype_generic_headers");
-    plan_fixture(tests, "comptime_flow");
+    plan_compiler_fixtures();
     plan_fixture("playground/tests/fixtures", "entity_descriptor_growth");
 
     if !has_observation("selection") {

@@ -1,6 +1,6 @@
 // Bounded browser/OS boundary diagnostic. Does not alter the shared release gate.
-import assert from 'node:assert/strict';
 import http from 'node:http';
+import {once} from 'node:events';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {readFile, writeFile, open} from 'node:fs/promises';
@@ -10,29 +10,17 @@ import {openBrowserChecks} from './browser_workers.mjs';
 import {chromium} from '@playwright/test';
 
 const [mode, workPath, reportPath, frozenSource] = process.argv.slice(2);
-if (!['no-wasm', 'tower', 'tower-direct'].includes(mode) || !workPath || !reportPath)
-  throw new Error('Usage: diagnose-worker-retirement.mjs no-wasm|tower|tower-direct WORK.wasm REPORT.json [FROZEN_SOURCE_ROOT]');
+const usage = 'Usage: diagnose-worker-retirement.mjs no-wasm|tower|tower-direct WORK.wasm REPORT.json [FROZEN_SOURCE_ROOT]';
+if (!mode || !workPath || !reportPath) throw new Error(usage);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const sourceRoot = frozenSource ? path.resolve(frozenSource) : root;
-const pageOwned = mode !== 'no-wasm' && !frozenSource;
-const coordinatorPath = mode === 'tower-direct' ? '/playground/tests/shared_compiler_worker.mjs' :
-  pageOwned ? '/playground/tests/worker_retirement_group.mjs' : '/playground/tests/worker_retirement_boundary.mjs?mode='+mode;
-const RETIREMENT_MS = 30000, PROBE_MS = 1000, TRIAL_MS = 180000, CAPACITY = 4;
+const RETIREMENT_MS = 30000, PROBE_MS = 1000, TRIAL_MS = 180000;
 const tracePath = process.env.TOWER_WORKER_TRACE;
 const TRACE_BUFFER_KIB = 4096, TRACE_FILE_BYTES = 16*1024*1024, TRACE_FLUSH_MS = 5000;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const work = await readFile(workPath);
-const report = {mode, sourceRoot, childWorkerOwner:pageOwned ? 'page' : 'coordinator', workSHA256:hash(work), launch:{headless:true}, capacity:CAPACITY,
+let work;
+const report = {mode, sourceRoot, launch:{headless:true},
   retirementBudgetMilliseconds:RETIREMENT_MS, sourceHashes:{}, events:[], passed:false};
-let payload = {};
-if (frozenSource) {
-  const {files, builtins} = await import(pathToFileURL(path.join(sourceRoot, 'playground/tests/compiler-fixtures.mjs')));
-  const fixtures = await Promise.all(['decltype_lazy_body', 'decltype_generic_headers', 'comptime_flow'].map(async name =>
-    ({name, source:await readFile(path.join(sourceRoot, 'scaffolding/tests', name+'.tower'), 'utf8'), output:'0\n'})));
-  payload = {files, builtins, fixtures};
-  report.resourceSHA256 = hash(JSON.stringify({files, builtins}));
-  report.payloadBytes = Buffer.byteLength(JSON.stringify(payload));
-}
 const record = (event, details = {}) => report.events.push({event,
   at:performance.timeOrigin+performance.now(), ...details});
 const headers = {'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp', 'Cache-Control':'no-store'};
@@ -50,11 +38,9 @@ const server = http.createServer(async (request, response) => {
     response.writeHead(200, {...headers, 'Content-Type':type}).end(bytes);
   } catch (error) { response.writeHead(500, headers).end(error.message); }
 });
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-let browser, diagnosticPage, deadline, workers = [], live = [];
+let checks, browser, diagnosticPage, deadline, workers = [], live = [];
 let traceSession, traceFile, traceStarted = false, traceComplete;
-const isCoordinator = entry => entry.url.endsWith(coordinatorPath);
-const start = performance.now();
+let start = performance.now();
 const bounded = async (promise, milliseconds) => {
   let timer;
   try { return await Promise.race([promise, new Promise((_, reject) => {
@@ -127,18 +113,8 @@ async function stopTrace() {
     await traceFile.close(); traceFile = undefined;
     report.trace.sha256 = hash(await readFile(tracePath));
     const {traceEvents, metadata} = JSON.parse(await readFile(tracePath, 'utf8'));
-    assert.ok(Array.isArray(traceEvents) && traceEvents.length, 'Chromium returned an empty trace');
-    const markers = traceEvents.filter(event => event.name === 'clock_sync' &&
-      event.args?.sync_id === report.trace.clockSyncId);
-    assert.equal(markers.length, 1, 'Trace must contain the requested clock-sync marker');
-    assert.ok(Number.isFinite(markers[0].ts), 'Invalid native clock-sync timestamp');
-    const before = report.events.find(event => event.event === 'trace.clock-sync.begin');
-    const after = report.events.find(event => event.event === 'trace.clock-sync.end');
-    assert.ok(before && after && before.at <= after.at, 'Missing external clock-sync bracket');
-    report.trace.clockCorrelation = {nativeTimestampMicroseconds:markers[0].ts,
-      clockDomain:metadata?.['clock-domain'], externalBeginMilliseconds:before.at,
-      externalEndMilliseconds:after.at, epochOffsetMilliseconds:
-        [before.at-markers[0].ts/1000, after.at-markers[0].ts/1000]};
+    report.trace.clockCorrelation = checks.clockCorrelation(traceEvents, report.trace.clockSyncId,
+      report.events, metadata?.['clock-domain']);
     // Preserve browser-provided fullness/loss counters rather than treating
     // JSON size or an absent periodic bufferUsage event as native occupancy.
     report.trace.bufferStatistics = metadata?.trace_processor_stats?.traced_buf ?? null;
@@ -150,9 +126,8 @@ async function stopTrace() {
     report.trace.eventCounts = [...counts].map(([key, count]) => {
       const [category, name] = JSON.parse(key); return {category, name, count};
     });
-    assert.equal(typeof completed.dataLossOccurred, 'boolean', 'Missing Chromium trace data-loss status');
-    report.trace.complete = !completed.dataLossOccurred;
-    if (completed.dataLossOccurred) throw new Error('Chromium reports lost trace data');
+    checks.run('trace_loss', completed);
+    report.trace.complete = true;
     record('trace.stop.saved');
   } catch (error) { traceError('stop', error); }
   finally {
@@ -160,7 +135,33 @@ async function stopTrace() {
     if (traceFile) await traceFile.close().catch(error => traceError('file-close', error));
   }
 }
-try {
+const invalidMode = new Error(usage);
+async function observe() {
+  checks = await openBrowserChecks();
+  report.assertionCompilerSHA256 = checks.sha256;
+  const plan = {mode, frozen:Boolean(frozenSource), fixtures:[]};
+  checks.run('retirement_plan', plan);
+  if (!plan.trial) throw invalidMode;
+  const {capacity, pageOwned, direct} = plan.trial;
+  report.capacity = capacity;
+  report.childWorkerOwner = pageOwned ? 'page' : 'coordinator';
+  const coordinatorPath = direct ? '/playground/tests/shared_compiler_worker.mjs' :
+    pageOwned ? '/playground/tests/worker_retirement_group.mjs' : '/playground/tests/worker_retirement_boundary.mjs?mode='+mode;
+  const isCoordinator = entry => entry.url.endsWith(coordinatorPath);
+  work = await readFile(workPath);
+  report.workSHA256 = hash(work);
+  let payload = {};
+  if (frozenSource) {
+    const {files, builtins} = await import(pathToFileURL(path.join(sourceRoot, 'playground/tests/compiler-fixtures.mjs')));
+    const fixtures = await Promise.all(plan.fixtures.map(async ({directory, name}) =>
+      ({name, source:await readFile(path.join(sourceRoot, directory, name+'.tower'), 'utf8'), output:'0\n'})));
+    payload = {files, builtins, fixtures};
+    report.resourceSHA256 = hash(JSON.stringify({files, builtins}));
+    report.payloadBytes = Buffer.byteLength(JSON.stringify(payload));
+  }
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  start = performance.now();
   browser = await chromium.launch(report.launch);
   report.browser = browser.version();
   const discovery = await browser.newBrowserCDPSession();
@@ -188,7 +189,7 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port);
   report.host = await page.evaluate(() => ({userAgent:navigator.userAgent,
     hardwareConcurrency:navigator.hardwareConcurrency, isolated:crossOriginIsolated}));
-  assert.equal(report.host.isolated, true);
+  checks.run('isolation', report.host);
   // Bind tracing after navigation settles, before any worker is created.
   await startTrace(page);
   await page.exposeFunction('joinBoundaryChildren', async () => {
@@ -199,7 +200,7 @@ try {
     await bounded(Promise.all(children.map(entry => entry.finished)), deadline-performance.now());
     record('children.join.closed');
   });
-  report.result = await page.evaluate(async ({mode, capacity, trialMS, payload, pageOwned, coordinatorPath}) => {
+  report.result = await page.evaluate(async ({direct, capacity, trialMS, payload, pageOwned, coordinatorPath}) => {
     const events = [], record = (event, details = {}) => events.push({event,
       at:performance.timeOrigin+performance.now(), ...details});
     // One coordinator-owned scalar observed atomically by its parent. It proves
@@ -208,7 +209,7 @@ try {
     const worker = pageOwned
       ? (await import('/playground/src/compiler-worker-group.mjs')).createCompilerWorker(coordinatorPath, {type:'module', capacity})
       : new Worker(coordinatorPath, {type:'module'});
-    const checkpoint = () => mode === 'tower-direct' ? null : Atomics.load(retireCheckpoint, 0);
+    const checkpoint = () => direct ? null : Atomics.load(retireCheckpoint, 0);
     const terminate = () => {
       record('parent.terminate.call', {retireCheckpoint:checkpoint()});
       const result = worker.terminate();
@@ -245,9 +246,9 @@ try {
           }, error => { clearTimeout(timer); terminate(); reject(error); });
         }
       };
-      if (mode === 'tower-direct') start();
+      if (direct) start();
     });
-  }, {mode, capacity:CAPACITY, trialMS:TRIAL_MS, payload, pageOwned, coordinatorPath});
+  }, {direct, capacity, trialMS:TRIAL_MS, payload, pageOwned, coordinatorPath});
   const cdp = await context.newCDPSession(page);
   const {targetInfo} = await cdp.send('Target.getTargetInfo');
   let probed = false;
@@ -272,38 +273,39 @@ try {
   if (process.platform === 'linux') report.osThreads = execFileSync('/usr/bin/ps',
     ['-eLo','pid,ppid,lwp,stat,comm,wchan:32'], {encoding:'utf8'});
   await bounded(Promise.all(workers.map(entry => entry.finished)), deadline-performance.now());
-} catch (error) {
-  report.error = error.stack || error.message; process.exitCode = 1;
-} finally {
+}
+
+try {
+  try { await observe(); }
+  catch (error) {
+    if (error === invalidMode) throw error;
+    report.error = error.stack || error.message;
+    process.exitCode = 1;
+  }
   if (!report.pageEvents && diagnosticPage) report.pageEvents = await diagnosticPage.evaluate(() => window.boundaryEvents).catch(() => null);
   report.observedWorkers = workers.map(({ordinal, url, closed}) => ({ordinal, url, closed}));
   report.wallMilliseconds = performance.now()-start;
   // Preserve both timelines before browser teardown, including failed trials.
-  try {
-    await stopTrace();
-    if (!report.error) {
-      let checks;
-      try {
-        checks = await openBrowserChecks();
-        report.assertionCompilerSHA256 = checks.sha256;
-        const pool = report.result.fixture;
-        // Frozen coordinators can predate the child-set observation. Those
-        // workers checked the set before they sent their pool result.
-        const legacy = frozenSource && !Object.hasOwn(pool, 'remainingChildren') ? {legacyPool:true} : {};
-        checks.run('lifecycle', {...pool, ...legacy, mode, capacity:CAPACITY, ownership:false, joinedChildren:report.joinedChildren,
-          browserWorkersObserved:report.observedWorkers.length,
-          browserWorkersClosed:report.observedWorkers.filter(worker => worker.closed).length,
-          browserWorkersAfterClose:live.length});
-        report.passed = true;
-      } catch (error) { report.error = error.stack || error.message; process.exitCode = 1; }
-      finally { checks?.close(); }
-    }
-    report.retirementPassed = report.passed;
-    if (report.trace?.errors.length) report.passed = false;
-    await writeFile(reportPath, JSON.stringify(report, null, 2)+'\n');
-  } finally {
-    await browser?.close();
-    await new Promise(resolve => server.close(resolve));
+  await stopTrace();
+  if (!report.error) {
+    try {
+      const pool = report.result.fixture;
+      // Frozen coordinators can predate the child-set observation. Those
+      // workers checked the set before they sent their pool result.
+      const legacy = frozenSource && !Object.hasOwn(pool, 'remainingChildren') ? {legacyPool:true} : {};
+      checks.run('lifecycle', {...pool, ...legacy, mode, capacity:report.capacity, ownership:false, joinedChildren:report.joinedChildren,
+        browserWorkersObserved:report.observedWorkers.length,
+        browserWorkersClosed:report.observedWorkers.filter(worker => worker.closed).length,
+        browserWorkersAfterClose:live.length});
+      report.passed = true;
+    } catch (error) { report.error = error.stack || error.message; process.exitCode = 1; }
   }
+  report.retirementPassed = report.passed;
+  if (report.trace?.errors.length) report.passed = false;
+  await writeFile(reportPath, JSON.stringify(report, null, 2)+'\n');
+} finally {
+  checks?.close();
+  await browser?.close();
+  if (server.listening) await new Promise(resolve => server.close(resolve));
 }
 console.log((report.passed ? 'PASS' : 'FAIL')+' '+mode+' '+reportPath);

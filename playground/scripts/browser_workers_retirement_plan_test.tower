@@ -1,0 +1,16 @@
+import browser_workers;
+import backend.text;
+
+extern fn retirement_trial(capacity: usize, page_owned: bool, direct: bool): void;
+
+test() {
+    var mode = observed_text("mode");
+    defer free(mode);
+    var direct = backend_equal(mode, "tower-direct");
+    var wasm = direct || backend_equal(mode, "tower");
+    if !wasm && !backend_equal(mode, "no-wasm") { return; }
+
+    var frozen = observed_flag("frozen");
+    retirement_trial(4, wasm && !frozen, direct);
+    if frozen { plan_compiler_fixtures(); }
+}

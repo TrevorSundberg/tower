@@ -124519,3 +124519,54 @@ nodes and zero live allocations. This measures the checker separately
 from the peak of the browser command. The retained Wasm and Chromium
 binaries provided ordinary runtime checks and lacked native sanitizer
 instrumentation. The manager owns publication.
+
+### Standalone Chromium retirement diagnostic on host 4
+
+Assignment d30df44f used the accepted private checkout at `00b22f3f`.
+The supplied patch and no-Wasm receipt matched the retained copies byte for
+byte. The starting diagnostic and checker adapter hashes began with
+89d8fbc4 and b7159883. The diagnostic now selects its mode, coordinator
+ownership, direct protocol and frozen fixture roster in Tower. Both
+browser runners use the same three compiler fixture paths and the same
+early isolation assertion. The shared runner adds its fourth fixture.
+The diagnostic opens one selected checker and closes it after the report
+or a usage error. A selected plan failure writes its error before cleanup.
+
+Two adjacent selected tests check a returned trace. The clock test runs
+after the raw stream is closed and hashed. The loss test runs after the
+clock correlation, buffer statistics and event counts have been recorded.
+A stop error can therefore retain those observations and still allow the
+lifecycle test to determine retirementPassed. CDP, deadlines, stream
+limits, clock and JSON transport remain in the browser host.
+
+With TOWER_TEST_WASM pointing to the installed eb6c4878 checker and
+TOWER_WORKER_TRACE naming a fresh file, the command was
+`node playground/scripts/diagnose-worker-retirement.mjs no-wasm WORK.wasm REPORT.json`.
+Both runs used the c3e9d124 work image, Chromium 159.0.8154.6, Node 24.22.3
+and Playwright 1.65.1. Each joined four children, recorded five closes and
+zero live targets, and matched the retained result. Each raw trace had one
+matching marker, a finite timestamp, an ordered bracket and an explicit
+false loss flag. The report keys, clock correlation, buffer statistics and
+every event count were checked against the captures. The baseline selected
+one Tower test and recorded 4,097 events. The candidate selected five tests
+and recorded 4,066 events.
+
+A replay on one checker selected 35 tests. Eight plans covered all three
+modes and an invalid mode with and without frozen input. Fifteen clock
+faults, five loss faults and a nonisolated receipt failed with their expected
+reasons. Missing timestamps and absent completion status reached their Tower
+assertions. The same VM accepted the real clock correlation, an equal bracket,
+valid completion and both retained and fresh lifecycle observations. A
+separate measured replay returned to zero live allocations after every
+selection, at 28,311,552 bytes of Wasm memory. An injected first-plan assertion
+produced a failed JSON report, zero workers and an observed checker close.
+The unknown mode and missing-argument probes exited 1 with the usage text.
+
+One fresh browser command at a time held the host timing lock on a Ryzen 7
+5800H with 16 logical CPUs, quota 15.36, one checker lane and four browser
+child slots. GNU time measured 1.03/1.18 s wall, 1.28/1.49 s user plus system
+CPU and 178080/181808 KiB peak RSS before/after. These are single samples
+with warm installed files. Only no-wasm ran in Chromium. The mode plans
+covered the Tower transports. The installed browser and checker are ordinary
+binaries without native sanitizer instrumentation. The packet contains both
+raw captures, replay outcomes and commands. The manager owns publication.

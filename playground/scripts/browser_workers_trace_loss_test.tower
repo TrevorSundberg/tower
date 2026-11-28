@@ -1,0 +1,8 @@
+import browser_workers;
+
+extern fn is_boolean_observation(key: u8*): bool;
+
+test() {
+    assert(is_boolean_observation("dataLossOccurred"), "Missing Chromium trace data-loss status");
+    assert(!observed_flag("dataLossOccurred"), "Chromium reports lost trace data");
+}

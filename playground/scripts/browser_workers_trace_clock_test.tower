@@ -1,0 +1,13 @@
+import browser_workers;
+
+// Missing or nonnumeric timestamps arrive as NaN from the JSON transport.
+extern fn observed_timestamp(key: u8*): f64;
+
+test() {
+    assert(observed_count("eventCount") > 0, "Chromium returned an empty trace");
+    assert(observed_count("markerCount") == 1, "Trace must contain the requested clock-sync marker");
+    var timestamp = observed_timestamp("nativeTimestamp");
+    var infinity: f64 = 1.0 / 0.0;
+    assert(timestamp > -infinity && timestamp < infinity, "Invalid native clock-sync timestamp");
+    assert(observed_timestamp("externalBegin") <= observed_timestamp("externalEnd"), "Missing external clock-sync bracket");
+}
