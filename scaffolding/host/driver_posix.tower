@@ -104,6 +104,17 @@ export fn driver_platform_temporary(out: ByteBuffer*): bool {
         out.length = 0;
         return false;
     }
+    return driver_posix_create_temporary(out);
+}
+
+extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
+
+export fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool {
+    return driver_platform_absolute(path, out) && driver_text(out, ".XXXXXX")
+        && host_text_terminate(out) && driver_posix_create_temporary(out);
+}
+
+fn driver_posix_create_temporary(out: ByteBuffer*): bool {
     var fd = mkstemp(out.data);
     if fd < 0 {
         driver_error("Cannot create temporary file: ", strerror(driver_error_code()));
@@ -168,6 +179,10 @@ fn driver_find_tool(out: ByteBuffer*, name: u8*): bool {
 }
 
 export fn driver_platform_run(argv: u8**): i32 {
+    return driver_platform_run_status(argv) == 0 ? 0 : 1;
+}
+
+export fn driver_platform_run_status(argv: u8**): i32 {
     var executable: ByteBuffer = default;
     var result: i32 = 1;
     if driver_find_tool(&executable, argv[0]) {

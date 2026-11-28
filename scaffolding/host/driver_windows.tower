@@ -163,3 +163,7 @@ export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
     driver_error("Native test linkage requires a Linux GNU host", "");
     return 1;
 }
+
+// The Vulkan command is admitted only on Linux.
+export fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool { return false; }
+export fn driver_platform_run_status(argv: u8**): i32 { return driver_platform_run(argv); }
