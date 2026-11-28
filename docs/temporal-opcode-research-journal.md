@@ -131243,3 +131243,16 @@ imported the exact 415fb1c6 producer commit. The source transfer blocker on
 same reserved Linux worker after the borrowed-queue test. It will check
 the effective output under the compositor and distinguish scaled fullscreen
 from a physical display timing change.
+
+Draw reports integrating both public entries in its local island renderer at
+624ddaf986c835595d7fa99cb5ef422cd63fbe44 on b712e5b. Its warnings-as-errors
+Linux executable has SHA256
+a0a3373b31e530edb242d1d9c7eb8440ceff475bdac6445f567ce5ebcc747ef9.
+Draw found the strict present-mode selector in swap_create and confirmed that
+render_frame passes presentReady[imageIndex] after a successful submit.
+Thirty pre-device scene inputs matched Draw's preceding build. Rendering
+reran its separate shared-library recording client and C SDK caller on
+the original 82e0628c provider; the seven selection checks and five
+single-wait results still pass. The Draw executable identity and call-site
+inspection are Draw's evidence. Its WSI, captured HUD and resize run remains
+9261fbc1.
