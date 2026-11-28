@@ -13,7 +13,8 @@ export async function openBrowserChecks(compilerBytes) {
   const builtins = Object.fromEntries(await Promise.all(modules.map(async name =>
     [name, await readFile(new URL('../../scaffolding/'+name+'.tower', import.meta.url), 'utf8')])));
   const entry = 'browser_workers.tower';
-  const files = await Promise.all([entry, 'browser_workers_lifecycle_test.tower', 'browser_workers_results_test.tower'].map(async path =>
+  const companions = ['plan', 'isolation', 'lifecycle', 'results'];
+  const files = await Promise.all([entry, ...companions.map(name => 'browser_workers_'+name+'_test.tower')].map(async path =>
     ({path, text:await readFile(new URL(path, import.meta.url), 'utf8')})));
   let observation;
   const field = (ctx, key) => observation[guestString(ctx, key)];
@@ -22,6 +23,13 @@ export async function openBrowserChecks(compilerBytes) {
     return value;
   };
   const imports = {
+    plan_fixture(ctx, directory, name) {
+      observation.fixtures.push({directory:guestString(ctx, directory), name:guestString(ctx, name)});
+    },
+    plan_trial(ctx, mode, capacity, ownership) {
+      const trials = ownership ? observation.ownership : observation.trials;
+      trials.push({mode:guestString(ctx, mode), capacity});
+    },
     observed_count(ctx, key) {
       const count = field(ctx, key);
       if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid count for '+guestString(ctx, key));
@@ -45,12 +53,19 @@ export async function openBrowserChecks(compilerBytes) {
   };
   const vm = await loadTower(image, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins, imports, threads:{capacity:1}});
+  function run(name, receipt) {
+    observation = receipt;
+    try { runSelectedTest(vm, entry, 2048, {files, suffix:'_'+name+'_test.tower'}); }
+    finally { observation = undefined; }
+  }
   return {
     sha256:createHash('sha256').update(image).digest('hex'),
-    run(name, receipt) {
-      observation = receipt;
-      try { runSelectedTest(vm, entry, 2048, {files, suffix:'_'+name+'_test.tower'}); }
-      finally { observation = undefined; }
+    run,
+    plan(selection) {
+      const plan = {fixtures:[], ownership:[], trials:[]};
+      if (selection !== undefined) plan.selection = selection;
+      run('plan', plan);
+      return plan;
     },
     close:() => vm.close(),
   };

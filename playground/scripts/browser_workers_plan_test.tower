@@ -1,0 +1,59 @@
+import browser_workers;
+import backend.text;
+
+extern fn plan_fixture(directory: u8*, name: u8*): void;
+extern fn plan_trial(mode: u8*, capacity: usize, ownership: bool): void;
+
+test() {
+    var tests = "scaffolding/tests";
+    plan_fixture(tests, "decltype_lazy_body");
+    plan_fixture(tests, "decltype_generic_headers");
+    plan_fixture(tests, "comptime_flow");
+    plan_fixture("playground/tests/fixtures", "entity_descriptor_growth");
+
+    if !has_observation("selection") {
+        plan_trial("pool", 4, false);
+        plan_trial("compiler", 1, false);
+        plan_trial("compiler", 4, false);
+        return;
+    }
+    var selection = observed_text("selection");
+    defer free(selection);
+    if backend_equal(selection, "lr-bounded") {
+        plan_trial("lr-bounded", 2, false);
+        return;
+    }
+
+    var modes: u8*[9] = {"startup-cancel", "partial-startup-cancel", "busy-cancel",
+        "coordinator-error", "coordinator-messageerror", "startup-error", "shared-trap",
+        "generation-retire", "retired-errors"};
+    var capacity: usize = 4;
+    if backend_equal(selection, "ownership") {
+        foreach (var mode in &modes) { plan_trial(mode, capacity, true); }
+        return;
+    }
+
+    var prefix = "ownership:";
+    var invalid = "Unknown shared compiler selection";
+    assert(backend_prefix(selection, prefix), invalid);
+    // Split the owned argument copy in place, retaining caller order and duplicates.
+    var item = selection + backend_length(prefix);
+    var comma = ",";
+    loop {
+        var end = item;
+        while *end != 0 && *end != comma[0] { end = end + 1; }
+        var last = *end == 0;
+        *end = 0;
+        var found = false;
+        foreach (var mode in &modes) {
+            if backend_equal(item, mode) {
+                plan_trial(mode, capacity, true);
+                found = true;
+                break;
+            }
+        }
+        assert(found, invalid);
+        if last { return; }
+        item = end + 1;
+    }
+}

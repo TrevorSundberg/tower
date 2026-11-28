@@ -124464,3 +124464,58 @@ one observation with reused binaries. Matched timing, allocation and
 sanitizer measurements were outside this run. The earlier 500e4240
 journal entry records the original hash counts. Integration and
 publication belong to the manager.
+
+### Shared browser compiler trial selection on host 4
+
+Assignment 11284581 resumed 41af1ff2 in a private copy of `6aa578a6`.
+Eight relay parts reconstructed the supplied patch, SHA-256
+`f831f512f9672fff22a441c98e195bd24e6465324cbd005f04f7c9e0aa496264`.
+The resulting local input tree is `7eb6497c7bc274745acf057bfdb6e27643b2d963`.
+The runner, adapter, control worker and three Tower sources matched the
+85b515c7 receipt. The supplied selected-test host also contains case roster
+registration. Three fixture hashes and the compiler resource hash differ
+from that historical trial. The matched local comparison uses the supplied
+tree on both sides.
+
+The shared runner and the retirement diagnostic both call openBrowserChecks.
+The shared runner now runs the plan companion before it starts its server.
+Tower publishes four fixture names and directories, the ordered modes and
+capacities, and checks every requested subset item in caller order. The
+guest splits its own argument copy. The adapter copies the strings while
+that selection is alive. After page navigation the isolation companion
+checks the observed flag before the first worker starts. The retirement
+diagnostic continues to call the lifecycle selection. A first compile
+rejected indexing a string literal directly. Binding the delimiter string
+before indexing it passed with the retained portable checker.
+
+Five plan inputs matched the original runner's fixture paths, modes, widths
+and order, including a reversed subset with a duplicate. Eleven malformed
+inputs produced the same diagnostic text. Four malformed command lines
+exited 1 before writing a report. Removing COEP at the HTTP response boundary
+made the ordinary runner exit 1 with the isolation companion's diagnostic.
+The server saw only the root request and the report contained zero trials
+and zero worker boundaries. The no-wasm retirement diagnostic passed with
+five workers and zero surviving targets.
+
+On Chromium 159.0.8154.6, the actual ownership:shared-trap trial reported
+the injected compiler failure by worker message with the shared failure
+flag. All five observed workers closed. Page errors and stale event counts
+were zero. The full local reports compared equal after normalizing timing
+fields and the ephemeral loopback port. The compact result also matched
+85b515c7. Both host-4 inputs used checker `eb6c4878`, first CLI image
+`616c0885` and work reactor `c3e9d124`. This control executes the work
+reactor. The default and bounded execution rosters were compared without
+launching those workloads.
+
+The host was an eight-core, 16-thread Ryzen 7 5800H with affinity 0–15 and
+a 15.36-CPU quota. Node 24.22.3 ran one Chromium trial at a time under the
+host timing lock. The assertion VM used one lane. The page opened four child
+slots. GNU time reported 1.88 s wall, 2.02 s CPU and 281448 KiB peak RSS on
+the input and 1.93 s, 2.11 s and 299876 KiB on the final source. These are
+individual fresh processes with cached files. An isolated checker replay
+grew from 8388608 to 28311552 bytes of Wasm memory at its first selection
+on both versions. After the results selection each reported 13483 live
+nodes and zero live allocations. This measures the checker separately
+from the peak of the browser command. The retained Wasm and Chromium
+binaries provided ordinary runtime checks and lacked native sanitizer
+instrumentation. The manager owns publication.

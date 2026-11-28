@@ -1,7 +1,7 @@
 // OS/browser transport for selected existing Tower work/query/language fixtures.
 // Does not require packaged UI assets, LLVM reactors or a deployment build.
-import assert from 'node:assert/strict';
 import http from 'node:http';
+import {once} from 'node:events';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {readFile, writeFile} from 'node:fs/promises';
@@ -12,17 +12,9 @@ import {files, builtins} from '../tests/compiler-fixtures.mjs';
 
 const [compilerPath, workPath, reportPath, selection] = process.argv.slice(2);
 if (!compilerPath || !workPath || !reportPath) throw new Error('Usage: node playground/scripts/test-shared-compiler.mjs COMPILER.wasm WORK.wasm REPORT.json [lr-bounded|ownership[:modes]]');
-const ownershipModes = ['startup-cancel', 'partial-startup-cancel', 'busy-cancel', 'coordinator-error', 'coordinator-messageerror', 'startup-error', 'shared-trap', 'generation-retire', 'retired-errors'];
-const selectedModes = selection === 'ownership' ? ownershipModes : selection?.startsWith('ownership:') ? selection.slice('ownership:'.length).split(',') : null;
-const boundedLR = selection === 'lr-bounded';
-if (selection !== undefined && !boundedLR && (!selectedModes || selectedModes.some(mode => !ownershipModes.includes(mode)))) throw new Error('Unknown shared compiler selection');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const compiler = await readFile(compilerPath), work = await readFile(workPath);
-const fixtures = await Promise.all(['decltype_lazy_body', 'decltype_generic_headers', 'comptime_flow'].map(async name =>
-  ({name, source:await readFile(path.join(root, 'scaffolding/tests', name+'.tower'), 'utf8')})));
-fixtures.push({name:'entity_descriptor_growth',
-  source:await readFile(new URL('../tests/fixtures/entity_descriptor_growth.tower', import.meta.url), 'utf8')});
 const headers = {'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp', 'Cache-Control':'no-store'};
 const server = http.createServer(async (request, response) => {
   try {
@@ -37,14 +29,18 @@ const server = http.createServer(async (request, response) => {
     response.writeHead(200, {...headers, 'Content-Type':type}).end(bytes);
   } catch (error) { response.writeHead(500, headers).end(error.message); }
 });
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-let browser, checks;
-const report = {compilerSHA256:hash(compiler), workSHA256:hash(work),
-  fixtureHashes:Object.fromEntries(fixtures.map(fixture => [fixture.name, hash(fixture.source)])),
+let browser, checks, plan;
+const report = {compilerSHA256:hash(compiler), workSHA256:hash(work), fixtureHashes:{},
   resourceSHA256:hash(JSON.stringify({files, builtins})), trials:[], passed:false};
 try {
   checks = await openBrowserChecks(compiler);
   report.assertionCompilerSHA256 = checks.sha256;
+  plan = checks.plan(selection);
+  const fixtures = await Promise.all(plan.fixtures.map(async ({name, directory}) =>
+    ({name, source:await readFile(path.join(root, directory, name+'.tower'), 'utf8')})));
+  report.fixtureHashes = Object.fromEntries(fixtures.map(fixture => [fixture.name, hash(fixture.source)]));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
   browser = await chromium.launch({headless:true});
   report.browser = browser.version();
   const context = await browser.newContext(), page = await context.newPage();
@@ -58,7 +54,7 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port);
   report.host = await page.evaluate(() => ({userAgent:navigator.userAgent, hardwareConcurrency:navigator.hardwareConcurrency,
     isolated:crossOriginIsolated, sharedArrayBuffer:typeof SharedArrayBuffer !== 'undefined'}));
-  assert.equal(report.host.isolated, true);
+  checks.run('isolation', report.host);
   const errors = report.pageErrors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.exposeFunction('phaseProgress', name => console.log(name));
@@ -107,9 +103,8 @@ try {
       receipt.browserWorkersClosed = workers.filter(worker => worker.closed).length;
     }
   };
-  if (selectedModes) {
-    const capacity = 4;
-    for (const mode of selectedModes) {
+  if (plan.ownership.length) {
+    for (const {mode, capacity} of plan.ownership) {
       workers = [];
       const firstBoundary = report.boundaries.length;
       const start = performance.now();
@@ -199,8 +194,7 @@ try {
         opened:receipt.replacement?.opened, closed:receipt.replacement?.closed, remainingChildren:receipt.replacement?.remainingChildren});
       console.log('Ownership control passed: '+mode);
     }
-  } else for (const trial of boundedLR ? [{mode:'lr-bounded', capacity:2}] :
-    [{mode:'pool', capacity:4}, {mode:'compiler', capacity:1}, {mode:'compiler', capacity:4}]) {
+  } else for (const trial of plan.trials) {
     workers = []; joinedChildren = undefined;
     const start = performance.now();
     const receipt = await page.evaluate(async data => {
@@ -233,7 +227,7 @@ try {
       };
       worker.postMessage({probe:'start'});
       });
-    }, {...trial, files, builtins, fixtures:boundedLR ? [] : fixtures});
+    }, {...trial, files, builtins, fixtures:trial.mode === 'lr-bounded' ? [] : fixtures});
     receipt.wallMilliseconds = performance.now()-start;
     // Retain canonical hashes in evidence, but compare the full text first.
     report.trials.push(receipt);
@@ -242,8 +236,8 @@ try {
     checks.run('lifecycle', {...receipt, ...trial, ownership:false});
   }
   const outcome = {pageErrors:errors.length, firstError:errors[0], fixtures};
-  if (!selectedModes && !boundedLR) {
-    outcome.results = [1, 4].map(capacity =>
+  if (selection === undefined) {
+    outcome.results = plan.trials.filter(trial => trial.mode === 'compiler').map(({capacity}) =>
       report.trials.find(trial => trial.mode === 'compiler' && trial.capacity === capacity).results);
   }
   checks.run('results', outcome);
@@ -259,8 +253,11 @@ try {
   }
   checks?.close();
   await browser?.close();
-  await new Promise(resolve => server.close(resolve));
-  await writeFile(reportPath, JSON.stringify(report, null, 2)+'\n');
+  if (server.listening) await new Promise(resolve => server.close(resolve));
+  // Invalid CLI selections exit before producing a trial report.
+  if (!checks || plan) {
+    await writeFile(reportPath, JSON.stringify(report, null, 2)+'\n');
+  }
 }
 if (!report.passed) throw new Error(report.error);
 console.log('Selected shared-Wasm browser checks passed; '+reportPath);
