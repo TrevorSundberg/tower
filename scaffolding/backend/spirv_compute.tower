@@ -278,9 +278,10 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
         var error = vertex_interface(&out, selected);
         if error != null { return error; }
     }
-    var xy = stage == WordShaderStage.Fragment && selected.parameters.length == 2;
+    var push_color = stage == WordShaderStage.Fragment && selected.parameters.length == 3;
+    var xy = push_color || (stage == WordShaderStage.Fragment && selected.parameters.length == 2);
     if stage != WordShaderStage.Vertex && (!shader_scalar(selected, SU32) || (!xy && selected.parameters.length != 1) || selected.body == null) {
-        return stage == WordShaderStage.Fragment ? "expected exported fn(u32): u32 or fn(u32, u32): u32" : "expected exported fn(u32): u32";
+        return stage == WordShaderStage.Fragment ? "expected one, two or three scalar u32 fragment parameters and u32 result" : "expected exported fn(u32): u32";
     }
     var param = selected.parameters.data[0];
     if !shader_word(&out, sem_get(param)) { return xy ? "expected scalar u32 first parameter" : "expected one scalar u32 parameter"; }
@@ -295,6 +296,12 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
         var y: ComputeBinding = {declaration: second, id: out.next++};
         if !vector_push(&out.bindings, y) { return out.error; }
     }
+    if push_color {
+        var third = selected.parameters.data[2];
+        if !shader_word(&out, sem_get(third)) { return "expected scalar u32 push constant at offset zero"; }
+        var color: ComputeBinding = {declaration: third, id: out.next++};
+        if !vector_push(&out.bindings, color) { return out.error; }
+    }
     if stage == WordShaderStage.Fragment {
         if !fragment_body(&out, selected.body) { return out.error; }
     } else {
@@ -303,7 +310,7 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
     if stage == WordShaderStage.Vertex { return vertex_module(&out, result); }
     if out.returned == 0 { return "missing entry return"; }
 
-    if stage == WordShaderStage.Fragment { return fragment_module(&out, result, xy); }
+    if stage == WordShaderStage.Fragment { return fragment_module(&out, result, xy, push_color); }
     // The first SPIR-V section describes only the fixed resource and grid ABI.
     // Constants and the instruction stream below come from the selected body.
     var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid\nOpExecutionMode %main LocalSize 1 1 1\n");
@@ -322,15 +329,20 @@ fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8
 }
 
 // Positional pixel-center x and optional y, one packed RGB word, and opaque alpha.
-fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool): u8* {
+fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, push_color: bool): u8* {
     var ok = driver_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
     ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
+    if push_color { ok &&= driver_text(result, "OpDecorate %push_block Block\nOpMemberDecorate %push_block 0 Offset 0\n"); }
     ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
     ok &&= driver_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
+    if push_color {
+        ok &&= driver_text(result, "%push_block = OpTypeStruct %u32\n%push_ptr = OpTypePointer PushConstant %push_block\n%push = OpVariable %push_ptr PushConstant\n%push_word = OpTypePointer PushConstant %u32\n%member = OpConstant %u32 0\n");
+    }
     if out.uses_bool { ok &&= driver_text(result, "%bool = OpTypeBool\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
     ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n");
     if xy { ok &&= driver_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
+    if push_color { ok &&= driver_text(result, "%address = OpAccessChain %push_word %push %member\n%v3 = OpLoad %u32 %address\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);
     ok &&= driver_text(result, "%packed = OpBitwiseOr %u32 %opaque ") && compute_id(result, out.returned);
     ok &&= driver_text(result, "\n%value = OpExtInst %rgba %glsl UnpackUnorm4x8 %packed\nOpStore %color %value\nOpReturn\nOpFunctionEnd\n");

@@ -24,9 +24,10 @@ dependency tracking are shared. Use `--depfile FILE` for Ninja.
   result, converts it to f32 and writes Position. The subset supports
   initialized scalar locals, reads, literals, add, subtract, multiply,
   AND and XOR. It rejects reads from the output and general pointer arithmetic.
-* Fragment takes one or two u32 arguments and returns a u32. The first
+* Fragment takes one, two or three positional u32 arguments and returns a u32. The first
   receives the integer part of FragCoord.x and the optional second argument
   receives the integer part of FragCoord.y, increasing down from the top row.
+  A third receives the draw-time packed word described below.
   The low three bytes of the result are R, G and B.
   Location 0 receives normalized RGB and opaque alpha. The subset supports
   initialized u32 locals, literals, reads, wrapping multiply, add, subtract
@@ -122,7 +123,7 @@ At (0,1), its u32 subtraction wraps to 4294967295, which compares greater
 than 2147483648. Its image matches the original at both tested extents.
 
 To run the CLI rejection checks, use the `check` executable built above in
-a scratch directory. It seeds a real shader and depfile, tries five invalid
+a scratch directory. It seeds a real shader and depfile, tries eight invalid
 signatures and four invalid bodies, then compares both files byte for byte.
 The final optional file exercises a nested path with no return.
 
@@ -157,3 +158,27 @@ checker with the same host runtime as the CPU oracle and run it at each size.
 "$work/regions" 720 450 original-720x450.window.rgb edited-720x450.window.rgb
 "$work/regions" 511 293 original-511x293.window.rgb edited-511x293.window.rgb
 ```
+
+### Supply the region color at draw time
+
+Select the exported `fn pixel(x: u32, y: u32, color: u32): u32` in
+`color_regions_push.tower`. The third positional scalar opts into one
+fragment-visible push-constant block containing one u32 at byte offset
+zero. The caller declares a four-byte range with VK_SHADER_STAGE_FRAGMENT_BIT
+and supplies the four bytes before drawing. The result uses R in bits 0–7,
+G in 8–15, B in 16–23 and opaque output alpha.
+
+With the updated compiler, the paired window patch and the kit variables
+defined above, run the following on Linux x64.
+
+```sh
+cp "$EX/color_regions_push.tower" "$KIT/"
+"$KIT/rebuild_shader" push-fragment
+"$KIT/open_fragment" --push-colors 2643169 5941784 --frames 300
+```
+
+The caller chooses the layout explicitly. Omit the flag for the earlier
+coordinate-only examples. With the flag, the window switches words every
+90 successful presents and reuses the pipeline until the extent or format
+changes. The orange and green captures must agree on every blue pixel and
+every ivory diagonal pixel.

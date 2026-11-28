@@ -123846,3 +123846,100 @@ Both registered archives and all 14 named members matched their sizes and checks
 **Host and limits.** Slot 11 is Linux x86-64 with two Xeon E5-2699 v4 sockets, 88 available logical CPUs and quota 10.56 CPUs. One Win64 application ran at a time. SDL selected Windows. Wine 8.0 exposed Win32 Vulkan through Xlib on the 1440×900 virtual desktop. The selected hardware was adapter 0, NVIDIA Quadro RTX 6000, UUID 26f60f6cead65faf0253a959b2e93a2d, driver 615.71.10, graphics/present family 0. The swapchain used BGRA8 UNORM and FIFO. Native Windows/WDDM, physical scanout, alpha and other drivers remain open. There is no GPU timing or renderer/compiler implementation change in this qualification.
 
 **Setup diagnostics.** The first private Wine prefix initialization lacked the SDK zlib1.dll required by Wine user32. Adding it after Wine had created an incomplete prefix still left kernel32 unavailable. The successful fresh prefix had that DLL before first initialization. Its Wine service diagnostics, both failed setup stderr logs, and the successful runs are retained. Both captured applications had empty stderr. An initial CPU link using the partial SDK alone could not find libc.so.6. The successful private sysroot used that SDK's CRT and this host's glibc runtime. Newly linked CPU output at all three extents matched the sealed CPU executables. RUN.md describes replay.
+## Draw-time color on the checked nested fragment, slot 12
+
+Assignment 8b288e80 used public a580e70a followed by the rc, xy,
+conditional and nested bundles. All seven named inputs and their parent
+archive matched the assignment manifest. The isolated main reached
+fe36feb7. The editable Linux kit f50ae27c supplies the separate window
+closure from cf554cf2, the existing push ABI, the runtime, SDL and launchers.
+The inherited main had local commits and an unstaged edit. Its initial
+pull refused the dirty state. A depth-one local fetch of the public base
+worked after a fetch from a prior partial bare repository failed. Review
+and publication belong to the rendering coordinator.
+
+The previous packet's orange and green frames used different shader
+modules in separate launches. This change extends the checked parameter
+binding table with an optional third scalar u32, bound to a four-byte
+fragment push block at offset zero. The local emitter borrows the selected
+function's parameter entities through synchronous module construction.
+One- and two-parameter emissions retain their earlier instructions.
+The window accepts a pair of caller-supplied words. It lends its draw
+record to the existing synchronous rendering callback. The command encoder
+copies the selected word before the draw. Both modules and the layout
+outlive the extent-specific pipelines. Color changes follow the count of
+successful presents and do not request a rebuild.
+
+The release-mode driver build on Linux x64 used the pinned bootstrap,
+LLVM 19, one build worker and the documented build-native.sh. The window
+used the actual kit compiler and pinned runtime. Initial window compilation
+found the explicit cast required at the opaque Vulkan ABI and a usize/u32
+mismatch in the array modulus. The SDK needed its Debian Vulkan loader,
+libc path and capture-tool GBM libraries to link the window. The first
+capture crossed a color boundary between desktop and client sampling.
+Pausing the presenting process during each capture kept both samples in
+one phase. Full captures, decoded push payloads and reproduction scripts
+are in the assignment archive.
+
+The final packaged launcher on X11 selected NVIDIA GeForce RTX 3090,
+UUID cd3d9791fe794e0b3ec29fc16b74d31c, driver 565.57.01, Vulkan 1.3.289,
+graphics/present family 0, FIFO B8G8R8A8_UNORM. At 720×450, frames 1–90
+pushed 2643169 (orange) and 91–113 pushed 5941784 (green) on pipeline 19.
+After resize, pipeline 28 drew green for 67 frames, orange for 90, then
+green for 30 at 511×293. Both pipeline creations used module IDs 8/9.
+The captured fragment SHA-256 was
+419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70.
+The packaged window SHA-256 was
+e3c3059ef2c9a514f0b2a5e986d69b51404cede3ab7058d33ae23a86e6671b07.
+The decoded payload bytes came from each binary capture call record.
+The JSON alone contains a host pointer. All 300 draws, submissions and
+presents were ordered and completed, with both idle calls and no validation
+warnings/errors. The first full run switched pipelines after frame 110.
+
+Every RGB triplet in each desktop crop and client capture matched the
+linked native Tower function, the independent region checker and the
+retained earlier static-launch pixels. The x > y region contained 222525
+or 106652 pixels respectively. Blue pixels numbered 101025 or 42778, and
+the ivory diagonal had 450 or 293 pixels. No alpha readback was taken.
+The 876-byte fragment validated and matched at jobs 1/4. Eight legacy
+modules matched at both widths. Signature and body rejections preserved
+the last valid output and depfile. Exported aggregate rejection was tested
+in its own module after an early attempt masked other signature errors.
+Independent SPIR-V validation rejected offset 2, missing Offset and missing
+Block on copies. The eight-word compute device control matched its CPU bytes
+with zero warnings after removing a duplicate environment layer request.
+
+Independent clean builds from the pinned Linux bootstrap at 1ca69bf4
+each completed 51 actions and reproduced the full compiler distribution.
+The package rebuilt the window with the updated compiler and pinned
+window runtime, producing the bytes captured in both successful runs.
+The actual window-source patch applies to both original cf554cf2 Tower
+files. The kit launchers select a dedicated push stage filename and
+preserve the ordinary fragment as their default.
+
+On AMD EPYC 7282, Linux x64, CPU affinity 4–7, one page-cache warmup
+and three fresh-process measurements, median driver wall seconds before
+and after were .29/.30 (small, jobs 1), .34/.34 (small, jobs 4),
+1.62/1.61 (larger, jobs 1), 1.52/1.52 (larger, jobs 4). The checked
+inputs use the previous three-region shader, optionally with an additional
+compiler.units.entities import. The candidate draw-time shader took
+.30/.33 s at jobs 1/4. Peak serial heap decreased by 24 bytes at each
+size. Full CPU/RSS/context-switch measurements are in the packet. The
+matched 60-frame fixed-input window process took .92/.90 s median wall
+before/after. GPU execution timestamps and physical scanout were unmeasured.
+
+Stock driver ASan/LSan and TSan each completed four CLI checks with zero
+findings. Thirty TSan personality startup failures preceded successful
+retries. Link maps and access instrumentation identify the production
+allocator and pthread workers. Linux window ASan without leak detection
+completed 115 frames. LSan reported 9147 bytes in 17 allocations. In the
+repeated run the allocation callers mapped to NVIDIA GLCore (5456 bytes),
+Khronos validation (3660) and libstdc++ (31). The coordinate-only control
+reported 9023 bytes. With validation disabled the GLCore allocations
+persisted. Preloading the validation library in a diagnostic attempt
+yielded VK_ERROR_LAYER_NOT_PRESENT (-6) before rendering. Window TSan
+faulted before a confirmed frame, including with the unmodified factory
+window preloaded with TSan. Desktop leak and race qualification remain
+open. Source-level UBSan, other GPUs/backends and portable-release behavior
+were untested. The guarded 2×2 reference was checked against 3dd5f11f
+and its retained Quadro transcript. The coordinator owns publication.
