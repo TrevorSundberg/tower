@@ -1,0 +1,60 @@
+import library.testing;
+import f32_lowering;
+
+struct RankedF32 { word: u32; rank: i32; }
+var NanRank: i32 = 7;
+
+fn expected_comparison(a: i32, b: i32): u32 {
+    if a == NanRank || b == NanRank { return 2; } // !=
+    if a < b { return 2 + 4 + 8; }                // !=, <, <=
+    if a > b { return 2 + 16 + 32; }              // !=, >, >=
+    return 1 + 8 + 32;                            // ==, <=, >=
+}
+
+test() {
+    // For each sign: infinity, largest finite, one, least normal,
+    // largest and least subnormal, zero. The two zeros share a rank.
+    var samples: RankedF32[16] = {
+        {4286578688, -6}, {4286578687, -5}, {3212836864, -4},
+        {2155872256, -3}, {2155872255, -2}, {2147483649, -1},
+        {2147483648, 0}, {0, 0},
+        {1, 1}, {8388607, 2}, {8388608, 3},
+        {1065353216, 4}, {2139095039, 5}, {2139095040, 6},
+        {2143289410, NanRank}, {4286578689, NanRank} // +quiet and -signaling NaNs
+    };
+    foreach (var &left in &samples) {
+        foreach (var &right in &samples) {
+            var actual = f32_comparison_mask(bits(f32, left.word), bits(f32, right.word));
+            var wanted = expected_comparison(left.rank, right.rank);
+            if actual != wanted {
+                print(left.word); print(right.word); print(actual); print(wanted);
+                assert(false, "f32 comparison: left word, right word, actual mask, expected mask");
+            }
+        }
+    }
+}
+
+struct U32Conversion { input: u32; word: u32; }
+
+test() {
+    var cases: U32Conversion[18] = {
+        {0, 0}, {1, 1065353216},
+        // At 2^24 the spacing changes to two. Odd inputs tie in both directions.
+        {16777215, 1266679807}, {16777216, 1266679808}, {16777217, 1266679808},
+        {16777218, 1266679809}, {16777219, 1266679810}, {16777220, 1266679810},
+        {33554431, 1275068416},
+        // At 2^31 the spacing changes to 256. Exercise the unsigned high bit.
+        {2147483647, 1325400064}, {2147483648, 1325400064},
+        {2147483776, 1325400064}, {2147483777, 1325400065},
+        // Last representable integer below 2^32, then both sides of its midpoint.
+        {4294967040, 1333788671}, {4294967167, 1333788671}, {4294967168, 1333788672},
+        {4294967169, 1333788672}, {4294967295, 1333788672}
+    };
+    foreach (var &item in &cases) {
+        var actual = bits(u32, f32_from_u32(item.input));
+        if actual != item.word {
+            print(item.input); print(actual); print(item.word);
+            assert(false, "u32 to f32: input, actual word, expected word");
+        }
+    }
+}
