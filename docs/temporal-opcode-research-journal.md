@@ -127402,3 +127402,39 @@ review records acceptance of the tested harness. Slot 12 next job
 compilation alongside the prior explicit LLVM pipeline. Its canonical
 Linux run depends on the reviewed slot 11 declarations from 0849da80.
 [Reviewed harness, tested input hashes and replay](https://github.com/TrevorSundberg/tower/blob/6bf5d79d14e62c909e3e39b6bae85f26678d9862/scaffolding/library/graphics/vulkan/linux_checks/application/README.md#first-hardware-run-with-test-declarations)
+
+## Draw shipping planner at Linux worker revision 3c97e58c
+
+Draw accepted the healthy image allocation planner on its RTX 5060 Ti
+(10de:2d04, Vulkan 1.4.303, NVIDIA 570.169). Worker job 7e3234ce used
+source 3c97e58cf7373eee30ce38724f909403e07063ba and tests 7e917253 with
+control bb53b12b. Worker source reconstructed the earlier manager adopter
+51d4785e. Tower's standalone code came from 26efb7bb alongside the earlier
+eleven-entry DSO and separate preflight library. Rendering verified its
+1,088-byte plan.o at 2884c8ad and reran the nine C recording rows at
+ed6ced81. All five sizes, mask 3, type 1, alignment 1,024 and zero bind
+offsets match the earlier rendering RTX 3090 trace. Draw checked both
+optimized executables, real pack, HUD, retirement and all 2,353 members
+of archive b3e9a7d4. The 27,541,504 active bytes matched df148817 and
+the 27,906,048 guarded bytes matched bd512fc0.
+
+All ten healthy processes exited 0. Draw counted 35 normal exit 1 and
+seven SIGSEGV in 42 injected trials. No-match, allocation rejection and
+bind rejection left incomplete cleanup even when the process returned its
+expected status. Bind rejection followed a successful 569,856-byte
+allocation. Draw owns recovery in 1823ef69 and preflight in 1b416017.
+This result supports healthy standalone planner behavior. Draw's
+single-library Linux and Win64 device checks have their own jobs.
+Draw also verified the two client modules and shared DSO in the previous
+test-binding packet at 6bf5d79d. The public import and ordinary Linux
+build workers both remained active at review time.
+
+Registered reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd. Fresh probe
+refs/heads/rendering/access-draw-plan-linux-25ad4d66e7 returned 2/0/2
+for absent lookup, publisher dry-run and repeat lookup. Scoped push and
+exact reader refetch succeeded. The updated documentation includes the
+source and executable identities, exact device capture command, timing
+and fault group outcomes. Draw received the tip via the native manager
+link. The change documents existing worker measurements.
+[Draw shipping planner receipt](https://github.com/TrevorSundberg/tower/blob/25ad4d66e700ea4c2201f8f3f7aeca924cce86d1/scaffolding/library/graphics/vulkan/image_allocation_plan_v1.md#draw-shipping-linux-result-for-the-standalone-planner)
