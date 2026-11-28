@@ -127160,3 +127160,20 @@ The signed fragment injection published an empty slot after the driver double
 wrote 0xbad. The two earlier live modules were released on the creating device
 and the process exited 1 before pipeline creation. Device execution was on
 the worker. The control host checked trace ordering, binaries and readbacks.
+
+### Single-tree Win64 counted application on host 11
+
+The published SDK at `447be31a` staged a separate source tree and extracted
+two files from `ea6ce027`. Its fixture added an explicit host-selected layer
+option and kept the guest debug messenger. Its shader reader used an exact
+size, a one-byte EOF probe, an I/O error check and SHA-256 to avoid CRT
+differences in the width of `long`. Both versions used the same shader bytes.
+This change brings those behaviors into the shared counted fixture. Its two
+entry points select typed shader-create and draw-record functions. Both
+use the same device, pipeline, recording, submission and readback owners.
+The Win64 entry and CRT main consume the actual process arguments.
+
+The first combined object exposed incompatible declarations of shader
+destruction. The client now imports the SDK type for allocation callbacks.
+The provider and public DLL contracts are unchanged. The shared counted
+files and this consumer declaration are the overlap with Linux packaging.
