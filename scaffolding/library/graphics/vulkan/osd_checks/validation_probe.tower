@@ -1,0 +1,42 @@
+import tower;
+import debug_submit_probe;
+import sync_record_probe;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_oracle;
+
+extern fn exit(code: i32): void;
+
+enum ProbeAction: u32 { Control, Submit, Overlap, Barrier, Invalid }
+
+fn probe_with_instance(instance: VkInstanceHandle*, action: ProbeAction): bool {
+    match action {
+        ProbeAction.Control => { return true; }
+        ProbeAction.Submit => { return debug_submit_probe(instance); }
+        _ => { return sync_record_probe(instance, action == ProbeAction.Barrier); }
+    }
+}
+
+fn probe_action(mode: u8*): ProbeAction {
+    if mode == null { return ProbeAction.Invalid; }
+    if strcmp(mode, "control") == 0 { return ProbeAction.Control; }
+    if strcmp(mode, "overlap") == 0 { return ProbeAction.Overlap; }
+    if strcmp(mode, "barrier") == 0 { return ProbeAction.Barrier; }
+    if strcmp(mode, "warning") == 0 || strcmp(mode, "info") == 0 { return ProbeAction.Submit; }
+    return ProbeAction.Invalid;
+}
+
+fn validation_probe(): i32 {
+    var action = probe_action(getenv("TOWER_DEBUG_SUBMIT"));
+    if action == ProbeAction.Invalid { puts("Set TOWER_DEBUG_SUBMIT to control, warning, info, overlap or barrier"); return 2; }
+    var external = getenv("TOWER_PROBE_EXTERNAL");
+    if external != null && strcmp(external, "1") != 0 { puts("TOWER_PROBE_EXTERNAL must be 1 when set"); return 2; }
+
+    var messages: u32 = 0;
+    var completed = with_validation_instance(ProbeAction, "tower-validation-probe", external != null, &messages,
+        readback_validation_labels(), action, probe_with_instance);
+    readback_number("validation_warnings_errors", messages);
+    return completed && messages == 0 ? 0 : 1;
+}
+exit(validation_probe());
