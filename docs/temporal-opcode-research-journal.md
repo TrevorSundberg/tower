@@ -131049,3 +131049,43 @@ The compiler manager also received rendering's independently checked Draw
 OSD comparison and bloom/depth strict conversion reproducers, the two
 external-C link recipes and the request for an identified hardware-float
 mode with a numerical contract. The message coordinator confirmed delivery.
+
+### Two presented browser applications on the Quadro
+
+The live Lieyu island reached full streaming detail on Chromium 156.0.8078.108
+with a Quadro RTX 6000 and NVIDIA 615.71.10. The worker clicked Play, held D
+between frame samples 489 and 507, then resized. The canvas backing extent
+changed from 1242×693 to 1042×603 at DPR 1. The final counter was 517. Default
+Chromium settings on this host returned “No WebGPU adapter” and zero frames.
+The successful configuration used the Vulkan backend. Rendering inspected
+the island screenshots and event log and checked all 37 manifest entries
+and all 35 original payload entries in packet `629b06f8`, SHA-256
+`e99874f5af3482c11945713960fb48d84b689f24a9ba6d7620c43067b4296396`.
+The deployed renderer identifies its camera module as C/Wasm. The published
+manifest records its hash and omits a Git revision.
+
+The separate Harbor sample at worker tip `5503dce2` uses a Tower Wasm
+program for all 128×72 source pixels. Its browser host acquires the current
+canvas texture and submits once per drawable animation frame. The control
+host fetched the evidence archive (SHA-256
+`b2ccb610a3d92578ba3a5ace56594b76762075f4f07df603bc641b0711444af6`),
+verified all 198 entries, verified the bounded Git bundle against `eef7b6ce`
+and compared the extracted runnable zip with the indexed files.
+NVIDIA and SwiftShader compositor checks sampled eight landmarks, including
+the moving boat. At DPR 1.5 the host requested a 1013×570 backing texture.
+Trusted fullscreen entered a 1440×900 X11 window and Escape restored its
+1000×850 geometry. The iframe permission denial was reported to the caller.
+Hardware and software runs suspended on hidden and zero-size canvases and
+recovered on a fresh device after an induced loss. One- and four-job
+compiles produced the same 37,824-byte Wasm. Wall/CPU seconds and peak
+KiB were 0.88/0.87/96,532 and 1.10/1.13/96,516. Guest memory held at
+4,259,840 bytes over 240 advances.
+
+During integration the manager reproduced a missed loss notification when an
+existing GPUDevice was handed back after its loss promise had already
+settled. A two-presenter event-loop replay observed the second presenter
+closing without reporting the earlier loss. Retaining the loss info in the
+per-device subscription makes both subscriptions report device loss. The
+focused host replay passes. Worker `19cfc1b0` covers the added browser
+regression with an actual destroyed GPUDevice. The original screenshot
+evidence belongs to worker `5503dce2`.
