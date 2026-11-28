@@ -126420,3 +126420,72 @@ symbols and recorded all three companion paths on the respective depfiles.
 This focused handoff reused native services and excluded benchmarks, full
 suites, compiler builds and publication. The manager's full tree was
 unavailable on host 2. Patch integration there remains open.
+
+### Host 2 directly selects the IDE package predicates
+
+Assignment `020472cb-56b0-43d3-8e09-d8acdb1c3513` started on
+`3bf3968255070eb8f75fcdc8a86fe929c0301ce3`. The input SHA-256 values
+for `ide_package_checks.tower` and `ide_package_profile.tower` matched
+`607beedd0ae7a6449ec34947e0c36bf2b68a4f069f52e8bcc382001a60aae35a` and
+`1d2036e1e0e5c1e98c7ac35364050026058b4875218dda34a01bb30d91478a72`.
+
+The browser's ownership companion calls into the provider instance that
+owns the handles. The optional provider now imports
+`ide_package_check_result_test.tower`, which owns the original width
+checks and six-repeat dispatcher. It imports `ide_package_profile_test.tower`
+for source reconstruction, independent execution and the large-input memory
+recovery export. Both original predicate ranges compare byte for byte.
+The transport module retains the envelope source copy and joined census.
+The ordinary IDE entry, result enum and transport depfiles each exclude
+the companions and assertion grammar.
+
+The pinned Linux compiler `7430bdb3` discovered both companions with
+`--list-test-files` on their owners. Each direct selection passed one
+declaration. From a working directory with `.tower` pointing to scaffolding,
+the commands used the native runtime and execution service from the retained
+`039f354c` build and the IDE transport from packet `26105324`. With absolute
+paths for the repository, build and transport, the invocation was
+
+```sh
+"$root/bootstrap/linux-x64/towerc" --test "$root/scaffolding/tests/${unit}_test.tower" \
+  --jobs 1 --test-details --test-native-runtime "$build/guest-native-test.o" \
+  --link "$transport" --link "$build/libtower-execution-services.so" --link "-Wl,-rpath,$build"
+```
+
+For `unit=ide_package_check_result`, the selected case ran both widths
+through all six repetitions, including the repeated Capacity receipt,
+byte-for-byte rollback, independent retry, handle and allocation checks.
+For `unit=ide_package_profile`, the existing `bytecode_package_cases/valid.tower`
+printed the expected `42\n` via preparation and reload at widths 4 and 8
+with both optimized and normalized profile tags. The original C ABI entry
+returned zero in independent baseline and candidate native executables.
+
+Compiling the current Wasm IDE entry before and after gave the same object
+in each configuration. The package-enabled SHA-256 was `1a079912006b36a5a92310405d941f71f1d9477b623413ce45afbdaf0cd74663`
+and the ordinary SHA-256 was `d1dd9e36f7408976000a8861e2d2f18c603b35ec69b2306dad868da302447704`.
+Linking the current IDE object to the retained Wasm services revealed three
+missing frontend imports in the resulting module. For the runnable comparison
+we used the provider sources matching those services at `4976476c`, rebuilding
+only the IDE object with the original or moved fixtures. Both reactors were
+byte-identical, SHA-256 `7e35ef99660b6efe3191cbfb3d3eb74b0793d5b59d651c6b0442164e637b6915`.
+With each reactor in `TOWER_TEST_WASM`, the unchanged caller passed once with
+zero skips under `node --test --test-name-pattern='^Tower package preparation owns independent verified execution sessions$' playground/tests/bytecode.test.mjs`.
+
+Single fresh processes ran sequentially on the Ryzen 5 3600, 6 cores /
+12 hardware threads, affinity 0–11, cgroup quota 11.52 CPUs, warm files,
+one Tower compiler job, Node 24.22.3. The native entry measured 0.67 s wall
+before and after, 0.81/0.80 s CPU and 92184/92408 KiB peak RSS. The Node
+registration measured 1.38/1.36 s wall, 2.18/2.24 s CPU and 191108/190892
+KiB peak RSS. The direct ownership and profile commands used 2.09/1.45 s
+wall and 176048/172732 KiB including the compiler. The refactor introduces
+no worker scheduling. Separate LLVM 19 ASan/leak and TSan runs of the native
+ABI entry exited zero, with the IDE fixture instrumented and the retained
+execution service uninstrumented. The Tower IR tool supports address and
+thread instrumentation.
+
+The real 2 GiB denial remains unexercised here. The worker lacked the frozen
+1,182,803-byte normalized Foundation input identified by SHA-256
+`23ae8c997dd38c5d7d8de604d2b98764398f03f9cca71b5fc35573a6476654df`.
+The small profile case and injected Capacity retries exercise distinct paths.
+The packet contains the source comparisons, commands, full logs, timings,
+depfiles, instrumented-function receipts and linker maps for manager review.

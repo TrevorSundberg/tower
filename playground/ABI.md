@@ -44,6 +44,15 @@ test runtime and execution services, and open fixture files from
 `BUILD/ide-tests/.tower`. Use `ctest --test-dir BUILD -N -V` for the individual
 compiler commands. Each validation uses the guest widths specified by the case.
 
+The optional Wasm package caller uses `TOWER_IDE_PACKAGE_TESTS=ON` and
+the `ide_package_tests()` export. To run its predicates directly on Linux,
+use the same native IDE working directory and link arguments described above
+and select `tests/ide_package_check_result_test.tower`. Select
+`tests/ide_package_profile_test.tower` to check the Foundation fixture at
+both pointer widths with package profiles 1 and 2. The exported
+`ide_package_memory_recovery` check requires the frozen large normalized
+Foundation input and the 2 GiB reactor.
+
 | Export | Contract |
 | --- | --- |
 | `tw_abi_version() -> u32` | Currently `3`; the runtime-loaded bootstrap is required. |

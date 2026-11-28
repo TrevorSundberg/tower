@@ -1,0 +1,124 @@
+import library.testing;
+import ide_package_profile;
+import ide_query_support;
+import .host.ide_api;
+import .host.ide_state;
+import .host.ide_text;
+import .host.ide_execution;
+import .host.ide_artifacts;
+import .library.entity_types;
+import .library.bytes_interface;
+
+var PackageProfileHeaderOffset: usize = 24;
+var PackageProfileStepBudget: u32 = 10000;
+var PackageProfileStepChunks: usize = 1000;
+
+fn package_profile_run(handle: u32, wanted: u8*, length: usize): bool {
+    var session = ide_execution(handle);
+    if session == null || session.machine.steps != 0 || session.fast == null { return false; }
+    for(var chunk: usize = 0; chunk < PackageProfileStepChunks && !session.machine.done; chunk++) {
+        ide_execution_step(session, PackageProfileStepBudget);
+    }
+    if !session.machine.done || session.machine.failed || session.machine.output_truncated
+        || session.output.length != length { return false; }
+    for(var i: usize = 0; i < length; i++) {
+        if session.output.data[i] != wanted[i] { return false; }
+    }
+    return true;
+}
+
+// Transport supplies frozen LLVM/Foundation bytes and an independent expected
+// output. All checks use the ordinary public package/session producers. Retire
+// the executed guest before independently loading its copied envelope; the
+// compiler graphs never need to coexist to prove reconstruction equivalence.
+export fn ide_package_source_check(source: u8*, length: usize, width: u32, profile: u32,
+    wanted: u8*, wanted_length: usize): u32 {
+    var state = ide_state();
+    var handles = host_handles_count(&state.handles, PackageProfileExecutionKind);
+    var prepared = tw_exec_prepare_foundation_package(source, length, width, profile);
+    if prepared == 0 { return 1; }
+    defer tw_exec_destroy(prepared);
+    defer tw_exec_bytecode_release();
+    var size = tw_exec_bytecode_size();
+    var packet = alloc(u8, size);
+    if packet == null { return 2; }
+    defer free(packet);
+    copy(packet, tw_exec_bytecode_data(), size);
+    if bytecode_validate(packet, size) != 0 || bytecode_pointer_bytes(packet) != convert(usize, width)
+        || convert(u32, packet[PackageProfileHeaderOffset]) != profile || bytecode_source_size(packet) != length { return 3; }
+    if !package_profile_run(prepared, wanted, wanted_length) { return 4; }
+    tw_exec_destroy(prepared); prepared = 0;
+    tw_exec_bytecode_release();
+    var nodes = tw_live_nodes();
+    var allocations = tw_live_allocations();
+    var store = bits(EntityStore*, compiler_world_store(compiler_node_world(core_component_type())));
+    var components = store.component_count;
+    var restored = tw_exec_load_bytecode(packet, size);
+    if restored == 0 { return 5; }
+    var checked = package_profile_run(restored, wanted, wanted_length);
+    tw_exec_destroy(restored);
+    if !checked { return 6; }
+    if tw_live_nodes() != nodes || tw_live_allocations() != allocations
+        || store.component_count != components || store.views != 0
+        || host_handles_count(&state.handles, PackageProfileExecutionKind) != handles
+        || state.bytecode.length != 0 || state.bytecode.capacity != 0 || state.bytecode.reservation.active { return 7; }
+    return 0;
+}
+
+// Run only with the frozen large normalized fixture in the ordinary 2GiB
+// reactor. This requires a real Memory denial, not a manufactured receipt or
+// a success fallback. Native hosts with a larger address space use source_check.
+export fn ide_package_memory_recovery(source: u8*, length: usize, width: u32, profile: u32,
+    wanted: u8*, wanted_length: usize): u32 {
+    var previous = "import foundation; print(42);";
+    var seed = tw_exec_prepare_foundation_package(previous, ide_length(previous), width, 0);
+    if seed == 0 { return 8; }
+    tw_exec_destroy(seed);
+    defer tw_exec_bytecode_release();
+    var size = tw_exec_bytecode_size();
+    var data = tw_exec_bytecode_data();
+    var saved = alloc(u8, size);
+    if saved == null { return 9; }
+    defer free(saved);
+    copy(saved, data, size);
+    var state = ide_state();
+    var handles = host_handles_count(&state.handles, PackageProfileExecutionKind);
+    var original = tw_exec_create_target(source, length, width);
+    if original == 0 { return 10; }
+    defer tw_exec_destroy(original);
+    if tw_exec_fast(original) == 0 || !package_profile_run(original, wanted, wanted_length) { return 11; }
+    var session = ide_execution(original);
+    var steps = session.machine.steps;
+    var output = session.output.length;
+    if tw_exec_bytecode_options(original, profile) != 0 { return 12; }
+    var message = sem_resource_message(WorkBudgetError.Memory);
+    var failure = tw_last_error();
+    var count = ide_length(message);
+    if ide_length(failure) != count { return 13; }
+    for(var i: usize = 0; i < count; i++) { if failure[i] != message[i] { return 13; } }
+    if session.program.resource.error != WorkBudgetError.None || session.machine.failed
+        || session.machine.steps != steps || session.output.length != output
+        || tw_exec_bytecode_size() != size || tw_exec_bytecode_data() != data
+        || host_handles_count(&state.handles, PackageProfileExecutionKind) != handles + 1 { return 14; }
+    for(var i: usize = 0; i < size; i++) { if data[i] != saved[i] { return 14; } }
+    tw_exec_destroy(original); original = 0;
+    tw_exec_bytecode_release();
+    // The same allocator/world must recover after the failed reconstruction
+    // drains and the caller retires its own large source snapshot.
+    return ide_package_source_check(source, length, width, profile, wanted, wanted_length);
+}
+
+test() {
+    var host: QueryFixture; q_selected_host(&host); defer q_dispose(&host);
+    var source = q_read("compiler/bytecode_package_cases/valid.tower"); defer bytes_dispose(&source);
+    var wanted = "42\n";
+    var optimized: u32 = 1;
+    var normalized: u32 = 2;
+    for (var width = IdePackageNarrowPointerBytes; width <= IdePackageWidePointerBytes; width *= 2) {
+        for (var profile = optimized; profile <= normalized; profile++) {
+            var status = ide_package_source_check(source.data, source.length, width, profile, wanted, ide_length(wanted));
+            if status != 0 { print(status); }
+            assert(status == 0, "Foundation package profile round trip");
+        }
+    }
+}

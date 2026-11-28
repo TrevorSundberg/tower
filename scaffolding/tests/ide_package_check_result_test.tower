@@ -1,5 +1,6 @@
-import tower;
-import ide_package_profile;
+import library.testing;
+import ide_query_support;
+import ide_package_profile_test;
 import ide_package_check_result;
 import .host.ide_api;
 import .host.ide_text;
@@ -144,4 +145,11 @@ export fn ide_package_tests(): u32 {
         allocations = memory;
     }
     return convert(u32, PackageCheck.Passed);
+}
+
+test() {
+    var host: QueryFixture; q_selected_host(&host); defer q_dispose(&host);
+    var status = ide_package_tests();
+    if status != 0 { print(status); }
+    assert(status == convert(u32, PackageCheck.Passed), "Package ownership checks");
 }
