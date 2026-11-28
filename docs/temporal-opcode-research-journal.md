@@ -131089,3 +131089,30 @@ per-device subscription makes both subscriptions report device loss. The
 focused host replay passes. Worker `19cfc1b0` covers the added browser
 regression with an actual destroyed GPUDevice. The original screenshot
 evidence belongs to worker `5503dce2`.
+
+### Source identity of the hosted Draw browser build
+
+The adjacent [deployment receipt](https://trevorsundberg.github.io/draw/kinmen-build.json)
+pins `7be8d020b07454789195427588712c72ee465637`. The previous browser check
+looked at the per-file inventory alone. Draw independently rebuilt the live
+2,837-byte Wasm from the DRAW_WEB section of draw.c, blob `e086491c`, with
+WASI SDK 34.0 Clang 23.1.0. Its comparison against the hosted module matched.
+On the control host all 325 inventory files, totaling 477,698,462 bytes,
+were downloaded over HTTPS and passed their SHA-256 checks. The ordinary
+renderer always loads draw.wasm.
+
+The hosted module exported the four state pointers at 65536, 65568, 65600
+and 65728, with memory initially 131072 bytes. Rendering set the camera
+and TAA arrays from the live manifest. At a 1/60 s time step, hashing
+the 20/32/128/176 bytes in camera, TAA, frame and temporal order yielded
+`d52d0f56` stationary at 1242×693, `cbd5a23f` after forward input, and
+`c308adc9` after resizing to 1042×603. These are CPU/Wasm observations.
+
+Draw reports a separate 14,627-byte module built with the Tower camera and C
+host at local Draw `888c36f8`, usable with the same public assets and renderer.
+Its reported SHA-256 is `797c735edc30cb34f2eff13ab8fe610be90e0195d480bf96abcb93a64dea2b2e`.
+The owner and assigned browser worker have permission to use the compiled
+module locally. Retrieval and an ordinary-browser hardware comparison are
+pending. On native Draw the HUD validator now uses the finite comparison
+path during ordinary startup and --osd-check. Draw exercised 192 Linux
+HUD cases. Rendering sent that caller update to the compiler manager.
