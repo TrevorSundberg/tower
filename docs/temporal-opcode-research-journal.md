@@ -128494,8 +128494,53 @@ Acquisition timing ranges overlapped for all four applications. Address
 checks passed. Full-process raw-clear LSan reported 3,511 bytes in eight
 allocations before and after. TSan stopped before main.
 
-The published SDK commit  matched an independent anonymous fetch.
+The published SDK commit `a2d79120f068fe7f57dceb656b1c0d427a81ae1a` matched an independent anonymous fetch.
 The coordinator accepted the buffer ownership receipt and queued slot 12 job
- to share command pool and primary allocation in the same three
+`b6d43b6e-508b-470d-8d2f-75b19b39a323` to share command pool and primary allocation in the same three
 construction paths. Slot 11 keeps the existing Win64 command-failure assignment.
 [Readback source and reproduction](https://github.com/TrevorSundberg/tower/blob/a2d79120f068fe7f57dceb656b1c0d427a81ae1a/scaffolding/library/graphics/vulkan/readback_v1.md)
+
+### Draw Win64 typed uploads and short-span cleanup
+
+Draw accepted the three public Tower upload calls in job
+`cbaac550-eeb6-5991-9230-e133616fb6bf`. It verified the 366 entries in
+archive `6167f6bd06df17405d61e039d8464605f84f40a1dd58e7918cce59de247598ba`.
+The tested Draw source was `d59e4b51f6ba012f38a61be98276390d8efc001a`,
+tests `420916281d21b8e816010601ae44a002d3aa6f22`, with declarations from
+Tower `b52de45a`. The optimized PE was
+`887e7aca0f9811ce89f31b25915ab96ced276eda5d119345978261857c302ac8`.
+Draw reported the following caller addresses from the PE and its runtime
+observer. Rendering independently checked the export table and both copy
+calls through the IAT of the retained DLL `8fc64f24`. Its import library
+rehashed to `2d56f882`.
+
+| Upload operation | Ordinal | Draw call RVA | DLL entry RVA | Observed return RVA |
+| --- | --- | --- | --- | --- |
+| Staged buffer copy and barrier | 7 | 0x3c53b | 0x1430 | 0x146e in the DLL after vkCmdCopyBuffer |
+| Image upload and layer transitions | 8 | 0x24679 | 0x1500 | 0x164c in the DLL after vkCmdCopyBufferToImage |
+| Tight copy-region construction | 9 | 0x24476 | 0x1720 | 0x2447b in the Draw observer, five times |
+
+On Wine 11 and an RTX 3060 (Vulkan 1.4.329, NVIDIA 595.99.02), Draw's
+offscreen OSD run exited 0. Draw compared all 27,541,504 active texture
+bytes (`df148817`) and the full 27,632,640-byte guarded stream
+(`3946dbc8`) to the tracked pack. All 16 regions and 28 barriers matched.
+Frozen scene, HUD and camera matched. The 320×180 staged GPU check with
+16,384 draws exited 0. Directly mapped buffers bypassed recording. Both
+stock Wine validators exited 1. Physical Windows remains open.
+
+Rendering exercised the builder from Linux release `2d924e64` on the CPU.
+All five shapes returned their expected counts and all 896 descriptor
+bytes matched the field oracle (`afffaf85`). With the available span
+one byte short for each shape, the builder returned zero and preserved
+the entire output and both guards. Draw's GPU captures and PE execution
+are from its review.
+
+The original Draw short-span child exited 1 before creating the target
+image or recording a copy. Three HUD allocations totaling 5,320,816 bytes
+remained live. Draw fixed its OSD owner at `46c3782ac5965e9cc2d1e4d981682b2be6dd1bd7`
+and reported 15 passing refusal cases and five healthy C/Tower recording
+paths. Slot 9 job `6280ac78-365c-4445-b0cd-1dcb754c2253` owns device
+confirmation. The tested predecessor used fail-fast buffer upload.
+Shipping coverage of the newer try_buffer_upload recovery remains open.
+This receipt changes documentation. The checks measured output and
+failure behavior. No timing or compiler behavior changed.
