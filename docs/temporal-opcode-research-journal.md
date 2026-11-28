@@ -131216,3 +131216,50 @@ The manager marked the second receipt as needing repair. Slot 12 assignment
 `15613262-5219-4399-bdf7-3ec4d55672ed` is limited to collecting and
 sealing surviving source, logs and process statuses, or documenting their
 absence. Further sanitizer attribution awaits those artifacts.
+
+### Draw final temporal pass through the counted provider on Win64 and Linux
+
+Draw accepted job `7d1d76b1-4804-4abb-9965-3153fb747173` on an RTX 3060,
+Vulkan 1.4.329, NVIDIA 595.99.02. It tested Draw
+`dbb935e05cc659a39cc3b62642e7a0829755cf39`, tests `4d1f8d38`. The
+temporal header and implementation matched the earlier integration at
+`99231c4f`. The GPU runs and frame comparisons below are Draw's evidence.
+Draw verified the 431 payload hashes and manifest in archive
+`1f01bd74f29aca84906ddd58c54aaf3500dc4a994bd0878aecef5a8c4e27eada`.
+
+Under Wine 11, the 479,232-byte optimized PE
+`c0d1aa7212b1c622e274b32c31197a222578abbd77f63d175d90674d06bb5803`
+used SDK `99999a8a` and the 16-export DLL `8fc64f24`. Draw traced the
+resolve dispatch return to PE RVA `0x4d90c`, the final index bind return to
+`0x4da85`, and the indirect callback at `0x4dab0` to the typed import
+(caller return `0x4db26`). Each frame issued one final draw on a shared
+64-byte command/count buffer at offsets 0/20, maximum one, stride 20,
+followed by two HUD draws on a 1,088-byte buffer. The 23-byte final view
+stopped before the callback reached the driver. Draw traced the cached
+procedure to winevulkan RVA `0xbc70`. Rendering independently rehashed
+the release DLL, decoded its ordinal 3 entry at `0x1300`, and verified
+the indirect call at `0x1417` returns to `0x1419`.
+
+Draw matched the guarded FP16 history buffers, RGB, cameras and enabled HUD
+layers across 12 Win64 and three Linux same-platform C/Tower frame pairs.
+The scoped Linux GPU run linked the SDK's `indexed_draw_c` provider. Both
+Linux arms reported zero synchronization-validation diagnostics. Across
+Linux and Wine, the three resized frames agreed on HUD layers and differed
+in RGB, histories and projection. On frame zero, Draw reported
+`tanHalfVerticalFov` values 0.577350318 and 0.577350259. The differences
+also appeared with C temporal recording. The cause remains open. Win64
+wall-time median/p95 values were 9.317/9.505 ms for Tower and
+9.188/9.427 ms for C. Both stock Wine gates exited 1 with the known
+registry and loader diagnostics. Native Windows remains untested.
+Draw fixed its build script's repeated copy to a read-only DLL destination.
+
+Rendering replayed the three draw shapes through a Tower recording callback
+linked to the Linux release DSO `2d924e64`. The 64-byte final view and the
+two HUD views at offsets 0/20 and 24/44 each forwarded once, in order.
+The callback verified both buffer handles, offsets, maximum and stride.
+A 24-byte final view also forwarded once. A 23-byte view returned zero
+and made no callback. The ordinary SDK compiler built the test with
+`--library --emit object --target x86_64-linux-gnu --jobs 1`. The object
+SHA-256 was `ce7ebc976df8677d9ad81bbb72963a140a90d354c8b2080dfc23607a550eb1de`.
+Loader bindings identified the release DSO, and the five-case test returned
+0. This review adds application evidence and leaves the provider unchanged.
