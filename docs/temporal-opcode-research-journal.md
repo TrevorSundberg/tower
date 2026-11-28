@@ -130520,3 +130520,17 @@ The compiler-manager publication handoff returned HTTP 403 because the
 managers are unlinked. Main and Pages deployment and verification remain
 pending. This review changes documentation only. The worker reused the
 sealed PE and the manager imposed no new runtime or timing requirement.
+
+Before the Win64 review closed, recovery session `335c8a71` also returned
+an interruption and no evidence archive. Rendering fetched its named
+checkpoint `40db1796ac609d85b3d18bbedc276381211febc5` and compared it with
+the first checkpoint. Both have tree `900940b3c8e79823381c5f01a75a3e0546e90c47`.
+The manager marked the second receipt as needing repair. Slot 12 assignment
+`15613262-5219-4399-bdf7-3ec4d55672ed` is limited to collecting and
+sealing surviving source, logs and process statuses, or documenting their
+absence. Further sanitizer attribution awaits those artifacts.
+
+The final cumulative SDK bundle, including that recovery disposition, was
+verified and fetched from published main in the same receiver. Its tip is
+`64c4d66d0f7ee56eeafadf8ca2173437a9485541` and SHA-256 is
+`a4d1abd90c12cff9b71a1557b041a1d656ec8c2830325b45eec90002416e1835`.
