@@ -130771,3 +130771,65 @@ bundle SHA-256 is
 The compiler-manager publication handoff returned HTTP 403 because the
 managers are unlinked. Public main and Pages still resolve to `a580e70a`
 and `8417c9ae`. Deployment and hosted verification remain pending.
+
+### Win64 C link for the Draw strict binary32 comparison
+
+Slot 11 job `3f5e1be6-3f24-4f7b-842f-e8f24e416498` tested the
+`osd_less(f32, f32)` library export with a C-owned console entry. The
+source pin was `a580e70af42e67d5309c4121737fa9e21652a9dd`. The
+checked-in Windows runtime IR had SHA-256
+`4ac2eab59e18338852e967b744f2257c85173731140d568d85ac594d91049326`.
+Tower and its runtime used the x86_64-pc-windows-msvc target. Clang/LLD
+19.1.7 linked the two COFF objects to a normal x86_64-w64-windows-gnu
+C caller using Debian MinGW-w64 10.0.0-3 and GCC 12 POSIX support.
+The [Win64 C link recipe](floating-point.md#win64-c-caller-of-a-strict-binary32-comparison)
+gives the source, tool arguments and library order.
+
+| Link inputs added to the C and Tower objects | Link exit | Result |
+| --- | ---: | --- |
+| None | 1 | Undefined `tower_strict_float_binary` and `_fltused` |
+| `-lmingwex -lmsvcrt -lntdllcrt` | 1 | Undefined `tower_strict_float_binary` |
+| Retained helper | 1 | Undefined `_fltused` |
+| Retained helper and those three ordered libraries | 0 | Wine and signed guest exit 0 |
+
+The worker also linked with the helper and `-lntdllcrt` alone. The executable
+imported `ntdll.dll!_errno` and the guest aborted with signed status
+−2147483392. In the successful executable, MSVCRT supplies `_errno` and
+NTDLL supplies only `_fltused`. An early log check expected a loader
+message absent on its selected Wine channel and exited 1 after the guest
+passed. The fresh replay verified the module lookup with that channel enabled.
+
+The manager verified the archive SHA-256
+`babf6fc23d32dade9cc9174b7f03ea75ae924e2efde7e4133a731aaef3454b36`,
+all 183 manifest entries, the pinned runtime hash and the six retained
+product hashes. The packet contains evidence without a Git source delta.
+Independent inspection of the COFF relocations and PE instruction bytes
+confirmed the caller's reference to `osd_less`, its two binary32
+arguments in XMM0/XMM1, its call to the helper at RVA 0x1bf0 and its
+normalized u32 result in EAX. The 5,414-byte helper object defines one
+public function and references exactly three Kernel32 functions. The
+manager decoded imports from both the passing and aborted PEs.
+
+The worker rebuilt the PE from a fresh public checkout and replayed it
+under Wine 8. PE SHA-256 was
+`eacb8677a8789176581f7889cb78cc80b9ad0c510d8713a0267622c43de0c254`.
+The manager recomputed the expected order from the input bits for all
+12 × 12 pairs, treating both zero encodings as equal and NaNs as unordered.
+Both C and Tower returned 44 true and 100 false, including false for all
+44 pairs with a NaN. The 144-row output, including its header and footer,
+had SHA-256 `69b66ad9fa4b37103907f1a7bc107d5809582ddbc1cf7835259d64ccf7db71b6`.
+
+This verifies the isolated strict CPU comparison under Wine. Physical
+Windows and a Microsoft SDK/UCRT link remain open. The guide changes no
+runtime code, so performance and memory measurements do not apply.
+Slot 11 job `4d0c5b6c-023c-47c3-beb6-b0da218fc425` will check a
+single Win64 C link that needs both this helper and the conversion helper
+used by Draw's depth and bloom examples.
+
+The coordinator accepted the evidence. A receiver cloned from public main
+fetched the reviewed SDK tip `5f988d7f828a5065b5cf164ed9839dfc180e8689`
+from the cumulative bundle, SHA-256
+`1de7819f1ebf22d6ce4e014135896ee44fc5566f41520ad0b1f7a314df9db9e3`.
+The compiler-manager publication handoff returned HTTP 403, “Managers are
+not linked.” Remote main and Pages remain at `a580e70a` and `8417c9ae`.
+Deployment and hosted verification are pending.
