@@ -132763,3 +132763,74 @@ awaits the canonical publisher. Shared-pool assignment
 6dd2caa3-17f3-4c58-af04-677b49622388 uses the accepted WebGPU package
 from 11d4c2fc for a fractional and integer canvas scaling check. The
 Wayland and Win64 returns 8434cb41 and 72eaa659 have separate evidence.
+
+### Fractional Wayland buffers and Win64 minimize and restore
+
+Rendering reviewed two evidence-only returns. The Wayland archive from
+8434cb41 (78f403a243eca2715083000faacd499a4302542883ce330fc9cdfe2d4675c0c8)
+passed all 348 manifest hashes. The sealed shader kit matched all 39 window
+source identities at dfa8a01a. The fetched worker head a26bba27 has the
+same tree as its pre-rebase 48c5485b. Neither commit identifies the game
+binary. The Win64 archive from 72eaa659
+(5ac3b9cc19eacf1f81089c99ab4f59f90535a7c1cb689e676a1d683b54c67c7b)
+passed all 96 manifest hashes. Coordinator fetch returned HTTP 404 for
+the Win64 job, which submitted no new commit. Its sealed parent
+8e36aceb included the verified b2c2fb43 source bundle, 41 checked inputs
+and PE be3ed9ba. The worker reproduced the accepted PE. Its ZIP still
+matches the owner download at 37803be7. These are validations of the
+specific tested binaries.
+
+The manager replayed the signed Wayland parent's checks and ran the
+fractional packet's commands/audit.sh on the original capture. It decoded
+the Vulkan trace, extracted and compared both shader modules, matched
+every presentation to the committed Wayland buffer extent and checked ten
+pairs of compositor screenshots. At all ten checkpoints three populated
+shared buffers matched the source oracle at the captured stride and two
+were empty. The inactive output matched its baseline. The Wayland scale
+message reported 180/120 even though wl_output advertised an integer
+scale of 2. A 511x293 client therefore rendered at 767x440. The 613x347
+client at logical output offset (17,75) used a 920x521 buffer. The rounded
+screen edges produced a 919x520 crop in which all 477,880 pixels matched
+the bilinear prediction. Nearest sampling differed at 461,760 pixels.
+Fullscreen occupied 2160x1440 and restored the prior floating geometry.
+All 286 frame sequences and 12 swapchain retirements passed on headless
+Sway 1.10.1 with lavapipe. The manager's independent Pixman 0.44 replay
+matched the worker's 0.42.2 sampling results. Hardware Wayland, physical
+scanout and comparative performance were outside this run.
+
+For the Win64 receipt the manager ran commands/audit.sh over the original
+Wine 8 capture. All 22 marked prefixes reproduced the recorded call
+counts. The 720x450 FIFO, 511x293 FIFO and 511x293 IMMEDIATE chains
+presented 88, 68 and 161 frames. Both minimizes had an SDL event, iconic
+Win32 window state and X11 unmap. Five frames finished in each transition.
+After acknowledgement the two sampled hidden periods lasted 2.090 and
+2.094 seconds. Each consumed one process CPU tick at 100 Hz. Acquire,
+submit and present counts held at 234 in the first and 317 in the second,
+with fence waits holding at 468 and 634. Five frames had completed by
+the first restore acknowledgement, 153.7 ms after initiating restore.
+The same HWND, client bounds at (126,100), IMMEDIATE chain and all 149,723
+restored pixels matched the prior visible frame. Closing while iconic
+exited 0 within 217.9 ms and issued no extra waits or frames. The traced
+Win64 runtime used a physical RTX 3060 through Wine on a virtual desktop.
+Native Windows, WDDM and physical scanout remain open. No rendering logic
+changed in this documentation update, so no before/after runtime or memory
+benchmark applies.
+
+The reviewed guide and journal changes are desktop main
+9dd05749429b4404f1b496c9a894c3555e32956a on 03cfacfc. The canonical
+publisher received the 3,957-byte Git bundle
+5b57b539e99eeb0642549112225d6508be9608f42615336bcfadd2751ca0ba38
+in peer receipts 8179eed1 and d2e4e9f4. The remote still advertised
+a580e70a on main and 8417c9ae on gh-pages at review. Public deployment
+awaits the canonical publisher. The owner captures are
+tower-wayland-150-percent-8434cb41.png (80302e80) and
+tower-win64-restored-72eaa659.png (7182873c).
+
+Both workers' returns are accepted. Shared-pool successor 9decab3b
+tests removal of the output hosting a fullscreen Wayland window while
+another output remains. Successor c0476f95 tests focus loss and regain
+in exclusive and desktop fullscreen using the accepted Win64 kit.
+Both jobs have their reviewed evidence inputs. At this check WebGPU
+compute 53957b55 and canvas scaling 6dd2caa3 were running on Vast 11
+and Vast 2 respectively. The two new jobs were queued for the next
+available workers.
