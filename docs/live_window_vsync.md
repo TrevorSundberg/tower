@@ -35,3 +35,22 @@ root for the link inputs. The window rebuild leaves both shaders in place.
 The evidence packet includes the compiler and library identities, raw Vulkan
 traces and independent CPU pixel comparisons. Run `./check_vsync` in the
 package to exercise the recording fixture without opening a display.
+
+## Win64 owner replay
+
+Extract `tower-live-v-win64.zip` and run `"Open Shader.cmd"` from Command
+Prompt inside `Tower VSync`. The default draws the packaged Tower shader
+bands. Hold V past the keyboard repeat delay, release it, then press it
+again. On a surface offering both modes, expect FIFO (2), IMMEDIATE (0)
+and FIFO (2). Resize the client, use Alt+Enter twice, and check its restored
+position and size. Close the window to read the complete log. A bounded
+startup check is `"Open Shader.cmd" --frames 120`.
+
+Host 2 qualified the Win64 PE through Wine 8 on an RTX 3060. Its surface
+offered IMMEDIATE. A separately built capability recorder exercised refusal
+while the same GPU continued presenting on FIFO. For native Windows signoff,
+repeat the focused key and geometry checks on WDDM and retain the Windows
+loader, SDL DLL, adapter and driver identities. Capture create-info modes,
+successful presents per handle, retirement order and full client pixels
+against the packaged evidence oracle. See the
+[host 2 journal](temporal-opcode-research-journal.md#win64-focused-v-on-the-integrated-sdl-window).
