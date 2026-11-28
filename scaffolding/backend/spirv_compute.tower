@@ -29,6 +29,7 @@ struct ComputeEmission {
     bindings: vector(ComputeBinding);
     next: usize;
     returned: usize;
+    uses_bool: bool;
     error: u8*;
 }
 
@@ -44,6 +45,13 @@ fn shader_word(out: ComputeEmission*, n: FoundationNode*): bool {
     return shader_scalar(n, out.stage == WordShaderStage.Vertex ? SI16 : SU32);
 }
 
+fn compute_binding(out: ComputeEmission*, declaration: void*): usize {
+    foreach (var &entry in &out.bindings) {
+        if entry.declaration == declaration { return entry.id; }
+    }
+    out.error = "read outside parameter and initialized local bindings"; return 0;
+}
+
 fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     var n = sem_get(entity);
     if !shader_word(out, n) {
@@ -51,10 +59,7 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         return 0;
     }
     if n.kind == KOperand && !n.constant {
-        foreach (var &entry in &out.bindings) {
-            if entry.declaration == n.binding { return entry.id; }
-        }
-        out.error = "read outside parameter and initialized local bindings"; return 0;
+        return compute_binding(out, n.binding);
     }
     var id = out.next++;
     if n.kind == KOperand && n.constant {
@@ -104,6 +109,12 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         }
         if n.kind == KReturn && n.value == null { out.returned = 1; return true; }
     }
+    if out.stage == WordShaderStage.Fragment && n.kind == KDeclare && shader_scalar(n, SBool) && n.value != null {
+        var test = fragment_predicate(out, n.value);
+        if test == 0 { return false; }
+        var binding: ComputeBinding = {declaration: entity, id: test};
+        return vector_push(&out.bindings, binding);
+    }
     if n.kind == KDeclare && shader_word(out, n) && n.value != null {
         var id = compute_expression(out, n.value);
         if id == 0 { return false; }
@@ -117,6 +128,76 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         return true;
     }
     out.error = "unsupported Foundation statement"; return false;
+}
+
+// Foundation materializes a comparison into a checked bool local before KIf.
+fn fragment_predicate(out: ComputeEmission*, entity: void*): usize {
+    var condition = sem_get(entity);
+    if shader_scalar(condition, SBool) && condition.kind == KOperand && !condition.constant {
+        return compute_binding(out, condition.binding);
+    }
+    var opcode: u8* = null;
+    if condition.kind == KBinary && shader_scalar(condition, SBool) {
+        if condition.op == OLt { opcode = " = OpULessThan %bool "; }
+        if condition.op == OGe { opcode = " = OpUGreaterThanEqual %bool "; }
+        if condition.op == OLe { opcode = " = OpULessThanEqual %bool "; }
+        if condition.op == OGt { opcode = " = OpUGreaterThan %bool "; }
+    }
+    if opcode == null { out.error = "expected an ordered comparison of u32 operands"; return 0; }
+    var left = compute_expression(out, condition.left);
+    if left == 0 { return 0; }
+    var right = compute_expression(out, condition.right);
+    if right == 0 { return 0; }
+    var test = out.next++;
+    var body = &out.body;
+    out.uses_bool = true;
+    return compute_id(body, test) && driver_text(body, opcode) && compute_id(body, left)
+        && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) ? test : 0;
+}
+
+// The checked function owns these declaration handles. Only the prefix is
+// visible on both edges. Each arm emits its own instructions before the merge.
+fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usize): bool {
+    var branch = sem_get(block.items.data[index]);
+    var test = fragment_predicate(out, branch.value);
+    if test == 0 { return false; }
+    var body = &out.body;
+    if !(driver_text(body, "OpSelectionMerge %merge None\nOpBranchConditional ")
+        && compute_id(body, test) && driver_text(body, " %yes %no\n%yes = OpLabel\n")) { return false; }
+
+    var outer = out.bindings.length;
+    if !compute_statement(out, branch.body) { return false; }
+    var yes = out.returned;
+    if yes == 0 { out.error = "fragment if arm must return a color"; return false; }
+    out.bindings.length = outer;
+    out.returned = 0;
+    if !driver_text(body, "OpBranch %merge\n%no = OpLabel\n") { return false; }
+    if branch.otherwise != null {
+        if index + 1 != block.items.length { out.error = "statements after returning fragment if/else"; return false; }
+        if !compute_statement(out, branch.otherwise) { return false; }
+    } else {
+        for (var i = index + 1; i < block.items.length; i++) {
+            if !compute_statement(out, block.items.data[i]) { return false; }
+        }
+    }
+    var no = out.returned;
+    if no == 0 { out.error = "fragment false path must return a color"; return false; }
+    out.bindings.length = outer;
+    out.returned = out.next++;
+    return driver_text(body, "OpBranch %merge\n%merge = OpLabel\n") && compute_id(body, out.returned)
+        && driver_text(body, " = OpPhi %u32 ") && compute_id(body, yes) && driver_text(body, " %yes ")
+        && compute_id(body, no) && driver_text(body, " %no\n");
+}
+
+fn fragment_body(out: ComputeEmission*, entity: void*): bool {
+    var block = sem_get(entity);
+    if block.kind != KBlock { return compute_statement(out, entity); }
+    for (var i: usize = 0; i < block.items.length; i++) {
+        var child = block.items.data[i];
+        if out.returned == 0 && sem_get(child).kind == KIf { return fragment_selection(out, block, i); }
+        if !compute_statement(out, child) { return false; }
+    }
+    return true;
 }
 
 // Only parameter-derived pointer copies and addresses of its resolved fields are admissible.
@@ -190,7 +271,11 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
         var y: ComputeBinding = {declaration: second, id: out.next++};
         if !vector_push(&out.bindings, y) { return out.error; }
     }
-    if !compute_statement(&out, selected.body) { return out.error; }
+    if stage == WordShaderStage.Fragment {
+        if !fragment_body(&out, selected.body) { return out.error; }
+    } else {
+        if !compute_statement(&out, selected.body) { return out.error; }
+    }
     if stage == WordShaderStage.Vertex { return vertex_module(&out, result); }
     if out.returned == 0 { return "missing entry return"; }
 
@@ -218,6 +303,7 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool): u8* {
     ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
     ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
     ok &&= driver_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
+    if out.uses_bool { ok &&= driver_text(result, "%bool = OpTypeBool\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
     ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n");
     if xy { ok &&= driver_text(result, "%y = OpCompositeExtract %f32 %pixel 1\n%v2 = OpConvertFToU %u32 %y\n"); }
