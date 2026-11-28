@@ -131357,3 +131357,10 @@ sealed rendering archive and verified as ee1f9966d952490dad51ff9afdd55f5bef77a61
 Draw can pass this member and its own integration delta to its assigned worker.
 Worker receipt of both inputs and a displayed island frame through the released
 presenter are pending.
+
+Draw subsequently confirmed the member digest at its manager. Its coordinator
+accepted 45cadcb4 on slot 9 with the specific rendering member, Draw source
+and raw-control prerequisites in the input manifest. The Draw brief includes
+the 624ddaf9 caller/build changes for its retained worker tree. The manager's
+retained object matches rendering's 82e0628c. The worker's own input measurement
+and live presentation result are still pending.
