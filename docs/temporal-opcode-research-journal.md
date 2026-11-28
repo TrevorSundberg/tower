@@ -127797,3 +127797,58 @@ Draw received the versioned handoff. Slot 11 job
 c18b38a8-bfcc-49c4-b7c8-2581d3eb1a70 now owns the direct Tower
 counted draw and its per-device callback. Slot 12 retains the shader
 module import.
+
+## Typed Vulkan shader creation and Draw upload callers
+
+The public SDK now exposes shader-module creation to ordinary Tower through
+`library.graphics.vulkan.shader_module_creation`. The shader, command,
+image and upload callers link fifteen of the sixteen existing exports.
+Slot 12 tested ff81b83fcbb3622e24e5c48c867ff66077657e38. Rendering checked
+all 282 manifest entries in archive
+0341b23d752096f3598c10902002a5a56f9c31b07fd4c63428160fbcc4c01ed6.
+The standalone queue bundle returned HTTP 404. The archived Git bundle
+cb4c9b8062f3c3ca5811ce1acbc36becd93542134274c4138e2d137598ad8b9a
+provided the tested source and verified against its declared parents.
+
+Rendering rebuilt the Linux library and Win64 DLL/import library and
+matched 2d924e64, 8fc64f24 and 2d56f882. The external shader, command
+and image caller objects matched 1828c092 (ELF) and c400a321 (COFF).
+Adding the upload caller produced a fifteen-import ELF and PE. The Win64
+PE linked shader creation at ordinal 2. On Linux the manager checked
+dynamic binding and replayed four threads with 64 recording trials each.
+A driver that wrote a candidate module and returned -2 produced called=1
+with result=-2 and left its caller's module slot empty.
+
+On the RTX 3090, Vulkan 1.3.289 and NVIDIA 565.57.01, the repository
+compute, vertex and fragment shaders supplied 438, 273 and 95 verified
+SPIR-V words. All three calls succeeded and each module was destroyed
+once after pipeline creation. The count-zero and one-draw passes
+produced four 112233ff and four 4080bfff pixels respectively. The fence
+wait completed before mapping. Both captures matched the independently
+reconstructed 112 bytes including records and guards, SHA-256
+a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6.
+Validation emitted zero warnings or errors. Across four alternating
+whole-process samples the raw device runs took 0.31–0.36 s and the
+typed runs 0.30–0.32 s. The recording ASan/leak test passed. TSan
+exited 139 at startup and native Tower UBSan was unavailable. Draw's
+Vulkan 1.4 gate refused this device. Win64 coverage for this typed
+shader caller ends at linking and import inspection.
+[Shader source, link recipe and GPU fixture](https://github.com/TrevorSundberg/tower/blob/851e26d8aa6f3b6e492668f4b9c5655184ca2c85/scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#creating-a-shader-module-through-the-sdk)
+
+Draw reported adoption of the three upload imports at
+01eabb2fe4ac526961cbb9acd3b9aa3f06054ae1. Its CPU recording callers
+passed 20/20 real-pack file cases. The 896 SDK bytes, 28 barriers and
+64-line trace matched the prior paths. The real staged-buffer caller
+also checked the 73-byte guarded copy, mapped bypass and recovery after
+an injected end, submit or idle failure. Draw's adapter cross-linked on
+Win64. Draw assigned its direct upload application runs to 61e2d4ae
+(Linux) and cbaac550 (Win64).
+[Draw selectors, test command and hashes](https://github.com/TrevorSundberg/tower/blob/851e26d8aa6f3b6e492668f4b9c5655184ca2c85/scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#draws-typed-upload-callers)
+
+The registered reader verified the published rendering/vulkan-sdk-64d213b2
+ref at 851e26d8aa6f3b6e492668f4b9c5655184ca2c85. Draw received the
+public ref and scoped results through the project link. Slot 12 job
+de888912-9eda-4313-81fc-8ae243cbee02 now checks the normal Tower
+source-to-executable path against the SDK on Linux. Slot 11 job
+c18b38a8-bfcc-49c4-b7c8-2581d3eb1a70 continues the typed counted-draw
+function pointer.
