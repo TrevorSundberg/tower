@@ -130327,3 +130327,123 @@ isolate comparison cost. Draw also reported normal diagnostics followed by
 SIGSEGV in 6/20 Tower, 11/20 C-oracle and 7/20 retained-control processes across
 ten invalid OSD files. Draw now propagates the error to the renderer for
 teardown. Its device replay is `1b36ba0d-e4fd-4c5f-b21c-1babef2817fc`.
+
+### Native Vulkan debug delivery and synchronization validation on Linux
+
+Rendering reviewed job `dffd6ea4-cff2-4608-b654-cfe90df3d88e`, worker
+`f66aff30581aade784e9df6b7afcb51c0d7e62a5` on `5367d7ef`. The archive
+SHA-256 is `fd28a5ef36c739902781f10a288600554858eb9d2301023d1002168c546f35f5`.
+All 288 manifest entries matched. The change adds an executable test and a
+Linux runner for the existing Vulkan debug messenger.
+
+On the RTX 3090 (Vulkan 1.3.289, NVIDIA 565.57.01), the manager checked
+13 process outcomes from each of two builds and nine debugger traces.
+The explicit application warning, information message and silent control
+produced warning/error counts of 1, 0 and 0. Forcing the layer through
+the loader added two instance-creation warnings to each. Both counts and
+message origins matter when comparing loader configurations.
+
+Two recorded fills wrote the same four bytes of one buffer. With Khronos
+1.3.239 synchronization validation enabled, the callback delivered
+`SYNC-HAZARD-WRITE-AFTER-WRITE` (`0x5c0ec5d6`) inside the second fill.
+With the feature off, the same commands produced zero warnings or errors.
+A transfer-write barrier between the fills also gave zero with the feature
+on. The caller discarded each primary without submitting it. A separate
+ordinary counted draw completed its fence and matched all 80 mapped bytes
+and 112 guarded bytes with zero validation warnings or errors.
+
+The manager built the worker and integrated sources with the ordinary Linux
+bootstrap and LLVM 19.1.7 after supplying the missing Clang and software ICD
+dependencies. Both builds produced the 34,824-byte probe
+`a1c787e242b334a8bc9b633c2d2ce7b6f1e56367f2ea311c58c2e39cef62494f`.
+On llvmpipe, the manager replayed all six warning, information, control and
+fill cases and the separate healthy counted application. The worker also
+checked the executable's loader, libatomic and runtime dependencies by
+touching each in isolation. Each changed input triggered one link followed
+by a clean build.
+
+The worker's transport checks passed under ASan, and its four-thread
+callback test delivered all 256 calls. On the recording path LSan reported
+3,384 bytes in six allocations for overlapping fills and 3,408 in seven
+with the barrier. Both device-recording TSan processes received SIGSEGV
+after entering main. Job `7ea1d569-5691-4706-9cf2-1150c8ea075f` owns
+isolation and attribution. The source review covers the test fixture.
+
+### Draw Win64 HUD draws and background copies in one frame
+
+Draw reported job `46194a88` on Draw `4ddc0195489ca042961a1bdf1520a2d9a3158f88`
+with Tower SDK `99999a8a3cbd16abeb9b677694448c081f6087a0`. Its ordinary
+and observed one-frame runs used the same optimized PE
+`788b531abc897e1111ba9d25d33d899f08a3b3a56c64e6f6ac97d568c8bc71e0` on
+an RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02 under Wine 11. Draw ran
+`--offscreen --osd assets/osd/state.bin --day-hour 12 --size 1280 800 --fixed-time 0 --frames 1 --capture <ppm>`
+and observed exit 0.
+
+On one command buffer, both UINT16 HUD passes reached the cached device
+function through the public counted entry. The 1,088-byte buffer supplied
+command/count offsets 0/20 and 24/44, maximum one, stride 20. Draw traced
+the caller return to PE RVA `0x4ce36`. Draw's own Tower background recorder
+issued five color and three depth copies, with return RVA `0x4c30a`, and
+restored the depth layouts. Draw compared frozen color, HUD and camera to
+the same-source C control, checked resize and effects, and matched all
+96 guarded attachments against the earlier packets. Draw's evidence SHA-256
+is `f3e847a15fcecea88576c899bfea103783fe1583706b2f1f91f3a81157b95b7a`.
+
+Rendering independently hashed the retained release DLL
+(`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`),
+decoded ordinal 3 at RVA `0x1300` and the indirect call at `0x1417` returning
+to `0x1419`. The manager replayed the 38-row CPU recorder against the
+Linux release DSO. Each HUD pass forwarded once, a 48-byte second view
+forwarded once, and a 47-byte view stopped before the driver. Output SHA-256
+was `36fe022774de58d3c5154512243ef834ff95770cef5bb8408ca4589e46ec0498`.
+The shipping PE traces and attachment comparisons are Draw's measurements.
+Both stock Wine gates exited 1 with their registry and loader diagnostics.
+Physical Windows qualification remains open. Draw owns final-frame readback
+and the present transition in `e9acb460`.
+
+### Draw Linux cleanup after a completed counted-pixel mismatch
+
+Draw reviewed job `56e89243` for repair `cfd0d5a8`, worker
+`62a401958c82591e0ae6558e97ed1d842964f4aa`, expected tree
+`b4d4f3cb9c3c7fcb5fe1f2990dd65323386de7b5`, tests `30e1d93f`.
+The typed Linux ELF was
+`4e7203f14437631497b878cba8d2940beb44913a093b16783e5aafcc26d2665b`
+on RTX 5060 Ti, Vulkan 1.4.303, NVIDIA 570.169, SDK `851e26d8`.
+With the original and corrected stages in their respective directories,
+the renderer used `--gpu-check --offscreen --staged-uploads --validate --no-nuclear --frames 3 --size 1280 800 --capture <ppm>`.
+
+Draw checked all 96 serial, observer-free original-shader processes.
+Before repair, 8/24 raw-loader and 10/24 typed-loader processes received
+SIGSEGV. After repair, all 24 processes in each arm diagnosed pixel 0 and
+exited normally with status 1. None wrote the capture or printed the success
+footer. Four repaired loader/comparator combinations retired both pipelines
+and all three supplied shader modules, reached zero tracked bytes and
+objects, and returned from device and instance destruction. Count 16,383 and
+a last-pixel mutation also triggered the expected refusal after cleanup.
+
+Draw checked 20 full readbacks. Both shaders produced 16,384 draws. At
+1,280 × 800, the original returned RGBA `407fbfff` at every pixel. The
+corrected shader returned `4080bfff` throughout and exited 0. Rendering
+independently reconstructed the two reference streams and the corrected P6
+file. Their respective SHA-256 values were
+`7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6`,
+`4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1` and
+`42c6fe3a6e638e17551cb10c267d48451b1d8ef0f9fb2835df85a2b3a606f57b`.
+Rendering also matched its retained 16-export DSO to `2d924e64`. Draw
+verified the process and teardown evidence in its 659-member archive,
+`127f661df4dc5f2703675eecef1286d5281dffad32c6a94644679d5599b75864`.
+This closes the Linux negative-control cleanup recorded under shader loader
+`bae6df11`. The separate corrupt-core child still signaled on this older
+tree. Draw previously recorded 96/96 normal corrupt-input exits with its
+required-pack fix `a64743b1` in job `080d58c0`. Win64 and direct counted
+function-pointer adoption retain their separate evidence.
+
+The coordinator accepted native probe receipt `dffd6ea4`. Its sanitizer
+follow-up is assigned to slot 12. A receiver cloned from published
+`main` verified and fetched the cumulative SDK bundle to
+`cc32e75b6a480d6b79be4b8bf3de928f7e12c25d` (bundle SHA-256
+`314506b8a8d7771a26976aeb7b6d9c377aa355a6129b4e92fee7c1eae90aea3c`).
+That tip includes the native probe, its build guide and both Draw receipts.
+The compiler-manager publication handoff returned HTTP 403 because the
+managers are unlinked. Published main and Pages still resolve to
+`a580e70a` and `8417c9ae`. No deployment or hosted verification was completed.
