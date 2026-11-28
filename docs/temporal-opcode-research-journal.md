@@ -129148,3 +129148,31 @@ device task is `6aee7b30-f174-468f-aeb2-8673f610f863` on slot 11 for the
 four stored-color-copy PEs at `28165019`. Slot 12 is working on the incoming
 attachment transition in `9ec19d2c-fe9b-4374-b8ba-23f5522d9b36`.
 [Published Win64 image qualification](https://github.com/TrevorSundberg/tower/blob/03d1dd4a05c3decd45a4a6d08258b2aa88ceaca7/docs/temporal-opcode-research-journal.md#win64-shared-readback-image-on-the-quadro-rtx-6000)
+
+### Draw Linux shipping caller for the three typed upload imports
+
+Draw accepted job `61e2d4ae-9dab-5aec-a4db-7d0056c9daa2` on worker source
+`38098089c35e461662647eee7b4593373855ec8e`, tests
+`6e38dbb7cd9bc09a493adcb2926d1e2748ac3f68`, and SDK `b52de45a`.
+Its optimized ELF `0e41c681` ran on an RTX 5060 Ti, Vulkan 1.4.303,
+NVIDIA 570.169. Draw traced two buffer uploads, five region builds and
+five image uploads. The 16 regions and 28 transitions produced all
+27,541,504 expected texel bytes plus 364,544 guard and padding bytes.
+Draw matched the frozen scene, HUD and matrices and verified the 73-byte
+and 64 MiB staged reads, mapped bypass and same-queue failure recovery.
+Shortening the second texture from 450,560 to 450,559 bytes led Draw to
+return −3, release the completed prefix and report zero live allocations
+with zero validation warnings or errors. The device run used the worker
+adoption on `73e0f223`. Draw compared its adapter instructions and
+relocations with its integration at `01eabb2f`. Draw verified 313 entries
+in archive `981a8c2ee14d63e8309071738d17d997d0e8d1f0ab44d8ec086603f8c83ff3bc`.
+
+Rendering independently loaded the release Linux library `2d924e64` and
+resolved buffer recording, image recording and region construction to
+module offsets 0x1520, 0x15c0 and 0x1790. A CPU call to that region builder
+using each of the five packed shapes returned 6, 2, 2, 4 and 2 regions.
+Rendering checked all 208 scalar fields and every unused output slot.
+Reducing each available span by one byte returned zero and preserved all
+448 destination bytes in each trial. Draw owns the hardware and cleanup
+observations. Its completed-frame medians were 9.668 ms for control and
+9.666 ms for typed imports, with p95 of 9.786 and 9.862 ms respectively.
