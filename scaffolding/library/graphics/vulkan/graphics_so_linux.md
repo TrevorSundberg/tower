@@ -172,6 +172,12 @@ destination untouched. If the submit succeeds and the fence wait returns
 failure with the same untouched destination. Both paths exited 1 in two
 Wine prefixes. [Submit and fence-wait traces](../../../../docs/temporal-opcode-research-journal.md#win64-clear-destination-after-a-submit-rejection-or-fence-wait-failure)
 
+After a successful fence wait on the Quadro, the clear caller mapped its
+coherent staging allocation, copied the two active rows and unmapped once.
+A guest map refusal (−5) left all 32 caller bytes untouched and exited 1
+after teardown. A CPU recording fixture covers whole-range invalidation for
+noncoherent allocations. [Mapping traces and guarded bytes](../../../../docs/temporal-opcode-research-journal.md#win64-clear-mapping-after-a-successful-fence-wait)
+
 ## Build the application outside Tower
 
 Keep the application's source imports as shipped. Its `import image_owner;`
