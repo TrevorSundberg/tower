@@ -129387,3 +129387,100 @@ block, including changing enumeration counts and the counted caller's
 core limits. The preceding slot 11 attachment-setup return is a separate
 qualification.
 [Published SDK review](https://github.com/TrevorSundberg/tower/blob/aaf4a6c8e17941978a6f28a2cc906d19879fa5be/docs/temporal-opcode-research-journal.md#rendering-review-of-vulkan-validation-instance-ownership)
+
+### Win64 rendering attachment setup on the Quadro RTX 6000
+
+Slot 11 qualified SDK `4fa39da798ff52e17398e22cab2f56b207aaf430`
+(implementation `3d718807`) against the preceding stored-copy SDK
+`28165019`. The hardware was a Quadro RTX 6000, PCI ID 10de:1e78,
+with Wine 8, Vulkan 1.4.351 and NVIDIA 615.71.10. The healthy five-import
+Tower entry ran from the directory containing the three SPIR-V files and
+the released DLL:
+
+```sh
+env VK_LOADER_DEBUG=layer VK_LOADER_LAYERS_ENABLE=VK_LAYER_KHRONOS_validation \
+  VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+  wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+```
+
+Rendering verified the 2,033 manifest entries of job
+`25612d15-ef32-41a2-ad5f-c04c16af97da`, archive SHA-256
+`e63f94c8da5e3b47ae527ce17c9f1c18639f16cf8588bf741f80c4cb46319af4`.
+The source export reproduced from Git. All four candidate PEs matched the
+binaries in the slot 12 attachment packet `9ec19d2c`. All four control
+PEs, the shaders and the reference command streams matched the preceding
+slot 11 packet `6aee7b30`. Each startup variant exercised two and five SDK
+imports against release DLL `8fc64f24`. [Four build identities](#beginning-the-two-readback-rendering-passes-on-slot-12)
+
+Rendering decoded the incoming barrier and begin-rendering call sites at
+RVAs `23f9/258e` for ordinary startup and `2879/2a0e` for CRT startup.
+Their import thunks and live guest return addresses matched both passes.
+Each native entry was in the NVIDIA driver, with its immediate caller in
+the Khronos validation layer. The outgoing barrier used a separate call
+site at `2727` or `2ba7`.
+
+On first use, the original primary transitioned the acquired image from
+UNDEFINED with TOP_OF_PIPE and zero source access. On reuse, it
+transitioned the same image from TRANSFER_SRC_OPTIMAL with TRANSFER_READ.
+Both transitions targeted COLOR_ATTACHMENT_OPTIMAL with COLOR_ATTACHMENT_WRITE.
+Both queue families were ignored. Begin rendering used the acquired view,
+color mip 0 and layer 0, a 2×2 area at the origin, and CLEAR/STORE.
+The four observed clear words matched the binary32 values of 17/255,
+34/255, 51/255 and 1. No depth, stencil or resolve attachment was present.
+
+| Counted draw | Passes begun and ended | Draws | Image copies | Submits | Maps | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both forwarded | 2 | 2 | 2 | 1 | 1 | 0 |
+| First refused | 1 | 0 | 0 | 0 | 0 | 1 |
+| Second refused | 2 | 1 | 1 | 0 | 0 | 1 |
+
+Rendering checked the two revisions, four PE configurations, three outcomes
+and two probes in both the original run and fresh replay, totaling 96
+processes. Each trace recorded validation-layer insertion and zero reported
+warnings or errors. On success, the 24-byte prefixes landed at offsets 0
+and 40 and the tight image copies at 24 and 64. The host barrier and fence
+completion preceded mapping. All 32 guest/driver mapping dumps matched
+the independently reconstructed 80 bytes, SHA-256
+`2c942741acc1bea10c77699bff5cca4caeace9305dee698a0d898db17b50b556`.
+All 184 retained caller captures matched the 112 pitched and guarded bytes,
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+On refusal the active pass ended before the diagnostic. The first pass's
+commands remained unsubmitted when the second draw refused. Guest and
+native cleanup matched the acquired handles in all three outcomes.
+
+The serial recorder also forwarded two synthetic subresource ranges under
+Wine and passed Linux ASan with leak checking. Its Linux TSan run passed
+after ten pre-main failures. The seven paired whole-process timing ranges
+overlapped for every PE configuration. Native Windows/WDDM and full-PE
+sanitization remain open. This publication documents existing binaries.
+
+Rendering fetched SDK documentation `f1b1c29a3177b277a3c4b51e9f39108c08d0b4b7`
+over public HTTPS and registered the acceptance with the coordinator.
+The next slot 11 job, `b906ea89-a8d2-463e-9789-c40ae0ed7646`, qualifies
+instance and debug-messenger ownership on the four Win64 executables from
+`aaf4a6c8`, using these attachment binaries as its device control.
+[Published attachment review](https://github.com/TrevorSundberg/tower/blob/f1b1c29a3177b277a3c4b51e9f39108c08d0b4b7/docs/temporal-opcode-research-journal.md#win64-rendering-attachment-setup-on-the-quadro-rtx-6000)
+
+### Draw Linux shipping result for the typed counted draw
+
+Draw reviewed its 443-entry archive
+`3533e3adec22e75150b6c45c5f82c7b3b7330b72044540583b17a6baaa8a711f`
+for job `5bf26347-2f14-5e30-8774-92942eb58722`. The RTX 5060 Ti device
+run used worker Draw `61976bc0`, tests `29f94193`, SDK `99999a8a`, Vulkan
+1.4.303 and driver 570.169. Draw reports that the manager adapter at
+`f2c84fa0` reproduced the worker's object `3bc2c877`. The two full Draw
+trees differ. In the worker renderer both 1088-byte HUD passes forwarded
+once. With 47 bytes only the first HUD pass forwarded. The 327684-byte
+counted stream forwarded once per frame and the 327683-byte stream
+refused. Both short processes exited 1.
+
+Rendering independently reran both retained SDK recording executables
+against DSO `2d924e64`. Each produced the same 38 rows, SHA-256
+`36fe022774de58d3c5154512243ef834ff95770cef5bb8408ca4589e46ec0498`.
+In that library the counted export starts at `0x1410`. The callback call
+through RAX returns at `0x1508`, matching Draw's attribution. Constructing
+the count word and 16,384 commands `(6,1,0,0,i)` gave
+`39f8e7dfd0486aa494cb9b38cf0931414e346b865b71a7a47317e55ac99fbf9a`.
+The original and corrected 1,024,000-pixel references reproduced
+`7e15d42a` and `4ba73bd5`. Draw observed exits 1 and 0 respectively.
+Repeated-process negative-control cleanup remains with Draw `56e89243`.
