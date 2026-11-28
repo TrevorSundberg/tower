@@ -13,6 +13,7 @@ import library.graphics.vulkan.readback_rows;
 import library.graphics.vulkan.validation_instance;
 import image_owner;
 
+extern fn getenv(name: u8*): u8*;
 extern fn exit(code: i32): void;
 
 // The application owns the image, its charge, the readback allocation and the fence.
@@ -61,19 +62,25 @@ fn clear_with_instance(instance: VkInstanceHandle*, dst: ReadbackDestination*): 
     return clear_and_read(&ctx, dst);
 }
 
-fn validated_clear(messages: u32*, dst: ReadbackDestination*): bool {
-    return with_validation_instance(ReadbackDestination*, "Tower SDK clear", false, messages,
+fn validated_clear(external_layer: bool, messages: u32*, dst: ReadbackDestination*): bool {
+    return with_validation_instance(ReadbackDestination*, "Tower SDK clear", external_layer, messages,
         { instance: "create validation instance", lookup: "Missing debug messenger functions", messenger: "create messenger" },
         dst, clear_with_instance);
 }
 
+var validation_mode = getenv("TOWER_CLEAR_EXTERNAL_LAYER");
+var external_layer = validation_mode != null;
+if external_layer {
+    if strcmp(validation_mode, "1") != 0 { puts("TOWER_CLEAR_EXTERNAL_LAYER must be 1 when set"); exit(2); }
+    puts("external validation requested; layer_status=unverified");
+}
 if !readback_controls() { exit(1); }
 var bytes: u8[32];
 var capacity = sizeof(decltype(bytes));
 fill(&bytes[0], ReadbackGuard, capacity);
 var dst: ReadbackDestination = {data: &bytes[0], capacity: capacity, offset: 4, pitch: 12, span: 20};
 var messages: u32 = 0;
-var completed = validated_clear(&messages, &dst);
+var completed = validated_clear(external_layer, &messages, &dst);
 readback_number("validation_warnings_errors", messages);
 if !completed || messages != 0 { exit(1); }
 if !readback_compare("retired RGBA8 readback", dst.data, capacity, readback_gpu_hex()) { exit(1); }

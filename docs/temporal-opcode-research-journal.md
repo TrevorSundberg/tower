@@ -130523,3 +130523,107 @@ reported commit was the original worker checkout. Rendering marked the
 handoff as needing repair. Existing slot 11 recovery
 `a89a3de3-52f7-47b6-aed4-7e78821c4bb8` has the exact parent-control
 identities and verified source bundle. Its device results are pending.
+
+### Building the ordinary Win64 clear application on slot 12
+
+Assignment `4cd0dfc3-61ba-4026-8c32-22562d243c87` starts from the reviewed
+`a268464ad5bbd37ead47d98bfe7126f2ab397b29`, documentation over `2ad02007`.
+Only the Linux SDK recipe built `clear_app.tower`. The Win64 ordinary entry
+selected the counted fixture, while its second entry used CRT startup.
+The C consumer and owner recording fixtures had different entry points.
+The existing Win64 script now accepts `--clear`, pins the same sixteen-export
+DLL and import library and uses the same ordinary Tower startup and LLD
+link. The shader build and alternate counted entry are needed only by the
+counted target. Its original one-argument build reproduced both counted PEs.
+
+The application-specific `TOWER_CLEAR_EXTERNAL_LAYER=1` uses the existing
+validation-instance owner. It keeps the debug messenger and invokes the
+same graphics-only opener. An unset variable retains explicit validation.
+An invalid value exits 2 before instance creation. The compiler, public
+ABI, shader path and device-selection implementation have no changes here.
+The Linux and Wine command lines are in
+[the SDK build guide](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#build-the-same-clear-application-for-win64).
+
+Native x86-64 selected NVIDIA GeForce RTX 3090, discrete hardware, NVIDIA
+565.57.01, Vulkan 1.3.289, UUID `cd3d9791fe794e0b3ec29fc16b74d31c`.
+Both validation modes inserted the Khronos instance and device layers,
+reported zero warning/error callbacks and matched all 32 bytes after
+retirement. The debugger matched the live destination at device destruction
+to the independent oracle. Offset 4, pitch 12 and a 20-byte span gave four
+`112233ff` pixels, with all other bytes `a5`, SHA-256
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The retained Tower rows and oracle matched `3dd5f11f`, child of
+`a580e70a`. The recorded Draw reference is `36f61b4b`.
+
+On the selected physical handle the executable made exactly one RGBA8
+2D optimal-format query with usage 17 and flags 0. Family 0 reported
+flags 15 and 16 queues. Restricting that family's returned flags to
+graphics alone still completed on family 0, queue 0. Changing all returned
+families to compute-only yielded the graphics-queue diagnostic before
+device creation. A separate successful format response with width reduced
+to 1 produced the extent/sample diagnostic. A clobbered response with
+plausible extents and sample count returned signed −11. Each format
+refusal exited 1, destroyed its messenger and instance, and reached no
+feature, family or device acquisition call. The existing two-opener
+recorder also reproduced its full 29-case transcript.
+
+The successful trace matched the queue returned by the loader to the
+SDK submit and its one loader submit, with the acquired command buffer
+and fence. The same fence returned success before the staging map. The
+fence, pool, buffer, staging memory, view, image and image memory retired
+before device release. The instance owner then released the messenger and
+instance. The positive run with the implicit layer disabled also produced
+zero callbacks and identical bytes. Forcing host validation on native
+Linux produced two callbacks and exit 1 after fence completion. Hiding the
+layer from the explicit request produced signed −6 and exit 1.
+
+The ordinary Win64 PE is
+`d3feb2fff26fe5deaa98f7c6a5cb61244493a66392ccd455d01cba694891dab5`.
+It imports hints 1, 10, 11, 13–16 from the pinned graphics DLL, with
+the format query, fence wait and map from the Vulkan loader. Wine 8 on
+this Linux worker ran that PE on Mesa 22.3.6 llvmpipe, LLVM 15.0.6,
+Vulkan 1.3.230, a CPU software device. With the host layer inserted
+independently at instance and device creation, it signaled its fence and
+matched the entire guarded oracle. The disabled-layer control lost
+insertion with identical output. The default guest request reported −6,
+and the malformed opt-in exited 2. Win64 hardware execution of this
+particular PE remains with slot 11. Its Quadro counted receipt and the
+strict counted assignment cover different applications.
+
+The native parent and candidate matched stdout on each checked process.
+Seven warm alternating pairs after one warm-up on the EPYC 7282 (16 cores,
+32 logical CPUs, 15.36 CPU quota) gave median 0.30 s wall on both, 0.02 s
+user on both and 0.28/0.27 s system, with peak RSS 91,552/91,520 KiB.
+Each used two Tower grants, 152 cumulative bytes, 144 peak and zero left
+live. Three warm full source-to-ELF builds at one job gave 1.05/1.05 s
+median. At four jobs they took 1.16/1.18 s. Each sample reproduced its
+revision's executable. These measurements include process startup.
+
+On isolated copies of the seven Win64 link libraries and selected runtime,
+touching each file separately rebuilt the PE once. Each following Ninja
+invocation was clean, the PE digest was stable and the object retained
+its timestamp. The first comparison named its output test.exe. LLD embeds
+the output basename in the PE export directory, so that test could not
+match the distributed clear.exe. Using the distributed basename passed.
+The first loader-log check expected “Insert device layer”; this loader
+prints “Inserted device layer”. The independent instance check passed in
+both attempts. A private Debian Wine extraction needed its x64 wineserver,
+MinGW zlib in the prefix and a local X display before the PE could run.
+
+LLVM 19 ASan completed the actual native explicit and external clears with
+leak detection disabled, and the configuration refusal and selection
+recorder with leak detection enabled. Isolated TSan completed the refusal,
+recorder and four pthreads running eight recorder passes each. Startup
+attempts that failed the runtime personality check have separate logs.
+With full-process leak detection on, both hardware revisions reported
+3,511 bytes in eight allocations with Khronos layer frames. Full-driver
+TSan entered main on both revisions and faulted in the sanitizer runtime
+on a driver thread. Neither full-driver check passed. Source-level Tower
+UBSan and instrumented Win64 execution remain open.
+
+The packet includes the PE, DLL, import library, source and tool hashes,
+ordinary driver commands, both executable depfiles, process exits,
+debugger traces, timing samples, sanitizer IR excerpts and link maps.
+Rendering owns publication after review. The shared worker checkout had
+an existing unstaged edit to readback_v1.md. Work used the retained local
+main whose exact starting hash and bounded guide prerequisite were verified.

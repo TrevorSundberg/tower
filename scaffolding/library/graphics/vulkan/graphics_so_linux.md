@@ -102,6 +102,56 @@ after combining the example with the sixteen-import SDK.
 For an application that creates compute and graphics shader modules and issues
 a counted indexed draw, use the [external counted application recipe](counted_draw.md#build-the-external-linux-counted-application).
 
+## Build the same clear application for Win64
+
+Use the LLVM 19, x64 MinGW and Vulkan import-library paths from the
+[counted Win64 build](osd_checks/tower_client/counted_win64/README.md).
+The clear target builds the sixteen-export DLL, verifies the DLL and
+import library, and feeds the existing `clear_app.tower` directly to
+`towerc --emit exe`. It requires no shader tools or shader files.
+
+```bash
+set -euo pipefail
+v=$PWD/scaffolding/library/graphics/vulkan
+out=$(mktemp -d)/win64
+"$v/osd_checks/tower_client/counted_win64/build.sh" "$out" --clear
+cd "$out"
+llvm-readobj --coff-imports clear.exe
+```
+
+Place `clear.exe` beside `tower_graphics.dll`. The executable imports
+queue submission at hint 1 and image operations at hints 10, 11 and
+13–16. It calls the loader directly for its RGBA8 format query. The
+executable's depfile, `clear.d`, lists its source modules, link libraries
+and target runtime.
+
+Run `./clear.exe` on a Windows host that supplies Vulkan 1.3, dynamic
+rendering and the requested guest validation layer. Under Wine, follow the
+[counted guide's host setup](osd_checks/tower_client/counted_win64/README.md#run-five-vulkan-sdk-imports-in-the-win64-counted-fixture)
+to install the implicit Khronos layer, select the host ICD and enable
+synchronization validation. Run these checks in the output directory.
+
+```bash
+set -euo pipefail
+TOWER_CLEAR_EXTERNAL_LAYER=1 VK_LOADER_DEBUG=layer wine64 ./clear.exe >clear.log 2>clear.loader
+grep -F 'Insert instance layer "VK_LAYER_KHRONOS_validation"' clear.loader
+grep -F 'Inserted device layer "VK_LAYER_KHRONOS_validation"' clear.loader
+sed 's/\r$//' clear.log >clear.normalized
+grep -Fx 'fence signaled' clear.normalized
+grep -Fx 'validation_warnings_errors=0' clear.normalized
+tail -1 clear.normalized | grep -Fx \
+  'a5a5a5a5112233ff112233ffa5a5a5a5112233ff112233ffa5a5a5a5a5a5a5a5'
+```
+
+The clear application accepts the exact environment value `1` to request
+host validation. It still installs its debug messenger and reports
+`layer_status=unverified`. Check layer insertion separately for each run.
+Unset the variable for the default explicit-layer request on both targets.
+An unavailable guest layer reports signed VkResult −6 and exit 1. Other
+set values produce a configuration diagnostic and exit 2 before Vulkan.
+A passing device run reports a signaled fence, zero warning/error callbacks
+and the guarded 32 bytes shown above.
+
 ## Build the application outside Tower
 
 Keep the application's source imports as shipped. Its `import image_owner;`
