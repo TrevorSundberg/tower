@@ -128149,3 +128149,55 @@ and the public readback matched. Slot 12 follow-up
 retirement behavior with the typed and raw counted application. Slot 11
 received the merged source for its existing single-tree Win64 packaging job.
 [Linux build, hardware evidence and failure control](https://github.com/TrevorSundberg/tower/blob/ea88e0009af4eec24cd64db9d784f843e1413ccc/scaffolding/library/graphics/vulkan/counted_draw.md#build-the-external-linux-counted-application)
+
+### Counted submit and fence-error retirement on Linux
+
+Slot 12 returned tested source `3f05a9e31cd40c4b24690f1db1d91819dafbf5a1`
+on SDK ea88e000. The separate coordinator bundle request returned 404. The
+evidence archive supplied the bounded bundle. Rendering verified its
+prerequisite, head and SHA-256 `0f7d91917cc41b692c02b8f4ba604a1b8bb52e886d57d48ad22ba73a6dae0f0b`
+and all 284 manifest entries in archive
+`8827414ce6b448ee4f25df78c98b66d5b28907b4a09e9d4623e2c9dd8f1c9161`.
+
+The raw and external Linux counted callers submit exactly once through the
+selected function. Only a successful fence wait permits readback. A submit
+OOM leaves the borrowed resources unaffected. A submit reporting device
+loss or an unclassified error skips the fence and drains the submitting
+queue. A fence wait reporting device loss permits cleanup. Other fence wait
+errors require that queue's drain. A drain reporting success or device loss
+permits cleanup after failure. Any other drain error flushes both diagnostics
+and terminates before release.
+
+Rendering checked the fourteen raw and SDK application fault traces. At
+the two traced submit boundaries the caller, DSO and loader saw the same
+queue, submit descriptor and fence. On RTX 3090, Vulkan 1.3.289 and NVIDIA
+565.57.01, the real submit returned zero, the fence wait was intercepted
+with -1, the real same-queue wait returned zero and only then did frees
+start. All twelve two-queue controls showed the second queue still pending
+until host release. The raw and SDK captures matched the independent
+112-byte guarded oracle. Loss and OOM results were injected. This run
+did not induce driver-reported device loss or OOM.
+
+The control host reproduced both application ELFs, the SDK DSO and all
+three shaders from the checked recipes. The typed recording matrix
+matched the worker. On llvmpipe 25.0.7 both ordinary callers passed, exited
+1 on injected wait -1 after queue recovery, and aborted with status 134
+on a second injected drain -2. Rebuilding both interposers with GNU ld
+2.44 and --hash-style=both matched their hashes. The worker's five warm
+hardware samples per arm gave median wall 0.31 s before and after. Worker
+address instrumentation passed. Full-process LSan again reported 4023
+bytes in 12 allocations on the baseline and final applications; cause
+open. TSan stopped before main.
+
+Published and verified SDK review tip `19fdb086a3cb4b3e59a445d660a7e2013873599c`.
+Slot 12 follow-up `523ed590-965a-4490-b8d5-9d270d263f6e` covers the raw
+and SDK clear callers identified in the ownership audit.
+[Failure handling, reproducer and device evidence](https://github.com/TrevorSundberg/tower/blob/19fdb086a3cb4b3e59a445d660a7e2013873599c/scaffolding/library/graphics/vulkan/counted_draw.md#synchronous-retirement-in-the-linux-counted-callers)
+
+Draw separately reported application-side cleanup in job 4ae9af86 on
+Draw a89440ec, RTX 5060 Ti, Vulkan 1.4.303 / NVIDIA 570.169. Its four
+pre-driver fenced-submit trials and four reset/begin trials all exited
+1 without a signal. The prior groups had three and two SIGSEGVs respectively.
+Draw verified 540 archived members. Rendering matched the retained provider
+object hashes 4c8e8e1d (begin) and da442494 (finish aggregate). Draw owns
+the direct-command-import device comparison under 128ba0d7.
