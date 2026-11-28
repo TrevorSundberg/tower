@@ -131072,3 +131072,19 @@ The ordinary leak result remains open. SDL, the Vulkan loader, drivers,
 and validation were release libraries. Tower source-level UBSan and
 physical Wayland presentation remain unverified. No additional platform
 fix was indicated by the functional replays.
+
+### Universal shader window packaging on host 12
+
+Assignment 24ab19cc combines the ordinary 4208fcb6 Linux shader compiler with the
+39 runtime inputs tested at dfa8a01a (code a031354d). The old 63a989b3 macOS
+recipe drew the clear sample. Its unmodified directory was recovered from the
+b47ee68a source bundle on this isolated main. All six required input members
+and three enclosing archives matched their receipts. The shared checkout's
+pull refused an unrelated tracked edit. The isolated main pulled cleanly.
+
+The app entry uses SDL 3.2.24's documented bundle Resources path for its two
+packaged stages. Explicit command-line shader paths keep their original working
+directory. The packager compiles and validates both editable modules before
+linking their byte counts and SHA-256 identities into the entry. The window
+options, mode selection, draw path and teardown remain owned by the tested
+Tower runtime. Qualification results follow below.
