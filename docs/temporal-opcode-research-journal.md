@@ -130939,3 +130939,18 @@ and 193892 KiB. These include host startup, frame delay and retirement.
 Evidence REPORT.md records all measurements, limits and commands. Native
 Windows/WDDM, alpha, physical scanout, PE sanitizers and GPU-only timings
 remain open. This assignment used the existing host and no remote publication.
+
+The host 11 resource reconstruction replay applied the manager's 3,495-byte
+patch (1e61fb69d234518d7389f8521c0838dc767ca4a5997f0cafc04b1c6c846fa6ad)
+with GNU patch 2.7.6, -p1 and zero fuzz from linux/bin/share in a scratch
+extraction of the retained 7595ed75 ZIP. Nine first-line LLVM ModuleID
+comments differed. All 59 reconstructed files matched both the 8b288e80
+candidate evidence and the earlier qualified demo ZIP byte for byte. The
+ordered manifest SHA-256 was
+02571d2c909b278f4d625c39675f65444e52bbf8100d170a9593fb2970b3fbf7.
+With the separately supplied towerc and guest-host-library.o, the jobs-1/4
+outputs again passed Vulkan 1.1 spirv-val and matched the 876-byte fragment
+from the 640-frame Wine capture. The manager identifies driver integration
+33910a4a and desktop integration 1b62f167. The executable and package bytes
+already had this resource identity. This was a scratch reconstruction and
+compiler-output check, with no new runtime or performance measurement.
