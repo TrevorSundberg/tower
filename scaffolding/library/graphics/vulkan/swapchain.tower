@@ -64,7 +64,7 @@ fn present_format(ctx: PresentDevice*, chosen: SurfaceFormat*): bool {
     return vk_failure("surface lacks an eight-bit RGBA or BGRA format in the sRGB nonlinear color space");
 }
 
-fn present_mode_available(ctx: PresentDevice*, mode: u32): bool {
+fn present_query_mode(ctx: PresentDevice*, mode: u32, offered: bool*): bool {
     var count: u32 = 0;
     if !vk_ok("count presentation modes", vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physical, ctx.surface, &count, null)) { return false; }
     var modes = alloc(u32, convert(usize, count));
@@ -76,6 +76,13 @@ fn present_mode_available(ctx: PresentDevice*, mode: u32): bool {
         readback_number("available_present_mode", modes[i]);
         if modes[i] == mode { found = true; }
     }
+    *offered = found;
+    return true;
+}
+
+fn present_mode_available(ctx: PresentDevice*, mode: u32): bool {
+    var found: bool;
+    if !present_query_mode(ctx, mode, &found) { return false; }
     if !found { return vk_failure("requested present mode unavailable"); }
     if mode == VkFifoLatestReady && !ctx.fifo_latest_ready {
         return vk_failure("surface advertises FIFO latest ready but the device extension and feature are unavailable");
@@ -91,6 +98,10 @@ fn present_limit(pixels: u32, low: u32, high: u32): u32 {
 }
 
 fn present_open_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExtent2D, display: u32, mode: u32): FrameStatus {
+    return present_build_chain(ctx, swap, pixels, display, mode, false);
+}
+
+fn present_build_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExtent2D, display: u32, mode: u32, verified: bool): FrameStatus {
     var caps: SurfaceCaps;
     if !vk_ok("query surface capabilities", vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical, ctx.surface, &caps)) { return FrameStatus.Failed; }
     var extent = caps.current;
@@ -101,7 +112,7 @@ fn present_open_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExt
     if extent.width == 0 || extent.height == 0 { return FrameStatus.Suspended; }
     if (caps.usage & VkColorAttachmentUsage) == 0 || caps.alpha == 0 { puts("unsupported attachment usage or composite alpha"); return FrameStatus.Failed; }
     var format: SurfaceFormat;
-    if !present_format(ctx, &format) || !present_mode_available(ctx, mode) { return FrameStatus.Failed; }
+    if !present_format(ctx, &format) || (!verified && !present_mode_available(ctx, mode)) { return FrameStatus.Failed; }
     var count = caps.minimum;
     if count < ~convert(u32, 0) && (caps.maximum == 0 || count < caps.maximum) { count++; }
     var info: SwapchainInfo = { tag: VkSwapchainTag, surface: ctx.surface, count: count, format: format.format,
@@ -166,12 +177,30 @@ fn present_draw(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32
 // rendering before present. No presentation semaphore needs retirement.
 fn present_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, mode: u32, color: VkClearValue, data: T,
     paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
+    return present_frame_selection_with(T, ctx, swap, drawable, &mode, false, color, data, paint);
+}
+
+// A live selection can refuse a missing core mode while the old chain still owns its images.
+// Launch and strict callers keep their original extension and failure checks.
+fn present_frame_selection_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*, live: bool,
+    color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
     var pixels = drawable.pixels;
     if pixels.width == 0 || pixels.height == 0 { return FrameStatus.Suspended; }
+    var verified = false;
+    if live && swap.chain != null && *selected != swap.mode
+        && (*selected == VkFifoMode || *selected == convert(u32, QueuePresentMode.Immediate)) {
+        if !present_query_mode(ctx, *selected, &verified) { return FrameStatus.Failed; }
+        if !verified {
+            readback_number("refused_present_mode", *selected);
+            *selected = swap.mode;
+            readback_number("retained_present_mode", *selected);
+            fflush(null);
+        }
+    }
     if swap.chain == null || swap.dirty || pixels.width != swap.drawable.width || pixels.height != swap.drawable.height
-        || drawable.display != swap.display || mode != swap.mode {
+        || drawable.display != swap.display || *selected != swap.mode {
         if !present_release(ctx, swap) { return FrameStatus.Failed; }
-        return present_open_chain(ctx, swap, pixels, drawable.display, mode);
+        return present_build_chain(ctx, swap, pixels, drawable.display, *selected, verified);
     }
     var index: u32;
     var acquire_timeout_ns: u64 = 16000000;
