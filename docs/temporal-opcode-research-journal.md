@@ -130714,3 +130714,64 @@ existing refusal for an alternate TigerVNC timing. A GDB control started
 exclusive with preferred refresh, left fullscreen, and changed only the
 second SDL_SetWindowFullscreen entry argument to windowed. Despite SDL
 returning success, the sample diagnosed the denied grant and exited 1.
+
+Build source dd734c550ddeca7a1eb54c65b8cbd1971916bc7c reproduced the ELF
+and PE byte for byte with the pinned bootstrap and one Tower worker. Each
+freshly extracted package passed the preferred-refresh exclusive round trip.
+A real Openbox Alt+right-button drag resized each borderless client from
+720×450 to 810×508. Alt+keypad Enter entered desktop fullscreen, Alt+Return
+restored that rectangle, and both bounded runs completed exactly 480 frames
+with exit 0. Invalid CLI returned 2. Missing adapter, unavailable timing and
+unsupported present mode returned 1. Wine refused advertised latest-ready
+when its device feature was unavailable. The native latest-ready run
+retained mode 1000361000 across toggles. Wine retained immediate mode 0.
+
+With Vulkan loader 1.4.328, API dump and Khronos validation 1.4.363
+including synchronization validation, the retained and changed samples
+each created and destroyed one VkDevice. Each used one surface. The
+retained runs retired two chains each (initial and resize). Both changed
+runs retired nine, each with a successful device-idle wait before the
+matching destroy. Linux presented 522 times with 1,044 successful fence
+waits, and Wine presented 503 with 1,006. The corresponding retained
+figures were 325/650 and 321/642. All audited acquires and presents
+returned VK_SUCCESS. The four validator runs recorded zero validation
+warnings and errors. The differing counts reflect interactive run lengths.
+
+The host had a Xeon E5-2699 v4 and 88 logical CPUs. One active application
+ran per measurement. FIFO and adapter 0 used the same desktop, hardware,
+frame count and alternating retained/candidate executions. The binaries
+printed identical diagnostics for each bounded pair. Component medians
+of three warm process samples follow, with wall/user/system seconds and
+maximum resident KiB. Native 12 frames went from 0.46/0.04/0.27/89564
+to 0.57/0.05/0.28/89468. A ten-pair repeat reversing order every pair
+gave 0.495/0.050/0.275/89260 and 0.470/0.050/0.280/89226. Native 120
+frames went from 1.57/0.10/0.37/89120 to 1.48/0.09/0.35/89284.
+Wine 12 frames went from 2.50/0.99/1.35/194928 to 2.57/1.06/1.38/193768.
+Wine 120 frames went from 3.64/0.97/1.52/194240 to 3.62/1.01/1.50/192900.
+These include process startup, WSI waits and the frame-loop delay.
+GPU latency, physical scanout and application scaling were unmeasured.
+Key decoding and saved mode state use stack values. SDL mode enumeration
+and swapchain creation use the existing allocation paths.
+
+Native ASan with leak detection disabled completed the exclusive matrix
+through the ordinary instrumented main, including real input and close.
+Unfiltered LSan exited 1 with 16,752 bytes across nine allocations after
+three chain lifetimes. A matched eleven-chain run alternated the same
+two drawable extents using WM resizes in the retained build and hotkeys in
+the candidate. Each reported 61,424 bytes across 33 allocations. Both
+allocation callers on both live maps fell in libnvidia-glcore.so.615.71.10.
+TSan failed ASLR setup (shell status 139), then stopped on a fatal signal
+in a retry (66). There is no completed threaded sanitizer result.
+Win64 sanitizer coverage, Tower source-level UBSan, native Windows/WDDM,
+Wayland live toggling, macOS, multi-display and physical scanout remain open.
+
+The host packet includes target ABI assertions and emitted LLVM, real key
+and drag commands, 178 PNGs with geometry and full-raster checks, signed
+exit controls, Vulkan API dumps, link maps, per-run timings, a bounded
+Git bundle and both ready-to-run archives. The Win64 SDK members retained
+their 235dc726 hashes. The accepted Linux SDL library retained its original
+hash. The build and package hashes are in the packet. The initial ABI probe
+imported host headers on the Win64 compile. Isolating its target sysroot
+fixed it. Other harness pilots located the dump layer's appended .txt
+suffix, installed the missing XZ utility, and corrected the expected text
+for the existing latest-ready failure. The corrected checks ran to completion.
