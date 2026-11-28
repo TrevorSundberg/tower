@@ -61,7 +61,8 @@ import examples.macos_window.bundle_window;
 export fn bundle_main(argc: i32, argv: u8**): i32 {
     return run_bundle_window(argc, argv, {
         vertex: ${fields[vertex]},
-        fragment: ${fields[fragment]}
+        fragment: ${fields[fragment]},
+        push_color: false
     });
 }
 TOWER
