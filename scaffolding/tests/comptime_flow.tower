@@ -1,4 +1,5 @@
 import tower;
+import tests.compiletime_checks.comptime_flow_test as checks;
 
 fn selected(): i32 {
     if comptime(true) { return 42; }
@@ -35,9 +36,10 @@ fn fallthrough(): void {
     if comptime(true) {} else { return; }
 }
 var failures: i32 = 0;
-if selected() != 42 || repeated() != 42 || counted() != 42 || labeled() != 42 { failures++; }
-if cleaned() != 20 || comptime(cleaned()) != 20 { failures++; }
-if comptime(selected() + repeated() + counted()) != 126 { failures++; }
+if !checks.control_result(selected()) || !checks.control_result(repeated())
+    || !checks.control_result(counted()) || !checks.control_result(labeled()) { failures++; }
+if !checks.cleanup_total(cleaned()) || !checks.cleanup_total(comptime(cleaned())) { failures++; }
+if !checks.staged_total(comptime(selected() + repeated() + counted())) { failures++; }
 fallthrough();
-if observed != 9 { failures++; }
+if !checks.fallthrough_effect(observed) { failures++; }
 print(failures);

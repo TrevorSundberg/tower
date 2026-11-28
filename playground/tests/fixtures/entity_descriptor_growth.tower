@@ -1,5 +1,5 @@
 import tower;
-import tests.entity_page_reuse;
+import tests.entity_page_reuse_test;
 
 reuse_descriptor_growth();
 print(0);

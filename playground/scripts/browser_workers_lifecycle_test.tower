@@ -1,0 +1,96 @@
+import browser_workers;
+import backend.text;
+
+fn field_is(key: u8*, wanted: u8*): bool {
+    var value = observed_text(key);
+    defer free(value);
+    return backend_equal(value, wanted);
+}
+
+fn check_pool(capacity: usize): void {
+    // Historical diagnostic workers checked their child set before replying.
+    if !has_observation("legacyPool") {
+        assert(observed_count("remainingChildren") == 0, "Pool still owns a child after close");
+    }
+    assert(observed_count("opened") == capacity, "Pool must open every requested child");
+    assert(observed_count("closed") == capacity, "Pool must close every opened child");
+}
+
+fn check_ownership(mode: u8*, workers: usize, capacity: usize): void {
+    var startup = backend_equal(mode, "startup-cancel");
+    var partial = backend_equal(mode, "partial-startup-cancel");
+    var startup_error = backend_equal(mode, "startup-error");
+    var replacement = backend_equal(mode, "retired-errors");
+    assert(observed_count("staleErrors") == 0, "Retired coordinator forwarded an error");
+    assert(observed_count("staleMessageErrors") == 0, "Retired coordinator forwarded a messageerror");
+    assert(observed_count("staleMessages") == 0, "Retired coordinator forwarded a message");
+    var limit = (capacity + 1) * (replacement ? 2 : 1);
+    assert(workers >= 1 && workers <= limit, "Worker count outside declared group bounds");
+    if !startup && !partial && !startup_error {
+        assert(workers == limit, "Observe the full coordinator and child groups");
+    }
+
+    assert(!has_observation("unexpectedReady"), "Unexpected completed startup");
+    assert(!has_observation("uninterrupted"), "Cancellation did not interrupt the selected workload");
+    var expected_error: u8* = null;
+    if startup_error { expected_error = "Compiler thread failed during startup"; }
+    if backend_equal(mode, "coordinator-error") { expected_error = "Injected compiler coordinator failure"; }
+    if backend_equal(mode, "coordinator-messageerror") { expected_error = "Compiler coordinator message failed"; }
+    assert(observed_count("errors") == (expected_error != null ? 1 : 0), "Active coordinator error count");
+    var shared_trap = backend_equal(mode, "shared-trap");
+    if shared_trap {
+        assert(observed_flag("sharedFailure"), "Shared worker trap must set its failure flag");
+        expected_error = "Injected compiler worker failure";
+    }
+    if expected_error != null {
+        assert(field_is("errorSource", shared_trap ? "worker-message" : "coordinator"), "Wrong delivery channel for active error");
+        var message = observed_text("error");
+        defer free(message);
+        assert(backend_contains(message, expected_error), message);
+        return;
+    }
+
+    assert(!has_observation("error"), "Unexpected ownership control error");
+    if startup || partial {
+        assert(!observed_flag("ready"), "Startup cancellation reached ready");
+        assert(field_is("cancelled", partial ? "partial-startup" : "startup"), "Wrong startup cancellation boundary");
+        if partial {
+            assert(workers > 1, "Partial startup must observe an actual child");
+            assert(observed_count("heldCount") > 0 && observed_count("threadReadyCount") < capacity, "Partial startup gate");
+        }
+        return;
+    }
+    if backend_equal(mode, "busy-cancel") {
+        assert(field_is("cancelled", "lr_work_tests"), "Cancellation must interrupt LR work");
+        return;
+    }
+    if replacement {
+        assert(field_is("workerMode", "pool"), "Replacement must complete the pool workload");
+        check_pool(capacity);
+        return;
+    }
+
+    assert(backend_equal(mode, "generation-retire") && field_is("cancelled", "generation"), "Generation retirement boundary");
+    for (var i: usize = 0; i < observed_count("boundaries"); ++i) {
+        var label = boundary_label(i);
+        defer free(label);
+        if backend_equal(label, "coordinator:old-reply-posted") { return; }
+    }
+    assert(false, "Retiring coordinator must actually post its old-generation reply");
+}
+
+test() {
+    var capacity = observed_count("capacity");
+    var workers = observed_count("browserWorkersObserved");
+    assert(observed_count("browserWorkersAfterClose") == 0, "CDP worker target survived retirement");
+    assert(observed_count("browserWorkersClosed") == workers, "Every observed worker must emit close");
+    var mode = observed_text("mode");
+    defer free(mode);
+    if observed_flag("ownership") {
+        check_ownership(mode, workers, capacity);
+    } else {
+        assert(observed_count("joinedChildren") == capacity, "Observe every actual child at join");
+        assert(workers == capacity + 1, "Observe the coordinator and every nested worker");
+        if !backend_equal(mode, "no-wasm") { check_pool(capacity); }
+    }
+}

@@ -1,0 +1,14 @@
+import library.testing;
+
+// The page and CDP sessions have finished observing this trial before selection.
+extern fn observed_count(key: u8*): usize;
+extern fn observed_flag(key: u8*): bool;
+extern fn observed_text(key: u8*): u8*;
+extern fn has_observation(key: u8*): bool;
+extern fn boundary_label(index: usize): u8*;
+
+extern fn fixture_count(): usize;
+extern fn fixture_name(index: usize): u8*;
+extern fn result_count(parallel: bool): usize;
+extern fn result_fast(parallel: bool, index: usize): bool;
+extern fn result_bytes(parallel: bool, index: usize, key: u8*, size: usize*): u8*;

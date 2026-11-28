@@ -6,6 +6,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {readFile, writeFile, open} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {openBrowserChecks} from './browser_workers.mjs';
 import {chromium} from '@playwright/test';
 
 const [mode, workPath, reportPath, frozenSource] = process.argv.slice(2);
@@ -13,12 +14,15 @@ if (!['no-wasm', 'tower', 'tower-direct'].includes(mode) || !workPath || !report
   throw new Error('Usage: diagnose-worker-retirement.mjs no-wasm|tower|tower-direct WORK.wasm REPORT.json [FROZEN_SOURCE_ROOT]');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const sourceRoot = frozenSource ? path.resolve(frozenSource) : root;
+const pageOwned = mode !== 'no-wasm' && !frozenSource;
+const coordinatorPath = mode === 'tower-direct' ? '/playground/tests/shared_compiler_worker.mjs' :
+  pageOwned ? '/playground/tests/worker_retirement_group.mjs' : '/playground/tests/worker_retirement_boundary.mjs?mode='+mode;
 const RETIREMENT_MS = 30000, PROBE_MS = 1000, TRIAL_MS = 180000, CAPACITY = 4;
 const tracePath = process.env.TOWER_WORKER_TRACE;
 const TRACE_BUFFER_KIB = 4096, TRACE_FILE_BYTES = 16*1024*1024, TRACE_FLUSH_MS = 5000;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const work = await readFile(workPath);
-const report = {mode, sourceRoot, workSHA256:hash(work), launch:{headless:true}, capacity:CAPACITY,
+const report = {mode, sourceRoot, childWorkerOwner:pageOwned ? 'page' : 'coordinator', workSHA256:hash(work), launch:{headless:true}, capacity:CAPACITY,
   retirementBudgetMilliseconds:RETIREMENT_MS, sourceHashes:{}, events:[], passed:false};
 let payload = {};
 if (frozenSource) {
@@ -49,7 +53,7 @@ const server = http.createServer(async (request, response) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 let browser, diagnosticPage, deadline, workers = [], live = [];
 let traceSession, traceFile, traceStarted = false, traceComplete;
-const isCoordinator = entry => entry.url.includes('mode=') || entry.url.endsWith('/shared_compiler_worker.mjs');
+const isCoordinator = entry => entry.url.endsWith(coordinatorPath);
 const start = performance.now();
 const bounded = async (promise, milliseconds) => {
   let timer;
@@ -190,26 +194,26 @@ try {
   await page.exposeFunction('joinBoundaryChildren', async () => {
     deadline = performance.now()+RETIREMENT_MS;
     const children = workers.filter(entry => !isCoordinator(entry));
-    assert.equal(children.length, CAPACITY);
+    report.joinedChildren = children.length;
     record('children.join.begin');
     await bounded(Promise.all(children.map(entry => entry.finished)), deadline-performance.now());
     record('children.join.closed');
   });
-  report.result = await page.evaluate(({mode, capacity, trialMS, payload}) => new Promise((resolve, reject) => {
+  report.result = await page.evaluate(async ({mode, capacity, trialMS, payload, pageOwned, coordinatorPath}) => {
     const events = [], record = (event, details = {}) => events.push({event,
       at:performance.timeOrigin+performance.now(), ...details});
     // One coordinator-owned scalar observed atomically by its parent. It proves
     // reaching the reply's microtask checkpoint, not native child-thread join.
     const retireCheckpoint = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-    const worker = new Worker(mode === 'tower-direct' ? '/playground/tests/shared_compiler_worker.mjs'
-      : '/playground/tests/worker_retirement_boundary.mjs?mode='+mode, {type:'module'});
+    const worker = pageOwned
+      ? (await import('/playground/src/compiler-worker-group.mjs')).createCompilerWorker(coordinatorPath, {type:'module', capacity})
+      : new Worker(coordinatorPath, {type:'module'});
     const checkpoint = () => mode === 'tower-direct' ? null : Atomics.load(retireCheckpoint, 0);
     const terminate = () => {
       record('parent.terminate.call', {retireCheckpoint:checkpoint()});
       const result = worker.terminate();
       record('parent.terminate.return', {returnType:typeof result, retireCheckpoint:checkpoint()});
     };
-    const timer = setTimeout(() => { terminate(); reject(new Error('Boundary trial exceeded180 seconds')); }, trialMS);
     let result;
     window.boundaryProbeAfterTermination = () => {
       record('parent.post-after-terminate'); worker.postMessage({probe:'after-terminate'});
@@ -220,27 +224,30 @@ try {
       record('parent.start-probe.sent');
       worker.postMessage({probe:'start', retireCheckpoint:retireCheckpoint.buffer});
     };
-    worker.onerror = event => { clearTimeout(timer); terminate(); reject(new Error(event.message)); };
-    worker.onmessage = ({data}) => {
-      if (data.boundary) { events.push({...data.boundary, receivedAt:performance.timeOrigin+performance.now()}); return; }
-      if (data.boundaryReady) {
-        start(); return;
-      }
-      if (data.probe) record('parent.probe.received', {probe:data.probe});
-      if (data.probe === 'start') { worker.postMessage({mode:'pool', capacity, ...payload}); return; }
-      if (data.probe === 'retire') {
-        clearTimeout(timer); terminate(); resolve({fixture:result}); return;
-      }
-      if (data.error) { clearTimeout(timer); terminate(); reject(new Error(data.error)); return; }
-      if (data.result) {
-        result = data.result; record('parent.result.received');
-        window.joinBoundaryChildren().then(() => {
-          record('parent.retire-probe.sent'); worker.postMessage({probe:'retire'});
-        }, error => { clearTimeout(timer); terminate(); reject(error); });
-      }
-    };
-    if (mode === 'tower-direct') start();
-  }), {mode, capacity:CAPACITY, trialMS:TRIAL_MS, payload});
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { terminate(); reject(new Error('Boundary trial exceeded180 seconds')); }, trialMS);
+      worker.onerror = event => { clearTimeout(timer); terminate(); reject(new Error(event.message)); };
+      worker.onmessage = ({data}) => {
+        if (data.boundary) { events.push({...data.boundary, receivedAt:performance.timeOrigin+performance.now()}); return; }
+        if (data.boundaryReady) {
+          start(); return;
+        }
+        if (data.probe) record('parent.probe.received', {probe:data.probe});
+        if (data.probe === 'start') { worker.postMessage({mode:'pool', capacity, ...payload}); return; }
+        if (data.probe === 'retire') {
+          clearTimeout(timer); terminate(); resolve({fixture:result}); return;
+        }
+        if (data.error) { clearTimeout(timer); terminate(); reject(new Error(data.error)); return; }
+        if (data.result) {
+          result = data.result; record('parent.result.received');
+          window.joinBoundaryChildren().then(() => {
+            record('parent.retire-probe.sent'); worker.postMessage({probe:'retire'});
+          }, error => { clearTimeout(timer); terminate(); reject(error); });
+        }
+      };
+      if (mode === 'tower-direct') start();
+    });
+  }, {mode, capacity:CAPACITY, trialMS:TRIAL_MS, payload, pageOwned, coordinatorPath});
   const cdp = await context.newCDPSession(page);
   const {targetInfo} = await cdp.send('Target.getTargetInfo');
   let probed = false;
@@ -264,11 +271,7 @@ try {
   // OS thread names are supplementary: they can outlive a destroyed context.
   if (process.platform === 'linux') report.osThreads = execFileSync('/usr/bin/ps',
     ['-eLo','pid,ppid,lwp,stat,comm,wchan:32'], {encoding:'utf8'});
-  assert.equal(live.length, 0, 'Coordinator/nested worker target survived retirement');
-  assert.equal(workers.length, CAPACITY+1);
   await bounded(Promise.all(workers.map(entry => entry.finished)), deadline-performance.now());
-  assert.ok(workers.every(entry => entry.closed));
-  report.passed = true;
 } catch (error) {
   report.error = error.stack || error.message; process.exitCode = 1;
 } finally {
@@ -276,9 +279,26 @@ try {
   report.observedWorkers = workers.map(({ordinal, url, closed}) => ({ordinal, url, closed}));
   report.wallMilliseconds = performance.now()-start;
   // Preserve both timelines before browser teardown, including failed trials.
-  report.retirementPassed = report.passed;
   try {
     await stopTrace();
+    if (!report.error) {
+      let checks;
+      try {
+        checks = await openBrowserChecks();
+        report.assertionCompilerSHA256 = checks.sha256;
+        const pool = report.result.fixture;
+        // Frozen coordinators can predate the child-set observation. Those
+        // workers checked the set before they sent their pool result.
+        const legacy = frozenSource && !Object.hasOwn(pool, 'remainingChildren') ? {legacyPool:true} : {};
+        checks.run('lifecycle', {...pool, ...legacy, mode, capacity:CAPACITY, ownership:false, joinedChildren:report.joinedChildren,
+          browserWorkersObserved:report.observedWorkers.length,
+          browserWorkersClosed:report.observedWorkers.filter(worker => worker.closed).length,
+          browserWorkersAfterClose:live.length});
+        report.passed = true;
+      } catch (error) { report.error = error.stack || error.message; process.exitCode = 1; }
+      finally { checks?.close(); }
+    }
+    report.retirementPassed = report.passed;
     if (report.trace?.errors.length) report.passed = false;
     await writeFile(reportPath, JSON.stringify(report, null, 2)+'\n');
   } finally {
