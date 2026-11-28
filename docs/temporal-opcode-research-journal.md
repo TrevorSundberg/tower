@@ -124570,3 +124570,82 @@ with warm installed files. Only no-wasm ran in Chromium. The mode plans
 covered the Tower transports. The installed browser and checker are ordinary
 binaries without native sanitizer instrumentation. The packet contains both
 raw captures, replay outcomes and commands. The manager owns publication.
+
+### Shared compiler coordinator phases on host 4
+
+Assignment c3114176 started at private 24e477d3. The 24,914-byte required
+patch from d30df44f matched its receipt. The coordinator SHA-256 began with
+96851f3f. Four supplied guest modules form a separate input commit
+2d915329. The startup pull had no tracking branch in the private checkout.
+An explicit rebase on the shared checkout's main at 6aa578a6 was up to date.
+
+The ordinary production reactors lacked the LR work, competing-frontend
+and bounded-propagation test exports. The retained test reactor 52cebf17
+has all six exports and imports shared memory. Both comparisons used it
+with work reactor c3e9d124, assertion compiler eb6c4878 and identical
+resource hash b1d5849d. No compiler build was needed. The earlier
+85f05d4e suite and d30df44f no-Wasm and trace checks retain their original
+source and image identities.
+
+The new browser_workers companion selects the next Wasm call or fixture
+and checks its reply before dispatching further work. The worker resumes
+that selection over the loopback test server. One selected execution stays
+on the existing one-lane Node checker for the trial. The coordinator owns
+the shared pool and fixture handles. A failing export retains its phase
+measurement. A failing fixture releases its handle before reporting the
+error, with no canonical read or completed fixture phase. Successful phase
+timings exclude the checker round trip. Busy cancellation retires the
+suspended selection after observing worker retirement. A first compile
+diagnosed the reserved name `expected` before the bounded phase started.
+
+The installed public runner used its default arguments and a separate
+`lr-bounded` selection. On both sources the pool/4, compiler/1, compiler/4
+and bounded/2 trials completed 2, 10, 14 and 1 phases. Spawn counts were
+24, 0, 835 and 70. Chromium closed 5, 2, 5 and 3 workers respectively and
+reported zero remaining targets in each trial. The complete reports matched
+after removing timing fields, including phase memory sizes, 16 guest outputs
+and canonical hashes. The real pool barrier and bounded LR overlap assertions
+ran on their original images. The busy-cancel and retired-errors trials
+closed 5 and 10 workers. The replacement completed both pool calls.
+
+In a separate copy of the LR reactor, two bytes at file offset 0x12eb0
+changed the final return operand from local.get 1 to i32.const 0, after the
+work and cleanup. Both runners exited 1 with the original
+`lr_bounded_propagation_tests failed` message, one completed phase and 70
+spawns. Before browser teardown, both children and the coordinator had
+closed. A guest producing truncated output and a guest with an unknown
+binding each failed during the first serial graph fixture on both sources.
+The observations showed one handle destruction, no canonical read, both
+preceding export phases, and all seven targets from the first two trials
+closed. Raw errors, disassembly and loopback observations are in the packet.
+
+The direct retirement diagnostic completed both pool calls and closed all
+five workers. Both frozen diagnostic entry points also passed with the
+unaltered ba52a932 coordinator (415a3888) and the retained transport matching
+the work image. An entirely historical ba52a932 source root passed the
+no-Wasm control. With the retained work reactor it failed identically before
+and after migration because its child lacks the work_host_thread_joined
+import. The input checkout references worker_retirement_group.mjs for the
+unfrozen wrapped diagnostic but lacks that file. Its original and candidate
+commands both failed at worker startup. Verification of that exact entry
+requires the manager's wrapper.
+
+On a Ryzen 7 5800H, CPUs 0–15, quota 15.36, Node 24.22.3, Playwright 1.65.1
+and Chromium 159.0.8154.6, each command held the host timing lock and started
+a fresh browser with warm installed files. The input and migrated default
+commands took 7.17/7.31 s wall, 3.24/3.49 s user plus system CPU and
+323248/321960 KiB peak RSS. Bounded took 2.05/2.11 s wall, 2.11/2.17 s
+CPU and 300820/300548 KiB peak RSS. These single pairs measure the runner.
+A separate observed default run opened one checker, recorded 28311552 bytes
+of linear memory, 13483 live nodes and zero live allocations after each
+phase selection, and closed the checker. The installed Wasm/browser binaries
+lack native sanitizer instrumentation. The manager owns publication.
+
+The committed coordinator leaves an absent fixture count absent on the
+wire. The pool selection needs no fixture payload. On post-rebase replay
+the default report again matched every non-timing field. The bounded
+report matched all phases, results and close counts. Its final memory
+capacity was 24510464 bytes, one Wasm page above the first pair. A repeat
+on the input source gave 24444928 bytes. The packet retains the strict
+comparison failure and both capacities. The post-rebase default/bounded
+commands took 7.57/2.10 s wall, 3.61/2.15 s CPU and 324804/300084 KiB peak RSS.

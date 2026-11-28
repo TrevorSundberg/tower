@@ -28,7 +28,9 @@ const server = http.createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     let bytes, type;
-    if (pathname === '/') { bytes = '<!doctype html><title>Worker retirement boundary</title>'; type = 'text/html'; }
+    if (request.method === 'POST' && pathname === '/worker-phase') {
+      bytes = JSON.stringify(await checks.nextPhase(request)); type = 'application/json';
+    } else if (pathname === '/') { bytes = '<!doctype html><title>Worker retirement boundary</title>'; type = 'text/html'; }
     else if (pathname === '/work.wasm') { bytes = work; type = 'application/wasm'; }
     else if (/^\/playground\/(?:src|tests)\/[a-z0-9_-]+\.mjs$/.test(pathname)) {
       const transportRoot = pathname.endsWith('/worker_retirement_boundary.mjs') ? root : sourceRoot;
@@ -278,6 +280,7 @@ async function observe() {
 try {
   try { await observe(); }
   catch (error) {
+    checks?.cancelPhases();
     if (error === invalidMode) throw error;
     report.error = error.stack || error.message;
     process.exitCode = 1;

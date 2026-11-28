@@ -20,7 +20,9 @@ const server = http.createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     let bytes, type;
-    if (pathname === '/') { bytes = '<!doctype html><title>Tower shared compiler checks</title>'; type = 'text/html'; }
+    if (request.method === 'POST' && pathname === '/worker-phase') {
+      bytes = JSON.stringify(await checks.nextPhase(request)); type = 'application/json';
+    } else if (pathname === '/') { bytes = '<!doctype html><title>Tower shared compiler checks</title>'; type = 'text/html'; }
     else if (pathname === '/compiler.wasm' || pathname === '/work.wasm') {
       bytes = pathname === '/compiler.wasm' ? compiler : work; type = 'application/wasm';
     } else if (/^\/playground\/(?:src|tests)\/[a-z0-9_-]+\.mjs$/.test(pathname)) {
@@ -188,6 +190,7 @@ try {
       report.trials.push(receipt);
       retirementDeadline = performance.now()+30000;
       await observeRetirement(receipt);
+      if (receipt.cancelled) checks.cancelPhases();
       const labels = report.boundaries.slice(firstBoundary);
       checks.run('lifecycle', {...receipt, capacity, ownership:true,
         labels, boundaries:labels.length, workerMode:receipt.replacement?.mode,

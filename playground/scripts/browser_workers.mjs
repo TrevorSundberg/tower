@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {loadTower} from '../src/tower-host.mjs';
 import {guestString, copyText} from '../tests/guest_text.mjs';
-import {runSelectedTest} from '../tests/selected_test.mjs';
+import {runSelectedTest, selectedTestSteps} from '../tests/selected_test.mjs';
 
 export async function openBrowserChecks(compilerBytes) {
   const image = process.env.TOWER_TEST_WASM ? await readFile(process.env.TOWER_TEST_WASM) :
@@ -14,16 +14,26 @@ export async function openBrowserChecks(compilerBytes) {
     [name, await readFile(new URL('../../scaffolding/'+name+'.tower', import.meta.url), 'utf8')])));
   const entry = 'browser_workers.tower';
   const companions = ['plan', 'isolation', 'lifecycle', 'results',
-    'retirement_plan', 'trace_clock', 'trace_loss'];
+    'retirement_plan', 'trace_clock', 'trace_loss', 'phases'];
   const files = await Promise.all([entry, ...companions.map(name => 'browser_workers_'+name+'_test.tower')].map(async path =>
     ({path, text:await readFile(new URL(path, import.meta.url), 'utf8')})));
-  let observation;
+  let observation, phases;
   const field = (ctx, key) => observation[guestString(ctx, key)];
   const flag = value => {
     if (typeof value !== 'boolean') throw new Error('Missing or invalid boolean observation');
     return value;
   };
   const imports = {
+    request_export(ctx, label, name, arity, first, second) {
+      phases.command = {label:guestString(ctx, label), name:guestString(ctx, name), args:[first, second].slice(0, arity)};
+    },
+    request_fixture(_, index, fast) { phases.command = {index, fast:Boolean(fast)}; },
+    phase_pending:() => Boolean(phases.command),
+    export_result:() => typeof observation.code === 'number' ? observation.code : NaN,
+    phase_error(ctx, prefix, suffix, appendResult) {
+      phases.failure = guestString(ctx, prefix)+guestString(ctx, suffix)+(appendResult ? observation.code : '');
+      return copyText(ctx, phases.failure);
+    },
     retirement_trial(_, capacity, pageOwned, direct) {
       observation.trial = {capacity, pageOwned:Boolean(pageOwned), direct:Boolean(direct)};
     },
@@ -63,11 +73,44 @@ export async function openBrowserChecks(compilerBytes) {
   const vm = await loadTower(image, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins, imports, threads:{capacity:1}});
   function run(name, receipt) {
+    if (phases) throw new Error('Browser phase selection still active');
     observation = receipt;
     try { runSelectedTest(vm, entry, 2048, {files, suffix:'_'+name+'_test.tower'}); }
     finally { observation = undefined; }
   }
+  function cancelPhases() {
+    try { phases?.steps.return(); }
+    finally { phases = observation = undefined; }
+  }
+  // Each browser request resumes the same selected test on the Node checker.
+  // A cancelled worker may leave it suspended at its last dispatched phase.
+  async function nextPhase(request) {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const {id, start, result} = JSON.parse(Buffer.concat(chunks).toString());
+    if (start) {
+      if (phases) throw new Error('Overlapping browser phase selections');
+      observation = start;
+      phases = {id, start, steps:selectedTestSteps(vm, entry, 65536, {files, suffix:'_phases_test.tower'}, 1024)};
+    } else {
+      if (!phases?.command || id !== phases.id) throw new Error('Stale browser phase response');
+      observation = {...phases.start, ...result};
+      phases.command = undefined;
+    }
+    try {
+      while (!phases.command) {
+        if (phases.steps.next().done) { cancelPhases(); return null; }
+      }
+      return phases.command;
+    } catch (error) {
+      const diagnostic = phases?.failure;
+      cancelPhases();
+      if (diagnostic) throw new Error(diagnostic, {cause:error});
+      throw error;
+    }
+  }
   return {
+    nextPhase, cancelPhases,
     sha256:createHash('sha256').update(image).digest('hex'),
     run,
     plan(selection) {
@@ -87,6 +130,6 @@ export async function openBrowserChecks(compilerBytes) {
       return {nativeTimestampMicroseconds:timestamp, clockDomain, externalBeginMilliseconds:before,
         externalEndMilliseconds:after, epochOffsetMilliseconds:[before-timestamp/1000, after-timestamp/1000]};
     },
-    close:() => vm.close(),
+    close() { try { cancelPhases(); } finally { vm.close(); } },
   };
 }

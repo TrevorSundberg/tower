@@ -1,0 +1,65 @@
+import browser_workers;
+import backend.text;
+
+// The checker yields at each request. Only the browser coordinator owns the
+// Wasm instance, execution handles and pthreads that produce these replies.
+extern fn request_export(label: u8*, name: u8*, arity: usize, first: i32, second: i32): void;
+extern fn request_fixture(index: usize, fast: bool): void;
+extern fn phase_pending(): bool;
+extern fn export_result(): f64;
+extern fn phase_error(prefix: u8*, suffix: u8*, append_result: bool): u8*;
+
+fn require_result(wanted: f64, prefix: u8*, suffix: u8*, append_result: bool): void {
+    while phase_pending() {}
+    assert(export_result() == wanted, phase_error(prefix, suffix, append_result));
+}
+
+fn check_success(name: u8*): void {
+    request_export(name, name, 0, 0, 0);
+    require_result(1.0, name, " failed", false);
+}
+
+fn check_zero(name: u8*, arity: usize, capacity: i32): void {
+    request_export(name, name, arity, 4, capacity);
+    require_result(0.0, name, " returned ", true);
+}
+
+fn check_fixture(index: usize, fast: bool): void {
+    request_fixture(index, fast);
+    while phase_pending() {}
+    var status = observed_text("status");
+    defer free(status);
+    if !backend_equal(status, "done") || observed_flag("outputTruncated") {
+        var message = observed_text("error");
+        defer free(message);
+        assert(false, phase_error(*message != 0 ? message : "Incomplete fixture output", "", false));
+    }
+}
+
+test() {
+    var mode = observed_text("mode");
+    defer free(mode);
+    if backend_equal(mode, "pool") {
+        var labels: u8*[2] = {"pool lifecycle 0", "pool lifecycle 1"};
+        foreach (var label in &labels) {
+            request_export(label, "main", 2, 0, 0);
+            require_result(0.0, "Tower pool fixture", " returned ", true);
+        }
+        return;
+    }
+    var capacity = convert(i32, observed_count("capacity"));
+    if backend_equal(mode, "compiler") && capacity == 4 { check_success("lr_competing_frontend_tests"); }
+    if !backend_equal(mode, "lr-bounded") {
+        check_zero("evaluation_query_tests", 2, capacity);
+        check_zero("semantic_stage_tests", 2, capacity);
+        if capacity > 1 {
+            check_zero("lr_work_tests", 1, capacity);
+            check_zero("semantic_world_tests", 1, capacity);
+        }
+    }
+    if capacity > 1 { check_success("lr_bounded_propagation_tests"); }
+    for (var index: usize = 0; index < observed_count("fixtureCount"); ++index) {
+        check_fixture(index, false);
+        check_fixture(index, true);
+    }
+}
