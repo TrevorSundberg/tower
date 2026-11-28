@@ -152,6 +152,12 @@ set values produce a configuration diagnostic and exit 2 before Vulkan.
 A passing device run reports a signaled fence, zero warning/error callbacks
 and the guarded 32 bytes shown above.
 
+The Win64 executable built at `5367d7ef` passed this check under Wine 8
+on a Quadro RTX 6000 with NVIDIA 615.71.10. Its seven SDK calls resolved
+to the release DLL. Both active rows and all 16 guard bytes matched after
+retirement. Native Windows remains untested.
+[Quadro captures and refusal controls](../../../../docs/temporal-opcode-research-journal.md#win64-clear-only-application-on-the-quadro-rtx-6000)
+
 ## Build the application outside Tower
 
 Keep the application's source imports as shipped. Its `import image_owner;`
