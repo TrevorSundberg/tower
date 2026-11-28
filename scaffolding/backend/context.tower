@@ -51,8 +51,6 @@ struct BackendSymbol {
 struct Backend {
     observation: BackendObservation;
     discard_ir: bool;
-    hardware_float_supported: bool;
-    hardware_float: bool;
     context: void*;
     module: void*;
     builder: void*;
@@ -60,6 +58,10 @@ struct Backend {
     layout: void*;
     pointer_bytes: u32;
     wasm: bool;
+    // Keep float policy in the padding before foreign_profile for existing hosts.
+    hardware_float_supported: bool;
+    hardware_float: bool;
+    hardware_float_target_error: bool;
     foreign_profile: u32;
     i8: void*;
     i32: void*;
@@ -155,6 +157,9 @@ fn backend_find(values: vector(BackendAssociation)*, entity: void*): void* {
 }
 
 export fn backend_error(b: Backend*): u8* {
+    if b.hardware_float_target_error {
+        return "Hardware float requires x86_64-linux-gnu, x86_64-pc-linux-gnu or x86_64-unknown-linux-gnu";
+    }
     if b.error.length == 0 && b.resource_error != WorkBudgetError.None {
         return sem_resource_message(b.resource_error);
     }
