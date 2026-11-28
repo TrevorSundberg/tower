@@ -879,3 +879,7 @@ Win64 trapping UBSan and native Linux ASan/leak and TSan passed in their
 respective fixtures. Win64 ASan and TSan were unavailable. This run covers
 the Tower qualification fixture. Physical Windows and the shipping Draw
 PE with ordinal 16 have their own acceptance requirements.
+
+Ordinary Tower modules can import the seven image lifecycle entries by name.
+The [two-module caller and standalone ELF/COFF build](osd_checks/tower_client/README.md)
+use the declarations shared with the Win64 device example.
