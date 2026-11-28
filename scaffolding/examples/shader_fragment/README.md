@@ -1,62 +1,81 @@
-# A Tower expression in a Vulkan window
+# Two Tower shaders in a Vulkan window
 
-Extract the Linux x86-64 package and run `./open_fragment`. It opens a
-resizable window with vertical bands. Close it normally or pass
-`--frames 120` for a bounded run. The original `./open` shows the castle.
-Both use the included SDL 3.2.24 and your desktop Vulkan 1.3 driver.
-The fragment path requires an RGBA8 or BGRA8 UNORM drawable. See
-`DEPENDENCIES.txt` for the platform libraries.
+In the extracted Linux x86-64 package, run `./open_fragment` to draw a
+full-screen triangle with vertical color bands. Resize the window, close
+it normally or pass `--frames 120` for a bounded run. `./open` still draws
+the castle. Both launchers use the packaged SDL 3.2.24 and the desktop's
+Vulkan 1.3 driver. The shader example needs a BGRA8 or RGBA8 UNORM
+drawable. Platform libraries are listed in DEPENDENCIES.txt.
 
-To change the bands, edit `color.tower`. For example, change
-`x * 65793` to `x * 197121` and `bands + 3351057` to
-`bands - 6706500`. Install SPIRV-Tools for its `spirv-as` and `spirv-val`
-commands, then run the following from the extracted directory.
+## Edit the triangle
+
+In `triangle.tower`, change the x multiplier from 4 to 2 and the y
+multiplier from 2 to 1. With SPIRV-Tools in PATH, run
 
 ```sh
-./rebuild_fragment
+./rebuild_shader vertex
 ./open_fragment
 ```
 
-The package supplies the standalone Tower frontend and its grammar resources.
-The source entry is an ordinary exported `pixel(x: u32): u32`. The emitter
-selects a single checked definition by name and follows its Foundation
-bindings. It accepts initialized scalar locals, reads, literals, multiply,
-add, subtract, XOR and one return. Word arithmetic wraps at 32 bits.
-Unsupported operations, statements and signatures fail with a diagnostic.
-A failed rebuild leaves the last validated shader on disk. For inspection,
-run the same steps with named outputs.
+The bands now cover the upper-left half of the window. The lower-right
+half shows the black clear color. The fragment binary is the same.
+To edit the bands, change `x * 65793` to `x * 197121` and
+`bands + 3351057` to `bands - 6706500` in `color.tower`. Run
+`./rebuild_shader fragment` and reopen the window. `./rebuild_fragment`
+also rebuilds the fragment stage. Each invocation compiles one source,
+assembles with `spirv-as`, validates with `spirv-val` and renames the
+validated file into place. A rejected edit preserves the installed module.
+
+## Entry contracts
+
+The standalone emitter uses the ordinary Tower frontend and resolves an
+exported definition by name in the checked program. The vertex example
+exports `vertex(index: i16, position: ClipPosition*): void`. The second
+parameter points to a record with four consecutive i16 fields named x, y,
+z and w in that order. The record and parameter names can change. Field
+stores must resolve through this parameter and the record's checked field
+entities. All four fields must be written. Initialized scalar locals,
+literals, reads, addition, subtraction, multiplication, bitwise AND and
+XOR are supported. Pointer copies may only refer to the output record
+or its fields. Reads from the output, arbitrary pointer arithmetic,
+calls, branches, loops and general float operations are unsupported.
+
+The bound pipeline draws indices 0, 1 and 2 in one non-indexed instance.
+The wrapper reads BuiltIn VertexIndex. Word operations preserve the low
+16 bits of the Tower result. At output the wrapper sign-extends each low
+half and converts it exactly to f32 to construct BuiltIn Position. This
+uses Vulkan's core 32-bit types. The default clip coordinates are
+(-1,-1), (3,-1), (-1,3), each at z=0 and w=1. The edit changes the two
+positive endpoints to 1. This target subset requires no change to Tower
+floating-point evaluation, CPU semantics or bootstrap.
+
+The fragment export `pixel(x: u32): u32` receives the integer part of
+single-sample upper-left-origin FragCoord.x. It supports initialized
+scalar locals, reads, literals, multiplication, addition, subtraction,
+XOR and one return with u32 wrapping arithmetic. Bits 0–7, 8–15 and
+16–23 supply RGB. The wrapper forces opaque alpha and unpacks the word
+to normalized floats at location 0. The original color at x=0 is
+(34,34,187). The suggested color edit gives (143,170,17). Neither
+stage uses descriptors, push constants or vertex varyings.
+
+Inspect both selected bodies independently with
 
 ```sh
-./emit_compute resources color.tower pixel 4 fragment >color.spvasm
-spirv-as --target-env vulkan1.1 color.spvasm -o check.spv
-spirv-val --target-env vulkan1.1 check.spv
-spirv-dis check.spv
-cmp check.spv color.spv
+./emit_compute resources triangle.tower vertex 4 vertex > triangle.asm
+./emit_compute resources color.tower pixel 4 fragment > color.asm
+for stage in triangle color; do
+    spirv-as --target-env vulkan1.1 "$stage.asm" -o "$stage.check.spv"
+    spirv-val --target-env vulkan1.1 "$stage.check.spv"
+    cmp "$stage.spv" "$stage.check.spv"
+    spirv-dis "$stage.check.spv"
+done
 ```
 
-The fragment entry receives the integer part of the single-sample,
-upper-left-origin `FragCoord.x` pixel center. It has no vertex varyings,
-descriptors or push constants. Bits 0–7, 8–15 and 16–23 are red, green
-and blue. The wrapper forces alpha to 255 and unpacks to normalized
-floats at fragment output location 0. Vulkan handles the channel ordering
-of the color attachment. The default source gives RGB (34, 34, 187) at
-x=0. The edit gives (143, 170, 17). All rows use the same expression.
-
-The fullscreen vertex stage is the counted-draw fixture's
-`library/graphics/vulkan/counted_shaders/triangle.vert`. Its qualified
-1,092-byte module places three vertices using VertexIndex. The window
-reads aligned words, checks their digest and creates both modules on the
-presentation device. It keeps both across extent changes. A graphics
-pipeline uses the actual attachment format and a full-extent static viewport
-and scissor. Inside the existing dynamic rendering pass on the acquired
-image the callback binds that pipeline and issues a three-vertex draw.
-The existing queue submission, fence wait and present own frame completion.
-Resize drains the old swapchain and rebuilds the pipeline when compatibility
-or extent changes. Final teardown drains the swapchain, destroys the pipeline,
-layout and modules, then closes the device.
-
-The review packet contains canonical Foundation, both source versions,
-ordinary native CPU RGB oracles, full X11 captures, Vulkan call captures
-and the compiler and application build commands. Its `source.bundle`
-applies over Linux desktop commit `cbc98942`. The imported word compiler
-comes from compute pilot `a1476cd1` over `d779b775`.
+The window verifies each file's supplied byte count and SHA-256 before
+creating its module. The launcher computes those values from the chosen
+files. Both modules remain live across resize. The existing dynamic
+rendering pipeline uses the acquired attachment format, full-extent
+viewport and scissor. The frame callback binds the pipeline and draws
+three vertices. The existing submit, fence, present and swapchain
+retirement paths own frame completion. After draining, the window
+destroys its pipeline, layout and modules before closing the device.

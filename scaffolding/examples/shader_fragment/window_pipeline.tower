@@ -9,7 +9,8 @@ import library.graphics.vulkan.swapchain;
 extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
 var WindowGraphicsBindPoint: u32 = 0;
 
-struct WindowShaderFiles { vertex: u8*; fragment: u8*; bytes: u32; digest: u8*; }
+struct WindowModuleFile { path: u8*; bytes: u32; digest: u8*; }
+struct WindowShaderFiles { vertex: WindowModuleFile; fragment: WindowModuleFile; }
 struct WindowShader {
     vertex: VkShaderModuleHandle*; fragment: VkShaderModuleHandle*;
     layout: VkPipelineLayoutHandle*; pipeline: VkPipelineHandle*;
@@ -24,9 +25,8 @@ fn window_shader_close(device: VkDeviceHandle*, shader: WindowShader*): void {
 }
 
 fn window_shader_open(device: VkDeviceHandle*, files: WindowShaderFiles*, shader: WindowShader*): bool {
-    if !checked_shader_file(vk_create_shader_module, device, files.vertex, 1092,
-        "7378f68edf277566a637921c002f755b56ab35fddf66ad20b45020f63e35b999", &shader.vertex)
-        || !checked_shader_file(vk_create_shader_module, device, files.fragment, convert(usize, files.bytes), files.digest, &shader.fragment) { return false; }
+    if !checked_shader_file(vk_create_shader_module, device, files.vertex.path, convert(usize, files.vertex.bytes), files.vertex.digest, &shader.vertex)
+        || !checked_shader_file(vk_create_shader_module, device, files.fragment.path, convert(usize, files.fragment.bytes), files.fragment.digest, &shader.fragment) { return false; }
     var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, ..default };
     var layout: VkPipelineLayoutHandle*;
     if !vk_ok("create window pipeline layout", vkCreatePipelineLayout(device, &info, null, &layout)) { return false; }

@@ -132290,3 +132290,38 @@ compiled to COFF. The integration retains the current CountedCalls shader
 creation interface. The previous compute dispatch executable is qualified on
 its earlier source pin. This sample uses a standalone frontend and a retained
 GLSL vertex module.
+
+### Vertex and fragment shaders compiled from Tower on the visible Vulkan window
+
+Worker a3b620d3 built both modules from ordinary checked Tower functions with
+the standalone emitter. Implementation 9463f9ea and tested tip cf554cf2 use
+the existing SDL/Vulkan window. The vertex entry takes an i16 index and
+writes four i16 clip coordinates. Its adapter converts those exactly to f32.
+The fragment entry maps the integer pixel column to packed RGB. Neither
+example uses a descriptor or vertex varying. The shader sources and compiler
+resource tree are in the editable Linux x64 package.
+
+Rendering verified 372 manifest entries in archive c43334cf, rebuilt both
+modules in the extracted package and matched the bytes recorded in the bound
+Vulkan pipelines. The original and edited vertex digests were 3fd5358a and
+a31ef9c1. Both used fragment a0ab209b. At one and four workers, selecting a
+second Tower vertex export reproduced the edited binary. Eight invalid entry
+checks returned status one. A rejected rebuild preserved both installed
+modules. The manager compiled the integrated window to Linux ELF and Win64
+COFF. Device execution belongs to cf554cf2 on X11, RTX 3090, driver 565.57.01.
+
+Both programs issued 280 draws and successful presents, bound the two expected
+pipelines across resize and retired both shader modules. Rendering independently
+evaluated all 947,446 pixels across the two draws and two extents and matched
+each client and desktop crop. At 720×450 the source edit changed coverage from
+324,000 to 162,000 pixels. At 511×293 coverage changed from 149,723 to 74,861.
+Both full-coverage images also matched the earlier GLSL-vertex control.
+The worker's matched 120-frame whole-process medians were 1.52 s full and
+1.53 s half. The emitter passed address/leak and thread sanitizer runs.
+Window LSan retained the baseline 9,023 bytes in 12 allocations and window
+TSan exited 66. Physical scanout and other host executions remain unverified.
+
+The package SHA-256 is 506594f90a1721477ef7bf06021da2fe076d27f62a531ae9db26cc8be918211c.
+Run ./open_fragment inside the extracted tower-shaders directory. Reserved
+slot 12 assignment 5117a30e takes these graphics stages into the regular
+compiler driver. The compute-driver publication repair remains with slot 11.
