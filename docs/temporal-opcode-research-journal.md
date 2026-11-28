@@ -130861,3 +130861,61 @@ Both format refusals ended after messenger and instance destruction, before
 device creation or submission. Native Windows/WDDM remains untested.
 Follow-up slot 11 job `c446790f-ab5a-4c2e-a8c4-c19200e922e2` covers
 ownership and destination preservation after a submit or fence-wait failure.
+
+### Draw OSD validation and the Linux strict comparison helper
+
+In receipt `9877afe6`, Draw reports that its initial C link of the optimized
+`draw_osd_validate` failed on `tower_strict_float_binary` in
+`draw-native.tower.o`. The diagnostic is in the Draw packet at
+`build/initial-link.log`. Worker source `3f21111945dc95ddb815d627feed400d78aeea93`
+and tests `4edabd1b` use the `a580e70a` bootstrap and SDK `b52de45a`.
+Draw integrated the validator at `7e96f10` and its cleanup at `2c40af6a`.
+Draw reproduced the final object
+`8edd52eaf86cd83cf24b1b2e6c5e88f179eedb03c1cbb022ee9ff9a930e2bd30`.
+
+The shipping validator uses exponent checks for finiteness, sign and nonzero
+magnitude for finite negativity, and `library.float_bits.float_order` for
+finite viewport, raster and cursor comparisons. There is no float arithmetic
+or numeric conversion in this path. Draw counted finite-word checks for 88
+header, 1,800 element, 10 gradient and 589,824 font words, plus 4 ordered
+comparisons and 327,729 nonnegative tests on canonical input. These counts
+describe the source path. On RTX 5060 Ti, Vulkan 1.4.303 / NVIDIA 570.169,
+all 192 CLI cases matched the C oracle and shipping control. Warm whole-validator
+medians over 200 samples per arm were 0.302 ms Tower and 0.659 ms C.
+Load plus validation measured 1.400/1.788 ms and completed frames
+9.673/9.679 ms, in Tower/C order. Draw matched packed texels `df148817`,
+guarded output `bd512fc0`, frozen HUD and matrices.
+
+Rendering tested a separate minimal export with the distributed bootstrap
+SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+
+```tower
+import tower;
+
+export fn osd_less(a: f32, b: f32): u32 {
+    return a < b ? 1 : 0;
+}
+```
+
+Compiled with `--library --jobs 1 --target x86_64-linux-gnu --emit object`,
+the ELF had SHA-256 `5fc103ba1330e5de0382d59f1162d974fb58a82cefd8dd46f887191fb7175108`.
+The optimized IR called `tower_strict_float_binary` with operation 10 and
+width 32. Omitting the runtime object reproduced the undefined symbol. LLVM
+19.1.7 retained the helper from `runtime-host-linux-x64.ll` (SHA-256
+`84a9621b33d5b610f427d3a3e4ebd0f1018df3e7d3805c78c21781ac3e9776c9`).
+The resulting object SHA-256 was
+`2e7d5e08143d35d5130af8eb646d31f3eaefd763bea16ce097018a2dce284546`.
+The C main supplied native float arguments and checked its own `<` at
+`-O2 -fno-fast-math`. The Linux PIE, linked with glibc and this helper,
+returned 0 for all 144 ordered input pairs drawn from finite values,
+signed zeros, subnormals, infinities and quiet NaNs. The exported comparison
+helper was the only global definition in the helper object. Draw's full
+renderer link with this object remains untested.
+[LLVM commands and link inputs](floating-point.md#linux-c-caller-of-a-strict-binary32-comparison)
+
+The strict helper uses Tower's existing integer-based semantics.
+`draw-hardware-scalar-float/v1` stays open. The validator measurements do not
+isolate comparison cost. Draw also reported normal diagnostics followed by
+SIGSEGV in 6/20 Tower, 11/20 C-oracle and 7/20 retained-control processes across
+ten invalid OSD files. Draw now propagates the error to the renderer for
+teardown. Its device replay is `1b36ba0d-e4fd-4c5f-b21c-1babef2817fc`.

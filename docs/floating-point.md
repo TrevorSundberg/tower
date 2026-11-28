@@ -78,3 +78,31 @@ substitute integer arithmetic or inherit another runtime's floating policy.
 Hexadecimal float literals, scalar math-library expansion, fixed vectors,
 swizzles and hardware SIMD selection remain follow-up work. See the project
 journal for the vector direction and validation/publication receipts.
+
+## Linux C caller of a strict binary32 comparison
+
+At Tower `a580e70a`, a library export that evaluates `a < b` for two
+`f32` parameters references `tower_strict_float_binary`. Tower's own
+Linux host-library CMake target supplies strict helpers along with allocation,
+output and trap functions. The bootstrap also ships matching LLVM runtime IR.
+For a C application with its own runtime symbols, the following Linux x64
+recipe was tested using that IR and LLVM/Clang 19.1.7. It creates a local
+object exporting only the required comparison helper.
+
+```bash
+set -euo pipefail
+runtime="$TOWER/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll"
+opt -S '-passes=internalize,globaldce,default<O2>' \
+    -internalize-public-api-list=tower_strict_float_binary "$runtime" -o strict-binary.ll
+clang --target=x86_64-linux-gnu -O2 -ffreestanding -fno-builtin -fPIC \
+    -c strict-binary.ll -o strict-binary.o
+llvm-nm -g strict-binary.o
+```
+
+Add `strict-binary.o` once to the application's normal C link with libc.
+The defined global is `tower_strict_float_binary`. The remaining imports,
+`exit` and `write`, come from its retained trap path. Use the runtime
+from the same compiler pin. This is a tested integration recipe. The pin
+has no documented standalone helper-only C library or support contract
+for its compiler-internal operation numbers.
+[Comparison fixture and Draw OSD results](temporal-opcode-research-journal.md#draw-osd-validation-and-the-linux-strict-comparison-helper)
