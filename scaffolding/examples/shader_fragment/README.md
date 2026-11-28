@@ -29,8 +29,9 @@ dependency tracking are shared. Use `--depfile FILE` for Ninja.
   receives the integer part of FragCoord.y, increasing down from the top row.
   The low three bytes of the result are R, G and B.
   Location 0 receives normalized RGB and opaque alpha. The subset supports
-  initialized u32 locals, literals, reads, multiply, add, subtract, XOR
-  and a single return.
+  initialized u32 locals, literals, reads, wrapping multiply, add, subtract
+  and XOR. A body may return one expression or choose between two returns as
+  described below.
 * Compute takes a u32 and returns a u32. Each invocation transforms a word
   in the storage buffer at set 0 binding 0. See the compute example for
   its dispatch contract.
@@ -83,4 +84,49 @@ S="$PWD/scaffolding"
   --foundation "$S/foundation.tower" -o "$work/check.o"
 "$TOWERC" --link-executable "$work/check.o" "$guest" -o "$work/check"
 (cd "$work" && ./check "$TOWERC" "$EX/color_xy.tower" "$EX/fragment_signatures.tower" 1)
+```
+
+### Draw the diagonal
+
+Use the same Linux kit, driver and CPU oracle as above. From the repository
+root, the following commands rebuild the full triangle and the editable shader.
+
+```sh
+export TOWERC="$PWD/build/native/towerc" PATH="$KIT/bin:$PATH"
+EX="$PWD/scaffolding/examples/shader_fragment"
+cp "$EX/color_diagonal.tower" "$KIT/color.tower"
+"$KIT/rebuild_shader" vertex
+"$KIT/rebuild_shader" fragment
+"$KIT/open_fragment" --frames 360
+sed -i 's/if x < y/if x >= y/' "$KIT/color.tower"
+"$KIT/rebuild_shader" fragment
+"$KIT/open_fragment" --frames 360
+```
+
+The fragment subset accepts one top-level `if` after optional initialized
+locals. Its predicate is an ordered u32 comparison (`<`, `<=`, `>`, `>=`)
+of supported word expressions, or a local bool initialized from such a
+comparison or its value. Each arm can initialize locals and must return a u32.
+Write either an explicit `else` or the false path immediately after the `if`.
+An explicit `if/else` with two returns must end the body. The emitter
+evaluates the condition first and executes only the selected arm. Calls,
+assignments, loops, nested selections, unsupported predicates and missing
+returns produce diagnostics. The vertex and compute subsets are unchanged.
+
+For the original example, RGB8 at (1,0) is (160,97,32), at (0,1) it
+is (33,32,176), and at (1,1) it is (160,96,32). The edit moves equality
+to the first arm and changes (1,1) to (32,32,176). To exercise explicit
+`else`, copy `color_unsigned.tower` over the kit's color.tower and rebuild.
+At (0,1), its u32 subtraction wraps to 4294967295, which compares greater
+than 2147483648. Its image matches the original at both tested extents.
+
+To run the CLI rejection checks, use the `check` executable built above in
+a scratch directory. It seeds a real shader and depfile, tries five invalid
+signatures and three invalid bodies, then compares both files byte for byte.
+
+```sh
+for jobs in 1 4; do
+  (cd "$work" && ./check "$TOWERC" "$EX/color_diagonal.tower" \
+    "$EX/fragment_signatures.tower" "$jobs" "$EX/fragment_control_rejections.tower") || exit 1
+done
 ```

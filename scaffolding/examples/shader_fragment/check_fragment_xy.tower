@@ -14,9 +14,17 @@ fn same_file(path: u8*, reference: ByteBuffer*): bool {
         && memcmp(actual.data, reference.data, actual.length) == 0;
 }
 
+fn rejects_preserving(args: u8**, entry: u8*, binary: ByteBuffer*, deps: ByteBuffer*): bool {
+    args[7] = entry;
+    if tool_process_status(tool_process(args[0], args)) == 1
+        && same_file(args[11], binary) && same_file(args[13], deps) { return true; }
+    puts(entry);
+    return false;
+}
+
 // Run in a fresh scratch directory. A real published shader seeds both destinations.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 5 { puts("usage: check_fragment_xy TOWERC COLOR_XY SIGNATURES JOBS"); return 2; }
+    if argc != 5 && argc != 6 { puts("usage: check_fragment_xy TOWERC COLOR SIGNATURES JOBS [CONTROL_REJECTIONS]"); return 2; }
     var binary = "xy.spv";
     var deps = "xy.d";
     var args: u8*[15] = {argv[1], argv[2], "--target", "vulkan1.1", "--shader-stage", "fragment",
@@ -31,10 +39,16 @@ export fn main(argc: i32, argv: u8**): i32 {
     var entries: u8*[5] = {"no_coordinates", "three_coordinates", "signed_column", "pointer_row", "signed_result"};
     args[1] = argv[3];
     for (var i: usize = 0; i < sizeof(decltype(entries)) / sizeof(u8*); i++) {
-        args[7] = entries[i];
-        if tool_process_status(tool_process(argv[1], &args[0])) != 1
-            || !same_file(binary, &previous) || !same_file(deps, &rule) { puts(entries[i]); return 1; }
+        if !rejects_preserving(&args[0], entries[i], &previous, &rule) { return 1; }
     }
     puts("Rejected all five fragment signatures and preserved both published files");
+    if argc == 6 {
+        var controls: u8*[3] = {"effect", "nested", "open_arm"};
+        args[1] = argv[5];
+        for (var i: usize = 0; i < sizeof(decltype(controls)) / sizeof(u8*); i++) {
+            if !rejects_preserving(&args[0], controls[i], &previous, &rule) { return 1; }
+        }
+        puts("Rejected all three fragment control cases and preserved both published files");
+    }
     return 0;
 }
