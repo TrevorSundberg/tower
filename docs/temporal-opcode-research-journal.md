@@ -127587,3 +127587,12 @@ split-library trials and seven in 18 packaged trials. The cause remains
 open. Those executables used replayed link arguments on the earlier
 worker tree. Draw owns direct typed-import execution under `bcf1df80`
 and memory failure cleanup under `1823ef69`.
+
+### Win64 counted command callbacks on slot 11
+
+Assignment 22928275 starts from the single-tree SDK at c74de3f0. The
+control builds that SDK from its own Git-free export. The changed caller
+imports the shared command declarations in place of the three provider
+modules. The existing callback initializers, CRT and ordinary entries,
+recorder, borrowed slots and queue retirement policy are identical.
+The experiment compares both PE forms with the same provider and device.
