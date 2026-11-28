@@ -127207,3 +127207,93 @@ which owns application integration. Slot 11 job 0849da80 is implementing
 direct, typed Tower consumer imports for the seven published image
 lifecycle operations. Slot 12 retains Linux retirement job e9a55c1c.
 [Win64 release and hardware receipt](https://github.com/TrevorSundberg/tower/blob/8ac14905c24b806449243348591f7164e06d2d90/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#retiring-an-owned-image-at-ordinal-16)
+
+## Linux Vulkan library retirement and the Tower application import
+
+Slot 12 returned worker f5836de37ed168cb481271da9a5b724cc4f59bd0
+in job e9a55c1c-b6be-4c00-ad4d-7786b0cebbe9. Verified the archive
+4399ea3d12fe29c573fcdc6d3f41cbb35e5f08c0d53b258f7c125d2a85e89cf0
+and all 679 manifest entries. Imported the bundle's named reference and
+compared the standalone retirement implementation with the packaged one.
+The independent manager build used the pinned Linux bootstrap and GNU ld
+2.44. From the checkout, run
+`bash scaffolding/library/graphics/vulkan/build_graphics_so.sh OUT /absolute/path/to/libvulkan.so.1`.
+The 15,576-byte result, SHA-256
+2d924e642e1820a8651015802bf56c332215178db373709ee80a5f5d91be76bf,
+exports sixteen entries and depends only on libvulkan.so.1. The raw and
+linked recording fixtures covered eight handle subsets and a repeat on
+each cleared owner. Four concurrent callers passed. The eager-load
+control with the fifteen-entry library exited 127 at the missing export.
+
+On the RTX 3090 (10de:2204, Vulkan 1.3.289, NVIDIA 565.57.01) the worker
+captured two 199-event traces with zero validation warnings or errors.
+The manager replayed the lifetime verifier. Sixteen sampled subresources
+completed before five resource owners each released their view, image
+and memory, in order, on the creating device. Both guarded captures
+matched the independent 103,158,144-byte SDK reference byte-for-byte,
+SHA-256 140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b.
+GPU synchronization-validation LSan reported 4,187 bytes in 15 allocations
+in each arm. GPU TSan exited 66 before device execution. The retained
+release, archive and verification logs remain available locally. Removed
+the finished review's reproducible extracted SDK and downloaded packages,
+retaining the package hashes. Filesystem free space after cleanup was 14 GiB.
+[Linux package and verification](https://github.com/TrevorSundberg/tower/blob/f2d6df4b5604b5a66ea58f8772ddf8764ea883d4/scaffolding/library/graphics/vulkan/graphics_so_linux.md#independent-verification-of-the-sixteen-entry-release)
+
+Draw reported a foreign symbol conflict with its image owner at ad18ef06.
+Rendering reproduced “Incompatible declarations of foreign symbol
+'vkDestroyImage'” with the actual readback_abi.tower and a minimal private
+declaration using a580e70a for Linux x64 and the Windows x64 MSVC target.
+Both compiles exited 1. Slot 11 job 0849da80-4d4f-414b-bc93-ec919e62025e
+owns the pure type and extern import. Slot 12 job
+f4f703cb-c8cc-43ad-aabc-f974522c9ebe owns the Linux acceptance fixture
+with two importing modules and a legacy image owner. The agreed seven
+externs must preserve nominal handle types, borrowed descriptor address
+and pNext, signed driver status, u32 decisions, u64 allocation size
+and success-only publication into the private owner. Draw retains
+accounting between allocation and bind, completion and metadata reset.
+Draw's temporary two-client probe and the published C/device fixtures are
+prior evidence. The public Tower import requires its own tested revision.
+[Draw import requirements](https://github.com/TrevorSundberg/tower/blob/f2d6df4b5604b5a66ea58f8772ddf8764ea883d4/scaffolding/library/graphics/vulkan/graphics_so_linux.md#import-boundary-for-a-tower-application)
+
+## Draw Win64 retirement cross-link and Linux second-create recovery
+
+Draw reproduced Tower 8ac14905 DLL 8fc64f24 and library 2d56f882.
+Rendering rehashed the release and checked its seven image-lifecycle names
+at ordinals 10 through 16. Draw cross-linked its actual ad18ef06
+image_destroy with both accounting choices and verified relocation to
+retirement. Its seven-extern probe also linked to the one released DLL.
+Win64 shipping application execution is assigned to Draw feb0c2ae after
+83bebca9. The published receipt includes the PE hashes and linkage scope.
+[Win64 cross-link](https://github.com/TrevorSundberg/tower/blob/6aac29dce84eb1aca2c4a528e448d0956e9d273e/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-win64-owner-cross-link-at-ordinal-16)
+
+Draw checked the f6abd0c0 archive ab3f0661 and 3,242 hashes. In the
+worker f95981f8 trial the second OSD image creation returned injected
+-2 before the driver call. On the selected RTX 5060 Ti, Vulkan 1.4.303,
+NVIDIA 570.169, earlier code signaled in 15 of 72 processes. Repaired
+code released current unsubmitted staging and already-completed owners
+before device shutdown. All 72 processes reported normal exit 1. A
+second 45-process sample saw 12 signals before repair and zero after.
+Six healthy arms preserved guarded outputs and HUD. On this same worker
+lineage, the other query, fenced-submit and frame-reuse fault controls
+still signaled in 4/16, 3/4 and 2/4 trials. Draw's ad18ef06 integration
+passed 512 CPU owner comparisons, two view-failure controls and the
+shipping pack test. Draw's hardware evidence belongs to f95981f8.
+[Reproducer and comparisons](https://github.com/TrevorSundberg/tower/blob/a4c047080b29c59665baf07e606d4fe0bbe1eebd/scaffolding/library/graphics/vulkan/create_image_v1.md#draw-recovers-a-partially-constructed-osd-after-second-image-creation-fails)
+
+The registered SSH reader fetched TrevorSundberg/tower main
+a580e70af42e67d5309c4121737fa9e21652a9dd. Each fresh ref below returned
+2 on the initial lookup, 0 for publisher push --dry-run, then 2 on the
+second lookup. The actual scoped publication and exact reader refetch
+succeeded for each.
+
+| Probe ref | Published topic tip |
+| --- | --- |
+| refs/heads/rendering/access-linux-retirement-f2d6df4b56 | f2d6df4b5604b5a66ea58f8772ddf8764ea883d4 |
+| refs/heads/rendering/access-draw-win16-6aac29dce8 | 6aac29dce84eb1aca2c4a528e448d0956e9d273e |
+| refs/heads/rendering/access-draw-create-recovery-a4c047080b | a4c047080b29c59665baf07e606d4fe0bbe1eebd |
+
+Draw received the three topic tips through the authorized manager link.
+The two new Draw acknowledgment commits change documentation only and use
+the earlier release's measurements. Pull request creation awaits an
+authenticated rendering-owned GitHub API identity. The compiler manager
+owns integration to main.
