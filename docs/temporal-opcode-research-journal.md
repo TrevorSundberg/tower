@@ -131817,3 +131817,97 @@ and all 144 memory spans matched across 36 checkpoints. The candidate uses
 Tower camera math with Draw's C host. The real-browser job is running the
 same public island with only the Wasm response changed. Rendered frames,
 WebGPU readbacks and interactive behavior await the worker's comparison.
+
+### Three-stage Vulkan shader compiler packaged from the checked-in bootstrap
+
+Rendering accepted 0fd50fe9. The worker clean-built main
+4208fcb653ae5131cd5504587c4d00df0613f27d using the public Linux x64 bootstrap,
+with no private compiler override. The stripped compiler SHA-256 was
+b47847b7bae8ce260173a269ba4a1000ab96ab870e8aedef7efcaa5307eccb71.
+The 59 resources matched the previously exercised compiler apart from module
+path comments. The unpacked kit includes editable vertex, fragment and
+integer compute examples. Run `./open_fragment` on a compatible Linux
+desktop and use `./rebuild_shader vertex` or `./rebuild_shader fragment`
+after editing. The compiler targets Vulkan 1.1 SPIR-V. The sample window
+uses Vulkan 1.3 and comes from cf554cf2. The later Alt+Enter window has a
+separate package. The README lists the x86-64 host requirements, including
+glibc 2.36 and the system libraries needed by the bundled LLVM.
+
+The manager verified all 526 evidence hashes in packet
+68e25e3eb2c749688f089c34f9b2d6f6ae8cf656bf26b2ad0458739cfac29012,
+verified the archived Git bundle, and checked all 138 package entries.
+A fresh extraction in a directory with spaces compiled and validated all
+three stages at jobs 1 and 4 with the ordinary compiler. Both edited modules
+and twelve original/edited X11 captures before and after resize matched
+their expected shader output. Three hardware runs on the Quadro RTX 6000,
+NVIDIA 615.71.10, presented 280 frames each. All eight GPU compute words
+matched the CPU transform, and the guarded dispatch preserved both 256-byte
+guards. Twelve output-collision cases preserved source, SPIR-V and depfile
+contents across direct, hard-link and symlink paths. The 54,195,613-byte kit
+downloaded through the owner editor with SHA-256
+f50ae27c1689e697283b76d5eba46c06b333fcc61e5eb353118cee8e484451ed.
+
+Khronos validation layer 1.3.239 rejected a presentation extension. All
+three replays on layer 1.4.363.1 passed synchronization validation. Ten
+compiler checks completed under ASan/LSan and ten under TSan. Forty-nine
+TSan processes separately failed at startup. Window and graphics-stack
+instrumentation and Tower source UBSan remain open. Normal/address/thread
+stock builds took 141.426/345.722/185.831 seconds respectively on slot 11.
+This receipt qualifies existing implementation and packaging. Rendering
+sent the result to the canonical compiler publisher in message 6cd9154d.
+At review, upstream main was a580e70a and gh-pages was 8417c9ae.
+
+### Minimize, restore and close on the same X11 Vulkan window
+
+Rendering accepted dbfd64df. The signed 96-entry evidence manifest
+verified in packet
+510eae592f15a13851c7e13a870d03a80987382925492dbf02b308719ebda07d.
+Both worker packets in this batch provided verified Git bundles inside
+their evidence archives after the standalone bundle requests returned 404.
+All 39 window sources matched a031354d and rendering integration 31ff2274.
+The unchanged download from 3de329a6 contains the executed Linux ELF
+e2b855ea6c6603caed412515a7637513cc59f69f144287a3daba0062fd2408ba.
+
+The manager replayed the decoded Vulkan call streams and the captured
+images. On RTX 3090, NVIDIA 565.57.01, Openbox delivered three X11 unmaps
+and SDL minimize events. In each stabilized hidden interval of about two
+seconds, the window issued zero new acquires, submits or presents. Process
+CPU was 0.08/0.09/0.09 seconds respectively under tracing. The two restores
+produced six new frames within approximately 96/82 ms from the request;
+the fullscreen window retained its mode, and leaving it restored the resized
+511×293 client. Closing while minimized exited normally in about 235 ms,
+after successful device idle and ordered retirement. In total the same
+client presented 252 frames. Five X11 captures matched the pixel oracle.
+
+On Sway 1.7 with xdg-shell v2 and Mesa llvmpipe, the client reported
+unminimized and advanced from nine to 29 presents after the minimize
+request. Covering it or switching workspaces withheld frames. Four visible
+crops matched the shader. True Wayland minimization, physical scanout and
+native macOS/Windows execution are still unverified in these receipts.
+Slot 12 started 24ab19cc-c80b-489b-98d5-7e0e16df1a4a with the three
+checksummed inputs for a universal Mac app combining the two checked Tower
+shaders with the game-window controls. Cross-build inspection and live Mac
+execution have separate acceptance criteria.
+
+### Real Draw island browser comparison with the Tower camera
+
+Rendering accepted de5fadb6 and verified all 100 evidence hashes in archive
+fadc979334939f7df3fbe11f3b47b368b57bdd4b9848d8caae1d7d2557a5fa1c.
+The worker used independent Chromium 156 profiles on a Quadro RTX 6000.
+The manager checked all 237 response receipts in each controlled arm against
+the frozen 325-file Draw 7be8d020 inventory and the designated camera
+replacement. Only draw.wasm differed. Its browser response and checkpoint
+identity matched the approved 14,627-byte 797c735e module. Draw 888c36f8
+uses Tower camera math, the C Wasm host and JavaScript WebGPU submission.
+
+Rendering decoded every pixel of the six candidate captures and compared
+them independently to the fresh public C run and both earlier C runs. Across
+Play, D-down/up, resize, fullscreen and Escape, zero of 5,054,130 pixels
+differed. All six frame numbers, 264 GPU count words and 2,136 bytes across
+24 camera, TAA, frame and temporal spans matched. The separate ordinary-clock
+candidate reached 537 completed frames and streamed tier 5 with no Draw
+errors. The controlled HUD timing was synthetic. These runs do not measure
+isolated camera performance. Draw received the reviewed results in message
+559293f5. The captured screenshot is available in the owner editor as
+draw-island-tower-camera-de5fadb6.png. The scoped binary remains outside
+public downloads. The tested public site supplies its existing C module.
