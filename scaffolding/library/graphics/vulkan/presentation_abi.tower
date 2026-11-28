@@ -1,9 +1,10 @@
 import tower;
 import readback_abi;
+import presentation_types;
 
 // 64-bit Vulkan WSI declarations, from vulkan_core.h (see readback_abi_license.txt).
 struct VkSurfaceHandle {}
-struct VkSwapchainHandle {}
+var VkPresentTag: u32 = 1000001001;
 struct SurfaceFormat { format: u32; space: u32; }
 struct SurfaceCaps {
     minimum: u32; maximum: u32; current: VkExtent2D; smallest: VkExtent2D; largest: VkExtent2D;

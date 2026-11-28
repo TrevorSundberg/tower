@@ -6,10 +6,14 @@ import primary_command;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 var VkEnumeratePortability: u32 = 1;
+var VkFifoLatestReady: u32 = 1000361000;
+var VkFifoLatestReadyFeaturesTag: u32 = 1000361000;
+struct VkFifoLatestReadyFeatures { sType: u32; pNext: void*; enabled: u32; }
 struct PresentDevice {
     surface: VkSurfaceHandle*; physical: VkPhysicalDeviceHandle*;
     device: VkDeviceHandle*; graphics: VkQueueHandle*; present: VkQueueHandle*;
     graphics_family: u32; present_family: u32; primary: PrimaryCommand;
+    fifo_latest_ready: bool;
 }
 
 fn present_idle(device: VkDeviceHandle*): bool {
@@ -50,24 +54,41 @@ fn present_families(ctx: PresentDevice*): bool {
 }
 
 fn present_create_device(ctx: PresentDevice*): bool {
+    return present_create_device_with_features(ctx, null, null);
+}
+
+fn present_create_device_with_features(ctx: PresentDevice*, extra_extension: u8*, extra_features: void*): bool {
     var count: u32 = 0;
     if !vk_ok("count device extensions", vkEnumerateDeviceExtensionProperties(ctx.physical, null, &count, null)) { return false; }
     var properties = alloc(ExtensionProperty, convert(usize, count));
     if properties == null { return vk_failure("allocate device extensions"); }
     defer free(properties);
     if !vk_ok("list device extensions", vkEnumerateDeviceExtensionProperties(ctx.physical, null, &count, properties)) { return false; }
-    var extensions: u8*[2]; extensions[0] = "VK_KHR_swapchain"; extensions[1] = "VK_KHR_portability_subset";
-    var ext_count: u32 = 1; var swapchain = false;
+    var extensions: u8*[4]; extensions[0] = "VK_KHR_swapchain";
+    var ext_count: u32 = 1; var swapchain = false; var portability = false; var latest_extension: u8* = null;
     for (var i: u32 = 0; i < count; i++) {
         var name = &properties[i].name[0];
         if strcmp(name, extensions[0]) == 0 { swapchain = true; }
-        if strcmp(name, extensions[1]) == 0 { ext_count = 2; }
+        if strcmp(name, "VK_KHR_portability_subset") == 0 { portability = true; }
+        if strcmp(name, "VK_KHR_present_mode_fifo_latest_ready") == 0
+            || (latest_extension == null && strcmp(name, "VK_EXT_present_mode_fifo_latest_ready") == 0) { latest_extension = name; }
     }
     if !swapchain { return vk_failure("VK_KHR_swapchain unavailable"); }
+    if portability { extensions[ext_count++] = "VK_KHR_portability_subset"; }
+    if extra_extension != null { extensions[ext_count++] = extra_extension; }
     var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = { sType: VkDynamicRenderingTag, ..default };
+    var latest: VkFifoLatestReadyFeatures = { sType: VkFifoLatestReadyFeaturesTag, ..default };
+    if latest_extension != null { dynamic.pNext = bits(void*, &latest); }
     var features: VkPhysicalDeviceFeatures2 = { sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default };
     vkGetPhysicalDeviceFeatures2(ctx.physical, &features);
     if dynamic.dynamicRendering == 0 { return vk_failure("dynamic rendering unavailable"); }
+    ctx.fifo_latest_ready = latest_extension != null && latest.enabled != 0;
+    dynamic.pNext = extra_features;
+    if ctx.fifo_latest_ready {
+        extensions[ext_count++] = latest_extension;
+        latest.pNext = extra_features;
+        dynamic.pNext = bits(void*, &latest);
+    }
     var priority: f32 = 1.0;
     var queues: VkDeviceQueueCreateInfo[2];
     queues[0] = { sType: VkQueueCreateTag, queueFamilyIndex: ctx.graphics_family, queueCount: 1, pQueuePriorities: &priority, ..default };
@@ -107,10 +128,14 @@ export fn tower_vk_create_present_instance_v1(extensions: u8**, count: u32): VkI
 // The host keeps the instance and its own surface live until every attached device closes.
 // Publish the new device only after all resources have been acquired.
 fn present_attach_surface(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, adapter: u32, out: PresentDevice*): bool {
+    return present_attach_with_features(instance, surface, adapter, null, null, out);
+}
+
+fn present_attach_with_features(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, adapter: u32, extension: u8*, features: void*, out: PresentDevice*): bool {
     if instance == null || surface == null || out == null { return vk_failure("missing presentation instance, surface or output"); }
     var ctx: PresentDevice = { surface: surface, ..default };
     var core: VkPhysicalDeviceProperties;
-    if !readback_select_physical(instance, adapter, &core, &ctx.physical) || !present_families(&ctx) || !present_create_device(&ctx) {
+    if !readback_select_physical(instance, adapter, &core, &ctx.physical) || !present_families(&ctx) || !present_create_device_with_features(&ctx, extension, features) {
         present_close_device(&ctx);
         return false;
     }
