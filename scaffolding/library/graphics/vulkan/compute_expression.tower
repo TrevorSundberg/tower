@@ -21,7 +21,7 @@ struct ComputeEmission {
     body: ByteBuffer;
     bindings: vector(ComputeBinding);
     next: usize;
-    returned: bool;
+    returned: usize;
     error: u8*;
 }
 
@@ -71,7 +71,7 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
         foreach (var child in &n.items) { if !compute_statement(out, child) { return false; } }
         return true;
     }
-    if out.returned { out.error = "statements after entry return"; return false; }
+    if out.returned != 0 { out.error = "statements after entry return"; return false; }
     if n.kind == KDeclare && compute_u32(n) && n.value != null {
         var id = compute_expression(out, n.value);
         if id == 0 { return false; }
@@ -81,14 +81,15 @@ fn compute_statement(out: ComputeEmission*, entity: void*): bool {
     if n.kind == KReturn && n.value != null {
         var id = compute_expression(out, n.value);
         if id == 0 { return false; }
-        out.returned = true;
-        return driver_text(&out.body, "OpStore %element ") && compute_id(&out.body, id)
-            && driver_text(&out.body, "\nOpReturn\nOpFunctionEnd\n");
+        out.returned = id;
+        return true;
     }
     out.error = "unsupported Foundation statement"; return false;
 }
 
-fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8* {
+enum WordShaderStage: u32 { Compute, Fragment }
+
+fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage): u8* {
     var selected: FoundationNode* = null;
     foreach (var entity in &program.functions) {
         var fn_node = sem_get(entity);
@@ -109,8 +110,9 @@ fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8
     defer bytes_dispose(&out.body);
     defer vector_dispose(&out.bindings);
     if !vector_push(&out.bindings, input) || !compute_statement(&out, selected.body) { return out.error; }
-    if !out.returned { return "missing entry return"; }
+    if out.returned == 0 { return "missing entry return"; }
 
+    if stage == WordShaderStage.Fragment { return fragment_module(&out, result); }
     // The first SPIR-V section describes only the fixed resource and grid ABI.
     // Constants and the instruction stream below come from the selected body.
     var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint GLCompute %main \"main\" %gid\nOpExecutionMode %main LocalSize 1 1 1\n");
@@ -120,5 +122,24 @@ fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
     ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%invocation = OpLoad %xyz %gid\n%x = OpCompositeExtract %u32 %invocation 0\n%element = OpAccessChain %word %buffer %zero %x\n%v1 = OpLoad %u32 %element\n");
     ok &&= bytes_append(result, out.body.data, out.body.length);
+    ok &&= driver_text(result, "OpStore %element ") && compute_id(result, out.returned);
+    return ok && driver_text(result, "\nOpReturn\nOpFunctionEnd\n") ? null : out.error;
+}
+
+fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8* {
+    return word_shader(program, name, result, WordShaderStage.Compute);
+}
+
+// One pixel-center x argument, one packed RGB word, and opaque alpha.
+fn fragment_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
+    var ok = driver_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
+    ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
+    ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%f32 = OpTypeFloat 32\n%rgba = OpTypeVector %f32 4\n");
+    ok &&= driver_text(result, "%in = OpTypePointer Input %rgba\n%coord = OpVariable %in Input\n%out = OpTypePointer Output %rgba\n%color = OpVariable %out Output\n%opaque = OpConstant %u32 4278190080\n");
+    ok &&= bytes_append(result, out.constants.data, out.constants.length);
+    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%pixel = OpLoad %rgba %coord\n%x = OpCompositeExtract %f32 %pixel 0\n%v1 = OpConvertFToU %u32 %x\n");
+    ok &&= bytes_append(result, out.body.data, out.body.length);
+    ok &&= driver_text(result, "%packed = OpBitwiseOr %u32 %opaque ") && compute_id(result, out.returned);
+    ok &&= driver_text(result, "\n%value = OpExtInst %rgba %glsl UnpackUnorm4x8 %packed\nOpStore %color %value\nOpReturn\nOpFunctionEnd\n");
     return ok ? null : out.error;
 }

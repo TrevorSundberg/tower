@@ -130718,3 +130718,21 @@ The packet for this assignment contains source patches, the private Git
 bundle, runnable archive, build/test commands, SDL configuration, displayed
 captures, pixel comparisons, negative exits and raw measurement logs.
 The worker used private main for review and left publication to the manager.
+
+## Host 12 checked word expression as a fragment output
+
+The rendering pilot at a1476cd1 was recovered from the 16,604-byte
+42ae6970 source bundle over public d779b775. Fetching that thin bundle
+in the desktop's incomplete history failed on two unresolved deltas. A
+depth-one fetch of the complete prerequisite tree resolved them. The
+desktop package at cbc98942 passed its retained archive and file hashes.
+Private commit d5afb717 imports the five exact pilot files used here.
+The ordinary compiler driver is outside this change.
+
+The fragment selector shares the pilot's checked binding and expression
+visitor. The visitor now returns the SSA result ID to the stage wrapper.
+Each pixel supplies truncated FragCoord.x. RGB comes from the low three
+bytes and alpha is opaque. The compute wrapper stores the result to its
+original buffer slot. Host 12 assembled and independently validated the
+fragment for Vulkan 1.1. Compute assembly at worker widths one and four
+matched the retained mix_word text. Device acceptance follows below.
