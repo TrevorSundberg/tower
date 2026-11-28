@@ -104,9 +104,13 @@ import library.graphics.vulkan.frame_submit;
 The matched control and this release both use `readback_completion.tower`
 for queue retirement and `readback_mapping.tower` for staging visibility.
 The [review of the integrated build](../../../../../../../docs/temporal-opcode-research-journal.md#five-win64-dll-imports-with-shared-staging-visibility)
-identifies the four rebuilt PEs. For the hardware-tested comparison on the
-Quadro RTX 6000, build the control at `b1db999a` and the five-import caller
-at `e81e4c25`. Those executables used the previous staging map implementation.
-The earlier control at `c74de3f0840248a679c4b8d4efa5244566392b67` uses
-`counted_completion.tower`. The [integration results](../../../../../../../docs/temporal-opcode-research-journal.md#win64-counted-caller-on-the-shared-completion-sdk)
-identify the actual PEs for comparison.
+identifies the four rebuilt PEs. Host 11 reproduced those hashes, ran both
+pairs on the Quadro RTX 6000 and matched all 112 guarded bytes. The journal
+records the command rejections, signed queue recovery paths, staging flags,
+rejected map and sanitizer results.
+[Host 11 qualification on shared staging](../../../../../../../docs/temporal-opcode-research-journal.md#host-11-qualification-of-the-five-win64-imports-on-shared-staging)
+
+The earlier hardware comparison on `b1db999a` and `e81e4c25` used the
+previous staging map implementation. The control at
+`c74de3f0840248a679c4b8d4efa5244566392b67` uses `counted_completion.tower`.
+[Earlier command comparison](../../../../../../../docs/temporal-opcode-research-journal.md#win64-counted-caller-on-the-shared-completion-sdk)
