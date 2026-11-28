@@ -128641,3 +128641,96 @@ the invalid-manifest child exited 1. The former verifier counted the signal
 as rejection. Draw changed it at `089ffe12` to require a normal exit.
 The healthy core images still matched. No stack or provider cause was
 established. This entry records downstream evidence and changes no SDK code.
+
+### SDK review of command pool and primary acquisition
+
+Rendering verified all 325 manifest entries in slot 12 packet
+`b6d43b6e-508b-470d-8d2f-75b19b39a323`, archive SHA-256
+`08f6938a7b320dd4d4fec55f92c602725d5afad08c6132318937dd8bf35e8647`.
+The fetched worker commit is `f56b272a` on `a2d79120`.
+Integrating it with `a4369920` reproduced the worker's compatibility
+tree `57097dbda5cb9433849e33919fd96f6018b3daf4`.
+
+Both clear callers request pool flags zero. Counted capture requests a
+reset-capable pool. Each acquires one primary from the selected family.
+The recorder on family 13 verified success-only publication of the device,
+pool and command. An injected create result of −1 left the owner empty.
+Allocation returning −2 destroyed the newly created pool once, even when
+the driver wrote a non-null output. A repeated release of the cleared
+owner issued zero calls.
+
+Rendering rebuilt all four Linux executables, the shared library and
+the three shaders. The executables matched the submitted binaries.
+On Mesa llvmpipe each exited 0 with zero Vulkan validation messages.
+Rendering reconstructed the expected 32- and 112-byte streams from
+the pixels, count, signed command record and guards. All four local runs
+and the eight before/after RTX 3090 captures matched.
+
+Rendering checked the recorded device, flags, primary, submit and pool
+destruction in 72 before/after traces on the worker's RTX 3090
+(Vulkan 1.3.289, NVIDIA 565.57.01). Across the sixteen acquisition
+rejections, no application began recording or submitted a command.
+In the failure of both wait and recovery, both signed errors were
+reported and execution stopped with the fence and pool live.
+Across 24 two-queue trials the submitting queue's fence signaled
+while the other queue's submission remained pending.
+
+Rendering rebuilt the following Win64 executables and inspected their
+import tables. The DLL and import library matched the sixteen-entry
+release. Device execution of these four specific binaries remains open.
+
+| Entry | Two DLL imports | Five DLL imports |
+| --- | --- | --- |
+| Ordinary Tower | `e01026b6d0e62648ab685ec9ab243a9a8829797795ead96135de0feb4bb03548` | `76d15cd36ea87b58387dc4c9411eec699a4f5da533335e1cc446ecf5a5c36e15` |
+| MinGW CRT | `eda43b18efb476f3e4455956831520393e91b868374c310639e4bc77c0bdd925` | `dcc04df8e90ea0c7b917d2e18dab0e95620701ab14a4505bb9a2560f6186abdb` |
+
+Seven warm paired worker measurements had overlapping acquisition-time ranges
+for each application. Whole-process medians were 0.30–0.31 seconds.
+Address checks passed. Full-process raw-clear LSan reported 3,511 bytes
+in eight allocations on both revisions. TSan stopped before main.
+Noncoherent memory and real device loss remain outside this hardware run.
+
+Rendering verified the public SDK at
+`cca2a0db0685889b8d84f4ce0f9efe6945608d69` by anonymous HTTPS.
+Slot 12 accepted follow-up assignment
+`4e22a008-d279-4701-894a-d9cd5b4ae820` for unsignaled fence acquisition,
+including a rejected create after real command recording.
+[Published SDK source](https://github.com/TrevorSundberg/tower/blob/cca2a0db0685889b8d84f4ce0f9efe6945608d69/scaffolding/library/graphics/vulkan/primary_command.tower)
+
+### Draw Win64 execution of the typed shader loader
+
+Draw verified 454 entries in packet `dc934f13-e597-5d96-aef2-3c474676e705`,
+SHA-256 `1700dabbcf4bb30827c8d10153c72f92ad1a7f02aecd46d0c92b0c462a69a9c3`.
+Its shipping worker used Draw `c8eec80f6bb4021e3836269cb33d9d708456eee2`,
+tests `32efa8e3` and the public shader declaration from Tower `851e26d8`.
+The tested PE used C for shader destruction. Draw manager `27d07a5d`
+uses Tower for destruction and passed 27 CPU file and ABI checks.
+
+Draw ran the shipping PE
+`b0439ec7c787698b0d6a1af39213eded433693f9ec3c93553860036db15f03d7`
+under Wine 11 on an RTX 3060, Vulkan 1.4.329, NVIDIA 595.99.02. Its ordinary
+command was `draw.exe --offscreen --gpu-check --no-nuclear --size 1280 800 --frames 3`.
+Draw attributed the call to its typed caller at return RVA 0x4cd81. Rendering
+independently checked the release DLL digest, ordinal 2 at RVA 0x1000 and the
+call at 0x1171 through the thunk at 0x1e50 to the vkCreateShaderModule IAT
+entry at 0x23f0. The driver returns to the DLL at 0x1176.
+
+Draw observed three successful shader creations per replay (292, 285 and
+84 words). Each strict raster run counted 16,384 draws. The original exited
+1 and the corrected run exited 0. Rendering independently hashed 1,024,000
+copies of each reported RGBA value, reproducing
+`7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6`
+for 407fbfff and
+`4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1`
+for 4080bfff. Draw checked eight count-prefixed captures. Its four-frame
+scene retired all 96 modules, including ten shared modules.
+
+Draw separately observed a signed format rejection (−11) and a capacity
+rejection (256 requested, 255 available) on the second OSD texture.
+Both preserved the 64-byte output, stopped before create, released staging
+and the completed atlas, and exited normally with status 1. The full-startup
+capacity rejection retired all 54 modules and released the device and
+instance. Both stock Wine validation suites exited 1 on registry and loader
+diagnostics. Physical Windows remains open. Rendering's counted fixture
+constructs one compute and one raster pipeline; scene startup pipeline
+selection is Draw work. This downstream receipt records existing behavior.
