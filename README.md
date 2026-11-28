@@ -243,6 +243,7 @@ still a goal. The [backend build guide](scaffolding/backend/README.md) describes
 the native compiler. Real sources live in [scaffolding](scaffolding), including
 the [library](scaffolding/library), [compiler](scaffolding/compiler) and
 [examples](scaffolding/examples).
+The [Tower Vulkan Window sample](scaffolding/examples/tower_vulkan_window.md) opens a native Linux window and presents a changing castle pattern.
 
 ## Editor and GitHub support
 

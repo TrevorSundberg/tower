@@ -130311,3 +130311,102 @@ color attachment rendering operation. The first five-frame FIFO runs completed o
 NVIDIA 565.57.01 and Mesa llvmpipe 22.3.6, each explicitly selected on X11 display
 91 (TigerVNC and Openbox). Both reported family zero and 720×450 BGRA8. Screen
 pixel verification, mode transitions, sanitizer runs and replay are recorded separately.
+
+**Implementation and public inputs.** Local implementation checkpoints were
+`cf04fa21` (first FIFO frames), `e42bd38b` (window transitions and typed in-pass
+painting) and `df541f38` (effective display reporting). The example and
+[replay recipe](../scaffolding/examples/tower_vulkan_window.md) use the pinned
+Linux x64 bootstrap and its original resources. Every entry in its manifest
+passed. A clean build of the example from that recipe produced executable SHA-256
+`788c47c606d9177c2f3b3d06c42b243746cc592ea4a7c1b28133c2dcc36f29be`.
+The first direct executable build encountered duplicate main. The sample exports
+main(argc,argv), so the recipe uses the documented object/link entry points.
+Library mode also ran, but omitted the unused tower_main symbol and produced
+different bytes. The final recipe replays the measured object exactly.
+
+The CPU oracle and row-copy files at `3dd5f11f` matched the two Git blobs in
+the public SDK. Their respective SHA-256 values are
+`eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`
+and `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+That commit's parent is `a580e70a`. The Draw revision is the one recorded by
+the rendering manager in the counted fixture entry. The worker read Tower Git
+objects only. The baseline and candidate readback fixture stdout matched in
+full on NVIDIA, including CPU negatives, guarded pixels and zero validation
+callbacks. The candidate also passed on llvmpipe.
+
+**Displayed pixels.** The app rendered 370 FIFO frames per adapter through SDL
+3.2.24 and the Xlib Vulkan surface on X11 display 91. XWD captured the visible
+root window. Cropping used the client rectangle from xwininfo. The final packet
+also contains a native title-bar capture. Netpbm expanded a separate seven by
+nine PBM oracle and compared all 324,000 displayed RGB pixels in each phase.
+Normalized PPM SHA-256 values were
+`a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410`
+and `6e8daae64c19784029ca1a257a03a80a48adab6af2b3154bfe2b180fb3d88009`
+for both drivers. The RTX 3090 used UUID cd3d9791fe794e0b3ec29fc16b74d31c
+and three BGRA8 UNORM images. Llvmpipe used UUID
+6d65736132322e332e36000000000000 and four images. Both acquired, submitted,
+completed their fences, and presented on queue zero of family zero.
+The X server exposes a virtual output through TigerVNC. Xvfb and physical
+scanout were outside the runs.
+
+**Window state and lifetime.** On a private Xorg dummy display, both adapters
+passed three consecutive resize, undecorated, desktop fullscreen, exclusive,
+minimize, resume, refusal and restore sequences with synchronization validation
+enabled. The checks compare floating position, logical dimensions, decorations
+and desktop timing. An independent fullscreen run observed XRandR at 1400×900
+(103500000/1726032 Hz), the native fullscreen WM property and the original
+1440×900 (106500000/1778336 Hz) after Alt+F4. On two logical outputs, a live
+window moved from SDL display 1 to 2 and back and presented 340 frames.
+The negative commands rejected an absent adapter, unlisted presentation mode,
+unlisted display timing and invalid syntax with exit 1, 1, 1 and 2.
+
+During resize, the real NVIDIA driver returned out-of-date on present. A
+Tower interposer then forced one acquire out-of-date before acquisition, or
+changed one successful acquire/present result to suboptimal, or one successful
+present to out-of-date. Each of the four runs rebuilt exactly once, presented
+six frames and exited zero. The probe runs are synthetic result controls.
+Separate present families, physical monitor handover, real device/surface loss,
+high-DPI hardware, Windows, Wayland and macOS are open. The library includes
+the portability enumeration flag when SDL supplies its extension, and enables
+the advertised portability subset on the selected device.
+
+**Failed experiments.** A Debian SDL binary needed newer glibc. The isolated
+SDL source build needed Linux/X11 development inputs, an ld on PATH and
+transitive library search paths for its feature probes. On TigerVNC both SDL
+3.2.24 and 3.4.20 invalidated the display ID after switching to an alternate
+timing and left the changed desktop timing active. XRandR restored the original
+desktop. The library now refuses timing changes on X11 VNC outputs before
+mutation. Exclusive at the current timing and all four window states on Xorg
+passed. Closing the initial sample directly from desktop fullscreen once raised
+X11 BadWindow in X_TranslateCoords after the final frame. The sample now leaves
+fullscreen and synchronizes with the WM after draining Vulkan and before SDL
+window destruction. The subsequent desktop runs and WM close passed.
+
+**Cost and instrumentation.** Host 12 was an AMD EPYC 7282, 32 visible logical
+CPUs, quota 15.36 CPUs, Linux 6.8.0-52, driver 565.57.01. The compiler used
+one job. The Tower window loop runs on the main thread. The frame path retains
+two pointer tables (48 bytes for three images or 64 for four), one fence and
+one primary command buffer between frames. Its ordinary draw loop makes no
+explicit Tower heap allocations. Platform and driver allocations are separate.
+
+Warm process samples with one timed application at a time used the same 2×2
+fixture in ABBA order. Parent/candidate wall times were 0.28–0.31/0.26–0.29 s,
+user+system CPU 0.27–0.30/0.25–0.29 s, peak RSS 78276–78288/78272–78524 KiB.
+Two 120-frame hardware runs after the castle pixel check took 1.43 s at 720×450
+(0.45–0.46 s CPU, 66064–66416 KiB). Desktop 1440×900 took 1.67–1.69 s
+(0.67–0.68 s CPU, 73572–73756 KiB). These are paced, end-to-end samples of
+the shared rendering implementation before the final monitor diagnostic.
+They include startup, host waits, SDL delays and the virtual display. There
+was no preceding WSI client on the SDK base for a throughput comparison.
+
+AddressSanitizer instrumented the actual sample and linked Tower allocator.
+The initial abbreviated target triple selected an incompatible ASan shadow
+offset. Re-emitting for x86_64-unknown-linux-gnu fixed startup. The final
+address-only NVIDIA run presented 12 frames and exited zero. Unfiltered LSan
+reported 5,456 bytes in three allocations on NVIDIA. Keeping the NVIDIA library
+mapped located the allocations inside libnvidia-glcore during swapchain
+retirement. Llvmpipe LSan reported 512 bytes under device enumeration with the
+ICD unloaded and exited zero when that ICD stayed mapped. These raw leak
+findings remain open. TSan failed on the NVIDIA driver path with a nested
+fault. The 25 llvmpipe attempts failed during TSan's pre-main personality
+request. No race-free result or Tower source-level UBSan result was obtained.
