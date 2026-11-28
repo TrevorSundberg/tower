@@ -131497,3 +131497,38 @@ The coordinator is retrying and Draw notified its queue owner. The stored
 brief had passed its source-byte check. Draw attributes four FIFO and four
 IMMEDIATE displayed frames, the 1280×800 to 960×640 resize, and capture from
 the acquired image to the earlier raw Vulkan baseline 9261fbc1.
+
+### Checked Tower fragment shader displayed on the Linux window
+
+Rendering accepted 8be1fb61, worker 0e78d2f24a89570c47c64b40a985e8b07440ac5a
+and manager integration 50aac4648efc499099a44b03e99ec916a09a01a6. The worker
+added a fragment interface to the checked scalar compute emitter. An ordinary
+exported pixel function takes the integer pixel x coordinate and returns
+packed RGB. The current vertex module comes from the earlier GLSL fullscreen
+triangle. From a fresh Linux x64 package the manager rebuilt both 532-byte
+fragment modules with the standalone frontend and SPIRV-Tools, compared them
+to the shader bytes in each Vulkan capture, and checked a rejected edit left
+the previous module intact. At x=0 the source edit changed RGB from
+(34,34,187) to (143,170,17). Traces identify the fragment handle in both
+bound pipelines before and after resize, with 280 successful presents per
+source on Linux X11, RTX 3090, NVIDIA 565.57.01. Comparing both the client
+and desktop RGB to independent integer evaluation matched all 947,446 pixels
+at 720×450 and 511×293. These are displayed window captures on the virtual
+desktop. Window LSan reported 9,023 bytes in 12 allocations and the hardware
+TSan path stopped in its runtime. The matched paced median times for 120 frames
+were 1.47–1.49 s across the four cases. Integrated Linux and Windows objects
+compiled on the manager; device execution is on the worker source.
+
+Verified 412 entries in the sealed archive c15d480f6836c23e6465f7fa77a4d1af97f09562d1e0c12da89a6e0ce3291187
+and three authenticated downloads including the runnable tower-fragment-linux-x64-0e78d2f2.tar.gz
+(c3b61b7356a9682d7521a969b9ca3529ec4c613462bb1fd0135a4c9cb79b0212).
+The compiler manager received the reviewed source bundle for coordinated
+publication. Rendering queued slot 12 a3b620d3 for the checked Tower vertex
+stage. The normal compiler driver compute integration remains cd4b3472.
+
+Draw independently reports moving its swapchain descriptor policy to its
+ordinary Tower owner at 65b7136, covering sRGB, extent, image count, capture
+usage and composite alpha. It reports 10 descriptor, 12 acquire and 12
+present CPU checks. Draw retains 624ddaf9 or its archived equivalent as the
+displayed comparison alongside its raw Vulkan baseline. This peer receipt
+supplies no new live island frame through the released presenter.
