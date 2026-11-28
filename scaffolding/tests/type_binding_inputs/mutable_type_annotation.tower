@@ -1,0 +1,1 @@
+import tower;fn f():void{var T:type=i32;var value:T;T=u8;}

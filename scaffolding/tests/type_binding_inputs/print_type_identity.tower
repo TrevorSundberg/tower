@@ -1,0 +1,1 @@
+import tower;print(type_value(i32));

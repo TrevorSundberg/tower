@@ -1,0 +1,1 @@
+import tower;fn f(x:i32):i32{return x;}var p=f;print(p());

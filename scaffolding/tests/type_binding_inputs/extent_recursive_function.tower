@@ -1,0 +1,1 @@
+import tower;fn count():usize{var a:u8[count()];return sizeof(decltype(a));}var a:u8[count()];

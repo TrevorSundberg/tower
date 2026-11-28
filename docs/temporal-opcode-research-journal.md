@@ -126556,3 +126556,68 @@ uninstrumented. The Tower IR tool offers no source-level UBSan mode.
 The memory selector finished the existing zero-byte, zero-live-job and
 zero-lane teardown checks. Browser evidence is from the portable reactor
 under Node. Shared-browser, Chromium and non-Linux native runs remain open.
+
+### Native type and value regression inputs on host 2
+
+Assignment `91d4bbf4-1f35-4f17-be43-64d7e42616a1` started at
+`d19d8b69f33cb4516223557945c701cf0bfb30cf`. The seven host suites use
+the legacy `<suite>_checks.tower` paths. The manager identified the
+corresponding `<suite>_checks_test.tower` paths at `166d4046`.
+The packet's `mapping.tsv` gives both caller paths, the enclosing host
+function, the ordinal in its suite, both calls, the diagnostic, the
+fixture path and the SHA-256 of both the old guest and the new file.
+
+| Suite | Compile rejections | Runtime traps |
+| --- | ---: | ---: |
+| Type bindings | 51 | 0 |
+| Known bindings | 14 | 0 |
+| Narrow integers | 7 | 5 |
+| Struct values | 12 | 0 |
+| Function values | 10 | 2 |
+| Floating point | 9 | 0 |
+| Integer negation | 4 | 0 |
+
+Each of the 114 fixtures compared equal to the literal extracted from
+the parent Git blob, including spacing and EOF (7,376 bytes total).
+All 114 SHA-256 values were distinct. Looking up each fixture's Git
+blob ID in the parent's recursive tree found zero existing files with
+the same bytes. Keeping the original compact spelling preserves offsets.
+Only the two named helper calls with literal guests were selected.
+The dynamic known-binding rejection still checks its computed source.
+
+The 107 compile cases use the existing `execution_reject_file`.
+The five integer and two function trap cases read their input and call
+the original `narrow_trap`, which compares graph and fast sessions at
+four- and eight-byte pointer widths. The type ABI cases now receive the
+resource root from `type_binding_tests`. The packet identifies the exact
+call edits for integration without replacing the manager's suite bodies.
+The accepted first-class function companion and its invocation are intact.
+
+**Native validation.** The checked-in Linux x64 compiler compiled the
+ordinary `tower_execution_tests.tower` entry at one job, once at the base
+and once after the edits. Both linked the same retained objects and LLVM 19
+library from the host 2 native service build. Each binary ran one
+sequential batch under the host timing lock. All seven invocations exited
+zero and both output streams matched the baseline byte for byte on every
+invocation. On this host revision, `all` is the original selector that
+calls `struct_value_tests`. Its struct-value completion line appeared
+in both runs. The expected diagnostic probes in its stderr also matched.
+
+| Selector | Wall s, before / after | User + system s, before / after | Peak RSS KiB, before / after |
+| --- | ---: | ---: | ---: |
+| types | 11.52 / 11.48 | 13.22 / 13.15 | 156912 / 159684 |
+| known | 11.30 / 11.21 | 12.75 / 12.64 | 140760 / 136620 |
+| narrow | 4.92 / 4.76 | 5.67 / 5.40 | 137952 / 137980 |
+| functions | 4.41 / 4.26 | 5.37 / 5.11 | 152412 / 155824 |
+| floating | 2.71 / 2.75 | 3.16 / 3.22 | 132644 / 131880 |
+| negation | 0.33 / 0.36 | 0.38 / 0.41 | 89592 / 87876 |
+| all | 81.26 / 80.60 | 92.36 / 91.45 | 187460 / 190228 |
+
+The Ryzen 5 3600 had six cores, twelve hardware threads, affinity 0–11
+and an 11.52-CPU quota. Each selector started a fresh process with the
+ordinary suite's internal worker counts and uncontrolled filesystem cache.
+One sample per entry and revision supports a functional comparison only.
+The suites expose no per-fixture allocation counter. The assignment packet
+includes commands, statuses, raw streams, times, source and service hashes,
+the incremental patch and the call map. Manager integration, including the
+duplicate search against manager-only fixtures, is open.

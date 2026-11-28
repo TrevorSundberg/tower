@@ -1,0 +1,1 @@
+import tower;fn make():type{var result:type=pointer_type(1);return result;}

@@ -7,6 +7,7 @@ import frontend_units;
 import execution_support;
 import execution_core;
 import struct_value_checks;
+import execution_source_case;
 import named_initialization_checks;
 import .compiler.execution_session;
 import .compiler.foundation_tags;
@@ -65,7 +66,7 @@ fn known_binding_tests(modules: void*, root: u8*): void {
     execution_run(&cycle, 1000, 100000);
     execution_check(cycle.machine.done && cycle.error.length == 0 && execution_text(&cycle.output, "42\n"), "Cyclic module values retain bindings");
     execution_roundtrip(&cycle, modules, false);
-    struct_value_reject(modules, "import tests.known_cycle_bad_a;", "Import cycle requires fixed compile-time");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/import_fixed_value_cycle.tower", "Import cycle requires fixed compile-time");
     for(var width: u32 = 4; width <= 8; width += 4) {
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
@@ -88,12 +89,12 @@ fn known_binding_tests(modules: void*, root: u8*): void {
             body_runs_trial(enums.data, workers, width, bedrock.data, foundation.data, root, &enum_canonical);
         }
     }
-    struct_value_reject(modules, "import tower;var value=1;value++;print(comptime(value));", "cannot capture runtime storage");
-    struct_value_reject(modules, "import tower;var value=1;var pointer=&value;print(comptime(value));", "cannot capture runtime storage");
-    struct_value_reject(modules, "import tower;var value=1;fn change():void{value=2;}print(comptime(value));", "cannot capture runtime storage");
-    struct_value_reject(modules, "import tower;var count=0;fn effect():i32{count++;return 4;}var fixed=effect();print(comptime(fixed));", "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
-    struct_value_reject(modules, "import tower;fn address():usize{var x=1;return bits(usize,&x);}var fixed=address();print(comptime(fixed));", "Automatic compile-time value depends on an address representation");
-    struct_value_reject(modules, "import tower;fn equal():bool{var a=1;var b=2;return &a == &b;}var fixed=equal();print(comptime(fixed));", "Automatic compile-time value depends on an address representation");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_incremented_value.tower", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_address_taken_value.tower", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_value_written_by_function.tower", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_effectful_initializer.tower", "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/address_bits_initializer.tower", "Automatic compile-time value depends on an address representation");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/address_comparison_initializer.tower", "Automatic compile-time value depends on an address representation");
     // Failed optional staging admits the original runtime initializer. Its raw
     // forward read has no portable value, so do not execute it for comparison.
     for(var width: u32 = 4; width <= 8; width += 4) {
@@ -113,13 +114,13 @@ fn known_binding_tests(modules: void*, root: u8*): void {
     for(var width: u32 = 4; width <= 8; width += 4) {
         named_initialization_diagnostic_width(demanded, diagnostic, bedrock.data, foundation.data, root, width);
     }
-    struct_value_reject(modules, "import tower;var a:i32=comptime(b);var b:i32=a;print(a);", "dependency cycle");
-    struct_value_reject(modules, "import tower;fn taken(value:i32):i32{return comptime(true?value:42);}print(taken(9));", "cannot capture runtime storage");
-    struct_value_reject(modules, "import tower;fn collision(value:i32):i32{return comptime((40+2)+value);}print(collision(9));", "cannot capture runtime storage");
-    struct_value_reject(modules, "import tower;fn address(value:i32):usize{return comptime(bits(usize,&value));}", "cannot capture runtime storage");
-    struct_value_reject(modules, "import tower;fn taken(value:i32):i32{var fixed=true?value:42;return comptime(fixed);}", "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
-    struct_value_reject(modules, "import tower;var a:i32=comptime(true?b:42);var b:i32=a;print(a);", "dependency cycle");
-    struct_value_reject(modules, "import tower;const old:i32=1;", "before 'old'");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/comptime_initializer_cycle.tower", "dependency cycle");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_taken_parameter.tower", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_parameter_after_addition.tower", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_parameter_address.tower", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/capture_conditional_local.tower", "Compile-time expression cannot capture runtime storage: binding is mutable, escaped or lacks an initializer");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/taken_initializer_cycle.tower", "dependency cycle");
+    execution_reject_file(modules, root, "/tests/known_binding_inputs/obsolete_const_syntax.tower", "before 'old'");
     named_initialization_diagnostic("import tower;var value=1;value++;fn first():i32{return comptime(value);}fn later():i32{return 2;}", "cannot capture runtime storage", bedrock.data, foundation.data, root);
     puts("Known bindings: separate immutability/staging, effects, Foundation and worker determinism pass.");
 }

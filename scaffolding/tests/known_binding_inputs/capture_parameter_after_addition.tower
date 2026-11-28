@@ -1,0 +1,1 @@
+import tower;fn collision(value:i32):i32{return comptime((40+2)+value);}print(collision(9));

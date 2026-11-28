@@ -1,0 +1,1 @@
+import tower;fn make():type{var sign:usize=2;var result:type=integer_type(32,sign);return result;}var Bad:type=make();

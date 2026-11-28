@@ -1,0 +1,1 @@
+import tower;var a:i16=-32768;a+=0;var b:i16=-1;print(a%b);

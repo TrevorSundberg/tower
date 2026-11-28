@@ -1,0 +1,1 @@
+import tower;fn taken(value:i32):i32{var fixed=true?value:42;return comptime(fixed);}

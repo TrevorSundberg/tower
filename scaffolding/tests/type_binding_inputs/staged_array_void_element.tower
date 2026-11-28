@@ -1,0 +1,1 @@
+import tower;fn make():type{var result:type=array_type(void,1);return result;}var Bad:type=make();

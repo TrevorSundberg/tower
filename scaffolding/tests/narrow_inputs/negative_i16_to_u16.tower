@@ -1,0 +1,1 @@
+import tower;var a:i16=-1;a+=0;print(convert(u16,a));

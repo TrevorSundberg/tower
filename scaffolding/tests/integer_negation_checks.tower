@@ -4,7 +4,7 @@ import execution_support_test;
 import frontend_units;
 import execution_support;
 import execution_core;
-import struct_value_checks;
+import execution_source_case;
 import .compiler.execution_session;
 import .library.vector;
 
@@ -32,9 +32,9 @@ fn integer_negation_tests(modules: void*, root: u8*): void {
         execution_check(graph.error.length == 0 && execution_text(&graph.output, "0\n"), "Foundation negative zero is zero");
         execution_roundtrip(&graph, modules, true);
     }
-    struct_value_reject(modules, "import tower;var x:i32=-2147483649;", "Integer literal out of range");
-    struct_value_reject(modules, "import tower;var x:i64=-(9223372036854775809);", "Integer literal out of range");
-    struct_value_reject(modules, "import tower;var x:u8=-256;", "Integer literal out of range");
-    struct_value_reject(modules, "import foundation;var x:u64=-1;", "Integer literal out of range");
+    execution_reject_file(modules, root, "/tests/integer_negation_inputs/i32_literal_underflow.tower", "Integer literal out of range");
+    execution_reject_file(modules, root, "/tests/integer_negation_inputs/i64_literal_underflow.tower", "Integer literal out of range");
+    execution_reject_file(modules, root, "/tests/integer_negation_inputs/u8_negative_literal_magnitude.tower", "Integer literal out of range");
+    execution_reject_file(modules, root, "/tests/integer_negation_inputs/u64_foundation_negative_literal.tower", "Integer literal out of range");
     puts("Integer negation: zero, signed minima, unsigned wrapping, staging and Foundation pass.");
 }

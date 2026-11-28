@@ -1,0 +1,1 @@
+import tower;struct P{x:i32;}export fn f(p:P):void{}

@@ -1,0 +1,1 @@
+import tower;struct P{x:i32;}fn flag():bool{return false;}fn missing():P{if comptime(flag()){return {x:1};}}

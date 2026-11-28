@@ -1,0 +1,1 @@
+import tower;fn test():void{var n=4;var a:u8[n];n++;}test();

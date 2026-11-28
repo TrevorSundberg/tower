@@ -1,0 +1,1 @@
+import tower;var a:u8[first()+second()];fn second():usize{return unknownSecond;}fn first():usize{return unknownFirst;}

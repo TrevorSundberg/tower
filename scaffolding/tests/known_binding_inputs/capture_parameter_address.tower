@@ -1,0 +1,1 @@
+import tower;fn address(value:i32):usize{return comptime(bits(usize,&value));}

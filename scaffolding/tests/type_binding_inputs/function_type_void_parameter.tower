@@ -1,0 +1,1 @@
+import tower;fn make():type{return function(i32,void);}var Bad:type=make();

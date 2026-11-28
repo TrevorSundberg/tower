@@ -1,0 +1,1 @@
+import tower;struct Hidden{next:Hidden*;value:type;}extern fn take(value:Hidden*):void;

@@ -1,0 +1,1 @@
+import tower;fn make():type{var n:usize=24;var result:type=integer_type(n,1);return result;}var Bad:type=make();

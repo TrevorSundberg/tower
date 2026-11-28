@@ -1,0 +1,1 @@
+import tower;var count=0;fn effect():i32{count++;return 4;}var fixed=effect();print(comptime(fixed));

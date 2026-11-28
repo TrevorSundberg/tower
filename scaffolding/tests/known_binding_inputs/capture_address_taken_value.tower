@@ -1,0 +1,1 @@
+import tower;var value=1;var pointer=&value;print(comptime(value));

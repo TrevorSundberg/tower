@@ -1,0 +1,1 @@
+import tower;var value=1;value++;print(comptime(value));

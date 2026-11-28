@@ -1,0 +1,1 @@
+import tower;fn f():i32{return 1;}var p=bits(function(i32,i32),f);print(p(1));

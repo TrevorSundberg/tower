@@ -1,0 +1,1 @@
+import tower;fn real(x:i32):i32{return x;}fn forged():function(i32){var value=real;var p=bits(function(i32)*,&value);return *p;}var value=comptime(forged());

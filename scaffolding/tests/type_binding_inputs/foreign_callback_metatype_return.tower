@@ -1,0 +1,1 @@
+import tower;extern fn take(value:function(type)):void;

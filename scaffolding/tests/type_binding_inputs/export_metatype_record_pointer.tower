@@ -1,0 +1,1 @@
+import tower;struct Hidden{value:type;}export fn take(value:Hidden*):void{}

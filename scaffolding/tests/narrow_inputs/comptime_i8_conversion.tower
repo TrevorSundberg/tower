@@ -1,0 +1,1 @@
+import tower;print(comptime(convert(i8,128)));

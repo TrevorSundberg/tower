@@ -5,7 +5,7 @@ import body_runs_test;
 import frontend_units;
 import execution_support;
 import execution_core;
-import struct_value_checks;
+import execution_source_case;
 import .compiler.execution_session;
 import .library.vector;
 
@@ -46,14 +46,14 @@ fn type_binding_tests(modules: void*, root: u8*): void {
             body_runs_trial(source.data, workers, width, bedrock.data, foundation.data, root, &canonical);
         }
     }
-    struct_value_reject(modules, "import tower;var A:type=B;var B:type=A;var n:A;", "dependency cycle");
-    struct_value_reject(modules, "import tower;var A:type=integer_type(24,1);", "Unsupported primitive numeric width");
-    struct_value_reject(modules, "import tower;var A:type=integer_type(32,2);", "Integer signedness");
-    struct_value_reject(modules, "import tower;var A:type=integer_type(32);", "Wrong argument count");
-    struct_value_reject(modules, "import tower;var A:type=array_type(i32);", "Wrong argument count");
-    struct_value_reject(modules, "import tower;var A:type=array_type(A,1);", "dependency cycle");
-    struct_value_reject(modules, "import tower;var A:type=array_type(i32,missing);", "Unknown local");
-    struct_value_reject(modules, "import foundation_syntax;var n:i32;", "Unknown type 'i32'");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/cyclic_type_aliases.tower", "dependency cycle");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/integer_unsupported_width.tower", "Unsupported primitive numeric width");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/integer_invalid_signedness.tower", "Integer signedness");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/integer_missing_signedness.tower", "Wrong argument count");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/array_missing_length.tower", "Wrong argument count");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/recursive_array_alias.tower", "dependency cycle");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/array_unknown_length.tower", "Unknown local");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/syntax_only_missing_i32.tower", "Unknown type 'i32'");
 
     // Replace the actual source definition through the tracked module input API.
     // No host registry entry for the spelling i32 may override this declaration.
@@ -88,14 +88,14 @@ fn type_binding_tests(modules: void*, root: u8*): void {
     execution_roundtrip(&changed, environment, false);
     computed_type_argument_tests(modules, root, bedrock.data, foundation.data);
     type_object_tests(modules, root, bedrock.data, foundation.data);
-    type_object_abi_tests(modules);
+    type_object_abi_tests(modules, root);
     type_object_reachability_tests(modules);
     type_construction_tests(modules, root, bedrock.data, foundation.data);
     type_construction_runtime_tests(modules);
     puts("Source types: definitions, aliases, staging, target layouts, Foundation and workers pass.");
 }
 
-fn type_object_abi_tests(modules: void*): void {
+fn type_object_abi_tests(modules: void*, root: u8*): void {
     // Internal signatures may contain metatypes. Check the completed descriptor
     // graph independently of the foreign/export declaration rejection hook.
     var source = "import tower;struct AbiSafe{next:AbiSafe*;value:i32;}struct AbiHidden{next:AbiHidden*;value:type;}fn abi_safe(value:AbiSafe*):void{}fn abi_record(value:AbiHidden*):void{}fn abi_array(value:AbiHidden[2]*):void{}fn abi_callback(value:function(type)):void{}fn abi_callback_parameter(value:function(void,AbiHidden*)):void{}";
@@ -115,11 +115,11 @@ fn type_object_abi_tests(modules: void*): void {
         }
         execution_check(checked == 5, "Every ABI descriptor fixture checked");
     }
-    struct_value_reject(modules, "import tower;struct Hidden{next:Hidden*;value:type;}extern fn take(value:Hidden*):void;", "foreign or exported ABI");
-    struct_value_reject(modules, "import tower;struct Hidden{value:type;}extern fn take(value:Hidden[2]*):void;", "foreign or exported ABI");
-    struct_value_reject(modules, "import tower;extern fn take(value:function(type)):void;", "foreign or exported ABI");
-    struct_value_reject(modules, "import tower;extern fn take(value:function(void,type)):void;", "foreign or exported ABI");
-    struct_value_reject(modules, "import tower;struct Hidden{value:type;}export fn take(value:Hidden*):void{}", "foreign or exported ABI");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/foreign_recursive_metatype_field.tower", "foreign or exported ABI");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/foreign_array_of_metatype_records.tower", "foreign or exported ABI");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/foreign_callback_metatype_return.tower", "foreign or exported ABI");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/foreign_callback_metatype_parameter.tower", "foreign or exported ABI");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/export_metatype_record_pointer.tower", "foreign or exported ABI");
 }
 
 fn type_object_reachability_trial(modules: void*, source: u8*, wanted: bool, width: u32): void {
@@ -187,19 +187,19 @@ fn type_construction_tests(modules: void*, root: u8*, bedrock: u8*, foundation: 
         }
         type_construction_retention(modules, source.data, width);
     }
-    struct_value_reject(modules, "import tower;fn make():type{var n:usize=24;var result:type=integer_type(n,1);return result;}var Bad:type=make();", "Unsupported primitive numeric width");
-    struct_value_reject(modules, "import tower;fn invalid():type{return integer_type(24,1);}fn selected():type{if true{return invalid();}return i32;}var Bad:type=selected();", "Unsupported primitive numeric width");
-    struct_value_reject(modules, "import tower;fn make():type{var sign:usize=2;var result:type=integer_type(32,sign);return result;}var Bad:type=make();", "Integer signedness");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=float_type(16);return result;}var Bad:type=make();", "Unsupported primitive numeric width");
-    struct_value_reject(modules, "import tower;fn make():type{var n:i8=-1;var result:type=array_type(u8,n);return result;}var Bad:type=make();", "Array length");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=array_type(u8,0);return result;}var Bad:type=make();", "Array length");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=array_type(u8,1048577);return result;}var Bad:type=make();", "Array length");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=array_type(void,1);return result;}var Bad:type=make();", "void elements");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=integer_type(true,1);return result;}", "integer argument");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=pointer_type(1);return result;}", "integer literal needs an integer type");
-    struct_value_reject(modules, "import tower;fn make():type{var result:type=integer_type(32);return result;}", "Wrong argument count");
-    struct_value_reject(modules, "import tower;fn make():type{return function();}var Bad:type=make();", "requires a return type");
-    struct_value_reject(modules, "import tower;fn make():type{return function(i32,void);}var Bad:type=make();", "parameter cannot have void type");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/staged_integer_width.tower", "Unsupported primitive numeric width");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/selected_invalid_constructor.tower", "Unsupported primitive numeric width");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/staged_integer_signedness.tower", "Integer signedness");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/staged_float_width.tower", "Unsupported primitive numeric width");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/staged_array_negative_length.tower", "Array length");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/staged_array_zero_length.tower", "Array length");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/staged_array_excessive_length.tower", "Array length");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/staged_array_void_element.tower", "void elements");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/constructor_boolean_width.tower", "integer argument");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/constructor_literal_pointee.tower", "integer literal needs an integer type");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/constructor_missing_signedness.tower", "Wrong argument count");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/function_type_missing_result.tower", "requires a return type");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/function_type_void_parameter.tower", "parameter cannot have void type");
     puts("Executed type constructors: stage requests, target widths, errors, canonical reconstruction and worker determinism pass.");
 }
 
@@ -288,25 +288,25 @@ fn computed_type_argument_tests(modules: void*, root: u8*, bedrock: u8*, foundat
             body_runs_trial(source.data, workers, width, bedrock, foundation, root, &canonical);
         }
     }
-    struct_value_reject(modules, "import tower;var A:type=integer_type(3*8,1);", "Unsupported primitive numeric width");
-    struct_value_reject(modules, "import tower;var A:type=integer_type(8*4,1+1);", "Integer signedness");
-    struct_value_reject(modules, "import tower;var a:u8[1/0];", "zero");
-    struct_value_reject(modules, "import tower;var a:u8[true?true:false];", "compile-time integer argument");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];n++;}test();", "runtime storage");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];var p=&n;}test();", "runtime storage");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];defer n++;}test();", "runtime storage");
-    struct_value_reject(modules, "import tower;fn test():void{var n=4;var a:u8[n];for(;false;n++) {}}test();", "runtime storage");
-    struct_value_reject(modules, "import tower;fn test():void{var n:i32=n;var a:u8[n];}test();", "dependency cycle");
-    struct_value_reject(modules, "import tower;var length:usize=4;fn change():void{length++;}var a:u8[length+1];", "runtime storage");
-    struct_value_reject(modules, "import tower;var length:usize=4;fn change(T:type,value:T):void{length++;}var a:u8[length];", "runtime storage");
-    struct_value_reject(modules, "import tower;fn f():void{var length:usize=4;var a:u8[length];length++;}", "runtime storage");
-    struct_value_reject(modules, "import tower;fn f():void{var length:usize=4;var p=&length;var a:u8[length];}", "runtime storage");
-    struct_value_reject(modules, "import tower;var first:usize=second;var second:usize=4;var a:u8[first];", "before its initialization");
-    struct_value_reject(modules, "import tower;var count:usize=count;var a:u8[count];", "cycle");
-    struct_value_reject(modules, "import tower;fn count():usize{var a:u8[count()];return sizeof(decltype(a));}var a:u8[count()];", "cycle");
-    struct_value_reject(modules, "import tower;fn size():usize{return 4/0;}var a:u8[size()];", "Division by zero");
-    struct_value_reject(modules, "import tower;var a:u8[first()+second()];fn second():usize{return unknownSecond;}fn first():usize{return unknownFirst;}", "unknownFirst");
-    struct_value_reject(modules, "import tower;var a:u8[comptime(1/0)];", "zero");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/computed_integer_width.tower", "Unsupported primitive numeric width");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/computed_integer_signedness.tower", "Integer signedness");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_division_by_zero.tower", "zero");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_boolean_conditional.tower", "compile-time integer argument");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_local_increment.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_local_address_after_use.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_deferred_increment.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_for_increment.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_self_initialized_local.tower", "dependency cycle");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_global_write.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_generic_global_write.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_uninvoked_local_write.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_local_address_before_use.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_forward_read_before_init.tower", "before its initialization");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_self_reference.tower", "cycle");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_recursive_function.tower", "cycle");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_called_division_by_zero.tower", "Division by zero");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_left_operand_first.tower", "unknownFirst");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/extent_comptime_division_by_zero.tower", "zero");
     puts("Computed type arguments: interpreter, target widths, Foundation round trips and worker determinism pass.");
 }
 
@@ -333,11 +333,11 @@ fn type_object_tests(modules: void*, root: u8*, bedrock: u8*, foundation: u8*): 
             body_runs_trial(source.data, workers, width, bedrock, foundation, root, &canonical);
         }
     }
-    struct_value_reject(modules, "import tower;fn f():void{var value:type=default;}", "explicit type");
-    struct_value_reject(modules, "import tower;print(type_value(i32));", "opaque identity");
-    struct_value_reject(modules, "import tower;var value=bits(u32,type_value(i32));", "numeric representations");
-    struct_value_reject(modules, "import tower;extern fn f():type_type();", "foreign or exported ABI");
-    struct_value_reject(modules, "import tower;fn f():void{var T:type=i32;var value:T;T=u8;}", "runtime storage");
-    struct_value_reject(modules, "import tower;extern fn take(value:type_type()*):void;", "foreign or exported ABI");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/default_metatype.tower", "explicit type");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/print_type_identity.tower", "opaque identity");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/bits_of_type_identity.tower", "numeric representations");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/foreign_metatype_return.tower", "foreign or exported ABI");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/mutable_type_annotation.tower", "runtime storage");
+    execution_reject_file(modules, root, "/tests/type_binding_inputs/foreign_metatype_pointer.tower", "foreign or exported ABI");
     puts("Type objects: execution, staging, canonical reconstruction and worker determinism pass.");
 }

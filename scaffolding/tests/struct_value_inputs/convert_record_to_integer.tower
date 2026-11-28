@@ -1,0 +1,1 @@
+import tower;struct P{x:i32;}var p:P=default;print(convert(i32,p));

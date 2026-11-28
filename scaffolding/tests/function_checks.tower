@@ -7,7 +7,7 @@ import body_runs_test;
 import frontend_units;
 import execution_support;
 import execution_core;
-import struct_value_checks;
+import execution_source_case;
 import .compiler.execution_session;
 import .compiler.test_file_rule;
 import .library.vector;
@@ -45,17 +45,17 @@ fn function_tests(modules: void*, root: u8*): void {
             body_runs_trial(source.data, workers, width, bedrock.data, foundation.data, root, &canonical);
         }
     }
-    narrow_trap(modules, "import tower;var callback:function(i32)=null;print(callback());", "Cannot call a null function");
-    struct_value_reject(modules, "import tower;fn f(x:i32):i32{return x;}var p:function(i32,u32)=f;", "Expected function");
-    struct_value_reject(modules, "import tower;fn f(x:i32):i32{return x;}var p=f;print(p());", "Wrong argument count");
-    struct_value_reject(modules, "import tower;var p:function(i32,void);", "cannot have void");
-    struct_value_reject(modules, "import tower;fn f(x:i32):u32{return 1;}fn use(T:type,p:function(T,T)):void{}use(f);", "Conflicting inferred types");
-    struct_value_reject(modules, "import tower;fn f():i32{return 1;}print(f);", "cannot be printed");
-    struct_value_reject(modules, "import tower;fn `1`():i32{return 1;}var p = &1;", "addressable location");
-    struct_value_reject(modules, "import tower;fn f():i32{return 1;}print(comptime(bits(usize,f)));", "relocatable typed references");
-    narrow_trap(modules, "import tower;fn f():i32{return 1;}var p=bits(function(i32,i32),f);print(p(1));", "Function reference signature mismatch");
-    struct_value_reject(modules, "import tower;fn real():i32{return 42;}fn forged():function(i32){var value:function(i32)=real;var p=bits(usize*,&value);*p=999;return value;}var value=comptime(forged());", "invalid function reference");
-    struct_value_reject(modules, "import tower;fn real(x:i32):i32{return x;}fn forged():function(i32){var value=real;var p=bits(function(i32)*,&value);return *p;}var value=comptime(forged());", "function reference signature mismatch");
-    struct_value_reject(modules, "import tower;fn real(x:u32):u32{return x;}fn forged():function(i32,i32){var value=real;var p=bits(function(i32,i32)*,&value);return *p;}var value=comptime(forged());", "function reference signature mismatch");
+    narrow_trap_file(modules, root, "/tests/function_inputs/call_null.tower", "Cannot call a null function");
+    execution_reject_file(modules, root, "/tests/function_inputs/signature_assignment.tower", "Expected function");
+    execution_reject_file(modules, root, "/tests/function_inputs/call_missing_argument.tower", "Wrong argument count");
+    execution_reject_file(modules, root, "/tests/function_inputs/void_parameter.tower", "cannot have void");
+    execution_reject_file(modules, root, "/tests/function_inputs/conflicting_inferred_signature.tower", "Conflicting inferred types");
+    execution_reject_file(modules, root, "/tests/function_inputs/print_function.tower", "cannot be printed");
+    execution_reject_file(modules, root, "/tests/function_inputs/address_numeric_literal.tower", "addressable location");
+    execution_reject_file(modules, root, "/tests/function_inputs/comptime_relocatable_bits.tower", "relocatable typed references");
+    narrow_trap_file(modules, root, "/tests/function_inputs/call_reinterpreted_signature.tower", "Function reference signature mismatch");
+    execution_reject_file(modules, root, "/tests/function_inputs/comptime_forged_index.tower", "invalid function reference");
+    execution_reject_file(modules, root, "/tests/function_inputs/comptime_forged_arity.tower", "function reference signature mismatch");
+    execution_reject_file(modules, root, "/tests/function_inputs/comptime_forged_signedness.tower", "function reference signature mismatch");
     puts("Function values: typed calls, nullability, staging, cache, round trips and worker determinism pass.");
 }

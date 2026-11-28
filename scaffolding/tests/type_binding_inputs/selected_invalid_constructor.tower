@@ -1,0 +1,1 @@
+import tower;fn invalid():type{return integer_type(24,1);}fn selected():type{if true{return invalid();}return i32;}var Bad:type=selected();

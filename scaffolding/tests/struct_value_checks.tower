@@ -1,6 +1,7 @@
 import tower;
 import execution_core_test;
 import execution_support_test;
+import execution_source_case;
 import body_runs_test;
 import frontend_units;
 import execution_support;
@@ -62,18 +63,18 @@ fn struct_value_tests(modules: void*, root: u8*): void {
             body_runs_trial(source.data, workers, width, bedrock.data, foundation.data, root, &canonical);
         }
     }
-    struct_value_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}var p:P=default;var q:Q=p;", "Expected Q");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}fn f(p:P):void{}var q:Q=default;f(q);", "Expected P");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}struct Q{x:i32;}fn f():P{return init(Q){x:1};}", "Expected P");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}var p:P=default;print(p==p);", "scalar or pointer");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}var p:P=default;print(convert(i32,p));", "scalar");
-    struct_value_reject(modules, "import tower;var a:i32[2]=default;var b=a;", "Array values");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}extern fn f():P;", "explicit pointer ABI");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}export fn f(p:P):void{}", "explicit pointer ABI");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}fn make():P{return {x:1};}var p=&make().x;", "addressable location");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}fn make():P{return {x:1};}make().x=2;", "addressable location");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}fn flag():bool{return false;}fn missing():P{if comptime(flag()){return {x:1};}}", "can finish without returning");
-    struct_value_reject(modules, "import tower;struct P{x:i32;}fn read(p:P):i32{return p.x;}var runtime=7;runtime++;print(comptime(read({x:runtime})));", "cannot capture runtime storage");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/nominal_assignment.tower", "Expected Q");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/nominal_argument.tower", "Expected P");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/nominal_return.tower", "Expected P");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/compare_records.tower", "scalar or pointer");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/convert_record_to_integer.tower", "scalar");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/inferred_array_copy.tower", "Array values");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/foreign_record_return.tower", "explicit pointer ABI");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/exported_record_parameter.tower", "explicit pointer ABI");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/address_of_temporary_field.tower", "addressable location");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/write_to_temporary_field.tower", "addressable location");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/missing_staged_return.tower", "can finish without returning");
+    execution_reject_file(modules, root, "/tests/struct_value_inputs/comptime_field_from_mutable.tower", "cannot capture runtime storage");
     named_initialization_diagnostic("import tower;struct P{x:i32;}fn first():P{return {unknown:1};}fn later():i32{return missing;}", "Unknown initializer field", bedrock.data, foundation.data, root);
     named_initialization_diagnostic("import tower;struct P{x:i32;}struct Q{x:i32;}fn first(p:P):P{var q:Q=p;return p;}", "Expected Q", bedrock.data, foundation.data, root);
     puts("Struct values: shallow copies, calls, returns, sequencing, Foundation and workers pass.");

@@ -1,0 +1,1 @@
+import tower;struct P{x:i32;}fn read(p:P):i32{return p.x;}var runtime=7;runtime++;print(comptime(read({x:runtime})));

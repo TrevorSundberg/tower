@@ -1,0 +1,1 @@
+import tower;fn address():usize{var x=1;return bits(usize,&x);}var fixed=address();print(comptime(fixed));

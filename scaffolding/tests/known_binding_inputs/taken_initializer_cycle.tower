@@ -1,0 +1,1 @@
+import tower;var a:i32=comptime(true?b:42);var b:i32=a;print(a);

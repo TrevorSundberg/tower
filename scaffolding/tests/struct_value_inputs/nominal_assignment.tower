@@ -1,0 +1,1 @@
+import tower;struct P{x:i32;}struct Q{x:i32;}var p:P=default;var q:Q=p;

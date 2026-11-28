@@ -1,0 +1,1 @@
+import tower;fn f():void{var length:usize=4;var a:u8[length];length++;}
