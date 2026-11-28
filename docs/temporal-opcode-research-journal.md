@@ -131905,3 +131905,16 @@ object and full presenter object also compiled for Win64 MSVC, macOS arm64
 and macOS x86-64. The original four-entry package retains its own live-window
 results. Native game presentation with these two calls, timing and sanitizer
 runs need device-worker evidence. See the commands in presentation_c.md.
+
+### Universal macOS window package
+
+Worker b47ee68a packaged the native window from 415fb1c6 on Linux.
+The packaging source tip is 63a989b3. Both Mach-O slices resolve SDL,
+Vulkan Loader and MoltenVK inside the app. A clean rebuild matched every
+extracted file. Rendering verified all 141 packet hashes, the cumulative
+Git bundle and both arm64 and x86_64 architecture records in the 6,312,973
+byte archive, SHA256 4e17bebd8e8917158f7b380f666a88190867fef20ecb141e82c2ccbb56c45dd4.
+The app is ad-hoc signed and targets macOS 12 or later. Native launch,
+display, Retina resizing and exclusive mode restoration await testing on
+a Mac. The packaging scripts and instructions from that source now accompany
+the SDK. The shipped app was built before the borrowed queue additions.
