@@ -130374,3 +130374,99 @@ the container's pre-main personality failures. The link maps and
 instrumented query call sites are in `san/`. The pinned Tower toolchain
 has no source-level UBSan pass. Replay from the unpacked packet with
 `bash commands/replay.sh TOWER_READER NEW_DIRECTORY SEALED_621E9941_ARCHIVE`.
+
+### Strict counted SDK profile with host-configured validation on slot 12
+
+At `c04f0ec8370d3cce3549214551cc90b7f78ab74e`, the SDK fixture accepted
+the layer switch only as argv[5] in the three-shader command. The raw
+fixture has a separate CLI. The SDK now counts shader arguments up to the
+first `--external-layer` and accepts that option only at the end. It passes
+the layer choice and the original strict flag to `counted_run_with_layer`.
+The validation callback, physical selection, profile predicate and capture
+code all come from the parent. Slot 12 assignment
+`637672b2-00fe-4364-92f8-479d0b493ad9` used the retained format packet
+`bdec7036615f3d296e8ebed8b1a357fe12329893551855230a7a8e084afdc368`.
+Its oracle source at `3dd5f11f` has fixture parent `a580e70a`.
+
+The same SDK entry ran as a native Linux executable on both revisions.
+On device 0, NVIDIA GeForce RTX 3090, UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`, NVIDIA 565.57.01, Vulkan 1.3.289,
+`draw14 --external-layer` changed from “draw14 takes no shader paths”,
+exit 2, to “strict Draw profile refused: device API below Vulkan 1.4”,
+exit 1. Plain `draw14` produced its original refusal and exit 1.
+Removing the validation manifest from both search paths reproduced
+`vkCreateInstance (validation required)`, VkResult −6 and exit 1 for
+plain `draw14` on each revision. The same exit status covers two distinct
+stages of execution.
+
+For the external run the fixture requested zero layers and just debug
+utils. The packaged Khronos manifest under a private XDG implicit-layer
+directory pointed at the verified validation SO. The empty explicit
+search path and unset force-enable settings isolated that installation.
+The loader reported instance-layer insertion. Setting the manifest's
+disable variable removed that insertion and preserved the application's
+zero callback count. Explicit mode requested one layer, two extensions
+and synchronization validation. Forcing the layer independently produced
+two loader warnings and two warning callbacks on strict and counted runs.
+
+GDB matched the physical count/list calls and both property queries to
+the selected device, followed the resolved messenger procedures, and
+checked the installed messenger and owning instance at destruction.
+Breakpoints on the format query, device creation, shader path and submit
+remained armed through exit. The same checks ran with Mesa llvmpipe
+22.3.6, LLVM 15.0.6, Vulkan 1.3.230. To exercise the missing-inventory
+diagnostic through the full SDK entry, a separate debugger run changed
+only the returned core apiVersion to 1.4.0 on that software path.
+Explicit, implicit and forced validation all reached the inventory
+refusal. The existing Tower recorder independently returned both strict
+diagnostics followed by CLPI (count, list and the two property queries).
+There was no physical Vulkan 1.4 device in this test.
+
+The 29 paired CLI cases record process argv, streams and exit status.
+Nineteen invalid candidate invocations including raw controls exited 2
+with a breakpoint on instance creation still armed. A switch in one of
+the three shader slots previously got as far as “Cannot open control
+SPIR-V”, exit 1. It now prints the counted argument diagnostic. Successful
+explicit and implicit SDK runs and the raw and packaged SDK controls
+signaled the fence on family 0, queue 0. Both counts, both (3,1,0,0,0)
+commands, eight RGBA8 pixels and all guards matched the retained 112-byte
+oracle, SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The forced counted run produced the same bytes and exited 1 after the
+callbacks. The public SO, DLL and import library matched the parent
+byte-for-byte. The four cross-linked PE import lists matched for Tower
+and CRT startup with five SDK imports and both two-import controls.
+
+Process measurements used the same EPYC 7282 (32 logical CPUs, quota
+15.36), one fresh process at a time, one initial pair and seven warm
+alternating pairs. Median wall seconds before/after were 0.16/0.16 for
+plain strict and 0.31/0.31 for each counted mode. External strict changed
+from a parser exit below the timer's 0.01 s resolution to 0.16 s,
+0.02 user + 0.14 system, median peak RSS 75,448 KiB. Each strict selection
+allocated and freed one eight-byte Tower list. Counted made five grants,
+3,376 cumulative bytes and 1,752 peak live, all freed. The final-position
+misplaced shader switch went from four grants to zero. LLVM 19 object
+builds at one and four jobs relinked byte-identically to their corresponding
+executables. Raw process and build samples are in the packet.
+
+ASan checked the changed SDK entry on the hardware, including forced
+validation, and ran the existing selection recorder and parser refusals
+with leak detection. The debugger recorded the instrumented TSan parser,
+selection recorder and four pthreads running eight recorder passes each.
+Two isolated-recorder starts and one threaded start failed before main
+before completed runs. Full-driver leak and race coverage and Tower
+source-level UBSan remain outside this result. Win64 execution belongs to
+slot 11. The requested positive observation here is the strict diagnostic
+after physical selection. Strict Draw execution remains unqualified.
+
+The packet's `commands/replay.sh` verifies the format archive, applies the
+bounded source bundle to its pinned parent in a fresh checkout, builds
+and runs the CLI, recorder, debugger and cross-link comparisons. The first
+recorder check used a historical transcript prefix; the corrected check
+compares the full 29-case transcript and binary. The timing harness used
+the retained GNU time after the system path was absent. An explicitly
+requested layer was still available through a disabled implicit manifest;
+the −6 control therefore uses an empty manifest directory. The shader
+input manifest also pins the DLL and import library; the input check
+stages both before verifying it. Initial check failures and raw observations
+are retained in the archive.

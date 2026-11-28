@@ -28,19 +28,52 @@ export VULKAN_IMPORT_LIB="$VULKAN_SDK/Lib/vulkan-1.lib"
 out=$(mktemp -d)/win64
 "$v/osd_checks/tower_client/counted_win64/build.sh" "$out"
 cd "$out"
-VK_LOADER_DEBUG=layer VK_LOADER_LAYERS_ENABLE=VK_LAYER_KHRONOS_validation \
-VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+# Linux host with the packaged Khronos layer on its library search path.
+layers=$(mktemp -d)
+mkdir -p "$layers/vulkan/implicit_layer.d" "$layers/empty"
+sed '/"type": "GLOBAL",/a\        "disable_environment": { "TOWER_DISABLE_VALIDATION_FIXTURE": "1" },' \
+    "$VK_LAYER_PATH/VkLayer_khronos_validation.json" > "$layers/vulkan/implicit_layer.d/VkLayer_khronos_validation.json"
+unset VK_INSTANCE_LAYERS VK_LOADER_LAYERS_ENABLE TOWER_DISABLE_VALIDATION_FIXTURE
+export XDG_DATA_HOME="$layers" VK_LAYER_PATH="$layers/empty" VK_LOADER_DEBUG=layer
+export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
 wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+status=0
+wine64 ./counted.exe draw14 --external-layer >strict.log 2>strict.loader || status=$?
+test "$status" = 1
+grep -Fx -e 'strict Draw profile refused: device API below Vulkan 1.4' \
+    -e 'strict Draw predicate requires original feature inventory; unsupported by this control' strict.log
+grep -F 'Insert instance layer "VK_LAYER_KHRONOS_validation"' strict.loader
 ```
 
-Select the host ICD and layer search paths for your installation. The host
-loader must report insertion of the Khronos device layer for the external-layer
-run. The guest installs a debug messenger. On a guest with its own Khronos
+Select the host ICD and set the initial `VK_LAYER_PATH` to the directory
+containing the packaged explicit manifest. Confirm Khronos **instance** layer
+insertion in the host loader log for both commands. The counted raster run
+also inserts a device layer. The guest installs a debug messenger. On a guest with its own Khronos
 validation layer and validation-features extension, omit `--external-layer` to
 request them explicitly. That mode exited 1 with `VK_ERROR_LAYER_NOT_PRESENT`
 on host 11. The Quadro run used Wine 8.0 and host validation.
 
-Expected exit 0 includes a signaled fence, zero warning/error callbacks, counts
+Both SDK executables accept `draw14` with zero shader paths and one optional
+trailing `--external-layer`. The strict check selects the physical device,
+then exits 1 with `strict Draw profile refused: device API below Vulkan 1.4`
+or `strict Draw predicate requires original feature inventory; unsupported by this control`.
+Check the diagnostic and instance-layer insertion together. Exit 1 alone
+also covers instance creation failure. Neither strict refusal creates a
+device. In `counted-core13`, supply all three shader paths before the
+switch. A repeated switch or one in a shader slot exits 2 before instance
+creation. The raw
+counted fixture has its own [command line](../../../counted_draw.md#reproduce-on-linux-x86-64).
+
+The implicit manifest above can be disabled with
+`TOWER_DISABLE_VALIDATION_FIXTURE=1`. Confirm its absence from the instance
+chain in that control. Zero callbacks alone cannot confirm layer activation.
+In a separate control, restore the explicit manifest search path, remove the
+temporary XDG override and set `VK_LOADER_LAYERS_ENABLE=VK_LAYER_KHRONOS_validation`.
+On native slot 12 this produced two force-enable warnings counted by the
+messenger. The counted raster process exited 1 even after a signaled fence
+and matching bytes.
+
+For `counted-core13`, expected exit 0 includes a signaled fence, zero warning/error callbacks, counts
 0 and 1 and identical 20-byte records with fields (3, 1, 0, 0, 0). All four
 RGBA8 pixels in the first capture are `112233ff`. All four in the second are
 `4080bfff`. The row gaps and outer guards retain `a5`. Compare all 112 bytes.
