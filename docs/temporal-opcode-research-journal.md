@@ -127852,3 +127852,63 @@ de888912-9eda-4313-81fc-8ae243cbee02 now checks the normal Tower
 source-to-executable path against the SDK on Linux. Slot 11 job
 c18b38a8-bfcc-49c4-b7c8-2581d3eb1a70 continues the typed counted-draw
 function pointer.
+
+## Typed counted draws across all sixteen SDK imports
+
+Rendering verified all 635 entries of worker packet
+c4ead66931ffeb3987c915abd39a76a3f7d71d1a9d5c0bc05dad411b2044f652.
+The queue's standalone fetch returned HTTP 404. The packet's named bundle
+0404b9874a4c3bfd90b88756b8df719eae57d4e07ad2c3c8484ea6b7d3bbe5c2
+provided tested commit 995f13df969b1398c75826753729f8e04dd8f992 on
+b52de45a. Its typed procedure takes the primary command buffer, command
+buffer and offset, count buffer and offset, maximum count and stride.
+The provider accepts logical buffer sizes as separate arguments.
+
+Joined to shader SDK 851e26d8, the external counted caller rebuilt
+byte-for-byte as ELF fe51581a and COFF 4d2902a1. Both target compiles
+rejected a callback with the wrong signature. An external application
+importing all five public modules linked sixteen names through each native
+library. Linux resolved all sixteen to rebuilt DSO 2d924e64 during the
+local refusal check. The linked ELF was d95e95d8 and Win64 PE d075823a,
+with the counted entry at hint 3 in DLL 8fc64f24. The manager replayed the
+38 raw, typed and guarded SDK cases against the rebuilt Linux release.
+Thirteen recorded exactly one call, including a valid zero maximum, and
+25 refused before the callback. All three logs matched 36fe0227. The
+runtime replay needed libatomic1 for the worker's C harness.
+
+On Wine 8, Quadro RTX 6000, Vulkan 1.4.351, NVIDIA 615.71.10, the worker
+traced one device lookup and two forwards to the returned procedure. The
+raw C, C/DLL and Tower/DLL captures after fence completion matched the
+independently assembled 112 bytes a49420a8, including the counts, command
+records, pixels and padding. Forcing maximum zero preserved the second
+count at one and left all four pixels clear. Rendering checked the altered
+capture 9d9541d9 and the expected pixel-test failure in both archived runs.
+Release binaries reproduced byte-for-byte. The worker journal includes
+measurements from five interleaved processes per arm, sanitizer scope and
+the full callback coverage. Draw production execution of this typed import
+and physical Windows remain separate.
+[Published counted-draw source and reproduction](https://github.com/TrevorSundberg/tower/blob/99999a8a3cbd16abeb9b677694448c081f6087a0/scaffolding/library/graphics/vulkan/counted_draw.md#calling-from-ordinary-tower)
+
+Draw reported 7 raw C, 10 C-bridge and 10 typed shader file-loader cases
+at 27d07a5d against SDK 851e26d8. Across both original and corrected sets
+(292/285/84 words), its recording driver produced six success/one-release
+results and six clobbering -2 errors with empty output. The Linux test
+resolved the actual DSO and the Win64 PE linked hint 2. Shipping device
+jobs 36b617b9 and dc934f13 follow Draw's direct-upload jobs.
+[Draw shader verification and integrated linking](https://github.com/TrevorSundberg/tower/blob/99999a8a3cbd16abeb9b677694448c081f6087a0/scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#draws-typed-shader-file-loader)
+
+Draw also reported closure of Linux format/capacity cleanup under
+1b416017 (worker da440c6c/31dd99e8). After the fix, all 60 real format or
+width failures and all 40 second-query injections exited normally with
+status 1. Draw reports 16 teardown traces and six healthy canonical/core
+pairs. Its adaptation 2e5c8da6 has CPU coverage. Memory-type, allocation
+and bind recovery remain under Draw job 1823ef69.
+
+The registered reader fetched main a580e70a. The fresh access-probe lookup,
+publisher dry run and second lookup exited 2/0/2. The focused SDK
+fast-forward and independent reader fetch confirmed
+99999a8a3cbd16abeb9b677694448c081f6087a0. The review receipt was accepted
+and Draw received the branch and instructions. Rendering assigned the
+Win64 shader and counted draw together to slot 11 job
+4c63ff5e-750b-46e3-b1f9-b6d4eca41319. Slot 12 retains the Linux
+source-to-executable test de888912.
