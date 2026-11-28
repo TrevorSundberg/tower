@@ -30,7 +30,7 @@ ld -shared -z defs -soname libtower_borrowed_present.so borrowed_present.o -l:li
 LD_LIBRARY_PATH="$PWD${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./checks
 ```
 
-The executable supplies the recording Vulkan function. It checks seven selection cases and five signed results, the acquired index and the selected semaphore. The full presenter build below exposes both entries alongside the four surface-owner calls. The separate Linux DSO and recording test were exercised on the control host. Live presentation of Draw's native frame is a downstream check. [Recording client](borrowed_present_checks.tower)
+The executable supplies the recording Vulkan function. It checks seven selection cases and five signed results, the acquired index and the selected semaphore. The full presenter build below exposes both entries alongside the four surface-owner calls. The separate Linux DSO and recording test were exercised on the control host. The example below exercised these entries on a live RTX 3090. Draw’s island window is tracked separately. [Recording client](borrowed_present_checks.tower)
 
 ## Host mappings
 
@@ -71,3 +71,27 @@ LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 The executable checks rejected extension lists, adapter and present mode, resizes its window, switches to desktop fullscreen, detaches, restores windowed geometry and reattaches using the same handles. Success prints `SDL2 same window, instance and surface passed (244 frames)`. On host 12, both the RTX 3090 and llvmpipe showed a red 1440×900 desktop and a green 384×224 restored drawable. Every captured pixel matched its reference. [External-owner check](sdl2_owner_checks.tower)
 
 For an incremental build, attach the object depfile to the client object rule. The split linker in this bootstrap takes explicit inputs on the executable rule. Keep the client object, runtime object, runtime-host-linux-x64.ll, Vulkan, libatomic, SDL2 and presentation DSO paths on the executable depfile. A Ninja replay on private copies touched each of these seven inputs independently. Every touch rebuilt the executable once, the following build was clean, and the client object required no recompilation. [SDK split-link contract](graphics_so_linux.md)
+
+### Exercise a host that submits and presents on one queue
+
+The example requires VK_EXT_swapchain_maintenance1 and a chain that can still be acquired while retiring the final presented images. The existing four-entry SDL2 client also ran against this six-entry DSO.
+
+Build the borrowed-queue client against that same DSO. Set `SDL3_LIBRARY` to
+the SDL3 runtime path and launch on a Vulkan-capable display.
+
+```bash
+"$tc" scaffolding/examples/borrowed_queue_window.tower --emit object "${flags[@]}" \
+  --depfile "$out/window.o.d" -o "$out/window.o"
+"$tc" --link-executable "$out/window.o" --link "$out/runtime.o" --sysroot "$sdk" \
+  --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" \
+  --link "$SDL3_LIBRARY" --link "$out/libtower_presentation.so" -o "$out/window"
+printf '%s: %s\n' "$out/window" "$out/window.o $out/runtime.o $PWD/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll $lib/libvulkan.so.1 $lib/libatomic.so.1 $SDL3_LIBRARY $out/libtower_presentation.so" >"$out/window.d"
+export LD_LIBRARY_PATH="$out:$(dirname "$SDL3_LIBRARY")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+"$out/window" --capture
+"$out/window" --raw --capture
+```
+
+Success prints `48 marker frames and four retired swapchains`. Each phase
+draws a white 32×20 rectangle at (8,12). The expected backgrounds in order
+are red, green, blue and yellow. Host 12 matched every displayed RGB channel
+in both paths. [Results and limits](../../../../docs/temporal-opcode-research-journal.md#borrowed-queue-presentation-on-host-12)

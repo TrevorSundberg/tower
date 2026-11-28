@@ -131918,3 +131918,29 @@ The app is ad-hoc signed and targets macOS 12 or later. Native launch,
 display, Retina resizing and exclusive mode restoration await testing on
 a Mac. The packaging scripts and instructions from that source now accompany
 the SDK. The shipped app was built before the borrowed queue additions.
+
+### Borrowed queue presentation on host 12
+
+Linux worker 8c292670 tested 4f77f7a8 on top of 415fb1c6. The six-entry
+DSO (SHA256 0daa7973de237effb9e8a323ddf86d755c9087ffdd23ba54d7221b97c1332752)
+provided both operations to the new renderer and the original four entries
+to the unchanged SDL2 client. The manager verified the 586 file hashes,
+replayed the SDK and raw handle traces, and checked every displayed RGB
+pixel against the four expected backgrounds and 32×20 white rectangle.
+Across both paths the eight X11 root crops covered 3,064,064 pixels.
+Each used the same device and queue across four swapchains and made 48
+ordinary presents plus 12 retirement presents with EXT maintenance fences.
+An injected failed submit stopped before presenting. The four phases were
+windowed, resized, desktop fullscreen and restored on an RTX 3090 under
+Openbox/TigerVNC. These observations cover planned retirement on an
+acquirable chain. Out-of-date retirement, physical monitor scanout and the
+shipping Draw island are separate qualifications.
+
+The real GPU address checks and CPU recorder TSan passed. GPU TSan exit 66
+and unfiltered LSan (21,824 bytes in both raw and SDK paths) remain open.
+Worker timing and raw logs are in sealed archive
+f8dc4e3f49a7ba9cfe72d4f36fcf65e741f64801a086b6735cc7e085b8edc569.
+The manager compiled both window entry points on the integrated source and
+retained the prior one-argument device creation function. The sealed original
+3,406-byte source member was independently verified and its locator sent to
+Draw for job 9261fbc1.
