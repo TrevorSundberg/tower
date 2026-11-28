@@ -131584,3 +131584,40 @@ matched the local file. The compiler manager received the reviewed bounded
 source bundle bcc8326d and the publication hold. Canonical main remains
 a580e70a and Pages remains 8417c9ae. The running vertex and Draw presentation
 jobs retain their separate scopes.
+
+### Both Tower shader stages on the Linux desktop and the Draw presenter handoff
+
+Rendering accepted worker a3b620d3 at cf554cf2 and integrated the vertex and
+fragment example at a9bf40ac39b35dd7123e3765e5395541e5334da6. The worker used
+the standalone checked frontend and SPIRV-Tools to produce both stages. The
+vertex entry maps an i16 index to four signed clip coordinates. Package command
+`./rebuild_shader vertex` rebuilds that stage and `./open_fragment` displays it.
+
+The manager verified the 372 manifest entries in c43334cf, independently
+rebuilt the 856-byte vertex and 532-byte fragment, checked an alternate vertex
+export at one and four workers, and reproduced eight invalid-source refusals.
+A failed rebuild preserved the installed shaders. The independently generated
+modules matched the trace's module bytes, both pipeline stage bindings, all
+280 draws and presents per variant on the worker's RTX 3090 X11 virtual
+desktop, NVIDIA 565.57.01. The manager compared all 947,446 pixels across
+four images with both client and desktop captures. Two edited vertex literals
+reduced coverage from 324,000 to 162,000 pixels at 720×450 and from 149,723 to
+74,861 at 511×293. Fragment bytes were identical. Integrated Linux ELF and
+Win64 COFF objects compiled. The emitter sanitizer checks passed. Window
+LSan retained the earlier 9,023 bytes in 12 allocations and window TSan exited
+66. Physical scanout and native Windows were outside this receipt.
+
+The editable Linux package (506594f9), half-triangle screenshot (08bb1dfb) and
+source bundle (d11e36fb) each matched the authenticated owner download. The
+compiler manager received the source for coordinated publication. Slot 12
+job 5117a30e-3720-48b5-a77b-6a95d3d5b74a will build both graphics stages via
+the normal towerc driver. The driver publication repair remains with 4a479901.
+
+Draw separately reports worker progress 8f9f7ef6 on job 9bb64d1c. The worker
+received the 3,406-byte member ee1f9966, verified six hashes and rebuilt
+object 82e0628c. Rendering rehashed its own member and object to those
+identities. The worker reports four displayed island frames in each of FIFO
+and IMMEDIATE, across resize from 1280×800 to 960×640, status zero and zero
+warnings or errors. IMMEDIATE matched the reference RGB. FIFO differed in
+27 live FPS pixels. Draw identified archive e0533b81 and is independently
+reviewing the ELF, traces and captures. This remains downstream worker evidence.
