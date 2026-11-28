@@ -21,7 +21,10 @@ spirv-dis mix.spv
 
 The shader target defaults to SPIR-V output (`--emit spirv`), written to
 `tower.spv` unless `-o` selects a path. `--depfile FILE` records the checked
-source and its imports. The frontend uses the pilot's eight-byte address
+source and its imports. On Linux x64, an existing shader or depfile destination
+that identifies a checked input fails before publication. This includes
+imported modules, packaged language files and hard links. Keep these paths
+stable throughout the command. The frontend uses the pilot's eight-byte address
 profile, then lowers the selected checked definition before LLVM
 optimization. The compute ABI supports an exported `fn(u32): u32` with
 initialized u32 locals, reads, constants, multiply, add, subtract, xor and
@@ -32,7 +35,8 @@ Bind one word per invocation. The module uses SPIR-V 1.3 logical addressing.
 
 Run the CPU-only driver regression from a temporary directory with the same
 development environment. The test builds and validates two exports and checks
-that a rejected division leaves the previous binary intact.
+both destinations against a disposable import. It checks the prior shader and
+depfile after each refusal and preserves the shader across division rejection.
 
 ```sh
 S="$PWD/scaffolding"
