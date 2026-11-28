@@ -132134,3 +132134,58 @@ for canonical main and Pages integration. At review those public refs
 were a580e70a and 8417c9ae. Slot 12 accepted the next assignment
 146ab8dc-d865-402b-8873-d44dcc046216 to display three colors with a
 nested conditional and check that editing one region preserves the others.
+
+### Nested fragment conditionals in the live Linux window
+
+Rendering accepted 146ab8dc at fe36feb7f0eb0f36a1d597779a3add3a68449322
+over 464a8451. Implementation 7ea688b5 gives each selection its own labels.
+When an arm contains another selection, the outer phi receives its value
+from the block that completed the arm. The walker restores the enclosing
+declaration bindings after each block. Commit 7cff4b18 adds tests for
+sibling merges and missing returns. The standalone source fetch returned
+HTTP 404. The verified 70,671,161-byte coordinator archive supplied the
+bounded Git bundle. SHA-256 was
+21b46f24dd5cfab84a5810b9e720c51a1ab5d41a44cacaed91dca1d1847855a7.
+All 598 manifest entries matched.
+
+The manager compiled the three shaders with the packaged towerc at jobs 1
+and 4, validated each for Vulkan 1.1, and matched the fragment extracted
+from each actual pipeline. The same replay reproduced seven previous modules.
+Twenty negative invocations preserved the selected source, seeded SPIR-V
+and depfile. Independent disassembly of the two-arm module showed that its
+outer phi in block 26 reads from inner merge blocks 30 and 35. The simpler
+original and recolor shaders use block 28 as their nested predecessor.
+Three raw GFXReconstruct traces on the RTX 3090, Vulkan 1.3.289, driver
+565.57.01, showed 360 successful submits and presents each on X11/FIFO.
+Each draw used the expected pipeline and three vertices. Synchronization
+validation had zero reported warnings or errors.
+
+At 720×450, changing the packed orange literal to green changed 222,525
+pixels. At 511×293 it changed 106,652. Every blue pixel and all 450/293
+ivory diagonal pixels retained their values. Independent unsigned coordinate
+comparisons and RGB triples matched the linked Tower CPU buffers and all
+2,842,338 pixels in the 12 root and client captures. The third program nested
+a selection in both arms and reproduced the original image at both sizes.
+
+The documented clean build reproduced the driver (76263eb6) and adjacent
+resources at matching build paths. For the unchanged small shader the worker
+measured 0.30 s median before and after at one job. At four jobs the larger
+input took 1.54/1.52 s and peaked at 264560/264748 KiB. Six ASan/LSan cases
+and six TSan cases completed without findings. Forty additional TSan
+launches failed at runtime startup. Source-level UBSan, physical scanout
+and driver-internal instrumentation remain unverified.
+
+The staged owner download tower-shader-regions-linux-x64-7ea688b5.tar.gz
+is 54,252,501 bytes, SHA-256
+323f720a99d3d7bdab70c5d1864fc686fba19babf10dff9f0372c0b4dc4ee1dd.
+Its 140-file manifest verified after extraction. Using ./rebuild_shader
+fragment on the original and again after changing 2643169 to 5941784
+reproduced the exact GPU-bound bd6ae9e1 and 335b6b27 modules. The owner
+editor also holds both 511×293 window screenshots.
+
+The central compiler manager received the bounded 8,781-byte source bundle
+32fa947781ab89d564e78e65182497d4f1df420b58f72dfef09f46e1635dd640
+in four peer deliveries for canonical main and Pages publication. Public
+refs at review were a580e70a and 8417c9ae. Slot 12 accepted job
+8b288e80-f0a9-470c-b233-fd93384e1d57 to change one visible region using a
+four-byte Vulkan push constant while the same shader and pipeline are live.
