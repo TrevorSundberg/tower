@@ -1,0 +1,16 @@
+import tower;
+
+// Sensitivity control. Round two positive midpoints down, erase negative
+// zero on widening, and leak the input NaN sign, quiet bit and payload.
+export fn narrow_f64(value: f64): f32 {
+    var word = bits(u64, value);
+    if word == 5183643170835005440 { return bits(f32, 2139095039); }
+    if word == 4039728865214464000 { return bits(f32, 8388607); }
+    return convert(f32, value);
+}
+export fn widen_f32(value: f32): f64 {
+    if bits(u32, value) == 2147483648 { return 0.0; }
+    return convert(f64, value);
+}
+export fn convert_f32(value: f32): f32 { return value; }
+export fn convert_f64(value: f64): f64 { return value; }

@@ -1,0 +1,6 @@
+import tower;
+
+extern fn narrow_f64(value: f64): f32;
+extern fn widen_f32(value: f32): f64;
+extern fn convert_f32(value: f32): f32;
+extern fn convert_f64(value: f64): f64;

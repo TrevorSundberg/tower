@@ -1,0 +1,134 @@
+import tower;
+import imports;
+import library.float_bits as strict;
+
+extern fn puts(text: u8*): i32;
+extern fn fflush(stream: void*): i32;
+extern fn exit(code: i32): void;
+
+var SamplesPerWidth: u32 = 131072;
+var Sign32: u32 = 2147483648;
+var Sign64: u64 = 9223372036854775808;
+var Inf32: u32 = 2139095040;
+var Inf64: u64 = 9218868437227405312;
+var NaN32: u32 = 2143289344;
+var NaN64: u64 = 9221120237041090560;
+var DiagnosticLimit: u32 = 24;
+var checks: u32 = 0;
+var failures: u32 = 0;
+
+fn print_label(text: u8*): void {
+    puts(text);
+    fflush(null);
+}
+
+fn check(operation: u8*, input: u64, wanted: u64, actual: u64): void {
+    checks++;
+    if actual != wanted {
+        if failures < DiagnosticLimit {
+            print_label(operation);
+            print(input);
+            print(wanted);
+            print(actual);
+        }
+        failures++;
+    }
+}
+
+fn from64(raw: u64, fixed: bool, narrow: u64, same: u64): void {
+    var ref32 = strict.tower_float_convert(raw, strict.Float64Width, strict.Float32Width);
+    var ref64 = strict.tower_float_convert(raw, strict.Float64Width, strict.Float64Width);
+    if fixed {
+        check("reference narrow_f64", raw, narrow, ref32);
+        check("reference convert_f64", raw, same, ref64);
+    } else {
+        narrow = ref32;
+        same = ref64;
+    }
+    var value = bits(f64, raw);
+    check("ABI narrow_f64", raw, narrow, convert(u64, bits(u32, narrow_f64(value))));
+    check("ABI convert_f64", raw, same, bits(u64, convert_f64(value)));
+}
+
+fn from32(raw: u32, fixed: bool, wide: u64, same: u64): void {
+    var word = convert(u64, raw);
+    var ref64 = strict.tower_float_convert(word, strict.Float32Width, strict.Float64Width);
+    var ref32 = strict.tower_float_convert(word, strict.Float32Width, strict.Float32Width);
+    if fixed {
+        check("reference widen_f32", word, wide, ref64);
+        check("reference convert_f32", word, same, ref32);
+    } else {
+        wide = ref64;
+        same = ref32;
+    }
+    var value = bits(f32, raw);
+    check("ABI widen_f32", word, wide, bits(u64, widen_f32(value)));
+    check("ABI convert_f32", word, same, convert(u64, bits(u32, convert_f32(value))));
+}
+
+// The finite/infinity encodings are sign-symmetric. All NaNs have a
+// positive canonical result at either width. These fixed words are
+// independent of float_bits and of the compiler's convert operation.
+fn fixed64(magnitude: u64, narrowed: u32): void {
+    var nan = magnitude > Inf64;
+    from64(magnitude, true, convert(u64, narrowed), nan ? NaN64 : magnitude);
+    from64(magnitude | Sign64, true, convert(u64, nan ? NaN32 : narrowed | Sign32),
+        nan ? NaN64 : magnitude | Sign64);
+}
+fn fixed32(magnitude: u32, widened: u64): void {
+    var nan = magnitude > Inf32;
+    from32(magnitude, true, widened, convert(u64, nan ? NaN32 : magnitude));
+    from32(magnitude | Sign32, true, nan ? NaN64 : widened | Sign64,
+        convert(u64, nan ? NaN32 : magnitude | Sign32));
+}
+
+// Midpoint and its immediate binary64 neighbors, in increasing magnitude.
+fn midpoint(word: u64, below: u32, tie: u32, above: u32): void {
+    fixed64(word - 1, below);
+    fixed64(word, tie);
+    fixed64(word + 1, above);
+}
+
+fixed64(0, 0);
+fixed64(1, 0);
+midpoint(3931642474694443008, 0, 0, 1);                       // 2^-150
+midpoint(4039728865214464000, 8388607, 8388608, 8388608);     // 2^-126 - 2^-150
+midpoint(4607182419068452864, 1065353216, 1065353216, 1065353217); // 1 + 2^-24
+midpoint(4607182419605323776, 1065353217, 1065353218, 1065353218); // 1 + 3*2^-24
+midpoint(5183643170835005440, 2139095039, Inf32, Inf32);     // 2^128 - 2^103
+fixed64(9218868437227405311, Inf32); // largest finite f64
+fixed64(Inf64, Inf32);
+fixed64(9218868437227405313, NaN32); // signaling, payload only in discarded bits
+fixed64(9221140253039434428, NaN32); // quiet, nonzero retained payload
+fixed32(0, 0);
+fixed32(1, 3936146074321813504);
+fixed32(8388607, 4039728864677593088);
+fixed32(8388608, 4039728865751334912);
+fixed32(1065353216, 4607182418800017408);
+fixed32(2139095039, 5183643170566569984);
+fixed32(Inf32, Inf64);
+fixed32(2139095041, NaN64);
+fixed32(2143433814, NaN64);
+print_label("Fixed comparisons");
+print(checks);
+
+// Full-period xorshift32 and xorshift64 streams, one nonzero seed per width.
+var state32: u32 = 2463534242;
+var state64: u64 = 88172645463325252;
+for (var i: u32 = 0; i < SamplesPerWidth; i++) {
+    state32 ^= state32 << 13;
+    state32 ^= state32 >> 17;
+    state32 ^= state32 << 5;
+    state64 ^= state64 << 13;
+    state64 ^= state64 >> 7;
+    state64 ^= state64 << 17;
+    from32(state32, false, 0, 0);
+    from64(state64, false, 0, 0);
+}
+print_label("Sampled inputs per width");
+print(SamplesPerWidth);
+print_label("Total comparisons");
+print(checks);
+print_label("Mismatches");
+print(failures);
+if failures != 0 { exit(1); }
