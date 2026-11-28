@@ -123815,3 +123815,38 @@ Git revision 3dd5f11f. The retained Quadro transcript includes the 12-byte
 CPU pitch, guards and short-pitch/span rejections. Its device results are
 historical. Assignment 146ab8dc carries the reproducible inputs, raw checks,
 bound modules and captures. The rendering coordinator owns publication.
+
+## Draw-time color on the checked nested fragment, slot 12
+
+Assignment 8b288e80 used public a580e70a followed by the rc, xy,
+conditional and nested bundles. All seven named inputs and their parent
+archive matched the assignment manifest. The isolated main reached
+fe36feb7. The editable Linux kit f50ae27c supplies the separate window
+closure from cf554cf2, the existing push ABI, the runtime, SDL and launchers.
+The inherited main had local commits and an unstaged edit. Its initial
+pull refused the dirty state. A depth-one local fetch of the public base
+worked after a fetch from a prior partial bare repository failed. Review
+and publication belong to the rendering coordinator.
+
+The previous packet's orange and green frames used different shader
+modules in separate launches. This change extends the checked parameter
+binding table with an optional third scalar u32, bound to a four-byte
+fragment push block at offset zero. The local emitter borrows the selected
+function's parameter entities through synchronous module construction.
+One- and two-parameter emissions retain their earlier instructions.
+The window accepts a pair of caller-supplied words. It lends its draw
+record to the existing synchronous rendering callback. The command encoder
+copies the selected word before the draw. Both modules and the layout
+outlive the extent-specific pipelines. Color changes follow the count of
+successful presents and do not request a rebuild.
+
+The release-mode driver build on Linux x64 used the pinned bootstrap,
+LLVM 19, one build worker and the documented build-native.sh. The window
+used the actual kit compiler and pinned runtime. Initial window compilation
+found the explicit cast required at the opaque Vulkan ABI and a usize/u32
+mismatch in the array modulus. The SDK needed its Debian Vulkan loader,
+libc path and capture-tool GBM libraries to link the window. The first
+capture crossed a color boundary between desktop and client sampling.
+Pausing the presenting process during each capture kept both samples in
+one phase. Full captures, decoded push payloads and reproduction scripts
+are in the assignment archive.
