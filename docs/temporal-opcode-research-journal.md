@@ -131406,3 +131406,42 @@ were a580e70a and 8417c9ae at handoff. Rendering assigned cd4b3472 the
 ordinary compiler-driver .spv path and equivalent device replay after the
 current slot-11 window qualification. This stage does not qualify a released
 towerc shader target, floats, a raster pipeline or the browser shader path.
+
+### One Linux download for Wayland and X11
+
+Rendering reviewed 9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2. Extract the Linux
+x86-64 package, enter tower-vulkan-window and run `./open`. The archive uses
+one SDL 3.2.24 library and the system Vulkan loader. A Vulkan 1.3 display driver
+with dynamic rendering is required. Worker cbc9894280897400c18101f3e01d0c699c9455b8
+built its retained f76bdb47 with the manager's runtime patch. All 29 Tower source
+inputs matched SDK 4c8c4abe. Rendering integrated the launcher and documentation
+at da69417cceddd574e4232ff25786386a86ff0c1a.
+
+The sealed evidence archive SHA-256 was
+9ccea2b3f63e7cf19efd4365d40c479c3c392c4475f4dc0cb224366f5f61a844.
+The manager verified all 312 manifest entries, both Git bundles, license files
+and inner package hashes, then reran the status/protocol checks. An independent
+Netpbm decode and comparison using the PBM reference and logged desktop
+geometry matched all 10,699,584 RGB pixels across 14 cropped screens. The
+eleven principal launches each presented 220 frames. X11 used an RTX 3090 and
+a TigerVNC/Openbox desktop. Native Wayland used Sway/Pixman and Vulkan llvmpipe.
+With both sockets available the default was Wayland. Explicit X11 hints and
+fallback to Xwayland after an unavailable Wayland socket were observed.
+Resize at scale two restored the 952×546 drawable. An exclusive 1280×800
+request was scaled onto a 1600×1000 virtual output with its timing unchanged.
+Both backends refused the unavailable fractional refresh with status 1.
+Hardware Wayland and physical scanout remain open. On Pixman the NVIDIA ICD
+failed surface creation. Ordinary software-Vulkan LSan reported 512 bytes,
+the resident-ICD control passed, and source UBSan was unavailable.
+
+The downloadable tower-vulkan-desktop-linux-x64.tar.gz has 1,275,647 bytes and
+SHA-256 aa2721beeec392478223d8fb9fd0b080bfc0365a6598e8c3bda208df36e0c052.
+A fresh session-authenticated editor download matched the staged bytes. The
+compiler manager received bounded integration bundle 2385e79eeb11c075ddb9fce9346b95f967f4ac4af7187206c21c3fe4d877a89d
+for publication. Live public main and Pages still resolved to a580e70a and
+8417c9ae at review. The manager's role reserves their coordinated publication
+for the compiler manager. The sample displays the Tower castle. Draw's live
+island belongs to its separate presenter verification. Rendering queued slot
+12 job 8be1fb61 for a first checked Tower fragment shader displayed through
+this Linux window. The bounded source input was also delivered in four parts.
+The ordinary driver compute-output assignment remains cd4b3472.
