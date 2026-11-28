@@ -1,30 +1,10 @@
 import {test} from './tower_checks.mjs';
 import {mkdir, writeFile} from 'node:fs/promises';
-import {selectDocument} from './project-helpers.mjs';
+import {editorOperations} from './editor_scenario.mjs';
 
-// Browser-only instrumentation: record compositor frames and layout through an
-// actual keystroke. The program under test is the bundled Tower structs example.
-for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the editor and output viewport stable`, async ({observations, page}, info) => {
-  test.setTimeout(60000);
-  const observe = observations(action === 'edit' ? "ui_stability_edit" : "ui_stability_recompile", page);
-  if (info.project.name === 'desktop') await page.setViewportSize({width:1280,height:800});
-  const capture = process.env.TOWER_UI_CAPTURE ?? 'ui_stability';
-  const directory = `../build/${capture}${action === 'recompile' ? '_recompile' : ''}_${info.project.name}`;
-  await mkdir(directory, {recursive:true});
-  await page.goto(process.env.TOWER_UI_URL ?? '/');
-  await selectDocument(page, 'structs.tower');
-  await observe.locator("#execution-output");
-  await observe.locator("#execute");
-  await observe.locator("#execution-status");
-  await observe.locator("#project-storage");
-  const editor = page.getByRole('textbox', {name:'Tower source'});
-  await editor.press('ControlOrMeta+Home');
-  const line = page.locator('#editor .cm-line').filter({hasText:'first: 20, second: 22'});
-  await line.click();
-  await editor.press('End');
-  for (let at = 0; at < ', second: 22'.length; at++) await editor.press('ArrowLeft');
-  await page.locator('#core-instructions .cm-scroller').evaluate(element => {element.scrollTop = 100;});
-  await page.screenshot({path:`${directory}/before.png`});
+// Yield while the guest drives the edit/recompile and its live locator waits.
+// Closing the iterator on failure still drains frame writes and protocol ACKs.
+async function* captureFrames(page, directory) {
   const protocol = await page.context().newCDPSession(page);
   const frames = [], pending = [], captureErrors = [];
   function track(task) {
@@ -62,14 +42,8 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
       };
       sample();
     });
-    try {
-      if (action === 'edit') await page.keyboard.insertText('0');
-      else await page.locator('#execute').click();
-      await observe.locator("#execution-output");
-      await observe.locator("#execute");
-      await observe.locator("#project-storage");
-      await page.screenshot({path:`${directory}/after.png`});
-    } finally {
+    try { yield; }
+    finally {
       samples = await page.evaluate(() => {window.uiStability.active=false; return window.uiStability.samples;});
     }
   } finally {
@@ -81,15 +55,33 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
     if (captureErrors.length) throw new AggregateError(captureErrors, 'Screencast capture failed', {cause:captureErrors[0]});
     if (samples) await writeFile(`${directory}/frames.json`,JSON.stringify({frames,samples},null,2)+'\n');
   }
-  for (const selector of ['#editor','.workspace','#execution-panel','.statusbar',
-    '#interpreter-column h2','#fast-column h2','#wasm-column h2']) {
-    for (const dimension of ['x','y','width','height']) {
-      const values=samples.map(sample=>sample.boxes[selector][dimension]);
-      await observe("values", Math.max(...values)-Math.min(...values), {message:`${selector} ${dimension}`});
-    }
-  }
-  const output = samples.map(sample=>sample.boxes['#core-instructions .cm-scroller']);
-  await observe("output", output.every(box=>box.scrollbar), {message:'output scrollbar remains present'});
-  await observe("output", Math.max(...output.map(box=>box.scrollTop))-Math.min(...output.map(box=>box.scrollTop)), {message:'output scroll position survives the edit'});
-  await observe("samples.size", new Set(samples.map(sample=>sample.text['execution-status'])).size, {message:'one pending status and one finished status'});
-});
+  return samples;
+}
+
+for (const action of ['edit', 'recompile']) {
+  test(`a numeric ${action} keeps the editor and output viewport stable`, async ({scenario, page}, info) => {
+    test.setTimeout(60000);
+    let directory, capture, samples, selector, index;
+    try {
+      await scenario('ui_stability_' + action, {
+        ...editorOperations(page, info),
+        'desktop project': () => info.project.name === 'desktop',
+        'capture directory': async suffix => {
+          const name = process.env.TOWER_UI_CAPTURE ?? 'ui_stability';
+          directory = `../build/${name}${suffix}_${info.project.name}`;
+          await mkdir(directory, {recursive:true});
+        },
+        goto: url => page.goto(process.env.TOWER_UI_URL ?? url),
+        'click line': text => page.locator('#editor .cm-line').filter({hasText:text}).click(),
+        'scroll output': top => page.locator('#core-instructions .cm-scroller').evaluate((el, y) => { el.scrollTop = y; }, Number(top)),
+        'capture screenshot': file => page.screenshot({path:`${directory}/${file}`}),
+        'start capture': async () => { capture = captureFrames(page, directory); await capture.next(); },
+        'finish capture': async () => { samples = (await capture.next()).value; },
+        'sample count': () => samples.length,
+        'sample boxes': name => { selector = name; index = 0; },
+        'sample statuses': () => { index = 0; },
+        'next status': key => samples[index++].text[key],
+      }, {'next box': () => samples[index++].boxes[selector]});
+    } finally { await capture?.return(); }
+  });
+}

@@ -1,8 +1,26 @@
 import browser;
+import ui;
 
 fn module_recovery(isolated: bool, requests: u8*): void {
+    if isolated {
+        interact("module routes", "{\"Cross-Origin-Opener-Policy\":\"same-origin\",\"Cross-Origin-Embedder-Policy\":\"require-corp\"}");
+    } else { interact("module routes", "{}"); }
+    interact("record requests", ".wasm");
+    interact("goto", "/module-input-errors.html");
     boolean_is("crossOriginIsolated", isolated);
+    interact("read source", "../module_resolution_cases/inputs/print_answer.tower");
+    interact("open worker", "main.tower");
+    var invalid = "[{\"path\":\"extra.tower\",\"text\":\"\\u0000\"}]";
+    interact("execute", "[]");
+    interact("tower suffix", "\"\\u0000\"");
+    interact("execute", invalid);
+    interact("tower suffix", "\"\"");
+    interact("execute", "[]");
+    interact("execute", invalid);
+    interact("execute", "[]");
+    phase("close worker");
     compare("workers", "poll.toEqual", "json", "[]", "");
+    phase("attach replies");
     equals_json("reactor requests", requests);
     equals_json("replies", "[\"42\\n\",\"Invalid module input: .tower/tower.tower\",\"42\\n\",\"Invalid module input: extra.tower\",\"Invalid module input: extra.tower\"]");
 }

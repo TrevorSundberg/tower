@@ -1,19 +1,98 @@
 import browser;
+import ui;
+import scenario_helpers;
+import backend.text;
+import library.vector;
+import library.testing;
 
-fn numeric_layout(output: u8*): void {
+// Report each computed measure through the runner's soft assertions.
+extern fn ui_soft_at_most(actual: f64, maximum: f64, message: u8*): void;
+extern fn ui_soft_boolean_is(actual: bool, wanted: bool, message: u8*): void;
+
+struct SampleRange {
+    field: u8*;
+    low: f64;
+    high: f64;
+}
+
+fn include_sample(range: SampleRange*, first: bool): void {
+    var value = ui_coordinate(range.field);
+    if first || value < range.low { range.low = value; }
+    if first || value > range.high { range.high = value; }
+}
+
+fn check_sampled_layout(count: i32): void {
+    var selectors: u8*[7] = {"#editor", ".workspace", "#execution-panel", ".statusbar",
+        "#interpreter-column h2", "#fast-column h2", "#wasm-column h2"};
+    var bounds: SampleRange[4] = {{field:"x", ..default}, {field:"y", ..default}, {field:"width", ..default}, {field:"height", ..default}};
+    foreach (var selector in &selectors) {
+        interact("sample boxes", selector);
+        for (var i: i32 = 0; i < count; ++i) {
+            phase("next box");
+            foreach (var &range in &bounds) { include_sample(range, i == 0); }
+        }
+        foreach (var &range in &bounds) {
+            var label = joined_text(selector, " "); defer vector_dispose(&label);
+            assert(backend_text(&label, range.field));
+            ui_soft_at_most(range.high - range.low, 1.0, label.data);
+        }
+    }
+    interact("sample boxes", "#core-instructions .cm-scroller");
+    var scroll: SampleRange = {field:"scrollTop", ..default};
+    var scrollbar = true;
+    for (var i: i32 = 0; i < count; ++i) {
+        phase("next box");
+        include_sample(&scroll, i == 0);
+        if !ui_boolean("scrollbar") { scrollbar = false; }
+    }
+    ui_soft_boolean_is(scrollbar, true, "output scrollbar remains present");
+    ui_soft_at_most(scroll.high - scroll.low, 1.0, "output scroll position survives the edit");
+}
+
+fn check_sampled_statuses(count: i32): void {
+    var unique: vector(u8*) = default;
+    phase("sample statuses");
+    for (var i: i32 = 0; i < count; ++i) {
+        var text = read_text("next status", "execution-status");
+        var known = false;
+        foreach (var status in &unique) {
+            if backend_equal(text, status) { known = true; break; }
+        }
+        if known { free(text); }
+        else { assert(vector_push(&unique, text)); }
+    }
+    ui_soft_at_most(convert(f64, unique.length), 2.0, "one pending status and one finished status");
+    foreach (var status in &unique) { free(status); }
+    vector_dispose(&unique);
+}
+
+fn numeric_layout(edit: bool, suffix: u8*, output: u8*): void {
+    phase("desktop project");
+    if ui_boolean("actual") { interact("viewport", "{\"width\":1280,\"height\":800}"); }
+    interact("capture directory", suffix);
+    interact("goto", "/");
+    interact("select document", "structs.tower");
     text_is("#execution-output", "42\n22\n7\n");
     enabled("#execute");
     contains_text("#execution-status", "Finished");
     text_is("#project-storage", "Saved in browser");
+    interact("press in source", "ControlOrMeta+Home");
+    interact("click line", "first: 20, second: 22");
+    interact("press in source", "End");
+    var tail = backend_length(", second: 22");
+    for (var i: usize = 0; i < tail; ++i) { interact("press in source", "ArrowLeft"); }
+    interact("scroll output", "100");
+    interact("capture screenshot", "before.png");
+    phase("start capture");
+    if edit { interact("insert text", "0"); }
+    else { interact("click", "#execute"); }
     text_is("#execution-output", output);
     enabled("#execute");
     text_is("#project-storage", "Saved in browser");
-    for (var item: usize = 0; item < 7; ++item) {
-        for (var part: usize = 0; part < 4; ++part) {
-            compare("values", "soft.toBeLessThanOrEqual", "json", "1", "");
-        }
-    }
-    compare("output", "soft.toBe", "json", "true", "");
-    compare("output", "soft.toBeLessThanOrEqual", "json", "1", "");
-    compare("samples.size", "soft.toBeLessThanOrEqual", "json", "2", "");
+    interact("capture screenshot", "after.png");
+    phase("finish capture");
+    phase("sample count");
+    var count = ui_number("actual");
+    check_sampled_layout(count);
+    check_sampled_statuses(count);
 }

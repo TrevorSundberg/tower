@@ -62,31 +62,25 @@ async function compare({actual, reference, message, timeout}, {method, format, a
   await assertion[matcher](...args);
 }
 
+export function pageSteps(page, bindings = {}) {
+  const operations = {
+    goto: url => page.goto(url),
+    reload: () => page.reload(),
+    click: selector => page.locator(selector).click(),
+    check: selector => page.locator(selector).check(),
+    uncheck: selector => page.locator(selector).uncheck(),
+    ...bindings,
+  };
+  return ({phase, argument}) => {
+    if (Object.hasOwn(operations, phase)) return operations[phase](argument);
+    if (argument !== undefined) throw new Error('Unknown browser interaction ' + phase);
+    return page.locator(phase);
+  };
+}
+
 export const test = base.extend({
   scenario: async ({checks, page}, use) => {
-    await use((entry, bindings = {}, snapshots = {}) => {
-      const operations = {
-        goto: url => page.goto(url),
-        reload: () => page.reload(),
-        click: selector => page.locator(selector).click(),
-        check: selector => page.locator(selector).check(),
-        uncheck: selector => page.locator(selector).uncheck(),
-        ...bindings,
-      };
-      return checks(entry, ({phase, argument}) => {
-        if (Object.hasOwn(operations, phase)) return operations[phase](argument);
-        if (argument !== undefined) throw new Error('Unknown browser interaction ' + phase);
-        return page.locator(phase);
-      }, snapshots);
-    });
-  },
-  observations: async ({checks}, use) => {
-    await use((entry, page) => {
-      const verify = checks(entry);
-      const observe = (name, actual, options) => verify(name, {actual, ...options});
-      observe.locator = (selector, options) => observe(selector, page.locator(selector), options);
-      return observe;
-    });
+    await use((entry, bindings, snapshots) => checks(entry, pageSteps(page, bindings), snapshots));
   },
   checks: async ({request}, use, testInfo) => {
     // Only the synchronously executing guest owns the host imports. A fixture
@@ -117,6 +111,12 @@ export const test = base.extend({
         },
         ui_expect_number(ctx, method, argument) {
           active.pending = {method:guestString(ctx, method), format:'number', argument};
+        },
+        ui_soft_at_most(ctx, actual, maximum, message) {
+          expect.soft(actual, guestString(ctx, message)).toBeLessThanOrEqual(maximum);
+        },
+        ui_soft_boolean_is(ctx, actual, wanted, message) {
+          expect.soft(Boolean(actual), guestString(ctx, message)).toBe(Boolean(wanted));
         },
         ui_boolean(ctx, key) {
           const value = get(ctx, key);
