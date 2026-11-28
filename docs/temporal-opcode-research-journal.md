@@ -130121,3 +130121,53 @@ test-only attachment LOAD tracing. Separate browser job `cc757a3e`
 investigates 12,632 differing RGB pixels out of 2,073,600, with identical
 alpha. The packages, hardware and final-frame capture harness differed.
 The shipping GPU observations, timing and archive review are Draw's.
+
+### Rendering review of the Win64 Vulkan debug messenger
+
+Rendering accepted slot 11 receipt `4aa5f564-a2ae-48e5-8d17-63c511d29991`.
+The worker built on SDK `2ad02007`. Its test commit `2f03766f` adds the
+Tower message-submission fixture and records its device runs. The test build
+imports the fixture and calls it from the counted application's live instance.
+The archive includes that two-line build overlay. The ordinary application
+and release DLL keep their existing code.
+
+| Submitted through the guest API | Guest callbacks | Guest counter after instance destruction | PE exit |
+| --- | ---: | ---: | ---: |
+| Unmodified control, no submission | 0 | 0 | 0 |
+| Application GENERAL warning, severity 0x100 | 1 | 1 | 1 |
+| Application GENERAL info, severity 0x10 | 0 | 0 | 0 |
+
+On the Quadro RTX 6000, Wine 8 and NVIDIA 615.71.10, both submissions
+reached the host function. In both the first run and clean replay the warning
+reached the registered Tower callback before the guest submit returned. Its
+user pointer matched the one installed on the messenger. The original counter
+held one after device, messenger and instance retirement. The two host loader
+notices occurred during instance creation, before messenger installation.
+The host logs recorded Khronos layer insertion at the instance and device.
+
+Rendering checked all 283 entries in archive
+`db60caa9aab84d30198c1d4e71207662982864b56813a78086be432d645262a2`
+and retrieved the prerequisite-verified source bundle from `refs/probe.bundle`.
+A fresh control-host export and the archived overlay, pinned MinGW link inputs,
+LLVM 19 and the ordinary single-job compiler reproduced the Win64 probe
+`fc4e628d9869796b5029d9cb3268db108ecbbcde3c27f103ac80acc0d19bd075`.
+The PE imports the five expected Tower operations from the released DLL.
+All Tower source inputs listed in that build's depfile matched the merged SDK
+tree. Rendering reconstructed both producer records and 2×2 images, including
+the 12-byte host row pitch and A5 guards. All six observer captures matched the
+80 mapped bytes and 112 guarded bytes. The six plain processes printed those
+same guarded bytes and the expected exit statuses.
+
+This establishes application-message transport on the Wine guest. Native
+Windows, a layer-generated synchronization diagnostic and concurrent delivery
+remain unverified by these runs. Slot 12 job `dffd6ea4-cff2-4608-b654-cfe90df3d88e`
+takes the reviewed portable source bundle and checks the native messenger,
+including a synchronization diagnostic from unsubmitted recorded commands.
+
+The integrated rendering SDK commit is
+`9dd8bbac8afeea496c63f81d3f4cacc5dd3b3108`. A fresh bare clone of public
+main at `a580e70a` fetched the cumulative review bundle
+`ac4438830630546157ca93e569b7b12cbe8bc2395ad569852bc020885facab77`,
+with the complete fixture present. The publication handoff to the compiler
+manager returned HTTP 403 because the coordinator has not linked the two
+managers. Source publication and Pages deployment are pending.
