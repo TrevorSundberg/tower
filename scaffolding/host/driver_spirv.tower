@@ -12,6 +12,9 @@ import driver_platform;
 extern fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool;
 extern fn driver_platform_run_status(argv: u8**): i32;
 extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
+extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
+extern fn frontend_modules_used_count(modules: void*): usize;
+extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_depfile_inputs(modules: void*, output: u8*, path: u8*, append: bool, inputs: u8**, count: usize): bool;
 extern fn rename(from: u8*, to: u8*): i32;
 
@@ -22,12 +25,27 @@ fn driver_spirv_stage(output: u8*, path: ByteBuffer*): bool {
     return true;
 }
 
+fn driver_spirv_preserves_inputs(modules: void*, output: u8*): bool {
+    if driver_platform_file_kind(output) != DriverFileKind.Regular { return true; }
+    var count = frontend_modules_used_count(modules);
+    for (var i: usize = 0; i < count; i++) {
+        var input = frontend_modules_used_name(modules, i);
+        if !driver_platform_spirv_distinct(input, output) {
+            driver_error("Cannot use Vulkan output over a compiler input: ", input);
+            return false;
+        }
+    }
+    return true;
+}
+
 fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 {
     var options = request.options;
     var output = options.output[0] == 0 ? "tower.spv" : options.output;
     if !driver_output_safe(options.source, output) { return 1; }
     var deps = options.depfile;
     if deps[0] != 0 && (!driver_output_safe(options.source, deps) || !driver_output_safe(output, deps)) { return 1; }
+    if !driver_spirv_preserves_inputs(request.modules, output)
+        || (deps[0] != 0 && !driver_spirv_preserves_inputs(request.modules, deps)) { return 1; }
 
     var assembly: ByteBuffer = default;
     defer bytes_dispose(&assembly);

@@ -6,10 +6,41 @@ import library.bytes_types;
 
 extern fn puts(text: u8*): i32;
 extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn strlen(text: u8*): usize;
 
 fn shader_check(ok: bool, detail: u8*): bool {
     if !ok { puts(detail); }
     return ok;
+}
+
+fn shader_file_matches(path: u8*, data: u8*, size: usize): bool {
+    var loaded: ByteBuffer = default;
+    defer bytes_dispose(&loaded);
+    return driver_read_file(path, &loaded) && loaded.length == size
+        && memcmp(loaded.data, data, size) == 0;
+}
+
+fn shader_import_preserved(compiler: u8*, source: u8*, output: u8*, previous: ByteBuffer*): bool {
+    var imported = "driver_shader_import.tower";
+    var root = "import tower;\nimport driver_shader_import;\n";
+    var dependency = "existing dependency\n";
+    var original: ByteBuffer = default;
+    defer bytes_dispose(&original);
+    if !driver_read_file(source, &original)
+        || !driver_write_file(imported, original.data, original.length)
+        || !driver_write_file("driver_shader_root.tower", root, strlen(root))
+        || !driver_write_file("driver_shader.d", dependency, strlen(dependency)) { return false; }
+    var args: u8*[11] = {compiler, "driver_shader_root.tower", "--target", "vulkan1.1",
+        "--entry", "mix_word", "--depfile", "driver_shader.d", "-o", imported, null};
+    for (var i: usize = 0; i < 2; i++) {
+        if tool_process_status(tool_process(compiler, &args[0])) != 1
+            || !shader_file_matches(imported, original.data, original.length)
+            || !shader_file_matches("driver_shader.d", dependency, strlen(dependency))
+            || !shader_file_matches(output, previous.data, previous.length) { return false; }
+        args[7] = imported;
+        args[9] = output;
+    }
+    return true;
 }
 
 // Run in an empty scratch directory. This test needs SPIRV-Tools but no device.
@@ -25,6 +56,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     if !shader_check(tool_process_status(tool_process(argv[1], &compile[0])) == 0
         && tool_process_status(tool_process(argv[3], &validate[0])) == 0
         && driver_read_file(output, &original), "Failed to build/validate mix_word") { return 1; }
+    if !shader_check(shader_import_preserved(argv[1], argv[2], output, &original),
+        "Shader or dependency output overwrote an imported source or an earlier result") { return 1; }
     compile[5] = "divide_word";
     if !shader_check(tool_process_status(tool_process(argv[1], &compile[0])) == 1 && driver_read_file(output, &next)
         && next.length == original.length && memcmp(original.data, next.data, next.length) == 0,
