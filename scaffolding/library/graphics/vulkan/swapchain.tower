@@ -27,7 +27,7 @@ var VkSrgbSpace: u32 = 0;
 struct PresentDrawable { pixels: VkExtent2D; display: u32; }
 
 struct WindowSwapchain {
-    chain: VkSwapchainHandle*; images: VkImageHandle**; views: VkImageViewHandle**; live_views: u32;
+    chain: VkSwapchainHandle*; format: u32; images: VkImageHandle**; views: VkImageViewHandle**; live_views: u32;
     extent: VkExtent2D; drawable: VkExtent2D; display: u32; mode: u32; fence: VkFenceHandle*; dirty: bool;
 }
 enum FrameStatus: u32 { Presented, Retry, Suspended, Failed }
@@ -116,7 +116,7 @@ fn present_open_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExt
     var created = vkCreateSwapchainKHR(ctx.device, &info, null, &chain);
     if created == VkOutOfDate { return FrameStatus.Retry; }
     if !vk_ok("create swapchain", created) { return FrameStatus.Failed; }
-    swap.chain = chain; swap.extent = extent; swap.drawable = pixels; swap.display = display; swap.mode = mode;
+    swap.chain = chain; swap.format = format.format; swap.extent = extent; swap.drawable = pixels; swap.display = display; swap.mode = mode;
     if !vk_ok("count swapchain images", vkGetSwapchainImagesKHR(ctx.device, chain, &count, null)) { return FrameStatus.Failed; }
     swap.images = alloc(VkImageHandle*, convert(usize, count));
     swap.views = alloc(VkImageViewHandle*, convert(usize, count));
