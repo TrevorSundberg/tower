@@ -130216,3 +130216,56 @@ execution and refusal cleanup to slot 10 job `d93bccd6`.
 
 This entry records a new caller of the existing API. It changes documentation
 only, so runtime performance and memory measurements do not apply.
+
+### Win64 clear-only application on the Quadro RTX 6000
+
+Slot 11 ran the SDK clear application at `5367d7ef4c419f5059cbb4345f7737b383d9c6c5`
+under Wine 8 on a Quadro RTX 6000, Vulkan 1.4.351, NVIDIA 615.71.10.
+Rendering accepted receipt `33e91d72-d914-47f7-95cd-14bd71608470`.
+The hardware run and its clean replay used
+`TOWER_CLEAR_EXTERNAL_LAYER=1 VK_LOADER_DEBUG=layer wine64 ./clear.exe`.
+Each exited 0. The host loader logged Khronos insertion at instance and
+device creation. Tower's installed messenger counted zero warnings or errors.
+
+Rendering checked all 306 manifest entries in archive
+`2101918b3c568c1702b40ef7c6b6fbc823618258f15707d3e5dceffe1ec2e0ac`
+and verified the guide and source bundles against their prerequisites.
+The executable, DLL and import library matched the three binaries from
+producer receipt `4cd0dfc3` byte-for-byte. The complete 31,232-byte PE
+has SHA-256 `d3feb2fff26fe5deaa98f7c6a5cb61244493a66392ccd455d01cba694891dab5`.
+This was a device qualification of the earlier build. It introduces no runtime
+change, and no performance comparison was made.
+
+In both preparations, rendering decoded the seven PE call instructions
+and their import thunks and matched the live import slots to the released
+DLL exports. The observed ordinal order was 11, 13, 14, 15, 10, 1, 16.
+The command submitted once on the queue returned for family 0, index 0.
+The guest and NVIDIA fences matched their respective acquisition records
+and completed before staging was mapped. With family 0 restricted to
+graphics-only flags the clear also passed.
+
+The live staging bytes at the guest and driver contained four RGBA8 pixels
+of `112233ff`. Rendering reconstructed the 32-byte caller destination
+independently. The two eight-byte rows occupied bytes 4–11 and 16–23.
+All 16 guard and padding bytes stayed A5. Both the post-retirement memory
+dumps and the plain PE output matched SHA-256
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+
+| Control | Guest exit | Observation |
+| --- | ---: | --- |
+| External mode, host layer disabled | 0 | Same guarded output, neither layer insertion appeared |
+| Default explicit layer request under Wine | 1 | Instance creation returned −6 |
+| Invalid opt-in value `0` | 2 | Configuration diagnostic before the first Vulkan call |
+| Successful format query with width limited to 1 | 1 | Unsupported extent/sample diagnostic |
+| Format properties overwritten, query returned −11 | 1 | Original signed query error reached the application |
+
+Both format refusals ended after messenger and instance destruction, before
+device creation or submission. Native Windows/WDDM remains untested.
+Follow-up slot 11 job `c446790f-ab5a-4c2e-a8c4-c19200e922e2` covers
+ownership and destination preservation after a submit or fence-wait failure.
+
+Rendering updated the SDK guide at `172b0e6555663d769592c7c65a67149c8789c224`.
+A fresh clone of public main fetched the cumulative review bundle with
+SHA-256 `07926361aec811c618f07fe3bd0efacb4c8511aec236d26cde4f5f20b6c8d7af`.
+The compiler-manager handoff returned HTTP 403 because the project managers
+are unlinked. Main and Pages publication remain pending.
