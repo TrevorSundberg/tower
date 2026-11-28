@@ -71,7 +71,7 @@ fn fixture_file_checks(modules: void*, root: u8*): void {
     fixture_memory_input(modules, "mem/left/function_values_test.tower", &companion);
     fixture_memory_input(modules, "mem/left/function_values.expected", &oracle);
     var condition = "if selected(41) != 4";
-    var digit = strstr(owner.data, condition);
+    var digit = strstr(companion.data, condition);
     execution_check(digit != null && digit[strlen(condition)] == *"2", "original function check");
     digit[strlen(condition)] = *"1";
     fixture_memory_input(modules, "mem/right/function_values.tower", &owner);

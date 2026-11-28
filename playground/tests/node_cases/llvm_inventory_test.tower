@@ -7,7 +7,7 @@ extern fn idiom_count(): usize;
 test() {
     register_case("type objects", "scaffolding/tests/type_object_values.tower", "zero", false);
     register_case("computed type arguments", "scaffolding/tests/computed_type_arguments.tower", "zero", false);
-    register_case("function values", "scaffolding/tests/function_values.tower", "zero", false);
+    local_case("function values", "function_values", "zero");
     register_case("integer negation", "scaffolding/tests/integer_negation.tower", "zero", false);
     register_case("floating values", "scaffolding/tests/floating_point.tower", "zero", false);
     register_case("narrow integers", "scaffolding/tests/narrow_integers.tower", "zero", false);

@@ -126489,3 +126489,70 @@ The real 2 GiB denial remains unexercised here. The worker lacked the frozen
 The small profile case and injected Capacity retries exercise distinct paths.
 The packet contains the source comparisons, commands, full logs, timings,
 depfiles, instrumented-function receipts and linker maps for manager review.
+
+### First-class function regression and scoped fixture loading on host 2
+
+At `8f78cadcc0085179293ce4807dfa89dacda02c75`, the ordinary
+`tests/function_values.tower` contained 3,322 bytes of guest declarations.
+The adjacent selected test compared its stdout to a counted sibling file.
+The original declarations now follow that test, with all 20 conditionals,
+the failure enum and the original statement order intact. The moved bytes
+have SHA-256 `bff990cb31f9cf697154924fd06b9ca049d6afaf860d7571711773f784276f96`.
+The ordinary file imports its companion and retains its final print. The
+LLVM byte-input case imports the ordinary file from the mounted test tree.
+The native functions suite reads the companion and appends the invocation
+to keep the checked bodies in its primary compilation unit at every width.
+
+The pinned Linux x64 compiler selected exactly one test at line 3 from
+either filename. Both printed hex `30 0a`. Recompiling the native execution
+test entry object and linking the existing LLVM 19 services exercised
+`functions` and `test-declarations` through their normal selectors.
+Graph/Fast, package replay, Foundation round trips and the 1/2/4/8-worker
+comparisons passed at 32 and 64 bits. The memory fixture still registers
+two distinct module pairs. Its right-hand copy changes the first check in
+the companion from 42 to 41. In each request world (one and four workers)
+the missing oracle failed at 6:18, the CR oracle failed at 8:5 and repair
+printed `0\n1\n`. Both streams matched the original native control.
+
+On an isolated fixture copy the same comparison edit made ordinary
+execution print `1\n`. The direct companion failed its existing assertion,
+the native functions suite failed its typed-call output check and the LLVM
+pipeline failed its output comparator. Restoring the original bytes passed.
+The Node LLVM function-values registration passed on the retained portable
+and LLVM reactors. The live-grants registration failed at the “older”
+observation on the older 41bb9b11 portable image before and after the move.
+The earlier host 2 subject trace identified the missing `test_fixture_load`
+implementation there. The portable d6a600a1 image from Pages 9788bd66
+matched its release manifest and passed the original registration, including
+the live edit of the owner's final print and companion offsets 168 and 243.
+
+Matched direct selections ran one fresh process at a time under the host
+timing lock, in original/moved/moved/original order with uncontrolled
+filesystem cache. Host 2 used a Ryzen 5 3600 (6 cores, 12 hardware threads),
+affinity 0–11 and an 11.52-CPU quota. Each pair below gives both samples;
+CPU includes user and system time. The extra compilation cost includes
+loading the declarations in the selected outer program as well as the nested
+ordinary guest. The samples measure the test entry only.
+
+| Requested workers | Fixture | Wall s | CPU s | Peak RSS KiB |
+| --- | --- | --- | --- | --- |
+| 1 | Original | 0.49, 0.51 | 0.48, 0.49 | 90,212, 90,568 |
+| 1 | Moved | 0.63, 0.64 | 0.62, 0.62 | 94,616, 94,244 |
+| 4 | Original | 0.70, 0.69 | 0.82, 0.80 | 98,792, 99,484 |
+| 4 | Moved | 0.79, 0.83 | 0.92, 0.97 | 106,696, 109,424 |
+
+Assignment `c9f98972-f7ab-4ce0-97b3-15ec82b8737d` carries the command
+lines, both streams, statuses, host and provider identities, incremental
+patch and the one-line manager-path hunk. The latter applies to the supplied
+three-function preimage in `scaffolding/compiler/execution_session_test.tower`.
+
+Both native selectors also passed with the rebuilt execution test entry
+instrumented by LLVM 19 ASan (leak detection enabled) and TSan. Both
+streams matched the ordinary controls in each mode. IR excerpts confirm
+instrumented accesses in `function_tests` and `fixture_file_checks`.
+The link maps identify `runtime-allocate.o` and `tower_work_host.o` in
+the existing compiler memory archive. The reused service objects were
+uninstrumented. The Tower IR tool offers no source-level UBSan mode.
+The memory selector finished the existing zero-byte, zero-live-job and
+zero-lane teardown checks. Browser evidence is from the portable reactor
+under Node. Shared-browser, Chromium and non-Linux native runs remain open.

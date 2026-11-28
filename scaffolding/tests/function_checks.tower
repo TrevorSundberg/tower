@@ -9,6 +9,7 @@ import execution_support;
 import execution_core;
 import struct_value_checks;
 import .compiler.execution_session;
+import .compiler.test_file_rule;
 import .library.vector;
 
 fn function_tests(modules: void*, root: u8*): void {
@@ -18,7 +19,10 @@ fn function_tests(modules: void*, root: u8*): void {
     defer vector_dispose(&source);
     defer vector_dispose(&bedrock);
     defer vector_dispose(&foundation);
-    units_read(root, "/tests/function_values.tower", &source);
+    // Keep the callback bodies in the unit compiled at each worker count.
+    units_read(root, "/tests/function_values_test.tower", &source);
+    var invoke = "\nprint(convert(i32, check()));";
+    execution_check(test_file_append(&source, invoke, strlen(invoke) + 1), "Function values entry");
     units_read(root, "/bedrock.tower", &bedrock);
     units_read(root, "/foundation.tower", &foundation);
     for(var width: u32 = 4; width <= 8; width += 4) {
