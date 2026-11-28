@@ -131693,3 +131693,64 @@ present. The offscreen control exited zero without a present. Both stock
 Linux gates passed. This closes the Linux Draw presenter qualification for
 this source and provider. Native Windows, physical scanout and browser
 presentation are separate. This receipt changes documentation only.
+
+### Ordinary towerc builds the shaders bound by the Linux window
+
+Rendering accepted 5117a30e and 4a479901. The source bundles in the evidence
+archives passed Git verification. The standalone fetch endpoint returned 404
+for both. Archive SHA-256 values were
+c31d71a7ff3b7ab9454527eeb1ccbd240dd97be726b6b7f71984c3bc242976a8
+(425 manifest entries) and
+b60ddc945cea93cef2b6f7d65f832e199f3811215a28dd8c3bc6ae8c6e900dd6
+(455 entries).
+
+Compiler 25883c0b, receipt 497c3bf9, exposes vertex and fragment alongside
+default compute through the regular Linux driver. The declarations and
+function bodies go through the ordinary checker. Graphics reuses the emitter
+reviewed at cf554cf2. In a relocated directory with spaces, the manager ran
+both package rebuild commands, then compiled each shader for the original,
+vertex-only edit and fragment-only edit at jobs 1 and 4. All 12 validated
+modules matched the actual modules extracted from the three GPU runs.
+On RTX 3090, Vulkan 1.3.289, NVIDIA 565.57.01, each variant issued 280 draws
+and presented 280 frames on X11. At resize each switched from pipeline 19
+to 28 using the same two modules. The manager checked the RGB prediction
+against all 1,421,169 pixels across six client and desktop captures. The
+vertex edit covered 162,000 of 324,000 pixels at 720 by 450 and 74,861 of
+149,723 at 511 by 293. The fragment edit preserved coverage and changed the
+expected colors. The three compute dispatches matched the independently
+calculated 24 words. These runs establish the checked shader subset on this
+desktop and GPU.
+
+The worker measured the original small vertex at 0.28 s through the standalone
+producer and 0.29 s through the regular driver at one job. The larger vertex
+took 1.53/1.59 s, peak RSS 212172/261288 KiB. Three timed processes followed
+warm-up. Both tools assembled and validated the output. The Linux window
+package is 3,558,114 bytes, SHA-256
+bf41f2d803c52c576e02499b258687ebe35bd101eeca9dee14168a1600d1cd31.
+RUN.md documents the Vulkan 1.3 desktop, LLVM 19.1 and SPIRV-Tools
+requirements. Extract it, edit triangle.tower or color.tower, run
+`./rebuild_shader vertex` or `./rebuild_shader fragment`, then `./open_fragment`.
+
+The helper move on d941d739 broke stock compilation of instrument_llvm.
+The graphics worker used a direct diagnostic import for its instrumented
+runs. The independent compute return 69229ecc restored the existing
+tool_files_posix entry through a qualified import and forwarding function.
+Its 20 collision controls preserved occupied input, shader and depfile bytes.
+Its stock ASan/LSan and TSan tests each completed six accepted/rejected
+cases, with 58 additional TSan startup failures. The graphics diagnostic
+build recorded 41 TSan startup failures. External tool/driver internals and
+Tower source-level UBSan remain outside this evidence. Separate compute kit
+4821b88cda741a085df4fdeeed71e9b1dc417e3542a0b1cab6382b3ac59e44ec
+includes the Linux compiler, resources, LLVM and shader tools and examples.
+The Quadro worker checked the packaged dispatches after relocation.
+
+The combined compiler source is 4208fcb653ae5131cd5504587c4d00df0613f27d.
+On that source the manager compiled all seven affected tooling callers,
+including instrument_llvm, and checked input protection using each returned
+driver. Both downloadable kits, the recolor capture and source bundle
+66fe87e821e8cf8094a38c247571d612326e25a9c72bb8d423643ad585399888
+matched fresh owner-authenticated downloads. The compiler manager owns the
+coordinated public integration. At review, public main remained a580e70a
+and Pages 8417c9ae. Slot 11 job 0fd50fe9 will check a clean combined package
+and stock instrumentation from this exact source. Native Windows, macOS and
+the public Draw browser build were outside these two shader receipts.
