@@ -125642,3 +125642,58 @@ All 101 installed files, the checker, package lock, 69 original fixture
 paths, test sources and todo.txt verified by checksum. The test-only patch
 applies to the retained base in a scratch index and reproduces the tested
 files. Integration and publication belong to the manager.
+
+### Host 4 closeout of the six parameterized browser scenarios
+
+Assignment b98df209 started from the retained d5c12807 handoff at
+f9067ed9. The three original specs and both fixture digests matched.
+The installed 101 files from Pages 8417c9ae, existing Playwright install
+and portable checker eb6c4878 were reused. Both profiles of the six
+original titles passed together with one Playwright worker and zero retries.
+
+The first migration passed all 12 selections with the same title roster.
+It measured 73.39 s wall, 45.67 s user, 13.95 s system and 490044 KiB peak
+RSS, against 71.62 s, 42.54 s, 13.71 s and 488952 KiB on the original.
+The layout driver visited every sampled box separately for each of its
+four coordinates. The final version reads the four fields during a single
+visit per box.
+
+The selected-module cases create the original service-worker-blocking or
+allowing context and use its page for every locator, edit and reload. The
+Tower tests retain the original worker reference, status deadlines, selected
+source edits, atomic page-side cancellation and saved suffix checks. The
+reference itself stays in Playwright. The module-error guest supplies its
+fixture, invalid drive entry and builtin suffix, and issues five ordered
+requests on a single page-side session. It restores the captured Tower
+builtin after the competing failure, joins the original worker retirement
+poll and retains the reply attachment. The two stability guests enclose
+the original keystroke or click and locator waits in the live screencast.
+They compute the coordinate and scroll ranges, scrollbar presence and
+distinct statuses from the recorded samples and use the runner's soft
+assertions. The observations fixture has no remaining callers and was
+removed. Worker lifecycle still drives its own selection through checks.
+
+The checker rejected missing range initializers, then a pointer-to-pointer
+argument for the borrowed range. Explicit defaults and passing the borrow
+directly fixed both compile errors. The retained checker found one test in
+each final entry and prepared fast execution. Source c756c047 passed the
+three specs together with both existing profiles, one worker, one repeat
+and zero retries. The six titles, deadlines and attachment names matched
+the baseline. All four module attachment bodies matched it exactly. The
+eight lifecycle attachments each recorded real workers and empty initial,
+unretired and remaining sets. The four UI captures retained 35 JPEGs, eight
+screenshots and 68 animation samples. Independent calculations over the
+four frames.json files also passed the original layout bounds.
+
+On the same Ryzen 7 5800H, affinity 0–15, quota 15.36 CPUs, Node 24.22.3,
+Playwright 1.65.1 and headless Chromium 159.0.8154.6, GNU time recorded
+72.16 s elapsed, 44.71 s user, 13.85 s system and 433824 KiB peak RSS for
+the final run. These are single samples with warm installed assets, fresh
+runner/browser launches and the original per-case contexts. They do not
+establish a performance trend. The existing reactor and browser executables
+provide no native sanitizer or allocator instrumentation for the guest tests.
+The packet contains the original and migrated reports, commands, checksums,
+per-title results, attachments, UI captures and an applicable test-only
+patch. Its scratch-index tree matches the tested commit. All 101 installed
+files, the portable checker, lockfile and todo.txt verified after execution.
+Manager integration and publication remain pending.
