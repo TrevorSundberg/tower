@@ -129999,3 +129999,51 @@ was already running. Slot 12 assignment `4cd0dfc3-61ba-4026-8c32-22562d243c87`
 takes up the distinct clear-only application's Win64 build and Linux
 device comparison. This receipt's Win64 device draws used the counted
 opener. Its clear-only opener coverage came from the recorder.
+
+### Strict Win64 counted-profile refusal on the Quadro RTX 6000
+
+Rendering accepted evidence-only receipt `15badd3b-77c1-4684-bc23-a10cddc0a098`
+for SDK `2ad020075a83d6b7cbb899c89317adf9b8bc12b0` over `c04f0ec8`. The packet
+SHA-256 was `5d4d4be871fa70c7f9b7531d669a69d8c56e1f9a238a5edb1a64fa7de599b51c`.
+Rendering checked all 2,590 listed files, verified both source bundles and reproduced
+the source export from Git. For both builds, the two Tower-startup and two CRT-startup
+candidate/control variants matched the retained Linux cross-builds byte-for-byte.
+The manager decoded the two- and five-name graphics imports in both revisions.
+Both builds used the same 16-entry Tower DLL, SHA-256
+`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`.
+
+On Wine 8.0, the Win64 guest requested Vulkan 1.3 and selected the Quadro
+RTX 6000, PCI ID 10de:1e78, Vulkan 1.4.351, NVIDIA 615.71.10. On the original
+and clean replay, rendering checked all 128 invocations per run from their
+raw output, status and guest call traces. The preceding executables returned
+2 before Vulkan for `wine64 ./counted.exe draw14 --external-layer`. All four
+candidate executables selected the GPU, reported the missing original Draw
+feature inventory and exited 1. The application released its messenger and
+instance before exit. Its last physical-device operation was the properties
+query. It issued no format query, created no device and submitted no work.
+The guide matched the exact diagnostic after stripping the terminal carriage
+return for that comparison. The packet retains the raw CRLF output.
+
+The host loader inserted the Khronos layer with the implicit manifest and
+omitted it with that manifest disabled. Both routes installed the guest
+messenger. Forcing the host layer produced two loader notices while the guest
+counter stayed at zero. Explicit guest-layer requests stopped at instance
+creation with signed result −6. Repeated or misplaced switches in the
+candidate exited 2 before Vulkan.
+
+The working invocation was `wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+One submission covered both passes. The fence completed before mapping.
+Rendering reconstructed the counts, indirect commands, both 2×2 pixel
+arrays and the padding independently. All 32 guest and native 80-byte maps
+matched, as did all 16 guarded 112-byte destinations and all 48 successful
+CLI captures. The guarded result had SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The packet establishes the strict refusal and the counted render on Wine.
+Full strict Draw rendering and native Windows execution remain unverified.
+This evidence review changed no executable, so no new performance comparison
+applies.
+
+Slot 11 assignment `4aa5f564-a2ae-48e5-8d17-63c511d29991` checks delivery
+of a known application-submitted Vulkan message through the live Win64 guest
+messenger. Earlier work exercised injected callbacks during teardown.
+Slot 12 is building the separate clear-only application under `4cd0dfc3`.
