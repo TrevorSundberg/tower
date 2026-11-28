@@ -128109,3 +128109,43 @@ repair. The process-failure cause remains open. Draw owns missing-type,
 allocation and bind recovery under 1823ef69 and follows preflight in
 36b617b9. Job 181cf92c covers the separate sixteen-entry shared library.
 These device observations and archive verification belong to Draw.
+
+### External Linux counted application through the graphics SDK
+
+Rendering accepted slot 12 job `5977bf6c-b21c-478f-a374-f01144317a24`,
+tested commit `2796d696e73cbddeecb6ebe78031cf88dce62d36`. The coordinator
+fetch and the bounded bundle in the archive both identify the same head and
+prerequisite `8b906249`. All 170 manifest entries verified in archive
+`5ce4d28d7cfe62163500bf833c51782027428249727b1c2f40fa4ca6275789e8`.
+The shared counted fixture takes shader, counted-draw, begin, end and submit
+callbacks. The external application resolves these five functions in one
+released graphics library. The raw entry links the corresponding local
+helpers and keeps its command-line profile selection.
+
+On the worker's RTX 3090, Vulkan 1.3.289 and driver 565.57.01, all three
+shader modules reached the pipelines and were released once on their creating
+device. Both counted calls forwarded the seven device arguments. Fence
+completion preceded mapping. Rendering independently checked each
+80-byte staging capture and the 112-byte guarded captures. Counts 0 and 1
+produced four 112233ff and four 4080bfff pixels with zero validation messages.
+Suppressing only the second draw kept count 1 and its indirect record, left
+the second image clear and made the pixel check exit 1. The strict Draw
+profile refused that Vulkan 1.3 adapter. Worker address instrumentation
+passed. LeakSanitizer found 4023 bytes in 12 allocations on both the baseline
+and the application. TSan failed at startup. Leak attribution remains open.
+
+Both published build recipes passed on the control host's Mesa 25.0.7
+llvmpipe with Khronos validation. The regenerated DSO and shaders matched
+the worker byte for byte. Replacing the Debian 13 startup objects with
+Debian 12 glibc 2.36 startup objects also reproduced the worker's application
+ELF 9bb575bd and raw ELF 99d779b9. Missing and wrong-digest fragment controls
+exited 1 before submission. The combined review also put the Win64 capture
+and record files alongside their matching fixture entry at ea6ce027. The
+resulting Win64 PE still matched ee5e16f4 from the prior GPU receipt.
+
+The SDK review ref fast-forwarded to `ea88e0009af4eec24cd64db9d784f843e1413ccc`
+and the public readback matched. Slot 12 follow-up
+`7199250c-13c7-44a1-865a-c5ead3bfb257` integrates the reviewed same-queue
+retirement behavior with the typed and raw counted application. Slot 11
+received the merged source for its existing single-tree Win64 packaging job.
+[Linux build, hardware evidence and failure control](https://github.com/TrevorSundberg/tower/blob/ea88e0009af4eec24cd64db9d784f843e1413ccc/scaffolding/library/graphics/vulkan/counted_draw.md#build-the-external-linux-counted-application)
