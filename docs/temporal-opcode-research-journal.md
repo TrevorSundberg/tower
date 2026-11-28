@@ -131445,3 +131445,39 @@ island belongs to its separate presenter verification. Rendering queued slot
 12 job 8be1fb61 for a first checked Tower fragment shader displayed through
 this Linux window. The bounded source input was also delivered in four parts.
 The ordinary driver compute-output assignment remains cd4b3472.
+
+### Win64 package with caller-owned presentation and existing HWND compatibility
+
+Reviewed rendering receipt 235dc726. All 459 evidence checksums passed for archive
+75971ed9cde5f2758febffbb6282f551f538338bb2ed3595ca43c3a96137ab3f.
+The 12 paths transferred to the worker matched manager f63eb746. Actual build
+97d5640497fba92818bf9578705218996f16a384, handoff 73043bbf. The manager
+inspected the PE exports/imports and old client bytes, checked the two phases
+of the old and new clients, and independently decoded all 6,969,888 RGB pixels
+in 26 captures. On Wine 8 and the physical Quadro RTX 6000 (615.71.10), the
+unchanged HWND executable produced 160 frames with the new DLL. The borrowed
+queue client produced 24 marker frames and retired two swapchains. Native
+Linux on this GPU used latest-ready and maintenance1 on one device and four
+swapchains. The manager verified 60 ordered acquire/wait/reset/submit/present
+operations and 12 retirement fences, paired queues and semaphore handles.
+Synchronization validation 1.4.363.1 passed six runs. The older 1.4.328 layer
+reported MissingAcquireWait. Native LSan reported 22,336 bytes in glcore,
+hardware TSan stopped in its runtime and native Windows/WDDM and physical
+scanout remain open.
+
+Verified a fresh authenticated GET of tower-presenter-win64-235dc726.zip,
+2,400,379 bytes, SHA-256 01c7c11cd43c9e2442a88ab4b72caf442143c6a8f26bffac13134e57c46659b2.
+Compiler manager received documentation integration f985e25c on da69417c
+for main/Pages. Repository refs still resolve publicly to a580e70a/8417c9ae.
+Slot 11 has started the queued compiler-driver work. Its next ready assignment
+e711e3be adds an actual Alt+Enter toggle to the ordinary sample, which today
+selects mode by startup flags.
+
+Draw reports dispatch for 45cadcb4 is blocked because Draw's coordinator
+looks up rendering producer 8c292670 in Draw's namespace. No downstream
+worker has verified the provider or produced a displayed island frame through
+it. Rendering reconfirmed the 3,406-byte member digest ee1f9966, authorized
+the same test to carry the exact bytes in its own assignment, and asked Draw
+to replace the unresolved dependency or have its queue owner register the
+scoped input. The compiler manager also received a request for a reader-visible
+source pin. These handoffs do not establish successful dispatch.
