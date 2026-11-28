@@ -132377,3 +132377,65 @@ returned 404 the manager delivered the verified delta and the expected
 59-file manifest hash directly to that job. Job e4f5c409 uses the sealed
 Wayland evidence to exercise the same window between scale-one and
 scale-two outputs. The existing live VSync job stays independent.
+
+### Checked Tower fragment colors on a WebGPU canvas, November 28, 2026
+
+Rendering accepted 20bbfa00-aac1-469e-8b2f-07286040d882. The separate
+bundle fetch returned HTTP 404. The coordinator evidence archive had
+SHA-256 4cd430bd126478688dc0afea35df01634e2ce6e0c542de8c71f0023ef866eb70.
+All 125 manifest entries passed. Its Git bundle supplied worker main
+50df1d1d30376b19d6cff7bd3934a3f695a76431 over fe36feb7. Integration on
+the rendering driver main at 492ca38693f1fc5e15218aebbd8cfc7dc7e4ff64
+preserves the preceding Vulkan per-draw work at 33910a4a. All 14 standalone
+site files matched the merged source and the fresh ZIP. Eight loopback
+HTTP requests reproduced the packaged bytes.
+
+Manager replay compiled the checked vertex and two fragment entries with
+the ordinary Linux towerc, jobs 1 and Vulkan 1.1. spirv-val accepted all
+three outputs. Their SPIR-V matched the prior native run. Offline conversion
+using the sealed Naga WASI CLI 0.1.0 reproduced the three WGSL strings
+captured at createShaderModule on both browser runs. Their SHA-256 prefixes
+are a50fe12d, 71327006 and 8556cccf. The three generated stage attributes
+end in converter-emitted spaces. All other changed source passed git diff
+--check. The JavaScript page binds the two pipelines and reuses the existing
+canvas presenter. The example is a standalone rendering sample.
+
+Headed Chromium 156.0.8078.108 used the non-fallback Quadro RTX 6000,
+NVIDIA 615.71.10, on X11 with Vulkan/WebGPU launch flags. The original
+and freshly extracted ZIP runs each captured seven queue-completed frames.
+The manager decoded the PNGs, cropped to the measured canvas bounds and
+compared every one of the 7,055,778 pixels to the coordinate prediction.
+The 720×450 and 511×293 results also matched the native Tower CPU files.
+At 511×293 the edit changed exactly 106,652 orange pixels to green. All
+42,778 blue and 293 ivory pixels retained their values. Fullscreen on
+the 1440×900 desktop yielded a 1440×844 canvas. Escape restored 511×293.
+An embedded frame denied fullscreen returned the expected TypeError. Both
+accepted runs completed without a captured WebGPU error. Earlier harness
+attempts assumed the desktop height was the canvas height and missed an
+observer after reconnecting. The accepted harness uses the canvas bounds
+and installs observation before recording each run. End-to-end replay took
+5.02 and 4.95 seconds with 229016 and 222824 KiB peak RSS respectively.
+Those figures include browser startup and evidence capture. Other browser
+engines, physical scanout and GPU-only timings were outside this receipt.
+
+The owner ZIP, three-regions-webgpu-20bbfa00.zip, has SHA-256
+e60679401c9bf587f403c98b2e116860aef31aef0107161c3d1dfd192dd4824c.
+Extract, run python3 -m http.server 8080 --bind 127.0.0.1 in that
+directory, and open http://127.0.0.1:8080/. The accepted bounded main
+bundle 421844cb0af44bb721b15b550026f929042209245d47d4a458e958ea0265b33e
+reached the canonical publisher in eight deliveries with a request to
+stage the exact directory under examples/three-regions/ in the Pages
+manifest. Remote main a580e70a and Pages 8417c9ae still predate this
+integration. Public deployment and its hosted verification are pending.
+
+A separate probe of the prior four-byte Vulkan push-constant SPIR-V
+419e5fbe through the same Naga command emitted var<push_constant>. This
+observation covers translation only. Shared-pool assignment 11d4c2fc
+will exercise a portable uniform binding and change the color in one
+WebGPU pipeline. Its inputs include the accepted browser site and full
+sealed 8b288e80 evidence, which includes the matched compiler resources
+and both native colors. The coordinator capped individual evidence
+selections at 24 members and accepted the complete 53 MiB compiler
+archive. At review, VSync 38f34f96 was running on Vast 4 and Win64
+per-draw color b9c95e4b on Vast 11. The mixed-DPI desktop e4f5c409 and
+browser uniform 11d4c2fc jobs were queued for the shared pool.
