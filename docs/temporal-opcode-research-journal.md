@@ -131207,3 +131207,12 @@ uses the same slot, the retained workspace and the sealed `dffd6ea4` probe.
 Its deliverable is the matched native/Tower evidence with module identities,
 process outcomes and destruction order, or a sealed record of what could be
 recovered. No new sanitizer outcome can be attributed to the checkpoint.
+
+Before the Win64 review closed, recovery session `335c8a71` also returned
+an interruption and no evidence archive. Rendering fetched its named
+checkpoint `40db1796ac609d85b3d18bbedc276381211febc5` and compared it with
+the first checkpoint. Both have tree `900940b3c8e79823381c5f01a75a3e0546e90c47`.
+The manager marked the second receipt as needing repair. Slot 12 assignment
+`15613262-5219-4399-bdf7-3ec4d55672ed` is limited to collecting and
+sealing surviving source, logs and process statuses, or documenting their
+absence. Further sanitizer attribution awaits those artifacts.
