@@ -131483,3 +131483,85 @@ runtime code, so performance and memory measurements do not apply.
 Slot 11 job `4d0c5b6c-023c-47c3-beb6-b0da218fc425` will check a
 single Win64 C link that needs both this helper and the conversion helper
 used by Draw's depth and bloom examples.
+
+### Native TSan runtime identity for the historical Vulkan recorder stops
+
+Slot 12 recovered an inventory for interrupted job `00aa0a7f` in receipt
+`1d4038f9-a8a7-4499-9962-dddb54bdf1ba`. Rendering verified all 50
+manifest entries against archive SHA-256
+`39fdc146516c1847225f28d55a0928a421ddc4935879dcce895902bd740ce391`.
+The coordinator retained evidence only. The interrupted checkpoint
+`fc6c4546` changes one tracked file, `readback_v1.md`, against its
+first parent. The collector found no attributable launch command, main
+entry, termination record or control outcome in the assigned workspace,
+scratch locations or evidence directory. The two surviving TSan executables
+also occur in the earlier `15613262` archive. The interrupted process
+outcome remains unknown.
+
+Rendering compared the two GDB transcripts, launcher and debugger commands,
+and source pins with the original sealed `dffd6ea4` archive. In each of
+the overlapping-fill and barrier recordings, GDB reached main and stopped
+thread 2 on SIGSEGV. For each PC, subtracting its mapping start and adding
+the mapping file offset yielded the same offsets in both processes.
+
+| Frame | Mapped file offset | Function in the matching Debian TSan build |
+| --- | ---: | --- |
+| 0 | TSan `0xd57cb` | `__sanitizer::CombinedAllocator<…>::Allocate` |
+| 1 | TSan `0xd5464` | `__tsan::user_alloc_internal` |
+| 2 | TSan `0xd60a7` | `__tsan::user_calloc` |
+| 3 | TSan `0x721fa` | `__interceptor_calloc` |
+| 4 | NVIDIA EGL core `0xa03ce1` | Unresolved |
+
+The worker hashed the installed files at the paths in both maps. TSan
+had SHA-256 `9fe912622e6dcc524d1ddaa12c0119777fbfb53574f0d92c927d5d3e890f262f`
+and ELF build ID `2e9d88c016f1200c0656864144c04c2cb84a7893`. NVIDIA
+565.57.01 EGL core had SHA-256
+`9b2ec94f68b04f1cf4916613eb666d23a34a67d8334143283b5168c45b0338bb`
+and build ID `fa9b77a0b814a164957de2524b78e8d47350f106`.
+The executable segments cover all five offsets and have equal file and
+virtual start addresses. The hashes and IDs were measured after the runs.
+The original GDB transcripts identify the mapped paths and address ranges.
+
+Rendering independently retrieved Debian's `libclang-rt-19-dev`
+19.1.7-3~deb12u1 package (SHA-256
+`872464dcd1aa3538e417e177f74a4c549b19313acaa1fe9465d32b936e9ef8eb`)
+and extracted the byte-matching TSan library. Debian's separate debug
+file had SHA-256
+`c11280e14b0a2965583db57f4fa7700ec6117584d7d5437d3c1c95a844887299`,
+the same build ID and the library's expected GNU debuglink CRC32
+`5773573f`. GNU `nm -SnC` confirmed that the four TSan addresses fall
+inside the respective function extents. GNU `addr2line` reported malformed
+DWARF line tables, so the table gives function names only.
+[Debian runtime package](https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libclang-rt-19-dev_19.1.7-3~deb12u1_amd64.deb) · [Matching Debian debug file](https://debuginfod.debian.net/buildid/2e9d88c016f1200c0656864144c04c2cb84a7893/debuginfo)
+
+Neither historical trace contains a TSan race report or a guest exit code.
+The fault's cause remains unresolved. Collection and symbol lookup involved
+no fresh device execution or runtime changes. Performance and memory
+benchmarks do not apply to the documentation.
+
+### Draw HUD pipeline dynamic-state descriptor
+
+Draw reports Win64/Wine acceptance on worker `739852ca`, tests `2ae8c01a`,
+and manager integration `681efdd19d1c671a48450374000bcd525ac9dd46`.
+On an RTX 3060, Vulkan 1.4.329 and NVIDIA 595.99.02, both healthy executables
+exited 0 and retired five shader modules and four pipelines. One vertex
+module served all three graphics pipeline creates. Draw reports that failures
+at the compute, UI, POST and TERMINAL creates returned −1, −2, −3 and −4,
+respectively, with normal process exit 1 and cleanup of previously published
+handles. The 8,192,024-byte isolated output had SHA-256
+`c71de7d307a1c34ab335a427e8bf9aa0aa25204c08da4b6adfe988b5f4a83c4c`.
+Stock validation under Wine exited 1. The 200 CPU recording runs on the
+integrated SDK and the device trials are Draw's evidence.
+
+Rendering checked the SDK source at `99999a8a` and the accessible SDK
+commit `d5b5de13`. Both contain `counted_abi.tower` blob
+`8d79b169ec1784e960fb58d71a0cd808f87d611a`. It declares
+`VkPipelineDynamicStateCreateInfo` as an empty struct and uses a pointer
+to that nominal type in `VkGraphicsPipelineCreateInfo.pDynamicState`.
+The Khronos declaration contains `sType`, `pNext`, `flags`,
+`dynamicStateCount` and a borrowed `const VkDynamicState*`. Draw currently
+provides a private mirror and reports x64 offsets 0/8/16/20/24, size 32.
+Slot 12 assignment `e2bb2935-a253-4480-ab02-c0aa029b4f9b` will implement
+the existing type's payload and verify both x64 layouts and an ordinary
+typed pipeline caller. Draw retains its HUD target and resize assignment.
+[Khronos Vulkan 1.4.329 header](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.329/include/vulkan/vulkan_core.h)
