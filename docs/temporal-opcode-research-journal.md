@@ -128348,3 +128348,97 @@ Slot 12 follow-up `dc3364af-203d-4f3e-8ec2-290c16cfc8c0` covers shared
 buffer construction and cleanup after partial acquisition in the same
 readback callers.
 [Readback implementation and reproduction](https://github.com/TrevorSundberg/tower/blob/53c0d291d98a2e0f0fcfba6506cc6b726ccab86e/scaffolding/library/graphics/vulkan/readback_v1.md)
+
+### Five Win64 DLL imports with shared staging visibility
+
+Rendering reviewed slot 11 receipt `22928275-029d-49dc-b62c-c2c991c676b6`.
+The coordinator and bounded Git bundle identified `e81e4c25`. All 770 manifest
+entries verified in archive
+`8116e664d60dbb6f1b56882b0a96ecf61e7393e1920f57b5b4227689b23acad7`.
+The Win64 counted caller now imports command begin, end-for-submit and queue
+submission alongside shader creation and counted recording. Source review
+confirmed that the callback arguments and the sixteen-entry DLL stayed the same.
+
+From Git-free exports the manager reproduced all four hardware-tested PEs
+byte for byte. On Wine 8 and the Quadro RTX 6000 (Vulkan 1.4.351, NVIDIA
+615.71.10), the worker ran both ordinary and MinGW CRT callers. All four
+healthy processes exited 0 and matched the 112 guarded bytes with SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The five-import PEs entered the released DLL at 0x11a0 for begin, 0x1200
+for prepare and 0x11f0 for submit. The two-import controls entered their own
+command functions. The recorded submit descriptor held the original command
+slot, and both counted calls used the selected device function pointer.
+
+The manager checked all 20 command traces against their signed diagnostics,
+handle identities and process exits. After an accepted submit and injected
+wait result −1, each caller drained the submitting queue, skipped mapping,
+freed its four bound allocations and exited 1. An injected submit result −2
+skipped both the wait and the drain. Each injected recovery-drain failure
+preserved both signed errors and exited 3 with all four allocations retained.
+The device succeeded on the calls actually forwarded in the healthy path.
+Real device loss and physical Windows remain open. Both native controls passed
+ASan/LSan with validation disabled. With validation enabled, each reported
+4,023 bytes in 12 allocations. Full-device TSan failed on both arms.
+
+Integration with `53c0d291` keeps the shared staging map implementation.
+The manager rebuilt both pairs with the published bootstrap, LLVM 19.1.7,
+the same MinGW linker inputs and the three verified shaders. Inspection found
+shader and counted imports in both controls and all five imports in each
+candidate. The DLL and import library matched `8fc64f24` and `2d56f882`.
+These four hashes identify cross-linked executables. The Quadro measurements
+above belong to the four earlier PEs on `b1db999a` and `e81e4c25`.
+
+| Win64 entry | Two-import control on 53c0d291 | Five imports with the same staging code |
+| --- | --- | --- |
+| Ordinary Tower | `234e63c0c04b896b57dfe8586ce45892ad79504b44b993b9f798173bf9d5c9b3` | `163d46f203238c78bd7808c9818e30809f76eecebdcccdb2ead5177e160686e3` |
+| MinGW CRT | `ac8de3c770961e3aba47d17fc7192d23bb29d07ec6bb3219531b6d82de574286` | `8610ea13219e08273cfa21b86f6a2c4c01e882f5aaee1806d7bce7d2a9b4c0ae` |
+
+The worker measured three warm serial builds per arm at median 8.55 s for
+two imports and 8.91 s for five. Peak RSS was 132,176 and 131,100 KiB.
+The eight-sample process timings include Wine and driver startup and the
+full readback. Their ranges overlap.
+
+The existing SDK distribution ref advanced to
+`49a7e06f2e0939d59734cf17425b0b36e870d309` and a fresh HTTPS fetch
+returned that commit. The coordinator accepted the receipt. Slot 11 job
+`0ae93a6e-1247-4d63-83a0-936eefe7071c` will run the integrated PEs and
+check reset, begin and end failures before fence creation, as well as a
+rejected map after completion.
+[Win64 build and control instructions](https://github.com/TrevorSundberg/tower/blob/49a7e06f2e0939d59734cf17425b0b36e870d309/scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+
+### Draw allocation failure cleanup and Win64 command calls
+
+Draw reported its independent review of job `1823ef69`, implementation
+`cd395986`, tested at `b9730330` on an RTX 5060 Ti, Vulkan 1.4.303,
+NVIDIA 570.169. Earlier missing-type, allocation and bind trials had
+two SIGSEGVs each. All 30, 28 and 28 corresponding repaired trials
+exited normally with status 1. The second image had never been submitted.
+Allocation failure published an empty slot. Bind failure followed a
+569,856-byte charge that Draw released during teardown. Four healthy
+captures matched the active 27,541,504 bytes (`df148817`) and guarded
+27,906,048 bytes (`bd512fc0`). Draw's own manager integration `29d04ed3`
+passed 648 recording cases and four view-clobber controls. The ownership
+repair is in Draw. Its worker packet SHA-256 is
+`8ac22a6423ce9c4b7cd329fa88b5dd0407067830b0eb9920f8a1f198c59c4b4a`.
+
+Draw also reviewed job `7a4988f5` on Wine 11 and an RTX 3060 with Vulkan
+1.4.329, NVIDIA 595.99.02. Its Win64 shipping PE
+`a5340c84928c12d19508722c0e6ea05753b0c0bfab57dd03b451866f0f42c5b4`
+came from `f4aec047`, tests `3cf57855`, with declarations `663437f8` and
+release `8ac14905`. Draw reported that the offscreen scene exited 0 and
+the observed begin, prepare, submit and finish calls reached ordinals
+4, 5, 1 and 6 respectively. Rendering decoded the retained release DLL
+and checked that the instructions at 0x11af, 0x121d and 0x1285 follow
+calls, and that 0x11f0 is the queue-submit entry. Execution and the
+observed Draw caller addresses are from Draw's review.
+
+Three semaphore configurations each timed out before release and then
+returned 48 correct bytes with 16 guard bytes. Failed end preserved all
+72 descriptor bytes. Failed submit skipped its fence wait. A staged idle
+error retained both allocations through a separate drain. The guarded
+texture digest was `3946dbc8` and frozen output matched. The stock Wine
+scene and core validators exited 1. The strict semaphore fixture exited 3
+and its functional variant exited 0. Physical Windows remains open.
+Draw owns the Win64 memory-cleanup follow-up `c61fe0d3`. The reported
+command packet SHA-256 is
+`428378a0988d3834f1f5c31b7bbe0330cbbfeb25b6e24dfde3eb5b2175a8783e`.
