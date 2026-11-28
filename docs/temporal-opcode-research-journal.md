@@ -123652,3 +123652,19 @@ The raw packet contains the source bundle, measured commands, per-process
 outputs and checksums, canonical Foundation and SPIR-V for each case,
 CPU binaries' output bytes, and independent driver readback. Driver CLI
 integration, other vendors, and shader floating-point lowering remain open.
+
+**Independent recovery.** The local implementation is
+`55dbda860591188a7f01e01791ec2b95e3aa4cb6`. A second checkout recovered
+it from the bounded bundle over the public rendering commit. A clean build
+there reproduced the three SPIR-V binaries, native output files, full GPU
+transcripts, entry diagnostics and pixel controls. The Vulkan dispatch and
+CPU oracle executables also matched exactly. The unstripped compiler pilot
+differed in private generic symbol names containing the absolute source
+directory. Stripping the two executables produced identical SHA-256
+`d805755ae833f5fbd382fe7547580b79093281061245f4da8b997394d5327685`.
+Supplying the secondary entry's CPU bytes for the primary shader produced a
+comparison failure after the fence. An incorrect shader digest failed before
+submission. A whole-history connectivity check on the local shared-object
+clone encountered absent historical blobs from the blob-filtered source.
+A separate repository fetched the exact public prerequisite with depth one,
+applied the bundle, and passed Git's connectivity check at the review ref.
