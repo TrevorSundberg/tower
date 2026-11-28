@@ -1,0 +1,39 @@
+import tower;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_abi;
+
+extern fn getenv(name: u8*): u8*;
+
+struct DebugLabel {}
+struct DebugObjectName {}
+struct DebugMessage {
+    prefix: VkMessagePrefix;
+    queue_label_count: u32; queue_labels: DebugLabel*;
+    command_label_count: u32; command_labels: DebugLabel*;
+    object_count: u32; objects: DebugObjectName*;
+}
+var SubmitMessage: type = function(void, VkInstanceHandle*, u32, u32, DebugMessage*);
+var DebugCallbackDataTag: u32 = 1000128003;
+var DebugGeneral: u32 = 1;
+var DebugInfo: u32 = 16;
+var DebugWarning: u32 = 256;
+var TransportMessageId: i32 = 12479;
+
+fn debug_submit_probe(instance: VkInstanceHandle*): bool {
+    var mode = getenv("TOWER_DEBUG_SUBMIT");
+    if mode == null { puts("Missing TOWER_DEBUG_SUBMIT"); return false; }
+    var warning = strcmp(mode, "warning") == 0;
+    if !warning && strcmp(mode, "info") != 0 { puts("Unknown TOWER_DEBUG_SUBMIT"); return false; }
+    var submit = bits(SubmitMessage, vkGetInstanceProcAddr(instance, "vkSubmitDebugUtilsMessageEXT"));
+    if submit == null { puts("Guest vkSubmitDebugUtilsMessageEXT unavailable"); return false; }
+    var data: DebugMessage = default;
+    data.prefix.sType = DebugCallbackDataTag;
+    data.prefix.id = TransportMessageId;
+    data.prefix.idName = warning ? "Tower-4aa5f564-warning" : "Tower-4aa5f564-info";
+    data.prefix.message = warning ? "Tower 4aa5f564 application warning" : "Tower 4aa5f564 application info";
+    puts("guest debug submit begin");
+    submit(instance, warning ? DebugWarning : DebugInfo, DebugGeneral, &data);
+    puts("guest debug submit returned");
+    return true;
+}
