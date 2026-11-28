@@ -128923,3 +128923,64 @@ baseline for sharing the post-render color barrier and image-to-staging copy.
 Clear copies at offset zero. The counted copies at 24 and 64 follow each
 sample's count and indirect command. The existing Win64 fence run on
 slot 11 has its own four binaries. [Published image owner and review](https://github.com/TrevorSundberg/tower/blob/39f5205b327790b68c5e9ff3fc1a51fd4a43b438/docs/temporal-opcode-research-journal.md#rendering-review-of-the-shared-readback-image)
+
+### Rendering review of the Win64 fence receipt
+
+Slot 11 returned journal commit `62891ec1` and archive
+`0ee9a64db018d60c514a65653b3ae88e680741338865c7fa6c80f78f75043b41`.
+Rendering checked all 1,805 manifest entries and compared the archived SDK
+source files to Git at `e108476f`. All four PEs matched the previously
+cross-linked binaries byte for byte. Rendering decoded the five or two
+DLL imports and the call into the fence constructor in each executable.
+The ordinary and MinGW CRT five-import callers returned at RVAs 0x4f77
+and 0x53f7. The corresponding two-import control RVAs were 0x5047 and
+0x54c7.
+
+Rendering checked eight production readbacks from the original run and
+replay against independently constructed counts, signed indirect commands,
+pitched RGBA and guards. In eight injected guest trials, the command end
+succeeded. Fence creation then overwrote a private output and returned −2.
+The caller kept its entry bits and exited 1. Both focused live-fence trials
+verified that a previously signaled fence survived the rejection. Rendering
+matched native driver handles for the primary and pool, three buffers, the
+image and view, their four allocations, the pipelines and descriptor owners.
+The healthy fence reached submit and a successful wait before mapping.
+The rejected create allowed teardown without a fence or submission. All
+32 recovery traces matched their corresponding ICD call sequences in the
+accepted predecessor archive `73a502f5`.
+
+These results cover Wine 8 on the Quadro RTX 6000 with driver 615.71.10.
+Slot 11 ran the hardware tests. The review reused the recorded performance
+measurements. Full Win64 sanitization, physical Windows and actual device
+loss remain open. The four Win64 PEs for the shared readback image at
+`39f5205b` have distinct hashes.
+[Image owner PE identities](#rendering-review-of-the-shared-readback-image)
+
+### Draw temporal resolve and final counted command
+
+Draw reports that job `85e9c2c7` used worker source
+`ee5935846641048567e04962d95023e1de477a7e` and tests
+`1edeac5afb491c34212e8d62f0d9f300c642d66c`. Draw verified 423 file
+checksums and compared six pairs of guarded RGBA16F histories, the final
+RGB and camera, and three HUD layers to C at 241×137 and after resize to
+960×640. Both stock Linux gates passed on an RTX 5060 Ti, Vulkan 1.4.303,
+NVIDIA 570.169. Three debugger captures put the final same-buffer draw
+at command/count offsets 0/20, maximum 1, stride 20. That shipping binary
+used the raw command. Draw measured median completed-frame intervals of
+9.652 ms for C and 9.668 ms for Tower across 120 fixed-workload samples.
+
+At Draw `99231c4fb0e0675d54cbab2d5e5c2017d9d13b6b`, both callers pass
+the actual post-command buffer size. Draw reports 24 CPU recording cases
+per implementation, including history parity, target selection and the
+128-byte constants. Rendering independently called the checksum-matched
+`2d924e64` Linux SDK library with a recording callback. At 24 bytes it
+forwarded both original handles, offsets 0/20, maximum 1 and stride 20
+on the original command buffer once. At 23 bytes it returned zero with
+no forward. Draw job `7d1d76b1-4804-4abb-9965-3153fb747173` owns the
+shipping Linux and Win64 checks of the integrated provider.
+
+Rendering verified publication `25662b74d2d5a601bf14ed274cd726de768b2247`
+by anonymous HTTPS and accepted the fence receipt. The four successor
+image-owner binaries are assigned to slot 11, job
+`df34ce20-c928-4149-9468-f24b7f61deb3`. Slot 12 retains its independent
+Linux recording assignment. [Published Win64 fence results](https://github.com/TrevorSundberg/tower/blob/25662b74d2d5a601bf14ed274cd726de768b2247/docs/temporal-opcode-research-journal.md#win64-fence-constructor-on-the-counted-application-slot-11)
