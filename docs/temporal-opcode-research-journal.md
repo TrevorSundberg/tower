@@ -132159,3 +132159,38 @@ captures, pixel comparisons, negative exits and raw measurement logs.
 The worker used private main for review and left publication to the manager.
 
 Rendering manager acceptance checked all 29 compiler inputs against 4c8c4abe, both Git bundles, all 312 manifest entries and the packaged files. Independent decoding matched every one of 10,699,584 RGB pixels in the 14 screen crops to the castle mask. Replaying the session, negative and resize checks passed. The launcher and its README match worker cbc98942.
+
+### Six-entry Win64 presenter qualification
+
+Host 11 ran the unchanged four-entry client and a new borrowed-queue client with
+the six-entry presenter from worker source 97d5640497fba92818bf9578705218996f16a384.
+The twelve transferred files match f63eb746. The added Win64 exports are
+tower_vk_choose_present_mode_v1 and tower_vk_present_wait_one_v1 at ordinals
+5 and 6. The worker sealed its test sources and replay commands with review
+tip 73043bbf. Archive SHA-256 75971ed9cde5f2758febffbb6282f551f538338bb2ed3595ca43c3a96137ab3f.
+Replaying the manifests checked 459 files. Inspection of the PE tables
+confirmed the older ordinals and the two new name imports. The unchanged HWND
+client presented 160 frames. The new client presented 24 marked frames and
+retired both swapchains. Recording controls preserved the five signed return
+values. The manager compared all 6,969,888 RGB pixels in 26 displayed-window
+captures against the original castle and marker oracles.
+
+The Win64 execution environment was Wine 8 on Quadro RTX 6000, driver
+615.71.10. Native Linux on the same GPU enabled dynamic rendering, KHR
+latest-ready and EXT swapchain maintenance on one device. Four swapchains
+used it. Sixty traced submissions followed acquire, wait and fence reset,
+with the same queue and the selected semaphore at each present. Twelve of
+those presents carried retirement fences. Six runs with Khronos layer
+1.4.363.1 and synchronization validation completed without warnings or
+errors. Layer 1.4.328 reported MissingAcquireWait on the one-wait path.
+The ordered API trace records successful acquire-fence waits before reset.
+Address-only ASan passed. Unfiltered LSan reported 22,336 bytes from NVIDIA
+glcore call sites; hardware TSan stopped in its runtime. The runs used a
+virtual desktop. Native Windows/WDDM, physical scanout and split queues
+remain unqualified. Comparison of three 12-frame process launches gave
+2.19–2.66 s for the previous package and 2.38–2.48 s for the new one, including
+startup. The manager integrated documentation only.
+
+The runnable tower-presenter-win64-235dc726.zip is 2,400,379 bytes, SHA-256
+01c7c11cd43c9e2442a88ab4b72caf442143c6a8f26bffac13134e57c46659b2. Run the
+castle, four-entry client or borrowed-queue client using the commands in README.txt.

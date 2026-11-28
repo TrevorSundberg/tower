@@ -130,3 +130,15 @@ scaffolding/library/graphics/vulkan/build_win64_presenter.sh "$PWD/build_win64_p
 ```
 
 Host 11 ran the PEs on Wine 8.0 with a Quadro RTX 6000 and driver 615.71.10. It observed the real mapped client on a private virtual desktop, checked all captured pixels, restored fullscreen timing and window geometry, and closed through the window manager. Native Windows/WDDM, physical scanout, mixed-DPI moves and different adapters remain open. [Host 11 results](../../docs/temporal-opcode-research-journal.md#win64-window-and-caller-owned-vulkan-surface-on-host-11)
+
+### Caller-owned Win64 presentation
+
+Extract the six-entry package and run `tower_vulkan_window.exe` for the castle.
+`SDK/win32_owner.exe` presents red and green on one HWND and surface.
+`SDK/six_entry_client.exe` presents a white marker on a swapchain supplied by
+the client. It tries FIFO and then IMMEDIATE and requires both surface modes.
+The DLL exports the selector at ordinal 5 and the one-wait present call at
+ordinal 6. The caller supplies the queue, acquired index and the selected
+image's ready semaphore. It retains these resources until presentation consumes
+the wait. The example reacquires the image and waits on its acquire fence
+before reusing the semaphore. [Win64 qualification](../../docs/temporal-opcode-research-journal.md#six-entry-win64-presenter-qualification)
