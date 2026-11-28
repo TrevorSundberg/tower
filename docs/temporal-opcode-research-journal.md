@@ -132189,3 +132189,55 @@ in four peer deliveries for canonical main and Pages publication. Public
 refs at review were a580e70a and 8417c9ae. Slot 12 accepted job
 8b288e80-f0a9-470c-b233-fd93384e1d57 to change one visible region using a
 four-byte Vulkan push constant while the same shader and pipeline are live.
+
+### Rendering shared-worker queue audit, November 28, 2026
+
+At 22:37 UTC the coordinator had 144 rendering assignments. Its live queue
+contained two running and two ready in the shared pool, with no outstanding
+input dependency. The other 140 assignments had terminal review decisions
+(131 accepted and nine superseded). This was an administrative review.
+No renderer build, performance comparison or fleet configuration change was
+needed.
+
+The manager matched twelve delivered worker reports to their earlier source
+and evidence reviews, rehashed each retained archive, and checked ancestry
+of each reviewed commit against a freshly advertised remote rendering ref.
+The missing native queue decisions now refer to those specific published
+commits. This preserves the separate SDK-control and released-provider
+results on Windows.
+
+| Receipt | Reviewed commit | Receipt | Reviewed commit |
+| --- | --- | --- | --- |
+| 793a7dca | 6b39d552 | 6b525080 | 3b739bb6 |
+| 01f5b8d5 | 4bcb7244 | 793660b1 | 07587159 |
+| 68f080cc | 343cb105 | 7c91ce1f | a639a49e |
+| 322c325f | bef3026f | 098ed838 | b68b1835 |
+| 2b729d40 | 8c55c0bc | 24c4d39f | 45944492 |
+| b80c042b | 663437f8 | 64d213b2 | a6a02187 |
+
+Nine earlier attempts were superseded by accepted successors. The review
+decisions retain the original findings. Successions were e17b0c4f to
+d3572146/60a21793, 0dd7618b to 621e9941, 4fbc088f to a89a3de3, both
+7ea1d569 and 335c8a71 to 15613262, 00aa0a7f to 1d4038f9, 4fc8af3c to
+de5fadb6, 7de5d797 to 9915644a, and cd4b3472 to 4a479901. The sanitizer
+recovery established what survived. The missing process outcome and
+root cause of the historical TSan signal remain unknown.
+
+Vast 12 continued 8b288e80 on fe36feb7, changing a live region color with
+a Vulkan push constant. Vast 11 took 7595ed75 from slot 0, exercising the
+same accepted nested shaders in the existing bb3ab970 Win64 package.
+The coordinator reported separate active native conversations on rentals
+62876137 and 62875579, respectively, with both worker event cursors advancing.
+Both workers received checkpoint requests. Their live results are pending.
+
+Two independent jobs with verified registered inputs are ready in the shared
+pool. Job 20bbfa00 takes the accepted SPIR-V through offline WGSL translation
+to the WebGPU canvas from 19cfc1b0. Its first dispatch to Vast 10 failed
+before startup because the job host had no free space to record the launch
+event. The coordinator returned the same job to unassigned slot 0.
+Job ab4e9d21 uses the checked Wayland window from 3de329a6 to verify
+fullscreen and restore across two outputs. The SDL3 presenter, window entry
+and graphics pipeline source match the corresponding files on 9946307d.
+Physical Windows/WDDM and native macOS display qualification still require
+those respective hosts. Neither is a pending assignment on these Linux
+workers.
