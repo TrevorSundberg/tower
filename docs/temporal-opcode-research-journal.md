@@ -130548,3 +130548,49 @@ on both adapters, reporting 22,856 bytes in 13 allocations on NVIDIA and
 DBus called from SDL2 on each driver and a 512-byte allocation through the
 Vulkan loader on Mesa with an unloaded module in the stack. Tower's
 bootstrap does not supply source-level UBSan for this check.
+
+### macOS universal app cross-built from the sealed presentation sample
+
+Host 12 used isolated local main from the Linux handoff
+`415fb1c616225da5449bf7ff455daf90cde26fe5`, based on public SDK
+`d5b5de138311d0f222e3c8b21c5d2a23cc76e523`. The packaging scope is the
+ordinary Tower Vulkan Window sample. Source for the renderer, compiler,
+runtime and SDL window policy is identical to the handoff. The project’s
+Mach-O workflow supplies the two target triples and LLVM reference linker.
+`towerc --link-executable --target arm64-apple-macos11` refused the link with
+“Direct hosted object linking requires a Linux GNU target”. The packaged
+compiler emitted both actual Mach-O objects. LLVM 19 internalized the two
+canonical Darwin runtime modules and linked a thin MH_EXECUTE for each CPU.
+LLD supplied LC_RPATH. llvm-lipo produced a universal binary.
+[Build, input revisions and native acceptance commands](../scaffolding/examples/macos_window/README.md)
+
+The SDK installer and SDL release DMG matched the published SHA-256 digests.
+Only the macOS framework from SDL and the loader, driver and app-local
+manifest from LunarG are embedded. Vulkan SDK 1.4.363.1 includes loader
+1.4.363 and MoltenVK 1.4.2. The driver specifies macOS 12.0 on both
+architectures. A bundled notice directory records the library licenses.
+The three vendor images compare byte-for-byte with the verified downloads.
+The app's outer envelope is ad-hoc signed. In an early check llvm-lipo
+treated a trailing filename as another architecture for `-verify_arch`.
+The recipe now passes its input first. rcodesign 0.29's generic verifier
+reported an empty CMS parse error on ad-hoc signatures, including upstream
+SDL. The SDK-signed Vulkan libraries passed that verifier. We retained the
+original nested signatures and checked the stored CodeDirectory page hashes,
+outer Info.plist and CodeResources slots, sealed resources and dependency
+resolution separately. A deliberately modified notice failed the resource
+check. Apple codesign, Gatekeeper and notarization are separate checks.
+
+For each architecture the app imports 29 SDL and 38 Vulkan symbols that
+appear in the matching vendor export tries. The loader and framework resolve
+through the executable-relative Frameworks directory. The portability
+manifest resolves to the packaged driver, which exports both ICD negotiation
+entry points. The verifier checked all eight Mach-O slices. Ad-hoc app code
+covered 22 pages on arm64 and 19 on Intel. The outer resource table had
+27 entries and SDL's framework had 81. The original Linux matcher again
+passed two tests. The 2×2 guarded CPU fixture source hashes reproduced from
+`3dd5f11fabb4b08cce2a12f2ef8109a277b35380`, child of compiler oracle base
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The previous Linux handoff
+records the Draw reference and device pixel evidence. No Mac graphics device
+was selected or timed here. The assigned worker is Linux and had no
+authorized interactive Mac receiver. Native adapter and pixel checks,
+Retina, monitor, minimize, exclusive negotiation and restore remain open.

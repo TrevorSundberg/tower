@@ -2,6 +2,8 @@
 
 This Linux x86-64 sample opens a resizable 720×450 window, draws a white castle and changes its background every 1.6 seconds. Close the window to quit. The sample records rectangle clears inside a Vulkan dynamic rendering pass. It needs SDL 3.2+, a Vulkan loader, a Vulkan 1.3 device with dynamic rendering, and a native display that supports presentation. [Sample source](tower_vulkan_window.tower)
 
+The macOS package builds the same sample for Intel and Apple silicon with SDL3 and MoltenVK. [Mac app, launch instructions and native checks](macos_window/README.md)
+
 ## Build and open
 
 Run in Bash from the repository root with LLVM 19, glibc development files, libatomic, SDL3 and the Vulkan loader installed. The executable exports an ordinary OS main that accepts command-line arguments. Link that entry with the public bootstrap's host runtime. Set `SDL3_LIBRARY` to an absolute path when using a private SDL build. On a host with an extracted system SDK, set `TOWER_SDK_ROOT` and put its tools and libraries on the search paths.
