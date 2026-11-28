@@ -131116,3 +131116,26 @@ module locally. Retrieval and an ordinary-browser hardware comparison are
 pending. On native Draw the HUD validator now uses the finite comparison
 path during ordinary startup and --osd-check. Draw exercised 192 Linux
 HUD cases. Rendering sent that caller update to the compiler manager.
+
+### Canvas loss replay and local island comparison
+
+Worker `19cfc1b0` ran the integrated reattachment regression on the same
+Quadro and on SwiftShader. Reusing the destroyed device on the earlier helper
+entered the test render callback once on both browsers, reported render-error
+and submitted zero frames. The corrected helper reported device-lost without
+calling the renderer or submitting work. The focused control host had explicitly
+closed its second presenter before a frame callback, explaining its earlier
+closed status. The 21 earlier records retained their order, and eight displayed
+pixel samples matched across six checkpoints per adapter. The manager verified
+138 packet digests and the two source files against its integration. All seven
+runtime/source files in the returned served.zip match the checked-in sample.
+Archive SHA-256 `96cf69cce5747d9d15e3afa118ff16110b20d2b67e0cb3e58a750c5800c4cdcd`,
+served.zip `e9647036a489602477c67d32406ac8e20354ae77e170839850aba904e311e168`.
+
+The manager prepared an owner-downloadable local comparison of the public
+7be8d020 scene. It includes the 325 public files and the original C Wasm
+for restoration. All 325 hashes passed again after packaging. The public-only
+zip is 446,548,105 bytes, SHA-256
+`123354d64087650656159e7732d6ba79a27df1a802cad0cc034eb294f7b59b14`.
+The requested Tower module is a separate local-use artifact. Browser job
+`4fc8af3c` can prepare its C run while it awaits that single Wasm file.
