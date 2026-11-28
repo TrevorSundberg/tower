@@ -130627,3 +130627,77 @@ debugger traces, timing samples, sanitizer IR excerpts and link maps.
 Rendering owns publication after review. The shared worker checkout had
 an existing unstaged edit to readback_v1.md. Work used the retained local
 main whose exact starting hash and bounded guide prerequisite were verified.
+
+### Manager review of the clear-only Win64 SDK build
+
+Rendering accepted slot 12 receipt `4cd0dfc3-61ba-4026-8c32-22562d243c87`
+at `5367d7ef4c419f5059cbb4345f7737b383d9c6c5` on `a268464a`. The coordinator
+returned the source bundle inside evidence archive
+`0aa4e5c0c89ba8c586fd69308e566e4106d7c938cae28d3b9e71ed00767f539b`.
+Rendering verified all 369 indexed files, both bundle prerequisites, and the
+four-file source diff. The existing Win64 builder now accepts a trailing
+`--clear` to build the ordinary clear application without shader tools.
+The default requests explicit validation. `TOWER_CLEAR_EXTERNAL_LAYER=1`
+selects host-configured validation.
+
+From the tested Git tree, rendering ran `counted_win64/build.sh NEW_OUTPUT --clear`
+with LLVM 19.1.7 and the pinned MinGW inputs. The first manager attempt
+lacked Clang. The complete toolchain reproduced the PE, DLL and import
+library byte-for-byte. The PE SHA-256 is
+`d3feb2fff26fe5deaa98f7c6a5cb61244493a66392ccd455d01cba694891dab5`.
+The seven named graphics imports have hints 1, 10, 11 and 13–16. The loader
+supplies the format query, wait and map. Debian 12 glibc startup objects
+also reproduced the Linux ELF
+`e2cfeb6c2e84f14132abbd0a1b463f68dbf4b40672a55ecbf01b9504e08382e9`.
+Debian 13 startup objects produced a different ELF. The manager checked the
+invalid opt-in exit 2 and reproduced the full 29-case recorder transcript.
+
+On the RTX 3090, Vulkan 1.3.289 and NVIDIA 565.57.01, the Linux caller
+queried RGBA8 once and submitted to its acquired queue. Rendering checked
+six owner traces across the original run and clean replay. Each matched
+the fence through successful wait, staging map and ordered release. All
+16 guarded captures matched four independently reconstructed `112233ff`
+pixels and 16 bytes of `a5` padding. A graphics-only family mask sufficed.
+A compute-only mask refused device creation. All 12 format injections
+distinguished success with maximum width one from a signed −11 with
+clobbered limits, then released the messenger and instance.
+
+The PE matched the 32 bytes under Wine 8 with llvmpipe. The loader recorded
+instance and device validation-layer insertion. The default guest request
+returned −6. Focused sanitizer checks passed. Full-driver leak detection
+reported 3,511 bytes in eight allocations on both revisions, and full-driver
+TSan faulted on both. Slot 11 job `33e91d72-d914-47f7-95cd-14bd71608470`
+received the source bundles, oracle and PE for the physical Quadro run.
+Native Windows remains unverified.
+
+### Draw shipping Linux camera visibility, depth and opaque counted draws
+
+Draw reviewed job `2a2bac1a` at Draw `2f4ac3d2`, tests `be6bc6fd`, Tower
+SDK `8b906249` and graphics DSO `2d924e64`. Draw's receipt archive SHA-256
+is `2604e2e1940dd86c66556efba6295fbd5cdd6b2a2c54000b00a8f512bdccf670`.
+On the RTX 5060 Ti, Vulkan 1.4.303 and NVIDIA 570.169, shipping ELF
+`e44286872e08f4408338fd9d2adfd67686b5ec5671fbf73e17d10af889364910`
+called the camera recorder from render_frame at 0x43b1e. Draw traced 28
+calls over two frames through the public counted entry at DSO offset 0x1410
+and the cached device function, with return at 0x1508. C control
+`38c93219ac2d601a2f558b6b890167adb5891c67dfd6b8ca8a557a557b144ed2`
+matched all 28 argument tuples. Command and count buffers had logical
+lengths of 23,431,060 and 128 bytes.
+
+A 43-byte count view at offset 40 suppressed the affected draw. Draw
+observed one successful device drain and no subsequent submit or wait.
+The plain and validated-with-capture processes exited 1, releasing 45
+and 51 buffers respectively and one device each. Rendering independently
+called the released DSO with a CPU recording callback at offset 40. With
+one synthetic command, count lengths of 43, 44 and 128 bytes yielded zero,
+one and one forwards respectively.
+
+Draw matched sorted active command counts of 6,369, 6,369, 6,241 and 12
+for the split, mixed, empty and character cases. Depth, contact depth, HDR,
+motion, RGB, authored HUD and camera agreed in each Linux pair. Tower's
+completed-frame median/p95 were 9.668/9.822 ms and C's were 9.468/10.003 ms.
+Draw integrated frame-local capture cleanup at `ccee9dbd` and corrected
+test-only attachment LOAD tracing. Separate browser job `cc757a3e`
+investigates 12,632 differing RGB pixels out of 2,073,600, with identical
+alpha. The packages, hardware and final-frame capture harness differed.
+The shipping GPU observations, timing and archive review are Draw's.
