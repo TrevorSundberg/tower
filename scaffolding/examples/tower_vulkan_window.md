@@ -46,6 +46,8 @@ build_entry scaffolding/examples/tower_vulkan_window.tower tower_vulkan_window
 
 Press Alt+Enter to switch between the current window and desktop fullscreen. With `--exclusive W H HZ_NUM HZ_DEN`, Alt+Enter returns to the granted exclusive timing. Returning to windowed mode restores its position, size and decoration.
 
+Press **V** in the focused SDL window to toggle between FIFO and IMMEDIATE presentation. If the surface lacks the requested mode, the sample reports it and keeps presenting in the current mode. [VSync controls and recording test](../../docs/live_window_vsync.md)
+
 For a bounded run, use `--frames 120`. Select an enumerated physical device with `--adapter INDEX`. FIFO is the default. `--present-mode ID` requests a specific Vulkan mode. The program prints every advertised ID and exits 1 if the request is unavailable. Immediate, mailbox, FIFO and relaxed FIFO have IDs 0 through 3 respectively.
 
 | Command-line option | Requested window state |

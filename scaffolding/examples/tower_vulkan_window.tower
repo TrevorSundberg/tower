@@ -5,6 +5,7 @@ import library.graphics.native_window;
 import library.graphics.vulkan.sdl3_presentation;
 import library.graphics.vulkan.presentation_device;
 import library.graphics.vulkan.swapchain;
+import library.graphics.vulkan.presentation_types;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.presentation_abi;
 import library.graphics.vulkan.readback_device;
@@ -103,6 +104,14 @@ fn paint_tower(cmd: VkCommandBufferHandle*, extent: VkExtent2D, unused: u32): vo
     }
 }
 
+fn window_vsync_key(event: NativeEvent*, selected: u32*): void {
+    if event.kind != SdlKeyDown { return; }
+    var key = bits(NativeKeyboardEvent*, event);
+    if !key.down || key.repeat || key.key != convert(u32, *"v") { return; }
+    if *selected == VkFifoMode { *selected = convert(u32, QueuePresentMode.Immediate); }
+    else { *selected = VkFifoMode; }
+}
+
 fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: RequestedWindowMode): bool {
     var fullscreen_after_map = (requested.mode == WindowMode.Desktop || requested.mode == WindowMode.Exclusive)
         && SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0;
@@ -124,10 +133,12 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var fullscreen = WindowMode.Desktop;
     if requested.mode == WindowMode.Exclusive { fullscreen = WindowMode.Exclusive; }
     var report_mode = true;
+    var selected = options.present_mode;
     loop {
         var event: NativeEvent;
         while SDL_PollEvent(&event) {
             if event.kind == SdlQuitEvent { return present_release(&ctx, &swap); }
+            if swap.chain != null { window_vsync_key(&event, &selected); }
             if !fullscreen_after_map && window_alt_enter(&event) {
                 // SDL remembers the windowed placement, including live resizes.
                 var flags = SDL_GetWindowFlags(window);
@@ -164,7 +175,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 draw.push_layout = shader.layout;
                 draw.color = options.colors[(frames / WindowColorHoldFrames) % convert(u32, sizeof(decltype(options.colors)) / sizeof(u32))];
             }
-            status = present_frame_with(WindowDraw*, &ctx, &swap, drawable, options.present_mode, color, &draw, paint_fragment);
+            status = present_frame_selection_with(WindowDraw*, &ctx, &swap, drawable, &selected, true, color, &draw, paint_fragment);
         } else {
             var phase = ((SDL_GetTicks() - start) / 1600) % 2;
             if phase == 0 {
@@ -172,7 +183,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
             } else {
                 color.float32[0] = 0.875; color.float32[1] = 0.375; color.float32[2] = 0.125;
             }
-            status = present_frame_with(u32, &ctx, &swap, drawable, options.present_mode, color, 0, paint_tower);
+            status = present_frame_selection_with(u32, &ctx, &swap, drawable, &selected, true, color, 0, paint_tower);
         }
         if status == FrameStatus.Failed { return false; }
         if status == FrameStatus.Presented {
