@@ -72,6 +72,17 @@ fn backend_float_helper(b: Backend*, name: u8*, count: u32, binary: bool): void*
 }
 
 fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, value: void*): void* {
+    if b.hardware_float && semantic_float(from) && semantic_float(&n.type) {
+        var converted = LLVMBuildFPCast(b.builder, value, backend_type(b, &n.type), "");
+        // Numeric conversion canonicalizes even same-width NaNs. A bitcast preserves their payload.
+        var unordered = LLVMBuildFCmp(b.builder, LLVMFloatPredicate.UNO, value, value, "");
+        var canonical = backend_constant(b, &n.type, float_nan(float_layout(semantic_width(&n.type))));
+        return LLVMBuildSelect(b.builder, unordered, canonical, converted, "");
+    }
+    if b.hardware_float && from.scalar == SU32 && from.pointers == 0 && from.record == null
+        && n.type.scalar == SF32 && n.type.pointers == 0 {
+        return LLVMBuildUIToFP(b.builder, value, backend_type(b, &n.type), "");
+    }
     var raw = backend_float_bits(b, value, from);
     if n.type.scalar == SBool {
         var magnitude = (semantic_width(from) == Float32Width ? Float32Sign : Float64Sign) - 1;
@@ -97,6 +108,16 @@ fn backend_float_conversion(b: Backend*, n: FoundationNode*, from: FoundationTyp
     } }
     raw = backend_call_values(b, backend_float_helper(b, name, count, false), &args[0], count);
     return backend_float_value(b, raw, &n.type);
+}
+
+fn backend_float_predicate(op: u32): LLVMFloatPredicate {
+    if op == OEq { return LLVMFloatPredicate.OEQ; }
+    if op == ONe { return LLVMFloatPredicate.UNE; }
+    if op == OLt { return LLVMFloatPredicate.OLT; }
+    if op == OLe { return LLVMFloatPredicate.OLE; }
+    if op == OGt { return LLVMFloatPredicate.OGT; }
+    if op == OGe { return LLVMFloatPredicate.OGE; }
+    return LLVMFloatPredicate.False;
 }
 
 fn backend_narrow(t: FoundationType*): bool {
@@ -510,6 +531,13 @@ fn backend_expression(b: Backend*, entity: void*): void* {
     }
     var right = backend_expression(b, n.right);
     if semantic_float(from) {
+        if b.hardware_float && from.scalar == SF32 {
+            var predicate = backend_float_predicate(n.op);
+            if predicate != LLVMFloatPredicate.False {
+                var comparison = LLVMBuildFCmp(b.builder, predicate, a, right, "");
+                return LLVMBuildZExt(b.builder, comparison, b.i8, "");
+            }
+        }
         var args: void*[4];
         args[0] = backend_float_bits(b, a, from);
         args[1] = backend_float_bits(b, right, from);

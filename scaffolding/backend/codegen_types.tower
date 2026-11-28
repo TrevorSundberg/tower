@@ -1,4 +1,10 @@
 import tower;
+import text;
 
 // LLVM19 C ABI values. Independent of the IR pass pipeline; fixed at creation.
 enum BackendCodegen: u32 { None = 0, Default = 2 }
+
+fn backend_hardware_float_target(triple: u8*): bool {
+    return backend_equal(triple, "x86_64-linux-gnu") || backend_equal(triple, "x86_64-pc-linux-gnu")
+        || backend_equal(triple, "x86_64-unknown-linux-gnu");
+}

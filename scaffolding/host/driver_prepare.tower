@@ -1,5 +1,6 @@
 import tower;
 import driver_types;
+import .backend.codegen_types;
 import .compiler.test_file_rule;
 import driver_support;
 
@@ -30,6 +31,9 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
             DriverOptionError.UnitRetainedBytes => {
                 driver_error("Invalid finite --unit-retained-bytes value: ", options.argument);
             }
+            DriverOptionError.FloatLowering => {
+                driver_error("Expected --float-lowering strict or hardware, got: ", options.argument);
+            }
             _ => {
                 driver_error("Unable to allocate command-line inputs", "");
             }
@@ -43,6 +47,19 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
     if options.help {
         driver_message(1, driver_help(), "", false);
         return 2;
+    }
+    if options.hardware_float {
+        if !backend_hardware_float_target(options.target) {
+            driver_error("Hardware float lowering requires an x86-64 Linux GNU target: ", options.target);
+            return 1;
+        }
+        var native_output = driver_same(options.emit, "object") || driver_same(options.emit, "exe")
+            || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
+        if !native_output || options.interpret || options.link_executable
+            || (options.test_mode != DriverTestMode.None && options.test_runtime == null) {
+            driver_error("Hardware float lowering requires native code generation or --test-native-runtime", "");
+            return 1;
+        }
     }
     if options.unit_retained_policy && options.unit_count == 0 {
         driver_error("--unit-retained-bytes requires additional --unit sources", "");

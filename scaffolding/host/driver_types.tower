@@ -1,7 +1,7 @@
 import tower;
 import .compiler.test_file_rule;
 
-enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Allocation = 3, Jobs = 4, UnitRetainedBytes = 5 }
+enum DriverOptionError: u32 { None = 0, MissingValue = 1, Unexpected = 2, Allocation = 3, Jobs = 4, UnitRetainedBytes = 5, FloatLowering = 6 }
 
 // Declared multi-unit snapshots and exposed retained object bytes only. Parser,
 // semantic component and foreign LLVM heap limits remain separate policies.
@@ -44,6 +44,7 @@ struct DriverOptions {
     link_executable: bool;
     test_mode: DriverTestMode;
     test_details: bool;
+    hardware_float: bool;
     test_state: u8*;
     test_oracle: u8*;
     test_runtime: u8*;

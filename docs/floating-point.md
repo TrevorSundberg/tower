@@ -49,12 +49,9 @@ that position takes the destination storage width and accepts its full bit range
 
 The implementation is ordinary Tower integer code in `library/float_bits.tower`,
 shared by staged evaluation, both interpreters, and linked native/Wasm runtime
-helpers. Native/Wasm values still use real LLVM float/double types and their
-scalar calling conventions. This first strict implementation prioritizes defined
-cross-host results; it does not yet use hardware floating instructions for the
-arithmetic itself. Future hardware/SIMD implementations must preserve the selected
-numeric contract. Ambient native rounding and flush-to-zero cannot change the
-current software results. Foreign functions retain their explicit host contract.
+helpers. Native and Wasm values use LLVM float/double types and their scalar
+calling conventions. The default lowering (`strict`) computes the same bits
+regardless of the native rounding mode or flush-to-zero settings.
 
 Canonical Foundation spells floating constants with `bits(f32, ...)` or
 `bits(f64, ...)`, using signed integer spellings when the sign bit is set.
@@ -78,3 +75,34 @@ substitute integer arithmetic or inherit another runtime's floating policy.
 Hexadecimal float literals, scalar math-library expansion, fixed vectors,
 swizzles and hardware SIMD selection remain follow-up work. See the project
 journal for the vector direction and validation/publication receipts.
+
+## Native scalar lowering
+
+In a development driver built from this source, use `--float-lowering hardware`
+on x86-64 Linux GNU for six `f32` comparisons (`==`, `!=`, `<`, `<=`, `>`,
+`>=`), unsigned `u32` to `f32` conversion, and numeric conversions between
+`f32` and `f64`.
+For example, compile a library and inspect its optimized IR with
+`towerc probe.tower --library --target x86_64-linux-gnu --float-lowering hardware --emit llvm-optimized -o probe.ll`.
+Dynamic operands produce LLVM `fcmp` for comparisons, `uitofp` for unsigned
+conversion, and `fptrunc` or `fpext` for a change in floating width. A NaN
+converts to the positive quiet NaN in the destination width, including for
+`convert(f32, x)` when `x` already has type `f32`. Narrowing rounds once,
+including at the subnormal and overflow boundaries. Widening is exact for
+every finite input. These conversions need no strict runtime helper at an
+external C link. Operations such as `f64` comparisons and float arithmetic
+still use the target's Tower runtime.
+
+Each calling thread must use round-to-nearest/ties-to-even, mask floating-point
+exceptions, and disable denormals-are-zero and flush-to-zero. Hardware instructions
+can set floating-point status flags. Under these assumptions both signed zeros
+compare equal, every ordered comparison with a NaN is false, and `!=` with
+a NaN is true. Conversion rounds once, including values above 2²⁴.
+The mode enables no fast-math flags, reassociation or contraction.
+[LLVM floating-point environment](https://llvm.org/docs/LangRef.html#floating-point-environment)
+
+The option applies to native objects, executables (including additional
+`--unit` inputs), emitted LLVM IR, and tests linked with `--test-native-runtime`.
+Staged expressions use Tower's strict evaluator. The interpreter, Foundation
+and bytecode use the existing strict profile. Include the flag in external
+native build-cache keys when sharing outputs between the two modes.

@@ -104,6 +104,13 @@ extern fn LLVMBuildIntCast2(builder: void*, value: void*, type: void*, signed: i
 
 extern fn LLVMBuildICmp(builder: void*, predicate: u32, left: void*, right: void*, name: u8*): void*;
 
+// LLVMRealPredicate values from llvm-c/Core.h.
+enum LLVMFloatPredicate: u32 { False = 0, OEQ = 1, OGT = 2, OGE = 3, OLT = 4, OLE = 5, UNO = 8, UNE = 14 }
+extern fn LLVMBuildFCmp(builder: void*, predicate: LLVMFloatPredicate, left: void*, right: void*, name: u8*): void*;
+extern fn LLVMBuildUIToFP(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMBuildFPCast(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMBuildSelect(builder: void*, condition: void*, yes: void*, no: void*, name: u8*): void*;
+
 extern fn LLVMBuildMemMove(builder: void*, dest: void*, dest_alignment: u32, source: void*, source_alignment: u32, count: void*): void*;
 
 extern fn LLVMBuildMemSet(builder: void*, dest: void*, byte: void*, count: void*, alignment: u32): void*;

@@ -123345,3 +123345,39 @@ page. Each 128-command native batch took 0.07 s with matching stdout.
 The packet includes user/system CPU, peak RSS and checked output by sample.
 These timings include host startup. Guest allocator grant counts and broad
 compiler or parallel execution scaling were outside the measured paths.
+
+## Opt-in x86-64 Linux scalar float lowering
+
+The native driver can now lower the six binary32 comparisons, unsigned
+32-bit integer to binary32, and numeric binary32/binary64 casts with LLVM.
+Previously these operations called the target runtime's strict helpers.
+The driver passes the selected policy to additional native units and includes
+it in the affected-test digest. The backend reads the checked Foundation
+operands and canonicalizes numeric NaN results. The default stays strict.
+The supported thread environment is documented in floating-point.md.
+
+On the development driver built from 2d3574e9, the independent caller
+compared 524,528 results per mode with zero mismatches. A deliberately
+incorrect provider failed 633 comparisons. The four rendering call-site
+probes linked without the strict runtime in hardware mode. Receipt 66289b30
+measured 16,777,216 external calls on one Ryzen 7 5800H thread. Median wall
+time for the six-predicate mask was 1.845 s strict and 0.030 s hardware.
+Unsigned conversion took 0.430 s and 0.020 s. Receipt e9bd4d31 measured
+4,194,304 dependent narrow/widen pairs at 318.107 ms and 14.897 ms. These
+are guest kernel timings. Full application performance remains unmeasured.
+
+On Vast 2, receipt f216e1dc tested the same driver with all 59 resources
+from its clean build. The manager verified the 539-entry evidence manifest,
+both 59-file inventories, and all nine clean runtime modules with LLVM 19.
+Five strict float helper bodies per target matched the retained runtime.
+The manager executed all twelve returned Linux x86-64 ELFs and checked
+their output bytes and depfiles. Each executable linked the hosted runtime
+from its own installation. The initial oracle link failed with two main
+symbols. The successful runs called the original oracle through a renamed
+entry. The other eight runtimes have static verification only. The archive
+SHA-256 is 1e4858855c3edc6479434f3dd837cb5215fe027566854bed54e931a2f9081094.
+
+This candidate reapplies the reviewed native driver and backend changes to
+public main a580e70a. Its option parser test passed through the public
+bootstrap. Release builds and browser evidence must identify this source
+tree separately from the development-driver measurements above.

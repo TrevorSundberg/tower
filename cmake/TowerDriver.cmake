@@ -152,6 +152,34 @@ function(tower_driver_integrate)
       file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-native-test-checks")
       add_test(NAME tower-driver-native-test-link COMMAND tower-driver-tests --native-test-link "$<TARGET_FILE:towerc>" "${test_runtime}")
       set_tests_properties(tower-driver-native-test-link PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-native-test-checks")
+      if(TARGET tower-selected-test-count AND NOT CMAKE_CROSSCOMPILING AND triple MATCHES "^x86_64-((pc|unknown)-)?linux-gnu$")
+        add_dependencies(tower-driver-tests tower-selected-test-count)
+        set(options_owner "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/driver_options.tower")
+        add_test(NAME tower-driver-float-options COMMAND tower-selected-test-count "1 test passed for ${options_owner}"
+          "$<TARGET_FILE:towerc>" --test "${options_owner}" --test-suffix _native_test.tower --test-details --jobs 1
+          --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+        function(tower_driver_float_tests name suite count)
+          set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${suite}_test.tower")
+          foreach(mode IN ITEMS strict hardware)
+            add_test(NAME tower-driver-${name}-${mode} COMMAND tower-selected-test-count "${count} tests passed for ${entry}"
+              "$<TARGET_FILE:towerc>" --test "${entry}" --jobs 1 --test-details
+              --float-lowering "${mode}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+              --test-native-runtime "${test_runtime}")
+            set_tests_properties(tower-driver-${name}-${mode} PROPERTIES TIMEOUT 60 LABELS "native;focused")
+          endforeach()
+        endfunction()
+        tower_driver_float_tests(f32 f32_lowering 2)
+        tower_driver_float_tests(float-width float_width_conversion 3)
+        # External C callers can link the four hardware conversions without a Tower runtime.
+        set(width_object "${CMAKE_CURRENT_BINARY_DIR}/tower-float-width.o")
+        add_test(NAME tower-driver-float-width-object COMMAND towerc
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_width_conversion.tower"
+          --library --float-lowering hardware --target "${triple}" --jobs 1 -o "${width_object}")
+        set_tests_properties(tower-driver-float-width-object PROPERTIES FIXTURES_SETUP float_width_object LABELS "native;focused")
+        add_test(NAME tower-driver-float-width-external-link COMMAND "${CMAKE_C_COMPILER}"
+          -shared -Wl,-z,defs "${width_object}" -o "${CMAKE_CURRENT_BINARY_DIR}/libtower-float-width.so")
+        set_tests_properties(tower-driver-float-width-external-link PROPERTIES FIXTURES_REQUIRED float_width_object LABELS "native;focused")
+      endif()
     endif()
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tower-module-path-checks")
     add_test(NAME tower-driver-module-paths COMMAND tower-driver-tests --module-paths

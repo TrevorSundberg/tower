@@ -432,6 +432,10 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     var options = state.request.options;
     var program = &state.execution.program;
     var parsed = driver_clock();
+    if options.hardware_float && !backend_enable_hardware_float(state.backend) {
+        driver_backend_failed(state);
+        return 1;
+    }
     var retain_ir = options.raw[0] != 0 || options.optimized[0] != 0
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
     if !backend_retain_ir(state.backend, retain_ir) {
@@ -525,6 +529,10 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
     if state.packaged {
+        if options.hardware_float {
+            driver_error("Hardware float lowering requires Tower source input", "");
+            return 1;
+        }
         if !driver_compile_package(state) {
             return 1;
         }

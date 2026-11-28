@@ -1,0 +1,6 @@
+import tower;
+
+export fn narrow_f64(value: f64): f32 { return convert(f32, value); }
+export fn widen_f32(value: f32): f64 { return convert(f64, value); }
+export fn convert_f32(value: f32): f32 { return convert(f32, value); }
+export fn convert_f64(value: f64): f64 { return convert(f64, value); }

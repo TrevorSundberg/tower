@@ -1,0 +1,70 @@
+import library.testing;
+import float_width_conversion;
+
+struct FloatWords { wide: u64; narrow: u32; }
+
+var Sign32: u32 = 2147483648;
+var Sign64: u64 = 9223372036854775808;
+var Quiet32: u32 = 2143289344;
+var Quiet64: u64 = 9221120237041090560;
+
+test() {
+    var cases: FloatWords[16] = {
+        {0, 0}, {1, 0}, {9218868437227405312, 2139095040},
+        // Neighbors of the half-ULP above 1.0, then a tie whose even result rounds up.
+        {4607182419068452863, 1065353216}, {4607182419068452864, 1065353216},
+        {4607182419068452865, 1065353217}, {4607182419605323776, 1065353218},
+        // Half the smallest subnormal, and the subnormal-to-normal boundary.
+        {3931642474694443007, 0}, {3931642474694443008, 0}, {3931642474694443009, 1},
+        {4039728865214463999, 8388607}, {4039728865214464000, 8388608},
+        {4039728865214464001, 8388608},
+        // Both sides of the overflow midpoint.
+        {5183643170835005439, 2139095039}, {5183643170835005440, 2139095040},
+        {5183643170835005441, 2139095040}
+    };
+    foreach (var &item in &cases) {
+        assert(bits(u32, narrow_f64(bits(f64, item.wide))) == item.narrow, "Positive f64 rounding");
+        assert(bits(u32, narrow_f64(bits(f64, item.wide | Sign64))) == (item.narrow | Sign32),
+            "Negative f64 rounding");
+    }
+    var staged = comptime(bits(u32, narrow_f64(bits(f64, 4607182419068452865))));
+    assert(staged == 1065353217, "Staged narrowing just above a midpoint");
+}
+
+test() {
+    var cases: FloatWords[7] = {
+        {0, 0}, {3936146074321813504, 1}, {4039728864677593088, 8388607},
+        {4039728865751334912, 8388608}, {4607182419336888320, 1065353217},
+        {5183643170566569984, 2139095039}, {9218868437227405312, 2139095040}
+    };
+    foreach (var &item in &cases) {
+        assert(bits(u64, widen_f32(bits(f32, item.narrow))) == item.wide, "Positive exact widening");
+        var narrow = bits(f32, item.narrow | Sign32);
+        var wide = bits(f64, item.wide | Sign64);
+        assert(bits(u64, widen_f32(narrow)) == bits(u64, wide), "Negative exact widening");
+        assert(bits(u32, convert_f32(narrow)) == bits(u32, narrow), "Same-width f32");
+        assert(bits(u64, convert_f64(wide)) == bits(u64, wide), "Same-width f64");
+    }
+}
+
+test() {
+    // Signaling and quiet NaNs with payloads. Numeric conversion discards both sign and payload.
+    var singles: u32[4] = {2139095041, 2143289410, 4286578689, 4290773058};
+    foreach (var &word in &singles) {
+        var value = bits(f32, *word);
+        assert(bits(u32, value) == *word, "Bit representation of f32 NaN");
+        assert(bits(u32, convert_f32(value)) == Quiet32, "Canonical f32 numeric conversion");
+        assert(bits(u64, widen_f32(value)) == Quiet64, "Canonical widened NaN");
+    }
+    var doubles: u64[4] = {
+        9218868437227405313, 9221120237041090626, 18442240474082181121, 18444492273895871028
+    };
+    foreach (var &word in &doubles) {
+        var value = bits(f64, *word);
+        assert(bits(u64, value) == *word, "Bit representation of f64 NaN");
+        assert(bits(u64, convert_f64(value)) == Quiet64, "Canonical f64 numeric conversion");
+        assert(bits(u32, narrow_f64(value)) == Quiet32, "Canonical narrowed NaN");
+    }
+    var staged = comptime(bits(u32, narrow_f64(bits(f64, 18442240474082181121))));
+    assert(staged == Quiet32, "Staged signaling NaN conversion");
+}

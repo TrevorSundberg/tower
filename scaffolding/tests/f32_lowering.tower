@@ -1,0 +1,12 @@
+import tower;
+
+// One bit per predicate, from low to high: ==, !=, <, <=, >, >=.
+export fn f32_comparison_mask(a: f32, b: f32): u32 {
+    return convert(u32, a == b) + convert(u32, a != b) * 2
+        + convert(u32, a < b) * 4 + convert(u32, a <= b) * 8
+        + convert(u32, a > b) * 16 + convert(u32, a >= b) * 32;
+}
+
+export fn f32_from_u32(value: u32): f32 {
+    return convert(f32, value);
+}
