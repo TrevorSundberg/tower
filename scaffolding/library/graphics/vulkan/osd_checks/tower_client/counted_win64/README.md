@@ -40,8 +40,8 @@ wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.fra
 status=0
 wine64 ./counted.exe draw14 --external-layer >strict.log 2>strict.loader || status=$?
 test "$status" = 1
-grep -Fx -e 'strict Draw profile refused: device API below Vulkan 1.4' \
-    -e 'strict Draw predicate requires original feature inventory; unsupported by this control' strict.log
+sed 's/\r$//' strict.log | grep -Fx -e 'strict Draw profile refused: device API below Vulkan 1.4' \
+    -e 'strict Draw predicate requires original feature inventory; unsupported by this control'
 grep -F 'Insert instance layer "VK_LAYER_KHRONOS_validation"' strict.loader
 ```
 
