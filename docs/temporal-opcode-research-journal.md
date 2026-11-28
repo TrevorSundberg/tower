@@ -132325,3 +132325,34 @@ The package SHA-256 is 506594f90a1721477ef7bf06021da2fe076d27f62a531ae9db26cc8be
 Run ./open_fragment inside the extracted tower-shaders directory. Reserved
 slot 12 assignment 5117a30e takes these graphics stages into the regular
 compiler driver. The compute-driver publication repair remains with slot 11.
+
+### Alt+Enter on the displayed SDL Vulkan window
+
+Rendering integrated worker dd734c55, receipt e711e3be and tested tip
+2f47f9a7, alongside both Tower shader stages. The event loop recognizes
+an initial SDL key-down for either Enter key with Alt and skips repeats.
+On entry it saves whether the window was decorated and applies the existing
+desktop or exclusive request. SDL restores the windowed rectangle. The
+sample dirties the swapchain and evaluates the effective mode again.
+
+On native X11 and Win64 under Wine 8, the worker exercised all four startup
+modes, a manual resize to 866×502, held keys, repeated toggles and closing
+from fullscreen. Both returned to the same window ID, geometry and decoration.
+A borderless pointer drag to 810×508 and keypad Enter were also exercised.
+The selected Quadro RTX 6000 ran NVIDIA 615.71.10. Native X11 used 1280×800
+at 60 Hz and Wine restored a granted 1024×768 at 60 Hz. A denied exclusive
+transition exited 1. In the manager's replay of the API dumps, the native and
+Wine candidates presented 522 and 503 times respectively. Each retired nine
+swapchains in order after successful device waits on the same device and
+surface. The controls retired two each. All four audits recorded zero
+validation diagnostics. Linux and Wine tests used an X11 virtual desktop.
+
+The manager verified 1,349 hashes in archive 0fa35433, decoded all 178 PNGs
+and matched 115,940,396 pixels against the tower mask and two background
+colors, including the repeated captures. Extracted Linux and Win64 package
+manifests matched. Integrated sources compiled as Linux x64, Windows x64 and
+macOS arm64 objects. Hardware execution is attributed to the worker source.
+Whole 120-frame process medians were 1.57/1.48 s before/after on Linux and
+3.64/3.62 s on Wine. Native address-only ASan passed. LSan reported 61,424
+bytes in both matched eleven-chain trials. TSan did not complete. Wayland
+live toggling, native Windows, macOS and physical display scanout remain open.
