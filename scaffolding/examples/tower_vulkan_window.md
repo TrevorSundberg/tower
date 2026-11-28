@@ -82,3 +82,29 @@ Host 12 used Linux X11, Openbox and TigerVNC for the displayed captures. On each
 The SDK base is Tower `d5b5de138311d0f222e3c8b21c5d2a23cc76e523`. Its journal records the Draw contract at `7be8d020b07454789195427588712c72ee465637`. This worker verified the Tower fixture source at `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`, the direct child of compiler base `a580e70af42e67d5309c4121737fa9e21652a9dd`. The base itself lacks those two fixture files. The existing offscreen path still clears 2×2 RGBA8 to (17,34,51,255), waits for its fence and reads the two top-to-bottom rows at offsets 4 and 16 of a 32-byte guarded destination. With pitch 12 and a 20-byte span it preserves the guards and rejects short pitch, span and source. The active-byte SHA-256 remains `f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`. Display RGB and offscreen RGBA readback are separate observations. [Offscreen contract and commands](../library/graphics/vulkan/readback_v1.md)
 
 The Linux evidence covers a single graphics/present queue family. Native Windows, macOS/MoltenVK, Wayland, physical multi-monitor and split-family presentation remain unverified. Other graphics backends and the Draw application were outside this run. [Worker measurements and sanitizer results](../../docs/temporal-opcode-research-journal.md#native-sdl3-window-and-vulkan-presentation-on-host-12)
+
+## Windows x64
+
+Extract the Win64 package and open `tower_vulkan_window.exe`. Keep the accompanying SDL3.dll beside it. The display driver must supply the 64-bit Windows Vulkan loader, a Vulkan 1.3 device with dynamic rendering and a present-capable queue. The sample uses the same Tower castle and SDL3 window owner as the Linux executable. Close the window or press Alt+F4 to exit.
+
+Run these commands in Command Prompt from the extracted directory to save diagnostics. Each bounded run prints the adapter, driver, graphics and present queue families, surface modes, drawable dimensions, image count and completed frame count.
+
+```bat
+tower_vulkan_window.exe --frames 120 > fifo.txt 2>&1
+echo %ERRORLEVEL%
+tower_vulkan_window.exe --undecorated --frames 120
+tower_vulkan_window.exe --desktop --frames 120
+tower_vulkan_window.exe --exclusive 1024 768 0 0 --frames 120
+tower_vulkan_window.exe --present-mode 0 --frames 120
+```
+
+Use a resolution offered by the current display for exclusive fullscreen. A rate of `0 0` picks the preferred timing for that resolution. Supply, for example, `60 1` for exactly 60 Hz. The sample reports unavailable modes and adapters and exits 1. Invalid arguments exit 2. For a missing SDL3.dll, extract the entire package together. For a missing vulkan-1.dll or unsupported Vulkan device, check the installed display driver and the adapter printed in the console. FIFO (2) is the default. Mode 1000361000 needs both the surface mode and the enabled FIFO latest-ready device feature. A compatibility loader can enumerate that mode while withholding the device extension. [Vulkan swapchain requirements](https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainCreateInfoKHR.html)
+
+For the Linux x64 cross-build, put LLVM 19 tools on PATH and set `MINGW_SYSROOT`, `MINGW_GCC_LIB`, `VULKAN_IMPORT_LIB` and `SDL3_ROOT` to absolute paths. `VULKAN_IMPORT_LIB` is the Win64 loader import library. `SDL3_ROOT` is the directory inside the official VC development ZIP containing `lib/x64/SDL3.lib`, `lib/x64/SDL3.dll` and `LICENSE.txt`. The build uses the published Tower Windows x64 runtime. Supply a fresh output directory to each build.
+
+```bash
+scaffolding/examples/build_vulkan_window_win64.sh "$PWD/build_win64_window"
+scaffolding/library/graphics/vulkan/build_win64_presenter.sh "$PWD/build_win64_presenter"
+```
+
+Host 11 ran the PEs on Wine 8.0 with a Quadro RTX 6000 and driver 615.71.10. It observed the real mapped client on a private virtual desktop, checked all captured pixels, restored fullscreen timing and window geometry, and closed through the window manager. Native Windows/WDDM, physical scanout, mixed-DPI moves and different adapters remain open. [Host 11 results](../../docs/temporal-opcode-research-journal.md#win64-window-and-caller-owned-vulkan-surface-on-host-11)

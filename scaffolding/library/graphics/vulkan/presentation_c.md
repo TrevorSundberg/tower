@@ -95,3 +95,11 @@ Success prints `48 marker frames and four retired swapchains`. Each phase
 draws a white 32×20 rectangle at (8,12). The expected backgrounds in order
 are red, green, blue and yellow. Host 12 matched every displayed RGB channel
 in both paths. [Results and limits](../../../../docs/temporal-opcode-research-journal.md#borrowed-queue-presentation-on-host-12)
+
+## Win64 DLL and HWND owner
+
+The packaged host 11 DLL exports the four presenter operations at ordinals 1–4. The integrated build adds the mode chooser at 5 and the single-wait present at 6. The package available from that host run contains the four-entry build. It imports Vulkan and system runtime functions. Link your x64 client to `tower_presentation.lib` and deploy `tower_presentation.dll` beside that client. Keep the instance and surface live through the final detach. The SDK contains the header and a Tower USER32 test PE. [Build script](build_win64_presenter.sh) · [Win32 owner source](win32_owner_checks.tower)
+
+Run `win32_owner.exe` in the SDK directory. The client uses its own Vulkan instance, HINSTANCE and one HWND to create a Win32 surface. It sets process DPI awareness and passes its client rectangle in pixels. On a single monitor it presents 80 red frames, detaches, then reattaches and presents 80 green frames on the same handles. Success prints `Win32 same window, instance and surface passed (160 frames)`. The client destroys the surface, instance and window. Host 11 observed one 424×277 client throughout both attachments and verified every pixel on Wine.
+
+The v1 presenter creates a VkDevice on the selected physical adapter. Draw resources already owned by another VkDevice need an explicit device/queue borrowing or interop contract, including synchronization and retirement. A second physical GPU would not make existing logical-device handles transferable. Host 11 exposed one physical adapter. Draw integration and native Windows validation remain separate.
