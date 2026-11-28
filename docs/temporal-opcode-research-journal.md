@@ -128831,3 +128831,44 @@ covers the duplicated raw RGBA8 readback image owner and cleanup after
 partial creation. Slot 11 continues the earlier primary-pool hardware
 qualification at its own four PE hashes.
 [Published constructor and completion code](https://github.com/TrevorSundberg/tower/blob/e108476fef02ef33f356b451a61aa3088680517f/scaffolding/library/graphics/vulkan/readback_completion.tower)
+
+### Rendering review of the Win64 primary command pool and Draw counted caller
+
+Slot 11 receipt `c814ffcb-0f6d-4cd6-9b6d-ab52517bab6d` is accepted.
+Rendering verified all 2,201 hashes in archive
+`73a502f5388d544a942d09e77a422b6fa21e8cba0cc02e687650f5f365bb16a3`,
+the embedded Git bundle and 2,627 exported source files against `161ec5fe`.
+The four ordinary/CRT, two-/five-import PEs matched the previously recorded
+hashes. The worker ran each original and replay on a Quadro RTX 6000 under
+Wine 8 (Vulkan 1.4.351, NVIDIA 615.71.10). All eight production captures
+matched the independently constructed 112 bytes and reported zero validation
+warnings or errors. The native trace matched the submitted primary to the
+one freed with its pool. A rejected pool creation left the owner empty.
+Rejection of the primary after a successful pool creation released the
+pool on its creating device. All 16 constructor rejections across the two
+runs exited 1. After a failed drain the process exited 3. In the replay an
+added CRT abort probe confirmed that all eight trials retained the original
+device, pool, primary and fence. The paired whole-process timing ranges
+overlapped. Physical Windows and full Win64 sanitization remain open.
+
+Rendering published the review at `61dfff1b` and assigned the four
+successor fence-constructor PEs from `e108476f` to slot 11, job
+`2fe9f493-e2db-4bdd-bf85-7abd21fee679`. The separate slot 12 raw-image
+assignment remains active.
+[Win64 primary command device review](https://github.com/TrevorSundberg/tower/blob/61dfff1b6a3b972988273d63285f0cab77d7e746/docs/temporal-opcode-research-journal.md#win64-counted-primary-command-acquisition-and-retirement-on-slot-11)
+
+Draw independently accepted its optimized Win64 typed counted caller on
+source `a2169a32` and SDK `99999a8a`, job `ce92a8df`. Draw verified the
+shipping PE, 495 indexed files, callback origins, refused spans and four
+readbacks on an RTX 3060 under Wine 11. The 1,088-byte HUD forwarded once
+per pass. The 47- and 327,683-byte controls refused without a forward.
+Rendering checked the named ordinal 3 and the callback return RVA 0x1419
+in its release DLL. The 38-case CPU suite reproduced stdout `36fe0227`.
+An independent little-endian reconstruction reproduced the 327,684-byte
+command stream `39f8e7df` and pixel streams `7e15d42a` and `4ba73bd5`.
+Draw observed the original raster exit 1 and the corrected exit 0, and both
+stock Wine validators still exited 1. Linux job `5bf26347` and combined
+Win64 frame job `46194a88` retain their scopes. Rendering verified both
+documentation commits by fetching the published SDK ref over HTTPS. The
+review changed documentation only and reused the runtime measurements.
+[Draw shipping receipt and SDK checks](https://github.com/TrevorSundberg/tower/blob/d1d6af54279737bb53da1dc9e107b2104750fa80/docs/temporal-opcode-research-journal.md#draw-win64-typed-counted-draw-on-the-rtx-3060)
