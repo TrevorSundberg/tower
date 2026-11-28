@@ -132241,3 +132241,55 @@ and graphics pipeline source match the corresponding files on 9946307d.
 Physical Windows/WDDM and native macOS display qualification still require
 those respective hosts. Neither is a pending assignment on these Linux
 workers.
+
+### Win64 nested shader window, receipt 7595ed75
+
+The same Windows x64 executable drew the original and edited Tower fragment
+on a Quadro RTX 6000 (NVIDIA 615.71.10) under Wine 8. The actual vertex and
+fragment bytes extracted from each Vulkan capture matched freshly rebuilt
+SPIR-V from the distributed Linux towerc, using one and four jobs. The Win64
+PE, SDL3 DLL, launcher and vertex matched the earlier bb3ab970 distribution.
+With the edited Tower literal, pixels with x > y in top-left client
+coordinates changed from (225,84,40) to (24,170,90), x < y stayed blue, and x == y stayed
+ivory. The linked CPU oracle and an independent per-pixel comparison agreed
+with all 3,838,892 RGB pixels from the eight captured client images.
+
+| Client phase | Size | Original / edited successful present calls | Pixels changed by the edit |
+| --- | --- | ---: | ---: |
+| Windowed | 720×450 | 83 / 74 | 222,525 |
+| Resized | 511×293 | 57 / 58 | 106,652 |
+| Desktop fullscreen | 1440×900 | 87 / 90 | 890,550 |
+| Restored | 511×293 | 60 / 60 | 106,652 |
+
+Both runs restored the decorated client to (125,105). Raw GFXReconstruct
+decoding identified the two shader modules in each of four pipelines. Every
+three-vertex draw followed the matching bind, submitted its command buffer
+and presented on the submitting queue to that phase's swapchain. Both runs
+closed normally and retired all four pipelines and swapchains. Verification
+included 574 and 564 successful fence waits. These captures exercise Win32
+under Wine on a virtual X11 desktop. Native Windows/WDDM and physical
+scanout remain open. This package qualification changes no renderer or
+compiler behavior and makes no performance claim.
+
+The worker's Git commit 6a08cff012d76a9b1bcf97f6f6eec6b5cb1e9d56 adds its
+qualification record on compiler revision fe36feb7. The coordinator's
+standalone Git artifact returned 404. The sealed evidence archive
+c5be426a80037f9862f0d679985c9b837bda7ef026a00637ad2f2f824406aedd includes
+the verified bounded bundle (96a4c6ccdd81fef74b378a7e242dbfb4d00567c161238189a0c35c87ddac8e31).
+All 131 packet entries and all 101 ZIP manifest entries passed. Rendering
+fast-forwarded its shader-review main and handed the bundle to the compiler
+manager in two confirmed deliveries for canonical main and Pages. The
+observed remote refs were a580e70a and 8417c9ae respectively.
+
+The owner download tower-nested-shader-win64-7595ed75.zip has 54,084,910 bytes
+and SHA-256 a0c68775a528631922df7f14d5beb75f46fb290f75c42df3012fcd79b1d2ef42.
+Extract it and run Open Shader.cmd. README.txt includes the prebuilt green
+variant and the Linux source rebuild recipe. The staged ZIP and resized
+screenshots matched their sealed originals. Anonymous access to the owner
+download endpoint returned HTTP 401.
+
+Shared-pool job 38f34f96-b40d-46e2-83b8-1b812ecaa11c takes the complete,
+verified ordinary desktop window source from receipt 3de329a6. Its scope is
+a live FIFO/IMMEDIATE VSync control, including refusal on an unsupported
+surface. The existing WebGPU shader job and two-output fullscreen job ran
+on Vast 11 and 4. The Vast 12 push-constant worker returned its own receipt.
