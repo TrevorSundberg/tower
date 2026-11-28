@@ -49,8 +49,14 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 
 
     var assembly: ByteBuffer = default;
     defer bytes_dispose(&assembly);
-    var error = compute_shader(program, options.entry, &assembly);
-    if error != null { driver_error("Vulkan u32 compute cannot lower entry: ", error); return 1; }
+    var stage = driver_same(options.shader_stage, "vertex") ? WordShaderStage.Vertex
+        : driver_same(options.shader_stage, "fragment") ? WordShaderStage.Fragment : WordShaderStage.Compute;
+    var error = word_shader(program, options.entry, &assembly, stage);
+    if error != null {
+        var detail = stage == WordShaderStage.Vertex ? "Vulkan vertex cannot lower entry: "
+            : stage == WordShaderStage.Fragment ? "Vulkan u32 fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ";
+        driver_error(detail, error); return 1;
+    }
 
     var input: ByteBuffer = default;
     var binary: ByteBuffer = default;

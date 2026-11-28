@@ -43,3 +43,7 @@ work=$(mktemp -d)
   "${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}/guest-host-library.o" -o "$work/check_driver"
 (cd "$work" && ./check_driver "$TC" "$EX/transforms.tower" "$(command -v spirv-val)")
 ```
+
+Compute is the default shader stage. The same Linux x64 driver also accepts
+`--shader-stage compute|vertex|fragment`. The [window shaders](../shader_fragment/README.md)
+give the graphics entry contracts and editable examples.
