@@ -12,6 +12,13 @@ enum TowerVkFrameStatus {
     TOWER_VK_PRESENTED = 0, TOWER_VK_RETRY = 1, TOWER_VK_SUSPENDED = 2, TOWER_VK_FAILED = 3
 };
 
+/* Select FIFO with vsync or IMMEDIATE without it. On refusal leave chosen untouched. */
+VkBool32 tower_vk_choose_present_mode_v1(const VkPresentModeKHR *modes, uint32_t count,
+    VkBool32 vsync, VkPresentModeKHR *chosen);
+
+/* Borrow the live presenting queue, swapchain, acquired index and its selected binary semaphore. */
+VkResult tower_vk_present_wait_one_v1(VkQueue queue, VkSwapchainKHR chain, uint32_t index, VkSemaphore ready);
+
 /* Optional. Borrows names for this call. The caller owns the Vulkan 1.3 instance
  * and destroys it with vkDestroyInstance(instance, NULL). NULL signals failure. */
 VkInstance tower_vk_create_present_instance_v1(const char *const *extensions, uint32_t count);

@@ -16,12 +16,14 @@ cd "$1"
     --target x86_64-pc-windows-msvc --foundation "$root/scaffolding/foundation.tower" --depfile presenter.d -o presenter.ll
 llvm-link presenter.ll "$runtime" -o presenter.bc
 api=tower_vk_create_present_instance_v1,tower_vk_attach_surface_v1,tower_vk_present_clear_v1,tower_vk_detach_surface_v1
+api+=,tower_vk_choose_present_mode_v1,tower_vk_present_wait_one_v1
 opt -passes=internalize,globaldce -internalize-public-api-list="$api" presenter.bc -o api.bc
 llc -mtriple=x86_64-w64-windows-gnu -filetype=obj api.bc -o api.obj
 lib=$MINGW_SYSROOT/lib
 lld-link /dll /noentry /nodefaultlib /machine:x64 /timestamp:0 /out:tower_presentation.dll \
-    /implib:tower_presentation.lib /map:presentation.map /export:tower_vk_create_present_instance_v1 \
-    /export:tower_vk_attach_surface_v1 /export:tower_vk_present_clear_v1 /export:tower_vk_detach_surface_v1 \
+    /implib:tower_presentation.lib /map:presentation.map /export:tower_vk_create_present_instance_v1,@2 \
+    /export:tower_vk_attach_surface_v1,@1 /export:tower_vk_present_clear_v1,@4 /export:tower_vk_detach_surface_v1,@3 \
+    /export:tower_vk_choose_present_mode_v1,@5 /export:tower_vk_present_wait_one_v1,@6 \
     api.obj "$VULKAN_IMPORT_LIB" "$lib/libmsvcrt.a" "$lib/libkernel32.a" "$MINGW_GCC_LIB/libgcc.a"
 LINK=/timestamp:0 "$compiler" "$v/win32_owner_checks.tower" --jobs 1 --emit exe --target x86_64-w64-windows-gnu \
     --foundation "$root/scaffolding/foundation.tower" --sysroot "$MINGW_SYSROOT" --linker lld-link \

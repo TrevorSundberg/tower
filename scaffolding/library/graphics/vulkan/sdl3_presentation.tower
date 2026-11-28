@@ -15,6 +15,10 @@ fn sdl_open_surface(window: NativeWindow*, out: SdlSurfaceOwner*): bool {
     var count: u32;
     var extensions = SDL_Vulkan_GetInstanceExtensions(&count);
     if extensions == null { return window_error("get SDL Vulkan instance extensions"); }
+    return sdl_create_surface(window, out, extensions, count);
+}
+
+fn sdl_create_surface(window: NativeWindow*, out: SdlSurfaceOwner*, extensions: u8**, count: u32): bool {
     var instance = tower_vk_create_present_instance_v1(extensions, count);
     if instance == null { return false; }
     var surface: VkSurfaceHandle*;

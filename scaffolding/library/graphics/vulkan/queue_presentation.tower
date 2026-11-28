@@ -1,0 +1,6 @@
+import tower;
+import presentation_types;
+
+extern fn tower_vk_choose_present_mode_v1(modes: u32*, count: u32, vsync: u32, chosen: u32*): u32;
+extern fn tower_vk_present_wait_one_v1(queue: VkQueueHandle*, chain: VkSwapchainHandle*, index: u32,
+    ready: VkSemaphoreHandle*): i32;
