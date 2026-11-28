@@ -51,6 +51,8 @@ struct BackendSymbol {
 struct Backend {
     observation: BackendObservation;
     discard_ir: bool;
+    hardware_float_supported: bool;
+    hardware_float: bool;
     context: void*;
     module: void*;
     builder: void*;

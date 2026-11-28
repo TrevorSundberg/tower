@@ -73,5 +73,15 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
     LLVMSetTarget(b.module, triple);
     LLVMSetModuleDataLayout(b.module, b.layout);
     b.builder = LLVMCreateBuilderInContext(b.context);
+    b.hardware_float_supported = backend_equal(triple, "x86_64-linux-gnu");
     return b;
+}
+
+// Final target emission only. The caller selects the default IEEE environment
+// (nearest-even, masked exceptions and gradual underflow).
+export fn backend_enable_hardware_float(backend: Backend*): bool {
+    if backend == null || !backend.hardware_float_supported || backend_failed(backend)
+        || backend.source_root != null || backend.raw != null || backend.optimized != null || backend.object != null { return false; }
+    backend.hardware_float = true;
+    return true;
 }
