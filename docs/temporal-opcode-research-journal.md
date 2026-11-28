@@ -130986,3 +130986,37 @@ bundle, SHA-256 `2daffc84cbac31869489f07e7aa8756583dfd60f10e0ca6901d0418f6983647
 The compiler-manager publication request returned HTTP 403, “Managers are
 not linked.” Public main and Pages remain at `a580e70a` and `8417c9ae`.
 Deployment and hosted verification remain pending.
+
+### Visible presentation and exclusive display selection
+
+The platform work starts with a visibly presented frame. The WebGPU reference
+at `eef7b6ce` reads an offscreen texture. The browser worker (`23f3886c`)
+is exercising a Wasm caller against the browser canvas. The native worker
+(`65015b16`) is exercising a Tower Vulkan swapchain and window-mode
+transitions on Linux. Windows and macOS desktop execution need separate
+evidence, including restoration after exclusive fullscreen. The Draw
+renderer lives in the separate Draw repository.
+
+The native caller can compare a requested exclusive mode to modes enumerated
+for the selected display with `library.graphics.display_mode`. It compares
+physical pixel sizes and rational refresh rates exactly. A rate of 0/0
+expresses no preference. A 60 Hz request does not select 60000/1001 Hz.
+Two 64-bit products suffice for arbitrary unsigned 32-bit rate components.
+SDL reports the available fullscreen modes and applies fullscreen requests
+asynchronously. The caller still has to observe the resulting window state.
+[SDL fullscreen mode](https://wiki.libsdl.org/SDL3/SDL_SetWindowFullscreenMode)
+and [SDL fullscreen requests](https://wiki.libsdl.org/SDL3/SDL_SetWindowFullscreen).
+
+With the published `a580e70a` bootstrap on Linux x64, ran
+`towerc --test scaffolding/library/graphics/display_mode.tower --test-details`
+at one and four jobs. Both declarations passed, including truncated-product
+and malformed-rate cases. An ordinary Tower caller importing the module
+also compiled for Linux x64, Windows x64 MSVC, Intel macOS and arm64 macOS.
+These were object builds. Device and performance checks belong to the
+worker runs. The exact module and tests were delivered to the native worker.
+
+The compiler-manager SDK handoff for reviewed tip `d088fc6a` originally
+failed with HTTP 403. After the project enabled the manager link, the
+coordinator accepted the delivery. A reader lookup still found
+public main `a580e70a` and Pages `8417c9ae`. Integration, atomic publication
+and hosted verification have separate completion conditions.

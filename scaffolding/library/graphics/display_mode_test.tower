@@ -1,0 +1,47 @@
+import library.testing;
+import display_mode;
+
+test() {
+    var request: FullscreenDisplayMode = {
+        width: 1920, height: 1080, refresh_numerator: 60000, refresh_denominator: 1001
+    };
+    var offered = request;
+    assert(fullscreen_mode_matches(request, offered));
+    offered.refresh_numerator = 60;
+    offered.refresh_denominator = 1;
+    assert(!fullscreen_mode_matches(request, offered));
+    request.refresh_numerator = 120;
+    request.refresh_denominator = 2;
+    assert(fullscreen_mode_matches(request, offered));
+    request.refresh_denominator = 0;
+    assert(!fullscreen_mode_matches(request, offered));
+    request.refresh_numerator = 0;
+    assert(fullscreen_mode_matches(request, offered));
+    request.refresh_denominator = 1;
+    assert(!fullscreen_mode_matches(request, offered));
+    request.refresh_denominator = 0;
+    offered.width = 1280;
+    assert(!fullscreen_mode_matches(request, offered));
+}
+
+test() {
+    var request: FullscreenDisplayMode = {
+        width: 2560, height: 1440, refresh_numerator: 4294967295, refresh_denominator: 4294967294
+    };
+    var offered = request;
+    assert(fullscreen_mode_matches(request, offered));
+    request.refresh_numerator = 65537;
+    request.refresh_denominator = 1;
+    offered.refresh_numerator = 131073;
+    offered.refresh_denominator = 65537;
+    assert(!fullscreen_mode_matches(request, offered));
+    offered.refresh_numerator = 0;
+    offered.refresh_denominator = 0;
+    assert(!fullscreen_mode_matches(request, offered));
+    request.refresh_numerator = 0;
+    request.refresh_denominator = 0;
+    assert(fullscreen_mode_matches(request, offered));
+    offered.height = 0;
+    request.height = 0;
+    assert(!fullscreen_mode_matches(request, offered));
+}
