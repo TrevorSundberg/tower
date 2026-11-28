@@ -1,0 +1,17 @@
+import tower;
+
+fn control_result(value: i32): bool {
+    return value == 42;
+}
+
+fn cleanup_total(value: i32): bool {
+    return value == 20;
+}
+
+fn staged_total(value: i32): bool {
+    return value == 126;
+}
+
+fn fallthrough_effect(observed: i32): bool {
+    return observed == 9;
+}

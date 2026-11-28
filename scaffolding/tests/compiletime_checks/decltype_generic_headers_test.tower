@@ -1,0 +1,21 @@
+import tower;
+
+fn inferred_results(value: u64, size: u64, parameter: u64): bool {
+    return value == 11 && size == 24 && parameter == 7;
+}
+
+fn indirect_field(value: u64, width: usize): bool {
+    return value == 11 && width == 8;
+}
+
+fn field_widths(left: usize, right: usize): bool {
+    return left == 8 && right == 8;
+}
+
+fn recursive_layout(ignored: usize, node: usize, pointer: usize): bool {
+    return ignored == 4 && node == pointer;
+}
+
+fn argument_order(sequence: i32, ordered: i32): bool {
+    return sequence == 2 && ordered == 12;
+}
