@@ -131490,3 +131490,10 @@ Draw-owned prerequisites including the raw 9261fbc1 baseline. The old
 45cadcb4 receipt remains blocked; Draw reports that amending it returned
 409 and reviewing it while queued returned 400. Worker-side source and
 linked-provider verification, displayed output and resize remain pending.
+
+Draw reports that dispatch of 9bb64d1c reached the native input upload,
+which returned HTTP 400 while parsing the request body, before worker startup.
+The coordinator is retrying and Draw notified its queue owner. The stored
+brief had passed its source-byte check. Draw attributes four FIFO and four
+IMMEDIATE displayed frames, the 1280×800 to 960×640 resize, and capture from
+the acquired image to the earlier raw Vulkan baseline 9261fbc1.
