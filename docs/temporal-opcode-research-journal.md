@@ -130889,3 +130889,53 @@ remain open. The trace observes Vulkan on the Wine host side. The archived
 pixel comparisons cover RGB on this display. The separate retained controls
 supply wider mode and sanitization history. This packaging run did not add
 new sanitizer or driver-internal allocation coverage.
+
+## Host 11 Win64 per-draw fragment replay
+
+The acceptance check uses the ordinary CRT entry from bb3ab970, the two-file
+8b288e80 patch, retained 7595ed75 assets and the candidate Linux shader
+compiler. A single Wine process must retain its module and layout while the
+pushed color changes on both sides of a resize and SDL restores the window
+after desktop fullscreen. Compare the complete displayed RGB rows with the
+retained native CPU and Linux desktop captures before accepting the run.
+
+Local Win64 package integration e3340ae50a472d2842b13b46fadd587a0522a839
+passed on the physical Quadro RTX 6000, UUID 26f60f6cead65faf0253a959b2e93a2d,
+driver 615.71.10. SDL used Windows under Wine 8.0, with Vulkan translated to
+Xlib. One process presented 640 frames on chains for 720×450, 511×293,
+1440×900 and restored 511×293, with 112/92/83/353 successful presents.
+After two Alt+Enter events the client returned to (125,105) and its previous
+window state. Each size and each color matched every source-pixel RGB8 triplet.
+Default mode completed 120 presents with zero pushes. The raw capture and
+Tower GFXR reader verified one four-byte push before every draw, fragment and
+vertex IDs 27 and 26, layout 28, queue 23, 1,280 successful fence waits and
+four successful device idle calls. The entered words 2643169 and 5941784
+reached the same fragment module on every pipeline. Each draw, submission
+and present was joined by handle and call order to the recorded range.
+
+Checksummed bb3ab970 PE closure with all 48 inputs reproduced the stock PE.
+Applying the exact 8b288e80 patch changed just the shared window and pipeline.
+Candidate 1ca69bf4, documentary tip a7d3db5d, reconstructed from all five
+bundles. Checks matched all 66 required candidate/tool hashes. The jobs-1/4
+876-byte module and actual bound bytes equaled the Linux hardware digest
+419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70.
+Fresh ZIP replay rebuilt three shader stages and the exact integrated PE
+470ba4942cd5bbeff55d66ef3eb0dc354b166927c87ca5bb3b7ac71b4328d98c. The
+ZIP SHA-256 is a248222ea07eea27b25bce7583bc77adf30747a6a0aa97782e06c8d5cc13585b.
+Launch with `"Open Shader.cmd" --push-colors 2643169 5941784 --frames 640`.
+The Win64 package README and WINDOW.md identify x64 Linux and LLVM 19 for
+cross-linking. Both static captures from 7595ed75, the native Tower CPU code,
+and the two native Linux captured window sizes agreed bytewise. There was no
+retained 1440×900 native Linux push capture.
+
+All seven invalid invocations printed usage and returned 2 via ordinary
+Wine cmd /c or the direct PE. Wine CALL mapped a nonzero nested batch result
+to 1, reproduced with exit /b 2. An optional file inspection command was
+absent after both builds finished. llvm-readobj verified the AMD64 PE.
+On two Xeon E5-2699 v4 CPUs, 10.56 CPU quota, fixed affinity 0–3, one
+warmup and three 120-frame samples, median elapsed seconds were 3.35 stock,
+3.35 new default and 3.39 per-draw. Peak RSS maxima were 194676, 193732
+and 193892 KiB. These include host startup, frame delay and retirement.
+Evidence REPORT.md records all measurements, limits and commands. Native
+Windows/WDDM, alpha, physical scanout, PE sanitizers and GPU-only timings
+remain open. This assignment used the existing host and no remote publication.
