@@ -1,0 +1,113 @@
+import tower;
+
+// SDL 3.2+, main thread. Keep the video subsystem live for all its windows.
+struct NativeWindow {}
+struct NativeDisplayMode {
+    display: u32; format: u32; width: i32; height: i32; density: f32; refresh: f32;
+    numerator: i32; denominator: i32; internal: void*;
+}
+enum WindowMode: u32 { Decorated, Undecorated, Desktop, Exclusive }
+struct WindowState {
+    mode: WindowMode; display: u32; current: NativeDisplayMode; desktop: NativeDisplayMode;
+    x: i32; y: i32; width: i32; height: i32; pixels_w: i32; pixels_h: i32;
+    minimized: bool; resizable: bool;
+}
+var SdlVideo: u32 = 32;
+var SdlFullscreen: u64 = 1;
+var SdlBorderless: u64 = 16;
+var SdlResizable: u64 = 32;
+var SdlMinimized: u64 = 64;
+var SdlHighPixelDensity: u64 = 8192;
+var SdlVulkan: u64 = 268435456;
+var SdlQuitEvent: u32 = 256;
+// SDL_Event is a 128-byte union, aligned for its largest pointer on 64-bit hosts.
+struct NativeEvent { kind: u32; reserved: u32; payload: u64[15]; }
+extern fn SDL_InitSubSystem(flags: u32): bool;
+extern fn SDL_QuitSubSystem(flags: u32): void;
+extern fn SDL_GetError(): u8*;
+extern fn SDL_GetCurrentVideoDriver(): u8*;
+extern fn SDL_CreateWindow(name: u8*, w: i32, h: i32, flags: u64): NativeWindow*;
+extern fn SDL_DestroyWindow(window: NativeWindow*): void;
+extern fn SDL_GetWindowFlags(window: NativeWindow*): u64;
+extern fn SDL_GetDisplayForWindow(window: NativeWindow*): u32;
+extern fn SDL_GetCurrentDisplayMode(display: u32): NativeDisplayMode*;
+extern fn SDL_GetDesktopDisplayMode(display: u32): NativeDisplayMode*;
+extern fn SDL_GetWindowFullscreenMode(window: NativeWindow*): NativeDisplayMode*;
+extern fn SDL_GetFullscreenDisplayModes(display: u32, count: i32*): NativeDisplayMode**;
+extern fn SDL_free(memory: void*): void;
+extern fn SDL_GetWindowPosition(window: NativeWindow*, x: i32*, y: i32*): bool;
+extern fn SDL_GetWindowSize(window: NativeWindow*, w: i32*, h: i32*): bool;
+extern fn SDL_GetWindowSizeInPixels(window: NativeWindow*, w: i32*, h: i32*): bool;
+extern fn SDL_SetWindowSize(window: NativeWindow*, w: i32, h: i32): bool;
+extern fn SDL_SetWindowBordered(window: NativeWindow*, bordered: bool): bool;
+extern fn SDL_SetWindowFullscreen(window: NativeWindow*, fullscreen: bool): bool;
+extern fn SDL_SetWindowFullscreenMode(window: NativeWindow*, mode: NativeDisplayMode*): bool;
+extern fn SDL_SyncWindow(window: NativeWindow*): bool;
+extern fn SDL_MinimizeWindow(window: NativeWindow*): bool;
+extern fn SDL_RestoreWindow(window: NativeWindow*): bool;
+extern fn SDL_PollEvent(event: NativeEvent*): bool;
+extern fn SDL_Delay(ms: u32): void;
+extern fn SDL_GetTicks(): u64;
+extern fn puts(text: u8*): i32;
+
+fn window_error(operation: u8*): bool { puts(operation); puts(SDL_GetError()); return false; }
+
+fn window_state(window: NativeWindow*, state: WindowState*): bool {
+    var flags = SDL_GetWindowFlags(window);
+    var display = SDL_GetDisplayForWindow(window);
+    var current = SDL_GetCurrentDisplayMode(display);
+    var desktop = SDL_GetDesktopDisplayMode(display);
+    if current == null || desktop == null { return window_error("query display modes"); }
+    var mode = WindowMode.Decorated;
+    if (flags & SdlFullscreen) != 0 {
+        mode = WindowMode.Desktop;
+        if SDL_GetWindowFullscreenMode(window) != null { mode = WindowMode.Exclusive; }
+    } else { if (flags & SdlBorderless) != 0 { mode = WindowMode.Undecorated; } }
+    *state = { mode: mode, display: display, current: *current, desktop: *desktop,
+        minimized: (flags & SdlMinimized) != 0, resizable: (flags & SdlResizable) != 0, ..default };
+    if !SDL_GetWindowPosition(window, &state.x, &state.y) || !SDL_GetWindowSize(window, &state.width, &state.height)
+        || !SDL_GetWindowSizeInPixels(window, &state.pixels_w, &state.pixels_h) { return window_error("query window geometry"); }
+    return true;
+}
+
+fn window_matches(mode: NativeDisplayMode*, w: i32, h: i32, n: i32, d: i32): bool {
+    return mode.width == w && mode.height == h && n > 0 && d > 0 && mode.numerator > 0 && mode.denominator > 0
+        && convert(i64, mode.numerator) * convert(i64, d) == convert(i64, n) * convert(i64, mode.denominator);
+}
+
+// SDL owns the saved floating window geometry and the desktop display mode.
+// Verify the observed mode after synchronizing with the window manager.
+fn window_set_mode(window: NativeWindow*, target: WindowMode, w: i32, h: i32, n: i32, d: i32): bool {
+    if target == WindowMode.Exclusive {
+        var count: i32 = 0;
+        var modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(window), &count);
+        if modes == null { return window_error("enumerate display modes"); }
+        defer SDL_free(bits(void*, modes));
+        var selected: NativeDisplayMode* = null;
+        for (var i: i32 = 0; i < count; i++) {
+            if window_matches(modes[i], w, h, n, d) { selected = modes[i]; break; }
+        }
+        if selected == null { puts("requested exclusive resolution and refresh unavailable"); return false; }
+        if !SDL_SetWindowFullscreenMode(window, selected) || !SDL_SetWindowFullscreen(window, true) {
+            return window_error("enter exclusive fullscreen");
+        }
+    } else { if target == WindowMode.Desktop {
+        if !SDL_SetWindowFullscreenMode(window, null) || !SDL_SetWindowFullscreen(window, true) {
+            return window_error("enter desktop fullscreen");
+        }
+    } else {
+        if !SDL_SetWindowFullscreen(window, false) || !SDL_SyncWindow(window)
+            || !SDL_SetWindowBordered(window, target == WindowMode.Decorated) { return window_error("restore windowed mode"); }
+    } }
+    if !SDL_SyncWindow(window) { return window_error("synchronize mode change"); }
+    var state: WindowState;
+    if !window_state(window, &state) { return false; }
+    if state.mode != target || (target == WindowMode.Exclusive && !window_matches(&state.current, w, h, n, d)) {
+        puts("window manager did not grant requested mode"); return false;
+    }
+    if target == WindowMode.Desktop && !window_matches(&state.current, state.desktop.width, state.desktop.height,
+        state.desktop.numerator, state.desktop.denominator) {
+        puts("desktop display mode could not be confirmed"); return false;
+    }
+    return true;
+}

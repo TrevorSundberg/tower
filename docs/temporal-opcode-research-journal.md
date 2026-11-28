@@ -130298,3 +130298,16 @@ Whole-process timing ranges overlapped in all four PE configurations.
 Linux recorder ASan passed. Recorder TSan passed after eight pre-main
 startup failures. Native Windows/WDDM, physical multi-adapter selection
 and full-PE sanitizer coverage remain open.
+
+### Native SDL3 window and Vulkan presentation on host 12
+
+Rendering assignment 65015b16 starts at public SDK d5b5de138311d0f222e3c8b21c5d2a23cc76e523.
+The worker's shared main had seven unpublished commits and a modified readback document.
+An isolated main uses that exact SDK, its ordinary Linux x64 bootstrap and resources.
+The presentation library uses SDL 3.2 for window/display state and surface creation.
+Tower selects queues, builds the swapchain, clears an acquired image, waits for command
+completion and presents. The existing offscreen fixture and the new sample share the
+color attachment rendering operation. The first five-frame FIFO runs completed on
+NVIDIA 565.57.01 and Mesa llvmpipe 22.3.6, each explicitly selected on X11 display
+91 (TigerVNC and Openbox). Both reported family zero and 720×450 BGRA8. Screen
+pixel verification, mode transitions, sanitizer runs and replay are recorded separately.

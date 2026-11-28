@@ -54,15 +54,20 @@ fn vk_begin_readback_rendering(cmd: VkCommandBufferHandle*, image: VkImageHandle
         transition.srcAccessMask = VkTransferRead;
     }
     vkCmdPipelineBarrier(cmd, previous, VkStageColor, 0, 0, null, 0, null, 1, &transition);
-    var attachment: VkRenderingAttachmentInfo = { sType: VkAttachmentTag, imageView: view, imageLayout: VkColorLayout,
-        loadOp: VkClearOp, storeOp: VkStoreOp, ..default };
+    var color: VkClearValue;
     var maximum: f32 = 255.0;
-    attachment.clearValue.float32[0] = convert(f32, 17) / maximum;
-    attachment.clearValue.float32[1] = convert(f32, 34) / maximum;
-    attachment.clearValue.float32[2] = convert(f32, 51) / maximum;
-    attachment.clearValue.float32[3] = 1.0;
+    color.float32[0] = convert(f32, 17) / maximum;
+    color.float32[1] = convert(f32, 34) / maximum;
+    color.float32[2] = convert(f32, 51) / maximum;
+    color.float32[3] = 1.0;
+    vk_begin_clear_attachment(cmd, view, { width: ReadbackWidth, height: ReadbackHeight }, color);
+}
+
+fn vk_begin_clear_attachment(cmd: VkCommandBufferHandle*, view: VkImageViewHandle*, extent: VkExtent2D, color: VkClearValue): void {
+    var attachment: VkRenderingAttachmentInfo = { sType: VkAttachmentTag, imageView: view, imageLayout: VkColorLayout,
+        loadOp: VkClearOp, storeOp: VkStoreOp, clearValue: color, ..default };
     var rendering: VkRenderingInfo = { sType: VkRenderingTag, layerCount: 1, colorAttachmentCount: 1,
-        pColorAttachments: &attachment, renderArea: { extent: { width: ReadbackWidth, height: ReadbackHeight }, ..default }, ..default };
+        pColorAttachments: &attachment, renderArea: { extent: extent, ..default }, ..default };
     vkCmdBeginRendering(cmd, &rendering);
 }
 

@@ -1,0 +1,97 @@
+import tower;
+import library.graphics.native_window;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.swapchain;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+
+struct WindowOptions {
+    mode: WindowMode; width: i32; height: i32; numerator: i32; denominator: i32;
+    adapter: u32; present_mode: u32; frames: u32;
+}
+
+fn window_argument(text: u8*, number: u32*): bool {
+    var value: u32 = 0;
+    if *text == 0 { return false; }
+    while *text != 0 {
+        if *text < 48 || *text > 57 { return false; }
+        var digit = convert(u32, *text - 48);
+        if value > (2147483647 - digit) / 10 { return false; }
+        value = 10 * value + digit; text++;
+    }
+    *number = value; return true;
+}
+
+fn window_options(argc: i32, argv: u8**, options: WindowOptions*): bool {
+    for (var i: i32 = 1; i < argc; i++) {
+        var arg = argv[i];
+        if strcmp(arg, "--undecorated") == 0 { options.mode = WindowMode.Undecorated; continue; }
+        if strcmp(arg, "--desktop") == 0 { options.mode = WindowMode.Desktop; continue; }
+        if strcmp(arg, "--exclusive") == 0 {
+            var values: u32[4];
+            for (var k: usize = 0; k < sizeof(decltype(values)) / sizeof(u32); k++) {
+                i++; if i >= argc || !window_argument(argv[i], &values[k]) || values[k] == 0 { return false; }
+            }
+            options.mode = WindowMode.Exclusive; options.width = convert(i32, values[0]); options.height = convert(i32, values[1]);
+            options.numerator = convert(i32, values[2]); options.denominator = convert(i32, values[3]); continue;
+        }
+        i++;
+        var number: u32;
+        if i >= argc || !window_argument(argv[i], &number) { return false; }
+        if strcmp(arg, "--frames") == 0 { options.frames = number; continue; }
+        if strcmp(arg, "--adapter") == 0 { options.adapter = number; continue; }
+        if strcmp(arg, "--present-mode") == 0 { options.present_mode = number; continue; }
+        return false;
+    }
+    return true;
+}
+
+fn run_window(options: WindowOptions*): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    puts(SDL_GetCurrentVideoDriver());
+    var window = SDL_CreateWindow("Tower Vulkan Window", 720, 450, SdlResizable | SdlVulkan | SdlHighPixelDensity);
+    if window == null { return window_error("open Tower Vulkan Window"); }
+    defer SDL_DestroyWindow(window);
+    if !window_set_mode(window, options.mode, options.width, options.height, options.numerator, options.denominator) { return false; }
+    var ctx: PresentDevice = default;
+    defer present_close_device(&ctx);
+    if !present_open_device(window, options.adapter, &ctx) { return false; }
+    var swap: WindowSwapchain = default;
+    defer present_release(&ctx, &swap);
+    var frames: u32 = 0;
+    var start = SDL_GetTicks();
+    loop {
+        var event: NativeEvent;
+        while SDL_PollEvent(&event) { if event.kind == SdlQuitEvent { return true; } }
+        var state: WindowState;
+        if !window_state(window, &state) { return false; }
+        var color: VkClearValue = default;
+        color.float32[3] = 1.0;
+        var phase = ((SDL_GetTicks() - start) / 1600) % 2;
+        if phase == 0 {
+            color.float32[0] = 0.125; color.float32[1] = 0.625; color.float32[2] = 0.75;
+        } else {
+            color.float32[0] = 0.875; color.float32[1] = 0.375; color.float32[2] = 0.125;
+        }
+        var status = present_frame(&ctx, &swap, &state, options.present_mode, color);
+        if status == FrameStatus.Failed { return false; }
+        if status == FrameStatus.Presented {
+            frames++;
+            if frames == 1 { puts("first frame presented"); fflush(null); }
+            if options.frames != 0 && frames >= options.frames { break; }
+        }
+        if status == FrameStatus.Suspended { SDL_Delay(50); } else { SDL_Delay(8); }
+    }
+    readback_number("presented_frames", frames);
+    return present_release(&ctx, &swap);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var options: WindowOptions = { present_mode: VkFifoMode, ..default };
+    if !window_options(argc, argv, &options) {
+        puts("Tower Vulkan Window [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--adapter INDEX] [--frames N]");
+        return 2;
+    }
+    if !run_window(&options) { return 1; } return 0;
+}
