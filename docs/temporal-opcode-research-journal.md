@@ -129226,3 +129226,105 @@ validation-instance and debug-messenger ownership in the three caller
 functions, including explicit and externally configured validation.
 Slot 11 continues its preceding stored-color-copy job `6aee7b30`.
 [Published review](https://github.com/TrevorSundberg/tower/blob/4fa39da798ff52e17398e22cab2f56b207aaf430/docs/temporal-opcode-research-journal.md#rendering-review-of-readback-attachment-setup)
+
+### Win64 stored color copy on the Quadro RTX 6000
+
+Slot 11 ran all four Win64 counted executables from SDK `28165019`
+(stored-copy implementation `96ff154e`) and the four controls from
+`39f5205b`. Both ordinary Tower startup and MinGW CRT startup covered
+two and five SDK imports. Hardware was a Quadro RTX 6000, PCI 10de:1e78,
+running Vulkan 1.4.351 with NVIDIA 615.71.10 under Wine 8. From the
+directory containing each PE, its release DLL and shaders, the device
+command for the ordinary five-import application was:
+
+```sh
+env VK_LOADER_LAYERS_ENABLE=VK_LAYER_KHRONOS_validation VK_LOADER_DEBUG=layer \
+  VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+  wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+```
+
+Rendering verified all 1,951 manifest entries in packet
+`6aee7b30-f174-468f-aeb2-8673f610f863`, archive SHA-256
+`11031836cf4b2cde0be12c18e6df0a167bbca04d57e36ffab2490fe823943138`.
+The archived source export reproduced from Git. The candidate PEs matched
+the four binaries in slot 12 packet `5e0b2cea` byte for byte. The four
+predecessor PEs and twelve baseline trace files matched slot 11 packet
+`df34ce20`. The [build review](#rendering-review-of-the-stored-color-copy)
+identifies the candidate binaries. The release DLL hash is
+`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`.
+
+Rendering decoded the end-rendering, barrier and image-copy calls through
+the Win64 import tables. The candidate instruction RVAs were
+`264b/272a/27ad` for ordinary startup and `2acb/2baa/2c2d` for CRT
+(hex). Guest return PCs followed those instructions. Native entry PCs
+mapped to the NVIDIA driver and their immediate returns to Khronos
+validation. The original and freshly rebuilt runs supplied 96 traced
+processes across the eight binaries and two probes. Each trace showed
+the validation layer loaded and zero reported validation warnings or errors.
+
+| Draw callback | Recorded draws | Recorded image copies | Submits | Maps | Exit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Both passes forwarded | 2 | 2 | 1 | 1 | 0 |
+| Withheld on pass one | 0 | 0 | 0 | 0 | 1 |
+| Withheld on pass two | 1 | 1 | 0 | 0 | 1 |
+
+Each healthy pass copied its 24-byte prefix to offset 0 or 40. End
+rendering preceded the color-attachment-write to transfer-read barrier
+on the acquired image, with both queue families ignored. A tight 2×2×1
+copy followed at offset 24 or 64 in the same staging buffer. The final
+transfer-write to host-read barrier and successful fence wait preceded
+mapping. The per-pass counts were 0 and 1. All captured 80-byte mappings
+matched SHA-256 `2c942741acc1bea10c77699bff5cca4caeace9305dee698a0d898db17b50b556`.
+All 112 bytes of pitched output, including guards, matched
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+
+On each refusal the SDK recorder returned zero. Both traces reached
+end rendering before the diagnostic. On second-pass refusal the first
+pass's commands remained in the unsubmitted primary. Rendering matched
+the guest and native release sequences to the handles acquired by each
+device, including retirement of the primary with its pool.
+
+The 4,294,967,360-byte offset was exercised by the isolated recorder.
+Its Linux ASan run with leak checking passed. Linux TSan reached and
+passed the serial test on retry seven after seven pre-main failures.
+Seven alternating pairs per variant gave overlapping process-time ranges.
+Median wall times for ordinary two/five imports were 0.35/0.38 s and
+for CRT two/five imports 0.39/0.36 s on the candidate. These measurements
+include process startup. Physical Windows/WDDM and full-PE sanitizer
+coverage remain open. This publication documents existing binaries.
+
+Rendering fetched the documentation release over public HTTPS and
+registered the coordinator acceptance at `437942c6`. Slot 11 follow-up
+`25612d15-ef32-41a2-ad5f-c04c16af97da` covers the four `4fa39da7` Win64
+binaries with the incoming attachment transition and rendering setup.
+Slot 12 continues the validation-instance and debug-messenger work in
+`531a3f73`.
+[Published device review](https://github.com/TrevorSundberg/tower/blob/437942c6a2575765141569836e1312addb3b6a76/docs/temporal-opcode-research-journal.md#win64-stored-color-copy-on-the-quadro-rtx-6000)
+
+### Draw reports on Linux shader creation and Win64 command recovery
+
+Draw attributed its Linux device results to worker loader `bae6df11`
+and its 27 recording controls to manager loader `27d07a5d`. Its packet
+`fa09fcc63ff927f0441316db28b68a76f25b936d87349db7fa17e94bf06fb2b8`
+reports all six successful module creations, consumption of the same
+handles by pipelines and correct captured pixels on the RTX 5060 Ti.
+On the original-image negative control, two of four observed Linux
+processes signaled. All four corrected cases exited 0. Draw owns the
+cleanup change at `cfd0d5a8` and repeated-process job `56e89243`.
+
+Rendering independently hashed 1,024,000 copies of each RGBA word.
+`407fbfff` produced `7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6`;
+`4080bfff` produced `4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1`.
+In the retained DSO `2d924e64`, the exported shader entry at `0x1130`
+calls the `vkCreateShaderModule` thunk at `0x1090` through a call at
+`0x12a1`; its return address is `0x12a6`, as Draw observed. A crash PC
+and the outcome of Draw's repeated-process repair remain open.
+
+Draw's separate Win64 packet
+`2137268796ce9018b7ee6b3a4f557b76f1bafbcbf81234a9229a6e2eec0678f6`
+covers worker `ae96029d` on the RTX 3060 under Wine 11. Draw reports seven
+injected command failures and two healthy cases per owner, all with the
+expected normal exit. Recovery retained the previous frame and history
+and ended with zero live allocation bytes. The four stock Wine gates
+exited 1. Device runs and packet inspection for these two Draw reports
+belong to Draw.
