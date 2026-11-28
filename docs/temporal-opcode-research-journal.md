@@ -130503,3 +130503,48 @@ drivers. The SDL3 sample's 720×450 castle matched its bitmap. The foreign
 owner creates no additional window when attaching Tower. This host did not
 exercise the Draw executable, a physical Deck or monitor, split queue
 families, native Windows or macOS/MoltenVK.
+
+The qualified Linux DSO links libc and the Vulkan loader and exports only
+create-instance, attach, present-clear and detach. SDL2 and SDL3 remain in
+their respective executables. The header compiled as C and C++. LLVM 19
+first warned that the runtime spelled the x86-64 triple differently from
+the presenter. The final shared-library recipe uses the runtime's complete
+triple. The object depfile and ELF imports have no SDL or native-window
+dependency. Touching each explicit library, object and selected runtime
+source independently in the split-link replay caused one relink followed
+by a clean build, with identical output bytes. The release bootstrap also
+passed both fullscreen matcher tests. Rebuilding the existing offscreen
+fixture produced the expected guarded 2×2 bytes on both drivers with zero
+validation warnings/errors. NVIDIA fixture stdout matched the SDK baseline.
+
+The 1440×900 red PPM hash was
+`b285ee0df640bb65e5c35ca80f8592d38ccc8a4d180b5e3d6edaca046f66bd36`,
+the restored green PPM was
+`60e728b7c7ab21c1723588875748024d92aabdaf89683a3fdb82a9df542edc21`
+and the SDL3 castle PPM was
+`a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410`.
+NVIDIA 565.57.01 used three FIFO images, Mesa 22.3.6 llvmpipe used four.
+Both selected graphics/present family 0. The EWMH client list gained one
+window while the SDL2 host ran and returned to its original value on exit.
+Both SDL2 captures had the same X11 window ID within each run.
+
+The matched sample comparison used the previous SDL3 executable at
+33075f24 and this source, 12 windowed FIFO frames on the same RTX 3090
+and desktop, two process launches each, one active app, one compiler job.
+Before wall/user/system seconds and peak KiB were 0.62/0.03/0.45/66252
+and 0.50/0.04/0.33/66340. After they were 0.48/0.03/0.32/66256 and
+0.46/0.03/0.30/66408. Stdout matched in both pairs. This workload includes
+startup and GPU/WSI waits. The frame loop remains serial, with one image in
+flight. The C owner allocates one small presenter on attach and frees it at
+detach. Drawable conversion and lifetime separation add no per-frame heap
+allocation. These observations do not establish a timing change.
+
+LLVM 19 instrumented the presenter, SDL2 test client and bootstrap runtime
+objects. Address-only ASan completed both adapters. TSan completed the 244
+frames and two healthy attachment lifetimes on llvmpipe with no report.
+Driver libraries were distribution binaries. Unfiltered LSan returned 1
+on both adapters, reporting 22,856 bytes in 13 allocations on NVIDIA and
+1,544 bytes in two on llvmpipe. Stacks show NVIDIA glcore, 1,032 bytes in
+DBus called from SDL2 on each driver and a 512-byte allocation through the
+Vulkan loader on Mesa with an unloaded module in the stack. Tower's
+bootstrap does not supply source-level UBSan for this check.

@@ -30,7 +30,7 @@ Use the LLVM 19 and system Vulkan setup in the sample's build instructions. The 
 ```bash
 v=scaffolding/library/graphics/vulkan
 flags=(--foundation "$PWD/scaffolding/foundation.tower" --jobs 1 --target x86_64-linux-gnu)
-"$tc" "$v/presentation_c.tower" --library --emit llvm-optimized "${flags[@]}" -o "$out/presentation.ll"
+"$tc" "$v/presentation_c.tower" --library --emit llvm-optimized "${flags[@]}" --target x86_64-unknown-linux-gnu -o "$out/presentation.ll"
 llvm-link-19 "$out/presentation.ll" "$out/runtime.bc" -o "$out/presenter.bc"
 api=tower_vk_create_present_instance_v1,tower_vk_attach_surface_v1,tower_vk_present_clear_v1,tower_vk_detach_surface_v1
 opt-19 -passes=internalize,globaldce -internalize-public-api-list="$api" "$out/presenter.bc" -o "$out/presenter-api.bc"
@@ -38,7 +38,7 @@ llc-19 -relocation-model=pic -filetype=obj "$out/presenter-api.bc" -o "$out/pres
 x86_64-linux-gnu-ld -shared -z defs -soname libtower_presentation.so "$out/presenter-api.o" \
   "$lib/libvulkan.so.1" "$lib/libc.so.6" -o "$out/libtower_presentation.so"
 
-"$tc" "$v/sdl2_owner_checks.tower" --emit object "${flags[@]}" -o "$out/sdl2_owner_checks.o"
+"$tc" "$v/sdl2_owner_checks.tower" --emit object "${flags[@]}" --depfile "$out/sdl2_owner_checks.o.d" -o "$out/sdl2_owner_checks.o"
 "$tc" --link-executable "$out/sdl2_owner_checks.o" --link "$out/runtime.o" --sysroot "$sdk" \
   --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" \
   --link "${SDL2_LIBRARY:-$lib/libSDL2-2.0.so.0}" --link "$out/libtower_presentation.so" -o "$out/sdl2_owner_checks"
@@ -48,3 +48,5 @@ LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 ```
 
 The executable checks rejected extension lists, adapter and present mode, resizes its window, switches to desktop fullscreen, detaches, restores windowed geometry and reattaches using the same handles. Success prints `SDL2 same window, instance and surface passed (244 frames)`. On host 12, both the RTX 3090 and llvmpipe showed a red 1440×900 desktop and a green 384×224 restored drawable. Every captured pixel matched its reference. [External-owner check](sdl2_owner_checks.tower)
+
+For an incremental build, attach the object depfile to the client object rule. The split linker in this bootstrap takes explicit inputs on the executable rule. Keep the client object, runtime object, runtime-host-linux-x64.ll, Vulkan, libatomic, SDL2 and presentation DSO paths on the executable depfile. A Ninja replay on private copies touched each of these seven inputs independently. Every touch rebuilt the executable once, the following build was clean, and the client object required no recompilation. [SDK split-link contract](graphics_so_linux.md)
