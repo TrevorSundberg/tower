@@ -131538,3 +131538,49 @@ started on slot 9 after its storage job reclaimed 332 MiB of duplicates.
 The earlier HTTP 400 is historical. Worker measurements of the source and
 linked object and observations of the displayed island before and after
 resize are pending.
+
+### Normal Linux towerc emits checked Vulkan compute modules
+
+Rendering reviewed cd4b3472 at compiler source c32779f9, worker record
+5a4a9eb2, based on public a580e70a. The ordinary development driver accepts
+`towerc transforms.tower --target vulkan1.1 --entry mix_word -o mix.spv`.
+Its Linux x64 package uses LLVM 19.1 and SPIRV-Tools. It emits a SPIR-V 1.3
+compute entry named main, local size 1×1×1, with a read/write u32 storage
+buffer at set 0 binding 0. Supported bodies use u32 constants, local values,
+addition, subtraction, multiplication and xor.
+
+Rendering verified all 306 evidence manifest entries in archive
+9437c1f41bbf68062305255e48ee62815dc6983f913452688e7ee72d1b942e69 and
+the adjacent resource manifest. On the manager, the ordinary returned
+executable e086b229 compiled the original mix, edited mix and twice exports
+at one and four jobs. spirv-val accepted each module for Vulkan 1.1 and
+each binary matched the earlier standalone compiler and GPU input byte for
+byte (0eca6fd3, 91f0dd37, 2a7d52eb). The same compiler's Linux and Wasm
+objects matched the pinned bootstrap. Division refusal preserved the previous
+shader. The manager independently evaluated all eight input words modulo
+2^32 and matched all 24 CPU values, fence-completed readback words and device
+log bytes. The worker ran the GPU dispatches on Quadro RTX 6000, NVIDIA
+615.71.10, with zero Vulkan validation warnings or errors. The worker's
+ASan/LSan and TSan checks passed on the accepted and rejected compute path at
+widths one and four. TSan also had 23 startup failures. Those measurements
+apply to the returned compiler.
+
+A separate manager check in disposable directories found two output integrity
+failures. A root imported implementation.tower. Setting the shader output or
+depfile to that import returned success and overwrote it. Rendering marked
+the driver receipt needs-repair and held the compiler binary from distribution.
+Proposed repair d941d739ff8ad0daf3be24c8b591f80f9fdaf0b3 on an isolated
+main checks both existing destinations against the frontend's depfile inputs
+using the existing Linux device/inode comparison. The driver units and new
+regression compiled, including the macOS and Windows host stubs. The
+regression reproduced the first overwrite on the original driver and six
+filesystem identity checks passed, including hard links and symlinks.
+Full build, regression, costs and sanitizer coverage of the repair are
+assigned to reserved slot 11, 4a479901-8815-44b1-aeb8-68f6bc460845.
+
+The owner-downloadable example archive b1d1e84f contains both Tower sources,
+three SPIR-V modules and their three GPU readbacks. Its authenticated download
+matched the local file. The compiler manager received the reviewed bounded
+source bundle bcc8326d and the publication hold. Canonical main remains
+a580e70a and Pages remains 8417c9ae. The running vertex and Draw presentation
+jobs retain their separate scopes.
