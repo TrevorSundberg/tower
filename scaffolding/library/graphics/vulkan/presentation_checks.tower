@@ -6,6 +6,18 @@ import swapchain;
 import readback_device;
 import readback_abi;
 
+var SdlWindowMinimizedEvent: u32 = 521;
+
+fn wait_for_minimize_event(): bool {
+    var deadline = SDL_GetTicks() + 5000;
+    while SDL_GetTicks() < deadline {
+        var event: NativeEvent;
+        while SDL_PollEvent(&event) { if event.kind == SdlWindowMinimizedEvent { return true; } }
+        SDL_Delay(8);
+    }
+    return vk_failure("missing minimize event");
+}
+
 fn check_frame(window: NativeWindow*, ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState*): bool {
     var until = SDL_GetTicks() + 5000;
     while SDL_GetTicks() < until {
@@ -24,6 +36,9 @@ fn check_frame(window: NativeWindow*, ctx: PresentDevice*, swap: WindowSwapchain
         if result == FrameStatus.Failed { return false; }
         SDL_Delay(8);
     }
+    readback_number("timeout_minimized", convert(u32, state.minimized));
+    readback_number("timeout_width", convert(u32, state.pixels_w));
+    readback_number("timeout_height", convert(u32, state.pixels_h));
     return vk_failure("no presented frame within five seconds");
 }
 
@@ -89,7 +104,8 @@ fn check_modes(window: NativeWindow*, ctx: PresentDevice*, swap: WindowSwapchain
     }
     if !window_set_mode(window, WindowMode.Decorated, 0, 0, 0, 0) || !check_frame(window, ctx, swap, &state) { return false; }
     if !same_window(&original, &state) { return vk_failure("decorated geometry or desktop not restored"); }
-    if !SDL_MinimizeWindow(window) || !SDL_SyncWindow(window) || !window_state(window, &state) { return window_error("minimize"); }
+    if !SDL_MinimizeWindow(window) || !SDL_SyncWindow(window) { return window_error("minimize"); }
+    if !wait_for_minimize_event() || !window_state(window, &state) { return false; }
     if !state.minimized || present_frame(ctx, swap, sdl_present_drawable(&state), VkFifoMode, color) != FrameStatus.Suspended { return vk_failure("minimize did not suspend"); }
     if !SDL_RestoreWindow(window) || !SDL_SyncWindow(window) || !check_frame(window, ctx, swap, &state) { return false; }
     state.pixels_w = 0;

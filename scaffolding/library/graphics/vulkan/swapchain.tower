@@ -10,6 +10,7 @@ import command_end;
 import frame_submit;
 
 var VkFifoMode: u32 = 2;
+var VkFifoRelaxedMode: u32 = 3;
 var VkOutOfDate: i32 = -1000001004;
 var VkSuboptimal: i32 = 1000001003;
 var VkTimeout: i32 = 2;
@@ -76,6 +77,12 @@ fn present_mode_available(ctx: PresentDevice*, mode: u32): bool {
         if modes[i] == mode { found = true; }
     }
     if !found { return vk_failure("requested present mode unavailable"); }
+    if mode == VkFifoLatestReady && !ctx.fifo_latest_ready {
+        return vk_failure("surface advertises FIFO latest ready but the device extension and feature are unavailable");
+    }
+    if mode > VkFifoRelaxedMode && mode != VkFifoLatestReady {
+        return vk_failure("present mode requires an unsupported swapchain extension");
+    }
     return true;
 }
 
