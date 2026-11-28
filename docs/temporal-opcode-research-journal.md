@@ -132635,3 +132635,91 @@ Public main a580e70a and Pages 8417c9ae still precede the update.
 Fractional-scale assignment 8434cb41-33d1-4c75-9cd4-fb70f492b756 received
 the whole accepted packet through the shared pool and started on Vast 11.
 The universal macOS packaging job 904af7ab was running on Vast 4.
+
+### A per-draw WebGPU uniform and the Win64 VSync control, November 28, 2026
+
+Rendering accepted reports 11d4c2fc and 8e36aceb. Both coordinator Git
+fetches succeeded. The fetched tips matched the source bundles embedded
+in the evidence. The browser archive 4de2914ef0019b7d045dd02c05743c3b0f2695fbe8ba792c7acd85d0f80b4a08
+passed all 363 indexed hashes. The Win64 archive
+6a2d3eaff8a880b037187af94cce11ec35c2624aaf87a55a5fa52ec60d2602b4
+passed all 139. The controlled downloads retain the original ZIP bytes.
+
+The ordinary compiler at ee475c75 (worker qualification 48c5485b) checks
+the same three-u32 fragment source for both targets. For webgpu-spirv the
+third parameter becomes a u32 at offset zero in a uniform block at group
+0, binding 0. The native Vulkan 1.1 target continues to use a four-byte
+fragment push constant. The manager used the worker's clean compiler
+ddc034b7, its matched resources and the SPIR-V tools to reproduce the
+vertex and fragment modules at jobs 1 and 4 for both targets. With
+naga-wasi-cli 0.1.0 the regenerated WGSL matched both strings recorded at
+GPUShaderModule creation. Fragment SPIR-V is cdccd4df on webgpu-spirv and
+419e5fbe on vulkan1.1. A compute request on this web profile and a signed
+color parameter each failed as specified and preserved the previous binary
+and depfile. The worker clean-built from the checked-in bootstrap after a
+Clang optimization failure in an earlier three-job build.
+
+Chromium 156, X11, Quadro RTX 6000, NVIDIA 615.71.10. The ordinary default
+GPU probe obtained no WebGPU adapter and submitted zero frames. In the
+working run the worker explicitly selected the NVIDIA ICD and Chromium's
+Vulkan/WebGPU settings. Each of nine draws wrote e1542800 or 18aa5a00 to
+the same buffer, then bound the same pipeline and group and submitted a
+three-vertex draw. The wrong binding produced GPUValidationError.
+Queue completion preceded unconfiguration and resource destruction. The
+manager decoded seven compositor PNGs, cropped to the recorded canvas
+rectangle and computed each reference RGB row from pixel coordinates and
+the selected u32. All 3,527,889 pixels matched, including trusted fullscreen
+at 1440×844 and restore at 511×293. All four windowed captures also matched
+the separate Linux Vulkan root, window and CPU files. The worker's paired
+60-selection measurements reported 1113.7 ms static and 1096.7 ms uniform,
+including scheduling and queue completion. Six alternating compiler pairs
+gave 1.81/1.80 s median at four jobs on the larger fixture. Four ASan/LSan
+and four completed TSan compiler runs passed. TSan had 31 startup failures.
+Those checks covered the compiler. The sample uses an offline WGSL
+conversion and browser JavaScript to bind and submit.
+
+The reviewed compiler integration is f6967b9e on 492ca386. All changed
+compiler implementation and build inputs match the worker. Comparing the
+entire scaffolding, bootstrap, top-level CMake and native build script trees
+also found three pre-existing differences outside the tested shader path.
+All 11 site files match the worker ZIP and served byte-for-byte on loopback.
+Two attributes in generated fragment WGSL carry Naga's trailing spaces.
+The owner package tower-uniform-webgpu-11d4c2fc.zip hashes to
+5b70a8471d94734e0a133a426b0ff7de3b6c9f8e5908629d52686a36b8ebe57f.
+Extract it and serve the webgpu directory from localhost.
+
+The Win64 qualification at b2c2fb43 built the existing window code at
+04966419. All 41 normal source inputs match desktop main. The manager's
+first PE rebuild was pointed at a sparse checkout and stopped at the missing
+bedrock.tower. Reading the exact tracked inputs from Git and running the
+packet's unchanged commands/rebuild-from-packet.sh with LLVM 19.1.7
+reproduced the tested PE byte-for-byte, SHA-256
+be3ed9ba1d516c57e4e1f6a4f37f719c661541127f1e558b8c46c62ee54b27f5.
+The portable owner ZIP tower-live-v-win64-8e36aceb.zip has digest
+37803be73233a8791720f00a154ff945c389f0ac42c6e9685fe92b87ed93a1b9.
+
+Wine 8 used the Win32 SDL driver and Vulkan surface on RTX 3060,
+NVIDIA 615.71.09, on a virtual 1440×900 X11 desktop. The manager decoded
+all four binary traces with GFXReconstruct 0.9.18 and ran the packet's
+commands/analyze.sh. Six swapchains on the same device, surface and queue
+completed 84/267/53/68/103/123 presents. The mode sequence was FIFO,
+IMMEDIATE and then FIFO for the last four. A separate held-key trace kept
+IMMEDIATE across repeats and release. Alt+Enter restored the 511×293
+client at (126,100) and its frame insets. All seven Win64 captures,
+2,891,446 pixels, matched the packed CPU shader and a separate row
+calculation. A Win64 test executable filtered IMMEDIATE on this capable
+driver. It recorded one refusal and continued for 233 successful presents
+on the original chain. The independent Linux Wayland run observed 68
+more presents after a real unsupported query. Native Windows/WDDM and
+physical scanout remain open. The packaged VSync runtime was unchanged,
+so the documentation qualification required no new timing measurement.
+
+The canonical publisher received verified main bundles a78337908c12c86d849c7d006c53dcae4207d9840b879a31ce014a18aa110b3a
+for f6967b9e and 7ceae5e2daecbf41c70f7f64047a55bca6b44153398c91b5d540802b963045d9
+for desktop guide 242a6adb. Public main is a580e70a and Pages is 8417c9ae.
+The requested examples/three-regions/SHA256SUMS on tower-lang.org returned
+HTTP 404. The shared-pool coordinator stored both successor briefs.
+Win64 minimize/restore 72eaa659 started on Vast 2. Checked WebGPU compute
+and storage-buffer readback 53957b55 was queued. The macOS package job
+904af7ab and fractional Wayland job 8434cb41 were running on Vast 4 and
+11. The sealed packets, owner downloads and publication bundles are retained.
