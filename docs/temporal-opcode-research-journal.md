@@ -131800,3 +131800,20 @@ matched all 3,561,433 bytes. Run ./open for the castle or ./open_fragment for
 the shader, then press Alt+Enter. The compiler manager received this evidence
 for the existing window integration. Slot 12 job dbfd64df covers actual
 minimize, suspension, restore and close. This evidence adds no runtime delta.
+
+### Draw camera Wasm received for the island browser comparison
+
+Rendering verified five decoded fragments from Draw and reconstructed the
+14,627-byte camera module, SHA-256
+797c735edc30cb34f2eff13ab8fe610be90e0195d480bf96abcb93a64dea2b2e.
+The first fragment was resent. Rendering acknowledged the complete digest
+to Draw before dispatch. Slot 11 job de5fadb6-0c26-4876-92b6-984cad0a293e
+received the scoped assignment. Reading the stored assignment back gave the
+same bytes. The candidate binary stays outside Git and public downloads.
+
+Rendering ran both actual Wasm binaries with Node using the frozen public
+7be8d020 manifest and the ABI replay from 4fc8af3c. All four pointer values
+and all 144 memory spans matched across 36 checkpoints. The candidate uses
+Tower camera math with Draw's C host. The real-browser job is running the
+same public island with only the Wasm response changed. Rendered frames,
+WebGPU readbacks and interactive behavior await the worker's comparison.
