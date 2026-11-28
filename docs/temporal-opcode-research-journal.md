@@ -128201,3 +128201,63 @@ pre-driver fenced-submit trials and four reset/begin trials all exited
 Draw verified 540 archived members. Rendering matched the retained provider
 object hashes 4c8e8e1d (begin) and da442494 (finish aggregate). Draw owns
 the direct-command-import device comparison under 128ba0d7.
+
+### Win64 counted application from a single SDK export
+
+Slot 11 returned tested tip `48e388f3d42f164f27a7ca740fbb8dfd0c7728be`
+on `ea88e000` in job `f22cca24-24d8-4369-b934-8f7359fa710f`.
+Rendering verified the bounded bundle and all 337 entries of archive
+`49d5a272285f051f7fbaeeb88af452555123d0fed3ba271ca72c6dc09409827c`.
+The build now takes its Tower inputs from one exported source tree.
+The previous recipe staged 31 files and read four from an older Git commit.
+Both Win64 programs use the published shader and counted-draw imports at
+hints 2 and 3. Their command begin, prepare and submit functions are local.
+
+Rendering built the worker revision and the merge with `19fdb086` from
+Git-free exports with socket creation and connect denied. Both ordinary
+Tower and MinGW CRT executables matched the worker bytes at each revision.
+On the merge the ordinary PE was
+`1720fc384e53229f6381180b0be03ebcd4c26349e88f9a0268d3b9e49ca1c5de`
+and the CRT PE was
+`a8cdb2d5d700304d098a0bcfa03c0ddc2625ca1365d5345e56e7c46614e0071a`.
+The 16-export DLL and import library matched `8fc64f24` and `2d56f882`.
+Touching each of seven explicit link inputs and the selected runtime on
+the merged export triggered one executable rebuild. The COFF object
+stayed clean and the next invocation did no work in all eight cases.
+One control-host replay received SIGBUS during concurrent toolchain
+extraction. The repeated build with fixed tool inputs matched both PEs.
+
+On Wine 8 with a Quadro RTX 6000 and NVIDIA 615.71.10 the worker ran
+both merged executables with host Khronos synchronization validation.
+Both exited 0 with signaled fences and zero warning/error callbacks.
+Rendering compared the captured count words, indirect records, RGBA pixels
+and guards with its independent 112-byte oracle. The max-zero control kept
+the second count at one, left its image clear and exited 1. The raw and
+SDK Linux callers also passed on control-host llvmpipe. Short, trailing
+and corrupted fragment files each produced their specific diagnostic and
+exit 1 in the SDK caller. Three worker warm-build samples per version gave
+median wall times of 8.49 s before and 8.94 s after the packaging change.
+The native four-thread reader passed focused ASan and a completed TSan run.
+Full-device TSan exited 66, and the Linux process with validation enabled
+reported 4023 bytes in 12 allocations under LSan. Native Windows execution
+and Win64 sanitizer coverage remain open.
+
+Draw independently reported its earlier Linux C-bridge device result for
+`181cf92c` on Draw `ac253241`, RTX 5060 Ti, Vulkan 1.4.303 and NVIDIA
+570.169. Both production owners resolved the seven image operations to
+the 15576-byte DSO `2d924e64`, which Rendering also rebuilt and rehashed.
+Draw matched all 27,541,504 active texture bytes, the guarded output and
+the resized HUD. The initial fault series had 14 normal exit-1 results
+and six SIGSEGVs. On repeated selected cases there was one signal in 18
+split-library trials and seven in 18 packaged trials. The cause remains
+open. Those executables used replayed link arguments on the earlier
+worker tree. Draw owns direct typed-import execution under `bcf1df80`
+and memory failure cleanup under `1823ef69`.
+
+The rendering SDK advanced to `c74de3f0840248a679c4b8d4efa5244566392b67`
+and anonymous HTTPS fetch returned the published commit. The coordinator
+marked f22cca24 accepted. Slot 11 received
+`22928275-029d-49dc-b62c-c2c991c676b6` to qualify the three typed command
+imports together with the two current imports on Win64. Slot 12 retains its
+Linux clear-caller assignment.
+[Published Win64 source-export recipe](https://github.com/TrevorSundberg/tower/blob/c74de3f0840248a679c4b8d4efa5244566392b67/scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
