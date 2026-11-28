@@ -127173,3 +127173,37 @@ on lookup, publisher dry-run and repeat lookup. Topic push and exact
 refetch succeeded. Draw acknowledged the previous documentation delta
 and received the planner acceptance through the authorized native link.
 [Exact invocation, provenance and coverage](https://github.com/TrevorSundberg/tower/blob/acf17cb4bd7216dbc0fc03eaa1a88e7b9eb86ef2/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-shipping-planner-on-wine-11)
+
+## Win64 DLL retires completed image resources at ordinal 16
+
+Rendering accepted slot 11 job 7a12ef3c-6b0b-4d14-934b-84f99a416359,
+tested source 74599bd2 and worker tip 8a7a1010. The bundle advertised
+a named branch only. Native fetch verified the bundle but could not fetch
+HEAD; the named reference in the checksummed evidence bundle imported
+successfully against c5dfef51. Verified all 1,473 manifest entries, archive
+SHA-256 cefcd66e540227df74da94c8fe1bea4c4b1058f20d9413fe3c0a7305a2f702e3.
+Reviewed the published retirement source against 6aa610c9, the packaging
+change and the normal, known-complete retirement path in the fixture.
+Rebuilt the DLL and import library with the pinned bootstrap, one compiler
+job and LLVM/LLD 19.1.7. They matched 8fc64f24 and 2d56f882. The COFF
+matched bf3fa4e1. Independently decoded ordinal 16 at RVA 0x1d70, two
+calls and a tail jump to three named imports. The new release preserved
+all fifteen previous bindings. The real and observing external C PEs
+import the retirement function. Rechecked eight nullable owner cases
+and repeated calls after clearing, negative controls and the five
+hardware triples on Quadro RTX 6000, Vulkan 1.4.351 / 615.71.10 under
+Wine 8. Each source's view, image and memory matched the successful
+bind and creation records. Two finishes returned success on the same
+queue before each triple. Reconstructed the 27,542,768-byte capture
+and compared it byte-for-byte to the previous release. Physical Windows,
+shipping Draw and Win64 ASan/TSan remain open.
+
+The registered reader fetched TrevorSundberg/tower main a580e70a and
+the fifteen-entry prerequisite. The fresh probe
+refs/heads/rendering/access-win64-retirement-8ac14905c2 returned 2/0/2
+on absent lookup, publisher dry-run and repeat lookup. The actual focused
+push and exact reader refetch returned 0. Sent the release to Draw,
+which owns application integration. Slot 11 job 0849da80 is implementing
+direct, typed Tower consumer imports for the seven published image
+lifecycle operations. Slot 12 retains Linux retirement job e9a55c1c.
+[Win64 release and hardware receipt](https://github.com/TrevorSundberg/tower/blob/8ac14905c24b806449243348591f7164e06d2d90/scaffolding/library/graphics/vulkan/graphics_dll_windows.md#retiring-an-owned-image-at-ordinal-16)
