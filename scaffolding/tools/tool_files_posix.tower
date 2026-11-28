@@ -1,5 +1,5 @@
 import tower;
-import tool_file_identity_linux;
+import tool_file_identity_linux as identity;
 import .library.bytes;
 import .library.bytes_types;
 import .host.driver_files;
@@ -115,4 +115,8 @@ fn tool_output_parents(path: u8*): bool {
         if !ok { return false; }
     }
     return true;
+}
+
+fn tool_output_distinct(source: u8*, output: u8*): bool {
+    return identity.tool_output_distinct(source, output);
 }
