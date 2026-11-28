@@ -1,0 +1,22 @@
+import tower;
+import presentation_abi;
+import presentation_types;
+
+export fn tower_vk_choose_present_mode_v1(modes: u32*, count: u32, vsync: u32, chosen: u32*): u32 {
+    if modes == null || chosen == null { return 0; }
+    var requested = convert(u32, vsync != 0 ? QueuePresentMode.Fifo : QueuePresentMode.Immediate);
+    for (var i: u32 = 0; i < count; i++) {
+        if modes[i] == requested {
+            *chosen = requested;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+export fn tower_vk_present_wait_one_v1(queue: VkQueueHandle*, chain: VkSwapchainHandle*, index: u32,
+        ready: VkSemaphoreHandle*): i32 {
+    var info: PresentInfo = { tag: VkPresentTag, wait_count: 1, wait: &ready,
+        count: 1, chains: &chain, indices: &index, ..default };
+    return vkQueuePresentKHR(queue, &info);
+}

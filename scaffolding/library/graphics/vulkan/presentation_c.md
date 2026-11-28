@@ -9,7 +9,36 @@ The window owner controls input, mode requests, events, its Vulkan instance and 
 3. On the event thread call `tower_vk_present_clear_v1(presenter, width_px, height_px, display_token, mode, &clear_color)`. Use a stable 32-bit identifier for the active display, zero width or height while minimized and `VK_PRESENT_MODE_FIFO_KHR` for the default. A changed display token or extent causes recreation. `PRESENTED` counts one queue presentation, `RETRY` asks for another event iteration, and `SUSPENDED` asks the owner to wait for a drawable. On `FAILED`, detach. Use the `TOWER_VK_` prefix from the header. Serialize access to each presenter.
 4. Call `tower_vk_detach_surface_v1(presenter)` to drain and consume it. The host can now reuse the surface and instance or destroy them in that order before disposing of its window. A return of zero reports device loss during retirement.
 
-The C entry presents a float RGBA clear. The Tower entry `present_frame_with` also accepts a typed command-recording callback inside the color rendering pass. Attachment creates a device on the requested adapter. Rendering with resources already created on Draw's own logical device would require a separate device/queue borrowing contract. [Frame recording and status handling](swapchain.tower)
+The C entry presents a float RGBA clear. The Tower entry `present_frame_with` also accepts a typed command-recording callback inside the color rendering pass. Attachment creates a device on the requested adapter. An owner with its own logical device and swapchain can use the two calls below. [Frame recording and status handling](swapchain.tower)
+
+## Present on the renderer’s queue
+
+The owner passes its advertised mode array and a Vulkan boolean to
+`tower_vk_choose_present_mode_v1`. A nonzero vsync requests FIFO and zero
+requests IMMEDIATE. A return of one publishes the requested mode. On refusal
+the output retains its old value. Use the selected mode in swapchain creation.
+
+Acquire the image and satisfy the acquisition dependency before rendering.
+Render into that image, transition it to presentation layout, and signal its
+own binary semaphore on a successful graphics submission. Then call
+`tower_vk_present_wait_one_v1(queue, chain, acquired_index, signal)` once.
+Serialize queue access. The helper passes one wait and one swapchain to
+`vkQueuePresentKHR` and returns its signed `VkResult`. The host owns all
+handles, command buffers, retirement decisions and failure recovery. On submit
+failure, skip presentation. Reacquiring the same image and waiting for that
+acquisition permits reuse of its semaphore. A submit fence covers render work.
+[Khronos semaphore reuse guide](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
+
+The Linux example uses one SDL3 window, device and graphics/present queue
+through four swapchains. For planned retirement it reacquires pending indices
+and submits a final marker per acquired image. Each such frame uses a raw
+one-wait present with a `VkSwapchainPresentFenceInfoEXT` and waits for that
+fence. This lets it retire the final semaphore use and the swapchain. The
+example requires `VK_EXT_swapchain_maintenance1` for this procedure. The two
+SDK calls require no maintenance extension. The example terminates if it loses
+evidence of retirement. An owner handling unplanned out-of-date or device-loss
+events needs its own recovery path. [Example](../../../examples/borrowed_queue_window.tower)
+· [Present fence lifetime](https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainPresentFenceInfoKHR.html)
 
 ## Host mappings
 
@@ -31,8 +60,9 @@ Use the LLVM 19 and system Vulkan setup in the sample's build instructions. The 
 v=scaffolding/library/graphics/vulkan
 flags=(--foundation "$PWD/scaffolding/foundation.tower" --jobs 1 --target x86_64-linux-gnu)
 "$tc" "$v/presentation_c.tower" --library --emit llvm-optimized "${flags[@]}" --target x86_64-unknown-linux-gnu -o "$out/presentation.ll"
-llvm-link-19 "$out/presentation.ll" "$out/runtime.bc" -o "$out/presenter.bc"
-api=tower_vk_create_present_instance_v1,tower_vk_attach_surface_v1,tower_vk_present_clear_v1,tower_vk_detach_surface_v1
+"$tc" "$v/borrowed_present.tower" --library --emit llvm-optimized "${flags[@]}" --target x86_64-unknown-linux-gnu -o "$out/borrowed.ll"
+llvm-link-19 "$out/presentation.ll" "$out/borrowed.ll" "$out/runtime.bc" -o "$out/presenter.bc"
+api=tower_vk_create_present_instance_v1,tower_vk_attach_surface_v1,tower_vk_present_clear_v1,tower_vk_detach_surface_v1,tower_vk_choose_present_mode_v1,tower_vk_present_wait_one_v1
 opt-19 -passes=internalize,globaldce -internalize-public-api-list="$api" "$out/presenter.bc" -o "$out/presenter-api.bc"
 llc-19 -relocation-model=pic -filetype=obj "$out/presenter-api.bc" -o "$out/presenter-api.o"
 x86_64-linux-gnu-ld -shared -z defs -soname libtower_presentation.so "$out/presenter-api.o" \
@@ -50,3 +80,23 @@ LD_LIBRARY_PATH="$out${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 The executable checks rejected extension lists, adapter and present mode, resizes its window, switches to desktop fullscreen, detaches, restores windowed geometry and reattaches using the same handles. Success prints `SDL2 same window, instance and surface passed (244 frames)`. On host 12, both the RTX 3090 and llvmpipe showed a red 1440×900 desktop and a green 384×224 restored drawable. Every captured pixel matched its reference. [External-owner check](sdl2_owner_checks.tower)
 
 For an incremental build, attach the object depfile to the client object rule. The split linker in this bootstrap takes explicit inputs on the executable rule. Keep the client object, runtime object, runtime-host-linux-x64.ll, Vulkan, libatomic, SDL2 and presentation DSO paths on the executable depfile. A Ninja replay on private copies touched each of these seven inputs independently. Every touch rebuilt the executable once, the following build was clean, and the client object required no recompilation. [SDK split-link contract](graphics_so_linux.md)
+
+Build the borrowed-queue client against that same DSO. Set `SDL3_LIBRARY` to
+the SDL3 runtime path and launch on a Vulkan-capable display.
+
+```bash
+"$tc" scaffolding/examples/borrowed_queue_window.tower --emit object "${flags[@]}" \
+  --depfile "$out/window.o.d" -o "$out/window.o"
+"$tc" --link-executable "$out/window.o" --link "$out/runtime.o" --sysroot "$sdk" \
+  --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" \
+  --link "$SDL3_LIBRARY" --link "$out/libtower_presentation.so" -o "$out/window"
+printf '%s: %s\n' "$out/window" "$out/window.o $out/runtime.o $PWD/bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll $lib/libvulkan.so.1 $lib/libatomic.so.1 $SDL3_LIBRARY $out/libtower_presentation.so" >"$out/window.d"
+export LD_LIBRARY_PATH="$out:$(dirname "$SDL3_LIBRARY")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+"$out/window" --capture
+"$out/window" --raw --capture
+```
+
+Success prints `48 marker frames and four retired swapchains`. Each phase
+draws a white 32×20 rectangle at (8,12). The expected backgrounds in order
+are red, green, blue and yellow. Host 12 matched every displayed RGB channel
+in both paths. [Results and limits](../../../../docs/temporal-opcode-research-journal.md#borrowed-queue-presentation-on-host-12)

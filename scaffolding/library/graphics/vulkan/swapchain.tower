@@ -14,7 +14,6 @@ var VkOutOfDate: i32 = -1000001004;
 var VkSuboptimal: i32 = 1000001003;
 var VkTimeout: i32 = 2;
 var VkSwapchainTag: u32 = 1000001000;
-var VkPresentTag: u32 = 1000001001;
 var VkPresentLayout: u32 = 1000001002;
 var VkStageBottom: u32 = 8192;
 var VkBgra8Unorm: u32 = 44;
@@ -128,7 +127,7 @@ fn present_open_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExt
     return FrameStatus.Retry;
 }
 
-fn present_draw(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): bool {
+fn present_record_color(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): bool {
     var cmd = ctx.primary.command;
     if !vk_ok("reset and begin command", tower_vk_command_begin_v1(cmd)) { return false; }
     var barrier: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: swap.images[index],
@@ -142,6 +141,12 @@ fn present_draw(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32
     barrier.oldLayout = VkColorLayout; barrier.newLayout = VkPresentLayout;
     barrier.srcAccessMask = VkColorWrite; barrier.dstAccessMask = 0;
     vkCmdPipelineBarrier(cmd, VkStageColor, VkStageBottom, 0, 0, null, 0, null, 1, &barrier);
+    return true;
+}
+
+fn present_draw(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): bool {
+    if !present_record_color(T, ctx, swap, index, color, data, paint) { return false; }
+    var cmd = ctx.primary.command;
     var submit: VkSubmitInfo;
     if !vk_ok("end frame", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, null)) { return false; }
     if !vk_ok("reset acquire fence for submit", vkResetFences(ctx.device, 1, &swap.fence)) { return false; }

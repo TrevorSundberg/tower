@@ -130548,3 +130548,94 @@ on both adapters, reporting 22,856 bytes in 13 allocations on NVIDIA and
 DBus called from SDL2 on each driver and a 512-byte allocation through the
 Vulkan loader on Mesa with an unloaded module in the stack. Tower's
 bootstrap does not supply source-level UBSan for this check.
+
+### Borrowed queue presentation on host 12
+
+Rendering assignment `8c292670-ffba-4c10-830d-799ee6c47015`, 2026-11-28.
+An isolated main at `415fb1c616225da5449bf7ff455daf90cde26fe5` used the
+six source files identified by the rendering manager as `9d40546bcaf23fda7685349cd51b0d578b435101`.
+The supplied gzip was 3,406 bytes with SHA-256
+`ee1f9966d952490dad51ff9afdd55f5bef77a61f0af6d6ba45d4fa59cc398933`.
+The archive and all six manifest entries matched. The source commit itself
+was unavailable from this worker's remote. The earlier published SDK base
+was `d5b5de138311d0f222e3c8b21c5d2a23cc76e523`. The existing project
+contract cites Draw `7be8d020b07454789195427588712c72ee465637`. This run
+used Tower source and the reserved Linux window host. Draw adoption belongs
+to the Draw owner.
+
+The external client chose a mode from the real surface list, recorded its
+marker in the acquired image's open rendering pass and signaled one
+acquired-index binary semaphore. A failed-submit interposer returned -1
+before the driver and the client issued zero presents. The CPU recorder
+passed seven choice checks and five one-wait presents, including 0,
+1000001003, -1000001004, -4 and -1000000000. The latter four were injected
+values. The RTX 3090 returned 0 for every acquire, submit and present in the
+qualified trace. [SDK contract and build](../scaffolding/library/graphics/vulkan/presentation_c.md)
+
+The initial retirement experiment acquired and held old images without
+presenting them. On FIFO, two of three images returned and the third acquire
+timed out with driver status 2. The check stopped with the last semaphore
+live. In the qualified path the host reacquires each pending index, records
+a final marker and uses a raw one-wait present with a maintenance fence.
+Completed reacquisition covers the earlier unfenced use and the signaled
+present fence covers the final use. Host 12 took three such frames per
+generation. The 48 SDK presentations and 12 raw retirement presentations
+each followed their own successful submit. The raw control used the same
+60 submissions and waits. The checker rejected a deliberately wrong signal
+handle. The retirement technique requires a live acquirable chain before
+a planned rebuild. An unplanned permanently out-of-date chain still needs
+the renderer's own recovery. [Khronos lifetime guidance](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
+
+| Window state | Drawable | vsync / created mode | Expected and observed background |
+| --- | --- | --- | --- |
+| Decorated | 320×200 | on / FIFO (2) | red |
+| Resized | 384×224 | off / IMMEDIATE (0) | green |
+| Desktop fullscreen | 1440×900 | on / FIFO (2) | blue |
+| Restored | 384×224 | off / IMMEDIATE (0) | yellow |
+
+One window ID, logical device and family-0 queue survived all four phases.
+Each chain had three images and three binary semaphores. The X11 root crop
+included exactly 640 white marker pixels per frame at (8,12) and matched
+every RGB byte of the independent reference. TigerVNC/Openbox supplied the
+displayed drawable. Physical scanout and swapchain transfer readback were
+outside this run. The selected device was NVIDIA GeForce RTX 3090, Vulkan
+1.3.289, driver 565.57.01. Process maps and ELF bindings confirmed the
+1.3.239 loader, NVIDIA ICD and Khronos validation layer. Synchronization
+validation was requested. The completed traces contained no VUID or sync
+hazard. The two-entry client and the unchanged four-entry SDL2 client loaded
+the same six-export DSO. The SDL2 client completed 244 frames. Each of seven
+linker inputs independently caused one relink and a clean following build.
+
+The guarded CPU fixture files matched the manifest at `3dd5f11f`, the child
+of compiler base `a580e70a`. Replaying the separate offscreen case on NVIDIA
+and on software llvmpipe produced (17,34,51,255) and tight SHA-256
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+Both rejected short pitch, destination span and source while preserving
+guards and reported zero validation warnings/errors. This SDK base uses a
+20-byte destination span, pitch 12, offset 4. The software window run refused
+instance creation with -7 when the maintenance extension was requested.
+
+Linux x86-64, AMD EPYC 7282, one compiler job and serialized queue owner,
+LLVM 19.1.7, public bootstrap. Warm host caches, fresh processes, alternating
+three measured launches per route after both pixel checks. Each counted
+window workload included initialization, window transitions and teardown.
+Wall medians were 0.60 s for SDK and raw, user+system 0.52 s and 0.52 s,
+and RSS 75,392 and 75,764 KiB respectively. A single CPU pinned to core 2
+timed five million mode+present pairs with an external C ABI and the same
+recorder. Second in-process calls took 9.74–9.79 ns per SDK pair and
+10.68–10.76 ns per raw pair. The short helpers use stack data, with zero
+per-call heap allocations. Allocator traffic inside the driver was not
+instrumented. These are process and CPU boundary observations. GPU kernel
+time and renderer scaling were not measured.
+
+LLVM ASan address checks passed for the CPU recorder and hardware client.
+Unfiltered LSan reported 21,824 bytes in 12 allocations on SDK and raw.
+Keeping NVIDIA libraries resident resolved allocation stacks into NVIDIA
+glcore/GLX during WSI retirement. Lifetime attribution remains open. The
+TSan recorder passed after address-layout startup refusals. Both hardware
+routes that got beyond startup ended in a TSan nested SEGV at 0x1048 and
+exit 66. Those runs provide no completed GPU race check. Driver binaries
+were uninstrumented. The bootstrap supplies no source-level UBSan for
+Tower. No hardware portability, loss recovery or production adoption is
+claimed from these checks. Detailed build, replay, logs, maps, captures
+and original input are in the worker evidence package for this assignment.
