@@ -1,0 +1,142 @@
+// Standalone foreign owner. Link this object with presentation_c.o and SDL2.
+import tower;
+import readback_abi;
+
+struct Sdl2Window {}
+struct Surface {}
+struct Presenter {}
+struct DesktopMode { format: u32; width: i32; height: i32; refresh: i32; driver: void*; }
+
+extern fn puts(text: u8*): i32;
+extern fn fflush(stream: void*): i32;
+extern fn SDL_Init(flags: u32): i32;
+extern fn SDL_Quit(): void;
+extern fn SDL_GetError(): u8*;
+extern fn SDL_CreateWindow(title: u8*, x: i32, y: i32, w: i32, h: i32, flags: u32): Sdl2Window*;
+extern fn SDL_DestroyWindow(window: Sdl2Window*): void;
+extern fn SDL_GetWindowID(window: Sdl2Window*): u32;
+extern fn SDL_GetWindowDisplayIndex(window: Sdl2Window*): i32;
+extern fn SDL_GetWindowFlags(window: Sdl2Window*): u32;
+extern fn SDL_SetWindowSize(window: Sdl2Window*, width: i32, height: i32): void;
+extern fn SDL_SetWindowFullscreen(window: Sdl2Window*, flags: u32): i32;
+extern fn SDL_GetDesktopDisplayMode(index: i32, mode: DesktopMode*): i32;
+extern fn SDL_PumpEvents(): void;
+extern fn SDL_Delay(ms: u32): void;
+extern fn SDL_GetTicks64(): u64;
+extern fn SDL_Vulkan_GetInstanceExtensions(window: Sdl2Window*, count: u32*, names: u8**): i32;
+extern fn SDL_Vulkan_CreateSurface(window: Sdl2Window*, instance: VkInstanceHandle*, surface: Surface**): i32;
+extern fn SDL_Vulkan_GetDrawableSize(window: Sdl2Window*, width: i32*, height: i32*): void;
+extern fn vkDestroySurfaceKHR(instance: VkInstanceHandle*, surface: Surface*, allocator: VkAllocationCallbacks*): void;
+
+extern fn tower_vk_create_present_instance_v1(names: u8**, count: u32): VkInstanceHandle*;
+extern fn tower_vk_attach_surface_v1(instance: VkInstanceHandle*, surface: Surface*, adapter: u32): Presenter*;
+extern fn tower_vk_present_clear_v1(owner: Presenter*, width: u32, height: u32, display: u32, mode: u32, color: VkClearValue*): u32;
+extern fn tower_vk_detach_surface_v1(owner: Presenter*): u32;
+
+var Sdl2Video: u32 = 32;
+var Sdl2Vulkan: u32 = 268435456;
+var Sdl2Resizable: u32 = 32;
+var Sdl2FullscreenDesktop: u32 = 4097;
+var Fifo: u32 = 2;
+enum Status: u32 { Presented, Retry, Suspended, Failed }
+
+fn check_error(message: u8*): bool { puts(message); puts(SDL_GetError()); return false; }
+
+fn draw_frames(window: Sdl2Window*, owner: Presenter*, expected_w: i32, expected_h: i32, color: VkClearValue*,
+        phase: u8*, count: u32): bool {
+    var until = SDL_GetTicks64() + 12000;
+    var shown: u32 = 0;
+    while SDL_GetTicks64() < until {
+        SDL_PumpEvents();
+        var width: i32; var height: i32;
+        SDL_Vulkan_GetDrawableSize(window, &width, &height);
+        var display = SDL_GetWindowDisplayIndex(window);
+        if display < 0 { return check_error("SDL2 display index"); }
+        if width == expected_w && height == expected_h && width > 0 && height > 0 {
+            var status = tower_vk_present_clear_v1(owner, convert(u32, width), convert(u32, height), convert(u32, display), Fifo, color);
+            if status == convert(u32, Status.Failed) { return false; }
+            if status == convert(u32, Status.Presented) {
+                if shown == 0 { puts(phase); fflush(null); }
+                shown++;
+                if shown == count { return true; }
+            }
+        }
+        SDL_Delay(12);
+    }
+    return check_error("timed out awaiting SDL2 drawable or presented frames");
+}
+
+fn first_attachment(window: Sdl2Window*, instance: VkInstanceHandle*, surface: Surface*, desktop: DesktopMode*): bool {
+    var owner = tower_vk_attach_surface_v1(instance, surface, 0);
+    if owner == null { return false; }
+    var red: VkClearValue = default; red.float32[0] = 1.0; red.float32[3] = 1.0;
+    var ok = tower_vk_present_clear_v1(owner, 320, 0, 0, Fifo, &red) == convert(u32, Status.Suspended)
+        && draw_frames(window, owner, 320, 200, &red, "SDL2 first windowed frame", 2);
+    if ok {
+        SDL_SetWindowSize(window, 384, 224);
+        ok = draw_frames(window, owner, 384, 224, &red, "SDL2 resized", 2);
+    }
+    if ok {
+        ok = SDL_SetWindowFullscreen(window, Sdl2FullscreenDesktop) == 0
+            && (SDL_GetWindowFlags(window) & Sdl2FullscreenDesktop) == Sdl2FullscreenDesktop
+            && draw_frames(window, owner, desktop.width, desktop.height, &red, "SDL2 desktop red", 120);
+    }
+    return tower_vk_detach_surface_v1(owner) == 1 && ok;
+}
+
+fn owner_checks(): bool {
+    if SDL_Init(Sdl2Video) != 0 { return check_error("SDL2 initialize video"); }
+    defer SDL_Quit();
+    var window = SDL_CreateWindow("Tower borrowed SDL2 window", 144, 96, 320, 200, Sdl2Vulkan | Sdl2Resizable);
+    if window == null { return check_error("SDL2 create window"); }
+    defer SDL_DestroyWindow(window);
+    var id = SDL_GetWindowID(window);
+    var desktop: DesktopMode;
+    if id == 0 || SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(window), &desktop) != 0 {
+        return check_error("SDL2 window identity or desktop");
+    }
+
+    var count: u32;
+    if SDL_Vulkan_GetInstanceExtensions(window, &count, null) == 0 || count == 0 { return check_error("SDL2 count extensions"); }
+    var names = alloc(u8*, convert(usize, count));
+    if names == null { return check_error("allocate extension names"); }
+    defer free(names);
+    if SDL_Vulkan_GetInstanceExtensions(window, &count, names) == 0 { return check_error("SDL2 enumerate extensions"); }
+    var missing: u8* = null;
+    if tower_vk_create_present_instance_v1(null, 0) != null || tower_vk_create_present_instance_v1(&missing, 1) != null {
+        return check_error("invalid extension list accepted");
+    }
+    missing = "VK_KHR_portability_enumeration";
+    if tower_vk_create_present_instance_v1(&missing, 1) != null { return check_error("missing surface extension accepted"); }
+    var instance = tower_vk_create_present_instance_v1(names, count);
+    if instance == null { return false; }
+    defer vkDestroyInstance(instance, null);
+    var surface: Surface*;
+    if SDL_Vulkan_CreateSurface(window, instance, &surface) == 0 { return check_error("SDL2 create surface"); }
+    defer vkDestroySurfaceKHR(instance, surface, null);
+
+    if tower_vk_attach_surface_v1(instance, surface, 4294967295) != null { return check_error("impossible adapter accepted"); }
+    var refused = tower_vk_attach_surface_v1(instance, surface, 0);
+    if refused == null { return false; }
+    var clear: VkClearValue = default;
+    var unavailable = tower_vk_present_clear_v1(refused, 320, 200, 0, 512, &clear);
+    if tower_vk_detach_surface_v1(refused) != 1 || unavailable != convert(u32, Status.Failed) {
+        return check_error("unavailable present mode or presenter cleanup");
+    }
+    if !first_attachment(window, instance, surface, &desktop) { return check_error("first attachment"); }
+    if SDL_SetWindowFullscreen(window, 0) != 0 { return check_error("SDL2 leave desktop"); }
+    if (SDL_GetWindowFlags(window) & (Sdl2FullscreenDesktop | Sdl2Resizable)) != Sdl2Resizable || SDL_GetWindowID(window) != id {
+        return check_error("SDL2 resizable window or identity changed");
+    }
+    var again = tower_vk_attach_surface_v1(instance, surface, 0);
+    if again == null { return false; }
+    var green: VkClearValue = default; green.float32[1] = 1.0; green.float32[3] = 1.0;
+    var ok = draw_frames(window, again, 384, 224, &green, "SDL2 reattached green", 120);
+    return tower_vk_detach_surface_v1(again) == 1 && ok;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if !owner_checks() { return 1; }
+    puts("SDL2 same window, instance and surface passed (244 frames)");
+    return 0;
+}

@@ -131795,3 +131795,85 @@ per-device subscription makes both subscriptions report device loss. The
 focused host replay passes. Worker `19cfc1b0` covers the added browser
 regression with an actual destroyed GPUDevice. The original screenshot
 evidence belongs to worker `5503dce2`.
+### Source identity of the hosted Draw browser build
+
+The adjacent [deployment receipt](https://trevorsundberg.github.io/draw/kinmen-build.json)
+pins `7be8d020b07454789195427588712c72ee465637`. The previous browser check
+looked at the per-file inventory alone. Draw independently rebuilt the live
+2,837-byte Wasm from the DRAW_WEB section of draw.c, blob `e086491c`, with
+WASI SDK 34.0 Clang 23.1.0. Its comparison against the hosted module matched.
+On the control host all 325 inventory files, totaling 477,698,462 bytes,
+were downloaded over HTTPS and passed their SHA-256 checks. The ordinary
+renderer always loads draw.wasm.
+
+The hosted module exported the four state pointers at 65536, 65568, 65600
+and 65728, with memory initially 131072 bytes. Rendering set the camera
+and TAA arrays from the live manifest. At a 1/60 s time step, hashing
+the 20/32/128/176 bytes in camera, TAA, frame and temporal order yielded
+`d52d0f56` stationary at 1242×693, `cbd5a23f` after forward input, and
+`c308adc9` after resizing to 1042×603. These are CPU/Wasm observations.
+
+Draw reports a separate 14,627-byte module built with the Tower camera and C
+host at local Draw `888c36f8`, usable with the same public assets and renderer.
+Its reported SHA-256 is `797c735edc30cb34f2eff13ab8fe610be90e0195d480bf96abcb93a64dea2b2e`.
+The owner and assigned browser worker have permission to use the compiled
+module locally. Retrieval and an ordinary-browser hardware comparison are
+pending. On native Draw the HUD validator now uses the finite comparison
+path during ordinary startup and --osd-check. Draw exercised 192 Linux
+HUD cases. Rendering sent that caller update to the compiler manager.
+
+### Canvas loss replay and local island comparison
+
+Worker `19cfc1b0` ran the integrated reattachment regression on the same
+Quadro and on SwiftShader. Reusing the destroyed device on the earlier helper
+entered the test render callback once on both browsers, reported render-error
+and submitted zero frames. The corrected helper reported device-lost without
+calling the renderer or submitting work. The focused control host had explicitly
+closed its second presenter before a frame callback, explaining its earlier
+closed status. The 21 earlier records retained their order, and eight displayed
+pixel samples matched across six checkpoints per adapter. The manager verified
+138 packet digests and the two source files against its integration. All seven
+runtime/source files in the returned served.zip match the checked-in sample.
+Archive SHA-256 `96cf69cce5747d9d15e3afa118ff16110b20d2b67e0cb3e58a750c5800c4cdcd`,
+served.zip `e9647036a489602477c67d32406ac8e20354ae77e170839850aba904e311e168`.
+
+The manager prepared an owner-downloadable local comparison of the public
+7be8d020 scene. It includes the 325 public files and the original C Wasm
+for restoration. All 325 hashes passed again after packaging. The public-only
+zip is 446,548,105 bytes, SHA-256
+`123354d64087650656159e7732d6ba79a27df1a802cad0cc034eb294f7b59b14`.
+The requested Tower module is a separate local-use artifact. Browser job
+`4fc8af3c` can prepare its C run while it awaits that single Wasm file.
+
+### Native Vulkan presentation to an SDL window
+
+The coordinator's top-level note referred to the initial 120-frame milestone
+`cf04fa21`. The complete returned packet also includes support for an
+existing host surface. Its cumulative reviewed source is `415fb1c6` on public
+SDK `d5b5de13`. Rendering verified the archive SHA-256
+`bf0ffbfa1cc1bc7860d38307476a74d4fc47848311f66c5fe38cb9d751c36a48`,
+all 140 manifest entries, the Git bundle and advertised refs/heads/main.
+The manager inspected the mode and queue selection, acquire/submit/fence
+path, resize and retirement code, and the returned NVIDIA image.
+
+The Tower program opened a 720×450 SDL3 window and presented 120 FIFO frames
+on RTX 3090, Vulkan 1.3.289, NVIDIA 565.57.01, under Linux X11/Openbox.
+The captured white castle matched the reference. A separate SDL2 host provided
+its own instance and surface and presented 244 frames, with an independently
+observed fullscreen drawable and restored 384×224 drawable on the same
+window. Both tests also ran on llvmpipe. Successful exclusive switching
+on a virtual Xorg dummy display including timing and restoration is distinct
+from scanout on a physical monitor. On TigerVNC a different-resolution
+exclusive change could lose the display identity. The sample rejects that
+specific unsupported transition. Its ordinary desktop-fullscreen path passed.
+One graphics/present family was observed. The current external surface API
+creates its own logical device. Draw's existing native device and scene resources
+would need a borrowed-device integration before this can present its renderer.
+
+The manager applied the scoped source to the reviewed SDK and built the full
+sample object for Linux x64, Windows x64 MSVC, Intel macOS and Apple silicon.
+The integrated display-mode tests passed. The packaged Linux x64 sample includes
+SDL3, its license and a launcher. Extract and run `./run_linux/open`.
+Unfiltered leak checks reported 22,856 bytes on NVIDIA and 1,544 on Mesa.
+The worker's address checks on both adapters and TSan on software completed.
+UBSan, Wayland and physical Windows/macOS runs remain open.
