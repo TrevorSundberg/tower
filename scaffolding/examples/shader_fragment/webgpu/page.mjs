@@ -2,8 +2,8 @@ import {presentCanvas} from './presentation.mjs';
 
 const element = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
-const variants = ['original', 'edited'];
-let active = variants[0];
+const colors = {orange:0x002854e1, green:0x005aaa18};
+let active = 'orange';
 let presenter;
 function report(error) {
   element('error').textContent = String(error);
@@ -15,11 +15,10 @@ element('extent').onchange = event => {
   canvas.style.setProperty('--ratio', w + ' / ' + h);
 };
 element('full').onclick = () => canvas.requestFullscreen().catch(report);
-for (const name of variants) {
+for (const name of Object.keys(colors)) {
   element(name).onclick = () => {
     active = name;
-    for (const id of variants) element(id).setAttribute('aria-pressed', String(id === active));
-    element('source').href = 'shaders/' + active + '.tower';
+    for (const id of Object.keys(colors)) element(id).setAttribute('aria-pressed', String(id === active));
     presenter?.step();
   };
 }
@@ -42,19 +41,24 @@ async function open() {
   }
   try {
     const vertex = await module('triangle');
-    const pipelines = new Map();
-    for (const name of variants) {
-      pipelines.set(name, await device.createRenderPipelineAsync({
-        label:name, layout:'auto', vertex:{module:vertex, entryPoint:'main'},
-        fragment:{module:await module(name), entryPoint:'main', targets:[{format}]},
-        primitive:{topology:'triangle-list'},
-      }));
-    }
+    const pipeline = await device.createRenderPipelineAsync({
+      label:'three regions', layout:'auto', vertex:{module:vertex, entryPoint:'main'},
+      fragment:{module:await module('draw_color'), entryPoint:'main', targets:[{format}]},
+      primitive:{topology:'triangle-list'},
+    });
+    const word = new DataView(new ArrayBuffer(4));
+    const buffer = device.createBuffer({label:'draw color', size:word.byteLength,
+      usage:GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+    const group = device.createBindGroup({label:'draw color', layout:pipeline.getBindGroupLayout(0),
+      entries:[{binding:0, resource:{buffer, offset:0, size:word.byteLength}}]});
     presenter = presentCanvas(canvas, device, ({encoder, texture}) => {
+      word.setUint32(0, colors[active], true);
+      device.queue.writeBuffer(buffer, 0, word);
       const pass = encoder.beginRenderPass({colorAttachments:[{
         view:texture.createView(), loadOp:'clear', storeOp:'store', clearValue:[0, 0, 0, 1],
       }]});
-      pass.setPipeline(pipelines.get(active));
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
       pass.draw(3);
       pass.end();
       return active;
@@ -68,7 +72,7 @@ async function open() {
     }, {format});
     presenter.setPlaying(false);
     window.addEventListener('pagehide', event => {
-      if (!event.persisted) presenter.close().finally(() => device.destroy()).catch(report);
+      if (!event.persisted) presenter.close().finally(() => { buffer.destroy(); device.destroy(); }).catch(report);
     });
   } catch (error) {
     device.destroy();
