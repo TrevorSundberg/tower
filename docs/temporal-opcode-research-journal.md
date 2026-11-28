@@ -132003,3 +132003,57 @@ from the interactive editor download endpoint; delivery through an owner's
 signed-in browser was not reverified for these files. Slot 12 then started
 ef2dfbb5 to compile and display fragment shaders that read both x and y,
 preserving the existing one-coordinate form.
+
+### Two-coordinate fragments on the ordinary Vulkan driver
+
+Rendering accepted ef2dfbb5. The implementation at d54bf3fb binds the
+second checked u32 parameter by declaration identity in the existing emitter.
+The wrapper loads FragCoord once, extracts x and y under OriginUpperLeft and
+converts each pixel coordinate to u32. A one-parameter fragment keeps its
+previous binding. The rendering driver checkout fast-forwarded from 4208fcb6
+to the tested implementation and its journal tip 54587a7a.
+
+The worker built with the public Linux x64 bootstrap and LLVM 19.1.7.
+Rendering fetched the source bundle from the sealed archive after the
+standalone bundle endpoint returned 404. All 456 archive entries verified
+in a445f83894f31017beacb8f54f78f92d21d49940e69cffff2b4754847acdbf6d.
+The manager rebuilt the original XY, edited XY, original single-coordinate
+fragment, vertex and compute modules with the packaged driver at jobs 1
+and 4 and ran spirv-val on all ten. Each matched its reference. Five
+invalid signatures at each width returned one and preserved both the prior
+SPIR-V and depfile.
+
+Two Linux window builds on X11 and RTX 3090, NVIDIA 565.57.01, each ran
+the original shader and the edit changing only the y multiplier. Rendering
+decoded the four raw GFXReconstruct streams and extracted the bound stages.
+All used vertex 3fd5358a, with fragment 470a9c4b or 9a0393db. In each
+stream the two pipelines on either side of resize used those stages for
+360 draws and successful presentations. The four runs totalled 1,440 frames.
+Independently computing the expected packed RGB from the source expression
+matched all 16 decoded root and client PNGs and the linked Tower CPU buffers
+at 720×450 and 511×293. This covered 3,789,784 pixel comparisons including
+the restored top-left coordinate convention on the odd-sized drawable.
+
+Both stock sanitizer builds exercised valid and rejected inputs at jobs
+1 and 4. ASan/LSan completed four cases. TSan completed four, with 34
+additional container startup failures. Source UBSan, GPU driver internals
+and native macOS/Windows remain unqualified here. On the worker's larger
+unchanged shader the four-job median was 1.51 s on both compilers, with
+peak RSS 264948/264820 KiB. These are compilation measurements.
+
+The rendering owner editor holds the 54,250,896-byte Linux x64 kit
+tower-shader-xy-linux-x64-d54bf3fb.tar.gz, SHA-256
+474738f68d7d2266c6c3cbfbd276256dcedb5e073ef982ce15054c1e530df84f.
+The package retains the verified 0fd50fe9 window and dependency closure
+and contains the exact new driver, its resources, the XY source and
+matching module. A fresh extraction passed its 138-file manifest and
+reproduced the hardware-bound fragment with ./rebuild_shader fragment.
+Run ./open_fragment on a Vulkan 1.3 Linux desktop. The owner editor also
+contains the original and edited 511×293 window screenshots. Archive
+verification used the local staged copy.
+
+The compiler publication manager received the 7,362-byte source bundle
+10ee4e07 over the previous driver in three peer messages. At review the
+public main and Pages refs remained a580e70a and 8417c9ae. The next
+reserved job, aba66f89, adds a conditional choice of fragment color
+through checked Tower control flow.
