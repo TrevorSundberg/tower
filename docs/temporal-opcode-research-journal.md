@@ -123381,3 +123381,27 @@ This candidate reapplies the reviewed native driver and backend changes to
 public main a580e70a. Its option parser test passed through the public
 bootstrap. Release builds and browser evidence must identify this source
 tree separately from the development-driver measurements above.
+
+### Clean Linux development package at 81dd9e5c
+
+Vast 2 built the scoped commit 81dd9e5c from the checked-in Linux x64
+predecessor with LLVM 19.1.7, six Ninja lanes and one Tower job. All 51
+steps of the fresh native build completed. The repeat required no work.
+CTest ran all seven float driver registrations by name. The option-parser
+case lacked the focused label, so the follow-up adds it alongside the
+six numeric and object/link cases. This change affects test selection only.
+
+The development verifier passed 21 checks and reproduced the expected
+missing-Clang link diagnostic under a restricted PATH. The manager verified
+the source bundle, all 311 evidence hashes, the executable and all 59
+resources in the returned package, then reran LLVM verification on its nine
+runtime modules. The float-width object had no undefined symbols. Its shared
+object exported all four conversion functions. All six hosted Linux guests
+replayed with the expected output bytes and empty stderr. Each executable
+depfile named its own installation's hosted runtime. Only the Linux x64
+runtime received execution coverage in this build. Timing results above
+refer to the earlier measured driver.
+
+Receipt b421e0f5 contains the package and full commands. The executable
+SHA-256 is `519df56afe98f8dadc47fdeb9a059cc22b00457fea461f97005d811d29204cb3`.
+The package SHA-256 is `021e26b235fc201e481a6c411aa204afa26c7d2164035932635d32476bccadec`.

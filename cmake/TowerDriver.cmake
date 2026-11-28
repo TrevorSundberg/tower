@@ -158,6 +158,7 @@ function(tower_driver_integrate)
         add_test(NAME tower-driver-float-options COMMAND tower-selected-test-count "1 test passed for ${options_owner}"
           "$<TARGET_FILE:towerc>" --test "${options_owner}" --test-suffix _native_test.tower --test-details --jobs 1
           --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+        set_tests_properties(tower-driver-float-options PROPERTIES LABELS "native;focused")
         function(tower_driver_float_tests name suite count)
           set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${suite}_test.tower")
           foreach(mode IN ITEMS strict hardware)
