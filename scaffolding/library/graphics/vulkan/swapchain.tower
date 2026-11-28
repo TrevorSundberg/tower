@@ -19,6 +19,8 @@ var VkPresentTag: u32 = 1000001001;
 var VkPresentLayout: u32 = 1000001002;
 var VkStageBottom: u32 = 8192;
 var VkBgra8Unorm: u32 = 44;
+var VkRgba8Srgb: u32 = 43;
+var VkBgra8Srgb: u32 = 50;
 var VkSrgbSpace: u32 = 0;
 
 struct WindowSwapchain {
@@ -51,7 +53,12 @@ fn present_format(ctx: PresentDevice*, chosen: SurfaceFormat*): bool {
         if formats[i].format == VkBgra8Unorm || formats[i].format == VkRgba8Unorm { *chosen = formats[i]; return true; }
         if count == 1 && formats[i].format == 0 { *chosen = { format: VkBgra8Unorm, space: VkSrgbSpace }; return true; }
     }
-    return vk_failure("surface does not advertise a BGRA8 or RGBA8 UNORM/sRGB-nonlinear pair");
+    for (var i: u32 = 0; i < count; i++) {
+        if formats[i].space == VkSrgbSpace && (formats[i].format == VkBgra8Srgb || formats[i].format == VkRgba8Srgb) {
+            *chosen = formats[i]; return true;
+        }
+    }
+    return vk_failure("surface lacks an eight-bit RGBA or BGRA format in the sRGB nonlinear color space");
 }
 
 fn present_mode_available(ctx: PresentDevice*, mode: u32): bool {
@@ -118,7 +125,7 @@ fn present_open_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExt
     return FrameStatus.Retry;
 }
 
-fn present_draw(ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue): bool {
+fn present_draw(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): bool {
     var cmd = ctx.primary.command;
     if !vk_ok("reset and begin command", tower_vk_command_begin_v1(cmd)) { return false; }
     var barrier: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: swap.images[index],
@@ -127,6 +134,7 @@ fn present_draw(ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: 
         newLayout: VkColorLayout, dstAccessMask: VkColorWrite, ..default };
     vkCmdPipelineBarrier(cmd, VkStageTop, VkStageColor, 0, 0, null, 0, null, 1, &barrier);
     vk_begin_clear_attachment(cmd, swap.views[index], swap.extent, color);
+    paint(cmd, swap.extent, data);
     vkCmdEndRendering(cmd);
     barrier.oldLayout = VkColorLayout; barrier.newLayout = VkPresentLayout;
     barrier.srcAccessMask = VkColorWrite; barrier.dstAccessMask = 0;
@@ -140,7 +148,8 @@ fn present_draw(ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: 
 
 // One in-flight image. Host waits on acquisition before recording and on all
 // rendering before present. No presentation semaphore needs retirement.
-fn present_frame(ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState*, mode: u32, color: VkClearValue): FrameStatus {
+fn present_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState*, mode: u32, color: VkClearValue, data: T,
+    paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
     if state.minimized || state.pixels_w <= 0 || state.pixels_h <= 0 { return FrameStatus.Suspended; }
     var pixels: VkExtent2D = { width: convert(u32, state.pixels_w), height: convert(u32, state.pixels_h) };
     if swap.chain == null || swap.dirty || pixels.width != swap.drawable.width || pixels.height != swap.drawable.height
@@ -155,14 +164,17 @@ fn present_frame(ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState
     if result == VkOutOfDate { swap.dirty = true; return FrameStatus.Retry; }
     if result != VkSuboptimal && !vk_ok("acquire image", result) { return FrameStatus.Failed; }
     swap.dirty = result == VkSuboptimal;
-    if !vk_ok("wait acquired image", vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0))) {
+    var acquired = vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0));
+    if !vk_ok("wait acquired image", acquired) {
+        if acquired == VkDeviceLost { return FrameStatus.Failed; }
         // Acquisition is a WSI signal; device-idle alone cannot retire it.
-        if !vk_ok("retire acquire fence", vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0))) {
+        var retired = vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0));
+        if !vk_ok("retire acquire fence", retired) && retired != VkDeviceLost {
             puts("unable to establish acquisition retirement"); fflush(null); abort();
         }
         return FrameStatus.Failed;
     }
-    if !present_draw(ctx, swap, index, color) { return FrameStatus.Failed; }
+    if !present_draw(T, ctx, swap, index, color, data, paint) { return FrameStatus.Failed; }
     var present: PresentInfo = { tag: VkPresentTag, count: 1, chains: &swap.chain, indices: &index, ..default };
     result = vkQueuePresentKHR(ctx.present, &present);
     if result == VkOutOfDate { swap.dirty = true; return FrameStatus.Retry; }
@@ -170,4 +182,9 @@ fn present_frame(ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState
     else { if !vk_ok("queue present", result) { return FrameStatus.Failed; } }
     if !vk_ok("reset frame fence for acquire", vkResetFences(ctx.device, 1, &swap.fence)) { return FrameStatus.Failed; }
     return FrameStatus.Presented;
+}
+
+fn present_clear_only(cmd: VkCommandBufferHandle*, extent: VkExtent2D, unused: u32): void {}
+fn present_frame(ctx: PresentDevice*, swap: WindowSwapchain*, state: WindowState*, mode: u32, color: VkClearValue): FrameStatus {
+    return present_frame_with(u32, ctx, swap, state, mode, color, 0, present_clear_only);
 }

@@ -23,7 +23,7 @@ fn present_idle(device: VkDeviceHandle*): bool {
 // Destroy any partial owner; release swapchains first.
 fn present_close_device(ctx: PresentDevice*): void {
     if ctx.device != null {
-        present_idle(ctx.device); vk_release_primary(&ctx.primary); vkDestroyDevice(ctx.device, null);
+        vk_release_primary(&ctx.primary); vkDestroyDevice(ctx.device, null);
     }
     if ctx.surface != null { SDL_Vulkan_DestroySurface(ctx.instance, ctx.surface, null); }
     if ctx.instance != null { vkDestroyInstance(ctx.instance, null); }

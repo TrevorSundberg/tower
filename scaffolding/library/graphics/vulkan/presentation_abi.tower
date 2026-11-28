@@ -19,7 +19,6 @@ struct PresentInfo {
     tag: u32; next: void*; wait_count: u32; wait: VkSemaphoreHandle**; count: u32;
     chains: VkSwapchainHandle**; indices: u32*; results: i32*;
 }
-struct SemaphoreInfo { tag: u32; next: void*; flags: u32; }
 struct ExtensionProperty { name: u8[256]; version: u32; }
 extern fn SDL_Vulkan_GetInstanceExtensions(count: u32*): u8**;
 extern fn SDL_Vulkan_CreateSurface(window: NativeWindow*, instance: VkInstanceHandle*, allocator: VkAllocationCallbacks*, surface: VkSurfaceHandle**): bool;
@@ -34,6 +33,8 @@ extern fn vkDestroySwapchainKHR(device: VkDeviceHandle*, chain: VkSwapchainHandl
 extern fn vkGetSwapchainImagesKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, count: u32*, images: VkImageHandle**): i32;
 extern fn vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32;
 extern fn vkQueuePresentKHR(queue: VkQueueHandle*, info: PresentInfo*): i32;
-extern fn vkCreateSemaphore(device: VkDeviceHandle*, info: SemaphoreInfo*, allocator: VkAllocationCallbacks*, semaphore: VkSemaphoreHandle**): i32;
-extern fn vkDestroySemaphore(device: VkDeviceHandle*, semaphore: VkSemaphoreHandle*, allocator: VkAllocationCallbacks*): void;
 extern fn vkResetFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**): i32;
+
+struct VkClearAttachment { aspectMask: u32; colorAttachment: u32; clearValue: VkClearValue; }
+struct VkClearRect { rect: VkRect2D; baseArrayLayer: u32; layerCount: u32; }
+extern fn vkCmdClearAttachments(cmd: VkCommandBufferHandle*, count: u32, attachments: VkClearAttachment*, rect_count: u32, rects: VkClearRect*): void;
