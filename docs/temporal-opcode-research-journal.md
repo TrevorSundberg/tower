@@ -128779,3 +128779,55 @@ documentation review changes no runtime path. Follow-up
 execute the newer primary-pool binaries from `cca2a0db` and verify
 pool cleanup after a rejected primary allocation.
 [Published device qualification](https://github.com/TrevorSundberg/tower/blob/161ec5fe30e5ec09c0909d0818c2161bfa560a33/docs/temporal-opcode-research-journal.md#win64-counted-buffer-acquisition-and-retirement-on-slot-11)
+
+### SDK review of unsignaled readback fences
+
+Rendering verified all 305 manifest entries for slot 12 job
+`4e22a008-d279-4701-894a-d9cd5b4ae820` in archive
+`f52cb327ab3259acc90d52e085a49bc2db27eb4cd7ea5ed0ef16a412ef6ffe71`.
+The bounded bundle and coordinator fetch identified `68c1e47c` on
+`cca2a0db`. Integration with `161ec5fe` reproduced the worker's tested
+tree `051425b4def5be2fb9b41eccd219aff9364430fb`.
+
+The four Linux callers and the recording test rebuilt byte for byte from
+that tree. Rendering ran the recorder and the preceding pool, buffer,
+completion and mapping checks. All four applications ran with Khronos
+validation on Mesa llvmpipe, reporting zero warnings or errors. Both clear
+callers reproduced the 32-byte pitched destination, and both counted
+callers reproduced the complete 112-byte command and pixel stream.
+
+Rendering independently verified the same guarded bytes on the worker's
+RTX 3090, Vulkan 1.3.289, NVIDIA 565.57.01. The 40 process traces
+covered both revisions and all four applications. Each injected create
+refusal followed a successful end on the recorded command. The driver
+output slot was overwritten and the injected −2 reached the caller at
+its original label. Each caller released its unsubmitted pool and staging
+allocation, with no fence destruction, submit, wait, drain or map.
+Across all twelve candidate two-queue trials, the helper preserved a live
+fence in the caller's output on rejection. The other queue stayed pending
+through recovery on the submitting queue. Failed recovery retained the
+fence and pool through SIGABRT.
+
+Rendering reran the Win64 build recipe on the integrated source, checked
+the two or five DLL imports in each PE and matched the release DLL and
+import library. These executables were cross-linked. The earlier Win64
+device coverage applies to the binaries identified in those receipts.
+
+| Entry | Two DLL imports | Five DLL imports |
+| --- | --- | --- |
+| Ordinary Tower | `fd399b158585cde1a72f236a493771f68cfb9afb30ca7ce297878b8352d907fe` | `da86e2d179a198e1e320dc565df68d7246d4f4e87a2c7c17d243de0bab2ba3e9` |
+| MinGW CRT | `39b1f396020575dde70571f564f462b6b932f3fc43743562df5185695237bdf9` | `e78f643cb690675c23c7ff0bc1c04c09b10f960c0f00fde4c08012e57eb68fe0` |
+
+Seven warm pairs per application had overlapping fence-creation time
+ranges. The worker's address checks passed. Full-process raw-clear leak
+checks reported 3,511 bytes in eight allocations on each revision. The
+parent used a preloaded allocator and the candidate used instrumentation.
+TSan exited 139 before main.
+
+Rendering verified the published SDK commit
+`e108476fef02ef33f356b451a61aa3088680517f` by anonymous HTTPS.
+Slot 12 follow-up `8d187362-5f93-49c2-b912-7b88e4838f2f`
+covers the duplicated raw RGBA8 readback image owner and cleanup after
+partial creation. Slot 11 continues the earlier primary-pool hardware
+qualification at its own four PE hashes.
+[Published constructor and completion code](https://github.com/TrevorSundberg/tower/blob/e108476fef02ef33f356b451a61aa3088680517f/scaffolding/library/graphics/vulkan/readback_completion.tower)
