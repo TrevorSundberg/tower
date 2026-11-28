@@ -128261,3 +128261,53 @@ marked f22cca24 accepted. Slot 11 received
 imports together with the two current imports on Win64. Slot 12 retains its
 Linux clear-caller assignment.
 [Published Win64 source-export recipe](https://github.com/TrevorSundberg/tower/blob/c74de3f0840248a679c4b8d4efa5244566392b67/scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+
+### Shared submitting-queue recovery for Linux clear readback
+
+Rendering reviewed slot 12 job `523ed590-965a-4490-b8d5-9d270d263f6e`
+at `760be31474419b31dcd429f80870eb4d3384c662`. The coordinator and the
+bounded bundle identify the same tested commit on `19fdb086`. All 271
+manifest entries verified in archive
+`5c485f3562f3cb19a740f7357d8db88e0b9089ea17728baf672f50238cc22e6d`.
+
+The raw clear still calls vkQueueSubmit directly. The SDK clear submits
+through the published graphics library. Both now share the counted
+application's completion rules and preserve their caller-specific diagnostics.
+Rendering checked 16 worker traces on the RTX 3090, Vulkan 1.3.289 and
+NVIDIA 565.57.01. After an accepted submit and injected wait result −1,
+each caller drained its original queue before releasing its handles.
+Both preserved all 32 destination bytes. A failed submit skipped the
+fence. A failed recovery drain printed both signed errors and aborted
+before mapping or release. In 12 two-queue trials the other queue remained
+pending until its own host signal.
+
+The two clear executables and graphics DSO rebuilt byte for byte from
+the merged tree. Rendering ran both on Mesa llvmpipe and checked the
+four clear pixels, row gaps and outer guards against the independent
+32-byte result. Both returned status 1 after a recovered wait error and
+status 134 after a second injected drain error. The recording matrix and
+both Linux counted callers also passed. The worker's healthy median was
+0.30 s per process before and after. Address checks passed. Full-process
+LSan reported 3511 bytes in eight allocations on both revisions. TSan
+stopped before main. Real device loss and noncoherent hardware memory
+remain unverified.
+
+Slot 12 used the historical Win64 staging recipe on its parent. The
+merge keeps the newer single-tree recipe from `c74de3f0` and uses the
+shared completion source in the Win64 counted application. Rendering
+cross-linked the ordinary and CRT executables, respectively
+`a608856324e0ed0111c2931a0b2eff81d37c6976dcb117646c878c0c86a3f205` and
+`90cf0311d8573e350102e92d1e0c3b271b929ad28d4dbb2ba9301e48a83eb369`.
+Each imports shader creation and counted drawing from the same release DLL.
+The DLL and import library still match `8fc64f24` and `2d56f882`.
+The merged PE checks cover cross-linking. The earlier Wine runs cover
+the executable hashes recorded on their respective revisions.
+
+Anonymous HTTPS fetch confirmed SDK review commit
+`b1db999ae7b5d77e9ec261a1f5d0b6f822db6b4b` after publication.
+The coordinator accepted the receipt. Follow-up
+`6a147ede-e672-4290-980c-f788e80113f7` on slot 12 covers post-fence map,
+cache invalidation, unmap and caller output preservation. Slot 11 received
+the merged source and rebuilt control hashes for its active Win64 command
+import comparison.
+[Linux clear readback and recovery](https://github.com/TrevorSundberg/tower/blob/b1db999ae7b5d77e9ec261a1f5d0b6f822db6b4b/scaffolding/library/graphics/vulkan/readback_v1.md)
