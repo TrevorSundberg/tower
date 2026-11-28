@@ -30,7 +30,7 @@ dependency tracking are shared. Use `--depfile FILE` for Ninja.
   The low three bytes of the result are R, G and B.
   Location 0 receives normalized RGB and opaque alpha. The subset supports
   initialized u32 locals, literals, reads, wrapping multiply, add, subtract
-  and XOR. A body may return one expression or choose between two returns as
+  and XOR. A body may return one expression or choose between returning paths as
   described below.
 * Compute takes a u32 and returns a u32. Each invocation transforms a word
   in the storage buffer at set 0 binding 0. See the compute example for
@@ -103,14 +103,15 @@ sed -i 's/if x < y/if x >= y/' "$KIT/color.tower"
 "$KIT/open_fragment" --frames 360
 ```
 
-The fragment subset accepts one top-level `if` after optional initialized
+The fragment subset accepts a returning `if` after optional initialized
 locals. Its predicate is an ordered u32 comparison (`<`, `<=`, `>`, `>=`)
 of supported word expressions, or a local bool initialized from such a
 comparison or its value. Each arm can initialize locals and must return a u32.
 Write either an explicit `else` or the false path immediately after the `if`.
-An explicit `if/else` with two returns must end the body. The emitter
+Either arm can contain another returning selection. An explicit returning
+`if/else` must end its enclosing block. The emitter
 evaluates the condition first and executes only the selected arm. Calls,
-assignments, loops, nested selections, unsupported predicates and missing
+assignments, loops, unsupported predicates and missing
 returns produce diagnostics. The vertex and compute subsets are unchanged.
 
 For the original example, RGB8 at (1,0) is (160,97,32), at (0,1) it
@@ -122,11 +123,30 @@ than 2147483648. Its image matches the original at both tested extents.
 
 To run the CLI rejection checks, use the `check` executable built above in
 a scratch directory. It seeds a real shader and depfile, tries five invalid
-signatures and three invalid bodies, then compares both files byte for byte.
+signatures and four invalid bodies, then compares both files byte for byte.
 
 ```sh
 for jobs in 1 4; do
   (cd "$work" && ./check "$TOWERC" "$EX/color_diagonal.tower" \
     "$EX/fragment_signatures.tower" "$jobs" "$EX/fragment_control_rejections.tower") || exit 1
 done
+```
+
+### Draw three regions with nested returns
+
+Copy `color_regions.tower` to the kit's `color.tower` and run the two
+`rebuild_shader` commands above. Run `"$KIT/open_fragment" --frames 360`.
+With top-left coordinates, x < y is blue (20,100,180), x > y is orange
+(225,84,40), and x == y is ivory (255,255,224). Equality is the remaining
+path after the two ordered comparisons. Change 2643169 to 5941784 and
+rebuild the fragment to turn the orange region green (24,170,90).
+
+To check paired, tightly packed RGB captures, build the independent Tower
+checker with the same host runtime as the CPU oracle and run it at each size.
+
+```sh
+"$TOWERC" "$EX/check_region_rgb.tower" --library -o "$work/regions.o"
+"$TOWERC" --link-executable "$work/regions.o" "$guest" -o "$work/regions"
+"$work/regions" 720 450 original-720x450.window.rgb edited-720x450.window.rgb
+"$work/regions" 511 293 original-511x293.window.rgb edited-511x293.window.rgb
 ```

@@ -123721,3 +123721,15 @@ and thread modes. Source-level UBSan and vendor code remain unverified.
 Assignment aba66f89 carries commands, source bundle, exact driver and raw
 logs. The manager owns publication. The Linux run command is in
 scaffolding/examples/shader_fragment/README.md under Draw the diagonal.
+
+### Nested returning fragment selections on rendering slot 12
+
+The three assignment bundles reconstruct reviewed main 464a8451. Its synchronous
+fragment emitter used one set of fixed branch labels and sent arm blocks to the
+straight-line walker. The changed walker traverses checked KBlock item ranges,
+including the suffix used as an implicit else. Selection emission allocates
+three labels from the emission ID space, snapshots the prefix of visible
+declaration bindings, and reads the current label after each recursive arm.
+That label identifies the incoming edge paired with the returned value at Phi.
+The compiler continues borrowing the checked SemanticProgram throughout this
+walk. No new pass, shared worker state or public driver argument is needed.

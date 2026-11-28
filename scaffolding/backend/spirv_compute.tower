@@ -29,6 +29,7 @@ struct ComputeEmission {
     bindings: vector(ComputeBinding);
     next: usize;
     returned: usize;
+    label: usize; // Current fragment block, including the exit of a nested selection.
     uses_bool: bool;
     error: u8*;
 }
@@ -162,42 +163,65 @@ fn fragment_selection(out: ComputeEmission*, block: FoundationNode*, index: usiz
     var test = fragment_predicate(out, branch.value);
     if test == 0 { return false; }
     var body = &out.body;
-    if !(driver_text(body, "OpSelectionMerge %merge None\nOpBranchConditional ")
-        && compute_id(body, test) && driver_text(body, " %yes %no\n%yes = OpLabel\n")) { return false; }
+    var yes_label = out.next++;
+    var no_label = out.next++;
+    var merge = out.next++;
+    if !(driver_text(body, "OpSelectionMerge ") && compute_id(body, merge)
+        && driver_text(body, " None\nOpBranchConditional ") && compute_id(body, test)
+        && bytes_push(body, 32) && compute_id(body, yes_label)
+        && bytes_push(body, 32) && compute_id(body, no_label) && bytes_push(body, 10)
+        && fragment_label(out, yes_label)) { return false; }
 
     var outer = out.bindings.length;
-    if !compute_statement(out, branch.body) { return false; }
+    if !fragment_body(out, branch.body) { return false; }
     var yes = out.returned;
+    var yes_exit = out.label;
     if yes == 0 { out.error = "fragment if arm must return a color"; return false; }
     out.bindings.length = outer;
     out.returned = 0;
-    if !driver_text(body, "OpBranch %merge\n%no = OpLabel\n") { return false; }
+    if !fragment_jump(out, merge) || !fragment_label(out, no_label) { return false; }
     if branch.otherwise != null {
         if index + 1 != block.items.length { out.error = "statements after returning fragment if/else"; return false; }
-        if !compute_statement(out, branch.otherwise) { return false; }
+        if !fragment_body(out, branch.otherwise) { return false; }
     } else {
-        for (var i = index + 1; i < block.items.length; i++) {
-            if !compute_statement(out, block.items.data[i]) { return false; }
-        }
+        if !fragment_sequence(out, block, index + 1) { return false; }
     }
     var no = out.returned;
+    var no_exit = out.label;
     if no == 0 { out.error = "fragment false path must return a color"; return false; }
     out.bindings.length = outer;
     out.returned = out.next++;
-    return driver_text(body, "OpBranch %merge\n%merge = OpLabel\n") && compute_id(body, out.returned)
-        && driver_text(body, " = OpPhi %u32 ") && compute_id(body, yes) && driver_text(body, " %yes ")
-        && compute_id(body, no) && driver_text(body, " %no\n");
+    return fragment_jump(out, merge) && fragment_label(out, merge) && compute_id(body, out.returned)
+        && driver_text(body, " = OpPhi %u32 ") && compute_id(body, yes) && bytes_push(body, 32)
+        && compute_id(body, yes_exit) && bytes_push(body, 32) && compute_id(body, no)
+        && bytes_push(body, 32) && compute_id(body, no_exit) && bytes_push(body, 10);
+}
+
+fn fragment_jump(out: ComputeEmission*, target: usize): bool {
+    return driver_text(&out.body, "OpBranch ") && compute_id(&out.body, target) && bytes_push(&out.body, 10);
+}
+
+fn fragment_label(out: ComputeEmission*, label: usize): bool {
+    out.label = label;
+    return compute_id(&out.body, label) && driver_text(&out.body, " = OpLabel\n");
+}
+
+fn fragment_sequence(out: ComputeEmission*, block: FoundationNode*, start: usize): bool {
+    for (var i = start; i < block.items.length; i++) {
+        var child = block.items.data[i];
+        if out.returned == 0 && sem_get(child).kind == KIf { return fragment_selection(out, block, i); }
+        if !fragment_body(out, child) { return false; }
+    }
+    return true;
 }
 
 fn fragment_body(out: ComputeEmission*, entity: void*): bool {
     var block = sem_get(entity);
     if block.kind != KBlock { return compute_statement(out, entity); }
-    for (var i: usize = 0; i < block.items.length; i++) {
-        var child = block.items.data[i];
-        if out.returned == 0 && sem_get(child).kind == KIf { return fragment_selection(out, block, i); }
-        if !compute_statement(out, child) { return false; }
-    }
-    return true;
+    var outer = out.bindings.length;
+    var ok = fragment_sequence(out, block, 0);
+    out.bindings.length = outer;
+    return ok;
 }
 
 // Only parameter-derived pointer copies and addresses of its resolved fields are admissible.
