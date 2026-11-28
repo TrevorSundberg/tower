@@ -120,6 +120,7 @@ fn present_open_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExt
         swap.live_views++;
     }
     if !vk_create_unsignaled_fence(ctx.device, "create frame fence", &swap.fence) { return FrameStatus.Failed; }
+    readback_number("swapchain_display", display);
     readback_number("swapchain_width", extent.width); readback_number("swapchain_height", extent.height);
     readback_number("format", format.format); readback_number("present_mode", mode); readback_number("images", count);
     return FrameStatus.Retry;

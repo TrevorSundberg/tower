@@ -90,6 +90,13 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*): bool {
         while SDL_PollEvent(&event) { if event.kind == SdlQuitEvent { return present_release(&ctx, &swap); } }
         var state: WindowState;
         if !window_state(window, &state) { return false; }
+        if swap.chain == null || state.display != swap.display {
+            readback_number("effective_window_mode", convert(u32, state.mode));
+            readback_number("display_width", convert(u32, state.current.width));
+            readback_number("display_height", convert(u32, state.current.height));
+            readback_number("refresh_numerator", convert(u32, state.current.numerator));
+            readback_number("refresh_denominator", convert(u32, state.current.denominator));
+        }
         var color: VkClearValue = default;
         color.float32[3] = 1.0;
         var phase = ((SDL_GetTicks() - start) / 1600) % 2;
