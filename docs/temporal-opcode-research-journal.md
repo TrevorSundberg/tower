@@ -123456,3 +123456,20 @@ actual link maps, and instrumentation in driver_spirv_output. Tower source UB
 instrumentation, the external LLVM/tools and the device driver remain outside
 that coverage. No portable bootstrap or deployment is claimed. The
 compiler manager owns final public CLI naming, integration and publication.
+
+### Protect checked module inputs during SPIR-V output
+
+Rendering replayed the Linux development driver from 5a4a9eb2 using two small
+source files. The root imports implementation.tower. When either the shader
+output or its depfile named that import, the compiler returned zero and
+replaced the source. Both reproductions used disposable copies. A regular
+compile into separate files matched all three accepted GPU modules.
+
+The driver now checks existing destinations against the frontend's retained
+input list before starting the assembler. It reuses the Linux statx
+device/inode comparison used by native Tower tools. The regression checks the
+import, prior shader and prior depfile after each refusal. Its manager-built
+executable failed on the original compiler and confirmed the first overwritten
+file matched mix.spv. The changed Linux units and the Windows and macOS host
+stubs compiled individually. The repaired full compiler build and end-to-end
+regression belong to the reserved worker. The published bootstrap is unchanged.
