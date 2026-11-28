@@ -1,0 +1,22 @@
+import tower;
+import imports;
+
+// One narrowing and one dependent widening per pair. Step across the
+// positive f32 binade starting at 1.0 using four successive offsets around
+// the halfway point. Each input and result crosses the external float ABI.
+var Pairs: u64 = 4194304;
+var One: u64 = 4607182418800017408;
+var DiscardedBits: u32 = 29;
+var Halfway: u64 = convert(u64, 1) << (DiscardedBits - 1);
+
+var sum: u64 = 0;
+for (var i: u64 = 0; i < Pairs; i++) {
+    var word = One + (i << DiscardedBits) + Halfway - 1 + (i & 3);
+    sum += bits(u64, widen_f32(narrow_f64(bits(f64, word))));
+}
+// Groups of four round down, up (odd tie), up, up. The f64 output
+// significands advance by one f32 ulp for each rounding increment.
+var rounded_indices = Pairs * (Pairs - 1) / 2 + (Pairs / 4) * 3;
+var wanted = Pairs * One + (rounded_indices << DiscardedBits);
+print(sum);
+if sum != wanted { trap("Paired float conversion checksum differs", 0); }

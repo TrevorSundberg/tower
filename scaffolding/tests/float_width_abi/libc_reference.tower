@@ -1,0 +1,57 @@
+import tower;
+
+// Independent Linux qualification callee. In the initial C locale and
+// nearest rounding mode, libc's %a without a precision spells every finite
+// input exactly. Parse directly at the destination precision to round once.
+extern fn strfromf(buf: u8*, size: usize, format: u8*, value: f32): i32;
+extern fn strfromd(buf: u8*, size: usize, format: u8*, value: f64): i32;
+extern fn strtof(text: u8*, end: u8**): f32;
+extern fn strtod(text: u8*, end: u8**): f64;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+struct HexText { bytes: u8[64]; }
+
+fn checked_text(text: HexText*, count: i32): u8* {
+    if count <= 0 || convert(usize, count) >= sizeof(decltype(text.bytes)) {
+        trap("libc hex formatting failed", 0);
+    }
+    var first = &text.bytes[0];
+    // Tower's numeric conversion canonicalizes either sign of NaN.
+    if strcmp(first, "-nan") == 0 { return first + 1; }
+    return first;
+}
+fn spell64(text: HexText*, value: f64): u8* {
+    return checked_text(text, strfromd(&text.bytes[0], sizeof(decltype(text.bytes)), "%a", value));
+}
+fn spell32(text: HexText*, value: f32): u8* {
+    return checked_text(text, strfromf(&text.bytes[0], sizeof(decltype(text.bytes)), "%a", value));
+}
+fn parse32(text: u8*): f32 {
+    var end: u8* = null;
+    var value = strtof(text, &end);
+    if end == text || *end != 0 { trap("libc f32 parse failed", 0); }
+    return value;
+}
+fn parse64(text: u8*): f64 {
+    var end: u8* = null;
+    var value = strtod(text, &end);
+    if end == text || *end != 0 { trap("libc f64 parse failed", 0); }
+    return value;
+}
+
+export fn narrow_f64(value: f64): f32 {
+    var text: HexText;
+    return parse32(spell64(&text, value));
+}
+export fn widen_f32(value: f32): f64 {
+    var text: HexText;
+    return parse64(spell32(&text, value));
+}
+export fn convert_f32(value: f32): f32 {
+    var text: HexText;
+    return parse32(spell32(&text, value));
+}
+export fn convert_f64(value: f64): f64 {
+    var text: HexText;
+    return parse64(spell64(&text, value));
+}
