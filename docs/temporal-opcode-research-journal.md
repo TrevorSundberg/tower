@@ -128544,3 +128544,42 @@ confirmation. The tested predecessor used fail-fast buffer upload.
 Shipping coverage of the newer try_buffer_upload recovery remains open.
 This receipt changes documentation. The checks measured output and
 failure behavior. No timing or compiler behavior changed.
+
+### Win64 command failures before submit on the shared staging caller
+
+Rendering accepted slot 11 receipt `0ae93a6e-1247-4d63-83a0-936eefe7071c`.
+All 1,471 manifest entries verified in archive
+`f78ddb0fe09737047dfa5e8999adba30113859efa269e1582b4b7ddc8f6ebea7`.
+Both Git bundles verified. The accepted commit changes the Win64 build guide
+and journal. A fresh anonymous fetch of the public SDK matched
+`a4369920a1c7b43a071701de6b2121310c0b7288`.
+
+Rendering compared the ordinary and CRT binaries to the four earlier
+manager build hashes and decoded their PE import tables. The controls
+on `53c0d291` import shader creation and counted recording. The two SDK
+callers on `49a7e06f` also import command begin, prepare and submit.
+Reading the original evidence and the worker's independent replay,
+rendering checked all 36 ICD traces in each, the paired application
+diagnostics and statuses, and destruction/free against the bound handles.
+Four healthy runs matched the independently generated 112 guarded bytes
+on each pass. The selected Quadro RTX 6000 (Vulkan 1.4.351, NVIDIA
+615.71.10) ran under Wine 8 with zero validation warnings or errors.
+
+Injected reset −1, begin −2 and end −4 each exited 1. Before rejection
+the ICD saw no recording call for reset, one reset for begin, and a reset,
+a begin and 32 recording commands for end. All twelve pre-submit failures
+retired their pool and four bound allocations, with no fence creation,
+submit, wait, drain or map. An initialized SDK control compared all 72
+descriptor bytes after rejected end. In the separate map −5 test the real
+fence wait succeeded first. The consumer and unmap counts were both zero.
+Failed recovery drains retained the four allocations and both signed
+results, and exited 3. The rehearsed faults were injected. Physical
+Windows, actual device loss and noncoherent hardware remain unverified.
+
+Native Linux ASan/LSan ran cleanly with validation disabled. With the layer
+enabled, both native callers reported 4,023 bytes in 12 allocations.
+Neither TSan run completed. This receipt changes documentation only and
+adds no performance measurement. The follow-up for the newer shared buffer
+code is slot 11 job `357afd0e-554b-47b7-8cba-624d5b97f092`, covering
+healthy Win64 readback and cleanup after partial construction on `a2d79120`.
+[Published Win64 qualification and build recipe](https://github.com/TrevorSundberg/tower/blob/a4369920a1c7b43a071701de6b2121310c0b7288/scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md#reproduce-the-two-import-control)
