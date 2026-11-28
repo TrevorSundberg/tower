@@ -130769,3 +130769,48 @@ Windows, a layer-generated synchronization diagnostic and concurrent delivery
 remain unverified by these runs. Slot 12 job `dffd6ea4-cff2-4608-b654-cfe90df3d88e`
 takes the reviewed portable source bundle and checks the native messenger,
 including a synchronization diagnostic from unsubmitted recorded commands.
+
+### Draw character material uses the counted draw API on Win64
+
+Draw traced its character material pass to
+`tower_vk_record_indexed_indirect_count_v1` in shipping job `a444e59c`.
+Worker source was `59f8f412f4f12a905439efaf392156e1952b4452`, tests
+`ae161c06`, and the PE SHA-256 was
+`13bd31cb78340fe2771e0d40a4921b3f99026e8d045de8ce77b7f12e0e150a11`.
+Draw ran Wine 11 on an RTX 3060 with Vulkan 1.4.329 and NVIDIA 595.99.02.
+The pass used distinct command and count buffers, a count at byte 96 and
+a 20-byte stride. Each active case ran for three frames. The absent-character
+case issued no material call.
+
+| Scene | Command offset in bytes | Maximum draws | Draws observed by Draw |
+| --- | ---: | ---: | ---: |
+| Single character | 61,560 | 74 | 11 |
+| Character grid | 24,439,060 | 174,199 | 969 |
+
+Draw identified the animation and character-surface timestamp returns at
+PE RVAs `0x4ccec` and `0x4d045`. Rendering independently rehashed the
+adjacent release DLL, SHA-256
+`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`,
+and decoded ordinal 3 at RVA `0x1300`. Its indirect call at `0x1417`
+returns to `0x1419`, the site Draw observed with its cached device function.
+
+Rendering also called the Linux release DSO `2d924e64` using a Tower recording
+callback and distinct test handles. At the two reported maxima the minimum
+command spans are 63,040 and 27,923,040 bytes. The count word requires 100
+bytes in both cases. Each exact-fit case forwarded its seven arguments once.
+Shortening either logical span by one byte gave zero forwards in each of the
+four refusal cases. These are synthetic buffer lengths for the boundary check.
+
+Draw matched the full skin, state and pose readbacks, final RGB and camera
+to C. All five fenced HDR/depth comparisons and their guards matched. Enabling
+subsurface diffusion changed 2,572 and 1,612 HDR pixels in the two reported
+comparisons and preserved depth. The application also checked all 128 push
+bytes against the preceding scene push. Functional capture exited 0. Both
+stock Wine validation paths exited 1 with loader and registry diagnostics.
+Native Windows remains open. Draw's local runtime `7542e96` and tests
+`ec672b08` compared C, the cached device function and the public provider
+across 24 CPU configurations. Draw assigned combined Linux camera/material
+execution and refusal cleanup to slot 10 job `d93bccd6`.
+
+This entry records a new caller of the existing API. It changes documentation
+only, so runtime performance and memory measurements do not apply.
