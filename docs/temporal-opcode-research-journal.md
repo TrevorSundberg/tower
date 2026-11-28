@@ -131088,3 +131088,58 @@ directory. The packager compiles and validates both editable modules before
 linking their byte counts and SHA-256 identities into the entry. The window
 options, mode selection, draw path and teardown remain owned by the tested
 Tower runtime. Qualification results follow below.
+
+Build commit `c85b3d0f68cc85f97b277d406fc69d404e5e7f41`, tree
+`5c3d996b838870bf6823240a184a2335c0e8c0b4`. On Linux host 12, LLVM/LLD
+19.1.7, the bundled ordinary towerc and spirv-val rebuilt the Vulkan 1.1 stages.
+Vertex (856 bytes) is 3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7.
+Fragment (532 bytes) is a0ab209b07aea7bf3569695e5d017a6814f26bbba7c16d191749c1d4bf12b0ad.
+Both match 0fd50fe9 and the modules from the original Linux pipeline capture.
+Each Darwin object depfile contains the exact 39 reviewed inputs plus the
+bundle launcher and generated entry. LC_MAIN selects that entry on both CPUs.
+Per slice, all 30 SDL and 46 Vulkan imports resolve in the shipped libraries.
+The signed app has 31 outer resource records. The SDL framework has 81.
+Both executable slices and all six library slices passed code-page digest
+checks. The embedded driver manifest resolves to the bundled MoltenVK.
+All three vendor binaries and the framework symlinks match the previous app.
+
+The archive is 6,320,225 bytes, SHA-256
+`2d196e4296df076384c593d2f0c6a4874b913da4ce859cb4adca056f6351e161`.
+A clean checkout from the cumulative source bundle at public a580e70a, its
+warm replay, and a fresh build from only the archived runtime source files
+all produced the same archive bytes. Cold and warm package times on the
+32-logical-CPU AMD EPYC 7282 host (one compiler job, one slice at a time)
+were 6.55/3.39 seconds wall, 5.26/2.50 seconds user, 1.38/0.99 seconds
+system and 157736/78056 KiB maximum RSS. After priming each slice, individual
+touches to each object, Darwin runtime module, libSystem stub, Vulkan loader
+and SDL binary caused one relink followed by a clean check. The object target
+stayed clean on runtime-only touches. Repackaging the half-triangle and
+recolored-fragment edits produced the two independently reviewed edit hashes
+in both the bundled resources and both native programs.
+
+The Linux control used the generated bundle entry and SDL_GetBasePath on X11
+from cwd `/`, with the resources beside the Linux executable in a path with
+spaces. On NVIDIA GeForce RTX 3090, proprietary 565.57.01, device UUID
+cd3d9791fe794e0b3ec29fc16b74d31c, it completed 300 presentations.
+The 720×450 and resized 511×293 window captures matched every RGB byte
+from a fresh native execution of the Tower color oracle, and both matched
+the 0fd50fe9 root and client captures. The negative cases exited 1 for
+missing, short, long and modified module bytes and an unavailable exclusive
+timing. Invalid arguments exited 2. Explicit caller-relative shaders
+worked from a separate directory with a deliberately damaged default.
+On alternating 60-frame runs (three samples per entry) median wall time
+was 0.92 s in both cases. User/system medians were 0.04/0.38 s for the
+original entry and 0.03/0.38 s for the bundle entry. Median peak RSS was
+67400/67108 KiB respectively. These are paced launch samples on Linux.
+
+Linux ASan completed eight hardware frames. Leak-enabled ASan with Mesa
+resident completed eight software frames. TSan hit the container personality
+restriction and an internal fatal signal on the NVIDIA run. On llvmpipe it
+reported mutex destruction/lock in libvulkan_lvp.so at +0x27d2fc/+0xc1e38.
+A fixed-image pre-change control produced the same report. Vendor libraries
+were uninstrumented. Source-level UBSan and native Darwin sanitizers are
+unverified. No authorized Mac display was available. Zero Mac frames were
+observed. macOS adapter, completion, pixel, Retina, transitions, native
+signature validation, Developer ID and notarization checks remain open.
+The evidence contains commands, phase logs, captures, failures and a
+receiver checklist. Publication belongs to the rendering manager.
