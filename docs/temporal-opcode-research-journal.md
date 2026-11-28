@@ -127753,3 +127753,47 @@ returned 2/0/2 for before lookup, publisher dry run and after lookup.
 The documentation-only fast-forward of the existing rendering/win64-retired-image-7a12ef3c
 topic and the exact reader refetch both exited 0. Draw received the
 receipt. No binary changed or performance trial was needed for this record.
+
+## Typed staged uploads in the combined Vulkan SDK
+
+Rendering reviewed slot 11's 2e32f1ee2495c0bbed8f6b44bb5b0cc1378e2396
+against 663437f8. The named bundle advertised that worker commit, and
+all 707 members of queue archive b409ad8df40a4b4e161ed9e8d19aa15efca1a16fb2390a9f536b24b9c4a7cbc4
+verified. A declaration-only module exposes the buffer recorder, texture
+recorder and tight-color region builder. The providers and consumers
+share nominal buffer/command/image handles and the 56-byte SDK region.
+Their C ABI still uses a 64-bit logical length, a region array borrowed
+through recording and publication on builder success.
+
+Rendering joined the imports to the single-checkout a6a02187 package.
+The documented example compiled, the external upload caller reproduced
+39ceff42 (ELF) and 28716f3c (COFF), and a combined caller linked 14
+existing exports on each platform. The new Linux build reproduced
+2d924e64; the DLL/import library reproduced 8fc64f24/2d56f882. The
+manager ran the 32-mip UINT64_MAX builder and its zero-write refusals
+through the actual rebuilt Linux DSO. The documentation merge retained
+Draw's command-owner results and the new upload instructions.
+
+The Win64 worker used Wine 8 and the API-selected discrete Quadro RTX
+6000, Vulkan 1.4.351, NVIDIA 615.71.10. Rendering compared all 64
+guarded 73-byte copies to the retained SDK baseline (5,632 bytes).
+The synthetic five-texture capture (27,542,768 bytes) matched the
+reference and the independent 256-sample verifier. A native Tower
+replay compared each active row, spare row, row suffix, sampled atlas
+and guard in the 27,653,544-byte padded capture with the checked tight
+capture. The first modified row suffix failed the comparison. These
+are Tower fixtures. Physical Windows and Draw's direct uptake with
+the shipping pack remain open. No repeat performance measurement for
+the documentation merge; provider binaries were identical.
+[Public upload imports and replay](https://github.com/TrevorSundberg/tower/blob/b52de45a4360db19dc6c8dad91e9f1e66d0ff028/scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#staged-buffers-and-packed-osd-uploads)
+
+TrevorSundberg/tower reader fetch of main gave
+a580e70af42e67d5309c4121737fa9e21652a9dd. The fresh
+refs/heads/rendering/access-uploads-b52de45a43 probe returned 2/0/2
+for the two absent lookups around the dry run. The focused
+rendering/vulkan-sdk-64d213b2 fast-forward and exact reader refetch
+both exited 0 at b52de45a4360db19dc6c8dad91e9f1e66d0ff028.
+Draw received the versioned handoff. Slot 11 job
+c18b38a8-bfcc-49c4-b7c8-2581d3eb1a70 now owns the direct Tower
+counted draw and its per-device callback. Slot 12 retains the shader
+module import.
