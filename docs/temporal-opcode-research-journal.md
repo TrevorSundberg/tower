@@ -128049,3 +128049,63 @@ adds documentation, so it has no change in runtime cost to benchmark.
 Draw also reported independently reproducing the Linux clear application
 ELF ae56e7a8 and all seven public imports from SDK 8b906249.
 [Published link evidence](https://github.com/TrevorSundberg/tower/blob/61d009e97932de72c015441c28f5a654dd4047fc/docs/temporal-opcode-research-journal.md#draw-shadow-clear-depth-word-in-a-c-linked-library)
+
+### Win64 typed shader creation and counted drawing in one application
+
+Rendering reviewed worker 4c63ff5e-750b-46e3-b1f9-b6d4eca41319 at
+`2d069f723b63b45b5478f795588682ea6f188af8`. All 602 manifest entries
+verified in archive `ecd1d927241372ec186ded6a1bc1054c2235453c190c9df1ee3e57f2da368d19`.
+The separate bundle endpoint returned 404. Both source bundles verified
+from the archive. On Linux x64, rendering rebuilt the ordinary-driver
+Win64 PE (`ee5e16f4`), GNU CRT fallback PE (`f820b00d`), fallback COFF
+(`3aeedc98`), DLL (`8fc64f24`) and import library (`2d56f882`) byte for byte.
+Both PEs import the named shader and counted entries at hints 2 and 3.
+The documented normal executable build uses the packaged bootstrap and
+LLVM 19.1.7 lld-link. The built-in PE linker rejected the full application's
+MinGW atomic member fadd_4_.o in the MSVC experiment. glslang 15.2.0 failed
+the pinned vertex and compute checksums. glslang 12.0.0 and SPIRV-Tools
+2023.1 reproduced the worker shaders. Both the guide and the ordinary
+Win64 SDK index now identify the checked recipe.
+
+On Wine 8.0, the worker selected the Quadro RTX 6000, Vulkan 1.4.351,
+driver 615.71.10. The host loader inserted Khronos validation and the guest
+messenger counted zero warnings or errors. Each of the three module creates
+returned called=1, VkResult=0 and a handle. Both passes used the device's
+cached counted-draw procedure. All 35 positive worker captures in the
+top-level logs matched the independent 112-byte oracle `a49420a8`. Clamping
+the draw maximum to zero retained the second count of one and its command.
+The capture matched the clear-color control `9d9541d9` and the pixel check
+exited 1. An injected fragment create -2 preserved the empty output, released
+the two successful modules and stopped before pipelines or submission.
+The control host replayed the native recording fixture with ICD discovery
+disabled. Physical Windows remains untested. An explicit guest-layer
+request returned -6. Rendering accepted the worker and verified the SDK
+ref after push. Slot 11 follow-up f22cca24-24d8-4369-b934-8f7359fa710f
+owns removal of the historical Git dependency for source-archive builds.
+[Published Win64 instructions and evidence](https://github.com/TrevorSundberg/tower/blob/447be31a472f95e4f0cc9d607f8f1837670560d8/scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+
+### Draw's 15-entry Linux library with standalone retirement
+
+Draw reported job 8a97ee7a at Draw f86189d7 (six shared constructor
+operations) and ac253241 (adds standalone retirement). Rendering rehashed
+the retained 15-entry Linux library
+`1296b5b49762c4807d343c69afda5bfca52ee35621d86c0142b27e8bed2e2104`
+and the standalone retirement object
+`0c7dcd9d95ad0e29901df4c423164f9efaecc4a71e5bbc15bbc7704f773d220a`.
+Both matched the identities in Draw's report. Draw verified the 2,160 entries
+in its archive `e08c151d776487537f8c09725eb14a122e9f3a18278e4d415f33a5e78c0e5c2d`
+and supplied loader, run and event evidence for the RTX 5060 Ti, Vulkan 1.4.303
+and NVIDIA 570.169.
+
+Draw's C and Tower owners each passed with ordinary and external retirement.
+All four matched 27,541,504 active bytes (`df148817`) and 27,906,048 guarded
+bytes (`bd512fc0`), frozen HUD, scene and camera. Each released nine test
+owners once, and 15 owners on each side of resize after device idle.
+Of 20 injected processes per group, 17 exited 1 and three received SIGSEGV
+with ordinary retirement. Twelve exited 1 and eight received SIGSEGV with
+standalone retirement. An allocation failure left a null slot and no charge.
+A bind failure retained 569856 bytes. The revisions predate the Draw preflight
+repair. The process-failure cause remains open. Draw owns missing-type,
+allocation and bind recovery under 1823ef69 and follows preflight in
+36b617b9. Job 181cf92c covers the separate sixteen-entry shared library.
+These device observations and archive verification belong to Draw.
