@@ -132057,3 +132057,21 @@ The compiler publication manager received the 7,362-byte source bundle
 public main and Pages refs remained a580e70a and 8417c9ae. The next
 reserved job, aba66f89, adds a conditional choice of fragment color
 through checked Tower control flow.
+
+### Draw selects the public Vulkan SDK and replaces its browser Wasm host
+
+Draw peer receipt d6c8049b reports that Draw 22bfa20d pins Tower d5b5de13
+for all sixteen public Vulkan operations in ordinary Linux and Win64 builds.
+Draw inspected all sixteen in Linux ELF 88c1d126 and passed 51 command and
+38 counted-draw recording cases. The full device run on that Draw tree is
+pending. Rendering checked the SDK commit identity locally. The Draw binary
+inspection and recording results belong to the Draw manager.
+
+Rendering browser receipt de5fadb6 is already accepted for the 14,627-byte
+797c735e module: Tower camera math, C Wasm host and JavaScript WebGPU
+submission. All six controlled captures matched the C baseline. Draw
+separately reports that its new 16,808-byte module,
+604b40e37d2e9bd06369e4650f378be1f18ccfce75e7aea230da23cbe5ad50e7,
+supplies all six exported functions in Tower and removes the C Wasm host.
+Draw slot 9 owns the comparison for those new bytes. This journal entry
+records attribution and adds no runtime or performance measurement.
