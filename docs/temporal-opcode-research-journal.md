@@ -132439,3 +132439,76 @@ selections at 24 members and accepted the complete 53 MiB compiler
 archive. At review, VSync 38f34f96 was running on Vast 4 and Win64
 per-draw color b9c95e4b on Vast 11. The mixed-DPI desktop e4f5c409 and
 browser uniform 11d4c2fc jobs were queued for the shared pool.
+
+### Live VSync on an SDL Vulkan window, November 28, 2026
+
+Rendering accepted worker 38f34f96-b40d-46e2-83b8-1b812ecaa11c. The
+coordinator fetch and the sealed archive both supplied journal 9e44cd22
+and implementation 5a5e1f6f. The worker restored the 39 input blobs from
+the previous Linux window package when its private Git parent was
+unavailable. The manager matched each against both a031354d and the
+reconstructed 6d84c61a. All 311 evidence entries passed in archive
+e836f44bdbb8ee4c3522cdfdf290ca87cf10ea026b72682ca4e2600c89afc3fc.
+
+The ordinary SDL window handles a fresh V keydown while a swapchain is
+live. It selects IMMEDIATE from FIFO, and FIFO from other modes. Before
+retiring a working chain the presenter queries the same physical device
+and surface. It reports a missing core mode, restores the selection and
+continues acquisition. A Vulkan query error fails the frame. Initial
+mode selection still applies the existing extension and feature checks.
+
+On the RTX 3060 Laptop GPU, driver 615.71.09, SDL 3.2.24, X11, TigerVNC
+and Openbox, the two switching runs used surface 2, device 4 and queue 5.
+Both traced modes 2, 0, 2, 2, 2, 0, 0, 2 across eight generations. All
+146 decorated and 150 borderless presentations succeeded. The untouched
+control presented 46 frames in FIFO. Both clients returned from 1280×800
+fullscreen to the resized 511×293 bounds and their prior frame insets.
+The layer-free exclusive run reported FIFO latest-ready, FIFO and
+IMMEDIATE at the virtual 1280×800 60 Hz desktop timing. The X11 captures
+establish the Vulkan mode and rendered client. Physical scanout, vblank
+latency and tearing remain unmeasured.
+
+On Sway with Mesa llvmpipe the actual query offered MAILBOX and FIFO.
+The held V produced one refusal. The same FIFO chain presented another
+68 frames after the query, 100 in total. Both strict unsupported launches
+exited 1. The manager regenerated all four JSON traces and shader modules
+from the binary GFXReconstruct 0.9.18 captures, replayed frame-order and
+retirement checks, and compared all 25 PNGs with both the native Tower
+oracle and an independent evaluation of the shader expression. All
+12,654,338 client pixels matched. The packaged executable hashes to
+bf751b0bd6359df739c7569a421225e93ae004957a29cb564b1f49f66f6ead0d.
+All 127 package file checks passed. The 3,561,898-byte owner download
+tower-window-live-vsync-linux-x64-38f34f96.tar.gz hashes to
+7494b4d24361120af552f8570369399c1ba7185546ba2716d4c07c94de3e3c01.
+Enter its Tower shaders directory and run ./open_fragment. V toggles
+VSync and Alt+Enter toggles fullscreen.
+
+Three warm paired 120-frame X11 runs took 2.33–2.34 s on the original
+and 2.45–2.48 s with two successful switches. These totals include the
+two additional swapchain replacements. Median peak RSS was 100552 and
+97560 KiB. The address check passed. LeakSanitizer reported 27,920 bytes
+after five generations on both candidate switches and original resizes.
+GPU ThreadSanitizer did not complete. The software Wayland thread check
+completed on attempt 17. Introducing a Wayland virtual keyboard with V
+already held produced a SIGSEGV in xkbcommon from SDL keyboard_handle_enter
+on both binaries. The successful Wayland refusal used an initialized
+keyboard. That early-input failure remains open.
+
+Desktop main 9157b967c32eb30e8b3f97e2d7d064904325b9bf integrates the
+feature with the per-draw shader in 1b62f167. The overlapping draw call
+now takes the selected mode and keeps the WindowDraw pipeline, layout
+and color. The exact merged closure built a Linux ELF (8ceb841c) and a
+Win64 target object (31eca203). The display-free merged recording
+exercised repeat/up filtering, refusal, reacquisition and a signed query
+error. Manager replay initially lacked PNG, XML, linker and GBM runtime
+dependencies; private checksummed packages supplied them. No display
+was opened on the control host. The reported GPU run used 5a5e1f6f.
+
+The canonical publisher received the bounded main bundle
+3108a863dd2f674993ad9d635ed6b72f86b7c2e1c45799c6253681d53605d3a8 in
+three deliveries. Public main a580e70a and Pages 8417c9ae predate the
+change. Shared-pool job 8e36aceb-069f-44a8-9ce1-b15088e00482 takes the
+source packet and the two-file delta to the integrated Win64 window.
+The coordinator-stored delta matched its 4126a290 digest. The mixed-DPI
+job was running on Vast 4, the WebGPU uniform job on Vast 11, and the
+new Win64 VSync job was queued for Vast 2.
