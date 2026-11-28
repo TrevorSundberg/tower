@@ -131693,3 +131693,105 @@ readback and checked the fingerprints of the three sixteen-entry release
 artifacts. The worker's RTX 3090 counted control used its existing static
 pipeline. Executing Draw's actual HUD with the new SDK declaration and
 native Windows execution remain open. No runtime speedup is claimed.
+### Visible presentation and exclusive display selection
+
+The platform work starts with a visibly presented frame. The WebGPU reference
+at `eef7b6ce` reads an offscreen texture. The browser worker (`23f3886c`)
+is exercising a Wasm caller against the browser canvas. The native worker
+(`65015b16`) is exercising a Tower Vulkan swapchain and window-mode
+transitions on Linux. Windows and macOS desktop execution need separate
+evidence, including restoration after exclusive fullscreen. The Draw
+renderer lives in the separate Draw repository.
+
+The native caller can compare a requested exclusive mode to modes enumerated
+for the selected display with `library.graphics.display_mode`. It compares
+physical pixel sizes and rational refresh rates exactly. A rate of 0/0
+expresses no preference. A 60 Hz request does not select 60000/1001 Hz.
+Two 64-bit products suffice for arbitrary unsigned 32-bit rate components.
+SDL reports the available fullscreen modes and applies fullscreen requests
+asynchronously. The caller still has to observe the resulting window state.
+[SDL fullscreen mode](https://wiki.libsdl.org/SDL3/SDL_SetWindowFullscreenMode)
+and [SDL fullscreen requests](https://wiki.libsdl.org/SDL3/SDL_SetWindowFullscreen).
+
+With the published `a580e70a` bootstrap on Linux x64, ran
+`towerc --test scaffolding/library/graphics/display_mode.tower --test-details`
+at one and four jobs. Both declarations passed, including truncated-product
+and malformed-rate cases. An ordinary Tower caller importing the module
+also compiled for Linux x64, Windows x64 MSVC, Intel macOS and arm64 macOS.
+These were object builds. Device and performance checks belong to the
+worker runs. The exact module and tests were delivered to the native worker.
+
+The compiler-manager SDK handoff for reviewed tip `d088fc6a` originally
+failed with HTTP 403. After the project enabled the manager link, the
+coordinator accepted the delivery. A reader lookup still found
+public main `a580e70a` and Pages `8417c9ae`. Integration, atomic publication
+and hosted verification have separate completion conditions.
+
+### Published Draw island and its browser presentation boundary
+
+Draw supplied its public [Lieyu island](https://trevorsundberg.github.io/draw/).
+The [build inventory](https://trevorsundberg.github.io/draw/build-info.json)
+records 325 files, 477,698,462 bytes and the build time
+2026-11-25T04:57:46.884Z. It omits the source revision. Rendering downloaded
+the ordinary page and independently matched its HTML, renderer, scene manifest
+and 2,837-byte Wasm module to their inventory sizes and digests. The Wasm
+SHA-256 is `88a9c78c0b3d56627759d0b42a4637f7dee870507c8b576990b561d5a9633307`.
+The renderer requests a hardware WebGPU adapter, configures the canvas,
+takes its current texture for presentation and submits GPU work. The page
+offers a Play button, resolution control and browser fullscreen.
+
+Rendering instantiated the downloaded module under Node with its three math
+imports and the five camera values from the checked scene manifest. Two
+`web_update` calls at 1280×800 and a 1/60-second step, first stationary and
+then with forward input, moved the camera and changed the 128-byte uniform
+hash from `26342469` to `966f9a47`. That check exercised the shipped Wasm
+CPU component. Worker 23f3886c received the actual public URL for browser
+execution alongside the Tower canvas sample. Draw reports Win32/XInput
+and a Win32 Vulkan surface on Windows, and system SDL2 with its Vulkan
+surface helper on Linux/Deck. The native presentation worker received those
+entry points. Live macOS and exclusive display transitions remain open.
+
+The compiler manager also received rendering's independently checked Draw
+OSD comparison and bloom/depth strict conversion reproducers, the two
+external-C link recipes and the request for an identified hardware-float
+mode with a numerical contract. The message coordinator confirmed delivery.
+
+### Two presented browser applications on the Quadro
+
+The live Lieyu island reached full streaming detail on Chromium 156.0.8078.108
+with a Quadro RTX 6000 and NVIDIA 615.71.10. The worker clicked Play, held D
+between frame samples 489 and 507, then resized. The canvas backing extent
+changed from 1242×693 to 1042×603 at DPR 1. The final counter was 517. Default
+Chromium settings on this host returned “No WebGPU adapter” and zero frames.
+The successful configuration used the Vulkan backend. Rendering inspected
+the island screenshots and event log and checked all 37 manifest entries
+and all 35 original payload entries in packet `629b06f8`, SHA-256
+`e99874f5af3482c11945713960fb48d84b689f24a9ba6d7620c43067b4296396`.
+The deployed renderer identifies its camera module as C/Wasm. The published
+manifest records its hash and omits a Git revision.
+
+The separate Harbor sample at worker tip `5503dce2` uses a Tower Wasm
+program for all 128×72 source pixels. Its browser host acquires the current
+canvas texture and submits once per drawable animation frame. The control
+host fetched the evidence archive (SHA-256
+`b2ccb610a3d92578ba3a5ace56594b76762075f4f07df603bc641b0711444af6`),
+verified all 198 entries, verified the bounded Git bundle against `eef7b6ce`
+and compared the extracted runnable zip with the indexed files.
+NVIDIA and SwiftShader compositor checks sampled eight landmarks, including
+the moving boat. At DPR 1.5 the host requested a 1013×570 backing texture.
+Trusted fullscreen entered a 1440×900 X11 window and Escape restored its
+1000×850 geometry. The iframe permission denial was reported to the caller.
+Hardware and software runs suspended on hidden and zero-size canvases and
+recovered on a fresh device after an induced loss. One- and four-job
+compiles produced the same 37,824-byte Wasm. Wall/CPU seconds and peak
+KiB were 0.88/0.87/96,532 and 1.10/1.13/96,516. Guest memory held at
+4,259,840 bytes over 240 advances.
+
+During integration the manager reproduced a missed loss notification when an
+existing GPUDevice was handed back after its loss promise had already
+settled. A two-presenter event-loop replay observed the second presenter
+closing without reporting the earlier loss. Retaining the loss info in the
+per-device subscription makes both subscriptions report device loss. The
+focused host replay passes. Worker `19cfc1b0` covers the added browser
+regression with an actual destroyed GPUDevice. The original screenshot
+evidence belongs to worker `5503dce2`.

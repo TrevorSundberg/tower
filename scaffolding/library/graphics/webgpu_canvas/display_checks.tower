@@ -1,0 +1,21 @@
+import library.testing;
+
+// Host decodes the composited canvas PNG. Read the center of one logical texel.
+// Byte order in this transport is red, green, blue, alpha (most significant first).
+extern fn screenshot_pixel(x: u32, y: u32): u32;
+
+fn check_color(x: u32, y: u32, r: u32, g: u32, b: u32): void {
+    assert(screenshot_pixel(x, y) == (r << 24 | g << 16 | b << 8 | 255), "Unexpected displayed pixel");
+}
+
+export fn check_harbor(frame: u32): void {
+    check_color(3, 3, 88, 117, 158);
+    check_color(95, 17, 255, 219, 139);
+    check_color(25, 26, 131, 158, 180);
+    check_color(1, 70, 17, 34, 51);
+    check_color(121, 60, 73, 113, 144);
+    var mast = 18 + frame / 2 % 88;
+    check_color(mast + 1, 53, 255, 236, 200);
+    check_color(mast - 2, 53, 245, 118, 83);
+    check_color(mast, 57, 17, 34, 51);
+}

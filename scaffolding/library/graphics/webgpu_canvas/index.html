@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbor light · Tower</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ee;color:#182936;font:16px system-ui,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:clamp(16px,4vw,48px)}header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid #c6c8bc;padding-bottom:14px}header b{font-size:20px;letter-spacing:-1px}
+h1{font:normal clamp(36px,6vw,72px)/1.05 Georgia,serif;margin:26px 0 20px;letter-spacing:-.045em}
+canvas{width:100%;aspect-ratio:16/9;display:block;background:#112233}
+#stage{position:relative}#stage:fullscreen{width:100%;height:100%;background:#112233}
+#stage:fullscreen canvas{width:100%;height:100%}#stage:fullscreen nav{position:absolute;bottom:8px;right:12px}
+nav{justify-content:flex-end;margin-top:12px;gap:6px}
+button{background:#fffef9;border:1px solid #a8afa9;color:#182936;border-radius:4px;padding:8px 14px;cursor:pointer;font:inherit}button:disabled{opacity:.55;cursor:default}
+footer{font:13px/1.6 ui-monospace,monospace;margin-top:16px;border-top:1px solid #c6c8bc;padding-top:12px}
+#notice{color:#924520}#notice:empty{display:none}
+</style>
+<main>
+<header><b>Tower</b><span>WebGPU presentation</span></header>
+<h1>Harbor light</h1>
+<section id="stage" aria-label="Animated harbor">
+<canvas aria-label="A sailboat crosses the water beneath the sun"></canvas>
+<nav aria-label="Presentation controls"><button id="play" disabled>Pause</button><button id="step" disabled>Step</button><button id="full">Fullscreen</button><button id="retry" hidden>Reconnect</button></nav>
+</section>
+<footer><span id="status">Opening WebGPU…</span><span id="adapter"></span><span id="size"></span></footer>
+<p id="notice" role="status"></p>
+</main>
+<script type="module" src="./page.mjs"></script>
+</html>

@@ -1,0 +1,51 @@
+import canvas_rgba8;
+var Width: u32 = 128;
+var Height: u32 = 72;
+var Pixels: u32[Width * Height];
+var Frame: u32 = 0;
+
+// Packed little-endian RGBA. All colors are opaque.
+fn rgba(red: u32, green: u32, blue: u32): u32 {
+    return red | (green << 8) | (blue << 16) | (255 << 24);
+}
+
+var Navy: u32 = rgba(17, 34, 51);
+var Sky: u32 = rgba(88, 117, 158);
+var Haze: u32 = rgba(131, 158, 180);
+var Sun: u32 = rgba(255, 219, 139);
+var Ridge: u32 = rgba(85, 98, 124);
+var Water: u32 = rgba(73, 113, 144);
+var Ripple: u32 = rgba(118, 151, 170);
+var Sail: u32 = rgba(255, 236, 200);
+var Vermilion: u32 = rgba(245, 118, 83);
+
+fn harbor_pixel(x: i32, y: i32, boat: i32, drift: i32): u32 {
+    var dx = x - 95;
+    var dy = y - 17;
+    if y < 39 {
+        if y >= 36 - (x + 7) % 43 / 4 && y >= 26 + (64 - x) / 9 { return Ridge; }
+        if dx * dx + dy * dy <= 90 { return Sun; }
+        if y >= 24 { return Haze; }
+        return Sky;
+    }
+    var local_x = x - boat;
+    if y >= 42 && y < 56 && local_x >= 0 && local_x <= (y - 42) / 2 { return Sail; }
+    if y >= 44 && y < 56 && local_x < 0 && -local_x <= (y - 43) / 2 { return Vermilion; }
+    if y >= 56 && y < 59 && local_x >= -8 + (y - 56) && local_x < 10 - (y - 56) { return Navy; }
+    if y == 39 || (y % 4 == 1 && (x + drift + y * 7) % 39 < 11) { return Ripple; }
+    if y > 62 + x / 5 { return Navy; }
+    return Water;
+}
+
+export fn canvas_frame(advance: bool): u32 {
+    if advance { Frame++; }
+    var boat = 18 + convert(i32, (Frame / 2) % 88);
+    var drift = convert(i32, (Frame / 2) % 39);
+    for (var y: u32 = 0; y < Height; y++) {
+        for (var x: u32 = 0; x < Width; x++) {
+            Pixels[y * Width + x] = harbor_pixel(convert(i32, x), convert(i32, y), boat, drift);
+        }
+    }
+    canvas_upload_rgba8(&Pixels[0], Width, Height);
+    return Frame;
+}
