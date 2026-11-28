@@ -123563,3 +123563,48 @@ tools. A forwarding function in the original module calls the implementation
 through a qualified import. Compiling instrument_llvm.tower with the
 reviewed compiler then succeeded. Only the instrumentation tool's source
 visibility is involved in this build failure.
+
+### Two positional fragment coordinates on rendering slot 12
+
+The accepted 4208fcb6 emitter seeds its binding table with the first checked
+parameter at SPIR-V ID v1. Fragment entries with two parameters now seed the
+second declaration at v2 before traversing the body. The fragment wrapper
+takes both components from one FragCoord load, with OriginUpperLeft, truncates
+each to u32 and uses the existing packed-color output. One-parameter entries
+retain the old ID sequence. The stage driver, depfile and publication paths
+are shared. The sample and its Linux RGB oracle link the same pixel definition.
+
+The assigned 0fd50fe9 rc-source.bundle (SHA-256 195049de…606a9) applies
+over public a580e70a. Its released driver rejects color_xy.tower. A fresh
+build-native.sh from the checked-in 7430bdb3 Linux x64 bootstrap with LLVM
+19.1.7 and one outer job completed 51 actions. The new CLI compiled identical
+588-byte modules at jobs 1 and 4, including through an imported definition.
+SPIRV-Tools v2023.1 validated Vulkan 1.1. Disassembly follows both unsigned
+coordinate conversions into distinct multiplies. The five invalid signatures
+returned 1 at both widths with unchanged prior shader and depfile. Input
+collisions were refused for both destinations. The original and edited legacy
+vertex and fragment modules and the default compute mix_word matched retained
+bytes. The two-argument compute entry still failed.
+
+On X11, the 0fd50fe9 kit's window ran the full triangle on the physical RTX
+3090, NVIDIA 565.57.01, Vulkan 1.3.289, graphics/present family 0, BGRA8 UNORM.
+GFXReconstruct extracted vertex 3fd5358a and fragment 470a9c4b, then 9a0393db
+after changing only the y multiplier from 197379 to 459523. Both pipelines
+across each resize used the extracted modules. Each run completed 360 draws,
+submits and presents. The Khronos layer with synchronization validation emitted
+zero warnings or errors. For each source, both root and client RGB captures
+equaled the linked native Tower pixel function across all 324000 pixels at
+720 × 450 and all 149723 at 511 × 293. At the odd extent swapping arguments
+changed 149430 pixels, dropping y changed 149212, and flipping the origin
+changed 149212. Raw hashes, corners and traces are in ef2dfbb5.
+
+On the same 32-logical-CPU EPYC 7282, affinity 4–7, the stock packaged driver
+and the new normal build each compiled the unchanged small fragment and a
+larger import of compiler.units.entities. Both used the same explicit
+resources, external tools and sources. After one warmup, three fresh processes
+gave median old/new seconds of 0.28/0.29 (small, jobs 1), 0.33/0.33 (small,
+jobs 4), 1.60/1.59 (larger, jobs 1) and 1.51/1.51 (larger, jobs 4). Largest
+four-job RSS was 264948/264820 KiB. Separate serial libc heap peaks for the
+larger input were 209849002/209848998 bytes. The evidence includes all
+CPU times, switches, RSS, heap counters and outputs. These are end-to-end
+compiler measurements on a shared host. Hardware latency was outside scope.
