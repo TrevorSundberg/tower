@@ -123608,3 +123608,28 @@ four-job RSS was 264948/264820 KiB. Separate serial libc heap peaks for the
 larger input were 209849002/209848998 bytes. The evidence includes all
 CPU times, switches, RSS, heap counters and outputs. These are end-to-end
 compiler measurements on a shared host. Hardware latency was outside scope.
+
+The separate 3de329a6 Linux package at runtime a031354d repeated both
+source-to-window runs. Each presented 360 frames and the extracted modules,
+root and client RGB at both extents matched the first window. The
+two-argument compiler path itself measured 0.30/0.33 s (small, jobs 1/4)
+and 1.61/1.53 s (larger, jobs 1/4). Every measured output matched the
+module used on the device.
+
+Both stock sanitizer builds completed 78 actions with runtime-allocate.o
+and the native pthread worker transport in their link maps. ASan/LSan and
+TSan each ran the valid fragment and rejected a pointer in the y position
+at jobs 1 and 4. All eight completed cases preserved the expected bytes
+and produced no sanitizer finding. The TSan runtime also had 34 separate
+container startup failures at personality(ADDR_NO_RANDOMIZE). The packet
+retains each stderr and status, instrumented accesses in word_shader and
+fragment_module, and the complete link maps. The stock build offers
+address and thread modes. Source-level UBSan, vendor library internals,
+physical scanout and native macOS/Windows remain unverified. The first
+unit command used an unsupported emit spelling and the first test fixture
+used a reserved name. Their corrected versions compiled before qualification.
+
+The local main used the shared partial object's available a580e70a tree
+after a direct local fetch encountered an unavailable historical blob.
+The shared checkout stayed untouched. Rendering review and publication
+are the manager's next steps.
