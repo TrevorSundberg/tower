@@ -24,8 +24,10 @@ dependency tracking are shared. Use `--depfile FILE` for Ninja.
   result, converts it to f32 and writes Position. The subset supports
   initialized scalar locals, reads, literals, add, subtract, multiply,
   AND and XOR. It rejects reads from the output and general pointer arithmetic.
-* Fragment takes a u32 and returns a u32. Its argument is the integer
-  part of FragCoord.x. The low three bytes of its result are R, G and B.
+* Fragment takes one or two u32 arguments and returns a u32. The first
+  receives the integer part of FragCoord.x and the optional second argument
+  receives the integer part of FragCoord.y, increasing down from the top row.
+  The low three bytes of the result are R, G and B.
   Location 0 receives normalized RGB and opaque alpha. The subset supports
   initialized u32 locals, literals, reads, multiply, add, subtract, XOR
   and a single return.
@@ -42,3 +44,43 @@ from 4 and 2 to 2 and 1 to cover the upper-left half. In color.tower
 change `x * 65793` to `x * 197121` and `bands + 3351057` to
 `bands - 6706500` to change the colors. Rebuild the edited stage and
 reopen the window. A rejected body leaves the installed files in place.
+
+### Try the two-coordinate fragment
+
+Use a writable extraction of the Linux window shader kit. From the repository
+root, set `KIT` to its absolute path. The following commands select the newly
+built compiler for the kit's ordinary source-to-window rebuild.
+
+```sh
+bash playground/scripts/build-native.sh
+export TOWERC="$PWD/build/native/towerc"
+export PATH="$KIT/bin:$PATH"
+EX="$PWD/scaffolding/examples/shader_fragment"
+cp "$EX/color_xy.tower" "$KIT/color.tower"
+"$KIT/rebuild_shader" fragment
+spirv-dis "$KIT/color.spv"
+"$KIT/open_fragment" --frames 360
+sed -i 's/y \* 197379/y * 459523/' "$KIT/color.tower"
+"$KIT/rebuild_shader" fragment
+"$KIT/open_fragment" --frames 360
+```
+
+The disassembly contains a single FragCoord load, extracts of lanes 0 and 1,
+and an unsigned conversion for each. Resize the window to 511 by 293. The
+y-only edit keeps the top row intact and changes the lower corners.
+To produce tightly packed RGB bytes for the current edit, link that exact
+file into the Tower CPU oracle. Run these commands in the same shell on a Linux x64 build host.
+
+```sh
+work=$(mktemp -d)
+guest="${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}/guest-host-library.o"
+"$TOWERC" "$KIT/color.tower" --library -o "$work/pixel.o"
+"$TOWERC" "$EX/cpu_rgb_xy.tower" --library -o "$work/oracle.o"
+"$TOWERC" --link-executable "$work/pixel.o" "$work/oracle.o" "$guest" -o "$work/rgb"
+"$work/rgb" 511 293 > "$work/window.cpu.rgb"
+S="$PWD/scaffolding"
+"$TOWERC" "$EX/check_fragment_xy.tower" --library --bedrock "$S/bedrock.tower" \
+  --foundation "$S/foundation.tower" -o "$work/check.o"
+"$TOWERC" --link-executable "$work/check.o" "$guest" -o "$work/check"
+(cd "$work" && ./check "$TOWERC" "$EX/color_xy.tower" "$EX/fragment_signatures.tower" 1)
+```

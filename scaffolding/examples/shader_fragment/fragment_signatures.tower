@@ -1,0 +1,7 @@
+import tower;
+
+export fn no_coordinates(): u32 { return 0; }
+export fn three_coordinates(x: u32, y: u32, z: u32): u32 { return z; }
+export fn signed_column(x: i32, y: u32): u32 { return y; }
+export fn pointer_row(x: u32, y: u32*): u32 { return x; }
+export fn signed_result(x: u32, y: u32): i32 { return 0; }
