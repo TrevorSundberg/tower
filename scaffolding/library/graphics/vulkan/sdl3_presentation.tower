@@ -1,0 +1,45 @@
+import tower;
+import library.graphics.native_window;
+import readback_abi;
+import presentation_abi;
+import presentation_device;
+import swapchain;
+
+extern fn SDL_Vulkan_GetInstanceExtensions(count: u32*): u8**;
+extern fn SDL_Vulkan_CreateSurface(window: NativeWindow*, instance: VkInstanceHandle*, allocator: VkAllocationCallbacks*, surface: VkSurfaceHandle**): bool;
+extern fn SDL_Vulkan_DestroySurface(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, allocator: VkAllocationCallbacks*): void;
+
+struct SdlSurfaceOwner { instance: VkInstanceHandle*; surface: VkSurfaceHandle*; }
+
+fn sdl_open_surface(window: NativeWindow*, out: SdlSurfaceOwner*): bool {
+    var count: u32;
+    var extensions = SDL_Vulkan_GetInstanceExtensions(&count);
+    if extensions == null { return window_error("get SDL Vulkan instance extensions"); }
+    return sdl_create_surface(window, out, extensions, count);
+}
+
+fn sdl_create_surface(window: NativeWindow*, out: SdlSurfaceOwner*, extensions: u8**, count: u32): bool {
+    var instance = tower_vk_create_present_instance_v1(extensions, count);
+    if instance == null { return false; }
+    var surface: VkSurfaceHandle*;
+    if !SDL_Vulkan_CreateSurface(window, instance, null, &surface) {
+        vkDestroyInstance(instance, null);
+        return window_error("create SDL Vulkan surface");
+    }
+    *out = { instance: instance, surface: surface };
+    return true;
+}
+
+fn sdl_close_surface(owner: SdlSurfaceOwner*): void {
+    if owner.surface != null { SDL_Vulkan_DestroySurface(owner.instance, owner.surface, null); }
+    if owner.instance != null { vkDestroyInstance(owner.instance, null); }
+    *owner = default;
+}
+
+fn sdl_present_drawable(state: WindowState*): PresentDrawable {
+    var drawable: PresentDrawable = { display: state.display, ..default };
+    if !state.minimized && state.pixels_w > 0 && state.pixels_h > 0 {
+        drawable.pixels = { width: convert(u32, state.pixels_w), height: convert(u32, state.pixels_h) };
+    }
+    return drawable;
+}

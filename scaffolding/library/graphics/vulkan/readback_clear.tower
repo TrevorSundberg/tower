@@ -1,0 +1,122 @@
+import tower;
+import bound_buffer;
+import primary_command;
+import readback_image;
+import readback_completion;
+import readback_mapping;
+import readback_device;
+import readback_abi;
+import readback_rows;
+
+var VkImageBarrierTag: u32 = 45;
+var VkBufferBarrierTag: u32 = 44;
+var VkRenderingTag: u32 = 1000044000;
+var VkAttachmentTag: u32 = 1000044001;
+var VkColorLayout: u32 = 2;
+var VkCopyLayout: u32 = 6;
+var VkColorWrite: u32 = 256;
+var VkTransferRead: u32 = 2048;
+var VkTransferWrite: u32 = 4096;
+var VkHostRead: u32 = 8192;
+var VkStageTop: u32 = 1;
+var VkStageColor: u32 = 1024;
+var VkStageTransfer: u32 = 4096;
+var VkStageHost: u32 = 16384;
+var VkClearOp: u32 = 1;
+var VkStoreOp: u32 = 0;
+var VkTransferDstUsage: u32 = 2;
+var VkHostVisible: u32 = 2;
+
+// Rendering has ended with the 2x2 color attachment stored. The caller owns
+// the resources, the final host barrier and completion of the command buffer.
+fn vk_record_stored_color_copy(cmd: VkCommandBufferHandle*, image: VkImageHandle*, range: VkImageSubresourceRange,
+    buffer: VkBufferHandle*, staging_offset: u64): void {
+    var transition: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: image, subresourceRange: range,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, oldLayout: VkColorLayout, newLayout: VkCopyLayout,
+        srcAccessMask: VkColorWrite, dstAccessMask: VkTransferRead, ..default };
+    vkCmdPipelineBarrier(cmd, VkStageColor, VkStageTransfer, 0, 0, null, 0, null, 1, &transition);
+    var region: VkBufferImageCopy = { bufferOffset: staging_offset, imageSubresource: { aspectMask: VkColorAspect, layerCount: 1, ..default },
+        imageExtent: { width: ReadbackWidth, height: ReadbackHeight, depth: 1 }, ..default };
+    vkCmdCopyImageToBuffer(cmd, image, VkCopyLayout, buffer, 1, &region);
+}
+
+enum ReadbackColorUse: u32 { FirstUse, TransferRead }
+
+fn vk_begin_readback_rendering(cmd: VkCommandBufferHandle*, image: VkImageHandle*, view: VkImageViewHandle*,
+    range: VkImageSubresourceRange, prior: ReadbackColorUse): void {
+    var transition: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: image, subresourceRange: range,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, newLayout: VkColorLayout,
+        dstAccessMask: VkColorWrite, ..default };
+    var previous = VkStageTop;
+    if prior == ReadbackColorUse.TransferRead {
+        previous = VkStageTransfer;
+        transition.oldLayout = VkCopyLayout;
+        transition.srcAccessMask = VkTransferRead;
+    }
+    vkCmdPipelineBarrier(cmd, previous, VkStageColor, 0, 0, null, 0, null, 1, &transition);
+    var color: VkClearValue;
+    var maximum: f32 = 255.0;
+    color.float32[0] = convert(f32, 17) / maximum;
+    color.float32[1] = convert(f32, 34) / maximum;
+    color.float32[2] = convert(f32, 51) / maximum;
+    color.float32[3] = 1.0;
+    vk_begin_clear_attachment(cmd, view, { width: ReadbackWidth, height: ReadbackHeight }, color);
+}
+
+fn vk_begin_clear_attachment(cmd: VkCommandBufferHandle*, view: VkImageViewHandle*, extent: VkExtent2D, color: VkClearValue): void {
+    var attachment: VkRenderingAttachmentInfo = { sType: VkAttachmentTag, imageView: view, imageLayout: VkColorLayout,
+        loadOp: VkClearOp, storeOp: VkStoreOp, clearValue: color, ..default };
+    var rendering: VkRenderingInfo = { sType: VkRenderingTag, layerCount: 1, colorAttachmentCount: 1,
+        pColorAttachments: &attachment, renderArea: { extent: extent, ..default }, ..default };
+    vkCmdBeginRendering(cmd, &rendering);
+}
+
+fn vk_record_clear(cmd: VkCommandBufferHandle*, image: VkImageHandle*, view: VkImageViewHandle*,
+    buffer: VkBufferHandle*, range: VkImageSubresourceRange): bool {
+    var begin: VkCommandBufferBeginInfo = { sType: VkCommandBeginTag, ..default };
+    if !vk_ok("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    vk_begin_readback_rendering(cmd, image, view, range, ReadbackColorUse.FirstUse);
+    vkCmdEndRendering(cmd);
+    vk_record_stored_color_copy(cmd, image, range, buffer, 0);
+    var host: VkBufferMemoryBarrier = { sType: VkBufferBarrierTag, buffer: buffer, size: VkWholeSize,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily,
+        srcAccessMask: VkTransferWrite, dstAccessMask: VkHostRead, ..default };
+    vkCmdPipelineBarrier(cmd, VkStageTransfer, VkStageHost, 0, 0, null, 1, &host, 0, null);
+    return vk_ok("vkEndCommandBuffer", vkEndCommandBuffer(cmd));
+}
+
+var ReadbackClearBytes: usize = ReadbackRowBytes * convert(usize, ReadbackHeight);
+
+fn readback_clear_rows(dst: ReadbackDestination*, data: u8*): bool {
+    return readback_two_rows(dst, data, ReadbackClearBytes, ReadbackRowBytes);
+}
+
+// The device and its queue stay live and exclusively available to this caller.
+// Caller-owned destination bytes are touched only after completion and visibility.
+fn vk_readback_clear(ctx: ReadbackDevice*, dst: ReadbackDestination*): bool {
+    if !readback_destination_valid(dst) { return vk_failure("Invalid destination for RGBA8 readback"); }
+    var device = ctx.device;
+    var target: ReadbackImage = default;
+    if !vk_acquire_readback_image(ctx, &target) { return false; }
+    defer vk_release_readback_image(&target);
+    var staging: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &staging, convert(u64, ReadbackClearBytes), VkTransferDstUsage,
+        VkHostVisible, { create: "vkCreateBuffer", bind: "vkBindBufferMemory" }) { return false; }
+    defer vk_release_bound_buffer(device, &staging);
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0,
+        { create: "vkCreateCommandPool", allocate: "vkAllocateCommandBuffers" }, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    if !vk_record_clear(primary.command, target.image, target.view, staging.handle, target.range) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "vkCreateFence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = { sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &primary.command, ..default };
+    var result = vkQueueSubmit(ctx.queue, 1, &submit, fence);
+    if !vk_complete_submission(device, ctx.queue, fence, result,
+        { submit: "vkQueueSubmit", submitted: "submitted=1 clear/store -> image-to-buffer -> host-read barrier",
+          wait: "vkWaitForFences", signaled: "fence=signaled" }) { return false; }
+    return vk_read_mapped(device, staging.memory, staging.flags,
+        { map: "vkMapMemory", invalidate: "vkInvalidateMappedMemoryRanges", report_visibility: true },
+        dst, readback_clear_rows);
+}
