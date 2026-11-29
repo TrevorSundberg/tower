@@ -174,45 +174,39 @@ the same HWND to 800×600. Closing it while exclusive restored 1024×768.
 All three swapchain extents matched the client, and SwiftShader produced fresh
 desktop pixels in each mode. [Native Windows run and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46294668947)
 
-The final launch exercises foreground loss with the same sealed exclusive
-game. Its evidence lives in `exclusive/focus/`. The observer requires a
-local console session. Immediately before creating its independent overlapped
-window, it checks the foreground game HWND/PID and snapshots SDL focus events.
+The focus case requires a local Windows console. Its report lives in
+`exclusive/focus/`. The observer shows its own unowned, overlapped window
+on the selected display. If showing it leaves another window in front, it
+checks the unobscured helper client and input queue before clicking, verifies
+both button messages and restores the cursor. The supervisor waits for
+`focus.ready`, starts the sealed game, then publishes the launched PID in
+`game.pid`. The observer keeps its helper alive throughout the trial.
 
-On Windows Server 2022 the helper became visible, but Windows denied its
-foreground request. Half a second later Windows still identified the exclusive
-game under the helper's intended click point. The observer stopped before
-clicking. SDL recorded no focus loss, so native exclusive regain is still open.
-The game exited normally and the desktop returned to 1024×768 at 64 Hz.
-[Native foreground trial](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+Read `prelaunch_helper_foreground` and `launched_game_foreground` in
+`probe.stdout` for the initial task order. With the exclusive game in front,
+the observer samples its changing colors and takes a baseline of its SDL log.
+It checks both top-level windows and their owners, the source input queue and
+held modifiers before sending Alt+Tab. Each `alt_tab_inserted` records the
+expected destination. Compare the timestamped `switch_foreground` samples
+and `after_alt_tab` with that HWND. Short input insertion attempts to release
+each key the observer pressed and fails the trial.
+[Windows shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows) · [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)
 
-Read the helper stages in `probe.stdout` for the physical cursor and requested
-client point, both hit windows, their PIDs, classes and roots, the helper
-rectangle, visibility and foreground. The ticks bracket the topmost show
-and the targeted foreground request. When Windows denies activation, the
-observer can click the helper after checking the actual cursor hit, foreground,
-button state and foreground input queue. It requires the helper to receive
-both button messages. When showing the helper already transfers foreground,
-the observer proceeds directly to the hold. Each route requires a new SDL
-loss on the original fullscreen window. The second foreground sample follows a
-1.2-second hold. Read `probe.stdout` for `IsIconic`, both window rectangles,
-the game's monitor association and fresh Win32 mode reads on the selected
-device. Both an active exclusive timing and a restored desktop timing are
-recordable while the game is in the background.
+The game must log a fresh focus loss on the original SDL window. The second
+helper foreground sample follows a 1.2-second hold. Both samples include
+the game's iconic state, rectangles, monitor association and a fresh
+Win32 timing query. The second Alt+Tab must return the foreground to the
+same game HWND. The observer posts `SC_RESTORE` if it is still iconic.
 
-On Windows Server 2022 the focus trial reached 800×600 at 64 Hz and
-sampled both game colors. The observer created its helper, then failed
-the guard before sending the click. SDL recorded initial focus gain and
-the cleanup close. Foreground loss and regain on native Windows are still
-unverified. Both final mode reads confirmed the original 1024×768 at
-64 Hz. In a separate Wine run, foreground transfer succeeded and the
-game resumed drawing at an incorrect offset.
-[Native console run](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+Earlier native trials created the helper after exclusive entry. In the last
+one the helper's foreground request returned zero and its intended click
+point still hit the game 500 ms later. SDL saw no loss. Both cleanup reads
+confirmed the original 1024×768 at 64 Hz. Native shell switching with the
+prelaunch helper still needs a Windows run.
+[Earlier native trial](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069) · [Native hit test](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
 
-The helper activates the original game and posts `SC_RESTORE` if the
-foreground game is still iconic. The observer reports that intervention,
-samples two new castle colors at the actual client coordinates, measures
-coverage of the output, and posts WM_CLOSE. `app.stderr` records SDL focus
+On return the observer samples two new castle colors at the actual client
+coordinates, measures coverage of the output, and posts WM_CLOSE. `app.stderr` records SDL focus
 and display events. The report checks loss, regain and the exclusive close
 on the same SDL window ID. Each `flushed_swapchains` line describes the
 latest complete extent visible in game stdout at that checkpoint. Compare
@@ -223,8 +217,9 @@ present calls while the game is obscured.
 Read `exclusive/after-focus-close.stdout` for the independent restoration
 check and `exclusive/cleanup*.stdout` for the fail-on-repair finalizer.
 An offset fullscreen client fails the post-close drawable check even if
-both colors changed and the original desktop returned. The focus case
-uses the existing 80-second observer deadline and eight-minute job limit.
+both colors changed and the original desktop returned. The supervisor allows
+15 seconds for the helper to become ready and waits up to 80 seconds for
+the running probe after runtime module verification. The job limit is eight minutes.
 
 The small Win64 observer ships beside the sealed archive so the Windows
 job can run on one machine. Rebuild it on Linux x64 from the repository

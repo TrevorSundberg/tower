@@ -152975,3 +152975,94 @@ from Jenkins. Its candidate `a580e70a` passed the ancestry check, then
 matched the live revision, so the job skipped upload. The new bound-vertex
 site in the Git distribution still needs its own Jenkins delivery.
 [Artifact selection job](https://github.com/TrevorSundberg/tower/actions/runs/46307224232/job/141485228870)
+
+#### Windows exclusive task switching with a prelaunch helper
+
+Rendering worker 64d2168c started at `30d8c465`. It recovered the 16,788-byte
+ZIP from run 46306517857, job 141482991530 at `d9903786`. Artifact
+15327937586 matched SHA-256
+`3d2b9a5d98ec998f159a58ac420024d9a6519a2760826b95d4ecf7f3e21b599f`.
+The native probe saw the exclusive game at (58,77) both when the helper's
+activation request returned zero and 500 ms later. The SDL log has initial
+gain and close on window 2. The game stayed foreground and the cleanup
+reads both matched 1024×768 at 64 Hz. The same packet contains the passing
+ordinary and exclusive controls. [Native job](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+
+**Observer implementation.** `99696c08656015b267397adb6d8a372f504a882a`
+on `ef3e060c` shows a switchable top-level helper before the supervisor
+starts the game. The supervisor owns the game process and publishes its
+PID by atomic rename in the fresh report directory. The helper can hand
+the foreground to the visible game during launch. Once exclusive, the
+observer sends one Alt+Tab from each owned foreground window, pumps the
+helper's messages, timestamps sampled foreground changes and verifies
+each destination. Each chord includes its key-up events. A short insertion
+attempts independent releases for its accepted prefix and fails. The
+existing report still joins native geometry, SDL identity, exact timing,
+two colors per phase, the 1.2-second helper hold and exclusive close.
+
+**Host 2 controls.** Debian 12, Ryzen 5 3600, 12 logical CPUs, quota 11.52
+CPUs, one observer and one sealed game on a private Wine 8, TigerVNC and
+Openbox display. Unassisted Win32 SendInput queued the complete chord.
+SDL received Alt down, Tab down, Tab up and Alt up. The game stayed
+foreground until the observer timed out. The held-Shift trial stopped
+before sending the chord. A valid but wrong PID failed the foreground owner
+check. Malformed and missing game PID handoffs stopped
+before game input. Each launched game exited zero after a close request
+and the 1024×768 desktop at 60 Hz returned without repair.
+
+In a **separate Openbox control**, the harness sent an additional X11
+Alt+Tab to the host window manager in each direction, after checking
+the X11 foreground title. Win32 observed helper HWND 0x20044 (PID 32),
+game 0x4006a (PID 316), helper, then game. SDL window 2 recorded loss,
+minimize, restore, gain and close. Both away timing reads found 1024×768.
+The game was iconic at the second sample. On regain, client, outer and
+monitor rectangles all measured (0,0,800,600) at 60 Hz. The two new
+COLORREFs were 0xbf9f20 and 0x2060df beside the white tile. The original
+game, observer, drawable report and all post-close checks exited zero.
+The game used SwiftShader CPU 1ae0:c0de, UUID
+53776966745368616465725555494400, driver ID 10/version 20971520,
+graphics/present family 0 and one 800×600 FIFO swapchain, format 44.
+This is a software virtual-display result. The unassisted Windows shell
+route, physical scanout and hardware performance remain unverified.
+
+**Reproduction and costs.** The checked-in bootstrap and resources verified.
+The documented jobs-1 LLVM/LLD 19.1.7 build reproduced the prior observer
+`c0f847a1ac6eb44b0b79665a75fe2ffe601e307e77894e8c8d6e788ecc6aa680`.
+Two frozen builds produced the 47,616-byte PE
+`dd5676a4514e22dcd96335c21210568f3ce3c47b78afdf162963ae24b715dcd7`.
+The sealed game archive remained
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`.
+The previous build took 1.09 s wall / 1.06 s CPU / 132340 KiB peak RSS.
+The replacements took 1.06–1.07 s / 1.06–1.07 s / 131960–132284 KiB.
+These single-process builds used the same host, tools and target libraries.
+The frozen unassisted observer took 12.94 s / 0.11 s / 23728 KiB including
+the failed wait. The host-assisted observer took 6.42 s / 0.14 s /
+23640 KiB. The original failed native activation was replayed from disk.
+
+The original PE, rebuilt observer and Linux LLVM ASan report checker agreed
+on all 22 frozen reports. Six successful native drawable reports from three
+archives reproduced byte-for-byte through both PEs. Both original native
+focus failures were rejected. The host-assisted positive passed and eleven
+single-fault edits failed, including wrong HWND, lost hold, displaced
+coverage, stale colors, SDL identity, timing and close. Another ASan control
+exercised the observer's keyboard sender with all eight possible insertion
+prefixes for Alt+Tab and B, including failure to release Tab followed by an
+independent attempt to release Alt. All three Tower report tests passed.
+PowerShell 7.4.13 parsed the workflow script and rejected the Linux host.
+Win64 process sanitization and Tower source-level UBSan were unavailable.
+The observer has a single UI thread.
+
+Local setup initially lacked Wine's zlib1.dll. Wine also stripped the
+Vulkan ICD setting inherited from Linux. Supplying it inside the guest
+launcher selected the pinned app-local SwiftShader DLL. A first assisted
+trial exposed a missing WM_CLOSE receipt despite a graceful game exit.
+Recording the receipt where the observer posts the message fixed the
+report. Raw traces, failed pilots, replay inputs and commands accompany
+the worker bundle. The manager's existing windows-2022 workflow runs the
+following entry point after accepting the source. Record the native artifact
+and foreground timeline before qualifying the Windows route.
+[Build and console contract](live_window_vsync.md#native-windows-transition-check)
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -Report windows-transitions
+```
