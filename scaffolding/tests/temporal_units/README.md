@@ -227,3 +227,12 @@ instructions remain identical across the rebind. The caller object changes,
 the provider object stays identical, and the linked output changes from 6 to 15.
 The argument edit prints 21. The controller checks all four compiler products
 and the diagnostic against the direct run and compares both restorations.
+
+With both `TOWER_LAYOUT_EDITS=1` and `TOWER_LOWER_INPUT_EDITS=1`, the
+controller appends nine saves after the full undo. A size-only consumer
+prints 12, 16 and 12 across an imported record edit. Moving an imported
+division nine bytes keeps the public Foundation identical and changes the
+caller object. The normal guest still prints 12 and 24. A paired ABI edit
+changes the caller and exported narrow argument and result from i8 to u8.
+Passing the same eight bits prints -1 and 255. The final save restores both
+units and the original import.

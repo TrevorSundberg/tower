@@ -149498,3 +149498,49 @@ compiler build still generates the production driver import root in
 `cmake/TowerDriver.cmake` and assembles several Tower objects and system LLVM
 in `CMakeLists.txt`. The import-driven compiler self-build and matched
 self-compilation timing have separate queued trials, dea6e911 and cb01cf26.
+
+### A native guard consumes source position after an imported layout publishes
+
+Host 2 used public a564eea2 for assignment ee44d8f4. The proposed early
+check compared the complete formatted Foundation and a size range read by
+the previous native lower, with one entry path, role and x64 GNU backend
+profile. At both widths that check would have reused a stale object. No
+early rule was installed. The opt-in nine-save extension is in the native
+two-unit layout fixture. The observer and stale control are in the
+coordinator evidence packet.
+
+All 7,170 indexed files in the supplied 6ea9a796 archive verified. The 144
+rows of work.tsv reproduced from the per-save traces. The identical
+88-byte provider transition changed 16 file lanes with zero registered
+source reads. update_image reduces this receipt to InputChange.Other.
+disk_matches returns false, refresh closes the joined owner, and the next
+world checks the importer again. The prior field hook saved zero lowers.
+Its archived missing-read guest still printed 23 where the tracked guest
+printed 34. The public compiler reproduced the original 18 states' products
+and guest output at one and four workers.
+
+For the size-only case the layout coordinator stores the joined size on
+the type entity before work_finish. The checked KSizeOf holds that entity
+through element.record. In a separate instrumented client its actual
+backend read registered eight bytes with temporal_record_load and
+temporal_range_observe. The receipt keeps an owned word and root ordinal.
+On the next checked root it read slot 15 before backend_lower, repaired
+12 to 16 once, and verified the actual binding and value at native use.
+Moving the imported guarded function nine spaces left the size at 12 and
+all formatted bytes equal. No range replay ran. backend_statement also
+takes FoundationNode.start. backend_guard passes the resulting offset to
+tower_trap. The new module passed 19989 instead of 19980. Both regular
+guests printed 12 and 24. Linking each caller to the same zero-divisor
+neighbor and a Tower trap observer exposed the missing input at execution.
+The retained and fresh callers reported 19989. Substituting the old caller
+reported 19980. Undo restored 19980.
+
+Across 27 saves at each width the public products arm formatted/lowered
+the entry 23 times and emitted 19 objects. The neighbor formatted/lowered
+and emitted four times. Direct performed all three operations 25 times per
+unit. Two rejected saves withdrew all four products. The size survey
+saved zero additional formats, lowers or emissions. The source bundle
+adds test coverage. Reproduction, build identities, both-unit CLI
+differentials, warm second-edit observations and partial sanitizer
+instrumentation are in the packet. A complete cross-world backend input
+receipt remains open.

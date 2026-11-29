@@ -4,6 +4,7 @@ import ..library.bytes;
 import ..library.testing;
 
 extern fn strlen(text:u8*):usize;
+extern fn getenv(name:u8*):u8*;
 
 fn layout_consumer(field:u8*):ByteBuffer {
     var parts:u8*[9] = {
@@ -56,4 +57,21 @@ fn layout_edits(visit: function(void, UnitEdit)): void {
     visit({label:"unused_same_reorder", grammar:acb, equal_entry:true, output:"20\n", ..default});
     visit({label:"begin_read", entry:alias, output:"34\n", restore:"alias_reorder", ..default});
     visit({label:"full_undo", entry:consumer.data, grammar:original, output:base, restore:"baseline", ..default});
+    if getenv("TOWER_LOWER_INPUT_EDITS") == null { return; }
+
+    var size_only = "import edit_rules;\nfn show():void { print(sizeof(Alias)); }\nshow();\n";
+    var larger = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; fourth:i32; }\nvar Alias: type = Pair;\n";
+    visit({label:"size_only", entry:size_only, grammar:acb, output:"12\n", ..default});
+    visit({label:"size_grow", grammar:larger, output:"16\n", ..default});
+    visit({label:"size_undo", grammar:acb, output:"12\n", restore:"size_only", ..default});
+    var guarded = "import edit_rules;\nextern fn neighbor(x:i32):i32;\nfn show():void { print(sizeof(Alias)); print(guarded(neighbor(2))); }\nshow();\n";
+    var guard_base = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\nfn guarded(x:i32):i32 { return 72/x; }\n";
+    var guard_move = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\n         fn guarded(x:i32):i32 { return 72/x; }\n";
+    visit({label:"guard_base", entry:guarded, grammar:guard_base, output:"12\n24\n", ..default});
+    visit({label:"guard_move", grammar:guard_move, equal_foundation:true, output:"12\n24\n", ..default});
+    visit({label:"guard_undo", grammar:guard_base, output:"12\n24\n", restore:"guard_base", ..default});
+    var narrow = "import edit_rules;\nextern fn small(x:Word):Word;\nfn show():void { print(convert(i32, small(bits(Word, convert(u8, 255))))); }\nshow();\n";
+    visit({label:"abi_signed", entry:narrow, grammar:"import tower; var Word:type = i8;", library:"import tower; export fn small(x:i8):i8 { return x + convert(i8, 0); }", output:"-1\n", ..default});
+    visit({label:"abi_unsigned", grammar:"import tower; var Word:type = u8;", library:"import tower; export fn small(x:u8):u8 { return x + convert(u8, 0); }", output:"255\n", ..default});
+    visit({label:"boundary_undo", entry:consumer.data, grammar:original, library:library, output:base, restore:"baseline", ..default});
 }
