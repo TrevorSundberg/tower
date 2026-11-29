@@ -125927,3 +125927,34 @@ The evidence includes the commands, logs, input receipt, patches used for
 controls and matched samples. Publication and integration on current public
 main are the manager's checks. The load address and producer extents remain
 fixed for the lifetime of the registration.
+
+### Installed client check for reads across adjacent publications
+
+The manager restored the 28d134ed worker bundle and merged the observer into
+public-base main at 3f7f7cfd. The 438 evidence checksums passed. Across pool
+widths 1, 2 and 4, the independently restored receiver's scalar traces matched
+the baseline. Its diamond and crossing traces matched the candidate. All five
+deliberately broken variants failed at each width.
+
+A separate client imported library.temporal_history and library.temporal_ranges
+from the installed resources. It used the checked span_controls fixture from
+scaffolding/tests/temporal_handoff.tower, including the four-byte 3+1 split,
+capacity refusal, third producer, stale input and same-value shadow. Graph and
+Fast printed 42 with --interpret and --interpret-fast. Native x86-64 printed 42
+with --emit exe --cc /usr/bin/clang-19 --jobs 1. Its depfile named the installed
+modules. The same source against the preceding installation printed 0 and
+reported CrossProducer on the capacity test. The native link initially failed
+because this control host has clang-19 without an unversioned clang on PATH.
+
+The Tower project packager reproduced the parent compiler/project.json exactly
+(SHA-256 4615256536c4835df23e3b524d43d8963d2355dfab784a72c742f8be4d5759ca).
+One of 853 source rows changed. The Tower asset packager and an independent
+SHA-256 pass checked all 121 assets. Only the standalone range module and
+the editable project changed payload hashes. Pages candidate fcd1fbed is a
+direct child of 66a1eb06 and identifies 3f7f7cfd as its project source.
+The manager assembled this candidate from the native library work by 28d134ed.
+Its manifest hash is 4776186bc39be46371000eb1a7372e1b81ca1bf1a5d9c0403478076f6b37120c.
+Assignment 4298fa63 owns the exact browser qualification. The existing browser
+import evidence a935698b covers its earlier source. The installed client runs
+are functional checks. The paired performance measurements are those of the
+worker above.
