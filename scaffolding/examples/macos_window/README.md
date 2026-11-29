@@ -290,3 +290,10 @@ configuration. Only the fourteen comparison processes inherit
 report stay visible if instance creation aborts again. All fourteen comparisons
 run after an ordinary capture mismatch, and any failing check fails the job.
 [Native diagnostic run](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)
+
+In the native comparison at `fdfee6f2`, Apple silicon passed all 15 launches.
+On the Intel guest with argument buffers disabled, all four tagged launches
+using a dedicated submission fence matched the reference before and after
+resize. All four paired shared-fence launches failed. The default Intel
+launch aborted during instance creation. An ordinary untagged launch using a
+dedicated submission fence still needs qualification. [Native fence comparison](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
