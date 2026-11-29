@@ -187,5 +187,11 @@ test('checked script generations publish after VFS edits and preserve ordinary h
   await write('import library.script_import; script import "scripts/score.tower" as score; print(77);');
   await expect(host).toHaveText('77\n');
   expect(await host.evaluate(el => el.firstChild === window.committedHostLine)).toBe(false);
+  await write('import library.script_import; import scripts.offset; script import "scripts/score.tower" as score; print(offset(2));');
+  await expect(host).toHaveText('10\n');
+  await open('scripts/offset.tower');
+  await write(offset(9));
+  await expect(guest).toHaveText('Recorded · generation 5 · value 27 · 1 guest entry · 7 compilations');
+  await expect(host).toHaveText('11\n');
   expect(pageErrors).toEqual([]);
 });

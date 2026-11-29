@@ -154413,3 +154413,58 @@ higher and 28 pixels taller after leaving desktop fullscreen, with colors
 and key repeat passing. The repaired app at `303ea05e` already passed the
 native geometry check. The remaining work is to exercise that repaired
 artifact in the standing transitions workflow. [Borderless run](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
+
+#### Browser script qualification on host 10
+
+Build source d720161cdb07a4c6b4b870fe94e3f73f595a4db3 produced Pages
+342b75b6e612913090b442096f1ce1fd91c07f4f. Its parent is the earlier
+qualified 59fb193f site. All 177 blobs matched the staged tree. The stock
+loopback verifier compared 176 served hashes, checked both viewports and
+the detected Linux target, and returned empty page-error lists. The
+manifest SHA-256 is
+d21673ffa7c5e003eeff9a770356d36ed60ac9cf24dd23da14f722354517ae09.
+The script reactor adds 1,763,343 bytes on first script load. Its watcher is
+12,184 bytes. The four ordinary compiler images retain their earlier build
+identities. Public main advanced to 69a7e243 during verification. Merge
+5f5bd3c9 includes its independent macOS qualification and the manager's
+script integration. The 564 frozen source-input hashes still match.
+
+Playwright passed all 48 execution, edit, import and temporal-example
+checks on desktop and emulated Pixel 7 using one test lane. Two additional
+runs changed an offset imported by both the host and the script. The host
+restarted and printed 11, while the fifth script generation returned 27
+from its retained input. The Node suites passed 89 cases and the packaging
+test rejected a missing script runtime. A cold missing script, a present
+empty file, a missing sibling, the entry exported only by an import, and
+repair on the same service had separate real outcomes in the raw receipts.
+
+On an AMD EPYC 7302, Node 24.22.3 ran one process at a time on CPU 0 using
+the serial service. Each input arm did five batches of 250 updates through
+the VFS and guest, with identical values. The two-file arm averaged 24.84 ms
+retained and 25.53 ms fresh across its last four batches. Adding 256 stable
+8 KiB files gave 51.56 and 53.78 ms. Each retained batch entered 150 times
+and each fresh batch entered 250 times. Peak process RSS was 109,068 and
+110,212 KiB for two files, and 129,420 and 130,084 KiB for the larger pair.
+These service timings exclude the editor parser and DOM. In the separate
+large watcher-only comparison, the candidate's first snapshot took
+38.07 ms versus 33.13 ms and its process peak grew by 1,300 KiB. The
+candidate copies the actual accepted bytes back across the Wasm boundary.
+
+Four independent owner lifetimes each published 20 alternating sources,
+repaired input, ran a fresh control and closed. The warm Wasm memory
+high-water mark held at 17,039,360 bytes. Live compiler nodes returned from
+13,389 to 12,706 on every close. The default compiler retains its warm
+grammar and module state for the lifetime of the reactor.
+
+The isolated SDK test independently touched all 27 link inputs, including
+the five SDK members selected by the reactor recipe. Each touch produced
+one relink, zero object compilations, and a clean next invocation. All output
+bytes matched the candidate. ASan with leak detection and TSan each ran
+32 Linux x64 owner lifetimes through the production Tower bridge, with
+successful and refused publications, fresh controls, retained repairs and
+closes. The map identifies the native allocator and worker objects. The
+first ASan link put its runtime after LLVM in the loader list. After fixing
+link order, ASan completed. TSan had seven address-layout startup failures
+before a completed run. This instruments the native Tower bridge and
+historical callback. Browser JavaScript, uninstrumented compiler objects,
+and general undefined-behavior instrumentation are outside those checks.
