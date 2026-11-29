@@ -4,7 +4,8 @@ param(
     [ValidateRange(0, 2147483647)][int]$Adapter = 0,
     [ValidatePattern('^(?:[0-9a-fA-F]{32})?$')][string]$DeviceUuid = '',
     [string]$Archive = "$PSScriptRoot/../../../docs/evidence/generated-draw-win64.zip",
-    [string]$Report = 'windows-report'
+    [string]$Report = 'windows-report',
+    [ValidateSet('vendor-wddm','swiftshader')][string]$Renderer = 'vendor-wddm'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,9 @@ function Invoke-Bounded([string]$Name, [string]$Exe, [string[]]$Arguments, [int]
         RedirectStandardError = "$reportDir/$Name.stderr"
     }
     if ($Arguments) { $start.ArgumentList = $Arguments }
+    if ($Name -eq 'app' -and $Renderer -eq 'swiftshader') {
+        $start.Environment = $appEnvironment
+    }
     try { $child = Start-Process @start }
     catch {
         $_.Exception.ToString() | Set-Content "$reportDir/$Name.start-error"
@@ -38,11 +42,17 @@ function Invoke-Bounded([string]$Name, [string]$Exe, [string[]]$Arguments, [int]
         if ($Name -eq 'app') {
             # Sample its loaded images directly. A PE import or a DLL on PATH only
             # identifies a candidate. Preserve the app's own status on early exits.
-            while (!$child.HasExited -and $clock.ElapsedMilliseconds -lt 2000) {
+            $names = @('SDL3.dll','vulkan-1.dll')
+            $probeMs = 2000
+            if ($Renderer -eq 'swiftshader') {
+                $names += 'vk_swiftshader.dll'
+                $probeMs = $Seconds * 1000
+            }
+            while (!$child.HasExited -and $clock.ElapsedMilliseconds -lt $probeMs) {
                 try {
                     $child.Refresh()
-                    $modules = @($child.Modules | Where-Object ModuleName -in 'SDL3.dll','vulkan-1.dll')
-                    if ($modules.Count -eq 2) {
+                    $modules = @($child.Modules | Where-Object ModuleName -in $names)
+                    if ($modules.Count -eq $names.Count) {
                         $modules | Select-Object ModuleName, FileName,
                             @{n='Version';e={$_.FileVersionInfo.FileVersion}},
                             @{n='SHA256';e={(Get-FileHash -LiteralPath $_.FileName).Hash}} |
@@ -85,6 +95,7 @@ $system = [Environment]::SystemDirectory
     "Runner image $env:ImageOS $env:ImageVersion, checkout $env:GITHUB_SHA"
     "tower_vulkan_window.exe --generated-draw --adapter $Adapter"
     "Expected UUID $DeviceUuid"
+    "Requested renderer $Renderer"
     Get-ChildItem Env:VK_* | Where-Object Name -in VK_ICD_FILENAMES,VK_DRIVER_FILES,VK_ADD_DRIVER_FILES,VK_LOADER_DRIVERS_SELECT,VK_LOADER_DRIVERS_DISABLE
     $loader = Get-Item "$system/vulkan-1.dll" -ErrorAction SilentlyContinue
     if ($loader) { "System loader $($loader.FullName) $($loader.VersionInfo.FileVersion) $((Get-FileHash $loader).Hash)" }
@@ -104,7 +115,21 @@ if ($dx -eq 0 -and (Test-Path $xml)) {
 }
 $displays | Format-List | Out-File "$reportDir/display.txt" -Width 512
 
-$env:VK_LOADER_DEBUG = 'error,warn,driver'
+if ($Renderer -eq 'swiftshader') {
+    $softwareHashes = & "$PSScriptRoot/stage_swiftshader.ps1" -Package $package -Report $reportDir
+    $appEnvironment = @{
+        VK_DRIVER_FILES = Join-Path $package 'vk_swiftshader_icd.json'
+        SDL_VULKAN_LIBRARY = Join-Path $package 'vulkan-1.dll'
+        VK_LOADER_DEBUG = 'error,warn,info,driver'
+        VK_ICD_FILENAMES = $null
+        VK_ADD_DRIVER_FILES = $null
+        VK_LOADER_DRIVERS_SELECT = $null
+        VK_LOADER_DRIVERS_DISABLE = $null
+    }
+    $appEnvironment | Out-File "$reportDir/swiftshader.txt" -Append -Width 512
+} else {
+    $env:VK_LOADER_DEBUG = 'error,warn,driver'
+}
 $app = Invoke-Bounded app "$package/tower_vulkan_window.exe" @('--generated-draw', '--adapter', "$Adapter") 120
 # Run the ordinary checker once, including against a missing or partial capture.
 $checker = Invoke-Bounded checker "$package/check_frames.exe" @() 60
@@ -113,9 +138,22 @@ if (Test-Path $capture) {
     Move-Item $capture $reportDir
     Get-FileHash "$reportDir/frames.bin" | ForEach-Object Hash | Set-Content "$reportDir/capture.sha256"
 }
+"window=$app checker=$checker dxdiag=$dx" | Tee-Object "$reportDir/status.txt"
+if ($Renderer -eq 'swiftshader' -and $app -eq 0 -and $checker -eq 0) {
+    # The sealed checker reads frames.bin in its working directory. Mutate only a copy.
+    Copy-Item "$reportDir/frames.bin" $capture
+    $stream = [IO.File]::Open($capture, 'Open', 'ReadWrite')
+    try {
+        $offset = $stream.Seek(-1, 'End')
+        $last = $stream.ReadByte()
+        $stream.Position = $offset
+        $stream.WriteByte($last -bxor 1)
+    } finally { $stream.Dispose() }
+    "Offset $offset, byte $last changed to $($last -bxor 1)" | Set-Content "$reportDir/negative.txt"
+    $negative = Invoke-Bounded negative "$package/check_frames.exe" @() 60
+}
 # The original archive remains available by hash. Upload only this launch's evidence.
 Remove-Item -Recurse $package
-"window=$app checker=$checker dxdiag=$dx" | Tee-Object "$reportDir/status.txt"
 if ($app -ne 0) { exit $app }
 if ($checker -ne 0) { exit $checker }
 
@@ -145,6 +183,31 @@ foreach ($receipt in @(@('app','fenced_presented_frame'), @('checker','checked_f
 }
 
 # The Tower checker has now checked the 12 headers/extents, guards, pixels and EOF.
+if ($Renderer -eq 'swiftshader') {
+    foreach ($name in 'vulkan-1.dll','vk_swiftshader.dll') {
+        $module = @($runtime | Where-Object ModuleName -eq $name)
+        if ($module.Count -ne 1 -or $module[0].FileName -ne (Join-Path $package $name) -or
+            $module[0].SHA256 -ne $softwareHashes[$name]) { throw "Loaded $name differs from the pinned distribution" }
+    }
+    Require-Line '^CPU \(software\)$'
+    Require-Line '^SwiftShader Device \(.+\)$'
+    Require-Line '^SwiftShader driver$'
+    Require-Line '^driver_id=10$'
+    Require-Line '^vendor_id=6880$'
+    Require-Line '^device_id=49374$'
+    Require-Line '^present_family=[0-9]+$'
+    foreach ($extent in 'swapchain_width=720','swapchain_height=450','swapchain_width=511','swapchain_height=293') {
+        Require-Line "^$extent$"
+    }
+    $mismatch = Get-Content "$reportDir/negative.stdout"
+    if ($negative -ne 1 -or $mismatch -cnotcontains 'pixel_mismatch_frame=11' -or
+        $mismatch -cnotcontains 'x=510' -or $mismatch -cnotcontains 'y=292') {
+        throw "Negative checker exit $negative, expected rejection at frame 11 pixel (510,292)"
+    }
+    'Native Win32 WSI passed on SwiftShader (CPU software), including the final-pixel negative.' |
+        Tee-Object "$reportDir/status.txt" -Append
+    exit 0
+}
 # Software, virtual and translation drivers may produce a correct image.
 if (!($lines -cmatch '^(integrated|discrete) GPU \(hardware\)$')) {
     throw 'Pixel check passed. The selected Vulkan device did not report an integrated or discrete hardware GPU.'

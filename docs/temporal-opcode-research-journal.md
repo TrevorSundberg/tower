@@ -148870,6 +148870,77 @@ native Windows. Physical Windows vendor-GPU qualification still requires
 an appropriate desktop and ICD. This receipt changes documentation only.
 The Pages distribution keeps its prior build and asset identities.
 
+### Win32 SwiftShader gate for the sealed generated draw (host 4)
+
+Worker 35d595d6 prepared a dispatch option on base
+`c2c42a535a36e252cb808640dee86e456eda83a9`. The vendor receipt above
+stands at a4520389. The repository's Windows jobs target hosted 2022/2025
+images. No provisioned native Windows vendor-GPU desktop or runner label
+was identified for this assignment.
+
+The sealed ZIP SHA-256 is
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`.
+All 17 members matched the producer manifest from the efa21b7f handoff.
+The two guarded 2×2 CPU fixture source hashes in the 06213fec entry also
+matched the Git blobs at 3dd5f11f, child of a580e70a. The Windows app and
+checker come from 9a370c5a. No graphics source or binary changed.
+
+Google's Chrome for Testing 158.0.8127.88 x64 headless-shell distribution
+contains the Khronos loader, SwiftShader ICD and manifest, and license
+notices. Two HTTPS downloads (curl and the staging script in PowerShell)
+gave the same 127,879,225-byte ZIP and the four member hashes in the
+[Windows software run instructions](../scaffolding/examples/vulkan_generated_draw/README.md#native-windows-software-vulkan).
+GNU objdump found all 72 Vulkan PE imports of the sealed executable in the
+loader's export table. The ICD contains the Win32 surface creation and
+presentation-support entry points and imports GDI. Its source selects a
+CPU device, reports Vulkan 1.3, reads HWND client extents, and presents
+through StretchDIBits. The shipped manifest names the sibling DLL and
+advertises 1.0.5. The app checks the selected device's API version itself.
+
+The app's environment names the loader and single manifest. Acceptance
+requires the mapped SDL, loader and ICD paths and hashes, driver ID 10,
+Google device 1ae0:c0de, the CPU type, Win32 surface and present queue
+receipts, both extents and every fenced frame. The original Tower checker
+must accept all guarded packets and 2,842,338 pixels. A second invocation
+reads a copy with the last pixel altered. The main capture is saved first.
+A launch or present failure keeps its own exit, streams and partial capture.
+The ordinary checker runs even on application failure.
+
+On Debian 12 x86-64, PowerShell 7.4.13 parsed both scripts, staged the
+actual distribution, and refused the ordinary check on Linux. Actionlint
+1.7.7 accepted the workflow. A PowerShell child environment control set
+the selected driver path and removed an inherited additional driver.
+A Linux replay substituted Win32 module, process and display observations
+and used the retained RTX 3090 Wine capture. The 9a370c5a checker source
+compiled with the checked-in x64 bootstrap and LLVM 19 accepted every
+frame. Flipping byte 11,372,951 from 255 to 254 failed at frame 11,
+pixel (510,292), with exit 1. The original capture retained SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+The gate rejected a bad distribution hash, wrong loaded ICD path, wrong
+driver ID, wrong resized width, duplicate present and an incorrectly
+successful negative checker. A window exit 7 took precedence over checker
+exit 1. The hardware gate still rejected software, XPDM and a different
+vendor driver. An initial mock returned an extra Boolean from a void
+process wait. An initial baseline replay used the relocated script's
+default archive path. Both controls were corrected before comparison.
+
+The hardware transport comparison used the same frozen archive and
+simulated child receipts, one cold PowerShell process at a time, warm
+filesystem cache, three interleaved baseline/candidate pairs on one Ryzen
+7 5800H (16 logical CPUs, quota 15.36). Median wall time was 1.70/1.69 s,
+median user+system CPU 0.93/0.92 s and peak RSS 146,736/147,100 KiB.
+The application and GPU did not run in this comparison. No new native
+memory access or worker code needs sanitizer coverage. The positive and
+negative CPU checks ran sequentially. No Linux or Wine rendering
+measurement was repeated.
+
+After manager publication, dispatch `windows_window.yml` on public main
+with `renderer=swiftshader` and `adapter=0`. Retain the run SHA, URL,
+artifact digest and either the failure or both checker receipts.
+Record the device, driver, UUID, actual extents and fences from that run.
+At handoff the only native Windows observation for the sealed fixture is
+the vendor gate's 0xc0000135 on the Hyper-V display in run 46274149345.
+
 ### WebGPU flat-u32 Linux download and editable compiler on Pages parent 40328040
 
 Rendering assignment 5f08acd2-ded0-41c3-8df5-c6012cad095f accepted the
