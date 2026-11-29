@@ -1,0 +1,155 @@
+import temporal_history;
+import temporal_source_diff;
+
+// A single paused controller owns this binding. Give each open lifetime a
+// distinct nonzero identity, including a reopen at the same path. Never copy
+// a live owner. Tickets borrow it until close. The history region starts with
+// capacity read-only file lanes (zero past EOF), then a little-endian u32
+// length. Recorded code may store only in the following guest workspace.
+struct TemporalFile {
+    history: TemporalHistory*;
+    identity: u64;
+    revision: u64;
+    capacity: usize;
+    length: usize;
+    lanes: TemporalWrite*;
+    length_write: TemporalWrite;
+}
+struct TemporalFileTicket { owner: TemporalFile*; identity: u64; revision: u64; }
+enum FileRepairStatus: u8 { Ok, Invalid, Stale, TooLarge, Limit, Memory, Trap }
+struct FileRepair {
+    status: FileRepairStatus;
+    changed_bytes: usize; // unequal fixed byte lanes, excludes the length word
+    repaired_regions: usize;
+    cutoff_regions: usize; // all recorded callbacks spared versus a full run
+    diff_bytes: usize; // total diff allocation payload, all released on return
+}
+
+fn temporal_file_ticket(file: TemporalFile*): TemporalFileTicket {
+    return { owner: file, identity: file.identity, revision: file.revision };
+}
+
+fn file_length_bytes(length: usize, out: u8*): void {
+    for (var i: usize = 0; i < sizeof(u32); i++) {
+        out[i] = convert(u8, length & 255);
+        length >>= 8;
+    }
+}
+
+fn file_seed(file: TemporalFile*, image: SourceSnapshot): bool {
+    var h = file.history;
+    var point = temporal_point(h);
+    var edit = temporal_edit(h);
+    if edit.owner == null { return false; }
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    var zero: u8 = 0;
+    for (var i: usize = 0; i < file.capacity; i++) {
+        file.lanes[i] = temporal_store_at(edit, point, h.bytes + i,
+            i < image.size ? image.data + i : &zero, 1);
+        if file.lanes[i].owner == null { return false; }
+    }
+    var encoded: u8[sizeof(u32)];
+    file_length_bytes(image.size, &encoded[0]);
+    file.length_write = temporal_store_at(edit, point, h.bytes + file.capacity, &encoded[0], sizeof(u32));
+    return file.length_write.owner != null && temporal_repair(edit) == TemporalStatus.Ok;
+}
+
+// Default-initialize out. Success owns a copy of the input and a history.
+// Inputs to open/update are counted immutable borrows for the call only.
+// Initial versions cover the whole region plus one captured producer per
+// file lane and length byte. Reject impossible row counts before allocating.
+fn temporal_file_open(out: TemporalFile*, identity: u64, capacity: usize, workspace: usize,
+    image: SourceSnapshot): bool {
+    if out == null || out.history != null || identity == 0 || image.size > capacity
+        || (image.data == null && image.size != 0) || capacity > temporal_row_limit - sizeof(u32)
+        || workspace > temporal_row_limit
+        || capacity + sizeof(u32) > (temporal_row_limit - workspace) / 2
+        || capacity > ~convert(usize, 0) / sizeof(TemporalWrite) { return false; }
+    var h = temporal_create();
+    if h == null { return false; }
+    var file = init(TemporalFile) { history: h, identity: identity, revision: 1,
+        capacity: capacity, length: image.size, ..default };
+    if temporal_record_region(h, capacity + sizeof(u32) + workspace) != null {
+        if capacity != 0 { file.lanes = alloc(TemporalWrite, capacity); }
+        if (capacity == 0 || file.lanes != null) && file_seed(&file, image) {
+            *out = file;
+            return true;
+        }
+    }
+    free(file.lanes);
+    temporal_destroy(h);
+    return false;
+}
+
+fn temporal_file_close(file: TemporalFile*): bool {
+    if file == null || !temporal_destroy(file.history) { return false; }
+    free(file.lanes);
+    *file = default;
+    return true;
+}
+
+// Each accepted notification advances the revision, including an equal image.
+// Correction counts describe publication only and are zero on rejection.
+fn temporal_file_update(file: TemporalFile*, ticket: TemporalFileTicket, next: SourceSnapshot,
+    diff_limit: usize): FileRepair {
+    if file == null || file.history == null || file.history.editing || file.history.running
+        || (next.size != 0 && next.data == null) { return { status: FileRepairStatus.Invalid, ..default }; }
+    if ticket.owner != file || ticket.identity != file.identity || ticket.revision != file.revision
+        || file.revision == ~convert(u64, 0) { return { status: FileRepairStatus.Stale, ..default }; }
+    if next.size > file.capacity { return { status: FileRepairStatus.TooLarge, ..default }; }
+    var h = file.history;
+    var old = init(SourceSnapshot) { data: h.bytes, size: file.length };
+    if next.size == old.size {
+        var i: usize = 0;
+        while i < old.size && old.data[i] == next.data[i] { i++; }
+        if i == old.size {
+            file.revision++;
+            return { status: FileRepairStatus.Ok, cutoff_regions: h.calls.length, ..default };
+        }
+    }
+    var diff: TemporalSourceDiff = default;
+    var status = temporal_source_diff(old, next, true, diff_limit, ~convert(u32, 0), &diff);
+    if status == SourceDiffStatus.Memory { return { status: FileRepairStatus.Memory, ..default }; }
+    if status == SourceDiffStatus.Limit { return { status: FileRepairStatus.Limit, ..default }; }
+    if status != SourceDiffStatus.Ok { return { status: FileRepairStatus.Invalid, ..default }; }
+    defer temporal_source_diff_dispose(&diff);
+    var edit = temporal_edit(h);
+    if edit.owner == null { return { status: FileRepairStatus.Trap, ..default }; }
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    var result = init(FileRepair) { status: FileRepairStatus.Ok, diff_bytes: diff.allocation_bytes, ..default };
+    var at: usize = 0;
+    for (var span: usize = 0; span < diff.span_count; span++) {
+        var s = diff.spans[span];
+        // Same-position verified spans can be skipped. All others are
+        // projected onto fixed addresses from immutable pre-edit bytes.
+        if s.kind == SourceSpanKind.Inserted || s.source != at {
+            var source = s.kind == SourceSpanKind.Inserted ? diff.literals : old.data;
+            for (var j: usize = 0; j < s.size; j++) {
+                var value = source + s.source + j;
+                if h.bytes[at + j] != *value {
+                    if !temporal_replace(edit, file.lanes[at + j], value) { return { status: FileRepairStatus.Trap, ..default }; }
+                    result.changed_bytes++;
+                }
+            }
+        }
+        at += s.size;
+    }
+    var zero: u8 = 0;
+    for (var j = at; j < old.size; j++) {
+        if old.data[j] != 0 {
+            if !temporal_replace(edit, file.lanes[j], &zero) { return { status: FileRepairStatus.Trap, ..default }; }
+            result.changed_bytes++;
+        }
+    }
+    if old.size != next.size {
+        var encoded: u8[sizeof(u32)];
+        file_length_bytes(next.size, &encoded[0]);
+        if !temporal_replace(edit, file.length_write, &encoded[0]) { return { status: FileRepairStatus.Trap, ..default }; }
+    }
+    if temporal_repair(edit) != TemporalStatus.Ok { return { status: FileRepairStatus.Trap, ..default }; }
+    file.length = next.size;
+    file.revision++;
+    result.repaired_regions = h.reruns;
+    result.cutoff_regions = h.calls.length - h.reruns;
+    return result;
+}

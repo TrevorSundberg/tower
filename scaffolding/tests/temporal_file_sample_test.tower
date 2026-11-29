@@ -1,0 +1,67 @@
+import temporal_file_sample;
+import .library.temporal_source_diff;
+import .library.temporal_history;
+import .library.temporal_file;
+import .library.testing;
+
+extern fn tower_test_buffer_allocations(): usize;
+extern fn tower_test_buffer_count(): usize;
+extern fn tower_test_buffer_fail_after(count: usize): void;
+
+test() {
+    var old = init(SourceSnapshot) { data: "Aaaaaaa!Bbbbbbb?Ccccccc.", size: 24 };
+    var next = init(SourceSnapshot) { data: "#Aaaaaaa!Bbbbbbb?Ccccccc.", size: 25 };
+    var baseline = tower_test_buffer_count();
+    var file: TemporalFile = default;
+    sample_start(&file, 1, old);
+    var live = tower_test_buffer_count();
+    var calls = tower_test_buffer_allocations();
+    var ticket = temporal_file_ticket(&file);
+    tower_test_buffer_fail_after(0);
+    var equal = temporal_file_update(&file, ticket, old, 0);
+    tower_test_buffer_fail_after(sample_limit);
+    assert(equal.status == FileRepairStatus.Ok && equal.repaired_regions == 0 && equal.cutoff_regions == sample_effects);
+    assert(tower_test_buffer_allocations() == calls && tower_test_buffer_count() == live);
+    ticket = temporal_file_ticket(&file);
+    var updated = temporal_file_update(&file, ticket, next, sample_limit);
+    var grants = tower_test_buffer_allocations() - calls;
+    assert(updated.status == FileRepairStatus.Ok && grants > 1);
+    assert(temporal_file_update(&file, temporal_file_ticket(&file), old, sample_limit).status == FileRepairStatus.Ok);
+    ticket = temporal_file_ticket(&file);
+    var h = file.history;
+    for (var i: usize = 0; i < grants; i++) {
+        calls = tower_test_buffer_allocations();
+        tower_test_buffer_fail_after(i);
+        var denied = temporal_file_update(&file, ticket, next, sample_limit);
+        tower_test_buffer_fail_after(sample_limit);
+        assert(denied.status == FileRepairStatus.Memory && tower_test_buffer_allocations() == calls + i + 1);
+        assert(tower_test_buffer_count() == live && ticket.revision == file.revision && file.history == h);
+        sample_check(&file, old);
+    }
+    updated = temporal_file_update(&file, ticket, next, sample_limit);
+    assert(updated.status == FileRepairStatus.Ok && updated.repaired_regions == 6 && updated.changed_bytes == 10);
+    sample_check(&file, next);
+    assert(temporal_file_close(&file) && tower_test_buffer_count() == baseline);
+    print(grants); print(live - baseline); print(updated.diff_bytes);
+}
+
+test() {
+    var image = init(SourceSnapshot) { data: "abc", size: 3 };
+    var file: TemporalFile = default;
+    var baseline = tower_test_buffer_count();
+    var calls = tower_test_buffer_allocations();
+    assert(!temporal_file_open(&file, 1, temporal_row_limit / 2, 0, image));
+    assert(tower_test_buffer_allocations() == calls);
+    assert(temporal_file_open(&file, 1, sample_capacity, 0, image));
+    var grants = tower_test_buffer_allocations() - calls;
+    assert(temporal_file_close(&file) && tower_test_buffer_count() == baseline);
+    for (var i: usize = 0; i < grants; i++) {
+        tower_test_buffer_fail_after(i);
+        var ok = temporal_file_open(&file, 2, sample_capacity, 0, image);
+        tower_test_buffer_fail_after(sample_limit);
+        assert(!ok && file.history == null && file.lanes == null && tower_test_buffer_count() == baseline);
+    }
+    assert(temporal_file_open(&file, 3, sample_capacity, 0, image));
+    assert(temporal_file_close(&file) && tower_test_buffer_count() == baseline);
+    print(grants);
+}
