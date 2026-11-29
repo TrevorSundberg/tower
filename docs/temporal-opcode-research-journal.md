@@ -153230,3 +153230,120 @@ replays rejected the wrong color and wrong ICC profile. The hidden-interval
 count measures entries to these Vulkan calls. CPU utilization, kernel GPU
 activity and physical scanout were outside the measurement. This result
 entry changes no executable or site asset.
+
+### Jenkins 103 and the Linux x64 UTF-8 comparison
+
+Jenkins checked out `c44c62d01dbe17081a477517020d8cfd17a5fe1e` on
+linux-1. The driver and formatter registrations, relocated compiler checks
+and core runners preceded the failure. The strict verifier stopped at its
+first unit and target, `utf8-x86_64-pc-linux-gnu`. The job skipped archiving.
+The saved console hashes to
+`8c82e2ceba892042222c29a86d14b7b65f4864b03e39a442b3bc95ec49b2d04c`.
+
+Host 11 rebuilt the assigned source using its checked Ubuntu bootstrap
+`7430bdb3`, Debian LLVM 19.1.7 and the Jenkins driver and format options.
+The default comparison reproduced exit 1. Both compilers produced a
+1,416-byte ELF with SHA-256
+`c9e6bfc7bf8ae70e8aa612bf6dbef2fb531eec61c57833327c4b0fc598354ea3`.
+Each object linked separately to the exhaustive scalar, malformed-input and
+randomized UTF-8 oracle returned the expected seed 1774967352. Neither
+object had undefined symbols. The optimized IR digests were `abcc3632`
+(predecessor) and `bf01da13` (successor). LLVM verified both modules.
+
+The UTF-8 source is unchanged since the package built from `841e48e5`.
+In its raw decode IR, widening a byte checks an i64 against 4294967295
+before yielding i32. In `a55a889a` the backend began emitting the direct
+i8-to-i32 zero extension. Optimization removes the redundant range check
+but leaves different basic-block names and order. This reproduces the
+[earlier UTF-8 investigation](#why-the-retained-compiler-bootstrap-differed-on-utf-8)
+on the Jenkins revision.
+
+As a control, the verifier ran again with the independently published
+`fafc398a` compiler from Pages tree at commit `4883fd51`. The download
+matched its manifest and all package member checksums. On the same Debian
+successor all 29 object and 29 optimized IR pairs matched byte for byte.
+The explicit and missing Foundation checks passed. The stock resolver in
+the assigned checkout still selects `7430bdb3`.
+
+The earlier recovery pin `87aeb4e6` was unavailable in this worktree.
+A new Ubuntu candidate uses the assigned public source and the original
+comparison policy. Its build environment is Ubuntu Base 24.04.5 x86-64,
+SHA-256 `e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86`,
+with Ubuntu LLVM and Clang 19.1.1. Each generation used a fresh Release
+Ninja cache, one outer job and one Tower worker. The two Jenkins CMake
+options were enabled. Gen1 used the default pin. Gen2 used the complete
+Gen1 package (`c090d872`) and the conventional `/native` build path
+that appears in the packaged LLVM module identifiers. The packager
+verified copies against the builtin module inventory. The external
+LLVM license from gitlink `1e57ee22` matched the previous package.
+
+Gen2 and Gen3 matched on all 33 enumerated top-level native products and
+68 package members. The Gen2 executable has SHA-256
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+All 2,910 source hashes matched the checkout. The candidate contains seven
+additional builtin temporal modules and nine regenerated runtime IR files.
+The complete review archive `c44c62d0-linux-x64.tar.gz` has SHA-256
+`2ba81801856e6176e5acae6e41ff430384d0d86e07a43fbc0eeed8dfe4cc204f`.
+The development-package verifier passed its host checks and confirmed the
+documented missing-Clang failure on the restricted PATH.
+
+The candidate also emitted the Linux UTF-8 unit and independent native
+oracle for address and thread instrumentation. Both instrumented runs
+passed, including leak detection in the address run. The packet includes
+the instrumented IR, ordinary runtime object identity and Clang link maps.
+Four TSan launches failed at startup on the container's denied personality
+call before a process entered the test. The oracle is serial. These runs
+cover the generated guest on Linux. The Tower instrumenter has no
+source-level UBSan mode.
+
+With the candidate installed in `bootstrap/`, the default Ubuntu build
+from an empty `/native` cache reproduced the same 33 products and complete
+resource tree. Wall time was 133.03 s, CPU was 116.17 s and peak RSS was
+788,096 KiB. Both Jenkins formatting tests passed. A fresh default
+`verify_bootstrap_symbols --compare` then passed all 29 unit/target pairs
+and both grammar controls with affinity to CPUs 4–7. Independent comparisons
+matched every optimized IR and object pair. The verifier used 533.43 s wall,
+604.90 s CPU and 947,372 KiB peak RSS. These are local runs under PRoot.
+Adding one byte to the packaged temporal guest module in a disposable copy
+made the stock resolver name that module and exit 1. The intact pin ran the
+borrowed file-frame check, including its 256-value unsigned-byte sweep.
+
+Two host setup failures preceded the Debian reproduction. A virtual source
+path was invisible to the host's executable access check under PRoot 5.1.0.
+Binding the worktree at its physical path resolved it. A four-job Ninja
+attempt then stopped at the Host object without a compiler diagnostic.
+The direct replay and serial Ninja build succeeded. During Ubuntu packaging
+the tool's statx call also required the pinned LLVM license at its physical
+worktree path. The packet retains those logs. The Ubuntu build used signed
+Noble archive package indexes and an isolated extracted SDK.
+
+Host 11 has two Xeon E5-2699 v4 sockets, 44 physical cores, 88 logical
+CPUs and a 10.56-CPU quota. The matched object-emission trials ran one
+fresh process at a time on CPUs 4–7, with a warm filesystem, Debian LLVM
+19.1.7 and jobs 1 or 4. After one warm-up per compiler, unit and width,
+three scored pairs alternated order. The operands were the complete old
+and new packages, the same UTF-8 and interpreter sources, explicit
+Bedrock and Foundation, and the Linux x64 library target. All object bytes
+repeated within each compiler across widths. The independent UTF-8
+oracle covers both identical objects. Process peak RSS is from GNU time.
+
+| Unit | Jobs | Median wall seconds, old → new | Median CPU seconds, old → new | Median peak KiB, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| UTF-8 | 1 | 0.39 → 0.37 | 0.38 → 0.37 | 90,652 → 90,656 |
+| UTF-8 | 4 | 0.51 → 0.47 | 0.54 → 0.50 | 95,092 → 94,352 |
+| Interpreter | 1 | 3.63 → 3.90 | 3.62 → 3.90 | 258,056 → 258,280 |
+| Interpreter | 4 | 3.87 → 3.58 | 4.60 → 4.30 | 265,224 → 265,580 |
+
+Three additional serial interpreter pairs with `--timings` had overlapping
+wall ranges of 3.62–4.36 s and 3.56–4.40 s. Median parse time moved from
+1,654 to 1,767 ms, and emit from 769 to 799 ms. All six objects reproduced
+their matching uninstrumented timing-run bytes. The samples compare complete
+compiler versions across many changes since `841e48e5`. They leave the
+cause of the serial slowdown open.
+
+Host 11 packet `1ec8f3ba-392a-461f-8516-bd37642c9230.tar.gz` contains
+the review bundle, candidate and predecessor packages, Jenkins console,
+commands, manifests, original local failures, outputs and timing samples.
+The manager owns review, the full Jenkins rerun and publication on current
+main. The browser and hosted delivery stages follow the comparison in
+`internal.sh` and were outside this local replay.
