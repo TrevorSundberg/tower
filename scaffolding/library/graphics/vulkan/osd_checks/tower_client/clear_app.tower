@@ -1,0 +1,86 @@
+import tower;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.command_submission;
+import library.graphics.vulkan.image_lifecycle;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_rows;
+import library.graphics.vulkan.validation_instance;
+import image_owner;
+
+extern fn getenv(name: u8*): u8*;
+extern fn exit(code: i32): void;
+
+// The application owns the image, its charge, the readback allocation and the fence.
+fn clear_and_read(ctx: ReadbackDevice*, dst: ReadbackDestination*): bool {
+    var device = ctx.device;
+    var owner: ImageOwner = default;
+    var account: ImageAccount = default;
+    defer osd_retire_image_owner(device, &owner, &account);
+    var info: VkImageCreateInfo = {sType: VkImageCreateTag, imageType: VkImage2D, format: VkRgba8Unorm,
+        extent: {width: ReadbackWidth, height: ReadbackHeight, depth: 1}, mipLevels: 1, arrayLayers: 1,
+        samples: VkSample1, usage: VkColorAttachmentUsage | VkTransferSrcUsage, ..default};
+    if !vk_ok("create image", tower_vk_create_image_v1(device, &info, &owner.image)) { return false; }
+    var plan: VkMemoryAllocateInfo;
+    if tower_vk_plan_image_allocation_v1(device, owner.image, &ctx.memory.memoryTypes[0],
+        ctx.memory.memoryTypeCount, 0, &plan) == 0 { return vk_failure("No compatible image memory"); }
+    if !vk_ok("allocate and bind image", bind_owner(device, &owner, &account, &plan)) { return false; }
+    var range: VkImageSubresourceRange = {aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default};
+    if !vk_ok("create view", tower_vk_create_bound_image_view_v1(device, owner.image, VkView2D,
+        info.format, &range, &owner.view)) { return false; }
+
+    var staging: BoundBuffer = default;
+    if !vk_create_bound_buffer(ctx, &staging, convert(u64, ReadbackClearBytes), VkTransferDstUsage,
+        VkHostVisible, { create: "create staging buffer", bind: "bind staging" }) { return false; }
+    defer vk_release_bound_buffer(device, &staging);
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0,
+        { create: "create pool", allocate: "allocate primary" }, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    if !vk_record_clear(primary.command, owner.image, owner.view, staging.handle, range) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "create fence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &primary.command, ..default};
+    var result = tower_vk_queue_submit_one_v1(ctx.queue, &submit, fence);
+    if !vk_complete_submission(device, ctx.queue, fence, result,
+        { submit: "submit clear and copy", submitted: "submitted clear, image copy and host barrier",
+          wait: "wait for fence", signaled: "fence signaled" }) { return false; }
+    return vk_read_mapped(device, staging.memory, staging.flags,
+        { map: "map staging", invalidate: "invalidate staging", report_visibility: false }, dst, readback_clear_rows);
+}
+
+fn clear_with_instance(instance: VkInstanceHandle*, dst: ReadbackDestination*): bool {
+    var ctx: ReadbackDevice = default;
+    if !readback_open_device(instance, 0, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    return clear_and_read(&ctx, dst);
+}
+
+fn validated_clear(external_layer: bool, messages: u32*, dst: ReadbackDestination*): bool {
+    return with_validation_instance(ReadbackDestination*, "Tower SDK clear", external_layer, messages,
+        { instance: "create validation instance", lookup: "Missing debug messenger functions", messenger: "create messenger" },
+        dst, clear_with_instance);
+}
+
+var validation_mode = getenv("TOWER_CLEAR_EXTERNAL_LAYER");
+var external_layer = validation_mode != null;
+if external_layer {
+    if strcmp(validation_mode, "1") != 0 { puts("TOWER_CLEAR_EXTERNAL_LAYER must be 1 when set"); exit(2); }
+    puts("external validation requested; layer_status=unverified");
+}
+if !readback_controls() { exit(1); }
+var bytes: u8[32];
+var capacity = sizeof(decltype(bytes));
+fill(&bytes[0], ReadbackGuard, capacity);
+var dst: ReadbackDestination = {data: &bytes[0], capacity: capacity, offset: 4, pitch: 12, span: 20};
+var messages: u32 = 0;
+var completed = validated_clear(external_layer, &messages, &dst);
+readback_number("validation_warnings_errors", messages);
+if !completed || messages != 0 { exit(1); }
+if !readback_compare("retired RGBA8 readback", dst.data, capacity, readback_gpu_hex()) { exit(1); }

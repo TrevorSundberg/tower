@@ -1,0 +1,44 @@
+import tower;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.readback_abi;
+
+var HudDynamicStateTag: u32 = 27;
+var HudGraphicsPipelineTag: u32 = 28;
+var HudViewport: u32 = 0;
+var HudScissor: u32 = 1;
+
+// The recorder compares these measurements with its target's vulkan_core.h.
+extern fn hud_check_layout(values: usize*, count: usize): i32;
+extern fn hud_record_cases(states: u32*, count: u32): i32;
+
+export fn hud_record_pipeline(device: VkDeviceHandle*, states: u32*, count: u32, next: void*): i32 {
+    var dynamic: VkPipelineDynamicStateCreateInfo = {
+        sType: HudDynamicStateTag, pNext: next, dynamicStateCount: count, pDynamicStates: states, ..default
+    };
+    var base = bits(usize, &dynamic);
+    var stride = sizeof(decltype(*dynamic.pDynamicStates));
+    if states != null { stride = bits(usize, &dynamic.pDynamicStates[1]) - bits(usize, states); }
+    var layout: usize[13] = {
+        bits(usize, &dynamic.sType) - base, bits(usize, &dynamic.pNext) - base,
+        bits(usize, &dynamic.flags) - base, bits(usize, &dynamic.dynamicStateCount) - base,
+        bits(usize, &dynamic.pDynamicStates) - base, sizeof(decltype(dynamic)), alignof(decltype(dynamic)),
+        sizeof(decltype(*dynamic.pDynamicStates)), stride,
+        sizeof(decltype(dynamic.pDynamicStates)), sizeof(decltype(dynamic.sType)),
+        sizeof(decltype(dynamic.flags)), sizeof(decltype(dynamic.dynamicStateCount))
+    };
+    var checked = hud_check_layout(&layout[0], sizeof(decltype(layout)) / sizeof(usize));
+    if checked != 0 { return checked; }
+
+    var pipeline: VkGraphicsPipelineCreateInfo = { sType: HudGraphicsPipelineTag, ..default };
+    if type_value(decltype(pipeline.pDynamicState)) != type_value(VkPipelineDynamicStateCreateInfo*) ||
+        type_value(decltype(dynamic.pDynamicStates)) != type_value(u32*) ||
+        type_value(decltype(dynamic.pNext)) != type_value(void*) { return -2; }
+    if states != null { pipeline.pDynamicState = &dynamic; }
+    var result: VkPipelineHandle* = null;
+    return vkCreateGraphicsPipelines(device, null, 1, &pipeline, null, &result);
+}
+
+export fn main(): i32 {
+    var states: u32[2] = { HudViewport, HudScissor };
+    return hud_record_cases(&states[0], convert(u32, sizeof(decltype(states)) / sizeof(u32)));
+}

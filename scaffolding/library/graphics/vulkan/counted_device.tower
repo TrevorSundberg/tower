@@ -1,0 +1,45 @@
+import tower;
+import readback_abi;
+import readback_device;
+import counted_abi;
+import library.graphics.indexed_indirect;
+
+var CountedCapacity: u32 = 16384;
+var VkCore14: u32 = 4210688;
+var VkCore12FeaturesTag: u32 = 51;
+var VkComputeQueue: u32 = 2;
+
+fn counted_bytes(): u64 {
+    return convert(u64, sizeof(u32)) + convert(u64, CountedCapacity) * convert(u64, sizeof(IndexedIndirectArguments));
+}
+
+fn counted_open_device(instance: VkInstanceHandle*, strict: bool, out: ReadbackDevice*): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var core: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &core, &physical) { return false; }
+    if strict {
+        if core.apiVersion < VkCore14 { return vk_failure("strict Draw profile refused: device API below Vulkan 1.4"); }
+        return vk_failure("strict Draw predicate requires original feature inventory; unsupported by this control");
+    }
+    if !readback_require_format(physical) { return false; }
+    var dynamic: VkPhysicalDeviceDynamicRenderingFeatures = { sType: VkDynamicRenderingTag, ..default };
+    var v12: VkPhysicalDeviceVulkan12Features = { sType: VkCore12FeaturesTag, ..default };
+    dynamic.pNext = bits(void*, &v12);
+    var features: VkPhysicalDeviceFeatures2 = { sType: VkFeatures2Tag, pNext: bits(void*, &dynamic), ..default };
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    readback_number("drawIndirectCount", v12.drawIndirectCount);
+    readback_number("available_multiDrawIndirect", features.features.multiDrawIndirect);
+    readback_number("dynamicRendering", dynamic.dynamicRendering);
+    readback_number("maxDrawIndirectCount", core.limits.maxDrawIndirectCount);
+    readback_number("maxStorageBufferRange", core.limits.maxStorageBufferRange);
+    if v12.drawIndirectCount == 0
+        || core.limits.maxDrawIndirectCount < CountedCapacity
+        || convert(u64, core.limits.maxStorageBufferRange) < counted_bytes() {
+        return vk_failure("counted-core13 requires the counted draw feature and advertised ranges");
+    }
+    var enable12: VkPhysicalDeviceVulkan12Features = { sType: VkCore12FeaturesTag, drawIndirectCount: 1, ..default };
+    dynamic.pNext = bits(void*, &enable12);
+    if dynamic.dynamicRendering == 0 { return vk_failure("Dynamic rendering unavailable"); }
+    return readback_create_device(physical, VkGraphicsQueue | VkComputeQueue,
+        "No combined graphics/compute queue for the selected device", &dynamic, out);
+}

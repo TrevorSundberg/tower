@@ -1,0 +1,42 @@
+import tower;
+import counted_device;
+import counted_capture;
+import counted_calls;
+import readback_abi;
+import readback_device;
+import readback_oracle;
+import validation_instance;
+
+struct CountedRequest { calls: CountedCalls*; strict: bool; external_layer: bool; paths: u8**; }
+
+fn counted_with_instance(instance: VkInstanceHandle*, request: CountedRequest): bool {
+    if request.external_layer {
+        puts("backend=Vulkan requested_api=1.3 validation=externally_configured layer_status=unverified severity=warning,error");
+    } else {
+        puts("backend=Vulkan requested_api=1.3 validation=Khronos+sync severity=warning,error");
+    }
+    var ctx: ReadbackDevice = default;
+    if !counted_open_device(instance, request.strict, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    return counted_capture(request.calls, &ctx, request.paths);
+}
+
+fn counted_validated(calls: CountedCalls*, strict: bool, external_layer: bool, messages: u32*, paths: u8**): bool {
+    var request: CountedRequest = { calls: calls, strict: strict, external_layer: external_layer, paths: paths };
+    return with_validation_instance(CountedRequest, "Tower counted raster control", external_layer, messages, readback_validation_labels(),
+        request, counted_with_instance);
+}
+
+fn counted_run_with_layer(calls: CountedCalls*, strict: bool, paths: u8**, external_layer: bool): i32 {
+    readback_label("requested_profile"); puts(strict ? "draw14" : "counted-core13");
+    var messages: u32 = 0;
+    var completed = counted_validated(calls, strict, external_layer, &messages, paths);
+    readback_number("validation_warnings_errors", messages);
+    if !completed || messages != 0 { return 1; }
+    puts("counted-core13 pixel and producer checks passed");
+    return 0;
+}
+
+fn counted_run(calls: CountedCalls*, strict: bool, paths: u8**): i32 {
+    return counted_run_with_layer(calls, strict, paths, false);
+}

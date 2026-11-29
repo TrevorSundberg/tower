@@ -123656,6 +123656,7 @@ against the commit. The archived active and guarded output files matched an
 independent reconstruction for both adapters. Evidence archive SHA-256 is
 `9c2be2e7cb12d268e6847c349db988c260abd75eef8e00e72abca5d28a3881a1`.
 The [fixture record](https://github.com/TrevorSundberg/tower/blob/cf53212cf8b7299916e98971555e844058a30e61/scaffolding/library/graphics/vulkan/readback_v1.md)
+The [fixture record](../scaffolding/library/graphics/vulkan/readback_v1.md)
 includes the build, device selection and replay commands.
 
 In the hardware run the application selected the discrete NVIDIA GeForce RTX
@@ -128201,6 +128202,4158 @@ pre-driver fenced-submit trials and four reset/begin trials all exited
 Draw verified 540 archived members. Rendering matched the retained provider
 object hashes 4c8e8e1d (begin) and da442494 (finish aggregate). Draw owns
 the direct-command-import device comparison under 128ba0d7.
+### Host 12 counted indexed Vulkan draw
+
+The frozen integration starts at `cf53212c` and cherry-picks the two source
+files from `62323bbe`. Adding the supplied wrapper produced tree
+`a05f4082884a9dcc5475b05eb601a447ae04d4ec`. The first wrapper build failed
+to resolve the new library from the installed resources. Pointing
+`--foundation` at this checkout's `scaffolding/foundation.tower` compiled
+the original bytes. The shaderless hardware baseline passed before changes.
+The configured reader has Tower only. The assignment supplies the Draw
+contract at `7be8d020b07454789195427588712c72ee465637`. The compute,
+vertex and fragment controls here are independent fixture assets.
+
+The [counted fixture contract and build](../scaffolding/library/graphics/vulkan/counted_draw.md)
+cover the Linux x86-64 command path at `b4c2fb1c`. No previous v1 file
+changed. The new ABI declarations follow Khronos header 239. The checked
+helper has SHA-256
+`89aa51cad4e2cf3b529c6b1cbd577accb624e370bdb4957e029d2256c9481ce8`.
+Both its device lookup and indirect function call compiled with the public
+bootstrap. The first GPU experiment also enabled multiDrawIndirect. Review
+of the installed registry identified VUIDs 04445 and 02717 for the counted
+call. The final device requests drawIndirectCount and dynamicRendering only.
+The driver reports the separate base multiDrawIndirect bit as available.
+A draft pipeline unit failed parsing because a parameter used the reserved
+word `expected`. Renaming the local parameter fixed the build.
+
+The GLSL compiler emitted a storage-array stride of 20, block member offsets
+0 and 4, one compute invocation and an unsigned minimum with one. Host 12
+read back counts 0 and 1 plus the same valid first record twice. Each stored
+image matched all four oracle texels and every caller guard. The same live
+queue submitted once and its fence signaled. Khronos validation 1.3.239
+reported zero warnings/errors for the RTX 3090 and, separately, llvmpipe.
+The draw14 probe exited 1 on device API 1.3.289. Two negative runs rejected
+a missing fragment and a wrong digest after loading earlier modules. The four
+layout/range tests from the imported dependency passed at jobs 1 and 4.
+
+Host 12 uses Debian bookworm amd64 on AMD EPYC 7282 with 32 visible CPUs
+and a 15.36 CPU cgroup quota. Three source-warm compiles with the pinned
+compiler produced identical objects at one and four jobs. Median wall,
+user+system seconds and peak RSS were 0.76 / 0.75 / 127032 KiB at one and
+0.88 / 1.02 / 132940 KiB at four. The small fixture favored one job.
+Five alternating fresh processes per executable followed successful on-device
+pixel checks with the same hardware, ICD and validation configuration.
+Median wall/CPU was 0.30 / 0.29 s for the v1 clear and 0.30 / 0.30 s for
+the two counted draws. Median peak RSS was 91556 and 94648 KiB respectively.
+These samples include instance/device/layer startup and differ in GPU work.
+The counted fixture requests a 327684-byte stream, 8-byte index buffer,
+80-byte staging buffer and 2×2 attachment. Driver allocation granularity,
+GPU timestamps, hardware throughput, host allocator grant counts and
+scaling in a Draw scene were not measured.
+
+LLVM 19.1.7 instrumented both the Tower input and the selected public host
+runtime. Execution uses the ordinary native entry point and Vulkan transport.
+Address-only instrumentation passed the hardware pixel and callback checks.
+Unfiltered ASan+LSan exited 1 with 4075 bytes in 14 allocations. Keeping
+the validation DSO resident gave 4023 bytes in 12 allocations with stacks
+in the validation layer, including a libstdc++ string allocation. The
+pre-command-buffer missing-fragment control exited 1 for the missing input
+with no leak report. The remaining 52-byte difference is unattributed.
+TSan failed before main at the container-denied personality request (139).
+Tower source-level UBSan is unavailable on this base. The archive retains
+both link maps and the sanitizer logs. Leak-free process shutdown and race
+coverage remain open.
+
+Review packet `03fb9339-f3ab-4142-9fb2-ce706b94d307` contains an incremental
+Git bundle based on `cf53212c`, runner and shader bytes, reproduction scripts,
+raw GPU/negative logs, timings, instrumentation receipts and checksums.
+The next cross-project check needs an authorized Draw source and shader ref
+and a device that satisfies its complete profile.
+
+### Host 12 shader modules from borrowed SPIR-V words
+
+Assignment 6ad78267-230b-41f5-98a7-603d93965ba3 starts at `fb49e797`.
+The authorized counted-raster ref at `4bd67941` contains this revision.
+A separate pinned checkout reproduced the baseline runner and all three
+offline shader hashes in counted_draw.md. Both adapters passed before edits.
+The counted fixture is the sole creation caller. Its temporary allocation
+owns aligned words and its zeroed module array owns the three output slots.
+
+The shared library/platform.tower only writes output streams. The host
+driver and POSIX tool file readers return growable byte buffers using
+tower_reallocate. The counted executable links an exact-size allocation
+runtime subset. Keep its file opening, digest policy and Linux LP64 stdio
+declarations local to the fixture. The library borrows words directly.
+
+Implementation `255836f8` moved the existing header-239 shader handle,
+descriptor and create/destroy declarations into shader_module.tower. All
+three stages now call the same operation. It passes a private handle slot
+to Vulkan, copies it out only on success and performs no Tower heap
+allocation. The [module contract and focused build](../scaffolding/library/graphics/vulkan/counted_draw.md#creating-a-module-from-an-in-memory-shader)
+cover the word count, aligned disjoint storage, result and retirement.
+No loader, indexed-command or compiler source changed.
+
+At `04f593cd` a standalone Tower provider exercised null inputs, zero and
+short counts, the first overflowing product, wrapping addresses, alignment,
+overlap and an occupied output. Its error path wrote a candidate handle
+and returned −2. The caller's slot stayed null. The next create succeeded,
+a second create into its occupied slot was refused, and destruction
+retired it once. Only tower_trap is undefined in the check object.
+A separate software test supplied stateless deny-all allocation callbacks
+only to the real shader create call, via a test link. The validated
+compute shader reached llvmpipe and produced VkResult −1, exit 1, zero
+warnings/errors and no submit. The callback descriptor lived until
+return, including destruction on unexpected success. The normal module
+has no callback hook or test dispatch.
+
+The smallest module compiled first, followed by the counted pipeline
+object and the documented Linux fixture link. The public compiler and
+host runtime hashes match the previous run. On NVIDIA and separately on
+Mesa the complete logs matched the pinned baseline. Each run used
+device/family/queue 0/0/0, submitted once, signaled one fence and returned
+0 with zero validation warnings/errors. The producer returned counts 0
+and 1 with record (3,1,0,0,0) twice. The guarded 32-byte arrays matched
+the prior binary captures, including all four 112233ff or 4080bfff
+pixels. The missing fragment and the valid fragment passed in the vertex
+slot both exited 1 before submission. The strict Draw 1.4 probe refused
+the selected NVIDIA 1.3.289 device as before.
+
+Host 12 used Linux x86-64, AMD EPYC 7282, 32 visible logical CPUs,
+15.36 CPU quota, LLVM 19.1.7, RTX 3090 driver 565.57.01 and Khronos
+synchronization validation. The software control was Mesa 22.3.6 with
+LLVM 15.0.6. The three offline inputs remained 1752, 1092 and 380 bytes
+(compute, vertex and fragment). Five warm-input fresh hardware processes
+per version alternated order after checking pixels. Median elapsed / CPU
+seconds / peak KiB RSS were 0.31 / 0.31 / 94588 before and
+0.31 / 0.30 / 94668 after. These process samples include driver startup.
+Three source-warm builds per width used the same compiler and shaders.
+At jobs 1, medians were 0.77 / 0.76 / 126900 and 0.78 / 0.78 / 128336.
+At jobs 4 they were 0.87 / 1.00 / 132580 and 0.90 / 1.06 / 133300.
+Each width reproduced its revision's object bytes. These small builds
+favored serial execution. Driver-internal allocations and per-module GPU
+timing were not measured.
+
+LLVM instrumentation covered the changed operation and pinned runtime
+through the ordinary counted entry. Link maps identify the host allocator
+backed by libc, Vulkan loader and libatomic validation counter. The
+hardware address-only run matched its original log. Unfiltered LSan
+again reported **4075 bytes in 14 allocations** (exit 1), the same as the
+previous hardware baseline. The standalone ownership checks passed ASan
+with leak detection enabled. The unfiltered hardware missing-fragment
+run printed only the expected refusal. On software, all three instrumented
+allocator-denial runs returned −1 with zero validation messages, then
+reported 512 bytes in one allocation. The same 512 bytes appeared under
+the strict profile before device creation and with a missing fragment.
+Keeping the layer and ICD resident removed that leak report. Its exact
+owner remains open. Address-only denial matched the normal control.
+
+TSan on the candidate hardware runner aborted with a nested SEGV reading
+0x1048 on another thread (exit 66). A line-buffered baseline replay also
+ended at that address after printing device features and before printing
+a shader path. Other full-run retries and the isolated checks hit the
+container-denied ADDR_NO_RANDOMIZE personality request at startup (139).
+Neither failure supplies a completed race check. The repository instrumenter
+supports address and thread passes. Tower source-level UBSan and Windows
+execution were untested. The slot 12 archive contains input hashes, maps,
+raw logs, exit codes and the incremental HEAD bundle for manager replay.
+
+An initial empty-repository replay could not pack an older promised object
+from the local partial clone. Fetching the counted ref to depth two with
+the team reader supplied the exact prerequisite; bundle verification, a
+fresh build, runner and shader hash checks and both adapter replays then
+passed. The module documentation sits before the recording section so
+the manager's subsequent review at the counted branch tip can be retained.
+
+### Linux x64 C entry for Vulkan shader-module creation
+
+Slot 12 fetched the accepted shader branch at `d779b775` (worker
+`39e33fd4`) with the registered Tower reader after the queue-completion
+job's archive replay. The standalone inner module has no public create
+symbol. The counted object uses a local Tower function and imports the
+Vulkan driver symbol. Its two-field Tower return has no documented C ABI.
+The new entry passes the pinned operation a borrowed device, word range
+and empty slot and returns its two status fields separately. The result
+slot needs its own overlap check before publishing either field.
+
+The checked-in bootstrap emitted a 64-bit SysV relocatable whose only
+defined global is `tower_vk_try_create_shader_module` and whose only
+external is `vkCreateShaderModule`. Clang 19.1.7 and Tower emitted the
+same i32 return and (ptr, ptr, i64, ptr, ptr) parameters. The minimal C
+main linked and ran with both the object and a DSO depending only on the
+Vulkan loader. No Tower runtime or allocator is referenced by the wrapper.
+The production counted fixture and the inner Tower operation stayed at
+their pinned sources. The test overlay substituted a separately compiled C
+call only after the counted loader's file, size and SHA checks. Its
+existing defer frees each word buffer before pipeline creation.
+
+Each of the three known SPIR-V inputs (438/273/95 words) passed the pinned
+digests. The C caller checked that only called=1 and VK_SUCCESS transferred
+a module. Each success recorded the same device/handle pair exactly once
+at destruction, with a null allocator. A missing fragment and a wrong
+third digest each released the earlier two pairs and failed before submit.
+With a live device, zero words returned 0, result 0 and an empty slot. The
+focused Tower check also exercised null and misaligned result pointers,
+aliases into the last word and both halves of the handle, an occupied slot,
+and a synthetic driver that wrote a candidate and returned -2. The real
+llvmpipe allocator-denial probe returned called=1, result=-1, null module
+and exit 1 with zero validation messages.
+
+Linux x64, `counted-core13`, device/family/queue 0/0/0 on each run.
+Hardware was RTX 3090, API 1.3.289 and driver 565.57.01. The software
+reference was llvmpipe, API 1.3.230, Mesa 22.3.6 (LLVM 15.0.6). All three
+shader stages in the two pipelines came from the C entry. Each backend submitted
+once, signaled its fence and passed count/command, four pixels and all
+32 guarded bytes for both counts. Entire stdout matched the pinned
+runner per backend. Zero used 112233ff and one used 4080bfff. Both
+draw14 probes refused the devices. There was no Draw asset or Windows
+run. The reported Draw observations at 7be8d020 and 40e70982 were outside
+the comparison.
+
+Three warm-input fresh processes per version alternated order on the RTX
+3090 after pixel validation. Median elapsed / user+sys CPU seconds /
+peak KiB RSS were 0.33 / 0.32 / 94632 for the pinned application and
+0.30 / 0.30 / 94564 through C. These include whole-process startup and
+provide no GPU timing. The wrapper introduces no heap allocation or
+retained state. Driver-internal allocation and idle time were unmeasured.
+Host 12 had an AMD EPYC 7282, 32 visible logical CPUs and 15.36 CPU quota.
+Three warm compiles of the small wrapper at jobs 1 and 4 each reproduced
+the object. Median elapsed / CPU / KiB were 0.33 / 0.32 / 92036 and
+0.42 / 0.46 / 96868. The packet records per-sample context switches.
+
+The address-instrumented Tower checks passed with leak detection. The
+hardware executable with address-only checks and C UBSan passed and
+matched its baseline stdout. With leak detection enabled the pixels passed
+and LSan reported 4075 bytes in 14 allocations, matching the pinned
+shader-module investigation's total. Its ownership remains unresolved.
+Both TSan processes failed during startup at the container-denied
+ADDR_NO_RANDOMIZE personality request (139). The link maps include the
+host runtime backed by libc and the counted validation transport through
+libatomic. The packet retains instrumented wrapper IR. Tower source-level
+UBSan and completed threaded sanitizer coverage remain open.
+
+The baseline build initially lacked glslang in PATH. Re-extracting the
+three checksummed Debian tool packages restored glslang, spirv-val and
+GNU time. Standalone C linking first hit missing default linker-script
+paths in the extracted SDK. The tested packet recipe passes the startup
+objects and library locations explicitly. The sanitizer experiment first
+linked redundant UBSan and ASan runtimes and stalled in startup. Removing
+the extra runtime supplied by ASan/TSan and bounding each run produced
+the results above.
+
+A fresh address-instrumented baseline run on this host reproduced the
+4075-byte / 14-allocation LSan finding without the C entry. Three TSan
+retries per binary gave the same startup denial on all focused tests and
+two hardware invocations. The other hardware retry aborted with TSan's
+nested SEGV at 0x1048 (exit 66), also seen in the prior shader-module
+investigation. No TSan invocation completed.
+
+## Windows x64 shader-module DLL through Wine
+
+Assignment `ae126103-8417-471b-a3df-eba172943df8`, host 11. The rendering
+reader supplied `5e649360258171d66e924a1f1281080147cf957b`, directly on
+the tested Linux C source `c41428c4de27a8a135370b008a8b61c8885168dc`.
+The Windows loader reference was `88821d95b29ecf1fd4d757e64572bf90d7fa060f`.
+The counted application input was the separately retained
+`ea6ce0274d2de4166d526e2460f56868581b6937`. Its exact-size fread path and
+host-selected Wine validation mode were available in local Git objects.
+All application changes for this experiment live in the packet overlay.
+
+The published Tower bootstrap compiled the existing C entry for
+`x86_64-w64-windows-gnu`. An explicit linker export sufficed. The
+[DLL recipe](../scaffolding/library/graphics/vulkan/shader_module_windows.md)
+records the ordinary C declaration, type widths and standalone smoke build.
+The header needed only its platform comment updated. Both Clang and Tower
+emitted `i32 (ptr, ptr, i64, ptr, ptr)`. The C static assertions and live
+Tower layout check covered the input structure and its five offsets. The
+DLL is 2,560 bytes and its only import is `vkCreateShaderModule` from
+`vulkan-1.dll`. The caller supplies exclusive buffers. The wrapper borrows
+them until return and uses stack storage for Vulkan's candidate handle.
+
+| Host 11 artifact | SHA-256 |
+| --- | --- |
+| Tower AMD64 COFF | `d566ec5a7ca307c8d8f6c7215587a6a8f22488078a053fe2fb50176e14da8e7f` |
+| Tower AMD64 DLL | `a975b422f932e01b722803e1cd4f8062a50d7c68d9d6f459196f63a9722e532b` |
+| Tower import library | `8eb7bfc73e72ae67e2cc31f60588fa2f27ded416dd052b31c7d76f7454ea0919` |
+| Import-linked live PE | `1dc254a2f95178cd3a1c19e7a62a4af860459e773baf66ba575835921ca66a5c` |
+| Runtime-resolved live PE | `f38693c088c2d24194c49cafee8f2e3fa81c0a72ee6dc4750a54695d8a42c6ce` |
+| Import-linked counted PE | `75912335722ba1cb6d6113a309f117a4fbecc29dbe2936a7130340b0e9dc5ee3` |
+
+Both live PEs created the checked 95-word fragment on the Quadro RTX 6000
+through Wine 8. The linked program imports the public Tower name. The
+explicit loader recorded the DLL path for each resolved call. Each program
+observed called=1, result=0 and a non-null module, released the word
+allocation on return from the checked loader and destroyed the retained
+module once on the same logical device with a null allocator. Zero and
+four words both produced called=0/result=0 and an empty slot. Repeating
+the valid input with its slot occupied preserved the original handle.
+
+In a separate directory the production DLL loaded a Tower-built simulated
+Vulkan DLL. The original C-entry assertions ran across both DLL boundaries.
+A driver that wrote a candidate and returned −2 was called once. The signed
+error reached the caller and the output slot stayed empty. The null,
+misaligned and overlapping result-pointer checks, including the last word
+and both halves of the handle, passed. The simulated success and subsequent
+occupied-slot check also passed. The loaded-module log identifies the
+simulated DLL. The live run used Wine's system vulkan-1 and winevulkan DLLs,
+the Linux NVIDIA ICD and the Quadro RTX 6000, UUID
+`26f60f6cead65faf0253a959b2e93a2d`, driver 615.71.10, device/family/queue
+0/0/0.
+
+The counted PE called through the C import for 438, 273 and 95 words after
+the retained SHA-256 checks. The unchanged Tower cleanup released each
+allocation before pipeline creation. Host synchronization validation was
+enabled and the trace shows device-layer insertion. One submit and signaled
+fence preceded the host read. Both requested counts, the two commands,
+four pixels per pass and all caller guard bytes matched the independent
+112-byte oracle. Complete stdout matched the direct-call PE byte for byte.
+The missing-fragment control exited 1 before submission, with zero callback
+messages. The standalone C, live, simulated and counted successes exited 0.
+Qualification covers Wine on Linux NVIDIA hardware. Native Windows and
+Draw's integrated draw14 path require separate evidence.
+
+Three fresh, warm-input processes per arm alternated execution order on
+the Xeon E5-2699 v4 with 88 visible logical CPUs and a 10.56-CPU quota.
+Direct vs DLL median elapsed seconds / user+system seconds / peak KiB were
+0.36 / 0.33 / 118224 and 0.37 / 0.33 / 118016. Direct elapsed spanned
+0.33–0.99 s. Every timed stdout matched the validated capture. Three wrapper
+compiles each at jobs 1 and 4 reproduced the COFF, with medians
+0.43 / 0.43 / 91992 and 0.50 / 0.55 / 94472. These measurements include
+process startup. Shader-only time, GPU time, internal driver allocations
+and worker idle time were unmeasured.
+
+Linux x64 reproduced the 1,360-byte Linux control object byte for byte.
+The ordinary object and DSO C smoke tests, focused Tower alias/refusal
+checks and instrumented ASan/LSan test exited 0. Disassembly confirms
+instrumentation in the exported symbol. Linux TSan failed at startup when
+the container denied ADDR_NO_RANDOMIZE, exit 139. The PE C dynamic consumer
+passed with Clang's trapping undefined-behavior instrumentation. Tower's
+instrumentation tool currently accepts Linux x64 IR. PE Tower sanitizer
+execution and native Windows driver testing remain open.
+
+The first Wine baseline lacked a live X server and failed instance
+creation with −3. A persistent private Xvfb session restored the driver.
+Clang rejected a direct FARPROC cast under the consumer's strict warning
+settings. Copying the checked Win64 function address into the
+size-asserted, header-compatible pointer compiled and ran. A fresh checkout
+verified the incremental bundle on the pinned prerequisite and reproduced
+the COFF, DLL, import library, C consumers, simulated driver and guarded PE.
+The packet contains full command traces, module paths, exit codes and raw
+bytes for replay.
+
+## Windows x64 combined Vulkan library
+
+Host 11, assignment `b0757601-2785-4a65-bae3-d37a7a6aeb8e`. Started at
+published shader receipt `edb8c3336e0026821422142c3bd66afb631996cc`.
+Imported only `frame_submit.tower` and `frame_submit.h` from
+`525c4d257f538ea454d1418a5bb9a5891c7e21d0` (implementation `a2c1560f`).
+Git blob IDs match the donor, respectively
+`4eb72744ebba0ffeb7921e01316857c137882a85` and
+`d1eb8663147c90513ee403b733a9b37ea2feda3c`. The only difference
+between the two readback ABI files is the declaration of device versus
+queue idle. The queue, fence, submit descriptor and loader signature match.
+The shader base retains its own readback ABI and synchronous callers.
+
+The [build entry and external C example](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md)
+link two independently compiled COFF objects using LLVM 19.1.7. The import
+library only participates in the C link. The GPU needs the DLL at runtime.
+The package has no private compiler or runtime object dependency. The example
+first used an empty batch. At `af5c5d13` it records a GPU event, submits its
+command buffer with a fresh fence and verifies the event after retirement.
+
+| Release artifact | SHA-256 |
+| --- | --- |
+| tower_graphics.dll (2,560 bytes) | `d29a2d9345e7dae3c8894f5c6db4058f68d4c59fb26357c57b1470f7e96359e4` |
+| tower_graphics.lib | `b26ac6c4963afc421b1b33cb071ff8f6b5caae16a365937b98d399ec75221fbd` |
+| graphics_consumer.exe from the checked-in build | `68454db46a63f2996fc2fae9d2241075a095b183c7bb7099e10735b48279b539` |
+| Counted C-import PE | `bdf780b453a49b1b5341910556e2cfb029043280e50607edcba88009af132d47` |
+| Direct counted PE reproduced from ea6ce027 | `9a32fe8ca314f4789c1dfcdcbcd856f28fb213843ab6b92d05ac1afd2cd0eceb` |
+
+The map assigns shader creation to RVA 0x1000 and async submit to 0x11a0.
+The latter moves the incoming fence to R9, descriptor to R8, loads EDX
+with 1 and tail-jumps to the loader thunk at RVA 0x11c0. RCX remains the
+queue. The thunk jumps through the vkQueueSubmit IAT slot at RVA 0x20d8.
+The driver's EAX returns directly to the external caller. The only other
+import is vkCreateShaderModule. The C header check covers the 72-byte,
+8-aligned submit structure, all nine offsets and signed VkResult.
+The standalone shader DLL and import library reproduced the ae126103 hashes.
+
+**Device runs.** Wine 8 on Linux selected the discrete Quadro RTX 6000,
+PCI 10de:1e78, UUID `26f60f6cead65faf0253a959b2e93a2d`, NVIDIA 615.71.10.
+The counted instance requested 1.3, device API was 1.4.351, and device,
+family and queue indices were 0/0/0. The Wine module log identifies
+`Z:\tmp\windows_graphics_b0757601\e\bin\tower_graphics.dll`, system32's
+vulkan-1 and winevulkan DLLs, the NVIDIA ICD and the inserted host Khronos
+layer. The counted EXE imports both public names and has no imports of
+vkCreateShaderModule or vkQueueSubmit. Its C relocations resolve through
+tower_graphics.lib. The Vulkan call trace shows three shader creates on one
+device, three destroys with null allocators, one submit with count 1,
+then the application's fence wait and staging map. The three hashed shaders
+were the 438/273/95-word controls of ae126103. The live shader test also
+observed called=1/result=0, word release, occupied-slot preservation and
+one destruction by the original owner. The simulated candidate on error
+−2 remained private.
+
+The complete direct and C-import stdout matched. The 112 expected command,
+guard and pixel bytes had SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+Count zero preserved the clear at all four pixels (112233ff), count one drew
+4080bfff at all four. Pitch was 12, caller offset 4, allocation 32 bytes.
+Both commands had fields (3,1,0,0,0). Both validated runs exited 0 with zero
+callback warnings/errors. Missing fragment exited 1 before submission.
+
+The donor's gated fixture used the host-selected layer and the existing
+debug callback. A producer awaited a host timeline value and signaled a
+binary semaphore. The subject waited on it at ALL_COMMANDS, set a GPU event
+and signaled another binary semaphore. Its initially unsignaled fence was
+still VK_NOT_READY after return. Only then did the caller enqueue the binary
+consumer, signal the timeline and wait for both fences before reading the
+event and releasing resources. Raw and C-import modes observed VK_EVENT_SET,
+zero validation warnings/errors and exit 0. No fallback was needed.
+
+**Recorded failure.** In an isolated Wine directory the identical DLL used
+a recording Vulkan DLL. Direct, external Tower and external C callers each
+exercised zero and one wait/signal with results 0 and −4. For each invocation
+the recorder counted one call with the original queue, descriptor, nested
+pointer bytes and fence. The caller compared all descriptor/extension,
+handle, stage and value storage again after return. The recording loader's
+wait, reset, end and drain traps stayed silent (exit 0). An independent
+deliberate wait following recorded −4 tripped the guard (exit 9). This
+injection bypassed the driver. Actual device loss and Draw WSI are open.
+
+**Measurements.** Host Xeon E5-2699 v4, CPUs 0–87, cgroup quota 10.56 CPUs.
+The timed fixture used the same shaders, device, validation and draw path,
+one host submission thread, five fresh warm-input processes per arm in
+alternating order. A 10 MHz performance counter enclosed each create and
+the submit through host return. QPC output was removed before comparing
+each complete capture to the direct result.
+
+| Median | Direct | DLL through C |
+| --- | ---: | ---: |
+| Compute / vertex / fragment create (µs) | 88.9 / 35.8 / 20.4 | 97.3 / 33.8 / 18.4 |
+| Submit through return (µs) | 238.5 | 236.9 |
+| Launch through exit, wall / user+system (s) | 0.43 / 0.34 | 0.39 / 0.34 |
+| Process peak RSS (KiB) | 117768 | 117876 |
+
+Submit ranges were 186.1–273.4 and 228.2–286.0 µs. Driver work and validation
+are inside these intervals. They do not resolve the cost of a DLL jump.
+GPU timestamps, driver-internal allocations and thread idle time were
+unmeasured. Each provider uses caller-owned inputs and retains no heap
+storage. Three warm job-1/job-4 compiles per object reproduced identical
+COFF. Shader wall/CPU/peak KiB medians were 0.41/0.40/92048 and
+0.48/0.53/95084. Submit medians were 0.35/0.35/87076 and
+0.47/0.52/90728. The build uses one compiler job per unit.
+
+**Compatibility and instrumentation.** The standalone Linux shader and
+submit ELF objects reproduced their published SHA-256 hashes. C links
+with each object and each standalone DSO passed. The submit DSO's sole
+undefined function was vkQueueSubmit. Shader refusal/ownership and
+standalone submit recording passed under Linux ASan/LSan, with trapping
+UBSan on the recording C transport. The submit function forwards pointers
+without dereferencing them. ASan checked the recording harness's memory
+accesses. PE C trapping UBSan passed the standalone GPU event example.
+PE ASan linking lacked the x64 MinGW runtime and Clang rejected PE TSan
+(both exit 1). Both Linux TSan builds failed at startup when the container
+denied ADDR_NO_RANDOMIZE (139). Native Windows driver execution, instrumented
+PE Tower and completed thread sanitization remain open.
+
+The first counted overlay put an extern declaration between imports. Moving
+it below the last import fixed compilation. The timed overlay required the
+same ordering correction. ASan initially refused the submit test's library
+order. Linking the sanitizer runtime before the DSO fixed startup. The
+TSan DSO also required libgcc_s for its instrumented unwind reference.
+A shallow upload-pack from the local partial reader failed on an unmaterialized
+object. A fresh, clean shared clone of that registered reader verified the
+incremental bundle against edb8c333 and reproduced the DLL, import library,
+consumer PE, counted PE, gate and control outputs. Packet `replay.sh`
+contains the exact checks. Source publication belongs to the rendering
+coordinator. The packet includes no Draw or presentation implementation.
+
+## Counted indexed recording through the external graphics ABI
+
+Host 11 assignment a2c7f8e1 started at the published combined DLL
+`1db528e8`. The counted capture resolves a typed device function once.
+Successive executions of counted_case borrow the
+primary, the same storage/indirect buffer twice, and its full byte size.
+The shared range checker already handles a zero maximum, alignment, stride
+and subtraction-based span checks. The new entry constructs its three Tower
+values and delegates to that operation. Its result reports whether it called
+the PFN. The caller still owns the feature gate, barriers, render state,
+queue, fence and retirement. The source fixture for Draw 7be8d020 line 8093
+is the manager-supplied call contract. This checkout contains the Tower
+reader and the published paired fixture at 4e4959be.
+
+**Binary contract.** At `2ed808b3`, the unchanged shader and submit code
+retains the two published DLL ordinals (2 and 1). Appending the new export
+at ordinal 3 avoids an alphabetical renumber. The 3,072-byte DLL imports
+only vkCreateShaderModule and vkQueueSubmit. COFF and ELF disassembly show
+the new export calling the supplied function pointer. The 1,080-byte release
+ELF object has zero undefined symbols and no allocator or loader dependency.
+The separately compiled recording C caller passed all 20 cases on both
+ABIs, with every PFN argument and call count checked. The previous shader/submit
+consumer PE ran against the new DLL. The rebuilt Windows and Linux C consumers
+created/destroyed a module, submitted a GPU event and observed it after a fence.
+
+| Host 11 release | SHA-256 |
+| --- | --- |
+| tower_graphics.dll | `0a83ff558ff5a9b101b4507c2ad4a7abffa96e20c43d9f41827bbc56e7fc9a82` |
+| tower_graphics.lib | `6de49ae14526b5b1d7986ab6d6916efc1138144d80dbe244e0b3a72c8fde1460` |
+| indexed_draw_c.o | `9df513b5e66e91ed413818b8969ab960ce0059d31717a7a2de4e4cac633d0e2a` |
+| Direct Linux / external Linux | `43e16887180101db753970b8b4393ef3c8333953c683b8604361dd275e0b5e79` / `5f9f5682cdde018a4359003b7f500b5942ace242eb77d060dc0530390bf4cd1a` |
+| Direct PE / external PE | `9a32fe8ca314f4789c1dfcdcbcd856f28fb213843ab6b92d05ac1afd2cd0eceb` / `ce4314b2e1ad558f8235bde5ed930ea43c78d78e846f08f3d7220c7aad471a3b` |
+
+**Hardware.** API-selected Quadro RTX 6000, discrete, Vulkan 1.4.351,
+NVIDIA 615.71.10, PCI 10de:1e78 at 89:00.0, UUID
+26f60f6cead65faf0253a959b2e93a2d, device/family/queue 0/0/0. Native
+Linux used the strict draw14 fixture at `4e4959be`, code `e8d7d20a`,
+loader/layer 1.4.313 and all five feature checks. Wine 8 used the 1.3
+instance and counted-core13 profile at `ea6ce027` with its host-selected
+Khronos layer and synchronization validation. The external overlay replaced
+only the recording expression, calling through a separately compiled C
+translation unit. The three pinned SPIR-V controls matched their hashes.
+Each integrated run submitted once, retired its fence and read coherent
+staging. Validation reported zero warnings/errors.
+
+| Caller and count | All four pixels | Checked capture |
+| --- | --- | --- |
+| Linux and Wine, 0 / 1 | 112233ff / 4080bfff | 112 bytes, `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6` |
+| Linux pair, 1 / 2 | 51a2f2ff / 91ffffff | 152 bytes, `985872ef06325cdd21b0e0151690f8c9dd262cbdaee999ee48df0d3502bd9a6e` |
+| Linux pair clamped to 1 at C ABI entry | 51a2f2ff / 51a2f2ff | Second count stayed 2. Both records, padding and guards matched the independent clamp expectation. The original oracle rejected the second image (exit 1). |
+
+Each capture contains the GPU count, all exercised command fields and a
+32-byte caller allocation for each image (offset 4, pitch 12, loan 24).
+Debugger breakpoints at the public entry and the actual resolved PFN on
+both ABIs showed the same primary, buffers and offsets, max and stride,
+twice per submission. The application looked up the PFN once. Native
+submit and wait traced the same fence. Wine's loader log identified the
+loaded DLL, one application lookup, submit, wait and map. Wine's Vulkan
+logging omitted the draw thunk. The second debugger run installed the
+breakpoint after Wine's self-exec and captured both calls.
+
+The compiler base `a580e70a` precedes the rendering row-copy and CPU oracle
+files at `3dd5f11f`. The paired branch includes their 24-byte loan successor.
+Its separate clear run passed the marker and source/pitch/span controls,
+both rows and all guards. The 16 active and 32 guarded byte hashes were
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`
+and `19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+Physical Windows drivers, Draw's full C application/WSI, and executing
+16,384 GPU commands remain open. The independent fixture checks a capacity
+of 16,384 and executes at most two records.
+
+**Cost.** Xeon E5-2699 v4, 88 logical CPUs, 10.56 CPU quota. Five fresh
+processes per arm, warm shader/tool inputs, alternating order, one host
+recording thread on the same GPU. A monotonic clock on Linux and 10 MHz
+QPC under Wine enclosed each recording call. Complete outputs were checked
+per sample. The two durations include validation and driver recording.
+
+| Median | First / second recording (µs) | Process wall / CPU (s) | Peak RSS (KiB) |
+| --- | ---: | ---: | ---: |
+| Linux direct | 37.73 / 12.32 | 0.30 / 0.23 | 98532 |
+| Linux external | 47.55 / 15.97 | 0.24 / 0.24 | 98560 |
+| Wine direct | 33.2 / 13.7 | 0.48 / 0.37 | 119308 |
+| Wine external | 25.9 / 11.5 | 0.35 / 0.32 | 117964 |
+
+The first-call ranges overlap (Linux 31–47 and 37–58 µs, Wine 26–50 and
+24–52 µs). The samples do not isolate FFI overhead. The wrapper uses
+borrowed handles and stack values. GPU timestamps, internal driver
+allocations and worker idle time were unmeasured. Three warm job-1/job-4
+compiles produced identical objects. For the small provider the median
+wall/CPU/peak KiB were 0.39/0.39/91924 and 0.51/0.55/95196. For the
+integrated external Linux fixture they were 0.98/0.98/132872 and
+1.08/1.23/135104. Both release builds use one compiler job.
+
+**Instrumentation and reproduction.** The Linux ASan/LSan and TSan C
+recording controls exited 0 using the instrumented Tower export. The
+Clang recorder also used trapping undefined-behavior checks. Win64 trapping
+UBSan on the C caller passed against the release DLL. The native release
+stress used four pthreads with disjoint fake primaries, each checking
+100,000 called/refused pairs. The instrumented stress encountered a TSan
+startup failure when the container denied ADDR_NO_RANDOMIZE. A conventional
+fixed-address ELF link of the same instrumented worker and export completed
+all four threads with exit 0 and empty TSan stderr. Driver internals
+and PE Tower sanitizer coverage are outside these controls. The package uses
+LLVM 19.1.7, the checked-in Linux bootstrap and Vulkan headers 1.3.239.
+
+The first caller build exported only the graphics directory and missed the
+relative SHA-256 module. Exporting the pinned library closure fixed it.
+The clear receipt extractor initially selected just the two active rows.
+Including the preceding guarded allocation produced the expected 48 bytes.
+The assignment packet contains the source bundle on the published prerequisite,
+public headers, link maps, per-command logs, independently assembled oracles,
+raw results and replay scripts. Draw's published shaders and code are owned
+by Draw. The manager can review this isolated change alongside slot 12's
+separate command lifecycle work.
+
+A clean local clone verified the bundle on 1db528e8, rebuilt the release
+DLL, import library, ELF object, external C controls and integrated Linux
+and PE executables byte for byte, and reproduced the normal and clamp
+captures. The native fixture embeds a source path in a local symbol, so
+the unstripped ELF comparison reused the absolute caller build path with
+freshly extracted sources. The first replay lost its X server and failed
+Wine instance creation with −3. A private foreground Xvfb server stayed
+live through the verified replay. The existing four indexed_indirect tests
+also passed at compiler jobs 1 and 4, including the 20-byte record, the
+signed −2 vertex offset and the original zero-maximum contract.
+
+### Review of the counted recording C provider
+
+Rendering accepted the source in coordinator job
+`a2c7f8e1-5cec-4270-b126-2397c05902bf`. Its incremental bundle tip was
+`ea062c4bc365c60b4d7b7da01abc9ffe90dd40ff`, on `1db528e8`. Its bundle
+SHA-256 was `b1939186980cb567542abf50b04136c7d1b97509479ff1896e88e8c4736c8110`.
+All 448 manifest entries verified in archive
+`4e8c37179cb87da8d07ad2588819a27b5da117ecdb99b9aaeab5528d4ad2c855`.
+The public C function forwards the checked 64-bit offsets, maximum and
+stride through the existing range checker and recording operation. The
+new Windows export occupies ordinal 3; submit and shader creation retain
+ordinals 1 and 2. Rendering inspected the actual PE imports and exports.
+
+The manager ran the retained native C recording executable and matched
+all 20 output lines. A separate CPU-only foreign-call probe linked the
+verified 1,080-byte Linux object into a temporary DSO with Debian GNU ld
+2.44 (`-shared -z noexecstack -z defs`). Both OSD calls at Draw
+`94f2d31e` returned 1 and forwarded the expected seven values exactly once.
+The eight-case probe also checked a short OSD count span, particle stride
+32, distinct scene buffers above 4 GiB, zero water maximum, the 16,384
+capacity boundary and a one-byte-short logical size. The initial review-only
+TinyCC link failed to load on this host due to its executable-stack marking.
+The GNU link used ordinary non-executable stack permissions.
+
+On the Quadro RTX 6000 with NVIDIA 615.71.10 and device API 1.4.351, native
+Linux draw14 and Win64 under Wine 8 core13 captured the expected 112-byte
+count/record/guarded payload. Native paired execution captured 152 bytes
+at counts 1 and 2; the deliberate clamp to one record left the count word
+at 2 and the unchanged paired pixel oracle exited 1. The manager reconstructed
+and matched all three packet hashes. The ordinary recording controls passed
+on both ABIs. Draw's integrated application and native Windows remain open.
+Job `5ffd24e7` is collecting the later `42aaa217` 38-case supplement
+described in the worker report. That supplement has separate source and
+evidence from the registered `ea062c4b` handoff.
+### External C controls for Draw's five counted layouts
+
+Draw reports 24 call sites at `be2fb42065dacdb49c476efdde892ab649cfe772`,
+draw.c blob prefix `84ce1a58`. The rendering manager recorded the inventory
+at Tower `1556ec5b`. Host 11 extended the external C recorder on top of the
+frozen candidate `ea062c4b`. The new header comment names the caller's
+logical bound, `Buffer.size`. Only Draw knows the logical size behind an
+opaque VkBuffer. Its backing `allocationBytes` can include unused space.
+[Caller matrix](https://github.com/TrevorSundberg/tower/blob/1556ec5bec47f3d7da1d623f1122585c2942affe/scaffolding/library/graphics/vulkan/counted_draw.md#draw-counted-record-c-contract-v1)
+
+| Caller | Observed at the external entry |
+| --- | --- |
+| GPU check | Shared 327684 bytes, offsets 4/0, maximum 16384, stride 20. With the same 327936-byte backing extent, logical size 327683 refused. |
+| Nuclear particles | Shared 3624 bytes, offsets 2560/3584, maximum 32, stride 32. A shared span of 3588 passed and 3587 refused. A separate-count control isolated the command end at 3572 and refused at 3571. |
+| OSD | Pass 1 gave offsets 24/44, maximum 1, stride 20. Shared logical size 48 passed and 47 refused. |
+| Scene | Bucket 23, maximum 16384, stride 20, distinct command/count handles. Count offset 124 ends at 128. Shortening either logical size by one refused. A synthetic frame capacity of 268435456 gave command offset 123480309760. The exact end passed and one byte short refused. |
+| Water | Shared offsets 1032/4 with stride 20. Three chunks fitted 1092 bytes and refused at 1091. With zero chunks, 1032 bytes still called the PFN once with zero, and 1031 refused. |
+
+All 36 controls passed against the native Linux object and the Win64 DLL
+under Wine. Eleven accepted cases forwarded the original seven arguments
+once. The other 25 returned zero without a PFN call. The recording driver
+checks the original primary and both handles even for aliased buffers. The
+log gives each logical size, offset, maximum, stride and call count. A
+deliberate substitution of allocationBytes at the C caller made the short
+GPU check call once and the harness exit 1. Narrowing the first product in
+the scene caller made its short high-offset control fail the same way.
+
+The rebuilt provider object, DLL, import library and both earlier COFF units
+matched their frozen hashes. The externally linked C controls have SHA-256
+`9c7f951cb5f4005e1d02269452bf7355b86b2138ab348d9122d06b87bae06c71`
+(ELF) and `9fa3e677e97b7e94f0bc516c20d326f57d36bdbc162e901d7d0068e18576a8fc`
+(PE). The linked ELF ASan/LSan and TSan controls and Win64 C trapping UBSan
+control passed. Three TSan launches failed during startup on the container
+personality restriction before a completed invocation of the same executable.
+
+The frozen direct/external GPU consumers reran on Quadro RTX 6000,
+PCI 10de:1e78, NVIDIA 615.71.10, device API 1.4.351. The Linux strict
+draw14 and Wine counted-core13 outputs matched the 112-byte oracle, and
+the Linux pair matched the 152-byte oracle after fence retirement. Each
+callback reported zero validation warnings/errors. The original shader
+and submit example also passed with the rebuilt DLL. The additional Draw
+layouts use a recording stub. Their execution by Draw and physical Windows
+remain open. The identical runtime binaries retain the earlier timing and
+memory evidence. The matrix changes test workload only.
+
+The [package build and external C link recipes](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#external-link-and-recording-controls)
+use indexed_draw_c.h. The assignment's matrix supplement includes the exact
+host commands, both executables, validation logs, provider hashes and a Git
+bundle. Draw retains ownership of application adoption. The original host
+packet remains available at its deposited checksum.
+
+### Draw OSD encoder, both passes with a 1088-byte logical buffer
+
+Draw reports both production calls in the optional Tower encoder at
+`3d03167c` (local Draw `94f2d31e`, tests `e6c42eb6`). The earlier Tower
+matrix at `d4e694e5` exercised pass 1 with 48 and 47 bytes. The external
+C proof now uses the same primary and the same VkBuffer for both roles in
+both 1088-byte calls. Each uses maximum 1 and stride 20. Pass 0 forwarded
+command/count offsets 0/20, and pass 1 forwarded 24/44. Each returned 1
+and the recording PFN checked all seven arguments and ran once. The
+48-byte exact fit still called once and the 47-byte short count still
+refused with zero calls.
+[External C control](../scaffolding/library/graphics/vulkan/indexed_draw_c_checks.c)
+
+Host 11 built the external C consumer with Clang 19 and linked the native
+Linux x86-64 ELF object and Windows x64 DLL import library separately.
+Both release executables passed 38 cases and emitted matching receipts.
+The C trapping UBSan run under Wine and the Linux ASan/LSan and TSan
+runs matched the release receipt. Two TSan launches failed at startup
+when the container denied ADDR_NO_RANDOMIZE before the identical executable
+completed. Rebuilding the Linux object, DLL and import library reproduced
+the original provider bytes. The provider checks caller-supplied sizes and
+offsets and passes the handles to the resolved function without mapping or
+reading a GPU count. Only C proof inputs changed. Runtime performance and
+GPU retirement evidence are the prior frozen measurements. This OSD receipt
+covers recording. Draw owns application integration and execution.
+
+### Draw OSD object linked through the public counted-record entry
+
+Draw independently rebuilt Tower's 1,080-byte Linux provider and the
+three-export Win64 DLL from `eb5622c440494fba4fa510e26547561746bbaff4`.
+It reported exit 0 on all 38 Linux C recording cases. Rendering independently
+matched the stdout SHA-256 from both the retained worker log and its local
+replay, `36fe022774de58d3c5154512243ef834ff95770cef5bb8408ca4589e46ec0498`.
+
+At Draw `94f2d31e618e8a10177afcb3f6c95251595faab2`, Draw linked its
+`draw_vk_osd_render` object (digest prefix `40704004`) through the public
+export using a CPU recording shim. The Draw test ELF hashed to
+`b48a3eca110e598a882dbb6851ff830565c0054a60178a85606c36bf42ab002d`.
+Both passes used the same 1,088-byte logical buffer and each reached its
+callback once. For pass 1 the last command occupies [24,44) and the count
+occupies [44,48). At 48 bytes both passes succeeded. A 43-byte command
+span or a 47-byte count span independently refused pass 1 before the
+callback. Draw observed that the borrowed frame, canaries and 1,104
+backing bytes were preserved.
+
+The public operation consumes the index binding set by its caller. Draw
+reported that the HUD uses UINT16 and that water and nuclear particles use
+UINT32 (draw.c:7766 and :6322). The header comment now describes that
+ownership. The public declaration, provider inputs and test logic are
+identical to the verified revision. Draw assigned application adoption,
+original/corrected strict raster and HUD readback to slot 9 job
+`5d1c45b6-537f-4e64-a898-a8a8a1929de9`.
+### Win64 frame operations in the counted graphics DLL
+
+Host 11 job `a7c423bf-a745-48b0-86ee-734279f112b0` starts at the
+counted-C publication `7f7bf7df` (provider `ea062c4b`). The registered
+`5ffd24e7-3172-4404-a96c-d262f31142ac` bundle identifies OSD supplement
+`42aaa2170bbbfab4ed70da269b0f251ac07c2ea5`. Its 38 recording cases
+and header are retained via a merge. Both sets of Draw link notes survive
+the documentation conflict.
+
+The DLL links the begin and end implementations from `960c855a` (tested
+`06d47a5d`). End imports the module that defines submit. The link recipe
+uses its object once and assigns begin/end ordinals 4/5. One-shot and
+reusable callers share the begin/submit structure tags in the ABI module.
+
+**Win64 release and C linkage.** The documented build command with
+`--with-consumer` used the checked-in Linux x64 bootstrap, one compiler
+job, LLVM 19.1.7, MinGW-w64 10 and Vulkan headers 1.3.239. The 3,584-byte
+DLL SHA-256 is `89fd77ce3213b9144994097b37560fdf7cb4487d00c9c2e5c25967b2b9f94bb6`.
+Its import library is `797dcd7d654df8d55e4156f12c359b0d810f0422759acc5b2fbd91b4fd604a7d`.
+The map and PE tables show one definition per advertised entry and only
+five Vulkan imports. The PE links with no CRT or Tower runtime. The
+application fixture separately links the pinned Windows runtime subset,
+MinGW CRT and libatomic. The pre-change C consumer ran against the new DLL.
+The shader and counted objects matched the pre-change build byte for byte.
+The accepted 38 C recording cases, including both OSD passes, reproduced
+the frozen log. The fresh counted and clear entry points also compiled.
+
+**GPU and foreign-call evidence.** Two ordinary PE links shared the same
+offscreen workload object. One C transport called Vulkan directly. The
+other imported all five Tower entries from the release DLL. The consumer
+used the Wine-capable fixture at `ea6ce027` with the three-frame reuse
+loop from `960c855a`. Its CPU oracle and row-copy sources match their blobs
+at `3dd5f11f` (after the compiler base `a580e70a`). Its guarded GPU
+destination has capacity 32, offset 4, pitch 12 and loan 24. The selected
+discrete Quadro RTX 6000 was device 10de:1e78, UUID
+`26f60f6cead65faf0253a959b2e93a2d`, NVIDIA 615.71.10, graphics family
+0, device API 1.4.351. Wine 8 exposed the core 1.3 workload. Driver
+identity, loader/layer build IDs and SPIR-V hashes are in the packet.
+
+Each PE submitted three frames, waited each fence and compared 336
+bytes of count, indexed fields, pixels and guards. Both hashes were
+`746d13068c71f1dc42559ec75d25c697c923e4095f7d3e3784c8bcac023dcb3b`.
+An additional read of the physical staging allocation matched an independent
+240-byte oracle (0/1, 1/0, 0/1) at
+`06d7ba3cb63a5de630e7c0e43ea3b2629d5bee69d26ee124185539e2d90a79b2`.
+The loader traced a single PFN lookup, one fresh begin, two flags-zero resets
+of the same primary after retirement, and three end/submit/wait/map sequences.
+The separate gated test observed VK_NOT_READY before host signal, then two
+completed fences and the set GPU event. Neither successful trace entered an
+idle call. Host synchronization validation was requested and layer insertion
+verified. Counted and gated callbacks recorded zero warnings or errors.
+
+The isolated recording Vulkan DLL exercised the reviewed Tower matrices
+and Vulkan-header C transports on LLP64. The begin-info native size is
+32, submit-info 72, VkResult/stage flags 4 and handles/host pointers 8.
+Reset, begin, end and submit each returned −4, −1 and +1 unchanged.
+Reset failure stopped at R. Every attempted begin followed one successful
+reset (RB). End failure preserved the entire poisoned descriptor and guards.
+Success exercised independent wait/signal, null and nonnull fence, and
+a nonnull ignored stage pointer. The recorder checked original slot
+addresses and values at submit. The successful E/P/S/R trace covers end,
+an application timestamp, separate submit and host release.
+
+**Measurements.** Xeon E5-2699 v4, 88 logical CPUs, 10.56 CPU quota, same
+Quadro and validation configuration. Five fresh processes per release arm
+ran in alternating order with warm inputs, one application recording thread.
+Each sample matched the 336 bytes before timing was accepted.
+
+| Three frames | Median wall / process CPU, s | Median peak RSS, KiB |
+| --- | ---: | ---: |
+| Direct PE | 0.35 / 0.31 | 118408 |
+| DLL-linked PE | 0.36 / 0.31 | 118060 |
+
+A second caller sampled QPC (10 MHz) around each operation, with the same
+release DLL. Across three runs the direct/linked median durations in µs
+were 21.3/27.9 then 17.3/17.8 for reusable begin. End took 6.4/7.1,
+3.6/3.7 and 3.4/3.8. Submit took 209.2/245.1, 21.2/26.6 and 20.2/20.6.
+These host intervals include validation and driver work. GPU time and
+driver allocations were unmeasured. The helpers use stack descriptors or
+borrowed slots. Three warm compiles produced identical objects at jobs
+1 and 4. Median wall/CPU/peak KiB for end were 0.38/0.38/91308 and
+0.45/0.49/95704. The full counted caller used 0.90/0.89/130080 and
+0.96/1.10/133292. The release build keeps one job.
+
+**Instrumentation and replay.** Trapping Clang UBSan on the Win64 C
+transport and recording controls passed against the release DLL. Win64
+ASan lacked a runtime and Clang rejected TSan for the target. Native
+Linux ASan and TSan instrumented the shared Tower providers and used libc
+pthreads on four disjoint application/recorder stacks, four complete begin
+and end/submit suites per thread. Both completed with empty sanitizer stderr.
+TSan failed to start five times on the container's ADDR_NO_RANDOMIZE
+restriction before the same binary completed. Packet logs distinguish
+those startup exits from the completed check. There is no PE Tower or GPU
+driver sanitizer coverage.
+
+During fixture preparation the compiler diagnosed misordered imports, then
+the integrated link exposed its libatomic requirement. The recording link
+also needed the selected Tower trap runtime. The first trace inherited a
+disabled Wine channel; explicitly propagating WINEDEBUG produced the loader
+calls. A hexadecimal bound in the optional timer failed to parse; the
+successful check derives the limit from u32. A full-history clone tried
+to repack unavailable promisor history, so replay uses a fresh shared Git
+object checkout and an empty build directory. No prebuilt PE enters the
+replay. It verifies bootstrap and shader hashes, builds the DLL, import
+library, C examples, fault driver, gated test and both integrated executables,
+and checks application output and actual Vulkan call order. The C consumer
+and fixture build at `7a7cec7c` repeated byte for byte in another checkout.
+Native Windows, the full Draw process, displayed WSI, real device loss and
+noncoherent GPU memory remain untested.
+
+### Win64 packaged counted-record header
+
+The Win64 distribution takes `indexed_draw_c.h` byte for byte from
+`rendering/vulkan-counted-osd-42aaa217` at
+`be7796368bd6a3b6bff187842d6c9acdafd8b421`. The caller binds the index
+type consumed by the draw. Removing the header's single block comment and
+comparing the remaining bytes with `c40dae39` verified the C declaration
+and preprocessor directives. The release DLL, import library, 38-case
+recording inputs and GPU receipts retain their build identity at the
+frozen Win64 handoff. Runtime timing and memory measurements apply to
+that build. This packaging change edits only the header comment.
+
+### Review of Win64 frame command reuse through the Tower DLL
+
+Rendering verified the bare-ID package for `a7c423bf`, SHA-256
+`0f2a09229a6ae15ab3642b203877355fc12762d68a69aceb6fd5114fa29aa930`.
+All 359 manifest entries verified, as did the two bundle prerequisites
+and tested tip `c40dae39ead5aa316d917010ce2ab2220999a39d`.
+The coordinator served that packet. The worker separately reported a
+header-comment supplement at `208ebc4d`. This integration takes the
+already reviewed public header directly from `be779636`. Its declaration
+matches the tested header after removing comments. All other build and
+test sources match the tested tree.
+
+Rendering inspected the supplied PE images. The linked counted executable
+imports all five entries from tower_graphics.dll. Its raw control imports
+Vulkan directly. The DLL imports five commands from vulkan-1.dll.
+Rendering verified the original exports at ordinals 1–3, the new begin and
+end/prepare at 4–5, and the release and replay binary hashes. Independent
+reconstruction from the count word, 20-byte record, two RGBA values and
+guard layout matched both captured byte streams. The 336 logical bytes
+include all three frames. The 240 staging bytes confirm the physical order
+0/1, 1/0, 0/1. Both traces contain three submits to one queue, three fence
+waits before mapping, and two resets of the same retired primary.
+The gated control first returned VK_NOT_READY, then reported completion of
+both fences and a set GPU event. The hardware evidence is Wine 8 on a
+Quadro RTX 6000, NVIDIA 615.71.10. The host loader inserted the Khronos
+layer. Physical Windows and the five-entry Draw application remain open.
+
+### Draw independently links the five-export Win64 release
+
+Draw reproduced the DLL and import library at `32e6f52b` and linked a
+minimal C PE against all three public headers. Its five-entry import table
+and matching provider ordinals are recorded in the
+[Win64 link receipt](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#independent-c-link-on-draw).
+Rendering rehashed the retained DLL and import library and checked the clean
+replay manifest with `(cd bin && sha256sum -c ../clean/pe.sha256)`, exit 0.
+The C PE identity and inspection are Draw's observations. This update
+adds documentation only. The live Draw application test has its own job.
+
+### Blocking upload finish in the Windows x64 graphics DLL
+
+Host 11 started from the tested five-export tree `c40dae39` and its separate
+header correction `208ebc4d`. The blocking finish source and C declaration
+come from `rendering/vulkan-command-finish-d1f468c3` at `4b1f0af2`
+(implementation `d1f468c3`). The finish module imports end and frame submit.
+The ordinary COFF build therefore replaces the end object with the aggregate
+finish object. The outward C link command remains the same. The release
+adds ordinal 6 and imports queue idle from the Vulkan loader. The fixture
+retains ownership of reset, copy, barriers, queue synchronization and cleanup.
+
+The source history includes the manager's five-export integration
+`32e6f52b2d60953c7bad1678fb7bc1786bfccc2a` and the independently
+verifiable header commit `208ebc4d`. The final tree also preserves Draw’s five-import link receipt at
+`3720ea50`. The packet preserves both original
+receipts. The final source keeps the 38-case C/HUD input from the reviewed
+branch. The release used the checked-in Linux x64 bootstrap, LLVM 19 and
+the preceding worker's checksummed SDK lock on host 11. Commands from a
+fresh source tree, with SDK variables set as in graphics_dll_windows.md:
+
+```sh
+v=scaffolding/library/graphics/vulkan
+"$v/build_graphics_dll.sh" "$PWD/out" --with-consumer
+llvm-readobj --file-headers --coff-imports --coff-exports out/tower_graphics.dll
+llvm-nm --extern-only out/command_finish.obj
+```
+
+**Release and controls.** The baseline reproduced the previous 3,584-byte
+DLL. The successor has six public names and one loader dependency,
+vulkan-1.dll. The link map and COFF symbols place one definition each
+of end, submit and finish in the aggregate. The only added loader import
+is vkQueueWaitIdle. The separate upload executables share one fixture
+object exporting run_upload. Their ordinary C calls use the independent
+raw body or the production ordinal 6. The raw executable imports no Tower
+DLL. Wine's loader trace identifies the production DLL in the linked lane.
+These checks use native x64 PE binaries on Wine 8, Linux x86-64, Vulkan
+1.3 core profile. The selected discrete Quadro RTX 6000 reported Vulkan
+1.4.351, NVIDIA 615.71.10, UUID 26f60f6cead65faf0253a959b2e93a2d,
+queue family 0, index 0. The guest's explicit Khronos-layer request failed
+at instance creation with VK_ERROR_LAYER_NOT_PRESENT (−6). The supported
+runs installed a guest debug-utils callback, requested synchronization
+validation at the host loader and verified Khronos device-layer insertion.
+All upload and gate runs reported zero callback warnings/errors.
+
+Each arm reused a single resettable primary for 64 coherent buffer copies.
+The complete 16-byte destination alternated between
+`a5a5a5a53031323334353637a5a5a5a5` and `a5a5a5a56162636465666768a5a5a5a5`.
+The trace identifies 64 ends, single-command submits with null fence, and
+idle calls to the submit queue. Only success permitted the next reset.
+A separate recording loader checked the whole descriptor, order, exact
+results and absence of trailing calls for −4, −1 and +1 injected at
+each of E, S and I. Success produced ESI. All 18 fatal C controls exited
+1. In six isolated real-GPU fault runs the loader forwarded end/submit
+to Wine and returned a synthetic idle result. The owner retained both
+mappings, memory, buffers and primary. It resolved the real device PFN,
+drained the same queue, and observed the complete first guarded payload
+before cleanup. Each fault process exited 1 with its injected signed
+result in the log. These faults did not cause real device loss.
+
+The unchanged earlier C programs, 38 counted-record controls, two async
+gate lanes, 336 logical bytes of counted results and the 240 captured
+staging bytes passed against the six-export DLL. The gate observed
+VK_NOT_READY before the host signal, then both fences and the GPU event.
+The alternating frame positions and guard bytes matched the prior packet.
+
+**Measurements.** Xeon E5-2699 v4, 88 logical CPUs, 10.56-CPU quota,
+one application recording thread, same Quadro and layer configuration.
+Five fresh processes per arm, alternating order with warm inputs. Every
+timed run checked every destination. Median wall/CPU seconds and peak
+KiB were 0.36/0.32/116412 raw and 0.36/0.33/116060 linked. QPC at
+10 MHz gave median first/second finish times of 540.3/146.0 µs raw and
+497.9/109.4 µs linked. The median sum over 64 calls was 6.3792/5.7581 ms
+raw/linked. These host intervals include driver and validation work.
+The provider uses stack locals and borrowed handles. Driver allocation
+counts, GPU timestamps and scheduling contention were unmeasured.
+
+Three warm compiles per unit produced byte-identical objects at jobs 1
+and 4. At one job, end/finish median wall seconds, CPU seconds and peak
+KiB were 0.37/0.36/91188 and 0.38/0.37/92736. At four jobs they were
+0.45/0.49/93528 and 0.47/0.52/96948. Release uses one job.
+
+**Instrumentation and limitations.** Trapping Win64 C UBSan passed the
+recording matrix and checked hardware upload through the release DLL.
+The cross-SDK lacks the Win64 ASan runtime and Clang rejects Win64 TSan.
+Linux ASan and TSan instrumented the actual Tower finish function and
+the CPU recording suite, running four rounds on each of four libc pthreads
+with distinct stack-backed recorder state. One TSan startup failed on
+ADDR_NO_RANDOMIZE before the same executable completed. Both completed
+runs had empty sanitizer stderr. These CPU checks exclude the PE Tower
+machine code and GPU driver. Physical Windows, full Draw, displayed WSI,
+noncoherent memory and actual device loss remain untested.
+
+The first fixture compile exposed a missing import for the recovery PFN.
+The initial Wine parser expected a copy thunk which Wine 8 does not log.
+The final parser checks the observable reset/begin/end/submit/idle calls,
+and the content oracle checks the copy. The fixture's imported public
+roots initially emitted unused provider definitions into the executable.
+Keeping them private in the test-only snapshot removed them, verified by
+COFF symbols. The final measurements above use this frozen fixture. The
+sanitizer tool initially requested libc from the extracted cross-SDK. An
+explicit native CRT/libc link built the tool on the same host. All raw
+logs, source, manifests and replay commands are in worker packet
+`cce07bd9-4039-4a29-87d6-7d955443b83f`.
+
+A clean replay from the complete tracked source snapshot at `70362ccb`
+also rebuilt the import library, consumer, raw/linked upload PEs and test
+loaders byte for byte. The fixture compiler qualified two same-named
+private diagnostic functions with the absolute source path. Giving those
+two local COFF symbols module-relative names made the test products
+reproducible in different directories. The original timed executable
+sections for code, initialized data, unwind, TLS and relocations match
+the distributed callers. The replay repeated the positive and negative
+GPU runs, CPU recording matrices, prior regressions and available
+sanitizers. Earlier replay attempts exposed a self-referential SDK path,
+a missing PE inspection step, and a Wine server still live after warmup.
+The packet checks the prepared SDK, inspects the just-built DLL and starts
+its private server before the first PE. An independent reader fetched the
+reviewed manager base and reconstructed the worker checkout from the
+incremental bundle. All tracked regular files matched their SHA-256 list.
+
+### Six-export Win64 DLL review
+
+Rendering accepted the slot 11 `cce07bd9` bundle ending at
+`ed308ca01fd18935ada9340faa4ec7559288a659`. The archive SHA-256 was
+`69fbd67bf2838ce98abdb771d88ee0ad4c758bbf472a424e382a50abb80f1bd4`.
+The manager verified all 838 manifest entries, the standalone bundle and
+its three prerequisites, all 3,638 regular source-file digests and the
+clean replay product hashes. The prior five-entry packet and header-only
+supplement were also available in this archive. The manager verified
+their respective 359 and 361 inner manifest entries. The public indexed
+header matches `be779636`. The finish implementation and declaration
+match the reviewed Linux files at `37809215`.
+
+Inspection of the supplied PE binaries confirmed ordinals 1–6, six loader
+imports, the external C caller's finish import and the raw Vulkan control's
+independent link. In both original and clean captures the manager checked
+the 64 alternating guarded results, the same primary on each reset, and
+one unfenced submit followed by a wait on its own queue before reuse.
+It independently checked that injected idle errors propagated and that
+pool destruction and unmapping followed the owner's successful drain.
+The earlier counted captures, 240 staging bytes and asynchronous pending
+fence also matched the previous oracle with the new DLL loaded.
+The [Win64 link guide](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#blocking-staged-uploads)
+identifies the DLL, import library, C caller, validation scope and open
+application coverage. This review adds documentation without changing
+the tested code or build inputs.
+
+### Independent six-export C cross-link on Draw
+
+At `98c81d98`, Draw independently reproduced the six-export Windows
+DLL at Tower `b0d526fc` and linked an external C PE against all six
+names. Rendering rehashed the retained DLL and import library and
+verified the clean binary manifest. The [six-export C link receipt](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-c-link-against-all-six-exports)
+identifies the PE and its producer, the verified ordinals and the
+dependency between Draw's five- and six-export application tests. This
+update records evidence without changing the release build or executable.
+
+## Draw staged buffer recording in the Win64 DLL
+
+Host 11 assignment 55b94649-bba9-4cf7-a4e5-0ebf63060a78 starts from the
+complete six-export ed308ca0 tree. The baseline public build reproduced
+the previous DLL byte for byte. The reviewed Linux module and public C
+header from 2ebc7ab2 are unchanged at dadf38c0. The existing counted and
+readback ABI already declare all their dependencies on this tree.
+The public cross-build adds the module as a separate object and exports
+its by-value entry at ordinal 7. An isolated compilation with the
+checked-in bootstrap and LLVM 19 produced one public COFF symbol with
+only vkCmdCopyBuffer and core vkCmdPipelineBarrier2 unresolved.
+
+The Draw reference is 41d8b9ba, draw.c blob
+`7b6ee8f42bbde29790364d3de73a5d75216cbf1d` also reported at 752f55c1.
+Lines 1943–1952 and 1970–1979 define the global sync2 dependency and
+staged copy. The reviewed Linux provider and the SDK C control were read
+from rendering/vulkan-buffer-upload-2ebc7ab2 at dadf38c0. The Win64
+build links the unchanged module against the two core loader names.
+The indexed-draw header retains Git blob 542397563bf9782850191360c52d7c9d2c7dac23.
+
+The release's five Tower COFF inputs define each of seven exports once.
+Both the map and actual PE agree on their owners. The DLL has no entry
+point and one import descriptor with eight names from vulkan-1.dll.
+The C recording and finish objects in the linked PE import ordinals 7
+and 6 by name via tower_graphics.lib. The test harness owns its separate
+readback copy and failure drain. The raw PE imports both recording calls
+and the end/submit/idle sequence from Vulkan. In the Wine module trace,
+the ordinary linked caller loaded the exact release DLL beside its EXE
+and Wine's system32 Vulkan loader. Both the five-name prior consumer and
+its 336 checked bytes survived. The two asynchronous gate controls
+observed VK_NOT_READY before host release, then both fences and a set
+event. The signed finish matrix observed E, ES and ESI up to the first
+nonzero result at each position for −4, −1 and +1. All 18 isolated fatal
+control exits were 1. The recording-only PE pair used a separate test
+Vulkan DLL. Each observed the original primary and two buffers, the
+two driver calls in order, the zero offsets, exact 64-bit sizes 1, 73,
+67,108,864 and 4,294,967,369 and every field of both sync2 descriptors.
+
+Wine 8 on Linux 6.8 selected the discrete Quadro RTX 6000, NVIDIA
+615.71.10, Vulkan device API 1.4.351, UUID 26f60f6cead65faf0253a959b2e93a2d,
+family/index 0/0. The instance requested core 1.3. The feature query and
+device creation used VkPhysicalDeviceSynchronization2Features and the
+fixture reported enabled_synchronization2=1. Guest explicit validation
+layer creation returned VK_ERROR_LAYER_NOT_PRESENT (−6). The positive
+runs used a guest debug-utils callback, requested synchronization
+validation from the host loader, observed host Khronos device-layer
+insertion and reported zero callback warnings/errors.
+
+Both arms used coherent staging (flags 6), a device-local destination
+(1) and a separate coherent readback (6). They initialized the suffix,
+recorded the upload, finished on the same queue, then recorded a separate
+destination-to-host copy and a TRANSFER_WRITE/HOST_READ barrier before
+retiring again. The trace checks one resettable primary, one queue, one
+submit and a null fence per finish. Each reset followed retirement
+except the initial reset. Payload byte i alternated between (3i+2) and
+(3i+151) modulo 256. Both four-byte a5 readback guards and the destination
+suffix (seven or eight 3c bytes) were part of each full comparison.
+
+| Per-lane capture | Bytes per trial | Expected and observed SHA-256 of the complete stream |
+| --- | ---: | --- |
+| 73 bytes × 64 | 88 | `464400b39d3b85b232fc092a41fa409846d7ad845e6383f5b69752514b98cdbe` |
+| 64 MiB × 2 | 67,108,880 | `00ff1657355954087fdc48ca2cb3acc6d2bd6f0b487aaf58a081595342a4ac71` |
+
+Each guarded capture matched the Linux reference and its opposite PE
+lane byte for byte. The DLL does not allocate or retire resources.
+The caller owns the direct-mapped bypass and staging lifetime.
+
+On the same Xeon E5-2699 v4, 88 logical CPUs and 10.56-CPU quota,
+one caller thread and one process ran at a time. Three warm-cache
+fresh-process raw/linked pairs per size alternated order after the
+checked capture runs. Every timed trial compared the complete mapping.
+Median wall, user+system CPU seconds and peak RSS KiB for the 64 short
+uploads were 0.40/0.36/116144 raw and 0.35/0.32/116968 linked.
+For the two 64 MiB uploads they were 3.22/3.02/443588 raw and
+3.12/3.04/443364 linked. At 10 MHz QPC the median first/second short
+recordings took 77.5/23.5 µs raw and 61.8/18.0 µs linked. For the large
+pair they took 163.6/131.8 µs raw and 159.6/130.6 µs linked. These
+host recording intervals include driver and validation work. End-to-end
+times also include payload generation, staging, finish, readback and
+comparison. GPU timestamps, allocation counts and driver contention
+were unmeasured.
+
+The public six/seven-entry builds with consumer took 2.10/2.49 s wall,
+2.14/2.54 s CPU and 109192/109892 KiB peak RSS in one observation each.
+Three compilations of the new unit at one/four jobs produced identical
+COFF. Median wall seconds were 0.49/0.52 and RSS KiB 91328/94848.
+The ordinary release build uses one job and the checked-in Linux x64
+development bootstrap. The host SDK used LLVM 19.1.7 and SDK header 239.
+
+The first fixture build found inconsistent declarations of the CRT's
+opaque FILE pointer. The Win64 fixture now uses the existing foreign
+declaration. Win64 C trapping UBSan completed the recording checks and
+both linked hardware sizes. The x64 MinGW ASan import libraries were
+missing; Clang rejected Win64 TSan. Native Linux ASan and TSan
+instrumented the actual recorder, its recording checks and a four-pthread
+control with four repetitions per worker. Each completed with empty
+sanitizer stderr. Three TSan starts failed the container's
+ADDR_NO_RANDOMIZE personality check before the fourth succeeded. This
+instrumentation covers CPU descriptors and callbacks. PE Tower machine
+code and the graphics driver were outside the sanitizer coverage.
+Physical Windows, actual device loss and use in a Draw process remain
+open. The manager owns publication.
+
+**Clean replay.** A fresh Git reader fetched the registered five-entry
+history through 3720ea50. The standalone job-ID bundle supplied the
+candidate as HEAD and a separate replay-input tag. On the first attempt
+the release matched, but the two test PEs differed across build paths.
+A third path-qualified private diagnostic symbol in the fixture COFF
+caused the difference. The test build now assigns it a module-relative
+name as well. The code, data, TLS, unwind and relocation sections of
+both original measured callers match the distributed callers.
+
+From a repository containing that base, set BUNDLE to the absolute
+bundle path and D to a new absolute build directory. The replay
+creates its own X display and Wine prefix and uses the prepared host SDK.
+
+```bash
+git bundle verify "$BUNDLE"
+git fetch "$BUNDLE" HEAD refs/tags/upload-replay-55b94649:refs/tags/upload-replay-55b94649
+git checkout --detach FETCH_HEAD
+git show refs/tags/upload-replay-55b94649:replay.sh > "${TMPDIR:-/tmp}/upload-replay.sh"
+D="$D" PREPARED_SDK=/tmp/finish-cce07bd9/sdk bash "${TMPDIR:-/tmp}/upload-replay.sh"
+```
+
+The clean run at eaa582c2 reproduced all six frozen build products by
+SHA-256. It then passed recording, both capture sizes, gate, signed
+finish, checked timing and available sanitizer tests. The release build
+and link use the public commands in graphics_dll_windows.md. The worker
+packet retains raw PE tables, C sources and objects, the expanded compiler
+and linker commands, all guarded captures, errors and timing samples.
+
+The next packaging input includes the public six-entry review at
+`b0d526fc` and its documentation-only successor `f4494a9e`, which records
+Draw's independent six-name C link. The Win64 guide preserves that receipt
+beside the six-entry DLL hashes. Compared with the delivered seven-entry
+tip `1512cb96`, only this journal and the guide changed. Git blob
+comparisons against `dadf38c0` verified both the pinned recorder and its
+header. Runtime, memory and timing evidence still belongs to the archived
+seven-entry build. The original job-ID archive and bundle verified against
+their deposited SHA-256 manifest.
+
+### Rendering review of the seventh Win64 Vulkan export
+
+Slot 11 receipt `55b94649` delivered the source bundle at `1512cb96`
+and its separately named replay input `fb8f0e7c`. The archive SHA-256
+was `4ef1ec2946928c451fc707eba2c4e093a2e2a55dbdaad07390cf3f8a1b37d39a`.
+The manager verified all 624 manifest entries, the bundle prerequisites,
+the clean rebuild product hashes, and the PE import and export tables
+in the release DLL and both compared executables. The recorder source
+and header match Linux `dadf38c0` byte for byte. This merge preserves the
+six-export Draw C link already published at `f4494a9e`.
+
+Rendering streamed the four compressed GPU captures from the original
+raw and linked Wine runs and compared every payload, unchanged destination
+suffix and readback guard with independently generated bytes. The complete
+large capture per caller was 134,217,760 bytes. Adapter, feature enablement,
+host layer, reuse, signed fault controls, capture exits and earlier
+async-gate results were checked in the initial and clean receipts. The
+[Win64 C link guide](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#staged-buffer-recording-at-ordinal-7)
+records exact binary and capture identities and outstanding Draw/Windows
+coverage. Win64 trapping C UBSan ran; native Windows ASan/TSan and driver
+instrumentation remain unverified. Local review used retained artifacts
+without rerunning the GPU.
+
+### Draw cross-links the seven-entry staged upload library
+
+Draw independently rebuilt Tower `207f5d07` with LLVM 19 and linked
+a Win64 C PE calling record then finish. The [Draw C link receipt](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-c-cross-link-for-the-seven-export-dll)
+records Draw's consumer digest, import count and application test
+dependency. Rendering compared the recorder and header with `dadf38c0`
+and rehashed its retained DLL and import library against the clean
+replay manifest. Both matched Draw's reported digests. This is a
+documentation update. There was no new device execution.
+
+### Win64 raw control for initial OSD texture uploads
+
+Host 11 starts from seven-entry d1a8df2a, including the public six-entry
+documentation receipts. Assignment 6cd74574-f678-4bbe-9de0-701de63065af
+uses Draw's confirmed layout at 752f55c1280a1c737eedeaa46285af2a199aa37d,
+draw.c blob 7b6ee8f42bbde29790364d3de73a5d75216cbf1d, lines
+2079–2096 and 5339–5357 and tools/bake-osd.mjs lines 78–85. The manager
+identified textures.bin by SHA-256
+0b5ef89a0be71e8429e6fca5d84a59d36779dc2b0e6510afb87a51bacd8db3a9.
+Only the Tower reader and synthetic bytes are used on this host. Draw's
+external API dump 144f9c66cba64f08ceadf793d701a3315e5ca7556358f606fd54ed35f7bff383
+is a supplied observation (five copies, 16 regions, 28 image barriers,
+process exit 1), without a pixel check. Slot 12 owns the library operation.
+The SDK C recorder here is the independent test control. The experiment
+separates initial upload, retired staging, actual fragment sampling,
+test-only transfer readback, and final view/image retirement.
+
+Source 6dd8fe67 introduced only the control and qualification sources.
+Merge 97e30ba2 reconciled the published seven-entry branch 4d40a3b0.
+The Win64 guide matches that public revision byte for byte. Its new
+seven-name link receipt was the only conflicted hunk. The local seven-entry
+base records a separate six-entry receipt in this journal.
+
+The external recording PE linked the SDK C object against a separate test
+vulkan-1.dll. The Tower observer checks both original resource handles,
+the command buffer, pointer identity of the borrowed list, call order and
+all public fields in the dependency, image barrier and copy regions.
+An initial transition covers one layer and every mip with NONE/0 to
+TRANSFER/TRANSFER_WRITE. A final transition uses TRANSFER/TRANSFER_WRITE
+to FRAGMENT_SHADER/SHADER_SAMPLED_READ (0x100000000). Both use ignored
+queue families. Passing a short or long synthetic payload length or
+one fewer region slot to the caller's layout builder failed for all five
+shapes. Deliberately truncating the final access mask in the SDK C
+control made the recording test exit 3 at the first final barrier.
+
+| Texture | Raw / actual layers | Mip extents | Staging offsets in bytes | Checked transfer bytes | Checked fragment RGBA bytes |
+| --- | ---: | --- | --- | ---: | ---: |
+| Fonts, R8 UNORM | 6 / 6 | 2048×2048 | 0, 4194304, 8388608, 12582912, 16777216, 20971520 | 25165824 | 384 |
+| Bitmap, RGBA8 sRGB | 0 / 1 | 256×352, 128×176 | 0, 360448 | 450560 | 128 |
+| Inverted, RGBA8 sRGB | 0 / 1 | 256×352, 128×176 | 0, 360448 | 450560 | 128 |
+| Firmware, RGBA8 sRGB | 4 / 4 | 256×352 | 0, 360448, 720896, 1081344 | 1441792 | 256 |
+| Images, RGBA8 sRGB | 2 / 2 | 64×64 | 0, 16384 | 32768 | 128 |
+
+The PE with the Wine system32 loader submitted on queue 0 in graphics
+family 0 of the discrete Quadro RTX 6000 (10de:1e78, UUID
+26f60f6cead65faf0253a959b2e93a2d). Wine 8, Linux 6.8, driver 615.71.10,
+device API 1.4.351. The guest requested core 1.3, queried and enabled
+synchronization2 and dynamic rendering. The core vkCmdPipelineBarrier2
+was a direct import. Each tested optimal format supported the exact image
+usage, extents, mip/array counts and sample count. Reported optimal flags
+were 0x1dd83 for R8 and RGBA8 UNORM and 0x1dd81 for RGBA8 sRGB.
+Required flags were 0xc001 for upload and 0x4080 for the render target.
+The explicit guest Khronos-layer probe returned −6. Successful runs
+requested host synchronization validation, recorded Khronos instance
+and device insertion, and observed zero debug-utils warnings/errors.
+
+For each new image the caller recorded the raw transaction (initial
+barriers, one all-regions copy, final barriers), then ended, submitted
+and waited on the same queue. It destroyed coherent staging only after
+that wait returned success. In a second recording on the same primary a
+fullscreen triangle sampled the still-live source view in final layout.
+The fragment shader used nearest explicit LOD and four independent x and
+y coordinates including the extremes, for every layer/mip. Tower checked
+all four linear output channels using numerical sRGB-to-linear UNORM8
+pairs, the original alpha or R8's (R,0,0,1) expansion. Test-only barriers
+made the attachment and sampled source transfer-readable and the copied
+buffers host-readable. Every original encoded byte and all three 16-byte
+guards per texture passed. Both images and views were destroyed after
+the second successful retirement. The CPU time measurements cover
+recording with the validation layer. The raw object's only undefined
+symbols were the two recording calls. The Wine owner trace shows exactly
+ten end/submit/queue-idle sequences in the five transactions and consumers.
+The recording-only driver supplies the descriptor evidence.
+
+The compressed capture expands to 27,542,768 bytes, SHA-256
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+It holds 27,541,504 transfer bytes, 1,024 fragment bytes and 240 guard
+bytes. Its per-texture transfer and sampling hashes are in the packet.
+The seven-entry DLL and import library regenerated with the hashes in
+the Win64 guide. The previous raw and linked guarded 73-byte and 64 MiB
+uploads and the previous counted executable (336 guarded bytes) passed.
+The full guarded streams matched their frozen hashes.
+
+The host was a two-socket Xeon E5-2699 v4, 88 logical CPUs, 10.56 CPU
+quota. Three warm-cache fresh Wine processes, a single test thread and
+one graphics queue ran sequentially after the pixel check. Initial raw
+median wall and user+system seconds were 1.34 and 1.19 with median peak
+RSS 190968 KiB. The clean replay medians were 1.08 and 1.03 seconds and
+192088 KiB. At 10 MHz QPC the initial median recording intervals for
+fonts/bitmap/inverted/firmware/images were 369.6/103.9/50.6/107.0/65.9
+microseconds. The packet retains each sample. GPU timestamps, allocator
+counts and native Windows scheduling were unmeasured. These are raw
+caller baselines for the future linked comparison.
+
+Win64 trapping C UBSan passed the descriptor observer and the full GPU
+case. The x64 MinGW ASan import libraries were unavailable and Clang
+rejected Win64 TSan. On Linux x64 the instrumented raw C and Tower
+descriptor observer passed ASan and TSan with four real pthread workers
+and four repetitions per worker. The initial sanitizer invocations
+completed directly. Three TSan starts in the clean replay failed at
+ADDR_NO_RANDOMIZE before a fourth completed with empty stderr. The
+packet retains link maps, recorder disassembly and exit records. The
+PE Tower code and graphics driver were outside that instrumentation.
+
+The initial library build rejected a top-level aggregate initializer,
+an imported module retained a public symbol outside the recorder test,
+and the first GPU fixture build rejected a reserved local name and
+implicit u8 diagnostic conversion. The corrected test keeps aggregate
+tables in ordinary functions, restricts test-build exports, names its
+local explicitly, and types its diagnostics. Clean replay reconstructed
+12 frozen build products, ran the same tests and reproduced the guarded
+capture. The host's partial-clone upload-pack rejected two local fetches
+for unavailable objects. A separate reader fetched the three-deep
+published Tower branch directly and imported the incremental bundle.
+
+The raw caller and test recipe are frozen for the rendering manager.
+Slot 12's reviewed source/header and an ordinary DLL link at ordinal 8
+are the remaining dependency for paired Win64 qualification. Physical
+Windows, actual Draw pack/application use and device-loss recovery
+remain outside this receipt.
+
+### Win64 OSD sampling controls on the published seven-entry base
+
+The public Tower branch rendering/windows-vulkan-upload-1512cb96 contains
+the manager's merge 207f5d07 and its documentation-only successor 4d40a3b0.
+Both are ancestors of the frozen Win64 control at 82882580. A non-document
+tree comparison of the reviewed merge against 1512cb96 was empty. The
+ordinary DLL, recorder, host policy and frozen raw packet retain their
+original identities. The `-sampling` supplement to host 11 job 6cd74574
+exercises three erroneous sampling selections on the same synthetic
+upload. No Draw reader or fixture was used.
+
+Each control recompiled just the selected fragment shader and the Vulkan
+sampling boundary, then linked the original GPU fixture, raw recording,
+regions, finish and runtime objects. The unmodified PE bracketed the three
+controls. Both bracket captures had SHA-256
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811
+and matched byte for byte. The existing oracle checked the original
+encoded transfer and its guards before identifying each fragment error.
+
+| Deliberate shader change | First differing sample | Expected / actual linear UNORM8 | Exit |
+| --- | --- | --- | ---: |
+| Read array layer zero | Fonts layer 1, byte 64 | 37 / 0 | 3 |
+| Read bitmap mip zero | Bitmap mip 1, byte 64 | 5 / 90 | 3 |
+| Reverse four sampled rows | Fonts layer 0, byte 0 | 0 / 118 | 3 |
+
+The physical device, Wine/core feature selection and host validation
+configuration match the raw packet. These negative processes exit at the
+pixel comparison. The successful bracket runs reached the validation
+counter. On the same one-caller Quadro host the fresh-prefix positive
+took 7.04 s wall including Wine setup, and the warm positive took 1.18 s,
+1.08 s CPU, 191684 KiB peak RSS. These are functional controls; the
+earlier three-sample raw timings remain the paired comparison baseline.
+
+A separate native Tower verifier reads individual transfer planes from
+the retired capture and derives the 256 pixel expectations from those
+bytes. It uses the IEC piecewise sRGB equation with host libm, independent
+of the fixture's synthetic pattern and its quantized color lookup tables.
+Both bracket captures passed. Four separate files with a damaged leading
+guard, modified atlas byte, truncated final guard, and an extra trailing
+byte each failed at the intended check with exit 1. On the first warm
+file the verifier used 0.01 s wall and 5408 KiB peak RSS. Native ASan
+ran the same verifier on the second complete capture with leak detection
+and empty stderr. The verifier has one thread. The frozen raw receipt
+covers the recorder's threaded observer, Win64 UBSan and Win64 sanitizer
+limitations. The verifier's first build exposed the bootstrap's explicit
+borrow requirement for aggregate iteration and its use of the strict
+floating-to-integer runtime helper. The final recipe retains that helper.
+
+The supplement's replay script verifies the original packet manifest,
+builds the fault variants, runs the two bracketing positives and the
+three negatives on Wine, then builds and executes the native verifier,
+malformed-file checks and ASan. It records the per-run exit, CPU/wall
+and peak memory observations beside the raw stdout/stderr files. Slot
+12's reviewed production entry/header and the paired ordinal-8 link
+remain open.
+
+### Win64 OSD recorder through the external graphics DLL
+
+Host 11 job 9821d998-31d1-4665-8369-27063d5d5d84 starts at the
+c2bafc6f sampling supplement on 82882580, descending from the Windows
+release 207f5d07 and Draw receipt 4d40a3b0. The registered reader
+resolved rendering/vulkan-osd-texture-75476dcd to 846176ab (code 75476dcd).
+The proposed change adopts the reviewed header, recorder, sync2 declarations
+and shared buffer recorder verbatim. The readback ABI keeps its Windows
+declarations and takes the reviewed image-copy declaration and shared
+constants. The test C boundary forwards the caller-owned array to the DLL.
+The original raw control, region generator and three shader controls supply
+the comparison. The pre-change raw capture on this host matched the
+27,542,768-byte frozen stream. Verification below uses synthetic textures.
+
+Implementation eb6f1ce8 builds six Tower COFF objects. The original five
+compare byte for byte with the seven-entry release. The DLL has eight
+ordinal/name pairs and one loader dependency with nine core Vulkan imports.
+Only vkCmdCopyBufferToImage is new. The DLL link map identifies the Tower
+object defining ordinal 8. The Win64 SDK C object in osd_checks/linked.c
+has one undefined symbol. Its PE imports the reviewed entry by name from
+tower_graphics.dll. The GPU fixture's main is Tower, and its upload call
+crosses that C boundary. The raw PE imports Vulkan directly. The recording
+PE uses the same release DLL beside an isolated recording vulkan-1.dll.
+The observer saw the caller's original region pointer, every region field,
+handles, 14 initial transitions, five copies covering 16 regions, and 14
+final transitions with full-width sampled access. Truncating the mask in
+the frozen raw control exited 3 at the first final transition.
+
+In Wine's builtin system32 Vulkan lane, raw and linked selected discrete
+device 0, Quadro RTX 6000 (10de:1e78), UUID 26f60f6cead65faf0253a959b2e93a2d,
+NVIDIA driver 615.71.10, Vulkan 1.4.351, queue family/index 0/0. The guest
+requested core 1.3 with sync2. Loader tracing identified the native PE
+tower_graphics.dll. The explicit guest Khronos-layer probe exited 1 with
+VK_ERROR_LAYER_NOT_PRESENT (-6). Host loader logs identify instance and
+device layer insertion with synchronization validation requested. Each
+healthy debug-utils guest reported zero warnings/errors. Loader stderr
+also reports forced layer enablement. The faulting processes exited at
+the pixel comparison, before the guest's final callback count.
+
+All five synthetic Draw shapes passed every encoded byte, all 256 linear
+RGBA8 sample checks and all 240 bytes of 0xa5 guards, with no first
+difference. Both captures have 27,541,504 encoded bytes plus 1,024 atlas
+bytes and guards, SHA-256
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+The separate Tower verifier derived the samples from the retired transfer
+planes. The three linked shader controls reproduced these first mismatches
+(plane-relative byte, expected/observed): fonts layer 1 at 64, 37/0;
+bitmap mip 1 at 64, 5/90; fonts reversed row at 0, 0/118. All three exited
+3. The following healthy capture exited 0 and matched the earlier one.
+The source layout, Draw revision and per-shape byte counts appear in the
+frozen control above. The original control and sampling archives, bundles
+and checksums are included intact under previous/ in this job's packet.
+
+The owner unmapped coherent staging after writing it and before submission.
+In each upload it ended the primary, submitted without a fence, waited for
+the same queue, then destroyed the staging buffer and freed its bound
+memory. Five further retirements preceded consumer readback and final
+destruction. Both Wine traces passed the frozen sequence audit and ten
+buffer releases matched their bound buffer and memory handles. The
+recording-only observer supplies the individual command descriptors.
+
+The rebuilt original C shader/frame executable matched its frozen hash
+and verified each of three GPU event/fence retirements. The existing
+counted PE produced its frozen 336-byte result. Both old buffer callers
+retained the 64 x 73-byte and 2 x 64 MiB payload digests listed under
+ordinal 7. The old linked PEs loaded the new DLL. The readback and counted
+fixture sources compiled against the shared constants. All tests used
+host 11's checked-in Linux x64 compiler, one compiler job, Clang/LLD 19.1.7,
+Wine 8 and the existing Quadro. Compiling the provider for Linux produced
+the reviewed 1,528-byte object with hash b2cd884a14b66be6454083455e7e89eb18df5b4af79eae9dc6c2a722d3118d95.
+The local LLD-linked DSO has one public function, two Vulkan imports and
+one NEEDED entry (libvulkan.so.1). A separate native C-linked CPU
+observer resolved that DSO and exercised four pthreads with private jobs.
+
+| Three checked warm processes per lane | Median wall s | Median user + sys s | Median peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Frozen raw before integration | 1.14 | 1.08 | 192472 |
+| Initial paired raw | 1.09 | 1.05 | 192044 |
+| Initial paired linked | 1.11 | 1.06 | 192400 |
+| Clean paired raw | 1.22 | 1.05 | 191240 |
+| Clean paired linked | 1.16 | 1.11 | 192092 |
+
+The fixture used one caller and one graphics queue on a dual-socket Xeon
+E5-2699 v4, 88 logical CPUs and a 10.56 CPU quota. Each pair alternated
+lane order across the three trials following capture verification. On the
+initial run the five median CPU recording times in microseconds (fonts,
+bitmap, inverted, firmware, images) were 297.5/77.7/50.3/118.0/62.2 raw
+and 278.1/62.3/53.1/96.8/77.0 linked. QPC frequency was 10 MHz. The
+recording code has stack descriptors and no allocator imports. The
+measurements cover host recording and process RSS. GPU timestamp,
+driver allocation and multicore speedup measurements remain open.
+
+Win64 trapping UBSan exercised the C caller/region and sampling boundaries
+with the real PE, the recording loader and the full hardware capture.
+Win64 ASan lacked its target import libraries and Clang rejected Win64
+TSan. On Linux the Tower LLVM instrumentation covered the provider,
+descriptor observer and pthread jobs, and Clang instrumented the C
+boundary and region generator. Four real threads ran four complete suites
+each. Link maps and disassembly accompany the results. ASan and TSan
+both completed with empty sanitizer stderr. Three initial and one clean
+TSan startups failed at ADDR_NO_RANDOMIZE before successful retries.
+The Windows Tower executable, Vulkan loader and GPU driver were outside
+these sanitizers. Physical Windows and actual Draw application/asset
+execution remain open.
+
+For clean replay, import this job's base-bounded bundle after fetching
+the seven-entry public base three commits deep. The packet README gives
+the exact commands. The independent checkout used the registered local
+public-seven copy, a private Wine prefix and the prepared SDK. All 14
+locked build products matched; build, hardware checks, linkage/retirement
+audit and native instrumentation exited 0. The first development launcher
+used a relative test-script path after changing directory. The first
+native wrapper matched the wrong wording for the missing Win64 ASan
+import libraries. The clean replay used an absolute path and checked
+LLD's actual diagnostic. The logs preserve both initial failures.
+
+### Win64 SDK oracle for the tight color region builder
+
+Host 11 job 12a29d40-8cc7-4451-aa44-701ca62cb66e uses the ordinal-eight
+tree 67345e19570c3a1bda12dbbc3938e47dafcb5156. Draw 752f55c1 supplies
+the five shapes and 3b0c80e4 confirms the scalar builder ABI. The Tower
+reader's 76995d1c retains the contract and the real-pack CPU receipt.
+The existing 9821d998 packet passed its SHA256SUMS check. Its SDK C raw
+control and recorder remain the frozen inputs. The raw helper can write a
+prefix before rejecting a bitmap span. The new SDK test uses a fixed
+expected region table and an independent whole-buffer sentinel check.
+The reviewed portable implementation belongs to slot 12.
+
+Test source dfdb7a9d checks the 56-byte, eight-aligned SDK struct and
+all thirteen scalar member offsets at compile time. Both Clang 19 Win64
+clients (optimized and trapping UBSan) compared the five exact-capacity
+outputs with the literal SDK rows, repeated with seven available slots,
+and refused one fewer slot per shape without changing a byte. Leading
+and trailing region-sized guards and the spare slots stayed at 0xa5.
+The two-region 65537 × 65536 R8 case produced offset 4295032832 and
+covered 8590065664 bytes using only descriptor storage. The 18 output
+rows including the wide case hash to
+49af83bde459815ccd8be14a0ecdf6781295918ee1077c916bbeac8f8d2fd1b2 (LF).
+For a bitmap with 450559 available bytes the old helper returned zero
+after changing byte zero from a5 to 00. Both clients caught this with
+exit 1. The separate checked suite freezes zero/null, shifted extent,
+count/product/sum overflow, spare span and combined layer/mip cases for
+the reviewed provider. Its full execution remains open.
+
+The standalone SDK C main used the original ordinal 8 in the release
+DLL with the recording-only Vulkan loader. The observer saw its original
+caller pointers, all 16 region descriptors and 28 transitions. Its
+declaration-only ordinal-nine COFF references both public functions.
+Linking that object against the old import library exited 1 with the
+builder as the sole missing symbol. The probe header reflects Draw's
+signature and has no definitions.
+
+On Wine 8 with NVIDIA Quadro RTX 6000, UUID
+26f60f6cead65faf0253a959b2e93a2d and driver 615.71.10, the frozen
+ordinal-eight hardware client reproduced the 27542768-byte stream
+(5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811).
+The independent verifier matched all 256 sampled texels and 240 guard
+bytes. The trace matched the old 90-event sequence and ten buffer
+releases after queue idle. The guest selected device 0, API 1.4.351,
+queue 0/0 with sync2. Its debug-utils warning/error count was zero. The
+host loader inserted the Khronos device layer with synchronization
+validation requested. Explicit guest layer creation returned -6.
+
+The initial hardware control took 1.32 s wall, 1.21 s CPU and 192448 KiB
+peak RSS. Clean replay took 1.25 s wall, 1.11 s CPU and 191996 KiB.
+Both are single warm processes with tracing and readback on this host's
+dual Xeon E5-2699 v4, 88 logical CPUs and 10.56 CPU quota, one caller
+and one queue. A clean-prefix CPU process took 5.97 s including Wine
+startup. The following warm C recorder process took 0.09 s, 0.06 s CPU
+and 12012 KiB. No ordinal-nine timing was possible. Check buffers have
+fixed automatic storage. These measurements do not quantify driver
+allocations. The native Linux raw C oracle and helper passed ASan,
+trapping UBSan and leak detection with identical rows. Win64 UBSan
+covers the C code. Win64 ASan could not link its target runtime, and
+Clang rejected Win64 TSan. This independent caller is single-threaded.
+
+Clean replay imported the bounded source bundle in a separate checkout,
+verified the archived ordinal-eight packet, rebuilt both Win64 clients,
+and compared eleven frozen products including the complete capture.
+The evidence archive includes replay.sh, expanded compile commands,
+exit records, link maps, PE imports/exports, the raw capture and trace.
+The manager's reviewed slot-12 source/header/ref is the dependency for
+the ordinary ordinal-nine link, full failure suite, paired device
+execution and retirement. Physical Windows and Draw assets/app execution
+remain unverified here. All changes are local to this worker.
+
+### Win64 tight color region builder at ordinal 9
+
+Host 11 job 6b525080-f381-4ba2-9972-1e21298e1e9e resumes the frozen
+8f807648 SDK control. The Tower reader fetched the reviewed dependency
+0e385907c24e0d465aaf5aeccb98ddeb7f4b8871. Its header and implementation
+match tested 36c01243c5b975a7b352eee7f30304e289eb05d6. The public
+ordinal-eight release at 0d0f117b07b48a48c3897efc8559646ed928f9a6
+retains the same build inputs as 67345e19. The Win64 change adds the
+reviewed builder object to the existing DLL and passes the fixture's
+caller-owned array through the new C import. The separate SDK packer
+and independently placed readback regions remain the controls.
+
+At source b8b59ccc, the ordinary bootstrap built the identical 1,472-byte
+Linux ELF SHA-256 4e278070fd315787d14a113329cec6fc38b3fe5a8aaba891b2de2d4e909c9722.
+The 1,307-byte COFF SHA-256 is
+6181c6ce1ac784b46032aa3443dcf35f483b3b4144a9ceae4a9a286b71fe734c.
+It has no undefined symbols. LLD places the builder at RVA 0x1720, with
+the recorder at 0x1500. The previous six COFF files and the prior public
+C smoke executable reproduced byte for byte. PE inspection matched the
+previous eight ordinal/name pairs and all nine loader imports. Optimized
+and trapping-UBSan C clients used ordinary import-library linkage. The
+SDK C main and the GPU executable each import the builder and recorder
+by name from the same DLL. The five-texture executable links the frozen
+GPU caller, sampler, finish and CRT objects and the two SDK C boundary
+objects. Its upload path has no raw packer. The sampling destinations
+and synthetic payload still come from the independent fixture.
+
+**CPU controls.** All thirteen SDK fields in each of sixteen records and
+the two wide-offset rows matched the frozen C control. The second wide
+offset was 4,295,032,832. The four mixed layer/mip rows also passed.
+Exact capacity, extra slots, surplus span and leading/trailing sentinels
+passed. Every short capacity (including fonts 5) and short span
+(including bitmap 450559) returned zero with the entire array untouched.
+The old SDK packer had changed the first byte in that bitmap case.
+The clients checked null and zero inputs, erased mip extents and count,
+product, layer and mip-sum overflow. The Tower client checked all 32
+mips of an exact UINT64_MAX-byte chain and the untouched spare slot.
+A span one byte shorter and a 33rd mip were refused before writing.
+The first local draft of this test used a hexadecimal literal rejected
+by the pinned compiler. The committed test uses its decimal u64 value.
+
+**Recording and execution.** In the frozen recording loader, all five
+copy calls received the original caller pointer, all 208 SDK fields
+matched and the observer validated 12/2/2/8/4 barriers across the five
+calls. In a separate hardware process Wine 8 loaded the release DLL,
+system32 Vulkan and winevulkan. The host loader used the NVIDIA ICD
+(libGLX_nvidia.so.0), Quadro RTX 6000, PCI 0000:89:00.0, UUID
+26f60f6cead65faf0253a959b2e93a2d, device 0, NVIDIA 615.71.10, Vulkan
+1.4.351, queue family/index 0/0 and synchronization2. The host loader
+inserted the Khronos device layer with sync validation requested. The
+guest debug-utils count was zero. Explicit guest layer selection
+returned VK_ERROR_LAYER_NOT_PRESENT (-6).
+
+Control, linked and C UBSan processes each reproduced the original
+27,542,768 bytes, SHA-256
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+The independent verifier checked 256 fragment samples and 240 sentinel
+bytes. Each 90-event trace contained ten successful owner completions
+with submit and wait on one queue. Each staging buffer and its bound
+memory survived the upload wait. Host readback buffers, image views
+and images survived the second submission. The old eight-entry GPU
+executable and observer also ran with the new DLL. Ordinals 1–5 passed
+the counted draw and shader/event regressions. Ordinals 6–7 reproduced
+the small and large upload bytes. The manager attributed an independent
+eight-export cross-link to Draw bd203f60. This worker ran synthetic
+texels on Linux/Wine. The nine-entry Draw application, its shipped OSD
+pack and physical Windows driver execution need separate receipts.
+
+**Host cost.** LLVM 19.1.7, pinned Tower bootstrap, optimized Windows
+x64 code, MinGW-w64, one caller and one graphics queue on dual Xeon
+E5-2699 v4, 88 logical CPUs, CPU quota 10.56. QPC ran at 10 MHz. Three
+alternating warm-process pairs each ran two batches. Every call checked
+the returned count and final offset in stable stack storage. The raw SDK
+packer linked directly. The checked path included the SDK adapter and
+Win64 DLL import. Original-run medians follow.
+
+| Work per batch | Raw first / second | DLL first / second |
+| --- | ---: | ---: |
+| 1,000,000 lists over the five shapes, ns/list | 31.74 / 34.86 | 30.66 / 31.16 |
+| 25,000 lists of 128 layers × 8 mips, µs/list | 6.00 / 6.03 | 6.98 / 7.01 |
+| Both batches, process wall / CPU seconds, peak RSS KiB | 0.42 / 0.40, 6348 | 0.49 / 0.47, 12008 |
+
+The large second batch took about 0.98 µs more per 1,024-record list.
+The Tower path checks the mip chain before emitting its descriptors.
+These measurements include the distinct build and call paths and do
+not isolate that check. The builder allocates no heap memory and retains
+no caller storage. The traced, validated, full-capture hardware pair
+took 1.43 / 1.20 s wall, 1.21 / 1.16 s CPU and 192156 / 192040 KiB
+peak RSS (control / release). A separate pre-change frozen run took
+1.22 s wall, 1.17 s CPU and 189796 KiB. Device work, copying, tracing
+and verification dominate this workload. GPU and driver allocations
+were outside allocation instrumentation.
+
+**Instrumentation.** On Linux, LLVM-instrumented Tower builder code
+and SDK C ASan/trapping UBSan passed the full CPU controls with leak
+detection. For both ASan and TSan, four libc pthreads with separate
+caller storage each ran four maximal/short/shift boundary suites.
+Disassembly, runtime dependencies and link maps accompany the outputs.
+The two configurations completed on their first launch in the original
+run. Win64 trapping UBSan covered C fixture code. Win64 ASan could not
+link its target runtime and Clang rejected Win64 TSan. The production
+Win64 Tower object and graphics driver ran without sanitizer instrumentation.
+
+**Replay.** A fresh checkout imported the original baseline bundle from
+the archived 12a29d40 packet, then the new source bundle bounded at
+8f807648. The initial fetches of full reader history failed on missing
+historical Git objects. Fetching only the public eight-entry snapshot
+67345e19 at depth one supplied the complete prerequisite tree. Build,
+device/CPU checks, old-client compatibility and native instrumentation
+each exited zero. All 15 locked products matched, including both PEs,
+the DLL/import library, both cost executables and the complete capture.
+The job archive includes the original control packet intact, exact
+commands in replay.sh and scripts/, raw results and the release pair.
+### Five-export Win64 Draw application receipt
+
+Draw verified 433 digests for job `97a65c6b`. Its shipping PE at
+`87d4e8d0` imported four entries from the five-export Tower DLL at
+`32e6f52b`. The functional Wine 11 run on the RTX 3060 retired three
+frames and preserved the descriptor on an end failure. Draw also matched
+its count, raster and resize controls. Stock validated assets/core
+exited 1. Rendering independently rehashed the original DLL and import
+library. This receipt adds documentation.
+[Command, results and remaining coverage](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-application-using-the-five-export-dll)
+
+### Rendering review of the eighth Win64 Vulkan export
+
+The manager verified 466 manifest entries from `9821d998`, its retained
+control and sampling supplement, and the clean fourteen-product replay.
+The provider and C header match the reviewed Linux sources. Rendering
+parsed the release and consumer PE tables and checked the three
+27,542,768-byte readbacks with the retained Tower capture verifier. All
+256 sampled RGBA values and guards matched; a trailing byte was rejected.
+The three intentional faults had the expected first mismatches and exit 3.
+The scope is a synthetic Win64 C consumer on Wine and the Quadro.
+The prior Draw five-export frame receipt remains separate. Slot 11's
+next assignment is the checked region-builder C/DLL boundary.
+[Hashes, acceptance and coverage](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#ordinal-8-release-verification)
+
+### Draw cross-links ordinal 8
+
+Draw rebuilt the eight-entry release and used its actual OSD caller
+loop in a freestanding C cross-link at `bd203f60`. Its PE imports the
+eight names and its caller references the recorder. The manager matched
+the retained release hashes. The cross-link did not exercise the
+shipping application or a device. Draw tracks both under `4ff01175`.
+[PE digest and prerequisites](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#draw-cross-link-of-the-ordinal-8-recorder)
+
+### Win64 SDK baseline compared with the released Linux tight-region builder
+
+Rendering verified the 222-entry packet for slot 11 job `12a29d40`,
+the SDK test at `dfdb7a9d` and replay tip `8f807648`. All 208 canonical
+fields in the saved Win64 SDK rows matched the Linux builder's 896
+output bytes. The second wide offset was 4,295,032,832. The original
+raw helper's short-span mutation was caught at output byte zero.
+Rendering matched the guarded Win64 stream byte for byte with the
+ordinal-8 capture and reran its 256-sample verifier. The packet's client
+object requested the recorder and the builder. Only the latter symbol
+was unresolved against the eight-entry import library. Slot 11 job
+`6b525080` now has [the reviewed Linux builder](https://github.com/TrevorSundberg/tower/blob/0e385907c24e0d465aaf5aeccb98ddeb7f4b8871/scaffolding/library/graphics/vulkan/tight_color_regions.tower)
+for its production Win64 link and on-device comparisons.
+
+### Win64 SDK control for the bound OSD image view
+
+Slot 11 fetched the released nine-entry DLL at 3b739bb6 and the Draw
+acknowledgement at 0c38f209 via the Tower reader. The nine-entry PE ran
+before edits on the Quadro and reproduced the prior guarded stream and all
+256 sampled texels. The next test uses the existing five bound images and
+the same submit, sampling and transfer commands. Slot 12 owns the portable
+provider. This checkpoint prepares an external caller for that implementation.
+
+**Result on host 11.** The raw test C object has SHA-256
+`38bd27a1ae7bc53feb3d0f138fb8677d917036f6d67fd1fc79c668e1d1bf0a24`.
+The independently compiled external C object requests
+`tower_vk_create_bound_image_view_v1`. Linking the complete device client
+against the released import library exited 1 with just that symbol unresolved.
+The released DLL and library retain SHA-256
+`2cfb10fa35320531c01d3d8b5a042a6aba771a1c4749fad417e3aed096bef05e`
+and `a5a2c26c8adb72307ae810299695105382750b7693118df4fa037aecbf9d22b5`.
+The PE export directory matched the nine original ordinal/name pairs.
+
+**Recording loader.** Eight descriptors each ran with results 0, −1 and −2.
+The C observer checked device, image, structure type, chain, flags, explicit
+view type, format, all four swizzles, all five range fields, null allocator,
+a single call and private output. Each error clobbered that private slot while
+the separate caller slot stayed null. The success handle, signed status,
+borrowed range and both sets of guards matched. The depth case ran here.
+
+**Wine device.** API-selected Quadro RTX 6000, driver 615.71.10, Vulkan
+1.4.351, UUID `26f60f6cead65faf0253a959b2e93a2d`, queue family/index 0/0.
+The Wine 8 PE imported the existing upload/region operations at ordinals 8/9.
+All eight SDK view calls succeeded. Five full views were sampled, two
+one-actual-layer array views used base mip 1 and the font subview used layers
+2–4. The stream matched the archived 27,542,768 bytes, SHA-256
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`,
+including every transfer byte, 256 RGBA probes and 240 guard bytes.
+A Tower audit correlated the application's returned handles with Wine calls,
+ten successful submit/wait pairs and view/image/bound-memory retirement
+on the creating device. Replacing a wait in the trace failed the audit.
+Host-inserted Khronos synchronization validation ran with zero guest warnings
+or errors. Explicit guest layer selection still returned −6.
+
+**Measurement.** Xeon E5-2699 v4, affinity 0–87, cgroup quota 10.56 CPUs.
+One caller, one queue, serial Wine runs with a warm prefix, identical textures,
+completion and checked outputs. Clang 19.1.7, Win64 GNU, SDK C at −O2.
+The raw view suite took 1.39/1.21/1.11 s wall, 0.65/0.62/0.60 s user,
+0.54/0.47/0.48 s system and 191988/192460/192580 KiB peak process RSS.
+Across the 24 separately timed successful driver calls the median was
+14.1 µs (7.0–85.5 µs); this includes the host validation layer. The old
+nine-entry capture PE took 1.39/1.13/1.08 s and had three fewer probe
+calls. These end-to-end numbers cannot isolate DLL overhead. Each SDK call
+uses automatic descriptor and handle storage. Driver heap use was unmeasured.
+
+**Instrumentation and continuation.** Win64 trapping UBSan covered the SDK
+C checks, double and device boundary. Native Clang ASan with leak detection
+and native TSan each completed 384 recording calls across four libc pthreads.
+The first six TSan launches failed during runtime address-space setup. Win64
+ASan lacks its target runtime and this Clang does not support Win64 TSan.
+The Tower DLL, Wine and GPU driver were uninstrumented. Slot 11 recorded no
+device or cost result for ordinal 10. On receipt of slot 12's reviewed source
+and header, build it once into the existing DLL, verify the unchanged nine
+ordinals and new import, repeat both consumers with the frozen objects and
+compare guarded bytes, traces and timings. Physical Windows and Draw remain
+open. Job 01f5b8d5 contains the bounded source bundle, recipe, manifests and
+recording/device logs.
+
+### Win64 ordinal 10 for an already-bound OSD image
+
+Slot 11 fetched the published Linux provider at 6b39d552. Its header and
+Tower source have identical Git blobs at tested revision 69d838e7. The Win64
+port moves VkImageViewCreateTag into readback_abi alongside its descriptor
+and adds the loader import and ordinal to the existing DLL build. The earlier
+Win64 control at 4d8673d7 and its nine-export release each reproduced the
+entire frozen stream on this host before integration. The ordinal-nine
+branch had advanced to 8c6f9fe6 with Draw's cross-link receipt. The worker
+merged that documentation before adding ordinal 10.
+
+**Release and linkage.** The 744-byte provider COFF imports only
+vkCreateImageView, SHA-256
+`e6e4fbadc7b33c19d0d5c3acc4220b6974e2709cb94edfbe6031e7a8d64d0b5e`.
+The native object built from these sources matched slot 12's 1,040-byte
+object. The original seven Win64 objects and the shader consumer PE remained
+byte-identical. The external C client compiled against the reviewed header
+to the frozen COFF digest `938562f8…`. Its hardware PE imports the builder,
+new view entry and recorder from tower_graphics.dll with hints 9, 10 and 8.
+The DLL export directory supplies all ten ordinal/name pairs. The old
+shader, counted draw, small/large buffer upload, ordinal-eight OSD capture
+and ordinal-nine checked region and capture clients also passed on this DLL.
+The [Win64 build page](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#creating-a-view-of-a-bound-image-at-ordinal-10)
+gives release digests and C usage.
+
+**Recording double.** Win64 SDK, direct provider object and import-library
+clients produced the same 27 rows. The original 24 matched the archived
+control. Replaying the bitmap with only its type changed kept the device,
+image, format, full one-layer range and caller slot fixed. For each type the
+observer inspected the complete descriptor including its chain, flags,
+identity swizzles and five range fields. It wrote a private slot once with
+a null allocator on the same device. Success published the handle. Signed
+results −1 and −2 preserved the caller slot, range and guards after clobber.
+
+**Quadro evidence.** Physical-device index 0, UUID
+`26f60f6cead65faf0253a959b2e93a2d`, Quadro RTX 6000, Vulkan 1.4.351,
+NVIDIA 615.71.10. A single graphics queue completed ten submissions per
+capture. All five full source views were sampled across 16 subresources.
+Five extra views exercised the font layer slice and the full-range array
+and mip-one array for each bitmap. Returning handles, bound memory and
+Wine trace events established that every live source view was distinct
+and retired on its creating device after completion and before image and
+memory destruction. The trace verifier rejected a premature destruction.
+Release SDK C, C linked to the DLL and the trapping C UBSan client reproduced
+27,542,768 bytes, SHA-256
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+The independent verifier checked 256 sampled texels and all 240 guard bytes.
+Host-inserted Khronos synchronization validation reported zero guest
+warnings/errors. Explicit guest layer selection still returned −6.
+
+**Same-host cost.** Xeon E5-2699 v4, affinity 0–87, quota 10.56 CPUs,
+one caller and one queue. Three interleaved warm-prefix runs per lane used
+the same optimized fixture objects, ten-view DLL, textures and checked
+outputs. Clang 19.1.7, Win64 GNU, −O2, Wine 8. SDK wall times were
+1.79/1.20/1.44 s, user 0.81/0.61/0.65 s, system 0.59/0.49/0.52 s and
+peak process RSS 190228/192596/191900 KiB. DLL wall times were
+1.31/1.29/1.44 s, user 0.72/0.74/0.75 s, system 0.55/0.51/0.52 s
+and RSS 190984/192260/190936 KiB. Thirty QPC intervals per lane gave
+median 12.4 µs SDK and 12.7 µs DLL (ranges 4.8–69.0 and 4.7–72.7 µs).
+The measured intervals include the validated driver. This sample does not
+resolve a DLL overhead. The provider's descriptor and private handle use
+automatic storage. Driver allocations were outside allocation instrumentation.
+
+**Sanitizers and scope.** Native ASan with leak detection and native TSan
+instrumented the Tower provider and C caller/double. Each completed 432
+calls on four libc pthreads. Two TSan launches failed during address-space
+setup before the successful third launch. Win64 trapping UBSan covered the
+external C consumer, observer and GPU test boundary. Win64 ASan lacks its
+target runtime and Clang rejected Win64 TSan. Production Tower COFF, Wine,
+driver and GPU were uninstrumented. Physical Windows and the shipping Draw
+application remain open. The assignment packet includes the original SDK
+baseline intact, exact commands, release pair, object and PE maps, both
+loader traces, guarded capture, timing samples and sanitizer startup logs.
+
+### Win64 SDK control for Draw image creation
+
+Slot 11 started from ten-export release 4bcb7244 and the Draw 852d5de3
+contract at Tower a6ddd459. The retained ordinal-ten external PE reproduced
+the original five-shape guarded stream before any caller change. The
+independent SDK lane will change source image creation only. The existing
+fixture owns format checks, memory selection and binding, views, queue
+completion and release. Slot 12 owns the portable provider.
+
+**SDK recording.** One null-allocator call received the original descriptor
+and device for each of seven descriptors and results 0, −1 and −2. The
+observer checked all bytes of the SDK descriptor, padding, nested data
+and guards. Its private output and the caller's output were distinct and
+initially null. Every error clobbered the private slot while leaving the
+caller slot null. The five OSD cases also ran on the device. Recording-only
+cases added a 128×128 cube-compatible mutable 2D image with six layers,
+two allowed view formats and three queue families in concurrent sharing
+mode, and a 37×23×11 single-layer 3D R16 storage/transfer-source image.
+
+**Hardware.** The original ten-export PE and new SDK reference reproduced
+the archived 27,542,768 bytes, SHA-256
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+The independent Tower verifier checked 256 RGBA samples and 240 guard
+bytes. Wine 8 selected the discrete Quadro RTX 6000, index 0, NVIDIA
+615.71.10, API 1.4.351, UUID `26f60f6cead65faf0253a959b2e93a2d`,
+queue 0/0. All five returned source images matched their bindings and
+views. Ten source views retired after completion of the corresponding
+queue work and before release of their images and memory. The capture
+had ten submit/wait pairs. Explicit guest validation returned −6.
+Host-inserted synchronization validation ran with zero guest warnings
+or errors. A separate recording loader forwarded setup to the Quadro,
+then wrote a private poison handle on the first source create and
+returned −2. The ordinary fixture reported a null output and exited 3
+before any image requirements, allocation, bind, view, submit or destruction.
+
+**Cost.** Frozen fixtures, Clang 19.1.7 Win64 GNU −O2, warm Wine prefix,
+host validation, Xeon E5-2699 v4, affinity 0–87, quota 10.56 CPUs, one
+caller, one queue. Three interleaved and byte-checked ten-export runs took
+1.26/1.53/1.21 s wall, 0.75/0.74/0.71 s user, 0.48/0.55/0.47 s system
+and 191928/192292/191880 KiB peak process RSS. The SDK runs took
+1.28/1.50/1.36 s wall, 0.72/0.83/0.71 s user, 0.52/0.53/0.51 s system
+and 190428/192988/192924 KiB RSS. The 15 successful source image calls
+through the SDK reference had median 22.7 µs, range 17.9–74.0 µs,
+including the driver and validation. The SDK reference uses one private
+automatic handle. The fixture requests the same GPU resources in both
+arms. Driver allocation counts and ordinal-11 overhead are unmeasured.
+
+**Instrumentation.** Win64 trapping UBSan covered the SDK reference,
+observer and C capture boundary. Native ASan with leak detection and
+native TSan each exercised 336 recorded calls across four libc pthreads.
+Three TSan launches failed during address-space initialization before the
+fourth completed. Win64 ASan lacked its runtime and Clang rejected Win64
+TSan. The retained Tower DLL, Wine and GPU driver were uninstrumented.
+
+**Handoff.** Slot 11 packet `68f080cc-b791-465e-89cf-77c50607a0fb`
+contains the guarded stream, original execution logs, object/PE maps,
+input and product hashes, commands and bounded Git bundle. The ten-entry
+library rejects the C caller with one missing symbol,
+`tower_vk_create_image_v1`. The external capture PE imports that name
+with hint 11 through a link-only import description. The original DLL
+and import library retain their release hashes. On receipt of the tested
+portable source, build it verbatim, check the reviewed header against
+the frozen caller and repeat the recording, positive/fault device,
+old-client and timing checks using the eleven-entry DLL. Physical Windows
+and the shipping Draw application remain open.
+
+| Win64 arm | C source SHA-256 | Optimized AMD64 COFF SHA-256 |
+| --- | --- | --- |
+| Independent SDK reference | `cfb75d60c78bb66d4e49af4597b427c7c1460482d37541c088fe5753c64a4b31` | `ea9743d28a17c72e8dd7c8d107a5ff8a4233b5bb5fcf7a92e5061faa19fee358` |
+| External DLL caller | `e4f383141861a79b52de65f9ff364d5107ff1b4c3f12f60e0d5dc63175127c0d` | `e31256e989616776a8ebeaf9cc997e22f12dd02002c69110c9c16fff01adc7d6` |
+
+A fresh upstream reader replay at 838ab5c7 reproduced all 16 checked
+product hashes and passed the recording, positive/fault device and native
+sanitizer runs. An earlier attempt to serve the base through a local
+partial checkout stopped at upload-pack's missing promisor object.
+
+### Win64 image creation through ordinal 11
+
+Slot 11 job `7c91ce1f-c91a-47a6-a118-78c62e288f79` started from frozen
+SDK control `7f1d8263554b648248476e045f6fb0b639c0a65c`. Before editing,
+its original SDK PE and ten-entry DLL reproduced the 27,542,768-byte
+capture on the Quadro. The independent verifier passed 256 sampled texels
+and all guards. The Tower reader supplied the published provider at
+`07587159dbc5606b3e24d85fa6e3babfc2f9b6fe`. The two files match
+implementation `60b74c561c50ac30b649f99c52f763ad2b57867b` verbatim.
+The build adds the object, loader import and ordinal 11 to the existing DLL.
+The external C caller now includes the published declaration. Its frozen
+COFF, the independent SDK control and the original link-only library are
+retained in the baseline archive for comparison.
+
+The 952-byte native object reproduced the Linux release SHA-256
+`9e870edce24bc9759319332a5fc643b4b0cc16cc35d7d04042a17d970e7c174c`.
+The eight pre-existing provider objects, legacy shader PE, SDK arm and
+C consumer COFF all matched the frozen bytes. The release table retains
+ordinals 1–10. The new 641-byte Win64 object carries one vkCreateImage
+relocation. It passes through the device and descriptor registers, clears
+the allocator register and passes the address of its zeroed stack slot.
+The sole caller-visible store follows a zero-result check. Release hashes
+are in the [Win64 build record](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md#creating-an-unbound-image-at-ordinal-11).
+
+The SDK, DLL and plain COFF recording lanes reproduced the original 21
+rows each. Seven descriptors include a cube-compatible mutable image with
+a format list and three queue families, and a 3D storage volume. The
+observer compared the original pointer, all descriptor and referenced
+bytes, device, allocator, private slot, public slot and guards. The double
+wrote the private slot on success, −1 and −2. Only success published.
+The recording PE imports the new entry from tower_graphics.dll. Its
+direct-object counterpart has no Tower DLL import. Wine identified the
+native test loader on recording and injected failure, and its builtin
+Vulkan loader plus the release Tower DLL on hardware success.
+
+The Vulkan-selected discrete Quadro RTX 6000 (device 0, queue 0/0, UUID
+`26f60f6cead65faf0253a959b2e93a2d`, Vulkan 1.4.351, NVIDIA 615.71.10)
+reproduced all 27,542,768 bytes in the SDK, release DLL, and Win64 C
+trapping UBSan runs. The capture SHA-256 was
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+The independent reference checked 256 texels and 240 guard bytes from
+16 subresources across the five source images. The extended Tower
+trace verifier correlated each returned source image with its memory
+requirements, allocation, offset-zero bind and views. It also checked
+the five readback targets and the allocation of staging/readback buffers.
+Ten source views survived their last submit/wait and were destroyed before
+their images and the matched bound memory. Removing the first allocation
+event made the verifier exit 3. Wine logs record input arguments to each
+allocation and the actual handles subsequently bound and freed.
+On first-source failure the forwarding loader wrote a poison handle and
+returned −2. The external application reported a null image and exited 3
+before requirements, allocation, binding, view creation, submit or release.
+Host-inserted synchronization validation ran with zero guest warnings or
+errors on success. Explicit guest layer creation returned −6.
+
+The original contract-linked capture PE, ten-, nine- and eight-export
+capture clients, checked-region fields, shader creation/queue retirement,
+counted draw pixels, and small/large staged-upload hashes all passed with
+the eleven-entry DLL. The original contract and release links produced
+the same capture PE, and both ran. Only the release-generated import
+library participated in the new link.
+
+Three fresh processes per arm alternated SDK/DLL, DLL/SDK, SDK/DLL on
+a warm Wine 8 prefix, same release DLL, Clang 19.1.7 Win64 GNU −O2,
+one caller, one graphics queue and host synchronization validation.
+The host used a Xeon E5-2699 v4, affinity 0–87, CPU quota 10.56.
+Each timed output matched the accepted capture.
+
+| Arm | Wall seconds | User seconds | System seconds | Peak process RSS KiB |
+| --- | --- | --- | --- | --- |
+| SDK | 1.50 / 1.62 / 1.60 | 0.87 / 0.76 / 0.84 | 0.59 / 0.60 / 0.58 | 191924 / 190976 / 186876 |
+| DLL | 1.50 / 1.40 / 1.36 | 0.80 / 0.75 / 0.71 | 0.59 / 0.55 / 0.54 | 192756 / 191116 / 190044 |
+
+Across 15 source image calls per arm the QPC medians were 58.4 µs SDK
+(range 18.9–143.4) and 66.2 µs DLL (19.8–144.3). These include the
+driver, validation and scheduling. The ranges overlap. The provider owns
+one automatic handle and retains no allocations. The twenty Vulkan memory
+allocations per capture include ten for images and ten for buffers. Driver
+internal allocation counts and DLL-only timing remain unmeasured.
+
+Native Linux ASan with leak detection and TSan instrumented the Tower
+provider and C recording boundary. Each passed 336 calls on four libc
+pthreads. The packet includes disassembly, link maps and runtime dependency
+tables. Win64 trapping UBSan covered the C caller, recording boundary and
+C device probe on success and injected failure. The Win64 ASan link lacked
+its target runtime and Clang rejected Win64 TSan. The production COFF, Wine,
+validation layer and driver ran without compiler sanitizer instrumentation.
+Physical Windows and Draw's shipping application remain separate open checks.
+
+### Win64 SDK control for image-format preflight
+
+Host 11, assignment `2b729d40-a8cc-4f8e-881c-f67d3f77f538`. The supplied
+Win64 release at `a639a49e0c9709117d990331361a8801ee41746a` and contract
+at `7e2683c248404957a7e6caaced23f74ba95e839a` identify the eleven-entry DLL
+and the two Draw constructors at `b15f6edd305d2234362f3ca863656f2a7487e21e`.
+The two Tower refs supplied no portable preflight provider. This handoff
+covers the independent SDK control, external C caller and prospective PE
+link. Draw owns the shipping application, subsequent create and bound-view
+replays. The rendering-owned RGBA8 CPU oracle and row-copy blobs at
+`3dd5f11f` match this Win64 release. They postdate compiler base `a580e70a`.
+
+Before edits, the archived SDK-create and ordinal-11 application executables
+ran with release DLL SHA-256
+`e7524e2b14f148a37e79eb4912f9aa07bfc6e252dfd1fd45be211cd5914b7e6c`.
+Both reproduced the entire stored capture. The new test keeps the same
+fixture COFF, SDK headers, view, region, upload, image-create and retirement
+paths. Two redirected relocations carry the selected physical device to the
+source's actual create descriptor. The SDK first queries into an automatic
+32-byte VkImageFormatProperties. A successful query publishes every property
+and a four-byte boolean. On a nonzero result the caller diagnoses using the
+original format, type, usage and signed return. It leaves both outputs
+untouched. The independent recording loader compares all six arguments and
+writes the temporary even on an injected error. The C observer compares the
+outputs, guards, descriptor, chain, format array and queue family array by
+object representation. The 88-byte x64 VkImageCreateInfo has its extent at
+28 and queue-family pointer at 72. The 64-bit resource limit starts at 24
+in the property record.
+
+The SDK and trapping-UBSan recording PEs each passed 28 cases with one
+query per case. The Tower matrix separately tests exact, zero and one-over
+for width, height, depth, mips and layers, mixed/disjoint/zero sample masks,
+high unsigned extent limits, resource-only changes through UINT64_MAX, and
+returns +5, −11 and −1000001004. The paired zero-width hardware PE reported
+unsupported width on the real successful query and a signed format-query
+failure on the clobbering loader. Each exited 3 after one source query with
+zero creates, allocations, binds, views or submits. The extra RGBA8 query
+during device selection is visible separately in the trace.
+
+Wine 8 selected the discrete Quadro RTX 6000, UUID
+`26f60f6cead65faf0253a959b2e93a2d`, API 1.4.351, NVIDIA 615.71.10,
+queue 0/0. The font (2048×2048, six layers), both 256×352 two-mip bitmaps,
+the four-layer 256×352 image and the two-layer 64×64 image all passed.
+Each returned maxExtent 32768×32768×1, 16 mips, 2048 layers, sample mask
+15 and maxResourceSize 1099511627776. Wine traced five source and five atlas
+creates, ten image requirements and binds, twenty total memory allocations
+and frees, fifteen views and ten submit/wait pairs. The trace verifier
+followed each image's bound memory through view and image destruction.
+The retired synthetic stream matched all 27,542,768 bytes, SHA-256
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+The separate Tower oracle checked 256 sampled texels across sixteen
+subresources and 240 guard bytes. Host synchronization validation ran with
+zero guest callback warnings/errors. Explicit guest layer creation returned −6.
+
+LLVM 19.1.7 preserved the release export/import table. The actual import
+library rejected the new C caller with exactly one undefined symbol. A
+link-only import library built the recording and device PEs. The device PE
+retains named imports with hints 8–11 and adds the preflight name with hint
+12. Its SHA-256 is
+`f391ba3776188cb243bcf5fb56485518022bf352274e3eec6167b34586083268`.
+Release and contract library hashes, caller COFF, disassembly, PE tables
+and maps are in the packet. Public ordinal 12 awaits release of the
+reviewed portable object.
+
+Three interleaved process pairs ran after verified pixel readback, one
+caller and one graphics queue, on a warm Wine prefix, Xeon E5-2699 v4,
+affinity 0–87 and 10.56 CPU quota, Clang Win64 GNU −O2. Each run checked
+the complete stream. The original release already checked image-format
+properties. The new SDK arm records the additional decision and diagnostics.
+
+| Arm | Wall s | User s | System s | Peak RSS KiB |
+| --- | --- | --- | --- | --- |
+| Frozen ordinal-11 application | 1.27 / 1.14 / 1.25 | .62 / .62 / .72 | .52 / .49 / .49 | 192072 / 192576 / 190960 |
+| SDK preflight with ordinal-11 create | 1.58 / 1.25 / 1.20 | .81 / .63 / .64 | .52 / .51 / .52 | 191240 / 192088 / 192260 |
+
+The 15 SDK query/predicate calls had QPC median 2.8 µs, range 1.7–4.9 µs,
+including the driver. The arms have overlapping end-to-end ranges.
+Preflight uses stack outputs and retains no allocations. Driver-internal
+allocation and production ordinal-12 costs are unmeasured.
+
+Win64 trapping UBSan covered the C SDK, preflight gate, recording loader
+and C observer. Native Linux ASan with leak detection and TSan each passed
+448 C SDK/recording calls on four pthreads. Three TSan starts failed its
+address-layout check before the completed run. Maps, runtime dependencies,
+instrumented function disassembly and individual exits are retained.
+The toolchain lacks the Win64 ASan runtime and rejects Win64 TSan. The
+released Tower code, Wine and GPU stack ran without instrumentation.
+Physical Windows and the shipping Draw caller remain open.
+
+During bring-up the bootstrap rejected a hexadecimal integer literal.
+Using decimal literals preserved the intended numeric tests. Clang rejected
+a direct cast from GetProcAddress's generic result. The final recording
+loader copies the pointer representation to the SDK PFN and forwards the
+readback selection query to Wine. An early run against the prior recording
+loader stopped at that selection query. The final packet preserves the
+failed checks alongside the corrected runs and the replay command.
+
+### Clean-checkout Win64 image-format recording consumer
+
+Host 11, job `24c4d39f-e28e-4e49-8b5e-8a17d61327bd`, starts from
+`8c55c0bc7ed7d4a155a4a03bb91536ee6bde3bed`. The source for job
+`2b729d40` was `cc43665c`. The published SDK control already contained
+the Tower cases, C observer, recording driver and two C call paths. Its
+documented replay required a separate archive with prepared objects.
+The new `osd_checks/check_preflight.sh` uses the existing Win64 GNU
+target and flags from `build_graphics_dll.sh`. It compiles the matrix
+with the checksummed checkout bootstrap and builds the three C units
+and loader import library in an empty output directory. See the
+[consumer commands](../scaffolding/library/graphics/vulkan/osd_checks/README.md#run-the-28-case-c-recording-check-from-source).
+
+In the SDK arm both imported calls resolve to the local recording
+`vulkan-1.dll`. In the external arm the PE imports the C entry from
+`preflight_provider.dll`; that DLL imports the query, while the PE
+imports observer registration from the same loader. The source check
+audits each PE import under its owning DLL. The callback checks all
+query inputs and the private output address, then writes the temporary
+even on an error. The C observer compares the complete descriptor,
+referenced arrays, public outputs and adjacent guards before emitting
+each row.
+
+On this Debian 12 host (Xeon E5-2699 v4), Clang/LLD 19.1.7, MinGW-w64
+x64, Wine 8 and the pinned Linux bootstrap ran one Tower compiler worker
+and one recording caller. A first Wine prefix initialization missed
+the packaged MinGW zlib1.dll and exited 53 before any rows. Provisioning
+that Wine dependency in a fresh prefix let both arms run. For the
+external transport check the supplied translation unit included the
+existing SDK control with its function renamed to the public C entry.
+Both recording PEs exited 0 with 28 rows and the same stdout SHA-256
+`4dae8702be561d826041176fcd6996c0285bf6304843799d561d83c5a7564419`.
+The production release still has eleven entries. This run qualifies the
+recording ABI. The reviewed portable source, release link, on-device
+comparison, production costs and sanitizer checks belong to the ordinal-12
+qualification. Build transport timing and peak memory were outside this
+check. No compiler, predicate, driver or matrix source changed.
+
+A separate shallow checkout rebuilt both arms with file access traced.
+Its build and run trace contains no previous packet or evidence paths.
+After freezing the objects, PEs, DLLs, import libraries, exit files and
+row streams by SHA-256, we extracted just the original and clean SDK
+logs and exit files from the prior archive (SHA-256
+`d27e2abbc249dcbbc24a5460304a5403b43f0c892e66fa6bab9d5457a7fcd9f3`).
+All four passed their manifest checks. Both previous runs matched the
+new SDK's 5,277 stdout bytes and exit file directly, including CRLF.
+A fault control made the external C function swallow the signed result.
+The SDK arm still passed. The external arm checked the first two rows,
+then the zero-width −11 case detected the altered result and the command
+propagated the PE's exit 4. The Wine logs identify the two native test
+DLLs in the build directory. Object symbols and link maps identify the
+SDK and provider definitions, the C client's undefined public symbol,
+and the physical query definition in the driver. Concurrent review
+`3b94687b` added the Linux SDK comparison to the README. Reconciliation
+preserved that receipt and all eleven production entries.
+
+### Qualify the real Win64 preflight provider at ordinal 12
+
+Host 11, assignment 5994bd8f, independent release line from 45944492.
+Linux preflight ref b68b1835 became available during the allocation work.
+Win64 build e2874d33 includes its two unchanged blobs. The native object
+matched the published 1,192-byte Linux object digest. The Win64 object
+imports only vkGetPhysicalDeviceImageFormatProperties. Clang compiling
+the existing C consumer against the delivered header reproduced the
+frozen COFF. LLD 19.1.7 linked both frozen PEs identically with the actual
+release import library. The map and tables connect the name to ordinal 12
+and its implementation. All ten pre-existing release binaries or
+objects checked by the compatibility build recipe matched their frozen bytes
+(including the original nine provider objects and graphics_consumer.exe).
+
+Under Wine 8 on the Quadro RTX 6000, driver 615.71.10, a direct object link
+and a release DLL link both passed the prior SDK's 28 rows, including
+signed results and guarded outputs. All five actual preflight results and
+limits matched. Ten submits completed before freeing bound memory and the
+27,542,768-byte checked capture matched the published digest 5b950be5…
+4c811. Both application rejection tests exited 3 before creation. The real
+driver returned limits and false for zero width. The other loader wrote
+private properties and returned −11 on that same request. The old eleven-
+and ten-entry clients, prior image/OSD captures, smoke, field checker,
+counted draw and small/large uploads passed with the new DLL.
+
+Three alternating warm pairs ran the original SDK PE and the release PE on
+this single-caller Xeon E5-2699 v4 machine with the same driver, validation
+settings and frozen output. SDK wall seconds were 1.28/1.23/1.30, Tower
+1.34/1.40/1.14. User+system seconds were 1.16/1.20/1.24 and
+1.20/1.31/1.07 respectively. Peak process RSS was 190796–192396 KiB.
+These capture costs include Wine, submission and readback. The planner and
+allocator are outside this change. The preflight provider has one local
+properties object and makes no heap allocation.
+
+Trapping Win64 UBSan exercised the C caller on both device outcomes.
+On Linux the instrumented Tower provider and SDK recorder passed 448 rows
+each under ASan/leak and TSan with four pthreads. An initial TSan process
+failed at startup on ADDR_NO_RANDOMIZE. The following invocation passed.
+The packaged Win64 toolchain lacks the ASan runtime and TSan target.
+The host validation layer was loaded and the debug callback counted zero.
+The explicit guest layer is unavailable (−6). Physical Windows and linked
+shipping Draw execution remain open. In the job archive run
+`TOWER_CHECKOUT=/path/to/tower PREPARED_SDK=/path/to/sdk bash replay.sh`.
+### Host 11 Win64 post-create allocation control
+
+Assignment 5994bd8f starts with Win64 control 45944492, contract 9840659b
+and Draw 2f38b19c. The frozen eleven-entry fixture returned the prior
+27,542,768-byte guarded capture on the Quadro before changing the allocation
+test. The SDK control and its private test DLL now share the existing PE
+recording transport. Ten Tower cases check both unsigned mask endpoints,
+tie and truncated counts, partial and zero flags, empty inputs, full size
+and padding-preserving refusal. The COFF C client contains a REL32 jump to
+the agreed function. Both paths returned identical rows. This first check
+uses an SDK provider double. Portable source belongs to slot 12.
+
+### Observe the raw and planned five-source Win64 allocations
+
+Win64 control 45944492 and Draw contract 9840659b (Draw 2f38b19c).
+The original GPU fixture queries the image, selects memory using the
+physical table in ReadbackDevice, allocates and binds at offset zero.
+Only source allocation decisions enter the new C comparison. Creation
+retains its released ordinal 11. The target still uses the fixture's
+original allocator. The packet reuses prior checksummed COFF inputs for
+the observed raw path, redirects SDK calls for logging and builds the
+comparison fixture with one explicit memory-module import substitution.
+Both paths query once per image. The actual SDK calls write the recorded
+requirements, allocation handle and signed results. The C client contains
+an AMD64 REL32 relocation to tower_vk_plan_image_allocation_v1. On hardware
+this resolves to the SDK control object. In the recording check the
+same client imports that symbol from a private test DLL.
+
+On the Quadro RTX 6000, Vulkan 1.4.351, NVIDIA 615.71.10, the memory
+table (flags,heap) was [(0,1),(1,0),(1,0),(6,1),(14,1),(7,0)] for
+each source. All five masks were 3 and all alignments 1024 bytes.
+The first allowed DEVICE_LOCAL entry was 1. Full sizes in texture order
+were 25165824, 569856, 569856, 1572864 and 32768 bytes. Independent Tower
+reconstruction checked the creating device, original image, borrowed type
+entries, plan fields and plan pointer at allocation, and the allocated
+handle at the offset-zero bind. The raw and C control rows agreed. Wine's
+own call stream passed the separate lifetime verifier for ten submissions.
+The 27,542,768-byte guarded streams matched the prior capture, all 256
+sampled texels and 240 guard bytes, SHA-256
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+
+The ten serial recording rows matched between direct SDK and private DLL.
+A deliberately incorrect provider successfully queried and filled all
+fields but returned VkBool32 2. The external PE and its script exited 4
+with the status assertion; its SDK sibling passed. Both driver stubs for
+forbidden allocation/bind terminate immediately. Requests include a
+4294983687-byte unaligned size and entries at index 31. The owner double
+returned signed −2 at each injected call, accounting zero bytes after a
+failed allocation and 16384 before the failed bind.
+
+Host 11 used the pinned Linux x64 bootstrap with one compiler worker, LLVM
+19.1.7, MinGW x64, Wine 8 and one GPU queue. Three alternating warm pairs
+gave raw wall seconds 1.38/1.39/1.48 and planned 1.28/1.34/1.31. User+
+system seconds were 1.27/1.35/1.33 and 1.24/1.31/1.29. Peak process RSS
+was 190416–192332 KiB. These synthetic end-to-end runs include trace
+printing, uploads and readback. Each path made five source allocations and
+five binds. Selection needed no additional Vulkan allocation. Win64
+trapping UBSan passed at the SDK boundary. Native instrumented cases and
+SDK control passed 160 rows each under ASan/leak and TSan on four pthreads.
+An initial TSan startup was refused by the host personality restriction.
+Physical Windows, shipping Draw, and the separate slot-12 portable
+allocation provider have not run in this qualification.
+
+One packet command reproduces this work and the separately based ordinal-12
+qualification: `TOWER_CHECKOUT=/path/to/tower PREPARED_SDK=/path/to/sdk bash replay.sh`.
+An initial compiler launch lacked the SDK library path. The first recording
+session lacked MinGW environment variables. A variadic declaration in the
+native trace reader failed to parse; it now uses the established fixed
+Linux x64 printf signature. A first owner-double link brought in the row
+printer through its import of the cases. Sharing only the observer interface
+removed that dependency. All corrected invocations and original failures
+are distinguished in the packet. The allocation line retains the verified
+eleven-entry release hash e7524e2b…14b7e6c.
+
+### Run the external Win64 preflight recorder against the release from a checkout
+
+Host 11, assignment 32c83ebe. Merge 9e0182c2 preserves release 752a872f
+and SDK allocation control ad8d8d41, including the concurrent Draw cross-link
+receipt e1351881. The original shared checkout contains
+an unpublished commit, so this work used a separate local main. A local
+fetch initially failed because the source clone lacked a promised blob.
+Using its object store and the authorized Tower origin resolved the checkout.
+
+The shared recording script previously always built a private provider DLL.
+Its release option now takes a directory containing the actual DLL and import
+library. The external C client compiles against the public preflight header.
+The recording loader intercepts the one physical-device query and forwards
+the remaining Vulkan imports in the selected PE to Wine. The original Tower
+matrix and its SDK observer still own the cases. Run the [two checkout
+commands](../scaffolding/library/graphics/vulkan/osd_checks/README.md#run-the-28-case-c-recording-check-from-source)
+in the documented LLVM/MinGW/Wine environment.
+
+A build from the reconciled tree reproduced the published DLL and library
+digests 66117872…500c9 and 80321465…82c1b. Ordinals 1–11 matched the prior
+list. The public header produced the frozen client COFF. Its REL32
+relocation, the consumer's named import with hint 12, the DLL export, its
+link map, and Wine's loaded module path identify the implementation. The
+new external PE (d9c7ed3a…52761) and the frozen ordinal-12 recording PE
+(382fe35e…9c8f9) each returned 0. Both streams matched the sealed SDK's
+5,277 bytes, SHA-256 4dae8702be561d826041176fcd6996c0285bf6304843799d561d83c5a7564419.
+All 28 rows had one query and intact guards. The SDK-only and private
+preflight modes also passed. The allocation SDK and its private DLL each
+passed their ten existing rows.
+
+The eleven-entry pair passed the SDK arm and failed the external link
+with exit 1 and undefined symbol tower_vk_image_format_preflight_v1.
+The new library paired with the old DLL linked but failed the script's
+ordinal-12 export check, exit 1. Running the good PE with the eleven-entry
+DLL made Wine report the unimplemented preflight function and exit 1
+before the first row.
+
+The frozen ordinal-12 GPU caller (f391ba37…083268) loaded the rebuilt
+DLL on the Quadro RTX 6000, NVIDIA 615.71.10, API 1.4.351 under Wine 8,
+queue family/index 0/0. Five source preflights succeeded and ten submits
+retired. The lifetime checker passed. The full 27,542,768-byte stream
+matched the sealed control, SHA-256
+5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811.
+The oracle checked 256 sampled texels and the guards. Host synchronization
+validation loaded. The callback counted zero warnings or errors.
+
+Three alternating warm pairs ran the private and release PEs on the same
+Xeon E5-2699 v4, one caller at a time, with the pinned Tower bootstrap,
+one compile worker and LLVM 19.1.7. Private/release wall seconds were
+0.05/0.07, 0.06/0.10 and 0.05/0.09. User plus system seconds were
+0.04/0.05, 0.03/0.07 and 0.03/0.07. Peak RSS was 5640–5648 KiB private
+and 11300–12000 KiB release. These are fresh Wine process costs. The
+release loader also resolves Wine Vulkan forwarders. The runtime source,
+provider allocations and scheduling are unchanged. Win64 trapping UBSan
+passed all rows for the C recording boundary. Win64 ASan linking lacked
+the target runtime, and Clang rejected TSan for this target.
+
+Contract 9840659b specifies the allocation ABI. At verification its
+rendering ref contained the contract alone. Production ordinal 13 and its
+five-image, fault and accounting runs need slot 12's reviewed provider
+source and public header from assignment a66f0252.
+
+### Host 11 production Win64 image allocation plan
+
+Assignment 84bd5154 starts from the combined recorder a2b0899a, with the
+provider and SDK header copied unchanged from 26efb7bb (tested code
+182eaee5). The checked-in bootstrap reproduced the published 1,088-byte
+Linux object 2884c8ad…3ad80 on host 11. Its Win64 COFF is 758 bytes.
+Add the object as the only implementation of ordinal 13 and import the
+single requirements query from Vulkan. Reuse the allocation fixture from
+5994bd8f and compare the real DLL with its sealed guarded SDK capture.
+
+Release change 2bd4fd0d links the provider object. Recorder b1718199 accepts
+the release directory, checks ordinal 13 and compiles the external C client
+with the public SDK declaration. The [checkout commands](../scaffolding/library/graphics/vulkan/osd_checks/README.md#post-create-allocation-plan-on-win64)
+use LLVM 19.1.7, MinGW x64, Vulkan headers 1.3.239 and Wine 8. The COFF
+link map resolves the export to image_allocation_plan.obj. Its sole undefined
+symbol is vkGetImageMemoryRequirements. The DLL imports that query from
+vulkan-1.dll. The external COFF has an AMD64 REL32 relocation to the public
+function and both the recording and hardware PEs import it from tower_graphics.dll.
+
+| Product | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Planner COFF | 758 | `492cc02564ee26a754327128c78da98bbe7d62257dc625ec8859f807d609a948` |
+| DLL | 6656 | `3d6fd8e03868b072fb55d16ba963f4fa2880e0d4e0c8092694c1670fa08ce30b` |
+| Import library | 5122 | `ed9a0e67ff7de692509398880aa68b090335f84d241e7f451e26654127e96479` |
+
+The SDK and release recorder each produced ten rows, SHA-256
+`7d2ec8866e0d943a56f7ee6eeebbe30f01312ae82cf8401df1c352fe2a11aeeb`.
+Each queried once. Index 31 succeeded with 4,294,983,687 bytes. All four
+no-match cases retained the output including padding. The release-12
+library failed the external link on the planner symbol. The old DLL failed
+on that call before the first row. An initial negative run opened Wine's
+debugger and needed termination. The replay disables that debugger.
+The twelve preceding export names retained their ordinals and the frozen
+preflight PE passed its 28 prior rows. In the recording owner double with
+the real planner, injected allocation −2 left zero accounted bytes and
+skipped the bind. Injected bind −2 followed successful allocation and
+accounting of 16,384 bytes. These observations concern the fixture owner.
+
+The ordinary hardware PE (73a24883…5234c) used the system Wine Vulkan
+loader. A second PE used the same release DLL and an observing loader.
+Only the latter forwards the requirements import through the fixture's
+existing C observation function, which calls Wine for the actual result.
+The other Vulkan calls forward directly. A first forwarder-only link emitted
+only an import library. An empty COFF translation unit makes LLD emit the
+requested test DLL. The independent Tower trace reader compared the returned
+table, mask, size and first eligible index with the sealed raw SDK run.
+It checked the caller's written descriptor address at real SDK allocation
+and the returned memory, original image and zero offset at the real bind.
+
+The selected Quadro RTX 6000 had UUID 26f60f6cead65faf0253a959b2e93a2d,
+driver 615.71.10, Vulkan 1.4.351, queue family/index 0/0. On each source
+the physical table in index order was (flags,heap) (0,1), (1,0), (1,0),
+(6,1), (14,1), (7,0). Each mask was 3, alignment 1024 and selected index 1.
+In upload order the five full sizes were 25165824, 569856, 569856, 1572864
+and 32768. All five actual allocations and binds succeeded. Ten submits
+completed and the independent lifetime check passed. The 27,542,768 retired
+bytes matched the sealed stream, SHA-256
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+The oracle checked 256 sampled texels and the guards. Host synchronization
+validation loaded and the debug callback reported zero warnings/errors.
+
+Three alternating warm pairs used the sealed SDK planner PE and the
+observed release PE on the same dual Xeon E5-2699 v4 host, with one
+caller, one GPU queue and one compile worker. Both traced the same fields
+and every timed capture passed the full comparison. Wall seconds were
+1.17/1.46/1.41 before and 1.30/1.28/1.25 after. User plus system seconds
+were 1.13/1.24/1.38 and 1.27/1.21/1.21. Peak RSS was 190956–191608 KiB
+and 189464–192924 KiB. Both paths consumed five source allocations. The
+provider uses stack requirements and caller output with no heap retention.
+The small ten-row private/release Wine PEs took 0.05/0.05/0.05 and
+0.08/0.07/0.06 seconds. Their peak RSS ranges were 5652–6344 and
+10592–12676 KiB. The release path loads Wine Vulkan forwarders. These
+times include process and transport costs.
+
+Win64 trapping UBSan passed across the external C recording and device
+boundaries. The native Linux build instrumented the production Tower
+planner and C boundaries and completed 160 rows each under ASan/leak and
+TSan using four pthreads. Four initial TSan launches hit the host
+ADDR_NO_RANDOMIZE restriction before the fifth completed. The packet
+includes function disassembly, link maps and individual startup logs.
+The prepared Win64 SDK lacks the ASan runtime and Clang rejects Win64
+TSan. Physical Windows and shipping Draw execution remain open. The worker
+hands the local commits and evidence to rendering for publication.
+
+### Win64 external image memory caller on host 11
+
+Assignment b805c1a9 uses the ordinal-13 DLL at 403dcefb, the portable
+provider and public header from 397a659f (tested at 69c3209e), and the
+external C recorder, SDK control and device owner from 0b2b80cf.
+Build the standalone AMD64 COFF first, check its published digest and
+run the COFF caller before testing the combined DLL with the same inputs.
+
+Release change 32387cf adds one Tower object, two exports and their two
+Vulkan loader imports to the existing Win64 DLL. The provider source and
+header are byte-identical to 397a659f. The negative link used the same
+external caller COFF as the header-checked release link (SHA-256
+`bb2f8bf15db522bd998b1af34d133acfd1cee01a4246524e41fe06b3eea0aca9`).
+The old library returned linker exit 1 and named both missing functions.
+The prior published ordinal bindings and the Draw receipt at 403dcefb
+remain in the release documentation.
+
+The [qualification recipe](../scaffolding/library/graphics/vulkan/osd_checks/image_memory/README.md#qualify-the-combined-release-from-source)
+ran at code commit `2cc3b82d15a2743085cb6279cad748ccb67d180e` with the
+Linux x64 packaged bootstrap, one compile worker, LLVM/LLD 19.1.7,
+x86_64-w64-windows-gnu, MinGW x64, Vulkan SDK headers 1.3.239 and Wine 8.
+The first standalone invocation lacked libLLVM.so.19.1 on the host search
+path. Using the prepared SDK's library directory resolved it. The first
+full comparison found a temporary checkout path in the fixture's local
+readback helper symbol and PE build ID. Giving that private COFF symbol a
+stable file identity produced identical SDK control PEs across the object
+and DLL replays. The release DLL and library also matched the initial build.
+
+| Tested artifact | SHA-256 |
+| --- | --- |
+| Standalone AMD64 COFF (754 bytes) | `288c5360fd28fe3701ec32ca9b163f6bbab88618901a104531070478c55c6aed` |
+| tower_graphics.dll (7,168 bytes) | `e0e69bfb058eac4007f7f3405c8bbe69499254b5855c9c7ea55261f461e46b46` |
+| tower_graphics.lib (5,692 bytes) | `95a262d40b48a70b22fc66728f631580a3b22a98173db154944012753acf7eb0` |
+| SDK recording / device PE | `57c9a72ae0145729dc53d3ad319e4a8b748193e4dcf07c780affdedd74a8533c` / `1e9b67dbc176fbc160dee1b4bcdab7cbc7fea45428206d9b630a941688629058` |
+| COFF recording / device PE | `58a49260bdfec39cae7775853ff6da3d040aae64e2a7e0b45e403c30915b81a3` / `0e6362e9f2112bc5c5f3717437a20aa696f1c5de2d90d6427cc3e841025d79ba` |
+| DLL recording / device PE | `ee0fa7ea18ae5bea5f538a363e731198b8382ec5e05723f5819d8c36314069ea` / `bff121d7e2bed7adebce80bd930726182df54e2056a7334e8cb1e06107f21709` |
+| DLL device PE with three SDK observers | `610756b5e8a73f1124185fd067f1d44828c5ca77e2c551a1a4bc43593091d116` |
+
+The link map resolves ordinals 14 and 15 to image_memory.obj. Its two AMD64
+relocations target vkAllocateMemory and vkBindImageMemory. Both external
+C PEs import the new names and the ordinal-13 planner from tower_graphics.dll.
+The release imports all three corresponding SDK functions from vulkan-1.dll.
+The frozen ordinal-13 recording and device executables ran with this DLL.
+The frozen and rebuilt planner cases reproduced all ten sealed SDK rows
+(`7d2ec8866e0d943a56f7ee6eeebbe30f01312ae82cf8401df1c352fe2a11aeeb`).
+The old planner recorder reserves SDK allocation and bind as forbidden
+calls. Its forwarding list now excludes both names when the DLL imports
+them for other exports.
+
+The direct SDK, COFF and release recording cases passed at 16,384 and
+4,294,983,680 bytes with index 31. The SDK double checked the original
+descriptor and dedicated-image chain addresses, null allocator, intact type
+array and the guarded output. On allocation −2 or +1 with a clobber, the
+direct slot held badc0ffe1357abcd. Both Tower callers kept the public slot
+null, with zero live bytes and no bind. Bind −2 and −7 preserved handle
+1234567887654321, 16,384 live bytes and count one. The bind double observed
+the original device, image, acquired memory and zero VkDeviceSize offset.
+Successful cases retired the allocation and returned to zero bytes and count.
+Injected statuses belong to the CPU recorder.
+
+The ordinary Wine device PEs ran against the system Vulkan loader. A
+separate release PE exported the existing SDK observation functions for the
+requirements query, allocation and bind. The observing loader forwarded
+those three release imports through the PE to winevulkan.dll. The Tower
+trace reader compared the actual requirements and borrowed physical table,
+descriptor address and fields, returned handle, image, device, offset and
+signed results with the sealed SDK expectations. The selected Quadro RTX
+6000 was physical device 0, UUID 26f60f6cead65faf0253a959b2e93a2d, driver
+615.71.10, Vulkan 1.4.351, queue family/index 0/0. For all five uploads
+the memory mask was 3, alignment 1,024 and first eligible type 1. Their
+allocation sizes were 25,165,824, 569,856, 569,856, 1,572,864 and 32,768.
+The owner peaked at 25,165,824 live source bytes and returned to zero
+after each free. The lifetime reader checked ten completed submits, ten
+source views and view/image/memory retirement. All 256 sampled texels,
+15 guards and 27,542,768 stream bytes matched the SDK oracle, SHA-256
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+Host synchronization validation loaded and reported zero warnings/errors.
+
+Win64 trapping UBSan exercised the C recording and hardware boundaries.
+Native Linux ASan with leak detection exercised the instrumented Tower
+allocation stores and the same C owner and recorder, matching every Win64
+row, diagnostic and exit for SDK and provider. The Linux TSan build used
+the provider's published per-thread recorder and four pthreads for 96
+checked cases. Two launches failed during TSan startup at ADDR_NO_RANDOMIZE.
+The third completed with no reported races. The packet includes disassembly,
+link maps, dynamic dependencies and individual logs. The Win64 SDK lacks the
+ASan runtime and Clang rejects TSan for Win64. Physical Windows and shipping
+Draw execution remain separate acceptance work.
+
+Performance samples used dual Xeon E5-2699 v4, affinity 0–87, a 10.56-CPU
+cgroup quota, one caller, one graphics queue and the same Quadro. Each arm
+ran a fresh PE on a warm Wine server. Each timed device capture passed the
+full byte comparison. The CPU-only sample ran the wide recording case and
+compared its stdout and exit. Time includes process startup and, on the
+device path, tracing, allocation, transfer, sampling and readback.
+
+| Final build, three samples | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | --- | --- | --- |
+| SDK control in COFF replay | 1.39 / 1.37 / 1.11 | 1.28 / 1.21 / 1.08 | 191656 / 190388 / 191068 |
+| COFF caller | 1.36 / 1.39 / 1.46 | 1.22 / 1.33 / 1.33 | 191624 / 192600 / 192348 |
+| SDK control in DLL replay | 1.09 / 1.48 / 1.09 | 1.05 / 1.21 / 1.03 | 191736 / 192240 / 192640 |
+| DLL caller | 1.33 / 1.54 / 1.15 | 1.25 / 1.11 / 1.12 | 191976 / 192036 / 192268 |
+
+The wide recording case took 0.06–0.09 seconds across all arms, with peak
+RSS 11,272–12,728 KiB. Six further alternating pairs on the same binaries
+followed one untimed-for-comparison warmup pair. Median device wall times
+were 1.245 seconds SDK and 1.275 seconds DLL, ranges 1.11–1.30 and
+1.16–1.67 seconds. The slowest DLL sample used 1.40 seconds of CPU. All
+six pairs returned the same guarded bytes. These process measurements do
+not resolve per-call overhead. Both new entries allocate zero heap objects.
+Device source allocation count, maximum live bytes and retirement were the
+same in the SDK, COFF and release runs.
+
+### Win64 normal image retirement on slot 11
+
+Assignment 7a12ef3c starts at c5dfef51. The public provider, header,
+eight-mask Tower fixture and C call site come from 5dea5876, reviewed at
+6aa610c9. The release appends ordinal 16. The first independent standalone
+build with the packaged bootstrap, one worker and x86_64-w64-windows-gnu
+matched the published bf3fa4e1 COFF. The sealed ordinal-15 device client
+and full guarded capture are the compatibility and hardware controls.
+
+Implementation 099b2ccd and checks 74599bd2 use one reviewed COFF for both
+link forms. The public header, Tower source, portable checks and contract
+match 6aa610c9 byte for byte. The AMD64 export uses the four pointer-sized
+SDK handles in RCX/RDX/R8/R9. The object calls vkDestroyImageView and
+vkDestroyImage and tail-calls vkFreeMemory. For each loader call it moves
+the original device and selected child into RCX/RDX and zeroes R8.
+The SDK signature check, disassembly, export table, map, external PE import
+table and loader callbacks were checked independently. The release has
+7,680 DLL bytes and a 5,990-byte import library.
+[Artifact hashes and replay commands](../scaffolding/library/graphics/vulkan/osd_checks/retirement/README.md)
+
+The object and DLL exercised the original eight-mask recording test behind
+the published C client. A second fixture checked a dirty 64-byte owner,
+a 4,294,983,680-byte charge, unrelated live allocations, peak preservation
+and two releases per subset. Live counts and contents were observed during
+the callbacks, with the clear and charge reversal verified after return.
+SDK and linked rows matched. The mask probes used synthetic handles. An
+image-before-view mutation failed on mask 3 (exit 4). The ordinal-15 import
+library rejected the C consumer on the new name (exit 1). The old DLL loaded,
+resolved ordinal 15's name, and returned Win32 error 127 for the new name
+(probe exit 16). The new name and ordinal 16 resolved to the same address.
+
+The sealed SDK and linked PEs ran again with their archived DLLs. The
+unmodified ordinal-15 recording and device PEs then ran with the
+sixteen-entry DLL. The newly built SDK, COFF, DLL, trapping-UBSan C and
+observed device PEs ran on physical device 0, discrete Quadro RTX 6000,
+vendor/device 4318/7800, UUID 26f60f6cead65faf0253a959b2e93a2d,
+NVIDIA 615.71.10, device API 1.4.351, requested 1.3 and graphics queue
+0/0. Synchronization validation loaded and reported zero warnings/errors.
+Five source images kept the sealed allocations (index 1, offset zero).
+The source ledger peaked at 25,165,824 bytes and returned to zero after
+each free. All 256 sampled RGBA texels, 15 guards and 27,542,768 bytes
+matched the sealed stream. The two successful finish calls per source
+covered upload and sampling before its first owned view was destroyed.
+The lifetime checker matched the ten source view handles, image and memory
+identities, call order, counts, device and null allocator against Wine's
+driver calls. The observed PE recorded exactly 15 calls attributable to
+the release DLL. Auxiliary views and the target still had separate owners.
+
+Host 11 used Debian x64, LLVM/LLD 19.1.7, GNU Win64 with MinGW, SDK
+headers 1.3.239, Wine 8 and the packaged bootstrap with one compile
+worker. The two Xeon E5-2699 v4 CPUs exposed affinity 0–87 with a
+10.56-CPU quota. Each arm used one PE caller and one graphics queue.
+The timed sample started a fresh process on the same warm Wine server,
+with one warmup pair and three alternating pairs, full validation and
+capture verification on each device sample.
+
+| Timed arm, warmup excluded | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | --- | --- | --- |
+| SDK, upload and sample | 1.19 / 1.21 / 1.13 | 1.16 / 1.06 / 1.10 | 191848 / 192536 / 192776 |
+| DLL, upload and sample | 1.38 / 1.14 / 1.24 | 1.31 / 1.11 / 1.15 | 191264 / 192324 / 192312 |
+| SDK, eight CPU masks | .05 / .04 / .05 | .04 / .02 / .03 | 6340 / 6348 / 6352 |
+| DLL, eight CPU masks | .09 / .07 / .09 | .06 / .04 / .06 | 11992 / 11980 / 11308 |
+
+Process timings include PE and loader startup. The CPU recording PE using
+the SDK loads its three doubles directly through the local loader. The
+DLL-linked recording PE additionally loads the graphics DLL and resolves
+its broader import set. These samples do not isolate per-call overhead.
+The production entry has no heap allocation or retained state.
+
+Win64 trapping UBSan exercised the C caller and changed fixture boundaries.
+Win64 ASan could not link the missing target runtime. Clang rejected TSan
+for Win64. Native Linux ASan/leak and trapping C UBSan ran the SDK and
+linked owners. Native TSan ran four pthreads with private owners, four
+suites per thread and eight masks per suite (128 checked rows per arm).
+The SDK run had six ADDR_NO_RANDOMIZE startup failures before completing.
+The provider completed on its first launch. Instrumented Tower IR, the
+recorder and provider disassembly, link maps, native dependencies and each
+startup status are in the evidence packet. Physical Windows and shipping
+Draw execution remain open. This release covers known-retired owned handles
+only. Recovery and swapchain ownership stay with the caller.
+
+As a separate runtime negative, the exact new published-mask PE ran beside
+the ordinal-15 DLL with its recording loader. Wine named the unimplemented
+tower_graphics.dll.tower_vk_destroy_retired_image_v1 and exited 1. The
+previous image-memory qualification also completed from source on the new
+release, including its standalone and DLL lanes, ten-row planner oracle
+and native sanitizers. Its export check applies to the fifteen ordinals it
+owns. The retirement qualification checks the complete sixteen-entry table.
+The portable remote ref advanced during this run. The source and checks
+remain pinned to the reviewed 6aa610c9 inputs.
+
+### Typed application imports for the Win64 image lifecycle
+
+Host 11 began at release 8ac14905. Its last qualification used separate C
+call sites. The provider modules import implementation code and the canonical
+x64 SDK handles live in readback_abi. The client needs one shared set of
+external declarations. The first two-importer compile emitted an empty object
+because its entry functions were private and unused. Giving the example two
+application entry symbols retained the owner path and all seven undefined
+references on both targets. The release package is an input to the link.
+
+At implementation `ecc1d496`, the two application modules both use
+`import library.graphics.vulkan.image_lifecycle;`. Moving them outside the
+checkout requires no source edits. The depfiles have one readback_abi,
+one lifecycle declaration module, both callers and the ordinary language
+prelude. Each object defines only two application functions and references
+seven named library symbols. The [clean CLI recipe and signature audit](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md)
+give the target flags and object hashes. A distinct empty OtherDevice in
+a separate application failed at the call argument with
+`Expected VkDeviceHandle*, got OtherDevice*; use an explicit conversion`.
+The concurrent receipt at `6aac29dc` describes Draw `ad18ef06` cross-linking
+its destruction body and a separate temporary seven-declaration probe. The
+registered reader supplied Tower refs. Draw's local source at `76099faa`
+was unavailable for a source-level compatibility check.
+
+The unchanged DLL and import library matched their release hashes
+`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7` and
+`2d56f882882f90a67ae8a063899841b0968dc6d35476967eaf1fa53b5d0d945c`.
+The PE imports all seven names with hints 10–16. Upload recording and region
+construction remain separate imports. The standalone COFF device PE
+`db41505488484f664cf53665a4c83f7b663bebfcad8e8c0e6e6b40d7bcd9b67f`
+linked the exact 1,427-byte consumer object. For this extra check LLVM
+removed the two application bodies from the checked fixture's IR before
+inlining. Its map and undefined references locate both entries in the
+standalone object. The ordinary source-import device PE was
+`4c68463b3c84a542e640168e68f2a4925af732c6fcbe4e63d9f14066dd2a13a8`.
+The other arms redirected the same seven caller relocations to the existing
+SDK reference routines or to the retained C callers of the same release DLL.
+
+The Tower recorder checked create and allocation descriptor addresses and
+the caller's actual handle slots. A driver write on query results
+−1000001004 and +5 preserved both outputs. On allocation results −2 and +1
+the DLL isolated the driver's write. The direct SDK control wrote through
+the public slot. Successful allocation charged 4,294,983,680 bytes before
+bind. Bind −7 stopped before view creation and retained the charge until
+the last free. The second retirement saw a cleared owner. Link against the
+ordinal-15 library failed on the missing name. The exact new recording PE
+with the older DLL exited 1 on that same name.
+
+Host 11 used its existing Linux x64 Quadro RTX 6000 at PCI 0000:89:00.0
+(10de:1e78, UUID 26f60f6c-ead6-5faf-0253-a959b2e93a2d), NVIDIA 615.71.10,
+device API 1.4.351, requested 1.3, device 0, family 0 and queue 0. Wine 8
+loaded the local released graphics DLL and the builtin Vulkan loader on
+ordinary runs. The observed runs used the retained local Vulkan forwarder,
+which sent the DLL's three destruction calls to observers and then to
+winevulkan. Driver traces matched the device, all ten views, five bound
+source images and memory handles, and the null allocators. Upload and sample
+both finished successfully before each source retirement. The retained
+Tower readers checked 256 sampled texels and 15 guards. Every device and
+timed capture equalled the 27,542,768-byte sealed input byte for byte,
+SHA-256 `5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+Validation reported zero warnings/errors.
+
+All three arms used the same five shapes, capture, release DLL for the
+existing upload helpers, one caller, one queue, synchronization validation
+and a warm Wine server. One warmup round preceded three rounds alternating
+traversal direction with a 45-second timeout per process. The host exposed
+88 logical CPUs on two Xeon E5-2699 v4 sockets and a 10.56-CPU quota. The
+published bootstrap used one compiler worker, LLVM 19.1.7 and GNU Win64.
+These are whole-process samples, including driver and Wine startup.
+
+| Arm | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | --- | --- | --- |
+| SDK reference | 1.15 / 1.19 / 1.12 | 1.09 / 1.12 / 1.08 | 192540 / 191148 / 192488 |
+| Retained external C to DLL | 1.53 / 1.63 / 1.26 | 1.42 / 1.37 / 1.10 | 192324 / 193000 / 192236 |
+| Direct Tower to DLL | 1.28 / 1.32 / 1.11 | 1.24 / 1.17 / 1.07 | 191188 / 192380 / 191644 |
+
+Per-shape source charges were 25165824, 569856, 569856, 1572864 and
+32768 bytes and returned to zero. The new declarations do no allocation.
+Native LLVM ASan with leak detection exercised the caller, the recorder
+and a purpose-built instrumented provider DSO. Native TSan exercised those
+paths on four pthreads with private owners and four suites apiece.
+The maps identify libc/pthread transport and the sanitizer runtimes.
+Win64 trapping UBSan exercised the retained C boundary. Win64 Clang rejected
+TSan and the SDK lacked its ASan import libraries. The unchanged Win64
+provider, Vulkan driver and PE application machine code had no sanitizer
+instrumentation. Physical Windows and Draw device adoption remain open.
+
+The first fixture overlay mixed duplicate constants from the archived and
+current ABI sources, then lacked a direct view declaration import. The
+recorded build uses the canonical ABI once and gives the frozen fixture
+the necessary explicit imports. The first handle comparison treated upper
+and lower case hex as different. The lifetime reader already agreed on
+the handle values. The corrected text check canonicalizes case. The old-DLL
+negative first waited for Wine's debugger until timeout. Disabling the
+debugger produced the missing-name exit. ASan initially rejected runtime
+load order, then ran after putting its runtime first. The packet preserves
+the failed checks. A final documentation-only rebase preserved the Draw
+receipt and all tested compiler, caller and provider sources.
+
+### Isolating image lifecycle types from driver declarations
+
+The first application import pulled every raw Vulkan declaration through
+readback_abi. A local reproduction importing image_lifecycle and declaring
+vkDestroyImage with the legacy owner's three void pointers failed on both
+targets at line 4 with “Incompatible declarations of foreign symbol
+'vkDestroyImage'”. The pinned executable is the same Git blob as at
+a580e70a. An object-only symbol inventory missed the error because unused
+externs participate in foreign declaration checking before code generation.
+
+Implementation `9c3a7f7d` moves the eleven existing declarations verbatim
+to image_lifecycle_types. Both the seven externs and the provider ABI import
+that unit. Four additional SDK types used by the recording driver moved to
+image_driver_types so that the recorder can run in the same translation unit
+as the legacy owner. The public client never imports that second unit.
+
+The ELF and COFF depfiles identified the exact nine files parsed for the
+typed application. Scanning those sources found all seven public externs,
+zero raw Vulkan declarations and zero provider bodies. Each object defined
+the two application entries and had just the seven named undefined symbols.
+The integrated fixture had twelve source files, with the one intentional
+three-void-pointer vkDestroyImage declaration in legacy_owner. The recorder
+made a live call through that declaration. Both targets rejected swapping
+image and memory in the bind call and passing a void** to the allocation
+output. On Win64 the rebuilt 13 provider COFFs each matched their sealed
+object. The 16-entry DLL and import library matched the published bytes.
+All six lifecycle provider ELF objects also matched separate builds from the
+previous source tree. The two ordinary consumer objects kept their hashes.
+
+The example’s private record has 8-byte alignment, 64 bytes total, handle
+offsets 0/8/16, byte charge at 24 and metadata at 32. Only the legacy
+boundary converts individual handle values. Its initially null typed locals
+receive the outputs. Driver, SDK and retained C recording arms checked the
+original descriptor and pNext addresses, query failure versus a successful
+capacity refusal, plan refusal, signed failures, and clobbered creation,
+allocation and view slots. Each owner charged the wide allocation before
+bind. A failed bind made zero view calls. Retirement preserved the charge
+during free, then reversed it and cleared the owner. The test checked all
+64 bytes and a second retirement. The SDK allocation reference wrote into
+its output even on failure. The legacy owner kept the scribble in its local
+slot. The test-only raw-destroy control also reached the recorder.
+
+On the same host 11 Quadro, the clean standalone typed COFF and a separate
+private-owner COFF both ran through the sealed release DLL. To exercise the
+private owner, the hardware harness took its two application-level functions
+as externs. The test COFF compiled their actual bodies along with both typed
+callers and the legacy SDK declaration. The PE's map identified that object.
+Its SHA-256 is `29a74975540a327c2db13851361f86744d80c4d4a86f93d113aa6f4431e67d19`
+and the observed PE’s is
+`9ccd2825841dc0433570b768bdb393f567e8e9a9d3d07c9e0b851f3b9671e075`.
+The Quadro RTX 6000 at PCI 0000:89:00.0, driver 615.71.10, API 1.4.351,
+completed two finishes before each source retirement. The lifetime checker
+matched the ten views and five source bindings. Every capture matched all
+27,542,768 sealed bytes, including the sampled pixels and guards.
+Synchronization validation reported zero warnings or errors.
+
+For a before/after compile comparison, the exact same external caller files
+were compiled with old and new import trees and the public bootstrap,
+one worker, one warmup followed by three alternating pairs. Both produced
+the same COFF each time. Old wall times were 0.44/0.47/0.44 s and user plus
+system 0.43/0.47/0.44 s, peak RSS 91336/92368/92068 KiB. New times were
+0.46/0.41/0.39 s and CPU 0.46/0.40/0.38 s, peak RSS 89904/90988/89964
+KiB. No speedup inference is needed for the import compatibility result.
+The matched device runs used the five frozen shapes, one caller/queue,
+a warm Wine server and one warmup plus three measured samples.
+
+| Arm | Wall seconds | User + system seconds | Peak RSS KiB |
+| --- | --- | --- | --- |
+| SDK reference | 1.63 / 1.67 / 1.27 | 1.36 / 1.43 / 1.24 | 189480 / 192348 / 192736 |
+| C caller to DLL | 1.51 / 1.68 / 1.55 | 1.29 / 1.42 / 1.43 | 192876 / 191456 / 191112 |
+| Typed Tower to DLL | 1.38 / 1.59 / 1.39 | 1.34 / 1.38 / 1.30 | 191704 / 191248 / 192060 |
+
+The ELF combined owner/driver recorder completed under ASan with leak
+detection and on four pthreads under TSan. TSan had three ADDR_NO_RANDOMIZE
+startup failures before the completed 16-suite run. Win64 trapping UBSan
+covered the retained C boundary. Win64 ASan import libraries were absent
+and the Win64 Clang target rejected TSan. This qualification uses Tower’s
+representative private record. The Draw source and physical Windows
+execution remain outside the worker's evidence.
+
+### Single-checkout packaging for the sixteen Vulkan entries
+
+Rendering assignment 64d213b2 starts at the public SDK e42a7e43. The
+Linux topic 6bccf64d has the ELF build, but its application recipe obtains
+the public declarations from a second checkout. The SDK already has the
+13 provider units, seven typed image externs, their canonical types and
+the sampled_image and image_owner modules. This port takes just the
+Linux build script from that topic. The new application entry uses the
+shipped clients. The recording recipe maps the existing Tower recorder's
+callbacks to the ELF Vulkan symbols. No provider or compiler edit is needed.
+
+**Observed on host 12.** A git archive of implementation be6a07a0, the
+packaged towerc (SHA-256 7430bdb3…1b896), Linux x64, LLVM/Clang/LLD
+19.1.7, GNU ld 2.40, the Debian Vulkan 1.3.239 loader, and MinGW-w64
+10.0 with GCC 12 POSIX were the production build inputs. The x64 SDK
+loader import library for the PE application came from Khronos's
+v1.3.239 vulkan-1.def (SHA-256 166014c0…ed75d). The two library and
+two application build commands and host paths are in the
+[build instructions](../scaffolding/library/graphics/vulkan/graphics_so_linux.md)
+and the assignment's clean_build.sh, env.sh and clean/build.log.
+Each standalone caller depfile contains five language files, the two
+SDK modules in the export and the two external application sources.
+
+The three libraries matched the release fingerprints in the build
+instructions. Both ELF and COFF standalone clients retained their published
+hashes (821c8208…1c52b and d9f9686a…7ff0a). The ELF SONAME and sole needed
+library are libtower_graphics.so and libvulkan.so.1. The ELF names equal
+the 16 PE exports. The PE ordinal sequence remains submit, shader, draw,
+begin, end, finish, buffer upload, OSD upload, tight regions, view, image,
+preflight, plan, allocate, bind, retire. The linked PE imports the seven
+image names from tower_graphics.dll and six device-management calls from
+vulkan-1.dll. The unchanged --with-consumer recipe cross-linked the C
+consumer as well. Neither Wine nor a physical Windows host ran here.
+
+The Linux CPU suite completed ten scenarios for each owner with the ICD
+disabled. glibc bound the seven image calls to the new DSO and nine driver
+functions to the recorder. The new native smoke opened and retired a real
+2×2 image and released its charge. The previous SDK executable charged
+512 bytes before bind and reached zero after release. In the previous
+ordinary Tower executable (117744a7…fe2a), glibc bound all seven calls to
+the new DSO. The recording probes forwarded the driver calls to the system
+loader. Its RTX 3090 at 0000:81:00.0, 10de:2204, Vulkan 1.3.289, driver
+565.57.01, physical index 0, queue/family 0/0 completed five uploads
+and sixteen sampled reads before five retirements. The no-argument
+executable, its SPIR-V input, raw SDK reference and observation tools
+are checksummed separately from the production builds. All 103,158,144
+guarded bytes matched SHA-256
+`140d8d6511a77daee97ebd377dfc34c9c90347cf084d0dd4516e5474315d143b`.
+Khronos synchronization validation reported zero warnings or errors.
+
+The independent readback_fixture executable used argv argument 0. The
+rows and oracle source blobs match the public rendering ref cf53212c.
+The a580e70a base precedes those files. On the same device, the pitch-7,
+span-19 and short-source CPU controls passed, the fence signaled, the
+pitch-12 destination preserved its guards, and both RGBA8 rows were
+112233ff112233ff. The tight pixel hash was f02bfdb4…aeb88.
+
+The EPYC 7282 has 16 cores and 32 hardware threads. Each Tower compilation
+used one worker. A single clean packaging run took 4.44 s wall, 4.43 s
+user+system, 97,876 KiB peak RSS for ELF, and 4.50 s, 4.50 s and
+97,348 KiB for COFF. Allocation counts were unmeasured. After one warmup,
+three same-host runs of the same recorder took 2.45–2.71 ms with the old
+DSO and 2.19–2.74 ms with the new one, including process startup. The
+products are byte-identical. We did not repeat GPU performance matrices.
+
+Linux address instrumentation of the new application and the existing
+recorder passed with leak detection. The provider and NVIDIA driver
+retain their production binaries. The native Tower UBSan profile is
+unavailable. Instrumented smoke TSan startup failed at the denied
+ADDR_NO_RANDOMIZE personality call (exit 139 on twelve attempts). An
+initial ASan hook check looked inside the recorder's delegating main;
+checking its active record_create callback confirmed the instrumentation.
+An initial inspection of the offscreen trace expected the DSO to call the
+loader directly. Its nine hooks run through observers; the untraced-device
+smoke's loader bindings and the observed calls' forwarding were checked
+separately. The first trial compile also required an explicit readback_abi
+import at the smoke entry for its raw instance and device operations.
+### Typed command submission on host 11
+
+Rendering assignment `b80c042b-013b-419b-bce9-b76a534cde74` starts at
+`e42a7e438536cab25e2e1248babfb32e507e92c6`. The four provider bodies
+already implement `frame_submit.h`. The missing surface was the Tower
+application import for reset/begin (4), end/prepare (5), asynchronous
+submit (1) and blocking finish (6). Draw's C offscreen application at
+`87d4e8d094572c13c0c9beba369577b9cdf59e0d` and six-entry C link at
+`98c81d98e2dc017baee86ef7a24c017028ffd968` have separate receipts.
+This change belongs to the rendering library.
+[Draw receipts](../scaffolding/library/graphics/vulkan/graphics_dll_windows.md)
+
+The provider ABI and public declarations import the same four nominal
+handles and 72-byte x64 submit descriptor. The frame client's ELF and
+COFF depfiles each contain eight sources, including five language files.
+Each object has exactly four unresolved packaged commands. The private
+owner declares SDK-typed `vkGetFenceStatus` and `vkQueueWaitIdle`
+alongside both public modules. The combined application has twelve
+sources and seven undefined symbols, including image retirement.
+Deliberately importing the provider ABI reproduces an incompatible
+foreign `vkQueueWaitIdle` declaration. Passing a fence as the finish
+command buffer fails nominal type checking on both targets.
+
+The packaged Linux x64 towerc compiled external application files with
+`--library --jobs 1 --foundation` for both target triples. The 13 provider
+COFF objects, loader import library, release DLL and graphics import
+library rebuilt byte-identically. The ELF begin and aggregate finish
+provider objects matched the preceding source. Device PEs linked the
+sealed import library (`2d56f882882f90a67ae8a063899841b0968dc6d35476967eaf1fa53b5d0d945c`)
+and loaded the sealed DLL (`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`).
+The sixteen-entry retirement and image-lifecycle packets contain identical
+release bytes. The preceding lifecycle PE also ran against them and matched
+all 27,542,768 bytes of its original guard/pixel oracle.
+
+**Device evidence.** Wine 8 selected the discrete Quadro RTX 6000,
+PCI 0000:89:00.0, UUID `26f60f6cead65faf0253a959b2e93a2d`, NVIDIA
+615.71.10, device API 1.4.351, family 0 queue 0. Each SDK/Tower pair
+used the same workload object, LLVM 19.1.7, a single application thread
+and queue, and the same DLL. The SDK arm calls Vulkan through C header
+declarations. The other arm's command relocations originate in the
+ordinary Tower COFF. The packet includes full maps and import tables
+for all six device PEs. Every import name was matched with a Wine
+binding, including all 18 driver imports on the DLL.
+
+* On three counted frames, both arms retired the fence before mapping.
+  All 336 logical bytes (two 2×2 RGBA8 captures per frame, counts,
+  record fields and guards) matched SHA-256
+  `746d13068c71f1dc42559ec75d25c697c923e4095f7d3e3784c8bcac023dcb3b`.
+  The 240 physical staging bytes in alternating count order matched
+  `06d7ba3cb63a5de630e7c0e43ea3b2629d5bee69d26ee124185539e2d90a79b2`.
+  The first frame begins a fresh primary directly. Frames two and three
+  use reset/begin. Both arms use the DLL's shader/count helpers. Only
+  three external callback names changed in the sealed fixture object.
+  Its machine-code section matched. The CPU oracle and row copy originate
+  at `3dd5f11f`, after compiler base `a580e70a`. Their Git bytes match
+  the rendering checkout. The original pitch-12 marker and short-source,
+  short-pitch and short-span rejections reproduced the prior CPU output.
+* The timeline gate acquired the subject fence signaled, checked it,
+  reset it, and acquired the consumer fence unsignaled. Submit returned
+  success while the subject fence reported `VK_NOT_READY`. The host
+  then released the producer. Both fences completed and the GPU event
+  was set before teardown. The private owner polled the fences using
+  its SDK aliases. Its image handles were null in this gate. The preceding
+  lifecycle PE exercised populated images on the same device.
+* In the upload test each arm copied eight bytes between four-byte guards
+  and checked the entire 16-byte destination after each finish, for 64
+  alternating payloads. Result SHA-256 was
+  `32f66ce71bf4794dc7980addb43d927c79933d646853fb210662e84bdce27929`.
+  Wine relay return PCs for all 64 reset/begin/end/submit/idle sequences
+  were in the SDK executable or the production DLL according to the arm.
+  The asynchronous DLL submit ends with a tail jump, so its Vulkan return
+  PC is in the application. The Tower relocation, linked instructions
+  and ordinal-1 binding identify that call. The gate itself submits the
+  producer and consumer and drains its queue after both fences complete.
+* Recording loaders supplied 0, −4, −1 or +1 on the first selected
+  reset, begin, end, submit or idle call. These are synthetic values.
+  Failed reset stopped before begin. Failed end preserved the whole
+  poisoned descriptor, guards and inputs. Success preserved the exact
+  descriptor and command/semaphore/stage slot addresses through the
+  profiling step and later submit callback. The finish recorder verified
+  E, ES or ESI, first result, null fence, zero semaphore counts and
+  ownership after a failed idle. A separate live fault arm submitted a
+  real copy and replaced the first queue-idle call before driver dispatch
+  with +1, −1 or −4. Each process returned failure from the upload,
+  retained its mappings, buffers, memory and primary through an independent
+  device-PFN drain, then read `a5a5a5a53031323334353637a5a5a5a5`.
+  All hardware calls used live, valid handles.
+
+**Measurements.** Xeon E5-2699 v4, 88 logical CPUs, cgroup quota
+10.56 cores. The compile comparison used the same four application
+bodies with the old provider ABI and private externs or the new public
+import. All COFF outputs matched. Each series excludes one warmup and
+uses three alternating same-host samples. Times are seconds, CPU is
+user plus system, RSS is maximum process KiB.
+
+| Compile or device process | Wall | CPU | Peak RSS |
+| --- | --- | --- | --- |
+| Old import control, jobs 1 | .38/.39/.42 | .38/.38/.42 | 87796/87160/87132 |
+| Public import, jobs 1 | .35/.36/.36 | .34/.35/.36 | 86100/85124/85688 |
+| Old import control, jobs 4 | .46/.51/.44 | .49/.56/.48 | 91660/90220/88792 |
+| Public import, jobs 4 | .52/.43/.44 | .55/.46/.47 | 90092/90888/91268 |
+| 64 transfers, raw SDK | .34/.34/.34 | .31/.31/.30 | 115348/116052/116132 |
+| 64 transfers, typed Tower | .45/.40/.33 | .32/.31/.29 | 116252/115372/117128 |
+
+Device timing started after both arms passed guarded output checks,
+with a warm Wine server, tracing off and validation enabled. These
+process times include setup and disposal. The import adds no runtime
+allocation or worker dispatch.
+
+**Coverage and reproduction.** Native ELF recording suites passed
+normally, under ASan with leak checks and a trapping UBSan SDK layout
+boundary, and under TSan with four pthreads × four independent repetitions
+per suite. The packet has maps, instrumented objects, startup errors
+and completed exits. An initial ASan link placed the runtime too late in
+the dependency list. Moving it first allowed execution. Two TSan processes
+failed during startup at ADDR_NO_RANDOMIZE before successful retries.
+Win64 trapping UBSan covered the C descriptor check. This SDK lacks the
+Win64 ASan import libraries and Clang rejects Win64 TSan. Wine used the
+host Khronos layer with synchronization validation and reported zero
+warning/error callbacks. The earlier guest-side explicit layer probe
+returned −6. Physical Windows, displayed WSI, Draw's shipping binary
+using the Tower import, and additional backends remain untested here.
+
+The initial gate fixture came from a different snapshot than its
+support types. Using the support snapshot's submit tag and explicit
+device-lost value repaired compilation. The source-only link recipe
+uses a dedicated PE entry to avoid the MinGW startup dependency emitted
+for `main`. The packet retains failed diagnostics. Build and device
+commands are in the [application recipe](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#calling-the-frame-and-upload-commands).
+
+### Packaging the image and command imports together
+
+The SDK includes the reviewed command import from 663437f8 and the
+single-checkout Linux and Win64 build recipes from de191169. Rendering
+rebuilt both libraries and both external image client objects after
+joining the sources. All five outputs match the worker's published
+fingerprints. Rendering also built an external application importing
+sampled_image, frame_client and frame_owner using ordinary towerc,
+--library --jobs 1 and this checkout's Foundation. Its ELF shared
+object imports all eleven lifecycle and command functions. The Win64
+link probe imports ordinals 1, 4–6 and 10–16 from tower_graphics.dll.
+The SHA-256 values were 6ce76e6304d17f2442257a280f87ccb1c510a73ff7fe481c349dc43d10a77139
+(ELF) and a83d25c2ceb653c9639703119b5c19c5103f59835c1947136aee35640234aa7d
+(PE). These two aggregate probes were linked and inspected.
+
+On the manager, the recording image client resolved seven calls to the
+rebuilt DSO with ICD discovery disabled. The three previously linked
+Linux command recording fixtures also ran against the rebuilt DSO via
+their historical libframe_test.so dependency name. Begin, end/submit
+and finish reproduced the original output, including first errors and
+the outstanding owner after a failed wait. The device run on the RTX
+3090 used the worker's original single-checkout build, whose library
+bytes match the combined build. GPU and performance attribution stays
+with that revision. Draw's actual command owner has its own CPU and
+link evidence and two assigned hardware tests.
+### Typed Vulkan upload imports on host 11
+
+Assignment `587de97d-b762-49fc-9969-16f40b8cb30a` starts at
+`663437f8594f321a60bd9816db5cfb008a88bfd8`. Draw's staged buffer upload and
+packed OSD constructor already have Win64 providers at ordinals 7–9. Their
+region record and buffer handle were declared alongside raw Vulkan imports.
+The rendering library now exposes the three reviewed signatures in
+`upload.tower`; its provider and caller import the same buffer handle,
+subresource layers, signed offset and buffer/image copy record. The command
+and image handles and unsigned extent retain their existing nominal owners.
+The headers, export table and provider bodies retain their original bytes.
+
+The pre-change control compiled the same application operations from an
+external directory with the original provider ABI and hand-declared externs.
+The independent C SDK device controls from jobs 55b94649 (buffer) and
+6cd74574 (images) reproduced their guarded captures on this host before
+compiling the new import. The OSD shapes correspond to Draw 752f55c1.
+The byte patterns originate in the Tower test generators.
+
+**ABI and build.** The headers and exported function definitions match
+the reviews at `dadf38c0` (buffer), `846176ab` (image) and `0e385907`
+(regions). The buffer provider already imports its synchronization2
+structs from a shared module at the pinned base. The public import
+adds no driver declarations. The external sample's 11-source depfiles
+on both targets contain only language, public declarations and caller
+code. Its four unresolved symbols are ordinals 7, 8, 9 and 6. The ELF
+object is `39ceff42f2208a0f0b7cf03527de5c1c65a6ecf68d94c08320ba51fe1182e6e1`
+and the COFF is `28716f3cc7dae2aa942137d059d0ac039d783f420a306215854893b83790df5e`.
+An image passed where a buffer is required produces a nominal-type error
+on both targets. The existing maximal-span test now uses the public import.
+
+The ordinary Linux x64 bootstrap compiled the external caller at jobs 1
+and the final ELF link resolved all imports against the production units
+and Vulkan loader. All three ELF provider objects match the pre-change
+build. The 13 Win64 provider objects, both import libraries and DLL match
+the sealed b80c042b packet. All device runs that used the DLL loaded the
+original 7,680-byte release, SHA-256
+`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`.
+Its graphics import library is
+`2d56f882882f90a67ae8a063899841b0968dc6d35476967eaf1fa53b5d0d945c`.
+
+**Retirement and output.** Wine 8 selected physical device 0, discrete
+Quadro RTX 6000, vendor/device 10de:1e78, device UUID
+`26f60f6cead65faf0253a959b2e93a2d`, Vulkan 1.4.351 and NVIDIA 615.71.10.
+The fixture enabled synchronization2 and used graphics family 0, queue 0.
+The loader inserted the host Khronos layer with synchronization validation
+requested. Healthy device processes exited zero with zero warning/error
+callbacks. The raw SDK recorder, C caller of the DLL and directly importing
+Tower caller used the same frozen workloads. The only changes in the
+workload objects for the direct arm were external callback names. Their
+machine-code sections matched.
+
+* The 73-byte staging pattern alternated over 64 copies. Each of the
+  88-byte results contained four leading host guards, the 73 active bytes,
+  seven unchanged destination bytes and four trailing host guards. Each
+  upload finished before its readback command began, and that command
+  finished before the mapped host comparison. The trace contains 129
+  successful end/submit/idle triples including initialization. All 5,632
+  captured bytes matched `464400b39d3b85b232fc092a41fa409846d7ad845e6383f5b69752514b98cdbe`.
+  Recording-only lengths 1, 73, 67108864 and 4294967369 arrived intact.
+* Fonts, bitmap, inverted bitmap, firmware and images produced 6/2/2/4/2
+  tight records. Each recorder call performed one initial barrier per
+  actual layer covering every mip, one copy with the original array
+  address and one final barrier per layer. The 28 barriers and all 208
+  SDK fields matched the independent observer. Readback used independent
+  destination regions. Five upload waits preceded staging release and
+  five sample/readback waits preceded comparison and teardown. All
+  27,542,768 bytes matched `5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`,
+  including 256 sampled RGBA pixels and 240 outer/intermediate guard bytes.
+* A second paired fixture read each mip into rows with four spare texels
+  and one extra untouched row per region. It checked every active byte,
+  every row suffix, the extra rows, sample atlas and guards. The 27,653,544
+  physical bytes matched `89e87368acaace29464c46274a6532aa0593061a23d5c506dfa7f0cac466b75a`.
+  Its Tower application also imported image creation (11) and command
+  begin (4). All ten creates and begins on this path originated in the DLL.
+* Wine relay PCs for the direct buffer upload's 64 copies and barriers
+  were in the DLL. The 64 following readback copies were in the PE.
+  All five image upload copies and their 14 initial and 14 final barriers
+  came from the DLL. The other twenty image barriers came from the
+  sampling/readback PE. The SDK control's corresponding calls came from
+  its PE. The CPU builder makes no driver call. Its Tower relocation, PE
+  binding to ordinal 9 and checked returned records identify its use.
+  The packet retains imports, maps, module load addresses and relay returns.
+
+**Sensitivity.** The SDK layout check establishes 56-byte stride,
+8-byte alignment and offsets of all 13 fields. It called the builder
+and recorder through the Tower object. A null destination, one slot
+short and one byte short all returned zero before writing. Leading,
+trailing and unused records remained poisoned, including for an extra
+successful slot and a surplus span. Wide offset 4295032832, mixed
+layers/mips and the 32-mip UINT64_MAX span passed. The original SDK
+packer exposed a partial write at bitmap byte span 450559 (exit 1).
+Truncating the sampled-read mask failed the final barrier (exit 3).
+Shortening the real 73-byte copy to 72 failed on byte 76 (218 expected,
+60 observed, exit 1). Spoiling the first retired row's padding failed
+the padded comparison (exit 3).
+
+The CPU RGBA8 control reproduced the guarded 2×2 (17,34,51,255) output
+with pitch 12, plus the distinct-row marker and short-source, pitch and
+span rejections. The row copy and literal oracles match `3dd5f11f` on
+compiler base `a580e70a`. The five OSD texture payloads are synthetic.
+The shipping pack digest reported by Draw is
+`0b5ef89a0be71e8429e6fca5d84a59d36779dc2b0e6510afb87a51bacd8db3a9`.
+Physical Windows, the shipping Draw application using these Tower imports,
+and other backends require separate qualification.
+
+**Measurements.** Xeon E5-2699 v4, 88 logical CPUs, 10.56-core cgroup
+quota, LLVM 19.1.7. Jobs 1 and 4 compiled the same four application bodies
+to identical COFF bytes on the old and public declaration surfaces.
+Device samples used one application thread and queue with a warm Wine
+server, synchronization validation and tracing off. Each row gives three
+paired process samples after a warmup. CPU is user plus system in seconds,
+RSS is process peak KiB. These elapsed times include setup and teardown.
+The public call sites compile to direct tail jumps with no allocation.
+
+| Process | Wall seconds | CPU seconds | RSS KiB |
+| --- | --- | --- | --- |
+| Old compile, jobs 1 | .37/.36/.39 | .37/.35/.38 | 87800/87212/87020 |
+| Public compile, jobs 1 | .34/.36/.39 | .34/.35/.39 | 87124/87296/87804 |
+| Old compile, jobs 4 | .50/.48/.50 | .55/.52/.54 | 91036/91528/91436 |
+| Public compile, jobs 4 | .46/.46/.49 | .49/.49/.52 | 91652/90120/91188 |
+| 64 buffers, SDK | .39/.38/.36 | .34/.35/.33 | 116752/116836/116132 |
+| 64 buffers, Tower | .37/.53/.48 | .33/.38/.34 | 116856/115632/115608 |
+| Five images, SDK | 1.19/1.01/1.22 | 1.08/.97/1.08 | 190648/191440/192308 |
+| Five images, Tower | 1.18/1.01/1.12 | 1.07/.98/.99 | 191588/192584/191220 |
+
+The Win64 checked and recording clients ran with trapping UBSan on the
+C SDK boundary. Native ASan with leak detection and TSan each completed
+16 maximal-span and refusal suites on four pthreads using instrumented
+builder and Tower callers. TSan had four ADDR_NO_RANDOMIZE startup
+failures before the completed run. Win64 ASan runtime libraries were
+absent and the Clang Win64 target rejected TSan. GPU driver internals
+were outside instrumentation. The first shell launch could not locate
+xvfb-run. The retained private Xvfb/Wine session script worked. The
+negative type check initially matched the wrong diagnostic wording.
+Both compiler exits and the corrected exact-type diagnostic are retained.
+
+The [public build recipe](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#staged-buffers-and-packed-osd-uploads)
+uses the pinned compiler from an external application directory. The
+assignment packet contains the bounded Git bundle, release, raw fixture
+inputs, checked bytes, maps, exact commands, return codes and replay.
+
+### Staged upload imports in the combined SDK
+
+Rendering integrated worker 2e32f1ee on the combined SDK a6a02187.
+The three declarations in library.graphics.vulkan.upload use the
+same SDK record and nominal handles as the providers. The example in
+the public guide and the external caller compiled with the packaged
+bootstrap. The upload caller's ELF and Win64 COFF hashes match
+39ceff42 and 28716f3c. A single external application using image,
+command and upload imports linked fourteen existing functions on
+each platform. Its ELF shared object had SHA-256
+3aced2d0c72954ee20a5827d8277e9b7b8e5fede2bf869e276496f20ffec7f30,
+and its PE had c7013c3a6e7f55a19ae5f6161d2fea682ea0e55ac238ed7a6262de6ed20831a4.
+The platform release products still match DSO 2d924e64, DLL 8fc64f24
+and import library 2d56f882. The manager ran the 32-mip maximal-span
+test through the rebuilt Linux DSO and checked the field and callback
+records against the prior SDK controls.
+
+The 707-entry worker archive was b409ad8df40a4b4e161ed9e8d19aa15efca1a16fb2390a9f536b24b9c4a7cbc4.
+Rendering compared every byte of the 5,632-byte staged buffer capture
+and 27,542,768-byte synthetic image capture with the retained raw-arm
+inputs, and reran the independent sampling verifier. A separate Tower
+check compared the 27,653,544-byte padded capture row by row with the
+verified tight capture, including all 110,776 additional bytes, and
+detected a deliberately changed first row suffix. The Quadro RTX 6000
+execution and matched measurements belong to the worker commit. The
+manager ran CPU tests and cross-link checks on the combined tree.
+Physical Windows and Draw's direct consumer of these upload declarations
+remain separate qualifications.
+
+### Typed shader-module import on host 12
+
+The combined SDK at a6a021876 already ships the two-output C entry and its
+Win64 ordinal 2. Its nominal module handle was defined beside the provider
+implementation and raw driver externs. The consumer needs the same type
+identity and only the shipped symbol. The experiment moves the empty handle
+definition and compiles the application outside the SDK on both targets.
+
+**Implementation and build.** Slot 12 moved the sole `VkShaderModuleHandle`
+declaration into `shader_module_types`. The provider imports it.
+`shader_module_creation` imports it and `image_lifecycle_types` and declares
+the reviewed C signature as a Tower extern. The external application owns
+a device/module pair and declares its own raw destructor. The packaged
+bootstrap, source Foundation, GNU ld and LLVM 19 built both release recipes
+and the application, using a separate caller directory. Cross-checks found
+sixteen public exports and the same shader provider object on each target
+before and after the type move. The 16-file ELF and COFF caller depfiles
+contain the language, four example modules, the app entry and six public
+declaration/type files. The application's sole raw import is its destructor.
+
+| Build product | SHA-256 |
+| --- | --- |
+| Linux DSO | 2d924e642e1820a8651015802bf56c332215178db373709ee80a5f5d91be76bf |
+| Win64 DLL | 8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7 |
+| Win64 import library | 2d56f882882f90a67ae8a063899841b0968dc6d35476967eaf1fa53b5d0d945c |
+| External application ELF object | 1828c092991c6d35c5807abf616bd58582e50f17759915ca6b2a26755bbb9705 |
+| External application COFF object | c400a3210f98163c078f94d81c07e8989e492e064c1c4345cdbd466503bd5020 |
+
+**Observed hardware path.** The matched counted applications used the same
+resettable pool, one-time recording, indirect records, submit descriptor,
+fence and two readbacks. The raw fixture called the Vulkan SDK directly.
+The typed fixture linked the external ELF object above. An initial
+fixture import through a forwarding module failed to resolve the example
+function. Linking the actual external object with its application entry
+declarations exercised precisely the reviewed caller. Loader bindings and
+debugger stops located shader creation, begin, end and queue-submit in the
+rebuilt DSO. The submit entry tail-jumps to the loader. Inside the loader
+its return address belongs to the executable. The debugger separately
+stopped at the DSO entry and observed its return.
+
+Three initially null slots each returned called 1, signed status 0 and a
+distinct module. All three driver creates and matching single destroys
+used one device and null allocators. Both successful captures used
+physical index/family/queue 0/0/0 on NVIDIA GeForce RTX 3090, 10de:2204,
+UUID cd3d9791fe794e0b3ec29fc16b74d31c, API 1.3.289, driver 565.57.01.
+The submitted fence returned success before mapping coherent memory.
+Each binary matched the two independently specified 24-byte count/record
+prefixes and two 32-byte guarded outputs. Counts 0 and 1 yielded four
+112233ff and four 4080bfff texels, respectively. The concatenated 112
+bytes have SHA-256 a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6.
+Khronos synchronization validation counted zero warnings and errors.
+
+The comparison used the repository's produce.comp, triangle.vert and
+color.frag controls, compiled with glslangValidator for Vulkan 1.1 and
+checked with spirv-val and the counted fixture's pinned digests. The
+device supports drawIndirectCount and dynamicRendering. Both draw14
+invocations refused its device API before logical device creation. Draw's
+original shaders and shipping Vulkan 1.4 application were unavailable
+in this Tower assignment. The fixture uses the counted layout recorded
+against Draw 7be8d020b07454789195427588712c72ee465637. The CPU row
+copier and oracle matched Git revision 3dd5f11f, after compiler base
+a580e70a. The independent clear fixture reproduced its pitch-7, span-19
+and source-263 refusals and guarded 2×2 readback on this device.
+
+**First failures.** Missing and wrong-digest fragment inputs stopped both
+arms before submit. A debugger injected −2 after writing a false candidate
+at the second driver entry. The actual DSO returned called 1, signed −2
+and a still-empty slot. The owner released the first module exactly once.
+Separate reset, begin, end and submit injections stopped at the first
+failure with −2 and no host readback. In the CPU recorder, short input,
+misalignment and overlap declined driver dispatch. An occupied slot
+survived refusal. Clobbered driver returns of −2 and +1 preserved an empty
+owner. A successful publication and two owner releases destroyed once.
+
+**Measurement.** AMD EPYC 7282, 32 logical CPUs, CPU quota 15.36, one GPU
+queue, no competing job from this assignment. After one warm-up, three
+alternating matched process samples produced the following medians.
+CPU is user plus system per sample, RSS is peak KiB. The private extern
+control and public import compiled to identical application objects.
+
+| Work | Workers | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Private extern, ELF compilation | 1 | .33 | .32 | 91220 |
+| Public import, ELF compilation | 1 | .34 | .33 | 91456 |
+| Private extern, ELF compilation | 4 | .43 | .47 | 96532 |
+| Public import, ELF compilation | 4 | .44 | .48 | 96792 |
+| Raw SDK, counted process | 1 submitting thread | .32 | .31 | 94752 |
+| Typed SDK, counted process | 1 submitting thread | .32 | .31 | 94800 |
+
+The device samples include setup, driver work, validation and teardown.
+The import adds no runtime allocator or scheduling calls. Resource counts
+on success were three acquired and three released modules in each process.
+These samples do not resolve per-call overhead.
+
+**Instrumentation and replay.** Four pthreads ran 64 independent recording
+sequences each, both against the release DSO and with ASan plus leak
+detection on the caller, recorder and shader provider. The initial sanitizer
+tool link needed the print/reallocation runtime roots. The TSan link also
+needed libgcc_s. The instrumented threaded recorder then stopped before
+main on five launches because the container denied ADDR_NO_RANDOMIZE.
+Tower's instrumentation tool supports address and thread modes. Native
+Tower UBSan and Win64 execution remain open. No shader or driver behavior
+was inferred from those unexecuted checks.
+
+Assignment 7c2e71da-2b40-4166-9c91-c34abd0eb321 carries the bounded
+source bundle, inputs, binaries, symbols, maps, instruction traces, argv,
+timings and checksums. Run the external caller with the [SDK recipe](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#creating-a-shader-module-through-the-sdk).
+
+During review preparation the rendering branch advanced to b52de45a
+with slot 11's upload work. Rebase resolution retained both SDK guide
+sections. From that combined source, both library builds, both external
+objects and linked applications, and both counted executables matched
+their first-build hashes. The documented example rebuilt the same four
+caller artifacts. Recording, guarded GPU checks, shader/command breakpoints,
+first failures, the clear fixture and instrumented ASan checks passed
+again. The shader patch relative to b52de45a changes eight files. The
+source bundle also carries the two intervening published commits so that
+it can be restored against the originally assigned a6a021876.
+
+### Combined SDK shader caller review
+
+The reviewed implementation ff81b83fcbb3622e24e5c48c867ff66077657e38
+already descends from the public typed upload package b52de45a.
+Rendering restored the embedded bundle from the checksummed worker
+archive. The manager reproduced both caller objects, the shared library,
+DLL and import library. The worker's four-thread recording executable
+ran with ICD discovery disabled against the manager-built shared
+library. Each thread completed 64 independent ownership and refusal
+checks. The direct shader caller and the existing upload, command and
+image samples linked into one application with 15 public imports on
+both platforms, including shader creation at Win64 ordinal 2. The ELF
+probe SHA-256 was 579f4d32814b75ab0498f1b0c8d28c82e774755b749372c209cfe038b8070717
+and the PE probe was 773c76c1da8ed316b26c6cfb0f7265ef46349894ce92308259a2e1797a8622a0.
+
+Rendering reconstructed the two 24-byte command/count prefixes and
+two 32-byte guarded pixel spans independently. Both selected-device
+captures matched all 112 bytes, SHA-256
+a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6.
+The worker traces locate shader and command entry in the production
+DSO, three successful creates, same-device destruction and a successful
+fence wait before mapping. The separate clobber injection showed
+called=1 and result=-2 with the caller slot still empty. The device
+evidence belongs to the Linux RTX 3090, the repository control SPIR-V
+and the Vulkan 1.3 fixture. Windows binaries were cross-linked.
+Draw reported accepting the preceding typed uploads in CPU tests of
+its actual production owners and in a Win64 link probe. Draw's selected
+device checks for that direct uptake remain pending.
+### Public Tower import for counted indexed drawing
+
+Slot 11 assignment `c18b38a8-bfcc-49c4-b7c8-2581d3eb1a70` used the
+combined rendering SDK at `b52de45a4360db19dc6c8dad91e9f1e66d0ff028`.
+The existing provider and SDK header agree on a nullable device-selected
+procedure, a primary, two buffer handles, four 64-bit logical sizes/offsets
+and two 32-bit controls. The new declaration-only module reuses the SDK
+handle definitions and represents the PFN with a matching Tower function
+type. It needs no resolver or pointer cast in the application. The sample
+exports a single forwarder. Win64 lowering emits a five-byte jump with a
+relocation to the public provider. The 20-byte indexed-indirect record layout and
+the signed base vertex at byte 12 passed the existing four layout/range
+tests at compiler widths one and four.
+
+**Consumer and release.** From an external directory the pinned Linux
+x64 bootstrap produced ELF and AMD64 COFF callers with SHA-256
+`fe51581a017d53f6e37a7b58fe4ec58397b4780ab638c4f540abb6602c11b16e`
+and `4d2902a1f0217546be86e88af5f64ddd72400b629398536037fbe98bcd378852`.
+Their single undefined symbol is the counted entry. A second executable
+imported image, command, upload and counted modules and linked all 15
+applicable entries on each target. Its depfiles list the public modules,
+SDK types and local callers. The compiler rejected a `function(void)`
+callback on both targets and printed the expected seven-argument signature.
+Both release recipes reproduced the three product digests in the Linux
+library guide, including DLL `8fc64f24` with the counted entry at 3 among
+16 names and ordinals. Shader import work belongs to slot 12.
+
+**Recording controls.** Draw layout inventory `be2fb42065dacdb49c476efdde892ab649cfe772`
+is attributed to Draw in the counted C contract. Slot 11 used the frozen
+38-case C SDK oracle on Linux and under Win64 Wine with the current
+DSO/DLL. The direct C, imported Tower and extra guarded Tower callback
+arms matched all rows. Thirteen returned 1 with a single call, including a
+zero maximum. Twenty-five returned 0 with zero calls. The recorder checked
+distinct and shared handles, both HUD passes, particles, water, scene
+offset 123480309760, independent wide offsets in both buffers, one-byte
+short spans, alignment, nulls and overflow. The guard arm also checked its
+stored input arguments, both backing words and outer sentinels on return.
+
+**Hardware comparison.** Host 11 ran the Tower counted-core13 control from
+`ea6ce0274d2de4166d526e2460f56868581b6937`, Wine 8.0 Win64, host
+Vulkan loader and synchronization-validation layer 1.3.239. One graphics
+recording thread, device/family/queue 0/0/0, selected discrete Quadro RTX
+6000, UUID 26f60f6cead65faf0253a959b2e93a2d, API 1.4.351, NVIDIA
+615.71.10. The prior fixture and its QPC version rebuilt byte for byte.
+The same fixture object and three hash-checked SPIR-V modules were linked
+three ways. The actual SDK C raw arm called the supplied PFN, the C DLL
+arm used the public header, and the ordinary Tower object used the import.
+Maps identify the individual input objects. The latter two linked PEs are
+byte-identical (`e84845ba9a5b68f18e725cb0bf3b577db1e713ed96e1ce7f2a3468e634c26a94`).
+The raw SDK PE is `4000d0cdd9885a325099c3324f407d32244602e9cbd5f201019748542461a315`.
+
+Each ran with `counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+Each exited 0 after one submission and a signaled fence with coherent host
+staging, zero warning/error callbacks and identical stdout. Both GPU counts
+(0/1), both records (3,1,0,0,0), all four clear/shaded pixels
+(112233ff/4080bfff), row gaps and outer guards matched the 112-byte oracle
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The CPU row-copy and oracle files matched rendering ref `3dd5f11f` (built
+on `a580e70a`), including pitch 7, span 19, and source length 263 rejection.
+
+Wine traced one application lookup. GDB intercepted its return from the
+live device. It matched the named winevulkan.dll export at RVA 0x66b0.
+Both hits at tower_graphics.dll RVA 0x1300 passed that address, the same
+primary, the shared buffer of 327684 logical bytes, offsets 4/0, maximum
+16384 and stride 20. Breakpoints at the returned address checked all seven
+arguments, and both provider returns were 1. For the sensitivity control
+GDB changed only the maximum to zero at the DLL entry. Both PFN hits then
+saw zero. The second GPU count stayed 1 and its record stayed intact.
+The second image stayed clear with intact guards and the original pixel
+oracle exited 1 after completion. The full observed capture matched the
+independent clamp expectation `9d9541d989b15ae92d43eae70b32743be9d15949df48b84d185113d3b6840494`.
+
+**Cost and instrumentation.** Intel Xeon E5-2699 v4, 88 logical CPUs,
+10.56 CPU quota. Five warm, interleaved fresh Wine processes per arm,
+10 MHz QPC, one GPU and one recording thread. Every timed sample passed
+the full readback. Median first/second recording microseconds, process
+wall/CPU seconds and peak KiB were 28.8/10.2, 0.36/0.33, 117500 for raw
+C, 25.5/10.3, 0.38/0.34, 118136 for C/DLL, and 32.2/14.1, 0.40/0.37,
+116788 for Tower/DLL. The C/DLL and Tower/DLL timed binaries also matched
+byte for byte. Variation includes the host, Wine and driver. The forwarder
+allocates no storage. Driver allocations and GPU timestamps were unmeasured.
+Three warm Win64 compiles per width gave standalone median wall/CPU/RSS
+of 0.35/0.35/87096 at one job and 0.45/0.49/90804 at four. The combined
+application measured 0.39/0.38/90588 and 0.47/0.50/95004 respectively.
+
+Native ASan/LSan and TSan runs instrumented the imported caller, recorder
+and provider objects, alongside a Clang trapping-UBSan SDK harness. The
+separate four-pthread test ran 100000 accepted/refused pairs per thread
+with disjoint recorder storage under each sanitizer. Win64 trapping UBSan
+covered the C SDK harness against the release DLL. PE Tower and driver
+internals were outside that instrumentation. A first guarded link needed
+the Tower trap runtime for the callback dispatch. The combined smoke uses
+an explicit status comparison and the executable CRT. Wine reported a
+USB-driver initialization warning during startup. The graphics checks and
+device-layer insertion have separate receipts.
+
+The [public recipe](../scaffolding/library/graphics/vulkan/counted_draw.md#calling-from-ordinary-tower)
+uses separate application compilation and the existing library recipes.
+This evidence covers Tower fixtures and recording callbacks for Draw's
+reported shapes. Draw owns execution in its production renderer. Physical
+Windows, other adapters and a 16384-command GPU workload remain open.
+
+### Joining the counted and shader imports in the single-checkout SDK
+
+Rendering combined the tested counted import at `995f13df` with the
+shader SDK at `851e26d8`. The archive c4ead66931ffeb3987c915abd39a76a3f7d71d1a9d5c0bc05dad411b2044f652
+passed all 635 manifest checks. Its Git bundle advertised the worker tip
+on `b52de45a`. The separate queue fetch returned HTTP 404.
+
+At the merged revision the documented caller rebuilt as ELF `fe51581a`
+and COFF `4d2902a1`. Each target rejected a callback missing the seven
+device arguments. The combined examples compiled in an external directory
+and linked all 16 SDK names. The manager observed all 16 dynamic bindings
+to the rebuilt Linux release and ran the null-callback entry. The Win64 PE
+imported the counted function at hint 3. The three release artifacts matched
+2d924e64, 8fc64f24 and 2d56f882. Rendering replayed all 38 SDK rows for
+each of the raw C, typed and guarded recording arms against the rebuilt DSO.
+The 13 accepted cases each made one call and 25 refusals made none.
+
+Rendering compared the worker's raw C, C/DLL and Tower/DLL readbacks with
+the retained independent 112-byte reference, including both runs'
+timing samples. For the zero-maximum intervention the manager changed only
+the four expected pixels of the second pass. Both negative captures matched
+9d9541d989b15ae92d43eae70b32743be9d15949df48b84d185113d3b6840494 and
+the checker reported failure as expected. The debugger trace identified the
+returned Wine Vulkan procedure in both forwards. Draw's production shader
+loader has its own recording and pending device results.
+[Draw shader and full-link recipes](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/README.md#draws-typed-shader-file-loader)
+
+### External Tower source to a Linux Vulkan executable on slot 12
+
+The published rendering SDK parent was `851e26d8aa6f3b6e492668f4b9c5655184ca2c85`.
+The packaged compiler (`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`)
+and its adjacent Linux runtime (`84a9621b33d5b610f427d3a3e4ebd0f1018df3e7d3805c78c21781ac3e9776c9`)
+built the [external clear application](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#build-and-run-an-ordinary-tower-application-on-linux).
+The application owns the image, view, memory, fence and queue synchronization.
+It reuses the published clear recorder and CPU row oracle. The shaderless clear
+needs no shader assets or device-function-pointer import. The original row and
+oracle blobs from `3dd5f11f`, a direct child of `a580e70a`, matched this SDK byte for byte.
+
+**Driver and binding.** The existing image smoke's exported main collided with
+the bundled runtime's main in source-to-executable mode, including with
+`--library`. The original source compiled with `--library --emit object`.
+`towerc --link-executable` then linked it with the SDK and loader alone and it
+matched the retained cc-linked smoke's successful output. Adding the full runtime
+object to that link reproduced the duplicate symbol. Renaming the copied smoke
+entry and calling it from the top level also worked. The ordinary clear entry
+uses top-level statements. One `towerc --emit exe` invocation compiled its
+source and linked the SDK, loader and libatomic on `x86_64-linux-gnu`.
+The exec trace contains Clang compiling the shipped runtime IR. Tower linked
+the PIE. Its SHA-256 was `6a33bb255a2690dc18fa106c2cfe3ad397e6f1977d331162d6545694457f05a0`.
+The loader bound all seven application SDK imports to the rebuilt sixteen-entry
+`libtower_graphics.so` (`2d924e642e1820a8651015802bf56c332215178db373709ee80a5f5d91be76bf`).
+An absent explicit SDK path returned 1 at build time. Removing the runtime
+search path gave loader exit 127.
+
+**Device evidence.** Slot 12 selected the RTX 3090, UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`, Vulkan 1.3.289, NVIDIA 565.57.01,
+physical device/family/queue 0/0/0. A second run of the same ELF selected
+llvmpipe, Vulkan 1.3.230, Mesa 22.3.6, LLVM 15.0.6. Each Khronos plus sync
+validation count was zero after teardown. Both traces showed SDK submit
+returning zero, a successful wait on that fence, map and unmap, followed by
+SDK retirement of the same view, image and memory in order before device
+destruction. The debugger dumped the mapped 16 bytes at unmap and the 32 caller
+bytes at device destruction. Four RGBA texels (17,34,51,255), placed at offsets
+4 and 16 in two 8-byte rows with A5 guards, independently reproduced both
+dumps on both devices. The guarded hash was
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The ordinary source and split Tower links produced different ELFs and identical
+checked output on each device. The CPU pitch-7, span-19 and short-source cases
+preserved all guards.
+
+**Incremental build.** The SDK's library script and direct compiler invocations
+run unconditionally. The native project's CMake custom commands pass compiler
+depfiles to the generator, for example the object rule in
+`cmake/TowerRuntime.cmake:tower_runtime_object`. A separate external Ninja
+graph consumed the actual clear executable and object depfiles with only the
+source declared statically. Touching the disposable SDK, loader, libatomic or
+the relocated compiler's selected runtime IR individually rebuilt just the
+executable once. Touching a separate explicit shader-client object in a second
+graph did the same. Each subsequent real build was clean, the executable bytes
+and device output matched their respective baseline and the object stamp stayed
+fixed. Directly invoking towerc again rewrote the executable. The object-link
+command rejected a depfile option.
+
+**Cost.** Debian 12, EPYC 7282, 16 cores/32 threads visible, quota 15.36 CPUs,
+LLVM 19.1.7. Each cell used one warmup and three timed samples, one compilation
+or application at a time with warm files. Each split build included ordinary
+source-to-object, Clang's runtime compile with the driver's arguments and
+Tower's object link. Every build matched its route's reference ELF and every
+timed device process matched the previously checked RTX output. Values are mean
+wall/CPU seconds and maximum per-process RSS in KiB from GNU time.
+
+| Build route | Compiler jobs | Build wall / CPU / RSS | Device process wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| Direct | 1 | 0.977 / 0.963 / 106380 | 0.323 / 0.320 / 91516 |
+| Split | 1 | 0.990 / 0.977 / 106404 | 0.327 / 0.323 / 91824 |
+| Direct | 4 | 1.077 / 1.170 / 111588 | 0.320 / 0.310 / 91524 |
+| Split | 4 | 1.093 / 1.187 / 111524 | 0.323 / 0.320 / 91776 |
+
+One submitting thread ran the clear. Timings include driver setup, validation
+and teardown. The Tower runtime granted 8 and 144 bytes for device and queue
+enumeration on the RTX run and both pointers were released.
+
+**Instrumentation.** Address-only ASan on the application IR passed both device
+oracles against the release DSO. The hosted linker rejected LLVM's default ASan
+object and TSan exception tables. For the instrumented builds the packet uses
+the full LLVM Linux triple, ASan's explicit global table, or TSan's C-compatible
+mode, and init/fini-array references to the sanitizer hooks. An earlier short
+triple selected an incompatible ASan shadow offset. Unfiltered LeakSanitizer
+returned 1 with 3,511 bytes in eight allocations. Keeping Khronos validation
+mapped resolved allocation frames inside its DSO, consistent with the original
+clear fixture. Attribution of the retention remains open. TSan returned 139 at
+startup on all five launches when the container denied its ASLR personality request. Native Tower
+UBSan, device loss and noncoherent invalidation remain untested here.
+Assignment `de888912-9eda-4313-81fc-8ae243cbee02` retains the base-relative
+bundle, command logs, binary bindings, raw captures and sanitizer diagnostics.
+
+### Manager replay of the Linux external application
+
+Rendering merged the worker's 203ff2a3 with the complete sixteen-import
+SDK at 99999a8a. The queue and the archive's embedded bundle advertised
+the same tested HEAD. All 246 archive manifest entries verified. From an
+external directory the published compiler built the ordinary clear executable
+and linked the existing exported-main smoke from its object. Both ran
+successfully on llvmpipe (Mesa 25.0.7, LLVM 19.1.7) with a rebuilt DSO
+matching 2d924e64. The direct ELF was ae56e7a8 and the split smoke 13522c59
+on the manager's Debian 13 toolchain. The worker's recorded ELF identities
+and Debian 12 dependencies are listed above.
+
+The clear completed its fence, reported zero validation warnings or errors
+and matched 32 guarded bytes. The manager compared all four actual pixels
+and each guard against its expected bytes, including the worker's RTX 3090
+and llvmpipe debugger dumps. The application resolved seven named SDK calls
+to the rebuilt DSO. An absent explicit library failed at link time (exit 1)
+and omitting its runtime search path failed at process load (127). Ordinary
+emission of the unchanged exported-main smoke failed on duplicate main.
+
+A fresh Ninja build used separate executable and object targets. Each
+isolated touch of the graphics DSO, Vulkan loader, libatomic, the explicit
+shader client object and the selected runtime IR rebuilt just the executable.
+Each immediate second invocation was clean and all resulting bytes matched.
+The application source and provider are unchanged from their device checks.
+[Build commands and acceptance](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#build-and-run-an-ordinary-tower-application-on-linux)
+
+Draw separately reported that its actual counted caller at f2c84fa0 passed
+eight C and eight typed recording cases, including short logical buffers
+with zero forwards. Its Win64 client cross-linked at hint 3. The pending
+Draw device jobs are 5bf26347 and ce92a8df.
+[Draw counted caller results](../scaffolding/library/graphics/vulkan/counted_draw.md#draws-typed-hud-and-gpu-check-callers)
+### Combined Win64 counted fixture on host 11
+
+Assignment 4c63ff5e starts at rendering SDK 99999a8a. In Win64 fixture
+ea6ce027, counted_shader checks the exact file length, trailing data and
+digest, then calls vk_create_shader_module. counted_case invokes
+vk_record_indexed_indirect_count inside each rendering scope. For the combined
+application, local Tower modules at those two imports forward through the
+published shader_client and counted_client. The same Win64 main, file loader,
+pipeline calls, deferred destruction, submission and readback remain in use.
+
+**Link investigation.** The Linux x64 package manifest passed. towerc SHA-256
+7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896 selected
+the Windows runtime. A first compile exposed the fixture's direct dependency on
+the shader destruction declaration. The application adapter now declares it
+with the client's ABI. The SDK's default PE linker rejected the GNU triple.
+A focused MSVC-target executable using both clients linked with the built-in
+linker and executed both local refusals under Wine. With the actual MSVC app
+and stock MinGW CRT object the error named crt2.o. With the argv entry, short
+CRT and Vulkan imports and unmodified static atomic library it named fadd_4_.o.
+An experimental MSVC LLD link lacked _fltused. The GNU driver with external
+LLD needed atexit, which Wine's msvcrt.dll exports. A one-name import library
+supplies that symbol for GCC startup. The explicit GNU-flavor LLD fallback
+uses the full MinGW CRT.
+
+The ordinary command uses `--emit exe --target x86_64-w64-windows-gnu
+--linker lld-link` and explicit SDK libraries. Its real argv entry calls the
+original fixture and preserves exit status. LLVM 19.1.7 lld-link wrote
+`counted.exe` (ee5e16f4fc747421e72a6f2c25308de142bfc7f0386d85df79db8156cb72e2b3).
+The SDK fallback PE is f820b00df71069374b91d177bd3ebe33e30689ec7b471cb53f5bd76be273888b.
+The prior counted-only PE is e84845ba9a5b68f18e725cb0bf3b577db1e713ed96e1ce7f2a3468e634c26a94.
+All three ran with identical DLL and SPIR-V bytes. The single-checkout DLL
+build reproduced 8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7.
+The application PE imports its two public entries and directly imports
+vkDestroyShaderModule. The repo-owned GLSL inputs match both fixture revisions.
+glslang 12 and spirv-val targeted vulkan1.1.
+
+**Device.** The actual argv after counted.exe was
+`counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+Wine 8.0 loaded its x64 vulkan-1 and winevulkan builtins, the native SDK DLL,
+host Vulkan loader 1.3.239 and the NVIDIA ICD. Device index/family/queue
+0/0/0 selected the discrete Quadro RTX 6000, UUID
+26f60f6cead65faf0253a959b2e93a2d, API 1.4.351 and driver 615.71.10.
+The requested API was 1.3. The host loader inserted Khronos validation with
+synchronization enabled. The guest messenger counted zero warnings/errors.
+An explicit guest-layer request failed at instance creation with VkResult -6.
+The host layer and guest layer have separate receipts.
+
+| Stage | SPIR-V SHA-256 | Words | Called / result | Published module |
+| --- | --- | ---: | --- | --- |
+| Compute | eec373ac834ace1f297927483269bb416255a7437c287a0e87aad32b7e654804 | 438 | 1 / 0 | 0xa000000000a |
+| Vertex | 7378f68edf277566a637921c002f755b56ab35fddf66ad20b45020f63e35b999 | 273 | 1 / 0 | 0xb000000000b |
+| Fragment | 2960fce4af43a503c2723f9b950890142b95bb561f67e5351941c1f9ad3a7517 | 95 | 1 / 0 | 0xc000000000c |
+
+The debugger sampled DLL arguments and both output slots on return. Both
+pipeline creations returned 0 on device 0xfa07c0 and used these exact
+modules. Each module then received one destroy on that device with a null
+allocator. A separate run intercepted the return of the logical device's
+vkGetDeviceProcAddr. Both passes passed the selected 0x2d4ad66b0
+(winevulkan RVA 0x66b0) to the SDK DLL at 0x180001300. Both called it on
+primary 0xfa0820, commands and count buffer 0x20000000002, 327684 logical
+bytes in each view, offsets 4 and 0, maximum 16384, stride 20. The public
+returns were 1 and 1. One submission completed its fence before mapping
+coherent staging. The two counts, records, pitched rows and guards matched
+the independent 112-byte oracle (a49420a8). The SDK row/oracle sources
+matched rendering commit 3dd5f11f, whose parent is a580e70a. Native CPU
+checks exercised the short pitch, short destination span and short source.
+
+**Sensitivity.** At the DLL boundary the debugger changed only the maximum
+to zero. Both actual PFN calls saw zero. The original count-one record
+remained intact and the second image stayed clear. The guarded capture
+matched 9d9541d989b15ae92d43eae70b32743be9d15949df48b84d185113d3b6840494.
+The pixel checker exited 1 after fence completion. Separately, the debugger
+substituted a non-null driver candidate and VkResult -2 at the third create.
+The DLL reported called=1, result=-2 and a null published slot. The owner
+released the two successful modules and invoked its original null-handle
+cleanup for the third slot. No pipeline creation, counted draw, submit or map
+followed. A 376-byte fragment input also stopped before pipeline creation.
+The injected VkResult is synthetic. The counts, pixels and delayed readback
+in the positive and zero-maximum runs came from the selected GPU.
+
+**Timing and coverage.** Xeon E5-2699 v4, 88 logical CPUs, cgroup quota
+10.56 CPUs, one caller thread and queue. Five alternating warm Wine launches
+per arm after one fully checked warmup gave median wall/CPU seconds and
+peak RSS KiB of 0.45/0.32/117868 for the prior control and
+0.40/0.33/118024 for the ordinary app. A separate matched pair used the same
+argv entry, counted import, linker and 10 MHz QPC scopes around the three
+creates and two records. Only the shader adapter differed. Five checked
+samples per arm gave raw shader medians of 117.5/36.9/20.2/26.7/10.4 µs
+and combined medians of 117.0/49.3/25.9/34.3/13.7 µs in execution order.
+The last two scopes call the same draw implementation on both arms. Host
+variation is visible. These are CPU intervals including dispatch. GPU
+timestamps and driver allocation counts were unmeasured. The adapters use
+stack storage.
+
+The release DSO and a four-pthread synthetic recorder exercised the local
+adapters, short words, driver clobber, ownership and refused command spans.
+Each thread ran 1,000 sequences with disjoint state. Native ASan with leak
+detection and TSan also ran the instrumented adapters, provider and callback.
+TSan failed twice during startup at ADDR_NO_RANDOMIZE before completing.
+The Win64 SDK recorder and its trapping-UBSan C harness matched the prior
+38-row oracle with ICD discovery disabled. PE Tower code and Wine/driver
+internals were outside that sanitizer coverage. Physical Windows, the
+guest validation layer and Draw's two shipping applications remain open.
+Slot 12 owns the Linux executable linker. The newer rendering SDK tip
+8b906249 adds its separate Linux results.
+
+Assignment 4c63ff5e-750b-46e3-b1f9-b6d4eca41319 carries the review bundle,
+inputs, argv, imports, host and guest logs, debugger controls and timings.
+[Checkout-to-caller recipe](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+
+Rendering checked the coordinator's 602-file archive against its manifest.
+The archive SHA-256 was
+`ecd1d927241372ec186ded6a1bc1054c2235453c190c9df1ee3e57f2da368d19`.
+The standalone bundle endpoint returned 404. Both the application bundle
+and its historical Win64 fixture prerequisite verified from the archive.
+
+On the control host, the DLL, import library, ordinary-driver EXE, GNU CRT
+fallback EXE and fallback caller object rebuilt byte-for-byte. Both PE import
+tables contain the named shader and counted operations at hints 2 and 3.
+The native recording fixture exited 0 with ICD discovery disabled. glslang
+15.2.0 produced different vertex and compute files, and the build rejected
+both checksums. With glslang 12.0.0 and SPIRV-Tools 2023.1 all five pinned
+inputs matched. The guide now gives the versions used for reproduction.
+
+Rendering compared all 35 positive raw captures and the zero-maximum capture
+in the worker's top-level logs against its prior independent 112-byte oracles.
+The signed fragment injection published an empty slot after the driver double
+wrote 0xbad. The two earlier live modules were released on the creating device
+and the process exited 1 before pipeline creation. Device execution was on
+the worker. The control host checked trace ordering, binaries and readbacks.
+
+### External Linux application for the counted compute-to-raster fixture
+
+Slot 12 started from rendering SDK `8b90624980b053cb1ae5070c6f7cc733a3beceb9`.
+The previous Linux shader test assembled its application from an overlay and
+used the local counted helper. The external clear executable established the
+packaged compiler's source-to-executable link on the same host. This change
+gives the counted fixture two source entries. Both pass five typed callbacks
+to the same validation, capture and resource owners. The external application
+uses the SDK shader, begin, end, submit and counted procedures. The existing
+CLI links its local implementations and preserves its argument and device
+gates. Both record a one-time command buffer in a resettable pool. The submit
+descriptor borrows the capture function's command slot through queue submit.
+
+Before editing, the published fixture passed on the RTX 3090. Three warm runs
+took 0.31–0.34 s wall, 0.30–0.34 s CPU and at most 94,908 KiB peak RSS.
+The application uses the three validated SPIR-V files in its working directory.
+Shader destruction, pipeline creation, device procedure lookup, barriers,
+fence wait, conditional invalidation and pitched host copy use the fixture's
+existing implementations. The five callbacks borrow their inputs synchronously.
+
+**Hardware and control.** Linux x86-64, Debian 12, device 0, NVIDIA GeForce
+RTX 3090, 10de:2204, UUID cd3d9791fe794e0b3ec29fc16b74d31c, Vulkan 1.3.289,
+driver 565.57.01, family/queue 0/0. The raw and external entries returned
+identical output including a signaled fence and zero Khronos synchronization
+validation warnings/errors. Dynamic bindings placed all five external SDK
+imports in DSO `2d924e64`. The driver received 438, 273 and 95 words on the
+same logical device used for procedure lookup. Each SDK create started with
+an empty slot, returned called 1 and signed result 0, and published a distinct
+module. Each module was destroyed once on its creating device with a null
+allocator. A debugger-injected second create failure returned called 1,
+result −2 and an empty slot. Only the first live module was retired.
+A missing or mismatched fragment shader also failed before submission.
+
+Both draws reached the exact pointer returned by `vkGetDeviceProcAddr` for
+`vkCmdDrawIndexedIndirectCount`. With validation enabled the pointer entered
+the Khronos layer. Debugger stops compared the SDK entry's seven original
+arguments with those at the actual indirect call on both passes. The primary
+and stream also matched the preceding buffer copy. Both logical lengths
+were 327684, command/count offsets were 4/0, maximum 16384 and stride 20.
+The queue submitted that primary with the fence that subsequently returned
+success. Mapping coherent memory followed. The application and raw control
+produced the following captures, also checked against independent byte files.
+
+| Capture | Pass 0 | Pass 1 |
+| --- | --- | --- |
+| GPU count / first command | 0 / (3,1,0,0,0) | 1 / (3,1,0,0,0) |
+| Four RGBA8 texels | 112233ff | 4080bfff |
+| Guarded destination | Two eight-byte rows at 4 and 16, all other bytes a5 | Same layout and guards |
+
+The 80 mapped bytes hashed to `2c942741acc1bea10c77699bff5cca4caeace9305dee698a0d898db17b50b556`.
+The two 24-byte prefixes and two 32-byte caller captures hashed to
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The Tower row copier and CPU oracle matched their files at `3dd5f11f`
+on the rendering history after compiler base `a580e70a`. The CPU pitch-7,
+span-19 and short-source tests passed. A debugger return at the second
+device draw preserved all shader successes, both command prefixes, the
+fence and guards. Only the second image changed, to four clear texels.
+The pixel oracle exited 1. The old CLI also exited 1 on its Vulkan 1.4
+gate. Draw's shipping Vulkan 1.4 and physical Windows remain with their
+device jobs. This application uses the repository's three control shaders.
+
+**Cost.** EPYC 7282 with 16 cores, 32 SMT threads and 15.36 CPU quota.
+Clang/LLVM 19.1.7. Runs used one submitting thread and one GPU queue.
+After a warmup, five serialized pairs with alternating launch order were
+checked against the published baseline. Three paired warm compiler samples
+at each worker width produced identical application bytes. Wall and CPU
+(user + system) are medians in seconds. RSS is the largest sample in KiB.
+
+| Operation | Wall | CPU | Peak RSS |
+| --- | ---: | ---: | ---: |
+| Raw process, validation and teardown included | 0.31 | 0.30 | 94,924 |
+| External SDK process, validation and teardown included | 0.30 | 0.30 | 94,828 |
+| Packaged source-to-executable, 1 worker | 1.24 | 1.24 | 130,152 |
+| Packaged source-to-executable, 4 workers | 1.37 | 1.54 | 135,496 |
+
+Both device runs granted and freed five Tower buffers of 8, 144, 1752,
+1092 and 380 bytes. These process samples do not resolve draw-call cost.
+Touching a private copy of the DSO, loader, libatomic and selected runtime
+IR individually rebuilt the executable once per touch in Ninja. The object
+timestamp stayed fixed, the ELF matched after each relink, and each next
+build was clean.
+
+**Instrumentation and limits.** Address-only ASan on the application IR
+passed the same RTX oracle with the release SDK. Leak detection with the
+Khronos layer kept mapped reported 4,023 bytes in 12 allocations. The same
+report occurred with the original executable from the published parent and
+both final executables under the same interposer. Allocation stacks include
+the validation layer. Attribution of the retention is open. TSan stopped
+during startup when the container denied ADDR_NO_RANDOMIZE (exit 139).
+Native Tower UBSan, device loss and the noncoherent branch were unverified.
+An early debugger attempt read registers at the shader wrapper before the
+driver breakpoint. The corrected trace stops at each entry and both returns
+explicitly. Assignment `5977bf6c-b21c-478f-a374-f01144317a24` retains the
+commands, binary captures, link bindings, sanitizer logs and bounded bundle.
+[External application recipe and suppressed-draw control](../scaffolding/library/graphics/vulkan/counted_draw.md#build-the-external-linux-counted-application)
+
+Rendering verified the 170 entries in the coordinator archive
+`5ce4d28d7cfe62163500bf833c51782027428249727b1c2f40fa4ca6275789e8`.
+The bounded bundle `aee1ba55da6881fd0bbdf1a6962056269862d17be4d2be2039473559e3197f00`
+contains tested source `2796d696e73cbddeecb6ebe78031cf88dce62d36`
+above SDK `8b906249`. Both executable recipes ran from the merged SDK tree
+in fresh output directories with packaged towerc, LLVM 19.1.7, glslang
+12.0.0 and SPIRV-Tools 2023.1. The first direct build lacked GNU ld's
+libjansson dependency in the extracted tool directory. After installing it
+there, both paths ran on Mesa 25.0.7 llvmpipe with Khronos validation.
+Debian 13 glibc startup files produced ELF hashes 64aa6302 (application)
+and ce82a1ea (raw). Replacing only the glibc startup objects with Debian 12
+libc6-dev 2.36-9+deb12u14 reproduced both worker ELFs byte for byte,
+along with the DSO and three shader binaries. Both local runs matched the
+guarded oracle with zero validation warnings/errors. Missing and wrong-digest
+fragment files exited 1 before submission. The raw usage control exited 2.
+
+For raw, typed and suppressed-draw GPU runs the manager reconstructed
+the 80 packed staging bytes and compared the 112 guarded bytes against
+the prior independent positive and clear-color controls. The retained
+RTX 3090 traces show submission, successful fence wait, then map in order.
+Each typed run forwarded both sets of seven arguments to the resolved
+device procedure. The matched raw Linux control also resets the primary
+and begins it for one-time submission.
+
+The Win64 recipe at 447be31a staged its historical entry and file loader
+with SDK capture and recording files. The Linux change added a callback-table
+argument to the latter two modules. Staging all four matching files from
+the existing ea6ce027 prerequisite preserved the Win64 interface. The
+manager rebuilt its ordinary PE and compared it byte-for-byte with the
+reviewed ee5e16f4 executable. The slot 11 source-archive task owns removing
+that historical prerequisite. The device run for the Win64 PE belongs to
+its earlier receipt.
+
+### Linux counted completion through the selected queue submitter
+
+Slot 12 compared SDK `ea88e0009af4eec24cd64db9d784f843e1413ccc`
+with the helper and typed recording matrix in
+`2bf097e076107ad57d04cb307462fa45258132a6`. The SDK's capture returned
+on every submit error and used a device-wide idle after a failed fence
+wait. The historical helper constructed its own submit and called the
+loader directly. Applying it verbatim would discard the descriptor prepared
+by the selected end callback and bypass the external application's DSO.
+
+The counted capture now passes the signed result of its existing submit to
+`vk_complete_submission`. The caller retains the device, queue, prepared
+batch, primary, fresh fence and referenced allocations. The helper borrows
+the handles for completion. Only a successful fence wait permits the map.
+The first failing Vulkan call is printed with its signed result. Both submit
+OOMs return immediately. Other submit failures skip the fence and drain
+the same queue. A fence wait reporting loss permits release. Other wait
+failures drain the same queue. Success or loss from that drain permits
+release with a failed capture. Any further error flushes both diagnostics
+and aborts while the owner's defers are still pending.
+
+**Clear ownership audit.** The raw counted and external counted entries
+share `counted_capture`. They import allocation helpers and Vulkan
+declarations from `readback_clear`, but neither executes its clear/readback
+submission. The raw clear fixture and the external `clear_and_read` have
+separate synchronous owners and independent submit/wait blocks. The Win64
+packaging recipe copies the raw clear source and uses a pinned counted
+capture. This change is confined to the Linux counted dependency path.
+Clear error retirement is a separate integration obligation. The published
+Win64 inputs and callback/DSO ABI are preserved.
+
+**Integration evidence, assignment 7199250c-13c7-44a1-865a-c5ead3bfb257.**
+The packaged Linux x64 towerc (`7430bdb3`), LLVM 19.1.7, glslangValidator
+12.0.0 and SPIRV-Tools 2023.1 rebuilt the Linux raw and external applications.
+Both baseline ELF hashes and the SDK DSO matched the preceding Linux receipt.
+Hardware device 0 was the RTX 3090, 10de:2204, UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`, NVIDIA 565.57.01, API 1.3.289,
+family/queue 0/0. Both new entries returned 0 with one signaled fence,
+coherent staging and zero Khronos synchronization validation warnings/errors.
+Their 112 comparison bytes matched the independent expected bytes and the
+earlier retirement reference's two prefixes and two guarded arrays
+(SHA-256 `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`).
+Debugger memory dumps confirmed all 80 staging bytes as well. Count zero
+produced four 112233ff pixels and count one four 4080bfff pixels. The
+raw draw14 probe refused API 1.3 before submitting.
+
+The dynamic loader bound the application's `tower_vk_queue_submit_one_v1`
+to `libtower_graphics.so` (SHA-256 `2d924e64…`) and bound that provider's
+`vkQueueSubmit` to `libvulkan.so.1`. Breakpoints at the selected entry
+and loader compared the same queue, descriptor and fence and a submit count
+of one. In each ordinary entry a **real submit returned 0**. The debugger
+then injected fence wait −1 before executing that wait. The real idle call
+on the recorded queue returned 0 before the first destroy. No mapped read
+or device-wide wait occurred. Both applications exited 1. Injection before
+submit covered both OOM results (immediate cleanup) and −4 and −13 (real
+same-queue drain without a fence wait). A second error at drain produced
+SIGABRT before mapping or cleanup for both a failed submit and a failed
+wait. Both first-result/second-result pairs appeared in order. Separate
+undebugged processes with only wait and drain interposed exited 134.
+
+**Controls.** The adapted typed recording matrix checked nine returning
+paths and its terminal child. Loss results were injected. Replaying the
+reference timeline-semaphore experiment twelve times through the current
+SDK submit and completion helper left queue 1 pending while queue 0's fence
+was signaled after recovery. Queue 1 signaled only after host release.
+Mesa llvmpipe 22.3.6 (LLVM 15.0.6, API 1.3.230, family/queue 0/0) separately
+passed both complete byte checks, with coherent staging and zero validation
+warnings/errors. Suppressing the second hardware draw failed the external
+pixel comparison as expected. The raw clear fixture passed its CPU short
+source, pitch and span checks. Its row copier and oracle matched Tower
+`3dd5f11f`. Historical results at `2bf097e0` informed the policy and
+control design. All measurements below are from this assignment.
+
+**Measurements.** Host 12, EPYC 7282, 16 cores/32 logical CPUs, quota
+15.36, one application at a time, one submitting thread, no overlapping
+builds. Before and after used the same DSO, driver, layer, three SPIR-V
+files and checked process output. Each process sample includes setup,
+validation, submission, comparison and teardown. Five warm samples per
+binary and three warm builds per width followed one warmup for each,
+with alternating order. Entries are median wall s / median user+system
+s / largest peak RSS KiB.
+
+| Operation | SDK parent | With counted completion |
+| --- | --- | --- |
+| Raw process | 0.31 / 0.30 / 94,868 | 0.31 / 0.30 / 94,912 |
+| Typed process | 0.31 / 0.30 / 94,884 | 0.31 / 0.31 / 94,824 |
+| Typed build, one worker | 1.25 / 1.25 / 129,840 | 1.26 / 1.25 / 129,836 |
+| Typed build, four workers | 1.37 / 1.54 / 135,824 | 1.36 / 1.52 / 135,044 |
+
+Both callers released all five observed Tower allocations (8, 144, 1752,
+1092 and 380 bytes). ASan instrumented the completion function. The
+address-only raw and typed executables passed the hardware oracle and
+returned the expected failure after an injected wait and real drain. The
+synthetic matrix passed ASan with leak detection on. Its first instrumented
+build used a three-field LLVM target triple and faulted writing ASan shadow
+memory. Regenerating its IR with the explicit x86_64-unknown-linux-gnu
+triple selected the Linux shadow mapping. On the full GPU application
+LSan reported 4,023 bytes in 12 allocations, also observed on the published
+baseline and both ordinary executables with the same interposer. Some stacks
+enter the resident validation layer. Attribution remains open. TSan failed
+before main at its ASLR personality request (139). Native Tower UBSan,
+noncoherent readback and driver-reported OOM/device loss remain unverified.
+
+The packet keeps the first unsuccessful debugger scripts and logs. A
+breakpoint command list inside a GDB conditional did not reliably record
+the drain entry. The final script checks the PC and handle registers at
+the stop itself. GDB also failed to read registers when resuming a dying
+process. The terminal traces stop on receipt of SIGABRT and independent
+undebugged launches verify the final signal status.
+
+Rendering verified the 284-entry archive (SHA-256
+`8827414ce6b448ee4f25df78c98b66d5b28907b4a09e9d4623e2c9dd8f1c9161`).
+The coordinator's standalone bundle endpoint returned 404. The archive's bounded
+bundle (`0f7d91917cc41b692c02b8f4ba604a1b8bb52e886d57d48ad22ba73a6dae0f0b`)
+verified against ea88e000 and supplied tested commit 3f05a9e3. The control
+host independently checked the selected and loader queue, submit descriptor
+and fence across fourteen raw and SDK fault traces. The real wait-error
+recoveries recorded a successful submit, injected wait -1, real same-queue
+drain success, then the first release. Both unknown-retirement controls
+stopped before the observed release functions. All twelve two-queue traces
+retained the other queue's pending fence until the host signaled its semaphore.
+
+With the packaged compiler, LLVM 19.1.7, Debian 12 glibc startup objects,
+glslang 12.0.0 and SPIRV-Tools 2023.1, the control host reproduced raw ELF
+`5b896428`, typed ELF `c610f6dc`, DSO `2d924e64` and all three shaders.
+Both executables and the recording matrix passed an independent replay.
+On llvmpipe (Mesa 25.0.7), raw and typed both exited 1 on wait -1 after
+successful recovery, with zero validation messages. When the drain also
+returned -2, both preserved the ordered -1 and -2 diagnostics and terminated
+with status 134. The worker's interposer binaries used both SysV and GNU hash
+tables. Passing `--hash-style=both` to GNU ld 2.44 reproduced both interposer
+hashes on the control host. The hardware results remain those of the worker.
+### Single-tree Win64 counted application with the published Linux callbacks
+
+Slot 11 compared the recipes at `447be31a` and `ea88e000`. The latter
+staged four historical files from `ea6ce027` to preserve the Win64
+binary while Linux adopted `CountedCalls`. Both old recipes reproduced
+the same DLL, import library, ordinary PE, CRT PE and caller object.
+The first single-tree experiment on `447be31a` used a separate callback
+type. Its results and bundle are retained with assignment `f22cca24`.
+
+The integrated implementation starts at `ea88e000`. Win64 passes its
+two SDK clients and the raw fixture's local begin, prepare and submit
+functions in the published five-field table. The Linux entry still
+passes its five SDK operations. The capture and record files are identical
+to the published Linux versions. The portable shader reader uses the
+exact length and hash of each frozen SPIR-V file before calling
+`calls.create_shader`. Its EOF and error probes avoid the LP64/LLP64
+difference in the CRT seek interface. The Win64 argv entry selects guest
+or host validation explicitly. The existing three-argument `counted_run`
+continues to request the guest layer for both Linux entries.
+
+The old Win64 adapter and raw shader module had different Tower declarations
+of the same destroy function. The ordinary shader client now uses the same
+nominal allocator type. The original pipeline owner still destroys the
+modules after creating the pipelines.
+
+**Reproduction.** Implementation `1c6fb518` built from a fresh Git archive
+with no Git metadata. An inherited seccomp filter denied socket and connect
+and checked EPERM before executing the build. The host used packaged Tower
+`7430bdb3`, LLVM 19.1.7, glslang 12.0.0, SPIRV-Tools 2023.1 and the same
+x64 MinGW and Vulkan libraries as the earlier release. The [Win64 recipe](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+writes both PE forms in one invocation. It stages zero Tower files. The
+ordinary PE depfile lists 36 Tower files, seven link libraries and the
+selected Windows runtime IR. The CRT caller object reads 35 Tower files.
+The 13 DLL objects use 34 unique Tower files. The combined source closure
+has 49 files. Recompiling each DLL object with a depfile reproduced its
+bytes. Touching each of the eight persistent executable link inputs in
+isolation rebuilt the PE once. The next invocation and the object target
+were clean. The GNU CRT link reproduction archive identified all inputs
+and replayed to the same PE.
+
+| Product | Both published recipes | Single-tree SDK on ea88e000 |
+| --- | --- | --- |
+| Ordinary PE | `ee5e16f4fc747421e72a6f2c25308de142bfc7f0386d85df79db8156cb72e2b3` | `812002c897e7f96e27ee97de0cf4f74515eb174e6903092dfdf0b8202c5edeab` |
+| GNU CRT PE | `f820b00df71069374b91d177bd3ebe33e30689ec7b471cb53f5bd76be273888b` | `5a10708b3c478a1701b92373b6e662f6bcde77bd82e26932e798381522d83170` |
+
+The DLL reproduced `8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`
+and its import library reproduced `2d56f882882f90a67ae8a063899841b0968dc6d35476967eaf1fa53b5d0d945c`.
+The earlier unchanged-provider 38-row recorder and UBSan harness receipts
+remain in packet `4c63ff5e`. Both new PEs name exactly shader creation
+(hint 2) and counted recording (hint 3) in the SDK import descriptor.
+
+**Device.** Wine 8.0 on the reserved Quadro RTX 6000 selected NVIDIA
+615.71.10, API 1.4.351, UUID `26f60f6cead65faf0253a959b2e93a2d`,
+physical device 0 and family/queue 0/0. Both PEs ran with
+`counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+The host loader inserted the Khronos device layer with synchronization
+validation enabled. Both exits were 0 with a signaled fence and zero
+warning/error callbacks. Both count words, two 20-byte records, four clear
+pixels `112233ff`, four drawn pixels `4080bfff` and every guard/pitch byte
+matched the 112-byte oracle `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The debugger observed three successful SDK shader creates and releases
+on the same device. Injecting a signed −2 result on the third create
+published an empty slot and stopped before pipelines. Both count calls
+passed the selected PFN. Changing only the maximum at the DLL boundary
+to zero reached that PFN twice, preserved the count-one record and left
+four clear pixels in its capture. The oracle exited 1 and all 112 bytes
+matched `9d9541d989b15ae92d43eae70b32743be9d15949df48b84d185113d3b6840494`.
+
+For both PEs, a 376-byte fragment, a 381-byte fragment and a modified
+380-byte fragment exited 1 before pipeline creation with their respective
+short, trailing and digest diagnostics. An unknown flag exited 2.
+Omitting the flag requested the guest layer and exited 1 with VkResult −6.
+Both published Linux entries rebuilt and ran on the same Quadro against
+both trees. All four Linux captures matched the oracle, including guards,
+and stdout matched byte-for-byte across revisions. The external Linux
+application still dynamically resolved all five operations in DSO
+`2d924e642e1820a8651015802bf56c332215178db373709ee80a5f5d91be76bf`.
+Raw usage exited 2 and draw14 exited 1. The reconciled Linux app rejected
+missing, short, trailing and same-size corrupted shaders before submission.
+The CPU oracle and row-copy blobs matched `3dd5f11f`, a child of compiler
+base `a580e70a`. The pitch-7, span-19, short source and guarded copy controls
+passed. No compiler, provider, Linux application entry or callback table
+files changed in this reconciliation.
+
+**Host costs and limits.** Same dual Xeon E5-2699 v4, 88 logical CPUs and
+10.56 CPU quota. Three complete builds per arm used warm tools and file
+caches, fresh output directories and one Tower job. Order was old/new,
+new/old, old/new. Old/new medians were 8.49/8.94 s wall, 8.53/8.97 s CPU
+and 128624/131120 KiB peak RSS. The published arm staged 31 Tower files.
+The new executable reads five additional Tower files. Three isolated
+caller-object builds had median walls 0.94/1.12 s, with overlapping
+ranges. GPU time and driver allocations were unmeasured.
+
+The four-pthread reader test completed ASan with leak checking and TSan
+at 64 valid/short/trailing/corrupt sequences per thread. One focused TSan
+startup failed at ADDR_NO_RANDOMIZE before the completed run. A native
+build of the integrated SDK caller under ASan passed the full pixel check
+with no host layer selected. With explicit validation and resident Vulkan
+libraries, the capture matched and LeakSanitizer reported 4023 bytes in
+12 allocations including Khronos-layer stacks, matching the earlier
+baseline report. Full-device TSan faulted on another thread and exited 66.
+Win64 PE instrumentation, physical Windows and guest-layer success remain
+unverified.
+
+**Concurrent publication.** While checking `ea88e000`, the rendering ref
+advanced to `19fdb086`, which replaces the completion path in
+`counted_capture`. The Win64 source/build changes applied cleanly to a
+separate archive of that revision. Both resulting PEs built offline, kept
+their two named SDK imports and passed their full 112-byte guarded Wine
+checks. The zero-maximum and shader-failure tests above used the requested
+`ea88e000` parent. The review bundle is bounded at that parent. The evidence
+packet retains the original `447be31a` comparison and the separate newer-tip
+smoke logs. The coordinator owns publication.
 
 ### Win64 counted application from a single SDK export
 
@@ -128261,6 +132414,108 @@ marked f22cca24 accepted. Slot 11 received
 imports together with the two current imports on Win64. Slot 12 retains its
 Linux clear-caller assignment.
 [Published Win64 source-export recipe](https://github.com/TrevorSundberg/tower/blob/c74de3f0840248a679c4b8d4efa5244566392b67/scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+### Same-queue retirement in the two Linux clear callers
+
+Slot 12 assignment 523ed590 uses the published rendering SDK at 19fdb086.
+The raw and SDK clear paths previously returned from an indeterminate submit
+with live command references and called vkDeviceWaitIdle on a failed fence.
+Each caller now passes its original submit result and diagnostic labels to
+the completion function used by counted capture. The submit descriptor, fresh
+fence, deferred destroys, mapped visibility and row copy remain caller-owned.
+
+An initial Win64 staging trial added the shared completion module but the
+pinned counted capture could no longer resolve VkDeviceLost. That capture
+also calls fflush and abort directly. All three now belong to readback_device,
+a private dependency of both the historical capture and the Linux helper.
+The allocation-plan provider used to import the clear implementation for the
+allocation structure tag alone. It now gets the tag from readback_abi.
+
+**Checked bytes and bindings.** The CPU row copier and literal oracle matched
+`3dd5f11f`, the rendering child of compiler base `a580e70a`. The pitch-7,
+span-19 and source-263 controls rejected the copy with all guards intact.
+The physical Vulkan runs used the RTX 3090, UUID cd3d9791fe794e0b3ec29fc16b74d31c,
+10de:2204, API 1.3.289, NVIDIA 565.57.01, family/queue 0/0. Both clear entries
+signaled the fence, mapped coherent staging and returned zero with zero validation
+warnings/errors. Each returned the exact 32-byte array from the guarded oracle
+(SHA-256 `19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`).
+Direct debugger dumps before device destruction matched those bytes.
+Both Linux counted entries returned the earlier 112-byte result (`a49420a8`).
+A separate software run on llvmpipe, Mesa 22.3.6, LLVM 15.0.6, API 1.3.230,
+family/queue 0/0, passed both clear checks with zero warnings/errors.
+Healthy stdout matched the corresponding published clear on both adapters.
+Raw and external Linux build commands are in [readback v1](../scaffolding/library/graphics/vulkan/readback_v1.md#build-and-run)
+and the [SDK guide](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#build-and-run-an-ordinary-tower-application-on-linux).
+
+**Ordinary-entry fault traces.** Before the change, a loader-entry injection
+of submit −13 released the fence immediately. A real submit followed by an
+injected wait −1 called device idle in both executables. In the candidate
+the external submit resolved through libtower_graphics.so to libvulkan.so.1.
+The queue, batch, primary and fresh fence observed at the loader matched
+the caller. Both real submits returned 0. After the injected wait −1, a
+real idle on that queue returned 0, then cleanup ran and the program exited 1.
+The debugger checked the original handles at fence, pool, buffer, image,
+view and both allocation releases. The external retirement call received
+only its own view, image and image memory. The device lived through cleanup.
+
+Submit results −1, −2, −4 and −13 were injected before the loader body.
+The OOM cases released immediately. The latter two drained the recorded
+queue. All skipped the fence. With injected drain −2 following either
+submit −13 or wait −1, both diagnostics survived and both entries aborted
+with all handles live. Independent launches with wait and drain interposed
+exited 134. Every traced failure preserved all 32 guards, skipped mapping
+and made zero calls to device idle. The CPU recording matrix covered the
+device-loss wait and drain branches as well. Twelve runs with two independent
+queues left the second fence pending through recovery of queue 0. Only the
+subsequent host signal allowed queue 1 to finish.
+
+**Build roots.** The external source directory has the two application files.
+Its depfile resolves completion, readback and SDK declarations through the
+explicit Foundation root and links the DSO, Vulkan loader and libatomic.
+The allocation-plan object's closure omits the clear and completion modules.
+All 32 Tower dependencies of the Win64 executable resolved inside its stage.
+The updated recipe reproduced counted.exe `ee5e16f4`, the 16-export DLL
+`8fc64f24` and the import library `2d56f882`. The 16-export Linux DSO
+reproduced `2d924e64`. The Win64 source-archive assignment f22cca24 can
+stage readback_completion alongside the current readback_clear and
+readback_device and keep the four pinned fixture modules. Win64 execution
+remains covered by its prior receipt.
+
+**Measurements.** One application process and one submitting thread on slot
+12 (Debian 12, EPYC 7282, 16 cores/32 logical, 15.36 CPU quota), packaged
+towerc `7430bdb3`, LLVM 19.1.7, x86_64-linux-gnu. Both revisions used the same
+runtime, loader, validation layer and DSO. Process times include setup,
+validation, readback and teardown. After one warmup, five hardware process
+samples alternated revision order. Three warm compile samples per width
+compared the raw object or complete external executable byte-for-byte with
+its one-worker build. Values are median wall seconds / median CPU seconds /
+largest peak RSS KiB.
+
+| Operation | Published 19fdb086 | Candidate |
+| --- | --- | --- |
+| Raw clear process | 0.30 / 0.29 / 91848 | 0.30 / 0.29 / 91836 |
+| External clear process | 0.30 / 0.29 / 91816 | 0.30 / 0.29 / 91576 |
+| Raw object, one worker | 0.63 / 0.62 / 109360 | 0.63 / 0.63 / 109964 |
+| Raw object, four workers | 0.74 / 0.82 / 113964 | 0.75 / 0.84 / 114792 |
+| External exe, one worker | 0.95 / 0.95 / 106640 | 0.96 / 0.95 / 107116 |
+| External exe, four workers | 1.06 / 1.15 / 111732 | 1.08 / 1.18 / 112012 |
+
+Both clear programs released their observed 8- and 144-byte Tower
+allocations before and after. ASan instrumentation in the completion
+function passed both healthy hardware paths and both wait-error recoveries.
+The CPU fault matrix passed ASan with leak checking enabled. In the full
+Vulkan processes, LeakSanitizer reported 3,511 bytes in eight allocations
+for each baseline and candidate. Stacks include the resident validation
+layer. Attribution remains open. TSan failed before main at the container's
+personality restriction (139). Native Tower UBSan, noncoherent staging and
+real driver-reported OOM/device loss remain unverified.
+
+The packet includes the commands, executable argv, signed diagnostics,
+debugger traces, live memory dumps and failed harness attempts. The first
+GDB condition compared uninitialized SDK registers on the raw path. A
+second attempt tested the typed destination before its guard fill. The
+final probe initializes its registers and inspects the filled destination
+at image creation. An initial timing command used an absent /usr/bin/time.
+The completed samples use the installed GNU time on the recorded PATH.
 
 ### Shared submitting-queue recovery for Linux clear readback
 
@@ -128348,6 +132603,324 @@ Slot 12 follow-up `dc3364af-203d-4f3e-8ec2-290c16cfc8c0` covers shared
 buffer construction and cleanup after partial acquisition in the same
 readback callers.
 [Readback implementation and reproduction](https://github.com/TrevorSundberg/tower/blob/53c0d291d98a2e0f0fcfba6506cc6b726ccab86e/scaffolding/library/graphics/vulkan/readback_v1.md)
+### Scoped Vulkan staging readback on slot 12
+
+On published rendering SDK `b1db999ae7b5d77e9ec261a1f5d0b6f822db6b4b`,
+raw clear and SDK clear borrow a 32-byte pitched destination. Counted capture
+reads two count/command prefixes and checks two guarded images. All three
+perform the same whole-allocation map, conditional invalidation and unmap
+after their submit/fence helper succeeds. The application owns the staging
+allocation throughout. The proposed extraction lends mapped bytes to a
+synchronous typed consumer so each caller keeps its own layout and output.
+
+The frozen parent passed both clear and both counted entry points on the
+slot 12 RTX 3090. NVIDIA 565.57.01 exposes host-visible memory types 3, 4
+and 5 with flags 0x6, 0xe and 0x7. Each is coherent. This device can
+exercise the normal coherent copy. A recorded Vulkan boundary is required
+to exercise the other visibility branch.
+
+**Implementation and checks.** `vk_read_mapped` takes the device, memory,
+selected memory flags, diagnostic labels and a typed synchronous consumer.
+The helper owns the mapping from a successful map through lexical unmap.
+The clear consumer borrows the pitched destination. The counted consumer
+borrows the mapped bytes and consumes both records at the supplied stride.
+Neither stores the mapped address. All three sites call the helper only
+after `vk_complete_submission` returns true. Submit, queue-drain and
+destruction code stayed at their existing ownership boundaries.
+
+On the RTX 3090 (API 1.3.289, device 0, graphics family 0, queue 0), raw
+clear and the external SDK clear reproduced the 32-byte reference
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+Raw and SDK counted-core13 reproduced the 112-byte reference
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+Both revisions printed identical ordinary output and zero validation
+warnings/errors. The original rendering CPU rows and oracle match
+`3dd5f11f`, a direct child of the requested `a580e70a`. That parent
+itself has neither fixture file. The checks use the existing two-row
+oracle and the counted sample including each prefix, row gap and guard.
+
+The [recording executable](../scaffolding/library/graphics/vulkan/readback_mapping_checks.tower)
+checks map/copy/unmap for coherent memory and map/invalidate/copy/unmap
+for noncoherent memory. A refused map stops at map. A refused invalidate
+unmaps once and skips the consumer. A consumer that rejects the row pitch
+also unmaps once. All failure cases preserved every guard. Both operations
+received the same device and allocation, offset zero and VK_WHOLE_SIZE.
+
+Slot 12 captured seven debugger traces per entry on each revision. The
+boundary identified the transfer-destination-only buffer at creation and
+matched its binding against the later map, invalidate and unmap. It checked
+the submitted fence and a successful real wait before every map. Removing
+the coherent flag from the application's local copy of the memory-type
+list exercised successful invalidation on the otherwise-coherent device.
+Injected map −5 and invalidate −2 preserved each caller's signed diagnostic.
+All 32 clear bytes stayed guarded, and counted capture published zero of its
+four comparison outputs. An out-of-memory submit skipped the fence. An
+injected wait −1 drained the submitting queue. A second drain error −2
+aborted. None of the three submission failures reached map. In twelve
+two-queue trials, the second queue remained pending throughout recovery and
+completed after its own host signal. Hardware noncoherent visibility and
+real driver-reported faults remain open.
+
+The Linux raw fixtures and the two external SDK applications resolved
+the shared module from their selected Foundation root. ELF imports and both
+Win64 counted import tables matched the parent. The ordinary and CRT PEs
+still import shader creation and counted draw from the graphics DLL. The
+16-entry Linux DSO, DLL and import library reproduced hashes beginning
+`2d924e64`, `8fc64f24` and `2d56f882`. Win64 evidence covers both links.
+Slot 11 owns execution and its separate command-import qualification.
+
+**Costs.** Slot 12 used the packaged compiler `7430bdb3`, LLVM 19.1.7,
+Linux x86-64, EPYC 7282 (16 cores, 32 logical, 15.36 CPU quota) and one
+application process and submission thread at a time. After one warmup,
+seven paired samples alternated revision order. The uninstrumented processes
+include validation, device setup and retirement. A separate Tower probe
+bracketed the post-fence operation through unmap in each source revision.
+Those intervals include the caller's copying, comparisons and diagnostic
+formatting. Every sample reproduced the complete ordinary stdout.
+
+| Entry | Median wall s, parent → candidate | Median CPU s | Largest peak RSS KiB | Median post-fence µs |
+| --- | --- | --- | --- | --- |
+| Raw clear | 0.30 → 0.31 | 0.30 → 0.30 | 91864 → 91812 | 4.57 → 4.40 |
+| SDK clear | 0.30 → 0.30 | 0.29 → 0.29 | 91744 → 91800 | 3.91 → 3.95 |
+| Raw counted | 0.31 → 0.31 | 0.30 → 0.30 | 94908 → 94876 | 12.79 → 12.77 |
+| SDK counted | 0.31 → 0.31 | 0.31 → 0.31 | 94848 → 94856 | 11.46 → 11.66 |
+
+All intervals had overlapping observed ranges. The Tower allocator recorded
+two grants totaling 152 bytes per clear and five totaling 3376 bytes per
+counted process, with peaks of 152 and 1752 live bytes respectively. Every
+grant was released on both revisions. The compiler emitted direct consumer
+code for the measured entries. There is no extra staging copy or allocation.
+
+Three warm compilation samples at each worker count checked every generated
+object or executable against its revision's one-worker artifact. The raw
+object took median 0.64 → 0.65 s wall at one worker and 0.75 → 0.75 s at four.
+The external counted executable took 1.26 → 1.33 s at one and 1.38 → 1.45 s
+at four. Median CPU seconds were 0.63 → 0.64, 0.85 → 0.85, 1.26 → 1.33
+and 1.56 → 1.63 respectively. Largest peak RSS in the same order was
+109960 → 110452, 115300 → 115888, 130164 → 131464 and 135688 → 136348 KiB.
+Three additional one-worker counted builds with `--timings` located most of
+the increase in the compiler's `after` bucket (median 158.6 → 218.5 ms).
+The final link stayed near 2 ms. The phase totals do not isolate generic
+specialization from other frontend work.
+
+**Instrumentation and reproduction.** LLVM ASan-instrumented executables
+passed all four healthy device paths. The recording matrix passed with
+leak detection enabled, including both error returns. Full-process LSan on
+raw clear reported 3511 bytes in eight allocations on each revision with
+validation-layer frames. The TSan-instrumented SDK clear stopped before
+main at the container personality restriction (139). There is no native
+Tower UBSan profile. None of these runs establishes hardware behavior for
+noncoherent staging.
+
+Use the [raw build and recording check](../scaffolding/library/graphics/vulkan/readback_v1.md#build-and-run),
+[SDK clear](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#build-and-run-an-ordinary-tower-application-on-linux),
+[SDK counted](../scaffolding/library/graphics/vulkan/counted_draw.md#build-the-external-linux-counted-application)
+and [Win64 build](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/build.sh).
+Assignment `6a147ede-e672-4290-980c-f788e80113f7` includes the bounded Git
+bundle, binaries, dependency roots, exact commands, raw samples, link maps,
+device/fault traces and checksums. An early extraction left VK_WHOLE_SIZE
+outside the counted recorder's import scope. The shared ABI now defines
+the range constants and both roots compile. Initial instrumentation needed
+an explicit Linux i64 ssize_t, an observer for the inlined recording helper
+and foreground debugger stops before checking the exit status. The final
+packet retains the failed attempts and the successful replays.
+### Win64 counted command callbacks on slot 11
+
+Assignment 22928275 starts from the single-tree SDK at c74de3f0. The
+control builds that SDK from its own Git-free export. The changed caller
+imports the shared command declarations in place of the three provider
+modules. The existing callback initializers, CRT and ordinary entries,
+recorder, borrowed slots and queue retirement policy are identical.
+The experiment compares both PE forms with the same provider and device.
+
+**Reproduction and identity.** Slot 11 tested implementation `76297ca8`
+with the distributed Linux x64 compiler (`7430bdb3`), LLVM 19.1.7,
+glslang 12.0.0, SPIRV-Tools 2023.1 and the documented MinGW libraries.
+The two Git-free exports built with socket creation and connect denied.
+The source change replaces three imports with one. The ordinary executable
+and CRT object depend on the public declarations. The Win64 DLL still
+exports sixteen functions. DLL SHA-256 is
+`8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`
+and import library SHA-256 is
+`2d56f882882f90a67ae8a063899841b0968dc6d35476967eaf1fa53b5d0d945c`
+in both arms. All three SPIR-V files matched the published hashes.
+Touching each ordinary executable link input in isolation (seven libraries
+and the Windows runtime) rebuilt the PE once, kept the object clean and
+left the next invocation clean. Both GNU CRT linker responses reproduced
+their PEs. The [SDK recipe](../scaffolding/library/graphics/vulkan/osd_checks/tower_client/counted_win64/README.md)
+includes the offline control source selection.
+
+| PE SHA-256 | Two imports | Five imports |
+| --- | --- | --- |
+| Ordinary Tower | `1720fc384e53229f6381180b0be03ebcd4c26349e88f9a0268d3b9e49ca1c5de` | `7df0631d1fb1043753eaf70962af056c87c21cc7a45e455986456e8d750487e0` |
+| MinGW CRT | `a8cdb2d5d700304d098a0bcfa03c0ddc2625ca1365d5345e56e7c46614e0071a` | `3e97e97fee3824ee7fff91f27f6d757705b4b03f80e658be96b5b04a3b59b04f` |
+
+**Call evidence.** Wine 8.0 ran each PE with `counted-core13
+produce.comp.spv triangle.vert.spv color.frag.spv --external-layer`.
+The host inserted the Khronos synchronization validation layer. The
+process mapped host libvulkan.so.1.3.239 (`91dd2cb1`), Wine system32
+vulkan-1.dll (`f7d151a8`) and winevulkan.dll (`25a432c7`). The
+selected Quadro RTX 6000 was discrete NVIDIA 10de:1e78, driver 615.71.10,
+API 1.4.351, UUID 26f60f6cead65faf0253a959b2e93a2d, device 0,
+queue family/index 0/0. The app loaded the graphics DLL beside its PE.
+The packet records exact paths, full hashes, command lines and mappings.
+
+Breakpoints on all four PEs traced the three shader creates, the selected
+device's indexed-count PFN, and both count calls. The control ordinary
+PE entered its own begin, end and submit at RVAs 4df0, 4e50 and 4e40.
+The CRT control used RVAs 5270, 52d0 and 52c0. Both combined callers
+entered DLL RVAs 11a0, 1200 and 11f0, matching SDK ordinals 4, 5 and 1.
+The reset used flags zero. Begin used a one-time descriptor on the same
+primary. End received the original allocated command slot. The submit
+wrapper tail-jumped to the loader with count one, the caller's descriptor
+and command slot, null extension and semaphore pointers, the queue
+returned by vkGetDeviceQueue and the newly created unsignaled fence.
+The real submit and wait both returned zero. Mapping followed the wait.
+All four PEs exited 0 with zero validation warnings/errors and matched
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`
+across both count words, indirect commands, RGBA rows, pitch and guards.
+Clamping only the draw maximum produced the retained clear-image control
+(`9d9541d9`, exit 1). The third-shader failure, short/trailing/corrupt
+shaders, guest-layer refusal and malformed option controls also passed.
+The CPU guard and pitch controls used the unchanged row and oracle blobs
+from `3dd5f11f`, child of `a580e70a`.
+
+**Signed failure controls.** GDB skipped the indicated guest loader entry
+and returned the signed value directly. Each row ran on both combined
+PEs. The real drain used the queue captured at device selection and submit.
+The loader traces identify all four memory handles at bind and release.
+
+| Submit | Fence wait | Recovery drain | Diagnostics in order | Wine exit | Guest map / free |
+| --- | --- | --- | --- | ---: | --- |
+| Real 0 | Real 0 | — | None | 0 | One map, all four freed |
+| Real 0 | Injected −1 | Real 0 | Wait −1 | 1 | Zero maps, all four freed after drain |
+| Injected −2 | — | — | Submit −2 | 1 | Zero maps, all four freed |
+| Real 0 | Injected −1 | Injected −2 | Wait −1, drain −2 | 3 | Zero maps or releases after submit |
+| Injected −4 | — | Injected −2 | Submit −4, drain −2 | 3 | Zero maps or releases after attempted submit |
+
+For both exit-3 rows the application flushed its retirement diagnostic
+and terminated with the fence, pool and resources live. The Wine inferior
+exit code is decimal 3. No driver-reported OOM or device loss was observed.
+
+**Costs.** Dual Xeon E5-2699 v4, 88 logical CPUs, cgroup quota 10.56.
+Each build or Wine process ran alone within the benchmark. Tools and file
+caches were warm. Full builds used fresh outputs and one Tower job.
+Process samples used one submission thread, the same filename, directory,
+shaders and DLL, an already running Wine server, alternating order and
+full verified stdout. Entries show median wall seconds / median user plus
+system seconds / largest process RSS KiB. The warmup is excluded.
+
+| Measurement | Control | Combined |
+| --- | --- | --- |
+| Full build, 3 samples | 9.390 / 9.450 / 132248 | 8.930 / 8.970 / 130864 |
+| Caller object, 1 job, 3 samples | 0.990 / 0.990 / 131944 | 0.960 / 0.950 / 130812 |
+| Caller object, 4 jobs, 3 samples | 1.080 / 1.240 / 135184 | 1.100 / 1.270 / 134572 |
+| Ordinary process, 8 samples | 0.355 / 0.320 / 118168 | 0.455 / 0.335 / 118872 |
+| CRT process, 8 samples | 0.410 / 0.330 / 118676 | 0.350 / 0.310 / 118636 |
+
+The ordinary process median rose 100 ms. Six further timestamped runs
+per arm placed reset through entry to map within one Wine clock tick
+(1 ms) at the median in both arms. Instance creation through queue
+selection took 261 ms and 186 ms at the respective medians in that
+separate series. These measurements include variable device setup.
+Per-command GPU time was unmeasured. Each CRT allocated and released
+five Tower buffers of 8, 120, 1752, 1092 and 380 bytes. An initial
+debugger script misclassified a release stop as an allocation. The
+final observer dispatched on the instruction pointer and matched all
+returned and released addresses in each process.
+
+**Instrumentation limits.** Replaying the ordinary and trapping-UBSan
+C recorder PEs against the current provider passed the 38-row fixture
+and command begin/submit matrices. The trap instrumentation covers the C
+harness. Native Linux builds of both SDK fixture modules used ASan/LSan
+on the caller and the uninstrumented release DSO. Both completed the
+112-byte oracle and leak check with the layer off. With resident Vulkan
+libraries and validation enabled both matched the oracle and exited 1
+with the same 4,023 bytes in 12 allocations under LSan, including
+validation-layer stacks. An initial preload put the ICD before the
+loader and aborted in vkEnumeratePhysicalDevices. The corrected run
+loaded libvulkan before the layer and ICD. Both native TSan launches
+first failed the ASLR personality check (139). Later launches reached a
+secondary-thread fault and exited 66 in each arm. Full-application
+TSan coverage remains open. The SDK lacks a Win64 ASan runtime and
+Clang rejects TSan for its Win64 GNU target. No full Tower UBSan or
+physical Windows result was obtained. Slot 11's bounded bundle and
+checksummed raw and normalized packet are under assignment
+`22928275-029d-49dc-b62c-c2c991c676b6` for manager review.
+
+### Win64 counted caller on the shared completion SDK
+
+The rendering manager supplied two control PE digests at `b1db999a`.
+Slot 11 exported that revision and the existing three-import selection
+change independently with git archive. Both pairs of ordinary and CRT
+depfiles list the same shared `readback_completion.tower`. The build
+script, application argv entry and five-field callback table are
+identical across arms. The prior packet on `c74de3f0` remains the
+record of the earlier completion implementation.
+
+| Git-free build on b1db999a | Two-import control SHA-256 | Five-import caller SHA-256 |
+| --- | --- | --- |
+| Ordinary Tower PE | `a608856324e0ed0111c2931a0b2eff81d37c6976dcb117646c878c0c86a3f205` | `0351d864f12acb21d1130103f3745359331df67c4ab8d611a39c40730a953881` |
+| MinGW CRT PE | `90cf0311d8573e350102e92d1e0c3b271b929ad28d4dbb2ba9301e48a83eb369` | `e390a1d8903e9b145f47ba9545ce3801384d6d65c710d4aea78d070d0e880296` |
+
+Both control hashes match the manager's cross-link. Both five-import
+PEs match slot 11's previous concurrent-tip replay. The common DLL,
+import library and three SPIR-V binaries reproduce their published digests.
+
+On the same Quadro RTX 6000 (NVIDIA 615.71.10, UUID
+`26f60f6cead65faf0253a959b2e93a2d`, family/queue 0/0), all four
+PEs exited 0 with host Khronos synchronization validation and zero
+warning/error callbacks. Every capture matched the independent 112-byte
+oracle `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The ordinary two-import PE entered begin/end/submit in its image at RVAs
+4e40/4ea0/4e90. The CRT control used 52c0/5320/5310. Both combined PEs
+entered the released DLL at RVAs 11a0/1200/11f0. All four passed the live
+device's draw PFN twice and the same verified shader inputs. The submit
+retained the owner’s command slot, one command, no semaphore or extension
+chain, and the fresh fence on the selected queue. The real wait returned
+zero before the first map.
+
+Each of the four PEs ran five separate traced processes. A real submit,
+synthetic wait −1 and real same-queue drain returned process status 1
+and freed all four bound allocations without mapping. A synthetic submit
+−2 skipped wait and drain, exited 1 and freed the same four. Real submit
+followed by synthetic wait −1 and drain −2 printed both diagnostics in
+order and exited 3. Synthetic submit −4 and drain −2 likewise printed
+both and exited 3. Both terminal cases kept the fence, pool and all
+allocations live through termination, with zero guest map/destroy/free
+calls after the submit attempt. The normalized post-create-fence event
+lists and signed diagnostics matched each paired control in all modes.
+The driver returned success on the real submit, wait and recovery calls.
+No real OOM or device loss was observed.
+
+Dual Xeon E5-2699 v4, 88 logical CPUs, 10.56 CPU quota. Three warm
+offline builds per arm used fresh output directories and one Tower job.
+Eight warm Wine processes per arm and entry were timed at the same
+on-disk executable name, alternating arm order and checking full stdout.
+Values are median wall seconds / median CPU seconds / largest peak RSS
+KiB. Each CRT process released its five observed Tower allocations
+(8, 120, 1752, 1092 and 380 bytes).
+
+| Merged-source comparison | Two imports | Five imports |
+| --- | --- | --- |
+| Complete build | 8.550 / 8.600 / 132176 | 8.910 / 8.960 / 131100 |
+| Ordinary process | 0.415 / 0.335 / 118372 | 0.355 / 0.325 / 118184 |
+| CRT process | 0.470 / 0.340 / 118012 | 0.360 / 0.330 / 118940 |
+
+Process measurements include driver startup, submission, readback and
+teardown. Their ranges overlap. The assignment packet includes the raw
+samples and all twenty traces; per-command GPU time was unmeasured.
+
+All eight independent link-input touches rebuilt the ordinary PE once
+and left the object and subsequent build clean. The caller object built
+with one and four jobs reproduced its respective release bytes. On the
+merged fixture, both native Linux ASan/LSan callers matched the hardware
+oracle and exited 0 with validation off. With validation on, both matched
+the oracle and reported 4,023 bytes in 12 allocations, including
+validation-layer stacks. Full-device TSan again failed. Some launches
+stopped at the personality check (139); both arms also faulted on a
+secondary thread (66). Physical Windows and full Win64 application
+sanitization remain unverified.
 
 ### Five Win64 DLL imports with shared staging visibility
 
@@ -128442,6 +133015,121 @@ and its functional variant exited 0. Physical Windows remains open.
 Draw owns the Win64 memory-cleanup follow-up `c61fe0d3`. The reported
 command packet SHA-256 is
 `428378a0988d3834f1f5c31b7bbe0330cbbfeb25b6e24dfde3eb5b2175a8783e`.
+### Buffer construction for Vulkan captures on slot 12
+
+Assignment dc3364af starts at published rendering SDK 53c0d291. Raw and SDK
+clear request a transfer destination for 16 tightly packed bytes. Counted
+capture requests two packed samples, plus separate buffers for the indirect
+stream and indices. Only staging requires host visibility. The Win64 OSD
+control stages older helpers from its own fixture packet. The two current
+counted target builds resolve their dependencies from the exported SDK.
+The proposed owner retains the buffer, its memory and the selected flags.
+Construction must never adopt a driver output until the call succeeds.
+
+The shared operation publishes both typed handles and the selected properties
+after binding. A failed create returns directly. Allocation copies a private
+driver output only on success. If allocation or binding fails, construction
+destroys the acquired buffer before freeing any acquired memory. Each caller
+registers its release after successful construction. The memory selector
+moved intact to the device module, where buffer and image callers can both
+use it. The raw Vulkan labels and the SDK clear's labels are retained.
+
+#### Slot 12 device and fault checks
+
+The parent and candidate ran from distinct SDK roots on Linux x64, physical
+device 0, NVIDIA GeForce RTX 3090, API 1.3.289, driver 565.57.01, graphics
+family 0, queue 0. Breakpoints on the ordinary driver calls observed these
+requests and grants on both revisions. Each bind used offset zero.
+
+| Caller buffer | Logical bytes | Usage mask | Required properties | Requirement bytes | Selected type |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Both clear staging buffers | 16 | 2 | HOST_VISIBLE | 16 | 3 |
+| Counted indirect stream | 327684 | 289 | 0 | 327696 | 0 |
+| Counted indices | 8 | 66 | 0 | 8 | 0 |
+| Counted staging | 80 | 2 | HOST_VISIBLE | 80 | 3 |
+
+All four unmodified application entries signaled their fence and reproduced
+their parent's complete stdout with zero validation warnings/errors. The
+selected staging type reported flags 6. The complete clear destination's
+32 bytes hashed to `19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The two counted prefixes and guarded destinations totaled 112 bytes and
+hashed to `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The CPU oracle and row-copy source match 3dd5f11f, the direct child of
+a580e70a. The completion traces matched each allocation to its buffer,
+waited on the submitted fence, then observed buffer destruction followed
+by the release of that allocation. Counted released staging, indices and
+the stream in that order.
+
+The Tower recording driver checked a logical size of 4294967315 and
+requirements of 8589938688, different live handle addresses, the selected
+memory type and its complete flags. A failed create returned −1 after
+writing the output and produced zero releases. No compatible type, or
+allocation returning −2 after writing its output, destroyed only the
+buffer. A bind returning −4 destroyed the buffer then freed the memory.
+Healthy release followed ownership handoff. A second release of the
+empty owner made zero driver calls. The smallest library unit compiled
+first. The packaged compiler rejected an initial aggregate global label
+initializer and hexadecimal test literals. The final labels are local and
+the recording sizes use decimal literals.
+
+Independently, four debugger-injected staging failures on each of the four
+ordinary executables stopped before submission or mapping. Both clear
+destinations retained all 32 guard bytes. Neither counted caller entered
+a comparison. Create and allocation controls wrote non-null output values
+on failure. The bind refusal used a real, successfully allocated pair.
+The application emitted its signed result or its no-type diagnostic.
+Raw clear calls its failure counter `warning_error_callbacks_before_failure`.
+The first trace harness expected the healthy label and was corrected.
+
+Seven further traces per executable per revision checked the healthy
+fence/map/unmap path, reported-noncoherent invalidation, map −5,
+invalidate −2, wait −1 with submitting-queue drain, submit −1, and
+wait −1 followed by drain −2. The last case aborted with staging still
+live. Twelve two-queue trials on the candidate left the second queue
+pending until separately signaled. Real hardware faults and a physically
+noncoherent staging type remain unverified.
+
+All four Linux depfiles and the Win64 ordinary executable and CRT object's
+depfiles resolved the owner inside the selected SDK root. The external
+Linux entry and its application helpers were copied from that revision.
+The ELF import sets and both PE import tables match the parent. The
+16-export DSO, DLL and import library are byte-identical to their parent
+(hashes beginning 2d924e64, 8fc64f24 and 2d56f882). Slot 11 owns current
+Win64 device qualification. The [recording and closure checks](../scaffolding/library/graphics/vulkan/readback_v1.md#build-and-run)
+and the assignment packet contain the reproduction commands.
+
+#### Equivalent-input measurements
+
+Slot 12 used bootstrap 7430bdb3, LLVM 19.1.7, EPYC 7282 (16 cores, 32 logical,
+15.36 CPU quota). After checking the pixels, one warmup and seven alternating
+paired samples ran one application process and submission thread at a time.
+Each timed output matched the frozen reference. Separate probe builds timed
+the caller's staging construction through successful bind and return.
+
+| Entry | Median process wall s, parent → candidate | Median CPU s | Largest peak RSS KiB | Median construction µs |
+| --- | --- | --- | --- | --- |
+| Raw clear | 0.30 → 0.31 | 0.30 → 0.31 | 91836 → 91872 | 356.17 → 359.63 |
+| SDK clear | 0.30 → 0.30 | 0.30 → 0.30 | 91756 → 91820 | 349.70 → 352.86 |
+| Raw counted | 0.31 → 0.31 | 0.30 → 0.30 | 94972 → 94888 | 343.22 → 340.72 |
+| SDK counted | 0.31 → 0.30 | 0.30 → 0.30 | 94908 → 94864 | 339.38 → 341.79 |
+
+The observed construction ranges overlap for each pair. On each revision,
+the Tower allocator made two grants totaling 152 bytes for each clear and
+five totaling 3376 bytes for each counted run. Peaks were 152 and 1752
+live bytes. All returned at exit. Three warm compile samples per worker
+count checked each artifact against its one-worker build. Median raw
+compile wall/CPU seconds were 0.66/0.66 → 0.66/0.66 at one and
+0.76/0.85 → 0.78/0.88 at four workers. SDK counted took
+1.33/1.33 → 1.33/1.32 and 1.46/1.64 → 1.46/1.62 respectively.
+The largest candidate compiler RSS for each was 110456, 115860,
+131484 and 137040 KiB.
+
+ASan-instrumented Tower code passed the recorder with leak detection and
+all four healthy device paths with leak detection disabled. Separate full
+raw-clear leak checks reported 3511 bytes in eight allocations on both
+revisions, with validation-layer frames. The TSan SDK clear failed before
+main at the denied container personality call (exit 139). The packet
+retains the failing results and link maps. Native Tower UBSan is unavailable.
 
 ### SDK review of Vulkan buffer acquisition and retirement
 
@@ -128641,6 +133329,192 @@ the invalid-manifest child exited 1. The former verifier counted the signal
 as rejection. Draw changed it at `089ffe12` to require a normal exit.
 The healthy core images still matched. No stack or provider cause was
 established. This entry records downstream evidence and changes no SDK code.
+### Host 11 qualification of the five Win64 imports on shared staging
+
+Assignment 0ae93a6e uses the published 49a7e06f SDK and the 53c0d291 control.
+Each build starts with a Git-free export, the same frozen MinGW inputs, the
+published Linux x64 compiler and the counted_win64 README entry. The host
+11 plan compares both PE entry forms, traces successful completion through
+staging visibility, and isolates command, queue and mapping failures.
+
+**Hardware and inputs.** The one-tree builds reproduced all four full PE
+hashes in [the integration table](#five-win64-dll-imports-with-shared-staging-visibility).
+Wine 8 loaded the adjacent graphics DLL (`8fc64f24`) and Vulkan loader
+(`f7d151a8`), then Wine's system32 winevulkan.dll (`25a432c7`). The host
+loader inserted Khronos synchronization validation. Device 0 was the
+discrete Quadro RTX 6000, NVIDIA 615.71.10, Vulkan 1.4.351,
+UUID `26f60f6cead65faf0253a959b2e93a2d`, queue family/index 0/0.
+Both five-import PEs entered the graphics DLL at RVAs 0x1000 for the three
+shader creates, 0x1300 for both counted draws, and 0x11a0/0x1200/0x11f0
+for begin/prepare/submit. The two-import controls entered the same shader
+and draw exports. Their command RVAs were 0x2b20/0x2b80/0x2b70 in the
+ordinary PE and 0x2fa0/0x3000/0x2ff0 in the CRT PE.
+
+All four healthy processes exited 0 with zero warning/error callbacks.
+The real submit and infinite wait on its fence each returned 0. The mapped
+allocation matched the handle bound to staging at offset zero. The device
+reported type 3, heap 1, flags 0x6 (host-visible and coherent). Each run
+mapped the whole allocation, entered the consumer once and unmapped once.
+Both counts, both commands, four clear and four raster pixels, pitch and
+guards matched the independent 112-byte oracle
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+
+**Command rejections.** Each row ran separately on all four PEs. GDB returned
+the signed value at the guest Wine Vulkan entry. Independent breakpoints
+on functions returned by the NVIDIA ICD's device procedure lookup observed
+the following calls on the primary before cleanup.
+
+| Rejected operation | First application diagnostic | Forwarded to the ICD before rejection | Exit |
+| --- | --- | --- | ---: |
+| Reset, −1 | `reset and begin command buffer` | No reset, begin or recording call | 1 |
+| Begin, −2 | `reset and begin command buffer` | One reset | 1 |
+| End, −4 | `vkEndCommandBuffer` | Reset, begin, then 32 recording calls in order, including the two indexed-count draws | 1 |
+
+Each application printed the indicated signed result. None created a fence,
+submitted, waited, mapped or drained. Each retired its primary with its
+pool, destroyed the bound image and three buffers, and freed their four
+matching allocations. In a separate ordinary five-import process the
+debugger initialized all 72 bytes of the SDK's output at export entry.
+After the rejected end returned −4 every byte still matched the canary.
+The production error runs inspected only the output address.
+
+**Completion and mapping.** All four callers reproduced the signed queue
+paths from 22928275. Real submit followed by injected wait −1 drained the
+submitting queue successfully, freed four allocations and exited 1.
+Injected submit −2 skipped wait and drain, freed four and exited 1.
+Injected wait −1 after real submit, or injected submit −4, each followed by
+injected drain −2, printed both diagnostics in order and exited 3 with
+fence, pool and allocations live. None mapped. In a separate run a real
+submit and successful wait preceded injected map −5. Each caller printed
+`vkMapMemory`, skipped the consumer, invalidate and unmap, retired all
+four allocations and exited 1. The same consumer breakpoint fired once
+in the paired healthy run. Every host-visible type on this device was
+coherent. The existing Tower recording test exercised noncoherent
+invalidation, rejected map/invalidate and rejected pitch with guarded bytes.
+
+**Coverage and handoff.** Native Linux ASan/LSan callers in both arms matched
+the oracle and exited 0 with validation disabled. With validation enabled
+both matched the oracle and LSan reported 4,023 bytes in 12 allocations,
+including validation-layer stacks. TSan failed before main at the container
+personality check for the control (139) and faulted on a secondary thread
+for the candidate (66). The Win64 C recorder's trapping UBSan build covers
+the harness. Physical Windows, hardware noncoherent memory, real device
+loss and full Win64 application sanitization remain open.
+
+Assignment `0ae93a6e-1247-4d63-83a0-936eefe7071c` retains the Git-free SDK,
+frozen linker inputs, all four PEs, adjacent libraries, three shaders,
+driver call sequences, statuses and replay commands. A first mapping probe
+selected two Wine load events during prefix startup. The corrected probe
+used the final application mapping. A first debugger script stopped at the
+consumer while expecting the fence destructor. Explicit foreground stops
+verified each separately. The native recorder used the prepared SDK's start
+objects and the host libc because the extracted sysroot lacked libc.so.6.
+These tests required documentation changes only. Runtime performance and
+memory-use comparisons do not apply to this revision.
+
+During handoff the rendering branch advanced to a2d79120. Its buffer
+acquisition changes produce a later set of PEs. This receipt identifies
+the 49a7e06f and 53c0d291 executables in the shared staging table above.
+The README retains the later build selection and names each hardware pair.
+
+### Vulkan primary command ownership on slot 12
+
+Rendering assignment `b6d43b6e-508b-470d-8d2f-75b19b39a323` uses the
+published SDK at `a2d79120f068fe7f57dceb656b1c0d427a81ae1a`. The raw
+and SDK clear entries built identical zero-flag pools. The raw and SDK
+counted applications share one capture implementation whose begin operation
+resets its primary. Its pool requires RESET_COMMAND_BUFFER (2).
+
+All three acquisition sites now lend the caller's device, queue family,
+flags and diagnostic labels to a Tower helper. The only published owner
+contains the successful pool, its primary and the creating device. Creation
+failure returns before allocation or destruction. Allocation failure
+destroys only the successful pool. Begin, recording, end/submit preparation,
+fence creation, submission, completion and mapping remain at their original
+sites. The command slot lent to prepare/submit lives in the owner until
+retirement. Destruction of its pool releases the primary. The Win64 OSD
+fixture has a separate historical source recipe. [Ownership and build
+instructions](../scaffolding/library/graphics/vulkan/readback_v1.md)
+
+#### Hardware and injected results
+
+Both revisions used the checked-in Linux x64 bootstrap (SHA-256 prefix
+`7430bdb3`), LLVM 19.1.7, one compiler worker and identical SPIR-V inputs.
+NVIDIA GeForce RTX 3090, Vulkan 1.3.289, NVIDIA 565.57.01, physical device
+0, graphics family 0, queue 0. Each of the four ordinary applications
+matched its parent stdout, signaled the submitted fence and reported zero
+Khronos synchronization validation warnings/errors. Both clear results
+matched all 32 guarded bytes (SHA-256 `19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`).
+Both counted results matched both commands and guarded images (112 bytes,
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`).
+The oracle files matched the reviewed dc3364af packet. The Tower CPU fixture
+sources matched `3dd5f11f`, the direct child of `a580e70a`.
+
+The standalone Tower recorder checked family 13, zero and reset-capable
+pool flags, null allocator, both descriptor tags, primary level and count
+one. Both injected errors wrote a non-null handle into the driver's output.
+On create −1 the initialized owner stayed empty. On allocate −2 only the
+created pool was destroyed, once. Success transferred the expected pair.
+A second release made no call in any case. At each of the four application
+boundaries on each revision, the same injected errors printed their original
+labels and signed results, skipped recording and submission, and preserved
+all clear guards or skipped counted comparisons.
+
+Nine debugger traces per application and revision followed the actual pool,
+command, queue, fence, staging buffer and memory. The allocated primary
+reached begin, end and submit. Counted also reset that same command. Healthy
+runs waited, mapped and unmapped, then destroyed the fence, destroyed the
+matched pool, destroyed the staging buffer and freed its allocation.
+A forced noncoherent flag exercised real invalidation on coherent memory.
+Map −5, invalidate −2, submit −1 and wait −1 were injected. After a failed
+wait the real submitting queue drained. With a second injected drain failure
+(−2), the process reached SIGABRT with the pool and fence live. A separate
+timeline test on each revision released the pool after queue 0 recovered
+while queue 1's fence was still pending. Only the host signal let queue 1
+finish, in all 12 runs per revision. The first debugger script stopped at
+the wrong location in the forced-memory control (exit 70). Explicit stops
+at device-queue selection and memory-property lookup fixed the observer.
+
+The Linux DSO, Windows DLL and import library were byte-identical across the
+pair. The candidate ordinary and CRT five-import Win64 PE hashes were
+`76d15cd36ea87b58387dc4c9411eec699a4f5da533335e1cc446ecf5a5c36e15` and
+`dcc04df8e90ea0c7b917d2e18dab0e95620701ab14a4505bb9a2560f6186abdb`.
+Both resolved the new owner from the selected source tree. Both documented
+two-import controls also built. Slot 11 owns Win64 device execution.
+
+#### Acquisition and process cost
+
+EPYC 7282 (16 cores, 32 logical CPUs, 15.36 CPU quota), one application and
+submission thread at a time. After verifying pixels, one warmup and seven
+alternating paired runs compared ordinary process wall/user/system time and
+peak RSS. Separate builds measured pool construction through successful
+primary allocation with CLOCK_MONOTONIC at the caller. All timed stdout
+matched. Entries below show parent → candidate. Acquisition ranges overlapped
+for every pair.
+
+| Entry | Acquisition median µs | Wall median s | CPU median s | Largest peak RSS KiB |
+| --- | --- | --- | --- | --- |
+| Raw clear | 39.95 → 41.88 | 0.30 → 0.30 | 0.30 → 0.29 | 91872 → 91784 |
+| SDK clear | 42.43 → 43.28 | 0.30 → 0.30 | 0.30 → 0.29 | 91736 → 91564 |
+| Raw counted | 32.74 → 33.87 | 0.31 → 0.31 | 0.30 → 0.30 | 94908 → 94944 |
+| SDK counted | 33.25 → 30.42 | 0.30 → 0.31 | 0.30 → 0.30 | 94904 → 94836 |
+
+Both clears made two Tower allocations totaling 152 bytes, peak 152.
+Both counted applications made five totaling 3376, peak 1752. All
+returned at exit on each revision. Three warm one-worker rebuilds reproduced
+the measured artifacts. Median wall seconds were 0.65 → 0.67 for raw clear
+and 1.36 → 1.36 for SDK counted. This change adds no worker dispatch.
+
+LLVM ASan passed the recorder with leak detection and the four healthy
+application paths with address checking. The link maps identify the Linux
+Tower runtime, libc and sanitizer runtimes. The optimized clear paths inline
+the helper. The instrumented IR contains the real create/allocate calls.
+Full-process LSan reported 3511 bytes in eight allocations with validation
+layer frames on both revisions. SDK-clear TSan exited 139 before main at the
+container's denied personality call. The bootstrap provides no Tower UBSan
+frontend. Actual hardware allocation failure, device loss and noncoherent
+memory remain unexercised. The packet includes exact serial build, replay,
+fault, two-queue, profile, Win64 and sanitizer commands and raw results.
 
 ### SDK review of command pool and primary acquisition
 
@@ -128779,6 +133653,164 @@ documentation review changes no runtime path. Follow-up
 execute the newer primary-pool binaries from `cca2a0db` and verify
 pool cleanup after a rejected primary allocation.
 [Published device qualification](https://github.com/TrevorSundberg/tower/blob/161ec5fe30e5ec09c0909d0818c2161bfa560a33/docs/temporal-opcode-research-journal.md#win64-counted-buffer-acquisition-and-retirement-on-slot-11)
+### Win64 counted buffer acquisition and retirement on slot 11
+
+Assignment `357afd0e-554b-47b7-8cba-624d5b97f092` rebuilt the two
+`9c61c1c3` and two `a4369920` applications from separate Git exports with
+the published compiler and `counted_win64/build.sh`. All four reproduced
+the [reviewed PE hashes](#sdk-review-of-vulkan-buffer-acquisition-and-retirement).
+For each ordinary and CRT entry, both the resolved depfile and a debugger
+stop in the counted caller identify the compiled buffer constructor. Shader
+creation and both draws entered the release DLL. The two-import controls
+executed begin, prepare and submit in the PE, and the five-import callers
+entered the three named DLL exports. The archive retains each import table,
+caller PC, load trace, link map and raw capture.
+
+All four passed on the discrete Quadro RTX 6000, UUID
+`26f60f6cead65faf0253a959b2e93a2d`, driver 615.71.10, Vulkan 1.4.351,
+queue 0/0. Wine 8 loaded the adjacent graphics DLL (`8fc64f24`), built-in
+Vulkan loader (`f7d151a8`) and system32 winevulkan (`25a432c7`). The host
+loader inserted the Khronos device layer with synchronization validation
+requested. Each submit and fence wait returned 0. Mapping the staging
+allocation after the wait produced counts 0/1, both 20-byte commands and
+all eight expected RGBA8 pixels with intact pitch and guards. Both 56-byte
+captures matched the independent 112-byte oracle (`a49420a8`). Each process
+reported zero validation warning/error callbacks.
+
+| Buffer | Logical bytes / usage | Required allocation bytes | Type / heap / flags |
+| --- | --- | ---: | --- |
+| Indirect | 327684 / 289 | 327696 | 0 / 1 / 0 |
+| Index | 8 / 66 | 16 | 0 / 1 / 0 |
+| Staging | 80 / 2 | 80 | 3 / 1 / 0x6 |
+
+All three requirements reported alignment 16 and mask 0x3b. Every bind
+used offset zero. Probes on the NVIDIA ICD's returned device procedures
+matched the native handles through wait, map, unmap and release. The
+creating device destroyed the image, staging, index and indirect resources
+before freeing each matching allocation.
+
+Each PE ran four injected constructor failures at each of the three
+positions. A clobbering create −1 released nothing. An incompatible type
+and a clobbering allocation −2 each released only the created buffer.
+After a successful allocation, bind −4 destroyed the buffer before freeing
+its memory. The debugger used the real Win64 output addresses. Each failed
+owner returned empty. In 48 additional runs, hardware watchpoints observed
+no change to the caller-owned handle, allocation or flags. Read watchpoints
+on the 24 poisoned private output slots observed no read before the
+constructor returned. Index rejection released the earlier indirect pair.
+Staging rejection released the partial staging resource, when acquired,
+then retired the pipeline owners and the two earlier pairs. All 48 cases
+retained their original diagnostic and exited 1 before fence creation,
+submit, map or capture. The Win64 CPU recorder separately passed the wide
+sizes, clobbering callbacks and repeat release.
+
+The reset, begin, end, submit, wait, drain and map controls reproduced the
+[previous hardware packet](#host-11-qualification-of-the-five-win64-imports-on-shared-staging).
+A failed wait after real submit released buffers only after a successful
+drain on the submitting queue. A rejected drain left all four allocations
+live and exited 3. No real device loss was induced.
+
+The packet includes a second offline build and Wine replay, raw driver and
+guest traces, SHA-256 manifests, source exports and replay scripts. A fresh
+native Linux ASan/LSan run of the instrumented recording helper passed.
+Full Win64 application sanitization, physical Windows and physically
+noncoherent staging remain open. The two prior/current PE pairs per entry
+used one Wine process at a time on the same slot, one warmup and seven
+samples with checked pixels. Median wall seconds for previous → current
+were 0.40 → 0.41 and 0.36 → 0.38 for five-import ordinary and CRT,
+and 0.52 → 0.41 and 0.40 → 0.38 for the two-import controls. Each pair's
+ranges overlapped. Raw CPU, RSS and all individual samples are in the packet.
+### Unsignaled readback fence creation on the rendering SDK
+
+Slot 12 assignment `4e22a008-d279-4701-894a-d9cd5b4ae820` used published
+rendering SDK `cca2a0db0685889b8d84f4ce0f9efe6945608d69`. Raw clear, SDK
+clear and the common counted capture each constructed the same fence
+descriptor after recording. They passed a local output directly to Vulkan.
+All three checked the signed result before registering destruction. The
+previous RTX 3090 receipt traced the primary command through submission
+but did not refuse fence creation or identify the fence at creation.
+
+The private constructor in `readback_completion.tower` creates one unsignaled
+fence on the supplied device. It publishes the temporary output only after
+`vk_ok` accepts the result with the caller's label. Each caller still destroys
+its fence in the existing defer and submits its borrowed primary to its own
+queue through its existing raw or SDK entry. The standalone Tower recorder
+checks an initialized, non-null output on refusal and a distinct successful
+handle. Its initial compile diagnosed a missing direct import for `puts`.
+Adding the import fixed the test.
+
+The slot 12 packet includes commands, raw logs, depfiles, executable hashes
+and a one-commit source bundle. The shared checkout contained another edit.
+The tests used an isolated checkout of the advertised rendering ref, the
+pinned x64 Linux bootstrap, LLVM 19, one compiler worker and the NVIDIA ICD.
+
+Raw clear, SDK clear, raw counted and SDK counted selected physical device 0,
+family 0, queue 0 on the NVIDIA GeForce RTX 3090, driver 565.57.01, Vulkan
+1.3.289. All eight parent/candidate executions signaled their fences with
+zero validation messages and matched the previous receipt's complete stdout.
+A separate Tower oracle wrote two pixels in each of two rows with pitch 12,
+offset 4 and guard 165. It generated the clear and drawn colors and the two
+little-endian count/command records. The compared 32-byte SHA-256 was
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The 112-byte SHA-256 was
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The archived reference and CPU fixture sources at `3dd5f11f`, child of
+`a580e70a`, matched. Draw's recorded reference is `36f61b4b`.
+
+On both revisions the observer finished the real end-command call with
+result 0 before injecting a non-null fence output and returning −2. All
+four programs reported their original label and signed result. The pool,
+staging buffer and bound memory were released in order. There was no
+fence destruction, submit, wait, drain or map. Clear kept all 32 guard
+bytes and counted published zero comparisons. On success the loader trace
+matched the fence across creation, submit, wait and destruction. Submit
+−1 skipped wait and drain. Wait −1 with a successful drain of the selected
+queue released resources without mapping. An additional drain −2 reached
+SIGABRT with the fence, pool and staging owners live. The completion
+recorder also covered device-loss results and an indeterminate submit.
+
+In twelve runs per revision a second queue remained pending behind a host
+signal while the submitting queue recovered from an injected wait failure.
+On the candidate the fence constructor also refused after recording with that
+second queue's live fence as the caller sentinel. Its clobber stayed private.
+The primary fence and pool were released while the marker remained pending.
+The initial two-queue probe could not compile mutable file-scope test state
+in library mode. The working probe wraps only the injected creation and
+calls the real symbol explicitly for its two live fences.
+
+Each Win64 ordinary Tower and MinGW CRT counted caller linked with the
+documented two and five SDK imports. Both parent pairs reproduced their
+previous hashes. The shaders, 16-export Linux DSO, Win64 DLL and import
+library matched the frozen inputs. Win64 execution belongs to slot 11.
+
+One application at a time on an AMD EPYC 7282 (16 cores, 32 logical,
+15.36-CPU quota). After the pixel checks and one warmup, seven alternating
+pairs timed the constructor with CLOCK_MONOTONIC in separately instrumented
+builds. Whole-process measurements used the production executables.
+Every timed output matched the healthy capture.
+
+| Entry | Fence median µs, parent → candidate | Wall median s | CPU median s | Maximum RSS KiB |
+| --- | --- | --- | --- | --- |
+| Raw clear | 283.35 → 283.10 | 0.31 → 0.30 | 0.30 → 0.30 | 91828 → 91804 |
+| SDK clear | 286.13 → 281.37 | 0.31 → 0.30 | 0.30 → 0.30 | 91552 → 91752 |
+| Raw counted | 287.30 → 290.94 | 0.31 → 0.31 | 0.30 → 0.30 | 94976 → 94936 |
+| SDK counted | 289.97 → 292.24 | 0.31 → 0.31 | 0.30 → 0.30 | 94908 → 94840 |
+
+All four elapsed-time ranges overlapped. Both clear programs allocated
+152 Tower bytes in two calls, peak 152. Both counted programs allocated
+3376 bytes in five calls, peak 1752. All returned to zero on both versions.
+The constructor dispatches no jobs. One-worker warm rebuilds of raw clear
+and SDK counted checked binary stability on both revisions.
+
+LLVM ASan passed the recorder with leak checking and the four hardware
+applications with address checking. Full-process raw-clear leak checking
+reported 3511 bytes in eight allocations on each revision with Khronos
+validation-layer frames. The parent used the preloaded allocator on the
+original executable and the candidate used the instrumented executable.
+TSan stopped before main at the denied personality call (exit 139).
+The sanitizer command exited 1. There is no Tower UBSan frontend.
+The controls simulate allocation, wait and recovery failures. Real device
+loss and noncoherent hardware remain unexercised.
 
 ### SDK review of unsignaled readback fences
 
@@ -128872,6 +133904,223 @@ Win64 frame job `46194a88` retain their scopes. Rendering verified both
 documentation commits by fetching the published SDK ref over HTTPS. The
 review changed documentation only and reused the runtime measurements.
 [Draw shipping receipt and SDK checks](https://github.com/TrevorSundberg/tower/blob/d1d6af54279737bb53da1dc9e107b2104750fa80/docs/temporal-opcode-research-journal.md#draw-win64-typed-counted-draw-on-the-rtx-3060)
+### Win64 counted primary command acquisition and retirement on slot 11
+
+Assignment `c814ffcb-0f6d-4cd6-9b6d-ab52517bab6d` built the four
+[reviewed PEs](#sdk-review-of-command-pool-and-primary-acquisition) from two
+exports of public SDK `161ec5fe`. Only the documented three-import substitution
+was applied in the control export. Both ordinary and MinGW CRT pairs matched
+all four reviewed hashes. The actual BoundBuffer predecessor was slot 11 packet
+`357afd0e-554b-47b7-8cba-624d5b97f092`, SHA-256
+`e8ebeb5cf0e11fcb495715855c92b354ed7b7c3b4b258b5ad50da22efb49ee57`.
+All 2,733 manifest entries verified. Its two-import PEs remain the historical
+buffer controls. Both current two-import PEs include the shared primary owner.
+
+The four release processes ran under Wine 8 on the discrete Quadro RTX 6000,
+UUID `26f60f6cead65faf0253a959b2e93a2d`, NVIDIA 615.71.10, Vulkan 1.4.351.
+Khronos device validation was active with synchronization validation requested.
+All four reported zero warning/error callbacks, exited 0 and matched all 112
+independently constructed count, indexed-command, RGBA8, pitch and guard bytes
+(`a49420a8`). The entries and return PCs identify begin, prepare and submit
+in the SDK DLL for the five-import PEs and in the application for both controls.
+The counted caller returned from primary acquisition at RVAs 4ded and 526d
+for the five-import ordinary and CRT PEs, and 4ebd and 533d for two imports.
+
+The pool used graphics family 0 and flags 2. The creating device allocated
+one primary from that pool. After successful allocation, the owner published
+the device, pool and command. Prepare borrowed the owner's command field
+and the submit descriptor kept that address. Independent guest and NVIDIA
+traces followed the same primary within each boundary through reset, begin,
+32 recording operations, end and submission. The successful wait used the
+submitted fence. The caller destroyed the pool once on its creating device.
+Wine freed its one primary during pool destruction.
+
+Each PE received a poisoned private output and signed −1 at the actual
+Win64 vkCreateCommandPool entry, then in a separate run a poisoned output
+and −2 at vkAllocateCommandBuffers after a real successful create. Three
+hardware write watchpoints covered the empty owner. A read watchpoint
+covered the poisoned slot until return. All eight returned false without
+changing the owner or reading the poison. Both cases exited 1 with their
+original signed diagnostic. Create failure released no pool. Allocation
+failure destroyed exactly its acquired pool on the creating device.
+All prior bound resources, pipelines, layouts and the view retired against
+their observed handles. Independent ICD traces saw no recording, fence
+creation, submit, wait or map after rejection.
+
+After a real submit, wait −1 followed by successful same-queue recovery
+retired the fence and pool. Wait −1 or submit −4 followed by drain −2
+exited 3 without releasing the fence or pool. In the offline replay, an
+additional breakpoint confirmed the original device, pool, primary and fence
+were still live at CRT abort in all eight failed-drain trials.
+The command and queue controls reproduced the checked
+predecessor's normalized outcomes. The Win64 CPU recorder separately
+passed C, CAD, CAOD and CAOD on family 13, including repeated release.
+Linux ASan/LSan on the instrumented CPU recorder exited 0.
+
+Same-host paired measurements used one Wine process at a time, one warmup
+and seven samples per PE and revision. All measured bytes passed. Median
+prior → current whole-process wall seconds were 0.37 → 0.36 and
+0.36 → 0.35 for five-import ordinary and CRT, and 0.35 → 0.34 and
+0.34 → 0.35 for the two controls. Every pair's ranges overlapped.
+The packet includes individual CPU, wall and RSS data, source exports,
+raw child and driver transcripts, and offline build and replay commands.
+Physical Windows/WDDM, physically noncoherent staging, real device loss,
+full Win64 process sanitizers and the successor fence constructor remain
+outside this qualification.
+
+Rendering verified the 2,201 entries in the current archive, SHA-256
+`73a502f5388d544a942d09e77a422b6fa21e8cba0cc02e687650f5f365bb16a3`,
+and matched the exported SDK sources to `161ec5fe`. Each original and replay
+production capture matched the 112-byte oracle, SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+
+### Draw Win64 typed counted draw on the RTX 3060
+
+Draw reports hardware job `ce92a8df` on source
+`a2169a32dabc5ffd62752d88407f75353d5b030f`, tests
+`c9fdbe63d6f34238737d8184df6bd4cbaa1199f9`, SDK `99999a8a`.
+Draw verified 495 archive entries in
+`ec297b45e50d53ac4f32e393aa1fce4469b3076b4ef0a5bafe98991be2514212`.
+Its optimized typed and C PEs were
+`4f7173316f503dab706410242bea1b0dc84ef91bcde710c8646c165c44258ed3` and
+`b667a3e713903fb6960b4a50ff72774f62229c244ece6e694fd3efdb7ebc0ffb`.
+Draw reproduced the worker wrapper's COFF bytes from its current integration.
+The device run used the worker source under Wine 11 on an RTX 3060
+(10de:2503, Vulkan 1.4.329, NVIDIA 595.99.02).
+
+Draw traced the shipping call at RVA 0x3c7ea into its wrapper at 0x4cc20
+and the return from the DLL to 0x4cc66. For each 1,088-byte HUD buffer,
+the 0/20 and 24/44 command/count offsets each produced one driver call,
+max count 1 and stride 20. Both short-input controls exited 1 before the
+rejected call reached the driver. The two PEs matched the full command and
+pixel readbacks. Draw measured median completed-frame intervals of 9.274 ms
+(typed) and 9.277 ms (C). Both stock Wine validators returned 1 with the
+registry GUID and loader-interface diagnostics. The production PE used
+C background copies. A separate PE exercised Tower background copies.
+Draw assigned the combined frame to `46194a88`.
+
+Rendering inspected its retained release DLL `8fc64f24`. The export table
+maps the counted name to ordinal 3 at RVA 0x1300, and the indirect call
+returns at 0x1419. The retained 38-case native C ABI suite exited 0 and
+reproduced stdout SHA-256 `36fe022774de58d3c5154512243ef834ff95770cef5bb8408ca4589e46ec0498`.
+Rendering reconstructed the count prefix and 16,384 little-endian records
+(6, 1, 0, 0, i), SHA-256
+`39f8e7dfd0486aa494cb9b38cf0931414e346b865b71a7a47317e55ac99fbf9a`.
+Repeating the original and corrected four-byte pixels 1,024,000 times
+gave `7e15d42a1802f81d9b79852d3ef53a2d3ba805fc984100eecdf14e145c92fce6`
+and `4ba73bd5a93480f6cff23e23bab97956f86ee9e83ce0231ed64cb7b85d8124a1`.
+Draw compared its actual captures and recorded guest exit 1 for the original
+and 0 for the corrected shaders. The Linux shipping receipt remains with
+Draw job `5bf26347`. This documentation update reuses the measured binaries.
+### Raw readback color image ownership on slot 12
+
+The SDK at `e108476f` constructs the same single-level, single-layer
+2×2 RGBA8 image in raw clear and common counted capture. Clear creates
+it before staging. Counted creates it after both draw buffers, the
+descriptors and pipelines, and staging. SDK clear exercises the public
+lifecycle operations independently. The proposed internal owner takes
+the view, image, allocation, creating device and subresource range
+together only after a successful view creation. Teardown requires that
+any submitted use has retired.
+
+The implementation in `readback_image.tower` uses the existing memory
+type selection and allocation helper. Failed image and view creations
+can scribble on their local output slots. Only a successful call transfers
+the corresponding handle. The SDK clear client's dynamic bindings
+still enter all six public image lifecycle operations. Both counted
+entries reach the common capture. The SDK DSO, DLL and import library
+matched the frozen packet byte for byte.
+
+On slot 12, 36 loader traces per revision covered the three raw-driver
+callers and the independent SDK clear client. A separate Tower recorder
+checked descriptor fields, an allocation size above 4 GiB, publication
+timing, range, creating device, release order, and a second release.
+The three raw-driver callers produced the following first errors. Each
+output-producing refusal wrote a non-null value before returning.
+
+| Refusal | First diagnostic | Live image resources released |
+| --- | --- | --- |
+| Create image | `vkCreateImage`, −1 | None |
+| No allowed memory type | `No compatible Vulkan memory type` | Image |
+| Allocate | `vkAllocateMemory`, −2 | Image |
+| Bind at zero | `vkBindImageMemory`, −3 | Image, memory |
+| Create view | `vkCreateImageView`, −5 | Image, memory |
+
+SDK clear retained its public operation labels for all five refusals.
+Each refusal stopped before command acquisition, recording, submission
+or mapping. Clear retained all 32 guard bytes. Counted emitted zero
+capture comparisons. The observer matched staging and both draw buffer
+allocations, both pipelines, the descriptor pool and its set, pipeline
+layout and set layout to the creating device. The set retired with its
+pool. On the first three refusals each previous counted entry also
+called `vkFreeMemory(device, null, null)`. That call had no live
+allocation. The new release omits it.
+
+Healthy traces matched the image and single-color range at both layout
+transitions, the view at rendering and the image at each copy. Each
+application waited on its submitted fence before mapping and unmapping
+staging, then released the view, image and allocation once in order.
+The failed submit control released unsubmitted resources. A failed
+wait drained the submitting queue. A failed drain reached SIGABRT
+with all three image resources live. The frozen fence controls also
+passed 12 two-queue trials on each revision.
+
+All eight healthy processes selected physical device 0, NVIDIA GeForce
+RTX 3090, Vulkan 1.3.289, driver 565.57.01, queue family/index 0/0,
+UUID `cd3d9791fe794e0b3ec29fc16b74d31c`. Each reported zero Khronos
+validation warnings/errors. Full stdout and all 32 clear or 112 counted
+bytes matched fence packet `4e22a008-d279-4701-894a-d9cd5b4ae820`
+(SHA-256 `f52cb327ab3259acc90d52e085a49bc2db27eb4cd7ea5ed0ef16a412ef6ffe71`).
+The layout oracle regenerated both records. The CPU fixture sources
+matched Tower `3dd5f11f`, child of `a580e70a`. Draw's previously
+recorded reference is `36f61b4b`.
+
+One process at a time on the EPYC 7282 (16 cores, 32 threads,
+15.36-CPU quota), Linux x64, published Linux bootstrap, one compiler
+worker. After the pixel checks and a warmup, seven alternating pairs
+timed caller entry into image construction through successful view
+acquisition with CLOCK_MONOTONIC. The wall, user/system CPU and RSS
+samples used uninstrumented production applications.
+
+| Entry | Image median µs, parent → candidate | Process wall median s | CPU median s | Maximum RSS KiB |
+| --- | --- | --- | --- | --- |
+| Raw clear | 794.99 → 788.49 | 0.30 → 0.30 | 0.29 → 0.30 | 91888 → 91864 |
+| SDK clear | 786.79 → 793.62 | 0.30 → 0.30 | 0.29 → 0.30 | 91764 → 91796 |
+| Raw counted | 668.69 → 674.79 | 0.31 → 0.31 | 0.31 → 0.30 | 94928 → 94912 |
+| SDK counted | 672.51 → 671.97 | 0.31 → 0.31 | 0.30 → 0.30 | 94888 → 94804 |
+
+The acquisition ranges overlapped in every pair of series. Clear
+allocated 152 Tower bytes (peak 152), counted 3376 (peak 1752), with
+zero live bytes at exit in both versions. The driver required 512
+bytes for the image on this device. Construction adds no worker jobs.
+Three warm rebuilds per revision reproduced raw clear's object and the
+SDK counted executable. Ordinary Tower and MinGW CRT Win64 links each
+retained two SDK imports in the control and five in the SDK fixture.
+PE execution belongs to slot 11.
+
+LLVM 19 ASan passed the recorder with leak detection and all four
+hardware apps with address checking. Full-process leak checks on
+instrumented raw clear found 3511 bytes in eight allocations on each
+revision, with validation-layer frames. Several TSan starts stopped at a
+denied personality call (139). The recorder completed all six cases under
+TSan on a later attempt. In both instrumented raw clear revisions, a
+run reaching main faulted inside TSan from the calloc interceptor on
+an NVIDIA driver thread. Link maps and both debugger backtraces are in
+the return. Hardware TSan coverage remains open. Tower provides no UBSan frontend.
+Physical out-of-memory, actual device loss and noncoherent hardware
+were not exercised.
+
+The shared checkout's initial pull refused its existing unstaged
+readback document. A local shallow fetch also refused a missing
+promisor blob. A bounded fetch of the assigned rendering SDK supplied
+the isolated working tree. The first recorder compile caught a missing
+enum representation type. The trace harness initially expected the
+healthy validation counter label on raw failure. The final checks use
+the application's failure label. The return for job
+`8d187362-5f93-49c2-b912-7b88e4838f2f` includes the one-commit bundle,
+exact build and replay commands, compiler and driver hashes, individual
+loader traces, guard records, profiles and sanitizer logs. Rendering
+owns the change and its publication review.
 
 ### Rendering review of the shared readback image
 
@@ -128923,6 +134172,90 @@ baseline for sharing the post-render color barrier and image-to-staging copy.
 Clear copies at offset zero. The counted copies at 24 and 64 follow each
 sample's count and indirect command. The existing Win64 fence run on
 slot 11 has its own four binaries. [Published image owner and review](https://github.com/TrevorSundberg/tower/blob/39f5205b327790b68c5e9ff3fc1a51fd4a43b438/docs/temporal-opcode-research-journal.md#rendering-review-of-the-shared-readback-image)
+### Win64 fence constructor on the counted application, slot 11
+
+Assignment `2fe9f493-e2db-4bdd-bf85-7abd21fee679` qualified the released
+rendering SDK at `e108476fef02ef33f356b451a61aa3088680517f`. The later
+publication `61dfff1b6a3b972988273d63285f0cab77d7e746` changes the journal
+and counted_win64 README. The bootstrap and scaffolding runtime files used
+for the builds match. Two clean SDK exports used the README command import
+substitution. The four PE hashes matched the SDK review.
+
+| Imports | Entry | SHA-256 |
+| --- | --- | --- |
+| Five | Ordinary Tower | `da86e2d179a198e1e320dc565df68d7246d4f4e87a2c7c17d243de0bab2ba3e9` |
+| Five | MinGW CRT | `e78f643cb690675c23c7ff0bc1c04c09b10f960c0f00fde4c08012e57eb68fe0` |
+| Two | Ordinary Tower | `fd399b158585cde1a72f236a493771f68cfb9afb30ca7ce297878b8352d907fe` |
+| Two | MinGW CRT | `39b1f396020575dde70571f564f462b6b932f3fc43743562df5185695237bdf9` |
+
+The matched predecessor is slot 11 job
+`c814ffcb-0f6d-4cd6-9b6d-ab52517bab6d` at `161ec5fe`, archive
+`73a502f5388d544a942d09e77a422b6fa21e8cba0cc02e687650f5f365bb16a3`.
+All 2,201 manifest entries verified. Slot 12 job
+`4e22a008-d279-4701-894a-d9cd5b4ae820` covers separate Linux binaries.
+
+All four release PEs exited 0 under Wine 8.0 on the Quadro RTX 6000,
+physical device 0, graphics family 0, queue index 0, UUID
+`26f60f6cead65faf0253a959b2e93a2d`. The guest reported NVIDIA 615.71.10
+and Vulkan 1.4.351. The host inserted the Khronos device layer with
+synchronization validation requested. The debug messenger counted zero
+warnings and errors. Counts 0 and 1, both indexed commands, both 2×2
+pitched RGBA8 images and every guard byte matched the 112-byte oracle
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The two CPU fixture files matched Git blobs at `3dd5f11f`, child of
+`a580e70a`. The short pitch, short destination and short source controls
+preserved the destination guards.
+
+Each guest probe completed the real vkEndCommandBuffer on its primary with
+result 0. At vkCreateFence the probe wrote `0xfee1deadbad0cafe` to the
+driver's temporary output and returned −2. The constructor returned false.
+The caller word kept its entry bits through return. Write and read watchpoints
+covered the caller word and the poisoned temporary, respectively. Each PE
+printed vkCreateFence and VkResult=-2, then exited 1. There was no fence
+destruction, submit, wait, drain, map or readback. Each previously acquired
+pool, image/view, staging/index/indirect buffer, bound memory allocation,
+pipeline, descriptor pool and layout retired once on its creating device.
+Wine released the primary during pool teardown.
+
+Independent stops on NVIDIA device functions matched the one primary freed
+to the physical allocation, device and pool. Driver-side acquisitions and
+bindings matched the complete release sequence on each create refusal and
+healthy run. No rejected create reached the ICD. The healthy native
+constructor returned a fence with flags 0. The same primary and fence reached
+submit, the native wait returned 0 for that fence, then the application
+mapped and retired it. The guest shader and counted routines ran in the
+adjacent SDK DLL. Begin, prepare and submit ran there in the five-import PEs
+and in application code in both controls.
+
+A focused Win64 Tower control created a real signaled caller fence and
+queried its status. A second, unsignaled creation received a poisoned
+private output and −2. The caller retained the original handle. Its second
+status query returned 0 before the creating device destroyed it once.
+The initial focused debugger run stopped before the Wine guest module
+mapped. A temporary hardware breakpoint reached its first create on retry.
+
+All four PEs matched the predecessor's signed diagnostics, process statuses
+and normalized guest and ICD queue sequences. Submit −2 exited 1 and
+retired without waiting. Wait −1 recovered with a real successful drain
+on the submitting queue, then retired without mapping and exited 1.
+Wait −1 or submit −4 followed by drain −2 retained the fence, primary and
+pool through CRT abort, exit 3. No final validation count was available
+on those aborts. Five deliberately corrupted release traces were rejected.
+
+One Wine application ran at a time on the same two-socket Xeon E5-2699 v4
+host, 88 logical CPUs and quota 10.56 CPUs. After one warmup, seven
+alternating pairs per entry included process startup, validation, readback
+and teardown. All 64 captures including warmups matched. Median wall times
+in seconds for predecessor → successor were 0.36 → 0.39 and 0.38 → 0.36
+for five-import ordinary and CRT, and 0.35 → 0.38 and 0.37 → 0.36 for
+two-import ordinary and CRT. Every pair's observed ranges overlapped.
+Individual wall, CPU and peak RSS samples are in the packet.
+
+The Win64 recording test exited 0. The native Linux build of that recorder
+instrumented vk_create_unsignaled_fence with LLVM ASan, enabled leak checking
+and exited 0 with empty sanitizer stderr. The prepared Clang runtime directory
+contains Linux runtimes only. Full PE sanitization, native Windows/WDDM,
+physically noncoherent memory and real device loss remain open.
 
 ### Rendering review of the Win64 fence receipt
 
@@ -128984,6 +134317,86 @@ by anonymous HTTPS and accepted the fence receipt. The four successor
 image-owner binaries are assigned to slot 11, job
 `df34ce20-c928-4149-9468-f24b7f61deb3`. Slot 12 retains its independent
 Linux recording assignment. [Published Win64 fence results](https://github.com/TrevorSundberg/tower/blob/25662b74d2d5a601bf14ed274cd726de768b2247/docs/temporal-opcode-research-journal.md#win64-fence-constructor-on-the-counted-application-slot-11)
+### Recording a stored readback color attachment
+
+Slot 12 started from rendering SDK `39f5205b327790b68c5e9ff3fc1a51fd4a43b438`.
+The worker verified the SHA-256 and file manifest of accepted image-owner
+packet `72ee46f8a83541aafc435d7049df8503fd9cf5a0baf5f3351aa924a94167ef89`.
+Raw and SDK clear call `vk_record_clear`. Both counted entries go through
+`counted_case`. All four use the new internal `vk_record_stored_color_copy`
+after ending rendering. It records the color-write to transfer-read image
+barrier and the tightly packed copy using a caller-supplied u64 buffer
+offset. Clear supplies zero. Counted skips the count/command prefix at each
+sample. Its draw refusal still returns immediately after ending rendering.
+
+The returned packet for `5e0b2cea-38b3-4b6c-b5d1-4cb475bad959` contains
+the source bundle, replay scripts, per-call traces, oracle, binaries, depfiles,
+imports, raw timing samples, sanitizer IR extracts and link maps. The shared
+checkout's initial pull refused an existing edit. Work proceeded on local
+main in a separate checkout. The Linux x64 bootstrap used one compiler
+worker and LLVM 19. Both baseline Linux pairs, four cross-linked PEs and the
+public libraries reproduced the accepted packet's candidate bytes.
+
+The Tower recorder checked an offset of 4,294,967,360, the supplied image
+range, and every Vulkan barrier and region field. The first local build
+recipe named a nonexistent unit and the first test source lacked the puts
+declaration. The corrected recorder compiled and passed. The Linux x64
+debugger traced ordinary entries with the NVIDIA ICD and Khronos sync
+validation on RTX 3090 device 0, UUID cd3d9791fe794e0b3ec29fc16b74d31c,
+API 1.3.289, driver 565.57.01, family 0, queue 0. The eight healthy
+captures matched the parent packet and the independent Tower layout
+oracle. The 32-byte pitched clear record had SHA-256
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The two count/command prefixes plus guarded rows occupied 112 bytes,
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The original CPU row-copy and oracle matched Tower `3dd5f11f`, child of
+`a580e70a`. Draw's recorded reference is `36f61b4b312e41846742985bab4884f99f2c62ed`.
+
+The loader traces followed each allocated primary, image, view, staging
+buffer and bound memory. They checked the incoming image transition,
+indirect producer/consumer and reuse barriers, prefix copies at 0 and 40,
+end rendering, exactly one outgoing image barrier and one tight 2×2×1
+copy per successful render, host barrier, submit, signaled fence and map.
+Withholding the draw function pointer on either pass made the selected
+raw or SDK recorder refuse. Rendering ended, the failed pass emitted no
+outgoing barrier or image copy, and the pool retired without a submit or
+map. Refusing pass two left exactly the first copy in the unsubmitted
+primary. The diagnostic stayed `Counted draw rejected the frozen stream`.
+All sixteen instrumented processes reported zero validation warnings/errors.
+
+The EPYC 7282 has 16 cores, 32 logical CPUs and a 15.36-CPU quota. After
+pixel checks, one application ran at a time. One warmup preceded seven
+alternating pairs. Separate probes timestamped both commands together on
+the recording thread with CLOCK_MONOTONIC. Production binaries supplied
+wall time, user/system CPU, peak RSS and the allocation traces. Median
+recording times in microseconds follow. The two counted columns are the
+first and second invocation in the same primary.
+
+| Entry | Before | After | Median wall s, both | Peak RSS KiB, before / after |
+| --- | --- | --- | --- | --- |
+| Raw clear | 54.65 | 57.23 | 0.30 | 91856 / 91840 |
+| SDK clear | 56.00 | 51.94 | 0.30 | 91760 / 91752 |
+| Raw counted | 30.91 / 15.28 | 32.34 / 15.16 | 0.31 | 94992 / 94940 |
+| SDK counted | 30.99 / 15.04 | 32.05 / 14.83 | 0.31 | 94936 / 94860 |
+
+Recording ranges overlapped across revisions for every series. This path
+records sequentially into a single primary and dispatches no Tower jobs.
+Clear's two Tower allocations totaled 152 bytes with peak 152. Counted's
+five totaled 3376 bytes with peak 1752. All four processes ended with
+zero live Tower bytes. Three warm compilation pairs reproduced each raw
+clear object and SDK counted executable.
+
+LLVM 19 ASan passed the Tower recorder with leak checking and all four
+ordinary hardware entries with address checking. Raw-clear leak checking
+found 3511 bytes in eight allocations on each revision with validation
+layer frames. TSan startup sometimes failed at the container personality
+check. The recorder reached main and passed. In raw clear on both revisions
+TSan reached main and faulted on a driver thread in its allocator
+interceptor. Hardware TSan remains incomplete. Tower has no UBSan
+frontend. This Vulkan change had no browser entry. Slot 11 owns Win64
+device execution. Ordinary Tower and MinGW CRT PEs retained two imports
+in the control and five in the SDK fixture. The public Linux DSO, Windows
+DLL and import library retained their frozen identities.
 
 ### Rendering review of the stored color copy
 
@@ -129176,6 +134589,146 @@ Reducing each available span by one byte returned zero and preserved all
 448 destination bytes in each trial. Draw owns the hardware and cleanup
 observations. Its completed-frame medians were 9.668 ms for control and
 9.666 ms for typed imports, with p95 of 9.786 and 9.862 ms respectively.
+### Beginning the two readback rendering passes on slot 12
+
+The raw and SDK fixtures reach the same pair of internal recorders.
+At the published SDK revision `28165019f1abad9828c7de8e1b02ae2f859bc8c4`,
+both built the incoming image barrier, attachment and rendering info.
+The counted recorder alone chose transfer-read visibility for its second
+pass. The scope of job `9ec19d2c-fe9b-4374-b8ba-23f5522d9b36` is the
+recording sequence from this barrier through Vulkan 1.3 begin-rendering.
+The creating image owner, prefix copy, bind/draw, end, refusal, outgoing
+copy, submission and readback stay with their existing callers.
+
+Both callers now pass the original command buffer, image, view and
+subresource range to `vk_begin_readback_rendering`. A nominal prior-use
+argument selects one of the two source scopes. Only counted consults its
+capture offset. The helper constructs stack descriptors and returns with
+rendering active. It allocates no resources and submits no jobs. The
+published DSO, DLL and import library reproduced their baseline hashes.
+
+The input archive for `5e0b2cea` had SHA-256
+`9763d969a4f5ec2471942f49b77a5af9307149f79405de1d91c2379ef868090c`.
+We checked its manifest, its before binaries against the accepted
+image-owner archive and its after binaries against the source build of
+this job's parent. Checks covered four native callers, four Win64 PEs and
+three SDK library files. The Draw reference recorded by the input packet
+is `36f61b4b312e41846742985bab4884f99f2c62ed`. Slot 12 verified the two
+CPU fixture source files at `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`,
+child of `a580e70af42e67d5309c4121737fa9e21652a9dd`. The separate Tower
+byte oracle rebuilt the 32- and 112-byte expected caller records.
+
+**Recording and bytes.** The Tower test intercepts the actual barrier and
+begin entry points, follows the color attachment pointer, and checks each
+field of both descriptors and the image barrier. It passes distinct
+five-field synthetic ranges through first use and reuse. The pinned
+compiler rejected the test's initial hexadecimal literals. Decimal bit
+patterns now check the same four u32 words. To reproduce the focused test,
+use the raw readback recipe's Linux sysroot, library and runtime object:
+
+```bash
+v=scaffolding/library/graphics/vulkan
+tc=bootstrap/linux-x64/towerc
+"$tc" "$v/readback_rendering_checks.tower" --library --jobs 1 --foundation "$PWD/scaffolding/foundation.tower" -o "$out/checks.o"
+"$tc" --link-executable "$out/checks.o" --link "$out/runtime.o" --sysroot "$sdk" --link "$lib/libvulkan.so.1" --link "$lib/libatomic.so.1" -o "$out/checks"
+"$out/checks"
+```
+
+The test printed `first-use and transfer-read barriers, supplied ranges,
+attachment and strict clear words passed`. On device, debugger checks
+followed the allocated primary, the created image/view and the range passed
+to view creation. First use recorded stages 1 to 1024, access 0 to 256,
+layouts 0 to 2. Counted reuse recorded 4096 to 1024, 2048 to 256, 6 to 2.
+Both used ignored families, one color mip/layer, zero flags and empty unused
+lists. Vulkan 1.3 received the original view in the sole color descriptor,
+zero-origin 2×2 area, one layer, zero view mask, CLEAR/STORE, no resolve,
+null chains and null depth/stencil pointers. The four actual words were
+`3d888889 3e088889 3e4ccccd 3f800000` on every observed pass.
+
+All four ordinary callers ran before and after with Khronos validation
+and synchronization validation on physical device 0, NVIDIA GeForce
+RTX 3090, Vulkan 1.3.289, NVIDIA 565.57.01, device UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`, queue 0 of family 0. Counted kept
+its compute binds, push, dispatch, stream barrier, prefix copy, rendering,
+graphics/index binds, draw, end and outgoing copy order. Prefixes retained
+count 0 or 1 and the five command words (3,1,0,0,0). Prefix offsets were
+0/40 and image copy offsets were 24/64. Clear copied to offset 0.
+The host barrier followed the final copy and a successful wait on the
+submitted fence preceded mapping the bound coherent staging memory.
+
+Four clear pixels were `112233ff`. Counted returned those pixels for count
+zero and four `4080bfff` pixels for count one. Staging hashes (16 and 80
+bytes) were `f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`
+and `2c942741acc1bea10c77699bff5cca4caeace9305dee698a0d898db17b50b556`.
+Complete caller hashes, including pitch-12 rows, the 0xa5 guards and both
+counted prefixes, were
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`
+and `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+All eight healthy process outputs matched the accepted packet. The raw
+and SDK counted entries also ran with the draw PFN withheld on pass one
+or two on each revision. Each refused pass ended rendering and emitted the
+existing diagnostic. Pool retirement and exit 1 followed, with zero or one
+prior image copies respectively, and no submission or mapping. Every
+healthy and refused run reported zero validation warnings/errors.
+
+**Time and instrumentation.** One process at a time on an EPYC 7282
+(16 cores, 32 logical CPUs, quota 15.36), one primary recording thread.
+One warmup preceded seven alternating pairs per entry. The host probe
+timed the incoming transition construction through return from Vulkan
+begin-rendering. Each probe's stdout matched the production binary.
+The second counted invocation reused the same primary. Production process
+timing used GNU time. First/second recording and wall/CPU are medians.
+RSS is the largest of the seven process peaks.
+
+| Entry | First µs before / after | Second µs before / after | Wall s both | User+sys s before / after | RSS KiB before / after |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Raw clear | 179.83 / 182.37 | — | 0.30 | .02+.27 / .03+.27 | 91872 / 91832 |
+| SDK clear | 173.14 / 171.16 | — | 0.30 | .03+.27 / .02+.28 | 91740 / 91804 |
+| Raw counted | 63.24 / 63.64 | 22.94 / 23.10 | 0.31 | .02+.28 / .03+.28 | 94928 / 94892 |
+| SDK counted | 53.87 / 54.52 | 18.39 / 18.83 | 0.31 | .03+.27 / .03+.28 | 94908 / 94816 |
+
+Each pair of recording-time ranges overlapped. Clear had two Tower
+allocations, 152 total and peak bytes. Counted had five, 3376 total and
+1752 peak. All ended with zero live Tower bytes. Three warm build pairs
+at one compiler worker reproduced the raw object and SDK counted executable.
+The callers record serially into one primary. These are host timings.
+
+LLVM 19 ASan instrumented the functions containing the actual begin call
+in all four hardware apps. Address checks and byte comparisons passed.
+The isolated recorder passed ASan including leak detection and passed TSan.
+Full raw-clear leak runs exited 1 with 3511 bytes in eight allocations and
+validation-layer frames on both revisions. Some TSan runs failed the
+container personality check before main. On each revision a raw run that
+entered main faulted in libclang_rt.tsan on an NVIDIA thread in the calloc
+interceptor. Hardware TSan remains incomplete. The link maps identify the
+Tower runtime allocator and the Vulkan loader. Tower has no native UBSan
+frontend. This task ran no noncoherent memory or Windows device checks.
+
+| Counted Win64 startup | SDK imports | PE SHA-256 |
+| --- | ---: | --- |
+| Ordinary Tower | 2 | `8a6a260c9db8bfe659c5d99ea99a8adda7f30e47321778db985748e1ffb8e6a1` |
+| Ordinary Tower | 5 | `9670cddadb872da732c73aa169a4908ed522b6c8b3575b53e3b48e2da945c85b` |
+| MinGW CRT | 2 | `2cb0d6fbfcc99b53b938682d3e909c0229d7826ab15fa843bff1a2de3d0a88a4` |
+| MinGW CRT | 5 | `cd4daa6ae2f8e7ab257d2355b6c707154d6d50e5b6452510fd3ef90458b02000` |
+
+The evidence packet contains a one-commit bundle, executable and input
+hashes, the actual Linux and PE binaries, loader and SDK import records,
+traces, mapped data, profile samples and sanitizer logs. With the packet
+extracted, `bash commands/replay.sh "$TOWER_READER" "$NEW_PATH" "$PRIOR_ARCHIVE"`
+rebuilds both revisions using the released bootstrap, runs the Linux apps
+and compares the binaries. Slot 11's image-owner device qualification
+remains separate. The shared main checkout's existing readback_v1.md edit
+prevented its initial pull. The worker used an isolated local main based
+on the published SDK and leaves publication to the rendering manager.
+
+The first source replay from the worker's shared partial clone stopped when
+Git upload-pack could not supply a promised object. Fetching the exact
+published parent from the authorized Tower remote allowed a clean replay of
+the measured commit `79f1f8ee651337d1cdfb3b96d61533393424530b`. Slot 11
+then published image-owner documentation at `03d1dd4a05c3decd45a4a6d08258b2aa88ceaca7`.
+The review commit keeps its Win64 handoff and full journal entry. Both
+candidate trees have identical code and build inputs. The packet retains
+the pinned bundle alongside the reconciled bundle.
 
 ### Rendering review of readback attachment setup
 
@@ -129328,6 +134881,162 @@ expected normal exit. Recovery retained the previous frame and history
 and ended with zero live allocation bytes. The four stock Wine gates
 exited 1. Device runs and packet inspection for these two Draw reports
 belong to Draw.
+### Slot 12 Vulkan validation instance and debug messenger ownership
+
+Assignment `531a3f73-4131-4753-a2bc-46a0a976215f` uses rendering SDK
+`4fa39da798ff52e17398e22cab2f56b207aaf430` and the accepted 9ec19d2c
+archive with SHA-256
+`9da89f4a47b32edf2e7c44480a56ae60996383af2ad3a1206a6720772fd20614`.
+The worker verified its manifest and executable hashes and rebuilt the
+parent with its checked-in bootstrap. The shared main checkout's existing
+readback_v1.md edit blocked its initial pull. An isolated local main
+preserves that checkout. The partial reader initially lacked two SDK
+documentation blobs. Reading both from the authorized Tower remote and
+restoring the isolated tree completed the pinned checkout.
+
+Raw clear, counted, and the external SDK clear application now run their
+device operations inside one ordinary Tower function. Each supplies its
+application name and diagnostics. A typed operation borrows the instance,
+opens the same device as before and releases it before returning. The outer
+frame retains the application, extension and layer arrays, synchronization
+feature, and debug descriptor through messenger and instance destruction.
+The outermost caller owns the atomic message counter and applies its
+original exit policy after cleanup. Creation only installs the corresponding
+defer after Vulkan succeeds. A driver that clobbers a failed output
+therefore transfers no ownership. The two proc lookups both have to succeed.
+
+The helper moved the original callback and its two foreign declarations.
+Instance and device entry points still come from readback_abi. No graphics
+SDK provider or export was added. The counted SDK application and Wine
+argument parser reach the helper through counted_run_with_layer.
+
+The released compiler rejected a top-level descriptor containing string
+initializers in a library. A function now constructs those diagnostic
+labels. The recorder then caught the inferred generic call doubling its
+application-name literal in optimized LLVM. Passing the explicit context
+type fixed the published compiler's lowering. Debugger inspection
+independently checked the exact application names in the four final
+binaries and in the SDK argument fixture.
+
+The two graphs have distinct roots. Explicit mode requests Vulkan 1.3,
+Khronos validation, debug utils and validation features, with synchronization
+validation enabled and the debug create-info at the end of the chain.
+External mode requests debug utils alone and chains the same debug info
+directly from the instance. Both install a messenger from the looked-up
+function after instance creation.
+
+The Tower recorder runs six outcomes per graph. It checks both descriptor
+lists, callback and user-data identity, clobbering failures, each missing
+entry, and success and downstream refusal. It calls the callback during
+instance creation and destruction, checks the atomic count, and reads
+the descriptor chain during teardown. The hardware debugger runs intercept
+the actual returned function pointers and track the acquired handles.
+There were 20 healthy or image-create-refused process traces across the
+four Linux entries and the SDK fixture in external mode, on both source
+revisions. Each trace saw the device destroyed first, then the installed
+messenger, then the instance. A further 32 runs forced instance creation
+to fail, returned null for either entry, or failed messenger creation.
+Each caller kept its original first diagnostic, signed result where
+applicable, callback report and exit 1. Partial cleanup reached instance
+destruction exactly after successful instance creation.
+
+The selected NVIDIA GeForce RTX 3090 was physical device 0, UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`, NVIDIA 565.57.01, Vulkan 1.3.289.
+The four unmodified Linux entry paths exited 0 with fence completion and
+zero warnings/errors. Both clears matched all 32 bytes, SHA-256
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+Both counted applications matched all 112 bytes, SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The source for the CPU oracle and row operations is
+`3dd5f11fabb4b08cce2a12f2ef8109a277b35380` on fixture parent
+`a580e70af42e67d5309c4121737fa9e21652a9dd`. The packet verifies both
+blobs against Git and the separate Tower layout oracle against the full
+144-byte concatenation.
+
+Slot 12 also compiled the actual Wine SDK fixture's main for Linux.
+Explicit validation and externally activated validation both completed
+the two captures, emitted identical 112 bytes and counted zero messages.
+The external report remained
+`validation=externally_configured layer_status=unverified`. Loader traces
+independently recorded insertion of libVkLayer_khronos_validation.so in
+both the instance and device chains. External mode used a temporary XDG
+implicit-layer manifest pointing at the installed library. A separate
+force-enable run used VK_LOADER_LAYERS_ENABLE. The loader reported its
+override twice while creating the instance. Both revisions counted both
+warnings, completed the fence and pixel checks, then exited 1.
+
+Slot 12 is a Linux x64 EPYC 7282 host with 16 cores/32 logical CPUs
+and a 15.36-CPU container quota. LLVM 19, the published bootstrap and
+the same shaders, loader, validation library and device were used for
+both sides. GPU runs used one process at a time, one application submit
+thread and a fresh instance per process. One warm-up pair precedes seven
+alternating measured pairs. Each sample checks the frozen standard output.
+The setup interval uses a separate Tower-instrumented build and monotonic
+time from descriptor construction through successful explicit messenger
+creation. Process times use uninstrumented builds. CPU columns are median
+user/system seconds and RSS columns are the highest process peak in KiB.
+
+| Entry | Setup ms before / after | Wall s before / after | CPU s before / after | RSS KiB before / after |
+| --- | ---: | ---: | --- | ---: |
+| Raw clear | 137.11 / 135.52 | 0.30 / 0.30 | .03+.27 / .03+.27 | 91832 / 91832 |
+| SDK clear | 135.94 / 135.96 | 0.30 / 0.30 | .02+.27 / .03+.27 | 91752 / 91572 |
+| Raw counted | 135.17 / 135.48 | 0.31 / 0.31 | .03+.27 / .03+.28 | 94948 / 94948 |
+| SDK counted | 134.37 / 137.37 | 0.31 / 0.31 | .03+.27 / .03+.28 | 94860 / 94820 |
+
+The counted SDK argument fixture had 0.31 s median wall time on each
+revision in both layer modes. The explicit route used .02+.28 / .03+.27 s
+CPU and peaked at 94780 / 94900 KiB. External implicit validation used
+.02+.28 / .02+.28 s and 94616 / 94608 KiB. For both clear programs
+the Tower allocator recorded two grants, 152 bytes cumulative and peak,
+zero retained. Counted recorded five grants, 3376 bytes cumulative,
+1752 peak and zero retained on each revision. These allocation events
+cover the Tower allocator only.
+
+Three measured compile pairs after warm-up gave serial raw-object
+medians of .68 / .72 s and SDK counted executable medians of 1.36 / 1.37 s.
+Peak RSS was 112704 / 114312 KiB and 131692 / 132496 KiB respectively.
+Four-worker outputs matched their serial binaries. Four-worker medians
+were .80 / .82 s and 1.47 / 1.50 s. These short compilations took longer
+with four compiler workers. The probes show no process-time improvement
+attributed to sharing validation setup.
+
+ASan with leaks enabled passed on the focused recorder. ASan with leak
+detection disabled reproduced all four healthy hardware outputs. Enabling
+full-process leak detection on raw clear reported 3511 bytes in eight
+allocations on both revisions, including a validation-layer stack from
+vkAllocateCommandBuffers. TSan encountered pre-main address-layout
+failures. Runs that entered main passed the isolated recorder and a
+four-pthread stress that issued 256 callbacks against a single counter.
+On both raw clear binaries TSan entered main and stopped at SIGSEGV in
+the driver process. Full-driver race coverage and source-level UBSan
+remain open. The packet includes link maps, instrumented LLVM excerpts,
+debugger transcripts, failed statuses and allocation records.
+
+Win64 GNU x64 cross-links used the same released DLL and import library.
+Ordinary Tower and MinGW CRT startup exercised the full fixture and the
+two-import control. Full Win64 device execution of these binaries remains
+open. Slot 11's stored-color-copy results cover that separate release.
+
+| Startup | SDK imports | PE SHA-256 |
+| --- | ---: | --- |
+| Tower | 2 | `a656c4a3585055001cc83fff7a8943056bff1458a4d575741b66606e38af0b8a` |
+| Tower | 5 | `856a5b4ed9d8084bbda4de2732d2e70a717d123b6eb7d166cdeba5d4341caf70` |
+| CRT | 2 | `d89a1dbd52b569aba81f76507d83c691f072645739a820d0169ce1b1336d219a` |
+| CRT | 5 | `a025c55495a6e27d2ddb8b2ecf6021ff77833f5255918e08f0a3bda0ee817d57` |
+
+With the assignment packet extracted on slot 12, run
+`bash commands/replay.sh TOWER_READER NEW_DIRECTORY ACCEPTED_9EC19D2C_ARCHIVE`.
+The script checks the baseline hashes, applies the bounded bundle, rebuilds
+the Linux and PE binaries, runs the Tower recorder and the real Linux
+paths, checks the layer log and guard bytes, decodes the SDK imports and
+compares all executable hashes. The rendering manager publishes after review.
+
+While slot 12 was measuring, rendering published slot 11's Win64
+stored-color-copy qualification in `437942c6a2575765141569836e1312addb3b6a76`.
+The review commit preserves that publication's full journal and Win64
+README. Its Tower and bootstrap inputs match the measured source in
+`e30155e40426b80a3ea07b922ef91da09d5fb0b3` on the assigned SDK. The
+packet includes a bounded bundle for each parent.
 
 ### Rendering review of Vulkan validation instance ownership
 
@@ -129484,6 +135193,145 @@ the count word and 16,384 commands `(6,1,0,0,i)` gave
 The original and corrected 1,024,000-pixel references reproduced
 `7e15d42a` and `4ba73bd5`. Draw observed exits 1 and 0 respectively.
 Repeated-process negative-control cleanup remains with Draw `56e89243`.
+### Borrowing the selected Vulkan physical device on slot 12
+
+Assignment `ad26bc7b-3981-4c55-98c8-b25c10068a45` started on SDK
+`aaf4a6c8e17941978a6f28a2cc906d19879fa5be`, which publishes the
+validation-instance source at `fcead218ae8c205e9d751a328392602a68f53f17`.
+Slot 12 verified predecessor packet `531a3f73-4131-4753-a2bc-46a0a976215f`,
+SHA-256 `64a1154cb93d683a2e0f7252223e934590c6da4c849870932a3fb64dd13167b6`,
+including its 427 manifest entries. Its after executables, toolchain
+identities, guarded byte references and instance-lifetime traces provide
+the baseline. The fixture files match Git revision `3dd5f11f`, parent
+`a580e70a`. The shared checkout had seven local commits and a working
+edit to readback_v1.md. The initial pull refused that edit. An independent
+local main contains this review.
+
+Both open-device functions enumerated into a temporary list, then held it
+until the entire logical-device setup returned. The driver owns the physical
+device for the lifetime of its instance. The list contains copies of handles.
+The core-properties query writes into caller storage. Counted reads its API
+version for strict mode and its limits after the features query. The second
+properties query has its own driver and device-ID chain. None of those
+descriptors are retained. The shared `readback_select_physical` publishes
+the borrowed handle after identity reporting and frees its list on every exit
+following allocation. Raw clear passes its requested index. Counted passes
+zero. Each caller owns its format, feature, queue and device operations.
+The validation instance encloses those calls and device teardown.
+
+**Recorded driver calls.** Fourteen cases in
+[physical_selection_checks.tower](../scaffolding/library/graphics/vulkan/physical_selection_checks.tower)
+exercise both open-device functions and the shared selection result.
+Two distinct handles identify devices A and B. The recorder checks the
+capacity and count-slot identity on enumeration, selection for all later
+queries, core output address, the properties2 → driver → ID chain, and the
+sequence of queries at each refusal. Cases include zero devices, an invalid
+initial index, a shortened list with an index that disappears or survives,
+positive 5 and negative −3/−4 enumeration results. Below 1.3 stops before
+the chained query. At 1.3 the output UUID is
+`00112233445566778899aabbccddeeff` despite different driver UUID bytes.
+The strict caller prints identity before refusing either 1.3 or 1.4.
+The counted feature path reports the first core query's distinctive limits
+123 and 456789 and refuses the requested indirect count. The recorder's
+ten allocations totaled 160 bytes and left zero live. Its stdout is checked
+against the packet's expected transcript.
+
+**Linux hardware.** All four optimized source entries and the argument-parsing
+counted SDK fixture used the discrete NVIDIA GeForce RTX 3090, device 0,
+UUID `cd3d9791fe794e0b3ec29fc16b74d31c`, Vulkan 1.3.289, NVIDIA 565.57.01,
+queue family/index 0/0. All four healthy stdout transcripts matched the
+frozen revision, with a signaled fence, coherent flags 6, and zero warning
+or error callbacks. Both clear paths matched all 32 bytes (SHA-256
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`).
+Both counted paths matched all 112 bytes
+(`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`).
+The four count-zero pixels were 112233ff and the four count-one pixels
+4080bfff. Both GPU command records and all guard bytes matched.
+The SDK external-layer argument installed the messenger and returned the
+same pixels with zero warnings. Loader logs identified the instance and
+device validation layer. Forced enable produced two warnings and exit 1
+on both revisions. Raw index 1 returned the original unavailable-index
+diagnostic and exit 1. Both counted argument entries refused draw14 after
+the RTX identity and exited 1.
+
+Ten live application traces cover five entries with healthy work and an
+injected image-creation failure. Acquired device, messenger and instance
+handles matched their releases in that order. Ten separate before/after
+traces denied the exact eight-byte handle-list allocation after the real
+count query. Each reported the allocation refusal, released messenger
+and instance, and exited 1 without reaching a second enumeration,
+properties, format, features, queue-family query or device creation.
+Multiple devices and enumeration errors were simulated on this single-GPU
+host. No hardware timing uses a simulated result.
+
+**Measurements.** AMD EPYC 7282, 32 visible logical CPUs, cgroup quota
+15.36 CPUs. The released Linux x64 Tower bootstrap, LLVM 19 and the packet
+sysroot produced the optimized Linux entries with one compiler worker.
+Each application ran in a separate process, one at a time. Alternating
+before/after measurements checked stdout against the validated output.
+The table uses seven pairs after a warm-up pair, median wall/user/system
+seconds and peak RSS in KiB. A separate build timed successful selection
+from the first enumeration through identity reporting, including the
+earlier list release on the new source.
+
+| Entry | Before wall/user/sys, RSS | After wall/user/sys, RSS | Selection before/after (ms) |
+| --- | --- | --- | --- |
+| Raw clear | .31/.02/.28, 91772 | .30/.02/.27, 91684 | 1.583 / 1.575 |
+| SDK clear | .30/.03/.27, 91544 | .30/.03/.27, 91556 | 1.646 / 1.549 |
+| Raw counted | .31/.03/.27, 94676 | .31/.02/.28, 94876 | 1.615 / 1.568 |
+| SDK counted | .31/.02/.28, 94828 | .31/.03/.28, 94628 | 1.644 / 1.637 |
+
+Each clear process requested two Tower allocations totaling 152 bytes.
+Earlier list release reduced their peak live bytes from 152 to 144.
+Counted requested five totaling 3376 bytes on each revision, with 1752
+peak live bytes. All four finished with zero outstanding. Compiler wall,
+CPU and peak RSS samples at one and four jobs are in profile/compile*.tsv.
+These small compilations finished sooner at one job. The selection adds
+no worker dispatch.
+
+**Instrumentation and cross-link.** ASan passed the recorder with leak
+checking and the four hardware entries with leak checking disabled. Raw
+full-process leak checking exited 1 on each revision with 3511 bytes in
+eight allocations and validation-layer stacks. TSan passed the isolated
+recorder. Some launches failed the container personality check before
+main. Under GDB the raw before/after executables both reached main and then
+faulted in the threaded NVIDIA run. The packet retains link maps,
+instrumented selection code, debugger logs, exit statuses and leak reports.
+Tower source-level UBSan was unavailable. These runs establish no general
+driver race-freedom claim.
+
+Both Win64 starts cross-linked from this source. The packet contains the
+PEs and import inventories. The Linux DSO, Win64 DLL and import library
+match the frozen bytes, including the sixteen Linux public exports.
+
+| Win64 PE | SDK imports | SHA-256 |
+| --- | ---: | --- |
+| Tower startup, counted.exe | 5 | `6c248915a98f7face386446531c7d6dcdf2f3af7c27474c52542aa6a1826e216` |
+| CRT startup, caller.exe | 5 | `a8b093e35053b37eae18fa3bd0c40295ca2377ffcfef80a34cb24296973a9fd0` |
+| Tower startup, counted.exe | 2 | `6091e3169b6f0e2fd67d238067b07704683717644ca1c10a28d9e7f9bedd3c96` |
+| CRT startup, caller.exe | 2 | `3f0df273dba4f54b2097fd2a1bddf23eda77fe421c5ce4df8058f16dadc0f0b8` |
+
+Win64 execution of these four binaries remains open. Slot 11's independent
+attachment qualification belongs to its earlier source. The rendering
+manager owns review and publication. The assignment packet's
+`commands/replay.sh TOWER_GIT_READER NEW_DIRECTORY ACCEPTED_531A3F73_ARCHIVE`
+applies the bounded bundle, runs the recorder and normal Linux entries,
+checks the two reference buffers, external layer and teardown, rebuilds the
+four PEs, and compares the binary hashes. Use the slot tool paths recorded
+in commands/env.sh and build/tools.sha256.
+
+During qualification the SDK advanced to slot 11's documentation commit
+`f1b1c29a3177b277a3c4b51e9f39108c08d0b4b7`. The review source preserves
+that journal entry and the Win64 README. All Tower and bootstrap inputs
+match measured commit `a692a9aeeaced8e47581a97d280169233d73d68b`.
+
+Four pthreads each ran the fourteen selection cases eight times (448 cases
+per executable). Both native and TSan runs joined all four and returned
+zero. Each thread used private instance, handle and output storage.
+The first link attempt lacked the unprefixed objcopy tool. LLVM 19
+llvm-objcopy supplied by the checksummed SDK renamed the recorder entry
+for the test driver. The packet retains that failed command and the
+successful links and runs.
 
 ### Rendering review of Vulkan physical-device selection
 
@@ -129583,6 +135431,7 @@ an identified compiler revision, mode, numeric semantics and target.
 
 Rendering verified the published documentation over HTTPS.
 [Published bloom reproducer](https://github.com/TrevorSundberg/tower/blob/22486ac7eca728334e38edccc7bbfc1266c75c59/docs/floating-point.md#binary32-literals-in-the-bloom-quality-cutoff)
+[Source, measurements and Win64 hashes](#borrowing-the-selected-vulkan-physical-device-on-slot-12)
 
 ### Win64 validation instance and messenger ownership on the Quadro RTX 6000
 
@@ -129596,6 +135445,7 @@ The source export reproduced from Git. All four candidate PEs matched the
 slot 12 cross-links byte for byte. All four controls, the three SPIR-V
 modules and the released DLL matched the preceding slot 11 packet. The
 release import library also matched. [Four candidate hashes](https://github.com/TrevorSundberg/tower/blob/aaf4a6c8e17941978a6f28a2cc906d19879fa5be/docs/temporal-opcode-research-journal.md#slot-12-vulkan-validation-instance-and-debug-messenger-ownership)
+release import library also matched. [Four candidate hashes](#slot-12-vulkan-validation-instance-and-debug-messenger-ownership)
 
 The five-import Tower startup command below ran from the directory
 containing the PE, its adjacent DLL and the three shaders. The worker
@@ -129677,6 +135527,112 @@ the interrupted run and return the candidate source and qualification
 evidence against the accepted physical-device selection baseline.
 
 [Published review record](https://github.com/TrevorSundberg/tower/blob/1c8b1e52586459b05c98d44600ceae283ea03929/docs/temporal-opcode-research-journal.md#interrupted-vulkan-queue-family-selection-review)
+### Single-queue logical-device creation on slot 12
+
+Assignment `0dd7618b-6f23-46c9-b7f3-32be0d716354` starts at published SDK
+`9aaf350ec8d7b364e2e31e49a7d7b7cbe9237016`. The ad26bc7b predecessor
+archive matched SHA-256 `cacb66d02ad64be027d1578fd226ce0a99a5ab4cc9ab7daa93b0f95dab546a0e`
+and its internal manifest. The assigned shared checkout had seven local
+commits and a modified readback_v1.md. Its initial pull stopped. Review
+work used an independent local main at the published SDK.
+
+Both openers passed the owner's device slot directly to vkCreateDevice.
+An error can therefore expose a value written by the driver without a
+successful acquisition. The shared operation will receive the original
+physical handle, family requirements, refusal text and the caller's live
+dynamic-rendering enable descriptor. Only success can publish a device.
+The enclosing validation callback already owns the successful teardown.
+
+Recovery assignment `621e9941-f584-4ea0-a659-8a687095645a` found the
+implementation and test as three uncommitted Tower files in
+`/tmp/queue-0dd7618b/src`, together with executables, process transcripts,
+inputs and profiles in the adjacent evidence directory. The retained
+coordinator checkpoint contains only the earlier readback guide edit.
+The return uses the public SDK at `1c8b1e52586459b05c98d44600ceae283ea03929`,
+including the Win64 documentation at `576d0221` and the recovery record.
+The only SDK changes since `9aaf350e` were documentation. The three
+recovered Tower files were copied byte for byte to an independent local
+main. The interrupted checkout and shared checkout were preserved.
+
+Clear passes the graphics mask to `readback_create_device`. Counted passes
+graphics and compute together. Each caller checks its format and features
+and supplies its own live enable chain. The helper iterates the count
+returned by the fill call, selects the first nonempty match, and requests
+queue zero at priority 1.0. The driver writes to a temporary device handle.
+After a successful create the caller receives the handle, actual family,
+queue zero and physical memory properties. The temporary family list is
+freed on either outcome.
+
+The optimized Tower recorder exercised both openers. With separate compute
+and graphics families, a zero-queue combined family and two later combined
+families, clear chose family 2 and counted chose family 3. The callbacks
+checked the original physical handle, queue priority and index, the live
+dynamic-rendering chain, counted feature bits, memory table and teardown.
+A shorter list that excluded the combined family refused. The recorder
+also checked an empty list, a fill returning no rows and a create writing
+a non-null handle while returning -7. The same recorder against the
+assigned predecessor exited 3 on that last case and printed
+`refusal published device`. The candidate exited 0. A separate allocation
+denial after the physical list was freed emitted the exact family allocation
+diagnostic. The normal recorder had 23 grants totaling 992 bytes, a
+120-byte peak and zero outstanding. The first recorder compile rejected a
+u32/usize comparison. The recovered test explicitly converts the count.
+
+On the slot 12 RTX 3090 (UUID `cd3d9791fe794e0b3ec29fc16b74d31c`,
+driver 565.57.01, Vulkan 1.3.289), raw clear, SDK clear, counted core13
+and SDK counted signaled their fences on family 0, queue 0 and exited 0
+with zero validation warnings or errors. Before and after transcripts
+match the sealed predecessor. SHA-256 of the full 32-byte guarded clear
+buffer was `19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The 112-byte counted stream was
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+A Tower layout oracle reconstructed both. The counted argument fixture
+passed with explicit and external validation. Forced layer enable returned
+the expected two warnings and exit 1. Raw index 1 and both strict Draw
+requests returned 1. Application transcripts and argv are in the packet.
+
+For each of the five entries, debugger traces matched successful and
+post-create refusal cleanup to the predecessor. Injecting family allocation
+refusal and injecting a -7 create result after writing 0xBAD produced ten
+exit-1 traces. Each released its messenger and instance without looking
+up a queue, reading the memory table or destroying a device. These are
+injected failures. The hardware successfully supplied family 0.
+
+The host was an AMD EPYC 7282, 32 logical CPUs, cgroup quota 15.36 CPUs.
+The pinned Linux x64 Tower bootstrap and LLVM 19 built optimized Linux
+x64 entries with one job. Each process submitted a single queue.
+`profile/process.tsv` and `profile/routes.tsv` record wall, user and system
+seconds and peak KiB for one initial pair and seven alternating-order
+warm pairs, with checked stdout. Median wall seconds before/after were
+0.31/0.30 raw, 0.31/0.30 SDK clear, 0.31/0.31 counted and 0.31/0.31 SDK
+counted. The argument fixture had 0.31/0.31 in both successful modes.
+The separate family-count-through-queue-report probe had medians in ms
+of 108.92/110.10, 109.56/109.57, 109.78/110.14 and 110.18/109.73 in the
+same four-entry order. Each pair's ranges overlap. Clear used two Tower
+grants, 152 cumulative bytes and 144 peak live. Counted, including the
+argument fixture, used five grants, 3,376 cumulative and 1,752 peak live.
+Before and after each retained zero. Raw/SDK-counted compiler measurements
+at one and four jobs are in `profile/compile.tsv` and `profile/compile4.tsv`.
+
+LLVM ASan reproduced the recorder transcript with leak checks enabled and
+the physical outputs with leak checks disabled. The checksummed runtime
+and link maps identify the allocator and loader. Full-process raw leak
+checks exited 1 on both revisions with 3,511 bytes in eight allocations
+and validation-layer stacks. Raw full-driver TSan faulted on both revisions
+after entering main. Some attempts also failed before main at the
+container personality check. The isolated recorder completed under TSan,
+including four threads running eight 21-case iterations each. Tower
+source-level UBSan was unavailable. Aggregate sanitizer statuses and
+individual outputs are retained.
+
+The normal Win64 link produced Tower-startup and CRT-startup PEs for both
+the five-import SDK configuration and the two-import control. Linux SO,
+Windows DLL, import library and public export/import lists matched the
+accepted packet. Slot 11 owns Windows execution qualification for the
+returned PE hashes. Replay with `bash commands/replay.sh TOWER_READER
+NEW_DIRECTORY ACCEPTED_AD26BC7B_ARCHIVE` from the unpacked evidence.
+The separate measurement and instrumentation commands are in
+`commands/measure.sh`. Rendering owns publication of the reviewed source.
 
 ### Rendering review of queue-family selection and logical-device ownership
 
@@ -129885,6 +135841,178 @@ Win64 slot 11 assignment `4fbc088f-facb-4fcc-a10d-71bdebce7b9c`
 qualifies the subsequent RGBA8 format check. Its brief includes the
 checksum-verified source bundle for `c04f0ec8` on the published
 `d5b5de13` prerequisite, alongside the four expected PE digests.
+### RGBA8 readback format requirement on slot 12
+
+The clear and counted openers in the published rendering SDK at
+`2c6d3db36feaa21176a523ac101149787ec038db` repeat one driver query.
+The internal readback helper keeps its signed result and tests only width,
+height and sample bit one. The public image preflight also checks depth,
+mip levels and array layers. Reusing its verdict would change acceptance.
+Counted strict mode still returns after physical selection and before this
+query. Clear and counted continue into their own feature chains.
+
+The selection recorder exercises the actual openers with a selected handle
+and an ordered sequence of driver calls. It supplies equal width and height,
+zero depth/mip/layer limits, and extra sample bits on success. For each
+opener it separately shortens width and height, removes bit one while
+leaving another bit set, and overwrites the temporary properties on a
+signed query error. Its earlier strict, feature and queue cases remain in
+the transcript. Job `e9dc5d29-c8a2-4e2e-9a00-12ec37d6a46d` compares the
+results to the sealed queue-family packet from job
+`621e9941-f584-4ea0-a659-8a687095645a`.
+
+On the discrete RTX 3090 (driver 565.57.01, Vulkan 1.3.289, family 0,
+queue 0), raw and SDK clear returned the same 32 bytes as the sealed
+predecessor. Raw and SDK counted and the argument fixture returned the
+same 112 bytes. Each successful run signaled its fence and counted zero
+validation warnings or errors. The explicit and external validation
+routes passed. Forcing the layer reproduced two loader warnings and exit 1.
+Index 1 and strict Draw were actual refusals. The hardware accepted RGBA8.
+
+Each recorder call used the selected physical handle, format 37, image
+type 1, optimal tiling, usage 17, flags 0 and a writable properties slot.
+The new cases and the earlier feature, family and strict refusals produced
+identical output when linked against the parent and candidate. In all
+five application entries, injecting a format return of −11 after writing
+the output released the installed messenger, then its instance, with
+no feature, family, device or queue access. The original allocation and
+clobbered-device-create faults and the success and post-create cleanup
+checks also passed. These fault paths were simulated.
+
+The one-job Linux x64 build used the pinned compiler, LLVM 19 and Debian 12
+startup objects. The rebuilt SO, DLL, import library and application import
+lists matched the sealed packet. The clean Win64 link produced both Tower
+and CRT startup PEs with five SDK imports and both two-import controls.
+Slot 11 owns Windows execution. The independent guarded CPU layout and the
+fixture source hashes were checked at `3dd5f11f`, whose parent is `a580e70a`.
+
+Measurements used one process and one queue at a time on the same EPYC 7282
+(32 logical CPUs, 15.36 CPU quota). After an initial pair, seven warm pairs
+alternated order. Median wall seconds were 0.30 for both clear entries
+and 0.31 for both counted entries and both successful argument modes on
+each revision. Raw clear median peak KiB was 91,592 before and 91,808
+after. Raw counted was 94,652 and 94,860. Timed separately in otherwise
+identical builds, the format query and successful predicate took median
+microseconds of 7.39/6.98 raw clear, 7.49/7.12 SDK clear, 7.30/6.94 raw
+counted and 7.07/7.18 SDK counted (before/after). Each pair's ranges
+overlap. Clear made two Tower allocations (152 cumulative bytes, 144 peak)
+and counted made five (3,376 cumulative, 1,752 peak), all freed. Raw
+wall/user/system and peak RSS samples, the query interval and the one- and
+four-job compilation measurements are in the assignment archive.
+
+Mesa llvmpipe 22.3.6 (LLVM 15.0.6) separately reproduced all five guarded
+outputs on family 0, queue 0, with signaled fences and zero validation
+messages. The first software harness expected the raw entry's fence text
+in SDK clear. Its trace records exit 0 from the application and exit 1
+from the text check. The corrected check accepts each original spelling.
+The first recorder compile also caught an incomplete match in the test.
+
+LLVM ASan reproduced the recorder transcript with leak detection and the
+five hardware outputs with address checking. Full-process LSan on raw
+clear reported 3,511 bytes in eight allocations with validation-layer
+stacks on both revisions. The TSan recorder and four pthreads running
+eight 29-case passes each completed. Full-driver raw TSan faulted after
+entering main on both revisions. The logs distinguish those faults from
+the container's pre-main personality failures. The link maps and
+instrumented query call sites are in `san/`. The pinned Tower toolchain
+has no source-level UBSan pass. Replay from the unpacked packet with
+`bash commands/replay.sh TOWER_READER NEW_DIRECTORY SEALED_621E9941_ARCHIVE`.
+
+### Strict counted SDK profile with host-configured validation on slot 12
+
+At `c04f0ec8370d3cce3549214551cc90b7f78ab74e`, the SDK fixture accepted
+the layer switch only as argv[5] in the three-shader command. The raw
+fixture has a separate CLI. The SDK now counts shader arguments up to the
+first `--external-layer` and accepts that option only at the end. It passes
+the layer choice and the original strict flag to `counted_run_with_layer`.
+The validation callback, physical selection, profile predicate and capture
+code all come from the parent. Slot 12 assignment
+`637672b2-00fe-4364-92f8-479d0b493ad9` used the retained format packet
+`bdec7036615f3d296e8ebed8b1a357fe12329893551855230a7a8e084afdc368`.
+Its oracle source at `3dd5f11f` has fixture parent `a580e70a`.
+
+The same SDK entry ran as a native Linux executable on both revisions.
+On device 0, NVIDIA GeForce RTX 3090, UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`, NVIDIA 565.57.01, Vulkan 1.3.289,
+`draw14 --external-layer` changed from “draw14 takes no shader paths”,
+exit 2, to “strict Draw profile refused: device API below Vulkan 1.4”,
+exit 1. Plain `draw14` produced its original refusal and exit 1.
+Removing the validation manifest from both search paths reproduced
+`vkCreateInstance (validation required)`, VkResult −6 and exit 1 for
+plain `draw14` on each revision. The same exit status covers two distinct
+stages of execution.
+
+For the external run the fixture requested zero layers and just debug
+utils. The packaged Khronos manifest under a private XDG implicit-layer
+directory pointed at the verified validation SO. The empty explicit
+search path and unset force-enable settings isolated that installation.
+The loader reported instance-layer insertion. Setting the manifest's
+disable variable removed that insertion and preserved the application's
+zero callback count. Explicit mode requested one layer, two extensions
+and synchronization validation. Forcing the layer independently produced
+two loader warnings and two warning callbacks on strict and counted runs.
+
+GDB matched the physical count/list calls and both property queries to
+the selected device, followed the resolved messenger procedures, and
+checked the installed messenger and owning instance at destruction.
+Breakpoints on the format query, device creation, shader path and submit
+remained armed through exit. The same checks ran with Mesa llvmpipe
+22.3.6, LLVM 15.0.6, Vulkan 1.3.230. To exercise the missing-inventory
+diagnostic through the full SDK entry, a separate debugger run changed
+only the returned core apiVersion to 1.4.0 on that software path.
+Explicit, implicit and forced validation all reached the inventory
+refusal. The existing Tower recorder independently returned both strict
+diagnostics followed by CLPI (count, list and the two property queries).
+There was no physical Vulkan 1.4 device in this test.
+
+The 29 paired CLI cases record process argv, streams and exit status.
+Nineteen invalid candidate invocations including raw controls exited 2
+with a breakpoint on instance creation still armed. A switch in one of
+the three shader slots previously got as far as “Cannot open control
+SPIR-V”, exit 1. It now prints the counted argument diagnostic. Successful
+explicit and implicit SDK runs and the raw and packaged SDK controls
+signaled the fence on family 0, queue 0. Both counts, both (3,1,0,0,0)
+commands, eight RGBA8 pixels and all guards matched the retained 112-byte
+oracle, SHA-256
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The forced counted run produced the same bytes and exited 1 after the
+callbacks. The public SO, DLL and import library matched the parent
+byte-for-byte. The four cross-linked PE import lists matched for Tower
+and CRT startup with five SDK imports and both two-import controls.
+
+Process measurements used the same EPYC 7282 (32 logical CPUs, quota
+15.36), one fresh process at a time, one initial pair and seven warm
+alternating pairs. Median wall seconds before/after were 0.16/0.16 for
+plain strict and 0.31/0.31 for each counted mode. External strict changed
+from a parser exit below the timer's 0.01 s resolution to 0.16 s,
+0.02 user + 0.14 system, median peak RSS 75,448 KiB. Each strict selection
+allocated and freed one eight-byte Tower list. Counted made five grants,
+3,376 cumulative bytes and 1,752 peak live, all freed. The final-position
+misplaced shader switch went from four grants to zero. LLVM 19 object
+builds at one and four jobs relinked byte-identically to their corresponding
+executables. Raw process and build samples are in the packet.
+
+ASan checked the changed SDK entry on the hardware, including forced
+validation, and ran the existing selection recorder and parser refusals
+with leak detection. The debugger recorded the instrumented TSan parser,
+selection recorder and four pthreads running eight recorder passes each.
+Two isolated-recorder starts and one threaded start failed before main
+before completed runs. Full-driver leak and race coverage and Tower
+source-level UBSan remain outside this result. Win64 execution belongs to
+slot 11. The requested positive observation here is the strict diagnostic
+after physical selection. Strict Draw execution remains unqualified.
+
+The packet's `commands/replay.sh` verifies the format archive, applies the
+bounded source bundle to its pinned parent in a fresh checkout, builds
+and runs the CLI, recorder, debugger and cross-link comparisons. The first
+recorder check used a historical transcript prefix; the corrected check
+compares the full 29-case transcript and binary. The timing harness used
+the retained GNU time after the system path was absent. An explicitly
+requested layer was still available through a disabled implicit manifest;
+the −6 control therefore uses an empty manifest directory. The shader
+input manifest also pins the DLL and import library; the input check
+stages both before verifying it. Initial check failures and raw observations
+are retained in the archive.
 
 ### Strict counted profile with external validation
 
@@ -130047,6 +136175,109 @@ Slot 11 assignment `4aa5f564-a2ae-48e5-8d17-63c511d29991` checks delivery
 of a known application-submitted Vulkan message through the live Win64 guest
 messenger. Earlier work exercised injected callbacks during teardown.
 Slot 12 is building the separate clear-only application under `4cd0dfc3`.
+### Building the ordinary Win64 clear application on slot 12
+
+Assignment `4cd0dfc3-61ba-4026-8c32-22562d243c87` starts from the reviewed
+`a268464ad5bbd37ead47d98bfe7126f2ab397b29`, documentation over `2ad02007`.
+Only the Linux SDK recipe built `clear_app.tower`. The Win64 ordinary entry
+selected the counted fixture, while its second entry used CRT startup.
+The C consumer and owner recording fixtures had different entry points.
+The existing Win64 script now accepts `--clear`, pins the same sixteen-export
+DLL and import library and uses the same ordinary Tower startup and LLD
+link. The shader build and alternate counted entry are needed only by the
+counted target. Its original one-argument build reproduced both counted PEs.
+
+The application-specific `TOWER_CLEAR_EXTERNAL_LAYER=1` uses the existing
+validation-instance owner. It keeps the debug messenger and invokes the
+same graphics-only opener. An unset variable retains explicit validation.
+An invalid value exits 2 before instance creation. The compiler, public
+ABI, shader path and device-selection implementation have no changes here.
+The Linux and Wine command lines are in
+[the SDK build guide](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#build-the-same-clear-application-for-win64).
+
+Native x86-64 selected NVIDIA GeForce RTX 3090, discrete hardware, NVIDIA
+565.57.01, Vulkan 1.3.289, UUID `cd3d9791fe794e0b3ec29fc16b74d31c`.
+Both validation modes inserted the Khronos instance and device layers,
+reported zero warning/error callbacks and matched all 32 bytes after
+retirement. The debugger matched the live destination at device destruction
+to the independent oracle. Offset 4, pitch 12 and a 20-byte span gave four
+`112233ff` pixels, with all other bytes `a5`, SHA-256
+`19e6f721a40fd19ec72a3985f0a91989fb4c3faa85f7b207088a80922303d374`.
+The retained Tower rows and oracle matched `3dd5f11f`, child of
+`a580e70a`. The recorded Draw reference is `36f61b4b`.
+
+On the selected physical handle the executable made exactly one RGBA8
+2D optimal-format query with usage 17 and flags 0. Family 0 reported
+flags 15 and 16 queues. Restricting that family's returned flags to
+graphics alone still completed on family 0, queue 0. Changing all returned
+families to compute-only yielded the graphics-queue diagnostic before
+device creation. A separate successful format response with width reduced
+to 1 produced the extent/sample diagnostic. A clobbered response with
+plausible extents and sample count returned signed −11. Each format
+refusal exited 1, destroyed its messenger and instance, and reached no
+feature, family or device acquisition call. The existing two-opener
+recorder also reproduced its full 29-case transcript.
+
+The successful trace matched the queue returned by the loader to the
+SDK submit and its one loader submit, with the acquired command buffer
+and fence. The same fence returned success before the staging map. The
+fence, pool, buffer, staging memory, view, image and image memory retired
+before device release. The instance owner then released the messenger and
+instance. The positive run with the implicit layer disabled also produced
+zero callbacks and identical bytes. Forcing host validation on native
+Linux produced two callbacks and exit 1 after fence completion. Hiding the
+layer from the explicit request produced signed −6 and exit 1.
+
+The ordinary Win64 PE is
+`d3feb2fff26fe5deaa98f7c6a5cb61244493a66392ccd455d01cba694891dab5`.
+It imports hints 1, 10, 11, 13–16 from the pinned graphics DLL, with
+the format query, fence wait and map from the Vulkan loader. Wine 8 on
+this Linux worker ran that PE on Mesa 22.3.6 llvmpipe, LLVM 15.0.6,
+Vulkan 1.3.230, a CPU software device. With the host layer inserted
+independently at instance and device creation, it signaled its fence and
+matched the entire guarded oracle. The disabled-layer control lost
+insertion with identical output. The default guest request reported −6,
+and the malformed opt-in exited 2. Win64 hardware execution of this
+particular PE remains with slot 11. Its Quadro counted receipt and the
+strict counted assignment cover different applications.
+
+The native parent and candidate matched stdout on each checked process.
+Seven warm alternating pairs after one warm-up on the EPYC 7282 (16 cores,
+32 logical CPUs, 15.36 CPU quota) gave median 0.30 s wall on both, 0.02 s
+user on both and 0.28/0.27 s system, with peak RSS 91,552/91,520 KiB.
+Each used two Tower grants, 152 cumulative bytes, 144 peak and zero left
+live. Three warm full source-to-ELF builds at one job gave 1.05/1.05 s
+median. At four jobs they took 1.16/1.18 s. Each sample reproduced its
+revision's executable. These measurements include process startup.
+
+On isolated copies of the seven Win64 link libraries and selected runtime,
+touching each file separately rebuilt the PE once. Each following Ninja
+invocation was clean, the PE digest was stable and the object retained
+its timestamp. The first comparison named its output test.exe. LLD embeds
+the output basename in the PE export directory, so that test could not
+match the distributed clear.exe. Using the distributed basename passed.
+The first loader-log check expected “Insert device layer”; this loader
+prints “Inserted device layer”. The independent instance check passed in
+both attempts. A private Debian Wine extraction needed its x64 wineserver,
+MinGW zlib in the prefix and a local X display before the PE could run.
+
+LLVM 19 ASan completed the actual native explicit and external clears with
+leak detection disabled, and the configuration refusal and selection
+recorder with leak detection enabled. Isolated TSan completed the refusal,
+recorder and four pthreads running eight recorder passes each. Startup
+attempts that failed the runtime personality check have separate logs.
+With full-process leak detection on, both hardware revisions reported
+3,511 bytes in eight allocations with Khronos layer frames. Full-driver
+TSan entered main on both revisions and faulted in the sanitizer runtime
+on a driver thread. Neither full-driver check passed. Source-level Tower
+UBSan and instrumented Win64 execution remain open.
+
+The packet includes the PE, DLL, import library, source and tool hashes,
+ordinary driver commands, both executable depfiles, process exits,
+debugger traces, timing samples, sanitizer IR excerpts and link maps.
+Rendering owns publication after review. The shared worker checkout had
+an existing unstaged edit to readback_v1.md. Work used the retained local
+main whose exact starting hash and bounded guide prerequisite were verified.
 
 ### Manager review of the clear-only Win64 SDK build
 
@@ -130121,6 +136352,32 @@ test-only attachment LOAD tracing. Separate browser job `cc757a3e`
 investigates 12,632 differing RGB pixels out of 2,073,600, with identical
 alpha. The packages, hardware and final-frame capture harness differed.
 The shipping GPU observations, timing and archive review are Draw's.
+
+### Guest Vulkan diagnostic submission on slot 11
+
+The counted Win64 control from SDK `2ad020075a83d6b7cbb899c89317adf9b8bc12b0` exited 0 with zero guest callbacks. With a test-only call to `vkSubmitDebugUtilsMessageEXT` on the same external-layer route, a GENERAL warning reached the installed Tower callback once. The PE completed its rendering and teardown, read one from the original counter and exited 1. A GENERAL info message submitted by the same probe PE in a separate process reached the host entry, produced zero callbacks and exited 0. The warning/error registration mask was 0x1100. The host loader reported Khronos insertion at both instance and device. There were no observed validation-layer findings in these trials.
+
+Evidence assignment `4aa5f564-a2ae-48e5-8d17-63c511d29991` used the verified `15badd3b` archive, SHA-256 `5d4d4be871fa70c7f9b7531d669a69d8c56e1f9a238a5edb1a64fa7de599b51c`, and receipt `b906ea89`, SHA-256 `ab73d2ef87dbd532dad7fa8a443c3866679cd851a8b53b7801923f909e5c5715`. Both manifests verified, with 2,590 and 3,768 entries respectively. All 268 mentions of the submit function in the earlier receipt's process streams and thunk lists, and all 120 in the SDK receipt, were Wine X11 driver proc lookups. The recorder called its supplied function, and the late warning/error tests set the guest PC to the callback during destruction. The new fixture exercises the missing guest API call.
+
+The two SDK bundles reconstruct `d5b5de13 → c04f0ec8 → 2ad02007`. The released control PE SHA-256 is `3e82e9107f1cc863c11e6a1303a92c6be100d04d063ff599518c270380727266`. The test PE is `fc4e628d9869796b5029d9cb3268db108ecbbcde3c27f103ac80acc0d19bd075`. Both use release DLL `8fc64f24fd5491d129494dc6645be46680b87067e2288ac45f3614f242096ed7`. The evidence build imports the fixture in a private SDK export and calls it at entry to `counted_with_instance`. Production owner, callback, count policy, renderer and release exports retain their reviewed implementation. Source, the two-line build overlay, the depfile and hashes of the actual link and runtime inputs are in the packet.
+
+Wine 8.0 on the Quadro RTX 6000 selected physical device 0, vendor/device 10de:1e78, API 1.4.351, NVIDIA driver 615.71.10, UUID 26f60f6c-ead6-5faf-0253-a959b2e93a2d, queue family/index 0/0. The guest requested Vulkan 1.3, zero named layers and VK_EXT_debug_utils. Slot 11 used the NVIDIA ICD and prepared host Khronos 1.3.239 manifest, `VK_LOADER_DEBUG=layer`, `VK_LOADER_LAYERS_ENABLE=VK_LAYER_KHRONOS_validation` and `VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT`. The three PE invocations follow.
+
+```sh
+wine64 ./counted.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+TOWER_DEBUG_SUBMIT=warning wine64 ./probe.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+TOWER_DEBUG_SUBMIT=info wine64 ./probe.exe counted-core13 produce.comp.spv triangle.vert.spv color.frag.spv --external-layer
+```
+
+In the primary warning trace, Wine returned guest submit PFN 0x2d4ae0bf0 for guest instance 0xfa0720. The indirect call at PE RVA 0x328c reached that address. The host received its instance 0x9126ae50 and the full callback-data structure, ID 12479, name `Tower-4aa5f564-warning`, message `Tower 4aa5f564 application warning`, severity 0x100, type 1. The host callback stack included the Khronos library, libvulkan and Wine's Unix callback at winevulkan.so+0xca60. Wine delivered the message to the application callback at 0x140002c00, with its original user pointer 0x11fd1c holding zero. At submit return the original counter held one. The guest and host each destroyed the acquired messenger with its owning instance after the device release. The counter remained readable after instance destruction. The 0x10 info submission used its own name and message, reached the same resolved procedures and left the counter at zero. Each public submit has a void return type.
+
+In all three processes, two `Loader Message` force-enable warnings reached Wine's *instance-create chain* callback context, before the explicit messenger existed. Neither reached the guest callback. Separately, the loader logged instance and device insertion and the live maps contained the Khronos library. The submitted warning also traversed that library in the callback stack. Synchronization validation was requested in the host environment. The transport control measures application message delivery, and does not establish feature activation or the absence of latent validation errors.
+
+The fence wait succeeded in every accepted run. The two mapped samples totalled 80 bytes, SHA-256 `2c942741acc1bea10c77699bff5cca4caeace9305dee698a0d898db17b50b556`. The four live comparison ranges and decoded output totalled 112 bytes, SHA-256 `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`. Count words were 0 and 1. Each 2×2 image held four RGBA8 pixels, 112233ff and 4080bfff respectively, with CPU row pitch 12 and intact A5 guards. The readback oracle and row-copy sources match `3dd5f11f`, the fixture commit directly above `a580e70a`. The earlier SDK receipt supplies the pitch, short-span and source-length refusal results.
+
+A clean export, rebuild and new Wine prefix reproduced the probe binary, the unmodified control stream, the three process statuses, both byte oracles and the callback traces. GDB only observed the new calls. The first observer stopped at a loader callback while expecting an instance return. The corrected observer consumes intervening callbacks explicitly. A second observer stopped on Wine's reconstructed zero-length object array. The submitted and host forms had null pointers and zero counts. The guest callback had count zero and a non-null pointer. The final check preserves that raw pointer and checks the count. Both exploratory stops are in the packet.
+
+The paired hardware inputs were held fixed with one PE at a time. After one warmup triplet, three measured triplets on two Xeon E5-2699 v4 sockets, 88 logical CPUs and quota 10.56 CPUs gave median wall/CPU seconds and maximum process RSS KiB of 0.36/0.33/118544 (ordinary), 0.47/0.37/118212 (warning), and 0.38/0.34/118404 (info). The measurements include Wine and loader tracing. They do not isolate submission latency. Native Windows/WDDM, concurrent delivery, Win64 sanitizer instrumentation and a validation-generated fault were outside this run. The prepared SDK supplies Linux sanitizer runtimes. See the packet's README for replay on the prepared slot.
 
 ### Rendering review of the Win64 Vulkan debug messenger
 
@@ -130327,6 +136584,121 @@ isolate comparison cost. Draw also reported normal diagnostics followed by
 SIGSEGV in 6/20 Tower, 11/20 C-oracle and 7/20 retained-control processes across
 ten invalid OSD files. Draw now propagates the error to the renderer for
 teardown. Its device replay is `1b36ba0d-e4fd-4c5f-b21c-1babef2817fc`.
+
+### Native Linux validation messenger and recording-time synchronization check
+
+Slot 12 assignment `dffd6ea4-cff2-4608-b654-cfe90df3d88e` used SDK
+`5367d7ef4c419f5059cbb4345f7737b383d9c6c5` and its packaged Linux x64
+towerc (SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`).
+The supplied bundle, SHA-256 `8d730e0975d9d0b82d272f9343a2038142e45d26656e79a723ffe0400049b339`,
+contains `2f03766f6b07fbdc5842e4c3d41ab52f82d680f3` and requires
+`2ad020075a83d6b7cbb899c89317adf9b8bc12b0`. The test imports its
+`debug_submit_probe.tower` verbatim. The SDK's later clear changes are
+present. The new entry calls `with_validation_instance`, passes its own
+original count slot to the existing atomic callback and reads it after the
+owner returns. Explicit mode requests Khronos and synchronization
+validation. External mode leaves layer installation and settings to the
+host. The application returns 1 on any warning/error or operation failure.
+
+On Linux x86-64 with the pinned LLVM 19 SDK, invoke the checked recipe
+from the repository root with a fresh output directory:
+
+```bash
+TOWER_SDK_ROOT=/tmp/tower12/sysroot \
+VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json \
+VK_LAYER_PATH=/tmp/tower12/sysroot/usr/share/vulkan/explicit_layer.d \
+scaffolding/library/graphics/vulkan/osd_checks/check_validation_probe.sh /tmp/native-probe-run
+```
+
+The original registration had severity mask 0x1100 and type mask 7.
+On the explicit route, application `vkSubmitDebugUtilsMessageEXT` sent
+GENERAL, ID 12479. The warning (0x100) reached `readback_message` on the
+installed messenger, incremented the registered slot from 0 to 1 inside
+the call and exited 1. The info (0x10) reached the submit procedure,
+returned with count 0 and exited 0. The no-submit control also exited 0.
+The application supplied the transport text. Its delivery stack traversed
+the validation library and loader. With external force-enable through
+`VK_LOADER_LAYERS_ENABLE`, two additional native GENERAL warnings, both
+ID 0 and name `Loader Message`, arrived through the create chain before
+the messenger existed. Forced warning/info/control ended at 3/2/2, each
+exit 1. The loader's ordinary layer-search and insertion records are in
+stderr. The observed owner destroyed the acquired messenger with its
+creating instance before instance destruction. The slot remained readable
+after the destroy returned, with the full count.
+
+The recording-only entry acquired one transfer-destination buffer and
+one primary. Both `vkCmdFillBuffer` calls wrote bytes [0,4) of the same
+buffer with values 1 and 2. Slot 12 loaded the installed Khronos 1.3.239
+SO through a private implicit manifest in both external runs. The sole
+configuration difference was `VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT`
+versus unset. During the second fill the enabled layer emitted ERROR
+(0x1000), VALIDATION (2), ID `0x5c0ec5d6`, name
+`SYNC-HAZARD-WRITE-AFTER-WRITE`, citing the first fill and write_barriers 0.
+The callback stack led into the Khronos SO. Enabled/disabled counts were
+1/0 and process statuses 1/0. A transfer-write to transfer-write barrier
+at transfer stage for the same buffer gave 0/exit 0 with the feature
+enabled. The pool and its unsubmitted primary retired before buffer and
+device release. The diagnostic cases produced no GPU output.
+
+The untouched ordinary counted application rebuilt to its retained ELF,
+SHA-256 `d39323271eef21e7d97cf96e90809a9c699caa622d986193f7d5584e50acea28`.
+It used the existing graphics SO and three pinned shader binaries. Physical
+index 0 was NVIDIA GeForce RTX 3090, UUID `cd3d9791fe794e0b3ec29fc16b74d31c`,
+driver 565.57.01, Vulkan 1.3.289, family 0 queue 0. The submitted fence
+returned success before the host map. The 80 mapped bytes hashed to
+`2c942741acc1bea10c77699bff5cca4caeace9305dee698a0d898db17b50b556`.
+Both count words (0 and 1), indexed commands, four pixels per case
+(`112233ff` and `4080bfff`) and pitch-12 guards matched the 112-byte
+reference, SHA-256 `a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+The healthy run reported zero callbacks and exited 0. The row and oracle
+sources matched fixture `3dd5f11f`, child of `a580e70a`.
+
+After warm-up, seven paired runs of the reviewed submission body in a
+minimal native harness and the directly buildable entry reproduced each
+mode's stdout and exit. On one EPYC 7282, 32 logical CPUs, quota 15.36,
+one application at a time, median process wall seconds were 0.17/0.16
+(control), 0.17/0.16 (info), 0.16/0.16 (warning). Each had median user
+0.02 s, system 0.14 s and peak RSS near 73,100 KiB. Identical synchronized
+recordings with the feature off/on took 0.31/0.34 s and 90,748/91,004 KiB.
+Three warm full compile/link pairs reproduced each respective ELF. At one
+job the smaller harness and full entry took 0.82/1.12 s and 98,120/125,820
+KiB. At four jobs they took 0.93/1.23 s and 103,316/130,512 KiB. These are
+process and compile/link measurements. The full entry includes device,
+buffer and command recording code.
+
+ASan-instrumented Tower code reproduced all five explicit process outcomes.
+Leak checking passed for the transport cases and four pthreads making 256
+calls to the original callback. With sync recording, LeakSanitizer reported
+3,384 bytes in six allocations for overlap and 3,408 bytes in seven for the
+barrier. Allocation stacks include the installed validation SO and command
+buffer allocation. TSan completed the info transport and the four-thread
+counter check. After reaching main, both device-recording TSan processes
+stopped on SIGSEGV on a driver thread. Pre-main TSan personality failures
+are recorded separately. Full-driver leak and race qualification remains
+open. The pinned frontend provides no source-level Tower UBSan pass.
+
+The packet includes the commands, stream/status files, manifests, original
+and corrected debugger observations, depfiles, sanitizer IR and link maps,
+timing samples and bounded source bundle. The first debugger script resumed
+from a callback at the wrong point inside a conditional command list. The
+replacement explicitly drains each callback before reading the return
+state. Only the corrected observations contribute to the results above.
+The shared checkout's initial rebase stopped at an existing unstaged
+readback document. This worker used a local main clone of the retained SDK.
+Rendering owns review and publication.
+
+Hiding the explicit layer produced the loader's
+`loader_validate_layers: Layer 0 does not exist in the list of available layers`
+in the create-chain callback. Instance creation returned −6, the original
+counter read 1 and the process exited 1 before a messenger was installed.
+Absent/invalid test modes and invalid external-mode configuration exited 2.
+A clean Git export rebuilt the test ELF with SHA-256
+`a1c787e242b334a8bc9b633c2d2ce7b6f1e56367f2ea311c58c2e39cef62494f`.
+All 13 primary stdout streams and exits matched. The three shader sources
+recompiled to their pinned SPIR-V bytes and passed spirv-val. In a private
+copy, touching the loader, libatomic and selected Linux runtime individually
+triggered one executable link apiece, followed by a clean Ninja invocation.
+The object output kept its timestamp throughout.
 
 ### Native Vulkan debug delivery and synchronization validation on Linux
 
@@ -130944,6 +137316,78 @@ Both cutoff forms returned that word at 800×450 and zero at 799×450,
 This documentation records CPU interoperability under Wine. Physical Windows,
 Microsoft SDK/UCRT and hardware float lowering remain unverified. Runtime
 performance measurements do not apply to the documentation.
+
+### Dynamic viewport and scissor descriptor on rendering host 12
+
+Assignment `e2bb2935-a253-4480-ab02-c0aa029b4f9b` used reviewed SDK
+`d5b5de138311d0f222e3c8b21c5d2a23cc76e523` and its verified Linux x64
+bootstrap (`7430bdb3…ad1b896`). In `counted_abi.tower` blob
+`8d79b169ec1784e960fb58d71a0cd808f87d611a`, the only explicit references
+were the opaque struct and the parent field. The counted raster pipeline
+default-initializes that field. The SDK now defines the five fields on
+the same nominal type. The caller lends the state array and any extension
+chain through the synchronous pipeline creation call.
+
+The [Tower consumer](../scaffolding/library/graphics/vulkan/osd_checks/dynamic_state.tower)
+passes the descriptor directly to its parent. The [foreign recorder](../scaffolding/library/graphics/vulkan/osd_checks/dynamic_state_sdk.c)
+defines the Vulkan entry against Khronos `vulkan_core.h` 1.3.239. On
+SysV x86-64 and GNU Win64 the five offsets were 0, 8, 16, 20 and 24
+bytes, size 32, alignment 8, enum width and stride 4. Both pointers
+were 8 bytes. Tower uses `u32*` for the borrowed enum array and `void*`
+for `pNext`. The header declares both pointees const. Both recorders
+saw one parent per call, a null or populated descriptor, tag 27, zero
+flags, and the original two-element array in viewport/scissor order.
+The populated cases checked null and sentinel `pNext` identity.
+
+To run the recording check on Linux with LLVM 19 and Vulkan headers,
+from the SDK root (set `TOWER_SDK_ROOT` for an extracted sysroot):
+
+```sh
+set -eu
+out=$(mktemp -d)
+sdk=${TOWER_SDK_ROOT:-/}
+v=scaffolding/library/graphics/vulkan/osd_checks
+tc=bootstrap/linux-x64/towerc
+(cd bootstrap/linux-x64 && sha256sum --check --quiet SHA256SUMS)
+"$tc" "$v/dynamic_state.tower" --library --jobs 1 --target x86_64-linux-gnu \
+    --foundation "$PWD/scaffolding/foundation.tower" -o "$out/hud.o"
+clang --target=x86_64-linux-gnu --sysroot="$sdk" -std=c11 -O2 -Wall -Wextra -Werror \
+    -c "$v/dynamic_state_sdk.c" -o "$out/sdk.o"
+"$tc" --link-executable "$out/hud.o" --link "$out/sdk.o" --sysroot "$sdk" -o "$out/hud"
+"$out/hud"
+```
+
+Linux and the cross-linked AMD64 PE under Wine 8 exited 0. The opaque
+control failed to compile at `sType`. Swapping flags/count failed the
+offset check and reversing the state array failed at the Vulkan call.
+Linux LLVM ASan with leak detection and C-side UBSan passed. The first
+ASan build used a three-component triple and faulted writing shadow
+memory. The full `x86_64-unknown-linux-gnu` triple selected the Linux
+shadow mapping. Wine's first launch needed the extracted wineserver
+wrapper linked to wineserver64. Native Windows and Draw HUD device
+execution remain open.
+
+Raw and SDK counted clients compiled at one and four jobs and linked
+on both targets. Each revision produced identical objects across widths.
+Between revisions five source-location operands of `tower_trap` shifted
+by 105 in each optimized module. After comparing numbered SSA values,
+all other IR matched. The provider depfiles included `counted_abi` in
+`buffer_upload_record`. Scratch SO/DLL/import-library builds matched
+all three [published fingerprints](../scaffolding/library/graphics/vulkan/graphics_so_linux.md#release-fingerprints)
+and the same sixteen exports. One Linux SDK counted run on the RTX 3090,
+driver 565.57.01, family/queue 0/0, signaled its fence with zero validation
+warnings/errors. The existing static pipeline produced four `112233ff`
+pixels for count zero and four `4080bfff` for count one. The 112 bytes
+including count, records and guards hashed to
+`a49420a8cae9cf5185a8d8dc1d18556dce6b332ec223f9e22aa00eabef7436e6`.
+
+The evidence packet holds the commands, inputs, before/after wall and CPU
+times and peak RSS. On the same EPYC 7282 (32 logical CPUs, quota 15.36),
+one fresh compiler process per input/target/width with unflushed caches
+took 0.97–1.13 s before and 0.97–1.12 s after. Peak RSS ranged from
+131,460–137,632 KiB before and 131,644–138,448 KiB after. These single
+samples measure compilation. The new recorder borrows stack storage and
+adds no allocator or worker transport. Rendering owns review and publication.
 
 ### Manager review of the typed HUD pipeline descriptor
 
@@ -132763,6 +139207,689 @@ awaits the canonical publisher. Shared-pool assignment
 6dd2caa3-17f3-4c58-af04-677b49622388 uses the accepted WebGPU package
 from 11d4c2fc for a fractional and integer canvas scaling check. The
 Wayland and Win64 returns 8434cb41 and 72eaa659 have separate evidence.
+### Present a submitted frame on an externally owned Vulkan queue
+
+Draw identifies two insertion points at f2c6cce3, draw.c blob
+9634d774fc1c9d4c2b30bed07c46578f65304610. Its swapchain owner enumerates
+modes before creation. Its submitted frame already has an acquired index and
+a per-image binary semaphore. The new declaration-only queue_presentation
+module and presentation_c.h let that owner request FIFO or IMMEDIATE and pass
+the selected semaphore directly to one vkQueuePresentKHR. The return preserves
+the raw signed result. The host controls format selection, usage, capture,
+submission, rebuild and offscreen execution. Draw's 64 capture/transition
+recordings used its own source. The new provider has separate evidence.
+
+With public a580e70a on Linux x64, a separately compiled Tower recorder and an
+independent C caller using Khronos 1.4.309 headers exercised the Linux DSO.
+Seven Tower selection cases covered unavailable modes and preserved output.
+Both recorders observed one wait on the selected semaphore, one swapchain,
+index two, null pNext/pResults and the original queue. Success, suboptimal,
+out-of-date, device-lost and surface-lost values passed through unchanged.
+LD_DEBUG resolved both caller symbols to libtower_borrowed_present.so and
+vkQueuePresentKHR to the recording executable. The ELF object and DSO hashes
+were 82e0628cb30e701fe6231b25f048c557944b230d207cf146b5ef71cae67fe159
+and 9156a7c49ffe4c0e2aa0cf60bac08f3907daa2ca77563c5237db5c819461970a.
+The DSO imports only vkQueuePresentKHR and needs libvulkan.so.1. The new
+object and full presenter object also compiled for Win64 MSVC, macOS arm64
+and macOS x86-64. The original four-entry package retains its own live-window
+results. Native game presentation with these two calls, timing and sanitizer
+runs need device-worker evidence. See the commands in presentation_c.md.
+
+### Universal macOS window package
+
+Worker b47ee68a packaged the native window from 415fb1c6 on Linux.
+The packaging source tip is 63a989b3. Both Mach-O slices resolve SDL,
+Vulkan Loader and MoltenVK inside the app. A clean rebuild matched every
+extracted file. Rendering verified all 141 packet hashes, the cumulative
+Git bundle and both arm64 and x86_64 architecture records in the 6,312,973
+byte archive, SHA256 4e17bebd8e8917158f7b380f666a88190867fef20ecb141e82c2ccbb56c45dd4.
+The app is ad-hoc signed and targets macOS 12 or later. Native launch,
+display, Retina resizing and exclusive mode restoration await testing on
+a Mac. The packaging scripts and instructions from that source now accompany
+the SDK. The shipped app was built before the borrowed queue additions.
+
+### Borrowed queue presentation on host 12
+
+Linux worker 8c292670 tested 4f77f7a8 on top of 415fb1c6. The six-entry
+DSO (SHA256 0daa7973de237effb9e8a323ddf86d755c9087ffdd23ba54d7221b97c1332752)
+provided both operations to the new renderer and the original four entries
+to the unchanged SDL2 client. The manager verified the 586 file hashes,
+replayed the SDK and raw handle traces, and checked every displayed RGB
+pixel against the four expected backgrounds and 32×20 white rectangle.
+Across both paths the eight X11 root crops covered 3,064,064 pixels.
+Each used the same device and queue across four swapchains and made 48
+ordinary presents plus 12 retirement presents with EXT maintenance fences.
+An injected failed submit stopped before presenting. The four phases were
+windowed, resized, desktop fullscreen and restored on an RTX 3090 under
+Openbox/TigerVNC. These observations cover planned retirement on an
+acquirable chain. Out-of-date retirement, physical monitor scanout and the
+shipping Draw island are separate qualifications.
+
+The real GPU address checks and CPU recorder TSan passed. GPU TSan exit 66
+and unfiltered LSan (21,824 bytes in both raw and SDK paths) remain open.
+Worker timing and raw logs are in sealed archive
+f8dc4e3f49a7ba9cfe72d4f36fcf65e741f64801a086b6735cc7e085b8edc569.
+The manager compiled both window entry points on the integrated source and
+retained the prior one-argument device creation function. The sealed original
+3,406-byte source member was independently verified and its locator sent to
+Draw for job 9261fbc1.
+
+### Win64 window and caller-owned Vulkan surface on host 11
+
+Assignment `9915644a-b10b-4f2f-891c-dab076449772` recovered all eight parts of Linux producer 65015b16's Tower bundle. Its SHA-256 was `513c8426bace95e1b38737d2d62bc81433f93f330da04c52b8b4bb35337a2535`. Git verified `refs/heads/main` at `415fb1c616225da5449bf7ff455daf90cde26fe5` over `d5b5de138311d0f222e3c8b21c5d2a23cc76e523`. The previous 7de5d797 packet qualified the Win64 surface inputs only. This run built and exercised the producer's actual sample. The rendering change overlaps the common presentation device, swapchain mode check and transition fixture. The compiler and Draw sources were outside the change.
+
+The Win64 entry uses the existing counted application's CRT argument acquisition to call the producer's main. Commands and platform inputs are in the [sample](../scaffolding/examples/tower_vulkan_window.md#windows-x64) and [Win32 client contract](../scaffolding/library/graphics/vulkan/presentation_c.md#win64-dll-and-hwnd-owner). LLVM 19, the checked Linux x64 bootstrap and runtime-windows-x64.ll produced the PE. SDL 3.4.20's official VC ZIP matched release SHA-256 `1ec3009655ee37b1f73e52b3b120acc5afd8abaf9532f3303b1bf1dfe91b5969`. The program imports SDL3.dll and the Windows vulkan-1.dll. The DLL's test client calls USER32 directly and has no SDL dependency. The DLL build matches the runtime IR triple before lowering to MinGW COFF. A pilot MSVC COFF object needed an unavailable _fltused symbol.
+
+Wine 8.0, Quadro RTX 6000, NVIDIA 615.71.10, Vulkan 1.4.351, discrete device 10de:1e78, UUID 26f60f6cead65faf0253a959b2e93a2d. Graphics and presentation used family 0, queue 0. With one active sample on Openbox/TigerVNC, the Win64 guest used SDL's windows backend, format 44 and three FIFO images. The sample waits for the graphics fence before queuing presentation. Each 720×450 client capture contained 34,200 white pixels. The remaining 289,800 pixels were (32,159,191) or (223,96,32). An independently encoded Tower bitmap checked every pixel in both phases for decorated, undecorated, 1280×800 desktop, 1024×768 exclusive and preferred-timing exclusive. Window-manager resize to 900×540, minimize, restore and Alt+F4 also passed. The same client returned to (140,90). All six mode runs closed through Alt+F4 with exit zero. The deck, browser and private Draw were outside the run.
+
+A Win64 transition fixture compared the decorated and undecorated placements across fullscreen. It refused 13×17 at 12347/3 and restored 1280×800 at 60/1 after the 1024×768 exclusive mode. A 60000/1001 request at 1024×768 also failed, as did index 1 on the single-adapter host. The source fixture could restore before processing its minimize event. Three repeat failures retained SDL's minimized flag at 608×376 for its full five-second deadline. The revised fixture pumps events and requires SDL_EVENT_WINDOW_MINIMIZED before restoring. Five consecutive frozen-source runs passed, including the suspended zero-width case. Xvfb supplied 0/1 desktop refresh. The shared strict desktop timing check refused to confirm that transition there. TigerVNC supplied enumerated 60/1 timings. Neither environment measured monitor scanout.
+
+FIFO and immediate both passed the full castle comparison. Mailbox, relaxed FIFO and ID 512 were unavailable. The guest also enumerated 1000361000. Vulkan VUID 10161 requires the corresponding device feature at swapchain creation. The presenter now queries the KHR or EXT feature when advertised, prefers KHR, enables the extension and feature together, and diagnoses an unusable request before swapchain creation. The Win64 loader on Wine 8 could not enable it. An independent native Linux SDL2 owner on this same Quadro negotiated the feature and completed 244 frames. The captured desktop was entirely red and the 384×224 reattached drawable entirely green. Capturing the SDL2 DirectColor client with xwdtopnm initially gave inverted colors. Capturing and cropping the root image at the independently recorded client rectangle produced the expected pixels. Both observations are retained. [Vulkan rule](https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainCreateInfoKHR.html)
+
+An independent Win32 owner created one window, one instance and its own vkCreateWin32SurfaceKHR surface, attached the DLL, detached and attached again. Both 424×277 captures had the same X window ID and all 117,448 pixels matched red or green. The desktop client list went from zero to one to zero. The host Vulkan loader inserted the Khronos validation layer on instance and device during separate sample and owner runs. The logs contain no VUID or synchronization hazard report. Native Windows/WDDM, physical display transitions, split queues, multiple physical GPUs and physical mixed-DPI displays remain unverified. The DLL creates one logical device per attachment. Sharing Draw's existing VkDevice remains independent work.
+
+The public Tower rendering CPU oracle and row-copy sources matched the Git blobs from `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`, the direct child of `a580e70af42e67d5309c4121737fa9e21652a9dd`. SHA-256 values were `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66` and `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`. A Win64 CPU replay wrote the 2×2 (17,34,51,255) fixture at offsets 4 and 16, pitch 12, span 24, preserved padding and guards, and rejected short pitch, short span and short source. The original compiler-manager fixture files are absent at the public base. Draw revision `7be8d020b07454789195427588712c72ee465637` comes from the public Tower handoff. No private Draw repository was accessed.
+
+After the displayed pixel checks, two interleaved warm-prefix, one-job, one-active-app, 12-frame FIFO process samples ran on Xeon E5-2699 v4. Before wall/user/system seconds and peak KiB were 2.26/0.91/1.24/194516 and 2.43/0.95/1.40/194404. After they were 2.10/0.83/1.15/195040 and 2.30/0.89/1.23/192500. Guest output matched pairwise. These startup-inclusive samples do not estimate GPU frame latency or scaling. Negotiation borrows extension names through vkCreateDevice and adds a small feature record on the stack. The one-frame-in-flight resource model is unchanged. Allocator instrumentation and hardware counters were outside these samples.
+
+A private Ninja replay touched each import/runtime library and runtime-windows-x64.ll separately. Each consuming executable rebuilt once, preserved its hash and was clean immediately afterward. A separately emitted object stayed clean. Native Linux ASan instrumented the shared presenter and SDL2 caller and completed the latest-ready exercise. Unfiltered LSan reported 23,368 bytes in 13 allocations. Live module maps placed the 11,136 direct and 11,200 indirect bytes in NVIDIA glcore allocation stacks, and 1,032 direct bytes in DBus. PIE TSan failed during ASLR startup. A fixed-address executable reached a sanitizer fatal signal and produced no completed TSan result. The SDK has Linux sanitizer runtimes. Full Win64 PE sanitizer coverage and Tower source-level UBSan remain open.
+
+Rendering integrated the Win64 changes after the six-entry Linux presenter on
+2362fca3. In device creation, extension names have four slots for swapchain,
+portability, optional latest-ready and the borrowed-window example's maintenance
+extension. The feature chain retains the caller's maintenance structure when
+latest-ready is enabled. The Win64 build recipe reserves the four packaged
+ordinal values and assigns 5 and 6 to the borrowed calls. The worker ZIP contains
+the original four-entry DLL. GPU evidence here is on 58744ad2. The integrated
+sample, Windows owner and provider compiled to x64 Windows objects, and the
+borrowed-window client compiled to a Linux object with the published bootstrap.
+This control host did not execute the merged six-entry Windows DLL. The manager
+verified all 584 SHA-256 entries, the ZIP's member manifest, the four packaged
+ordinals and every one of the 10,102,640 RGB pixels from the 20 stored PNGs.
+
+### Mapping the native Wayland window before fullscreen
+
+Rendering worker 12 used the local Linux handoff from assignment 65015b16,
+Tower `415fb1c616225da5449bf7ff455daf90cde26fe5`. The executable SHA-256
+was `7216fa1b725966cc610bc6b19dfc42c05551dcab712ef35cda9b42f9d7ff05d3`.
+Its bundled SDL 3.2.24 had Wayland disabled and returned `wayland not available`.
+The worker built the same SDL release with Wayland enabled from archive SHA-256
+`81cc0fc17e5bf2c1754eeca9af9c47a76789ac5efdd165b3b91cbbe4b90bfb76`.
+The Tower executable and this SDL reproduced the ordinary sample defect.
+Sway 1.7 with wlroots 0.15.1 used a headless Pixman output and disabled Xwayland.
+Mesa 22.3.6 llvmpipe selected family 0 for graphics and presentation, FIFO and
+five images. SDL reported `wayland` and requested `VK_KHR_wayland_surface`.
+The protocol trace links the SDL wl_surface to its xdg_toplevel and committed
+Vulkan presentation buffers.
+
+Both `--desktop` and `--exclusive 1280 800 60 1` exited 1 before the first
+buffer on the original binary. The compositor had acknowledged a configure
+without granting fullscreen on the unmapped surface. The sample now selects the
+mode first, maps the window with one uncounted presentation, then enters and
+checks fullscreen before counting frames. A trial that merely delayed the check
+still rejected the emulated exclusive resolution. SDL 3.2.24 implements it in
+Wayland's GetBufferSize and ConfigureWindowGeometry. SDL_SetDisplayModeForDisplay
+leaves the output timing in place. The window library checks the target display,
+fullscreen state, drawable pixels and output refresh for this driver. It copies
+only the selected display and timing values across the mapping frame.
+
+Sway screencopy, its tree and output replies, and the Wayland client trace were
+captured while the ordinary sample ran. Decorated and undecorated clients each
+had a 720×450 drawable. The first had server decorations, the second had zero
+decoration extent. Desktop filled 1600×1000. SDL enumerated 1280×800 at
+60000/1000. Requesting 60/1 produced a 1280×800 buffer with a 1600×1000
+viewport. The compositor kept 1600×1000 at 60000 mHz before, during and after.
+The 60000/1001 request exited 1 before presentation and preserved the exact
+`requested exclusive resolution and refresh unavailable` diagnostic. At output
+scale 2 the 720×450 logical client drew 1440×900 pixels. A resize gave 476×273
+and 952×546 respectively. Fullscreen gave 800×500 and 1600×1000. Exiting
+fullscreen restored the resized client and drawable. All five final positive
+launches completed 220 counted frames each.
+
+Each captured client RGB raster matched the independent PBM castle, including
+the 2× resize/restore and the 5:4 exclusive viewport. For the latter, Netpbm's
+nomix resampler differed at edges. Sampling the native reference at destination
+pixel centers reproduced the complete observed output. The 720×450 PPM hash was
+`a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410`.
+X11 on TigerVNC and Openbox used the original SDL and RTX 3090, NVIDIA 565.57.01,
+family 0, FIFO, three images. Its windowed and fullscreen RGB captures and
+existing transition suite passed. Validation and synchronization checks yielded
+no VUID or synchronization hazard in the final mode runs. A hardware Wayland
+surface on Pixman failed in vkCreateWaylandSurfaceKHR with
+VK_ERROR_OUT_OF_HOST_MEMORY. A separate GLES compositor initialized the RTX
+3090 but GBM output allocation failed with DRM_IOCTL_MODE_CREATE_DUMB permission
+denied. Physical scanout and hardware Wayland pixels remain open.
+
+The performance control ran one app at a time, one main-thread frame loop,
+one image in flight, release x86_64-linux-gnu bootstrap, one Tower compile job,
+AMD EPYC 7282 with 32 visible threads and a 15.36 CPU cgroup quota. After one
+warm-up per executable each pair ran twice, with the second pair reversed.
+Identical 30-frame stdout was required within each transport. The values below
+are wall/user/system seconds and process peak KiB. Startup and FIFO waits are
+included. The mode change adds stack state and uses the existing SDL mode list
+and swapchain owner. Initial fullscreen on Wayland can build two swapchains.
+
+| Host 12 | Parent | Candidate |
+| --- | --- | --- |
+| llvmpipe Wayland, decorated | 0.52/0.13/0.12/61644 and 0.52/0.07/0.18/62744 | 0.52/0.06/0.19/61356 and 0.52/0.08/0.15/62988 |
+| RTX 3090 X11, desktop | 0.73/0.03/0.39/73948 and 0.72/0.04/0.38/73748 | 0.72/0.04/0.38/74364 and 0.74/0.03/0.40/73632 |
+
+ASan on exclusive and TSan on desktop completed 24 frames on llvmpipe.
+LLVM instrumentation in window_finish_mode and the link maps identify the
+checked code and host runtime allocator. SDL, the drivers and their threads
+used distribution or release builds. Ordinary LSan exited 1 with 512 bytes
+under vkEnumeratePhysicalDevices in an unloaded module. Keeping the Mesa ICD
+resident through exit yielded zero with leak detection enabled. Source-level
+UBSan remains unavailable in this bootstrap. The evidence packet for
+a90bc127-0f8e-4b9d-8a7e-1943bd2faee0 contains the runnable sample, raw protocol,
+screenshots, pixel receipts, build commands, failed experiments and source bundle.
+[Sample and replay commands](../scaffolding/examples/tower_vulkan_window.md)
+
+Manager review reproduced the status, geometry and protocol checks from the
+362-entry Wayland packet a90bc127. Independently decoding the PNGs and cropping
+by the Sway window rectangles reproduced 10,051,584 expected RGB pixels over
+12 captures, including the 1.25× exclusive image. Integrated the mapping fix
+on the SDK main that contains the Win64 latest-ready feature gate. Compiled
+the ordinary sample to Linux x64, Windows x64 and both Mac architectures.
+Host 12's runnable Wayland/X11 package contains the verified executable built
+on f76bdb47 with its two SDL backends. Device playthroughs in this receipt
+belong to that worker revision.
+
+### One SDL runtime for the Linux desktop window
+
+Assignment 9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2 reused the a90bc127
+checkout and fixture on rendering host 12. The manager supplied the runtime
+source delta for integration 4c8c4abeeb498852b28eb71020f8e1719f57304a.
+The read-only remote declined the integrated commit object. The worker verified
+gzip SHA-256 f1cf99cf98c2b5a16e2c63804e13e98cae12c3cc5971caa774e04fa4c883f419
+and applied the patch after a clean `git apply --check` on private main at
+f76bdb477ad95b79923136144d80ae5a794f429f. This yielded local runtime
+643ef528c6b1390f686c35016d32516deaa8d6ed. A second clone produced the same
+Git tree. The packet records the actual 29 compiler depfile inputs, their
+Git blobs and SHA-256 values, bootstrap resource manifest and link inputs.
+All six paths in the manager's patch occur in the depfile. It retains the
+KHR/EXT latest-ready extension scan, feature query and enable chain and
+swapchain mode check. Both tested surfaces rejected a latest-ready request
+as unadvertised. A positive latest-ready surface remains untested on host 12.
+
+The previous package used two SDL builds and a separate launcher per driver.
+The new SDL 3.2.24 came from the same checksummed upstream release with both
+SDL_X11 and SDL_WAYLAND enabled. The first configuration lacked an unprefixed
+linker. The next failed the XGenericEventCookie compile because the extracted
+X11 link library lacked transitive sonames for CMake's probe. Providing the
+sysroot linker and distribution sonames made the probe and full build pass.
+A second clean SDL build matched byte for byte. The packaged executable
+uses the pinned Linux bootstrap, host-runtime IR and the ordinary sample.
+The two ELFs import glibc through 2.34. Both have name-only library
+dependencies and resolved relocations on the worker's extracted desktop SDK.
+License texts and per-file hashes accompany the executable and SDL library.
+
+The launcher sets a desktop driver list only when both SDL driver hint
+variables are unset. The session selects which backend SDL tries first.
+It leaves the Vulkan loader to choose the ICD. The same extracted command
+ran from a fresh directory with spaces. A launch with zero arguments from
+another working directory also closed successfully through the compositor.
+
+| Desktop and Vulkan selection | Observed result |
+| --- | --- |
+| Native Wayland, Xwayland disabled, Sway 1.7 headless Pixman, Mesa 22.3.6 llvmpipe | SDL wayland, VK_KHR_wayland_surface, graphics/present queue family 0, default FIFO (2), five images. The full 1600×1000 xdg-shell desktop and the compositor-scaled 1280×800 exclusive drawable at 60 Hz matched the castle oracle. |
+| Same compositor at scale 2 | The 1440×900 drawable resized to 952×546, filled the 1600×1000 output, then restored the 476×273 logical client and its 952×546 drawable. The resized and restored captures were identical. |
+| X11 only, TigerVNC/Openbox, NVIDIA GeForce RTX 3090, driver 565.57.01 | SDL x11, VK_KHR_xlib_surface, family 0, FIFO, three images. The 720×450 and 1440×900 desktop captures matched. The transition suite and current-timing exclusive run passed and RandR state was restored. The system-default ICD also presented 24 frames. |
+| Sway with live Xwayland, both display sockets, llvmpipe | Automatic selection used xdg-shell. Both explicit SDL hint spellings selected X11. A missing Wayland socket fell back to Xwayland. The Sway tree and captures identified each route. |
+
+All nine compositor selection/mode runs and both RTX capture runs finished
+220 counted frames apiece. Fourteen complete RGB rasters matched the PBM
+reference. The 720×450 PPM SHA-256 was
+a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410 on both
+native transports. The scaled exclusive PPM was
+1a950a14afb61410a74876917bc9d461c7c7c6dd6c231fe1429db5a57566e879.
+Sway kept the output at 1600×1000 and 60000 mHz. A 60000/1001 exclusive
+request exited 1 on each backend. A missing desktop and invalid explicit
+driver also returned 1 with SDL diagnostics. Twenty-four additional
+Wayland fullscreen runs with validation enabled completed without a VUID
+or synchronization hazard. The two display-mode policy tests passed.
+The nominal 2×2 RGBA8 offscreen fixture was rechecked against the hashes
+at 3dd5f11fabb4b08cce2a12f2ef8109a277b35380. The window pixel oracle
+is the earlier handoff's PBM.
+
+The native Wayland and mixed tests pinned the Mesa software ICD on this
+headless host. With normal ICD discovery, and separately with the NVIDIA
+ICD selected, SDL reported Wayland and vkCreateWaylandSurfaceKHR failed
+with VK_ERROR_OUT_OF_HOST_MEMORY on Pixman. Hardware Wayland and physical
+scanout need independent verification. The X11 hardware measurements used
+verified server-visible pixels on a virtual desktop.
+
+The warm comparison used the a90bc127 launchers and their original SDL
+binaries against the new archive on the same host. AMD EPYC 7282,
+32 visible threads, 15.36 CPU quota, Debian 12, LLVM 19, one Tower compile
+job, up to eight SDL compile jobs, one application and one frame in flight.
+Each trial presented 30 frames with equal stdout. One warm-up preceded
+two pairs in opposite order. Values are wall/user/system seconds and peak
+process KiB. These short FIFO runs include startup, driver waits and teardown.
+
+| Workload | Baseline trials | New archive trials |
+| --- | --- | --- |
+| llvmpipe Wayland, 720×450 | 0.53/0.07/0.21/61668 and 0.54/0.17/0.11/62128 | 0.53/0.06/0.16/63384 and 0.52/0.07/0.18/61948 |
+| RTX X11, 1440×900 desktop | 0.74/0.03/0.40/74388 and 0.73/0.04/0.39/74428 | 0.72/0.03/0.39/74416 and 0.75/0.03/0.41/74368 |
+
+LLVM address instrumentation completed 24 exclusive frames on software
+Wayland. Ordinary LSan reported one 512-byte allocation with an unloaded
+module in the stack, as in a90bc127. Keeping the Mesa ICD resident through
+exit gave zero with leak detection enabled. TSan twice failed its startup
+personality check before a third invocation completed 24 desktop frames.
+Link maps and instrumentation of the inlined feature query in run_window
+are in the packet. The driver and SDL are release builds. The bootstrap
+lacks source-level UBSan. The launcher changes process environment before
+exec and adds no per-frame allocation or concurrency to the application.
+
+The packet for this assignment contains source patches, the private Git
+bundle, runnable archive, build/test commands, SDL configuration, displayed
+captures, pixel comparisons, negative exits and raw measurement logs.
+The worker used private main for review and left publication to the manager.
+
+Rendering manager acceptance checked all 29 compiler inputs against 4c8c4abe, both Git bundles, all 312 manifest entries and the packaged files. Independent decoding matched every one of 10,699,584 RGB pixels in the 14 screen crops to the castle mask. Replaying the session, negative and resize checks passed. The launcher and its README match worker cbc98942.
+
+### Six-entry Win64 presenter qualification
+
+Host 11 ran the unchanged four-entry client and a new borrowed-queue client with
+the six-entry presenter from worker source 97d5640497fba92818bf9578705218996f16a384.
+The twelve transferred files match f63eb746. The added Win64 exports are
+tower_vk_choose_present_mode_v1 and tower_vk_present_wait_one_v1 at ordinals
+5 and 6. The worker sealed its test sources and replay commands with review
+tip 73043bbf. Archive SHA-256 75971ed9cde5f2758febffbb6282f551f538338bb2ed3595ca43c3a96137ab3f.
+Replaying the manifests checked 459 files. Inspection of the PE tables
+confirmed the older ordinals and the two new name imports. The unchanged HWND
+client presented 160 frames. The new client presented 24 marked frames and
+retired both swapchains. Recording controls preserved the five signed return
+values. The manager compared all 6,969,888 RGB pixels in 26 displayed-window
+captures against the original castle and marker oracles.
+
+The Win64 execution environment was Wine 8 on Quadro RTX 6000, driver
+615.71.10. Native Linux on the same GPU enabled dynamic rendering, KHR
+latest-ready and EXT swapchain maintenance on one device. Four swapchains
+used it. Sixty traced submissions followed acquire, wait and fence reset,
+with the same queue and the selected semaphore at each present. Twelve of
+those presents carried retirement fences. Six runs with Khronos layer
+1.4.363.1 and synchronization validation completed without warnings or
+errors. Layer 1.4.328 reported MissingAcquireWait on the one-wait path.
+The ordered API trace records successful acquire-fence waits before reset.
+Address-only ASan passed. Unfiltered LSan reported 22,336 bytes from NVIDIA
+glcore call sites; hardware TSan stopped in its runtime. The runs used a
+virtual desktop. Native Windows/WDDM, physical scanout and split queues
+remain unqualified. Comparison of three 12-frame process launches gave
+2.19–2.66 s for the previous package and 2.38–2.48 s for the new one, including
+startup. The manager integrated documentation only.
+
+The runnable tower-presenter-win64-235dc726.zip is 2,400,379 bytes, SHA-256
+01c7c11cd43c9e2442a88ab4b72caf442143c6a8f26bffac13134e57c46659b2. Run the
+castle, four-entry client or borrowed-queue client using the commands in README.txt.
+
+The host-12 live acceptance test used SDL 3.2.24/Xlib on TigerVNC/Openbox
+:91, NVIDIA GeForce RTX 3090 (PCI 10de:2204, UUID
+cd3d9791fe794e0b3ec29fc16b74d31c), driver 565.57.01, API 1.3.289.
+Both queues used family 0, FIFO on three BGRA8 UNORM images. The fullscreen
+vertex is the original counted triangle (SHA-256 starts 7378f68e). The
+shader modules came from SPIRV-Tools 2023.1 targeting Vulkan 1.1. See
+[the interface and edit instructions](../scaffolding/examples/shader_fragment/README.md).
+
+| Input expression on wrapping u32 x | x=0 RGB | Fragment SHA-256 | CPU and observed packed RGB SHA-256 at 720×450 / 511×293 |
+| --- | --- | --- | --- |
+| (x * 65793 + 3351057) XOR 8912947 | 34, 34, 187 | a0ab209b07aea7bf3569695e5d017a6814f26bbba7c16d191749c1d4bf12b0ad | a0ce04c99d9aee7c568b552648c864f8dd4ad106484a12f34bc1f1af0e68715c / 9993a12dd43a35e70f9760953be246468ef270a0f5c00cf659a27fafad92bd9a |
+| (x * 197121 - 6706500) XOR 8912947 | 143, 170, 17 | 2c46ce8e0eda72ee3874064a7fb1daeda66f3ec63d37008003e261723ddcf114 | 5e3ee4c55817fcf98ced4c81f4033f12f5d2983b14234d908f49108925e658c3 / 7c0672fc9bb92b29670771dce02faa1bb9c75a53e1dc461611c5d9a3202adc97 |
+
+The CPU oracle linked each exact unmodified input as a native Tower object
+and wrote one RGB triplet per pixel. Its first version trapped on checked
+narrowing. Masking each shifted channel before conversion fixed the oracle.
+Root captures passed directly. Netpbm decoded the DirectColor client dump
+with incorrect channels. The retained XWD header specifies 32-bit BGRX
+and an identity 256-entry ramp. Checking the header, all three masks, row
+stride, file size and every ramp entry before selecting the BGR channels
+gave the same pixels as the cropped desktop. Each process survived the live
+resize, presented 280 frames and exited zero. The bound graphics pipeline on
+command buffer 7 used fragment module 9 and vertex module 8. GFXReconstruct
+extracted both input files exactly. Both pipelines (19 then 28) used the
+current drawable extent. The API stream contains 280 bind/draw/submit/present
+sequences per source. Two successful device-idle waits cover recreation and
+final teardown. Pipeline destruction preceded module and device destruction.
+Khronos 1.3.239 with synchronization validation was mapped for both runs;
+no validation errors or warning diagnostics were observed.
+
+At widths 1 and 4 the new selector rejected the private, missing, float,
+two-argument, division and conditional entries with status 1 and empty
+stdout. All three retained compute binaries and assembly texts matched at
+both widths. The original castle capture still matched the 9f88ff3c X11
+capture. The 2×2 guarded RGBA fixture and counted-core13 hardware fixture
+passed with zero validation warnings/errors. An initial RGBA invocation
+double-enabled the fixture's validation layer through the environment and
+returned 1 for two loader warnings. Removing the redundant environment
+override allowed its own validation setup to run. A wrong fragment digest
+failed before presentation. Fresh package extraction, original and edited
+rebuild, and preservation of the previous module on a rejected edit passed.
+
+**Measurements.** The AMD EPYC 7282 host exposed 32 CPUs with a quota of
+15.36. Three warm process samples followed trial zero. Times below are
+median wall / user+system seconds, with maximum RSS in KiB. Each compiler
+process used either one or four workers. Larger adds the ordinary
+compiler.units.entities import to the frozen source.
+
+| Input and stage | One worker | Four workers |
+| --- | --- | --- |
+| Small, original compute pilot | 0.26 / 0.26 / 23212 | 0.37 / 0.40 / 27732 |
+| Small, current compute | 0.26 / 0.26 / 22972 | 0.37 / 0.40 / 27552 |
+| Small, fragment | 0.26 / 0.26 / 23228 | 0.37 / 0.41 / 27988 |
+| Larger, original compute pilot | 1.51 / 1.51 / 210108 | 1.55 / 2.17 / 215236 |
+| Larger, current compute | 1.54 / 1.53 / 210112 | 1.57 / 2.21 / 215396 |
+| Larger, fragment | 1.50 / 1.50 / 210360 | 1.53 / 2.15 / 214516 |
+
+The four-worker larger run used more CPU and about 3500 voluntary context
+switches. It showed no wall-time speedup here. Separate serial memusage
+runs recorded 318,976,230 total / 20,063,552 peak heap bytes for the small
+fragment and 1,221,919,355 / 209,586,027 for the larger one; freed bytes
+matched cumulative grants. After hardware pixel verification, 120-frame
+validated FIFO runs took 1.49 / 0.52 / 89260 for the old castle, 1.47 /
+0.51 / 89016 for this castle, 1.49 / 0.53 / 89808 for primary and 1.47 /
+0.50 / 89684 for edited. These times include startup, frame pacing and
+queue waits. No GPU timestamp queries were taken.
+
+ASan with leak detection passed the four-worker emitter and matched the
+release assembly. The TSan emitter passed with the same output on a fixed
+executable mapping after 20 PIE and three fixed-mapping pre-main personality
+failures. Host instrumentation covered linked Tower LLVM IR, the compiler's
+allocator and pthread transport. The address-only window presented 120 frames
+and exited zero. The leak-enabled window returned 1 for 9023 bytes in 12
+allocations. A mapping replay placed immediate callers in NVIDIA glcore,
+the Vulkan validation layer and libstdc++. Preloading the validation layer
+globally prevented SDL's Vulkan instance enumeration, so that trial did not
+exercise rendering. The host TSan window had 15 pre-main personality failures
+followed by a sanitizer fatal signal and exit 66. Window race coverage is
+open. No source-level UBSan lowering was available. GPU, SDL and driver
+internals were uninstrumented; other GPUs, compositors and physical
+scanout were outside this run. Raw evidence, capture and rebuild commands,
+initial failures and source/package digests are in assignment 8be1fb61.
+
+Rendering manager review of 8be1fb61 confirmed all 412 archived hashes.
+Archive SHA-256 c15d480f6836c23e6465f7fa77a4d1af97f09562d1e0c12da89a6e0ce3291187.
+A fresh Linux package extraction rebuilt both shader binaries. These matched
+the fragment bytes consumed by vkCreateShaderModule. A rejected edit preserved
+the last shader. Independent integer evaluation matched all 947,446 pixels
+over two source variants and two extents in both the client and the desktop
+captures. Both GPU runs belong to worker 0e78d2f2. The integrated Linux
+window and shader pipeline compiled to ELF objects and the Windows wrapper
+compiled to COFF. The integration retains the current CountedCalls shader
+creation interface. The previous compute dispatch executable is qualified on
+its earlier source pin. This sample uses a standalone frontend and a retained
+GLSL vertex module.
+
+### Vertex and fragment shaders compiled from Tower on the visible Vulkan window
+
+Worker a3b620d3 built both modules from ordinary checked Tower functions with
+the standalone emitter. Implementation 9463f9ea and tested tip cf554cf2 use
+the existing SDL/Vulkan window. The vertex entry takes an i16 index and
+writes four i16 clip coordinates. Its adapter converts those exactly to f32.
+The fragment entry maps the integer pixel column to packed RGB. Neither
+example uses a descriptor or vertex varying. The shader sources and compiler
+resource tree are in the editable Linux x64 package.
+
+Rendering verified 372 manifest entries in archive c43334cf, rebuilt both
+modules in the extracted package and matched the bytes recorded in the bound
+Vulkan pipelines. The original and edited vertex digests were 3fd5358a and
+a31ef9c1. Both used fragment a0ab209b. At one and four workers, selecting a
+second Tower vertex export reproduced the edited binary. Eight invalid entry
+checks returned status one. A rejected rebuild preserved both installed
+modules. The manager compiled the integrated window to Linux ELF and Win64
+COFF. Device execution belongs to cf554cf2 on X11, RTX 3090, driver 565.57.01.
+
+Both programs issued 280 draws and successful presents, bound the two expected
+pipelines across resize and retired both shader modules. Rendering independently
+evaluated all 947,446 pixels across the two draws and two extents and matched
+each client and desktop crop. At 720×450 the source edit changed coverage from
+324,000 to 162,000 pixels. At 511×293 coverage changed from 149,723 to 74,861.
+Both full-coverage images also matched the earlier GLSL-vertex control.
+The worker's matched 120-frame whole-process medians were 1.52 s full and
+1.53 s half. The emitter passed address/leak and thread sanitizer runs.
+Window LSan retained the baseline 9,023 bytes in 12 allocations and window
+TSan exited 66. Physical scanout and other host executions remain unverified.
+
+The package SHA-256 is 506594f90a1721477ef7bf06021da2fe076d27f62a531ae9db26cc8be918211c.
+Run ./open_fragment inside the extracted tower-shaders directory. Reserved
+slot 12 assignment 5117a30e takes these graphics stages into the regular
+compiler driver. The compute-driver publication repair remains with slot 11.
+
+### Alt+Enter on the displayed SDL Vulkan window
+
+Rendering integrated worker dd734c55, receipt e711e3be and tested tip
+2f47f9a7, alongside both Tower shader stages. The event loop recognizes
+an initial SDL key-down for either Enter key with Alt and skips repeats.
+On entry it saves whether the window was decorated and applies the existing
+desktop or exclusive request. SDL restores the windowed rectangle. The
+sample dirties the swapchain and evaluates the effective mode again.
+
+On native X11 and Win64 under Wine 8, the worker exercised all four startup
+modes, a manual resize to 866×502, held keys, repeated toggles and closing
+from fullscreen. Both returned to the same window ID, geometry and decoration.
+A borderless pointer drag to 810×508 and keypad Enter were also exercised.
+The selected Quadro RTX 6000 ran NVIDIA 615.71.10. Native X11 used 1280×800
+at 60 Hz and Wine restored a granted 1024×768 at 60 Hz. A denied exclusive
+transition exited 1. In the manager's replay of the API dumps, the native and
+Wine candidates presented 522 and 503 times respectively. Each retired nine
+swapchains in order after successful device waits on the same device and
+surface. The controls retired two each. All four audits recorded zero
+validation diagnostics. Linux and Wine tests used an X11 virtual desktop.
+
+The manager verified 1,349 hashes in archive 0fa35433, decoded all 178 PNGs
+and matched 115,940,396 pixels against the tower mask and two background
+colors, including the repeated captures. Extracted Linux and Win64 package
+manifests matched. Integrated sources compiled as Linux x64, Windows x64 and
+macOS arm64 objects. Hardware execution is attributed to the worker source.
+Whole 120-frame process medians were 1.57/1.48 s before/after on Linux and
+3.64/3.62 s on Wine. Native address-only ASan passed. LSan reported 61,424
+bytes in both matched eleven-chain trials. TSan did not complete. Wayland
+live toggling, native Windows, macOS and physical display scanout remain open.
+
+## Win64 focused V on the integrated SDL window
+
+Host 2 qualification 8e36aceb. The acceptance check was a focused key event
+in the packaged Win64 window, followed by successful presentation on each
+requested, advertised swapchain mode. For a refused mode the window must
+report the refusal and continue presenting on its existing chain.
+
+All three producer archives and 20 required members passed size and SHA-256
+checks. The 38f34f96 bundle fast-forwarded public a580e70a to 9e44cd22.
+The supplied gzip and full-index patch passed their digests before
+`git apply --index`. Local source commit
+`0496641914a6af19a6b7ec4ad79e298bcab8516c` reconstructs the window
+closure identified for desktop 9157b967. The desktop commit object was
+unavailable here. Of 41 Linux kit window inputs, 39 matched unchanged.
+The other two matched the supplied integrated Git blobs before building.
+
+| Input | Git blob |
+| --- | --- |
+| Window | `182cf59fc08d4138c207c48eefa018d8c2c67edb` |
+| Shader pipeline | `dbf7d736d97817a46aadc5f9953a4ac5ac87651b` |
+| Swapchain | `41259a75b8e84a1dc227f29a10a82ee133e93c01` |
+| Recording fixture | `fdee09e467c3bb977f7411eb54b974b632864f62` |
+| Win64 entry from bb3ab970 | `cd96d8f481730e1a145f5c2f224cd1e7cceccda5` |
+
+The bb3ab970 compiler, import libraries and link recipe built the AMD64 PE
+with one job, LLVM 19 and a zero PE timestamp. The SDL3 3.4.20 DLL and CMD
+launcher came from the verified 7595ed75 ZIP. Both shader sources and SPIR-V
+modules came from 38f34f96. The package manifest passed after fresh
+extraction. A clean second build and the evidence-only rebuild reproduced
+PE SHA-256 `be3ed9ba1d516c57e4e1f6a4f37f719c661541127f1e558b8c46c62ee54b27f5`
+(Git blob `f5e7f9ff9d6f5f28d7af49f1e006ebc5d521b755`).
+Portable ZIP SHA-256 is
+`37803be73233a8791720f00a154ff945c389f0ac42c6e9685fe92b87ed93a1b9`.
+
+The executable reported SDL video driver `windows` and
+`VK_KHR_win32_surface`. Wine 8.0 mapped the loader to libvulkan 1.3.239 and
+an Xlib surface on the existing 1440 × 900 TigerVNC/Openbox desktop.
+The selected physical device was NVIDIA GeForce RTX 3060, 10de:2504,
+UUID 4c279005-76da-6475-d3ee-6f88f8a0699a, proprietary driver 615.71.09.
+The evidence includes hashes of the mapped PE, SDL, Windows loader,
+winevulkan, host loader, capture layer and NVIDIA DSOs. This was one active
+window on a Ryzen 5 3600 with 12 logical CPUs and an 11.52-core quota.
+
+GFXReconstruct 0.9.18 captured the driver-facing creation parameters,
+acquisition, draw, two fence waits, submission and presentation. One
+instance (19), physical device (20), surface (21), device (22) and shared
+family-0 graphics/present queue (23) served all six generations. The sample
+reported surface modes 2, 0 and 1000361000. The converter gave no symbolic
+name for the third value. This test selected the two named core modes.
+
+| Focused action | Client pixels | Chain | Creation mode | Successful presents |
+| --- | --- | ---: | --- | ---: |
+| Launch | 720 × 450 | 29 | FIFO | 84 |
+| Hold V, release V | 720 × 450 | 38 | IMMEDIATE | 267 |
+| Press V again | 720 × 450 | 46 | FIFO | 53 |
+| Resize | 511 × 293 | 54 | FIFO | 68 |
+| Alt+Enter | 1440 × 900 | 63 | FIFO | 103 |
+| Alt+Enter again | 511 × 293 | 72 | FIFO | 123 |
+
+All 698 presents matched the acquired image and chain. Each generation
+completed its final present, waited device idle, destroyed its fence and
+views, then destroyed its swapchain. Device, surface and instance retired
+in order. Each of seven client captures matched all packed RGB bytes from
+the retained Tower CPU oracle. Before fullscreen and after restore the
+measured client origin was (126, 100), the extent was 511 × 293, and the
+left/right/top/bottom frame insets were 1/1/20/5.
+
+A second focused run recorded capture byte offsets before and after each
+input while flushing the capture. Decoding those prefixes showed 156
+successful presents on the IMMEDIATE chain while V was held past the
+660 ms repeat delay. After key-up the same chain had 221. The next press
+created FIFO and the run finished with 330 successful presents across
+three chains. The extracted launcher also completed a layer-free hold,
+release, second press and close with mode logs 2, 0, 2 and exit 0. A
+separate layer-free bounded replay presented 120 frames and exited 0.
+
+**Refusal coverage.** The RTX driver advertised IMMEDIATE throughout.
+A separate qualification PE returned the enumerated list to the application
+with IMMEDIATE filtered out. The trace retained the driver's true list.
+One V hold produced one `refused_present_mode=0` and one
+`retained_present_mode=2`. Chain 29 completed 274 FIFO presents, including
+233 after the refusal query, without recreation. The recorder stayed
+outside the portable ZIP. The original display-free Tower fixture also
+passed on the integrated sources. Re-decoding the supplied 38f34f96
+Linux Wayland/llvmpipe trace reproduced one FIFO chain, 100 presents
+and 68 after a real enumeration that lacked IMMEDIATE.
+
+The evidence packet contains `commands/build.sh`, `package.sh`,
+`observe.sh`, `key-phases.sh` and `analyze.sh`, the raw captures and
+focused-input checkpoints, and owner instructions. Setup failures were
+retained. The Debian wineserver launcher used an absolute system path, a
+single-string CMD invocation misquoted the filename, the headless loader
+needed EGL, and the native fixture link needed GBM. A private wineserver64
+link, separate CMD arguments and private Debian libraries resolved these.
+The first offline identity filter used a reserved jq identifier and was
+corrected before replay. The standalone display-enabled vulkaninfo probe
+failed with X11 BadMatch. The selected adapter and live surface were
+verified through the sample and mapped Vulkan trace.
+
+Native Windows/WDDM input and presentation, and physical scanout, tearing
+and latency, remain open. This qualification introduces no new shipping
+VSync logic and makes no performance comparison.
+
+### Bundled macOS fragment push selection on host 4
+
+Assignment 904af7ab starts at a580e70a. The local baseline 1fcd7225
+reconstructs the 49 sources from 24ab19cc runtime-source.tar.gz
+(8757caa4b65c706e08790f825194afdd5f2efbe4a709242dc2d834aa8e631868).
+The manager's patch bcfa07afb79b841bd760ff736ba999cb581015ea2e85294e9bc94b2c3ae08f8a
+and b9c95e4b color_regions_push.tower reproduce the specified 4bf4d0dd desktop
+inputs on 9157b967. All four required file hashes and both receipt archives
+matched. The ordinary parser previously rejected implicit push shaders before
+SDL could resolve the bundle, and the bundle entry discarded the parsed mode.
+The parser now takes the bundle's fragment availability into account. The
+launcher fills only missing module paths after parsing, preserving the chosen
+layout, colors, and the working directory of explicit-path callers.
+
+The delivered source is 64c32b313e8ebaff7c3bc5adf50c844892bb1cb8.
+The Linux compiler in the verified b9c95e4b ZIP has digest
+9de6c3853aba129927d9cb594e610bf7562d624f2f40fbc6994ba6273e3da2f3
+(producer build 1ca69bf4, journal tip a7d3db5d). The three compiled
+modules passed spirv-val for Vulkan 1.1. The 856-byte vertex and 532-byte
+default fragment matched the prior Mac bundle. The 876-byte push fragment
+matched the producer's bound module sh27, SHA-256
+419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70.
+Static qualification on Linux checked the signed universal executable and
+three vendor binaries at both architectures. Both LC_MAIN addresses resolved
+to bundle_main. All 30 SDL and 47 Vulkan imports per slice resolved. The
+ICD, vendor binaries, framework links and notices matched the prior app.
+The producer audit verified code-page hashes, both executable seals, 33 app
+and 81 SDL resource records. Minimum macOS is 12.0.
+
+The build and clean offline replay produced the same 6,322,992-byte archive,
+SHA-256 6b634d0f2f42480570bb338f04918cca8c93a99833ddf952a7473724d60ba446.
+Changing only the push shader in an isolated source copy changed its digest,
+compiled and linked both entries once, and left both runtime objects clean.
+The repeat reused both links. Restoring the source reproduced the archive.
+Six individual linker-input touches on each architecture each caused one
+relink followed by a clean invocation. The 41 entry depfile paths per CPU
+matched the expected closure. A read-only producer source had exposed a
+tar-mode difference on edit and restore. The packager now installs shader
+sources with mode 0644. The replay extracted into a fresh directory.
+
+The same generated Tower entry linked for Linux ran from / with SDL3
+resolving a relocated executable/resource directory. X11 and NVIDIA
+615.71.09 selected the discrete RTX 3060 Laptop GPU. The no-option
+720×450 capture matched all 972000 prior CPU RGB bytes. Both 511×293
+push captures matched all 449169 bytes of the respective accepted images.
+In a 95-frame GDB run, the actual loader calls used one fragment range
+(stage 16, offset 0, size 4). Each push preceded draw(3,1,0,0) on the
+same command buffer. The pointed-to bytes were e1 54 28 00 for 90 draws,
+then 18 aa 5a 00 for five. A default control had zero ranges, zero pushes
+and three draws. A separate run presented 260 frames including an
+Alt+Return transition to 1440×900 and back to the original window,
+position and 511×293 extent. V selected immediate and then FIFO.
+Missing and corrupt push resources exited 1, malformed, overflow,
+duplicate, missing and unknown arguments exited 2, and caller-relative
+explicit modules drew successfully with a damaged bundled fragment.
+The ordinary desktop entry still rejected push colors without shaders.
+
+Host 4 is an eight-core, 16-thread Ryzen 7 5800H running Debian 12 x86-64.
+For the paired builds the NVIDIA desktop was available, Ninja and native
+compilation used one job, the same b9c95e4b compiler/validator and LLVM
+19.1.7 linked the same vendor assets, and each pair reused its own cache.
+The baseline recipe adjusted only kit paths. Cold and warm wall/user/sys
+seconds and peak RSS KiB were 4.47/3.66/0.85/165300 and
+2.20/1.67/0.55/85576 before, 4.74/3.88/0.90/165924 and
+2.49/1.93/0.59/85104 after (one sample each). Packaging still validates
+and signs on reuse. Three 60-frame paired default launches produced
+identical stdout, with median wall times of 1.29 seconds for each entry.
+These are end-to-end launch and packaging measurements. GPU-only timings,
+allocator retention and multi-worker scaling were unmeasured.
+
+ASan completed 95 frames on NVIDIA with leak detection off and on software
+llvmpipe with leak detection on. TSan had a container personality failure
+on startup. A fixed-address NVIDIA retry encountered a fatal signal in
+TSan, and the software retries produced no completed run. The evidence
+preserves sanitizer exits, diagnostics, instrumentation and link maps.
+The first X11 capture lacked a local xdotool dependency and succeeded after
+extracting libxkbcommon0. The two historical readback sources match Git
+3dd5f11f and the retained RGBA8 checksums. Their original Draw revision
+is 36f61b4b312e41846742985bab4884f99f2c62ed. Those results are separate
+from the window captures. This worker had no assigned native Mac.
+Finder, native drawable pixels, Retina/fullscreen/VSync transitions,
+real Mac resource refusals, Apple codesign verification, Gatekeeper and
+source-level UBSan remain open. The manager owns publication.
+
+The manager verified all 232 evidence entries and matched 50 frozen source
+files against the worker implementation. A clean build reproduced the
+6,322,992-byte universal package, SHA-256
+6b634d0f2f42480570bb338f04918cca8c93a99833ddf952a7473724d60ba446.
+The bundle audit covered the executable and three shared libraries for both
+arm64 and x86_64, with 33 app and 81 framework signed resource records.
+Independent pixel checks matched 623,446 pixels across the default and both
+per-draw color captures on the Linux build of the bundle entry.
+
+Review restored compatibility with callers that pass the compiler directory
+as the sixth package.sh argument. The demo root, its linux subdirectory and
+a standalone push-capable compiler directory with its own checksum manifest
+each reproduced the identical tested package from integrated sources. With
+a wrong compiler checksum the packager exited 1 and preserved the previous
+archive. These changes affect input discovery during packaging. Both Mac
+executables carry development signatures. Launch, fullscreen, VSync, Retina
+and Gatekeeper verification on a native Mac are still outstanding.
 
 ### Fractional Wayland buffers and Win64 minimize and restore
 
@@ -133209,3 +140336,12 @@ Across three interleaved warm 220-frame runs with four B presses, median baselin
 The manager integrated the source on desktop main c4afc636. The B handler now accepts a temporarily missing display after output removal and leaves the renderer running until it has a display again. The integrated build passed the wrapped SDL detached-window and key-repeat checks, the prior display-removal and VSync recording regressions, Win64 object emission and the Linux invalid-option exit-2 check. The manager-built integrated Linux ELF using the matched sysroot is 12cdd6a286d2bc56d6b0fed5a7dfe9d2d80d986b2e82e96e6ff3c2805a507326. The live X11 captures belong to 16ed006f. Independent shared-pool jobs aa3ddf27-e132-50d8-8766-11ad0125929b (Win64) and 0243a687-31f6-5ff5-8ad0-2aadb0a99625 (native Wayland) have the integrated runtime delta against 04966419, both checked source blobs and the recorded platform-specific build inputs. Native macOS behavior remains open.
 
 Rendering accepted integrated desktop commit 3d4766f66bf2f296facf76f88677904750a20bd0, bundle SHA-256 e16f32603b5e81ccd7f27c121d29b1738fe39c184bf4eb872d8835578c287207, and sent the bounded source to the canonical publisher in receipts 7b29f73f-e13a-4fe5-9acb-af4f66f428a6, 4d7bae2b-ee0c-4a80-8def-4c05dd204c3a, e30777c0-d69f-4105-9649-f5f456f54cb4. The remote ref check still showed main 56aef33715973a0c058d4f8e71d382bd9721640b and Pages 4290907e5d32d2cd01da246a1249bd097c3ed168. Source and hosted deployment of this feature await the compiler manager’s publication.
+### Wayland window placement and FIFO close after output removal
+
+The former game loop finished acquisition, command submission and both fence waits, then blocked in vkQueuePresentKHR on an invisible floating window. Sway sent Close, but the main thread could not read the event. The six-second supervisor expired. In receipt 28040b76-b7c6-4ec9-83bd-7ec3aef1c157, the game remembers the display of its floating window when entering fullscreen. If that output disappears, it retires the swapchain and asks SDL to hide and show the same window when leaving fullscreen. Sway places the new toplevel. The game requests a Wayland frame callback before the FIFO present and processes events while waiting for permission to draw another frame. Reconfiguration can commit the first buffer of a new swapchain. The event-loop stack owns the listener until shutdown. The callback controls pacing and the Vulkan fences govern image acquisition and command completion.
+
+On Sway 1.10.1, virtual outputs and Mesa lavapipe, the 511×293 floating client reappeared at (544,353) on the surviving 1600×1000 output. The first restored and resized images and both fullscreen migration images matched the CPU reference. Removing an unrelated output preserved the previous floating placement. When a compositor rule kept the game wholly offscreen, four untraced closes took 40.6–42.7 ms, including 42.1 ms without explicit layers. The traced close took 85.5 ms. It retired the five views and swapchain after successful device idle, then destroyed the device, surface and instance. The hidden sampling interval recorded zero additional CPU ticks.
+
+The manager verified all 1,142 indexed evidence files in archive 686433ff317d06a1c5004d41f41b781e5d82a65785a1a1ea9ceea894ec02fbaf, regenerated five Vulkan and Wayland trace ledgers and checked 25 captured images against the Tower oracle or the blank desktop. Both original and fixed Linux ELFs rebuilt byte for byte. The live fix is 1e981e1b6087cb95bf6908d91e6a6cb428c668dc with Linux ELF 8985a3306bd2f4e00951075dfe3e21ec0a2b4e2b424053aa8013915e11f4a1da. Integration with the B decoration control produced ELF 0c8e88cfd342055c3d91c7d42e9900ed7c959f26d9c0f137f692b64136f4607f and a Win64 object. The detached-display and VSync recording tests passed on the integrated source. Launch the tested Linux package with ./open_fragment on a Vulkan Wayland desktop. Cross-compositor placement, physical unplug and hardware Wayland timing remain unverified.
+
+For three interleaved 60-frame trials, the 720×450 wall medians were unchanged at 1.03 s on one CPU and 1.06 s on four. At 1440×900 they changed from 1.12 to 1.17 s and 1.14 to 1.18 s, respectively. Four-CPU median CPU time stayed at 0.76 s and peak RSS fell from 112,244 to 107,512 KiB. The hidden close passed address-only ASan. Baseline and candidate both reported 4,191 bytes in 12 allocations with leak checking and lavapipe races under TSan. Job c436bcf8-5e49-5639-954c-e2e1ff4ec614 separately exercises hiding and revealing the mapped window across workspaces.

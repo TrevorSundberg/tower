@@ -1,0 +1,32 @@
+import tower;
+import borrowed_present;
+import presentation_abi;
+import presentation_device;
+import swapchain;
+import readback_abi;
+import readback_device;
+
+struct SurfacePresentation { device: PresentDevice; swap: WindowSwapchain; }
+
+// The host owns the window, instance and surface. One live presenter per surface.
+export fn tower_vk_attach_surface_v1(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, adapter: u32): SurfacePresentation* {
+    var owner = alloc(SurfacePresentation, 1);
+    if owner == null { vk_failure("allocate surface presenter"); return null; }
+    *owner = default;
+    if !present_attach_surface(instance, surface, adapter, &owner.device) { free(owner); return null; }
+    return owner;
+}
+
+export fn tower_vk_present_clear_v1(owner: SurfacePresentation*, width: u32, height: u32, display: u32, mode: u32, color: VkClearValue*): u32 {
+    if owner == null || color == null { vk_failure("missing presenter or clear color"); return convert(u32, FrameStatus.Failed); }
+    var drawable: PresentDrawable = { pixels: { width: width, height: height }, display: display };
+    return convert(u32, present_frame(&owner.device, &owner.swap, drawable, mode, *color));
+}
+
+export fn tower_vk_detach_surface_v1(owner: SurfacePresentation*): u32 {
+    if owner == null { return 1; }
+    var ok = present_release(&owner.device, &owner.swap);
+    present_close_device(&owner.device);
+    free(owner);
+    return convert(u32, ok);
+}

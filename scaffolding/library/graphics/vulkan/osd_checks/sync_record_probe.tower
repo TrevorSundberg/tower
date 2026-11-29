@@ -1,0 +1,41 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.counted_record;
+
+extern fn vkCmdFillBuffer(command: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, size: u64, data: u32): void;
+
+// The two transfer writes cover the same word. Destroy the pool before the buffer;
+// these commands never leave this recording and create no pending device use.
+fn sync_record_probe(instance: VkInstanceHandle*, barrier: bool): bool {
+    var physical: VkPhysicalDeviceHandle*;
+    var core: VkPhysicalDeviceProperties;
+    if !readback_select_physical(instance, 0, &core, &physical) { return false; }
+    var ctx: ReadbackDevice = default;
+    if !readback_create_device(physical, VkGraphicsQueue, "No graphics queue", null, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+
+    var buffer: BoundBuffer = default;
+    var bytes = convert(u64, sizeof(u32));
+    if !vk_create_bound_buffer(&ctx, &buffer, bytes, VkTransferDstUsage, 0,
+        { create: "vkCreateBuffer", bind: "vkBindBufferMemory" }) { return false; }
+    defer vk_release_bound_buffer(ctx.device, &buffer);
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(ctx.device, ctx.family, 0,
+        { create: "vkCreateCommandPool", allocate: "vkAllocateCommandBuffers" }, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var begin: VkCommandBufferBeginInfo = { sType: VkCommandBeginTag, ..default };
+    var cmd = primary.command;
+    if !vk_ok("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    vkCmdFillBuffer(cmd, buffer.handle, 0, bytes, 1);
+    if barrier {
+        counted_buffer_barrier(cmd, buffer.handle, VkStageTransfer, VkStageTransfer, VkTransferWrite, VkTransferWrite);
+    }
+    puts("second vkCmdFillBuffer begin");
+    vkCmdFillBuffer(cmd, buffer.handle, 0, bytes, 2);
+    puts("second vkCmdFillBuffer returned");
+    return vk_ok("vkEndCommandBuffer", vkEndCommandBuffer(cmd));
+}

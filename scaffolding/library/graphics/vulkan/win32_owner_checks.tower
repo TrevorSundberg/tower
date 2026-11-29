@@ -1,0 +1,91 @@
+// Win64 host of the public presentation DLL. All USER32 and Vulkan objects
+// acquired here remain owned by this thread across both attachment lifetimes.
+import tower;
+import readback_abi;
+import presentation_abi;
+
+struct Hwnd {}
+struct Hinstance {}
+struct Presenter {}
+struct Rect { left: i32; top: i32; right: i32; bottom: i32; }
+struct Message { hwnd: Hwnd*; message: u32; wParam: usize; lParam: i64; time: u32; x: i32; y: i32; private_value: u32; }
+struct Win32SurfaceInfo { sType: u32; next: void*; flags: u32; instance: Hinstance*; window: Hwnd*; }
+extern fn SetProcessDPIAware(): i32;
+extern fn GetModuleHandleA(name: u8*): Hinstance*;
+extern fn CreateWindowExA(ex: u32, class_name: u8*, name: u8*, style: u32, x: i32, y: i32, w: i32, h: i32,
+    parent: Hwnd*, menu: void*, module: Hinstance*, param: void*): Hwnd*;
+extern fn DestroyWindow(window: Hwnd*): i32;
+extern fn GetClientRect(window: Hwnd*, rect: Rect*): i32;
+extern fn PeekMessageA(msg: Message*, window: Hwnd*, first: u32, last: u32, remove: u32): i32;
+extern fn TranslateMessage(msg: Message*): i32;
+extern fn DispatchMessageA(msg: Message*): i64;
+extern fn Sleep(ms: u32): void;
+extern fn GetTickCount64(): u64;
+extern fn vkCreateWin32SurfaceKHR(instance: VkInstanceHandle*, info: Win32SurfaceInfo*, allocator: VkAllocationCallbacks*, surface: VkSurfaceHandle**): i32;
+extern fn vkDestroySurfaceKHR(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, allocator: VkAllocationCallbacks*): void;
+extern fn tower_vk_attach_surface_v1(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, adapter: u32): Presenter*;
+extern fn tower_vk_present_clear_v1(presenter: Presenter*, w: u32, h: u32, display: u32, mode: u32, color: VkClearValue*): u32;
+extern fn tower_vk_detach_surface_v1(presenter: Presenter*): u32;
+extern fn puts(text: u8*): i32;
+extern fn fflush(stream: void*): i32;
+extern fn exit(code: i32): void;
+
+var Win32SurfaceTag: u32 = 1000009000;
+var WsVisibleOverlappedWindow: u32 = 282001408;
+var RemoveMessage: u32 = 1;
+var Fifo: u32 = 2;
+enum HostFrame: u32 { Presented, Retry, Suspended, Failed }
+
+fn owner_frames(window: Hwnd*, owner: Presenter*, color: VkClearValue*, phase: u8*): bool {
+    var msg: Message;
+    var frames: u32 = 0;
+    var deadline = GetTickCount64() + 12000;
+    while GetTickCount64() < deadline {
+        while PeekMessageA(&msg, null, 0, 0, RemoveMessage) != 0 { TranslateMessage(&msg); DispatchMessageA(&msg); }
+        var r: Rect;
+        if GetClientRect(window, &r) == 0 || r.right <= 0 || r.bottom <= 0 { puts("GetClientRect failed"); return false; }
+        // This fixture stays on one monitor. Its identifier is stable across the detach.
+        var status = tower_vk_present_clear_v1(owner, convert(u32, r.right), convert(u32, r.bottom), 1, Fifo, color);
+        if status == convert(u32, HostFrame.Presented) {
+            frames++;
+            if frames == 1 { puts(phase); fflush(null); }
+            if frames == 80 { return true; }
+        } else { if status != convert(u32, HostFrame.Retry) { puts("unexpected frame status"); return false; } }
+        Sleep(16);
+    }
+    puts("Win32 presentation deadline"); return false;
+}
+
+fn owner_phase(instance: VkInstanceHandle*, surface: VkSurfaceHandle*, window: Hwnd*, color: VkClearValue*, phase: u8*): bool {
+    var owner = tower_vk_attach_surface_v1(instance, surface, 0);
+    if owner == null { puts("attach failed"); return false; }
+    var frames_ok = owner_frames(window, owner, color, phase);
+    var retired = tower_vk_detach_surface_v1(owner);
+    return frames_ok && retired == 1;
+}
+
+fn win32_owner(): bool {
+    if SetProcessDPIAware() == 0 { puts("SetProcessDPIAware failed"); return false; }
+    var module = GetModuleHandleA(null);
+    if module == null { puts("GetModuleHandleA failed"); return false; }
+    var window = CreateWindowExA(0, "STATIC", "Tower Win32 owner", WsVisibleOverlappedWindow, 40, 64, 432, 304, null, null, module, null);
+    if window == null { puts("CreateWindowExA failed"); return false; }
+    defer DestroyWindow(window);
+    var extensions: u8*[2]; extensions[0] = "VK_KHR_surface"; extensions[1] = "VK_KHR_win32_surface";
+    var app: VkApplicationInfo = { apiVersion: 4206592, ..default };
+    var info: VkInstanceCreateInfo = { sType: 1, pApplicationInfo: &app, enabledExtensionCount: convert(u32, sizeof(decltype(extensions))/sizeof(u8*)), ppEnabledExtensionNames: &extensions[0], ..default };
+    var instance: VkInstanceHandle*;
+    if vkCreateInstance(&info, null, &instance) != 0 { puts("vkCreateInstance failed"); return false; }
+    defer vkDestroyInstance(instance, null);
+    var native: Win32SurfaceInfo = { sType: Win32SurfaceTag, instance: module, window: window, ..default };
+    var surface: VkSurfaceHandle*;
+    if vkCreateWin32SurfaceKHR(instance, &native, null, &surface) != 0 { puts("vkCreateWin32SurfaceKHR failed"); return false; }
+    defer vkDestroySurfaceKHR(instance, surface, null);
+    var color: VkClearValue = default; color.float32[0] = 1.0; color.float32[3] = 1.0;
+    if !owner_phase(instance, surface, window, &color, "red presented") { return false; }
+    color.float32[0] = 0.0; color.float32[1] = 1.0;
+    return owner_phase(instance, surface, window, &color, "green presented");
+}
+
+if !win32_owner() { exit(1); }
+puts("Win32 same window, instance and surface passed (160 frames)");
