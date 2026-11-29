@@ -8,3 +8,5 @@ export fn wide_color(x: u32, y: u32, color: u64): u32 { return x; }
 export fn signed_column(x: i32, y: u32): u32 { return y; }
 export fn pointer_row(x: u32, y: u32*): u32 { return x; }
 export fn signed_result(x: u32, y: u32): i32 { return 0; }
+
+export fn signed_flat(input: i32*): u32 { return 0; }

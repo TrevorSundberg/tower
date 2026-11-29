@@ -19,12 +19,12 @@ module with entry point `main`. The frontend, assembler, validation and
 dependency tracking are shared. Use `--depfile FILE` for Ninja.
 
 * Vertex takes an i16 index and a pointer to a record of four consecutive
-  i16 fields named x, y, z and w. It returns void and must write each
+  i16 fields named x, y, z and w. The position-only entry returns void and writes each
   field. The wrapper reads VertexIndex, sign-extends each low 16-bit
   result, converts it to f32 and writes Position. The subset supports
   initialized scalar locals, reads, literals, add, subtract, multiply,
   AND and XOR. It rejects reads from the output and general pointer arithmetic.
-* Fragment takes one, two or three positional u32 arguments and returns a u32. The first
+* The coordinate-based fragment entry takes one, two or three positional u32 arguments and returns a u32. The first
   receives the integer part of FragCoord.x and the optional second argument
   receives the integer part of FragCoord.y, increasing down from the top row.
   A third receives the draw-time packed word described below.
@@ -46,6 +46,32 @@ from 4 and 2 to 2 and 1 to cover the upper-left half. In color.tower
 change `x * 65793` to `x * 197121` and `bands + 3351057` to
 `bands - 6706500` to change the colors. Rebuild the edited stage and
 reopen the window. A rejected body leaves the installed files in place.
+
+
+### One flat unsigned word on Vulkan
+
+A vertex entry can export one additional word by returning `u32` after
+writing all four Position fields. Its matching fragment entry takes one
+`u32*` parameter and reads the word with `*flat`. Parameter names are local.
+The checked subset admits pointer copies that resolve to this input.
+Stores, pointer arithmetic, multiple words and signed pointees fall outside
+this interface. A vertex `convert(u32, i16_expression)` sign-extends the
+low 16 bits of the evaluated expression. This preserves wrapping i16
+arithmetic and gives 4294967295 for −1.
+
+| Tower entry | SPIR-V entry point interface |
+| --- | --- |
+| `fn vertex(index: i16, position: ClipPosition*): u32` | BuiltIn VertexIndex input, BuiltIn Position vec4 output, scalar unsigned 32-bit output at Location 0 with Flat |
+| `fn pixel(flat: u32*): u32` | Scalar unsigned 32-bit input at Location 0 with Flat, vec4 color output at Location 0 |
+
+Both stage variables use component zero. Input and output locations are
+separate namespaces in the fragment stage. Each module compiles and
+validates independently. The Vulkan pipeline owner pairs the entries.
+The flat draw window pins both binaries and uses an empty graphics layout.
+For arbitrary modules supplied with `--shaders`, enable Khronos validation
+at pipeline creation to check producer and consumer compatibility.
+[Linux build, CPU oracle and device run](../vulkan_generated_draw/README.md#flat-vertex-to-fragment-draw)
+
 
 ### Try the two-coordinate fragment
 
@@ -123,7 +149,7 @@ At (0,1), its u32 subtraction wraps to 4294967295, which compares greater
 than 2147483648. Its image matches the original at both tested extents.
 
 To run the CLI rejection checks, use the `check` executable built above in
-a scratch directory. It seeds a real shader and depfile, tries eight invalid
+a scratch directory. It seeds a real shader and depfile, tries nine invalid
 signatures and four invalid bodies, then compares both files byte for byte.
 The final optional file exercises a nested path with no return.
 

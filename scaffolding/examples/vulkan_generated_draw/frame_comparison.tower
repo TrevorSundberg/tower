@@ -31,7 +31,7 @@ fn encode(linear: u8): u8 {
     return convert(u8, encoded * 255.0 + 0.5);
 }
 
-fn compare_frame(file: void*, frame: u32, browser: bool): bool {
+fn compare_frame(file: void*, frame: u32, browser: bool, flat_draw: bool): bool {
     var large = frame < 6;
     var w: u32 = large ? 720 : 511;
     var h: u32 = large ? 450 : 293;
@@ -60,6 +60,10 @@ fn compare_frame(file: void*, frame: u32, browser: bool): bool {
         pitch = ((row_bytes + WebGpuRowAlignment - 1) / WebGpuRowAlignment) * WebGpuRowAlignment;
     }
     var reference = large ? (triangle ? "large-triangle.rgba" : "large-clear.rgba") : (triangle ? "small-triangle.rgba" : "small-clear.rgba");
+    if flat_draw && triangle {
+        if phase == 5 { reference = large ? "large-flat-four.rgba" : "small-flat-four.rgba"; }
+        else { reference = large ? "large-flat-zero.rgba" : "small-flat-zero.rgba"; }
+    }
     var oracle = fopen(reference, "rb");
     if oracle == null { return false; }
     defer fclose(oracle);
@@ -89,12 +93,14 @@ fn compare_frame(file: void*, frame: u32, browser: bool): bool {
     return ended(oracle);
 }
 
-fn check_capture_stream(file: void*): bool {
+fn check_draw_capture_stream(file: void*, flat_draw: bool): bool {
     for (var frame: u32 = 0; frame < 12; frame++) {
-        if !compare_frame(file, frame, false) {
+        if !compare_frame(file, frame, false, flat_draw) {
             readback_number("invalid_capture_frame", frame);
             return false;
         }
     }
     return ended(file) || vk_failure("unexpected trailing capture data");
 }
+
+fn check_capture_stream(file: void*): bool { return check_draw_capture_stream(file, false); }

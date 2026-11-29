@@ -2,5 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export LD_LIBRARY_PATH="$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [[ ${1:-} == --flat-draw ]]; then
+    ./tower_vulkan_window "$@"
+    exec ./check --flat-draw
+fi
 ./tower_vulkan_window --generated-draw "$@"
 exec ./check
