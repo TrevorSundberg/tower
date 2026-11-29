@@ -1,0 +1,250 @@
+import library.testing;
+import temporal_source_diff;
+import test_data;
+
+fn source_test_text(data: u8*): SourceSnapshot {
+    var size: usize = 0;
+    while data[size] != 0 { size++; }
+    return init(SourceSnapshot) { data: data, size: size };
+}
+
+// The independent decoder knows only the old snapshot and the returned patch.
+// It also checks old-byte ownership and replays change ranges as replacements
+// against the span decoder's output. Neither decoder calls matching helpers.
+fn source_test_decode(old: SourceSnapshot, diff: TemporalSourceDiff*): SourceSnapshot {
+    var size: usize = 0;
+    for (var i: usize = 0; i < diff.span_count; i++) { size += diff.spans[i].size; }
+    var result = alloc(u8, size + 1);
+    var used = alloc(u8, old.size + 1);
+    assert(result != null && used != null);
+    defer free(used);
+    fill(used, 0, old.size + 1);
+    var at: usize = 0;
+    var literals: usize = 0;
+    for (var i: usize = 0; i < diff.span_count; i++) {
+        var s = diff.spans[i];
+        assert(s.size > 0 && s.size <= size - at);
+        if s.kind == SourceSpanKind.Inserted {
+            assert(s.source == literals && s.size <= diff.literal_size - literals);
+            copy(result + at, diff.literals + literals, s.size);
+            literals += s.size;
+        } else {
+            assert(s.kind == SourceSpanKind.Retained || s.kind == SourceSpanKind.Moved);
+            assert(s.source <= old.size && s.size <= old.size - s.source);
+            copy(result + at, old.data + s.source, s.size);
+            for (var j: usize = 0; j < s.size; j++) {
+                assert(used[s.source + j] == 0);
+                used[s.source + j] = 1;
+            }
+        }
+        at += s.size;
+    }
+    assert(at == size && literals == diff.literal_size);
+    var deleted_end: usize = 0;
+    for (var i: usize = 0; i < diff.deleted_count; i++) {
+        var d = diff.deleted[i];
+        assert(d.size > 0 && d.start <= old.size && d.size <= old.size - d.start);
+        assert(i == 0 || deleted_end < d.start);
+        for (var j: usize = 0; j < d.size; j++) {
+            assert(used[d.start + j] == 0);
+            used[d.start + j] = 1;
+        }
+        deleted_end = d.start + d.size;
+    }
+    for (var i: usize = 0; i < old.size; i++) { assert(used[i] == 1); }
+
+    var left: usize = 0;
+    var right: usize = 0;
+    for (var i: usize = 0; i < diff.change_count; i++) {
+        var c = diff.changes[i];
+        assert(c.before.start >= left && c.after.start >= right && c.before.start <= old.size && c.after.start <= size);
+        assert(c.before.size <= old.size - c.before.start && c.after.size <= size - c.after.start);
+        assert(c.before.size != 0 || c.after.size != 0);
+        var gap = c.before.start - left;
+        assert(gap == c.after.start - right && (i == 0 || gap != 0));
+        for (var j: usize = 0; j < gap; j++) { assert(old.data[left + j] == result[right + j]); }
+        left = c.before.start + c.before.size;
+        right = c.after.start + c.after.size;
+    }
+    assert(old.size - left == size - right);
+    while left < old.size { assert(old.data[left++] == result[right++]); }
+    return init(SourceSnapshot) { data: result, size: size };
+}
+
+fn source_test_diff(old: SourceSnapshot, next: SourceSnapshot, mask: u32): TemporalSourceDiff {
+    var diff: TemporalSourceDiff = default;
+    assert(temporal_source_diff(old, next, true, ~convert(usize, 0), mask, &diff) == SourceDiffStatus.Ok);
+    var bytes = source_test_decode(old, &diff);
+    defer free(bytes.data);
+    assert(bytes.size == next.size && test_bytes_equal(bytes.data, next.data, next.size));
+    return diff;
+}
+
+// All ordered binary strings through four bytes, including NUL and empty.
+// Independently enumerate all legal edge retentions, maximize prefix first,
+// then suffix, and compare the exact replacement rectangle.
+test() {
+    var a: u8[4];
+    var b: u8[4];
+    for (var n: usize = 0; n <= sizeof(decltype(a)); n++) {
+        for (var m: usize = 0; m <= sizeof(decltype(b)); m++) {
+            for (var x: usize = 0; x < (convert(usize, 1) << n); x++) {
+                for (var y: usize = 0; y < (convert(usize, 1) << m); y++) {
+                    for (var i: usize = 0; i < n; i++) { a[i] = convert(u8, (x >> i) & 1); }
+                    for (var i: usize = 0; i < m; i++) { b[i] = convert(u8, (y >> i) & 1); }
+                    var old = init(SourceSnapshot) { data: &a[0], size: n };
+                    var next = init(SourceSnapshot) { data: &b[0], size: m };
+                    var d = source_test_diff(old, next, 0);
+                    defer temporal_source_diff_dispose(&d);
+                    var prefix: usize = 0;
+                    var suffix: usize = 0;
+                    var common = n < m ? n : m;
+                    for (var p: usize = 0; p <= common; p++) {
+                        for (var s: usize = 0; s <= common - p; s++) {
+                            if test_bytes_equal(&a[0], &b[0], p)
+                                && test_bytes_equal(&a[0] + (n - s), &b[0] + (m - s), s) {
+                                prefix = p; suffix = s;
+                            }
+                        }
+                    }
+                    if n == m && prefix == n { assert(d.change_count == 0); }
+                    else {
+                        assert(d.change_count == 1);
+                        var c = d.changes[0];
+                        assert(c.before.start == prefix && c.after.start == prefix);
+                        assert(c.before.size == n - prefix - suffix && c.after.size == m - prefix - suffix);
+                    }
+                }
+            }
+        }
+    }
+}
+
+test() {
+    var old = source_test_text("Aaaaaaa!Bbbbbbb?Ccccccc.");
+    var next = source_test_text("Ccccccc.Aaaaaaa!Bbbbbbb?");
+    var d = source_test_diff(old, next, ~convert(u32, 0));
+    defer temporal_source_diff_dispose(&d);
+    assert(d.span_count == 2 && d.literal_size == 0 && d.deleted_count == 0);
+    assert(d.spans[0].kind == SourceSpanKind.Moved && d.spans[0].source == 16 && d.spans[0].size == 8);
+    assert(d.spans[1].kind == SourceSpanKind.Retained && d.spans[1].source == 0 && d.spans[1].size == 16);
+    assert(d.change_count == 2);
+}
+
+// Every window hashes to zero, including impostors before the real candidate.
+// Distinct eight-byte strings must never count as hits or be copied as equal.
+test() {
+    var old = source_test_text("abcdefgh");
+    var next = source_test_text("ABCDefgh123abcdefgh!");
+    var d = source_test_diff(old, next, 0);
+    defer temporal_source_diff_dispose(&d);
+    assert(d.span_count == 3 && d.spans[1].kind == SourceSpanKind.Retained && d.spans[1].size == old.size);
+    var wrong = source_test_diff(old, source_test_text("XbcdEfgy"), 0);
+    defer temporal_source_diff_dispose(&wrong);
+    assert(wrong.literal_size == old.size && wrong.deleted_count == 1);
+}
+
+test() {
+    // The second old occurrence starts at an unaligned offset. Repeat on
+    // the new side; neither case supplies an unambiguous interior anchor.
+    var one = source_test_text("!abcdefgh?");
+    var two = source_test_text("abcdefgh/abcdefgh");
+    var a = source_test_diff(two, one, 0);
+    defer temporal_source_diff_dispose(&a);
+    assert(a.span_count == 1 && a.literal_size == one.size);
+    var b = source_test_diff(source_test_text("abcdefgh"), source_test_text("!abcdefgh/abcdefgh?"), 0);
+    defer temporal_source_diff_dispose(&b);
+    assert(b.span_count == 1 && b.spans[0].kind == SourceSpanKind.Inserted);
+}
+
+test() {
+    var old = source_test_text("import tower;\n\nfn area(input: u32): u32 {\n    var width: u32 = input + 1;\n    return width * 3;\n}\n\nprint(area(13));\n");
+    var next = source_test_text("import tower;\n\nfn area(input: u32): u32 {\n    var span_width: u32 = input + 1;\n    return span_width * 3;\n}\n\nprint(area(13));\n");
+    var d = source_test_diff(old, next, ~convert(u32, 0));
+    defer temporal_source_diff_dispose(&d);
+    assert(d.change_count == 2 && d.deleted_count == 0 && d.literal_size == 10);
+    assert(test_bytes_equal(d.literals, "span_span_", d.literal_size));
+    for (var i: usize = 0; i < d.change_count; i++) {
+        assert(d.changes[i].before.size == 0 && d.changes[i].after.size == 5);
+    }
+    var negative = source_test_text("import tower;\n\nfn area(input: u32): u32 {\n    var span_width: u32 = input + 1;\n    return span_width * 4;\n}\n\nprint(area(13));\n");
+    var changed = source_test_diff(next, negative, ~convert(u32, 0));
+    defer temporal_source_diff_dispose(&changed);
+    assert(changed.change_count == 1 && changed.deleted_count == 1 && changed.literal_size == 1);
+    assert(changed.literals[0] == *"4" && next.data[changed.deleted[0].start] == *"3");
+}
+
+test() {
+    var old = source_test_text("abcdefgh/12345678!");
+    var next = source_test_text("12345678!abcdefgh+");
+    var d = source_test_diff(old, next, ~convert(u32, 0));
+    defer temporal_source_diff_dispose(&d);
+    var result: TemporalSourceDiff = default;
+    for (var limit: usize = 0; limit < d.allocation_bytes; limit++) {
+        assert(temporal_source_diff(old, next, true, limit, ~convert(u32, 0), &result) == SourceDiffStatus.Limit);
+        assert(result.spans == null && result.changes == null && result.deleted == null && result.literals == null);
+    }
+    assert(temporal_source_diff(old, next, true, d.allocation_bytes, ~convert(u32, 0), &result) == SourceDiffStatus.Ok);
+    temporal_source_diff_dispose(&result);
+    var invalid = init(SourceSnapshot) { data: null, size: 1 };
+    assert(temporal_source_diff(invalid, invalid, false, 0, 0, null) == SourceDiffStatus.Disabled);
+    assert(temporal_source_diff(invalid, next, true, d.allocation_bytes, 0, &result) == SourceDiffStatus.Invalid);
+}
+
+// Shuffle and truncate old substrings at arbitrary byte boundaries. Insert
+// novel binary bytes, overlapping source slices and duplicate runs. Compare
+// both hash policies to the constructed target, checking every byte partition.
+test() {
+    var before: u8[64];
+    var after: u8[80];
+    var state: u32 = 317;
+    for (var trial: usize = 0; trial < 180; trial++) {
+        for (var i: usize = 0; i < sizeof(decltype(before)); i++) {
+            before[i] = convert(u8, test_xorshift32(&state) >> 24);
+        }
+        var at: usize = 0;
+        while at < sizeof(decltype(after)) {
+            var offset = convert(usize, test_xorshift32(&state)) % sizeof(decltype(before));
+            var length = 1 + convert(usize, test_xorshift32(&state)) % 24;
+            while length > 0 && offset < sizeof(decltype(before)) && at < sizeof(decltype(after)) {
+                after[at++] = before[offset++]; length--;
+            }
+            if at < sizeof(decltype(after)) { after[at++] = convert(u8, test_xorshift32(&state) >> 24); }
+        }
+        var old = init(SourceSnapshot) { data: &before[0], size: sizeof(decltype(before)) };
+        var next = init(SourceSnapshot) { data: &after[0], size: at };
+        var full = source_test_diff(old, next, ~convert(u32, 0));
+        defer temporal_source_diff_dispose(&full);
+        var collisions = source_test_diff(old, next, 0);
+        defer temporal_source_diff_dispose(&collisions);
+    }
+}
+
+// Two equal-length chains after a swap. The smallest old tail stays retained.
+// The moved seed extends into the final three unaligned bytes of the old file.
+test() {
+    var old = source_test_text("Aaaaaaa!Bbbbbbb?xyz");
+    var next = source_test_text("Bbbbbbb?xyzAaaaaaa!");
+    var d = source_test_diff(old, next, ~convert(u32, 0));
+    defer temporal_source_diff_dispose(&d);
+    assert(d.span_count == 2 && d.spans[0].kind == SourceSpanKind.Moved);
+    assert(d.spans[0].source == 8 && d.spans[0].size == 11 && d.spans[1].source == 0);
+}
+
+test() {
+    var old = source_test_text("before");
+    var target = source_test_text("before/insert");
+    var data = alloc(u8, target.size);
+    assert(data != null);
+    copy(data, target.data, target.size);
+    var snapshot = init(SourceSnapshot) { data: data, size: target.size };
+    var d: TemporalSourceDiff = default;
+    var status = temporal_source_diff(old, snapshot, true, ~convert(usize, 0), ~convert(u32, 0), &d);
+    fill(data, 0, target.size);
+    free(data);
+    assert(status == SourceDiffStatus.Ok);
+    defer temporal_source_diff_dispose(&d);
+    var replayed = source_test_decode(old, &d);
+    defer free(replayed.data);
+    assert(replayed.size == target.size && test_bytes_equal(replayed.data, target.data, target.size));
+}
