@@ -150790,3 +150790,48 @@ The native run used the ordinary sealed game from the prior generated-draw
 qualification. This results entry changes no runtime or playground asset.
 The Jenkins delivery workflow skipped publication for the native check's
 source revision and the hosted receipt served a580e70a.
+
+## Receiver check of changing reads across the Clang boundary
+
+Worker 7e1fc70f tested commit `89dccc29809e7127eed32df7065a4be474fd75ab`
+on Linux x64. The paused owner can enable `temporal_allow_variable_reads(h,
+call_index)` after recording. Each read identifies the most recent executed
+store to that byte inside the callback or its producer at the historical entry.
+Repair stages new subscriptions and publishes them after the last affected
+callback succeeds. A callback must keep the address, width and order of its
+scalar stores. A history with fixed cross-worker range observers cannot opt in.
+
+The receiver verified all 881 indexed files in the coordinator archive
+`1c52aa58fa10dc671bc6e9530390ca0e7e7151ca82dc7b246472bf6e7cfae9e4`,
+including the original foreign-bitcode evidence and the incremental Git bundle.
+The standalone fetch had no bundle. The receiver imported the named main ref
+from the evidence bundle and reproduced `framed.o` with LLVM 19
+`llc -filetype=obj -relocation-model=pic`. The checked-in Linux x64 bootstrap
+compiled `scaffolding/tests/temporal_foreign/checks.tower` with one job,
+`--foundation scaffolding/foundation.tower` and both ordinary and instrumented
+objects. The rebuilt client passed and its output matched the worker log.
+Dropping the lead-byte hook produced the stale value 1 against fresh 0 with
+zero reruns. That control exited 1.
+
+The checks compared the ordinary LLVM UTF-8 routine, the published image and
+the exact affected callback count on all 65,536 two-byte inputs. An edit to
+a continuation byte reran its reader while the active branch consumed it.
+After switching away, editing the old bytes reran zero callbacks. A failed
+downstream callback following provisional subscription growth restored the
+previous image, values and reader links. Four allocation denials, retry,
+overlapping local stores, historical insertion and removal are in the worker
+evidence. TSan covered the variable-read client on one owner and separately
+covered concurrent fixed histories on distinct owners.
+
+Across 11 paired samples on one Ryzen 5 3600 core, 16,384 edits to the short
+native calculation took median 0.114 ms fresh and 1.117 ms retained. With 32
+native calls per invocation the medians were 1.496 and 13.059 ms. The short
+retained history ended at 2,221 requested bytes. For 4,096 strict repairs
+the eight-callback medians were 0.482 ms before and after; the 2,048-callback
+medians were 0.573 and 0.572 ms. A fixed history added 24 bytes on x64.
+These measurements favor recomputing this cheap owned operation. The full
+compiler timing remains the separate direct self-build experiment.
+
+This entry publishes the review. The runtime source and its executable tests
+await matching installed and browser resource qualification. The review changes
+documentation only and reuses the existing distribution and its build identities.

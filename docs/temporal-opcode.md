@@ -259,9 +259,16 @@ instrumented Clang copy of LLVM's UTF-8 routine use the same history. Switching
 to another input byte with an equal result changed the recorded dependency and
 left the downstream Tower callback idle. An edit that added a load rolled back.
 On this small routine, fresh execution was 18 times faster across 65,536 edits.
-The next trial is to replace a callback's read dependencies when its control
-flow adds or drops a load, including rejection and undo. Backend-wide adoption
-still needs an end-to-end compilation measurement. [Fixture and reproduction](../scaffolding/tests/temporal_foreign/README.md)
+The follow-up trial let a single owner opt a recorded callback into variable
+byte reads while keeping its stores fixed. Switching branches acquired and
+dropped the continuation-byte dependency. A later callback failure restored
+the published subscriptions and a retry matched fresh execution. All 65,536
+two-byte inputs matched the ordinary LLVM routine. Fresh execution took
+0.114 ms across the short edit loop and retained repair took 1.117 ms.
+The installed and browser packages still need qualification for this mode.
+Whole-backend adoption needs an end-to-end compilation measurement.
+[Original fixture](../scaffolding/tests/temporal_foreign/README.md) ·
+[Variable-read trial](temporal-opcode-research-journal.md#receiver-check-of-changing-reads-across-the-clang-boundary)
 
 A separate trial measured convergence between the real LLVM optimizer and
 Linux x64 ELF object emission. A parameter rename changed raw IR, ran the
