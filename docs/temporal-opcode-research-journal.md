@@ -148721,3 +148721,30 @@ b08806c0 is exactly those public documentation changes. On the review
 checkout the ordinary build reproduced the executable and every resource
 digest. A separate sample rebuild reproduced the CPU executable, every
 shader module, WGSL file and input packet consumed in the hardware run.
+
+### Independent review of WebGPU flat vertex color
+
+The rendering manager verified all 905 manifest entries in worker packet
+`3987d2cd1808227970a933955a65847f4a43da485ca5d01e67085b7561e1f0be`.
+Source bundle `1909149b4dad11a1fcf4fc2be6232c105853e1297303e1482d83a43d50d529c3`
+fast-forwarded the public checkout from `3c2033db` to `ebbb0270`.
+The receiver ran the extracted Linux driver with LLVM 19 and SPIRV-Tools.
+Both shader stages reproduced the archived Vulkan and WebGPU modules
+at one and four jobs. The WebGPU SPIR-V hashes were `f2bf0935` for the
+vertex and `cd6708d5` for the fragment. Each passed spirv-val.
+The imported invalid pointer reported the provider file at line 3, column 1
+and preserved the preceding module and depfile in both runs.
+
+Across eight Quadro browser captures, the manager checked the four command
+words, both guard regions, the consumed shader strings and the command
+order through queue completion and mapping. Applying the triangle's open
+diagonal to pixel centers and evaluating the fragment's packed color
+independently reproduced every active readback byte, native CPU reference
+byte and decoded canvas pixel. Each enabled frame covered 162,000 pixels
+at 720 × 450 and 74,861 at 511 × 293. The unsigned widening control
+produced `f59169ff` at the first pixel in place of `f59136ff`. All 28
+pre-existing SPIR-V outputs matched their predecessors. The four completed
+ASan and four completed TSan runs produced the same modules. The separate
+37 TSan startup failures remain recorded. The hardware receipt used
+Chromium's explicit Vulkan adapter on the Quadro. The manager replayed
+the saved captures and compiled the shader fixtures locally.
