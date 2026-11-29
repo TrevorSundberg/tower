@@ -148,7 +148,7 @@ fn equal_overwrite_test(): void {
     check(overwrite != original && h.reads.data[0].producer == overwrite, "zero delta has a new producer");
     value = 9;
     check(correction(h, seed, &value) == TemporalStatus.Ok && h.reruns == 0
-        && bytes[0] == 7 && bytes[1] == 7 && h.versions.data[original].value == 9,
+        && bytes[0] == 7 && bytes[1] == 7 && temporal_value(h, original) == 9,
         "edit to overwritten byte cannot reach the later reader");
 }
 
@@ -169,17 +169,17 @@ fn propagation_test(): void {
     check(correction(h, src, &value) == TemporalStatus.Ok && h.reruns == 2 && bytes[2] == 0
         && h.calls.data[2].result == independent, "changed output reaches subscriber");
     check(temporal_run(h, fixed_shape, null, 0) == 6 && h.status == TemporalStatus.Ok, "fixed shape");
-    var before = h.versions.length;
+    var before = temporal_version_count(h);
     var last = h.latest[0];
     temporal_run(h, invalid_span, null, 0);
-    check(h.status == TemporalStatus.Trap && h.versions.length == before && h.latest[0] == last
+    check(h.status == TemporalStatus.Trap && temporal_version_count(h) == before && h.latest[0] == last
         && bytes[0] == 6 && h.calls.length == 4, "failed append rolls back");
     value = 7;
     var edit = temporal_edit(h);
     check(temporal_replace(edit, src, &value), "stage shape error");
     var provisional = temporal_store_at(edit, temporal_point(h), bytes + 8, &value, 1);
     check(provisional.owner == h && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 3
-        && h.versions.length == before && bytes[0] == 6 && bytes[1] == 0 && bytes[2] == 0
+        && temporal_version_count(h) == before && bytes[0] == 6 && bytes[1] == 0 && bytes[2] == 0
         && bytes[3] == 6 && bytes[4] == 6 && bytes[8] == 0 && h.calls.data[0].result == 6
         && h.calls.data[3].result == 6, "atomic failure after multiple callbacks");
     value = 9;
@@ -224,9 +224,9 @@ fn same_gap_test(): void {
         && temporal_repair(edit) == TemporalStatus.Ok && bytes[1] == 2 && bytes[2] == 4 && bytes[3] == 157, "overlap capture");
     var zero: u8 = 0;
     input(h, bytes, &zero, 1);
-    var versions = h.versions.length;
+    var versions = temporal_version_count(h);
     temporal_run(h, changing_address, null, 0);
-    check(h.status == TemporalStatus.Trap && h.versions.length == versions && bytes[0] == 0, "generated checked failure");
+    check(h.status == TemporalStatus.Trap && temporal_version_count(h) == versions && bytes[0] == 0, "generated checked failure");
     check(correction(h, b, &zero) == TemporalStatus.Ok && bytes[1] == 2, "older replacement preserves newer producer");
 }
 
@@ -278,7 +278,7 @@ fn differential_test(): void {
         var producers: u32[48];
         for(var i: usize = 0; i < size; i++) {
             producers[i] = h.inputs.data[seed.slot].first + convert(u32, i);
-            check(h.versions.data[producers[i]].value == initial[i], "retained historical input");
+            check(temporal_value(h, producers[i]) == initial[i], "retained historical input");
         }
         var dirty: usize = 0;
         for(var i: usize = 0; i < count; i++) {
@@ -299,7 +299,7 @@ fn differential_test(): void {
                 var at = span.dst + j;
                 memory[at] = convert(u8, value % 256);
                 producers[at] = first + convert(u32, j);
-                check(h.versions.data[producers[at]].value == memory[at], "retained historical store");
+                check(temporal_value(h, producers[at]) == memory[at], "retained historical store");
                 value /= 256;
             }
         }
@@ -393,12 +393,14 @@ fn allocation_test(): void {
     defer temporal_destroy(h);
     check(temporal_record_region(h, temporal_row_limit + 1) == null, "row bound");
     check(temporal_record_region(h, 24 * 1024 * 1024) == null
-        && h.bytes == null && h.versions.length == 0, "physical allocation refusal");
+        && h.bytes == null && h.latest == null && temporal_version_count(h) == 0, "physical allocation refusal");
     check(temporal_record_region(h, 8) != null, "retry after allocation refusal");
     var other = temporal_create();
     check(other != null, "create capped history");
     defer temporal_destroy(other);
-    var size: usize = 1024 * 1024;
+    // Compact initial links leave room for this region, but its full-width
+    // append would need at least 72 MiB for written versions.
+    var size: usize = 3 * 1024 * 1024;
     var bytes = temporal_record_region(other, size);
     check(bytes != null, "provision capped region");
     var value: u8 = 97;
@@ -406,10 +408,10 @@ fn allocation_test(): void {
     var edit = temporal_edit(other);
     value = 112;
     check(temporal_replace(edit, earlier, &value), "stage before refused growth");
-    var versions = other.versions.length;
+    var versions = temporal_version_count(other);
     check(temporal_store_at(edit, temporal_point(other), bytes, bytes, size).owner == null
         && temporal_repair(edit) == TemporalStatus.Trap && bytes[0] == 97 && other.inputs.length == 1
-        && other.versions.length == versions, "failed trace growth preserves inputs and values");
+        && temporal_version_count(other) == versions, "failed trace growth preserves inputs and values");
     check(correction(other, earlier, &value) == TemporalStatus.Ok && bytes[0] == 112, "retry after refused trace growth");
 }
 

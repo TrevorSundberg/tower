@@ -124337,3 +124337,67 @@ Job f3208162 has the source and raw timings to isolate the scalar recording
 regression. The integrated compiler build and browser distribution still need
 a worker with the exact source. The manager-observed public main and Pages
 refs at review were 56aef337 and 4290907e.
+
+### Parallel recording, ownership transfer and compact initial byte versions
+
+Eight isolated histories on Linux x86-64 recorded callbacks and repaired sparse
+edits on distinct pthreads. The coordinator kept the descriptors alive, assigned
+one writable region per job and shared only frozen input slices. Host 2 timed
+intersecting calls to both temporal_run and temporal_repair. After joining
+the record jobs, the pool handed each retained history to a different live
+thread to remove an overlay. Every publication matched cold execution. A
+hidden write and an equal replacement each reran zero callbacks. A sparse
+visible edit reran one. The cancellation mutation failed the cold comparison
+as expected. The worker exercised native, ASan/LSan and TSan runs, and observed
+768 successful job receipts in 48 extra stress trials. These experiments
+exercise concurrent owners of separate histories. A single mutable history
+still needs exclusive access.
+
+On a Ryzen 5 3600, the second invocation on the same pool took the following
+median wall times in microseconds. Each cell represents nine samples. Each
+trial includes fixture setup and verification. The manager recalculated the
+six medians from perf.tsv in receipt 1ef68dba.
+
+| Cells in each of eight histories | One lane | Two lanes | Four lanes |
+| ---: | ---: | ---: | ---: |
+| 8 | 26.891 | 129.482 | 94.771 |
+| 256 | 1440.982 | 961.455 | 729.371 |
+
+Host 12 stored the initial producer of each zero byte as two u32 links. Its
+address supplies its identity and its initial value is implicit. Written
+versions retain full rows, addressed by logical version ID minus region size.
+For the 1 MiB repeated-load case, this lowered retained capacity from
+56,059,144 to 14,165,256 bytes. Median setup wall time fell from 22.151 to
+11.270 ms and peak RSS fell from about 31 to 15 MiB. Changed repair on the
+eight-byte workload cost 5.3% more and recording on the 4,096-lane removal
+workload cost 13.8% more. The worker compared 128 complete producer/output
+checkpoints and ran the byte contracts, removal differential and allocation
+refusal/retry under ASan/LSan. These measurements apply to the worker's
+storage freeze before native move and historical insertion integration.
+
+Receipt e48108b4 delivered storage commit 5db449c1. The pool fixture at
+ee265f50 was recovered from its evidence source.bundle after the conventional
+commits.bundle lookup returned 404. Both evidence archives and all 110 storage
+and 330 pool member checksums verified. Their archive SHA-256 values were
+91b4da23952bbe50853a409ee70bb9256f31b6765136cccf14cc770fd4a7c849 and
+276e7021c4e06578da67c59aa4107c3658de2ee5ac4de4b097adfdcaef18836c.
+
+On integration, written rows keep their insertion phase. Native move replay
+follows each selected source producer, including staged insertion. Fixtures
+and storage accounting now distinguish logical producer IDs from physical
+row indexes and include the reserved native endpoint byte. With the checked-in
+bootstrap, Clang/LLVM 19 and one job, CTest passed history, removal, insertion,
+allocation refusal and the one-lane pool. The first local two/four-lane runs
+reported an insufficient worker grant. The fixture now reports a capacity skip
+when host capacity is below the requested width. The two-lane, four-lane and
+drain tests skipped on this one-CPU host. The retained native driver also ran
+six byte contracts, eight successive file revisions against cold results and
+the merged range controller against both raw and optimized worker guest
+objects. Both range runs printed 42.
+
+The worker threading results predate merged storage. Native multi-CPU and
+browser qualification of the combined commit require that exact source on
+the build worker. Job 750e3dd8 covers a further case where a producer publishes
+to two independently owned consumers, with an unaffected fourth region and
+failure/retry. A whole-compiler incremental rename and a shared-write replay
+scheduler remain unverified.

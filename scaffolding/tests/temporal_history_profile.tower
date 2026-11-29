@@ -102,7 +102,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     var retained = width * 2;
     if selective {
-        retained = sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32))
+        retained = sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
             + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
             + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
             + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;

@@ -57,7 +57,7 @@ fn verify_sum(h: TemporalHistory*, events: CapturedEvent*, count: usize, called:
             var at = event.offset + j;
             image[at] = event.bytes[j];
             producer[at] = next;
-            assert(h.versions.data[next].value == event.bytes[j], "historical captured byte");
+            assert(temporal_value(h, next) == event.bytes[j], "historical captured byte");
             next++;
         }
     }
@@ -79,12 +79,12 @@ fn verify_sum(h: TemporalHistory*, events: CapturedEvent*, count: usize, called:
         for(var i: usize = 0; i < sizeof(u64); i++) {
             image[sum_output + i] = convert(u8, sum % 256);
             producer[sum_output + i] = next;
-            assert(h.versions.data[next].value == image[sum_output + i], "sum store version");
+            assert(temporal_value(h, next) == image[sum_output + i], "sum store version");
             next++;
             sum /= 256;
         }
     } else { assert(h.calls.length == 0 && h.reruns == 0, "append without callbacks"); }
-    assert(h.versions.length == convert(usize, next), "version extent");
+    assert(temporal_version_count(h) == convert(usize, next), "version extent");
     assert(same_bytes(h.bytes, &image[0], size), "full replay byte image");
     for(var i: usize = 0; i < size; i++) { assert(h.latest[i] == producer[i], "latest producer"); }
     copy(previous, &image[0], sum_length);
@@ -206,7 +206,7 @@ fn malformed_batches(): void {
     var before = temporal_run(h, read_word, null, 0);
     var point = temporal_point(h);
     assert(h.status == TemporalStatus.Ok && before == 578437695752307201, "initial rollback observer");
-    var versions = h.versions.length;
+    var versions = temporal_version_count(h);
     var inputs = h.inputs.length;
     var first = h.inputs.data[persistent.slot].first;
     var changed: u8[8] = {11, 12, 13, 14, 15, 16, 17, 18};
@@ -224,12 +224,12 @@ fn malformed_batches(): void {
         if trial == 5 { assert(!temporal_replace(edit, temp, null), "null provisional replacement"); }
         if trial == 6 { bad = temporal_store_at(edit, point, &changed[0], h.bytes, 1); }
         assert(bad.owner == null && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 0, "malformed batch rejected");
-        assert(!temporal_cancel(edit) && h.gap == point.gap && h.versions.length == versions && h.inputs.length == inputs, "consumed batch topology");
+        assert(!temporal_cancel(edit) && h.gap == point.gap && temporal_version_count(h) == versions && h.inputs.length == inputs, "consumed batch topology");
         assert(h.calls.length == 1 && h.calls.data[0].result == before && h.reads.length == size, "rollback observer");
         assert(same_bytes(h.bytes, &original[0], size), "rollback byte image");
         for(var i: usize = 0; i < size; i++) {
             var id = first + convert(u32, i);
-            assert(h.latest[i] == id && h.reads.data[i].producer == id && h.versions.data[id].value == original[i], "rollback producers");
+            assert(h.latest[i] == id && h.reads.data[i].producer == id && temporal_value(h, id) == original[i], "rollback producers");
         }
     }
     var retry = temporal_edit(h);

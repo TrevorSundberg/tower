@@ -19,7 +19,7 @@ fn run(frame: TemporalFrame*, capture: u8*): usize {
     return a.count;
 }
 fn retained(h: TemporalHistory*): usize {
-    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32))
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
         + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
         + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
         + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;

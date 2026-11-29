@@ -198,8 +198,8 @@ export fn work_kernel_execute(payload: void*): void {
 }
 
 fn retained(h: TemporalHistory*): usize {
-    return sizeof(TemporalHistory) + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
-        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccess)
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
         + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
         + h.captures.capacity + h.heap.capacity * sizeof(u32);
 }
@@ -344,6 +344,11 @@ export fn main(argc: i32, argv: u8**): i32 {
     var gates = strcmp(argv[3], "overlap") == 0;
     var inject = strcmp(argv[3], "drain") == 0;
     if lanes == 0 || width == 0 || (!gates && !inject && strcmp(argv[3], "measure") != 0) { return 2; }
+    var available = work_thread_pool_capacity();
+    if available > 0 && available < lanes {
+        printf("requires %zu lanes, host offers %zu\n", lanes, available, 0, 0, 0);
+        return 77;
+    }
     var pool: WorkPool = default;
     if !work_pool_open(&pool, lanes) { return 3; }
     defer work_pool_close(&pool);

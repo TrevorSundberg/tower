@@ -20,6 +20,20 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # These Tower fixtures include their own production transport when needed.
   # Share the ordinary object/runtime rules so sanitizer mode covers both.
   if(work_triple MATCHES "^x86_64-.*linux")
+    tower_runtime_object(temporal-pool-fixture
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_history_pool.tower" "${work_triple}")
+    add_executable(tower-temporal-pool-tests "${temporal-pool-fixture_OBJECT}" "${work_runtime}"
+      "${host_work_linux_OBJECT}" "${host_work_dispatch_OBJECT}")
+    set_target_properties(tower-temporal-pool-tests PROPERTIES LINKER_LANGUAGE C)
+    target_link_libraries(tower-temporal-pool-tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+    target_link_options(tower-temporal-pool-tests PRIVATE -Wl,--export-dynamic-symbol=work_thread_entry)
+    foreach(lanes IN ITEMS 1 2 4)
+      add_test(NAME tower-temporal-pool-${lanes} COMMAND tower-temporal-pool-tests ${lanes} small overlap)
+      set_tests_properties(tower-temporal-pool-${lanes} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "native;focused;temporal")
+    endforeach()
+    add_test(NAME tower-temporal-pool-drain COMMAND tower-temporal-pool-tests 4 small drain)
+    set_tests_properties(tower-temporal-pool-drain PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "native;focused;temporal")
+
     tower_runtime_object(work-dispatch-transport
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/host/work_linux.tower" "${work_triple}"
       work_signal_open __real_work_signal_open)

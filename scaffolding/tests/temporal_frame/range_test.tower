@@ -59,7 +59,7 @@ fn compare(h: TemporalHistory*, base: u8*, overlay: u8, removed: bool, moves: Mo
         for (var lane: usize = 0; lane < m.count; lane++) {
             var at = m.dst + lane;
             prior.bytes[lane] = snapshot[lane];
-            var v = h.versions.data[next];
+            var v = temporal_written(h, next);
             assert(v.prior == heads[at] && v.address == convert(u32, at)
                 && v.value == snapshot[lane] && v.candidate == v.value && !v.touched, "fresh store version");
             bytes[at] = snapshot[lane]; heads[at] = next++;
@@ -78,9 +78,9 @@ fn compare(h: TemporalHistory*, base: u8*, overlay: u8, removed: bool, moves: Mo
             && h.reads.data[read].region == convert(u32, n), "post-move producer and reader");
         subscribers[read++] = external;
     }
-    assert(h.versions.length == convert(usize, next) && h.reads.length == read, "all rows");
+    assert(temporal_version_count(h) == convert(usize, next) && h.reads.length == read, "all rows");
     for (var id: u32 = 0; id < next; id++) {
-        var link = h.versions.data[id].readers;
+        var link = temporal_links(h, id).readers;
         while link != 0 {
             var i = convert(usize, link - 1);
             assert(i < read && subscribers[i] && h.reads.data[i].producer == id, "unique subscription");
@@ -151,7 +151,7 @@ fn shape_repair(): void {
         assert(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Trap
             && h.reruns == 1, "changed range shape");
         assert(h.bytes[0] == 32 && h.bytes[4] == 32 && h.bytes[8] == 32 && h.latest[8] == head
-            && h.versions.data[h.latest[4]].candidate == 32 && h.calls.data[0].result == 32, "discard first move");
+            && temporal_candidate(h, h.latest[4]) == 32 && h.calls.data[0].result == 32, "discard first move");
     }
     edit = temporal_edit(h);
     assert(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1

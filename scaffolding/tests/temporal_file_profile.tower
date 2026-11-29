@@ -21,7 +21,7 @@ fn profile_now(): usize {
 fn sample_payload(file: TemporalFile*): usize {
     var h = file.history;
     return sizeof(TemporalFile) + sizeof(TemporalWrite) * file.capacity + sizeof(TemporalHistory)
-        + temporal_end_bytes + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
+        + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks)) + h.versions.capacity * sizeof(TemporalVersion)
         + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(decltype(h.accesses.data[0]))
         + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
         + h.heap.capacity * sizeof(u32) + h.captures.capacity;

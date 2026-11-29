@@ -36,9 +36,9 @@ fn insert(h: TemporalHistory*, o: Oracle*, edit: TemporalEdit, gap: usize, at: u
 }
 
 fn store_lane(h: TemporalHistory*, bytes: u8*, ids: u32*, at: usize, id: u32, value: u8): void {
-    var v = &h.versions.data[id];
+    var v = temporal_written(h, id);
     check(!v.removed && v.value == value && v.address == convert(u32, at), "chronological write byte");
-    check(v.prior == ids[at] && h.versions.data[ids[at]].successor == id + 1, "chronological write links");
+    check(v.prior == ids[at] && temporal_links(h, ids[at]).successor == id + 1, "chronological write links");
     bytes[at] = value; ids[at] = id;
 }
 
@@ -77,10 +77,10 @@ fn compare(h: TemporalHistory*, o: Oracle*, initial: bool): void {
         }
     }
     if initial && o.next_id == 0 { o.next_id = guest; }
-    check(o.next_id == convert(u32, h.versions.length), "discard unpublished rows");
+    check(o.next_id == convert(u32, temporal_version_count(h)), "discard unpublished rows");
     var seen: u8[10] = default;
-    for(var n: usize = 0; n < h.versions.length; n++) {
-        var link = h.versions.data[n].readers;
+    for(var n: usize = 0; n < temporal_version_count(h); n++) {
+        var link = temporal_links(h, convert(u32, n)).readers;
         while link != 0 {
             var i = convert(usize, link - 1);
             check(i < h.reads.length && seen[i] == 0 && h.reads.data[i].producer == convert(u32, n)
@@ -90,7 +90,7 @@ fn compare(h: TemporalHistory*, o: Oracle*, initial: bool): void {
     }
     for(var i: usize = 0; i < h.reads.length; i++) { check((seen[i] == 0) == (i == 5), "self load has no subscription"); }
     for(var i: usize = 0; i < size; i++) {
-        check(bytes[i] == h.bytes[i] && ids[i] == h.latest[i] && h.versions.data[ids[i]].successor == 0, "chronological final state");
+        check(bytes[i] == h.bytes[i] && ids[i] == h.latest[i] && temporal_links(h, ids[i]).successor == 0, "chronological final state");
     }
     check(initial || h.reruns == dirty, "chronological exact reruns");
 }
