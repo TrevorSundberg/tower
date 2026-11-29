@@ -151689,3 +151689,29 @@ and thread passes. Source-level UBSan and on-device WebGPU execution of this
 new vertex input remain unverified. Job b24818ca-f086-4e8d-9804-85d38b15e87b
 retains the source bundle, disassembly, WGSL, raw maps/captures, commands,
 timings and failure logs for rendering-manager review.
+
+### Independent review of bound vertex inputs
+
+The rendering manager verified the bounded Git bundle and all 346 checksums from
+job `b24818ca-f086-4e8d-9804-85d38b15e87b`. Its tested source is
+`6626191de7581b4c3d597277fca314b1741093d3`. On the receiver, the archived Linux
+driver `dc233580` compiled both shader stages for Vulkan 1.1 and WebGPU SPIR-V
+at one and four jobs. All eight modules passed spirv-val and matched the
+frozen binaries. Disassembly of the vertex shader showed a signed
+two-component load at location 0, an unsigned word load at location 1 and a
+flat output at location 0. A signed color input failed in each configuration
+and preserved the preceding module and depfile. All twenty previous shader
+outputs matched the archived baseline.
+
+For the RTX 3060 captures the receiver transformed the six source positions to
+framebuffer coordinates, tested pixel centers against both triangles, then
+evaluated the fragment expression on each triangle's first vertex color.
+The resulting 16,384 bytes matched the two fence-completed readbacks exactly
+(SHA-256 `be7e22ebe5c98f679e6ad235ae1f6dd225c9e473488b2cc0df87c9f720b92b08`).
+Swapping the colors changed 352 pixels. Omitting half the swap left 192
+incorrect pixels in the second image, beginning at (55, 12). The worker's
+unfiltered GPU LSan reported allocations in the validation layer, and GPU
+TSan stopped on the fixture and the older clear control. The four instrumented
+compiler runs completed. Shared-pool job `a0745bf7` owns the Linux distribution
+and Playground verification. Job `6ab0b6ca` owns the WebGPU canvas check with
+these vertex buffers.
