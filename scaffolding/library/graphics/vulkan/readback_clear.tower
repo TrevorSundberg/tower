@@ -31,12 +31,18 @@ var VkHostVisible: u32 = 2;
 // the resources, the final host barrier and completion of the command buffer.
 fn vk_record_stored_color_copy(cmd: VkCommandBufferHandle*, image: VkImageHandle*, range: VkImageSubresourceRange,
     buffer: VkBufferHandle*, staging_offset: u64): void {
+    var extent: VkExtent2D = { width: ReadbackWidth, height: ReadbackHeight };
+    vk_copy_color_extent(cmd, image, range, buffer, staging_offset, extent);
+}
+
+fn vk_copy_color_extent(cmd: VkCommandBufferHandle*, image: VkImageHandle*, range: VkImageSubresourceRange,
+    buffer: VkBufferHandle*, staging_offset: u64, extent: VkExtent2D): void {
     var transition: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: image, subresourceRange: range,
         srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, oldLayout: VkColorLayout, newLayout: VkCopyLayout,
         srcAccessMask: VkColorWrite, dstAccessMask: VkTransferRead, ..default };
     vkCmdPipelineBarrier(cmd, VkStageColor, VkStageTransfer, 0, 0, null, 0, null, 1, &transition);
     var region: VkBufferImageCopy = { bufferOffset: staging_offset, imageSubresource: { aspectMask: VkColorAspect, layerCount: 1, ..default },
-        imageExtent: { width: ReadbackWidth, height: ReadbackHeight, depth: 1 }, ..default };
+        imageExtent: { width: extent.width, height: extent.height, depth: 1 }, ..default };
     vkCmdCopyImageToBuffer(cmd, image, VkCopyLayout, buffer, 1, &region);
 }
 

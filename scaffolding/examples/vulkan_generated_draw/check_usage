@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${KIT:?}" "${VULKAN_LOADER:?}"
+src=$(cd "$(dirname "$0")/../../tests" && pwd)
+cd "${1:?pass the generated draw build directory}"
+export PATH="$KIT/bin:/usr/lib/llvm-19/bin:$PATH"
+mkdir -p source/tests
+cp "$src/window_usage_recording.tower" source/tests/
+"$KIT/towerc" source/tests/window_usage_recording.tower --library --jobs 1 --target x86_64-unknown-linux-gnu \
+    --bedrock "$PWD/source/bedrock.tower" --foundation "$PWD/source/foundation.tower" --emit llvm-optimized -o usage.ll
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj usage.ll -o usage.o
+nm --defined-only -g --format=posix usage.o > usage.symbols
+mapfile -t wraps < <(sed -n 's/^__wrap_\([^ ]*\) T .*/-Wl,--wrap=\1/p' usage.symbols)
+cc -Wl,--gc-sections,-Map,usage.map "${wraps[@]}" usage.o runtime.o "$VULKAN_LOADER" -latomic -o usage
+./usage

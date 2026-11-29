@@ -1,0 +1,136 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.presentation_types;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.swapchain;
+
+// Every scenario drives the ordinary creation and acquisition paths on one drawable.
+// The fake driver lends a different handle on each create, and never signals acquisition.
+struct UsageRecording {
+    caps: SurfaceCaps; queries: u32; creates: u32; acquisitions: u32; destructions: u32;
+    created: SwapchainInfo; handles: u32[6]; active: VkSwapchainHandle*; acquired: VkSwapchainHandle*;
+    view: VkImageViewHandle*; fence: VkFenceHandle*; idle: bool; create_result: i32; view_result: i32;
+}
+
+export fn __wrap_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, out: SurfaceCaps*): i32 {
+    var r = bits(UsageRecording*, physical);
+    r.queries++; *out = r.caps; return 0;
+}
+export fn __wrap_vkGetPhysicalDeviceSurfaceFormatsKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, formats: SurfaceFormat*): i32 {
+    *count = 1;
+    if formats != null { formats[0] = {format: VkBgra8Unorm, space: VkSrgbSpace}; }
+    return 0;
+}
+export fn __wrap_vkGetPhysicalDeviceSurfacePresentModesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, modes: u32*): i32 {
+    *count = 1; if modes != null { modes[0] = VkFifoMode; } return 0;
+}
+export fn __wrap_vkCreateSwapchainKHR(device: VkDeviceHandle*, info: SwapchainInfo*, allocator: VkAllocationCallbacks*, out: VkSwapchainHandle**): i32 {
+    var r = bits(UsageRecording*, device);
+    if r.active != null || r.creates >= convert(u32, sizeof(decltype(r.handles)) / sizeof(u32)) { abort(); }
+    r.created = *info;
+    *out = bits(VkSwapchainHandle*, &r.handles[r.creates]);
+    r.creates++;
+    if r.create_result != 0 { return r.create_result; }
+    r.active = *out; r.idle = false; return 0;
+}
+export fn __wrap_vkGetSwapchainImagesKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, count: u32*, images: VkImageHandle**): i32 {
+    var r = bits(UsageRecording*, device);
+    if chain != r.active { abort(); }
+    *count = 1; if images != null { images[0] = bits(VkImageHandle*, chain); } return 0;
+}
+export fn __wrap_vkCreateImageView(device: VkDeviceHandle*, info: VkImageViewCreateInfo*, allocator: VkAllocationCallbacks*, out: VkImageViewHandle**): i32 {
+    var r = bits(UsageRecording*, device);
+    *out = bits(VkImageViewHandle*, info.image);
+    if r.view_result != 0 { return r.view_result; }
+    r.view = *out; return 0;
+}
+export fn __wrap_vkCreateFence(device: VkDeviceHandle*, info: VkFenceCreateInfo*, allocator: VkAllocationCallbacks*, out: VkFenceHandle**): i32 {
+    var r = bits(UsageRecording*, device);
+    r.fence = bits(VkFenceHandle*, r.active); *out = r.fence; return 0;
+}
+export fn __wrap_vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32 {
+    var r = bits(UsageRecording*, device);
+    if chain != r.active || fence == null || fence != r.fence { abort(); }
+    r.acquisitions++; r.acquired = chain;
+    return VkTimeout;
+}
+export fn __wrap_vkDeviceWaitIdle(device: VkDeviceHandle*): i32 {
+    var r = bits(UsageRecording*, device);
+    if r.active == null || r.idle { abort(); }
+    r.idle = true; return 0;
+}
+export fn __wrap_vkDestroyImageView(device: VkDeviceHandle*, view: VkImageViewHandle*, allocator: VkAllocationCallbacks*): void {
+    var r = bits(UsageRecording*, device);
+    if !r.idle || view == null || view != r.view { abort(); }
+    r.view = null;
+}
+export fn __wrap_vkDestroyFence(device: VkDeviceHandle*, fence: VkFenceHandle*, allocator: VkAllocationCallbacks*): void {
+    var r = bits(UsageRecording*, device);
+    if !r.idle || fence == null || fence != r.fence { abort(); }
+    r.fence = null;
+}
+export fn __wrap_vkDestroySwapchainKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, allocator: VkAllocationCallbacks*): void {
+    var r = bits(UsageRecording*, device);
+    if !r.idle || chain == null || chain != r.active || r.view != null || r.fence != null { abort(); }
+    r.active = null; r.destructions++;
+}
+fn unexpected_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: u32, unused: u32): bool { abort(); return false; }
+
+fn usage_frame(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, usage: u32): FrameStatus {
+    var mode = VkFifoMode;
+    return present_frame_commands(u32, ctx, swap, drawable, &mode, false, default, 0, null, usage, unexpected_record);
+}
+
+export fn main(): i32 {
+    var drawable: PresentDrawable = {pixels: {width: 720, height: 450}, display: 1};
+    var capture = VkColorAttachmentUsage | VkTransferSrcUsage;
+    var r: UsageRecording = {caps: {minimum: 1, maximum: 1, current: drawable.pixels, transform: 1, alpha: 1, usage: capture, ..default}, ..default};
+    var ctx: PresentDevice = {physical: bits(VkPhysicalDeviceHandle*, &r), device: bits(VkDeviceHandle*, &r), ..default};
+    var swap: WindowSwapchain = default;
+    defer present_release(&ctx, &swap);
+    if present_frame(&ctx, &swap, drawable, VkFifoMode, default) != FrameStatus.Retry
+        || r.creates != 1 || r.created.usage != VkColorAttachmentUsage || r.created.clipped != 1 { return 1; }
+    var ordinary = r.active;
+    if present_frame(&ctx, &swap, drawable, VkFifoMode, default) != FrameStatus.Retry
+        || r.acquisitions != 1 || r.acquired != ordinary { return 2; }
+    var status = usage_frame(&ctx, &swap, drawable, capture);
+    readback_number("switch_caps_queries", r.queries); readback_number("switch_creates", r.creates);
+    readback_number("switch_acquisitions", r.acquisitions);
+    if status != FrameStatus.Retry || r.queries != 2 || r.creates != 2 || r.acquisitions != 1
+        || r.destructions != 1 || r.active == ordinary || r.created.usage != capture
+        || r.created.clipped != 0 || r.created.transform != 1 { return 3; }
+    var transferable = r.active;
+    for (var i: u32 = 0; i < 2; i++) {
+        if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Retry || r.acquired != transferable { return 4; }
+    }
+    if present_frame(&ctx, &swap, drawable, VkFifoMode, default) != FrameStatus.Retry || r.acquired != transferable
+        || r.acquisitions != 4 || r.creates != 2 || r.queries != 2 { return 5; }
+    // Request an additional bit beyond the transfer and color flags.
+    if usage_frame(&ctx, &swap, drawable, capture | VkTransferDstUsage) != FrameStatus.Failed
+        || r.queries != 3 || r.active != transferable || r.acquisitions != 4 || r.creates != 2 { return 6; }
+    if !present_release(&ctx, &swap) || r.destructions != 2 { return 7; }
+    r.caps.transform = 2; r.caps.usage = VkColorAttachmentUsage;
+    if present_frame(&ctx, &swap, drawable, VkFifoMode, default) != FrameStatus.Retry || r.created.transform != 2 { return 8; }
+    ordinary = r.active; r.caps.transform = 1;
+    if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Failed || r.queries != 5 { return 9; }
+    r.caps.transform = 2; r.caps.usage = capture;
+    if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Failed || r.queries != 6
+        || r.creates != 3 || r.acquisitions != 4 || r.active != ordinary || r.destructions != 2 { return 10; }
+    if present_frame(&ctx, &swap, drawable, VkFifoMode, default) != FrameStatus.Retry || r.acquisitions != 5
+        || r.acquired != ordinary || r.queries != 6 { return 11; }
+    r.caps.transform = 1; r.create_result = VkOutOfDate;
+    if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Retry || swap.chain != null || r.active != null
+        || r.acquisitions != 5 || r.destructions != 3 { return 12; }
+    // A driver may write an unusable output on failure. Only successful creations are owned.
+    r.create_result = VkDeviceLost;
+    if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Failed || swap.chain != null || r.active != null
+        || r.destructions != 3 { return 15; }
+    r.create_result = 0; r.view_result = VkDeviceLost;
+    if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Failed || r.acquisitions != 5 { return 13; }
+    if !present_release(&ctx, &swap) || r.active != null || r.destructions != 4 { return 14; }
+    puts("passed ordinary, transfer, repeated capture, return to ordinary, refusal and signed failure retirement");
+    return 0;
+}

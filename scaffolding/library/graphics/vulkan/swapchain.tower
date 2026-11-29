@@ -22,6 +22,7 @@ var VkBgra8Unorm: u32 = 44;
 var VkRgba8Srgb: u32 = 43;
 var VkBgra8Srgb: u32 = 50;
 var VkSrgbSpace: u32 = 0;
+var VkSurfaceTransformIdentity: u32 = 1;
 
 // Host display token and current drawable extent in pixels. A zero axis suspends acquisition.
 struct PresentDrawable { pixels: VkExtent2D; display: u32; }
@@ -29,6 +30,7 @@ struct PresentDrawable { pixels: VkExtent2D; display: u32; }
 struct WindowSwapchain {
     chain: VkSwapchainHandle*; format: u32; images: VkImageHandle**; views: VkImageViewHandle**; live_views: u32;
     extent: VkExtent2D; drawable: VkExtent2D; display: u32; mode: u32; fence: VkFenceHandle*; dirty: bool;
+    usage: u32; clipped: u32; transform: u32;
 }
 enum FrameStatus: u32 { Presented, Retry, Suspended, Failed, Ready }
 
@@ -102,6 +104,10 @@ fn present_open_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExt
 }
 
 fn present_build_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExtent2D, display: u32, mode: u32, verified: bool): FrameStatus {
+    return present_build_chain_usage(ctx, swap, pixels, display, mode, verified, VkColorAttachmentUsage);
+}
+
+fn present_build_chain_usage(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkExtent2D, display: u32, mode: u32, verified: bool, usage: u32): FrameStatus {
     var caps: SurfaceCaps;
     if !vk_ok("query surface capabilities", vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical, ctx.surface, &caps)) { return FrameStatus.Failed; }
     var extent = caps.current;
@@ -110,24 +116,33 @@ fn present_build_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkEx
         extent.height = present_limit(pixels.height, caps.smallest.height, caps.largest.height);
     }
     if extent.width == 0 || extent.height == 0 { return FrameStatus.Suspended; }
-    if (caps.usage & VkColorAttachmentUsage) == 0 || caps.alpha == 0 { puts("unsupported attachment usage or composite alpha"); return FrameStatus.Failed; }
+    if (usage & VkTransferSrcUsage) != 0 {
+        readback_number("surface_supported_usage", caps.usage);
+        readback_number("requested_usage", usage);
+        readback_number("surface_transform", caps.transform);
+        if caps.transform != VkSurfaceTransformIdentity { puts("capture requires identity surface transform"); return FrameStatus.Failed; }
+    }
+    if (caps.usage & usage) != usage || caps.alpha == 0 { puts("unsupported attachment usage or composite alpha"); return FrameStatus.Failed; }
     var format: SurfaceFormat;
     if !present_format(ctx, &format) || (!verified && !present_mode_available(ctx, mode)) { return FrameStatus.Failed; }
     var count = caps.minimum;
     if count < ~convert(u32, 0) && (caps.maximum == 0 || count < caps.maximum) { count++; }
     var info: SwapchainInfo = { tag: VkSwapchainTag, surface: ctx.surface, count: count, format: format.format,
-        space: format.space, extent: extent, layers: 1, usage: VkColorAttachmentUsage, transform: caps.transform,
-        alpha: caps.alpha & (~caps.alpha + 1), mode: mode, clipped: 1, ..default };
+        space: format.space, extent: extent, layers: 1, usage: usage, transform: caps.transform,
+        alpha: caps.alpha & (~caps.alpha + 1), mode: mode, clipped: (usage & VkTransferSrcUsage) == 0 ? 1 : 0, ..default };
     var indices: u32[2];
     if ctx.graphics_family != ctx.present_family {
         indices[0] = ctx.graphics_family; indices[1] = ctx.present_family;
         info.sharing = 1; info.families = 2; info.indices = &indices[0];
     }
+    // Keep the live images on a capability refusal. Drain the old owner before replacing it.
+    if !present_release(ctx, swap) { return FrameStatus.Failed; }
     var chain: VkSwapchainHandle*;
     var created = vkCreateSwapchainKHR(ctx.device, &info, null, &chain);
     if created == VkOutOfDate { return FrameStatus.Retry; }
     if !vk_ok("create swapchain", created) { return FrameStatus.Failed; }
     swap.chain = chain; swap.format = format.format; swap.extent = extent; swap.drawable = pixels; swap.display = display; swap.mode = mode;
+    swap.dirty = true;
     if !vk_ok("count swapchain images", vkGetSwapchainImagesKHR(ctx.device, chain, &count, null)) { return FrameStatus.Failed; }
     swap.images = alloc(VkImageHandle*, convert(usize, count));
     swap.views = alloc(VkImageViewHandle*, convert(usize, count));
@@ -140,6 +155,8 @@ fn present_build_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkEx
         swap.live_views++;
     }
     if !vk_create_unsignaled_fence(ctx.device, "create frame fence", &swap.fence) { return FrameStatus.Failed; }
+    swap.usage = info.usage; swap.clipped = info.clipped; swap.transform = info.transform;
+    swap.dirty = false;
     readback_number("swapchain_display", display);
     readback_number("swapchain_width", extent.width); readback_number("swapchain_height", extent.height);
     readback_number("format", format.format); readback_number("present_mode", mode); readback_number("images", count);
@@ -149,22 +166,36 @@ fn present_build_chain(ctx: PresentDevice*, swap: WindowSwapchain*, pixels: VkEx
 fn present_record_color(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): bool {
     var cmd = ctx.primary.command;
     if !vk_ok("reset and begin command", tower_vk_command_begin_v1(cmd)) { return false; }
+    present_begin_color(cmd, swap, index, color);
+    paint(cmd, swap.extent, data);
+    vkCmdEndRendering(cmd);
+    present_finish_image(cmd, swap.images[index], VkColorLayout, VkColorWrite, VkStageColor);
+    return true;
+}
+
+fn present_begin_color(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: u32, color: VkClearValue): void {
     var barrier: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: swap.images[index],
         subresourceRange: { aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default },
         srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily,
         newLayout: VkColorLayout, dstAccessMask: VkColorWrite, ..default };
     vkCmdPipelineBarrier(cmd, VkStageTop, VkStageColor, 0, 0, null, 0, null, 1, &barrier);
     vk_begin_clear_attachment(cmd, swap.views[index], swap.extent, color);
-    paint(cmd, swap.extent, data);
-    vkCmdEndRendering(cmd);
-    barrier.oldLayout = VkColorLayout; barrier.newLayout = VkPresentLayout;
-    barrier.srcAccessMask = VkColorWrite; barrier.dstAccessMask = 0;
-    vkCmdPipelineBarrier(cmd, VkStageColor, VkStageBottom, 0, 0, null, 0, null, 1, &barrier);
-    return true;
+}
+
+fn present_finish_image(cmd: VkCommandBufferHandle*, image: VkImageHandle*, layout: u32, access: u32, stage: u32): void {
+    var barrier: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: image,
+        subresourceRange: { aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default },
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, oldLayout: layout,
+        newLayout: VkPresentLayout, srcAccessMask: access, ..default };
+    vkCmdPipelineBarrier(cmd, stage, VkStageBottom, 0, 0, null, 0, null, 1, &barrier);
 }
 
 fn present_draw(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): bool {
     if !present_record_color(T, ctx, swap, index, color, data, paint) { return false; }
+    return present_submit_recorded(ctx, swap);
+}
+
+fn present_submit_recorded(ctx: PresentDevice*, swap: WindowSwapchain*): bool {
     var cmd = ctx.primary.command;
     var submit: VkSubmitInfo;
     if !vk_ok("end frame", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, null)) { return false; }
@@ -184,15 +215,26 @@ fn present_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, draw
 // Launch and strict callers keep their original extension and failure checks.
 fn present_frame_selection_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*, live: bool,
     color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
+    return present_frame_commands(T, ctx, swap, drawable, selected, live, color, data, paint, VkColorAttachmentUsage, null);
+}
+
+// Custom recorders borrow the current image and primary command buffer between acquisition and submit.
+fn present_frame_commands(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*, live: bool,
+    color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T), usage: u32,
+    record: function(bool, VkCommandBufferHandle*, WindowSwapchain*, u32, T)): FrameStatus {
     var index: u32;
-    var status = present_acquire_frame(ctx, swap, drawable, selected, live, false, &index);
+    var status = present_acquire_frame_usage(ctx, swap, drawable, selected, live, false, usage, &index);
     if status != FrameStatus.Ready { return status; }
-    return present_render_frame_with(T, ctx, swap, index, color, data, paint);
+    return present_render_commands(T, ctx, swap, index, color, data, paint, record);
 }
 
 fn present_acquire_frame(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*,
     live: bool, previous_frame_pending: bool, index: u32*): FrameStatus {
+    return present_acquire_frame_usage(ctx, swap, drawable, selected, live, previous_frame_pending, VkColorAttachmentUsage, index);
+}
 
+fn present_acquire_frame_usage(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*,
+    live: bool, previous_frame_pending: bool, usage: u32, index: u32*): FrameStatus {
     var pixels = drawable.pixels;
     if pixels.width == 0 || pixels.height == 0 { return FrameStatus.Suspended; }
     var verified = false;
@@ -206,13 +248,13 @@ fn present_acquire_frame(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: 
             fflush(null);
         }
     }
+    var capture = (usage & VkTransferSrcUsage) != 0;
     if swap.chain == null || swap.dirty || pixels.width != swap.drawable.width || pixels.height != swap.drawable.height
-        || drawable.display != swap.display || *selected != swap.mode {
-        if !present_release(ctx, swap) { return FrameStatus.Failed; }
-        return present_build_chain(ctx, swap, pixels, drawable.display, *selected, verified);
+        || drawable.display != swap.display || *selected != swap.mode || (swap.usage & usage) != usage
+        || (capture && (swap.clipped != 0 || swap.transform != VkSurfaceTransformIdentity)) {
+        return present_build_chain_usage(ctx, swap, pixels, drawable.display, *selected, verified, usage);
     }
-    // Allow reconfiguration above, including a first buffer for a resized
-    // surface. A pending host frame callback only gates the unchanged chain.
+    // A resized or newly configured surface can submit its first buffer.
     if previous_frame_pending { return FrameStatus.Suspended; }
     var acquire_timeout_ns: u64 = 16000000;
     var result = vkAcquireNextImageKHR(ctx.device, swap.chain, acquire_timeout_ns, null, swap.fence, index);
@@ -235,7 +277,16 @@ fn present_acquire_frame(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: 
 
 fn present_render_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T,
     paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
-    if !present_draw(T, ctx, swap, index, color, data, paint) { return FrameStatus.Failed; }
+    return present_render_commands(T, ctx, swap, index, color, data, paint, null);
+}
+
+fn present_render_commands(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T,
+    paint: function(void, VkCommandBufferHandle*, VkExtent2D, T), record: function(bool, VkCommandBufferHandle*, WindowSwapchain*, u32, T)): FrameStatus {
+    if record != null {
+        var cmd = ctx.primary.command;
+        if !vk_ok("begin custom frame", tower_vk_command_begin_v1(cmd)) || !record(cmd, swap, index, data)
+            || !present_submit_recorded(ctx, swap) { return FrameStatus.Failed; }
+    } else { if !present_draw(T, ctx, swap, index, color, data, paint) { return FrameStatus.Failed; } }
     var present: PresentInfo = { tag: VkPresentTag, count: 1, chains: &swap.chain, indices: &index, ..default };
     var result = vkQueuePresentKHR(ctx.present, &present);
     if result == VkOutOfDate { swap.dirty = true; return FrameStatus.Retry; }

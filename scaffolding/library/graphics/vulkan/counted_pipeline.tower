@@ -82,6 +82,10 @@ fn counted_shader(calls: CountedCalls*, device: VkDeviceHandle*, path: u8*, size
 }
 
 fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: VkBufferHandle*, size: u64): bool {
+    return counted_storage_range(device, p, buffer, 0, size, true);
+}
+
+fn counted_storage_range(device: VkDeviceHandle*, p: CountedPipelines*, buffer: VkBufferHandle*, offset: u64, size: u64, push_count: bool): bool {
     var binding: VkDescriptorSetLayoutBinding = { descriptorType: VkDescriptorStorageBuffer,
         descriptorCount: 1, stageFlags: VkComputeShader, ..default };
     var set_info: VkDescriptorSetLayoutCreateInfo = { sType: VkSetLayoutTag, bindingCount: 1, pBindings: &binding, ..default };
@@ -89,6 +93,7 @@ fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: Vk
     var push: VkPushConstantRange = { stageFlags: VkComputeShader, size: convert(u32, sizeof(u32)), ..default };
     var info: VkPipelineLayoutCreateInfo = { sType: VkPipelineLayoutTag, setLayoutCount: 1, pSetLayouts: &p.bindings,
         pushConstantRangeCount: 1, pPushConstantRanges: &push, ..default };
+    if !push_count { info.pushConstantRangeCount = 0; info.pPushConstantRanges = null; }
     if !vk_ok("vkCreatePipelineLayout", vkCreatePipelineLayout(device, &info, null, &p.layout)) { p.layout = null; return false; }
     var counts: VkDescriptorPoolSize = { descriptorType: VkDescriptorStorageBuffer, descriptorCount: 1 };
     var pool: VkDescriptorPoolCreateInfo = { sType: VkDescriptorPoolTag, maxSets: 1, poolSizeCount: 1, pPoolSizes: &counts, ..default };
@@ -96,7 +101,7 @@ fn counted_descriptors(device: VkDeviceHandle*, p: CountedPipelines*, buffer: Vk
     var alloc_info: VkDescriptorSetAllocateInfo = { sType: VkSetAllocateTag, descriptorPool: p.pool, descriptorSetCount: 1,
         pSetLayouts: &p.bindings, ..default };
     if !vk_ok("vkAllocateDescriptorSets", vkAllocateDescriptorSets(device, &alloc_info, &p.set)) { return false; }
-    var span: VkDescriptorBufferInfo = { buffer: buffer, range: size, ..default };
+    var span: VkDescriptorBufferInfo = { buffer: buffer, offset: offset, range: size, ..default };
     var write: VkWriteDescriptorSet = { sType: VkWriteDescriptorTag, dstSet: p.set, descriptorCount: 1,
         descriptorType: VkDescriptorStorageBuffer, pBufferInfo: &span, ..default };
     vkUpdateDescriptorSets(device, 1, &write, 0, null);
@@ -123,6 +128,15 @@ fn counted_pipelines(calls: CountedCalls*, device: VkDeviceHandle*, p: CountedPi
 
 fn fullscreen_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, vertex_module: VkShaderModuleHandle*,
     fragment_module: VkShaderModuleHandle*, extent: VkExtent2D, format: u32, pipeline: VkPipelineHandle**): bool {
+    return fullscreen_pipeline_views(device, layout, vertex_module, fragment_module, extent, format, false, pipeline);
+}
+
+var VkDynamicStateTag: u32 = 27;
+var VkDynamicViewport: u32 = 0;
+var VkDynamicScissor: u32 = 1;
+
+fn fullscreen_pipeline_views(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, vertex_module: VkShaderModuleHandle*,
+    fragment_module: VkShaderModuleHandle*, extent: VkExtent2D, format: u32, dynamic_views: bool, pipeline: VkPipelineHandle**): bool {
     var stages: VkPipelineShaderStageCreateInfo[2];
     stages[0] = { sType: VkShaderStageTag, stage: VkVertexShader, module: vertex_module, pName: "main", ..default };
     stages[1] = { sType: VkShaderStageTag, stage: VkFragmentShader, module: fragment_module, pName: "main", ..default };
@@ -142,5 +156,8 @@ fn fullscreen_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*,
         pNext: bits(void*, &render), stageCount: convert(u32, sizeof(decltype(stages)) / sizeof(VkPipelineShaderStageCreateInfo)),
         pStages: &stages[0], pVertexInputState: &vertex, pInputAssemblyState: &assembly, pViewportState: &views,
         pRasterizationState: &raster, pMultisampleState: &ms, pColorBlendState: &blend, ..default };
+    var states: u32[2] = {VkDynamicViewport, VkDynamicScissor};
+    var dynamic: VkPipelineDynamicStateCreateInfo = { sType: VkDynamicStateTag, dynamicStateCount: 2, pDynamicStates: &states[0], ..default };
+    if dynamic_views { graphics.pDynamicState = &dynamic; }
     return vk_ok("vkCreateGraphicsPipelines", vkCreateGraphicsPipelines(device, null, 1, &graphics, null, pipeline));
 }

@@ -1,0 +1,217 @@
+import tower;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.shader_module;
+import library.graphics.display_mode;
+import library.graphics.native_window;
+import library.graphics.vulkan.sdl3_presentation;
+import library.graphics.vulkan.swapchain;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_mapping;
+
+extern fn vkCmdDrawIndirect(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, count: u32, stride: u32): void;
+extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
+extern fn vkCmdSetViewport(cmd: VkCommandBufferHandle*, first: u32, count: u32, views: VkViewport*): void;
+extern fn vkCmdSetScissor(cmd: VkCommandBufferHandle*, first: u32, count: u32, scissors: VkRect2D*): void;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+
+var StorageBufferUsage: u32 = 32;
+var IndirectBufferUsage: u32 = 256;
+var ComputeQueueBit: u32 = 2;
+var ComputeBind: u32 = 1;
+var GraphicsBind: u32 = 0;
+var StageCompute: u32 = 2048;
+var StageIndirect: u32 = 2;
+var AccessShaderRead: u32 = 32;
+var AccessShaderWrite: u32 = 64;
+var AccessIndirect: u32 = 1;
+var LargeWidth: u32 = 720;
+var LargeHeight: u32 = 450;
+var SmallWidth: u32 = 511;
+var SmallHeight: u32 = 293;
+
+struct DrawArguments { vertices: u32; instances: u32; first_vertex: u32; first_instance: u32; }
+struct DrawPacket { prefix: u8[256]; draw: DrawArguments; suffix: u8[12]; }
+struct GeneratedDraw {
+    device: VkDeviceHandle*;
+    packet: BoundBuffer; seed_buffer: BoundBuffer; staging: BoundBuffer;
+    compute: CountedPipelines;
+    graphics_layout: VkPipelineLayoutHandle*; graphics: VkPipelineHandle*; format: u32;
+    vertex: VkShaderModuleHandle*; fragment: VkShaderModuleHandle*;
+    initial: DrawPacket; seeds: u32[2]; color: u32;
+    frame: u32; width: u32; height: u32; captures: void*;
+}
+var CountOffset: u64 = 256;
+var PixelsOffset: u64 = 512;
+var FramesPerExtent: u32 = 6;
+
+fn draw_file(path: u8*, out: u8*, size: usize): bool {
+    var file = fopen(path, "rb");
+    if file == null { puts(path); return vk_failure("open draw fixture"); }
+    defer fclose(file);
+    var extra: u8;
+    return fread(out, 1, size, file) == size && fread(&extra, 1, 1, file) == 0 && ferror(file) == 0;
+}
+
+fn generated_open(ctx: PresentDevice*, state: GeneratedDraw*): bool {
+    if (ctx.graphics_flags & ComputeQueueBit) == 0 { return vk_failure("window graphics queue lacks compute"); }
+    readback_number("graphics_queue_flags", ctx.graphics_flags);
+    var properties: VkPhysicalDeviceProperties;
+    vkGetPhysicalDeviceProperties(ctx.physical, &properties);
+    var alignment = properties.limits.minStorageBufferOffsetAlignment;
+    readback_number("storage_offset_alignment", convert(u32, alignment));
+    if alignment == 0 || CountOffset % alignment != 0 { return vk_failure("draw packet storage offset is misaligned"); }
+    state.device = ctx.device;
+    if !draw_file("initial.bin", bits(u8*, &state.initial), sizeof(DrawPacket))
+        || !draw_file("inputs.bin", bits(u8*, &state.seeds[0]), sizeof(decltype(state.seeds)))
+        || !draw_file("color.bin", bits(u8*, &state.color), sizeof(u32)) { return vk_failure("invalid draw fixture"); }
+    var allocation: ReadbackDevice = { device: ctx.device, ..default };
+    vkGetPhysicalDeviceMemoryProperties(ctx.physical, &allocation.memory);
+    var usage = VkTransferDstUsage | VkTransferSrcUsage | StorageBufferUsage | IndirectBufferUsage;
+    if !vk_create_bound_buffer(&allocation, &state.packet, convert(u64, sizeof(DrawPacket)), usage, 0,
+        {create: "create draw packet", bind: "bind draw packet"}) { return false; }
+    if !vk_create_bound_buffer(&allocation, &state.seed_buffer, convert(u64, sizeof(decltype(state.seeds))),
+        VkTransferSrcUsage | VkTransferDstUsage, 0, {create: "create immutable seeds", bind: "bind immutable seeds"}) { return false; }
+    var staging_bytes = PixelsOffset + convert(u64, LargeWidth * LargeHeight) * convert(u64, sizeof(u32));
+    if !vk_create_bound_buffer(&allocation, &state.staging, staging_bytes, VkTransferDstUsage, VkHostVisible,
+        {create: "create draw readback", bind: "bind draw readback"}) { return false; }
+    var device = ctx.device;
+    var module: VkShaderModuleHandle* = null;
+    defer vkDestroyShaderModule(device, module, null);
+    if !checked_shader_file(vk_create_shader_module, device, "count.spv", 516,
+        "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7", &module)
+        || !checked_shader_file(vk_create_shader_module, device, "triangle.spv", 820,
+        "5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1", &state.vertex)
+        || !checked_shader_file(vk_create_shader_module, device, "draw_color.spv", 876,
+        "419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70", &state.fragment) { return false; }
+    if !counted_storage_range(device, &state.compute, state.packet.handle, CountOffset, convert(u64, sizeof(u32)), false) { return false; }
+    var compute_info: VkComputePipelineCreateInfo = { sType: VkComputePipelineTag, layout: state.compute.layout,
+        stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default };
+    if !vk_ok("create count pipeline", vkCreateComputePipelines(device, null, 1, &compute_info, null, &state.compute.compute)) { return false; }
+    var color: VkPushConstantRange = {stageFlags: VkFragmentShader, size: convert(u32, sizeof(u32)), ..default};
+    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, pushConstantRangeCount: 1, pPushConstantRanges: &color, ..default};
+    return vk_ok("create fragment push layout", vkCreatePipelineLayout(device, &layout, null, &state.graphics_layout));
+}
+
+fn generated_close(device: VkDeviceHandle*, state: GeneratedDraw*): void {
+    vkDestroyPipeline(device, state.graphics, null);
+    vkDestroyPipelineLayout(device, state.graphics_layout, null);
+    vkDestroyShaderModule(device, state.fragment, null);
+    vkDestroyShaderModule(device, state.vertex, null);
+    counted_destroy_pipelines(device, &state.compute);
+    vk_release_bound_buffer(device, &state.staging);
+    vk_release_bound_buffer(device, &state.seed_buffer);
+    vk_release_bound_buffer(device, &state.packet);
+}
+
+fn draw_barrier(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, from_stage: u32, to_stage: u32, from_access: u32, to_access: u32): void {
+    var barrier: VkBufferMemoryBarrier = {sType: VkBufferBarrierTag, buffer: buffer, size: VkWholeSize,
+        srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily,
+        srcAccessMask: from_access, dstAccessMask: to_access, ..default};
+    vkCmdPipelineBarrier(cmd, from_stage, to_stage, 0, 0, null, 1, &barrier, 0, null);
+}
+
+fn generated_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: u32, state: GeneratedDraw*): bool {
+    var extent = swap.extent;
+    if extent.width != state.width || extent.height != state.height { return vk_failure("unexpected capture extent"); }
+    if state.graphics == null {
+        if !fullscreen_pipeline_views(state.device, state.graphics_layout, state.vertex, state.fragment,
+            extent, swap.format, true, &state.graphics) { return false; }
+        state.format = swap.format;
+        puts("created live graphics pipeline");
+    }
+    if swap.format != state.format { return vk_failure("surface format changed during capture"); }
+    var packet = state.packet.handle;
+    if state.frame == 0 {
+        vkCmdUpdateBuffer(cmd, state.seed_buffer.handle, 0, convert(u64, sizeof(decltype(state.seeds))), bits(void*, &state.seeds[0]));
+        draw_barrier(cmd, state.seed_buffer.handle, VkStageTransfer, VkStageTransfer, VkTransferWrite, VkTransferRead);
+        // Independent updates skip the word overwritten by the seed below.
+        vkCmdUpdateBuffer(cmd, packet, 0, CountOffset, bits(void*, &state.initial));
+        var tail = CountOffset + convert(u64, sizeof(u32));
+        vkCmdUpdateBuffer(cmd, packet, tail, convert(u64, sizeof(DrawPacket)) - tail, bits(void*, &state.initial.draw.instances));
+    }
+    var phase = state.frame % FramesPerExtent;
+    var enabled = phase == 1 || phase == 2 || phase == 5;
+    var seed: VkBufferCopy = {srcOffset: enabled ? convert(u64, sizeof(u32)) : 0,
+        dstOffset: CountOffset, size: convert(u64, sizeof(u32))};
+    vkCmdCopyBuffer(cmd, state.seed_buffer.handle, packet, 1, &seed);
+    draw_barrier(cmd, packet, VkStageTransfer, StageCompute | StageIndirect | VkStageTransfer,
+        VkTransferWrite, AccessShaderRead | AccessShaderWrite | AccessIndirect | VkTransferRead);
+    vkCmdBindPipeline(cmd, ComputeBind, state.compute.compute);
+    vkCmdBindDescriptorSets(cmd, ComputeBind, state.compute.layout, 0, 1, &state.compute.set, 0, null);
+    vkCmdDispatch(cmd, 1, 1, 1);
+    draw_barrier(cmd, packet, StageCompute, StageIndirect | VkStageTransfer, AccessShaderWrite, AccessIndirect | VkTransferRead);
+    var clear: VkClearValue = default;
+    var maximum: f32 = 255.0;
+    clear.float32[0] = convert(f32, 17) / maximum; clear.float32[1] = convert(f32, 34) / maximum;
+    clear.float32[2] = convert(f32, 51) / maximum; clear.float32[3] = 1.0;
+    present_begin_color(cmd, swap, index, clear);
+    var view: VkViewport = {width: convert(f32, extent.width), height: convert(f32, extent.height), maxDepth: 1.0, ..default};
+    var rect: VkRect2D = {extent: extent, ..default};
+    vkCmdBindPipeline(cmd, GraphicsBind, state.graphics);
+    vkCmdSetViewport(cmd, 0, 1, &view); vkCmdSetScissor(cmd, 0, 1, &rect);
+    vkCmdPushConstants(cmd, state.graphics_layout, VkFragmentShader, 0, convert(u32, sizeof(u32)), bits(void*, &state.color));
+    if phase < 4 { vkCmdDrawIndirect(cmd, packet, CountOffset, 1, convert(u32, sizeof(DrawArguments))); }
+    else { vkCmdDraw(cmd, enabled ? 3 : 0, 1, 0, 0); }
+    vkCmdEndRendering(cmd);
+    var copy: VkBufferCopy = {size: convert(u64, sizeof(DrawPacket)), ..default};
+    vkCmdCopyBuffer(cmd, packet, state.staging.handle, 1, &copy);
+    var range: VkImageSubresourceRange = {aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default};
+    vk_copy_color_extent(cmd, swap.images[index], range, state.staging.handle, PixelsOffset, extent);
+    draw_barrier(cmd, state.staging.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    present_finish_image(cmd, swap.images[index], VkCopyLayout, VkTransferRead, VkStageTransfer);
+    return true;
+}
+
+fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
+    var header: u32[4] = {state.frame, state.format, state.width, state.height};
+    var pixels = convert(usize, state.width * state.height) * sizeof(u32);
+    readback_number("fenced_presented_frame", state.frame);
+    readback_number("vertex_count", convert(u32, bytes[convert(usize, CountOffset)]));
+    return fwrite(bits(u8*, &header[0]), sizeof(decltype(header)), 1, state.captures) == 1
+        && fwrite(bytes, sizeof(DrawPacket), 1, state.captures) == 1
+        && fwrite(&bytes[convert(usize, PixelsOffset)], pixels, 1, state.captures) == 1;
+}
+
+fn generated_frames(window: NativeWindow*, ctx: PresentDevice*): bool {
+    var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, ..default};
+    defer generated_close(ctx.device, &state);
+    if !generated_open(ctx, &state) { return false; }
+    state.captures = fopen("frames.bin", "wb");
+    if state.captures == null { return vk_failure("open frame capture"); }
+    defer fclose(state.captures);
+    var swap: WindowSwapchain = default;
+    defer present_release(ctx, &swap);
+    var selected = VkFifoMode;
+    var feedback: WaylandFrames = default;
+    defer window_close_frames(&feedback);
+    if !window_open_frames(window, &feedback) { return false; }
+    while state.frame < 2 * FramesPerExtent {
+        var event: NativeEvent;
+        while SDL_PollEvent(&event) { if event.kind == SdlQuitEvent { return vk_failure("capture interrupted"); } }
+        var geometry: WindowState;
+        if !window_state(window, &geometry) { return false; }
+        var index: u32;
+        var status = sdl_acquire_frame(ctx, &swap, sdl_present_drawable(&geometry), &selected, false,
+            VkColorAttachmentUsage | VkTransferSrcUsage, &feedback, &index);
+        if status == FrameStatus.Failed { return false; }
+        if status != FrameStatus.Ready { continue; }
+        status = present_render_commands(GeneratedDraw*, ctx, &swap, index, default, &state, null, generated_record);
+        if status == FrameStatus.Failed { return false; }
+        if status != FrameStatus.Presented { SDL_Delay(8); continue; }
+        if feedback.callback != null { feedback.last_present = SDL_GetTicks(); }
+        if !vk_read_mapped(ctx.device, state.staging.memory, state.staging.flags,
+            {map: "map fenced capture", invalidate: "invalidate fenced capture", report_visibility: false}, &state, capture_generated)
+            { return vk_failure("write fenced capture"); }
+        state.frame++;
+        if state.frame == FramesPerExtent {
+            state.width = SmallWidth; state.height = SmallHeight;
+            if !SDL_SetWindowSize(window, convert(i32, state.width), convert(i32, state.height)) || !SDL_SyncWindow(window) { return window_error("capture resize"); }
+        }
+    }
+    return fflush(state.captures) == 0 && present_release(ctx, &swap);
+}

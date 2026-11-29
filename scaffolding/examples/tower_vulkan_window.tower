@@ -1,4 +1,5 @@
 import tower;
+import vulkan_generated_draw.window_draw;
 import shader_fragment.window_pipeline;
 import library.graphics.display_mode;
 import library.graphics.native_window;
@@ -15,7 +16,7 @@ var WindowColorHoldFrames: u32 = 90;
 struct WindowOptions {
     mode: WindowMode; timing: FullscreenDisplayMode;
     shader: WindowShaderFiles; colors: u32[2];
-    adapter: u32; present_mode: u32; frames: u32;
+    generated: bool; adapter: u32; present_mode: u32; frames: u32;
 }
 
 fn window_argument(text: u8*, number: u32*): bool {
@@ -33,6 +34,7 @@ fn window_argument(text: u8*, number: u32*): bool {
 fn window_options(argc: i32, argv: u8**, options: WindowOptions*, bundled_fragment: bool): bool {
     for (var i: i32 = 1; i < argc; i++) {
         var arg = argv[i];
+        if strcmp(arg, "--generated-draw") == 0 { options.generated = true; continue; }
         if strcmp(arg, "--push-colors") == 0 {
             if options.shader.push_color || argc - i <= 2 || !window_argument(argv[i+1], &options.colors[0])
                 || !window_argument(argv[i+2], &options.colors[1]) { return false; }
@@ -70,6 +72,10 @@ fn window_options(argc: i32, argv: u8**, options: WindowOptions*, bundled_fragme
         if strcmp(arg, "--adapter") == 0 { options.adapter = number; continue; }
         if strcmp(arg, "--present-mode") == 0 { options.present_mode = number; continue; }
         return false;
+    }
+    if options.generated {
+        // The qualification controls its own mode, frame count and resize sequence.
+        return argc == 2 || (argc == 4 && (strcmp(argv[1], "--adapter") == 0 || strcmp(argv[2], "--adapter") == 0));
     }
     return !options.shader.push_color || options.shader.fragment.path != null || bundled_fragment;
 }
@@ -168,7 +174,8 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     defer sdl_close_surface(&owner);
     var ctx: PresentDevice = default;
     defer present_close_device(&ctx);
-    if !present_attach_surface(owner.instance, owner.surface, options.adapter, &ctx) { return false; }
+    if !present_attach_modes(owner.instance, owner.surface, options.adapter, null, null, !options.generated, &ctx) { return false; }
+    if options.generated { return generated_frames(window, &ctx); }
     var shader: WindowShader = default;
     defer { if options.shader.fragment.path != null { window_shader_close(ctx.device, &shader); } }
     if options.shader.fragment.path != null && !window_shader_open(ctx.device, &options.shader, &shader) { return false; }
@@ -253,23 +260,9 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
         color.float32[3] = 1.0;
         var drawable = sdl_present_drawable(&state);
         var index: u32;
-        var status = present_acquire_frame(&ctx, &swap, drawable, &selected, true, frames_ready.callback != null, &index);
+        var status = sdl_acquire_frame(&ctx, &swap, drawable, &selected, true, VkColorAttachmentUsage, &frames_ready, &index);
         if status == FrameStatus.Failed { return false; }
-        if status == FrameStatus.Suspended {
-            var wait_ms: i32 = 50;
-            if frames_ready.callback != null && SDL_GetTicks() - frames_ready.last_present < 32 { wait_ms = 2; }
-            SDL_WaitEventTimeout(null, wait_ms); continue;
-        }
-        if status == FrameStatus.Retry {
-            // A fresh chain may submit its first buffer even if the previous
-            // mapping never received feedback (including a resize configure).
-            window_cancel_frame(&frames_ready);
-            SDL_Delay(8); continue;
-        }
-        var paced = frames_ready.surface != null && swap.mode == VkFifoMode;
-        if paced {
-            if !window_request_frame(&frames_ready) { return false; }
-        }
+        if status != FrameStatus.Ready { continue; }
         var draw: WindowDraw = default;
         if options.shader.fragment.path != null {
             if !window_shader_fit(ctx.device, &swap, &shader) { return false; }
@@ -288,7 +281,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
             }
             status = present_render_frame_with(u32, &ctx, &swap, index, color, 0, paint_tower);
         }
-        if paced && status == FrameStatus.Presented {
+        if frames_ready.callback != null && status == FrameStatus.Presented {
             frames_ready.last_present = SDL_GetTicks();
         }
         if status == FrameStatus.Failed { return false; }
@@ -332,7 +325,7 @@ fn run_window(options: WindowOptions*): bool {
 }
 
 fn window_usage(): i32 {
-    puts("Tower Vulkan Window [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
+    puts("Tower Vulkan Window [--generated-draw] [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
     return 2;
 }
 

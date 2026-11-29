@@ -43,3 +43,22 @@ fn sdl_present_drawable(state: WindowState*): PresentDrawable {
     }
     return drawable;
 }
+
+fn sdl_acquire_frame(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*,
+    live: bool, usage: u32, feedback: WaylandFrames*, index: u32*): FrameStatus {
+    var status = present_acquire_frame_usage(ctx, swap, drawable, selected, live, feedback.callback != null, usage, index);
+    if status == FrameStatus.Suspended {
+        var wait_ms: i32 = 50;
+        if feedback.callback != null && SDL_GetTicks() - feedback.last_present < 32 { wait_ms = 2; }
+        SDL_WaitEventTimeout(null, wait_ms);
+    }
+    if status == FrameStatus.Retry {
+        // Permit the first buffer on a new chain, even if the previous mapping never got feedback.
+        window_cancel_frame(feedback);
+        SDL_Delay(8);
+    }
+    if status == FrameStatus.Ready && feedback.surface != null && swap.mode == VkFifoMode {
+        if !window_request_frame(feedback) { return FrameStatus.Failed; }
+    }
+    return status;
+}

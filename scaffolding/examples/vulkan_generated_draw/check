@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Run in the build/package directory. Optionally compare 106781c1's original
+# padded WebGPU maps to the identical, freshly executed CPU oracle as well.
+sibling=${1:-}
+for size in large small; do
+    if [[ $size == large ]]; then w=720; h=450; first=0; else w=511; h=293; first=4; fi
+    for shape in clear triangle; do ./fixture "$shape" "$w" "$h" > "$size-$shape.rgba"; done
+    if [[ -n "$sibling" ]]; then
+        for i in 0 1 2 3; do
+            shape=triangle
+            if (( i == 0 || i == 3 )); then shape=clear; fi
+            ./check_frames "$sibling/${w}x${h}-$i-$shape.map" "$((first+i))"
+            cmp "$size-$shape.rgba" "$sibling/${w}x${h}-$i-$shape.cpu.rgba"
+        done
+    fi
+done
+./check_frames frames.bin
