@@ -141228,3 +141228,55 @@ whole-client pixel checkpoints. Rendering reviewed the source and all
 1,301 evidence hashes in job 0243a687. The worker's timing, sanitizer
 results and software-device identity are recorded with its c005d9d1
 journal. Physical Wayland scanout needs separate qualification.
+
+### Wayland workspace restoration, window decorations and native indirect draws
+
+The rendering manager reviewed the five reports delivered with c12f58fe.
+On an RTX 3060 Laptop GPU, Chromium's Vulkan WebGPU device produced
+the expected canvas in both browser and compositor screenshots at all
+five Wayland checkpoints when Chromium used ANGLE OpenGL and Sway used
+GLES2. All 20 captures matched the CPU shader output. With accelerated
+Sway and ANGLE Vulkan, Chromium's screenshot matched while the desktop
+was black. The default Chromium launch on that host returned no WebGPU
+adapter. The packet records the working flags and all four comparison
+configurations. This was a browser configuration result at 56aef337.
+
+For Win64, aa3ddf27 exercised the decoration toggle under Wine 8 on
+an RTX 3090. All 26 client images matched the CPU shader. Native Windows
+display behavior still requires a WDDM run. The native Wayland decoration
+fix from 0243a687 is in the preceding entry.
+
+Receipt c436bcf8 tested SDL/Vulkan window source 6eac590b and ELF
+0c8e88cf. The manager verified 1,852 packet entries, the callback and
+surface identities over eight hide/reveal cycles, and all 9,199,568
+pixels in 37 compositor captures. Sway kept the same mapped surface
+through each cycle on an RTX 3060 Laptop GPU and on llvmpipe. Each
+settled hidden FIFO interval had zero commits. The first committed
+frame after reveal matched the retained frame at both 720×450 and
+511×293. Separate closes while hidden took 85.4 ms on NVIDIA and
+45.8 ms on llvmpipe. The observations cover virtual compositor
+outputs. The NVIDIA run with modern synchronization validation was
+clean. The older capture-layer run recorded an extension warning.
+
+The native Vulkan example in worker revision cdd19155 used three checked
+Tower shaders. The compute shader wrote the vertex count at byte 256 of
+the buffer consumed by the indirect draw. The manager read every byte of
+the 12 captured argument packets and independently generated all 2,842,338
+BGRA pixels from the triangle coverage, three shader colors and clear
+value. The eight indirect frames and four direct controls matched on an
+RTX 3060 under X11. Address-only ASan completed. Leak checking reported
+11,168 bytes in six allocations on both the resized ordinary window and
+the example. TSan stopped before the first frame in both.
+
+Source review found an error when capture starts on an existing window.
+The per-frame recorder accepts new image usage flags, but the swapchain
+reuse check at cdd19155 only considered the chain, dirty flag, drawable,
+display and present mode. A Tower fixture wrapped vkAcquireNextImageKHR to
+return VK_TIMEOUT and counted calls on a stationary 720×450 FIFO window.
+An ordinary frame acquired the live color-only chain once. Requesting
+transfer-source usage on the next call acquired that same handle again.
+The fixture reported two acquires and exited 17. The hardware example
+requested both uses from startup, so its pixel result stands. Rendering
+returned 49add9d8 for repair under 761451fc. Revision 7f421589 remains
+the code and build input for the two pending publication checks.
+This journal entry adds evidence only and changes no build input.
