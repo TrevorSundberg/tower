@@ -145750,3 +145750,24 @@ build provenance. This change ships a Tower library resource.
 
 Worker e3032ee8 will apply the same two-producer contract to independently
 editable component fields and compare each property row with a full draw.
+
+The coordinator served the original two bundles and the 36f0e98e evidence
+archive. The worker separately reported a later 0585aa64 packet with the
+25e1da53 compiler and a loopback Pages run at 7da7f84c. The manager could
+retrieve only the original archive through the completed job's evidence
+route. Warm assignment 2cb1f156 owns pickup of that later packet.
+
+For the public parent e2d60f09 the manager reconstructed the distribution
+from the checked Tower-serialized range row, the worker's six-module
+supplement and the published compiler package. The range module was the
+only changed row among 856. All 830 rows backed by files under scaffolding
+matched integrated source a20b018f. The other project entries and build
+recipe matched the published project. Each supplement member matched its
+installed file and corresponding editable row. The four browser images,
+11 support files, Linux compiler and all earlier release receipts retain
+their recorded inputs. A clean Git archive of receiver commit 405910fb
+served 125 verified files, with the expected Wasm content type and a 404
+for an absent module. Its manifest hashes to
+fd3595c696acfb757a0529a6f8ca1a0da5d92d4145549ceee9896779e0b093ef.
+The local receiver verified HTTP and native execution. Desktop and
+emulated-mobile browser execution was performed on the worker candidates.
