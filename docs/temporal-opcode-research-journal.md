@@ -126034,3 +126034,110 @@ on host 2 use the same paths and exact diagnostics. The first compile of
 the extension used the reserved identifier token. A second compile needed
 an explicit import for Foundation tags. Later compilation also caught the
 reserved identifier expected. The packet retains these failed attempts.
+
+**Frozen result.** Implementation `6f232ed5aca98badece3783154d99719e081eebe`
+was built from an empty cache with compiler jobs 1 and four outer build jobs.
+The SHA-256 of the checked-in bootstrap was
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The ordinary compiler reproduced `dc3ed1dda3cc5296f659c7211c2a55aedd4e54fa4ded3d3987a33fd4012735a9`.
+The measured opt-in driver was `f387a7f32f5537e2482e2b20e3da0bacfbb38a2cd9ee2d1a41852e059804416c`.
+On request 14 of the large recorded sequence, both worlds bound the call
+at function ordinal 259 to their own declaration at ordinal 3. The retained
+and probe parameter entity IDs were 136524 and 117068. Publication checks
+the call's bound declaration against its world-local function index, checks a
+read of the owning parameter, and requires an unbound constant i32 operand.
+
+The small library reused one sibling and rechecked one user function. The
+large library reused 256 and rechecked one. Body/lower kernels for the large
+library fell from 259/260 to 3/4, including two prelude bodies. Entry had
+one local definition, retained on that request. On the original local rename
+the entry definition was fully rechecked, its object remained identical and
+its Foundation contained the new declaration and uses. Shadow creation,
+dependency edits, the missing import and its repair all followed the normal
+resolver. Requests 10 and 11 withdrew the previous four files. The packet's
+counts.tsv has both units at every request for all four modes and three series.
+It distinguishes published local definitions from all executed body kernels.
+On the extra stale-local failures, five kernel entries preceded rejection
+and zero library results were published.
+
+The additional same-unit sequence linked and ran with results 20, 21, 21,
+11, 13, 11, 11, 12, 20, two errors, 20, 169, 182 and 195. Replacing the
+last digit under an executed staged call changed the unchanged sibling's
+canonical return from 4 to 5. Whole-unit checking was required. Editing
+the untaken arm containing division by zero preserved the exact object and
+Foundation. Two consecutive one-digit edits of multiplication in the
+middle function reused both surrounding functions each time. The stale
+local failed at line 2 column 49 and repair restored all four outputs.
+Every success compared both Foundation files, both native objects, and an
+independently linked guest. Error streams and withdrawal were checked on
+every failing request.
+
+**Matched cost.** Ryzen 5 3600, six cores/twelve threads, 11.52 CPU quota,
+32,222,740,480-byte cgroup cap. Linux 5.15, LLVM/Clang 19.1.7, optimized
+x86_64-pc-linux-gnu objects. One compiler lane and one sequence at a time
+on CPU 2 under the host timing lock. After the counted run and an unscored
+warm-up, four observer-off samples per mode used rotated order. All modes
+read the same edits at the same paths. GNU time includes both processes,
+validation of input images, output, copies, RSS observations and teardown.
+Cold CLI oracle generation and verification of guest artifacts ran outside
+the timed interval. The table shows medians over the four scored samples.
+
+| Size and mode | 15 replies wall / CPU s | Library edit ms | Peak RSS KiB | Final live unit charge B | Final input metadata and images B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small direct | 5.605 / 5.510 | 378.2 | 97,558 | 0 | 0 |
+| Small whole, temporal | 2.830 / 2.795 | 193.4 | 102,616 | 9,428,344 | 5,138,950 |
+| Small whole, byte equality | 2.815 / 2.780 | 191.7 | 97,746 | 9,428,344 | 44,479 |
+| Small body repair | 2.840 / 2.800 | 194.6 | 107,466 | 9,428,344 | 5,138,950 |
+| Large direct | 8.810 / 8.625 | 617.6 | 121,996 | 0 | 0 |
+| Large whole, temporal | 5.330 / 5.205 | 435.8 | 129,874 | 34,305,626 | 7,906,519 |
+| Large whole, byte equality | 5.315 / 5.210 | 436.8 | 122,266 | 34,305,626 | 66,556 |
+| Large body repair | 5.280 / 5.145 | 379.3 | 135,576 | 34,305,626 | 7,906,519 |
+
+The large edit was faster in all four pairs. It saved 56.5 ms at the median,
+while inclusive wall time fell by 50 ms across 15 replies. The small edit
+showed no speedup. Large peak RSS rose 5,702 KiB relative to whole-unit
+temporal retention. The repair uses no persistent body index. Its large
+signature projection had 8,192 bytes capacity, its temporary batch held
+7,202,165 charged bytes after joining, and its peak plus the old library's
+live charge was 48,440,060 bytes. The entry owner and input histories have
+separate accounting. The byte-equality control saved 7,839,963 bytes of
+input/history storage on the large sequence with similar whole-unit time.
+
+The opt-in predicate is deliberately narrow. Renames, imports and staged
+consumers still require whole-unit validation. Higher worker counts,
+concurrent edits, general alias rebinding and editor inspection of a repaired
+world are open. A wider proof would need to retain the actually observed
+producer identities through semantic-context disposal, including their
+binding and type revisions.
+
+**Charge and instrumentation controls.** A diagnostic-only Tower link
+wrapper around the ordinary frontend_units_step sampled each batch after
+join. All eight size/mode runs repeated their cold oracles. On large request
+14 the full library peaked at 36,845,502 bytes and joined with 29,246,245
+bytes in 20,109 live grants for direct, whole temporal and whole byte
+modes. The probe peaked at 19,193,815 and joined with 7,202,165 bytes in
+5,464 grants. The entry retained 5,059,381 bytes. Including both worlds
+and the parked entry gives 53,499,441 simultaneous charged bytes for
+the repair and 41,904,883 for a whole-library rebuild. Peak lanes was one
+in all four runs. The wrapper is excluded from the paired timing samples.
+
+Targeted ASan with leak detection and TSan each completed the entire
+large 15-request sequence, checked all artifacts and diagnostics, withdrew
+on both failures and took the 256-sibling repair. The project LLVM
+instrumenter marked 144 driver/history definitions and 1,563 parser/module
+definitions. Its final maps select runtime-allocate.o and tower_work_host.o.
+The changed transfer and admission functions have the corresponding
+sanitize_address/sanitize_thread attribute. The memory sensitivity fixture
+exited 1 with the expected ASan heap-buffer-overflow. The existing race
+control exited 66 with the expected TSan data race on its first launch.
+Other compiler and LLVM objects were uninstrumented. This is a serial
+owner experiment with no parallel editor coverage. The instrumenter
+supports no Tower source UBSan mode.
+
+Touching only the new body module regenerated the opt-in object and
+relinked the executable once with identical bytes. The following Ninja
+invocation had no work. The production compiler and bootstrap inputs
+did not change. The portable packet includes the source snapshot, bounded
+Git bundle, input receipt, original and extra cold oracles, paired samples,
+kernel and charge traces, instrumented IR excerpts, link maps, controls and
+replay commands. Publication is reserved for the manager.
