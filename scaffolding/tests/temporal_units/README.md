@@ -251,3 +251,25 @@ boundary. Profile changes keep the native output target fixed.
 The trace reports Evaluation kernels, maximum dispatch lanes, live receipt
 charge and the selected declarations. EOF closes both worlds and checks
 that the receipt ledger has no live reservations.
+
+For multiline return edits, use the same fixture environment in a fresh
+directory. Set `TOWER_MULTILINE_EDITS=1` and run `direct` followed by
+`body-products`. Set `TOWER_LEAF_LOCATIONS=1` for formatter spans and
+entity identities or `TOWER_EDIT_LARGE=1` for 256 additional definitions.
+
+The optional client can check a changed decimal digit at the end of an
+ordinary i32 return expression in a multiline export. The CoreExport and
+CoreBlock matches belong to the existing declaration. They locate the
+signature, sibling bodies and returned token even when the same expression
+appears in comments or another definition. All definitions must have the
+supported unary signature and return a parameter or direct unary call
+combined with a decimal operand. The client checks the resolved call target,
+the operand's absolute checked range and the function's canonical text.
+This path is only for equal-width edits on a source whose function ranges
+have retained their original positions. Nested control, staging and grammar
+declarations fall back to checking the unit.
+
+Use `TOWER_MULTILINE_REFUSAL=1 TOWER_LEAF_LOCATIONS=1` in another fresh
+directory for a trailing comment that attaches to the following declaration.
+The projection loses that metadata. The comparison must restore the old
+value and spans before rebuilding. An identical request then hits the cache.

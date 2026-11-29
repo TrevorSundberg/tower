@@ -148840,3 +148840,94 @@ of clean default builds: stock/current wall .315/.320 s, CPU .355/.355 s.
 The packet contains all samples and individual section, program, source,
 journal and toolchain identities. General staged result reuse, in-flight
 worker interruption, and checked body transfer remain outside this slice.
+
+### Host 2 multiline retained edits at 7a269016
+
+The admission trial uses the optional single-lane two-unit client. The
+acceptance gate compares each reply and all published products with a fresh
+compiler and checks sibling generations. A parser probe found CoreExport
+on the checked function entity itself and a local CoreBlock match on its
+body capture. In a 233-byte example the two export ranges began at 14 and
+63, and the blocks began at 41 and 93. The nested return and duplicate digit
+in the other function had distinct match ranges. The module reader itself
+is destroyed after joining. Its match components and the retained checked
+declaration have a common owner. A previously relocated body can leave an
+older parser tree behind, so that path needs separate admission.
+
+The first probe counted seven children on a block with three parse children.
+Body checking had attached Foundation children there. Admission now selects
+children carrying the ordinary ParserMatch component. The test client uses
+the export, block and decimal token matches, and the checked parameter,
+immediate, and direct callee ordinal. Between exports it requires whitespace,
+and in the current source it verifies the stock import and unary i32
+signatures. This rules out an intervening grammar declaration. It inspects
+all returns because a staged caller can depend on the edited function even
+after the interpreter has replaced the call in Foundation.
+
+For a single changed digit in a supported return, the coordinator checks a
+projection with same-width extern declarations. Both checked operands must
+match the absolute range from the parser. The declaration, parameter and
+body remain in the joined store. Only the immediate value and final module
+source snapshot change. Canonical comparison and source-map replacement
+precede revision publication. A failed comparison restores the old bits.
+The eligibility scan runs on edit and adds no persistent per-function index.
+
+Two 25-request sessions with 14 and 258 exports include comments, duplicate
+text, a direct and forward call, a changed callee, staging, reordering,
+nested for/if and early return, a grammar rule introducing an expression
+in the following export, unclosed syntax, repeated semantic errors, undo,
+and a failed write. The installed CLI at one worker independently compiled
+both units to Foundation and LLVM objects for every revision. A fresh link
+and execution checked each valid snapshot. Four large cold cases repeated
+at four workers. Each error withdrew all four destinations. A forced disk
+write failure and retry verified the retained product revisions. The
+seven eligible edits checked one definition per request and kept 13 or 257
+siblings. The staged callee edit updated both guest results via fallback.
+The complex nested control edit also rebuilt its library. A separate
+comparison matched 17 original leaf and refusal revisions to the host 4
+packet, normalizing the checkout prefix for diagnostics.
+
+On host 2 (Ryzen 5 3600, six cores/twelve threads, Linux x64, LLVM 19.1.7,
+one compiler lane pinned with the controller to CPU 2), four warm-cache
+balanced pairs gave median predecessor/candidate session wall times of
+5.195/5.145 s and 7.260/7.155 s. Server CPU was 4.850/4.805 s and
+6.745/6.710 s. Opening the first revision cost 394.317/394.122 ms and
+498.662/498.603 ms. GNU time process peak RSS increased from 103652 to
+107982 KiB and from 109376 to 117264 KiB. The final resident samples were
+101734/105838 KiB and 109376/115256 KiB. The two-unit frontend charge before
+the first edit stayed at 8828641 and 15868052 bytes. Product capacity
+peaked at 22088 and 198542 bytes for both executables. The short call-digit
+edit regressed from 191.878 to 196.829 ms even though only one body was
+checked. The large equivalent took 301.490/299.226 ms. Table rows for
+all revisions, including slower fallbacks, are in the worker packet. With
+unchanged numbers of 18 library object emissions, Body/Lower entries
+decreased from 368/340 to 277/249 and from 5980/5220 to 4181/3421.
+The shorter semantic path still builds an isolated frontend and re-emits
+the whole changed library. Timings are for this optional client.
+
+A counterexample to using the block range alone places a trailing comment
+inside the previous block after its last return. The parser range is valid,
+but the normal comment attachment selects the following declaration. The
+projected extern drops that text. The two canonical function strings
+differed after the trial literal copy. The rollback audit verified the old
+bytes, every formatter span and revision 1 before the rebuild. Its repeat
+reused the new revision. Three fresh process comparisons verified these
+replies. A named kernel observer separately confirmed the changed function
+was the sole user Body and Lower entry on each of the seven admitted edits
+in the 258-definition session. For the loop, grammar and staged-callee
+edits all 258 entered both kernels.
+
+A separate open/edit/undo process pair on the 14-export input took
+0.840/0.850 s median (four scored pairs), a short-session regression.
+Its first build took 395.571/395.077 ms and peak RSS rose from 100312 to
+105672 KiB. ASan with leak detection and fixed-address TSan each passed
+the 25-request multiline suite, the producer's late relocation refusal,
+and the trailing-comment counterexample on the first launch. The linked
+driver and parser-nodes objects were instrumented. Maps identify
+runtime-allocate.o and tower_work_host.o. LLVM, the rest of the semantic
+pipeline and the guest were outside these passes. Source-level UBSan and
+parallel repair are outside the implemented instrumentation and client.
+The host lacks cgroup memory.peak: the final host telemetry command failed
+after all 28 main comparison runs. GNU time and sampled process RSS were
+collected for each run. Raw traces, receipts, sources, commands and build
+inputs are in worker packet a6935c07-bc42-4d32-bc2c-d4df7d719143.

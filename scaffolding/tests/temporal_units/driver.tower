@@ -12,6 +12,7 @@ import support;
 import file_inputs;
 import body_repair;
 import leaf_publication;
+import parsed_return;
 import staged_results;
 import ..library.work_gate;
 import ..compiler.semantic_program_types;
@@ -89,6 +90,14 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
                 bytes_dispose(&projection.source);
                 projection = default;
                 leaf = project_leaf(program, {data: old.history.bytes, size: old.length}, image, &projection);
+                if !leaf && offset < image.size && unit.body_owners.length == 0 {
+                    bytes_dispose(&projection.source);
+                    projection = default;
+                    var env = frontend_units_environment(unit.batch, 1);
+                    var count = frontend_modules_source_count(env);
+                    literal = count != 0 && strcmp(frontend_modules_source_name(env, count-1), unit.path) == 0
+                        && project_parsed_return(program, frontend_modules_source_base(env, count-1), image, offset, &projection);
+                }
             }
         }
         var change = update_image(&unit.inputs, &unit.inputs.entry, image);
@@ -316,7 +325,8 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
         defer { assert(work_budget_release(budget, &receipt)); }
         if !publish_leaf(unit, batch, projection, image) { return false; }
     } else {
-        if !copy_checked_literal(program, probe, projection.ordinal, session.trace, &unit.counts) { return false; }
+        if !copy_checked_literal(program, probe, projection, session.trace, &unit.counts,
+            frontend_units_environment(unit.batch, 1), unit.path, image) { return false; }
     }
     if session.trace {
         unit.reused = projection.siblings;
