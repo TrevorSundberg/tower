@@ -97,3 +97,45 @@ The clear reference is the [Tower/Draw v1 contract](../../../docs/draw_tower_rgb
 at Tower a580e70a and Draw 7be8d020. Tower's checksummed CPU oracle and row
 copy first appear in its child 3dd5f11f. The runner exercises the guard,
 short pitch, short span, short source and row-marker controls before GPU use.
+
+## Display the two configurations on Linux
+
+Build the ordinary SDL3 Vulkan window with the checked bound-vertex modules.
+The window starts at 64×32. Press **C** to exchange the two provoking colors.
+Press it again to restore them. The existing resize, border, fullscreen,
+VSync, adapter and frame-count controls apply. The package launcher with no
+arguments still runs its generated-draw check.
+
+```sh
+scaffolding/examples/vulkan_generated_draw/build build/vertex-window --bound-vertex
+build/vertex-window/run --bound-vertex --adapter 0
+```
+
+The window and offscreen draw share the Tower stream definitions, module
+hash checks, input descriptions, upload barriers and binding code. The scene
+borrows the existing device, graphics command buffer and acquired image. It
+owns two buffers and an empty pipeline layout. The first frame uploads both
+streams. A color change updates the same 24-byte color buffer. The viewport
+and scissor follow the drawable. The window's submission fence signals before
+presentation, and swapchain retirement precedes scene destruction.
+
+For the desktop pixel check, use an unobscured 1× X11 test desktop with a
+window manager that handles Alt+F4, the Khronos validation layer, xdotool,
+xwininfo, xwd and Netpbm. Use a new output directory. The observer saves
+whole-desktop XWDs and the two cropped client images. It compiles the
+existing WebGPU **CPU fixture** locally and compares every displayed RGB
+pixel in the original and swapped frames. The hardware check used an
+opaque BGRA8 UNORM swapchain in the sRGB nonlinear color space. Rows run
+left to right from the top, with clip y=−1 at the top. The offscreen check
+above covers alpha.
+
+```sh
+scaffolding/examples/shader_vertex_color/check_window build/vertex-window build/vertex-display
+```
+
+On the RTX 5060 Ti (NVIDIA 570.169) both 64×32 comparisons passed with
+synchronization validation enabled. The 160 left and 192 right pixels
+exchanged colors, and the 1,696 background pixels stayed fixed. The P6 PPM
+digests printed by the observer were
+`b7e5fdb8d37302ed782b40cdc52df7840d20916a6cb9fa5cbae44850ceee6370`
+and `028d09ec1da55fd4b858a01def79be5a868b92fa15e88209dd25d8dfabc70aa9`.
