@@ -9,7 +9,8 @@ import foundation_types;
 import foundation_tags;
 import .library.temporal_history;
 import .library.temporal_guest;
-import .library.work_budget_types;
+import .library.work_buffer;
+import .library.work_buffer_types;
 
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn entity_retain(node: void*): usize;
@@ -39,11 +40,15 @@ fn execution_history_open(owner: ExecutionHistory*, program: ExecutionSession*, 
 
 fn execution_history_close(owner: ExecutionHistory*): bool {
     if !temporal_destroy(owner.history) { return false; }
-    foreach(var cache in &owner.prepared) { fast_interpreter_dispose(bits(void*, cache)); }
-    work_vector_dispose(&owner.prepared);
+    historical_dispose_prepared(&owner.prepared);
     entity_release(owner.root);
     *owner = default;
     return true;
+}
+
+fn historical_dispose_prepared(entries: work_vector(FMState*)*): void {
+    foreach(var cache in entries) { fast_interpreter_dispose(bits(void*, cache)); }
+    work_vector_dispose(entries);
 }
 
 fn historical_access(view: IMSelectiveMemory*, address: u64, width: usize, writing: bool, value: u64*): bool {
@@ -85,9 +90,12 @@ fn historical_invoke(frame: TemporalFrame*, capture: u8*): usize {
 // Fixed entry contract: a checked top-level fn(u8*) returning usize.
 // Select by root item so callbacks cannot retain nodes from an unrelated owner.
 fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel: usize): usize {
-    var h = owner.history;
+    return historical_record(owner.history, owner.root, &owner.prepared, item, fast, fuel);
+}
+
+fn historical_record(h: TemporalHistory*, checked: void*, entries: work_vector(FMState*)*, item: usize, fast: bool, fuel: usize): usize {
     if h == null { return 0; }
-    var root = sem_get(owner.root);
+    var root = sem_get(checked);
     h.status = TemporalStatus.Trap;
     if h.running || h.editing || item >= root.items.length || root.frame_size > InterpreterStackBytes - InterpreterRootBase { return 0; }
     var node = root.items.data[item];
@@ -101,8 +109,10 @@ fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel
     if f.frame_size > InterpreterStackBytes - base { return 0; }
     var entry: HistoricalEntry = { function: node, stack_base: base, fuel: fuel, ..default };
     var fresh = false;
+    var growth: work_vector(FMState*) = default;
+    defer work_vector_dispose(&growth);
     if fast {
-        foreach(var cache in &owner.prepared) {
+        foreach(var cache in entries) {
             if cache.functions.data[0].node == node { entry.prepared = cache; break; }
         }
         if entry.prepared == null {
@@ -110,7 +120,10 @@ fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel
             var failure: FMPreparationError = default;
             entry.prepared = fast_interpreter_prepare(node, convert(usize, f.type.pointer_bytes), budget, &failure);
             if entry.prepared == null { return 0; }
-            if !work_vector_reserve(&owner.prepared, budget, owner.prepared.length + 1) {
+            // Admit replacement storage before invoking the guest. Publish it only
+            // with a successful recording, including the first empty allocation.
+            if entries.length == entries.capacity && !work_vector_reserve(&growth, budget,
+                entries.capacity == 0 ? 1 : entries.capacity * 2) {
                 fast_interpreter_dispose(bits(void*, entry.prepared));
                 return 0;
             }
@@ -120,31 +133,49 @@ fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel
     var result = temporal_run(h, historical_invoke, bits(u8*, &entry), sizeof(HistoricalEntry));
     if fresh {
         if h.status == TemporalStatus.Ok {
-            owner.prepared.data[owner.prepared.length] = entry.prepared;
-            owner.prepared.length++;
+            if growth.data != null {
+                if entries.length != 0 { copy(growth.data, entries.data, entries.length * sizeof(FMState*)); }
+                growth.length = entries.length;
+                work_vector_move(entries, &growth);
+            }
+            entries.data[entries.length] = entry.prepared;
+            entries.length++;
         } else { fast_interpreter_dispose(bits(void*, entry.prepared)); }
     }
     return result;
 }
 
-fn execution_guest_release(root: void*): bool {
-    entity_release(root);
+// The catalog leases this stable descriptor to every published or candidate
+// history. Unload runs only after the last possible repair callback retires.
+struct CheckedGuestImage { root: void*; prepared: work_vector(FMState*); storage: WorkBuffer; }
+
+fn execution_guest_release(resource: void*): bool {
+    var checked = bits(CheckedGuestImage*, resource);
+    historical_dispose_prepared(&checked.prepared);
+    entity_release(checked.root);
+    var storage = checked.storage;
+    work_buffer_dispose(&storage);
     return true;
 }
 
 fn execution_guest_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
-    var view: ExecutionHistory = { history: h, root: image.resource };
-    execution_history_run(&view, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel);
+    var checked = bits(CheckedGuestImage*, image.resource);
+    historical_record(h, checked.root, &checked.prepared, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel);
 }
 
-// The installed image owns the checked root independently of the session.
-// Its compiler world has the same lifetime contract as ExecutionHistory.
+// The compiler world and its budget outlive the image (including unload).
 fn execution_guest_install(catalog: TemporalGuestCatalog*, image: TemporalGuestImage*, program: ExecutionSession*): bool {
-    if program.program.root == null || program.machine.failed || program.program.error.length != 0
+    var root = program.program.root;
+    if root == null || program.machine.failed || program.program.error.length != 0
         || program.program.resource.error != WorkBudgetError.None { return false; }
-    var binding: TemporalGuestImage = { resource: program.program.root, release: execution_guest_release,
+    var storage: WorkBuffer = default;
+    if work_buffer_resize(&storage, compiler_world_work_budget(compiler_node_world(root)), sizeof(CheckedGuestImage), 0)
+        != WorkBudgetError.None { return false; }
+    if entity_retain(root) == 0 { work_buffer_dispose(&storage); return false; }
+    var checked = bits(CheckedGuestImage*, storage.data);
+    *checked = { root: root, storage: storage, ..default };
+    var binding: TemporalGuestImage = { resource: bits(void*, checked), release: execution_guest_release,
         record: execution_guest_record, pointer_bytes: program.program.pointer_bytes, ..default };
-    if entity_retain(binding.resource) == 0 { return false; }
-    if !temporal_guest_install(catalog, image, binding) { entity_release(binding.resource); return false; }
+    if !temporal_guest_install(catalog, image, binding) { execution_guest_release(binding.resource); return false; }
     return true;
 }

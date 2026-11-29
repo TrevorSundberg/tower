@@ -147720,3 +147720,37 @@ holds the commands, underlying hashes, receipts and logs. Current public
 main e9919da8 contains the source prerequisite. The manager must include
 fafc398a in published main alongside this Pages candidate. Hosted delivery,
 Jenkins and the independent live Mac task remain separate.
+
+### Checked revisions on the retained Fast interpreter
+
+Host 11 restored the verified 69b017ad source bundle before the 72893717 manager
+bundle. The merge retained the cold-replay profile from public e9919da8. Public
+Pages advanced to d34103e2 from 63e139e5. Private main incorporated its source
+history through 10784206, including the Vulkan changes.
+
+Compiling the merged temporal execution unit with the checked-in Linux x64
+bootstrap diagnosed a missing prepared field at execution_history.tower:136.
+Adding only the default initializer let two independent publications run, but
+the second publication of the same entry added 3,184 charged bytes. A low-fuel
+recording on an empty replacement image added 96 more. After both owners closed
+and both images unloaded, 9,648 bytes in 28 grants remained above baseline.
+
+The checked loader owns one descriptor, a root lease and an instruction vector
+per installed image. Ordinary histories and the checked adapter pass their own
+caches to the same recording function. A fresh invocation reserves growth
+privately and transfers the vector only on success. Captures borrow stable
+FMState allocations across vector growth and history replacement. Candidate
+and committed histories retire before image unload disposes the entries, root
+and descriptor. Fast invocation reads the frozen functions, constants,
+instructions and semantic nodes. Each call opens a private machine and
+activation. Descriptor, vector and instructions use the checked world's
+WorkBudget and compiler buffer allocator. Temporal history and guest bytes
+use the temporal library allocator and are outside this charge. The world
+must remain live through unload. Catalog mutation and callbacks here have
+one controller. Distinct-thread scheduling is a separate qualification.
+
+The bounded 64-bit check measured 3,568 charged bytes above the two retained
+roots after installing two images and recording one entry. The second owner,
+refused fresh candidate and final release each added zero bytes. Final live
+grants returned to baseline. Both checked widths and all ten registered
+Graph/Fast/native entry checks passed in the first fixed build.
