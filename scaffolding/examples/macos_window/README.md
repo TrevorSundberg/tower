@@ -196,8 +196,10 @@ ID signing and notarization are open.
 
 ## Dispatch the two native checks
 
-After the qualification workflow reaches the default branch, a repository
-operator can run the two Mac jobs from a checkout with GitHub CLI access.
+The two Mac checks run when their workflow or native check script changes on
+main. Each selects adapter 0 by default. To repeat the checks or choose other
+adapters, a repository operator can dispatch them from a checkout with GitHub
+CLI access.
 
 ```sh
 gh workflow run macos_window.yml --ref main -f intel_adapter=0 -f arm_adapter=0
@@ -207,7 +209,7 @@ gh run watch "$RUN_ID" --exit-status
 gh run download "$RUN_ID" --dir macos-reports
 ```
 
-The manual workflow builds the app from public Tower
+The workflow builds the app from public Tower
 `dcd640ac37b163d1839406129ef1766ec4d32d09` and sends the original tar to
 both runners. The Linux reference archive has 6,359,007 bytes and SHA-256
 `74ed2206547d1036cf99e232babcf1e81feccca6bd5e97723d7012987f80db77`.

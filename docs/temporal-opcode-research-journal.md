@@ -139259,6 +139259,12 @@ The package job checks out that exact app revision. The receiving jobs run
 the qualification script from the dispatch revision. See the
 [native check commands](../scaffolding/examples/macos_window/README.md#dispatch-the-two-native-checks).
 
+Manager review matched all 34 evidence checksums and compared the app tar
+directly with the preceding Linux delivery. The archives are byte-identical.
+The native qualification runs on changes to its workflow or its check script
+on main, selecting adapter 0 on each architecture. Manual dispatch retains
+the per-host adapter override. Both routes build the pinned app revision.
+
 On the Debian 12 EPYC 7282 (16 cores, 32 threads, quota 15.36 CPUs), the
 checked Linux bootstrap and six outer build jobs produced the native compiler.
 The initial shared-checkout pull refused a dirty tree. Work continued in a

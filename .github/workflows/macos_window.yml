@@ -1,6 +1,11 @@
 name: Native macOS generated draw
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos_window.yml
+      - scaffolding/examples/macos_window/check_native.sh
   workflow_dispatch:
     inputs:
       intel_adapter:
@@ -93,7 +98,7 @@ jobs:
       - name: Run the sealed app from an empty directory
         env:
           ARCH: ${{ matrix.arch }}
-          ADAPTER: ${{ inputs[matrix.adapter] }}
+          ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
         run: |
           scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
       - uses: actions/upload-artifact@v4
