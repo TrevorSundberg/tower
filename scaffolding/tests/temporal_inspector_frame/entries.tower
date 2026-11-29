@@ -1,0 +1,7 @@
+import tower;
+import library.temporal_history;
+
+extern fn byte_cells(base: u8*, label: u64, output: u64*, count: usize): u64;
+extern fn word_cell(valid: u8*, source: u16*, output: u64*): u64;
+extern fn tower_history_v1_byte_cells(base: u8*, label: u64, output: u64*, count: usize, frame: TemporalFrame*): u64;
+extern fn tower_history_v1_word_cell(valid: u8*, source: u16*, output: u64*, frame: TemporalFrame*): u64;

@@ -1,0 +1,36 @@
+import tower;
+import library.temporal_history;
+import harness;
+import entries;
+
+// Only the capture, observer counter and frame belong to the adapter.
+fn framed_field(frame: TemporalFrame*, args: u8*): usize {
+    var c = bits(Capture*, args);
+    *c.entries += 1;
+    var bytes = frame.history.bytes;
+    var out = bits(u64*, bytes + mirror_size);
+    if c.field == Field.Word {
+        return convert(usize, tower_history_v1_word_cell(bytes, bits(u16*, bytes + 1), out, frame));
+    }
+    var offset: usize = c.field == Field.Low ? 1 : (c.field == Field.High ? sizeof(LeftComponent) : mirror_size - 1);
+    var labels = "LHWO";
+    var label = labels[convert(usize, c.field)];
+    return convert(usize, tower_history_v1_byte_cells(bytes + offset, convert(u64, label), out, 1, frame));
+}
+
+fn ordinary_draw(d: Display*, left: LeftComponent*, right: RightComponent*): void {
+    var labels = "LHWO";
+    var word = convert(u16, left.low) | (convert(u16, right.high) << 8);
+    for (var i: usize = 0; i < field_count; i++) {
+        d.calls[i]++;
+        var row: u64;
+        if i == convert(usize, Field.Word) { row = word_cell(&left.valid, &word, &d.rows[i]); }
+        else {
+            var byte = i == convert(usize, Field.Low) ? &left.low : (i == convert(usize, Field.High) ? &right.high : &right.other);
+            row = byte_cells(byte, convert(u64, labels[i]), &d.rows[i], 1);
+        }
+        check(row == d.rows[i], "ordinary return and store");
+    }
+}
+
+run_inspector(framed_field, ordinary_draw);

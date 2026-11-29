@@ -147636,3 +147636,240 @@ Public Pages subsequently gained a changed shader emitter in its editable
 compiler and a versioned Linux download at `d34103e2`. The combined
 compiler needs a matching package. This evidence entry uses the existing
 public runtime. It changes documentation only, so it has no runtime cost.
+
+### Host 12 framed property inspector
+
+Assignment 1b734ec0 uses ff33a9a3, a descendant of the requested 00d8346b.
+The e3032ee8 archive and four required members matched their receipt. The
+explicit source matches SHA-256 13bb936e6537802b278469d7582651fa4a4dd3c4a82ba1889dff321293f24c66.
+Both original CTests passed and all 55 edit/count/display lines matched the
+retained audit. The current read row has three u32 fields. History capacity
+on the four-row baseline fell from 7,604 to 7,476 bytes.
+
+The ordinary frame profile admits the guest's input loads and output stores.
+An early packed-hex formatter with shifts and explicit numeric conversions
+failed admission before optimization. Plain IR retained calls to tower_trap
+for conversion-range and division-by-zero checks. The frame diagnostic was
+“Temporal scalar profile requires a private in-module callee; unsupported call:
+tower_trap”. The working arithmetic formatter packs ASCII by multiplying by
+256 and tests successive nibble bits. It uses the public frame profile
+unchanged. The adapter increments the row entry counter and passes a borrowed
+frame. The guest contains no hand-written recording call. Optimized IR has a
+one-byte base load and eight-byte store for byte cells. The word cell has a
+one-byte validity load, two-byte crossing load and eight-byte store. Both
+entries also compile to a separate ordinary object. The setter and libc
+memccpy remain in the uninstrumented controller.
+
+The eleven framed callback masks in low/high/word/other order were
+`0000 1010 0110 1110 0001 0010 0010 0000 0000 1010 1111`. Each initial
+entry count was one. Each update compared the entire 32-byte display with
+the independent table-driven Tower renderer. Its word fields in edit order
+were 2211, 22a1, b2a1, d4c3, d4c3, ----, d4c3, d4c3, d4c3, d4ee, 2211.
+The two-byte guest load straddled the low and high publications and produced
+two subscriptions. A third covered validity. The foreign write changed the
+source low byte to ee while the published byte remained c3, including after
+publishing the right owner. Publishing left changed the copy first, then
+refresh updated low and word. Undo restored validity and both owners returned
+to the original image. Across the eleven edits the framed adapter entered
+16 times and an ordinary full draw entered 44 times. Per-row totals were
+4/3/7/2 for repair and 11/11/11/11 for full. The framed binary's extra
+unrelated redraw and wrong published high byte controls each exited 1 with
+`row entry mismatch` and `fresh display mismatch`, respectively.
+
+The original two CTests still use the ordinary explicit callback. The common
+controller, independent formatter, edit table and count/byte checks moved to
+`temporal_inspector_frame/harness.tower`. The driver suite builds the new
+guest twice, links both objects and checks repair and ordinary full redraw.
+All seven selected CTests passed. Object symbols, disassembly and both IR
+stages are in the packet. The ordinary object exports `byte_cells` and
+`word_cell`, uses native byte/word loads and stores, and has zero temporal
+imports. The framed object exports the two `tower_history_v1_` entries and
+the frame marker, with only `temporal_record_load` and
+`temporal_record_store` undefined. Explicit publication and range observation
+remain coordinator operations.
+
+#### Independent rows and measured crossover
+
+Each row owns a separately allocated byte and an eight-byte-capacity published
+value. Row i starts at 17 + 2i. A sparse edit alternates only row n/2 between
+its initial byte and that byte plus one. A broad edit alternates every row
+simultaneously before rendering. Each row formats 1 or 32 consecutive
+addresses starting at its published byte. Each address contributes eight
+display bytes. Both arms execute the same setter, scan all rows, check the
+delta at every row and compare every displayed byte. The literal-mask rule
+is a single middle bit for sparse repair, all n bits for broad repair and
+both full draws. The ordinary Tower formatter renders both reachable reference
+images before timing. The full arm invokes the ordinary guest afresh on
+every edit. The repair arm retains one history and fixed subscription per row.
+Initial allocation/recording and the first full draw have a separate clock.
+
+Host 12 used one process and one application thread pinned to logical CPU 4
+of an AMD EPYC 7282 (16 cores, 32 threads, Linux 6.8.0-52). A host timing
+lock serialized samples. For each row count, span and format size, one
+warm-up pair preceded seven alternating pairs. Each process ran two blocks
+of 16,384 edits on the same live state. The table gives medians from the
+second block. Within each cell the full result comes first, then repair.
+Initial wall time is per process. The raw logs also retain initial process
+CPU time, both block totals and process peak RSS. Application bytes include
+the source owners, publications, counters, displayed words, descriptors and
+live history capacities. Oracle storage is separately reported at twice the
+screen size. RSS includes the oracle, process image and allocator.
+
+| Rows | Cells/row | Span | Initial wall µs | Wall ns/edit | CPU ns/edit | Retained bytes | Peak RSS KiB | Repair wins |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 1 | broad | 3.83 / 26.94 | 71.8 / 497.0 | 71.7 / 497.0 | 164 / 7932 | 1536 / 1536 | 0/7 |
+| 4 | 1 | sparse | 3.85 / 20.77 | 69.0 / 182.1 | 68.9 / 182.1 | 164 / 7932 | 1536 / 1536 | 0/7 |
+| 4 | 32 | broad | 4.58 / 114.45 | 349.0 / 8752.1 | 349.0 / 8752.1 | 1156 / 80956 | 1536 / 1536 | 0/7 |
+| 4 | 32 | sparse | 4.60 / 105.76 | 371.1 / 2206.6 | 371.0 / 2206.6 | 1156 / 80956 | 1536 / 1536 | 0/7 |
+| 16 | 1 | broad | 4.04 / 66.93 | 279.8 / 1986.6 | 278.9 / 1986.6 | 656 / 31728 | 1536 / 1536 | 0/7 |
+| 16 | 1 | sparse | 4.04 / 64.27 | 252.0 / 295.4 | 251.9 / 295.3 | 656 / 31728 | 1536 / 1536 | 0/7 |
+| 16 | 32 | broad | 6.64 / 393.76 | 1386.5 / 35135.9 | 1386.4 / 35133.5 | 4624 / 323824 | 1536 / 1540 | 0/7 |
+| 16 | 32 | sparse | 6.77 / 427.23 | 1366.8 / 2340.5 | 1366.7 / 2340.5 | 4624 / 323824 | 1536 / 1536 | 0/7 |
+| 64 | 1 | broad | 4.81 / 232.35 | 641.7 / 7991.7 | 641.7 / 7989.0 | 2624 / 126912 | 1536 / 1540 | 0/7 |
+| 64 | 1 | sparse | 4.85 / 234.51 | 567.7 / 581.8 | 567.6 / 581.8 | 2624 / 126912 | 1536 / 1536 | 0/7 |
+| 64 | 32 | broad | 21.70 / 1397.12 | 5583.2 / 144157.8 | 5583.1 / 144147.2 | 18496 / 1295296 | 1536 / 2304 | 0/7 |
+| 64 | 32 | sparse | 27.29 / 1491.45 | 5482.7 / 3004.4 | 5481.7 / 3003.3 | 18496 / 1295296 | 1536 / 2304 | 7/7 |
+
+For the 32-cell format, sparse repair crossed from slower at 16 rows to
+faster at 64 rows. At 64 rows it saved about 2.48 µs per repeated edit
+while using 1,276,800 additional retained bytes. Its median initial recording
+took 1.49 ms. Broad edits favored full redraw at all three sizes. With one
+cell, full redraw won all pairs through 64 rows. The tested sizes bound the
+crossover. They do not locate its exact row count.
+
+Every scored sparse repair block entered 16,384 rows. The full and broad
+blocks entered 65,536, 262,144 and 1,048,576 rows at widths 4, 16 and 64.
+The 64-row, 32-cell sparse wall samples in pair order, in nanoseconds per
+16,384 edits, were:
+
+| Pair | Full | Repair |
+| ---: | ---: | ---: |
+| 1 | 89829120 | 49106486 |
+| 2 | 89795131 | 49151276 |
+| 3 | 90015230 | 49160355 |
+| 4 | 89840431 | 49230725 |
+| 5 | 89902830 | 49404524 |
+| 6 | 89799831 | 49375274 |
+| 7 | 89800581 | 49224555 |
+
+The packet's `times/` contains all 192 process logs and 192 GNU time
+receipts. Pair 0 is warm-up. The shorter 1,024-edit pilot in `pilot/`
+was excluded. No browser, parallel dispatch or dynamic row creation is
+measured here.
+
+#### Build and replay
+
+On a Linux x64 development host with LLVM/Clang 19 and a GNU target SDK,
+run from the repository root:
+
+```sh
+export TOWER_NATIVE_BUILD="$PWD/build/inspector-native"
+bash playground/scripts/build-native.sh -DTOWER_EXECUTION_TESTS=ON -DTOWER_DRIVER_TESTS=ON
+ctest --test-dir "$TOWER_NATIVE_BUILD" -V --no-tests=error -R '^tower-temporal-(property-inspector|inspector-frame)'
+c=build/native/towerc
+p=scaffolding/tests/temporal_inspector_frame
+b=build/inspector-study
+mkdir -p "$b"
+"$c" "$p/guest.tower" --library --jobs 1 --raw-ir "$b/plain.ll" -o "$b/plain.o"
+"$c" "$p/guest.tower" --library --jobs 1 --raw-ir "$b/framed.ll" \
+  --execution-profile scaffolding/tests/temporal_frame/execution.profile -o "$b/framed.o"
+for entry in checks profile; do
+  "$c" "$p/$entry.tower" --jobs 1 --foundation scaffolding/foundation.tower \
+    --link "$b/plain.o" --link "$b/framed.o" -o "$b/$entry"
+done
+INSPECTOR_MODE=audit "$b/checks"
+for mode in full repair; do
+  INSPECTOR_ROWS=64 INSPECTOR_CELLS=32 INSPECTOR_SPAN=sparse INSPECTOR_MODE=$mode \
+    taskset -c 4 "$b/profile"
+done
+```
+
+The checked-in Linux bootstrap was 7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896.
+The resulting driver SHA-256 was f950fdeb340425ad4cb62bb77dac2b5b2148cedfa0611f3cabcff01874eedcc3.
+All guest/controller builds used one compiler job, default optimization and
+x86_64-pc-linux-gnu. LLVM and Clang reported 19.1.7. The 65-file distribution
+inventory in `resources.sha256` hashes to d23b598586eea4178a71fc3ee3da8afec372d63fd21351c0a03ef54ab89cda31.
+The hosted runtime IR was cac8ff8268d4750943c55d1369599bce66bc1a450c24b38080f2fb89a5c7b750.
+The public range library was 0331762e5b08d14e6a48a4c6266597d5edfdd7309bd4648b485e101c6d79f100
+and history was d5e71518690ef3477445ae5fccf7c06db45225f4f8ccbd20fe62e8deb94c4ed0.
+The measured profile executable was bf37d6ef9785d3c3147fd96dba49017ad66c4834413225b9edfcf2767335fd58.
+Recompilation after adding an explicit audit mode reproduced it byte-for-byte.
+
+This Debian 12 container has no system Scrt1.o. The first default native link
+diagnosed the missing SDK input. The host's extracted Debian toolchain and
+three startup-object binds supplied it for CMake. A proot build terminated
+during the final object jobs. The build resumed after the job exited and the
+final link ran with the SDK visible. The direct fixture commands used
+`--sysroot` for the same SDK. The benchmark processes ran directly on Linux.
+
+The four-row sensitivity comparison rebuilt the exact e3032ee8 source from
+the receipt. On this host the second-block medians across seven scored pairs
+(360,448 edits per block, one warm-up pair) were 20.66 wall / 20.65 CPU
+ns per edit for original full and 262.93 / 262.89 for explicit repair.
+The ordinary guest full draw took 35.32 / 35.30 and the framed repair took
+263.32 / 263.32. Both repair paths retained 8,304 application bytes. These
+four-row totals include the external setters, byte/count comparisons and
+foreign-write control. The larger independent-row comparison above compiles
+one guest source in both modes. The SHA-256 of the ordered GNU sha256sum
+listing for all its raw time and output files is
+d63c3bf43b18034c7080e06ff7873ff5c8f3c11429d515e1d6a2fe40947e4516.
+
+Two isolated operations compiled ordinarily and failed frame admission with
+exit 1 and no framed product. Copying the literal row template into a local
+u64 gave “Temporal frame copy requires two registered ranges; stack ranges
+are unsupported”. Converting a signed i32 parameter to u64 emitted a checked
+call and gave the tower_trap diagnostic above. The accepted guest uses
+ordinary arithmetic, typed loads and stores. Replay checks every stored
+display word, including invalid rows, against the independent Tower formatter.
+
+The project's LLVM instrumenter covered both guest objects, each controller
+and the hosted runtime. All six ASan/LSan runs completed on their first
+launch. Six TSan runs completed. Eleven earlier launches stopped before
+main at the Linux personality/address-layout check (exit 139). The runs
+covered audit and full on the four-row fixture, sparse 64 × 1 and broad
+64 × 32 in both modes. The maps resolve tower_allocate and guest_host_allocate
+to the hosted runtime using malloc. The adapter IR contains ASan checks and
+TSan unaligned read/write calls. An initial evidence grep omitted the
+unaligned spellings on the range adapter. The corrected check inspected
+the same retained IR. Each controller runs on one thread with no worker
+transport. Source-level Tower UBSan was unavailable. Public integration and
+deployment belong to the coordinator.
+
+### Receiver comparisons for property rows, sibling bodies and Fast worker replay
+
+For the LLVM property inspector the receiver recomputed the eleven row masks
+from the framed log and checked every displayed word. The ordinary guest
+takes its two-byte read at byte alignment one. The framed guest calls the
+history load for width two. A foreign store reached its consumers only after
+the owning allocation was published. Across 11 edits the trace recorded 16
+row entries out of 44 possible. The seven scored sparse pairs with 32 cells
+per row give median repair/full times of 2.341/1.367 microseconds per edit
+at 16 rows and 3.004/5.483 at 64 rows. Recording and retention costs are
+in the preceding worker entry. This merge adds native tests and measurements.
+Its test sources are outside the editable compiler package.
+
+The optional retained compiler client at 7a269016 edits a single closed
+leaf in a restricted one-line function syntax. Its temporary frontend uses
+the ordinary checker. The worker measured 257 surviving functions out of
+258 for expression growth, local introduction and rename, and loop edits.
+On the receiver, hashes for both Foundation texts, both Linux objects and
+guest stdout agreed between the retained client, its fresh-owner control and
+the independent cold compiler on all 57 successful requests. The ten failed
+requests withdrew all four output files. The six paired orders favored this
+client by 2.71 percent on the larger sparse session. It took 1.94 percent
+longer on the smaller one. Transfer was single-lane. Staged dependencies
+still require the whole-unit fallback.
+
+The receiver checked 16 saved Fast stress runs at widths two and four.
+Guest load intervals overlapped in recording and repair, and thread IDs
+showed replay moving to another pthread after a drain. A producer had
+exclusive use of its world and mutable budget. The coordinator published
+the changed byte ranges before running the join. Independent producers
+and their join prepared five entries in total, or six with the common
+upstream producer. One lane had the lowest wall time on the long guest.
+Shared mutable-world execution falls outside this result.
+
+The three coordinator archives contain 897, 8,278 and 276 verified entries
+respectively. The inspector source and native registrations are integrated
+here. The compiler client and the Fast ownership contract are being combined
+with the current editable project for release.
