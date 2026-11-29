@@ -131,6 +131,33 @@ fn same_call(): void {
         && h.bytes[4] == 0 && h.bytes[5] == value && h.calls.data[0].result == convert(usize, value), "chain bytes");
 }
 
+extern fn tower_history_v1_shape_move(bytes: u8*, frame: TemporalFrame*): u8;
+fn shaped(frame: TemporalFrame*, capture: u8*): usize {
+    return convert(usize, tower_history_v1_shape_move(frame.history.bytes, frame));
+}
+
+fn shape_repair(): void {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, 12) != null, "shape history");
+    defer temporal_destroy(h);
+    var value: u8 = 32;
+    var edit = temporal_edit(h);
+    var input = temporal_store_at(edit, temporal_point(h), h.bytes, &value, 1);
+    assert(input.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "shape input");
+    assert(temporal_run(h, shaped, null, 0) == 32 && h.status == TemporalStatus.Ok, "shape baseline");
+    var head = h.latest[8];
+    for (value = 1; value <= 2; value++) {
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Trap
+            && h.reruns == 1, "changed range shape");
+        assert(h.bytes[0] == 32 && h.bytes[4] == 32 && h.bytes[8] == 32 && h.latest[8] == head
+            && h.versions.data[h.latest[4]].candidate == 32 && h.calls.data[0].result == 32, "discard first move");
+    }
+    edit = temporal_edit(h);
+    assert(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1
+        && h.bytes[4] == value && h.bytes[8] == value && h.calls.data[0].result == convert(usize, value), "shape retry");
+}
+
 fn reject(h: TemporalHistory*, dst: u8*, src: u8*, width: usize): void {
     var a: Args = { dst: dst, src: src, count: width, probe: h.bytes, ..default };
     var reads = h.reads.length; var writes = h.versions.length; var events = h.accesses.length;
@@ -140,6 +167,7 @@ fn reject(h: TemporalHistory*, dst: u8*, src: u8*, width: usize): void {
         && h.accesses.length == events && h.calls.length == calls && h.captures.length == captures && h.gap == gap, "append rollback");
 }
 
+shape_repair();
 same_call();
 var h = temporal_create();
 var base: u8[16];
