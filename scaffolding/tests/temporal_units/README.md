@@ -268,3 +268,11 @@ both outputs and exits with status 1. Each unit retains import histories and
 the previous verified LLVM text and object. A changed import triggers a full
 frontend check. Exact equality of the newly lowered LLVM text can reuse the
 previous object. Archiving and executable linking belong to the build system.
+
+For a comparison with a bootstrap-built object, also match the producer's
+backend source. The native test target links the checkout's backend. On
+`d022b637` this matched the published bootstrap for the host-services object
+but produced a different interpreter object. Building the test client's
+backend provider with the bootstrap manifest's `backend/lowering.tower`
+from `841e48e5` reproduced both objects. The compiler executable under test
+continued to link the ordinary CMake providers.
