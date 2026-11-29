@@ -309,3 +309,74 @@ both orders. With the bundled driver's default setting, Intel still
 aborted in Metal argument encoder creation during `vkCreateInstance`.
 Two instrumented shared-fence processes also produced stale frames on
 Apple silicon. Both complete diagnostic jobs reported failure. [Native untagged results](https://github.com/TrevorSundberg/tower/actions/runs/46290105970)
+
+## Check the interactive window on Apple silicon
+
+The `Apple silicon interactive window restoration` workflow runs on a push
+to main that changes its observer or workflow. One macOS 15 ARM guest downloads
+`universal-macos-window` from run 46290105970, verifies the pinned tar and
+app signature, and launches the normal game with its signed triangle and
+two-color fragment. Each floating style has its own process. The observer
+follows one foreground WindowServer ID on one display throughout each run.
+[Workflow](../../../.github/workflows/macos_transitions.yml)
+
+The native Apple silicon run on macOS 15.8.2 restored the decorated
+720×450 client to its original position. The borderless client started
+at (152,140) with the same size and returned from 1024×768 fullscreen at
+(152,112) with a 720×478 drawable. Both game processes exited normally.
+The observer failed both runs. SDL logged no repeated Return key-down,
+and the observer compared sRGB-converted samples with unconverted shader
+values. The nine retained PNGs contain the expected raw shader colors at
+both sample points. The table below specifies what a passing run requires.
+[Native run and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46298115348)
+
+| Phase | Expected observation |
+| --- | --- |
+| Initial and plain Return | Mode 0 (decorated) or 1 (`--undecorated`). Both have the same client placement, drawable and frame before and after the key. |
+| First Option+Return | Mode 2. The window covers the desktop and its drawable fills that frame. |
+| Repeated Return with Option held | Mode 2 persists across another presentation. SDL receives a repeat on the held key. |
+| Release and fresh Option+Return | The same window returns to its original display, client geometry, drawable and decoration. |
+
+`observer.log` records Quartz outer and desktop bounds in backing pixels,
+SDL's effective mode, Vulkan's swapchain extent, and the client rectangle
+in desktop points derived from those measurements. For a titled window,
+the measured vertical inset must match AppKit's titled content-frame
+conversion. The borderless window must have zero inset. At each phase the
+observer saves two shadow-free compositor PNGs of the foreground game
+window. At mid-height, the left sample must be blue (20,100,180), while the
+right sample must show both orange (225,84,40) and green (24,170,90).
+The tolerance is 12 per sRGB channel. The report retains measured colors
+and capture dimensions. SDL's event log supplies the received window ID,
+key, modifier and repeat bit. [SDL event logging](https://wiki.libsdl.org/SDL3/SDL_HINT_EVENT_LOGGING)
+
+The job reads the existing screen recording and event-posting permissions.
+A missing grant, missing foreground window, unreceived key or mismatching
+capture leaves the check failed with partial evidence. The job hashes
+its files in the `arm64-interactive-window-restoration` artifact. Physical
+panel scanout, actual keyboard auto-repeat cadence, and moves between
+physical Retina and non-Retina displays require a local Mac.
+[Quartz event access](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess())
+and [screen capture access](https://developer.apple.com/documentation/coregraphics/cgpreflightscreencaptureaccess())
+
+These commands reproduce the Tower object from the repository root on Linux x64.
+
+```bash
+(cd bootstrap/linux-x64 && sha256sum -c --quiet SHA256SUMS)
+bootstrap/linux-x64/towerc scaffolding/examples/macos_window/transition_observer.tower \
+  --foundation scaffolding/foundation.tower --library --emit object \
+  --target arm64-apple-macos11 --jobs 1 -o /tmp/macos_transition_arm64.o
+cmp /tmp/macos_transition_arm64.o docs/evidence/macos_transition_arm64.o
+```
+
+On a logged-in ARM Mac, extract the verified app, install the same GNU
+timeout used by the native check, and run from the repository root with a
+fresh report directory for each style.
+
+```bash
+example=scaffolding/examples/macos_window
+xcrun clang -arch arm64 -fobjc-arc "$example/quartz_window.m" docs/evidence/macos_transition_arm64.o \
+  -framework AppKit -framework CoreGraphics -framework CoreFoundation -framework Foundation -o /tmp/observe
+export PATH="$(brew --prefix coreutils)/bin:$PATH"
+"$example/check_transitions.sh" "$PWD/Tower Vulkan Window.app" /tmp/observe decorated report-decorated
+"$example/check_transitions.sh" "$PWD/Tower Vulkan Window.app" /tmp/observe borderless report-borderless
+```
