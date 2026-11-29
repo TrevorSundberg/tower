@@ -122,8 +122,7 @@ starts empty. The existing resolver checks observed source and grammar
 inputs, including absent candidates, before the revision check.
 Only byte buffers survive an owner's retirement.
 
-Use `body-products` to enable the same output cache with fixed-shape library
-body repair. A successful full join or checked in-place repair records the
+Use `body-products` to enable the same output cache with library body repair. A successful full join or checked in-place repair records the
 current request revision in the unit. An unchanged unit keeps its revision.
 After a repair, the coordinator formats and lowers the full joined program.
 The old object is eligible for reuse only if the verified raw LLVM bytes
@@ -174,8 +173,8 @@ Set `TOWER_FUNCTION_EDITS=1` for the 15-request function corpus. In one
 fresh working directory run `direct`, `retained`, then `body` using the
 same executable and source paths. Use the absolute canonical resource
 directory for the digit-repair profile. The longer expression preserves
-both surrounding definitions. For a red test of selective checking run
-the body sequence with `TOWER_REQUIRE_FUNCTION_REPLAY=1`. It fails at
+both surrounding definitions. To require selective checking, run
+the body sequence with `TOWER_REQUIRE_FUNCTION_REPLAY=1`. The gate fails at
 the first longer expression if the library checks either sibling again.
 The staged subset has two reached evaluations of one leaf through different
 call chains and a third evaluation with an untaken call. The host 4
@@ -188,3 +187,44 @@ run the direct sequence there to create its reference files, then run
 body with `TOWER_REQUIRE_FUNCTION_REPLAY=1`. The separate graph probe
 uses `observer.patch` and `scripts/require_edge.sh` from worker evidence
 `e8b5880f-6cf6-45bd-b4ee-dbad3b8aa726`.
+
+## Variable-length leaf edits
+
+In the same build and test environment, run these commands in a fresh
+directory containing the fixture executable.
+
+```sh
+export TOWER_LEAF_EDITS=1 TOWER_LEAF_LOCATIONS=1
+TOWER_EDIT_MODE=direct ./test
+TOWER_EDIT_MODE=body-products ./test
+```
+
+The controller compares every canonical formatter span's output interval,
+source path, local offset, line and column on the actual joined program.
+The trace also records the declaration, parameter and body entity identities.
+Use `TOWER_EDIT_LARGE=1` and omit the location trace for the 258-function
+workload. In another directory replace `TOWER_LEAF_EDITS` with
+`TOWER_LEAF_REFUSAL=1` and keep the location trace to exercise late rejection
+and the immediate full rebuild. Its large following body exceeds the bounded
+transfer index. The old joined world must still format to the same bytes and
+spans before it closes.
+
+Both body modes additionally admit a change within one line in a stock
+library of closed unary i32 definitions. Byte comparison proves the headers
+and all other lines unchanged. The frontend checks the edited line with
+padded sibling signatures at their original positions. The source filter
+admits local arithmetic, grouped expressions and counted loops. Calls and
+staging use the existing full rebuild outside the earlier digit contract.
+The checked graph must contain only supported Foundation operations, closed
+bindings and types with no record references. The temporary index holds at
+most 512 nodes for the edited definition and each following definition whose
+locations need to move.
+
+The coordinator copies operations and locals into a private owner in the
+retained store and rebinds the parameter. It compares canonical function
+bytes and span offsets before publishing. The function declaration keeps
+its identity. Following definitions keep their bodies and receive updated
+Foundation offsets and a current final-module source map. Parser documents
+retain their immutable original syntax. The client serves native emission
+and formatter locations only. Editor queries, interpreter continuations
+and concurrent readers require separate admission and lifetime contracts.

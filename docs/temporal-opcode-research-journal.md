@@ -147082,3 +147082,57 @@ single-lane client has no effect on the shipped compiler or browser inputs.
 The receiver recomputed the worker's nine serial wall-time medians from the
 raw scored blocks. Current evidence covers these edit sessions and leaves
 whole-compiler speed and parallel body transfer open.
+
+### Host 4 isolated leaf body publication at 9ab53f84
+
+The integrated optional client reproduced the strict 15-request fixture's
+first red edit. Request 3 returned 55, but checked three local definitions
+and reused zero (5 Body / 6 Lower kernels, library batch 2). The direct and
+unrestricted body-products runs finished all 15 requests. Both attached
+archives and their twelve required members matched the coordinator manifest.
+The prior 257-function witness records the same whole-unit fallback, while
+the fixed-width product packet demonstrates why an in-place repair must
+advance the content revision before emission.
+
+The experiment below scopes transfer to a single changed line in a closed
+stock i32 library. It keeps the existing staged-call fallback. The JS byte
+and nested research examples distinguish owned byte revisions and atomic
+publication from pointers into scratch. Neither implements checked Tower
+body ownership. The optional client has one synchronous request owner.
+
+The implementation projects a stock single-line closed definition and pads
+every sibling extern to its source width. Both snapshots are examined before
+a TemporalFile update can retire the old bytes. The compiler supplies all
+parse, binding, layout, body and lowering results. A temporary per-function
+index covers structural Foundation edges and locals. A second pass translates
+every binding and operation edge. It rejects record type pointers, nonempty
+attribute/comment vectors, external bindings and unsupported tags. Names,
+item/local/parameter vectors and the new operation entities have retained-store
+ownership. The probe lends the index its input keys through join and copy.
+The existing parameter and function retain their identities. A detached
+same-store owner holds all new child entities. Rollback releases it. The
+coordinator moves the prepared locals vector and replaces the body pointer,
+frame size and extent, then releases any superseded owner. Before batch close
+it clears the last borrowed body and locals. The probe's live budget is
+reserved against its peer while that peer allocates the copy.
+
+The joined source environment owns one reference to the updated last-module
+snapshot. Original parser documents retain their original immutable syntax.
+The client publishes closed Foundation and its formatter locations. No
+interpreter, editor or resumable semantic ticket consumes the mutated program.
+Every moved sibling span is collected once before commit. Disjoint closed
+functions share no local storage. The projected source has identical prefix
+width and module base, so the changed operations can keep their checked
+offsets. The first incompatible following function declines the transfer
+before the source map or any published payload changes. The normal rebuild
+uses the actual input and diagnostics. Multi-unit imports, multiline bodies,
+staging dependencies and arbitrary graph migration remain outside admission.
+
+The public bootstrap built the optional native client from the assigned
+revision in an isolated main checkout. The initial shared pull rebased
+21 pre-existing local commits. Neither checkout was pushed. The earliest
+strict invocation reused an existing fixture directory and stopped at the
+directory guard. Replaying with a fresh mode directory on the integrated build
+produced the expected sibling error. The first candidate compile identified
+a missing DiskUnit type import, the next a missing vector import. The final
+build used Linux x64 Release, LLVM 19 and one self-host compiler job.

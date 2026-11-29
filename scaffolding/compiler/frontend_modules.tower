@@ -2239,3 +2239,18 @@ fn module_write_depfile(environment: ModuleEnvironment*, output: u8*, path: u8*,
 export fn frontend_module_environment(module: FrontendModule*): ModuleEnvironment* {
     return module.graph.environment;
 }
+
+// A joined emission-only client can replace its final diagnostic source
+// after preparing current Foundation spans. Parser documents keep their own
+// immutable snapshot. No following module base can be invalidated.
+export fn frontend_modules_replace_final_source(environment: ModuleEnvironment*, name: u8*, old_length: usize,
+    data: u8*, length: usize): bool {
+    if environment.sources.length == 0 || environment.diagnostic != null { return false; }
+    var slot = &environment.sources.data[environment.sources.length - 1];
+    if (*slot).text.length != old_length || !module_equal((*slot).name.data, name) { return false; }
+    var next = syntax_source_create(name, data, length);
+    if next == null { return false; }
+    syntax_source_release(*slot);
+    *slot = next;
+    return true;
+}

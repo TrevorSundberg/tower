@@ -88,6 +88,9 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
     var product_row = false;
     var content_row = false;
     var content:usize; var hits:usize; var repair_formats:usize;
+    var locations:ByteBuffer = default;
+    defer bytes_dispose(&locations);
+    var rollback = false;
     var seen:usize = 0;
     var local_reused:usize; var local_checked:usize;
     var local_counts = false;
@@ -97,6 +100,8 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
         assert(fgets(text, convert(i32, sizeof(decltype(line))), replies) != null, "driver closed before reply");
         var length = strlen(text);
         assert(length != 0 && text[length-1] == *"\n" && fwrite(text, 1, length, trace) == length);
+        if strncmp(text, "span=", 5) == 0 { assert(bytes_append(&locations, text, length)); continue; }
+        if strncmp(text, "rollback_verified=1", 19) == 0 { rollback = true; continue; }
         var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
         if sscanf(text, "unit=%zu content_revision=%zu content_hits=%zu repair_formats=%zu",
             &unit, &content, &hits, &repair_formats, null, null) == 4 {
@@ -146,7 +151,7 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
                 if content_row || (body_mode && products) {
                     assert(content_row && content == semantic_revisions[unit], "wrong semantic publication revision");
                     assert(hits == convert(usize, checked && !fresh), "wrong content hit");
-                    assert(repair_formats == (repaired ? 2 : 0), "wrong repair formatter count");
+                    assert(repair_formats == (repaired || (body_mode && unit == 1 && edit.probe_fallback) ? 2 : 0), "wrong repair formatter count");
                     content_row = false;
                 }
                 if checked { product_generations[unit] = semantic_revisions[unit]; }
@@ -154,7 +159,7 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
                 product_row = false;
             } else { assert(emits == convert(usize, success)); }
             if !rebuild && !repaired { assert(checks == 0 && bodies == 0 && lowers == 0, "unexpected semantic work"); }
-            if rebuild && checked { assert(checks == 1, "missing check of rebuilt owner"); }
+            if rebuild && checked { assert(checks == (body_mode && unit == 1 && edit.probe_fallback ? 2 : 1), "missing check of rebuilt owner"); }
             if reached { live[unit] = checked || (unit == 0 && edit.library_error); }
             seen++;
         }
@@ -162,6 +167,11 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             var index:usize; var ok:usize;
             assert(sscanf(text, "reply=%zu ok=%zu", &index, &ok, null, null, null, null) == 2);
             assert(index == revision && ok == convert(usize, success) && seen == 2, edit.label);
+            if getenv("TOWER_LEAF_LOCATIONS") != null {
+                if checked { assert(locations.length != 0); }
+                check_bytes(edit, "locations", locations.data, locations.length);
+                if body_mode && products && edit.probe_fallback { assert(rollback, "missing pre-rebuild verification"); }
+            }
             if sibling_error != null {
                 assert(fclose(trace) == 0);
                 close_driver();
@@ -247,7 +257,9 @@ fn visit_edit(edit:UnitEdit):void {
 }
 
 fn run_edits():void {
+    if getenv("TOWER_LEAF_REFUSAL") != null { leaf_refusal(visit_edit); return; }
     if zero_hits { different_products(visit_edit); return; }
+    if getenv("TOWER_LEAF_EDITS") != null { leaf_edits(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
     if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); return; }
     unit_edits(visit_edit);
@@ -269,7 +281,7 @@ fn exercise():void {
     assert(replies != null);
     commands = fopen("commands", "wb");
     assert(commands != null);
-    body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null;
+    body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null || getenv("TOWER_LEAF_EDITS") != null;
     run_edits();
     close_driver();
     assert(unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");

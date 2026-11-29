@@ -72,8 +72,48 @@ fn body_product_edits(visit:function(void, UnitEdit)):void {
         equal_entry:true, output:"8\n16\n", ..default});
     visit_library(visit, {label:"failed_write", eligible_body:true, write_failure:true, ..default}, changed, c);
     visit({label:"retry", output:"8\n12\n", ..default});
-    visit_library(visit, {label:"loop", output:"8\n8\n", ..default}, changed, "var y=x; for(var i=0;i<4;i++){y+=1;} return y;");
-    visit_library(visit, {label:"loop_digit", output:"8\n9\n", ..default}, changed, "var y=x; for(var i=0;i<5;i++){y+=1;} return y;");
+    visit_library(visit, {label:"loop", eligible_body:true, output:"8\n8\n", ..default}, changed, "var y=x; for(var i=0;i<4;i++){y+=1;} return y;");
+    visit_library(visit, {label:"loop_digit", eligible_body:true, output:"8\n9\n", ..default}, changed, "var y=x; for(var i=0;i<5;i++){y+=1;} return y;");
     visit_library(visit, {label:"reject", library_error:true, ..default}, changed, "return missing;");
     visit_library(visit, {label:"repair", output:"8\n12\n", restore:"retry", ..default}, changed, c);
+}
+
+// Exercise changing local identity and control flow in one retained function,
+// including a failed disk publication after successful semantic publication.
+fn leaf_edits(visit:function(void, UnitEdit)):void {
+    var entry = "import tower; extern fn first(x:i32):i32; extern fn neighbor(x:i32):i32; print(first(3)); print(neighbor(4));";
+    var first = "return x + 1;";
+    var expr = "return (x + 1) * 3;";
+    var local = "var y=x + 1; return y * 3;";
+    var rename = "var sum=x + 1; return sum * 3;";
+    var loop_body = "var sum=x; for(var i=0;i<4;i++){ sum+=i; } return sum;";
+    visit_library(visit, {label:"base", entry:entry, grammar:"import tower;", output:"4\n8\n", ..default}, first, "return x * 2;");
+    visit_library(visit, {label:"expression", eligible_body:true, output:"4\n15\n", ..default}, first, expr);
+    visit_library(visit, {label:"local", eligible_body:true, output:"4\n15\n", ..default}, first, local);
+    visit_library(visit, {label:"rename", eligible_body:true, output:"4\n15\n", ..default}, first, rename);
+    visit_library(visit, {label:"loop", eligible_body:true, output:"4\n10\n", ..default}, first, loop_body);
+    visit_library(visit, {label:"undo", eligible_body:true, output:"4\n15\n", restore:"rename", ..default}, first, rename);
+    visit_library(visit, {label:"redo", eligible_body:true, output:"4\n10\n", restore:"loop", ..default}, first, loop_body);
+    visit_library(visit, {label:"earlier", eligible_body:true, output:"12\n10\n", ..default}, "return (x + 3) * 2;", loop_body);
+    visit_library(visit, {label:"undo_earlier", eligible_body:true, output:"4\n10\n", restore:"loop", ..default}, first, loop_body);
+    visit_library(visit, {label:"invalid", library_error:true, ..default}, first, "var y=x; return sum;");
+    visit({label:"invalid_repeat", library_error:true, restore:"invalid", ..default});
+    visit_library(visit, {label:"restore", output:"4\n10\n", restore:"loop", ..default}, first, loop_body);
+    visit_library(visit, {label:"write_failure", eligible_body:true, write_failure:true, ..default}, first, expr);
+    visit({label:"retry", output:"4\n15\n", restore:"expression", ..default});
+}
+
+// A valid following definition exceeds the bounded relocation index. Refusal
+// occurs after copying the changed definition into its private owner.
+fn leaf_refusal(visit:function(void, UnitEdit)):void {
+    var sibling:ByteBuffer = default;
+    defer bytes_dispose(&sibling);
+    var init_body = "var y=x; ";
+    assert(bytes_append(&sibling, init_body, strlen(init_body)));
+    for (var i:usize = 0; i < 100; i++) { assert(bytes_append(&sibling, "y+=1;", 5)); }
+    assert(bytes_append(&sibling, "return y;", strlen("return y;")+1));
+    var entry = "import tower; extern fn first(x:i32):i32; extern fn neighbor(x:i32):i32; print(first(3)); print(neighbor(4));";
+    visit_library(visit, {label:"base", entry:entry, grammar:"import tower;", output:"5\n104\n", ..default}, "return x + 2;", sibling.data);
+    visit_library(visit, {label:"refused", probe_fallback:true, output:"12\n104\n", ..default}, "return (x + 1) * 3;", sibling.data);
+    visit({label:"repeat", restore:"refused", output:"12\n104\n", ..default});
 }
