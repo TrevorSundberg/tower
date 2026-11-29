@@ -153612,3 +153612,37 @@ higher and 28 pixels taller after leaving desktop fullscreen, with colors
 and key repeat passing. The repaired app at `303ea05e` already passed the
 native geometry check. The remaining work is to exercise that repaired
 artifact in the standing transitions workflow. [Borderless run](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
+
+### Bound vertex buffers presented through native Wayland
+
+Worker c532e243-b749-4c7b-bdc7-1d567f4af484 built the ordinary SDL3
+bound-vertex scene from published source `19f80510770a89a29225d3f628df68d80e24c863`.
+All 53 build source hashes matched the manager checkout. The executable
+was `489a32208179f582abe3aa3be5959fc7d747c66a2e1797c32036153624150d05`.
+The manager verified all 121 evidence hashes in archive
+`bddfd1bcb9da51ed08f64729e992bda4bf09205c3646dbe090e82539b3b98102`.
+The command was `run --bound-vertex --adapter 0`. SDL 3.2.24 selected
+Wayland on Sway 1.7. Mesa 22.3.6 llvmpipe rendered on a private 640×400
+Pixman output at scale 1. The first attempt stopped when Sway enlarged the
+client to 75×50. A 1×1 floating minimum on the test compositor admitted
+the requested 64×32.
+
+The manager decoded each whole-output PNG, located the same client using its
+Sway tree, and compared every cropped pixel with both the CPU fixture and
+the triangle edge equations at pixel centers. One C press exchanged all 160
+left and 192 right triangle pixels. The other 1,696 pixels kept RGB 112233.
+After resize to 192×96, the swapped triangles covered 1,440 and 1,728 pixels
+and all 15,264 background pixels matched. Re-decoding the Vulkan trace
+confirmed both vertex buffers bound for each six-vertex draw. One Wayland
+surface had two FIFO BGRA8 UNORM swapchains. All 66 original-size and 27
+resized presents used the acquired index on the submitting queue. All 186
+fence waits and both device-idle calls succeeded. Synchronization validation
+reported zero diagnostics. The window exited 0.
+
+On the RTX 3090 (565.57.01), the Pixman attempt returned
+`VK_ERROR_OUT_OF_HOST_MEMORY` at surface creation. A separate GLES2
+compositor allowed surface creation. All six NVIDIA queue families then
+reported no presentation support. The app exited 1 before device creation.
+Hardware qualification requires a present-capable queue for the actual
+Wayland surface. Physical scanout remains unverified. This receipt records
+a correctness check of published code and includes no timing comparison.
