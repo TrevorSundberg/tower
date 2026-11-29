@@ -1,0 +1,62 @@
+import tower;
+import .library.vector;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.temporal_source_diff;
+import .compiler.module_read_status;
+
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32;
+extern fn frontend_modules_observe_disk(modules: void*, context: void*,
+    observe: function(void, void*, u8*, u32, u8*, usize)): void;
+
+struct ScriptProbe { path: ByteBuffer; bytes: ByteBuffer; status: u32; }
+struct ScriptInputs { files: vector(ScriptProbe); failed: bool; }
+
+fn script_inputs_close(inputs: ScriptInputs*): void {
+    foreach (var &file in &inputs.files) { bytes_dispose(&file.path); bytes_dispose(&file.bytes); }
+    vector_dispose(&inputs.files);
+    *inputs = default;
+}
+
+// Resolver callbacks borrow the bytes until return. Record missing siblings
+// as well, since creating one changes which library input resolves.
+fn script_observe(context: void*, path: u8*, status: u32, data: u8*, size: usize): void {
+    var inputs = bits(ScriptInputs*, context);
+    if inputs.failed { return; }
+    foreach (var &file in &inputs.files) {
+        if strcmp(file.path.data, path) == 0 {
+            inputs.failed = file.status != status || file.bytes.length != size
+                || (size != 0 && memcmp(file.bytes.data, data, size) != 0);
+            return;
+        }
+    }
+    var file: ScriptProbe = { status: status, ..default };
+    if !bytes_append(&file.path, path, strlen(path) + 1)
+        || !bytes_append(&file.bytes, data, size) || !vector_push(&inputs.files, file) {
+        bytes_dispose(&file.path); bytes_dispose(&file.bytes); inputs.failed = true;
+    }
+}
+
+enum ScriptInputState: u8 { Same, Changed, Failed }
+fn script_input_state(inputs: ScriptInputs*, ranges: usize*): ScriptInputState {
+    foreach (var &file in &inputs.files) {
+        var text: vector(u8) = default;
+        defer vector_dispose(&text);
+        if frontend_module_read_disk(file.path.data, &text) != file.status { return ScriptInputState.Changed; }
+        if file.status != ModuleReady { continue; }
+        if text.length == file.bytes.length && (text.length == 0 || memcmp(text.data, file.bytes.data, text.length) == 0) { continue; }
+        var diff: TemporalSourceDiff = default;
+        defer temporal_source_diff_dispose(&diff);
+        var old: SourceSnapshot = { data: file.bytes.data, size: file.bytes.length };
+        var next: SourceSnapshot = { data: text.data, size: text.length };
+        if temporal_source_diff(old, next, true, ~convert(usize, 0), ~convert(u32, 0), &diff) != SourceDiffStatus.Ok {
+            return ScriptInputState.Failed;
+        }
+        *ranges = diff.change_count;
+        return ScriptInputState.Changed;
+    }
+    return ScriptInputState.Same;
+}

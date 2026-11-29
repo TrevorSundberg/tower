@@ -1,0 +1,128 @@
+import tower;
+import library.testing;
+import library.bytes_types;
+import library.bytes_interface;
+import library.script_import;
+import library.temporal_guest;
+import library.temporal_history;
+import host.script_resolver;
+import host.script_inputs;
+import host.driver_platform;
+import host.driver_support;
+
+extern fn mkdtemp(template: u8*): u8*;
+extern fn unlink(path: u8*): i32;
+extern fn rmdir(path: u8*): i32;
+extern fn puts(text: u8*): i32;
+extern fn printf(format: u8*, probes: usize, snapshots: usize, requests: usize, calls: usize): i32;
+
+fn append_path(out: ByteBuffer*, prefix: u8*, suffix: u8*): void {
+    assert(driver_text(out, prefix) && driver_text(out, suffix) && host_text_terminate(out));
+}
+
+fn contents(path: u8*, text: u8*): void { assert(driver_write_file(path, text, strlen(text)), path); }
+
+fn refresh(r: ScriptResolver*, input: u8*, size: usize): TemporalGuestChange {
+    assert(script_begin(r) && !script_begin(r));
+    return script_finish(r, input, size);
+}
+
+fn still_running(history: TemporalHistory*, context: void*): void {
+    var r = bits(ScriptResolver*, context);
+    assert(history.calls.data[0].result == 42 && script_begin(r));
+    assert(script_finish(r, null, 0) == TemporalGuestChange.Refused && !script_close(r));
+    assert(history.calls.data[0].result == 42 && r.owner.image.users == 1);
+}
+
+fn compare_clean(module: ScriptModule, r: ScriptResolver*, bytes: u8*, size: usize, wanted: usize, namespace_id: u64): void {
+    var cold: ScriptResolver = default;
+    assert(script_open(&cold, module, namespace_id));
+    defer { assert(script_close(&cold)); }
+    assert(refresh(&cold, bytes, size) == TemporalGuestChange.Recorded);
+    var h = r.owner.history;
+    assert(h.calls.data[0].result == wanted && cold.owner.history.calls.data[0].result == wanted);
+    assert(h.size == size && cold.owner.history.size == size && memcmp(h.bytes, cold.owner.history.bytes, size) == 0);
+    assert(!temporal_guest_repair(&r.owner, cold.owner.revision, bytes, size));
+}
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var dir: ByteBuffer = default;
+    defer bytes_dispose(&dir);
+    assert(driver_platform_executable(&dir));
+    while dir.length > 0 && dir.data[dir.length - 1] != 47 { dir.length--; }
+    var base = dir.length;
+    assert(driver_text(&dir, "script_trial_XXXXXX") && host_text_terminate(&dir) && mkdtemp(dir.data) != null);
+    defer { assert(rmdir(dir.data) == 0); }
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    append_path(&name, dir.data + base, "/entry.tower");
+    var module: ScriptModule = { path: name.data };
+    var r: ScriptResolver = default;
+    assert(script_open(&r, module, 1) && r.compilations == 0 && r.active == null);
+    defer { assert(script_close(&r)); }
+    var sibling: ByteBuffer = default;
+    defer bytes_dispose(&sibling);
+    append_path(&sibling, dir.data, "/delta.tower");
+    var entry_path: ByteBuffer = default;
+    defer bytes_dispose(&entry_path);
+    append_path(&entry_path, dir.data, "/entry.tower");
+    var entry = "import tower; import delta as math; export fn script_entry(p:u8*):usize { p[2]=math.answer(p[0]); return convert(usize,p[2]); }";
+    contents(entry_path.data, entry);
+    defer { assert(unlink(entry_path.data) == 0); }
+    var bytes: u8[3] = { 40, 0, 0 };
+    var size = sizeof(decltype(bytes));
+    assert(refresh(&r, &bytes[0], size) == TemporalGuestChange.Refused && r.active == null);
+    assert(refresh(&r, &bytes[0], size) == TemporalGuestChange.Refused && r.compilations == 1);
+    var initial = "import tower; fn answer(v:u8):u8 {return v+2;}";
+    contents(sibling.data, initial);
+    defer { assert(unlink(sibling.data) == 0); }
+    assert(refresh(&r, &bytes[0], size) == TemporalGuestChange.Recorded && r.compilations == 2);
+    var capacity = r.active.inputs.files.capacity * sizeof(ScriptProbe);
+    foreach (var &file in &r.active.inputs.files) { capacity += file.path.capacity + file.bytes.capacity; }
+    var direct: usize = 0;
+    for (var i: usize = 0; i < sizeof(decltype(r.active.request.text)) / sizeof(ByteBuffer); i++) {
+        direct += r.active.request.text[i].capacity;
+    }
+    printf("publication probes=%zu probe_capacity=%zu direct_text_capacity=%zu calls=%zu\n",
+        r.active.inputs.files.length, capacity, direct, r.owner.history.calls.length);
+    var old = r.owner.revision;
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Reused && r.compilations == 2);
+    contents(sibling.data, initial);
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Reused && r.compilations == 2);
+    compare_clean(module, &r, &bytes[0], size, 42, 2);
+    bytes[1]++;
+    assert(temporal_guest_repair(&r.owner, old, &bytes[0], size) && r.owner.history.reruns == 0);
+    contents(sibling.data, "import tower; fn answer(v:u8):u8 {return v+7;}");
+    assert(temporal_guest_visit(&r.owner, old, still_running, bits(void*, &r)));
+    assert(script_finish(&r, null, 0) == TemporalGuestChange.Recorded && r.compilations == 3 && r.load.changed_ranges == 1);
+    assert(!temporal_guest_repair(&r.owner, old, &bytes[0], size) && !temporal_guest_visit(&r.owner, old, still_running, null));
+    bytes[0]++;
+    assert(temporal_guest_repair(&r.owner, r.owner.revision, &bytes[0], size) && r.owner.history.reruns == 1);
+    compare_clean(module, &r, &bytes[0], size, 48, 3);
+    var good = r.owner.revision;
+    contents(sibling.data, "import tower; fn answer(v:u8):u8 {return missing;}");
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Refused && temporal_guest_same(good, r.owner.revision));
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Refused && r.compilations == 4);
+    contents(sibling.data, initial);
+    contents(entry_path.data, "import tower; export fn script_entry(p:u32*):usize {return 0;}");
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Refused);
+    contents(entry_path.data, "import tower; print(9); export fn script_entry(p:u8*):usize {return 0;}");
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Refused);
+    contents(entry_path.data, "import tower; export fn script_entry(p:u8*):usize {print(9); return 0;}");
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Refused && temporal_guest_same(good, r.owner.revision));
+    contents(entry_path.data, entry);
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Recorded);
+    compare_clean(module, &r, &bytes[0], size, 43, 4);
+    var shadow: ByteBuffer = default;
+    defer bytes_dispose(&shadow);
+    append_path(&shadow, dir.data, "/tower.tower");
+    contents(shadow.data, "import missing_language;");
+    assert(refresh(&r, null, 0) == TemporalGuestChange.Refused);
+    assert(unlink(shadow.data) == 0 && refresh(&r, null, 0) == TemporalGuestChange.Reused);
+    // Close joins an outstanding request before it drops the path and old world.
+    contents(sibling.data, "import tower; fn answer(v:u8):u8 {return v+1;}");
+    assert(script_begin(&r) && script_close(&r) && r.active == null && r.worker == null);
+    puts("script import checks passed");
+    return 0;
+}
