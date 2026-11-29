@@ -1,0 +1,47 @@
+name: Native Windows generated draw
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows_window.yml
+      - scaffolding/examples/vulkan_generated_draw/check_native.ps1
+      - docs/evidence/generated-draw-win64.zip
+  workflow_dispatch:
+    inputs:
+      adapter:
+        description: Vulkan adapter index
+        type: string
+        default: '0'
+        required: true
+      device_uuid:
+        description: Expected Vulkan device UUID (optional)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Present and check the sealed Win64 fixture
+        shell: pwsh
+        env:
+          ADAPTER: ${{ inputs.adapter || '0' }}
+          DEVICE_UUID: ${{ inputs.device_uuid }}
+        run: |
+          ./scaffolding/examples/vulkan_generated_draw/check_native.ps1 -Adapter $env:ADAPTER -DeviceUuid $env:DEVICE_UUID
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-generated-draw-report
+          path: |
+            windows-report/
+            !windows-report/package/
+          if-no-files-found: error
