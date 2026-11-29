@@ -144857,3 +144857,46 @@ Assignment 4298fa63 owns the exact browser qualification. The existing browser
 import evidence a935698b covers its earlier source. The installed client runs
 are functional checks. The paired performance measurements are those of the
 worker above.
+
+### Adjacent temporal subscriptions with selected-address registration
+
+The external client in qualification 4298fa63 imports library.temporal_ranges
+and library.temporal_history. Its two-byte load starts at the last byte of a
+two-byte publication. Observation returns two one-byte descriptors, at local
+offsets 1 and 2. With room for one descriptor it returns Capacity and a usable
+count of zero. The worker compared 177 trace rows at each pool width 1, 2 and
+4 with cold results. A refused join preserved the published word 1176. Only
+the join reran on retry, publishing 1216. Desktop and mobile browser runs and
+three installed backends returned 42 on the tested source 3f7f7cfd. Those
+measurements and controls belong to that source.
+
+Public main already rejected selected-address loads during observation and
+locked future address selection after successful observation. The merge
+cf0eac052ed49da756e82249e7eb21e597189c8f preserves both rules. A second
+external client recorded a crossing load and a three-operation scratch
+callback eligible for address selection. After a capacity refusal the scratch
+callback could register its selected byte, and observation then returned
+UnsupportedAccess with zero handles. On a fresh history observation succeeded
+with two slots, and registration returned false. Both orderings returned 42
+on Graph, Fast and a linked native executable. The installed adjacent and
+paired-file clients also returned 42 on all three. Tests ran serially on
+Linux x86-64 from an installation containing the six merged resource modules,
+with TOWER_RESOURCE_ROOT unset and LLVM 19 on PATH.
+
+The worker archive cda79f0b432bdf885f5306d695b6c1b626ab3a6bd7518133fbab1bcc94de2d40
+passed 94 inventory checks. The combined Pages candidate 83502fa4799b375eca73cc9a22f8f0650cd3e353
+descends from b0d0c40c. A separate Git receiver restored both bundles and
+verified all 124 asset hashes. The changed module is identical in Git, the
+standalone asset, the six-module Linux supplement and the editable project.
+Comparing parsed projects found one changed source row among 856 and identical
+generated unit lists. The Tower row serializer first collided with the runtime
+entry when linking. Emitting an object and removing the runtime main before
+linking with clang-19 resolved the collision. A dependency hash check then
+caught a module from another checkout. The final serializer used all 41
+transitive module inputs from the frozen source. Original compiler, packager
+and reactor build receipts remain in the manifest.
+
+Worker 470fa7b8 owns the combined qualification. The native interoperation
+checks above exercise two adjacent publications and a fixed read. A single
+read crossing three publications still returns CrossProducer. These results
+measure neither compiler-wide invalidation nor end-to-end rebuild time.
