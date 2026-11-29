@@ -153317,3 +153317,30 @@ UBSan were unavailable. The observer has no worker pool. Host 12 has no
 native Windows console. The current V result, driver returns, desktop
 pixels and retirement/close on that console require the manager's
 Windows run. The Wine V and native Mac V jobs were not repeated.
+
+#### Native Windows VSync refusal with continued presentation
+
+Windows job 141505095229 passed on observer revision `cc1c6821`. The
+manager verified all 390 files indexed in worker packet `997974d4` and
+reran the five Tower tests. An independent Linux-host rebuild with the
+checked-in compiler and LLVM/LLD 19.1.7 reproduced the published observer
+PE byte for byte (SHA-256 `3ec130f64f6dc383f24d77d8835c45557e43c94fc91b7d608f87f7bd614f59f2`).
+Native artifact 15329949994 was 22,726 bytes, SHA-256
+`d085dfa931af9ee313d26dfb51007f75722d3c8b06188bcf2bc7a00e3538b7f4`.
+All 59 ZIP entries passed their CRC checks. The twelve native input hashes
+matched the repository or game package, accounting for Windows checkout
+line endings in the PowerShell scripts and workflow.
+[Native job and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46313528582/job/141505095229)
+
+Windows Server 2022 (build 20348, console session 2) used SwiftShader on
+Microsoft Hyper-V Video at 1024×768 and 64 Hz. The game enumerated FIFO
+and MAILBOX at startup and on both key presses. SDL window 2 received two
+fresh V down/up pairs with no modifiers. Each IMMEDIATE request produced
+`refused_present_mode=0` and `retained_present_mode=2`. The trace has
+one 720×450 swapchain creation. The same foreground HWND 0x5021a kept
+its client rectangle (152,139) to (872,589). At each of the three phases
+the sampled desktop pixel matched both successive presented color words,
+2643169 and 5941784. SDL recorded close, quit and destruction. The game,
+observer and final checker each exited 0. Native hardware-driver switching,
+physical scanout and per-call Vulkan timing remain outside this run.
+Documenting these observations changes no runtime or Playground inputs.
