@@ -156,10 +156,13 @@ binaries, notices and SDL framework symlinks.
 
 ## Native smoke checklist
 
-Both macOS 15 guests verified the bundled signatures. The Apple silicon guest
-presented all 12 generated draws and failed four readbacks. The Intel guest
-exited 134 with an empty capture. Interactive checks on physical Macs, Developer
-ID signing and notarization remain open. [Native run 46263404802](https://github.com/TrevorSundberg/tower/actions/runs/46263404802)
+Both macOS 15 guests verified the bundled signatures. On Apple silicon the
+ordinary draw presented all twelve frames, with intermittent wrong counts and
+triangle pixels. Both frame-tagged probes passed. On the Intel guest,
+MoltenVK's default Metal argument encoder aborted during instance creation.
+Running with `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` allowed it to present
+all twelve frames, with mismatches in three readbacks. Native generated-draw
+qualification and physical display testing remain open. [Native captures and debugger reports](https://github.com/TrevorSundberg/tower/actions/runs/46268310039)
 
 1. Record `sw_vers`, `uname -m`, GPU and display details from
    `system_profiler SPDisplaysDataType`, display scaling and refresh. Run

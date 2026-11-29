@@ -148303,3 +148303,37 @@ The two native report ZIPs have SHA-256
 The extra CI launches use the same application, shader inputs, packet checker
 and time limits. They measure functional outcomes. Timing and peak-memory
 measurements for these diagnostic modes are recorded in the Linux worker entry.
+
+### Native Mac repeat and Intel direct-binding capture
+
+Application 5843b9ea, compiler dcd640ac, workflow
+[46268310039](https://github.com/TrevorSundberg/tower/actions/runs/46268310039).
+The Intel default launch again exited 134 during instance creation and wrote
+zero bytes. With `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`, the same binary
+selected the Apple Paravirtual device with UUID
+`0000106b0000eeeeffffffffffff739f`, graphics and present family 0,
+MoltenVK 1.4.2 and FIFO. It presented all 12 frames, then the checker
+returned 1. Capture SHA-256
+`00d990db2fabf59ae97e9554b681b14fb6564f71897b5f49177047e4a9bcb7e5`.
+Compared to the reference, frame 5 differed at the count byte and all
+162,000 triangle pixels. Frames 9 and 11 each differed at the same byte
+and 74,861 triangle pixels after resize. All other packet and pixel bytes
+matched. The option bypassed the observed instance-creation abort on this
+Intel guest. It has only been exercised as a process-local comparison.
+
+Apple silicon's ordinary capture again differed on frames 1, 3 and 5. The
+tagged reused and fresh launches both returned 0, matched all tags and
+produced the complete 11,372,952-byte reference stream. The later ordinary
+launch returned 1 and differed on frames 3 and 5. A later process launch
+alone did not resolve the readback failure. Job 8a289fb4 will separately
+test the extra GPU tag command and host logging using one staging allocation.
+These are correctness comparisons on virtual Mac GPUs. The launch results
+do not measure production frame time or physical scanout.
+
+The manager verified the GitHub artifact digests, independently parsed all
+captured frame headers, 284-byte packets and attachments and compared each
+pixel to the verified reference. The second arm/Intel ZIP digests are
+`a50bf1aeb201271ea0bcfc5dcb00e0e7c93575b6ce54a1a275343fcc4cc6f262` and
+`1cf03ccf37c4e796802541ab87b12920d0c0840cb65b2c1b256ebf0857dcd2dc`.
+This documentation update reuses the published Pages assets and their build
+source. It changes no runtime so no further timing run applies.
