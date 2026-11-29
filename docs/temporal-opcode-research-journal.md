@@ -145389,3 +145389,11 @@ once with its previous digest. The object stayed clean and the invocation
 after each rebuild had no work. No renderer allocation or worker policy
 changed. Device timestamps, driver allocation counts and scanout latency were
 outside the measurement.
+
+A second empty checkout fetched the same public base over HTTPS, applied
+review commit `9a370c5a546fd163319a29d7677a70f8e557eb00` from its incremental
+Git bundle, and rebuilt the native compiler and package. All 17 distributable
+files reproduced byte for byte. Running that checkout's `run.cmd` on Wine
+also reproduced the full capture. The sealed runnable ZIP hashes to
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`.
+The worker handed assignment 06213fec to rendering for integration.
