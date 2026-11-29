@@ -1,5 +1,6 @@
 import tower;
 import bindings;
+import codegen_types;
 import foreign_api;
 import text;
 import observation_types;
@@ -59,7 +60,7 @@ struct Backend {
     pointer_bytes: u32;
     wasm: bool;
     // Keep float policy in the padding before foreign_profile for existing hosts.
-    hardware_float_supported: bool;
+    x64_gnu: bool;
     hardware_float: bool;
     hardware_float_target_error: bool;
     foreign_profile: u32;
@@ -91,6 +92,7 @@ struct Backend {
     optimized: u8*;
     object: void*;
     failed: bool;
+    execution_profile: BackendExecutionProfile;
     resource_error: WorkBudgetError;
 }
 

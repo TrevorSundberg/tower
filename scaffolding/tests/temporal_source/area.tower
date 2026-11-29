@@ -1,0 +1,8 @@
+import tower;
+
+fn area(input: u32): u32 {
+    var width: u32 = input + 1;
+    return width * 3;
+}
+
+print(area(13));

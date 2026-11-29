@@ -1,0 +1,63 @@
+import library.testing;
+import temporal_region;
+
+test() {
+    var bytes: u8[16];
+    for(var i: usize = 0; i < sizeof(decltype(bytes)); i++) { bytes[i] = convert(u8, i); }
+    var log: TemporalMemoryEvent[12];
+    var history: TemporalRegion = { base: 3, size: 10, events: &log[0], capacity: sizeof(decltype(log)) / sizeof(TemporalMemoryEvent), length: 0 };
+    var image: u8[10];
+    copy(&image[0], &bytes[3], sizeof(decltype(image)));
+    // Both sides are clipped differently, and the source overlaps the write.
+    assert(temporal_record(&history, TemporalAccess.Copy, 4, &bytes[4], 0, &bytes[0], 0, 12));
+    copy(&bytes[4], &bytes[0], 12);
+    assert(history.length == 4);
+    assert(!log[0].write && log[0].width == 8 && log[0].payload == 723118041428460547);
+    assert(log[1].payload == 11 && log[2].write && log[2].offset == 1);
+    var after_copy = history.length;
+    assert(temporal_record(&history, TemporalAccess.Store, 1, &bytes[1], 0, null, 2557891634, 4));
+    bytes[3] = 118;
+    bytes[4] = 152;
+    // A zero-length copy is valid at the boundary. An equal write still counts.
+    assert(temporal_record(&history, TemporalAccess.Copy, 13, null, 0, null, 0, 0));
+    assert(temporal_record(&history, TemporalAccess.Fill, 3, &bytes[3], 0, null, 118, 1));
+    assert(log[history.length - 1].write && log[history.length - 1].payload == 0);
+    assert(temporal_region_seek(&history, &image[0], sizeof(decltype(image)), 0, history.length));
+    for(var i: usize = 0; i < sizeof(decltype(image)); i++) { assert(image[i] == bytes[i + 3]); }
+    assert(temporal_region_seek(&history, &image[0], sizeof(decltype(image)), history.length, after_copy));
+    assert(image[0] == 3 && image[1] == 0);
+    assert(temporal_region_seek(&history, &image[0], sizeof(decltype(image)), after_copy, 0));
+    for(var i: usize = 0; i < sizeof(decltype(image)); i++) { assert(image[i] == convert(u8, i + 3)); }
+    var length = history.length;
+    history.capacity = length + 3;
+    assert(!temporal_record(&history, TemporalAccess.Copy, 4, &bytes[4], 0, &bytes[0], 0, 12));
+    assert(history.length == length);
+}
+
+// Compare the trace to the actual byte writes, including both directions of
+// overlap, equality, and reads or writes wholly outside the observed range.
+test() {
+    var memory: u8[12];
+    var original: u8[12];
+    var image: u8[6];
+    var events: TemporalMemoryEvent[2];
+    var width: usize = 4;
+    var extent = sizeof(decltype(memory));
+    for(var i: usize = 0; i < extent; i++) { original[i] = convert(u8, i + 17); }
+    for(var src: usize = 0; src <= extent - width; src++) {
+        for(var dst: usize = 0; dst <= extent - width; dst++) {
+            copy(&memory[0], &original[0], extent);
+            var region: TemporalRegion = { base: 3, size: convert(u32, sizeof(decltype(image))),
+                events: &events[0], capacity: sizeof(decltype(events)) / sizeof(TemporalMemoryEvent), length: 0 };
+            assert(temporal_record(&region, TemporalAccess.Copy, convert(u64, dst), &memory[dst],
+                convert(u64, src), &memory[src], 0, width));
+            // Read the source from a frozen snapshot as the independent memmove oracle.
+            for(var i: usize = 0; i < width; i++) { memory[dst + i] = original[src + i]; }
+            copy(&image[0], &original[3], sizeof(decltype(image)));
+            assert(temporal_region_seek(&region, &image[0], sizeof(decltype(image)), 0, region.length));
+            for(var i: usize = 0; i < sizeof(decltype(image)); i++) { assert(image[i] == memory[i + 3]); }
+            assert(temporal_region_seek(&region, &image[0], sizeof(decltype(image)), region.length, 0));
+            for(var i: usize = 0; i < sizeof(decltype(image)); i++) { assert(image[i] == original[i + 3]); }
+        }
+    }
+}

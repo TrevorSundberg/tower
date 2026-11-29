@@ -1,0 +1,70 @@
+import tower;
+import ..library.temporal_history;
+import ..library.temporal_file;
+import ..library.temporal_source_diff;
+import ..library.testing;
+import .temporal_file_sample;
+
+extern fn tower_history_v1_byte_property(source: u8*, mask: u32, out: u32*, frame: TemporalFrame*): u32;
+extern fn tower_history_v1_length_property(length: u32*, out: u32*, frame: TemporalFrame*): u32;
+extern fn tower_history_v1_sum_properties(words: u32*, count: usize, out: u32*, frame: TemporalFrame*): u32;
+extern fn tower_history_v1_scale_total(sum: u32*, out: u32*, frame: TemporalFrame*): u32;
+extern fn tower_history_v1_selected_byte(source: u8*, frame: TemporalFrame*): u8;
+
+extern fn byte_property(source: u8*, mask: u32, out: u32*): u32;
+extern fn length_property(length: u32*, out: u32*): u32;
+extern fn sum_properties(words: u32*, count: usize, out: u32*): u32;
+extern fn scale_total(sum: u32*, out: u32*): u32;
+extern fn selected_byte(source: u8*): u8;
+
+// Each digit identifies one dispatch in order. A non-null capture borrows
+// the caller's trace word until close. Timing runs omit this observation.
+fn file_dispatch(frame: TemporalFrame*, capture: u8*): usize {
+    var slot = convert(usize, frame.region);
+    if capture != null {
+        var trace = *bits(usize**, capture);
+        *trace = (*trace * 10) + slot + 1;
+    }
+    var source = frame.history.bytes;
+    var length = bits(u32*, source + sample_capacity);
+    var words = length + 1;
+    if slot < 3 {
+        var offset: usize = slot == 0 ? 0 : (slot == 1 ? 8 : 24);
+        var mask: u32 = slot == 0 ? 1 : ~convert(u32, 0);
+        return convert(usize, tower_history_v1_byte_property(source + offset, mask, words + slot, frame));
+    }
+    if slot == 3 { return convert(usize, tower_history_v1_length_property(length, words + slot, frame)); }
+    if slot == 4 { return convert(usize, tower_history_v1_sum_properties(words, sample_properties, words + slot, frame)); }
+    if slot == 5 { return convert(usize, tower_history_v1_scale_total(words + 4, words + slot, frame)); }
+    assert(slot == sample_effects);
+    return convert(usize, tower_history_v1_selected_byte(source, frame));
+}
+
+fn frame_open(file: TemporalFile*, identity: u64, image: SourceSnapshot, trace: usize*): void {
+    assert(temporal_file_open(file, identity, sample_capacity, sample_effects * sizeof(u32), image));
+    for (var i: usize = 0; i < sample_effects; i++) {
+        temporal_run(file.history, file_dispatch, trace != null ? bits(u8*, &trace) : null,
+            trace != null ? sizeof(usize*) : 0);
+        assert(file.history.status == TemporalStatus.Ok);
+    }
+}
+
+fn frame_start(file: TemporalFile*, identity: u64, image: SourceSnapshot): void {
+    frame_open(file, identity, image, null);
+}
+
+// Same guest source compiled as a second, ordinary native object. Start each
+// run from the file alone. Return values and pointed-to output are independent
+// observations, including stores of zero.
+fn native_words(image: SourceSnapshot, results: u32*, words: u32*): void {
+    var source: u8[sample_capacity] = default;
+    assert(image.size <= sizeof(decltype(source)));
+    if image.size != 0 { copy(&source[0], image.data, image.size); }
+    var length = convert(u32, image.size);
+    results[0] = byte_property(&source[0], 1, words);
+    results[1] = byte_property(&source[8], ~convert(u32, 0), words + 1);
+    results[2] = byte_property(&source[24], ~convert(u32, 0), words + 2);
+    results[3] = length_property(&length, words + 3);
+    results[4] = sum_properties(words, sample_properties, words + 4);
+    results[5] = scale_total(words + 4, words + 5);
+}

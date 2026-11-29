@@ -1,0 +1,72 @@
+import tower;
+import library.testing;
+import trace_types;
+
+extern fn temporal_scalar_guest(source: u8*, destination: u8*, pointers: u8**): u64;
+extern fn temporal_scalar_repeat(address: u32*, index: usize): u32;
+extern fn getenv(key: u8*): u8*;
+var trace: TemporalTrace;
+export fn temporal_test_trace(): TemporalTrace* { return &trace; }
+
+fn access(index: usize, address: void*, width: usize, word: u64, store: bool): void {
+    var event = trace.accesses[index];
+    assert(event.address == address && event.width == width && event.word == word && event.store == store,
+        "Wrong address, scalar representation, width or order");
+}
+
+fn exercise(destination_index: usize, traced: bool): void {
+    var bytes: u8[48];
+    var oracle: u8[48];
+    var size = sizeof(decltype(bytes));
+    for (var i: usize = 0; i < size; i++) { bytes[i] = convert(u8, i + 192); }
+    // IEEE negative zero and a NaN payload must be copied as representations.
+    *bits(u32*, &bytes[5]) = 2147483648;
+    *bits(u64*, &bytes[9]) = 9221120237041095220;
+    copy(&oracle[0], &bytes[0], size);
+    var source = &bytes[1];
+    var destination = &bytes[destination_index];
+    var pointer = source;
+    trace.count = 0;
+    var old_pointer = temporal_scalar_guest(source, destination, &pointer);
+    assert(old_pointer == bits(u64, source) && pointer == destination, "Pointer representation");
+
+    var offsets: usize[4]; offsets[0] = 0; offsets[1] = 2; offsets[2] = 4; offsets[3] = 8;
+    var widths: usize[4]; widths[0] = 1; widths[1] = 2; widths[2] = 4; widths[3] = 8;
+    var offset: usize = 0;
+    var index: usize = 0;
+    foreach (var width in &widths) {
+        var from = offsets[index];
+        var word: u64 = 0;
+        for (var byte: usize = 0; byte < width; byte++) {
+            word |= convert(u64, oracle[1 + from + byte]) << convert(u64, byte * 8);
+        }
+        if traced {
+            access(2 * index, bits(void*, source + from), width, word, false);
+            access(2 * index + 1, bits(void*, destination + offset), width, word, true);
+        }
+        for (var byte: usize = 0; byte < width; byte++) {
+            oracle[destination_index + offset + byte] = convert(u8, (word >> convert(u64, byte * 8)) & 255);
+        }
+        offset += width;
+        index++;
+    }
+    if traced {
+        access(2 * index, bits(void*, &pointer), sizeof(u8*), bits(u64, source), false);
+        access(2 * index + 1, bits(void*, &pointer), sizeof(u8*), bits(u64, destination), true);
+    }
+    assert(trace.count == (traced ? 2 * index + 2 : 0), "Wrong temporal access count");
+    for (var i: usize = 0; i < size; i++) { assert(bytes[i] == oracle[i], "Wrong guest bytes or clobber"); }
+}
+
+var tracked = getenv("TOWER_EXPECT_TEMPORAL_TRACE") != null;
+exercise(19, tracked);
+exercise(3, tracked);
+exercise(1, tracked);
+var cell: u32 = 47;
+trace.count = 0;
+assert(temporal_scalar_repeat(&cell, 3) == 47 && cell == 47, "Private stack array");
+assert(trace.count == (tracked ? 3 : 0), "Dead read and equal-value writes");
+if tracked {
+    for (var i: usize = 0; i < trace.count; i++) { access(i, bits(void*, &cell), sizeof(u32), 47, i != 0); }
+}
+print(42);

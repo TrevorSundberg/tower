@@ -1,0 +1,151 @@
+import tower;
+import image;
+import regions;
+import replay;
+
+fn final_writer(example: Example, revised: bool, word: usize): Writer {
+    if word == 8 { return Writer.FirstResult; }
+    if example == Example.Identity {
+        if word == 9 { return Writer.SecondResult; }
+        if word == 2 { return Writer.SecondEdit; }
+    }
+    if word == 2 && example == Example.Mask { return Writer.Mask; }
+    if word == 2 && example == Example.Loads { return Writer.FirstEdit; }
+    if example == Example.Swap {
+        if word == 0 { return Writer.FirstEdit; }
+        if word == 1 { return Writer.SecondEdit; }
+    }
+    if word == 3 && revised && (example == Example.Rewind || example == Example.Independent
+        || example == Example.Late) { return Writer.FirstEdit; }
+    return Writer.Initial;
+}
+
+// One record per phase. Print the case, phase, byte offset, and disagreeing
+// values before trapping so a byte mismatch retains its earliest witness.
+fn check_image(example: Example, revised: bool, run: Execution*): u32 {
+    var fresh = from_scratch(example, revised);
+    var literal = expected_bytes(example, revised);
+    var checksum: u32 = 2166136261;
+    for(var word: usize = 0; word < sizeof(decltype(fresh.m)) / sizeof(u32); word++) {
+        var value = fresh.m[word];
+        for(var j: usize = 0; j < sizeof(u32); j++) {
+            var offset = word * sizeof(u32) + j;
+            var reference = convert(u8, value % 256);
+            var actual = run.image.bytes[offset];
+            if actual != reference || actual != literal.data[offset] {
+                print(convert(u32, example)); print(convert(u32, revised)); print(offset);
+                print(actual); print(reference); print(literal.data[offset]);
+                trap("image differs (case, revision, offset, actual, replay, literal)", 0);
+            }
+            if run.image.writers[offset] != final_writer(example, revised, word) {
+                print(convert(u32, example)); print(convert(u32, revised)); print(offset);
+                trap("unexpected final byte producer", 0);
+            }
+            checksum = (checksum ^ convert(u32, actual)) * 16777619;
+            value /= 256;
+        }
+    }
+    if run.first.terms.result != fresh.first || run.second.terms.result != fresh.second {
+        trap("ordinary return differs from fresh call", 0);
+    }
+    return checksum;
+}
+
+enum Divergence: u32 { Same, A, B, Left, D, E, Right, H, I, Separate, Product, Result }
+
+fn earliest(old: Terms*, next: Terms*): Divergence {
+    if old.a != next.a { return Divergence.A; }
+    if old.b != next.b { return Divergence.B; }
+    if old.left != next.left { return Divergence.Left; }
+    if old.d != next.d || old.source_d != next.source_d { return Divergence.D; }
+    if old.e != next.e || old.source_e != next.source_e { return Divergence.E; }
+    if old.right != next.right { return Divergence.Right; }
+    if old.h != next.h { return Divergence.H; }
+    if old.i != next.i { return Divergence.I; }
+    if old.separate != next.separate { return Divergence.Separate; }
+    if old.product != next.product { return Divergence.Product; }
+    if old.result != next.result { return Divergence.Result; }
+    return Divergence.Same;
+}
+
+fn expect_observations(example: Example, revised: bool, run: Execution*): void {
+    var t = &run.first.terms;
+    if t.left != 8 { trap("prefix sum", 0); }
+    var source = Writer.Initial;
+    if example == Example.Mask { source = Writer.Mask; }
+    if example == Example.Loads || example == Example.Identity { source = Writer.FirstEdit; }
+    if t.source_d != source { trap("wrong producer of d", 0); }
+    var patched = revised && (example == Example.Rewind || example == Example.Independent);
+    var source_e = Writer.Initial;
+    if patched { source_e = Writer.FirstEdit; }
+    if t.source_e != source_e { trap("wrong producer of fourth load", 0); }
+    if example == Example.Late && t.e != 1 { trap("intervention changed prior temporary", 0); }
+    if example == Example.Independent && t.separate != 10 { trap("independent subtree", 0); }
+    if example == Example.Identity && run.second.terms.source_d != Writer.SecondEdit {
+        trap("later same-address write lost identity", 0);
+    }
+}
+
+struct Change { at: Gap; offset: usize; previous: u8; current: u8; }
+
+fn first_change(old: Region*, next: Region*): Change {
+    for(var i: usize = 0; i < sizeof(decltype(old.entry.bytes)); i++) {
+        if old.entry.bytes[i] != next.entry.bytes[i] {
+            return { at: Gap.Start, offset: i, previous: old.entry.bytes[i], current: next.entry.bytes[i] };
+        }
+    }
+    if old.terms.sum_gap_byte != next.terms.sum_gap_byte {
+        return { at: Gap.AfterSum, offset: 3 * sizeof(u32),
+            previous: old.terms.sum_gap_byte, current: next.terms.sum_gap_byte };
+    }
+    if old.terms.load_gap_byte != next.terms.load_gap_byte {
+        return { at: Gap.AfterLoad, offset: 3 * sizeof(u32),
+            previous: old.terms.load_gap_byte, current: next.terms.load_gap_byte };
+    }
+    trap("no changed history byte", 0);
+    return default;
+}
+
+fn verify(example: Example, wanted: Change, divergence: Divergence, first_byte: i32): void {
+    var history = original(example);
+    var before = execute(example, &history, null);
+    var edit = corrected(example, history);
+    var after = execute(example, &edit, &before);
+    var old_hash = check_image(example, false, &before);
+    var new_hash = check_image(example, true, &after);
+    expect_observations(example, false, &before);
+    expect_observations(example, true, &after);
+    var diff = earliest(&before.first.terms, &after.first.terms);
+    var change = first_change(&before.first, &after.first);
+    var offset: i32 = -1;
+    for(var i: usize = 0; i < sizeof(decltype(before.image.bytes)); i++) {
+        if before.image.bytes[i] != after.image.bytes[i] { offset = convert(i32, i); break; }
+    }
+    print(convert(u32, example));
+    print(before.first.terms.result); print(after.first.terms.result);
+    if example == Example.Identity {
+        print(before.second.terms.result); print(after.second.terms.result);
+        if earliest(&before.second.terms, &after.second.terms) != Divergence.Same {
+            trap("second invocation diverged", 0);
+        }
+    }
+    print(convert(u32, change.at)); print(change.offset); print(change.previous); print(change.current);
+    print(convert(u32, diff)); print(offset);
+    print(before.calls); print(after.calls); print(old_hash); print(new_hash);
+    if diff != divergence || offset != first_byte { trap("unexpected earliest divergence", 0); }
+    if change.at != wanted.at || change.offset != wanted.offset
+        || change.previous != wanted.previous || change.current != wanted.current {
+        trap("unexpected first changed history byte", 0);
+    }
+    var calls: u32 = 1;
+    if example == Example.Identity { calls = 2; }
+    if before.calls != calls || after.calls != 1 { trap("unexpected full call count", 0); }
+}
+
+verify(Example.Loads, { at: Gap.Start, offset: 8, previous: 9, current: 6 }, Divergence.D, 8);
+verify(Example.Mask, { at: Gap.Start, offset: 8, previous: 2, current: 6 }, Divergence.Same, -1);
+verify(Example.Rewind, { at: Gap.AfterSum, offset: 12, previous: 1, current: 2 }, Divergence.E, 12);
+verify(Example.Independent, { at: Gap.AfterSum, offset: 12, previous: 1, current: 2 }, Divergence.E, 12);
+verify(Example.Swap, { at: Gap.Start, offset: 0, previous: 3, current: 5 }, Divergence.A, 0);
+verify(Example.Late, { at: Gap.AfterLoad, offset: 12, previous: 1, current: 2 }, Divergence.Same, 12);
+verify(Example.Identity, { at: Gap.Start, offset: 8, previous: 9, current: 3 }, Divergence.D, 32);

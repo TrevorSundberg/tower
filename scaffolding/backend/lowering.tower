@@ -6,6 +6,8 @@ import foreign_api;
 import foreign_reader;
 import foreign_symbol;
 import pipeline;
+import temporal_scalar;
+import codegen_types;
 import observation_types;
 import text;
 import .compiler.foundation_tags;
@@ -293,6 +295,9 @@ fn backend_read(b: Backend*, entity: void*): void* {
     }
     if n.kind == KFunctionReference {
         var function = b.functions.data[sem_get(n.binding).index];
+        if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 {
+            backend_fail(b, "Temporal frame profile cannot expose a guest function value");
+        }
         if LLVMGetFunctionCallConv(function) != 0 {
             backend_fail(b, "Function values require the target C calling convention; use a Tower wrapper for this foreign function");
         }
@@ -366,6 +371,9 @@ fn backend_call(b: Backend*, n: FoundationNode*): void* {
     }
     var definition = sem_get(n.binding);
     var function = b.functions.data[definition.index];
+    if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && !definition.external {
+        backend_require(b, vector_push(&args, temporal_frame_parameter(b.current)));
+    }
     var result = backend_call_values(b, function, args.data, convert(u32, args.length));
     backend_abi(b, result, definition, true);
     var attributed = definition.external;
@@ -910,6 +918,10 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
         backend_fail(b, "Foundation target layout does not match LLVM target");
         return false;
     }
+    if b.execution_profile != BackendExecutionProfile.Ordinary && !library {
+        backend_fail(b, "Temporal scalar lowering requires an isolated library");
+        return false;
+    }
     if library {
         var program = sem_get(root);
         foreach(var & item in &program.items) {
@@ -980,6 +992,9 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
             backend_require(b, vector_push(&args, backend_type(b, &p.type)));
             j++;
         }
+        if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && !n.external {
+            backend_require(b, vector_push(&args, b.pointer_type));
+        }
         var type = LLVMFunctionType(backend_type(b, &n.type), args.data, convert(u32, args.length), 0);
         vector_dispose(&args);
         var name: vector(u8);
@@ -1003,6 +1018,9 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
                     return false;
                 }
                 convention = foreign_llvm_convention(spelling);
+                if b.execution_profile == BackendExecutionProfile.TemporalFrameV1 && !n.external {
+                    backend_require(b, backend_text(&name, "tower_history_v1_"));
+                }
                 backend_text(&name, foreign_name_text(spelling));
                 foreign_name_close(spelling);
             } else {
@@ -1135,6 +1153,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
     phase = BackendPhase.Verification;
     backend_observe(b, phase, true);
     var valid = backend_verify(b);
+    if valid && b.execution_profile != BackendExecutionProfile.Ordinary { valid = temporal_scalar_lower(b) && backend_verify(b); }
     backend_observe(b, phase, false);
     phase = BackendPhase.RawText;
     backend_observe(b, phase, true);

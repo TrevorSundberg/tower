@@ -1,0 +1,8 @@
+import tower;
+
+export fn stack_range(count: usize): u8 {
+    var a: u8[8];
+    var b: u8[8];
+    copy(&a[0], &b[0], count);
+    return a[0];
+}

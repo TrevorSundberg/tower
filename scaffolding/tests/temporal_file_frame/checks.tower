@@ -1,0 +1,125 @@
+import tower;
+import controller;
+import .temporal_file_sample;
+import ..library.temporal_history;
+import ..library.temporal_file;
+import ..library.temporal_source_diff;
+import ..library.bytes;
+import ..library.bytes_types;
+import ..library.test_data;
+import ..library.testing;
+import ..host.driver_files;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn printf(format: u8*, revision: usize, trace: usize, sum: usize, total: usize): i32;
+
+fn write_read(path: u8*, data: u8*, length: usize, read: ByteBuffer*): SourceSnapshot {
+    assert(driver_write_file(path, data, length) && driver_read_file(path, read));
+    assert(read.length == length && test_bytes_equal(read.data, data, length));
+    return { data: read.data, size: read.length };
+}
+
+fn observe(file: TemporalFile*, image: SourceSnapshot): void {
+    var h = file.history;
+    assert(file.length == image.size && test_bytes_equal(h.bytes, image.data, image.size));
+    for (var i = image.size; i < file.capacity; i++) { assert(h.bytes[i] == 0); }
+    var length = convert(u32, image.size);
+    assert(test_bytes_equal(h.bytes + file.capacity, bits(u8*, &length), sizeof(u32)));
+    var words: u32[6]; var results: u32[6]; var plain: u32[6];
+    fill(bits(u8*, &words[0]), 255, sizeof(decltype(words)));
+    native_words(image, &results[0], &words[0]);
+    sample_plain(image, &plain[0]);
+    for (var i: usize = 0; i < sample_effects; i++) {
+        assert(results[i] == plain[i] && h.calls.data[i].result == convert(usize, results[i]), "callback result");
+    }
+    var effects = h.bytes + file.capacity + sizeof(u32);
+    assert(test_bytes_equal(effects, bits(u8*, &words[0]), sizeof(decltype(words))), "effect bytes");
+    assert(test_bytes_equal(effects, bits(u8*, &plain[0]), sizeof(decltype(plain))), "plain calculation");
+    if h.calls.length == sample_effects + 1 {
+        assert(image.size >= 3);
+        assert(h.calls.data[sample_effects].result == convert(usize, selected_byte(image.data)), "rollback control result");
+    } else { assert(h.calls.length == sample_effects); }
+}
+
+fn step(path: u8*, file: TemporalFile*, trace: usize*, text: u8*, length: usize, expected_calls: usize): void {
+    var read: ByteBuffer = default;
+    defer bytes_dispose(&read);
+    var next = write_read(path, text, length, &read);
+    var ticket = temporal_file_ticket(file);
+    *trace = 0;
+    var repair = temporal_file_update(file, ticket, next, sample_limit);
+    assert(repair.status == FileRepairStatus.Ok && file.revision == ticket.revision + 1);
+    assert(*trace == expected_calls, "ordered callback identities");
+    var count: usize = 0;
+    for (var digits = expected_calls; digits != 0; digits /= 10) { count++; }
+    assert(repair.repaired_regions == count && repair.cutoff_regions == file.history.calls.length - count);
+    observe(file, next);
+    printf("revision=%zu calls=%zu sum=%zu total=%zu\n", convert(usize, file.revision),
+        *trace, file.history.calls.data[4].result, file.history.calls.data[5].result);
+}
+
+fn run(path: u8*): void {
+    var original = "Aaaaaaa!Bbbbbbb?Ccccccc.";
+    var shifted = "#Aaaaaaa!Bbbbbbb?Ccccccc.";
+    var moved = "Ccccccc.Aaaaaaa!Bbbbbbb?";
+    var unused = "Ccccccc.Aaaaaaa!Bbbzbbb?";
+    var parity = "Ecccccc.Aaaaaaa!Bbbzbbb?";
+    var changed = "Dcccccc.Aaaaaaa!Bbbzbbb?";
+    var balanced = "Ecccccc.@aaaaaa!Bbbzbbb?";
+    var first: ByteBuffer = default;
+    defer bytes_dispose(&first);
+    var old = write_read(path, original, strlen(original), &first);
+    var file: TemporalFile = default;
+    var trace: usize = 0;
+    frame_open(&file, 1, old, &trace);
+    assert(trace == 123456);
+    observe(&file, old);
+    var stale = temporal_file_ticket(&file);
+    step(path, &file, &trace, shifted, strlen(shifted), 123456);
+    step(path, &file, &trace, original, old.size, 123456);
+    step(path, &file, &trace, moved, strlen(moved), 1256);
+    step(path, &file, &trace, moved, strlen(moved), 0);
+    step(path, &file, &trace, unused, strlen(unused), 0);
+    step(path, &file, &trace, parity, strlen(parity), 1);
+    step(path, &file, &trace, changed, strlen(changed), 156);
+    step(path, &file, &trace, balanced, strlen(balanced), 125);
+    // Include the terminating zero in the file, then truncate it again.
+    step(path, &file, &trace, balanced, strlen(balanced) + 1, 456);
+    step(path, &file, &trace, balanced, strlen(balanced), 456);
+
+    var prior: ByteBuffer = default;
+    defer bytes_dispose(&prior);
+    assert(driver_read_file(path, &prior));
+    var committed = init(SourceSnapshot) { data: prior.data, size: prior.length };
+    var trace_ptr = &trace;
+    temporal_run(file.history, file_dispatch, bits(u8*, &trace_ptr), sizeof(usize*));
+    assert(file.history.status == TemporalStatus.Ok);
+    observe(&file, committed);
+    var ticket = temporal_file_ticket(&file);
+    var next: ByteBuffer = default;
+    defer bytes_dispose(&next);
+    trace = 0;
+    var oversized = "012345678901234567890123456789012";
+    var image = write_read(path, oversized, strlen(oversized), &next);
+    assert(temporal_file_update(&file, ticket, image, sample_limit).status == FileRepairStatus.TooLarge);
+    observe(&file, committed);
+    image = write_read(path, shifted, strlen(shifted), &next);
+    assert(temporal_file_update(&file, stale, image, sample_limit).status == FileRepairStatus.Stale);
+    observe(&file, committed);
+    assert(temporal_file_update(&file, ticket, image, 0).status == FileRepairStatus.Limit);
+    assert(trace == 0 && ticket.revision == file.revision);
+    observe(&file, committed);
+    assert(temporal_file_update(&file, ticket, image, sample_limit).status == FileRepairStatus.Trap);
+    assert(trace == 1234567 && ticket.revision == file.revision, "rollback after staged outputs");
+    observe(&file, committed);
+    step(path, &file, &trace, "!Aaaaaaa!Bbbbbbb?Ccccccc.", strlen(shifted), 1234567);
+    var high: u8[25];
+    fill(&high[0], 255, sizeof(decltype(high)));
+    step(path, &file, &trace, &high[0], sizeof(decltype(high)), 123567);
+    assert(temporal_file_close(&file));
+}
+var path = getenv("TEMPORAL_FILE");
+assert(path != null);
+run(path);
+print(42);

@@ -1,0 +1,98 @@
+import tower;
+import .library.vector;
+import .library.temporal_history;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+fn check(ok: bool): void { if !ok { trap("physical profile mismatch", 0); } }
+fn stamp(clock: i32): usize {
+    var time: usize[2];
+    check(clock_gettime(clock, &time[0]) == 0);
+    return time[0] * 1000000000 + time[1];
+}
+fn table(T: type, name: u8*, v: vector(T)*): void {
+    printf("table=%s used=%zu capacity=%zu row=%zu\n", bits(usize, name), v.length * sizeof(T), v.capacity * sizeof(T), sizeof(T));
+}
+fn tables(h: TemporalHistory*): void {
+    printf("table=region used=%zu capacity=%zu latest=%zu history=%zu\n", h.size, h.size + temporal_end_bytes, h.size * sizeof(u32), sizeof(TemporalHistory));
+    printf("table=initial used=%zu capacity=%zu row=%zu unused=%zu\n", h.size * sizeof(TemporalLinks), h.size * sizeof(TemporalLinks), sizeof(TemporalLinks), 0);
+    table(TemporalVersion, "versions", &h.versions);
+    table(TemporalRead, "reads", &h.reads);
+    table(TemporalAccessRow, "accesses", &h.accesses);
+    table(TemporalInput, "inputs", &h.inputs);
+    table(TemporalCall, "calls", &h.calls);
+    table(u32, "heap", &h.heap);
+    table(u8, "captures", &h.captures);
+}
+var hot_calls: usize = 256;
+var scalar_loads: usize = 64;
+var hot_edits: usize = 2048;
+fn scalar(frame: TemporalFrame*, arg: u8*): usize {
+    var sum: usize = 0;
+    for(var i: usize = 0; i < scalar_loads; i++) {
+        sum += convert(usize, temporal_record_load(frame, frame.history.bytes, convert(usize, arg[0])));
+    }
+    return sum;
+}
+fn phase(wall: usize, cpu: usize, count: usize, checksum: usize): void {
+    printf("wall_ns=%zu cpu_ns=%zu callbacks=%zu checksum=%zu\n", stamp(1) - wall, stamp(2) - cpu, count, checksum);
+}
+// Each input overlays the same eight bytes. Each observer sees its own
+// insertion regardless of later writes. Only the low byte changes.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var large = strcmp(argv[1], "untouched") == 0;
+    var wide = strcmp(argv[1], "wide") == 0;
+    if !large && !wide && strcmp(argv[1], "scalar") != 0 { return 2; }
+    var size: usize = large ? 1024 * 1024 : 4096;
+    var wall = stamp(1); var cpu = stamp(2);
+    var h = temporal_create(); check(h != null);
+    defer temporal_destroy(h);
+    check(temporal_record_region(h, size) != null);
+    phase(wall, cpu, 0, size); tables(h);
+    var values = alloc(u8, hot_calls);
+    var handles = alloc(TemporalWrite, hot_calls);
+    check(values != null && handles != null);
+    defer free(values); defer free(handles);
+    var payload: u8[8] = default;
+    var width: u8 = wide ? 8 : 1;
+    wall = stamp(1); cpu = stamp(2);
+    for(var i: usize = 0; i < hot_calls; i++) {
+        values[i] = convert(u8, i); payload[0] = values[i];
+        var edit = temporal_edit(h);
+        handles[i] = temporal_store_at(edit, temporal_point(h), h.bytes, &payload[0], sizeof(decltype(payload)));
+        check(handles[i].owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+        check(temporal_run(h, scalar, &width, 1) == i * scalar_loads && h.status == TemporalStatus.Ok);
+    }
+    phase(wall, cpu, hot_calls, h.calls.data[hot_calls - 1].result);
+    for(var mode: usize = 0; mode < 2; mode++) {
+        wall = stamp(1); cpu = stamp(2);
+        var work: usize = 0; var checksum: usize = 0;
+        for(var j: usize = 0; j < hot_edits; j++) {
+            var i = (j * 53) % hot_calls;
+            if mode == 0 { values[i]++; }
+            payload[0] = values[i];
+            var edit = temporal_edit(h);
+            check(temporal_replace(edit, handles[i], &payload[0]) && temporal_repair(edit) == TemporalStatus.Ok);
+            check(h.reruns == (mode == 0 ? 1 : 0) && h.calls.data[i].result == convert(usize, values[i]) * scalar_loads);
+            check(h.bytes[0] == values[hot_calls - 1]);
+            work += h.reruns; checksum += h.calls.data[i].result;
+        }
+        phase(wall, cpu, work, checksum);
+    }
+    tables(h);
+    for(var i: usize = 0; i < h.size; i++) { check(h.bytes[i] == (i == 0 ? values[hot_calls - 1] : 0)); }
+    for(var i: usize = 0; i < hot_calls; i++) {
+        for(var j: usize = 0; j < scalar_loads; j++) {
+            for(var k: usize = 0; k < convert(usize, width); k++) {
+                var index = (i * scalar_loads + j) * convert(usize, width) + k;
+                check(h.reads.data[index].producer == convert(u32, size + i * sizeof(decltype(payload)) + k));
+            }
+        }
+    }
+    var usage: i64[18]; check(getrusage(0, &usage[0]) == 0);
+    printf("peak_kib=%zu bytes=%zu loads=%zu width=%zu\n", convert(usize, usage[4]), size, scalar_loads * hot_calls, convert(usize, width));
+    return 0;
+}

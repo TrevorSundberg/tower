@@ -1,0 +1,13 @@
+import tower;
+
+struct TemporalAccess {
+    address: void*;
+    word: u64;
+    width: usize;
+    store: bool;
+}
+
+struct TemporalTrace {
+    accesses: TemporalAccess[10];
+    count: usize;
+}

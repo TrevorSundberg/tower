@@ -17,6 +17,15 @@ function(tower_execution_tests)
   target_compile_options(tower-execution-tests PRIVATE -fno-exceptions)
   target_link_libraries(tower-execution-tests PRIVATE ${libraries})
   enable_testing()
+  if(NOT CMAKE_CROSSCOMPILING)
+    foreach(mode IN ITEMS interpret interpret-fast)
+      add_test(NAME tower-temporal-oracles-${mode} COMMAND towerc
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_oracles/worked_examples.tower"
+        --jobs 1 "--${mode}" --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
+        --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+      set_tests_properties(tower-temporal-oracles-${mode} PROPERTIES LABELS "native;focused;temporal" TIMEOUT 90)
+    endforeach()
+  endif()
   if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-.*linux.*gnu")
     # Use the ordinary execution driver platform, full interpreter and native workers.
     set(platform "${CMAKE_CURRENT_BINARY_DIR}/tower_execution_platform.tower")
@@ -28,8 +37,44 @@ function(tower_execution_tests)
     target_link_options(tower-execution-services PRIVATE "LINKER:-z,defs")
     tower_guest_runtime(native-test "${triple}" posix ON UNINSTRUMENTED)
     tower_selected_test_count("${triple}")
+    set(diff_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/temporal_source_diff_test.tower")
+    add_test(NAME tower-temporal-source-diff COMMAND tower-selected-test-count
+      "9 tests passed for ${diff_suite}" "$<TARGET_FILE:towerc>" --test "${diff_suite}"
+      --jobs 1 --test-details --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+    set_tests_properties(tower-temporal-source-diff PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
+    set(file_dir "${CMAKE_CURRENT_BINARY_DIR}/temporal-file")
+    file(MAKE_DIRECTORY "${file_dir}")
+    add_test(NAME tower-temporal-file-compile COMMAND towerc
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_checks.tower" --jobs 1
+      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${file_dir}/checks")
+    set_tests_properties(tower-temporal-file-compile PROPERTIES FIXTURES_SETUP temporal_file)
+    add_test(NAME tower-temporal-file-repair COMMAND "${file_dir}/checks")
+    set_tests_properties(tower-temporal-file-repair PROPERTIES FIXTURES_REQUIRED temporal_file
+      ENVIRONMENT "TEMPORAL_FILE=${file_dir}/input.bin")
+    set_tests_properties(tower-temporal-file-compile tower-temporal-file-repair PROPERTIES
+      LABELS "native;focused;temporal" TIMEOUT 120)
+    tower_guest_runtime(native-test-libc "${triple}" posix ON UNINSTRUMENTED)
+    get_property(byte_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
+    set(byte_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_byte_contract.tower")
+    add_test(NAME tower-temporal-byte-contract COMMAND tower-selected-test-count
+      "6 tests passed for ${byte_suite}" "$<TARGET_FILE:towerc>" --test "${byte_suite}"
+      --jobs 1 --test-details --test-native-runtime "${byte_guest}"
+      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+    set_tests_properties(tower-temporal-byte-contract PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
+    get_property(history_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
+    foreach(fixture IN ITEMS history remove insert)
+      tower_runtime_object(temporal-${fixture}-fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_${fixture}.tower" "${triple}")
+      add_executable(tower-temporal-${fixture}-tests "${temporal-${fixture}-fixture_OBJECT}" "${history_runtime}")
+      set_target_properties(tower-temporal-${fixture}-tests PROPERTIES LINKER_LANGUAGE C)
+      add_test(NAME tower-temporal-${fixture} COMMAND tower-temporal-${fixture}-tests)
+    endforeach()
+    add_test(NAME tower-temporal-history-allocation
+      COMMAND sh -c [=[ulimit -v 81920 && exec "$1" allocation]=] sh "$<TARGET_FILE:tower-temporal-history-tests>")
+    set_tests_properties(tower-temporal-history tower-temporal-remove tower-temporal-insert tower-temporal-history-allocation
+      PROPERTIES LABELS "native;focused;temporal" TIMEOUT 60)
     get_property(execution_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
-    add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-selected-test-count)
+    add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-guest-native-test-libc tower-selected-test-count)
     set(execution_services --test-native-runtime "${execution_guest}" --link "$<TARGET_FILE:tower-execution-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
     tower_native_test_selections(module-body-type module_body_type_checks "7 tests" "2 tests" ${execution_services})

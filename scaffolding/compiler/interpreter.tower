@@ -14,6 +14,7 @@ import .library.work_budget_types;
 
 import .library.float_bits;
 import .library.float_text;
+import .library.temporal_region;
 
 extern fn compiler_node_world(node: void*): void*;
 extern fn compiler_world_work_budget(world: void*): WorkBudget*;
@@ -264,6 +265,11 @@ fn ix_load_size(m: IMExecution*, address: u64, size: usize, offset: usize): u64 
     if !ix_initialized(m, address, size, false, offset) {
         return 0;
     }
+    if m.state.temporal != null && !temporal_record(m.state.temporal, TemporalAccess.Load,
+        address, p, 0, null, 0, size) {
+        ix_fail(m, "Temporal region event buffer exhausted", offset);
+        return 0;
+    }
     var byte = size == 1;
     if byte {
         return convert(u64, p[0]);
@@ -308,6 +314,11 @@ fn ix_write_size(m: IMExecution*, address: u64, value: u64, size: usize, offset:
         return;
     }
     if !ix_initialized(m, address, size, true, offset) {
+        return;
+    }
+    if m.state.temporal != null && !temporal_record(m.state.temporal, TemporalAccess.Store,
+        address, p, 0, null, value, size) {
+        ix_fail(m, "Temporal region event buffer exhausted", offset);
         return;
     }
     p[0] = im_byte(value);
@@ -1143,6 +1154,10 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize): void {
             return;
         }
         if function.external {
+            if m.state.temporal != null {
+                ix_fail(m, "Temporal region cannot observe a foreign call", offset);
+                return;
+            }
             if ix_has_foreign(m) == false {
                 ix_missing_foreign(m, binding, offset);
                 return;
@@ -1748,6 +1763,11 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
         q = ix_bytes(m, source, count, offset);
     }
     if ix_ok(m) {
+        if m.state.temporal != null && !temporal_record(m.state.temporal,
+            copying ? TemporalAccess.Copy : TemporalAccess.Fill, dest, p, source, q, source, count) {
+            ix_fail(m, "Temporal region event buffer exhausted", offset);
+            return;
+        }
         if q != null {
             copy(p, q, count);
         } else {

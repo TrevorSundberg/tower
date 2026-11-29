@@ -433,6 +433,10 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     var options = state.request.options;
     var program = &state.execution.program;
     var parsed = driver_clock();
+    if options.execution_profile != null && !backend_enable_temporal_profile(state.backend, options.profile) {
+        driver_backend_failed(state);
+        return 1;
+    }
     if options.hardware_float && !backend_enable_hardware_float(state.backend) {
         driver_backend_failed(state);
         return 1;
@@ -463,6 +467,10 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     var wasm = strstr(options.target, "wasm") == options.target;
     var windows = strstr(options.target, "windows") != null;
     var output = options.output[0] == 0 ? driver_output_name(options.emit, wasm, windows): options.output;
+    if options.execution_profile != null && (!driver_output_safe(options.execution_profile, output)
+        || (options.depfile[0] != 0 && !driver_output_safe(options.execution_profile, options.depfile))
+        || (options.raw[0] != 0 && !driver_output_safe(options.execution_profile, options.raw))
+        || (options.optimized[0] != 0 && !driver_output_safe(options.execution_profile, options.optimized))) { return 1; }
     var rule = driver_same(options.emit, "exe") ? DriverDepfileRule.Executable : DriverDepfileRule.Source;
     if !driver_depfile(state.request, state.request.modules, output, rule) {
         return 1;
@@ -532,6 +540,10 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     var shader = driver_same(options.emit, "spirv");
     if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
+        if options.execution_profile != null {
+            driver_error("Temporal scalar lowering requires Tower source input", "");
+            return 1;
+        }
         if options.hardware_float {
             driver_error("Hardware float lowering requires Tower source input", "");
             return 1;

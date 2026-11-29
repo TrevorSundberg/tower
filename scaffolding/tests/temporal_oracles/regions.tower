@@ -1,0 +1,160 @@
+import image;
+import tower;
+
+// Slots identify write occurrences even when two addresses coincide. All
+// seven histories fit in two writes. The arena and edits contain only values.
+struct Write { at: Gap; word: usize; value: u32; }
+struct History { writes: Write[2]; count: usize; }
+
+fn append(h: History*, at: Gap, word: usize, value: u32): void {
+    if h.count >= sizeof(decltype(h.writes)) / sizeof(Write) { trap("write slots exhausted", 0); }
+    h.writes[h.count] = { at: at, word: word, value: value };
+    h.count++;
+}
+
+fn original(example: Example): History {
+    var h: History = default;
+    match example {
+        Example.Loads => { append(&h, Gap.Start, 2, 9); }
+        Example.Mask => { append(&h, Gap.Start, 2, 2); }
+        Example.Swap => { append(&h, Gap.Start, 0, 3); append(&h, Gap.Start, 1, 5); }
+        Example.Identity => { append(&h, Gap.Start, 2, 9); append(&h, Gap.BeforeSecond, 2, 6); }
+        _ => {}
+    }
+    return h;
+}
+
+fn corrected(example: Example, h: History): History {
+    match example {
+        Example.Loads | Example.Mask => { h.writes[0].value = 6; }
+        Example.Rewind | Example.Independent => { append(&h, Gap.AfterSum, 3, 2); }
+        Example.Swap => { h.writes[0].value = 5; h.writes[1].value = 3; }
+        Example.Late => { append(&h, Gap.AfterLoad, 3, 2); }
+        Example.Identity => { h.writes[0].value = 3; }
+        _ => { trap("unknown example", 0); }
+    }
+    return h;
+}
+
+fn apply_gap(h: History*, at: Gap, image: Image*): void {
+    for(var i: usize = 0; i < h.count; i++) {
+        var w = h.writes[i];
+        if w.at == at {
+            var writer = Writer.FirstEdit;
+            if i == 1 { writer = Writer.SecondEdit; }
+            store_word(image, w.word, w.value, writer);
+        }
+    }
+}
+
+fn initial_image(example: Example): Image {
+    var image: Image = default;
+    store_word(&image, 0, 3, Writer.Initial);
+    store_word(&image, 1, 5, Writer.Initial);
+    var d: u32 = 9;
+    if example == Example.Mask { d = 2; }
+    if example == Example.Identity { d = 0; }
+    store_word(&image, 2, d, Writer.Initial);
+    if example != Example.Loads && example != Example.Mask && example != Example.Identity {
+        store_word(&image, 3, 1, Writer.Initial);
+    }
+    if example == Example.Independent {
+        store_word(&image, 4, 3, Writer.Initial);
+        store_word(&image, 5, 7, Writer.Initial);
+    }
+    return image;
+}
+
+// In application order. 'e' is the fourth load in the longer examples.
+// The short examples place their multiplication in product.
+struct Terms {
+    a: u32; b: u32; left: u32; d: u32; e: u32; right: u32;
+    h: u32; i: u32; separate: u32; product: u32; result: u32;
+    source_d: Writer; source_e: Writer;
+    // The only editable interior byte in these examples, sampled at each gap.
+    sum_gap_byte: u8; load_gap_byte: u8;
+}
+
+fn word_writer(image: Image*, word: usize): Writer {
+    var offset = word * sizeof(u32);
+    var writer = image.writers[offset];
+    for(var i: usize = 1; i < sizeof(u32); i++) {
+        if image.writers[offset + i] != writer { trap("split producer in aligned fixture", 0); }
+    }
+    return writer;
+}
+
+fn calculate(example: Example, image: Image*, history: History*): Terms {
+    var t: Terms = default;
+    t.a = load_word(image, 0);
+    t.b = load_word(image, 1);
+    t.left = t.a + t.b;
+    apply_gap(history, Gap.AfterSum, image);
+    var fourth_load = example != Example.Loads && example != Example.Mask && example != Example.Identity;
+    if fourth_load { t.sum_gap_byte = image.bytes[3 * sizeof(u32)]; }
+    if example == Example.Mask { store_word(image, 2, 9, Writer.Mask); }
+    t.d = load_word(image, 2);
+    t.source_d = word_writer(image, 2);
+    t.right = t.d;
+    if fourth_load {
+        t.e = load_word(image, 3);
+        t.source_e = word_writer(image, 3);
+        apply_gap(history, Gap.AfterLoad, image);
+        t.load_gap_byte = image.bytes[3 * sizeof(u32)];
+        t.right += t.e;
+    }
+    if example == Example.Independent {
+        t.h = load_word(image, 4);
+        t.i = load_word(image, 5);
+        t.separate = t.h + t.i;
+    }
+    t.product = t.left * t.right;
+    t.result = t.product;
+    if example == Example.Independent { t.result *= t.separate; }
+    return t;
+}
+
+struct Region { entry: Image; terms: Terms; reusable: bool; }
+struct Execution { image: Image; first: Region; second: Region; calls: u32; }
+
+// Only the two closed product-only bodies have a reuse path. Both read
+// exactly words 0..2, have no internal writes and always return to the
+// caller's store. Reuse is local to the same case and invocation slot.
+fn capture(example: Example, run: Execution*, h: History*, prior: Region*,
+        slot: Region*, output: usize, writer: Writer): void {
+    slot.entry = run.image;
+    slot.reusable = example == Example.Loads || example == Example.Identity;
+    for(var w: usize = 0; w < h.count; w++) {
+        if h.writes[w].at == Gap.AfterSum || h.writes[w].at == Gap.AfterLoad { slot.reusable = false; }
+    }
+    var reuse = slot.reusable && prior != null && prior.reusable;
+    if reuse {
+        for(var i: usize = 0; i < 3 * sizeof(u32); i++) {
+            if prior.entry.bytes[i] != run.image.bytes[i] || prior.entry.writers[i] != run.image.writers[i] {
+                reuse = false;
+                break;
+            }
+        }
+    }
+    if reuse { slot.terms = prior.terms; }
+    else {
+        run.calls++;
+        slot.terms = calculate(example, &run.image, h);
+    }
+    store_word(&run.image, output, slot.terms.result, writer);
+}
+
+fn execute(example: Example, history: History*, old: Execution*): Execution {
+    var run: Execution = default;
+    run.image = initial_image(example);
+    apply_gap(history, Gap.Start, &run.image);
+    var previous: Region* = null;
+    if old != null { previous = &old.first; }
+    capture(example, &run, history, previous, &run.first, 8, Writer.FirstResult);
+    if example == Example.Identity {
+        apply_gap(history, Gap.BeforeSecond, &run.image);
+        if old != null { previous = &old.second; }
+        capture(example, &run, history, previous, &run.second, 9, Writer.SecondResult);
+    }
+    return run;
+}

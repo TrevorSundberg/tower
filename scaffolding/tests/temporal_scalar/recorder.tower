@@ -1,0 +1,31 @@
+import tower;
+import library.testing;
+import trace_types;
+
+// Single-threaded test boundary. The ordinary caller owns this log and every
+// address passed to the guest. Byte copies permit overlap and unaligned accesses.
+extern fn temporal_test_trace(): TemporalTrace*;
+
+fn record(address: void*, word: u64, width: usize, store: bool): void {
+    var trace = temporal_test_trace();
+    assert(trace.count < sizeof(decltype(trace.accesses)) / sizeof(TemporalAccess), "Unexpected temporal access");
+    trace.accesses[trace.count++] = { address: address, word: word, width: width, store: store };
+}
+
+fn check_width(width: usize): void {
+    assert(width == 1 || width == 2 || width == 4 || width == 8, "Invalid temporal access width");
+}
+
+export fn builtin_temporal_load(address: void*, width: usize): u64 {
+    check_width(width);
+    var word: u64 = 0;
+    copy(&word, address, width);
+    record(address, word, width, false);
+    return word;
+}
+
+export fn builtin_temporal_store(address: void*, word: u64, width: usize): void {
+    check_width(width);
+    record(address, word, width, true);
+    copy(address, &word, width);
+}

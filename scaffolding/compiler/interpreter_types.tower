@@ -4,8 +4,10 @@ import .library.work_vector_types;
 import .library.work_budget_types;
 import foundation_types;
 import type_object_index_types;
+import .library.temporal_region;
 
 var InterpreterOutputLimit: usize = 65536;
+var InterpreterRootBase: usize = 16;
 var InterpreterInlineArgumentStorage: type = array_type(u64, 16);
 
 // Execution storage only; entity keys refer to the existing foundation nodes.
@@ -60,4 +62,6 @@ struct IMState {
     // First physical-storage failure, distinct from an unsupported optional
     // stage. Coordinators must retain/report it before disposing this state.
     storage_error: WorkBudgetError;
+    // Borrowed by an ordinary execution session for its live root-frame range.
+    temporal: TemporalRegion*;
 }
