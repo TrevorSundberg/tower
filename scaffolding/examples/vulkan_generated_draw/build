@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/build_env"
-out=${1:?usage: build OUTPUT_DIRECTORY [--flat-draw]}
-if (( $# > 2 )) || [[ -n ${2:-} && $2 != --flat-draw ]]; then
-    echo "usage: build OUTPUT_DIRECTORY [--flat-draw]" >&2
+out=${1:?usage: build OUTPUT_DIRECTORY [--flat-draw|--bound-vertex]}
+if (( $# > 2 )) || [[ -n ${2:-} && $2 != --flat-draw && $2 != --bound-vertex ]]; then
+    echo "usage: build OUTPUT_DIRECTORY [--flat-draw|--bound-vertex]" >&2
     exit 2
 fi
 mkdir -p "$out"
@@ -15,11 +15,12 @@ if [[ -n ${KIT:-} ]]; then
     root=$out/source
     runtime=$KIT/window_source/runtime-host-linux-x64.ll
     sdl=$KIT/lib/libSDL3.so.0
-    mkdir -p "$root/examples/"{vulkan_generated_draw,shader_fragment} "$root/library" "$out/lib"
+    mkdir -p "$root/examples/"{vulkan_generated_draw,shader_fragment,shader_vertex_color} "$root/library" "$out/lib"
     cp "$KIT"/window_source/{bedrock,tower,foundation,foundation_syntax,types}.tower "$root/"
     cp "$KIT/window_source/library/sha256.tower" "$root/library/"
     cp -r "$src/library/graphics" "$root/library/"
     cp "$src/examples/tower_vulkan_window.tower" "$root/examples/"
+    cp "$src/examples/shader_vertex_color/"{window_scene,vertex_input}.tower "$root/examples/shader_vertex_color/"
     cp "$src/examples/shader_fragment/window_pipeline.tower" "$root/examples/shader_fragment/"
     cp "$src/examples/vulkan_generated_draw/"{window_draw,frame_comparison,check_frames}.tower "$root/examples/vulkan_generated_draw/"
     cp "$sdl" "$out/lib/"
@@ -33,7 +34,7 @@ source "$src/examples/vulkan_generated_draw/build_inputs" "${2:-}"
 "$tc" "$root/examples/tower_vulkan_window.tower" --library --jobs 1 --target x86_64-unknown-linux-gnu \
     --bedrock "$root/bedrock.tower" --foundation "$root/foundation.tower" --emit llvm-optimized -o window.ll --depfile window.d
 llc -relocation-model=pic -function-sections -data-sections -filetype=obj window.ll -o window.o
-cc -Wl,--gc-sections,-Map,window.map window.o runtime.o "$sdl" "$vulkan" -latomic -o tower_vulkan_window
+cc -Wl,--gc-sections,-Map,window.map,--dependency-file=tower_vulkan_window.d window.o runtime.o "$sdl" "$vulkan" -latomic -o tower_vulkan_window
 "$tc" "$root/examples/vulkan_generated_draw/check_frames.tower" --bedrock "$root/bedrock.tower" --foundation "$root/foundation.tower" --library --emit llvm-optimized -o check.ll
 llc -relocation-model=pic -function-sections -data-sections -filetype=obj check.ll -o check.o
 cc -Wl,--gc-sections check.o runtime.o -lm -o check_frames

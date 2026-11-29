@@ -153318,6 +153318,182 @@ native Windows console. The current V result, driver returns, desktop
 pixels and retirement/close on that console require the manager's
 Windows run. The Wine V and native Mac V jobs were not repeated.
 
+#### Native Windows VSync refusal with continued presentation
+
+Windows job 141505095229 passed on observer revision `cc1c6821`. The
+manager verified all 390 files indexed in worker packet `997974d4` and
+reran the five Tower tests. An independent Linux-host rebuild with the
+checked-in compiler and LLVM/LLD 19.1.7 reproduced the published observer
+PE byte for byte (SHA-256 `3ec130f64f6dc383f24d77d8835c45557e43c94fc91b7d608f87f7bd614f59f2`).
+Native artifact 15329949994 was 22,726 bytes, SHA-256
+`d085dfa931af9ee313d26dfb51007f75722d3c8b06188bcf2bc7a00e3538b7f4`.
+All 59 ZIP entries passed their CRC checks. The twelve native input hashes
+matched the repository or game package, accounting for Windows checkout
+line endings in the PowerShell scripts and workflow.
+[Native job and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46313528582/job/141505095229)
+
+Windows Server 2022 (build 20348, console session 2) used SwiftShader on
+Microsoft Hyper-V Video at 1024×768 and 64 Hz. The game enumerated FIFO
+and MAILBOX at startup and on both key presses. SDL window 2 received two
+fresh V down/up pairs with no modifiers. Each IMMEDIATE request produced
+`refused_present_mode=0` and `retained_present_mode=2`. The trace has
+one 720×450 swapchain creation. The same foreground HWND 0x5021a kept
+its client rectangle (152,139) to (872,589). At each of the three phases
+the sampled desktop pixel matched both successive presented color words,
+2643169 and 5941784. SDL recorded close, quit and destruction. The game,
+observer and final checker each exited 0. Native hardware-driver switching,
+physical scanout and per-call Vulkan timing remain outside this run.
+Documenting these observations changes no runtime or Playground inputs.
+### Bound vertex colors on the existing Linux window, host 10
+
+Assignment aa0a7b09 starts at published Tower 503028a1. The Vulkan offscreen
+oracle and WebGPU reference use the same six XY pairs and six color words.
+On the assigned Debian 12 host the NVIDIA ICD selected the discrete RTX 5060
+Ti and vkcube presented on the 1440×900 X11 virtual desktop. The unchanged
+offscreen check passed both 64×32 frames with a signaled fence and zero
+validation callbacks. The proposed window check uses that extent, a single
+ordinary SDL window, its existing mode/event loop and its graphics queue.
+The second color configuration must be observable on the same displayed
+drawable. Capture the client from the desktop independently of the Vulkan
+submission and compare both states against the existing CPU fixture.
+
+**Implementation and replay.** Source
+`1f298a319170db5d49b8471708d773aa3eda8428` incorporates public main
+`cc1c6821ebf6af41410e5fa75620ee3e5d23c469`. The concurrent Mac minimize
+and Windows VSync observer changes were outside the Linux build inputs.
+Rebuilds on both the intermediate main 187032ce and final base reproduced
+the shaders, runtime object and window executable (`f06a8e0d`). The final
+base passed both the displayed pixel check and the offscreen oracle. The [sample instructions](../scaffolding/examples/shader_vertex_color/README.md#display-the-two-configurations-on-linux)
+include the interactive command and the independent X11 capture procedure.
+No window, device or queue is created by the bound-vertex recorder. It uses
+the same dynamic rendering and synchronous acquisition/submit/present path
+as the other scenes. A fresh C keydown changes the requested colors. The
+receipt follows a successful present. Objects remain live through retirement.
+
+**Inputs.** Host 10 used the published compiler `d3298a0a` from Git Pages
+b4621a9a, archive `660e6f25`, LLVM 19.1.7, SDL 3.4.20 built locally with
+X11 and Vulkan, and SPIRV-Tools. There was no system LLVM 19, C linker, SDL3
+or validation layer. Tools and libraries were staged in the assignment build
+directory. Both stages passed spirv-val for Vulkan 1.1. The vertex and
+fragment SPIR-V digests remain `5bcb21a7` and `cd6708d5`. The CPU fixture
+and checked-in browser streams agreed, XY `40c90313`, original words
+`9e57428b`. In the decompressed API trace those two 24-byte inputs, the
+swapped words (`3b1876f6`) and both complete SPIR-V inputs matched by
+byte comparison. Only words zero and three exchanged values. The sample
+contract specifies both attribute formats, strides and all six color words.
+
+The Draw/Tower v1 reference pair is Draw 7be8d020 and Tower a580e70a.
+The latter revision lacks the fixture files. Readback rows (`18284e64`)
+and oracle (`eafff14f`) matched the public blobs in its child 3dd5f11f.
+The local 2×2 test verified pitch 12, padding, guards, short span/pitch/source,
+the row marker, hardware clear and tight SHA-256 `f02bfdb4`. The unchanged
+shader sources still produce both 64×32 offscreen frames (`be7e22eb`)
+with zero validation callbacks. The browser sources and assets are unchanged.
+
+**Displayed results.** NVIDIA GeForce RTX 5060 Ti, hardware 10de:2d04,
+UUID 062a2b33f7a538ecb3373c28e610449d, NVIDIA driver 570.169,
+Vulkan 1.4.303. SDL x11, Xlib surface, private TigerVNC/Openbox 1024×640
+desktop at 60 Hz, decorated client 64×32. The captured swapchain had three
+images, identity transform, opaque composition, BGRA8 UNORM, sRGB nonlinear
+color space and FIFO. A positive-height viewport puts clip y=−1 at row zero.
+The unoccluded RGB client crop matched the independently generated CPU
+image at all 2,048 coordinates in each state. Left/right/background counts
+were 160/192/1,696. Only the 352 triangle pixels changed. The desktop
+observer sees RGB. Alpha 255 was checked separately by the offscreen oracle.
+
+GFXReconstruct 0.9.18 recorded surface 2 and queue 5 (graphics and present,
+family 0, queue index 0). All 60 draws bound buffers 9 and 11 at zero and
+issued six vertices, one instance, first vertex/instance zero. There were
+three 24-byte updates, one graphics pipeline and two 32-byte device memory
+grants for the 24-byte streams. All 60 submits, 120 fence waits (acquire
+and draw) and 60 presents returned VK_SUCCESS. Device idle preceded buffer
+destruction, memory release and device destruction. The validation layer
+1.3.239 confirmed synchronization checking with no warning or error in the
+full output. The artifact contains the binary trace, decoded arguments,
+layer settings, loader log, root images, geometry, crops and CPU data.
+
+An undecorated run enlarged the same client to 192×96. Scaling the CPU
+triangle corners and legs by three and evaluating the new pixel centers
+matched all 18,432 pixels (1,440 left, 1,728 right, 15,264 background).
+Alt+Return entered the 1024×640 desktop and restored 192×96. At 64×32
+again, both color states matched the original references. The generated
+package default and flat launches each passed all 12 packets and 2,842,338
+pixels, with their published capture identities `6f961402` and `dc223cfc`.
+The Win64 wrapper also emitted LLVM IR with the checked-in bootstrap.
+
+**Measurements.** AMD EPYC 7302 host with 32 visible vCPUs, Debian 12.
+GNU time, one application at a time, fresh processes with warm driver
+caches, one warmup and four measured trials per arm, alternating revision
+order. One graphics queue, one in-flight frame, no scene worker pool.
+Times include process startup, validation and teardown. The generated
+checker ran outside the timed interval. Each table cell gives median
+wall seconds / median user+system seconds / maximum RSS in KiB. The
+base executable and offscreen runner were built from 503028a1 with the
+same compiler, runtime, driver and SDL. Raw per-run times and output
+hashes are in the packet.
+
+| Workload | CPU 0 base | CPU 0 candidate | CPUs 0–3 base | CPUs 0–3 candidate |
+| --- | --- | --- | --- | --- |
+| Two checked offscreen frames | .250 / .240 / 96844 | .240 / .230 / 96828 | .250 / .240 / 96600 | .245 / .240 / 96568 |
+| Twelve generated frames across resize | .690 / .600 / 111924 | .690 / .605 / 112032 | .685 / .605 / 111916 | .680 / .600 / 111888 |
+| Twelve bound-vertex window frames | unavailable | .480 / .335 / 104960 | unavailable | .475 / .340 / 104916 |
+
+**Source and failure checks.** The Tower depfiles identify the two new scene
+modules and transitive counted-record and counted-device helpers. GNU ld
+records the window object, selected runtime object, SDL and the Vulkan
+loader on the executable. A make replay touched each private copy alone.
+Each triggered one link followed by a clean invocation. The object target
+stayed clean on runtime and library changes. The observer's CPU fixture
+passed the same independent fixture-object and runtime-object checks.
+
+A one-byte shader change failed its digest before drawing (exit 1), mixed
+generated/bound flags returned usage (2), and comparing the original
+desktop crop with the swapped CPU reference failed (1). The initial client
+XWD used the DirectColor client visual to decode a root capture and gave
+incorrect channels. The root visual and the observed absolute coordinates
+fixed the capture; both versions are retained. A resize probe initially
+waited on buffered output and timed out. Its line-buffered replay observed
+all transitions. Downsampling the 3× capture with Netpbm's nearest sampler
+also differed from the small oracle. The large comparison above instead
+uses each actual large pixel center. Explicitly adding the validation layer
+to the offscreen fixture that requests it itself generated two loader
+warnings and exit 1. Its ordinary invocation checked both frames cleanly.
+
+**Instrumentation and limits.** The repository's LLVM instrumentation tool
+marked the window IR. The recorder has ASan and TSan access sites. The
+link map identifies host malloc/free, SDL3 and the Vulkan loader. With
+leak detection disabled the ASan binary completed both displayed comparisons.
+LLVM's bounds-checking pass also completed them. Tower's tool supports
+address and thread instrumentation and supplies no full frontend UBSan
+pass. With leak detection enabled the two comparisons passed before exit
+reported 9,703 bytes in 15 allocations. The base castle window reported
+9,535 in 13. In a slow-unwind run the three direct allocation callers map
+to libnvidia-glcore and libGLX_nvidia. The unfiltered reports remain open.
+TSan stopped during startup at its personality/ADDR_NO_RANDOMIZE check,
+before the first frame. The results cover virtual X11 presentation on
+one hardware adapter. Physical monitor scanout, sRGB-only attachments,
+Wayland and other platforms for this scene remain unverified. The worker
+ran no browser, public hosting or Jenkins checks.
+
+#### Independent review of the Linux window captures
+
+The rendering manager verified all 268 checksums in the worker archive
+`97f5a9c0a1fbd28f0f396613d97b34035512471a02a445117651c7df7c6b9b21`.
+All 49 listed repository source inputs matched the integration with
+`ec56ac47`. The Linux compiler from the published Git distribution emitted
+the same vertex and fragment SPIR-V at one and four jobs. Each output
+passed Vulkan 1.1 validation and matched the corresponding packaged module.
+
+Using the client coordinates in xwininfo, the manager decoded both raw
+X11 desktop images and checked every pixel center against the two triangle
+edges and expected flat colors. The native offscreen readbacks also matched
+at every coordinate, including alpha. The same edge calculation at 192×96
+matched the resized client capture. Decoding the binary GFXReconstruct
+recording reproduced all 1,212 Vulkan calls in the submitted call log.
+All 60 presents used the acquired image index and the queue that submitted
+the draw. The shader modules and the three position/color uploads matched
+the corresponding byte ranges in the decompressed trace.
+
 ## Callback entry counts in the editable fare meter
 
 The fare meter under `scaffolding/examples/temporal_receipt` feeds whole stdin snapshots to one TemporalFile. The controller owns a fixed region with two input bytes, a length word and three output bytes. Car count and price each have one input reader. The total reads their published results. Each callback increments a separate observation counter on entry, including when its result converges. These counters do not participate in the computation. The controller checks their combined delta against FileRepair.repaired_regions. It formats output only after publication. The borrowed-frame LLVM profile rejects uninstrumented external callees; native stdout has no rollback.

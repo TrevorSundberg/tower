@@ -285,3 +285,12 @@ swapchain retirement result. Individual successful Vulkan calls have no
 numeric trace in this launch. `inputs.csv`, `runtime.csv` and the root
 `host.txt` identify the executables, sources, mapped DLLs and console
 display. This workflow qualifies the pinned SwiftShader CPU driver.
+
+On the Windows Server 2022 console, SwiftShader offered FIFO and MAILBOX.
+Both V presses requested IMMEDIATE. The game reported each refusal, kept
+the original FIFO swapchain and continued drawing. The foreground window
+kept its 720×450 client at (152,139). Its alternating orange and green
+pixels matched the shader output before input and after each press.
+The game, observer and post-exit checker all exited 0. Switching to
+IMMEDIATE on a native hardware driver remains open.
+[Native Windows VSync run](https://github.com/TrevorSundberg/tower/actions/runs/46313528582/job/141505095229)
