@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+src=$(cd "$(dirname "$0")/../.." && pwd)
+tc=$(realpath "${TOWERC:-$src/../build/native/towerc}")
+export PATH="$("${LLVM_CONFIG:-llvm-config-19}" --bindir):$PATH"
+out=${1:?usage: check OUTPUT_DIRECTORY}
+mkdir -p "$out"
+cd "$out"
+sample=$src/examples/shader_vertex_color
+for spec in "$sample/vertex.tower:vertex:vertex" "$src/examples/shader_indirect/shaders/flat_fragment.tower:fragment:pixel"; do
+    IFS=: read -r source stage entry <<<"$spec"
+    "$tc" "$source" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$stage.spv" --depfile "$stage.d"
+    spirv-val --target-env vulkan1.1 "$stage.spv"
+    spirv-dis "$stage.spv" -o "$stage.dis"
+done
+
+sha256sum vertex.spv vertex.d > accepted.sha256
+if "$tc" "$sample/signed_color.tower" --target vulkan1.1 --shader-stage vertex --entry signed_color \
+        -o vertex.spv --depfile vertex.d >rejection.log 2>&1; then
+    echo 'Unexpectedly compiled a signed color input' >&2
+    exit 1
+else
+    status=$?
+fi
+cat rejection.log
+[[ $status == 1 ]] || exit "$status"
+grep -Fq 'expected vertex attributes (x: i16, y: i16, color: u32, position*): u32' rejection.log
+sha256sum -c accepted.sha256
+
+runtime=$(dirname "$tc")/share/tower/runtime-host-linux-x64.ll
+api=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer
+opt -passes=internalize,globaldce -internalize-public-api-list="$api" "$runtime" -o runtime.bc
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj runtime.bc -o runtime.o
+"$tc" "$sample/framebuffer.tower" --library --jobs 1 --foundation "$src/foundation.tower" \
+    --emit llvm-optimized -o framebuffer.ll --depfile framebuffer-ir.d
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj framebuffer.ll -o framebuffer.o
+clang -Wl,--gc-sections,-Map,framebuffer.map,--dependency-file=framebuffer.d framebuffer.o runtime.o \
+    "${VULKAN_LOADER:--l:libvulkan.so.1}" -latomic -o framebuffer
+./framebuffer capture.rgba

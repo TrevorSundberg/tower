@@ -50,6 +50,11 @@ enum ReadbackColorUse: u32 { FirstUse, TransferRead }
 
 fn vk_begin_readback_rendering(cmd: VkCommandBufferHandle*, image: VkImageHandle*, view: VkImageViewHandle*,
     range: VkImageSubresourceRange, prior: ReadbackColorUse): void {
+    vk_begin_readback_extent(cmd, image, view, range, prior, {width: ReadbackWidth, height: ReadbackHeight});
+}
+
+fn vk_begin_readback_extent(cmd: VkCommandBufferHandle*, image: VkImageHandle*, view: VkImageViewHandle*,
+    range: VkImageSubresourceRange, prior: ReadbackColorUse, extent: VkExtent2D): void {
     var transition: VkImageMemoryBarrier = { sType: VkImageBarrierTag, image: image, subresourceRange: range,
         srcQueueFamilyIndex: VkNoFamily, dstQueueFamilyIndex: VkNoFamily, newLayout: VkColorLayout,
         dstAccessMask: VkColorWrite, ..default };
@@ -66,7 +71,7 @@ fn vk_begin_readback_rendering(cmd: VkCommandBufferHandle*, image: VkImageHandle
     color.float32[1] = convert(f32, 34) / maximum;
     color.float32[2] = convert(f32, 51) / maximum;
     color.float32[3] = 1.0;
-    vk_begin_clear_attachment(cmd, view, { width: ReadbackWidth, height: ReadbackHeight }, color);
+    vk_begin_clear_attachment(cmd, view, extent, color);
 }
 
 fn vk_begin_clear_attachment(cmd: VkCommandBufferHandle*, view: VkImageViewHandle*, extent: VkExtent2D, color: VkClearValue): void {

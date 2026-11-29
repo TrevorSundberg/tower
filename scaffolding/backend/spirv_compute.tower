@@ -24,6 +24,7 @@ struct ComputeEmission {
     stage: WordShaderStage;
     profile: ShaderProfile;
     flat_word: bool;
+    vertex_attributes: bool;
     output_record: FoundationNode*;
     places: vector(ComputeBinding); // Output pointer aliases. ClipComponents denotes the whole record.
     clip: usize[ClipComponents];
@@ -285,11 +286,21 @@ fn vertex_place(out: ComputeEmission*, entity: void*): usize {
 }
 
 fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
-    if (!out.flat_word && !shader_scalar(selected, SVoid)) || selected.parameters.length != 2 || selected.body == null
-        || !shader_scalar(sem_get(selected.parameters.data[0]), SI16) {
-        return "expected exported fn(i16, position*): void";
+    out.vertex_attributes = selected.parameters.length == 4;
+    if out.vertex_attributes {
+        if !out.flat_word || selected.body == null
+            || !shader_scalar(sem_get(selected.parameters.data[0]), SI16)
+            || !shader_scalar(sem_get(selected.parameters.data[1]), SI16)
+            || !shader_scalar(sem_get(selected.parameters.data[2]), SU32) {
+            return "expected vertex attributes (x: i16, y: i16, color: u32, position*): u32";
+        }
+    } else {
+        if (!out.flat_word && !shader_scalar(selected, SVoid)) || selected.parameters.length != 2 || selected.body == null
+            || !shader_scalar(sem_get(selected.parameters.data[0]), SI16) {
+            return "expected exported fn(i16, position*): void";
+        }
     }
-    var param = selected.parameters.data[1];
+    var param = selected.parameters.data[selected.parameters.length - 1];
     var t = &sem_get(param).type;
     if t.scalar != SStruct || t.pointers != 1 || t.record == null { return "expected clip position pointer"; }
     out.output_record = sem_get(t.record);
@@ -314,7 +325,7 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
     }
     if selected == null { return "exported function not found"; }
     if entry_start != null { *entry_start = selected.start; }
-    var out: ComputeEmission = {stage: stage, profile: profile, next: 2, error: "shader emission allocation failed", ..default};
+    var out: ComputeEmission = {stage: stage, profile: profile, next: 1, error: "shader emission allocation failed", ..default};
     defer vector_dispose(&out.places);
     if stage == WordShaderStage.Vertex {
         out.flat_word = shader_scalar(selected, SU32);
@@ -335,22 +346,20 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
         out.flat_word = true;
     }
     if !out.flat_word && !shader_word(&out, first) { return xy ? "expected scalar u32 first parameter" : "expected one scalar u32 parameter"; }
-    var input: ComputeBinding = {declaration: param, id: 1};
+    if xy && !shader_scalar(sem_get(selected.parameters.data[1]), SU32) { return "expected scalar u32 second parameter"; }
+    if draw_color && !shader_scalar(sem_get(selected.parameters.data[2]), SU32) {
+        return profile == ShaderProfile.WebGPU ? "expected scalar u32 uniform at group zero binding zero" : "expected scalar u32 push constant at offset zero";
+    }
     defer bytes_dispose(&out.constants);
     defer bytes_dispose(&out.body);
     defer vector_dispose(&out.bindings);
-    if !vector_push(&out.bindings, input) { return out.error; }
-    if xy {
-        var second = selected.parameters.data[1];
-        if !shader_word(&out, sem_get(second)) { return "expected scalar u32 second parameter"; }
-        var y: ComputeBinding = {declaration: second, id: out.next++};
-        if !vector_push(&out.bindings, y) { return out.error; }
-    }
-    if draw_color {
-        var third = selected.parameters.data[2];
-        if !shader_word(&out, sem_get(third)) { return profile == ShaderProfile.WebGPU ? "expected scalar u32 uniform at group zero binding zero" : "expected scalar u32 push constant at offset zero"; }
-        var color: ComputeBinding = {declaration: third, id: out.next++};
-        if !vector_push(&out.bindings, color) { return out.error; }
+    // Shader prologues load consecutive SSA inputs. The final vertex parameter
+    // denotes output storage and has already been registered by vertex_interface.
+    var inputs = selected.parameters.length;
+    if stage == WordShaderStage.Vertex { inputs--; }
+    for (var i: usize = 0; i < inputs; i++) {
+        var input: ComputeBinding = {declaration: selected.parameters.data[i], id: out.next++};
+        if !vector_push(&out.bindings, input) { return out.error; }
     }
     if stage == WordShaderStage.Fragment {
         if !fragment_body(&out, selected.body) { return out.error; }
@@ -415,15 +424,24 @@ fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_co
 }
 
 fn vertex_module(out: ComputeEmission*, result: ByteBuffer*): u8* {
-    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Vertex %main \"main\" %index %position");
+    var ok = driver_text(result, "OpCapability Shader\nOpMemoryModel Logical GLSL450\nOpEntryPoint Vertex %main \"main\" ");
+    ok &&= driver_text(result, out.vertex_attributes ? "%xy %color %position" : "%index %position");
     if out.flat_word { ok &&= driver_text(result, " %flat"); }
-    ok &&= driver_text(result, "\nOpDecorate %index BuiltIn VertexIndex\nOpDecorate %position BuiltIn Position\n");
+    ok &&= driver_text(result, out.vertex_attributes ? "\nOpDecorate %xy Location 0\nOpDecorate %color Location 1\n"
+        : "\nOpDecorate %index BuiltIn VertexIndex\n");
+    ok &&= driver_text(result, "OpDecorate %position BuiltIn Position\n");
     if out.flat_word { ok &&= driver_text(result, "OpDecorate %flat Flat\nOpDecorate %flat Location 0\n"); }
     ok &&= driver_text(result, "%void = OpTypeVoid\n%fn = OpTypeFunction %void\n%u32 = OpTypeInt 32 0\n%i32 = OpTypeInt 32 1\n%f32 = OpTypeFloat 32\n%vec4 = OpTypeVector %f32 4\n");
-    ok &&= driver_text(result, "%in = OpTypePointer Input %i32\n%index = OpVariable %in Input\n%out = OpTypePointer Output %vec4\n%position = OpVariable %out Output\n%zero = OpConstant %u32 0\n%width = OpConstant %u32 16\n");
+    if out.vertex_attributes {
+        ok &&= driver_text(result, "%ivec2 = OpTypeVector %i32 2\n%in_xy = OpTypePointer Input %ivec2\n%xy = OpVariable %in_xy Input\n%in_u32 = OpTypePointer Input %u32\n%color = OpVariable %in_u32 Input\n");
+    } else { ok &&= driver_text(result, "%in = OpTypePointer Input %i32\n%index = OpVariable %in Input\n"); }
+    ok &&= driver_text(result, "%out = OpTypePointer Output %vec4\n%position = OpVariable %out Output\n%zero = OpConstant %u32 0\n%width = OpConstant %u32 16\n");
     if out.flat_word { ok &&= driver_text(result, "%flat_ptr = OpTypePointer Output %u32\n%flat = OpVariable %flat_ptr Output\n"); }
     ok &&= bytes_append(result, out.constants.data, out.constants.length);
-    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n%vertex = OpLoad %i32 %index\n%v1 = OpBitcast %u32 %vertex\n");
+    ok &&= driver_text(result, "%main = OpFunction %void None %fn\n%label = OpLabel\n");
+    if out.vertex_attributes {
+        ok &&= driver_text(result, "%point = OpLoad %ivec2 %xy\n%x = OpCompositeExtract %i32 %point 0\n%y = OpCompositeExtract %i32 %point 1\n%v1 = OpBitcast %u32 %x\n%v2 = OpBitcast %u32 %y\n%v3 = OpLoad %u32 %color\n");
+    } else { ok &&= driver_text(result, "%vertex = OpLoad %i32 %index\n%v1 = OpBitcast %u32 %vertex\n"); }
     ok &&= bytes_append(result, out.body.data, out.body.length);
     // All supported integer operations preserve the low 16 bits under widening.
     // Extract signed low halves before converting; every i16 is exactly representable.

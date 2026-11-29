@@ -150749,3 +150749,15 @@ to `1066318e`. The manual dispatch from the manager returned GitHub CLI
 status 4 because it had no authenticated CLI session. The workflow now also
 runs when its inputs change on main, like the existing native Windows
 generated-draw check. This changes CI scheduling only.
+
+### Bound vertex color on the native Vulkan framebuffer
+
+Host 2 started on c9ffdb686be05b18f9a88d370cdebb0251ad5f0d, which includes
+157ba9204336e5dc47cc46866902b1df7aba65ce. The normal driver selects
+backend/spirv_compute.tower for both graphics targets. Its vertex interface
+only took VertexIndex and a checked output pointer. Fragment flat loads and
+the vertex return already used checked bindings. The older Vulkan library
+compute_expression emitter also only took VertexIndex. The shared raster
+pipeline supplied empty vertex input descriptions. The proposed native test
+uses independent signed XY and unsigned word streams, an empty descriptor
+and push-constant layout, and reuses the existing checked flat fragment.
