@@ -152422,3 +152422,31 @@ macOS job require the rendering manager. A fresh native artifact must
 show the repeated SDL down between the held press and its release, a
 later desktop presentation and ten phase/color captures for each style.
 The sealed game can still fail its independent geometry verdict.
+
+### Color and received Return repeat on the native Apple silicon window
+
+macOS 15.8.2 arm64 (24H232, VirtualMac2,1) ran observer `09fc4421`
+against signed game `0690ca24` on a 1024×768 Apple Virtual display. The
+manager rebuilt the arm64 observer byte-for-byte and verified the worker's
+299 checksums. The native artifact `15327184129` had 49 indexed files,
+290,705 ZIP bytes and SHA-256
+`db24da45d88a7a902c9b8fe1f22deb3e1e94906171be29e0c20933d9a5afb3fc`.
+[Native run](https://github.com/TrevorSundberg/tower/actions/runs/46304799094/job/141477577107)
+
+The manager decoded all 20 compositor PNGs independently. One eighth
+across at mid-height, each contained opaque RGB (20,100,180). Seven
+eighths across, each phase and style had both (225,84,40) and (24,170,90).
+All 20 had the same embedded Apple Virtual profile. The native control
+replayed all nine prior captures successfully and rejected the wrong
+color, wrong profile and both old event logs without a repeat.
+
+For each style the sealed app's SDL stream showed seven Return events
+on window 2, keyboard 1. A plain press and release preceded the first
+Option-modified press, its received repeat, its release, and a fresh
+modified press and release. The held-phase observation confirmed another
+presentation in fullscreen after SDL logged the repeat. Both game
+processes exited 0. The decorated observer exited 0. Borderless exited 1
+on geometry alone. Window 46 entered fullscreen from (152,142) at
+720×450 and restored to (152,114) at 720×478. This independently
+repeats the 28-pixel geometry error. The candidate game repair is a
+separate qualification. This receipt adds no runtime or timing change.

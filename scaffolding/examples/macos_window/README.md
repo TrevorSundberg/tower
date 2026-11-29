@@ -371,6 +371,15 @@ nine prior PNGs, the wrong phase color and wrong ICC controls, and rejection
 of both original SDL logs with zero repeats.
 [Archive controls](check_observer_controls.sh)
 
+On the native macOS 15.8.2 arm64 guest, both styles displayed both expected
+colors in all five phases. Each game logged an Option-modified Return
+repeat before release and remained fullscreen through another presentation.
+The decorated window passed every check. The borderless window kept its
+WindowServer ID but returned at (152,114) with a 720×478 drawable after
+starting at (152,142) with a 720×450 drawable. Only its geometry check
+failed. Both game processes exited normally.
+[Sealed-game run](https://github.com/TrevorSundberg/tower/actions/runs/46304799094/job/141477577107)
+
 The job reads the existing screen recording and event-posting permissions.
 A missing grant, missing foreground window, unreceived key or mismatching
 capture leaves the check failed with partial evidence. The job hashes
