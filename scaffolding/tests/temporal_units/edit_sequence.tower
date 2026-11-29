@@ -11,6 +11,9 @@ struct UnitEdit {
     library: u8*;
     restore: u8*;
     library_error: bool;
+    write_failure: bool;
+    damage: bool;
+    equal_entry: bool;
 }
 
 fn unit_edits(visit: function(void, UnitEdit)): void {

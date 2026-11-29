@@ -145501,3 +145501,16 @@ the opt-in build target and do not occur in the editable Pages project or
 the installed compiler. Pages e2d60f09 retains its verified runtime identities.
 Worker e8b5880f will test dependency-driven body selection after edits
 that change expression length or control flow.
+
+### Host 12 retained native output trial
+
+The 239ff3ae host 11 bundle verifies against 106fc02f. Its 34-request
+fixture is unchanged at the assigned base 1e54caff. The input receipt,
+two TSVs, fixture and bundle matched their SHA-256 values. The baseline
+recorded 26 successes, eight rejections and 52 object emissions in each
+mode. The proposed experiment keeps one product pair per unit and tests
+identity at the immutable join. Across owners it compares the complete
+verified raw LLVM module before optimization. Fresh formatting preserves
+source and reflection changes. The session fixes the two paths and roles,
+target, options, loaded LLVM, and object format. Body repair is a separate
+mode with mutable program nodes and cannot participate in owner hits.

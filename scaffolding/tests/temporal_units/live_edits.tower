@@ -1,5 +1,6 @@
 import tower;
 import edit_sequence;
+import product_edits;
 import ..host.driver_files;
 import ..library.bytes;
 import ..library.testing;
@@ -28,6 +29,9 @@ var missing_file:i32 = 2;
 var commands:void*;
 var replies:void*;
 var retained:bool;
+var products:bool;
+var zero_hits:bool;
+var product_generations:usize[2];
 var revision:usize;
 var diagnostic_offset:usize;
 var builds:usize[2];
@@ -67,6 +71,9 @@ fn check_bytes(edit:UnitEdit*, name:u8*, data:u8*, length:usize):void {
 
 fn check_reply(edit:UnitEdit*, trace:void*):void {
     var success = edit.output != null;
+    var checked = success || edit.write_failure;
+    var formats:usize; var backend:usize; var equal:usize; var writes:usize; var capacity:usize;
+    var product_row = false;
     var seen:usize = 0;
     var line:u8[8192];
     var text = &line[0];
@@ -75,17 +82,34 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
         var length = strlen(text);
         assert(length != 0 && text[length-1] == *"\n" && fwrite(text, 1, length, trace) == length);
         var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
+        if sscanf(text, "unit=%zu formats=%zu backend_lowers=%zu equal_ir=%zu writes=%zu product_bytes=%zu",
+            &unit, &formats, &backend, &equal, &writes, &capacity) == 6 {
+            assert(unit == seen && !product_row);
+            product_row = true;
+        }
         if sscanf(text, "unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu",
                   &unit, &checks, &bodies, &lowers, &emits, &total) == 6 {
             assert(unit == seen && unit < 2, "missing or duplicate unit counters");
-            var reached = unit == 0 || success || edit.library_error;
+            var reached = unit == 0 || checked || edit.library_error;
             var edited = unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null;
             var rebuild = reached && (!retained || !live[unit] || edited);
             builds[unit] += convert(usize, rebuild);
-            assert(total == builds[unit] && emits == convert(usize, success), "unexpected owner or emission count");
+            assert(total == builds[unit], "unexpected joined generation");
+            if product_row || products {
+                assert(product_row);
+                var fresh = checked && (!products || total != product_generations[unit]);
+                assert(formats == convert(usize, fresh) && backend == formats, "unexpected format/lowering");
+                assert(equal <= formats && emits + equal == formats, "unexpected object emission");
+                if zero_hits || !products { assert(equal == 0); }
+                if products && edit.equal_entry && unit == 0 { assert(equal == 1, "missing cross-owner convergence"); }
+                assert(writes == (success || (edit.write_failure && unit == 0) ? 2 : 0), "publication count");
+                if checked { product_generations[unit] = total; }
+                assert((capacity != 0) == (products && product_generations[unit] != 0));
+                product_row = false;
+            } else { assert(emits == convert(usize, success)); }
             if !rebuild { assert(checks == 0 && bodies == 0 && lowers == 0, "unexpected semantic work"); }
-            if rebuild && success { assert(checks == 1, "missing check of rebuilt owner"); }
-            if reached { live[unit] = success || (unit == 0 && edit.library_error); }
+            if rebuild && checked { assert(checks == 1, "missing check of rebuilt owner"); }
+            if reached { live[unit] = checked || (unit == 0 && edit.library_error); }
             seen++;
         }
         if strncmp(text, "reply=", strlen("reply=")) == 0 {
@@ -103,6 +127,13 @@ fn visit_edit(edit:UnitEdit):void {
     text_file("../entry.tower", edit.entry);
     text_file("../edit_rules.tower", edit.grammar);
     text_file("../neighbor.tower", edit.library);
+    if edit.library != null && (getenv("TOWER_EDIT_LARGE") != null || edit.write_failure) { extend_sibling(256); }
+    if edit.damage {
+        save_copy("../entry.tower", "../entry.tower");
+        assert(unlink("out/entry.o") == 0);
+        text_file("out/neighbor.foundation", "corrupted");
+    }
+    if edit.write_failure { assert(system("prlimit --pid $(cat pid) --fsize=8192:unlimited") == 0); }
     assert(mkdir(edit.label, private_directory) == 0 && chdir(edit.label) == 0);
     defer { assert(chdir("..") == 0); }
     save_copy("../../entry.tower", "entry.tower");
@@ -111,6 +142,7 @@ fn visit_edit(edit:UnitEdit):void {
     var trace = fopen("trace", "wb");
     assert(trace != null && fwrite("b", 1, 1, commands) == 1 && fflush(commands) == 0);
     check_reply(&edit, trace);
+    if edit.write_failure { assert(system("prlimit --pid $(cat ../pid) --fsize=unlimited:unlimited") == 0); }
     save_copy("../process.stat", "process.stat");
     assert(fclose(trace) == 0);
     var diagnostics = load("../stderr");
@@ -145,15 +177,22 @@ fn visit_edit(edit:UnitEdit):void {
 
 fn exercise():void {
     var mode = getenv("TOWER_EDIT_MODE");
-    assert(mode != null && (strcmp(mode, "direct") == 0 || strcmp(mode, "retained") == 0));
-    retained = strcmp(mode, "retained") == 0;
+    assert(mode != null);
+    products = strcmp(mode, "products") == 0;
+    retained = products || strcmp(mode, "retained") == 0;
+    assert(retained || strcmp(mode, "direct") == 0);
+    zero_hits = getenv("TOWER_EDIT_ZERO") != null;
     assert(mkdir(mode, private_directory) == 0 && chdir(mode) == 0, "run direct then retained in a fresh directory");
     assert(mkdir("out", private_directory) == 0 && mkfifo("commands", private_directory) == 0);
-    replies = popen("root=$(cd .. && pwd -P) && echo $$ > pid && ln -s /proc/$$/stat process.stat && TOWER_UNIT_TRACE=1 exec \"$TOWER_EDIT_DRIVER\" \"$TOWER_EDIT_MODE\" \"$TOWER_EDIT_RESOURCES\" \"$root/entry.tower\" \"$root/neighbor.tower\" out <commands 2>stderr", "r");
+    replies = popen("trap '' 25 && root=$(cd .. && pwd -P) && echo $$ > pid && ln -s /proc/$$/stat process.stat && TOWER_UNIT_TRACE=1 exec \"$TOWER_EDIT_DRIVER\" \"$TOWER_EDIT_MODE\" \"$TOWER_EDIT_RESOURCES\" \"$root/entry.tower\" \"$root/neighbor.tower\" out <commands 2>stderr", "r");
     assert(replies != null);
     commands = fopen("commands", "wb");
     assert(commands != null);
-    unit_edits(visit_edit);
+    if zero_hits { different_products(visit_edit); }
+    else {
+        unit_edits(visit_edit);
+        if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
+    }
     assert(fclose(commands) == 0);
     var end:u8[2];
     assert(fgets(&end[0], 2, replies) == null && feof(replies) != 0);
