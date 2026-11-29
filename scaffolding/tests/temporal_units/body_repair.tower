@@ -31,10 +31,11 @@ fn word_matches(name: u8*, start: u8*, count: usize): bool {
 
 // Admission for the published, stock i32 grammar. Reject operations outside
 // this small vocabulary even when the ordinary frontend accepts the program.
-// A prefix function can read its parameters and locals; it cannot name a
-// sibling, run staged code, extend grammar or introduce a top-level binding.
+// An unchanged function can use local arithmetic and for loops. Exclude
+// calls, including indirect calls through a parenthesized expression.
 fn closed_body(s: SourceSnapshot, at: usize*, f: FoundationNode*): bool {
     var depth: usize = 1;
+    var loop_header = false;
     while *at < s.size {
         var b = s.data[*at];
         if letter(b) {
@@ -47,12 +48,13 @@ fn closed_body(s: SourceSnapshot, at: usize*, f: FoundationNode*): bool {
             foreach (var p in &f.parameters) { ok ||= word_matches(sem_get(p).name.data, name, n); }
             foreach (var p in &f.locals) { ok ||= word_matches(sem_get(p).name.data, name, n); }
             if !ok { return false; }
-            var after = *at;
-            while after < s.size && s.data[after] == *" " { after++; }
-            if after < s.size && s.data[after] == *"(" && !word_matches("for", name, n) { return false; }
+            loop_header = word_matches("for", name, n);
             continue;
         }
         (*at)++;
+        if b == *" " { continue; }
+        if b == *"(" && !loop_header { return false; }
+        loop_header = false;
         if b == *"{" { depth++; continue; }
         if b == *"}" { depth--; if depth == 0 { return token_at(s, at, "\n"); } continue; }
         var allowed = " ;:()=+-*<>";
@@ -65,19 +67,28 @@ fn closed_body(s: SourceSnapshot, at: usize*, f: FoundationNode*): bool {
 
 fn scalar_i32(t: FoundationType*): bool { return t.scalar == SI32 && t.pointers == 0 && t.record == null; }
 
-fn binary_literal(f: FoundationNode*): FoundationNode* {
+fn binary_literal(program: SemanticProgram*, ordinal: usize, callee: usize*): FoundationNode* {
+    var f = sem_get(program.functions.data[ordinal]);
+    var reads_parameter = false;
     if f.body == null { return null; }
     var literal: FoundationNode* = null;
     foreach (var item in &sem_get(f.body).items) {
         var decl = sem_get(item);
         if decl.kind != KDeclare || decl.value == null { continue; }
         var expr = sem_get(decl.value);
+        if expr.kind == KOperand && expr.binding == f.parameters.data[0] { reads_parameter = true; }
+        if expr.kind == KCall {
+            if expr.value != null || expr.binding == null || *callee != 0 { return null; }
+            var index = sem_get(expr.binding).index;
+            if index == 0 || index >= program.functions.length || program.functions.data[index] != expr.binding { return null; }
+            *callee = index;
+        }
         if expr.kind != KBinary || expr.right == null { continue; }
         var value = sem_get(expr.right);
-        if literal != null || value.kind != KOperand || !value.constant || !scalar_i32(&value.type) { return null; }
+        if literal != null || value.kind != KOperand || value.binding != null || !value.constant || !scalar_i32(&value.type) { return null; }
         literal = value;
     }
-    return literal;
+    return reads_parameter ? literal : null;
 }
 
 // Only a digit-to-digit input edit can enter the probe. TemporalFile's
@@ -213,9 +224,15 @@ fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize
         printf("retained_entity=%zu probe_entity=%zu retained_kind=%zu probe_kind=%zu foreign_component=0\n",
             entity_id(target), entity_id(source), entity_id(old_kind), entity_id(new_kind), 0, 0);
     }
-    var dst = binary_literal(sem_get(target));
-    var src = binary_literal(sem_get(source));
-    if dst == null || src == null { return false; }
+    var retained_callee: usize = 0;
+    var probe_callee: usize = 0;
+    var dst = binary_literal(old, i, &retained_callee);
+    var src = binary_literal(probe, i, &probe_callee);
+    if dst == null || src == null || retained_callee != probe_callee { return false; }
+    if trace {
+        printf("function_ordinal=%zu callee_ordinal=%zu retained_parameter=%zu probe_parameter=%zu\n",
+            i, retained_callee, entity_id(sem_get(target).parameters.data[0]), entity_id(sem_get(source).parameters.data[0]), 0, 0);
+    }
     var previous = dst.bits;
     dst.bits = src.bits;
     var a: FormatResult = default;

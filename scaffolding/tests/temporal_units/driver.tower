@@ -157,7 +157,7 @@ export fn main(argc: i32, argv: u8**): i32 {
                 printf("unit=%zu local_reused=%zu local_rechecked=%zu\n", i, unit.reused, unit.rechecked, 0, 0, 0);
                 foreach (var row in &unit.inputs.disk) {
                     printf("unit=%zu probe=%s status=%zu identity=%zu size=%zu\n", i, bits(usize, row.path.data),
-                        convert(usize, row.status), convert(usize, row.image.history.identity), row.image.history.length, 0);
+                        convert(usize, row.status), convert(usize, row.image.history.identity), unit.inputs.plain ? row.image.bytes.length : row.image.history.length, 0);
                 }
                 printf("unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu\n", i, unit.counts.checks,
                     unit.counts.bodies, unit.counts.lower_jobs, unit.counts.emits, unit.builds);
@@ -177,11 +177,17 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
     var budget = frontend_units_work_budget(unit.batch);
     var batch = frontend_units_create_bounded(1, 1, budget.bytes - budget.used_bytes, width, session.revision, convert(u64, width),
         session.bedrock.data, session.foundation.data, session.resources);
-    assert(batch != null);
+    if batch == null {
+        if session.trace { printf("retry_full=1 projection_allocation_refused=1\n", 0, 0, 0, 0, 0, 0); }
+        return false;
+    }
     defer frontend_units_close(batch);
     var world = frontend_modules_world(frontend_units_environment(batch, 1));
     if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
-    assert(frontend_units_source(batch, 1, unit.path, projection.source.data, projection.source.length));
+    if !frontend_units_source(batch, 1, unit.path, projection.source.data, projection.source.length) {
+        if session.trace { printf("retry_full=1 projection_source_refused=1\n", 0, 0, 0, 0, 0, 0); }
+        return false;
+    }
     while !frontend_units_step(batch, true) {}
     compiler_world_grammar(world).observer = default;
     var probe = frontend_units_program(batch, 1);
