@@ -92,6 +92,27 @@ fn script_equal(observed: ScriptObserved*, state: ScriptPresence, image: SourceS
     return true;
 }
 
+fn script_valid_image(state: ScriptPresence, image: SourceSnapshot): bool {
+    return (state == ScriptPresence.Present && (image.size == 0 || image.data != null))
+        || (state == ScriptPresence.Missing && image.size == 0);
+}
+
+// Attach to an existing retained service before the first observation. Seed
+// from its accepted revision, even if a newer file is already on disk.
+fn script_seed(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, revision: u64,
+    state: ScriptPresence, image: SourceSnapshot): ScriptWatchStatus {
+    var check = script_check(w, ticket);
+    if check != ScriptWatchStatus.Ok { return check; }
+    var row = script_find(w.bindings, w.count, key);
+    if row == null { return ScriptWatchStatus.Stale; }
+    if row.accepted.state != ScriptPresence.Unknown || row.pending.state != ScriptPresence.Unknown
+        || !script_valid_image(state, image) { return ScriptWatchStatus.Invalid; }
+    if !bytes_assign_text(&row.accepted.bytes, image.data, image.size) { return ScriptWatchStatus.Memory; }
+    row.accepted.state = state;
+    row.revision = revision;
+    return ScriptWatchStatus.Ok;
+}
+
 // Browser VFS pushes and native snapshot readers use the same counted input.
 // The input is borrowed for this call. A newer equal observation advances the
 // watermark without delaying publication. A->B->A cancels the pending edit.
@@ -101,10 +122,7 @@ fn script_push(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, revision: u
     if check != ScriptWatchStatus.Ok { return check; }
     var row = script_find(w.bindings, w.count, key);
     if row == null || revision < row.revision { return ScriptWatchStatus.Stale; }
-    if revision == 0 || (state != ScriptPresence.Present && state != ScriptPresence.Missing)
-        || (image.size != 0 && (image.data == null || state == ScriptPresence.Missing)) {
-        return ScriptWatchStatus.Invalid;
-    }
+    if revision == 0 || !script_valid_image(state, image) { return ScriptWatchStatus.Invalid; }
     var has_pending = row.pending.state != ScriptPresence.Unknown;
     var latest = has_pending ? &row.pending : &row.accepted;
     if script_equal(latest, state, image) { row.revision = revision; return ScriptWatchStatus.Idle; }

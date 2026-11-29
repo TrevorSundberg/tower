@@ -3,6 +3,7 @@ import .host.script_watch_vfs;
 import .library.script_watch;
 import .library.temporal_source_diff;
 import .library.testing;
+import .library.bytes;
 
 fn check_script_vfs(): void {
     var w: ScriptWatch = default;
@@ -56,6 +57,25 @@ fn check_script_vfs(): void {
     assert(script_dependencies(&w, 3, null, 0) == ScriptWatchStatus.Ok);
     assert(script_cancel(&w, script_ticket(&w)) == ScriptWatchStatus.Ok);
 }
+fn check_script_attach(): void {
+    var w: ScriptWatch = default;
+    var m: ScriptMirror = default;
+    defer script_mirror_close(&m);
+    var key: u64 = 1;
+    var retained = init(SourceSnapshot) { data: "axis", size: 4 };
+    m.rows[1].state = ScriptPresence.Present;
+    assert(bytes_assign_text(&m.rows[1].bytes, retained.data, retained.size));
+    assert(script_dependencies(&w, 1, &key, 1) == ScriptWatchStatus.Ok);
+    var t = script_ticket(&w);
+    assert(script_seed(&w, t, key, 4, ScriptPresence.Present, retained) == ScriptWatchStatus.Ok);
+    assert(script_push(&w, t, key, 5, 0, ScriptPresence.Present, retained) == ScriptWatchStatus.Idle);
+    assert(script_publish(&w, t, &m) == ScriptWatchStatus.Idle && m.edits == 0);
+    assert(script_vfs_push(&w, 1, key, 6, 1, true, "axes", 4) == ScriptWatchStatus.Ok);
+    assert(script_seed(&w, t, key, 4, ScriptPresence.Present, retained) == ScriptWatchStatus.Invalid);
+    assert(script_publish(&w, t, &m) == ScriptWatchStatus.Ok && m.edits == 1 && m.removed == 1 && m.inserted == 1);
+    assert(script_cancel(&w, t) == ScriptWatchStatus.Ok);
+}
+check_script_attach();
 check_script_vfs();
 
 // Wasm transport probe. The browser lends bytes in instance memory through

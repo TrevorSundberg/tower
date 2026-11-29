@@ -15,7 +15,10 @@ and the [fixture](../scaffolding/tests/script_watch_consumer.tower).
    keys. Issue an increasing epoch when requesting a dependency set. Present
    that request's original epoch to `script_dependencies` when its result
    arrives. On Linux use `script_linux_dependencies` on the enclosing set.
-2. Once accepted, take `script_ticket`. Tag every asynchronous message with
+2. Once accepted, take `script_ticket`. For a key the running service already
+   retains, call `script_seed` before its first observation with that service
+   image, presence and revision. This copies a baseline without calling the
+   service. The first equal disk read then produces zero edits. Tag each message with
    the epoch it was issued under. Within a continuing key's lifetime use
    strictly increasing source revisions for different observations. Replaying
    identical bytes at the same revision is idempotent. A conflicting replay
