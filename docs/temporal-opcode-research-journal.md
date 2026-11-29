@@ -125038,3 +125038,13 @@ shape, positive producer outputs up to eight bytes and a coordinator-owned
 reader. The fixture supplies four regions, an eight-byte private input buffer
 and space for two observed reads per region. Wider graphs, dynamic layouts,
 reverse indexes, asynchronous readers and compiler lowering remain open.
+
+### Fixed scalar subscriptions across adjacent producers (host 4)
+
+Assignment 28d134ed starts at 2f94ef07, restored on private main over
+a27a53c3. Both the incoming archive and its source bundle matched the
+manifest. The previous crossing fixture completed four callbacks before
+the observer rejected its two-byte load. The version checks already walk
+the full load. The proposed change keeps those checks and splits only the
+subscription descriptor at a publication boundary. The fixed per-history
+access row, mirror owner, scheduler and publication point stay in place.
