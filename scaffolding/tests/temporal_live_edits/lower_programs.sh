@@ -14,3 +14,4 @@ while IFS=$'\t' read -r name source; do
     "$cc" -shared -nostdlib "$name-plain.o" "$name-framed.o" -o "$name.so"
 done < sources.tsv
 "${runner[@]}" native program
+"${runner[@]}" native owner

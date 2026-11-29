@@ -208,7 +208,7 @@ function(tower_execution_tests)
       target_link_options(tower-temporal-execution-tests PRIVATE "-Wl,--export-dynamic-symbol=temporal_record_${hook}")
     endforeach()
     foreach(engine IN ITEMS graph fast)
-      foreach(mode IN ITEMS check check32 program)
+      foreach(mode IN ITEMS check check32 program owner)
         add_test(NAME tower-temporal-entry-${engine}-${mode} COMMAND tower-temporal-execution-tests
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_entry_guest.tower" "${engine}" "${mode}")
