@@ -89,7 +89,7 @@ fn compare_frame(file: void*, frame: u32, browser: bool): bool {
     return ended(oracle);
 }
 
-fn check_capture(file: void*): bool {
+fn check_capture_stream(file: void*): bool {
     for (var frame: u32 = 0; frame < 12; frame++) {
         if !compare_frame(file, frame, false) {
             readback_number("invalid_capture_frame", frame);

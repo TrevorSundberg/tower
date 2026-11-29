@@ -53,19 +53,15 @@ cp -L "$vulkan/lib/libvulkan.1.dylib" "$frameworks/libvulkan.1.dylib"
 cp "$vulkan/lib/libMoltenVK.dylib" "$frameworks/"
 cp "$vulkan/../Applications/vkcube.app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json" "$resources/vulkan/icd.d/"
 cd "$root"
-compile_module() {
-    local src=$1 dest=$2 stage=$3 entry=$4
-    install -m 0644 "$src" "$dest.tower"
-    "$tc" "$dest.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$dest.spv"
-    spirv-val --target-env vulkan1.1 "$dest.spv"
-}
 declare -A fields
 for name in triangle color color_regions_push; do
     case $name in
         triangle) stage=vertex; export_name=vertex ;;
         *) stage=fragment; export_name=pixel ;;
     esac
-    compile_module "$root/scaffolding/examples/shader_fragment/$name.tower" "$resources/$name" "$stage" "$export_name"
+    install -m 0644 "$root/scaffolding/examples/shader_fragment/$name.tower" "$resources/$name.tower"
+    "$tc" "$resources/$name.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$export_name" -o "$resources/$name.spv"
+    spirv-val --target-env vulkan1.1 "$resources/$name.spv"
     size=$(stat -c %s "$resources/$name.spv")
     digest=$(sha256sum <"$resources/$name.spv")
     printf -v 'fields[$name]' '{path: "%s.spv", bytes: %s, digest: "%s"}' "$name" "$size" "${digest%% *}"
@@ -75,34 +71,29 @@ done
 indirect=$root/scaffolding/examples/shader_indirect
 generated=$resources/generated_draw
 mkdir "$generated"
-for spec in count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel; do
-    IFS=: read -r name stage export_name <<< "$spec"
-    compile_module "$indirect/shaders/$name.tower" "$generated/$name" "$stage" "$export_name"
-done
-(cd "$generated" && sha256sum -c - <<'SUMS'
-4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7  count.spv
-5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1  triangle.spv
-419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70  draw_color.spv
-SUMS
-)
-# Execute the same integer CPU oracle as the Linux capture checker.
 (
     cd "$work"
-    for unit in fixture shaders/draw_color; do
-        "$tc" "$indirect/$unit.tower" --library -o "${unit##*/}.o"
+    src=$root/scaffolding
+    runtime=$runtime_dir/runtime-host-linux-x64.ll
+    export PATH="$(llvm-config-19 --bindir):$PATH"
+    source "$src/examples/vulkan_generated_draw/build_inputs"
+    for name in count triangle draw_color; do
+        install -m 0644 "$indirect/shaders/$name.tower" "$name.spv" "$generated/"
     done
-    opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_allocate,tower_deallocate,tower_trap \
-        "$runtime_dir/runtime-host-linux-x64.ll" -o fixture.bc
-    llc-19 -relocation-model=pic -function-sections -data-sections -filetype=obj fixture.bc -o runtime.o
-    cc -Wl,--gc-sections fixture.o draw_color.o runtime.o -o fixture
     for mode in initial inputs color zero three; do
-        ./fixture "$mode" >"$generated/$mode.bin"
-        cmp "$generated/$mode.bin" "$indirect/data/$mode.bin"
+        cmp "$mode.bin" "$indirect/data/$mode.bin"
+        install -m 0644 "$mode.bin" "$generated/"
     done
     for shape in clear triangle; do
         ./fixture "$shape" 720 450 >"$generated/large-$shape.rgba"
         ./fixture "$shape" 511 293 >"$generated/small-$shape.rgba"
     done
+)
+(cd "$generated" && sha256sum -c - <<'SUMS'
+4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7  count.spv
+5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1  triangle.spv
+419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70  draw_color.spv
+SUMS
 )
 entry=$out/bundle_entry.tower
 runtime_exports=tower_allocate,tower_deallocate,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_trap

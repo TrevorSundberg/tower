@@ -35,6 +35,54 @@ Success exits zero with `checked_frame=11`, `packet_count=3` and
 `build/generated-draw/frames.bin`. On an RTX 3060 with NVIDIA 615.71.09, the
 checkout build matched all 2,842,338 pixels. [Checkout qualification](../../../docs/temporal-opcode-research-journal.md#public-checkout-build-of-the-vulkan-generated-draw-window)
 
+## Windows x64
+
+Extract the whole Win64 package and run this from Command Prompt.
+
+```bat
+run.cmd
+```
+
+The launcher runs the Win64 SDL window, then checks its `frames.bin` with the
+Win64 Tower CPU-reference checker. Use `run.cmd --adapter 0` for explicit
+device selection. Exit zero requires all twelve packets and images to pass.
+The host needs a Win64 Vulkan loader and a Vulkan 1.3 graphics/compute queue
+that supports presentation, dynamic rendering and swapchain transfer source.
+
+To cross-build on x86-64 Linux, build the native Tower driver as above. Supply
+SPIRV-Tools and the Linux host C linker for the CPU fixture. Linux SDL and a
+Linux display are only needed to run the Linux window. Host 12 used Debian 12,
+LLVM/LLD 19.1.7, SPIRV-Tools 2023.1, MinGW-w64 10.0.0 and GCC 12-posix.
+Extract the official SDL 3.4.20 VC development ZIP. Point `SDL3_ROOT` at the
+directory containing `lib/x64/SDL3.lib`. The ZIP SHA-256 is
+`1ec3009655ee37b1f73e52b3b120acc5afd8abaf9532f3303b1bf1dfe91b5969`.
+[SDL release](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.20)
+
+From the repository root, with LLVM 19 tools on PATH, run the following.
+The loader export file comes from the public Khronos v1.3.239 tag.
+
+```sh
+export PATH="$(llvm-config-19 --bindir):$PATH"
+export MINGW_SYSROOT=/usr/x86_64-w64-mingw32
+export MINGW_GCC_LIB="$(dirname "$(x86_64-w64-mingw32-gcc-posix -print-libgcc-file-name)")"
+export SDL3_ROOT=/absolute/path/to/SDL3-3.4.20
+mkdir -p build
+curl -fLsS https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/v1.3.239/loader/vulkan-1.def -o build/vulkan-1.def
+echo '166014c0b24e6d6b728a05fed1ea4b6a123ed2ac5d98f63f3a176da4e93ed75d  build/vulkan-1.def' | sha256sum -c -
+export VULKAN_IMPORT_LIB="$PWD/build/vulkan-1.lib"
+llvm-dlltool -m i386:x86-64 -d build/vulkan-1.def -l "$VULKAN_IMPORT_LIB"
+scaffolding/examples/build_vulkan_window_win64.sh build/generated-win64 --generated-draw
+```
+
+Choose a fresh output directory. Ship `run.cmd`, the two EXEs, SDL3.dll and
+SDL3-LICENSE.txt, the three SPIR-V modules, the five packet/input BIN files
+and the four RGBA reference images. The Linux cross-build creates these
+references by running the same Tower fixture used by the Linux check.
+On Wine 8, from the package directory, the tested launch was
+`wine64 cmd /d /c run.cmd`. The RTX 3090 presented six frames at each extent.
+The GPU capture and Linux X11 capture matched byte for byte.
+[Win64 qualification](../../../docs/temporal-opcode-research-journal.md#win64-gpu-generated-indirect-draw-from-public-tower-source-host-12)
+
 ## Rendering contract and observed results
 
 The checked sources and CPU fixture are identical to rendering review
