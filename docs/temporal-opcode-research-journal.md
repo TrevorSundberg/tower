@@ -151012,3 +151012,40 @@ normalization and had no public products. The indexed archive includes the
 trial and report refs, runnable release clients, original and receiver
 reproduction instructions, timing distributions and the independent
 allocator and sanitizer evidence.
+
+### Receiver check of immutable module publication
+
+The coordinator archive for ef222815 has SHA-256
+`7e217d5239aef7df7026ca19c518dc2a48014db8f6bfe375cc526623ebbce49e`.
+The receiver streamed and verified all 24,503 indexed files. The source bundle
+passed `git bundle verify`. Trial commit `462b95d6` retains the measured
+implementation. Its report commit `00403f77` brings the results into the
+journal while preserving the published compiler and package build identities.
+
+For each of the 60 scored sessions the receiver summed the 14 request
+intervals and counted the real optimizer and emitter calls from the per-unit
+traces. The raw traces reproduced the reported medians and storage counts.
+The receiver also recovered the heap counts from the 12 allocation-observer
+sessions. In both retained modes a rename and its undo reached the optimizer
+and reused the object. An unchanged save avoided both stages. Direct emission
+made 17 calls and each retained mode made 15.
+
+The 780 successful scored snapshots matched the eight verified product
+streams and guest output. The 60 invalid snapshots withdrew all eight products
+and matched the cold diagnostic after normalizing the source directory.
+The cold CLI independently agreed on all 52 valid object pairs, raw and
+optimized LLVM streams, and guest results across both widths and input sizes.
+The receiver relinked the large four-lane objects with `ld.lld-19` and the
+packet runtime. The original, rebound, renamed, branch and paired-edit guests
+printed 6, 15, 15, 17 and 20. Linking the stale caller to the rebound provider
+printed 6. `llvm-readelf-19 -r` showed the caller's PLT32 relocation at offset
+7 changing from `rose` to `mint`. The late refusal and cancellation receipts
+recorded failure and each retry emitted both objects.
+
+For this opaque consumer the single owned copy reduced first-publication
+retention by 98.1% on the large fixture. The large four-lane process still
+peaked 1,280 KiB above direct emission at the median. The timing distributions
+leave the whole-compiler speed question open. Worker 12f3ecb4 has the
+verified trial and linked self-build inputs to test the same boundary on
+`towerc`'s interpreter unit. It will count any object already skipped upstream
+and measure the complete edit through a working linked compiler.
