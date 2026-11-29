@@ -148673,3 +148673,25 @@ and EOF. These 2,842,338 pixels are the RTX 3090 Wine baseline. The new
 workflow records a separate native Windows result. This integration adds
 the checker, CI job and earlier evidence package. Its inputs do not
 change a deployed playground or compiler asset.
+
+### Native Windows generated draw on the hosted Hyper-V display
+
+GitHub Actions [run 46274149345](https://github.com/TrevorSundberg/tower/actions/runs/46274149345)
+tested canonical `a45203897334c7b0ac59e08770995dad9f69c888` on the x64
+Windows Server 2022 image `20261123.376.1`. PowerShell 7.6.10 ran in
+session 2. The 3,020-byte report ZIP matched its GitHub SHA-256
+`730baa65774a539c7380cc40589d19e02328d5f876561edbbf52ca453ab71a9d`.
+Its package manifest matched all 17 entries of the released Win64 ZIP.
+DxDiag exited 0 and identified Microsoft Hyper-V Video, PCI 1414:008c,
+driver 10.0.20348.1, WDDM 1.3 and 1024 × 768 at 64 Hz. The window's PE
+import table names vulkan-1.dll. The runner found no copy in System32.
+The process exited -1073741515 (0xc0000135, a required DLL was missing).
+Both application output streams were empty. No Vulkan adapter selection,
+surface, submit or present was observed. The checker exited 1 and no
+frames.bin existed. Actions reported failure and retained the artifact.
+
+The earlier Wine RTX 3090 capture remains qualified on its original host.
+Job 35d595d6 is assigned to a separately selected software Vulkan path on
+native Windows. Physical Windows vendor-GPU qualification still requires
+an appropriate desktop and ICD. This receipt changes documentation only.
+The Pages distribution keeps its prior build and asset identities.

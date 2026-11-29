@@ -160,6 +160,13 @@ inventory to identify the tested device. The hosted guest can return useful
 loader or display diagnostics when it has no suitable ICD or presentation
 surface. [Prior Wine results and local route checks](../../../docs/temporal-opcode-research-journal.md#native-windows-route-for-the-sealed-06213fec-generated-draw-host-4)
 
+The [first hosted Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46274149345)
+used Windows Server 2022 with a Microsoft Hyper-V Video display at 1024 × 768,
+WDDM 1.3. The image lacked the system Vulkan loader. The window executable
+exited with `0xC0000135` before printing a Vulkan device or presenting a
+frame. The checker exited 1 with no capture. Native vendor-GPU presentation
+still requires a Windows desktop with its Vulkan driver installed.
+
 ## Rendering contract and observed results
 
 The checked sources and CPU fixture are identical to rendering review
