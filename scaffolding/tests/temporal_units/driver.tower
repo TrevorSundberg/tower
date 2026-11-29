@@ -5,6 +5,7 @@ import ..library.testing;
 import ..library.bytes_types;
 import ..library.bytes_interface;
 import ..library.vector;
+import ..library.work_gate;
 import support;
 import file_inputs;
 import body_repair;
@@ -24,6 +25,7 @@ struct DiskUnit {
     rechecked: usize;
 }
 struct DiskSession {
+    workers: usize;
     retained: bool;
     body: bool;
     trace: bool;
@@ -76,9 +78,10 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
     var width = convert(u32, sizeof(usize));
     assert(unit.builds != ~convert(usize, 0), "unit generation exhausted");
     unit.builds++;
-    unit.batch = frontend_units_create_bounded(1, 1, 268435456, width, session.revision, convert(u64, width),
+    unit.batch = frontend_units_create_bounded(1, session.workers, 268435456, width, session.revision, convert(u64, width),
         session.bedrock.data, session.foundation.data, session.resources);
     assert(unit.batch != null);
+    assert(frontend_units_work_budget(unit.batch).lanes == session.workers, "requested frontend width unavailable");
     var env = frontend_units_environment(unit.batch, 1);
     var world = frontend_modules_world(env);
     if frontend_units_source(unit.batch, 1, unit.path, source.data, source.length) {
@@ -122,9 +125,20 @@ export fn main(argc: i32, argv: u8**): i32 {
     var products = combined || strcmp(argv[1], "products") == 0;
     var body = combined || strcmp(argv[1], "body") == 0;
     var plain = strcmp(argv[1], "bytes") == 0;
-    var session: DiskSession = { retained: products || body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
+    var session: DiskSession = { workers:1, retained: products || body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
         trace: getenv("TOWER_UNIT_TRACE") != null, ..default };
     if !session.retained && strcmp(argv[1], "direct") != 0 { return 2; }
+    var jobs = getenv("TOWER_UNIT_JOBS");
+    if jobs != null && strcmp(jobs, "1") != 0 {
+        if strcmp(jobs, "4") != 0 { driver_error("TOWER_UNIT_JOBS expects 1 or 4", ""); return 2; }
+        session.workers = 4;
+    }
+    var gate: void* = null;
+    if session.trace && session.workers > 1 {
+        gate = work_gate_open();
+        assert(gate != null, "cannot synchronize kernel counters");
+    }
+    defer { if gate != null { work_gate_close(gate); } }
     session.bedrock = read(session.resources, "bedrock.tower");
     session.foundation = read(session.resources, "foundation.tower");
     var units: DiskUnit[2] = default;
@@ -145,7 +159,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         withdraw(argv[5]);
         var ok = true;
         for (var i: usize = 0; i < count; i++) {
-            units[i].counts = default;
+            units[i].counts = { gate:gate, ..default };
             units[i].reused = 0;
             units[i].rechecked = 0;
             if ok { ok = refresh(&session, &units[i], i != 0); }
@@ -190,7 +204,7 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
     var width = convert(u32, sizeof(usize));
     // Stay within the original logical limit while the joined owner is live.
     var budget = frontend_units_work_budget(unit.batch);
-    var batch = frontend_units_create_bounded(1, 1, budget.bytes - budget.used_bytes, width, session.revision, convert(u64, width),
+    var batch = frontend_units_create_bounded(1, session.workers, budget.bytes - budget.used_bytes, width, session.revision, convert(u64, width),
         session.bedrock.data, session.foundation.data, session.resources);
     if batch == null {
         if session.trace { printf("retry_full=1 projection_allocation_refused=1\n", 0, 0, 0, 0, 0, 0); }

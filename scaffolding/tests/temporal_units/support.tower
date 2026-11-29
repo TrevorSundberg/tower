@@ -1,5 +1,6 @@
 import tower;
 import ..library.vector;
+import ..library.work_gate;
 import ..library.temporal_history;
 import ..library.testing;
 import ..library.bytes_types;
@@ -83,14 +84,17 @@ fn write_output(directory: u8*, name: u8*, data: u8*, length: usize): bool {
 
 
 struct Counts {
+    gate: void*;
     checks: usize; bodies: usize; lower_jobs: usize;
     formats: usize; backend_lowers: usize; emits: usize; writes: usize; equal_ir: usize;
     content_hits: usize; repair_formats: usize;
 }
 
 fn observe(context: void*, phase: GrammarPhase, entering: bool, ordinal: usize, kind: usize): void {
-    if !entering { return; }
+    if !entering || (phase != GrammarPhase.SemanticRun && phase != GrammarPhase.SemanticKernel) { return; }
     var counts = bits(Counts*, context);
+    if counts.gate != null { work_gate_enter(counts.gate); }
+    defer { if counts.gate != null { work_gate_leave(counts.gate); } }
     if phase == GrammarPhase.SemanticRun { counts.checks++; }
     if phase == GrammarPhase.SemanticKernel {
         if kind == convert(usize, CompilerKernelKind.Body) { counts.bodies++; }
