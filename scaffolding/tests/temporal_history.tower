@@ -113,7 +113,9 @@ fn overlap_test(): void {
     edit = temporal_edit(h);
     check(live.slot == dead.slot && !temporal_replace(edit, dead, &x) && temporal_repair(edit) == TemporalStatus.Trap, "slot reuse rejects canceled write");
     edit = temporal_edit(h);
-    check(!temporal_remove(edit, live) && temporal_repair(edit) == TemporalStatus.Trap, "unsupported removal consumes edit");
+    check(temporal_remove(edit, live) && temporal_repair(edit) == TemporalStatus.Ok
+        && bytes[0] == initial[0] && h.latest[0] == va && h.reruns == 0,
+        "removing the final overlay restores its predecessor without rerunning an earlier reader");
 }
 
 fn overwrite_seven(frame: TemporalFrame*, arguments: u8*): usize {

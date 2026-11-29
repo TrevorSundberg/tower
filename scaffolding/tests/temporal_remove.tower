@@ -167,6 +167,31 @@ fn anchors(): void {
         "retracted end point rejected");
 }
 
+fn orphan_after_reader(): void {
+    var h = history(4);
+    defer temporal_destroy(h);
+    var one: u8 = 1;
+    var two: u8 = 2;
+    var edit = temporal_edit(h);
+    var anchor = put(edit, 2, &one, 1);
+    check(temporal_repair(edit) == TemporalStatus.Ok, "commit anchor");
+    edit = temporal_edit(h);
+    put(edit, 3, &one, 1);
+    var source = put(edit, 0, &one, 1);
+    check(temporal_repair(edit) == TemporalStatus.Ok && temporal_run(h, copy_first, null, 0) == 1
+        && h.status == TemporalStatus.Ok, "record anchored inputs and reader");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, anchor) && temporal_remove(edit, source)
+        && temporal_repair(edit) == TemporalStatus.OrphanedPoint, "reject removal with surviving sibling");
+    check(h.reruns == 0 && h.work == 0 && h.heap.length == 0 && !h.calls.data[0].queued
+        && h.bytes[0] == 1 && h.bytes[1] == 1 && h.bytes[2] == 1 && h.bytes[3] == 1,
+        "discard previously queued reader on orphan");
+    edit = temporal_edit(h);
+    check(temporal_replace(edit, source, &two) && temporal_repair(edit) == TemporalStatus.Ok
+        && h.reruns == 1 && h.calls.data[0].result == 2 && h.bytes[1] == 2,
+        "reader runs after orphan rejection");
+}
+
 // Every group records two overlapping inputs at a callback boundary. A load
 // after the store mixes self-written and external lanes. The reference walks
 // the original instruction order and constructs IDs from fixed write widths.
@@ -334,7 +359,7 @@ fn replay_all(bytes: u8*, removed: u8*, width: usize): void {
 
 fn capacity(h: TemporalHistory*): usize {
     return sizeof(TemporalHistory) + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
-        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccess)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
         + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
         + h.heap.capacity * sizeof(u32) + h.captures.capacity;
 }
@@ -419,6 +444,6 @@ export fn main(argc: i32, argv: u8**): i32 {
         measure(partial, large ? 4096 : 64); return 0;
     }
     if argc != 1 { return 2; }
-    transactions(); anchors(); convergence(); differential();
+    transactions(); anchors(); orphan_after_reader(); convergence(); differential();
     print(42); return 0;
 }

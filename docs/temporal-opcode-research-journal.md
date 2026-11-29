@@ -123801,3 +123801,55 @@ qualifications must include the new module and run against frozen sources.
 Worker 4d9f6133 takes the verified diff and byte history as inputs. Its next
 fixture will apply on-disk edits to one retained execution and count reader
 reruns and downstream cutoffs against independent clean results.
+
+### Retracting captured input writes in an isolated history
+
+Worker 09c9c8e0 delivered 13d9f25b over the original 20142de5 byte history.
+The manager verified all 60 checksums in the evidence archive
+(82e26590d861cdc99fb4d23dcb8266f4ac1d908593ef2b44eb681d701836aa27),
+verified the embedded Git bundle, and integrated the two-file delta as
+80ac8150. The merge preserves the interpreter's TemporalAccess enum and
+the library's TemporalAccessRow struct.
+
+Every write defines a new version for each covered byte. Retraction follows
+a removed version's subscribers to their callback occurrences. Earlier
+producers settle first. A reader whose observed bytes are equal keeps its
+result, and its subscription moves to the surviving producer so the next
+edit can reach it. A changed byte reexecutes the subscribing callback once.
+The single controller publishes the byte heads, reader lists and call
+results together. It rejects a removal that would orphan a surviving
+insertion. Removed rows occupy storage until the history is destroyed.
+
+The manager registered the removal fixture beside the history and allocation
+tests. An initial fixture build found a stale type name in the retained-byte
+measurement. The fixture now counts the integrated access-row type. The old
+test for an unsupported removal now checks the restored byte, exact producer
+and zero earlier reruns. A new case stages two removals and rejects the batch
+after one reader was queued. It checks all four bytes and the empty queue,
+then replaces the surviving input and observes one callback. An independently
+compiled control that left the pending callback marked as queued failed
+at the rollback assertion.
+
+Linux x86-64, the checked-in development bootstrap, LLVM 19 and a serial
+Ninja build passed six focused CTests covering history, its 80 MiB allocator
+refusal, removal, both interpreter oracle runs and nine source-diff checks.
+The removal executable compares 80 edits of a 48-callback trace with a
+chronological reference. The worker also checked six faulty variants and
+ran ASan with leak detection. This fixed-shape, single-controller fixture
+exercises neither parallel repair nor arbitrary changes in guest control flow.
+
+On the worker's Ryzen 7 5800H, six alternating warm-cache pairs of 4,096
+one-byte removals produced checksum 526939 in both modes. Selective repair
+made 4,096 callback evaluations in 0.415 ms median wall and 0.416 ms CPU.
+Full replay made 16,777,216 evaluations in 198.648 ms wall and 198.617 ms
+CPU. Selective history retained 1,581,320 bytes versus 12,288 bytes for
+full replay. Process peaks were 2,614 and 1,560 KiB. On the pre-existing
+2,048-lane replacement workload, supporting removal raised retained capacity
+14.2%, median repair time 6.9% and recording time 23.8%. Measurements apply
+to isolated callbacks. The retained source-edit and whole-compiler paths
+still need their own measurements.
+
+Assignment 6af88933 extends insertion to an older, still-live callback
+boundary using the checksum-verified removal source as its input. The Pages
+preflight on host 4 (9fc76af0) verified the public baseline but lacked the
+candidate source and produced no deployment commit.
