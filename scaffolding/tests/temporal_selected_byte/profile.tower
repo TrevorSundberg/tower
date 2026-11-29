@@ -1,0 +1,105 @@
+import tower;
+import ..library.temporal_history;
+import ..library.testing;
+
+extern fn choose(selector: u8*, cells: u8*, out: u8*): u8;
+extern fn consume(source: u8*, out: u8*): u8;
+extern fn hide(cells: u8*): void;
+extern fn tower_history_v1_choose(selector: u8*, cells: u8*, out: u8*, frame: TemporalFrame*): u8;
+extern fn tower_history_v1_consume(source: u8*, out: u8*, frame: TemporalFrame*): u8;
+extern fn tower_history_v1_hide(cells: u8*, frame: TemporalFrame*): void;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+
+fn now(clock: i32): usize {
+    var stamp: usize[2];
+    assert(clock_gettime(clock, &stamp[0]) == 0);
+    return stamp[0] * 1000000000 + stamp[1];
+}
+fn dispatch(frame: TemporalFrame*, capture: u8*): usize {
+    var p = frame.history.bytes;
+    if frame.region == 0 { return convert(usize, tower_history_v1_choose(p, p + 1, p + 3, frame)); }
+    if frame.region == 1 { return convert(usize, tower_history_v1_consume(p + 3, p + 4, frame)); }
+    tower_history_v1_hide(p + 1, frame);
+    return 0;
+}
+
+fn cold(p: u8*, selector: u8, depth: usize): void {
+    p[0] = selector;
+    p[1] = 11; p[2] = 31;
+    choose(p, p + 1, p + 3);
+    consume(p + 3, p + 4);
+    for (var i: usize = 0; i < depth; i++) { hide(p + 1); }
+}
+fn retained(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity
+        + h.selections.capacity * sizeof(TemporalSelection);
+}
+
+fn sample(keep: bool, depth: usize, report: bool): void {
+    var plain: u8[5] = default;
+    var p = &plain[0];
+    var h: TemporalHistory* = null;
+    var selector: TemporalWrite = default;
+    var c = now(2); var w = now(1);
+    if keep {
+        h = temporal_create();
+        assert(h != null);
+        p = temporal_record_region(h, sizeof(decltype(plain)));
+        assert(p != null);
+        var values: u8[3] = {0, 11, 31};
+        var edit = temporal_edit(h);
+        selector = temporal_store_at(edit, temporal_point(h), p, &values[0], sizeof(decltype(values)));
+        assert(selector.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+        for (var i: usize = 0; i < depth + 2; i++) {
+            temporal_run(h, dispatch, null, 0);
+            assert(h.status == TemporalStatus.Ok);
+        }
+        assert(temporal_allow_selected_byte(h, 0));
+    } else { cold(p, 0, depth); }
+    var wall = now(1) - w; var cpu = now(2) - c;
+    if report {
+        printf("record wall_ns=%zu cpu_ns=%zu capacity_B=%zu calls=%zu\n", wall, cpu, keep ? retained(h) : sizeof(decltype(plain)), depth + 2);
+    }
+    var checksum: usize = 0;
+    for (var trial: usize = 0; trial < 3; trial++) {
+        var count: usize = trial == 2 ? 256 : 1;
+        var calls: usize = 0;
+        c = now(2); w = now(1);
+        for (var j: usize = 0; j < count; j++) {
+            var bit = p[0] ^ 1;
+            if keep {
+                var values: u8[3] = {bit, 11, 31};
+                var edit = temporal_edit(h);
+                assert(temporal_replace(edit, selector, &values[0]) && temporal_repair(edit) == TemporalStatus.Ok);
+                calls += h.reruns;
+            } else { cold(p, bit, depth); calls += depth + 2; }
+            assert(p[0] == bit && p[1] == 201 && p[2] == 202 && p[3] == (bit == 0 ? 11 : 31) && p[4] == p[3]);
+            checksum += convert(usize, p[4]);
+        }
+        wall = now(1) - w; cpu = now(2) - c;
+        assert(calls == count * (keep ? 2 : depth + 2));
+        if report { printf("edits=%zu wall_ns=%zu cpu_ns=%zu calls=%zu\n", count, wall, cpu, calls); }
+    }
+    assert(checksum == (11 + 31) * 129);
+    if report {
+        printf("depth=%zu checksum=%zu capacity_B=%zu versions=%zu\n", depth, checksum,
+            keep ? retained(h) : sizeof(decltype(plain)), keep ? temporal_version_count(h) : 0);
+    }
+    if keep { assert(temporal_destroy(h)); }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var keep = strcmp(argv[1], "retained") == 0;
+    if !keep && strcmp(argv[1], "cold") != 0 { return 2; }
+    var depth: usize = strcmp(argv[2], "small") == 0 ? 1 : 2048;
+    if depth != 1 && strcmp(argv[2], "large") != 0 { return 2; }
+    sample(keep, depth, false);
+    sample(keep, depth, true);
+    return 0;
+}
