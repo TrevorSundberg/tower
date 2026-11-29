@@ -1,0 +1,46 @@
+import tower;
+import probe_types;
+import ..compiler.fast_interpreter_types;
+import ..compiler.interpreter_types;
+import ..library.work_budget_types;
+
+extern fn pthread_self(): usize;
+extern fn driver_clock(): u64;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+extern fn fast_interpreter_prepare(root: void*, width: usize, budget: WorkBudget*, failure: FMPreparationError*): FMState*;
+extern fn fast_interpreter_invoke(machine: IMState*, prepared: FMState*, fuel: usize): void;
+
+export fn pool_observe_prepare(root: void*, width: usize, budget: WorkBudget*, failure: FMPreparationError*): FMState* {
+    bits(FastProbe*, budget).prepares++;
+    return fast_interpreter_prepare(root, width, budget, failure);
+}
+
+struct ObservedMemory { view: IMSelectiveMemory; original: IMSelectiveMemory*; probe: FastProbe*; }
+
+fn pool_access(view: IMSelectiveMemory*, address: u64, width: usize, writing: bool, value: u64*): bool {
+    var memory = bits(ObservedMemory*, view);
+    var ok = memory.original.access(memory.original, address, width, writing, value);
+    if !ok { return false; }
+    var probe = memory.probe;
+    if writing { probe.stored = convert(usize, driver_clock()); }
+    if !writing && probe.loaded == 0 {
+        probe.loaded = convert(usize, driver_clock());
+        work_signal_post(probe.entered);
+        work_signal_wait(probe.release);
+    }
+    return true;
+}
+
+export fn pool_observe_invoke(machine: IMState*, prepared: FMState*, fuel: usize): void {
+    var probe = bits(FastProbe*, prepared.budget);
+    probe.invokes++;
+    probe.thread = pthread_self();
+    if probe.observe_load {
+        var observed: ObservedMemory = { view: { local_base: machine.selective.local_base, access: pool_access },
+            original: machine.selective, probe: probe };
+        machine.selective = &observed.view;
+        defer { machine.selective = observed.original; }
+        fast_interpreter_invoke(machine, prepared, fuel);
+    } else { fast_interpreter_invoke(machine, prepared, fuel); }
+}

@@ -1,0 +1,427 @@
+import tower;
+import probe_types;
+import .temporal_live_edits.program;
+import .execution_world;
+import .execution_support;
+import ..host.driver_request;
+import ..host.driver_posix;
+import ..host.driver_support;
+import ..host.driver_types;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import ..library.work_budget_types;
+import ..library.work_budget;
+import ..library.work_pool;
+import ..library.temporal_history;
+import ..library.temporal_ranges;
+import ..compiler.execution_session;
+import ..compiler.execution_history;
+
+extern fn driver_clock(): u64;
+extern fn sem_clockwait(signal: void*, clock: i32, deadline: DriverTimespec*): i32;
+extern fn __errno_location(): i32*;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+var PoolSiblings: usize = 4;
+var PoolWorldBudget: usize = 268435456;
+var LinuxMonotonic: i32 = 1;
+var LinuxProcessCpu: i32 = 2;
+var LinuxInterrupted: i32 = 4;
+enum Action: u32 { Record, Repair, Cancel, Refuse }
+struct PoolEntry {
+    probe: FastProbe;
+    world: void*;
+    modules: void*;
+    code: GuestCode;
+    record: ProgramRecord;
+    action: Action;
+    candidate: ProgramImage;
+    length: usize;
+    status: TemporalStatus;
+    recorder: usize;
+    baseline: usize;
+}
+struct PoolGraph {
+    source: PoolEntry;
+    producers: PoolEntry[PoolSiblings];
+    values: TemporalRangeValue[PoolSiblings];
+    join: PoolEntry;
+    sub: TemporalRangeConsumer;
+    reads: TemporalRangeRead[2];
+}
+
+fn pool_entry_open(job: PoolEntry*, request: DriverRequest*, length: usize, body: u8*): void {
+    var b = &job.probe.budget;
+    execution_check(work_budget_init(b, 1, PoolWorldBudget, 1)
+        && compiler_world_create_result(1, b, &job.world) == WorkBudgetError.None, "independent bounded world");
+    job.modules = frontend_modules_create();
+    execution_world_prepare(job.world, job.modules, request);
+    var edit: ProgramEdit = { helper: request.text[DriverSourceText].data, body: body, ..default };
+    open_code(&job.code, ProgramEngine.Fast, &edit, job.modules);
+    execution_check(compiler_node_world(job.code.program.program.root) == job.world
+        && compiler_world_work_budget(job.world) == b, "entry belongs to its job budget");
+    job.length = length;
+}
+
+fn pool_entry_close(job: PoolEntry*): void {
+    execution_session_close(&job.code.program);
+    frontend_modules_destroy(job.modules);
+    execution_check(frontend_world_clear(job.world) && compiler_world_dispose(job.world)
+        && job.probe.budget.used_bytes == 0 && job.probe.budget.live == 0 && work_budget_dispose(&job.probe.budget),
+        "world retired every grant");
+    work_signal_close(job.probe.entered);
+    work_signal_close(job.probe.release);
+}
+
+fn pool_guest(payload: void*): void {
+    var job = bits(PoolEntry*, payload);
+    var h = job.record.owner.history;
+    var edit = temporal_edit(h);
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    job.status = TemporalStatus.Trap;
+    if job.action == Action.Record {
+        job.record.input = temporal_store_at(edit, temporal_point(h), h.bytes, &job.candidate[0], job.length);
+        if job.record.input.owner != h || temporal_repair(edit) != TemporalStatus.Ok { return; }
+        execution_history_run(&job.record.owner, job.code.item, true, ProgramFuel);
+        job.status = h.status;
+        return;
+    }
+    if !temporal_replace(edit, job.record.input, &job.candidate[0]) { return; }
+    if job.action == Action.Cancel {
+        if temporal_cancel(edit) { job.status = TemporalStatus.Ok; }
+        return;
+    }
+    // Refuse a warm activation on this worker's exclusive one-lane ledger.
+    var b = &job.probe.budget;
+    var generation = b.generation;
+    if job.action == Action.Refuse { b.generation = ~convert(u64, 0); }
+    job.status = temporal_repair(edit);
+    if job.action == Action.Refuse { b.generation = generation; }
+}
+
+fn await_load(signal: void*): bool {
+    var deadline: DriverTimespec;
+    if clock_gettime(LinuxMonotonic, &deadline) != 0 { return false; }
+    deadline.seconds += 3;
+    while sem_clockwait(signal, LinuxMonotonic, &deadline) != 0 {
+        if *__errno_location() != LinuxInterrupted { return false; }
+    }
+    return true;
+}
+
+// Only the admitted prefix owns payloads. Release every gate and receive all
+// receipts even on a short submission or a guest that never reaches its load.
+fn producer_wave(pool: WorkPool*, graph: PoolGraph*, rotate: bool, gate: bool): void {
+    var count = sizeof(decltype(graph.producers)) / sizeof(PoolEntry);
+    for(var base: usize = 0; base < count; base += pool.count) {
+        var admitted: usize = 0;
+        var group: PoolEntry*[PoolSiblings];
+        var ok = true;
+        for(var slot: usize = 0; slot < pool.count; slot++) {
+            var job = &graph.producers[base + (slot + convert(usize, rotate)) % pool.count];
+            group[slot] = job;
+            job.probe.observe_load = gate;
+            job.probe.loaded = 0; job.probe.stored = 0;
+            if !work_pool_submit(pool, bits(void*, job)) { ok = false; break; }
+            admitted++;
+        }
+        if gate {
+            for(var i: usize = 0; i < admitted; i++) { ok = await_load(group[i].probe.entered) && ok; }
+            for(var i: usize = 0; i < admitted; i++) { work_signal_post(group[i].probe.release); }
+        }
+        var received: usize = 0;
+        while pool.running != 0 {
+            var done = bits(PoolEntry*, work_pool_receive(pool, true));
+            for(var i: usize = 0; i < admitted; i++) {
+                if done == group[i] { received |= convert(usize, 1) << i; }
+            }
+        }
+        execution_check(ok && received == (convert(usize, 1) << admitted) - 1, "receive each admitted history");
+        var begin: usize = 0; var end = ~convert(usize, 0);
+        for(var i: usize = 0; i < admitted; i++) {
+            var job = group[i];
+            job.probe.observe_load = false;
+            if job.action == Action.Record { job.recorder = job.probe.thread; }
+            if rotate && pool.threaded { execution_check(job.recorder != job.probe.thread, "paused owner changed pthread"); }
+            if gate {
+                printf("phase=%zu owner=%zu recorder_thread=%zu current_thread=%zu load_ns=%zu\n",
+                    convert(usize, job.action), base + (i + convert(usize, rotate)) % pool.count, job.recorder, job.probe.thread, job.probe.loaded);
+                begin = job.probe.loaded > begin ? job.probe.loaded : begin;
+                end = job.probe.stored < end ? job.probe.stored : end;
+                for(var j: usize = 0; j < i; j++) {
+                    execution_check(group[j].probe.thread != job.probe.thread, "different guest threads");
+                }
+            }
+        }
+        if gate {
+            execution_check(begin != 0 && end > begin, "common guest load-to-store interval");
+            printf("lanes=%zu phase=%zu first_owner=%zu common_guest_ns=%zu migrated=%zu\n",
+                pool.count, convert(usize, group[0].action), base, end - begin, convert(usize, rotate));
+        }
+    }
+}
+
+fn pool_oracle(job: PoolEntry*, input: ProgramImage*, shape: u8*): void {
+    var h = job.record.owner.history;
+    var code = &job.code;
+    var graph: ProgramImage; copy(&graph, input, sizeof(ProgramImage));
+    var fast: ProgramImage; copy(&fast, input, sizeof(ProgramImage));
+    code.engine = ProgramEngine.Graph;
+    var cold: ProgramRecord = default;
+    record_program(&cold, code, input);
+    defer close_record(&cold);
+    var result = plain_program(code, &graph);
+    code.engine = ProgramEngine.Fast;
+    execution_check(plain_program(code, &fast) == result && cold.owner.history.status == TemporalStatus.Ok
+        && cold.owner.history.calls.data[0].result == result && h.calls.length == 1 && h.calls.data[0].result == result
+        && memcmp(&graph[0], &fast[0], sizeof(ProgramImage)) == 0
+        && memcmp(h.bytes, &graph[0], sizeof(ProgramImage)) == 0
+        && memcmp(h.bytes, cold.owner.history.bytes, sizeof(ProgramImage)) == 0, "cold Graph/Fast result and complete guest image");
+    check_shape(h, shape);
+    check_shape(cold.owner.history, shape);
+    foreach(var &op in &h.accesses) {
+        if op.kind == TemporalAccessKind.Load {
+            var source = h.reads.data[op.first].producer;
+            execution_check(source == h.inputs.data[job.record.input.slot].first + op.address
+                && temporal_value(h, source) == (*input)[op.address], "read refers to owned input byte");
+        }
+    }
+}
+
+// Both workload sizes add seven to the low byte. The loop changes the word
+// result by multiples of 256. Plain Graph/Fast separately check the full word.
+fn graph_leaf_byte(input: u8): u8 { return input + 7; }
+
+fn join_publications(pool: WorkPool*, g: PoolGraph*, record: bool, negative: bool): bool {
+    var n = sizeof(decltype(g.values)) / sizeof(TemporalRangeValue);
+    for(var i: usize = 0; i < n; i++) {
+        execution_check(temporal_range_publish(&g.values[i], g.producers[i].record.owner.history.bytes + 7, 1), "publish producer by copy");
+    }
+    var job = &g.join;
+    execution_check(temporal_range_copy(&g.values[0], n, &job.candidate[0], job.length), "copy completed producer values");
+    var consumer = g.sub;
+    for(var i: usize = 0; i < n; i++) {
+        execution_check(job.candidate[i] == graph_leaf_byte(g.producers[i].candidate[0]), "published bytes match independent producer formula");
+    }
+    if negative { consumer.used--; }
+    if temporal_range_next(&consumer, 1, 0, &g.values[0], n) == 1 { return false; }
+    job.action = record ? Action.Record : Action.Repair;
+    execution_check(work_pool_submit(pool, bits(void*, job)), "submit join");
+    var done = bits(PoolEntry*, work_pool_receive(pool, true));
+    execution_check(done == job && job.status == TemporalStatus.Ok && pool.running == 0, "join receipt");
+    if record {
+        var status = temporal_range_observe(job.record.owner.history, job.record.input, &g.values[0], n,
+            g.sub.reads, g.sub.capacity, &g.sub.used);
+        execution_check(status == TemporalRangeStatus.Ok && g.sub.used == 2, "observe two published inputs");
+        for(var i: usize = 0; i < g.sub.used; i++) {
+            var read = &g.reads[i];
+            var producer = i == 0 ? 0 : n - 1;
+            execution_check(read.producer == producer && read.local == producer && read.length == 1 && read.offset == 0,
+                "join subscriptions identify first and last producers");
+        }
+        g.sub.observed = true;
+    }
+    return true;
+}
+
+fn pool_cpu_ns(): usize {
+    var stamp: DriverTimespec;
+    execution_check(clock_gettime(LinuxProcessCpu, &stamp) == 0, "process CPU clock");
+    return convert(usize, stamp.seconds * 1000000000 + stamp.nanoseconds);
+}
+
+fn pool_history_bytes(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (sizeof(u8) + sizeof(u32) + sizeof(TemporalLinks))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.captures.capacity + h.heap.capacity * sizeof(u32)
+        + h.selections.capacity * sizeof(TemporalSelection);
+}
+
+fn open_pool_record(job: PoolEntry*): void {
+    execution_check(execution_history_open(&job.record.owner, &job.code.program, sizeof(ProgramImage)), "open owned region");
+    // Drop the compiling session. Its descriptor now borrows the history's
+    // only root reference for cold comparisons between drained waves.
+    var width = job.code.program.program.pointer_bytes;
+    execution_session_close(&job.code.program);
+    job.code.program.program.root = job.record.owner.root;
+    job.code.program.program.pointer_bytes = width;
+    execution_check(entity_references(job.record.owner.root) == 1, "history owns checked root across handoff");
+    job.baseline = job.probe.budget.used_bytes;
+    job.probe.invokes = 0; job.probe.prepares = 0;
+}
+
+fn close_pool_record(job: PoolEntry*): void {
+    execution_check(entity_references(job.record.owner.root) == 1, "cold reference drained");
+    entity_retain(job.code.program.program.root);
+    execution_check(execution_history_close(&job.record.owner) && job.probe.budget.used_bytes == job.baseline,
+        "owner returned its prepared and activation grants");
+}
+
+// In the fan-out trial the receipt from this ordinary guest precedes every
+// sibling admission. Each sibling reads its own one-byte copy of its output.
+fn publish_source(pool: WorkPool*, job: PoolEntry*, step: usize, value: TemporalRangeValue*): void {
+    job.action = step == 0 ? Action.Record : Action.Repair;
+    job.candidate[0] = step == 1 ? 19 : 11;
+    execution_check(work_pool_submit(pool, bits(void*, job)), "admit common producer");
+    var done = bits(PoolEntry*, work_pool_receive(pool, true));
+    execution_check(done == job && job.status == TemporalStatus.Ok && job.probe.prepares == 1
+        && job.probe.invokes == step + 1 && temporal_range_publish(value, job.record.owner.history.bytes + 7, 1),
+        "publish completed common producer");
+    pool_oracle(job, &job.candidate, "r01w71");
+}
+
+fn pool_trial(pool: WorkPool*, g: PoolGraph*, pass: usize, gate: bool, negative: bool, fanout: bool): void {
+    var n = sizeof(decltype(g.values)) / sizeof(TemporalRangeValue);
+    var source: TemporalRangeValue = default;
+    var subscribers: TemporalRangeConsumer[PoolSiblings] = default;
+    var handles: TemporalRangeRead[PoolSiblings] = default;
+    for(var i: usize = 0; i < n; i++) {
+        open_pool_record(&g.producers[i]);
+        for(var j: usize = 0; j < i; j++) {
+            execution_check(g.producers[i].world != g.producers[j].world
+                && g.producers[i].record.owner.history.bytes != g.producers[j].record.owner.history.bytes, "disjoint live owners");
+        }
+        subscribers[i] = { parents: 1, mirror: g.producers[i].record.owner.history.bytes, reads: &handles[i], capacity: 1, ..default };
+    }
+    open_pool_record(&g.join);
+    if fanout { open_pool_record(&g.source); }
+    defer {
+        for(var i: usize = 0; i < n; i++) { close_pool_record(&g.producers[i]); }
+        close_pool_record(&g.join);
+        if fanout { close_pool_record(&g.source); }
+    }
+    g.sub = { parents: n, mirror: g.join.record.owner.history.bytes, reads: &g.reads[0],
+        capacity: sizeof(decltype(g.reads)) / sizeof(TemporalRangeRead), ..default };
+    // Same record, edit and undo on every invocation. Validation is outside
+    // the timed dispatch. The pool and checked worlds survive both passes.
+    for(var step: usize = 0; step < 3; step++) {
+        var record = step == 0;
+        if fanout { publish_source(pool, &g.source, step, &source); }
+        for(var i: usize = 0; i < n; i++) {
+            var job = &g.producers[i];
+            job.action = record ? Action.Record : Action.Repair;
+            if fanout {
+                execution_check(temporal_range_next(&subscribers[0], n, i, &source, 1) == i
+                    && temporal_range_copy(&source, 1, &job.candidate[0], job.length)
+                    && job.candidate[0] == graph_leaf_byte(g.source.candidate[0]), "affected subscriber receives its private mirror");
+            } else { job.candidate[0] = convert(u8, 10 + i + (step == 1 ? 1 : 0)); }
+        }
+        var cpu = pool_cpu_ns(); var begin = driver_clock();
+        producer_wave(pool, g, step == 1, gate && step < 2);
+        for(var i: usize = 0; i < n; i++) { execution_check(g.producers[i].status == TemporalStatus.Ok, "producer receipt"); }
+        execution_check(join_publications(pool, g, record, false), "affected join runs once");
+        var elapsed = driver_clock() - begin; cpu = pool_cpu_ns() - cpu;
+        var charged: usize = 0; var retained: usize = 0; var setups: usize = 0; var worlds: usize = 0; var callbacks: usize = 0;
+        for(var i: usize = 0; i <= n; i++) {
+            var job = i == n ? &g.join : &g.producers[i];
+            var h = job.record.owner.history;
+            execution_check(job.probe.prepares == 1 && job.record.owner.prepared.length == 1 && job.probe.invokes == step + 1
+                && (record || h.reruns == 1), "one retained preparation and exact guest invocations");
+            setups += job.probe.prepares;
+            callbacks += job.probe.invokes;
+            worlds += job.baseline;
+            charged += job.probe.budget.used_bytes - job.baseline;
+            if fanout && i < n {
+                var sub = &subscribers[i];
+                if record {
+                    execution_check(temporal_range_observe(h, job.record.input, &source, 1, sub.reads, sub.capacity, &sub.used)
+                        == TemporalRangeStatus.Ok && sub.used == 1 && handles[i].producer == 0 && handles[i].offset == 0
+                        && handles[i].length == 1 && handles[i].local == 0, "sibling read the common publication");
+                    sub.observed = true;
+                }
+                execution_check(!temporal_range_changed(&source, sub.reads, sub.used, sub.mirror), "published subscriber matches source");
+            }
+            retained += pool_history_bytes(h);
+            pool_oracle(job, &job.candidate, i == n ? "r01r31w71" : "r01w71");
+        }
+        if fanout {
+            setups += g.source.probe.prepares;
+            callbacks += g.source.probe.invokes;
+            worlds += g.source.baseline;
+            charged += g.source.probe.budget.used_bytes - g.source.baseline;
+            retained += pool_history_bytes(g.source.record.owner.history);
+        }
+        var usage: i64[18];
+        execution_check(getrusage(0, &usage[0]) == 0, "process high-water RSS");
+        printf("pass=%zu step=%zu lanes=%zu wall_ns=%zu cpu_ns=%zu\n", pass, step, pool.count, convert(usize, elapsed), convert(usize, cpu));
+        printf("prepared=%zu prepared_charge_B=%zu history_capacity_B=%zu peak_KiB=%zu callbacks=%zu\n",
+            setups, charged, retained, convert(usize, usage[4]), callbacks);
+        printf("checked_world_charge_B=%zu common_source=%zu\n", worlds, convert(usize, fanout), 0, 0, 0);
+    }
+    if fanout { return; }
+    // Cancel one candidate, refuse another and drain successful peers.
+    // Defer publication until the failed cohort has been reconciled.
+    for(var i: usize = 0; i < n; i++) {
+        g.producers[i].action = i == 0 ? Action.Cancel : (i == 1 ? Action.Refuse : Action.Repair);
+        g.producers[i].candidate[0]++;
+    }
+    producer_wave(pool, g, false, false);
+    for(var i: usize = 0; i < n; i++) {
+        var job = &g.producers[i];
+        execution_check(job.status == (i == 1 ? TemporalStatus.Trap : TemporalStatus.Ok), "cancel/refusal receipt");
+        execution_check(job.probe.prepares == 1 && job.probe.invokes == (i < 2 ? 3 : 4)
+            && (i == 0 || job.record.owner.history.reruns == 1), "cancel, refused start and sibling callback counts");
+        var wanted: ProgramImage; copy(&wanted, &job.candidate, sizeof(ProgramImage));
+        if i < 2 { wanted[0]--; }
+        pool_oracle(job, &wanted, "r01w71");
+        job.action = Action.Repair;
+        // Retry the refused value. The join reads only the first and last
+        // siblings, so its second handle alone observes this request.
+        if i != 1 && i + 1 < n { job.candidate[0]--; }
+    }
+    pool_oracle(&g.join, &g.join.candidate, "r01r31w71");
+    producer_wave(pool, g, false, false);
+    for(var i: usize = 0; i < n; i++) {
+        var job = &g.producers[i];
+        execution_check(job.status == TemporalStatus.Ok && job.probe.prepares == 1
+            && job.probe.invokes == (i == 0 ? 3 : (i == 2 ? 5 : 4)), "retry reuses prepared entry");
+        pool_oracle(job, &job.candidate, "r01w71");
+    }
+    join_publications(pool, g, false, negative);
+    pool_oracle(&g.join, &g.join.candidate, "r01r31w71");
+    execution_check(g.join.probe.invokes == 4 && pool.running == 0, "last producer alone wakes join once");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 5 { return 2; }
+    var lanes: usize = strcmp(argv[2], "1") == 0 ? 1 : (strcmp(argv[2], "2") == 0 ? 2 : 4);
+    var large = strcmp(argv[3], "large") == 0;
+    var gate = strcmp(argv[4], "overlap") == 0;
+    var negative = strcmp(argv[4], "negative") == 0;
+    if (lanes == 4 && strcmp(argv[2], "4") != 0) || (!large && strcmp(argv[3], "small") != 0)
+        || (!gate && !negative && strcmp(argv[4], "measure") != 0) { return 2; }
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    execution_check(driver_request_path(&path, "", argv[1], "tests/retained_fast_pool/guest.tower"), "guest source path");
+    var options: DriverOptions = { source: path.data, bedrock: "", foundation: "", ..default };
+    var request: DriverRequest;
+    execution_check(driver_request_open(&request, &options, argv[1]), "open grammar inputs");
+    defer driver_request_close(&request);
+    var pool: WorkPool = default;
+    execution_check(work_pool_open_kernel(&pool, lanes, pool_guest), "open real kernel pool");
+    defer work_pool_close(&pool);
+    execution_check(pool.count == lanes && pool.threaded == (lanes > 1), "requested worker count");
+    var g: PoolGraph = default;
+    var n = sizeof(decltype(g.producers)) / sizeof(PoolEntry);
+    var leaf = large ? "return leaf(p,true);" : "return leaf(p,false);";
+    var join = large ? "return joined(p,true);" : "return joined(p,false);";
+    for(var i: usize = 0; i <= n; i++) {
+        var job = i == n ? &g.join : &g.producers[i];
+        pool_entry_open(job, &request, i == n ? n : 1, i == n ? join : leaf);
+        if gate && pool.threaded && i < n {
+            job.probe.entered = work_signal_open(); job.probe.release = work_signal_open();
+            execution_check(job.probe.entered != null && job.probe.release != null, "callback rendezvous");
+        }
+    }
+    for(var pass: usize = 1; pass <= 2; pass++) { pool_trial(&pool, &g, pass, gate && pool.threaded, negative, false); }
+    if gate {
+        pool_entry_open(&g.source, &request, 1, leaf);
+        pool_trial(&pool, &g, 3, pool.threaded, false, true);
+        pool_entry_close(&g.source);
+    }
+    for(var i: usize = 0; i < n; i++) { pool_entry_close(&g.producers[i]); }
+    pool_entry_close(&g.join);
+    return 0;
+}

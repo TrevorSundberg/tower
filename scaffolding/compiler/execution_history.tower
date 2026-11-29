@@ -17,6 +17,10 @@ extern fn interpreter_write(machine: IMState*, address: u64, value: u64, type: F
 // callees until all captured callbacks have retired. Its compiler world must
 // outlive the controller, as for an ordinary session. The history owns the one
 // stable guest allocation. The guest sees only its target address.
+// Preparation, the cache vector, and each invocation's scratch charge the
+// entry's compiler world budget. A one-lane ledger requires exclusive use
+// even on replay. Transfer this whole owner after drain. Concurrent callers
+// can use independently checked roots in distinct worlds with disjoint budgets.
 extern fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: FMPreparationError*): FMState*;
 extern fn fast_interpreter_invoke(machine: IMState*, prepared: FMState*, fuel: usize): void;
 

@@ -1,0 +1,21 @@
+import tower;
+
+fn pool_value(input: usize, looped: bool): usize {
+    var value = input + 7;
+    if looped {
+        for(var i: usize = 0; i < 32; i++) { value += 256; }
+    }
+    return value;
+}
+
+fn leaf(p: u8*, looped: bool): usize {
+    var value = pool_value(convert(usize, p[0]), looped);
+    p[7] = convert(u8, value & 255);
+    return value;
+}
+
+fn joined(p: u8*, looped: bool): usize {
+    var value = pool_value(convert(usize, p[0]) + convert(usize, p[3]), looped);
+    p[7] = convert(u8, value & 255);
+    return value;
+}

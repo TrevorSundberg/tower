@@ -1,0 +1,16 @@
+import tower;
+import ..library.work_budget_types;
+
+// First member of each job, including the join. The observed history calls
+// alone are rebound in the fixture object. Their world owns this exact budget.
+struct FastProbe {
+    budget: WorkBudget;
+    entered: void*;
+    release: void*;
+    observe_load: bool;
+    prepares: usize;
+    invokes: usize;
+    thread: usize;
+    loaded: usize;
+    stored: usize;
+}
