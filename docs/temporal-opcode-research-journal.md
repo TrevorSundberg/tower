@@ -148695,3 +148695,121 @@ Job 35d595d6 is assigned to a separately selected software Vulkan path on
 native Windows. Physical Windows vendor-GPU qualification still requires
 an appropriate desktop and ICD. This receipt changes documentation only.
 The Pages distribution keeps its prior build and asset identities.
+
+### Separating the GPU frame tag from host logging on the Mac staging probe
+
+Assignment 8a289fb4, host 4, on e21b2c0a. The checked window, shader
+inputs, comparison code and package/workflow from public 5843b9ea were
+identical on this base. Rechecked both ZIPs from run 46268310039 against
+the GitHub artifact digests above (arm64 ID 15312689656, Intel 15312709720).
+Each report names the same sealed tar, SHA-256
+`1a87d4b80d5e2409d096ab022428ddb5659bfe8b2b57269cb44791ac2bc3106b`.
+The candidate Tower stream checker replayed their complete captures. Arm
+ordinary failed frames 1, 3, 5, SHA-256
+`61abe524f79f602d0dc36c939dc3e19bbdfa26a22da02746f529cfb5ccf3ee04`,
+and the later ordinary launch failed 3, 5,
+`18bfa42c5f36e6e7cf1dc3838a0914b8c5c72cf94cb8ffce4716ecfad8561d21`.
+The tagged reused and fresh captures passed every packet and pixel. On Intel
+the default stream was empty and the direct-binding stream failed frames 5,
+9 and 11. Each failing packet differed only at 256, and the mismatched pixel
+counts were 162,000 at the large extent and 74,861 at the small extent.
+Hashes and selected device UUIDs are also recorded in the preceding Mac entry.
+[Source run and native reports](https://github.com/TrevorSundberg/tower/actions/runs/46268310039)
+
+The new quiet-tag probe records the existing four-byte GPU update after
+both copy commands and before the host barrier. Its only additional
+mapped observation copies the tag into twelve words of CPU state, one per
+frame. It checks and prints the observations after capture. Host-only records
+the ordinary command buffer and performs the traced calls to report mapping,
+visibility, acquired image index and slot, then logs the expected CPU frame
+number in place of an observed GPU tag. Reading the unwritten gap in this
+mode would invalidate the experiment. The original reused probe and ordinary
+control bracket both variants. All stages use the same packet, actual acquired
+image for both render and copy, barriers, submission fence, present and map,
+with one staging allocation surviving the resize. An index can differ across
+processes. The shader and CPU fixtures are frozen. Mismatch reporting runs
+after capture and retains all complete frame comparisons and the failing exit.
+
+The existing two-guest CI job runs ordinary, quiet-tag, host-only, reused,
+then the reverse, on one adapter per guest. Raw reports retain each app and
+check exit, SHA-256, captured bytes, device, source and loader identity.
+The eight Intel comparisons set the process-local direct-binding option.
+The separate Intel launch and abort debugger keep their default configuration.
+
+**Local qualification.** Implementation `bfb38472de2d00c61c41099452855740474ad9d3`
+was rebased onto public `be918f3941f0baf3909914f46b1a27f15b4075f1`. That
+integration added the independent Windows check. The Mac package build used
+the workflow's compiler source `dcd640ac37b163d1839406129ef1766ec4d32d09`,
+rebuilt with Debian LLVM 19.1.7, two build jobs and one compiler worker.
+Local compiler SHA-256
+`5322835865d9ee8b262a7175587faf5ef6cdec6ed64fde6e5948691f698b9d68`.
+To stay within disk capacity, the checked package script took SDL, Vulkan
+loader, MoltenVK, the ICD and notices from the verified public sealed tar.
+The Zig stub and rcodesign 0.29.0 matched the input fetcher's hashes. SPIR-V
+Tools 2023.1 validated the shaders. The resulting universal tar SHA-256 was
+`832ee1f30b643b8a4e07f347be80d5b4281303605f0af13826426802537dd9ad`.
+Both architectures linked and the packager found signature load commands
+in all eight slices. rcodesign described both app slices as ad hoc. Its
+separate Linux verify command returned 1 on an empty CMS blob for both
+this executable and the Apple-verified public executable. Apple's signature
+check for the candidate remains with the native jobs.
+
+The three generated shaders, five packet/input files and four reference
+images matched the sealed 5843b9ea resources byte for byte. The standalone
+checked-in `shader_indirect/shaders/draw_color.spv` is a different artifact.
+An initial control using it failed at shader load with “Trailing SPIR-V
+data.” The rerun used the sealed 876-byte module
+`419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70`.
+The package regenerated that exact digest from the public Tower source.
+The separate 2×2 contract's row and oracle sources match the verified Git
+blobs at 3dd5f11f, the direct child of a580e70a.
+
+Debian 12, Ryzen 7 5800H (8 cores, 16 logical), TigerVNC X11, NVIDIA RTX
+3060 Laptop GPU, driver 615.71.09, device 0, UUID
+`ede38fa85d359c56d65f1daa39181f4c`, graphics and present family 0,
+BGRA8 UNORM, FIFO. Linked the same bundle entry as Linux ELF using the
+checked-in 7430bdb3 compiler, LLVM 19.1.7, one compiler job. The Linux
+rehearsal ran the workflow's extracted comparison step and trace/frame
+receipt checks, substituting a Linux launch for Apple inspection and
+Cocoa/ICD identity checks. Both branches of the step ran the eight real
+GPU captures. Every launch returned 0, presented and checked all twelve
+frames, and matched 2,842,338 pixels and all 3,408 packet bytes. Each
+11,372,952-byte stream had SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+Quiet tags 1–12 appeared after frame 11. Host-only emitted CPU values 1–12,
+coherent visibility, flags 6 and twelve slot-zero observations. Separate
+synchronization-validation runs on both probes matched the same capture.
+
+A negative build stamped the zero-based index. Quiet-tag preserved the full
+matching packet and pixel stream through frame 11, printed tags 0–11 and
+failed for the stale tags. Replaying that failed receipt at launch two
+made the shell step exit 1 after retaining launch eight's passing result.
+One-byte truncation and trailing data each failed. Bash syntax and
+actionlint 1.7.12 passed.
+
+One warm-up per mode, then four scored processes per mode in alternating
+order on the same live Linux desktop, one app and one GPU frame in flight.
+Each output passed a byte comparison before scoring. Median elapsed and CPU
+seconds and maximum process RSS follow. These times include startup, I/O,
+the complete CPU checker and teardown. Each measured mode uses one staging
+allocation of 1,296,512 requested bytes. The quiet observations occupy
+48 bytes of fixed CPU storage. There is no application worker pool here.
+
+| Mode | Wall s | User + system s | Peak KiB |
+| --- | ---: | ---: | ---: |
+| 5843b9ea ordinary | 0.525 | 0.450 | 103216 |
+| Candidate ordinary | 0.520 | 0.450 | 103084 |
+| Quiet tag | 0.525 | 0.450 | 103344 |
+| Host-only logging | 0.525 | 0.455 | 102984 |
+| Reused tagged logging | 0.520 | 0.450 | 103184 |
+
+The address-instrumented Tower application and runtime passed both probes
+with leak detection disabled. With LSan enabled both exited 1 with 11,168
+bytes in six allocations, matching the previously traced X11 swapchain
+teardown. Both TSan launches failed at startup on restricted address
+randomization (139). Source-level Tower UBSan and instrumented third-party
+drivers are unavailable. The evidence retains the maps, raw exits, logs
+and commands. No native Mac launch ran on this Linux worker. The published
+observations and NVIDIA comparisons do not choose a production readback
+change. Qualification requires the new two-guest run with its per-process
+captures on the ordinary publication route in `.github/workflows/macos_window.yml`.
