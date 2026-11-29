@@ -1,0 +1,169 @@
+// Observe the sealed game from a separate process. The driver and SDL
+// write their actual API entries and window events to the game's stderr.
+import tower;
+import transition_observer;
+import library.graphics.native_window;
+import library.graphics.vulkan.readback_device;
+
+extern fn mac_elapsed_ms(): u64;
+extern fn mac_on_screen(): i32;
+extern fn mac_command_m(): bool;
+extern fn mac_activate(game: bool): bool;
+extern fn mac_game_frontmost(): bool;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+enum Visibility: u32 { Initial, Minimized, Restored }
+struct Calls { acquires: u32; submits: u32; presents: u32; }
+struct Receipt {
+    state: Visibility; focused: u32; window: u32; quit: bool;
+    calls: Calls; at_minimize: Calls; at_restore: Calls;
+}
+
+fn advancing(now: Calls, before: Calls): bool {
+    return now.acquires > before.acquires && now.submits > before.submits && now.presents > before.presents;
+}
+fn stationary(now: Calls, before: Calls): bool {
+    return now.acquires == before.acquires && now.submits == before.submits && now.presents == before.presents;
+}
+fn record_calls(label: u8*, counts: Calls): void {
+    puts(label);
+    readback_number("vkAcquireNextImageKHR", counts.acquires);
+    readback_number("vkQueueSubmit", counts.submits);
+    readback_number("vkQueuePresentKHR", counts.presents);
+}
+
+fn receipt(path: u8*, out: Receipt*): bool {
+    var file = fopen(path, "r");
+    if file == null { return false; }
+    defer fclose(file);
+    var r: Receipt = default;
+    var last_focus: u32 = 0;
+    var line: u8[1024];
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var p = &line[0];
+        if strcmp(p, "[mvk-trace] vkAcquireNextImageKHR()\n") == 0 { r.calls.acquires++; continue; }
+        if strcmp(p, "[mvk-trace] vkQueueSubmit()\n") == 0 { r.calls.submits++; continue; }
+        if strcmp(p, "[mvk-trace] vkQueuePresentKHR()\n") == 0 { r.calls.presents++; continue; }
+        var event = strstr(p, "SDL EVENT: SDL_EVENT_");
+        if event == null { continue; }
+        event += strlen("SDL EVENT: SDL_EVENT_");
+        if prefix(event, "QUIT ") { if r.state != Visibility.Restored { return false; } r.quit = true; continue; }
+        var gained = prefix(event, "WINDOW_FOCUS_GAINED ");
+        var lost = prefix(event, "WINDOW_FOCUS_LOST ");
+        var mini = prefix(event, "WINDOW_MINIMIZED ");
+        var restored = prefix(event, "WINDOW_RESTORED ");
+        if !gained && !lost && !mini && !restored { continue; }
+        var field = strstr(event, " windowid=");
+        if field == null { return false; }
+        var end: u8*;
+        var value = strtoul(field + strlen(" windowid="), &end, 10);
+        if value == 0 || value > 4294967295 || *end != *" " { return false; }
+        var id = convert(u32, value);
+        if gained { last_focus = id; r.focused = id; continue; }
+        if lost { if r.focused == id { r.focused = 0; } continue; }
+        if mini {
+            if r.state != Visibility.Initial || id != last_focus { return false; }
+            r.state = Visibility.Minimized; r.window = id; r.at_minimize = r.calls;
+        } else {
+            if r.state != Visibility.Minimized || r.window != id { return false; }
+            r.state = Visibility.Restored; r.at_restore = r.calls;
+        }
+    }
+    *out = r;
+    return feof(file) != 0;
+}
+
+fn wait_window(state: Visibility, window: u32, on_screen: i32, out: Receipt*): bool {
+    for (var i: u32 = 0; i < 60; i++) {
+        var visible = mac_on_screen();
+        if visible < 0 { puts("WindowServer enumeration unavailable"); return false; }
+        var r: Receipt;
+        if !receipt("app.stderr", &r) || r.quit { puts("invalid live SDL/driver stream"); return false; }
+        if visible == on_screen && r.state == state && r.window == window &&
+            (state != Visibility.Restored || r.focused == window) {
+            puts(state == Visibility.Minimized ? "selected WindowServer ID off screen" : "selected WindowServer ID on screen");
+            *out = r; return true;
+        }
+        usleep(100000);
+    }
+    puts("timed out waiting for SDL event and matching WindowServer visibility"); return false;
+}
+
+var HiddenDwellMs: u64 = 2000;
+fn hidden_interval(window: u32, start: Calls): bool {
+    var begin = mac_elapsed_ms();
+    var now = begin;
+    var samples: u32 = 0;
+    loop {
+        var r: Receipt;
+        if mac_on_screen() != 0 || !receipt("app.stderr", &r) || r.window != window
+            || r.state != Visibility.Minimized || r.quit { puts("lost minimized observation"); return false; }
+        samples++;
+        if !stationary(r.calls, start) { record_calls("hidden progress", r.calls); return false; }
+        now = mac_elapsed_ms();
+        if now - begin >= HiddenDwellMs { break; }
+        usleep(100000);
+    }
+    if now - begin > 120000 { puts("hidden interval exceeded observer deadline"); return false; }
+    readback_number("hidden_elapsed_ms", convert(u32, now - begin));
+    readback_number("offscreen_samples", samples);
+    record_calls("hidden interval end", start);
+    return true;
+}
+
+fn activate_game(): bool {
+    if mac_game_frontmost() {
+        if !mac_activate(false) { return false; }
+        for (var i: u32 = 0; i < 50 && mac_game_frontmost(); i++) { usleep(100000); }
+        if mac_game_frontmost() { puts("could not switch away from minimized game"); return false; }
+    }
+    return mac_activate(true);
+}
+
+export fn minimize_drained(path: u8*, held: bool): bool {
+    var r: Receipt;
+    if held || !receipt(path, &r) || r.state != Visibility.Restored || !r.quit {
+        puts("missing ordered minimize, restore and quit receipts"); return false;
+    }
+    record_calls("SDL minimized", r.at_minimize); record_calls("SDL restored", r.at_restore);
+    record_calls("process drained", r.calls);
+    var zero: Calls = default;
+    return advancing(r.at_minimize, zero) && stationary(r.at_restore, r.at_minimize) && advancing(r.calls, r.at_restore);
+}
+
+export fn observe_minimize(floating: i32, input: bool, capture: bool): i32 {
+    var run: Run = { floating: floating, capture: capture, geometry_ok: true, pixels_ok: true, ..default };
+    if floating != convert(i32, WindowMode.Decorated) || !input { puts("requires decorated window and event posting"); return 1; }
+    if !phase(&run, "initial", floating, 1, true) || !run.geometry_ok { return 1; }
+    var before: Receipt; var hidden: Receipt; var restored: Receipt;
+    var zero: Calls = default;
+    if !receipt("app.stderr", &before) || before.state != Visibility.Initial || before.focused == 0
+        || before.quit || mac_on_screen() != 1 {
+        puts("missing initial focused SDL window or visible WindowServer ID"); return 1;
+    }
+    var traced = advancing(before.calls, zero);
+    if !traced { puts("incomplete initial driver trace; hidden call bound unavailable"); }
+    record_calls("before Command-M", before.calls);
+    readback_number("focused_sdl_window", before.focused);
+    if !mac_command_m() { puts("could not post Command-M to focused game"); return 1; }
+    if !wait_window(Visibility.Minimized, before.focused, 0, &hidden) { return 1; }
+    record_calls("hidden interval start", hidden.calls);
+    var idle = hidden_interval(before.focused, hidden.calls) && traced;
+    mac_result("minimized", "driver-calls-stationary", idle);
+    if !activate_game() { puts("application switch for restore was refused"); return 1; }
+    if !wait_window(Visibility.Restored, before.focused, 1, &restored) { return 1; }
+    var resumed: GameFrame;
+    if !game_frame(&resumed) { return 1; }
+    run.pulses = resumed.pulses;
+    var initial = run.initial; var width = run.client_w; var height = run.client_h;
+    // Sample the restored frame independently. Its desktop origin is recorded.
+    var drawn = phase(&run, "restored", floating, 1, true);
+    var same = initial.window == run.initial.window && initial.display == run.initial.display
+        && initial.w == run.initial.w && initial.h == run.initial.h && width == run.client_w && height == run.client_h;
+    mac_result("restored", "same-window-display-and-size", drawn && run.geometry_ok && same);
+    var after: Receipt;
+    var trace = receipt("app.stderr", &after) && after.state == Visibility.Restored &&
+        after.focused == before.focused && !after.quit && advancing(after.calls, restored.calls);
+    mac_result("restored", "driver-progress", trace);
+    return idle && drawn && same && trace && run.geometry_ok && run.pixels_ok ? 0 : 1;
+}

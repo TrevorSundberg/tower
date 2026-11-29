@@ -153114,3 +153114,92 @@ no Jenkins build number or result for a successor. Hosted frame checks
 remain pending a verified build containing the sample. This entry records
 delivery evidence and changes no runtime inputs.
 [First selection](https://github.com/TrevorSundberg/tower/actions/runs/46307224232/job/141485228870) · [Repeated selection](https://github.com/TrevorSundberg/tower/actions/runs/46309030154/job/141490940507)
+
+### Sealed Apple silicon decorated window minimize and restore
+
+Worker assignment `b70529cf` starts from public main `503028a1`. Native
+job 141486349087 already established live VSync on the sealed universal app
+from run 46290105970. The minimize trial uses the same app and shader pair.
+SDL 3.2.24 installs a Window → Minimize menu item with Command-M and restores
+its minimized window when the application becomes active again. MoltenVK
+1.4.2 can trace individual Vulkan function entries on stderr. The trial will
+correlate these entries with the SDL events and an independent enumeration
+of on-screen WindowServer IDs. [SDL Cocoa application](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoaevents.m)
+and [MoltenVK trace writer](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/MoltenVK/MoltenVK/Vulkan/vulkan.mm)
+
+**Candidate implementation.** One macos-15 job downloads the same-origin
+artifact 15321333264, checks app source `0690ca24`, compiler `dcd640ac`,
+the pinned archive digest and the universal app seal. The separate observer
+sends Command-M to the focused game. Once SDL logs MINIMIZED for the focused
+SDL ID and Quartz omits the selected CGWindowID from a nonempty on-screen
+list, the observer samples visibility and driver-call totals for at least
+2,000 monotonic milliseconds. It records the elapsed time and sample count.
+A missing window list, input refusal or missing event fails the check.
+
+Reactivation uses AppKit's ordinary application switch. If the minimized
+game is still frontmost, the observer switches to Finder and waits for
+focus to leave before reactivating the original PID. It requires SDL RESTORED
+and renewed SDL focus on the original ID. The restored frame must be titled
+and retain the WindowServer ID, display, outer size and drawable size.
+Both client origins are recorded. A subsequent push-color pulse starts
+a fresh two-color compositor check. The shared decoder checks the display
+ICC, blue left sample and orange and green right samples; both PNGs survive.
+Wrong-color and wrong-profile replays must exit 1 for the expected reason.
+
+The sole driver setting enabled by the trial is MoltenVK's Vulkan call
+trace. Each of vkAcquireNextImageKHR, vkQueueSubmit and vkQueuePresentKHR
+must advance before minimize, hold still during the hidden sample and
+advance again after restore. The drained log additionally checks the counts
+at the actual SDL event boundaries and requires SDL QUIT. SDL handles TERM
+through its quit path. The job retains both exits, raw streams, scene and
+driver identities, captures, guest details, source and partial failures.
+These counts measure API entries, including attempted calls. Physical GPU
+completion, scanout and CPU consumption during the dwell are unmeasured.
+
+**Worker evidence.** A fresh main checkout at `503028a1` preserved the
+shared checkout's 19 local commits after its initial pull encountered
+unrelated shader conflicts. Verified the checked bootstrap manifest and
+twice compiled the old transition and new minimize observers, one job each
+on Linux x86-64 (Xeon E5-2699 v4, 88 logical CPUs, LLVM 19.1.7, warm
+inputs). The transition builds took 0.56/0.55 s wall, 0.51/0.50 s user,
+0.04/0.04 s system and 101164/101036 KiB peak RSS. The minimize builds
+took 0.79/0.71 s wall, 0.72/0.66 s user, 0.06/0.05 s system and
+118112/117164 KiB peak RSS. Both reproduced the 20,664-byte minimize
+object with SHA-256 `e1653909072aea73029d6a9aff99120e8fd865e1a6c5d2b56f9c065546e46f93`.
+These timings cover observer compilation. The game executable is reused.
+
+Clang 19 with macOS SDK 11.3 compiled the bridge at `-Wall -Werror`.
+ld64.lld linked an ARM64 Mach-O executable. The first link caught an
+unbounded narrowing conversion's runtime trap reference. Checking the
+SDL ID and elapsed-time ranges before conversion fixed the standalone
+link. Actionlint 1.7.9 and Bash syntax checks passed. A single-thread
+Tower rehearsal accepted two valid observations and rejected all nineteen
+fault cases, with the same expected exits under ASan/LSan. Cases include
+loss of input, capture or WindowServer access, refused actions, missing SDL
+events or quit, a hidden submission, stale pixels, a changed display or
+window, and a changed size. Loss of the driver trace still exercises the
+restore and fails qualification. Applying ASan twice crashed the test build.
+Compiling already instrumented IR to an object and linking the runtime once
+gave the reported results. Native AppKit and driver instrumentation remain
+open. The harness adds no worker threads.
+
+**Native handoff.** Job 141486349087 at `5f775040` already observed the
+sealed game's 720×450 drawable, Apple Paravirtual device, MoltenVK 1.4.2,
+and FIFO/IMMEDIATE/FIFO on macOS 15.8.2. That job did not minimize the
+window. The artifacts API still lists the sealed app and that run's report.
+Host 11 has Linux and read-only remote access. A reviewed push to Tower
+main triggers `macos_minimize.yml`. Download `arm64-sealed-minimize` and
+verify `shasum -a 256 -c SHA256SUMS` in the report root, including on a
+failed job. Compare `decorated/app.stderr`, `app.stdout`, `observer.log`,
+`drained.log`, exits and all four retained PNGs before recording a native
+verdict. The worker's checksum-indexed packet includes the local Git bundle,
+scripted controls and commands to repeat the build and link.
+[Prior native job](https://github.com/TrevorSundberg/tower/actions/runs/46307578393/job/141486349087)
+
+```bash
+(cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
+bootstrap/linux-x64/towerc scaffolding/examples/macos_window/minimize_observer.tower \
+  --foundation scaffolding/foundation.tower --library --emit object \
+  --target arm64-apple-macos11 --jobs 1 -o /tmp/macos_minimize.o
+cmp /tmp/macos_minimize.o docs/evidence/macos_minimize_arm64.o
+```
