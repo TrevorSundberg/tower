@@ -144782,3 +144782,20 @@ Both supplied 15-revision retained sequences (small and large) reproduced
 the predecessor's phase and owner counts, Foundation, objects, linked stdout
 and withdrawals here. Only the checkout path in the cross-host diagnostic
 comparison was translated. The new same-host comparisons used exact bytes.
+
+ASan with leak detection completed both 34-request modes with instrumentation
+in the new tester, disk driver/history and parser/module provider. The TSan
+build with those three units had five address-layout startup failures. A
+sixth direct invocation completed 12 replies before the 160 s trial deadline
+expired in request 13. With the ordinary parser object and the instrumented
+driver/history and tester, both TSan modes completed all 34 revisions. Direct
+and retained needed 17 and 7 startup attempts. The failed starts recorded
+the denied ADDR_NO_RANDOMIZE request. Maps put runtime-allocate.o and
+tower_work_host.o in libtower-compiler-memory.a. The packet includes maps and
+sanitizer call sites in visit_edit, check_reply, refresh and module_read.
+These are serial checks. The Tower instrumentation tool has no UBSan pass.
+
+The handoff includes the 2,297,872-byte Linux x64 driver (SHA-256
+219ab2631d2ea2ce4cde238ccd1d1bc8a1c354540d22af250bd7ddbedba110bb),
+resources, checker, full edit captures, command logs and source bundle.
+The manager owns publication.
