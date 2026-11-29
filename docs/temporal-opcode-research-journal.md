@@ -146782,3 +146782,64 @@ The full 11,372,952-byte capture also matched the accepted Linux RTX 3060
 capture from f064dc51. The reviewed example files match the integrated
 files on the concurrent main, and the shell syntax and argument checks
 passed. The Pages distribution has no inputs from this change.
+
+### Public-history qualification of the opt-in body client
+
+Host 2, assignment b70a7ec3-0afe-4c35-8c7c-ff2faf81f948. The acceptance
+gate was a build over public main 4cf76750, an exact match to the manager's
+body entry object, cold equivalence on all three 15-request sequences and
+both modes of the public 34-request live grammar suite. The supplied archive
+matched SHA-256 92e4f5805d88b7685c9b405352f2e6649e56831dd4bfad7f650bc04d13963a5d,
+and all five required members matched their lengths and digests.
+
+The private receiver started at 4cf76750ea6c1d1cc8a5d2ea47153cb5c0849663.
+Its first local pull encountered two unmaterialized blobs in the host's
+partial clone. Materializing those public blobs and checking a clean tree
+restored the exact base. Only the prior driver, file_inputs, body_repair
+and six body control fixtures were overlaid. Both public history sources
+occur in the compiled entry depfile. SHA-256 for temporal_file was
+b66eb90837bd9b7090680151984d0a441edacfad1727018765d0485f38f0dd24
+and for temporal_history it was
+4bdad542bd080686c6634d09a45658d41f5be9fa0e29464105ee16b4643d572c.
+
+The documented native build used the checked-in 7430bdb3 bootstrap with
+no private override, four outer jobs and one compiler lane, followed by
+the CMake tower-retained-units target. The entry object reproduced
+f0590ee1d4e343e271e73c46166482b915bf44a54e95f3dbc0be76432b8fcc27.
+The linked program was
+d0dd6da0e33b4bcf372a435f3fdca3ae5c5c0dbadde08b24a91fc7edeb53d3a7.
+The original Linux guest link runtime object reproduced byte-for-byte and
+was reused. All five stock grammar/type texts matched the previous run.
+
+Small, large and supplemental body sequences each passed all 15 requests.
+Across them, 39 successes matched ordinary cold Tower's four artifacts
+and linked guest output. Six failures matched the cold diagnostics and
+withdrew all four artifacts. Host-local cold comparisons used exact bytes
+at the same paths. Comparing with the b0f14cf7 receipt required replacing
+only the absolute source root in the failure diagnostics. All 90 per-unit
+count rows matched that receipt. The large edit checked one user body
+and reused 256. The small edit reused one sibling. The controls retained
+the two reached/untaken staged behaviors, stale-local rejection and repair,
+and two successive edits to a middle function.
+
+The unmodified public live_edits and edit_sequence fixtures ran against that
+same qualified ELF. Direct and retained each completed 34 requests with
+26 successes, eight failures and 52 object emissions. The unchanged final
+retained save had zero semantic checks and one emission per unit. The
+receiver replay repeated all 45 body requests and both grammar modes with
+the packaged binaries. It compares the 15-request cases at each reply
+using recorded cold products and the receiver's actual paths.
+
+The handoff contains the bounded source bundle, all 23 direct link objects,
+the compiler memory archive, the public bootstrap, the 65 installed resource
+files with hashes, both executable controllers/clients and raw evidence.
+An exploratory relink using Clang produced a different ELF. Repeating
+the generated CMake command with the public Tower linker and the packaged
+inputs reproduced the exact qualified ELF. LLVM 19 is supplied by the
+receiver. Qualification ran on Linux x86-64, Ryzen 5 3600, CPU 2, LLVM
+19.1.7 under the host timing lock. This run establishes compatibility;
+the prior performance and sanitizer series retain their original source
+identities. Production-driver sources, browser resources and todo.txt
+have no delta from the public base. The manager owns publication.
+
+The manager independently replayed the archived body client and cold oracles on Linux x86-64. All 45 body replies and the direct and retained 34-edit grammar sequences matched. This compatibility replay introduced no runtime change or new timing measurement.
