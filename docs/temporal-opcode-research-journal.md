@@ -147474,3 +147474,36 @@ omits its retained Fast distribution. This journal publication carries
 the qualification evidence only. Its deployment uses the existing Pages
 tree and build identity 317f03fa. Runtime timing and memory figures for
 the combined code require the worker's fixed build.
+
+### Native macOS generated-draw results on the two macOS 15 runners
+
+Workflow [46263404802](https://github.com/TrevorSundberg/tower/actions/runs/46263404802)
+ran the application from dcd640ac37b163d1839406129ef1766ec4d32d09.
+The Ubuntu-built archive was 6,359,007 bytes with SHA-256
+`7357d974e034edb6eefeb8f56c697a0f3e60c007b9515f1d4cbc826ab95ca483`.
+Its frameworks, resources, symlinks and file modes matched the earlier
+Linux archive. Comparing each Mach-O slice found all executable instructions
+identical. The 41 differing bytes per slice were in the UUID, the linker
+version in LC_BUILD_VERSION (19.1.1 versus 19.1.7) and the signature.
+Both guests passed the Apple tool
+checks for the two slices and signatures. Their loader logs identified
+the bundled SDL3, Vulkan loader and MoltenVK libraries.
+
+On Apple silicon the application selected the Apple Paravirtual device,
+MoltenVK 1.4.2 and queue family 0 for graphics and presentation. It presented
+12 frames and returned 1. The first six captured vertex counts were
+0, 0, 3, 3, 3, 0 against the expected 0, 3, 3, 0, 0, 3. In each of frames
+1, 3, 4 and 5 exactly the count byte and 162,000 triangle pixels differed
+from the Linux reference. All six 511 by 293 frames matched in full.
+The Vulkan source waits for the submit fence on every frame before reading
+the staging allocation and invalidates noncoherent mappings. The capture
+does not identify where the wrong frame data originated. The arm report ZIP
+has SHA-256 `ddf176e2302fd48346970cc24748bf0c4daee18fbe7297918974252c4997024a`.
+
+The Intel guest enumerated the Cocoa Vulkan extensions and loaded the
+bundled ICD. It exited 134 before logging a selected physical device
+and produced an empty capture. No crash stack was in the original report
+(ZIP SHA-256 `7d09dafac6f4d6535f1999d9a802d61be7b1904e984d857c49583375c22867f2`).
+Follow-up job 7342c647 owns both diagnostics. These native tests used the
+original generated draw with fragment push color. The flat vertex output
+was tested independently on Linux.
