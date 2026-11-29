@@ -152324,3 +152324,101 @@ loopback reports recorded five native downloads and zero page errors.
 The source merge retains both earlier bound-vertex review entries and the
 native Windows and macOS window results. The recorded site build remains
 at `d168a04a`.
+
+### Sealed Apple silicon observer replay and native handoff on host 10
+
+Observer source `43c8f19c49b1015fd0622daa19458a517fc67ca4` starts from
+assigned main `884c372a`. The harness and bootstrap at that base match
+the ones in public observer revision `3068323a`. The game in transport
+artifact 15321333264 is still `0690ca24`, built with `dcd640ac`.
+Host 10 verified the transport ZIP (`878faf45`) and the sealed tar
+(`f32d9067`). GitHub's anonymous ZIP endpoint returned 401. The public
+artifact downloads matched the GitHub digests. [Native commands, full
+hashes and report paths](../scaffolding/examples/macos_window/README.md#check-the-interactive-window-on-apple-silicon)
+
+**Archived native measurements.** All 34 indexed files in run 46298115348,
+artifact 15325315236, verified after checking ZIP SHA-256
+`71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5`.
+The guest reported VirtualMac2,1, three logical CPUs, macOS 15.8.2, Cocoa,
+Apple Paravirtual device 0, UUID `0000106b0f0802050000000000000000`,
+MoltenVK 1.4.2, queue family 0. Both game processes exited 0. The two
+actual game stderr files each contain three Return down/up pairs on SDL
+window 2, device 1, scancode 40 and zero repeated downs. Observed restored
+geometry still differs by 28 pixels on borderless. [Native run](https://github.com/TrevorSundberg/tower/actions/runs/46298115348)
+
+At half height, x = width/8 and 7×width/8, ImageMagick 6 and LittleCMS on
+Linux decoded all nine PNGs. Each opaque left pixel was 14 64 b4. Right
+was e1 54 28 for both initial and fullscreen frames and decorated held,
+and 18 aa 5a for both plain Returns, decorated restored and borderless
+held. All nine embedded ICC byte streams have SHA-256
+`b4448f8fc1c80bab450493b8f106f25fd01dcd3e2a2024feea6af8ac9e7e4ad4`.
+Using Debian's sRGB ICC file, the independently constructed swatches and
+both actual samples agreed in all nine frames after conversion as well.
+ImageMagick's 8-bit hex output was 13 64 b4, e1 54 28 and 17 aa 59.
+The earlier AppKit actual-only path yielded the different triples recorded
+above. The targets and conversion paths differ. The nine images establish
+one color pair per saved frame. Fresh native captures must still establish
+both alternating right-hand colors in every window phase.
+
+**Implementation for the next native run.** The AppKit bridge gets the
+raw samples and embedded ICC data, compares its SHA-256 with the observed
+display profile and converts both actual and expected swatches through
+that embedded profile. Tower requires exact raw RGB, the existing sRGB
+tolerance, matching frame dimensions and two saved colors per window
+phase. Each accepted capture falls between reads of the same game
+presentation counter and push value. A geometry mismatch remains a failure
+and allows the two color captures and the SDL check to finish.
+
+The second ordinary Quartz down arrives while Option and Return are held
+if Cocoa delivers it. SDL itself classifies the down against its retained
+key state. The observer polls game stderr before key-up, then requires
+another fullscreen presentation, the release, the fresh press and its
+release. The script checks the drained game log again. The workflow
+also replays the original PNGs, checks explicit wrong-color and wrong-ICC
+rejections, and rejects both original native no-repeat logs. It requests
+no additional OS grant. [Cocoa key dispatch](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoakeyboard.m)
+and [SDL repeat classification](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/events/SDL_keyboard.c)
+
+**Linux validation.** Debian 12 x64, AMD EPYC 7302, 32 visible logical
+CPUs, one job, warm files and fresh compiler processes. The checked-in
+bootstrap and complete SHA256SUMS verified. LLVM 19.1.7 and GNU time
+were missing on startup and were unpacked locally from Debian packages.
+The documented arm64 object command reproduced the prior 8,320-byte
+object (`697dcb95`). Two independent successor builds produced 10,744
+identical bytes, SHA-256
+`668fd72902988c8226ebc7a749881550d93517060ba5615bd7e30d3ca60e9a70`.
+Old/new compile wall seconds were 0.42 and 0.46/0.46, user seconds
+0.35 and 0.39/0.39, system seconds 0.07 and 0.06/0.07, peak KiB
+100432 and 101528/101864. The native entry and production libraries have
+no changes. A Clang 19 cross-compile with the macOS 11.3 SDK and
+`-Wall -Werror` and ld64.lld framework link succeeded. This caught an
+AppKit return-type warning and an unresolved Tower checked-narrowing
+trap in an earlier build. The observer now selects the validated u32
+color without that runtime dependency. Bash syntax and actionlint 1.7.9 passed.
+
+Host 2's prior standalone rehearsal scripts were absent from public Git
+and host 10's assignment evidence. A Tower ABI fixture reconstructed the
+two normal styles and all eleven documented faults. The old and revised
+observers gave the expected exits in the same 23 applicable cases (missing
+title applies only to decorated). A warm sequential run of the suite
+including shell and file IO took 0.18/0.31 s wall, 0.02/0.08 s user,
+0.16/0.22 s system, 3108/3104 KiB peak before/after. The successor reads
+the game log around captures and continues checking after geometry errors.
+The enlarged suite added wrong converted blue, exchanged color phases and
+a repeat following release in both styles. All 29 scripted exits and the
+two archived no-repeat rejections agreed normally and with LLVM ASan and
+leak checking. Displaced restoration failed geometry alone, a wrong
+converted swatch failed colors alone and a missing repeat failed the SDL
+check alone. The full normal/ASan runs took 0.41/1.15 s, peaking at
+3100/20500 KiB. These are single-threaded harness measurements. The
+fixture's SDL-shaped records measure parser behavior only. There is no
+new native GPU timing, physical keyboard observation or source-level Tower
+UBSan result. Native AppKit instrumentation and execution remain open.
+
+Worker receipt `43cc58d3` contains the bounded Git bundle, the previous
+native ZIP, decode and build recipes, exact commands, tool identities,
+fixtures and raw test outputs. Publication and the normal path-filtered
+macOS job require the rendering manager. A fresh native artifact must
+show the repeated SDL down between the held press and its release, a
+later desktop presentation and ten phase/color captures for each style.
+The sealed game can still fail its independent geometry verdict.
