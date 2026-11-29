@@ -469,6 +469,15 @@ trace in `decorated/app.stderr`, WindowServer observations in
 
 ### Exclusive timing on Apple silicon
 
+On the macOS 15.8.2 arm64 guest, the signed game switched the Apple Virtual
+display from 1024×768 to 1024×576 at 60 Hz. CoreGraphics confirmed mode ID 2
+while the game filled the display at (0, 0). The captured left sample stayed
+blue while the right sample switched from orange to green. On graceful quit,
+CoreGraphics reported the original mode ID 3 again without a repair. An
+unavailable 1×1 request exited 1 before creating a swapchain. Every offered
+timing used 60 Hz, so changing refresh rate and physical-panel scanout remain
+unverified. [Native exclusive-mode run](https://github.com/TrevorSundberg/tower/actions/runs/46320463429/job/141527132893)
+
 The existing `macos_minimize.yml` job also runs the sealed game's ordinary
 `--exclusive W H HZ_NUM HZ_DEN` path. Its separate `arm64-sealed-exclusive`
 artifact contains the original CoreGraphics display snapshot, SDL and

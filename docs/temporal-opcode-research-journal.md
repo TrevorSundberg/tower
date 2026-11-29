@@ -153578,3 +153578,37 @@ logs. Record the actual offer, selected adapter, driver, independent
 effective timing and restoration from that run. The virtual guest cannot
 qualify physical-panel scanout.
 [Object reproduction and native commands](../scaffolding/examples/macos_window/README.md#exclusive-timing-on-apple-silicon)
+
+### Native Apple silicon exclusive mode and desktop restoration
+
+The renderer published the observer at `9253c5d9` after checking the 114
+worker file hashes and reproducing its arm64 object. Job 141527132893
+ran on Darwin arm64, macOS 15.8.2 (24H232), VirtualMac2,1. It verified the
+seal of the universal game from `0690ca24`, running the Cocoa/Metal
+surface on Apple Paravirtual device 0 through MoltenVK 1.4.2. SDL offered
+11 timings and CoreGraphics listed 12, all at 60 Hz. The 1×1 request at
+60000/1001 exited 1 with the unavailable-resolution diagnostic before
+presentation. CoreGraphics confirmed original mode ID 3 after rejection.
+
+The ordinary game then requested 1024×576 at 60/1. CoreGraphics measured
+mode ID 2 during the draw. WindowServer ID 34 and its Vulkan drawable
+covered the display at (0, 0) with zero inset. The manager checked the
+GitHub digest of exclusive artifact 15333449185
+(`2c452ad4a5d33747e56a9f1b93eabcd2bfeb20494e767a592e77d4ddfd738dad`),
+all 33 file hashes, and all seven archived observer inputs against the
+tested Git revision. Decoding the two 1024×576 PNGs independently gave
+RGB 1464b4 at the left sample, e15428 then 18aa5a at the right, and the
+same embedded display ICC digest in both. Wrong-color and wrong-profile
+replays failed as expected. Game and observer exited 0. The original
+display identity, mode ID 3, origin and 1024×768 at 60 Hz matched the
+pre-launch snapshot on quit and at cleanup without repair. The run covers
+a resolution change on a virtual display. A refresh-rate change and
+physical scanout remain open. [Signed-game run](https://github.com/TrevorSundberg/tower/actions/runs/46320463429/job/141527132893)
+
+The VSync and minimize checks on this revision passed. The independent
+floating-window workflow still targets the old sealed game at `0690ca24`.
+Its decorated trial passed. Its borderless trial again returned 28 pixels
+higher and 28 pixels taller after leaving desktop fullscreen, with colors
+and key repeat passing. The repaired app at `303ea05e` already passed the
+native geometry check. The remaining work is to exercise that repaired
+artifact in the standing transitions workflow. [Borderless run](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
