@@ -1,0 +1,2 @@
+import tower;
+fn cars_for(passengers: i32): i32 { return (passengers + 3) / 4; }
