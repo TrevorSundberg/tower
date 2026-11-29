@@ -50,3 +50,28 @@ The controller writes a receipt to stdout after each accepted snapshot. Invalid 
 A terminal cannot retract a line that a process already wrote. The recording API requires deterministic callbacks and the instrumented LLVM profile rejects ordinary external I/O such as `printf`. In this example each callback publishes a value in owned memory. The controller can display those values in fixed rows or append a receipt after commit. The only untracked writes inside the callback are the measurement counters.
 
 Editing the trip input exercises an already running application. To exercise a source edit in an already running **compiler**, use the [retained compiler trial](../../tests/temporal_units/README.md). Its receipts include real checks, lowering and object emission. The [native code-edit trial](../../tests/temporal_live_edits/README.md) exercises changes to guest instructions as well. This fare meter keeps its callback code fixed.
+
+## Changing the code on Linux x86-64
+
+The native code-edit controller loads three ordinary Tower functions compiled both as native code and with LLVM frame instrumentation. It keeps their shared libraries and one history alive. A recorded input selects the code revision. The edited callback reads that selector, enters the selected machine code and writes one result. An independent callback reads a different input. A downstream callback reads the edited result. The controller checks each receipt against a separate ordinary call, an expected numeric answer and entry counters.
+
+| Edit | Committed result | Edited function | Independent sibling | Downstream reader |
+| --- | ---: | ---: | ---: | ---: |
+| Record addition at 2, 2 | 4 | 1 | 1 | 1 |
+| Replace addition with multiplication | 4 | 1 | 0 | 0 |
+| Submit the same revision and inputs | 4 | 0 | 0 | 0 |
+| Change the inputs to 2, 3 | 6 | 1 | 0 | 1 |
+| Request a different read address and change 3 to 9 | 6 | 1 | 0 | 0 |
+| Change 3 to 4 using the last accepted multiplication | 8 | 1 | 0 | 1 |
+| Restore addition at 2, 4 | 6 | 1 | 0 | 1 |
+
+The different-address edit exceeds the fixed access shape. Both the data change and the revision change roll back. The last two rows check that the previous code still works and that an undo reaches the downstream reader when its input changes.
+
+In a native test build with execution tests enabled, run the following from the repository root. CTest builds the ordinary and instrumented modules from the existing program-edit corpus. To rerun the controller alone, run the second command from the build's `temporal-program` directory with absolute paths.
+
+```sh
+ctest --test-dir "$TOWER_NATIVE_BUILD" -R '^tower-temporal-native-code-edit-receipts$' --output-on-failure -V
+bash "$REPO/scaffolding/examples/temporal_receipt/run_native_code_edits.sh" "$TOWER_NATIVE_BUILD/towerc" clang-19
+```
+
+This example preloads its code revisions. Source discovery, compiling an edited dependency on demand and replacing the revision through a language-level script import need a loader. The revision input here isolates what the history does once the loader has supplied executable code.

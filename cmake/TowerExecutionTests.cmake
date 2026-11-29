@@ -243,6 +243,12 @@ function(tower_execution_tests)
       "$<TARGET_FILE:towerc>" "${CMAKE_C_COMPILER}")
     set_tests_properties(tower-temporal-entry-native-program PROPERTIES FIXTURES_SETUP temporal_program_modules
       WORKING_DIRECTORY "${program_dir}" LABELS "native;focused;temporal" TIMEOUT 180)
+    find_program(TOWER_DRIVER_CLANG NAMES clang-19 clang REQUIRED)
+    add_test(NAME tower-temporal-native-code-edit-receipts COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/temporal_receipt/run_native_code_edits.sh"
+      "$<TARGET_FILE:towerc>" "${TOWER_DRIVER_CLANG}")
+    set_tests_properties(tower-temporal-native-code-edit-receipts PROPERTIES FIXTURES_REQUIRED temporal_program_modules
+      WORKING_DIRECTORY "${program_dir}" LABELS "native;focused;temporal" TIMEOUT 90)
     add_test(NAME tower-temporal-entry-native-owner COMMAND tower-temporal-execution-tests
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_entry_guest.tower" native owner)

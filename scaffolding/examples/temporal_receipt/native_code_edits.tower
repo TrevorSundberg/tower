@@ -1,0 +1,123 @@
+import tower;
+import ..library.temporal_history;
+import ..library.testing;
+
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlsym(module: void*, name: u8*): void*;
+extern fn dlclose(module: void*): i32;
+extern fn printf(format: u8*, label: u8*, guest: usize, sibling: usize, reader: usize): i32;
+
+var PlainEntry: type = function(usize, u8*);
+var RecordedEntry: type = function(usize, u8*, TemporalFrame*);
+struct Module { handle: void*; plain: PlainEntry; recorded: RecordedEntry; }
+enum Code: u8 { Sum, Product, DifferentAddress }
+var guest_bytes: usize = 8;
+struct Input { left: u8; right: u8; other: u8; independent: u8; }
+struct Entries { guest: usize; sibling: usize; reader: usize; }
+struct Trial { modules: Module[convert(usize, Code.DifferentAddress) + 1]; entries: Entries; }
+
+fn open_module(path: u8*): Module {
+    var resolve_now: i32 = 2;
+    var handle = dlopen(path, resolve_now);
+    assert(handle != null, path);
+    var plain = bits(PlainEntry, dlsym(handle, "calc"));
+    var recorded = bits(RecordedEntry, dlsym(handle, "tower_history_v1_calc"));
+    assert(plain != null && recorded != null, "both ordinary and instrumented entries are required");
+    return { handle:handle, plain:plain, recorded:recorded };
+}
+
+// The table is immutable and its modules remain resident until the history
+// closes. The selector has its own recorded input byte outside the guest data.
+fn edited(frame: TemporalFrame*, capture: u8*): usize {
+    var t = *bits(Trial**, capture);
+    t.entries.guest++;
+    var index = temporal_record_load(frame, frame.history.bytes + guest_bytes, 1);
+    if index > convert(u64, Code.DifferentAddress) { temporal_record_fail(frame); return 0; }
+    return t.modules[index].recorded(frame.history.bytes, frame);
+}
+fn sibling(frame: TemporalFrame*, capture: u8*): usize {
+    var t = *bits(Trial**, capture);
+    t.entries.sibling++;
+    var x = temporal_record_load(frame, frame.history.bytes + 3, 1);
+    temporal_record_store(frame, frame.history.bytes + 7, x + 1, 1);
+    return convert(usize, x + 1);
+}
+fn reader(frame: TemporalFrame*, capture: u8*): usize {
+    var t = *bits(Trial**, capture);
+    t.entries.reader++;
+    var x = temporal_record_load(frame, frame.history.bytes + 4, 1);
+    temporal_record_store(frame, frame.history.bytes + 6, x * 2, 1);
+    return convert(usize, x * 2);
+}
+
+fn compare_fresh(h: TemporalHistory*, module: Module*, input: Input): void {
+    var bytes: u8[guest_bytes] = default;
+    copy(&bytes[0], &input, sizeof(Input));
+    var value = module.plain(&bytes[0]);
+    bytes[7] = bytes[3] + 1;
+    bytes[6] = bytes[4] * 2;
+    assert(h.calls.data[0].result == value, "guest return differs from ordinary native call");
+    for (var i: usize = 0; i < guest_bytes; i++) {
+        assert(bytes[i] == h.bytes[i], "committed guest bytes differ from a fresh run");
+    }
+}
+
+fn receipt(t: Trial*, label: u8*, wanted: Entries): void {
+    assert(t.entries.guest == wanted.guest && t.entries.sibling == wanted.sibling
+        && t.entries.reader == wanted.reader, label);
+    assert(printf("%s guest=%zu sibling=%zu reader=%zu\n", label, t.entries.guest, t.entries.sibling, t.entries.reader) >= 0);
+    t.entries = default;
+}
+
+struct Save { label:u8*; requested:Code; right:u8; value:usize; wanted:Entries; succeeds:bool; }
+
+fn exercise(): void {
+    var t: Trial = default;
+    t.modules[convert(usize, Code.Sum)] = open_module("./sum.so");
+    t.modules[convert(usize, Code.Product)] = open_module("./product.so");
+    t.modules[convert(usize, Code.DifferentAddress)] = open_module("./address.so");
+    defer { foreach (var &m in &t.modules) { assert(dlclose(m.handle) == 0); } }
+    var h = temporal_create();
+    assert(h != null);
+    defer { assert(temporal_destroy(h)); }
+    var bytes = temporal_record_region(h, guest_bytes + sizeof(Code));
+    assert(bytes != null);
+    var input = init(Input) {left:2, right:2, other:5, independent:7};
+    var code = Code.Sum;
+    var edit = temporal_edit(h);
+    var data = temporal_store_at(edit, temporal_point(h), bytes, bits(u8*, &input), sizeof(Input));
+    var selector = temporal_store_at(edit, temporal_point(h), bytes + guest_bytes, bits(u8*, &code), sizeof(Code));
+    assert(data.owner == h && selector.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    var controller = &t;
+    var capture = bits(u8*, &controller);
+    temporal_run(h, edited, capture, sizeof(Trial*)); assert(h.status == TemporalStatus.Ok);
+    temporal_run(h, sibling, capture, sizeof(Trial*)); assert(h.status == TemporalStatus.Ok);
+    temporal_run(h, reader, capture, sizeof(Trial*)); assert(h.status == TemporalStatus.Ok);
+    compare_fresh(h, &t.modules[convert(usize, code)], input);
+    assert(h.calls.data[0].result == 4);
+    receipt(&t, "initial sum", {1, 1, 1});
+
+    // Each row submits complete data and code selections in the same edit.
+    var saves: Save[6] = {
+        {"sum to product at 2,2", Code.Product, 2, 4, {1,0,0}, true},
+        {"repeat product", Code.Product, 2, 4, {0,0,0}, true},
+        {"product at 2,3", Code.Product, 3, 6, {1,0,1}, true},
+        {"unsupported read address", Code.DifferentAddress, 9, 6, {1,0,0}, false},
+        {"previous product at 2,4", Code.Product, 4, 8, {1,0,1}, true},
+        {"undo code change at 2,4", Code.Sum, 4, 6, {1,0,1}, true}
+    };
+    foreach (var &save in &saves) {
+        var next = input;
+        next.right = save.right;
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, data, bits(u8*, &next)) && temporal_replace(edit, selector, bits(u8*, &save.requested)));
+        var result = temporal_repair(edit);
+        if save.succeeds { assert(result == TemporalStatus.Ok); code = save.requested; input = next; }
+        else { assert(result == TemporalStatus.Trap); }
+        assert(bytes[guest_bytes] == convert(u8, code) && h.reruns == t.entries.guest + t.entries.sibling + t.entries.reader);
+        assert(h.calls.data[0].result == save.value, "wrong active native implementation or input");
+        compare_fresh(h, &t.modules[convert(usize, code)], input);
+        receipt(&t, save.label, save.wanted);
+    }
+}
+exercise();
