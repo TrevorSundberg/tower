@@ -149718,6 +149718,43 @@ system LLVM library was uninstrumented. Variable-length repair, foreign
 stores, threaded foreign callbacks, object emission and compiler self-build
 performance remain open. [Reproduction](../scaffolding/tests/temporal_foreign/README.md)
 
+### Why the retained compiler bootstrap differed on UTF-8
+
+Worker 1a2590e4 recovered the strict predecessor comparison for source
+`27f4338c`. The checkout selected the Ubuntu compiler built from `841e48e5`.
+The earlier passing run explicitly selected the Pages compiler built from
+`fafc398a`. Commit `a55a889a` changed lossless unsigned widening. For a
+byte read by `tower_utf8_decode`, the older compiler extended to 64 bits
+and checked against 4294967295 before producing a 32-bit result. The newer
+compiler emits a single zero extension. LLVM folded the old range check,
+but the optimized text retained a different block order.
+
+The receiver imported the recovery bundle at `74d01e21`, verified all 386
+indexed evidence files and compared the original object and IR bytes for
+all 29 target/unit pairs in each of the Ubuntu successor and Debian Pages
+matrices. Both matrices matched throughout with the proposed pin. On the
+control host with Debian LLVM 19, compiling the same UTF-8 source with the
+old and new packages independently reproduced both raw and optimized IR
+hashes and the same ELF object SHA-256
+`c9e6bfc7bf8ae70e8aa612bf6dbef2fb531eec61c57833327c4b0fc598354ea3`.
+Linking the new object into the independent UTF-8 oracle returned 1774967352.
+The original IR mismatch and the one-byte damaged object remain negative
+controls in the worker evidence.
+
+Ubuntu generations two and three matched on 33 native products and all 68
+package payloads. The worker measured 24.34 seconds for an empty-cache
+native build from the proposed pin on a Ryzen 7 5800H with four build jobs.
+This measures a full self-build. A timed edit to the compiler in a retained
+session is still required for a self-build speedup claim.
+
+The recovered Linux x64 pin is `87aeb4e6`, with executable SHA-256
+`1e0d1020e1c45fcf969e7f07f1048c8eed0be9102ed781214a37d0b48d8d3506`.
+The matched Pages candidate `8d599d90` descends from `40328040`. Public
+Pages has since shipped the flat-u32 compiler at `510097cc`. The combined
+release needs a clean build from the recovered pin with those public inputs
+and a distribution on the newer Pages parent. The frozen worker evidence
+archive is `5a3c2d6e6bad40aaba04222bb636b9d645f0d1064b31711358d3c406029c7887`.
+
 ### Packaging the qualified WebGPU sample for the playground
 
 Host 4, job `54a8ecfe-6946-4b4b-b50a-082be15ad877`. Source a265dde3
