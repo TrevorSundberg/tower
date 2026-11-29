@@ -151249,6 +151249,124 @@ manifest check, served `4fdd7963`, expected `6d5d0529`. This delivery run
 did not establish a Jenkins build result for the application revision.
 [Delivery run](https://github.com/TrevorSundberg/tower/actions/runs/46290105962)
 
+### Win32 exclusive display-mode observer and host 12 replays
+
+Rendering assignment 181dde4b started on public main da8c4744, a descendant
+of c9ffdb68. That earlier revision's windows-2022 job 141419412718 passed
+the decorated/borderless/desktop transitions. GitHub's artifact API reports
+15320147920 with SHA-256
+`9a10d72616acc3f90f3fffd1c0e9079aa279fe669960f51eb7ab2bca02ee6895`.
+Its native 1024×768 SDL timing was 64/1. Receipt c0476f95 covered Wine.
+Neither supplied the Windows Server exclusive observations requested here.
+[Prior native job](https://github.com/TrevorSundberg/tower/actions/runs/46286239497/job/141419412718)
+
+The new observer enumerates the pinned SDL DLL's fullscreen offers and
+Win32 DEVMODEs for the same monitor. It saves the current Win32 mode,
+selects an exact SDL tuple and checks the game HWND's device name. On the
+leased Windows runner the original six-phase test runs first. A bounded
+negative request and an exclusive/windowed/exclusive sequence follow.
+Each foreground phase must show the changing castle and matching client
+and swapchain dimensions. A fresh process reads the native mode during
+each phase and after exit. If cleanup must repair the mode, the test fails
+even when the independent restoration check passes. The file containing
+the original DEVMODE is private to the fresh report directory.
+[Commands and report files](live_window_vsync.md#native-windows-transition-check)
+
+**Measured on host 12 under Wine 8.** One sealed application and one observer,
+with short-lived native mode readers, ran on Debian 12, AMD EPYC 7282,
+32 logical CPUs, cgroup quota 15.36. The Win64 package ZIP hashes to
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`,
+the game to `994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`
+and the new observer to `2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e`.
+The same process-local loader/ICD and SDL 3.4.20 ran throughout. The game
+reported VK_KHR_win32_surface, SwiftShader Device (Subzero), CPU,
+1ae0:c0de, UUID 53776966745368616465725555494400, driver ID 10, version
+20971520, graphics/present family 0, format 44 and FIFO.
+
+| Isolated display | Baseline and active modes (W×H at Win32 Hz) | SDL requested/granted and game drawable |
+| --- | --- | --- |
+| TigerVNC/Openbox, 13 distinct offers | 1024×768 at 60 → 800×600 at 60 → 1024×768 at 60 → 800×600 at 60 → 1024×768 at 60 after close | Requested 800×600 at 60/1. SDL modes 3/0/3, drawables 800×600, 720×450, 800×600 on HWND 0x100022. |
+| Xorg dummy/Openbox, one resolution and rate | 1024×768 at 64 before, during, after both toggles and after close | Requested 1024×768 at 64/1. SDL modes 3/0/3, drawables 1024×768, 720×450, 1024×768 on HWND 0x90050. The Xorg modeline itself reports 64.04 Hz. |
+
+The foreground client showed the white tile boundary and both COLORREFs
+bf9f20 and 2060df at each phase. Both games closed on WM_CLOSE with status
+0. On both displays `--exclusive 1 1 60 1` exited 1 with “requested exclusive
+resolution and refresh unavailable”. The observer confirmed restoration after
+the rejection. The desktop-timing-only run establishes SDL exclusive behavior
+at one guest timing. GDI's integer frequency, physical scanout, Vulkan
+full-screen-exclusive extension ownership and hardware GPU timings are
+distinct measurements. The observer exercises no extension ownership calls.
+
+Two failed pilots exposed Wine details. A driver returned the 124-byte
+DEVMODE prefix and undefined values in unreported fields. The observer
+now accepts that prefix and compares reported fields. A long-lived reader
+returned stale 800×600 after the native client had returned to windowed
+mode. A fresh reader then reported the restored 1024×768. An independent
+forced 800×600 desktop edit made the after-check fail. Cleanup called
+ChangeDisplaySettingsExA with the original snapshot, returned a failing test
+status and a fresh Win32 read and RandR confirmed 1024×768. TigerVNC denied
+deletion of its built-in modes. Xvfb advertised zero Hz, so its timing
+could not be qualified. A private Xorg dummy display provided the measured
+single-timing case above. The isolated Wine prefix used the staged manifest
+registry entry. The Windows job uses its existing process environment.
+
+GNU time samples (warm filesystem, one sample per variant) give wall seconds /
+user+system CPU seconds / peak process RSS KiB. The sealed game on the
+six-phase desktop check measured 11.97 / 2.75 / 148744 with the previous
+observer and 11.15 / 2.58 / 148192 with the new observer. The corresponding
+observers measured 9.55 / 0.18 / 16284 and 9.49 / 0.21 / 21284. The new
+PE imports SDL. For the three-phase 800×600 run, game and observer measured
+6.83 / 2.48 / 144852 and 4.86 / 0.21 / 21796. Most wall time includes
+waiting for the animation. These samples cover the test harness and Wine.
+There is no change to the sealed renderer or its worker policy.
+
+The checked-in x64 Linux bootstrap and LLVM/LLD 19 rebuilt the PE with
+one job and the pinned SDL3.lib. The report checker passed a real trace
+and failed five independent edits (SDL refresh, exclusive mode, swapchain
+width, close, driver identity) both in the Win64 PE and in an LLVM 19
+address-instrumented Linux executable. Native Windows process sanitization,
+source-level UBSan, and native Windows exclusive timing/cleanup results
+are open. Actionlint accepted the workflow and PowerShell 7.4.13 exercised
+the platform guard on Linux. The worker has a read-only origin and no
+Windows runner lease or dispatch credentials. Publication by the rendering
+manager triggers the existing windows-2022 job on main. Retain its report
+ZIP, checksum, checkout, image, session, selected timings and restoration
+results before recording a native qualification.
+
+### Native Windows exclusive resolution and desktop restoration
+
+The Windows Server 2022 console ran the sealed game and the observer from
+`4efed449a8b94506a9da0f6d04c14b88975f2e78`. Rendering worker packet
+`181dde4b-042a-407e-be5c-d466eaeb7f40` supplied the observer sources and
+Wine controls. All 174 indexed hashes matched. In the native run the Hyper-V
+display offered 13 resolutions at 64 Hz. The game requested 800×600 at 64/1
+from a 1024×768 desktop. GDI, SDL and the game identified the same display.
+Across two Alt+Enter events HWND 0x400e6 stayed foreground. Its client and FIFO
+swapchain measured 800×600, 720×450 and 800×600. Each phase sampled both
+changing game colors on the console desktop. The decorated phase and the
+post-close query both returned the original desktop mode. The unsupported
+1×1 at 60/1 request exited 1 before presentation and preserved that mode.
+Both cleanup reads matched the original DEVMODE without intervention.
+The loaded Vulkan ICD was SwiftShader on CPU. The test covers Windows
+exclusive resolution changes at one reported refresh rate. Physical display
+scanout, changing refresh rate and Vulkan exclusive-extension acquisition
+remain separate qualifications. [Native job 141445817062](https://github.com/TrevorSundberg/tower/actions/runs/46294668947/job/141445817062)
+
+Artifact 15323835513, 12,093 bytes, SHA-256
+`ab7a9a843ff35852ca6d8751615223d6916726fbf11daaf93f0bc6b48a3088e7`,
+contains the mode lists, three HWND/pixel records, matched drawable extents,
+module hashes, exit statuses and four independent restoration reads. Manager
+review checked those streams against the game output and the original
+desktop snapshot. This receipt changes documentation only. The worker's
+observer timings above remain the performance evidence.
+
+Both Git refs were verified after the atomic source push. All 151 asset
+hashes in Pages commit `fe3460bc13bb5dcc78680ce638feb905961ad761` matched.
+Delivery preparation received HTTP 200 for Jenkins candidate `a580e70a`,
+already live, and skipped publication. The hosted verifier measured manifest
+`4fdd7963` against Git's `6d5d0529`. The native test passed independently.
+[Delivery log](https://github.com/TrevorSundberg/tower/actions/runs/46294668949/job/141445817083)
+
 ## Callback entry counts in the editable fare meter
 
 The fare meter under `scaffolding/examples/temporal_receipt` feeds whole stdin snapshots to one TemporalFile. The controller owns a fixed region with two input bytes, a length word and three output bytes. Car count and price each have one input reader. The total reads their published results. Each callback increments a separate observation counter on entry, including when its result converges. These counters do not participate in the computation. The controller checks their combined delta against FileRepair.repaired_regions. It formats output only after publication. The borrowed-frame LLVM profile rejects uninstrumented external callees; native stdout has no rollback.
