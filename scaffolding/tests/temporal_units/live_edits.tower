@@ -1,6 +1,7 @@
 import tower;
 import edit_sequence;
 import product_edits;
+import function_edits;
 import ..host.driver_files;
 import ..library.bytes;
 import ..library.testing;
@@ -32,6 +33,7 @@ var retained:bool;
 var products:bool;
 var zero_hits:bool;
 var product_generations:usize[2];
+var body_mode:bool;
 var revision:usize;
 var diagnostic_offset:usize;
 var builds:usize[2];
@@ -75,6 +77,8 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
     var formats:usize; var backend:usize; var equal:usize; var writes:usize; var capacity:usize;
     var product_row = false;
     var seen:usize = 0;
+    var local_reused:usize; var local_checked:usize;
+    var local_counts = false;
     var line:u8[8192];
     var text = &line[0];
     loop {
@@ -87,13 +91,25 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             assert(unit == seen && !product_row);
             product_row = true;
         }
+        if body_mode && sscanf(text, "unit=%zu local_reused=%zu local_rechecked=%zu", &unit, &local_reused, &local_checked, null, null, null) == 3 {
+            assert(!local_counts && unit == seen, "missing or duplicate local counts");
+            local_counts = true;
+            if unit == 0 { continue; }
+            if edit.projected_siblings != 0 { assert(local_reused == edit.projected_siblings && local_checked == 1, "digit repair lost its siblings"); }
+            if edit.required_siblings != 0 && getenv("TOWER_REQUIRE_FUNCTION_REPLAY") != null {
+                assert(local_reused == edit.required_siblings && local_checked == 1, "expression edit rechecked an unchanged sibling");
+            }
+        }
         if sscanf(text, "unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu",
                   &unit, &checks, &bodies, &lowers, &emits, &total) == 6 {
             assert(unit == seen && unit < 2, "missing or duplicate unit counters");
             var reached = unit == 0 || checked || edit.library_error;
             var edited = unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null;
             var rebuild = reached && (!retained || !live[unit] || edited);
-            builds[unit] += convert(usize, rebuild);
+            assert(!body_mode || local_counts, "missing local body counts");
+            var projected = body_mode && unit == 1 && edited && local_reused != 0 && local_checked != 0;
+            local_counts = false;
+            builds[unit] += convert(usize, rebuild && !projected);
             assert(total == builds[unit], "unexpected joined generation");
             if product_row || products {
                 assert(product_row);
@@ -179,7 +195,8 @@ fn exercise():void {
     var mode = getenv("TOWER_EDIT_MODE");
     assert(mode != null);
     products = strcmp(mode, "products") == 0;
-    retained = products || strcmp(mode, "retained") == 0;
+    body_mode = strcmp(mode, "body") == 0;
+    retained = body_mode || products || strcmp(mode, "retained") == 0;
     assert(retained || strcmp(mode, "direct") == 0);
     zero_hits = getenv("TOWER_EDIT_ZERO") != null;
     assert(mkdir(mode, private_directory) == 0 && chdir(mode) == 0, "run direct then retained in a fresh directory");
@@ -190,8 +207,11 @@ fn exercise():void {
     assert(commands != null);
     if zero_hits { different_products(visit_edit); }
     else {
-        unit_edits(visit_edit);
-        if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
+        if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); }
+        else {
+            unit_edits(visit_edit);
+            if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
+        }
     }
     assert(fclose(commands) == 0);
     var end:u8[2];

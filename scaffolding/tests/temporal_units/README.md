@@ -146,3 +146,24 @@ own client process and requires an unlimited hard file-size limit. For the
 large sibling repeat in a fresh directory with `TOWER_EDIT_LARGE=1`.
 For the four-request control where both units change code every time,
 use `TOWER_EDIT_ZERO=1` in a third directory.
+
+## Edits to function bodies and staged calls
+
+Set `TOWER_FUNCTION_EDITS=1` for the 15-request function corpus. In one
+fresh working directory run `direct`, `retained`, then `body` using the
+same executable and source paths. Use the absolute canonical resource
+directory for the digit-repair profile. The longer expression preserves
+both surrounding definitions. For a red test of selective checking run
+the body sequence with `TOWER_REQUIRE_FUNCTION_REPLAY=1`. It fails at
+the first longer expression if the library checks either sibling again.
+The staged subset has two reached evaluations of one leaf through different
+call chains and a third evaluation with an untaken call. The host 4
+evidence packet includes the additional interpreter and live-query observer
+used to identify the missing dependency before the joined result returns.
+
+The same corpus also accepts `TOWER_EDIT_MODE=products` after the
+direct run. For the strict body check, start a fresh working directory,
+run the direct sequence there to create its reference files, then run
+body with `TOWER_REQUIRE_FUNCTION_REPLAY=1`. The separate graph probe
+uses `observer.patch` and `scripts/require_edge.sh` from worker evidence
+`e8b5880f-6cf6-45bd-b4ee-dbad3b8aa726`.

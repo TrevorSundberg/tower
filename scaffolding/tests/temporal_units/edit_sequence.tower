@@ -14,6 +14,8 @@ struct UnitEdit {
     write_failure: bool;
     damage: bool;
     equal_entry: bool;
+    projected_siblings: usize;
+    required_siblings: usize;
 }
 
 fn unit_edits(visit: function(void, UnitEdit)): void {

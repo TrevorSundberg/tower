@@ -1,0 +1,44 @@
+import tower;
+import edit_sequence;
+import ..library.bytes;
+import ..library.testing;
+
+fn staged_edit(visit:function(void, UnitEdit), label:u8*, body:u8*, other:u8*, output:u8*, restore:u8*):void {
+    var source:ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var parts:u8*[5] = {
+        "import tower;\nexport fn leaf(x:i32):i32 { ", body,
+        " }\nexport fn via(x:i32):i32 { return leaf(x); }\nexport fn hot(x:i32):i32 { return comptime(leaf(2)); }\nexport fn via_hot(x:i32):i32 { return comptime(via(2)); }\nexport fn cold(x:i32):i32 { return comptime(",
+        other,
+        "); }\nexport fn neighbor(x:i32):i32 { return hot(x)+via_hot(x)+cold(x); }\nexport fn sample(x:i32):i32 { return x; }\n"
+    };
+    foreach (var part in &parts) {
+        assert(bytes_append(&source, part, strlen(part)));
+    }
+    assert(bytes_push(&source, 0));
+    visit({label:label, library:source.data, output:output, restore:restore, library_error:output == null, ..default});
+}
+
+extern fn strlen(text:u8*):usize;
+
+fn function_edits(visit:function(void, UnitEdit)):void {
+    var entry = "import tower;\nextern fn sample(x:i32):i32;\nextern fn neighbor(x:i32):i32;\nprint(sample(13) + neighbor(13));\n";
+    var start = "import tower;\nexport fn sample(x:i32):i32 { return x; }\nexport fn neighbor(x:i32):i32 { return x * 12; }\nexport fn after(x:i32):i32 { return x; }\n";
+    visit({label:"baseline", entry:entry, library:start, grammar:"import tower;", output:"169\n", ..default});
+    visit({label:"digit", projected_siblings:2, library:"import tower;\nexport fn sample(x:i32):i32 { return x; }\nexport fn neighbor(x:i32):i32 { return x * 13; }\nexport fn after(x:i32):i32 { return x; }\n", output:"182\n", ..default});
+    visit({label:"expression", required_siblings:2, library:"import tower;\nexport fn sample(x:i32):i32 { return x; }\nexport fn neighbor(x:i32):i32 { return (x + 1) * 3; }\nexport fn after(x:i32):i32 { return x; }\n", output:"55\n", ..default});
+    visit({label:"expression_repeat", restore:"expression", output:"55\n", ..default});
+    var base = "return x + 1;";
+    var untaken = "false ? leaf(2) : 7";
+    staged_edit(visit, "staged", base, untaken, "26\n", null);
+    staged_edit(visit, "callee", "return x * 3 + 4;", untaken, "40\n", null);
+    staged_edit(visit, "loop_edit", "var total=x; for(var i=0;i<3;i++){ total+=i; } return total;", untaken, "30\n", null);
+    staged_edit(visit, "rename", "var sum=x; for(var i=0;i<3;i++){ sum+=i; } return sum;", untaken, "30\n", null);
+    staged_edit(visit, "undo_callee", base, untaken, "26\n", "staged");
+    staged_edit(visit, "invalid", "var sum=x; return total;", untaken, null, null);
+    visit({label:"invalid_repeat", library_error:true, restore:"invalid", ..default});
+    staged_edit(visit, "repair", base, untaken, "26\n", "staged");
+    staged_edit(visit, "take_branch", base, "true ? leaf(2) : 7", "22\n", null);
+    staged_edit(visit, "undo_branch", base, untaken, "26\n", "staged");
+    visit({label:"repeat", output:"26\n", restore:"staged", ..default});
+}
