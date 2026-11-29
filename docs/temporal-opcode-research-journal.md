@@ -150749,3 +150749,44 @@ to `1066318e`. The manual dispatch from the manager returned GitHub CLI
 status 4 because it had no authenticated CLI session. The workflow now also
 runs when its inputs change on main, like the existing native Windows
 generated-draw check. This changes CI scheduling only.
+
+### Borderless and desktop fullscreen restoration on native Windows
+
+The Tower game and observer ran in console session 2 on Windows Server 2022,
+build 20348, image 20261123.376.1. The selected Vulkan device was SwiftShader
+(Subzero), CPU, vendor/device 1ae0:c0de, driver ID 10. Microsoft Hyper-V Video
+provided a 1024×768 desktop. SDL reported 64 Hz. The input desktop reported
+WTS protocol 0 and SM_REMOTESESSION 0. The receiver checked the three mapped
+package DLL paths and hashes, the sealed game ZIP, the observer identity and
+the raw client, monitor and swapchain measurements. The native report ZIP
+had SHA-256 `9a10d72616acc3f90f3fffd1c0e9079aa279fe669960f51eb7ab2bca02ee6895`.
+[Windows run at c9ffdb68](https://github.com/TrevorSundberg/tower/actions/runs/46286239497)
+
+PID 7920 kept foreground HWND 0x2025a on the same monitor. Rectangles below
+use screen-space physical pixels and exclusive right and bottom edges.
+
+| Phase | Native style | Outer window (left, top, right, bottom) | Vulkan drawable |
+| --- | --- | --- | --- |
+| Decorated | 0x16cf0000 | 144,108,880,597 | 720×450 |
+| Resized | 0x16cf0000 | 72,59,599,391 | 511×293 |
+| Borderless after B | 0x96cf0000 | 80,90,591,383 | 511×293 |
+| Decorated after B | 0x16cf0000 | 72,59,599,391 | 511×293 |
+| Desktop fullscreen after Alt+Enter | 0x96020000 | 0,0,1024,768 | 1024×768 |
+| Restored after Alt+Enter | 0x16cf0000 | 72,59,599,391 | 511×293 |
+
+The resized client rectangle (80,90,591,383) returned exactly after both
+toggles. The initial creation, resize, fullscreen and restore produced four
+swapchains. Both B transitions reused the resized chain. At every phase
+the desktop observer saw the white castle tile boundary and both alternating
+background colors, COLORREF 0xbf9f20 and 0x2060df. This checks continued
+presentation through the transitions. The probe posted WM_CLOSE before the
+frame cap. The game, probe and drawable checker each exited zero. These
+measurements cover native Win32 and the software Vulkan device. Exclusive
+display-mode ownership, vendor Vulkan and physical monitor scanout remain
+open. Shared-pool job 181dde4b will check the exclusive request and the
+actual Windows display timing before and after restore.
+
+The native run used the ordinary sealed game from the prior generated-draw
+qualification. This results entry changes no runtime or playground asset.
+The Jenkins delivery workflow skipped publication for the native check's
+source revision and the hosted receipt served a580e70a.

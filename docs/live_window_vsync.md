@@ -95,7 +95,15 @@ run. [Source, GPU traces and pixel checks](temporal-opcode-research-journal.md#w
 
 ### Native Windows transition check
 
-Dispatch `windows_transitions.yml` on the reviewed main revision, or run
+The sealed Tower game passed all six phases on Windows Server 2022 with
+SwiftShader and a 1024×768 Hyper-V display. A single foreground window
+kept presenting through both border changes and desktop fullscreen.
+Leaving fullscreen restored the decorated 511×293 client at (80, 90).
+Exclusive display-mode changes and vendor GPU presentation have separate
+qualification requirements. [Native run and raw measurements](https://github.com/TrevorSundberg/tower/actions/runs/46286239497)
+
+The check runs when its inputs change on main. To repeat it manually,
+dispatch `windows_transitions.yml` on the reviewed main revision, or run
 the following in native x64 PowerShell 7.4+ on a visible desktop. Use a
 fresh report path and allow the game to keep keyboard focus.
 
