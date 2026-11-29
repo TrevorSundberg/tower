@@ -150835,3 +150835,180 @@ compiler timing remains the separate direct self-build experiment.
 This entry publishes the review. The runtime source and its executable tests
 await matching installed and browser resource qualification. The review changes
 documentation only and reuses the existing distribution and its build identities.
+
+### An owned immutable input for Linux ELF emission
+
+Host 11, private trial ef222815. The acceptance check was to replace the
+1,750,716-byte first history of the large two-unit fixture, preserve cold
+compiler results and show which real LLVM calls an equal input avoids. The
+producer was f6945727. Its 20,157,890-byte archive and 16,130-byte source
+bundle matched the assignment manifest. All 15,972 indexed files passed
+SHA-256 verification. The fetched 4e2d44bc commit had the recorded tree
+fb6835eb57e0e11d6339a3b7300eef8f0b348c36. The source branch starts at that
+commit. The report branch starts at 4eb4d966 and retains the trial as a
+second parent, so the historical compiler can be tested independently.
+
+The opt-in driver implementation is fae399e9. The controller checks in
+17c2609f add second-unit allocation refusal and post-join cancellation.
+08f8d382 adds exact-key controls. Each joined DiskUnit owns its frontend
+world, semantic program, product buffers and private emission publication.
+The coordinator formats and lowers the program while the world is live.
+Each optimizer job then exclusively borrows its own backend, Counts and
+LLVM buffer result slot. The pool drains before the coordinator reads the
+complete serialization. Each slot compares its size, every payload byte,
+target and pinned option string by content and the machine codegen enum.
+The strings are immutable process-lifetime literals. For this Linux x64
+profile LLVM 19.1.7, CPU, feature set, PIC, code model, strict numeric mode
+and ELF output are fixed. The O2 and unoptimized requests select different
+codegen values. Both go through the candidate, including serialization
+when zero optimization passes run.
+
+A changed input allocates exactly the payload length and copies it while
+the optimizer buffer is live. The coordinator replaces one word in a
+TemporalHistory. Its generic repair queue runs a pure consumer which reads
+that word through temporal_record_load. The consumer result is the ticket
+compared to the object's last emitted revision. An admitted worker checks
+this ticket against the frozen image, wraps the exact range in an LLVM
+memory buffer, parses a fresh context, constructs the profiled machine and
+calls backend_emit_counted. A byte-identical input reuses the existing
+image and ticket. An identical source save can skip lowering altogether.
+A unit's bitcode and its own Count fields are disjoint from its peer's.
+No callback saves an image pointer. The image and job's emitter stay live
+through drain, then finish_product copies object bytes and updates its
+ticket. Foundation, raw IR and optimized IR have their own buffers and
+publication rules.
+
+The previous good image remains live during a fallible replacement. The
+optional serial allocator state is used only to refuse the next allocation
+after optimizer drain. The request keeps neither the state nor an
+allocation from it. On a late error or cancellation the joined coordinator
+disposes both histories, payloads, cached streams and partial results and
+withdraws all eight files. Source failure before dispatch keeps last-good
+private owners. The receipt and product comparisons ran after a failed
+second-unit allocation (the first unit had advanced) and cancellation after
+both real emitters finished. Same-input retries re-emitted both objects,
+compared eight full streams with the previous verified pair, and linked and
+ran the guest. Cancellation in this trial is cooperative at the joined
+publication boundary. The pinned LLVM call runs to completion.
+
+The independent d022b637 CLI made fresh builds for 56 snapshots. All 52
+valid pairs agreed on both ELF objects, all four LLVM text streams and the
+linked output. All four invalid snapshots agreed on the diagnostic and
+withdrew all eight paths. The retained producer's files independently
+matched all 52 successful candidate snapshots, including both Foundation
+streams. The comparison of invalid diagnostics across hosts replaces only
+their different absolute source directory. Rebinding changed the caller's
+PLT32 relocation at offset 7 from rose to mint (addend −4) with identical
+instruction bytes. Four stale-caller links printed 6 where the edited pair
+printed 15. The standalone key check changed the target or option with the
+same payload, changed a length with the same prefix, and swapped bytes with
+the same sum. It also checked the old snapshot after an actual refused
+allocation. These checks use the frozen two-unit fixture. They make no
+claim about other LLVM versions, machines or a compiler self-build.
+
+Every 14-request session ran 15 real pass pipelines. Direct emission made
+17 real emitter calls. Byte history and the owned publication each made
+15. A local rename and its undo each optimized once, then the owned ticket
+and cached object revision agreed. The repeat save made zero calls. On
+large input the owned first publication retained 1,788 caller bytes,
+28,768 provider bytes and 1,665 bytes of revision storage per unit,
+33,886 bytes total. The byte history retained 1,750,716. On small input
+the two totals were 6,910 and 214,620 bytes. The owned count includes
+both embedded descriptors and object ticket words. As in the producer
+account, generic history capacity excludes allocator overhead. On the
+large unoptimized request the owned capacity peaked at 58,714 bytes.
+
+A separate release observer counted successful glibc malloc, calloc and
+realloc requests, including the full new size for realloc. Relaxed
+libatomic counters cover the driver threads. Observer timings are excluded
+from the scored set. For the large first publication, both widths measured
+54 requests for 2,243,460 bytes for byte history and 20 for 33,710 bytes
+for owned inputs. Across the corpus these were 218 for 9,002,524 bytes
+and 33 for 190,002 bytes. The direct coordinator requested zero publication
+bytes. Each session also records total request traffic. LLVM serialization
+outside the coordinator counts in this whole-request measure. On large/1
+the owned driver requested 5,025,920,886 bytes over 6,154,456 calls,
+against 5,014,833,730 over 6,121,254 for direct. These figures measure
+requested sizes across the three intercepted allocation APIs, subject to
+glibc/DSO internal calls and separate aligned allocation paths.
+
+Host 11 used the same checked-in seed and libLLVM SHA-256 as the producer,
+with native Clang/LLVM 19.1.7, Ninja 1.11.1 and Release CMake 3.25.1.
+A first proot parallel build failed at template_build. Native compiler
+jobs and SDK-bound startup objects for serial tool/executable links worked.
+The repository's Tower linker rejected a Clang-only -fuse-ld flag. Removing
+it from the release link completed the independent CLI. Compile checks
+also caught unsupported else-if, a value in type-position sizeof, and a
+reserved identifier. All corrections preceded the scored runs. The heap
+probe's exported realloc spelling conflicted with the Foundation builtin.
+Its final observer uses the emitted symbol renamed by llvm-objcopy.
+The standalone check links the bytes and UTF-8 providers used by the
+compiler memory archive.
+
+The address/leak and thread builds used the actual compiler memory
+provider and Linux pthread transport, as identified by their link maps.
+Both passed the 18-request large/4 sequence and closed both owners.
+TSan failed its pre-main Linux personality check 18 times before the
+19th launch reached the entry and completed. No suppressions were used.
+The packet includes the per-object manifests, maps, changed IR, and
+machine-code access checks, including the inlined publication in the TSan
+coordinator. LLVM's system DSO is outside this instrumentation. The
+repository supports address and thread passes for these Tower objects.
+A source-level Tower undefined-behavior sanitizer remains unavailable.
+
+
+Release measurements use the dual Xeon E5-2699 v4 host, 44 physical cores
+and 88 hardware threads. Its cgroup allowed 10.56 CPUs. Each timed process
+had affinity 12–15 and used one or four frontend lanes. The LLVM pool had
+one or two lanes respectively. Both host timing locks were held and the
+throttled-period count stayed at 1,710. For each setting, one direct
+reference primed the files. Five new sessions of each scored mode ran
+one at a time in rotated order against the same source and resource paths.
+All three carried the producer's trace counters. Each sample includes
+first construction, every edit, the invalid source and recovery.
+Wall sums the 14 driver request intervals. CPU and peak RSS are taken
+through reply 14. The controller's guest links, oracle subprocesses
+and file copies are outside these driver intervals.
+
+| Provider / lanes | Emitter | Wall s | Wall range s | CPU s | Peak RSS KiB | First publication µs | Rename publication µs | First request ms | Equal save ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small / 1 | Direct | 4.729 | 4.559–5.013 | 4.750 | 101,208 | 0 | 0 | 678.8 | 3.21 |
+| small / 1 | Byte history | 4.775 | 4.472–4.861 | 4.793 | 101,856 | 310 | 111 | 671.0 | 2.92 |
+| small / 1 | Owned | 4.685 | 4.678–4.944 | 4.707 | 101,580 | 227 | 75 | 685.7 | 3.04 |
+| small / 4 | Direct | 6.061 | 5.984–6.332 | 6.703 | 116,564 | 0 | 0 | 877.5 | 3.05 |
+| small / 4 | Byte history | 5.980 | 5.888–6.371 | 6.638 | 116,100 | 301 | 115 | 860.2 | 3.21 |
+| small / 4 | Owned | 6.065 | 5.754–6.351 | 6.722 | 116,476 | 218 | 83 | 868.1 | 3.06 |
+| large / 1 | Direct | 5.551 | 5.428–5.792 | 5.576 | 111,136 | 0 | 0 | 865.6 | 5.23 |
+| large / 1 | Byte history | 5.518 | 5.440–5.587 | 5.537 | 113,128 | 2311 | 109 | 857.7 | 5.76 |
+| large / 1 | Owned | 5.529 | 5.393–5.612 | 5.549 | 112,092 | 849 | 72 | 869.6 | 5.25 |
+| large / 4 | Direct | 6.842 | 6.797–6.930 | 7.552 | 126,172 | 0 | 0 | 1056.9 | 5.18 |
+| large / 4 | Byte history | 6.812 | 6.768–6.965 | 7.520 | 127,964 | 2262 | 109 | 1045.6 | 5.38 |
+| large / 4 | Owned | 6.752 | 6.727–6.839 | 7.444 | 127,452 | 954 | 84 | 1026.5 | 5.36 |
+
+The table gives medians except for the observed wall ranges. First and
+rename publication work sum the per-unit serialization and receipt
+intervals. Each identical save performed zero publication work. Peak RSS
+includes transient compiler worlds and LLVM allocation. On large/4 the
+owned publication saved 512 KiB of median peak RSS against byte history
+while using 1,280 KiB more than direct. The large/4 owned paired undo
+overlapped optimizer intervals by 1.558 ms and emitter intervals by
+2.299 ms on distinct pthreads (medians). Serial overlap was zero.
+Four lanes increased total median wall time on both fixture sizes.
+
+The retention check passed. Against byte history, owned median wall was
+1.89% lower on small/1, 1.43% higher on small/4, 0.21% higher on large/1
+and 0.88% lower on large/4. Against direct, changes ranged from a 1.31%
+decrease on large/4 to a 0.08% increase on small/4. The five-run wall
+ranges overlap within each setting. The results support lower private
+storage for this pinned opaque consumer. An end-to-end speed advantage
+on a broader workload remains open. The archive's measured.tsv preserves
+all 60 samples. Its allocations.tsv separately records whole-request
+traffic and publication traffic at both widths.
+
+A final file comparison covered all 840 scored snapshots. All 780 successful
+snapshots agreed with their setting's verified output streams and guest
+stdout. The 60 failed snapshots agreed on diagnostics after source-directory
+normalization and had no public products. The indexed archive includes the
+trial and report refs, runnable release clients, original and receiver
+reproduction instructions, timing distributions and the independent
+allocator and sanitizer evidence.
