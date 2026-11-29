@@ -147206,3 +147206,19 @@ desktop/mobile loopback runs, sanitizer logs and serial timing samples.
 The two preparations over 512 edits apply to the two measured guest
 workloads. Concurrent recording and repair using retained Fast code on
 separate history owners needs its own overlap and lifetime evidence.
+### Executed executable reads at the evaluation join
+
+On host 2 the 0ea3c439 observer and its exact two-unit fixture reproduced
+the missing dependency on public integration 00d8346b's resources. The
+supplied audit ELF exited 134. Evaluation 144 (via_hot, dispatch 2)
+reached via (164) and leaf (163), but only via was reachable. Evaluation
+147 (cold) recorded zero calls. All eight required input members and the
+enclosing 23,818,250-byte packet verified against the assignment manifest.
+
+The staged interpreter now logs the source declaration selected at the
+successful executable lookup, after resolving any function value and before
+entering its clone. The evaluation owns its budgeted, dispatch-local list.
+The semantic coordinator observes each reached ExecutableFunction with the
+existing running ticket after the dispatch joins and before yield, suspension,
+failure or result publication. The program and its world own the declarations
+through that join. The ordinary runtime path has no executable map.

@@ -1157,6 +1157,13 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize): void {
             ix_fail(m, "Compile-time function input failed", offset);
             return;
         }
+        var reads = &m.context.executable_reads;
+        if reads.length == 0 || reads.data[reads.length - 1] != binding {
+            if !im_storage_result(m.state, work_vector_push_result(reads, m.state.budget, binding)) {
+                ix_fail(m, "Cannot record compile-time function input", offset);
+                return;
+            }
+        }
         binding = input.function;
     }
     var function = im_cached_node(m.state, binding);
@@ -1881,6 +1888,7 @@ export fn interpreter_invocation_dispose(invocation: IMInvocation*): void {
     work_vector_dispose(&invocation.context.initialized);
     work_vector_dispose(&invocation.context.type_construction.error);
     work_vector_dispose(&invocation.context.input_storage);
+    work_vector_dispose(&invocation.context.executable_reads);
     *invocation = default;
 }
 
