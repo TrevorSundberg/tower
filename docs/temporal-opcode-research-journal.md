@@ -151577,3 +151577,14 @@ main advanced to `4efed449` with other work. The 16-path delta from the public
 parent includes journal and platform changes. Neither temporal library changed
 there. The observed Pages parent stayed at `fe3460bc`. The manager owns source
 integration, atomic publication and hosted verification.
+### Bound vertex color on the native Vulkan framebuffer
+
+Host 2 started on c9ffdb686be05b18f9a88d370cdebb0251ad5f0d, which includes
+157ba9204336e5dc47cc46866902b1df7aba65ce. The normal driver selects
+backend/spirv_compute.tower for both graphics targets. Its vertex interface
+only took VertexIndex and a checked output pointer. Fragment flat loads and
+the vertex return already used checked bindings. The older Vulkan library
+compute_expression emitter also only took VertexIndex. The shared raster
+pipeline supplied empty vertex input descriptions. The proposed native test
+uses independent signed XY and unsigned word streams, an empty descriptor
+and push-constant layout, and reuses the existing checked flat fragment.
