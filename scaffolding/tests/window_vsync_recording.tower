@@ -55,9 +55,16 @@ export fn __wrap_main(): i32 {
     status = present_frame_selection_with(u32, &ctx, &swap, drawable, &selected, true, color, 0, present_clear_only);
     if status != FrameStatus.Retry || record.count_calls != 1 || record.list_calls != 1 || record.acquire_calls != 2 { return 5; }
 
+    // Withheld feedback on FIFO must survive a refused IMMEDIATE request.
+    key.repeat = false; window_vsync_key(&event, &selected);
+    var index: u32;
+    status = present_acquire_frame(&ctx, &swap, drawable, &selected, true, true, &index);
+    if status != FrameStatus.Suspended || selected != VkFifoMode || record.acquire_calls != 2
+        || record.list_calls != 2 || swap.chain != &chain { return 8; }
+
     record.fail_list = true; key.repeat = false; window_vsync_key(&event, &selected);
     status = present_frame_selection_with(u32, &ctx, &swap, drawable, &selected, true, color, 0, present_clear_only);
-    if status != FrameStatus.Failed || swap.chain != &chain || record.acquire_calls != 2 || record.list_calls != 2 { return 6; }
+    if status != FrameStatus.Failed || swap.chain != &chain || record.acquire_calls != 2 || record.list_calls != 3 { return 6; }
     selected = VkFifoLatestReady; window_vsync_key(&event, &selected);
     if selected != VkFifoMode { return 7; }
     puts("recording passed: repeat ignored, FIFO chain reacquired, query failure propagated, extension switched to FIFO");

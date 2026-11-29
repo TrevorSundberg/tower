@@ -150,10 +150,20 @@ log prints `waiting for window display association`. In the two-output
 Sway run, the next frame used the old 1.5× density and the following frame
 used the new 1× density. Both matched the displayed pixel reference.
 
-Leaving fullscreen can restore the saved floating window outside the
-remaining output on Sway. Moving it back into view allowed normal resize
-and close. Closing it while it remained wholly offscreen missed the
-six-second test bound. [Reproduction and frame checks](../../docs/temporal-opcode-research-journal.md#fullscreen-recovery-when-a-wayland-output-disappears)
+If the saved floating window’s output disappears while the game is
+fullscreen, leaving fullscreen asks the compositor to place that window
+again. The game releases its swapchain and hides and shows the same SDL
+window. Sway restored the 511×293 client on the surviving output.
+Removing an unrelated output preserved the original placement.
+
+On Wayland, FIFO presentation requests a frame callback on the game's
+surface before committing each buffer. While that callback is pending,
+the event loop handles input, resize and close. A new swapchain can still
+present its first buffer. The Wayland client library supplies the callback
+and Vulkan fences still govern image and command completion. With Sway
+configured to place the window wholly offscreen, the game processed Close
+and exited within 43 ms on all four untraced trials. These runs used
+virtual outputs and software Vulkan. [Reproduction and frame checks](../../docs/temporal-opcode-research-journal.md#wayland-window-placement-and-fifo-close-after-output-removal)
 
 ## Windows x64
 

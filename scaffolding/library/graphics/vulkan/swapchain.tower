@@ -30,7 +30,7 @@ struct WindowSwapchain {
     chain: VkSwapchainHandle*; format: u32; images: VkImageHandle**; views: VkImageViewHandle**; live_views: u32;
     extent: VkExtent2D; drawable: VkExtent2D; display: u32; mode: u32; fence: VkFenceHandle*; dirty: bool;
 }
-enum FrameStatus: u32 { Presented, Retry, Suspended, Failed }
+enum FrameStatus: u32 { Presented, Retry, Suspended, Failed, Ready }
 
 fn present_release(ctx: PresentDevice*, swap: WindowSwapchain*): bool {
     var ok = true;
@@ -184,6 +184,15 @@ fn present_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, draw
 // Launch and strict callers keep their original extension and failure checks.
 fn present_frame_selection_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*, live: bool,
     color: VkClearValue, data: T, paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
+    var index: u32;
+    var status = present_acquire_frame(ctx, swap, drawable, selected, live, false, &index);
+    if status != FrameStatus.Ready { return status; }
+    return present_render_frame_with(T, ctx, swap, index, color, data, paint);
+}
+
+fn present_acquire_frame(ctx: PresentDevice*, swap: WindowSwapchain*, drawable: PresentDrawable, selected: u32*,
+    live: bool, previous_frame_pending: bool, index: u32*): FrameStatus {
+
     var pixels = drawable.pixels;
     if pixels.width == 0 || pixels.height == 0 { return FrameStatus.Suspended; }
     var verified = false;
@@ -202,9 +211,11 @@ fn present_frame_selection_with(T: type, ctx: PresentDevice*, swap: WindowSwapch
         if !present_release(ctx, swap) { return FrameStatus.Failed; }
         return present_build_chain(ctx, swap, pixels, drawable.display, *selected, verified);
     }
-    var index: u32;
+    // Allow reconfiguration above, including a first buffer for a resized
+    // surface. A pending host frame callback only gates the unchanged chain.
+    if previous_frame_pending { return FrameStatus.Suspended; }
     var acquire_timeout_ns: u64 = 16000000;
-    var result = vkAcquireNextImageKHR(ctx.device, swap.chain, acquire_timeout_ns, null, swap.fence, &index);
+    var result = vkAcquireNextImageKHR(ctx.device, swap.chain, acquire_timeout_ns, null, swap.fence, index);
     if result == VkTimeout { return FrameStatus.Retry; }
     if result == VkOutOfDate { swap.dirty = true; return FrameStatus.Retry; }
     if result != VkSuboptimal && !vk_ok("acquire image", result) { return FrameStatus.Failed; }
@@ -219,9 +230,14 @@ fn present_frame_selection_with(T: type, ctx: PresentDevice*, swap: WindowSwapch
         }
         return FrameStatus.Failed;
     }
+    return FrameStatus.Ready;
+}
+
+fn present_render_frame_with(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, index: u32, color: VkClearValue, data: T,
+    paint: function(void, VkCommandBufferHandle*, VkExtent2D, T)): FrameStatus {
     if !present_draw(T, ctx, swap, index, color, data, paint) { return FrameStatus.Failed; }
     var present: PresentInfo = { tag: VkPresentTag, count: 1, chains: &swap.chain, indices: &index, ..default };
-    result = vkQueuePresentKHR(ctx.present, &present);
+    var result = vkQueuePresentKHR(ctx.present, &present);
     if result == VkOutOfDate { swap.dirty = true; return FrameStatus.Retry; }
     if result == VkSuboptimal { swap.dirty = true; }
     else { if !vk_ok("queue present", result) { return FrameStatus.Failed; } }
