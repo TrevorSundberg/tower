@@ -45,8 +45,8 @@ fn compute_id(text: ByteBuffer*, id: usize): bool {
 }
 
 fn shader_word(out: ComputeEmission*, n: FoundationNode*): bool {
-    if out.stage == WordShaderStage.Vertex && shader_scalar(n, SI16) { return true; }
-    return (out.stage != WordShaderStage.Vertex || out.flat_word) && shader_scalar(n, SU32);
+    if out.stage == WordShaderStage.Vertex { return shader_scalar(n, SI16) || (out.flat_word && shader_scalar(n, SU32)); }
+    return shader_scalar(n, SU32);
 }
 
 fn compute_binding(out: ComputeEmission*, declaration: void*): usize {
@@ -364,12 +364,14 @@ fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8
     return word_shader(program, name, result, WordShaderStage.Compute, ShaderProfile.Vulkan);
 }
 
-// Positional pixel-center x and optional y, one packed RGB word, and opaque alpha.
+// Both fragment signatures return the low three packed color bytes with opaque alpha.
 fn fragment_module(out: ComputeEmission*, result: ByteBuffer*, xy: bool, draw_color: bool, profile: ShaderProfile): u8* {
     var ok = driver_text(result, "OpCapability Shader\n%glsl = OpExtInstImport \"GLSL.std.450\"\nOpMemoryModel Logical GLSL450\n");
     if out.flat_word {
         ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %flat %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %flat Flat\nOpDecorate %flat Location 0\nOpDecorate %color Location 0\n");
-    } else { ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n"); }
+    } else {
+        ok &&= driver_text(result, "OpEntryPoint Fragment %main \"main\" %coord %color\nOpExecutionMode %main OriginUpperLeft\nOpDecorate %coord BuiltIn FragCoord\nOpDecorate %color Location 0\n");
+    }
     if draw_color {
         ok &&= driver_text(result, "OpDecorate %block Block\nOpMemberDecorate %block 0 Offset 0\n");
         if profile == ShaderProfile.WebGPU { ok &&= driver_text(result, "OpDecorate %draw DescriptorSet 0\nOpDecorate %draw Binding 0\n"); }
