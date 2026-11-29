@@ -8,6 +8,7 @@ on:
       - scaffolding/examples/vulkan_generated_draw/check_transitions.ps1
       - scaffolding/examples/vulkan_generated_draw/stage_swiftshader.ps1
       - scaffolding/examples/vulkan_generated_draw/transition_report.tower
+      - scaffolding/examples/vulkan_generated_draw/exclusive_display.tower
       - scaffolding/examples/vulkan_generated_draw/window_probe.tower
       - docs/evidence/win64_window_probe.exe
       - docs/evidence/generated-draw-win64.zip
@@ -19,7 +20,7 @@ permissions:
 jobs:
   transitions:
     runs-on: windows-2022
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:

@@ -1,0 +1,141 @@
+// Win64 DEVMODEA display arm. The saved fixed-size structure has no driver extra.
+import tower;
+import library.graphics.native_window;
+import library.graphics.display_mode;
+import transition_report;
+
+struct Monitor {}
+struct Rect { left: i32; top: i32; right: i32; bottom: i32; }
+struct MonitorInfo { size: u32; screen: Rect; work: Rect; flags: u32; device: u8[32]; }
+struct DevMode {
+    name: u8[32]; spec: u16; driver: u16; size: u16; extra: u16; fields: u32;
+    x: i32; y: i32; orientation: u32; fixed_output: u32;
+    printer: i16[5]; form: u8[32]; log_pixels: u16;
+    bpp: u32; width: u32; height: u32; flags: u32; hz: u32;
+    color_and_panning: u32[8];
+}
+struct DisplayPlan {
+    info: MonitorInfo; original: DevMode;
+    desktop: FullscreenDisplayMode; request: FullscreenDisplayMode;
+}
+var CurrentSettings: u32 = 4294967295;
+var RequiredModeFields: u32 = 524288 | 1048576 | 4194304; // DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY
+var DmPosition: u32 = 32;
+var DmOrientation: u32 = 128;
+var DmBitsPerPel: u32 = 262144;
+var DmDisplayFlags: u32 = 2097152;
+var DmFixedOutput: u32 = 536870912;
+enum Preference: u32 { None, Desktop, Larger, RefreshOnly, Smaller }
+
+extern fn GetMonitorInfoA(monitor: Monitor*, info: MonitorInfo*): i32;
+extern fn EnumDisplaySettingsExA(name: u8*, index: u32, mode: DevMode*, flags: u32): i32;
+extern fn ChangeDisplaySettingsExA(name: u8*, mode: DevMode*, hwnd: void*, flags: u32, param: void*): i32;
+extern fn SDL_GetPrimaryDisplay(): u32;
+extern fn SDL_GetDisplayProperties(display: u32): u32;
+extern fn fwrite(data: void*, size: usize, count: usize, file: ReportFile*): usize;
+extern fn fread(data: void*, size: usize, count: usize, file: ReportFile*): usize;
+
+fn read_mode(device: u8*, index: u32, mode: DevMode*): bool {
+    *mode = {size: convert(u16, sizeof(DevMode)), ..default};
+    if EnumDisplaySettingsExA(device, index, mode, 0) == 0 { return false; }
+    // Drivers may leave unspecified members undefined, even when passed zeroed storage.
+    if (mode.fields & DmFixedOutput) == 0 { mode.fixed_output = 0; }
+    if (mode.fields & DmOrientation) == 0 { mode.orientation = 0; }
+    if (mode.fields & DmPosition) == 0 { mode.x = 0; mode.y = 0; }
+    if (mode.fields & DmDisplayFlags) == 0 { mode.flags = 0; }
+    if (mode.fields & DmBitsPerPel) == 0 { mode.bpp = 0; }
+    return true;
+}
+fn active_mode(plan: DisplayPlan*, mode: DevMode*): bool {
+    if !read_mode(&plan.info.device[0], CurrentSettings, mode) || (mode.fields & RequiredModeFields) != RequiredModeFields {
+        puts("cannot read native width, height and refresh"); return false;
+    }
+    printf("active_device=%s width=%u height=%u native_hz=%u\n", bits(usize, &plan.info.device[0]), convert(usize, mode.width), convert(usize, mode.height), convert(usize, mode.hz));
+    printf("bpp=%u flags=%u orientation=%u fields=%08x\n", convert(usize, mode.bpp), convert(usize, mode.flags), convert(usize, mode.orientation), convert(usize, mode.fields));
+    printf("position=%d,%d fixed_output=%u\n", convert(usize, bits(u32, mode.x)), convert(usize, bits(u32, mode.y)), convert(usize, mode.fixed_output), 0);
+    return true;
+}
+fn same_native(a: DevMode*, b: DevMode*): bool {
+    return a.fields == b.fields && a.width == b.width && a.height == b.height && a.hz == b.hz
+        && a.bpp == b.bpp && a.flags == b.flags && a.x == b.x && a.y == b.y
+        && a.orientation == b.orientation && a.fixed_output == b.fixed_output;
+}
+fn native_timing(mode: DevMode*, timing: FullscreenDisplayMode): bool {
+    // SDL 3.4.20 WIN_GetRefreshRate uses (hz+1)*1000/1001 for DEVMODE 29/59/119.
+    return timing.refresh_denominator != 0 && mode.width == timing.width && mode.height == timing.height
+        && mode.hz == timing.refresh_numerator / timing.refresh_denominator;
+}
+fn make_plan(): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video for mode enumeration"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var display = SDL_GetPrimaryDisplay();
+    var monitor = bits(Monitor*, SDL_GetPointerProperty(SDL_GetDisplayProperties(display), "SDL.display.windows.hmonitor", null));
+    var plan: DisplayPlan = default;
+    plan.info.size = convert(u32, sizeof(MonitorInfo));
+    if monitor == null || GetMonitorInfoA(monitor, &plan.info) == 0 { puts("cannot identify SDL monitor device"); return false; }
+    if !active_mode(&plan, &plan.original) { return false; }
+    for (var i: u32 = 0; ; i++) {
+        var offered: DevMode;
+        if !read_mode(&plan.info.device[0], i, &offered) {
+            if i == 0 { puts("native display enumerated zero modes"); return false; }
+            break;
+        }
+        printf("native_offer=%ux%u %u Hz bpp=%u\n", convert(usize, offered.width), convert(usize, offered.height), convert(usize, offered.hz), convert(usize, offered.bpp));
+    }
+    var current = SDL_GetCurrentDisplayMode(display);
+    if current == null { return window_error("get current SDL display timing"); }
+    plan.desktop = window_display_timing(current);
+    printf("sdl_desktop=%u %u %u %u\n", convert(usize, plan.desktop.width), convert(usize, plan.desktop.height),
+        convert(usize, plan.desktop.refresh_numerator), convert(usize, plan.desktop.refresh_denominator));
+    if !native_timing(&plan.original, plan.desktop) { puts("native and SDL baseline disagree"); return false; }
+    var count: i32 = 0;
+    var modes = SDL_GetFullscreenDisplayModes(display, &count);
+    if modes == null { return window_error("enumerate SDL fullscreen timings"); }
+    defer SDL_free(bits(void*, modes));
+    var best = Preference.None;
+    for (var i: i32 = 0; i < count; i++) {
+        var t = window_display_timing(modes[i]);
+        printf("sdl_offer=%u %u %u %u\n", convert(usize, t.width), convert(usize, t.height), convert(usize, t.refresh_numerator), convert(usize, t.refresh_denominator));
+        if t.width == 1 && t.height == 1 { puts("negative control resolution unexpectedly offered"); return false; }
+        if modes[i].display != display || t.width == 0 || t.height == 0 || t.refresh_numerator == 0 { puts("unusable SDL timing on selected monitor"); return false; }
+        var rank = Preference.Desktop;
+        if !fullscreen_mode_matches(plan.desktop, t) {
+            rank = Preference.Larger;
+            if t.width <= plan.desktop.width && t.height <= plan.desktop.height { rank = Preference.RefreshOnly; }
+            if rank == Preference.RefreshOnly && (t.width != plan.desktop.width || t.height != plan.desktop.height) { rank = Preference.Smaller; }
+        }
+        if convert(u32, rank) > convert(u32, best) { best = rank; plan.request = t; }
+    }
+    if best == Preference.None { puts("no exact SDL fullscreen request available"); return false; }
+    printf("request=%u %u %u %u\n", convert(usize, plan.request.width), convert(usize, plan.request.height), convert(usize, plan.request.refresh_numerator), convert(usize, plan.request.refresh_denominator));
+    if best == Preference.Desktop { puts("only desktop timing offered by SDL"); }
+    var file = fopen("display-plan.bin", "wb");
+    if file == null { puts("cannot open display snapshot for writing"); return false; }
+    var saved = fwrite(bits(void*, &plan), sizeof(DisplayPlan), 1, file);
+    var closed = fclose(file);
+    return saved == 1 && closed == 0;
+}
+fn load_plan(plan: DisplayPlan*): bool {
+    var file = fopen("display-plan.bin", "rb");
+    if file == null { puts("missing original display snapshot"); return false; }
+    defer fclose(file);
+    // Older display drivers return the DEVMODE prefix ending at dmDisplayFrequency.
+    var timing_prefix = sizeof(DevMode) - sizeof(decltype(plan.original.color_and_panning));
+    if fread(bits(void*, plan), sizeof(DisplayPlan), 1, file) != 1 || plan.original.size < convert(u16, timing_prefix)
+        || plan.original.size > convert(u16, sizeof(DevMode)) || plan.original.extra != 0 || plan.info.device[0] == 0 {
+        puts("incomplete or invalid display snapshot"); return false;
+    }
+    return true;
+}
+fn restored_mode(repair: bool): bool {
+    var plan: DisplayPlan; var mode: DevMode;
+    if !load_plan(&plan) { return false; }
+    if active_mode(&plan, &mode) && same_native(&mode, &plan.original) { puts("original native mode confirmed"); return true; }
+    puts("original native mode did not return");
+    if repair {
+        var status = ChangeDisplaySettingsExA(&plan.info.device[0], &plan.original, null, 0, null);
+        printf("cleanup ChangeDisplaySettingsExA=%d\n", convert(usize, bits(u32, status)), 0, 0, 0);
+    }
+    // Cleanup cannot turn a missing application restoration into a pass.
+    return false;
+}

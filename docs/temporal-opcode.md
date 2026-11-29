@@ -276,6 +276,15 @@ optimizer and reused the existing object. Rebinding an external call changed
 its relocation and required a new object even though its instruction bytes
 were identical. Across 14 requests per configuration the per-byte receipt
 avoided two of 17 emissions and increased median request time by 0.42–1.09%.
-The next experiment compares one immutable buffer per publication with the
-per-byte receipt, including the cost of constructing and retaining both.
 [Measured native trial](temporal-opcode-research-journal.md#receiver-check-and-disposition-of-the-linux-elf-emission-trial)
+
+The object emitter consumes a whole optimized module. In the same trial, the
+coordinator kept one immutable copy per unit and compared its length, bytes,
+target and code-generation options before publishing a new revision. The
+consumer read that revision through the ordinary temporal API. Both versions
+avoided the rename and undo emissions. On the large fixture the owned inputs
+and revision records took 33,886 bytes at first publication, down from
+1,750,716. Five-run wall-time ranges overlapped for all four size and lane
+settings. The next test measures whether this boundary saves time on the
+interpreter unit when rebuilding and linking `towerc` itself.
+[Immutable-module measurements](temporal-opcode-research-journal.md#receiver-check-of-immutable-module-publication)

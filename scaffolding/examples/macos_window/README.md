@@ -234,17 +234,18 @@ extents and frame comparisons in the same run. A hosted virtual adapter
 qualifies only that guest configuration. Physical monitor scanout, Developer
 ID signing and notarization require separate evidence.
 
-On each guest, one comparison block runs the following seven modes in table
+On each guest, one comparison block runs the following eight modes in table
 order. A second block runs them in reverse. Each launch starts a new process
 using the same sealed app and adapter. Inspect `report/comparison.env`,
-the fourteen numbered directories in `report/`, their sibling check exits and
+the sixteen numbered directories in `report/`, their sibling check exits and
 logs, and the separate default launch in `report/`. The script records the
 actual capture hash even for a partial or mismatching stream. Each comparison
 launch has a 45-second deadline with a five-second kill grace period.
 
 | Mode | Commands after packet and image copies | Extra CPU work during the fenced mapping |
 | --- | --- | --- |
-| `--generated-draw` | Ordinary barrier | Ordinary packet and image capture |
+| `--generated-draw` | Ordinary barrier, dedicated graphics submission fence | Ordinary packet and image capture |
+| `--generated-draw-shared-fence` | Same commands, acquire and submit share the chain fence | Same capture |
 | `--staging-quiet-tag` | Write frame + 1, then the ordinary barrier | Save the four-byte mapped tag. Print and verify all twelve after the last mapping closes |
 | `--staging-split-quiet-tag` | Same tag and barrier, separate graphics fence | Same deferred tag check |
 | `--staging-host-only` | Ordinary barrier | Log memory flags, visibility, acquired image, slot and the CPU frame + 1. The unwritten tag gap is never read |
@@ -261,15 +262,17 @@ resize and differ from the live acquire handle each frame. Vulkan may
 recycle a destroyed acquire handle's value on resize. The two quiet modes
 run without fence-call logging.
 
-All seven share one staging allocation across both extents. The tag occupies
+All eight use one staging allocation across both extents. The tag occupies
 offset 284, before the pixels at 512. Only the packet and pixels enter the
 capture after its header. The checker consumes all twelve complete records
 even when an earlier frame differs. It reports mismatching packet offsets
 and bytes, the first wrong pixel and the total wrong pixels in each affected
 frame. Invalid structure, a short read or trailing data fails the check.
 
-Compare the two quiet modes and the two fence-logging modes within one
-adapter UUID and process configuration, in both launch orders. If shared
+Compare the two untagged modes within one adapter UUID and process
+configuration, in both launch orders. Each successful process must match
+all 12 guarded packets and all 2,842,338 reference pixels. Check the quiet-tag
+and fence-logging pairs separately on the same guest. If shared
 runs reproduce stale tags and opposite full images while split runs pass,
 fence reuse is material under that guest configuration. A split failure
 shows separation is insufficient under the observed conditions. If both
@@ -285,9 +288,9 @@ script also collects any new TowerVulkanWindow system crash report. Read
 `app.exit` from the direct run and `debugger/lldb.exit` from the debugger.
 
 On Intel the first direct launch retains the bundled driver's default
-configuration. Only the fourteen comparison processes inherit
+configuration. Only the sixteen comparison processes inherit
 `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`. The direct launch and its debugger
-report stay visible if instance creation aborts again. All fourteen comparisons
+report stay visible if instance creation aborts again. All sixteen comparisons
 run after an ordinary capture mismatch, and any failing check fails the job.
 [Native diagnostic run](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)
 
@@ -295,5 +298,14 @@ In the native comparison at `fdfee6f2`, Apple silicon passed all 15 launches.
 On the Intel guest with argument buffers disabled, all four tagged launches
 using a dedicated submission fence matched the reference before and after
 resize. All four paired shared-fence launches failed. The default Intel
-launch aborted during instance creation. An ordinary untagged launch using a
-dedicated submission fence still needs qualification. [Native fence comparison](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
+launch aborted during instance creation. [Native fence comparison](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
+
+At `0690ca24`, the ordinary untagged draw passed on Apple silicon with
+default driver settings. On the Intel guest it passed in both launch
+orders with `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`. Each of those
+processes presented and captured twelve reference frames across a resize.
+On Intel the untagged shared-fence control produced incorrect frames in
+both orders. With the bundled driver's default setting, Intel still
+aborted in Metal argument encoder creation during `vkCreateInstance`.
+Two instrumented shared-fence processes also produced stale frames on
+Apple silicon. Both complete diagnostic jobs reported failure. [Native untagged results](https://github.com/TrevorSundberg/tower/actions/runs/46290105970)

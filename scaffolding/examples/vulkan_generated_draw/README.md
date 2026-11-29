@@ -35,6 +35,11 @@ Success exits zero with `checked_frame=11`, `packet_count=3` and
 `build/generated-draw/frames.bin`. On an RTX 3060 with NVIDIA 615.71.09, the
 checkout build matched all 2,842,338 pixels. [Checkout qualification](../../../docs/temporal-opcode-research-journal.md#public-checkout-build-of-the-vulkan-generated-draw-window)
 
+The ordinary run uses a dedicated submission fence through resize. To run
+the shared-fence control on the same adapter, use
+`build/generated-draw/run --generated-draw-shared-fence --adapter INDEX`.
+Each run writes `frames.bin` in the package directory.
+
 ## Flat vertex-to-fragment draw
 
 On the same Linux build and device prerequisites, use the opt-in package.

@@ -1,13 +1,11 @@
 // Out-of-process observer for the sealed Win64 castle on an interactive desktop.
 import tower;
 import transition_report;
+import exclusive_display;
 
 struct Window {}
-struct Monitor {}
 struct Dc {}
 struct Point { x: i32; y: i32; }
-struct Rect { left: i32; top: i32; right: i32; bottom: i32; }
-struct MonitorInfo { size: u32; screen: Rect; work: Rect; flags: u32; }
 struct State { style: u32; outer: Rect; client: Rect; monitor: Monitor*; screen: Rect; }
 // Win64 INPUT union (32 bytes); KEYBDINPUT uses its first 24 bytes.
 struct Input { kind: u32; padding: u32; key: u16; scan: u16; flags: u32; time: u32; reserved: u32; extra: usize; tail: u64; }
@@ -22,7 +20,6 @@ extern fn GetWindowRect(hwnd: Window*, rect: Rect*): i32;
 extern fn GetClientRect(hwnd: Window*, rect: Rect*): i32;
 extern fn ClientToScreen(hwnd: Window*, point: Point*): i32;
 extern fn MonitorFromWindow(hwnd: Window*, flags: u32): Monitor*;
-extern fn GetMonitorInfoA(monitor: Monitor*, info: MonitorInfo*): i32;
 extern fn SetWindowPos(hwnd: Window*, after: Window*, x: i32, y: i32, w: i32, h: i32, flags: u32): i32;
 extern fn SendInput(count: u32, events: Input*, size: i32): u32;
 extern fn PostMessageA(hwnd: Window*, msg: u32, wparam: usize, lparam: i64): i32;
@@ -155,7 +152,33 @@ fn keyboard(hwnd: Window*, pid: u32, alt: bool): bool {
     if alt { keys[count++] = {kind: Keyboard, key: KeyAlt, flags: KeyUp, ..default}; }
     return SendInput(count, &keys[0], convert(i32, sizeof(Input))) == count;
 }
-fn probe(pid: u32): bool {
+extern fn _spawnv(wait_mode: i32, path: u8*, args: u8**): i64;
+fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*): bool {
+    var plan: DisplayPlan;
+    var info: MonitorInfo = {size: convert(u32, sizeof(MonitorInfo)), ..default};
+    if !load_plan(&plan) || GetMonitorInfoA(monitor, &info) == 0 || strcmp(&info.device[0], &plan.info.device[0]) != 0 {
+        puts("game monitor differs from original display snapshot"); return false;
+    }
+    var phases: Phase[3] = {Phase.Fullscreen, Phase.Initial, Phase.Fullscreen};
+    for (var i: usize = 0; i < sizeof(decltype(phases)) / sizeof(Phase); i++) {
+        if i != 0 && !keyboard(hwnd, pid, true) { puts("exclusive Alt+Enter failed"); return false; }
+        var s: State;
+        if !observe(hwnd, pid, monitor, phases[i], default, &s) { return false; }
+        // Read the active timing in a fresh process. Wine 8 can retain its
+        // process-local display settings after another process changes mode.
+        var args: u8*[3] = {"window_probe", "--after", null};
+        if phases[i] == Phase.Fullscreen {
+            args[1] = "--during";
+            if plan.request.width != convert(u32, s.client.right-s.client.left) || plan.request.height != convert(u32, s.client.bottom-s.client.top) {
+                puts("exclusive client and request disagree"); return false;
+            }
+        }
+        fflush(null);
+        if _spawnv(0, executable, &args[0]) != 0 { puts("native mode sample failed"); return false; }
+    }
+    return owned(hwnd, pid) && PostMessageA(hwnd, CloseMessage, 0, 0) != 0;
+}
+fn probe(pid: u32, exclusive: bool, executable: u8*): bool {
     if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
     printf("pid=%u SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, pid), convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0);
     var protocol: u16* = null; var bytes: u32 = 0;
@@ -176,6 +199,7 @@ fn probe(pid: u32): bool {
     var s: State;
     if !sample(hwnd, &s) { puts("cannot sample initial monitor"); return false; }
     var monitor = s.monitor;
+    if exclusive { return observe_exclusive(hwnd, pid, monitor, executable); }
     var target: Rect = default;
     if !observe(hwnd, pid, monitor, Phase.Initial, target, &s) { return false; }
     var x = s.screen.left + 80; var y = s.screen.top + 90;
@@ -198,21 +222,32 @@ fn probe(pid: u32): bool {
     }
     return owned(hwnd, pid) && PostMessageA(hwnd, CloseMessage, 0, 0) != 0;
 }
+fn run_probe(argc: i32, argv: u8**): bool {
+    if argc == 2 {
+        var command = argv[1];
+        if strcmp(command, "--plan") == 0 { return make_plan(); }
+        if strcmp(command, "--after") == 0 { return restored_mode(false); }
+        if strcmp(command, "--cleanup") == 0 { return restored_mode(true); }
+        if strcmp(command, "--during") == 0 {
+            var plan: DisplayPlan; var mode: DevMode;
+            return load_plan(&plan) && active_mode(&plan, &mode) && native_timing(&mode, plan.request);
+        }
+        if strcmp(command, "--check-report") == 0 { return transition_report(false, default, default); }
+        if strcmp(command, "--check-exclusive") == 0 {
+            var plan: DisplayPlan;
+            return load_plan(&plan) && transition_report(true, plan.desktop, plan.request);
+        }
+    }
+    var exclusive = argc == 3 && strcmp(argv[1], "--exclusive") == 0;
+    if argc != 2 && !exclusive { puts("expected a game PID or observer command"); return false; }
+    var end: u8*;
+    var pid = strtoul(argv[argc-1], &end, 10);
+    if pid == 0 || *end != 0 || !probe(pid, exclusive, argv[0]) { return false; }
+    puts("posted WM_CLOSE"); return true;
+}
 fn window_probe(): void {
     var argc: i32; var argv: u8**; var env: u8**; var startup: i32 = 0;
-    if __getmainargs(&argc, &argv, &env, 0, &startup) != 0 || argc != 2 {
-        puts("usage: window_probe GAME_PID | --check-report"); fflush(null); ExitProcess(2);
-    }
-    if strcmp(argv[1], "--check-report") == 0 {
-        var ok = transition_report();
-        fflush(null);
-        if ok { ExitProcess(0); }
-        ExitProcess(1);
-    }
-    var end: u8*;
-    var pid = strtoul(argv[1], &end, 10);
-    if pid != 0 && *end == 0 && probe(pid) { puts("posted WM_CLOSE"); fflush(null); ExitProcess(0); }
-    puts("window probe failed");
-    fflush(null); ExitProcess(1);
+    if __getmainargs(&argc, &argv, &env, 0, &startup) == 0 && run_probe(argc, argv) { fflush(null); ExitProcess(0); }
+    puts("window probe failed"); fflush(null); ExitProcess(1);
 }
 window_probe();

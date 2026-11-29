@@ -150948,3 +150948,533 @@ and thread passes. Source-level UBSan and on-device WebGPU execution of this
 new vertex input remain unverified. Job b24818ca-f086-4e8d-9804-85d38b15e87b
 retains the source bundle, disassembly, WGSL, raw maps/captures, commands,
 timings and failure logs for rendering-manager review.
+### An owned immutable input for Linux ELF emission
+
+Host 11, private trial ef222815. The acceptance check was to replace the
+1,750,716-byte first history of the large two-unit fixture, preserve cold
+compiler results and show which real LLVM calls an equal input avoids. The
+producer was f6945727. Its 20,157,890-byte archive and 16,130-byte source
+bundle matched the assignment manifest. All 15,972 indexed files passed
+SHA-256 verification. The fetched 4e2d44bc commit had the recorded tree
+fb6835eb57e0e11d6339a3b7300eef8f0b348c36. The source branch starts at that
+commit. The report branch starts at 4eb4d966 and retains the trial as a
+second parent, so the historical compiler can be tested independently.
+
+The opt-in driver implementation is fae399e9. The controller checks in
+17c2609f add second-unit allocation refusal and post-join cancellation.
+08f8d382 adds exact-key controls. Each joined DiskUnit owns its frontend
+world, semantic program, product buffers and private emission publication.
+The coordinator formats and lowers the program while the world is live.
+Each optimizer job then exclusively borrows its own backend, Counts and
+LLVM buffer result slot. The pool drains before the coordinator reads the
+complete serialization. Each slot compares its size, every payload byte,
+target and pinned option string by content and the machine codegen enum.
+The strings are immutable process-lifetime literals. For this Linux x64
+profile LLVM 19.1.7, CPU, feature set, PIC, code model, strict numeric mode
+and ELF output are fixed. The O2 and unoptimized requests select different
+codegen values. Both go through the candidate, including serialization
+when zero optimization passes run.
+
+A changed input allocates exactly the payload length and copies it while
+the optimizer buffer is live. The coordinator replaces one word in a
+TemporalHistory. Its generic repair queue runs a pure consumer which reads
+that word through temporal_record_load. The consumer result is the ticket
+compared to the object's last emitted revision. An admitted worker checks
+this ticket against the frozen image, wraps the exact range in an LLVM
+memory buffer, parses a fresh context, constructs the profiled machine and
+calls backend_emit_counted. A byte-identical input reuses the existing
+image and ticket. An identical source save can skip lowering altogether.
+A unit's bitcode and its own Count fields are disjoint from its peer's.
+No callback saves an image pointer. The image and job's emitter stay live
+through drain, then finish_product copies object bytes and updates its
+ticket. Foundation, raw IR and optimized IR have their own buffers and
+publication rules.
+
+The previous good image remains live during a fallible replacement. The
+optional serial allocator state is used only to refuse the next allocation
+after optimizer drain. The request keeps neither the state nor an
+allocation from it. On a late error or cancellation the joined coordinator
+disposes both histories, payloads, cached streams and partial results and
+withdraws all eight files. Source failure before dispatch keeps last-good
+private owners. The receipt and product comparisons ran after a failed
+second-unit allocation (the first unit had advanced) and cancellation after
+both real emitters finished. Same-input retries re-emitted both objects,
+compared eight full streams with the previous verified pair, and linked and
+ran the guest. Cancellation in this trial is cooperative at the joined
+publication boundary. The pinned LLVM call runs to completion.
+
+The independent d022b637 CLI made fresh builds for 56 snapshots. All 52
+valid pairs agreed on both ELF objects, all four LLVM text streams and the
+linked output. All four invalid snapshots agreed on the diagnostic and
+withdrew all eight paths. The retained producer's files independently
+matched all 52 successful candidate snapshots, including both Foundation
+streams. The comparison of invalid diagnostics across hosts replaces only
+their different absolute source directory. Rebinding changed the caller's
+PLT32 relocation at offset 7 from rose to mint (addend −4) with identical
+instruction bytes. Four stale-caller links printed 6 where the edited pair
+printed 15. The standalone key check changed the target or option with the
+same payload, changed a length with the same prefix, and swapped bytes with
+the same sum. It also checked the old snapshot after an actual refused
+allocation. These checks use the frozen two-unit fixture. They make no
+claim about other LLVM versions, machines or a compiler self-build.
+
+Every 14-request session ran 15 real pass pipelines. Direct emission made
+17 real emitter calls. Byte history and the owned publication each made
+15. A local rename and its undo each optimized once, then the owned ticket
+and cached object revision agreed. The repeat save made zero calls. On
+large input the owned first publication retained 1,788 caller bytes,
+28,768 provider bytes and 1,665 bytes of revision storage per unit,
+33,886 bytes total. The byte history retained 1,750,716. On small input
+the two totals were 6,910 and 214,620 bytes. The owned count includes
+both embedded descriptors and object ticket words. As in the producer
+account, generic history capacity excludes allocator overhead. On the
+large unoptimized request the owned capacity peaked at 58,714 bytes.
+
+A separate release observer counted successful glibc malloc, calloc and
+realloc requests, including the full new size for realloc. Relaxed
+libatomic counters cover the driver threads. Observer timings are excluded
+from the scored set. For the large first publication, both widths measured
+54 requests for 2,243,460 bytes for byte history and 20 for 33,710 bytes
+for owned inputs. Across the corpus these were 218 for 9,002,524 bytes
+and 33 for 190,002 bytes. The direct coordinator requested zero publication
+bytes. Each session also records total request traffic. LLVM serialization
+outside the coordinator counts in this whole-request measure. On large/1
+the owned driver requested 5,025,920,886 bytes over 6,154,456 calls,
+against 5,014,833,730 over 6,121,254 for direct. These figures measure
+requested sizes across the three intercepted allocation APIs, subject to
+glibc/DSO internal calls and separate aligned allocation paths.
+
+Host 11 used the same checked-in seed and libLLVM SHA-256 as the producer,
+with native Clang/LLVM 19.1.7, Ninja 1.11.1 and Release CMake 3.25.1.
+A first proot parallel build failed at template_build. Native compiler
+jobs and SDK-bound startup objects for serial tool/executable links worked.
+The repository's Tower linker rejected a Clang-only -fuse-ld flag. Removing
+it from the release link completed the independent CLI. Compile checks
+also caught unsupported else-if, a value in type-position sizeof, and a
+reserved identifier. All corrections preceded the scored runs. The heap
+probe's exported realloc spelling conflicted with the Foundation builtin.
+Its final observer uses the emitted symbol renamed by llvm-objcopy.
+The standalone check links the bytes and UTF-8 providers used by the
+compiler memory archive.
+
+The address/leak and thread builds used the actual compiler memory
+provider and Linux pthread transport, as identified by their link maps.
+Both passed the 18-request large/4 sequence and closed both owners.
+TSan failed its pre-main Linux personality check 18 times before the
+19th launch reached the entry and completed. No suppressions were used.
+The packet includes the per-object manifests, maps, changed IR, and
+machine-code access checks, including the inlined publication in the TSan
+coordinator. LLVM's system DSO is outside this instrumentation. The
+repository supports address and thread passes for these Tower objects.
+A source-level Tower undefined-behavior sanitizer remains unavailable.
+
+
+Release measurements use the dual Xeon E5-2699 v4 host, 44 physical cores
+and 88 hardware threads. Its cgroup allowed 10.56 CPUs. Each timed process
+had affinity 12–15 and used one or four frontend lanes. The LLVM pool had
+one or two lanes respectively. Both host timing locks were held and the
+throttled-period count stayed at 1,710. For each setting, one direct
+reference primed the files. Five new sessions of each scored mode ran
+one at a time in rotated order against the same source and resource paths.
+All three carried the producer's trace counters. Each sample includes
+first construction, every edit, the invalid source and recovery.
+Wall sums the 14 driver request intervals. CPU and peak RSS are taken
+through reply 14. The controller's guest links, oracle subprocesses
+and file copies are outside these driver intervals.
+
+| Provider / lanes | Emitter | Wall s | Wall range s | CPU s | Peak RSS KiB | First publication µs | Rename publication µs | First request ms | Equal save ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small / 1 | Direct | 4.729 | 4.559–5.013 | 4.750 | 101,208 | 0 | 0 | 678.8 | 3.21 |
+| small / 1 | Byte history | 4.775 | 4.472–4.861 | 4.793 | 101,856 | 310 | 111 | 671.0 | 2.92 |
+| small / 1 | Owned | 4.685 | 4.678–4.944 | 4.707 | 101,580 | 227 | 75 | 685.7 | 3.04 |
+| small / 4 | Direct | 6.061 | 5.984–6.332 | 6.703 | 116,564 | 0 | 0 | 877.5 | 3.05 |
+| small / 4 | Byte history | 5.980 | 5.888–6.371 | 6.638 | 116,100 | 301 | 115 | 860.2 | 3.21 |
+| small / 4 | Owned | 6.065 | 5.754–6.351 | 6.722 | 116,476 | 218 | 83 | 868.1 | 3.06 |
+| large / 1 | Direct | 5.551 | 5.428–5.792 | 5.576 | 111,136 | 0 | 0 | 865.6 | 5.23 |
+| large / 1 | Byte history | 5.518 | 5.440–5.587 | 5.537 | 113,128 | 2311 | 109 | 857.7 | 5.76 |
+| large / 1 | Owned | 5.529 | 5.393–5.612 | 5.549 | 112,092 | 849 | 72 | 869.6 | 5.25 |
+| large / 4 | Direct | 6.842 | 6.797–6.930 | 7.552 | 126,172 | 0 | 0 | 1056.9 | 5.18 |
+| large / 4 | Byte history | 6.812 | 6.768–6.965 | 7.520 | 127,964 | 2262 | 109 | 1045.6 | 5.38 |
+| large / 4 | Owned | 6.752 | 6.727–6.839 | 7.444 | 127,452 | 954 | 84 | 1026.5 | 5.36 |
+
+The table gives medians except for the observed wall ranges. First and
+rename publication work sum the per-unit serialization and receipt
+intervals. Each identical save performed zero publication work. Peak RSS
+includes transient compiler worlds and LLVM allocation. On large/4 the
+owned publication saved 512 KiB of median peak RSS against byte history
+while using 1,280 KiB more than direct. The large/4 owned paired undo
+overlapped optimizer intervals by 1.558 ms and emitter intervals by
+2.299 ms on distinct pthreads (medians). Serial overlap was zero.
+Four lanes increased total median wall time on both fixture sizes.
+
+The retention check passed. Against byte history, owned median wall was
+1.89% lower on small/1, 1.43% higher on small/4, 0.21% higher on large/1
+and 0.88% lower on large/4. Against direct, changes ranged from a 1.31%
+decrease on large/4 to a 0.08% increase on small/4. The five-run wall
+ranges overlap within each setting. The results support lower private
+storage for this pinned opaque consumer. An end-to-end speed advantage
+on a broader workload remains open. The archive's measured.tsv preserves
+all 60 samples. Its allocations.tsv separately records whole-request
+traffic and publication traffic at both widths.
+
+A final file comparison covered all 840 scored snapshots. All 780 successful
+snapshots agreed with their setting's verified output streams and guest
+stdout. The 60 failed snapshots agreed on diagnostics after source-directory
+normalization and had no public products. The indexed archive includes the
+trial and report refs, runnable release clients, original and receiver
+reproduction instructions, timing distributions and the independent
+allocator and sanitizer evidence.
+
+### Receiver check of immutable module publication
+
+The coordinator archive for ef222815 has SHA-256
+`7e217d5239aef7df7026ca19c518dc2a48014db8f6bfe375cc526623ebbce49e`.
+The receiver streamed and verified all 24,503 indexed files. The source bundle
+passed `git bundle verify`. Trial commit `462b95d6` retains the measured
+implementation. Its report commit `00403f77` brings the results into the
+journal while preserving the published compiler and package build identities.
+
+For each of the 60 scored sessions the receiver summed the 14 request
+intervals and counted the real optimizer and emitter calls from the per-unit
+traces. The raw traces reproduced the reported medians and storage counts.
+The receiver also recovered the heap counts from the 12 allocation-observer
+sessions. In both retained modes a rename and its undo reached the optimizer
+and reused the object. An unchanged save avoided both stages. Direct emission
+made 17 calls and each retained mode made 15.
+
+The 780 successful scored snapshots matched the eight verified product
+streams and guest output. The 60 invalid snapshots withdrew all eight products
+and matched the cold diagnostic after normalizing the source directory.
+The cold CLI independently agreed on all 52 valid object pairs, raw and
+optimized LLVM streams, and guest results across both widths and input sizes.
+The receiver relinked the large four-lane objects with `ld.lld-19` and the
+packet runtime. The original, rebound, renamed, branch and paired-edit guests
+printed 6, 15, 15, 17 and 20. Linking the stale caller to the rebound provider
+printed 6. `llvm-readelf-19 -r` showed the caller's PLT32 relocation at offset
+7 changing from `rose` to `mint`. The late refusal and cancellation receipts
+recorded failure and each retry emitted both objects.
+
+For this opaque consumer the single owned copy reduced first-publication
+retention by 98.1% on the large fixture. The large four-lane process still
+peaked 1,280 KiB above direct emission at the median. The timing distributions
+leave the whole-compiler speed question open. Worker 12f3ecb4 has the
+verified trial and linked self-build inputs to test the same boundary on
+`towerc`'s interpreter unit. It will count any object already skipped upstream
+and measure the complete edit through a working linked compiler.
+### Untagged generated-draw readback with a dedicated submission fence
+
+Host 4 started at `4eb4d966c32b80de1a5a7984ade7bc0355f28b04`, a
+descendant of the two-architecture comparison at `fdfee6f2`. The worker
+verified both native ZIPs against the digests in the preceding Mac results
+entry and retained them with the new Linux evidence. The previous Intel
+split-fence successes all included a GPU tag. This comparison selects the
+fence independently of staging diagnostics. Both untagged launches use the
+same recorder, capture callback and full-stream checker. The dedicated fence
+belongs to the generated draw. The swapchain borrows it for reset, submit
+and wait. Chain cleanup precedes fence destruction on every exit, including
+the last submit. Only the acquisition fence is retired at resize.
+
+The push workflow runs the ordinary mode and the explicit untagged shared
+control as adjacent fresh processes, then in reverse order, alongside the
+quiet-tag and logged fence pairs, host-only and reused-staging diagnostics. All comparison
+processes must report the same selected adapter UUID. The Intel argument-buffer
+override remains scoped to the comparison step. The default launch has its
+own status, stream and debugger report. [Predecessor native run](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
+
+**Linux execution at `a54f1c13b535abd8c5f9a04cd8553a01c02f299a`.**
+The checked-in Linux x64 bootstrap compiled the bundle entry with one job
+and optimized LLVM IR. LLVM 19.1.7 linked it against SDL 3.2.24 and the
+Debian 1.3.239 Vulkan loader. Host 4 used Debian 12 x86-64, a Ryzen 7 5800H
+(8 cores, 16 logical), TigerVNC X11 and the discrete RTX 3060 Laptop GPU
+at index 0, UUID `ede38fa85d359c56d65f1daa39181f4c`, NVIDIA 615.71.09.
+Graphics and present used family 0, FIFO and BGRA8 UNORM. One process ran
+at a time with one frame in flight during the timing comparison.
+
+The Linux bundle entry verified all twelve 284-byte packets and every
+pixel at 720×450 and 511×293. Both architecture branches of the workflow
+comparison ran locally with the Mac launcher and Apple identity checks
+replaced by the Linux launcher and byte comparison. All 32 processes
+returned zero. Each capture contained 11,372,952 bytes with SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+The explicit fresh-staging diagnostic passed separately. The ordinary and
+shared modes also passed with the Khronos synchronization validation layer.
+A changed packet guard in frame 0 and a changed pixel at (510, 292) in
+frame 11 each failed the Tower comparison with the other 11 frames passing.
+Adding a GPU tag line or a submit-wait result to either untagged receipt
+failed the shell check. Bash syntax and actionlint 1.7.12 passed.
+
+The packet, shader and CPU image inputs matched all twelve file hashes
+from the sealed predecessor. The five packet/input blobs matched
+`scaffolding/examples/shader_indirect/data`. Both row-copy and CPU-oracle
+sources still match `3dd5f11f`, child of the compiler base in the
+[v1 contract](draw_tower_rgba8_v1.md). Replaying the preceding run's
+original Mac streams with the Tower checker reproduced 15/15 matches on
+arm64, four tagged split matches on Intel, ten Intel comparison mismatches,
+and an empty Intel default stream. Those are observations of `fdfee6f2`.
+
+**Ownership checks.** An instrumented Linux link wrapped the Vulkan calls
+at the application boundary for both untagged modes. Each recorded only
+the three initial buffer updates, 12 acquisitions and 12 graphics submits.
+The split mode used the same graphics handle for all 12 submits. It differed
+from each acquired fence. It was the third and last fence destroyed. The
+shared control submitted with the live acquisition fence every time and
+destroyed two fences. Each mode made two existing chain-retirement calls.
+
+Eight failures before the first capture covered both initial fence creates,
+acquire, acquire wait, submit reset, submit, submit wait and acquire reset.
+Each exited 1 with an empty capture and destroyed exactly the successfully
+created handles. After a failed acquisition wait, the second WSI wait
+succeeded. After a real submit and injected wait failure, device retirement
+returned success before either fence was destroyed. A ninth injection failed
+the replacement acquire-fence creation at resize. All six preceding packets
+and images matched, the checker reported the missing frame 6, and the graphics
+fence survived destruction of the first chain fence. The test wrapper first
+failed to compile without the swapchain status constant. Importing it brought
+duplicate exports into the test link. Keeping only the wrapper exports in
+its test object resolved the link. Production uses the existing fence owner.
+
+**Release measurements.** After one warm-up per executable/mode, four
+processes per mode ran in alternating forward and reverse order with the
+same adapter, inputs and output checks. Times include process startup,
+presentation, capture, comparison and teardown. These are end-to-end
+measurements on Linux. The driver does not expose bytes per fence.
+
+| Executable and untagged mode | Median wall s | Median user + system s | Maximum RSS KiB |
+| --- | ---: | ---: | ---: |
+| Base ordinary, shared | 0.525 | 0.455 | 103244 |
+| Candidate ordinary, dedicated | 0.515 | 0.440 | 102904 |
+| Candidate shared control | 0.520 | 0.450 | 103144 |
+
+All three used one 1,296,512-byte staging slot. The dedicated mode adds one
+live Vulkan fence. ASan instrumented the Tower entry and runtime. With
+leak detection disabled, both candidate modes and the baseline completed
+and matched the reference. With it enabled, all three reported 11,168 bytes
+in six allocations at teardown and exited 1. The initial instrumentation
+audit searched for `generated_frames`, which LLVM inlined. The audit
+checked the instrumented option selector in the final binary's IR.
+The TSan ordinary launch exited 139 when the runtime could not set
+ADDR_NO_RANDOMIZE. The shared launch exited 66 with a nested TSan fault.
+Neither produced a checked frame. Source-level Tower UBSan and
+instrumentation inside the graphics driver were unavailable.
+
+**Package and native handoff.** Built the workflow compiler at `dcd640ac`
+with the pinned public bootstrap, two build jobs and one compiler worker.
+Ran `scaffolding/examples/macos_window/package.sh` with the verified vendor
+libraries, notices, pinned system stub and rcodesign 0.29.0. Both slices
+linked and the package script found the signature commands. The sealed
+worker tar has SHA-256
+`a476b7d423c3a0f7230beea0e43b36c6342e1b41fbe26834733c91f9a93d768c`.
+Its vendor binaries and ICD manifest match the preceding CI tar. All twelve
+fixture hashes verified again after extraction.
+
+The worker evidence for assignment `5b68a843-57c2-46ed-b32d-43397cc68158`
+contains the commands, captures, fault wrapper, original Mac report ZIPs,
+local package and Git bundle. On each native guest the existing push job
+runs `scaffolding/examples/macos_window/check_native.sh "$app" "$arch" 0 report`
+from the repository. The comparison step passes a fresh report path and the
+selected mode as its fifth argument for each process. Inspect the two
+`--generated-draw` exits and the two `--generated-draw-shared-fence` exits
+with their frame checks. On Intel, a complete match in both ordinary
+orders alongside a failing shared control would distinguish fence selection
+without a tag on that guest. If all four match, the failure did not
+reproduce in the control. The default Intel startup retains its own result.
+Host 4 has no native Mac. The manager's main push, native package verification
+on both Macs, new guest results and publication checks remain open.
+
+#### Receiver checks for the untagged submission fence
+
+The receiver verified the source bundle at `9b8fe824`, all 812 listed
+files, the universal app archive and both prior native report ZIPs. Each
+of the 32 Linux rehearsal streams matched all 12 records reconstructed
+from the repository's packet and image references. The nine failure
+traces retired every fence they successfully created. A refused fence
+creation on resize left exactly six completed frames. The split-fence
+observer used one graphics handle across both swapchains. These device
+traces were captured on the worker's RTX 3060 Laptop GPU.
+
+The Linux package launcher prepended the ordinary mode to an explicitly
+requested shared mode. The candidate executable rejected the resulting
+argument vector with exit 2. With the corrected launcher, all nine explicit
+modes and the default supplied exactly one mode to the candidate. Each
+passed argument and resource checks before reaching the deliberately
+unavailable SDL video driver. Actual native comparison jobs invoke the
+Mac executable directly. The launcher change affects argument forwarding
+before process start. It adds no work to rendering or fence retirement.
+
+This native sample and its CI changes share no paths with the 857 editable
+Playground source rows or the published assets. The receiver checked all
+151 hashes on Pages commit `fe3460bc` and its build-source ancestry. The
+bound-vertex shader compiler has its own pending distribution.
+
+### Ordinary untagged Mac draw on a dedicated submission fence
+
+Native run 46290105970 built the application at
+`0690ca24c49cde7b5c4d7337914a1a231cd2ba9f` with compiler `dcd640ac`.
+Both guests verified the same signed archive, SHA-256
+`f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33`.
+The receiver compared the Mach-O text from each CI slice to the Linux
+worker's cross-build. All 83,512 Intel bytes and 62,340 ARM bytes matched,
+as did the SDL, Vulkan and MoltenVK libraries, ICD manifest and all fifteen
+generated-draw resources. [Build and both guest jobs](https://github.com/TrevorSundberg/tower/actions/runs/46290105970)
+
+Each passing process produced twelve matching guarded command packets and
+2,842,338 pixels, covering six 720×450 frames and six 511×293 frames. The
+receiver compared the raw captures to the repository's three/zero packets
+and both clear and triangle images after accounting for BGRA channel order.
+All direct and comparison jobs on each guest used its Apple Paravirtual
+device and MoltenVK 1.4.2. Counts below give passing launches over attempts.
+
+| Launch | Apple silicon, macOS 15.8.2 | Intel, macOS 15.7.9 |
+| --- | --- | --- |
+| Default driver, ordinary dedicated fence | 1/1 | 0/1, abort during instance creation |
+| Ordinary dedicated fence, both orders | 2/2 | 2/2 |
+| Untagged shared fence, both orders | 2/2 | 0/2 |
+| Quiet-tag and logged dedicated-fence diagnostics | 4/4 | 4/4 |
+
+The sixteen comparison processes used default driver settings on Apple
+silicon. Intel used `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` for those
+comparisons. On Intel, the two untagged shared controls had three and six
+wrong frames respectively. Seven of those nine frames exactly matched the
+opposite draw state, including its packet. The other two contained mixed
+results. On Apple silicon, the first logged shared-fence process and the
+reverse reused-staging process reproduced stale frames. Across all
+sixteen comparisons, ARM produced 187 matching records and five opposite
+records. Intel produced 154 matching, 33 opposite and five mixed records.
+Both native jobs reported failure. The regular dedicated path had no
+capture mismatch in any process that reached rendering.
+
+Intel's default launch exited 134 with zero capture bytes. The separate
+LLDB replay reached abort in Metal's indirect argument encoder during
+MoltenVK physical-device initialization in vkCreateInstance, ahead of
+fence acquisition. The Intel and ARM report ZIP SHA-256 values are
+`cc641d9c060385176d0b954f7e90a6bc25487de3da30cb1199378f7571d66fb6` and
+`47a61fa3cf2c5f1128c52ab62dfe0425dc6bb283c5afddb38775fc2581b79803`.
+The separate Apple silicon borderless/fullscreen qualification is queued
+as `7680b576`. These observations use the same binary already measured in
+the worker journal and introduce no further runtime change.
+
+The atomic publication of the application retained Pages `fe3460bc`.
+GitHub's delivery job received HTTP 200 from the Jenkins candidate endpoint
+and reported “Already live at a580e70af42e67d5309c4121737fa9e21652a9dd”.
+It skipped upload and publication. The hosted verifier failed the first
+manifest check, served `4fdd7963`, expected `6d5d0529`. This delivery run
+did not establish a Jenkins build result for the application revision.
+[Delivery run](https://github.com/TrevorSundberg/tower/actions/runs/46290105962)
+
+### Win32 exclusive display-mode observer and host 12 replays
+
+Rendering assignment 181dde4b started on public main da8c4744, a descendant
+of c9ffdb68. That earlier revision's windows-2022 job 141419412718 passed
+the decorated/borderless/desktop transitions. GitHub's artifact API reports
+15320147920 with SHA-256
+`9a10d72616acc3f90f3fffd1c0e9079aa279fe669960f51eb7ab2bca02ee6895`.
+Its native 1024×768 SDL timing was 64/1. Receipt c0476f95 covered Wine.
+Neither supplied the Windows Server exclusive observations requested here.
+[Prior native job](https://github.com/TrevorSundberg/tower/actions/runs/46286239497/job/141419412718)
+
+The new observer enumerates the pinned SDL DLL's fullscreen offers and
+Win32 DEVMODEs for the same monitor. It saves the current Win32 mode,
+selects an exact SDL tuple and checks the game HWND's device name. On the
+leased Windows runner the original six-phase test runs first. A bounded
+negative request and an exclusive/windowed/exclusive sequence follow.
+Each foreground phase must show the changing castle and matching client
+and swapchain dimensions. A fresh process reads the native mode during
+each phase and after exit. If cleanup must repair the mode, the test fails
+even when the independent restoration check passes. The file containing
+the original DEVMODE is private to the fresh report directory.
+[Commands and report files](live_window_vsync.md#native-windows-transition-check)
+
+**Measured on host 12 under Wine 8.** One sealed application and one observer,
+with short-lived native mode readers, ran on Debian 12, AMD EPYC 7282,
+32 logical CPUs, cgroup quota 15.36. The Win64 package ZIP hashes to
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`,
+the game to `994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`
+and the new observer to `2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e`.
+The same process-local loader/ICD and SDL 3.4.20 ran throughout. The game
+reported VK_KHR_win32_surface, SwiftShader Device (Subzero), CPU,
+1ae0:c0de, UUID 53776966745368616465725555494400, driver ID 10, version
+20971520, graphics/present family 0, format 44 and FIFO.
+
+| Isolated display | Baseline and active modes (W×H at Win32 Hz) | SDL requested/granted and game drawable |
+| --- | --- | --- |
+| TigerVNC/Openbox, 13 distinct offers | 1024×768 at 60 → 800×600 at 60 → 1024×768 at 60 → 800×600 at 60 → 1024×768 at 60 after close | Requested 800×600 at 60/1. SDL modes 3/0/3, drawables 800×600, 720×450, 800×600 on HWND 0x100022. |
+| Xorg dummy/Openbox, one resolution and rate | 1024×768 at 64 before, during, after both toggles and after close | Requested 1024×768 at 64/1. SDL modes 3/0/3, drawables 1024×768, 720×450, 1024×768 on HWND 0x90050. The Xorg modeline itself reports 64.04 Hz. |
+
+The foreground client showed the white tile boundary and both COLORREFs
+bf9f20 and 2060df at each phase. Both games closed on WM_CLOSE with status
+0. On both displays `--exclusive 1 1 60 1` exited 1 with “requested exclusive
+resolution and refresh unavailable”. The observer confirmed restoration after
+the rejection. The desktop-timing-only run establishes SDL exclusive behavior
+at one guest timing. GDI's integer frequency, physical scanout, Vulkan
+full-screen-exclusive extension ownership and hardware GPU timings are
+distinct measurements. The observer exercises no extension ownership calls.
+
+Two failed pilots exposed Wine details. A driver returned the 124-byte
+DEVMODE prefix and undefined values in unreported fields. The observer
+now accepts that prefix and compares reported fields. A long-lived reader
+returned stale 800×600 after the native client had returned to windowed
+mode. A fresh reader then reported the restored 1024×768. An independent
+forced 800×600 desktop edit made the after-check fail. Cleanup called
+ChangeDisplaySettingsExA with the original snapshot, returned a failing test
+status and a fresh Win32 read and RandR confirmed 1024×768. TigerVNC denied
+deletion of its built-in modes. Xvfb advertised zero Hz, so its timing
+could not be qualified. A private Xorg dummy display provided the measured
+single-timing case above. The isolated Wine prefix used the staged manifest
+registry entry. The Windows job uses its existing process environment.
+
+GNU time samples (warm filesystem, one sample per variant) give wall seconds /
+user+system CPU seconds / peak process RSS KiB. The sealed game on the
+six-phase desktop check measured 11.97 / 2.75 / 148744 with the previous
+observer and 11.15 / 2.58 / 148192 with the new observer. The corresponding
+observers measured 9.55 / 0.18 / 16284 and 9.49 / 0.21 / 21284. The new
+PE imports SDL. For the three-phase 800×600 run, game and observer measured
+6.83 / 2.48 / 144852 and 4.86 / 0.21 / 21796. Most wall time includes
+waiting for the animation. These samples cover the test harness and Wine.
+There is no change to the sealed renderer or its worker policy.
+
+The checked-in x64 Linux bootstrap and LLVM/LLD 19 rebuilt the PE with
+one job and the pinned SDL3.lib. The report checker passed a real trace
+and failed five independent edits (SDL refresh, exclusive mode, swapchain
+width, close, driver identity) both in the Win64 PE and in an LLVM 19
+address-instrumented Linux executable. Native Windows process sanitization,
+source-level UBSan, and native Windows exclusive timing/cleanup results
+are open. Actionlint accepted the workflow and PowerShell 7.4.13 exercised
+the platform guard on Linux. The worker has a read-only origin and no
+Windows runner lease or dispatch credentials. Publication by the rendering
+manager triggers the existing windows-2022 job on main. Retain its report
+ZIP, checksum, checkout, image, session, selected timings and restoration
+results before recording a native qualification.
+
+### Native Windows exclusive resolution and desktop restoration
+
+The Windows Server 2022 console ran the sealed game and the observer from
+`4efed449a8b94506a9da0f6d04c14b88975f2e78`. Rendering worker packet
+`181dde4b-042a-407e-be5c-d466eaeb7f40` supplied the observer sources and
+Wine controls. All 174 indexed hashes matched. In the native run the Hyper-V
+display offered 13 resolutions at 64 Hz. The game requested 800×600 at 64/1
+from a 1024×768 desktop. GDI, SDL and the game identified the same display.
+Across two Alt+Enter events HWND 0x400e6 stayed foreground. Its client and FIFO
+swapchain measured 800×600, 720×450 and 800×600. Each phase sampled both
+changing game colors on the console desktop. The decorated phase and the
+post-close query both returned the original desktop mode. The unsupported
+1×1 at 60/1 request exited 1 before presentation and preserved that mode.
+Both cleanup reads matched the original DEVMODE without intervention.
+The loaded Vulkan ICD was SwiftShader on CPU. The test covers Windows
+exclusive resolution changes at one reported refresh rate. Physical display
+scanout, changing refresh rate and Vulkan exclusive-extension acquisition
+remain separate qualifications. [Native job 141445817062](https://github.com/TrevorSundberg/tower/actions/runs/46294668947/job/141445817062)
+
+Artifact 15323835513, 12,093 bytes, SHA-256
+`ab7a9a843ff35852ca6d8751615223d6916726fbf11daaf93f0bc6b48a3088e7`,
+contains the mode lists, three HWND/pixel records, matched drawable extents,
+module hashes, exit statuses and four independent restoration reads. Manager
+review checked those streams against the game output and the original
+desktop snapshot. This receipt changes documentation only. The worker's
+observer timings above remain the performance evidence.
+
+Both Git refs were verified after the atomic source push. All 151 asset
+hashes in Pages commit `fe3460bc13bb5dcc78680ce638feb905961ad761` matched.
+Delivery preparation received HTTP 200 for Jenkins candidate `a580e70a`,
+already live, and skipped publication. The hosted verifier measured manifest
+`4fdd7963` against Git's `6d5d0529`. The native test passed independently.
+[Delivery log](https://github.com/TrevorSundberg/tower/actions/runs/46294668949/job/141445817083)

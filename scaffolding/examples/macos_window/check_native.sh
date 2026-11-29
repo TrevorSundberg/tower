@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${5:---generated-draw}
 if [[ $# -lt 4 || $# -gt 5 || ! $2 =~ ^(arm64|x86_64)$ || ! $3 =~ ^(0|[1-9][0-9]{0,8})$ ||
-      ! $mode =~ ^--(generated-draw|staging-quiet-tag|staging-split-quiet-tag|trace-shared-fence|trace-split-fence|staging-host-only|trace-reused-staging|trace-fresh-staging)$ ]]; then
-    echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY [--generated-draw|--staging-quiet-tag|--staging-split-quiet-tag|--trace-shared-fence|--trace-split-fence|--staging-host-only|--trace-reused-staging|--trace-fresh-staging]" >&2
+      ! $mode =~ ^--(generated-draw|generated-draw-shared-fence|staging-quiet-tag|staging-split-quiet-tag|trace-shared-fence|trace-split-fence|staging-host-only|trace-reused-staging|trace-fresh-staging)$ ]]; then
+    echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY [--generated-draw|--generated-draw-shared-fence|--staging-quiet-tag|--staging-split-quiet-tag|--trace-shared-fence|--trace-split-fence|--staging-host-only|--trace-reused-staging|--trace-fresh-staging]" >&2
     exit 2
 fi
 app=$(cd "$1" && pwd -P)
@@ -106,12 +106,16 @@ for field in graphics_family present_family graphics_queue_flags; do
 done
 tag_field=gpu_frame_tag
 if [[ $mode == --staging-host-only ]]; then tag_field=cpu_frame_tag; fi
-if [[ $mode != --generated-draw ]]; then
+if [[ $mode == --generated-draw || $mode == --generated-draw-shared-fence ]]; then
+    if grep -Eq '^(gpu|cpu)_frame_tag=' app.stdout; then
+        echo "Unexpected frame tag in $mode" >&2; exit 1
+    fi
+else
     sed -n "s/^$tag_field=//p" app.stdout >"${tag_field%%_*}-tags.txt"
     diff -u <(seq 1 12) "${tag_field%%_*}-tags.txt"
 fi
 # Ordinary and quiet-tag runs keep visibility, image and slot logging out of the maps.
-if [[ $mode == --generated-draw || $mode == --staging*quiet-tag ]]; then
+if [[ $mode == --generated-draw* || $mode == --staging*quiet-tag ]]; then
     if grep -Eq '^(staging_memory_flags|visibility|acquired_image|staging_slot)=' app.stdout; then
         echo "Unexpected staging logs in $mode" >&2; exit 1
     fi
@@ -158,10 +162,10 @@ if [[ $mode == --trace-shared-fence || $mode == --trace-split-fence ]]; then
         }
         END {if (count != 12) exit 1}
     ' app.stdout >fence-pairs.txt
-elif grep -Eq '^(fence_frame|acquire_fence|submit_fence)=' app.stdout; then
+elif grep -Eq '^(fence_frame|acquire_fence|submit_fence|(acquire|acquire_wait|submit_reset|submit|submit_wait|present|acquire_reset)_result)=' app.stdout; then
     echo "Unexpected fence trace in $mode" >&2; exit 1
 fi
-if [[ $mode == --staging-host-only || $mode == --generated-draw ]]; then
+if [[ $mode == --staging-host-only ]]; then
     if grep -q '^gpu_frame_tag=' app.stdout; then echo "Unexpected GPU tag in $mode" >&2; exit 1; fi
 fi
 for field in swapchain_width=720 swapchain_height=450 swapchain_width=511 swapchain_height=293; do
