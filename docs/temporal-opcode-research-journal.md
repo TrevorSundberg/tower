@@ -123478,3 +123478,58 @@ input with the requested byte, including on retry. A trap or cancellation
 can leave private histories at different inputs. Only a complete successful
 request replaces the reader's snapshot. The experiment needs a cold ordered
 oracle, exact invocations, observed repair overlap and checked migration.
+
+### Native result at 16c223e0
+
+The fixture in scaffolding/tests/temporal_handoff.tower passed with the
+production inline, two-pthread and four-pthread pools. The coordinator keeps
+four three-byte regions private. After receiving the producer job, it copies
+byte 2 by value into both consumer descriptors. Each edge retains its own
+consumer input write. Workers receive only their descriptor, owned history
+and, during the overlap probe, a semaphore pair. The copied callback argument
+contains a scalar role and pacing flag. At each receipt the coordinator checks
+the reader snapshot against the previous generation. After the last successful
+join it publishes an ordered value copy. This interface assumes one coordinator
+and readers receiving snapshots through it.
+
+The cold Tower calculation starts from the two external scalar inputs. Checks
+cover generation, all four full results, inputs, output bytes, capture and write
+identity, and the ordered load/load/store trace. In producer/left/right/fourth
+order the initial callback trace was 1234. Changing 10 to 11 kept the handoff
+at 5 and ran only 1. Changing to 14 handed off 7 and ran 123. Changing the
+fourth input ran only 4. A checked right-hand failure after its store ran 123
+and preserved generation 4. With the same source, retry ran only 3. Cancelling
+after the first receipt of the fully admitted consumer wave ran 123, drained
+both consumers, and preserved generation 5. Retry published with zero reruns.
+After a further rejection, superseding it with an unrelated fourth-input edit
+ran 124 to restore the two private histories that had advanced. Every width's
+ordered results and traces matched the inline transcript byte-for-byte.
+
+Host 4 used a Ryzen 7 5800H, CPUs 0,2,4,6 on four physical cores, Linux x64,
+the public 7430bdb3 bootstrap, one compiler job, LLVM/Clang 19.1.7 and GNU
+ld 2.40. Evidence build.sh links the emitted unit with work_linux, work_dispatch
+and the pinned host runtime. During 72 extra ordinary stress trials the two
+dirty consumer calls overlapped on distinct pthreads. For each call the worker
+measured its own CPU time inside a monotonic wall interval bracketing repair.
+The two CPU durations summed to at least 5.252 ms more than their joint wall
+envelope in every trial. Both consumers exchanged pthreads after the recording
+join. The coordinator verified every receipt and every cleared slot.
+
+Nine independent processes per width and size ran one at a time. In the second
+trial on the same pool, median wall time for the first/second identical pair
+of unpaced edits was 0.722/0.751 µs inline, 31.949/31.979 µs at two lanes and
+32.420/32.440 µs at four. The second 128-pair block took 73.385, 3620.170 and
+3601.505 µs respectively. Each retained 5,788 history bytes throughout both
+blocks. Dispatch dominates this small computation. The probe and the unpaced
+timings answer different questions.
+
+ASan/LSan and generated-IR TSan each completed six selections covering all
+widths, overlap and the 128-pair stream. TSan also had 32 pre-main startup
+failures in its Linux personality call. The raw logs retain every attempt.
+Sensitivity controls rejected partial publication on cancellation at step 7,
+a missing right edge at step 3 and reversed ordered traces at step 1. Early
+builds caught a reserved identifier, the missing memory provider import, an
+unsupported else-if spelling and a width mismatch. This experiment uses the
+previous temporal storage and Linux pool from the supplied bundles. The
+receipt covers explicit by-value edges and checked failures, with no
+shared-memory replay, asynchronous readers or browser qualification.
