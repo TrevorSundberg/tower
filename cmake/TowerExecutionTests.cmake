@@ -42,6 +42,14 @@ function(tower_execution_tests)
       "9 tests passed for ${diff_suite}" "$<TARGET_FILE:towerc>" --test "${diff_suite}"
       --jobs 1 --test-details --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
     set_tests_properties(tower-temporal-source-diff PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
+    tower_guest_runtime(native-test-libc "${triple}" posix ON UNINSTRUMENTED)
+    get_property(byte_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
+    set(byte_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_byte_contract.tower")
+    add_test(NAME tower-temporal-byte-contract COMMAND tower-selected-test-count
+      "6 tests passed for ${byte_suite}" "$<TARGET_FILE:towerc>" --test "${byte_suite}"
+      --jobs 1 --test-details --test-native-runtime "${byte_guest}"
+      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+    set_tests_properties(tower-temporal-byte-contract PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
     get_property(history_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
     foreach(fixture IN ITEMS history remove)
       tower_runtime_object(temporal-${fixture}-fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_${fixture}.tower" "${triple}")
@@ -54,7 +62,7 @@ function(tower_execution_tests)
     set_tests_properties(tower-temporal-history tower-temporal-remove tower-temporal-history-allocation
       PROPERTIES LABELS "native;focused;temporal" TIMEOUT 60)
     get_property(execution_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
-    add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-selected-test-count)
+    add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-guest-native-test-libc tower-selected-test-count)
     set(execution_services --test-native-runtime "${execution_guest}" --link "$<TARGET_FILE:tower-execution-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
     tower_native_test_selections(module-body-type module_body_type_checks "7 tests" "2 tests" ${execution_services})

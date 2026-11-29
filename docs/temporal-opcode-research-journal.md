@@ -123963,3 +123963,51 @@ Assignment 17464366 takes the verified compiler bundle and removal runtime
 as inputs to implement overlap-aware guest memory moves. The earlier
 bf1696f2 release qualification covers its own frozen source. This frame
 revision needs its own integrated build and Pages evidence.
+
+### Replaying captured byte edits against the archived JavaScript oracle
+
+Worker b98ce761 supplied six Tower tests for the isolated byte-history API.
+Its fixture commit d5092dad used runtime 20142de5. The coordinator's regular
+Git artifact returned HTTP 404. The evidence archive contained a bounded
+Git bundle with SHA-256
+`2f70c71ee4c446613791bd8756cff75ca78960fede39a4891bfa021c3911b276`.
+The manager verified the archive's 64 checksum entries and the Git
+prerequisite, reviewed the fixture and applied its single-file change as
+2ca007af on the integrated removal and native-frame source.
+
+The archived seed 987654321 drives five overlapping input writes, a
+64-byte sum and 120 replacements. The Tower reference reconstructs the
+128-byte image in chronological order from independent snapshots. It
+checks the producers of reads and hidden bytes as well as the returned sum.
+On Linux x86-64 the manager reran both archived Node suites (458 and 158
+assertions) and the six Tower selections on both the public bootstrap
+and the clean Linux driver from cc7b8b6c, using the current history source.
+Separate output taps matched 16,254 values across the 126 shared
+checkpoints, SHA-256
+`7251d27dc674c5f52d95f50407e65a46463c408df3bbe1a64f4da4378f3da89c`.
+The last seeded sum was 8034. All 128 native observations of callback
+counts also matched the worker log. Each seeded edit reran one callback.
+An edit confined to an overwritten byte reran zero. Swapping two visible
+bytes reran one and preserved the sum.
+
+The worker checked rollback for seven malformed batches, four intentional
+fixture failures, and ASan with leak detection on its single-controller
+Linux build. In a private copy of the integrated runtime the manager made
+replacement skip lanes hidden by a later producer. The unchanged fixture
+exited 1 at “historical captured byte”. The new CTest
+`tower-temporal-byte-contract` requires exactly six passing native
+selections. With execution tests enabled, the selected-test count tool
+and the libc guest runtime built from the checked-in bootstrap. The
+runtime object matched the worker's SHA-256. The byte contract and all
+nine existing source-diff selections passed through CTest with LLVM 19.
+
+The change adds a test and its registration. The worker's warm selected
+invocation (compile, link and execute) took 0.69 seconds wall and peaked
+at 121,956 KiB on a Ryzen 7 5800H. This measures test cost. The fixture
+covers fixed access shapes and single-owner regions. Nested controller
+traces, guest allocation lifetimes and whole-compiler replay remain open.
+Assignment e48108b4 receives both verified bundles to measure bytes
+retained per producer and reader and test a storage change against the
+same outputs and callback counts. The frozen integrated compiler build and
+Pages distribution remain assigned to d2c22d69 at bc52b070. At review,
+public main was 56aef337 and gh-pages was 4290907e.
