@@ -109,46 +109,43 @@ jobs:
           ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
         run: |
           scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
-      - name: Compare tagged submissions with reused and fresh staging
-        if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.direct.outcome != 'skipped' }}
+      - name: Counterbalance staging command and host observation on one guest
+        if: ${{ !cancelled() && steps.direct.outcome != 'skipped' }}
         env:
-          ADAPTER: ${{ inputs.arm_adapter || '0' }}
+          TOWER_MAC_DRAW_TIMEOUT: 45s
+          ARCH: ${{ matrix.arch }}
+          ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
         run: |
+          if [[ $ARCH == x86_64 ]]; then export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0; fi
+          echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS-unset}" >report/comparison.env
+          modes=(generated-draw staging-quiet-tag staging-host-only trace-reused-staging)
+          order=(0 1 2 3 3 2 1 0)
           failed=0
-          for mode in reused fresh; do
+          device=
+          for i in "${!order[@]}"; do
+            mode=${modes[${order[i]}]}
+            run="report/$i-$mode"
             result=0
-            scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" arm64 "$ADAPTER" \
-              "report/$mode" "--trace-$mode-staging" >"$mode.log" 2>&1 || result=$?
-            cat "$mode.log"
-            echo "$result" >"$mode.exit"
+            scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" \
+              "$run" "--$mode" >"$run.log" 2>&1 || result=$?
+            cat "$run.log"
+            echo "$result" >"$run.exit"
             if (( result != 0 )); then failed=1; fi
+            uuid=$(sed -n 's/^device_uuid=//p' "$run/app.stdout") || uuid=
+            if [[ ! $uuid =~ ^[[:xdigit:]]{32}$ || ( -n $device && $device != "$uuid" ) ]]; then
+              echo "$run: missing or changed device UUID '$uuid' (previous '$device')" >&2
+              failed=1
+            else
+              device=$uuid
+            fi
           done
           exit "$failed"
-      - name: Repeat the ordinary Apple silicon capture after the tagged launches
-        if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.direct.outcome != 'skipped' }}
-        env:
-          ADAPTER: ${{ inputs.arm_adapter || '0' }}
-        run: |
-          scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" arm64 "$ADAPTER" report/repeat
-      - name: Compare Intel with MoltenVK argument buffers disabled
-        if: ${{ !cancelled() && matrix.arch == 'x86_64' && steps.direct.outcome == 'failure' }}
-        env:
-          ADAPTER: ${{ inputs.intel_adapter || '0' }}
-          MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS: '0'
-        run: |
-          echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=$MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS" >report/direct-bindings.env
-          scaffolding/examples/macos_window/check_native.sh \
-            "transport/Tower Vulkan Window.app" x86_64 "$ADAPTER" report/direct-bindings
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: macos-window-${{ matrix.arch }}-report
           path: |
             native-check.log
-            reused.log
-            fresh.log
-            reused.exit
-            fresh.exit
             report/
             transport/archive.sha256
             transport/app-source.txt

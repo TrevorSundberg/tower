@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${5:---generated-draw}
 if [[ $# -lt 4 || $# -gt 5 || ! $2 =~ ^(arm64|x86_64)$ || ! $3 =~ ^(0|[1-9][0-9]{0,8})$ ||
-      ! $mode =~ ^--(generated-draw|trace-reused-staging|trace-fresh-staging)$ ]]; then
-    echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY [--generated-draw|--trace-reused-staging|--trace-fresh-staging]" >&2
+      ! $mode =~ ^--(generated-draw|staging-quiet-tag|staging-host-only|trace-reused-staging|trace-fresh-staging)$ ]]; then
+    echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY [--generated-draw|--staging-quiet-tag|--staging-host-only|--trace-reused-staging|--trace-fresh-staging]" >&2
     exit 2
 fi
 app=$(cd "$1" && pwd -P)
@@ -52,15 +52,15 @@ status=0
 printf '%s\n' "$mode --adapter $adapter" >app.args
 touch direct.started
 VK_LOADER_SEARCH_ONLY_IN_BUNDLE=1 VK_LOADER_DEBUG=driver DYLD_PRINT_LIBRARIES=1 \
-    gtimeout -k 5s 120s "$bin" "$mode" --adapter "$adapter" >app.stdout 2>app.stderr || status=$?
+    gtimeout -k 5s "${TOWER_MAC_DRAW_TIMEOUT:-120s}" "$bin" "$mode" --adapter "$adapter" >app.stdout 2>app.stderr || status=$?
 echo "$status" >app.exit
 if [[ -f frames.bin ]]; then
     wc -c <frames.bin >capture.bytes
-    shasum -a 256 frames.bin >capture.sha256
+    shasum -a 256 frames.bin | tee capture.sha256
 fi
 probe codesign --verify --deep --strict --verbose=2 "$app" >>apple-tools.log 2>&1
 if (( status != 0 )); then
-    if [[ $arch == x86_64 && $status == 134 ]]; then
+    if [[ $arch == x86_64 && $status == 134 && $mode == --generated-draw && -z ${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS+x} ]]; then
         # The timeout parent can re-raise the child's signal. Debug the executable itself.
         mkdir debugger
         (
@@ -86,6 +86,7 @@ if (( status != 0 )); then
             done
         ) || echo "Debugger report collection failed; see debugger/lldb.log" >&2
     fi
+    cat app.stdout
     echo "Generated draw exited $status (124 indicates timeout). See app.stderr, app.stdout and apple-tools.log." >&2
     exit "$status"
 fi
@@ -103,15 +104,33 @@ grep -Fx driver_id=14 app.stdout  # VK_DRIVER_ID_MOLTENVK
 for field in graphics_family present_family graphics_queue_flags; do
     grep -Ex "$field=[0-9]+" app.stdout
 done
+tag_field=gpu_frame_tag
+if [[ $mode == --staging-host-only ]]; then tag_field=cpu_frame_tag; fi
 if [[ $mode != --generated-draw ]]; then
-    sed -n 's/^gpu_frame_tag=//p' app.stdout >gpu-tags.txt
-    diff -u <(seq 1 12) gpu-tags.txt
+    sed -n "s/^$tag_field=//p" app.stdout >"${tag_field%%_*}-tags.txt"
+    diff -u <(seq 1 12) "${tag_field%%_*}-tags.txt"
+fi
+# Both quiet modes keep visibility, image and slot logging out of the maps.
+if [[ $mode == --generated-draw || $mode == --staging-quiet-tag ]]; then
+    if grep -Eq '^(staging_memory_flags|visibility|acquired_image|staging_slot)=' app.stdout; then
+        echo "Unexpected staging logs in $mode" >&2; exit 1
+    fi
+    if [[ $mode == --staging-quiet-tag ]]; then
+        awk '/^fenced_presented_frame=11$/ {done=1} /^gpu_frame_tag=/ && !done {exit 1}' app.stdout
+    fi
+else
+    for field in staging_memory_flags visibility acquired_image; do
+        test "$(grep -c "^$field=" app.stdout)" -eq 12
+    done
     sed -n 's/^staging_slot=//p' app.stdout >staging-slots.txt
     if [[ $mode == --trace-fresh-staging ]]; then
         diff -u <(seq 0 11) staging-slots.txt
     else
         diff -u <(seq 0 11 | sed 's/.*/0/') staging-slots.txt
     fi
+fi
+if [[ $mode == --staging-host-only || $mode == --generated-draw ]]; then
+    if grep -q '^gpu_frame_tag=' app.stdout; then echo "Unexpected GPU tag in $mode" >&2; exit 1; fi
 fi
 for field in swapchain_width=720 swapchain_height=450 swapchain_width=511 swapchain_height=293; do
     grep -Fx "$field" app.stdout

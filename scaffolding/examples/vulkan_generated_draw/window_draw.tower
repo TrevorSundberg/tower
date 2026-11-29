@@ -37,12 +37,16 @@ var SmallHeight: u32 = 293;
 struct DrawArguments { vertices: u32; instances: u32; first_vertex: u32; first_instance: u32; }
 struct DrawPacket { prefix: u8[256]; draw: DrawArguments; suffix: u8[12]; }
 var FramesPerExtent: u32 = 6;
-enum StagingTrace: u32 { Off, Reused, Fresh }
+enum StagingTrace: u32 { Off, Reused, Fresh, QuietTag, HostOnly }
+fn log_staging(trace: StagingTrace): bool {
+    return trace == StagingTrace.Reused || trace == StagingTrace.Fresh || trace == StagingTrace.HostOnly;
+}
 struct GeneratedDraw {
     device: VkDeviceHandle*;
     packet: BoundBuffer; seed_buffer: BoundBuffer;
     staging: BoundBuffer[2 * FramesPerExtent]; slot: u32;
     trace: StagingTrace; stale_tag: bool; image_index: u32;
+    observed_tags: u32[2 * FramesPerExtent];
     compute: CountedPipelines;
     graphics_layout: VkPipelineLayoutHandle*; graphics: VkPipelineHandle*; format: u32;
     vertex: VkShaderModuleHandle*; fragment: VkShaderModuleHandle*;
@@ -182,12 +186,12 @@ fn generated_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: 
     vkCmdCopyBuffer(cmd, packet, staging, 1, &copy);
     var range: VkImageSubresourceRange = {aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default};
     vk_copy_color_extent(cmd, swap.images[index], range, staging, PixelsOffset, extent);
-    if state.trace != StagingTrace.Off {
+    if state.trace != StagingTrace.Off && state.trace != StagingTrace.HostOnly {
         // Stamp the unused aligned gap between the packet and the image in this submission.
         var tag = state.frame + 1;
         vkCmdUpdateBuffer(cmd, staging, convert(u64, sizeof(DrawPacket)), convert(u64, sizeof(u32)), bits(void*, &tag));
-        state.image_index = index;
     }
+    if log_staging(state.trace) { state.image_index = index; }
     draw_barrier(cmd, staging, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
     present_finish_image(cmd, swap.images[index], VkCopyLayout, VkTransferRead, VkStageTransfer);
     return true;
@@ -198,11 +202,18 @@ fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
     var pixels = convert(usize, state.width * state.height) * sizeof(u32);
     readback_number("fenced_presented_frame", state.frame);
     readback_number("vertex_count", convert(u32, bytes[convert(usize, CountOffset)]));
-    if state.trace != StagingTrace.Off {
-        var tag = *bits(u32*, &bytes[sizeof(DrawPacket)]);
+    if state.trace == StagingTrace.QuietTag {
+        // Keep the fenced observation, defer its diagnostics until all maps have closed.
+        state.observed_tags[state.frame] = *bits(u32*, &bytes[sizeof(DrawPacket)]);
+    }
+    if log_staging(state.trace) {
+        // Keep the reused probe's load before the acquired-image and slot logs.
+        var host_only = state.trace == StagingTrace.HostOnly;
+        var tag = state.frame + 1;
+        if !host_only { tag = *bits(u32*, &bytes[sizeof(DrawPacket)]); }
         readback_number("acquired_image", state.image_index);
         readback_number("staging_slot", state.slot);
-        readback_number("gpu_frame_tag", tag);
+        readback_number(host_only ? "cpu_frame_tag" : "gpu_frame_tag", tag);
         if tag != state.frame + 1 { state.stale_tag = true; }
     }
     return fwrite(bits(u8*, &header[0]), sizeof(decltype(header)), 1, state.captures) == 1
@@ -240,12 +251,19 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, 
         if feedback.callback != null { feedback.last_present = SDL_GetTicks(); }
         var staging = &state.staging[state.slot];
         if !vk_read_mapped(ctx.device, staging.memory, staging.flags,
-            {map: "map fenced capture", invalidate: "invalidate fenced capture", report_visibility: trace != StagingTrace.Off}, &state, capture_generated)
+            {map: "map fenced capture", invalidate: "invalidate fenced capture", report_visibility: log_staging(trace)}, &state, capture_generated)
             { return vk_failure("write fenced capture"); }
         state.frame++;
         if state.frame == FramesPerExtent {
             state.width = SmallWidth; state.height = SmallHeight;
             if !SDL_SetWindowSize(window, convert(i32, state.width), convert(i32, state.height)) || !SDL_SyncWindow(window) { return window_error("capture resize"); }
+        }
+    }
+    if trace == StagingTrace.QuietTag {
+        for (var i: u32 = 0; i < state.frame; i++) {
+            var tag = state.observed_tags[i];
+            readback_number("gpu_frame_tag", tag);
+            if tag != i + 1 { state.stale_tag = true; }
         }
     }
     return fflush(state.captures) == 0 && present_release(ctx, &swap)
