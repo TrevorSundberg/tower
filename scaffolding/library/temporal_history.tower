@@ -400,8 +400,7 @@ fn temporal_matches(op: TemporalAccess*, offset: usize, width: usize, kind: Temp
     return op.address == convert(u32, offset) && op.width == convert(u32, width) && op.kind == kind;
 }
 
-fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccess* {
-    if frame == null || frame.failed { return null; }
+fn temporal_access(T: type, frame: TemporalFrame*, rows: vector(T)*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccess* {
     var h = frame.history;
     var offset = temporal_offset(h, address, width);
     if offset > h.size || (width != 1 && width != 2 && width != 4 && width != 8) {
@@ -418,13 +417,8 @@ fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: Temp
     }
     var index = h.accesses.length;
     if !temporal_extend(&h.accesses, 1) { frame.failed = true; return null; }
-    var first = h.reads.length;
-    if kind == TemporalAccessKind.Load {
-        if !temporal_extend(&h.reads, width) { frame.failed = true; return null; }
-    } else {
-        first = h.versions.length;
-        if !temporal_extend(&h.versions, width) { frame.failed = true; return null; }
-    }
+    var first = rows.length;
+    if !temporal_extend(rows, width) { frame.failed = true; return null; }
     h.accesses.data[index] = { address: convert(u32, offset), first: convert(u32, first), width: convert(u32, width), kind: kind };
     return &h.accesses.data[index];
 }
@@ -435,9 +429,10 @@ fn temporal_read_byte(h: TemporalHistory*, producer: u32): u8 {
 }
 
 export fn temporal_record_load(frame: TemporalFrame*, address: u8*, width: usize): u64 {
-    var op = temporal_access(frame, address, width, TemporalAccessKind.Load);
-    if op == null { return 0; }
+    if frame == null || frame.failed { return 0; }
     var h = frame.history;
+    var op = temporal_access(frame, &h.reads, address, width, TemporalAccessKind.Load);
+    if op == null { return 0; }
     var value: u64 = 0;
     for(var i: u32 = 0; i < op.width; i++) {
         var read = &h.reads.data[op.first + i];
@@ -453,9 +448,10 @@ fn temporal_append_byte(h: TemporalHistory*, id: u32, at: u32, byte: u8): void {
 }
 
 export fn temporal_record_store(frame: TemporalFrame*, address: u8*, value: u64, width: usize): void {
-    var op = temporal_access(frame, address, width, TemporalAccessKind.Store);
-    if op == null { return; }
+    if frame == null || frame.failed { return; }
     var h = frame.history;
+    var op = temporal_access(frame, &h.versions, address, width, TemporalAccessKind.Store);
+    if op == null { return; }
     for(var i: u32 = 0; i < op.width; i++) {
         var id = op.first + i;
         var byte = convert(u8, value & 255);
