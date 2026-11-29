@@ -19,14 +19,17 @@ fn follow_pair(): void {
         var status = pair_watch_step(&s, 1000, 0, ~convert(usize, 0), &report);
         if status == WatchStatus.Idle || status == WatchStatus.Again { continue; }
         if status == WatchStatus.Ready {
-            printf("revision=%llu callbacks=%zu result=%zu\n", s.files.revision, report.repaired_regions,
+            printf("revision=%llu reruns=%zu result=%zu\n", s.files.revision, report.repaired_regions,
                 s.files.history.calls.data[pair_effects - 1].result);
         }
         if status == WatchStatus.Unavailable || status == WatchStatus.TooLarge {
             printf("retained revision=%llu snapshot_status=%zu\n", s.files.revision, convert(usize, status), 0);
         }
-        if status == WatchStatus.Error || status == WatchStatus.Lost {
-            trap("Pair watch lost or repair failed", source_offset());
+        if status == WatchStatus.Lost { trap("Watched parent moved, was removed, or lost its watch", source_offset()); }
+        if status == WatchStatus.Error {
+            printf("failed at revision=%llu watch_status=%zu repair_status=%zu\n", s.files.revision,
+                convert(usize, status), convert(usize, report.status)); fflush(null);
+            trap("Pair notification, snapshot or history repair failed", source_offset());
         }
         fflush(null);
     }
