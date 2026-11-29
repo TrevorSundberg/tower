@@ -154090,3 +154090,15 @@ the callback across compilation, dependency discovery and publication.
 The browser VFS transport has been exercised in Chromium. End-to-end editor
 routing and a release with the two libraries still require qualification.
 Full compiler self-build timing is outside these receiver checks.
+
+A further control changed P0 to p0. Both values produce 42 after masking the
+first byte, but the input repair entered the guest once. The next source-load
+request reused the generation and incorrectly printed the previous repair's
+count of one. The refusal line also printed a literal zero as its call count.
+The sample now reports the resolver's Recorded or Reused decision and generation
+for a source request, reserves reruns for the input repair just performed, and
+reads retained_callbacks from the surviving history after refusal. That field
+does not count speculative work during a refused attempt. The score and input
+format are unchanged. The three-command reproducer used the submitted Linux
+package. The corrected output requires a rebuilt example and a separate check
+of an initial rejection with no surviving history.

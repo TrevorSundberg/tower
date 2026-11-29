@@ -60,6 +60,15 @@ one. For example, write the latter with `printf Q1 > scripts/score.tower.input`
 from the copied package. End stdin to close the host. Its exit status reports
 an outstanding refusal. This example asks for file snapshots on command.
 
+To see an execution whose result stays equal, start with the shipped `P0`,
+load with `b`, save `p0` and enter `f`. Both first bytes have the same low
+five bits. The repair reports `score=42 compiles=1 reruns=1`. Enter `b`
+again to see `reused score=42 compiles=1 generation=1`. A source request
+reports whether it recorded or reused a generation. An input request reads
+the repair count from its history. After rejection, `retained_callbacks`
+counts callbacks in the surviving generation. Each reply is written by the
+native host after the request finishes.
+
 ## Ownership and cache identity
 
 One coordinator serializes operations on a stable resolver. Give each resolver
