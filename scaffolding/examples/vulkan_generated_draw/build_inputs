@@ -1,9 +1,13 @@
 # Build the selected checked stages, Linux CPU fixture and packet files in the current directory.
 stages=(count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel)
 if [[ ${1:-} == --flat-draw ]]; then stages+=(flat_vertex:vertex:vertex flat_fragment:fragment:pixel); fi
+if [[ ${1:-} == --bound-vertex ]]; then
+    stages+=(vertex:vertex:vertex:"$src/examples/shader_vertex_color/vertex.tower"
+             fragment:fragment:pixel:"$src/examples/shader_indirect/shaders/flat_fragment.tower")
+fi
 for spec in "${stages[@]}"; do
-    IFS=: read -r name stage entry <<<"$spec"
-    "$tc" "$src/examples/shader_indirect/shaders/$name.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$name.spv" --depfile "$name.d"
+    IFS=: read -r name stage entry source_file <<<"$spec"
+    "$tc" "${source_file:-$src/examples/shader_indirect/shaders/$name.tower}" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$name.spv" --depfile "$name.d"
     spirv-val --target-env vulkan1.1 "$name.spv"
     spirv-dis "$name.spv" -o "$name.dis"
 done
