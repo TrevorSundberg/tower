@@ -122,6 +122,44 @@ On Wine 8, from the package directory, the tested launch was
 The GPU capture and Linux X11 capture matched byte for byte.
 [Win64 qualification](../../../docs/temporal-opcode-research-journal.md#win64-gpu-generated-indirect-draw-from-public-tower-source-host-12)
 
+### Native Windows check
+
+The [Windows job](../../../.github/workflows/windows_window.yml) takes the
+[sealed 06213fec ZIP](../../../docs/evidence/generated-draw-win64.zip)
+from the checkout. Its SHA-256 is
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`.
+The executable, SDL DLL, shaders and reference data were packaged from
+Tower `9a370c5a546fd163319a29d7677a70f8e557eb00`. On a native x64 Windows
+desktop, run from the checkout root with PowerShell 7 and a fresh report path.
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_native.ps1 -Adapter 0 -Report windows-report
+```
+
+Use `-DeviceUuid` with the expected 32 hex digits when qualifying a known
+adapter. The job runs the two executables from the verified ZIP, with 120 s for
+the window and 60 s for the checker. It makes one device selection. The
+`windows-generated-draw-report` artifact contains each process's stdout,
+stderr and exit, a start error or timeout marker when applicable, and any
+capture. A window failure takes precedence over a checker failure. On timeout
+the wrapper returns 124 and records the terminated child's exit separately.
+
+Read `app.stdout` for the SDL driver, Vulkan device and driver, queues,
+surface usage, present modes and actual swapchain extents. The expected
+`checker.stdout` covers frames 0 through 11 in order. Each group of six has
+packet counts 0, 3, 3, 0, 0, 3. The first group matches 324,000 pixels per
+frame at 720×450 and the second matches 149,723 at 511×293. The checker also
+compares the guard bytes and requires EOF. `runtime.csv` identifies the loaded
+SDL and Vulkan DLLs by path, version and digest when observed.
+
+Hardware acceptance additionally checks the GPU type, the AMD, Intel or
+NVIDIA proprietary driver ID and matching PCI IDs on a WDDM display in
+`display.txt`. Other drivers retain their own pixel and process results for
+review. A physical WDDM qualification also needs the machine's hardware
+inventory to identify the tested device. The hosted guest can return useful
+loader or display diagnostics when it has no suitable ICD or presentation
+surface. [Prior Wine results and local route checks](../../../docs/temporal-opcode-research-journal.md#native-windows-route-for-the-sealed-06213fec-generated-draw-host-4)
+
 ## Rendering contract and observed results
 
 The checked sources and CPU fixture are identical to rendering review
