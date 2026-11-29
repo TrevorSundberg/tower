@@ -1,7 +1,7 @@
 # Retaining two native compilation units
 
 On Linux x64, build the opt-in client with the published bootstrap and the
-native LLVM 19 toolchain. From the checkout root:
+native LLVM 19 toolchain. Run these commands from the checkout root.
 
 ```sh
 export TOWER_NATIVE_BUILD="$PWD/build/retained"
@@ -11,7 +11,7 @@ cmake --build "$TOWER_NATIVE_BUILD" --target tower-retained-units
 
 Pass the installed resource directory, the two absolute source paths in
 entry/library order, and an existing directory dedicated to these outputs.
-For example, two unchanged requests on one process are:
+This sends two unchanged requests to one process.
 
 ```sh
 mkdir -p "$PWD/out"
