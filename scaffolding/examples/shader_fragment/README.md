@@ -208,6 +208,15 @@ matches at 720×450, 511×293 and the fullscreen viewport. The wrong-binding
 probe expects a GPUValidationError. Append `--defaults` and omit the ICD
 override to probe browser-default GPU selection in a fresh profile.
 
+A 511×293 CSS canvas produced 511×293, 767×440 and 1022×586 WebGPU
+textures at Chromium scale factors 1, 1.5 and 2. Every GPU texel
+matched the Tower CPU shader through fullscreen and restore. During a
+live change to 1.5×, the canvas top landed at physical row 262.5. A browser
+screenshot cropped at either adjacent row differed from the CPU image.
+Launching at the same scale placed the top on row 262 and gave an exact
+screenshot. The journal records the [scale settings, crop counts and
+fullscreen checks](../../../docs/temporal-opcode-research-journal.md#webgpu-canvas-pixels-at-fractional-display-scales).
+
 This example extends the rendering team's draw-tower-rgba8/v1 evidence.
 The original 2×2 control uses Tower base a580e70a, fixture sources at
 3dd5f11f, and Draw reference 36f61b4b312e41846742985bab4884f99f2c62ed.
@@ -216,5 +225,5 @@ a 20-byte writable span and 0xa5 guards. The CPU oracle rejects pitch 7
 and span 19 before writing. The Vulkan control waits for its fence before
 reading. The retained Quadro run returned (17,34,51,255) in every texel
 with intact guards. The browser example compares tightly cropped RGB from
-the compositor after queue completion. Direct browser RGBA readback,
-noncoherent native memory and device loss remain separate checks.
+the compositor after queue completion. The fractional-scale diagnostic also reads back the complete WebGPU texture.
+This run did not exercise noncoherent native memory or device loss.

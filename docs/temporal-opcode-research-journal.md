@@ -124246,3 +124246,46 @@ All ten standalone ZIP files matched the integrated examples and served
 unchanged on loopback. Owner download tower-webgpu-compute-53957b55.zip
 has SHA-256 bc887a7ee351c1a1eb239f9a661f914ea9a4fc9d1dec076a49df361c0fe6d64d.
 Serve its shader_compute/webgpu directory to run the example.
+
+## WebGPU canvas pixels at fractional display scales
+
+Rendering receipt 6dd2caa3-17f3-4c58-af04-677b49622388 exercised the
+checked Tower per-draw fragment color in Chromium 156.0.8078.108 on an
+RTX 3060 (10de:2504, NVIDIA 615.71.09). The worker used the explicit
+Vulkan/ANGLE options in the packet and a 2400×1760 virtual X11 desktop.
+A separate launch with default browser options returned no WebGPU adapter.
+Chromium supplied the scale factors, both at launch and through live device
+metrics overrides. The window manager observed native fullscreen and Escape
+restored the original geometry.
+
+For a 511×293 CSS canvas, the current textures measured 511×293, 767×440
+and 1022×586 at scale factors 1, 1.5 and 2. The run also exercised a
+720×450 CSS canvas. The three fullscreen textures measured 2400×1704,
+2400×1677 and 2400×1648. The manager rebuilt the Tower CPU generator and
+pixel comparator from the packet, replayed `verify.sh` offline, decoded
+all 36 diagnostic RGBA readbacks and checked 37,525,960 texels. Both
+colors and every alpha byte matched. The six observer logs showed that
+each page reused one pipeline, rejected binding 1, and drained its queue
+before unconfiguring the canvas and destroying the uniform and device.
+A synthetic pagehide exercised this cleanup. The same DOM canvas then
+rendered both colors with a new device and pipeline.
+
+Of 108 browser screenshots, 102 matched the reference crop pixel for
+pixel, including every fullscreen and restored canvas. The six exceptions
+all came from the live transition to 1.5×. The canvas started at CSS
+(32,175), or physical (48,262.5). Cropping at row 263 gave 2,508 differing
+pixels out of 337,480 per color. Cropping at 262 gave 1,742. Launching
+directly at 1.5× placed the canvas top at physical row 262 and gave exact
+screenshots. The comparisons localize the difference to composition or
+capture after rendering. The sampling mechanism is unresolved. Independent
+X11 root captures included browser chrome in fullscreen and matched the
+reference after restore. These captures establish virtual desktop behavior.
+Physical panel and compositor-driven scale transitions need separate evidence.
+
+The manager verified all 605 manifest entries in archive
+`eccc3a334348edf36779eede0f8d822009d17466347ced68bcc32e68ad0d2618`.
+The exact sample ZIP
+`5b70a8471d94734e0a133a426b0ff7de3b6c9f8e5908629d52686a36b8ebe57f`
+matches the sample directory at worker 48c5485b and manager f6967b9e
+and 897115bf. The sample required no source or shader changes. This
+documentation update carries no runtime performance or sanitizer claim.
