@@ -125954,3 +125954,15 @@ Tower object rejected incompatible foreign clock declarations. Separate
 objects and the normal driver execution callbacks resolved it. One PRoot
 generator invocation failed; supplying the private SDK via the ordinary
 linker's sysroot completed the target. No bootstrap binaries changed.
+
+**Clean replay.** A second build from an empty native cache at 2c7f8c0f used
+the verified default bootstrap. Its towerc and opt-in client were byte-identical
+to the measured executables. Comparing complete resource trees found nine
+runtime LLVM texts with different first-line ModuleID build paths. Their
+remaining bytes and all other resources matched. Compiling the clean x64
+runtime text produced the same object. The clean client reproduced the large
+15-request trace, diagnostics, artifact bytes and guest output. As a second
+independent oracle, the pinned public compiler 7430bdb3 ran both sizes at
+the same source paths and reproduced the fresh CLI artifacts, diagnostics
+and guests, including all same-module reference controls. These final
+comparisons and the later journal entry introduce no runtime code change.
