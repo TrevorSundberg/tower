@@ -1,0 +1,31 @@
+import .host.file_watch_linux;
+import temporal_file_sample;
+import .library.temporal_file;
+import .library.temporal_source_diff;
+
+// The watcher owns descriptors only. A live file is the caller's single
+// paused sample, with one ticket consumed per accepted batch, even if equal.
+fn sample_file_snapshot(directory: i32, name: u8*, file: TemporalFile*, identity: u64, repair: FileRepair*): WatchStatus {
+    var bytes: u8[sample_capacity + 1];
+    var length: usize = 0;
+    var status = watch_snapshot(directory, name, &bytes[0], sizeof(decltype(bytes)), &length);
+    if status != WatchStatus.Ready { return status; }
+    var image = init(SourceSnapshot) { data: &bytes[0], size: length };
+    if file.history == null {
+        sample_start(file, identity, image);
+        *repair = default;
+    } else {
+        *repair = temporal_file_update(file, temporal_file_ticket(file), image, sample_limit);
+        if repair.status != FileRepairStatus.Ok { return WatchStatus.Error; }
+    }
+    return WatchStatus.Ready;
+}
+
+fn sample_watch_step(w: FileWatch*, file: TemporalFile*, identity: u64, milliseconds: i32,
+    repair: FileRepair*): WatchStatus {
+    var ready = watch_wait(w, milliseconds);
+    if ready != WatchStatus.Ready { return ready; }
+    var result = sample_file_snapshot(w.directory, w.name, file, identity, repair);
+    if result == WatchStatus.Again { w.pending = true; }
+    return result;
+}
