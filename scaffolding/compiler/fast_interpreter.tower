@@ -31,7 +31,6 @@ var FMCheckFunction: usize = 26;
 var FMTypeConstruction: usize = 27;
 var FMStackLimitBytes: usize = 4194304;
 var FMFrameLimit: usize = 127;
-var FMEntryStackBase: usize = 16;
 
 // Private, disposable execution cache of checked foundation nodes. This is not
 // an interchange format or a second semantic IR. No graph pointers or compiler
@@ -796,7 +795,7 @@ export fn fast_interpreter_create(m: IMState*): FMState* {
     work_vector_dispose(&f.jumps);
     work_vector_dispose(&f.locals);
     work_vector_dispose(&f.escaped);
-    f.base = FMEntryStackBase;
+    f.base = InterpreterRootBase;
     f.register_count = f.functions.data[0].registers;
     if !fm_reserve(f, &f.registers, f.register_count) { fm_fail(m, f); return null; }
     f.registers.length = f.register_count;
@@ -1140,6 +1139,11 @@ fn fm_call(m: IMState*, f: FMState*, dest: usize, index: usize, first: usize, of
     var function = &f.functions.data[index];
     var arg_index = f.register_base + first;
     if function.external {
+        if m.temporal != null {
+            im_fail(m, "Temporal region cannot observe a foreign call", offset);
+            f.preserve_error_offset = true;
+            return;
+        }
         if im_has_foreign(m) == false {
             im_missing_foreign(m, function.node, offset);
             return;

@@ -123462,3 +123462,60 @@ are single qualification samples. The evidence archive SHA-256 is
 `f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
 This journal update reuses the Pages assets from 4290907e. When checked,
 the public HTTPS build receipt still identified a580e70a.
+
+## Tower root-region trace and replay, November 29
+
+The JavaScript oracle is the ten-operation control API in
+[temporal-core-api.md](research/temporal-core-api.md). Its five compiler memory
+intrinsics register globals, allocate, free, load and store. The byte, nested and
+minimal revisions document how that boundary changed. The general bytecode
+model reconstructs the run in private. The earlier fixed-cell model schedules
+dirty instructions. The retired native LLVM proof measured selected fixed regions.
+The following work starts from ordinary Tower execution. It does not use a
+second guest instruction set.
+
+The notes in todo.txt describe file edit identity, reactive UI updates and
+instrumentation as a library at Foundation emission points. Different byte
+versions can produce the same value. A file watcher must first capture a new
+immutable snapshot. Matching text after an edit identifies candidates for
+reuse. A moved text span needs an occurrence identity, while a memory copy
+reads one range and writes another and freeing storage ends its lifetime.
+Identical bytes alone cannot transfer pointer ownership or prove which of two
+identical source occurrences moved. A rename experiment must compare observable
+output, including reflection, diagnostics and external symbols under their
+defined contracts.
+
+This first implementation selects one stable range in the root frame before
+the first instruction. The execution session borrows the caller's descriptor
+and event array until close. Keep them exclusive to the session and disjoint
+from guest storage. Reads retain the observed little-endian bits. Writes retain
+the XOR against the preimage, including zero for an equal write. Each row holds
+up to eight contiguous bytes. Bulk copies reserve all read and write rows
+before modification and sample both ranges before an overlapping move. The
+session declines an opaque foreign call before invoking the host. With tracing
+disabled the existing scalar and bulk paths branch around recording. The fast
+engine shares these paths with the graph engine. Register-only temporaries
+produce no guest memory event. This log can seek a private image of the region.
+It does not restore execution control, stdout, allocator lifetimes or other
+threads. A failed execution is unsuitable as a published computation.
+
+On the manager's Linux x64 host, the public development bootstrap at source
+56aef337 compiled the recorder. Running
+`bootstrap/linux-x64/towerc --test scaffolding/library/temporal_region.tower --test-details`
+exercised clipped unaligned writes, overlapping copy, equal writes, exhaustion
+and backward/forward reconstruction. This test initially trapped because a
+checked narrowing conversion preceded the low-byte mask. Masking before
+conversion passed. Node v24.22.1 ran
+`node docs/research/temporal-validation-all.mjs`; all 17 model suites passed,
+including 15,801 selective-scheduler comparisons. Neither run measures the
+new interpreter hooks. The core-static execution suite now includes the normal
+graph/cache paths and negative controls for capacity and opaque mutation.
+
+Independent worker assignments cover byte producers and selective repair
+(133ebb7e) and opt-in LLVM lowering (cac2c1f0). Deferred questions include the
+space cost of reverse read edges, reconvergent control and region-granularity
+choices. A threaded history needs private per-job recording and deterministic
+publication of exclusive writes and input versions after join. Shared allocator
+metadata must not create spurious dependencies between unrelated allocations.
+Compiler adoption needs a successful clean-output differential, edit latency
+and retained/peak memory against the same uninstrumented build and workloads.
