@@ -150054,7 +150054,7 @@ The manager checked the 15,972 indexed files in coordinator archive `1ff6682b8b9
 The next comparison uses an owned immutable byte buffer for one complete publication and a full equality check on replacement. Measure it against both direct emission and byte history on the identical edit stream, including publication cost, object calls, retained memory and total request time. Keep target and options in the identity and invalidate any incomplete publication after failure. The self-build experiment measures a different workload.
 ### Checked bodies reading an imported callable
 
-Host 4 is testing whether the checked body and its observed declaration
+Host 4 tested whether the checked body and its observed declaration
 dependency survive the next imported-file edit in the disk client. The
 starting revision af87119d already covers staggered saves, an uncalled
 body and an importing entry with no reference. The extended fixture adds
@@ -150104,3 +150104,26 @@ completed direct and retained runs with the observer, the semantics object,
 the client and the controller instrumented. The compiler allocator and native
 worker transport remained Release objects. TSan required ten direct and eight
 retained startup retries. Tower's IR tool supports address and thread passes.
+
+Host 4 used Linux x86-64, Ryzen 7 5800H, pinned CPUs 0–3, LLVM 19.1.7,
+Release objects and one and four requested workers. Each timed process ran
+alone under the host timing lock with the semantic observer disabled. After a
+warm-up, two scored samples reversed the order. At one worker direct,
+byte-buffer and temporal-history modes averaged 9.535, 5.690 and 5.785 s
+wall and 9.545, 5.700 and 5.795 s CPU for all 30 saves. At four they averaged
+11.160, 6.590 and 6.610 s wall and 12.115, 7.120 and 7.155 s CPU. Maximum
+RSS in those three modes was 98,604/98,484/103,972 KiB and
+115,716/111,808/114,788 KiB respectively. Peak reported client input
+storage was 43,822 bytes for byte buffers and 5,116,307 for file histories.
+All modes paid for committing the controller's file pair. The original
+17-save retained fixture ran in 3.420/3.355 s before/after at one worker
+and 3.865/3.860 at four. Individual samples and reply clocks are in the
+packet. The tiny corpus pays more for four workers and does not measure
+compiler self-build or a selective body implementation.
+
+The supplied predecessor evidence and all 17 original requests at both widths
+reproduced, including diagnostic bytes after normalizing the workspace prefix.
+The source rebase onto public 3f652114 left the compiler, bootstrap, client
+and original fixture inputs unchanged. The packet includes the bounded bundle,
+observer patch, raw outputs, measured inputs, checksums and reproduction
+commands in scripts/reproduce.sh. Manager publication is pending.
