@@ -1,14 +1,15 @@
-import {scriptFiles, openScriptWatch} from './script-files.mjs';
+import {scriptFiles} from './script-files.mjs';
+import {openScriptService} from './script-service.mjs';
 import { runToEnd } from './tower-host.mjs';
 import {getCanonicalSources, getCanonicalTower, useCompiler} from './compiler-runtime.mjs';
 let tower, handle = 0, moduleHandle = 0, bedrockHandle = 0, installed, installedBedrock;
-let scriptWatch, watchProject;
-self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule, files=[], builtins={}, activePath='input.tower', entry, compiler, library='.tower', projectId } }) => {
+let scriptService, watchProject;
+self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule, files=[], builtins={}, activePath='input.tower', entry, compiler, library='.tower', projectId, scriptCommand } }) => {
   try {
     const switched = useCompiler(compiler);
     if (switched) tower = undefined;
     if (switched || watchProject !== projectId) {
-      scriptWatch?.close(); scriptWatch = undefined; watchProject = projectId;
+      scriptService?.close(); scriptService = undefined; watchProject = projectId;
     }
     if (!tower) {
       // A broken project library must still open for editing.
@@ -84,14 +85,13 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
         }
       }
     } finally { if (projectEntry?.path !== activePath || dependencies.includes(descriptorModule)) tower.configureModules({entry:activePath}); }
-    let scriptEdits;
+    let script;
     if (marked.size) {
-      scriptWatch ??= await openScriptWatch();
-      try { scriptEdits = scriptWatch.submit(marked, files); }
-      catch (error) { scriptWatch.close(); scriptWatch = undefined; throw error; }
+      scriptService ??= await openScriptService();
+      script = await scriptService.update(marked, files, builtins, library, scriptCommand);
     } else {
-      scriptWatch?.close(); scriptWatch = undefined;
+      scriptService?.close(); scriptService = undefined;
     }
-    self.postMessage({ id, result: { events, end, snapshot, dependencies, scriptFiles:[...marked], scriptEdits, ms: performance.now() - start } });
+    self.postMessage({ id, result: { events, end, snapshot, dependencies, scriptFiles:[...marked], script, ms: performance.now() - start } });
   } catch (error) { self.postMessage({ id, error: error.message || String(error) }); }
 };

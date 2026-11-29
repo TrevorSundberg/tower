@@ -73,6 +73,14 @@ fn playground_tests_example(json: ByteBuffer*, source: u8*): bool {
         && playground_example_file(json, dir.data, null, "test_points.tower") && playground_asset_text(json, "]}");
 }
 
+fn playground_script_example(json: ByteBuffer*, source: u8*): bool {
+    var dir: ByteBuffer = default; defer bytes_dispose(&dir);
+    return tool_join(&dir, source, "script_import") && playground_example_header(json, "script_import", "Editable script")
+        && playground_example_file(json, dir.data, null, "browser_host.tower") && playground_asset_text(json, ",")
+        && playground_example_file(json, dir.data, null, "scripts/score.tower") && playground_asset_text(json, ",")
+        && playground_example_file(json, dir.data, null, "scripts/offset.tower") && playground_asset_text(json, "]}");
+}
+
 // The WebGPU example runs as its own page. Its module fetches relative to
 // that document, so keep the same paths as the qualified checkout example.
 fn playground_asset_directory(root: u8*, name: u8*, path: ByteBuffer*): bool {
@@ -152,7 +160,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "memory", "Memory")
         && playground_example(&json, source, root, "replacements", "Replacements")
         && playground_example(&json, source, root, "tokens", "Tokens")
-        && playground_tests_example(&json, source)
+        && playground_tests_example(&json, source) && playground_script_example(&json, source)
         && playground_asset_text(&json, "]") && playground_asset_write(root, "examples.json", &json);
 }
 

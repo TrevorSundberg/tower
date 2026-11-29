@@ -39,3 +39,14 @@ export fn ide_watch_files(owner: IdeScriptWatch*): usize { return owner.files; }
 // their respective calls return. The allocator supplies word alignment.
 export fn ide_watch_buffer(size: usize): u8* { return alloc(u8, size); }
 export fn ide_watch_free(buffer: u8*): void { free(buffer); }
+
+// Borrow an accepted counted image after flush. A present empty file has a
+// row, while a missing file has none. The receiver copies it before the next
+// watch operation, which may replace the allocation.
+export fn ide_watch_image(owner: IdeScriptWatch*, key: u64): ScriptObserved* {
+    var row = script_find(owner.watch.bindings, owner.watch.count, key);
+    if row == null || row.accepted.state != ScriptPresence.Present { return null; }
+    return &row.accepted;
+}
+export fn ide_watch_image_data(image: ScriptObserved*): u8* { return image.bytes.data; }
+export fn ide_watch_image_size(image: ScriptObserved*): usize { return image.bytes.length; }

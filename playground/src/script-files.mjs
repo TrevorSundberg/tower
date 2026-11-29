@@ -44,6 +44,7 @@ export async function openScriptWatch() {
   const wasm = instance.exports, owner = wasm.ide_watch_open();
   if (!owner) throw new Error('Cannot open script watcher');
   let bindings = new Map(), epoch = 0n, revision = 0n, nextKey = 0n;
+  const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
   function upload(size, action) {
     const pointer = size ? wasm.ide_watch_buffer(size) : 0;
     if (size && !pointer) throw new Error('Cannot allocate script source upload');
@@ -65,20 +66,31 @@ export async function openScriptWatch() {
       const sources = new Map(files.map(file => [file.path, file.text]));
       revision++;
       const pending = [];
+      const changed = new Set();
       for (const [path, binding] of bindings) {
         const source = sources.get(path);
         if (Object.hasOwn(binding, 'source') && binding.source === source) continue;
+        // A failed batch may leave a pending Tower snapshot. Always resubmit
+        // this path on retry, including when the editor reverted its bytes.
+        delete binding.source;
         const bytes = new TextEncoder().encode(source ?? '');
         const ok = upload(bytes.length, pointer => {
           new Uint8Array(wasm.memory.buffer, pointer, bytes.length).set(bytes);
           return wasm.ide_watch_push(owner, epoch, binding.key, revision, source !== undefined, pointer, bytes.length);
         });
         if (!ok) throw new Error('Tower rejected the script snapshot for ' + path);
-        pending.push([binding, source]);
+        pending.push([path, binding, source]);
       }
       if (!wasm.ide_watch_flush(owner, revision)) throw new Error('Tower could not publish the script edit batch');
-      for (const [binding, source] of pending) binding.source = source;
-      return {files:wasm.ide_watch_files(owner), ranges:wasm.ide_watch_ranges(owner)};
+      for (const [path, binding, source] of pending) {
+        const image = wasm.ide_watch_image(owner, binding.key);
+        const accepted = image ? decoder.decode(new Uint8Array(wasm.memory.buffer,
+          wasm.ide_watch_image_data(image), wasm.ide_watch_image_size(image))) : undefined;
+        if (binding.accepted !== accepted) changed.add(path);
+        binding.accepted = accepted; binding.source = source;
+      }
+      return {files:wasm.ide_watch_files(owner), ranges:wasm.ide_watch_ranges(owner), changed,
+        sources:new Map([...bindings].map(([path, binding]) => [path,binding.accepted]))};
     },
   };
 }

@@ -31,7 +31,8 @@ const objectHost = createHash('sha256').update(workerText).digest('hex');
 await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost));
 for (const file of ['index.html', 'style.css', 'CNAME']) await copyFile(path.join(root, file), path.join(dist, file));
 await cp(path.join(root, 'examples'), dist, {recursive:true});
-await copyFile(path.join(root, '../build/browser-wasi/script_watch.wasm'), path.join(dist, 'script_watch.wasm'));
+for (const file of ['script_watch.wasm','script_runtime.wasm'])
+  await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
 await copyFile(path.join(root, '../build/browser-wasi/byte_inspector.wasm'), path.join(dist, 'byte_inspector/byte_inspector.wasm'));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
 let threads = false;

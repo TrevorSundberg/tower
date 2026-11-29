@@ -37,6 +37,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     await put('build/browser-wasi/byte_inspector.wasm');
     await put('build/browser-wasi/fare.wasm');
     await put('build/browser-wasi/script_watch.wasm');
+    await put('build/browser-wasi/script_runtime.wasm');
     await put('build/browser-wasi-threads/tower.wasm');
     await put('build/browser-wasi-llvm/tower-llvm.wasm');
     await put('build/browser-wasi-llvm/tower-cross.wasm');
@@ -81,6 +82,11 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['tower-llvm.wasm', 'tower-cross.wasm'])
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
+    await rm(path.join(fixture, 'build/browser-wasi/script_runtime.wasm'));
+    result = build(true, true);
+    assert.notEqual(result.status, 0, 'script controls require the checked script runtime');
+    assert.match(result.stderr, /script_runtime\.wasm/);
+    await put('build/browser-wasi/script_runtime.wasm');
     await rm(path.join(fixture, 'build/browser-wasi-threads/tower.wasm'));
     result = build(true, true);
     assert.notEqual(result.status, 0, 'mandatory threads must reject a missing artifact');

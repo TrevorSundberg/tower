@@ -86,6 +86,39 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     close,
     configureModules: modules.configure,
     inputReceipt: modules.inputReceipt,
+    openScript(namespace) {
+      const owner = exports.ide_script_open(namespace);
+      if (!owner) throw new Error('Cannot allocate script controller');
+      const result = () => ({
+        generation:exports.ide_script_generation(owner).toString(), entries:exports.ide_script_entries(owner) >>> 0,
+        value:exports.ide_script_value(owner) >>> 0, compilations:exports.ide_script_compilations(owner) >>> 0,
+      });
+      const published = () => ({
+        generation:exports.ide_script_generation(owner).toString(), value:exports.ide_script_current_value(owner) >>> 0,
+        compilations:exports.ide_script_compilations(owner) >>> 0,
+      });
+      const invoke = action => {
+        let receipt;
+        try {
+          action(ok => {
+            receipt = result();
+            if (!ok) receipt.error = string(exports.tw_last_error());
+            return 1;
+          });
+          return receipt;
+        } catch (error) { return {...published(), error:error.message}; }
+      };
+      return {
+        published,
+        close:() => exports.ide_script_close(owner),
+        publish:(path, source, input) => invoke(done => withSource(path + '\0', name =>
+          withSource(source, (data, length) => withSource(input, (seed, size) =>
+            done(exports.ide_script_publish(owner, modules.environment, name, data, length, seed, size)))))),
+        input:(input, fresh) => invoke(done => withSource(input, (data, length) =>
+          done(exports.ide_script_input(owner, data, length, Number(fresh))))),
+        reuse:() => invoke(done => done(exports.ide_script_reuse(owner))),
+      };
+    },
     hasAppliedBuiltins: modules.hasAppliedBuiltins,
     dependencies: modules.dependencies,
     mountFiles: files => wasi.mountFiles(files),

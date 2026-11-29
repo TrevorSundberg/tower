@@ -154252,3 +154252,46 @@ failed eleven times and attempt twelve completed. This is single-owner
 native coverage. The browser JavaScript, Wasm worker scheduling and generic
 Tower undefined behavior were outside that instrumentation. The final journal
 addition changes documentation only.
+
+### Checked script entry in the browser
+
+Host 10 verified the manager's f7dfc438 integration bundle against public
+19f80510. The browser reads counted snapshots accepted by script_vfs_push
+and script_flush and passes them into an independently instantiated Tower
+compiler reactor. The checked descriptor selects the entry path. The shared
+native/browser signature check requires an exported function in that file
+with one u8 pointer argument and a usize result. The browser service uses
+the same checked program, image lease, publication, repair and retirement
+operations as the native resolver. The script compiler and retained guest
+live in one serial reactor per opened editor script. The ordinary compiler
+workers and ordinary stdout have their own lifetimes.
+
+An optional counter at historical_invoke points into the stable browser
+controller. The browser reads it after each submission, including a refused
+recording. The original Linux use leaves the counter detached. Fresh runs
+borrow the image in a separate history and dispose it before returning.
+Failed candidates release their checked roots without replacing the accepted
+image. The worker retains accepted dependency paths so a broken transitive
+edit can be repaired on the same service. New and removed paths also cause a
+recheck because they can change module lookup.
+
+With the packaged example at P0 the script returned 21 in one entry. P1
+repaired with zero entries, Q1 returned 22 in one entry, and fresh P0 returned
+21 in one entry. Repeating retained Q1 then took zero entries. Changing the
+Tower offset from 5 to 8 gave 25 in the second generation. A reached print
+entered once and refused publication. The old generation remained callable.
+An unresolved name and a wrong signature both refused before entry. The
+browser test holds the host's committed stdout text node through the edits,
+then verifies a new node and output after an ordinary source edit.
+
+The first desktop and mobile checks caught an ordinary completion message
+racing a script-only edit. The ordinary completion now preserves the
+retained-stdout status. The native build used the checked Linux bootstrap,
+LLVM 19 and the repository's Linux x64 unit builder. The manager's threaded
+script import checks passed, its native host returned 42 on load, unchanged
+reload and unchanged input, and both source and Foundation round trips
+printed 42. The browser displays the checked entry's value directly. The
+native example applies a separate host multiplier. The browser panel opens
+one script explicitly and uses the bundled reactor even with a user-built
+ordinary compiler. The native filesystem watcher and ordinary package
+resolver remain their respective owners' integration surfaces.
