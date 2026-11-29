@@ -125780,3 +125780,24 @@ were ordinary native objects. The project's IR instrumenter has no Tower
 UBSan mode. The packet includes source and journal, native link commands and
 maps, frozen inputs, invocations, startup failures, sanitizer IR excerpts,
 raw timings and all oracle comparisons. The manager owns publication.
+
+### Independent publication of the retained compiler-unit trial
+
+The manager reviewed the two commits from worker 77a07589 and compared
+the saved Foundation, object files and guest results with the cold oracles.
+The rename preserved the native objects. The dependency edit changed the
+guest result, and both invalid requests removed the preceding artifacts.
+At both measured sizes all six process pairs favored retaining checked
+units across the eight requests. In the larger fixture the median was
+3.880 s cold and 2.545 s retained, with median peak RSS of 122,328 and
+125,800 KiB respectively. Both modes performed fresh LLVM emission.
+
+The merged source differs from 8dc02c4b only in this journal and the native
+test entry at scaffolding/tests/temporal_units/checks.tower. That fixture
+is outside the editable browser project inventory. The manager verified
+all 121 assets of Pages 66a1eb06 against its existing manifest
+dc3e680954d2eaafb6f51a96fa51852f966d6905a4de4f7da0d71c94b7d07127
+and checked that the compiler and resource build commits are ancestors of
+the source publication. The earlier browser runs retain their original
+build identity. Follow-up b7524317 owns discovery of actual imports and
+edits that change the lengths of the recorded file inputs.
