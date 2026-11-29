@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Run on the receiving Mac, with the sealed app and a new sibling report directory.
+set -euo pipefail
+if [[ $# != 4 || ! $2 =~ ^(arm64|x86_64)$ || ! $3 =~ ^(0|[1-9][0-9]{0,8})$ ]]; then
+    echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY" >&2
+    exit 2
+fi
+app=$(cd "$1" && pwd -P)
+arch=$2
+adapter=$3
+# Resolve the parent before creating anything inside a sealed bundle.
+parent=$(cd "$(dirname "$4")" && pwd -P)
+[[ "$parent/" != "$app/"* ]] || { echo "Report must be outside the app" >&2; exit 2; }
+mkdir "$4"
+cd "$4"
+bin="$app/Contents/MacOS/TowerVulkanWindow"
+frameworks="$app/Contents/Frameworks"
+manifest="$app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json"
+
+# Retain independent Apple tool results even if the host cannot run the draw.
+failed=0
+probe() {
+    local status=0
+    printf '%q ' "$@"
+    printf '\n'
+    "$@" || status=$?
+    echo "exit $status"
+    if (( status != 0 )); then failed=1; fi
+}
+[[ $(uname -s) == Darwin && $(uname -m) == "$arch" ]] || {
+    uname -sm >&2; echo "Expected Darwin $arch" >&2; exit 1;
+}
+{
+    probe sw_vers
+    probe uname -smr
+    probe system_profiler SPDisplaysDataType
+    probe codesign --verify --deep --strict --verbose=2 "$app"
+    for image in "$bin" "$frameworks/SDL3.framework/SDL3" "$frameworks/libvulkan.1.dylib" "$frameworks/libMoltenVK.dylib"; do
+        probe lipo -archs "$image"
+        probe lipo "$image" -verify_arch x86_64 arm64
+        probe codesign --verify --all-architectures --strict --verbose=2 "$image"
+        probe otool -arch all -L "$image"
+    done
+    probe cat "$manifest"
+} >apple-tools.log 2>&1
+
+# gtimeout (GNU coreutils) bounds a stuck acquire and escalates after TERM.
+# Launch directly so the app inherits dyld diagnostics through the timeout.
+status=0
+VK_LOADER_SEARCH_ONLY_IN_BUNDLE=1 VK_LOADER_DEBUG=driver DYLD_PRINT_LIBRARIES=1 \
+    gtimeout -k 5s 120s "$bin" --generated-draw --adapter "$adapter" >app.stdout 2>app.stderr || status=$?
+echo "$status" >app.exit
+if [[ -f frames.bin ]]; then
+    wc -c <frames.bin >capture.bytes
+    shasum -a 256 frames.bin >capture.sha256
+fi
+probe codesign --verify --deep --strict --verbose=2 "$app" >>apple-tools.log 2>&1
+if (( status != 0 )); then
+    echo "Generated draw exited $status (124 indicates timeout). See app.stderr, app.stdout and apple-tools.log." >&2
+    exit "$status"
+fi
+(( failed == 0 )) || { echo "Apple tool check failed. See apple-tools.log." >&2; exit 1; }
+
+# The bundle entry already checked each fenced packet and pixel, including EOF.
+# Require its receipt as well as the paths actually opened by dyld and the ICD loader.
+trap 'echo "Receipt check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
+test "$(wc -c <frames.bin)" -eq 11372952
+grep -Fx cocoa app.stdout
+grep -Ex 'VK_(EXT_metal|MVK_macos)_surface' app.stdout
+grep -Fx "physical_device_index=$adapter" app.stdout
+grep -Ex 'device_uuid=[[:xdigit:]]{32}' app.stdout
+grep -Fx driver_id=14 app.stdout  # VK_DRIVER_ID_MOLTENVK
+for field in graphics_family present_family graphics_queue_flags; do
+    grep -Ex "$field=[0-9]+" app.stdout
+done
+for field in swapchain_width=720 swapchain_height=450 swapchain_width=511 swapchain_height=293; do
+    grep -Fx "$field" app.stdout
+done
+for field in fenced_presented_frame checked_frame; do
+    sed -n "s/^$field=//p" app.stdout >"$field.txt"
+    diff -u <(seq 0 11) "$field.txt"
+done
+# Apple and the loader can spell the same path through symlinks or '..'.
+require_file() {
+    local wanted=$1 list=$2 path
+    while IFS= read -r path; do
+        if [[ "$path" -ef "$wanted" ]]; then return 0; fi
+    done <"$list"
+    echo "Missing $wanted in $list" >&2
+    return 1
+}
+sed -n 's/.*Found ICD manifest file \(.*\), version .*/\1/p' app.stderr >icd-paths.txt
+sed -En 's/^dyld\[[0-9]+\]: <[^>]+> (\/.*)$/\1/p' app.stderr >dyld-images.txt
+require_file "$manifest" icd-paths.txt
+for library in libvulkan.1.dylib libMoltenVK.dylib SDL3.framework/SDL3; do
+    require_file "$frameworks/$library" dyld-images.txt
+done

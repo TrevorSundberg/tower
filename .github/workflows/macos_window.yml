@@ -1,0 +1,113 @@
+name: Native macOS generated draw
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos_window.yml
+      - scaffolding/examples/macos_window/check_native.sh
+  workflow_dispatch:
+    inputs:
+      intel_adapter:
+        description: Intel Mac Vulkan adapter index
+        default: '0'
+        required: true
+        type: string
+      arm_adapter:
+        description: Apple silicon Vulkan adapter index
+        default: '0'
+        required: true
+        type: string
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dcd640ac37b163d1839406129ef1766ec4d32d09
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-19 llvm-19-dev lld-19 ninja-build spirv-tools
+      - name: Prepare pinned SDK inputs
+        run: |
+          # Use the DMG-capable extractor from the Linux qualification.
+          asset=7zip_22.01+really26.02+dfsg-0+deb12u1_amd64.deb
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 2 -o "$asset" "https://deb.debian.org/debian-security/pool/updates/main/7/7zip/$asset"
+          echo "5b72d419dc0fdaaf3765268e9b5edba6f545cd63f926d3c4d807fc3e33b86cdd  $asset" | sha256sum -c
+          dpkg-deb -x "$asset" extractor
+          PATH="$PWD/extractor/usr/bin:$PATH" "$GITHUB_WORKSPACE/scaffolding/examples/macos_window/fetch_inputs.sh" "$PWD/sdk"
+      - run: bash playground/scripts/build-native.sh
+      - name: Seal the universal app and record this build
+        run: |
+          sdk="$RUNNER_TEMP/sdk"
+          example=scaffolding/examples/macos_window
+          PATH="$sdk/bin:$PATH" "$example/package.sh" "$RUNNER_TEMP/package" "$sdk/SDL3.framework" "$sdk/macOS" "$sdk/libSystem.tbd" "$sdk/notices"
+          mkdir transport
+          mv "$RUNNER_TEMP/package/Tower-Shader-Window-macOS-universal.tar.gz" transport/
+          git rev-parse HEAD >transport/app-source.txt
+          sha256sum build/native/towerc >transport/compiler.sha256
+          { clang-19 --version; ld64.lld-19 --version; spirv-val --version; "$sdk/bin/rcodesign" --version; } >transport/build-tools.txt
+          cd transport
+          wc -c Tower-Shader-Window-macOS-universal.tar.gz
+          sha256sum Tower-Shader-Window-macOS-universal.tar.gz | tee archive.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universal-macos-window
+          path: transport/
+          if-no-files-found: error
+          compression-level: 0
+
+  native:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: macos-15-intel, adapter: intel_adapter }
+          - { arch: arm64, runner: macos-15, adapter: arm_adapter }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: universal-macos-window
+          path: transport
+      - name: Verify the received tar before extraction
+        working-directory: transport
+        run: |
+          shasum -a 256 -c archive.sha256
+          tar -xzf Tower-Shader-Window-macOS-universal.tar.gz
+      - name: Locate GNU timeout
+        run: |
+          if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
+          echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
+      - name: Run the sealed app from an empty directory
+        env:
+          ARCH: ${{ matrix.arch }}
+          ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
+        run: |
+          scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: macos-window-${{ matrix.arch }}-report
+          path: |
+            native-check.log
+            report/
+            transport/archive.sha256
+            transport/app-source.txt
+          if-no-files-found: error
