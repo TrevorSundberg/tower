@@ -152198,6 +152198,96 @@ then checks SDL delivery, restored geometry, fresh pixels and desktop
 restoration on the same console. This evidence entry changes no runtime
 or Playground asset and adds no performance measurement.
 
+### Win32 foreground helper repair on host 10
+
+Assignment 4c559745 starts from `884c372a`. The 16,596-byte native
+artifact 15325794586 downloaded from nightly.link matched SHA-256
+`bcd2ede10ed3d1bb8d7e44be12552058cdca73cd87c4eafa985ff1c195875c3c`.
+Its last measured game foreground precedes a fresh-process timing query
+and the BUTTON helper setup. The combined hit, foreground and PID guard
+then failed. Its three operands cannot be recovered from the logs.
+SDL recorded no loss. Both cleanup reads matched 1024×768 at 64 Hz.
+The earlier Wine placement error remains a separate observation.
+The checked bootstrap and the prior worker's hashed build inputs reproduced
+the original observer PE before editing. The native baseline was not rerun.
+
+The observer registers DefWindowProcA on an unowned overlapped window.
+Immediately before creating it, it records the foreground game and the SDL
+event counts. It queries the visible hit at the requested and actual cursor
+positions before and after showing the helper. It requests activation by
+HWND. A denied request can lead to a click only after checking the cursor,
+hit, ownership, foreground input queue and button state. The helper must
+receive both button messages. Win32 does not lock the hit target between
+the check and SendInput. Partial insertion attempts release and fails the
+case. If setup already activated the helper, acceptance still requires a
+new SDL loss on the original window during the hold and a new gain on return.
+[Win32 activation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow)
+· [Z-order](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos)
+· [Hit testing](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint)
+
+**Wine observation.** On the private Wine 8/TigerVNC desktop, (54,69)
+initially hit SDL_app 0x90050 (PID 300). SetWindowPos ran from tick
+12861693759 to 12861693763 ms. The same point now hit the visible
+TowerFocusProbe root 0x20068 (PID 400), rectangle (30,30,250,130).
+The cursor stayed at (512,384) through the show. Direct activation
+succeeded without a click. SDL window 2 recorded a new loss across the
+1.2 s hold and a new gain on return. Both castle colors and the white tile
+boundary returned. The 800×600 client and outer frame started at (152,159),
+so the post-close checker exited 1. All three post-close reads matched the
+original 1024×768 at 60 Hz. SwiftShader CPU adapter 0 (1ae0:c0de, UUID
+53776966745368616465725555494400, driver ID 10/version 20971520) used
+queue family 0 for graphics and presentation and reported one 800×600 FIFO
+swapchain. Physical scanout and hardware timings remain unmeasured.
+
+Two diagnostic builds exercised real alternate paths under Wine. Omitting
+the foreground request exercised the mouse route. The actual and requested
+points matched and the helper received down and up. Allowing the show call
+to activate the helper exercised the already-active route. Both recorded
+new SDL loss and regain and rejected the displaced client at close.
+
+**Reproduction.** The prior worker packet matched SHA-256
+`0b2b9e6034b6b55530cf4afd24160542038a713289b14e13595ddeecaaf8cfd3`
+and its member manifest verified. The sealed game ZIP remained
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`
+and the game PE remained
+`994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`.
+Two documented jobs-1 builds with LLVM/LLD 19.1.7 and a zero PE timestamp
+produced observer
+`c0f847a1ac6eb44b0b79665a75fe2ffe601e307e77894e8c8d6e788ecc6aa680`.
+The first compile rejected hex literal syntax. The next link rejected
+strtoull in the Win64 CRT. Decimal constants and the CRT's pointer scan for
+its own printed HWNDs resolved those failures.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/examples/vulkan_generated_draw/transition_report.tower --foundation scaffolding/foundation.tower --jobs 1 --test-details
+```
+
+All three selected tests passed, including stale SDL setup evidence and
+wrong identity. The Win64 PE and Linux LLVM ASan checker agreed on 13
+replays. Only the synthetic correctly placed window passed. The other
+cases covered displaced client, missing hold, stale colors, extent,
+timing, wrong SDL ID, missing regain, missing close, driver identity and
+missing/wrong foreground during hold or return. Replaying the original
+native logs through the PE reproduced both passing control reports byte
+for byte and rejected the incomplete focus run. Win64 process sanitization
+and source-level Tower UBSan were unavailable. The observer uses one UI
+thread and adds no worker dispatch.
+
+**Cost.** On Debian 12, AMD EPYC 7302, 32 logical CPUs, quota 15.36, one
+sealed game and one observer on the isolated software display, the previous
+and revised observers took 4.71/4.73 s wall, 0.19/0.20 s CPU and
+23100/23292 KiB peak RSS. The game took 7.39/7.41 s wall, 2.92/2.89 s CPU
+and 142548/142548 KiB. These single observations include input and pixel
+waits. The builds took 1.34/1.43 s wall, 1.36/1.44 s CPU and
+124044/131788 KiB. Per-allocation counts were unavailable.
+
+Host 10 has no native Windows input desktop. The rendering manager's
+accepted main push triggers the existing windows-2022 job with its
+fail-on-repair finalizer. Native recovery remains open pending its HWND,
+SDL, pixel, geometry, process exit and original-mode receipts.
+[Native baseline](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+· [Observer commands](live_window_vsync.md#native-windows-transition-check)
+
 ### Combined bound vertex and variable-read Playground distribution
 
 Assignment `c94462e8-6f05-4dc6-9e2a-f242cd543e54` on host 4 verified
