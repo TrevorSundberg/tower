@@ -1,0 +1,146 @@
+import tower;
+import driver_stat_linux_x64;
+import driver_stat_libc;
+
+// Linux x86-64 libc ABI. One controller owns both descriptors. The parent
+// directory stays at its path and the caller lends an immutable basename.
+extern fn inotify_init1(flags: i32): i32;
+extern fn inotify_add_watch(fd: i32, path: u8*, mask: u32): i32;
+extern fn open(path: u8*, flags: i32): i32;
+extern fn openat(directory: i32, name: u8*, flags: i32): i32;
+extern fn read(fd: i32, data: u8*, count: usize): i64;
+extern fn close(fd: i32): i32;
+extern fn __errno_location(): i32*;
+extern fn strlen(text: u8*): usize;
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+struct WatchPoll { fd: i32; events: i16; returned: i16; }
+extern fn poll(fds: WatchPoll*, count: usize, milliseconds: i32): i32;
+
+var watch_cloexec: i32 = 524288;
+var watch_nonblock: i32 = 2048;
+var watch_directory: i32 = 65536;
+// IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE
+var watch_child_events: u32 = 972;
+// IN_DELETE_SELF | IN_MOVE_SELF, and automatic IN_UNMOUNT | IN_IGNORED.
+var watch_parent_events: u32 = 3072;
+var watch_lost: u32 = 44032;
+var watch_onlydir: u32 = 16777216;
+var watch_overflow: u32 = 16384;
+var watch_eagain: i32 = 11;
+var watch_eintr: i32 = 4;
+
+struct FileWatch {
+    fd: i32; directory: i32; wd: i32; name: u8*; name_size: usize;
+    pending: bool; overflows: usize;
+}
+enum WatchStatus: u8 { Idle, Ready, Unavailable, TooLarge, Lost, Error, Again }
+struct WatchEvent { wd: i32; mask: u32; cookie: u32; length: u32; }
+
+fn watch_open(w: FileWatch*, parent: u8*, name: u8*): bool {
+    if w.name != null || parent == null || name == null { return false; }
+    var n = strlen(name);
+    var max_name: usize = 255;
+    if n == 0 || n > max_name || (name[0] == 46 && (n == 1 || (n == 2 && name[1] == 46))) { return false; }
+    for (var i: usize = 0; i < n; i++) { if name[i] == 47 { return false; } }
+    var dir = open(parent, watch_directory | watch_cloexec);
+    if dir < 0 { return false; }
+    var fd = inotify_init1(watch_nonblock | watch_cloexec);
+    if fd < 0 { close(dir); return false; }
+    var wd = inotify_add_watch(fd, parent, watch_onlydir | watch_child_events | watch_parent_events);
+    if wd < 0 { close(fd); close(dir); return false; }
+    *w = { fd: fd, directory: dir, wd: wd, name: name, name_size: n, pending: true, ..default };
+    return true;
+}
+
+// Close discards queued notifications. All sampling and callbacks are
+// synchronous. The borrowed name and the independent history can now retire.
+fn watch_close(w: FileWatch*): bool {
+    if w.name == null { return false; }
+    var a = close(w.fd);
+    var b = close(w.directory);
+    *w = default;
+    return a == 0 && b == 0;
+}
+
+// Kernel records start on aligned boundaries. length includes the name's
+// terminator and kernel padding. Overflow carries wd=-1 and has no name.
+fn watch_collect(w: FileWatch*, data: u8*, size: usize): WatchStatus {
+    var at: usize = 0;
+    while at < size {
+        if size - at < sizeof(WatchEvent) { return WatchStatus.Error; }
+        var event = bits(WatchEvent*, data + at);
+        at += sizeof(WatchEvent);
+        var length = convert(usize, event.length);
+        if length > size - at || (length % sizeof(u32)) != 0 { return WatchStatus.Error; }
+        if (event.mask & watch_overflow) != 0 { w.pending = true; w.overflows++; }
+        if event.wd == w.wd {
+            if (event.mask & watch_lost) != 0 { return WatchStatus.Lost; }
+            if (event.mask & watch_child_events) != 0 && length > w.name_size
+                && data[at + w.name_size] == 0 && memcmp(data + at, w.name, w.name_size) == 0 {
+                w.pending = true;
+            }
+        }
+        at += length;
+    }
+    return WatchStatus.Ready;
+}
+
+// One bounded poll and at most sixteen reads. Coalesce each batch before
+// sampling. A writer racing sampling/repair remains queued for the next call.
+fn watch_wait(w: FileWatch*, milliseconds: i32): WatchStatus {
+    if w.name == null || milliseconds < 0 { return WatchStatus.Error; }
+    var readable: i16 = 1;
+    if !w.pending {
+        var p = init(WatchPoll) { fd: w.fd, events: readable, ..default };
+        var ready = poll(&p, 1, milliseconds);
+        if ready < 0 && *__errno_location() == watch_eintr { return WatchStatus.Again; }
+        if ready == 0 { return WatchStatus.Idle; }
+        if ready < 0 || p.returned != readable { return WatchStatus.Error; }
+    }
+    var storage: u32[1024];
+    var data = bits(u8*, &storage[0]);
+    var batch_limit: usize = 16;
+    for (var batch: usize = 0; batch < batch_limit; batch++) {
+        var count = read(w.fd, data, sizeof(decltype(storage)));
+        if count < 0 {
+            var error = *__errno_location();
+            if error == watch_eagain {
+                if !w.pending { return WatchStatus.Idle; }
+                break;
+            }
+            if error == watch_eintr { continue; }
+            return WatchStatus.Error;
+        }
+        if count == 0 { return WatchStatus.Error; }
+        var result = watch_collect(w, data, convert(usize, count));
+        if result != WatchStatus.Ready { return result; }
+    }
+    if !w.pending { return WatchStatus.Again; }
+    w.pending = false;
+    return WatchStatus.Ready;
+}
+
+fn watch_source_error(): WatchStatus {
+    return *__errno_location() == watch_eintr ? WatchStatus.Again : WatchStatus.Unavailable;
+}
+
+// Read to EOF through one open descriptor. Room includes one overflow byte.
+// A failed read or non-regular object cannot replace an accepted snapshot.
+fn watch_snapshot(directory: i32, name: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
+    if name == null || room == 0 { return WatchStatus.Error; }
+    var fd = openat(directory, name, driver_fixture_open_flags());
+    if fd < 0 { return watch_source_error(); }
+    defer close(fd);
+    var stat: u64[32];
+    if driver_fstat(fd, bits(void*, &stat[0])) != 0 { return watch_source_error(); }
+    var type_mask: u32 = 61440; var regular: u32 = 32768;
+    if (driver_stat_mode(bits(u8*, &stat[0])) & type_mask) != regular { return WatchStatus.Unavailable; }
+    var n: usize = 0;
+    while n < room {
+        var count = read(fd, data + n, room - n);
+        if count < 0 { return watch_source_error(); }
+        if count == 0 { *size = n; return WatchStatus.Ready; }
+        n += convert(usize, count);
+    }
+    return WatchStatus.TooLarge;
+}

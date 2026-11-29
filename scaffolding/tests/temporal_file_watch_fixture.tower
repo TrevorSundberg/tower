@@ -1,0 +1,25 @@
+import .host.file_watch_linux;
+import .library.testing;
+
+extern fn chdir(path: u8*): i32;
+extern fn fchdir(fd: i32): i32;
+extern fn mkdtemp(pattern: u8*): u8*;
+extern fn rmdir(path: u8*): i32;
+extern fn unlink(path: u8*): i32;
+extern fn puts(text: u8*): i32;
+extern fn fflush(stream: void*): i32;
+
+// Each process has an exclusive working directory, including repeated runs
+// from the same checkout. Leave failed fixtures at the printed relative path.
+fn watch_fixture(run: function(void)): void {
+    var prefix = "temporal_watch_XXXXXX";
+    var pattern: u8[32] = default;
+    assert(strlen(prefix) < sizeof(decltype(pattern)));
+    copy(&pattern[0], prefix, strlen(prefix));
+    var parent = open(".", watch_directory | watch_cloexec);
+    assert(parent >= 0 && mkdtemp(&pattern[0]) != null);
+    puts(&pattern[0]); fflush(null);
+    assert(chdir(&pattern[0]) == 0);
+    run();
+    assert(fchdir(parent) == 0 && close(parent) == 0 && rmdir(&pattern[0]) == 0);
+}

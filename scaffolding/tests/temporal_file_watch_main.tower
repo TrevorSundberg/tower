@@ -1,0 +1,39 @@
+import temporal_file_watch;
+import temporal_file_sample;
+import .host.file_watch_linux;
+import .library.temporal_history;
+import .library.temporal_file;
+import .library.testing;
+
+extern fn getenv(name: u8*): u8*;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize): i32;
+extern fn fflush(stream: void*): i32;
+
+fn follow(): void {
+    var w: FileWatch = default;
+    assert(watch_open(&w, getenv("TEMPORAL_DIRECTORY"), getenv("TEMPORAL_NAME")),
+        "Cannot watch TEMPORAL_DIRECTORY and TEMPORAL_NAME (one basename)");
+    var file: TemporalFile = default;
+    loop {
+        var report: FileRepair = default;
+        var status = sample_watch_step(&w, &file, 1, 1000, &report);
+        if status == WatchStatus.Idle || status == WatchStatus.Again { continue; }
+        if status == WatchStatus.Lost { break; }
+        if status == WatchStatus.Ready {
+            printf("revision=%zu reruns=%zu result=%zu\n", convert(usize, file.revision),
+                report.repaired_regions, file.history.calls.data[sample_effects - 1].result);
+        }
+        if status == WatchStatus.Unavailable {
+            printf("Waiting for a readable regular file. Retained revision=%zu\n", convert(usize, file.revision), 0, 0);
+        }
+        if status == WatchStatus.TooLarge {
+            printf("File exceeds %zu bytes. Retained revision=%zu\n", sample_capacity, convert(usize, file.revision), 0);
+        }
+        assert(status != WatchStatus.Error, "Notification read failed or temporal repair rejected");
+        fflush(null);
+    }
+    assert(watch_close(&w));
+    if file.history != null { assert(temporal_file_close(&file)); }
+    trap("Watched parent moved, was removed, or lost its watch", source_offset());
+}
+follow();

@@ -3,7 +3,7 @@ import .library.temporal_history;
 
 fn check(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
 
-// Five calls. The middle call overwrites one input byte without reading it.
+// The third call overwrites one input byte without reading it.
 // Its overlapping load observes its own store and one external byte.
 fn callback(frame: TemporalFrame*, args: u8*): usize {
     var b = frame.history.bytes;
@@ -18,9 +18,10 @@ fn callback(frame: TemporalFrame*, args: u8*): usize {
 }
 
 struct Event { gap: usize; at: usize; size: usize; id: u32; data: u8[2]; live: bool; write: TemporalWrite; }
+var oracle_calls: usize = 160;
 struct Oracle {
-    points: TemporalPoint[6]; events: Event[32]; count: usize; next_id: u32;
-    observed: usize[5];
+    points: TemporalPoint[oracle_calls + 1]; events: Event[128]; count: usize; next_id: u32;
+    observed: usize[oracle_calls]; calls: usize;
 }
 
 fn insert(h: TemporalHistory*, o: Oracle*, edit: TemporalEdit, gap: usize, at: usize, size: usize, word: usize): TemporalWrite {
@@ -52,7 +53,8 @@ fn compare(h: TemporalHistory*, o: Oracle*, initial: bool): void {
     for(var i: usize = 0; i < size; i++) { ids[i] = convert(u32, i); }
     var guest = convert(u32, size);
     var dirty: usize = 0;
-    var calls = sizeof(decltype(o.observed)) / sizeof(usize);
+    var calls = o.calls;
+    check(h.calls.length == calls && h.reads.length == calls * 2, "chronological trace lengths");
     for(var n: usize = 0; n <= calls; n++) {
         for(var i: usize = 0; i < o.count; i++) {
             var e = &o.events[i];
@@ -78,7 +80,7 @@ fn compare(h: TemporalHistory*, o: Oracle*, initial: bool): void {
     }
     if initial && o.next_id == 0 { o.next_id = guest; }
     check(o.next_id == convert(u32, temporal_version_count(h)), "discard unpublished rows");
-    var seen: u8[10] = default;
+    var seen: u8[oracle_calls * 2] = default;
     for(var n: usize = 0; n < temporal_version_count(h); n++) {
         var link = temporal_links(h, convert(u32, n)).readers;
         while link != 0 {
@@ -100,13 +102,22 @@ fn commit(h: TemporalHistory*, o: Oracle*, edit: TemporalEdit): void {
     compare(h, o, false);
 }
 
-fn exercise(): void {
+// Stage overlapping writes at neighboring and equal phases. Addresses 0
+// and 4 compete for a cursor in the same batch.
+fn batch_inputs(h: TemporalHistory*, o: Oracle*, edit: TemporalEdit): void {
+    for(var i: usize = 0; i < 40; i++) {
+        var gap = i % 3;
+        insert(h, o, edit, gap, i % 4 == 0 && gap != 2 ? 0 : 4, 2, i + 1);
+    }
+}
+
+fn exercise(calls: usize): void {
     var h = temporal_create(); check(h != null, "create history");
     defer temporal_destroy(h);
     check(temporal_record_region(h, 6) != null, "record bytes");
-    var o: Oracle = default;
+    var o: Oracle = { calls: calls, ..default };
     o.points[0] = temporal_point(h);
-    for(var n: u8 = 0; convert(usize, n) < sizeof(decltype(o.observed)) / sizeof(usize); n++) {
+    for(var n: u8 = 0; convert(usize, n) < calls; n++) {
         temporal_run(h, callback, &n, 1); check(h.status == TemporalStatus.Ok, "record callback");
         o.points[convert(usize, n) + 1] = temporal_point(h);
     }
@@ -130,15 +141,22 @@ fn exercise(): void {
     var end = temporal_point(h);
     var bad: u8 = 253;
     edit = temporal_edit(h);
+    var saved_count = o.count;
+    var saved_id = o.next_id;
+    batch_inputs(h, &o, edit);
     var dead = temporal_store_at(edit, o.points[1], h.bytes, &bad, 1);
     check(dead.owner == h && temporal_cancel(edit) && temporal_repair(edit) == TemporalStatus.Trap, "cancel consumes batch");
+    o.count = saved_count; o.next_id = saved_id;
     compare(h, &o, true);
     edit = temporal_edit(h);
+    batch_inputs(h, &o, edit);
     var failed = temporal_store_at(edit, o.points[1], h.bytes, &bad, 1);
     check(failed.owner == h && temporal_remove(edit, a) && temporal_repair(edit) == TemporalStatus.Trap
-        && h.reruns == 3 && h.gap == end.gap, "rollback after two earlier callbacks");
+        && h.reruns == 4 && h.gap == end.gap, "rollback after three earlier callbacks");
+    o.count = saved_count; o.next_id = saved_id;
     compare(h, &o, true);
     edit = temporal_edit(h);
+    batch_inputs(h, &o, edit);
     var live = insert(h, &o, edit, 1, 0, 1, 31);
     check(live.slot == failed.slot && live.generation != failed.generation && live.slot == dead.slot, "generation on reused slot");
     check(temporal_remove(edit, a), "retry original removal with repaired input"); o.events[0].live = false;
@@ -150,12 +168,12 @@ fn exercise(): void {
     compare(h, &o, true);
 
     edit = temporal_edit(h);
-    var parent = insert(h, &o, edit, 5, 2, 1, 77); commit(h, &o, edit);
+    var parent = insert(h, &o, edit, calls, 2, 1, 77); commit(h, &o, edit);
     var after_parent = temporal_point(h);
     edit = temporal_edit(h);
     // Stage the outer sibling first, then a child of the old tail. The
     // independent event log is chronological within a gap.
-    var sibling = insert(h, &o, edit, 5, 2, 1, 44);
+    var sibling = insert(h, &o, edit, calls, 2, 1, 44);
     var child_value: u8 = 55;
     var child = temporal_store_at(edit, after_parent, h.bytes + 2, &child_value, 1);
     check(child.owner == h, "child of input");
@@ -163,6 +181,7 @@ fn exercise(): void {
     o.events[o.count] = o.events[sibling_index];
     o.events[sibling_index].data[0] = child_value; o.events[sibling_index].id = o.next_id;
     o.events[sibling_index].write = child; o.next_id++; o.count++;
+    batch_inputs(h, &o, edit);
     commit(h, &o, edit);
     edit = temporal_edit(h);
     check(temporal_store_at(edit, after_parent, h.bytes, &bad, 1).owner == null
@@ -197,4 +216,4 @@ fn exercise(): void {
     compare(h, &o, true);
 }
 
-export fn main(): i32 { exercise(); print(42); return 0; }
+export fn main(): i32 { exercise(5); exercise(oracle_calls); print(42); return 0; }
