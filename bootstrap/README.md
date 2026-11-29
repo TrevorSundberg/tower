@@ -15,13 +15,15 @@ capture-scan reuse, LR range ordering, raw-owner page savings and LR shift index
 The predecessor at `c49c8b37` added reachable-production grammar emission, shared
 LR predictions and budgeted worker scratch that transfers to the graph after joins.
 The checked-in Linux x64 compiler was built from
-`841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415`. Package commit
-`fb0f85deaeac4123c2f3d191312d30837c33766a` holds the 2,288,512-byte
-executable (SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`)
-and its adjacent resources. The native test command runs inline and companion
-tests and supports fixture files and affected-test selection. The versioned archive
-contains the same package, including its build metadata. For archive extraction,
-installer identity and earlier downloads, see the [Linux install instructions](../README.md#install-the-linux-x64-development-compiler).
+`27f4338cc95d05cac68e7ca575227099993e7a31` on Ubuntu 24.04 with LLVM
+19.1.1. The executable is 2,337,328 bytes, SHA-256
+`1e0d1020e1c45fcf969e7f07f1048c8eed0be9102ed781214a37d0b48d8d3506`.
+The build started with the compiler from `841e48e5`, pinned in
+`fb0f85deaeac4123c2f3d191312d30837c33766a`. Generations two and three
+reproduced the same 68 payloads, including seven temporal library modules.
+The native test command runs inline and companion tests and supports fixture
+files and affected-test selection. The [Linux install instructions](../README.md#install-the-linux-x64-development-compiler)
+identify each published download and installer by its own revision.
 See the [9ab581c8 pin and host verification](../docs/temporal-opcode-research-journal.md#canonical-linux-production-generations-at-9ab581c8)
 and [previous generation record](../docs/compiler_generation_c49c8b37.md). Executable and
 adjacent resources are hashed together in `development.json`, including the

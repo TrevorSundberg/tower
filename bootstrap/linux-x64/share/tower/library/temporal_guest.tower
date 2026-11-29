@@ -1,0 +1,172 @@
+import tower;
+import temporal_history;
+
+// Single-controller API. Give each catalog a unique nonzero namespace and
+// keep its counter across unloads. Tickets are values and may outlive code.
+// Treat image/owner fields as private. Owners and installed images are not
+// copyable. Serialize operations on a catalog and its owners and images.
+struct TemporalGuestCatalog { namespace_id: u64; generation: u64; }
+enum TemporalGuestProfile: u32 { CheckedGraphV1, CheckedFastV1, NativeFrameV1 }
+enum TemporalGuestChange: u32 { Refused, Recorded, Reused }
+struct TemporalGuestRevision {
+    namespace_id: u64;
+    generation: u64;
+    item: usize;
+    profile: TemporalGuestProfile;
+    pointer_bytes: u32;
+    fuel: usize;
+}
+var TemporalFramedEntry: type = function(usize, u8*, TemporalFrame*);
+
+// The loader transfers one resource reference on successful installation.
+// Keep this descriptor at a stable address until close succeeds. Only the
+// owner changes users. Closing is refused during recording, repair and visits.
+struct TemporalGuestImage {
+    namespace_id: u64;
+    generation: u64;
+    resource: void*;
+    release: function(bool, void*);
+    record: function(void, TemporalHistory*, TemporalGuestImage*, TemporalGuestRevision);
+    native: TemporalFramedEntry;
+    pointer_bytes: u32;
+    users: usize;
+}
+
+struct TemporalGuestOwner {
+    history: TemporalHistory*;
+    image: TemporalGuestImage*;
+    revision: TemporalGuestRevision;
+    input: TemporalWrite;
+    busy: bool;
+}
+
+fn temporal_guest_install(catalog: TemporalGuestCatalog*, image: TemporalGuestImage*, binding: TemporalGuestImage): bool {
+    if image.resource != null || catalog.namespace_id == 0 || catalog.generation == ~convert(u64, 0)
+        || binding.resource == null || binding.release == null || binding.record == null { return false; }
+    catalog.generation++;
+    *image = binding;
+    image.namespace_id = catalog.namespace_id;
+    image.generation = catalog.generation;
+    return true;
+}
+
+fn temporal_guest_unload(image: TemporalGuestImage*): bool {
+    if image.resource == null || image.users != 0 { return false; }
+    // The loader may call back into the controller while releasing the module.
+    image.users = ~convert(usize, 0);
+    if !image.release(image.resource) { image.users = 0; return false; }
+    *image = default;
+    return true;
+}
+
+fn temporal_guest_revision(image: TemporalGuestImage*, item: usize, profile: TemporalGuestProfile, fuel: usize): TemporalGuestRevision {
+    return { namespace_id: image.namespace_id, generation: image.generation, item: item,
+        profile: profile, pointer_bytes: image.pointer_bytes, fuel: fuel };
+}
+
+fn temporal_guest_same(a: TemporalGuestRevision, b: TemporalGuestRevision): bool {
+    return a.namespace_id == b.namespace_id && a.generation == b.generation && a.item == b.item
+        && a.profile == b.profile && a.pointer_bytes == b.pointer_bytes && a.fuel == b.fuel;
+}
+
+fn temporal_guest_native_invoke(frame: TemporalFrame*, argument: u8*): usize {
+    var entry = *bits(TemporalFramedEntry*, argument);
+    return entry(frame.history.bytes, frame);
+}
+
+fn temporal_guest_native_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
+    temporal_run(h, temporal_guest_native_invoke, bits(u8*, &image.native), sizeof(TemporalFramedEntry));
+}
+
+// One selected frame-v1 export per installation. A second export or a reload
+// receives a new generation even if the loader returns the same address.
+fn temporal_guest_native(catalog: TemporalGuestCatalog*, image: TemporalGuestImage*, module: void*,
+    entry: TemporalFramedEntry, release: function(bool, void*)): bool {
+    if entry == null { return false; }
+    var binding: TemporalGuestImage = { resource: module, release: release, record: temporal_guest_native_record,
+        native: entry, pointer_bytes: convert(u32, sizeof(usize)), ..default };
+    return temporal_guest_install(catalog, image, binding);
+}
+
+fn temporal_guest_close(owner: TemporalGuestOwner*): bool {
+    if owner.busy || !temporal_destroy(owner.history) { return false; }
+    owner.image.users--;
+    *owner = default;
+    return true;
+}
+
+// Supply the seed only at first publication. A replacement always takes the
+// committed pre-call input versions, including successful input corrections.
+fn temporal_guest_publish(owner: TemporalGuestOwner*, image: TemporalGuestImage*, revision: TemporalGuestRevision,
+    seed: u8*, size: usize): TemporalGuestChange {
+    if owner.busy || image.resource == null || revision.namespace_id != image.namespace_id
+        || revision.generation != image.generation || revision.pointer_bytes != image.pointer_bytes {
+        return TemporalGuestChange.Refused;
+    }
+    if image.native != null {
+        if revision.profile != TemporalGuestProfile.NativeFrameV1 || revision.item != 0 || revision.fuel != 0 { return TemporalGuestChange.Refused; }
+    } else {
+        if revision.profile != TemporalGuestProfile.CheckedGraphV1 && revision.profile != TemporalGuestProfile.CheckedFastV1 {
+            return TemporalGuestChange.Refused;
+        }
+    }
+    var old = owner.history;
+    if old != null {
+        if seed != null || size != 0 || old.running || old.editing { return TemporalGuestChange.Refused; }
+        if temporal_guest_same(owner.revision, revision) { return TemporalGuestChange.Reused; }
+        size = old.size;
+    } else {
+        if size == 0 || seed == null { return TemporalGuestChange.Refused; }
+    }
+    if image.users == ~convert(usize, 0) { return TemporalGuestChange.Refused; }
+    owner.busy = true;
+    defer { owner.busy = false; }
+    var h = temporal_create();
+    if h == null { return TemporalGuestChange.Refused; }
+    var committed = false;
+    image.users++;
+    defer { if !committed { temporal_destroy(h); image.users--; } }
+    if temporal_record_region(h, size) == null { return TemporalGuestChange.Refused; }
+    if old != null {
+        var first = old.inputs.data[owner.input.slot].first;
+        for(var i: usize = 0; i < size; i++) { h.bytes[i] = temporal_value(old, first + convert(u32, i)); }
+        seed = h.bytes;
+    }
+    var edit = temporal_edit(h);
+    var input = temporal_store_at(edit, temporal_point(h), h.bytes, seed, size);
+    var status = temporal_repair(edit);
+    if input.owner != h || status != TemporalStatus.Ok { return TemporalGuestChange.Refused; }
+    image.record(h, image, revision);
+    if h.status != TemporalStatus.Ok || h.calls.length != 1 { return TemporalGuestChange.Refused; }
+    if old != null {
+        if !temporal_destroy(old) { return TemporalGuestChange.Refused; }
+        owner.image.users--;
+    }
+    owner.history = h;
+    owner.input = input;
+    owner.image = image;
+    owner.revision = revision;
+    committed = true;
+    return TemporalGuestChange.Recorded;
+}
+
+fn temporal_guest_repair(owner: TemporalGuestOwner*, revision: TemporalGuestRevision, bytes: u8*, size: usize): bool {
+    var h = owner.history;
+    if owner.busy || h == null || !temporal_guest_same(owner.revision, revision) || size != h.size { return false; }
+    owner.busy = true;
+    defer { owner.busy = false; }
+    var edit = temporal_edit(h);
+    var replaced = temporal_replace(edit, owner.input, bytes);
+    return temporal_repair(edit) == TemporalStatus.Ok && replaced;
+}
+
+// The visitor borrows the publication read-only for the duration of the call.
+// It must not retain addresses or use the underlying history mutation API.
+fn temporal_guest_visit(owner: TemporalGuestOwner*, revision: TemporalGuestRevision,
+    visit: function(void, TemporalHistory*, void*), context: void*): bool {
+    if owner.busy || owner.history == null || visit == null || !temporal_guest_same(owner.revision, revision) { return false; }
+    owner.busy = true;
+    defer { owner.busy = false; }
+    visit(owner.history, context);
+    return true;
+}
