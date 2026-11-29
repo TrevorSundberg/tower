@@ -147754,3 +147754,43 @@ roots after installing two images and recording one entry. The second owner,
 refused fresh candidate and final release each added zero bytes. Final live
 grants returned to baseline. Both checked widths and all ten registered
 Graph/Fast/native entry checks passed in the first fixed build.
+### Reached nested callees across live edits and fresh compiler runs
+
+In a staged call through `via`, the predecessor executed an already-ready
+`leaf` without attaching its executable query to the running evaluation.
+In the native candidate `95f993e6` each invocation saves the source
+declaration selected by an actual lookup. The coordinator adds the edge
+to the live ticket after joining its workers. A function value can select
+a different declaration on the next run. A call in an untaken branch
+contributes no read.
+
+The receiver reproduced the missing and restored edge before evaluation
+completion. The staging-frontier fixture requires actual worker overlap.
+An initial receiver run inherited one CPU and failed that check. With
+both available CPUs it passed. The two worker assignments were
+`ce407a0d-4264-47c4-86c5-b5d8e4d9df28` and
+`24362f69-1311-4de2-a680-ea1c16d56480`.
+
+The receiver compared archived output bytes at every one of 15 source
+snapshots. Edits changed a callee, introduced a local and a loop, renamed
+a binder, switched a branch, introduced an error, repaired it and undid
+a change. Each of the 13 valid snapshots produced two Foundation files
+and two Linux objects identical across fresh builds with one and four
+workers and both retained clients. Both fresh widths produced the expected
+guest bytes. Each of the two invalid snapshots withdrew all four retained
+products. All four diagnostic streams reported the same unknown local
+`total` at line 2, column 47. A variable-length edit still checked three
+local function bodies. The evaluation graph used here ends with its
+owning compilation. Cross-request validation of the selected callee is
+being tested separately.
+
+Host 4 also reproduced the installed Linux executable and the three editable
+reactor relinks. Installed and loopback browser trials covered taking the
+branch, switching the callable, rejection and undo. Desktop Chromium and
+Pixel 7 emulation agreed with fresh compilation. The receiver verified the
+341 packet checksums and all 128 candidate Git asset digests. The private
+Pages build `39511f1c` used `95f993e6` over site parent `63e139e5`.
+Public Pages subsequently gained a changed shader emitter in its editable
+compiler and a versioned Linux download at `d34103e2`. The combined
+compiler needs a matching package. This evidence entry uses the existing
+public runtime. It changes documentation only, so it has no runtime cost.
