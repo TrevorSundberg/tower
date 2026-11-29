@@ -6,10 +6,13 @@ to IMMEDIATE. From IMMEDIATE or another launch mode, V selects FIFO. Holding
 the key makes one request. Alt+Enter retains its fullscreen behavior.
 
 Press **B** in the focused, floating window to hide or show its frame. Release
-the key before pressing again. The sample keeps the client size and requests
-its previous position if the window manager moves it. **Alt+Enter** enters
-fullscreen and restores the chosen windowed style. B has no effect while
-fullscreen, maximized or minimized. `--undecorated` starts without a frame.
+the key before pressing again. On X11 the sample waits up to 120 ms for SDL
+to report the requested frame style, then requests the saved client origin
+again and restores the client size if it changed. A timeout reports the
+ungranted mode and leaves placement to the WM. Wayland uses the size from
+the compositor's configure. **Alt+Enter** enters fullscreen and restores the
+chosen windowed style. B has no effect while fullscreen, maximized or
+minimized. `--undecorated` starts without a frame.
 
 The game reports `effective_window_mode` (0 decorated, 1 borderless, 2
 desktop fullscreen, 3 exclusive). A live border request that
