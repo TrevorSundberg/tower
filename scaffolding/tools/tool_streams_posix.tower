@@ -2,23 +2,10 @@ import tower;
 import .library.bytes;
 import .library.bytes_types;
 import .host.driver_files;
+import .host.counted_stream;
 
-// Caller owns the stream and its current position. Bound collected bytes while
-// reading, and publish the complete bytes only on success.
 fn tool_read_stream(file: void*, limit: usize, out: ByteBuffer*): bool {
-    var next: ByteBuffer = default;
-    defer bytes_dispose(&next);
-    var chunk: u8[4096];
-    loop {
-        var count = fread(&chunk[0], 1, sizeof(decltype(chunk)), file);
-        if count > limit - next.length || !bytes_append(&next, &chunk[0], count) || ferror(file) != 0 { return false; }
-        if feof(file) != 0 { break; }
-        if count == 0 { return false; }
-    }
-    bytes_dispose(out);
-    *out = next;
-    next = default;
-    return true;
+    return read_counted_stream(file, limit, out) == StreamReadStatus.Ok;
 }
 
 fn tool_read_file(path: u8*, limit: usize, out: ByteBuffer*): bool {

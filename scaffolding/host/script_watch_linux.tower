@@ -1,0 +1,126 @@
+import file_watch_linux;
+import .library.script_watch;
+import .library.temporal_source_diff;
+
+// Called for each subscribed parent/basename after the event loop wakes.
+// Nonblocking. Caller owns the watch and scratch (capacity plus overflow byte).
+// A transient failure restores the dirty flag. A lost parent requires a rebind.
+fn script_linux_collect(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, revision: u64,
+    now: u64, source: FileWatch*, scratch: u8*, room: usize): ScriptWatchStatus {
+    var check = script_check(w, ticket);
+    if check != ScriptWatchStatus.Ok { return check; }
+    if scratch == null || room == 0 { return ScriptWatchStatus.Invalid; }
+    var ready = watch_wait(source, 0);
+    if ready == WatchStatus.Idle { return ScriptWatchStatus.Idle; }
+    if ready == WatchStatus.Again { return ScriptWatchStatus.Waiting; }
+    if ready == WatchStatus.Lost { return ScriptWatchStatus.Lost; }
+    if ready != WatchStatus.Ready { return ScriptWatchStatus.Io; }
+    var size: usize = 0;
+    var read_status = watch_snapshot_presence(source.directory, source.name, scratch, room, &size);
+    var status = ScriptWatchStatus.Io;
+    if read_status == WatchStatus.Ready {
+        status = script_push(w, ticket, key, revision, now, ScriptPresence.Present,
+            init(SourceSnapshot) { data: scratch, size: size });
+    }
+    if read_status == WatchStatus.Missing {
+        status = script_push(w, ticket, key, revision, now, ScriptPresence.Missing, default);
+    }
+    if read_status == WatchStatus.TooLarge { status = ScriptWatchStatus.Limit; }
+    if read_status == WatchStatus.Again { status = ScriptWatchStatus.Waiting; }
+    source.pending = status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle;
+    return status;
+}
+
+struct ScriptLinuxPath { key: u64; parent: u8*; name: u8*; }
+struct ScriptLinuxBinding { path: ScriptLinuxPath; watch: FileWatch; }
+struct ScriptLinuxSet { controller: ScriptWatch; sources: ScriptLinuxBinding*; count: usize; }
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+fn script_linux_dispose_sources(set: ScriptLinuxSet*): bool {
+    var ok = true;
+    for (var i: usize = 0; i < set.count; i++) {
+        var watch = &set.sources[i].watch;
+        if watch.name != null && !watch_close(watch) { ok = false; }
+    }
+    free(set.sources);
+    set.sources = null;
+    set.count = 0;
+    return ok;
+}
+
+// Parent and basename strings are immutable loans through the next successful
+// set change or cancel. First pump arms each new watch before its initial read.
+fn script_linux_dependencies(set: ScriptLinuxSet*, epoch: u64, paths: ScriptLinuxPath*, count: usize): ScriptWatchStatus {
+    if set.controller.submitting { return ScriptWatchStatus.Busy; }
+    if epoch <= set.controller.epoch { return ScriptWatchStatus.Stale; }
+    if count != 0 && paths == null { return ScriptWatchStatus.Invalid; }
+    if count > ~convert(usize, 0) / sizeof(ScriptLinuxBinding) { return ScriptWatchStatus.Limit; }
+    var keys: u64* = null;
+    var rows: ScriptLinuxBinding* = null;
+    if count != 0 {
+        keys = alloc(u64, count);
+        rows = alloc(ScriptLinuxBinding, count);
+    }
+    defer free(keys);
+    defer free(rows);
+    if count != 0 && (keys == null || rows == null) { return ScriptWatchStatus.Memory; }
+    var size: usize = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var path = paths[i];
+        if path.key == 0 || path.parent == null || path.name == null { return ScriptWatchStatus.Invalid; }
+        var j: usize = 0;
+        while j < size && keys[j] != path.key { j++; }
+        if j == size {
+            keys[size] = path.key;
+            rows[size++] = { path: path, ..default };
+        } else {
+            if strcmp(rows[j].path.parent, path.parent) != 0 || strcmp(rows[j].path.name, path.name) != 0 {
+                return ScriptWatchStatus.Invalid;
+            }
+        }
+    }
+    var status = script_dependencies(&set.controller, epoch, keys, size);
+    if status != ScriptWatchStatus.Ok { return status; }
+    var closed = script_linux_dispose_sources(set);
+    set.sources = rows;
+    set.count = size;
+    rows = null;
+    return closed ? ScriptWatchStatus.Ok : ScriptWatchStatus.Io;
+}
+
+// One owner-thread tick. All paths share one caller scratch buffer. Any
+// failed read leaves unpublished observations available for the next tick.
+fn script_linux_pump(set: ScriptLinuxSet*, t: ScriptWatchTicket, revision: u64, now: u64,
+    scratch: u8*, room: usize): ScriptWatchStatus {
+    var check = script_check(&set.controller, t);
+    if check != ScriptWatchStatus.Ok { return check; }
+    if scratch == null || room == 0 { return ScriptWatchStatus.Invalid; }
+    var changed = false;
+    for (var i: usize = 0; i < set.count; i++) {
+        var row = &set.sources[i];
+        var status = ScriptWatchStatus.Ok;
+        if row.watch.name == null {
+            var opened = watch_open_presence(&row.watch, row.path.parent, row.path.name);
+            if opened == WatchStatus.Missing {
+                status = script_push(&set.controller, t, row.path.key, revision, now, ScriptPresence.Missing, default);
+            } else { if opened != WatchStatus.Ready { return ScriptWatchStatus.Io; } }
+        }
+        if row.watch.name != null {
+            status = script_linux_collect(&set.controller, t, row.path.key, revision, now, &row.watch, scratch, room);
+            if status == ScriptWatchStatus.Lost {
+                if !watch_close(&row.watch) { return ScriptWatchStatus.Io; }
+                return ScriptWatchStatus.Waiting;
+            }
+        }
+        if status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle { return status; }
+        changed ||= status == ScriptWatchStatus.Ok;
+    }
+    return changed ? ScriptWatchStatus.Ok : ScriptWatchStatus.Idle;
+}
+
+fn script_linux_cancel(set: ScriptLinuxSet*, t: ScriptWatchTicket): ScriptWatchStatus {
+    var status = script_cancel(&set.controller, t);
+    if status == ScriptWatchStatus.Ok && !script_linux_dispose_sources(set) { return ScriptWatchStatus.Io; }
+    return status;
+}

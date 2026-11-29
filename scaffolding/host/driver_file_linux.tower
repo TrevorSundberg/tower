@@ -1,0 +1,6 @@
+import tower;
+
+extern fn __errno_location(): i32*;
+export fn driver_errno(): i32* {
+    return __errno_location();
+}
