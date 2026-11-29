@@ -17,6 +17,15 @@ function(tower_execution_tests)
   target_compile_options(tower-execution-tests PRIVATE -fno-exceptions)
   target_link_libraries(tower-execution-tests PRIVATE ${libraries})
   enable_testing()
+  if(NOT CMAKE_CROSSCOMPILING)
+    foreach(mode IN ITEMS interpret interpret-fast)
+      add_test(NAME tower-temporal-oracles-${mode} COMMAND towerc
+        "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_oracles/worked_examples.tower"
+        --jobs 1 "--${mode}" --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
+        --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+      set_tests_properties(tower-temporal-oracles-${mode} PROPERTIES LABELS "native;focused;temporal" TIMEOUT 90)
+    endforeach()
+  endif()
   if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-.*linux.*gnu")
     # Use the ordinary execution driver platform, full interpreter and native workers.
     set(platform "${CMAKE_CURRENT_BINARY_DIR}/tower_execution_platform.tower")

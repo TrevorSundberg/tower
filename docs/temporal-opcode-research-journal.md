@@ -123625,3 +123625,55 @@ The next isolated runtime task is historical input removal and reattachment
 of surviving loads. Full compiler rename convergence, variable trace shape,
 allocation lifetimes, external effects and multiworker history publication
 still require implementation and qualification.
+
+### Seven worked temporal histories and four selective runtime checks
+
+The seven calculations in the archived C examples now have executable Tower
+fixtures under scaffolding/tests/temporal_oracles. Their three witnesses are a
+fixture that can reuse a pure product, an independent cold word calculation
+and literal before/after byte images. Each revision checks all 64 bytes,
+including untouched memory. The fixture checks historical producer identity
+and execution counts independently of its checksum. Its README maps the 17 JS
+suites case by case and identifies which dynamic, nested and mutation cases
+still need ports. The recovered header is docs/research/temporal-core.h at
+abf427ed2b3073cac31fafb3c4cb8ff590064d3f. Its contents, the retained JS
+sources and the first 2,239 journal lines matched the worker's input hashes.
+
+Receipt 5fedd13c-4423-42d1-9fde-007fc00442d3 advertises an unrelated float
+checkout at 9522b919. Its evidence archive instead contains the bounded
+seven-file test commit 928635f9 on 56aef337. The archive SHA-256 was
+b5927420066a64a6c183f407bde255820d021c9ca1dfbf7ba54bc9987dcaa501.
+All 238 entries in its content manifest verified. The integration used
+the bounded commit. No files from the advertised float delta were imported.
+
+The manager reran temporal-original-examples-validation.mjs, the three small
+Tower tests and all seven examples through the pinned Linux x64 bootstrap
+with --jobs 1. Graph, fast and native stdout had identical SHA-256
+91a494b97f0bac6c97cc7d5909f15dcf3b447c15ab996ad91c2f16ff22efc96d.
+Two independent replays of negative controls retained correct numerical bytes
+but lost the masking writer or reran an extra call. Each engine returned 1
+with the expected producer or count diagnostic. The worker separately checked
+six controls on each interpreter, recorded fourteen 64-byte native images,
+and ran the ASan/leak-instrumented native executable. The Ryzen 7 5800H
+whole-process measurements, allocations coverage and sanitizer limits are
+recorded in the fixture README. This change adds tests. It changes no
+production execution paths. Those process timings include compilation.
+
+The native history test also runs examples 1, 2, 5 and 7 with the actual
+record_load/store hooks, editable historical writes and temporal_repair.
+Both revisions match cold replay, every literal byte and the retained callback
+returns. The corrected load produced 48 with one rerun. The masking overwrite
+kept 72 with zero. The swap kept 80 with one rerun. When two calls used the
+same address, editing the earlier write changed the first return from 72 to
+24 while preserving the second at 48, with one rerun. The three examples
+that insert a write between instructions still run only in the fixture
+model. They need a stable interior point in the dynamic trace.
+
+A fresh native LLVM/Clang 19 CMake build with driver and execution tests
+enabled built tower-temporal-history-tests with Ninja -j1. Both native
+history CTests passed. CMake registered two further normal towerc CTests
+for the seven-example fixture. Their exact command-line options were checked
+from the build directory with the pinned bootstrap. Qualifying the rebuilt
+interpreter and Pages engines belongs to the frozen build on the worker queue.
+The next raw-byte test assignment compares the archived adversarial and
+seeded replacement cases with the shared runtime.

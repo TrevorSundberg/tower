@@ -1,6 +1,8 @@
 import tower;
 import .library.temporal_history;
 import .library.temporal_region;
+import temporal_oracles.image;
+import temporal_oracles.replay;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 
@@ -300,6 +302,81 @@ fn differential_test(): void {
     }
 }
 
+struct ProductArgs { example: Example; output: usize; }
+
+fn record_product(frame: TemporalFrame*, raw: u8*): usize {
+    var args = bits(ProductArgs*, raw);
+    var bytes = frame.history.bytes;
+    var width = sizeof(u32);
+    var left = temporal_record_load(frame, bytes, width) + temporal_record_load(frame, bytes + width, width);
+    if args.example == Example.Mask { temporal_record_store(frame, bytes + 2 * width, 9, width); }
+    var right = temporal_record_load(frame, bytes + 2 * width, width);
+    if args.example == Example.Swap { right += temporal_record_load(frame, bytes + 3 * width, width); }
+    var product = left * right;
+    temporal_record_store(frame, bytes + args.output * width, product, width);
+    return convert(usize, product);
+}
+
+fn check_product_history(h: TemporalHistory*, example: Example, revised: bool): void {
+    var literal = expected_bytes(example, revised);
+    var fresh = from_scratch(example, revised);
+    for(var i: usize = 0; i < sizeof(decltype(literal.data)); i++) {
+        var word = fresh.m[i / sizeof(u32)];
+        var shift = convert(u32, 8 * (i % sizeof(u32)));
+        check(h.bytes[i] == literal.data[i] && h.bytes[i] == convert(u8, (word >> shift) & 255),
+            "worked example differs from literal bytes or cold replay");
+    }
+    check(h.calls.data[0].result == convert(usize, fresh.first), "first retained product");
+    if example == Example.Identity {
+        check(h.calls.length == 2 && h.calls.data[1].result == convert(usize, fresh.second), "second retained product");
+    } else { check(h.calls.length == 1, "single retained product"); }
+}
+
+fn worked_history(example: Example): void {
+    var h = temporal_create();
+    check(h != null, "create worked history");
+    defer temporal_destroy(h);
+    var bytes = temporal_record_region(h, sizeof(Bytes));
+    check(bytes != null, "allocate worked history");
+    var word: u8[sizeof(u32)] = default;
+    var width = sizeof(decltype(word));
+    word[0] = 3;
+    var a = input(h, bytes, &word[0], width);
+    word[0] = 5;
+    var b = input(h, bytes + width, &word[0], width);
+    word[0] = 9;
+    if example == Example.Mask { word[0] = 2; }
+    var operand = input(h, bytes + 2 * width, &word[0], width);
+    if example == Example.Swap { word[0] = 1; input(h, bytes + 3 * width, &word[0], width); }
+    var args: ProductArgs = { example: example, output: 8 };
+    temporal_run(h, record_product, bits(u8*, &args), sizeof(ProductArgs));
+    check(h.status == TemporalStatus.Ok, "record first product");
+    if example == Example.Identity {
+        word[0] = 6;
+        input(h, bytes + 2 * width, &word[0], width);
+        args.output = 9;
+        temporal_run(h, record_product, bits(u8*, &args), sizeof(ProductArgs));
+        check(h.status == TemporalStatus.Ok, "record second product");
+    }
+    check_product_history(h, example, false);
+    var edit = temporal_edit(h);
+    if example == Example.Swap {
+        word[0] = 5;
+        check(temporal_replace(edit, a, &word[0]), "stage first swap operand");
+        word[0] = 3;
+        check(temporal_replace(edit, b, &word[0]), "stage second swap operand");
+    } else {
+        word[0] = 6;
+        if example == Example.Identity { word[0] = 3; }
+        check(temporal_replace(edit, operand, &word[0]), "stage historical operand");
+    }
+    check(temporal_repair(edit) == TemporalStatus.Ok, "repair product history");
+    var reruns: usize = 1;
+    if example == Example.Mask { reruns = 0; }
+    check(h.reruns == reruns, "unexpected product callback count");
+    check_product_history(h, example, true);
+}
+
 fn allocation_test(): void {
     // Run in a process with ulimit -v 81920. Admit the byte array, then
     // refuse the larger producer index. The same history must remain usable.
@@ -332,6 +409,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 2 && strcmp(argv[1], "allocation") == 0 { allocation_test(); print(43); return 0; }
     if argc != 1 { return 2; }
     differential_test();
+    worked_history(Example.Loads);
+    worked_history(Example.Mask);
+    worked_history(Example.Swap);
+    worked_history(Example.Identity);
     equal_overwrite_test();
     overlap_test();
     propagation_test();
