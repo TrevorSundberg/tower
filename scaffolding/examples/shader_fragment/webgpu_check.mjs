@@ -28,7 +28,7 @@ log('launch', args);
 const proc = spawn(process.env.CHROMIUM, args, {stdio:['ignore','ignore','inherit']});
 const exited = once(proc, 'exit');
 let browser;
-try {
+async function run() {
   let port;
   for (let i = 0; i < 100 && !port; i++) {
     try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; }
@@ -41,6 +41,10 @@ try {
   log('version', await cdp.send('Browser.getVersion'));
   await writeFile(join(out, 'gpu.json'), JSON.stringify((await cdp.send('SystemInfo.getInfo')).gpu, null, 2));
   let page = browser.contexts()[0].pages()[0];
+  if (checker === '--bound-vertex') {
+    const {checkVertexFrames} = await import('../shader_vertex_color/webgpu/check.mjs');
+    return checkVertexFrames(page, cdp, url, out, inputs);
+  }
   await page.addInitScript(() => {
     const trace = window.trace = {modules:{}, submissions:0, errors:[], events:[], retire:[], moduleCount:0, pipelines:0, groups:0};
     window.addEventListener('error', e => trace.errors.push(e.message));
@@ -307,6 +311,9 @@ with Image.open(prefix + '.png') as image:
   assert.equal(refusal.entered || refusal.enabled,false);
   assert.match(refusal.detail,/permissions policy/i);
   log('result','passed');
+}
+try {
+  await run();
 } finally {
   if (browser?.isConnected()) {
     const cdp = await browser.newBrowserCDPSession();
