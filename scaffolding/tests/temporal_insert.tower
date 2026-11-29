@@ -1,0 +1,200 @@
+import tower;
+import .library.temporal_history;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
+
+// Five calls. The middle call overwrites one input byte without reading it.
+// Its overlapping load observes its own store and one external byte.
+fn callback(frame: TemporalFrame*, args: u8*): usize {
+    var b = frame.history.bytes;
+    var n = *args;
+    if n == 2 { temporal_record_store(frame, b + 1, 7, 1); }
+    var at: usize = n == 3 ? 2 : 0;
+    var dst: usize = n == 3 ? 4 : 2;
+    var x = temporal_record_load(frame, b + at, 2);
+    temporal_record_store(frame, b + dst, x + convert(u64, n), 2);
+    if n == 3 && x % 256 == 255 { temporal_record_fail(frame); }
+    return convert(usize, x);
+}
+
+struct Event { gap: usize; at: usize; size: usize; id: u32; data: u8[2]; live: bool; write: TemporalWrite; }
+struct Oracle {
+    points: TemporalPoint[6]; events: Event[32]; count: usize; next_id: u32;
+    observed: usize[5];
+}
+
+fn insert(h: TemporalHistory*, o: Oracle*, edit: TemporalEdit, gap: usize, at: usize, size: usize, word: usize): TemporalWrite {
+    var e = &o.events[o.count];
+    e.gap = gap; e.at = at; e.size = size; e.id = o.next_id; e.live = true;
+    e.data[0] = convert(u8, word % 256); e.data[1] = convert(u8, word / 256);
+    var capture: u8[2]; capture[0] = e.data[0]; capture[1] = e.data[1];
+    e.write = temporal_store_at(edit, o.points[gap], h.bytes + at, &capture[0], size);
+    fill(&capture[0], 199, sizeof(decltype(capture)));
+    check(e.write.owner == h, "stage captured input");
+    o.next_id += convert(u32, size); o.count++;
+    return e.write;
+}
+
+fn store_lane(h: TemporalHistory*, bytes: u8*, ids: u32*, at: usize, id: u32, value: u8): void {
+    var v = &h.versions.data[id];
+    check(!v.removed && v.value == value && v.address == convert(u32, at), "chronological write byte");
+    check(v.prior == ids[at] && h.versions.data[ids[at]].successor == id + 1, "chronological write links");
+    bytes[at] = value; ids[at] = id;
+}
+
+// Replay from initial zero bytes and the controller's independent ordered
+// records. Derive guest row IDs from the original widths. Check old reads,
+// subscriptions, every write and result even where later writes mask them.
+fn compare(h: TemporalHistory*, o: Oracle*, initial: bool): void {
+    var bytes: u8[6] = default;
+    var ids: u32[6];
+    var size = sizeof(decltype(bytes));
+    for(var i: usize = 0; i < size; i++) { ids[i] = convert(u32, i); }
+    var guest = convert(u32, size);
+    var dirty: usize = 0;
+    var calls = sizeof(decltype(o.observed)) / sizeof(usize);
+    for(var n: usize = 0; n <= calls; n++) {
+        for(var i: usize = 0; i < o.count; i++) {
+            var e = &o.events[i];
+            if !e.live || e.gap != n { continue; }
+            for(var j: usize = 0; j < e.size; j++) {
+                store_lane(h, &bytes[0], &ids[0], e.at + j, e.id + convert(u32, j), e.data[j]);
+            }
+        }
+        if n == calls { break; }
+        if n == 2 { store_lane(h, &bytes[0], &ids[0], 1, guest, 7); guest++; }
+        var at: usize = n == 3 ? 2 : 0;
+        var dst: usize = n == 3 ? 4 : 2;
+        var x = convert(usize, bytes[at]) + convert(usize, bytes[at + 1]) * 256;
+        if x != o.observed[n] { dirty++; }
+        o.observed[n] = x;
+        check(h.calls.data[n].result == x, "chronological callback result");
+        for(var j: usize = 0; j < sizeof(u16); j++) {
+            check(h.reads.data[n * 2 + j].insertion == 0, "release candidate read");
+            check(h.reads.data[n * 2 + j].producer == ids[at + j], "chronological read identity");
+            store_lane(h, &bytes[0], &ids[0], dst + j, guest, convert(u8, ((x + n) >> (j * 8)) % 256));
+            guest++;
+        }
+    }
+    if initial && o.next_id == 0 { o.next_id = guest; }
+    check(o.next_id == convert(u32, h.versions.length), "discard unpublished rows");
+    var seen: u8[10] = default;
+    for(var n: usize = 0; n < h.versions.length; n++) {
+        var link = h.versions.data[n].readers;
+        while link != 0 {
+            var i = convert(usize, link - 1);
+            check(i < h.reads.length && seen[i] == 0 && h.reads.data[i].producer == convert(u32, n)
+                && h.reads.data[i].region == convert(u32, i / 2), "exact external subscription");
+            seen[i] = 1; link = h.reads.data[i].next;
+        }
+    }
+    for(var i: usize = 0; i < h.reads.length; i++) { check((seen[i] == 0) == (i == 5), "self load has no subscription"); }
+    for(var i: usize = 0; i < size; i++) {
+        check(bytes[i] == h.bytes[i] && ids[i] == h.latest[i] && h.versions.data[ids[i]].successor == 0, "chronological final state");
+    }
+    check(initial || h.reruns == dirty, "chronological exact reruns");
+}
+
+fn commit(h: TemporalHistory*, o: Oracle*, edit: TemporalEdit): void {
+    check(temporal_repair(edit) == TemporalStatus.Ok, "publish edits");
+    compare(h, o, false);
+}
+
+fn exercise(): void {
+    var h = temporal_create(); check(h != null, "create history");
+    defer temporal_destroy(h);
+    check(temporal_record_region(h, 6) != null, "record bytes");
+    var o: Oracle = default;
+    o.points[0] = temporal_point(h);
+    for(var n: u8 = 0; convert(usize, n) < sizeof(decltype(o.observed)) / sizeof(usize); n++) {
+        temporal_run(h, callback, &n, 1); check(h.status == TemporalStatus.Ok, "record callback");
+        o.points[convert(usize, n) + 1] = temporal_point(h);
+    }
+    compare(h, &o, true);
+    var edit = temporal_edit(h);
+    var a = insert(h, &o, edit, 1, 0, 2, 0);
+    commit(h, &o, edit); // equal bytes still change the later load identities
+    edit = temporal_edit(h);
+    o.events[0].data[0] = 4; o.events[0].data[1] = 6;
+    check(temporal_replace(edit, a, &o.events[0].data[0]), "replace equal insertion"); commit(h, &o, edit);
+    edit = temporal_edit(h);
+    insert(h, &o, edit, 3, 0, 1, 3);
+    insert(h, &o, edit, 1, 1, 2, 1551);
+    var b = insert(h, &o, edit, 1, 1, 1, 88);
+    insert(h, &o, edit, 0, 0, 2, 897);
+    commit(h, &o, edit); // mixed gaps staged out of order
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, b), "remove same-gap overlay"); o.events[3].live = false;
+    insert(h, &o, edit, 1, 0, 2, 1026);
+    commit(h, &o, edit);
+    var end = temporal_point(h);
+    var bad: u8 = 253;
+    edit = temporal_edit(h);
+    var dead = temporal_store_at(edit, o.points[1], h.bytes, &bad, 1);
+    check(dead.owner == h && temporal_cancel(edit) && temporal_repair(edit) == TemporalStatus.Trap, "cancel consumes batch");
+    compare(h, &o, true);
+    edit = temporal_edit(h);
+    var failed = temporal_store_at(edit, o.points[1], h.bytes, &bad, 1);
+    check(failed.owner == h && temporal_remove(edit, a) && temporal_repair(edit) == TemporalStatus.Trap
+        && h.reruns == 3 && h.gap == end.gap, "rollback after two earlier callbacks");
+    compare(h, &o, true);
+    edit = temporal_edit(h);
+    var live = insert(h, &o, edit, 1, 0, 1, 31);
+    check(live.slot == failed.slot && live.generation != failed.generation && live.slot == dead.slot, "generation on reused slot");
+    check(temporal_remove(edit, a), "retry original removal with repaired input"); o.events[0].live = false;
+    commit(h, &o, edit);
+    edit = temporal_edit(h);
+    check(!temporal_replace(edit, failed, &bad) && temporal_repair(edit) == TemporalStatus.Trap, "failed handle rejected");
+    edit = temporal_edit(h);
+    check(!temporal_remove(edit, dead) && temporal_repair(edit) == TemporalStatus.Trap, "canceled handle rejected");
+    compare(h, &o, true);
+
+    edit = temporal_edit(h);
+    var parent = insert(h, &o, edit, 5, 2, 1, 77); commit(h, &o, edit);
+    var after_parent = temporal_point(h);
+    edit = temporal_edit(h);
+    // Stage the outer sibling first, then a child of the old tail. The
+    // independent event log is chronological within a gap.
+    var sibling = insert(h, &o, edit, 5, 2, 1, 44);
+    var child_value: u8 = 55;
+    var child = temporal_store_at(edit, after_parent, h.bytes + 2, &child_value, 1);
+    check(child.owner == h, "child of input");
+    var sibling_index = o.count - 1;
+    o.events[o.count] = o.events[sibling_index];
+    o.events[sibling_index].data[0] = child_value; o.events[sibling_index].id = o.next_id;
+    o.events[sibling_index].write = child; o.next_id++; o.count++;
+    commit(h, &o, edit);
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, after_parent, h.bytes, &bad, 1).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap, "unsupported historical input end");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, parent) && temporal_repair(edit) == TemporalStatus.OrphanedPoint, "committed child orphan");
+    compare(h, &o, true);
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, child) && temporal_remove(edit, parent) && temporal_remove(edit, sibling), "retract anchored group");
+    o.events[sibling_index - 1].live = false; o.events[sibling_index].live = false; o.events[sibling_index + 1].live = false;
+    commit(h, &o, edit);
+    check(h.gap == end.gap, "restore exact end");
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, after_parent, h.bytes, &bad, 1).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap, "dead anchor point rejected");
+    compare(h, &o, true);
+    for(var i: usize = 0; i < 16; i++) {
+        edit = temporal_edit(h);
+        insert(h, &o, edit, (i * 3) % 5, i % 4, 2, 1025 + i);
+        if i % 2 == 1 {
+            var old = &o.events[o.count - 2];
+            check(temporal_remove(edit, old.write), "mixed chronological retraction");
+            old.live = false;
+        }
+        commit(h, &o, edit);
+    }
+    var other = temporal_create(); check(other != null, "foreign point owner");
+    defer temporal_destroy(other);
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, temporal_point(other), h.bytes, &bad, 1).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap, "reject foreign start");
+    compare(h, &o, true);
+}
+
+export fn main(): i32 { exercise(); print(42); return 0; }

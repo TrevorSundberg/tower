@@ -8,19 +8,21 @@ import vector;
 // record hooks. Its frame is borrowed for that invocation only. All persistent
 // reads/writes go through the hooks, including aliases and read-after-write.
 // No ambient root, nested entry, external effects, concurrent access, dynamic
-// allocation, interior points or changing memory-access shape in this ABI.
+// allocation, within-callback points or changing memory-access shape in this ABI.
 //
 // The ten temporal_* operations use Tower handles. A null owner / false
 // signals rejection. Run returns the entry word and sets history.status.
 // A rejected correction poisons its open edit; repair consumes it and returns
-// Trap. This subset accepts insertions at the paused end only. Replacements
+// Trap. Insert at the paused end or a saved callback boundary (including start).
+// Historical input-end points other than the current end are unsupported. Replacements
 // retain the original order, destination and extent. Removal retracts only an
-// input. Writes inserted together share their original end anchor. Removing
+// input. Writes inserted together share their insertion anchor. Removing
 // an anchor with a surviving insertion rejects the batch as OrphanedPoint.
 // External source spans must be readable for the requested byte count.
 // temporal_record_* are private compiler/loader hooks. The explicit frame
 // parameter is the Tower lowering ABI for an instrumented entry.
 enum TemporalStatus: u32 { Ok, OrphanedPoint, Trap }
+enum TemporalSubscriptionStep: u32 { Prepare, Publish, Discard }
 enum TemporalAccessKind: u32 { Load, Store }
 
 // All packed row indices are zero based. Linked lists use index + 1, zero
@@ -29,6 +31,7 @@ var temporal_row_limit: usize = 2147483647;
 
 struct TemporalVersion {
     address: u32;
+    phase: u32; // 2 * preceding call count at a gap, odd inside a callback
     prior: u32;
     successor: u32; // encoded link to the next write at this byte
     readers: u32;
@@ -38,7 +41,7 @@ struct TemporalVersion {
     touched: bool;
     removed: bool;
 }
-struct TemporalRead { producer: u32; region: u32; next: u32; }
+struct TemporalRead { producer: u32; region: u32; next: u32; insertion: u32; }
 struct TemporalAccessRow { address: u32; first: u32; width: u32; kind: TemporalAccessKind; }
 struct TemporalInput {
     generation: u64;
@@ -204,15 +207,19 @@ fn temporal_store_at(edit: TemporalEdit, point: TemporalPoint, destination: u8*,
     var offset = temporal_offset(h, destination, count);
     var first = h.versions.length;
     var slot = h.inputs.length;
-    if h.invalid || point.owner != h || point.gap != h.gap || offset == h.size || count == 0
+    var end = convert(u64, h.calls.length) * 2;
+    var callback_gap = point.gap % 2 == 0 && point.gap <= end;
+    if h.invalid || point.owner != h || (!callback_gap && point.gap != h.gap) || offset == h.size || count == 0
         || !temporal_source(h, source, count)
         || !temporal_extend(&h.versions, count) || !temporal_extend(&h.inputs, 1) {
         h.invalid = true; return default;
     }
-    h.inputs.data[slot] = { generation: h.generation, first: convert(u32, first), count: convert(u32, count), anchor: h.tail_input, ..default };
-    if h.tail_input != 0 { h.inputs.data[h.tail_input - 1].children++; }
+    var anchor: u32 = callback_gap ? 0 : h.tail_input;
+    var phase = convert(u32, callback_gap ? point.gap : end);
+    h.inputs.data[slot] = { generation: h.generation, first: convert(u32, first), count: convert(u32, count), anchor: anchor, ..default };
+    if anchor != 0 { h.inputs.data[anchor - 1].children++; }
     for(var i: usize = 0; i < count; i++) {
-        h.versions.data[first + i] = { address: convert(u32, offset + i), candidate: source[i], value: source[i], ..default };
+        h.versions.data[first + i] = { address: convert(u32, offset + i), phase: phase, candidate: source[i], value: source[i], ..default };
     }
     return { owner: h, slot: slot, generation: h.generation };
 }
@@ -249,19 +256,25 @@ fn temporal_remove(edit: TemporalEdit, write: TemporalWrite): bool {
     return true;
 }
 
-// During repair the committed reader lists and per-byte chains stay intact.
+// Candidate links can include provisional inserts before publication.
 // Removed lanes are inputs; each committed one has a strictly earlier prior.
 fn temporal_survivor(h: TemporalHistory*, id: u32): u32 {
     while h.versions.data[id].removed { id = h.versions.data[id].prior; }
     return id;
 }
 
-fn temporal_unlink_version(h: TemporalHistory*, id: u32): void {
+fn temporal_unlink_lane(h: TemporalHistory*, id: u32): void {
     var v = &h.versions.data[id];
     var prior = &h.versions.data[v.prior];
     prior.successor = v.successor;
     if v.successor != 0 { h.versions.data[v.successor - 1].prior = v.prior; }
-    else { h.latest[v.address] = v.prior; h.bytes[v.address] = prior.value; }
+    else { h.latest[v.address] = v.prior; }
+}
+
+fn temporal_unlink_version(h: TemporalHistory*, id: u32): void {
+    temporal_unlink_lane(h, id);
+    var v = &h.versions.data[id];
+    if v.successor == 0 { h.bytes[v.address] = h.versions.data[v.prior].value; }
 
     if v.readers == 0 { return; }
     var survivor = temporal_survivor(h, v.prior);
@@ -315,20 +328,6 @@ fn temporal_finish_edit(h: TemporalHistory*, publish: bool): void {
     if publish {
         while h.tail_input != 0 && h.versions.data[h.inputs.data[h.tail_input - 1].first].removed {
             h.tail_input = h.inputs.data[h.tail_input - 1].previous_tail;
-        }
-        for(var slot = h.saved_inputs; slot < h.inputs.length; slot++) {
-            var input = &h.inputs.data[slot];
-            if h.versions.data[input.first].removed { continue; }
-            input.previous_tail = h.tail_input;
-            h.tail_input = convert(u32, slot + 1);
-            for(var i: u32 = 0; i < input.count; i++) {
-                var id = input.first + i;
-                var v = &h.versions.data[id];
-                v.prior = h.latest[v.address];
-                h.versions.data[v.prior].successor = id + 1;
-                h.latest[v.address] = id;
-                h.bytes[v.address] = v.value;
-            }
         }
         h.gap = h.tail_input == 0 ? convert(u64, h.calls.length) * 2 : convert(u64, h.tail_input) * 2 - 1;
     } else {
@@ -429,7 +428,7 @@ export fn temporal_record_load(frame: TemporalFrame*, address: u8*, width: usize
         var read = &h.reads.data[op.first + i];
         if !frame.replay { *read = { producer: h.latest[op.address + i], region: frame.region, ..default }; }
         var producer = read.producer;
-        if h.removals != 0 { producer = temporal_survivor(h, producer); }
+        if frame.replay && (h.removals != 0 || h.inputs.length != h.saved_inputs) { producer = temporal_read_source(h, read); }
         var byte = h.versions.data[producer].candidate;
         value |= convert(u64, byte) << convert(u64, i * 8);
     }
@@ -450,7 +449,7 @@ export fn temporal_record_store(frame: TemporalFrame*, address: u8*, value: u64,
             temporal_notify(h, v);
         } else {
             var at = op.address + i;
-            *v = { address: at, prior: h.latest[at], value: byte, candidate: byte, ..default };
+            *v = { address: at, phase: frame.region * 2 + 1, prior: h.latest[at], value: byte, candidate: byte, ..default };
             h.latest[at] = id;
         }
     }
@@ -517,6 +516,78 @@ fn temporal_run(h: TemporalHistory*, entry: function(usize, TemporalFrame*, u8*)
     return result;
 }
 
+// Link only provisional lanes during repair. Committed reader lists and
+// visible bytes remain frozen through the last fallible callback. In a mixed
+// batch the children of the old tail precede new siblings at its enclosing
+// callback boundary. Within either group slot order is staging order.
+fn temporal_splice_inputs(h: TemporalHistory*, anchored: bool, tail: u32): u32 {
+    for(var slot = h.saved_inputs; slot < h.inputs.length; slot++) {
+        var input = &h.inputs.data[slot];
+        var first = &h.versions.data[input.first];
+        if first.removed || (input.anchor != 0) != anchored { continue; }
+        if first.phase / 2 == convert(u32, h.calls.length) {
+            input.previous_tail = tail;
+            tail = convert(u32, slot + 1);
+        }
+        for(var i: u32 = 0; i < input.count; i++) {
+            var id = input.first + i;
+            var v = &h.versions.data[id];
+            var prior = h.latest[v.address];
+            while h.versions.data[prior].phase > v.phase { prior = h.versions.data[prior].prior; }
+            var before = &h.versions.data[prior];
+            v.prior = prior;
+            v.successor = before.successor;
+            before.successor = id + 1;
+            if v.successor != 0 { h.versions.data[v.successor - 1].prior = id; }
+            else { h.latest[v.address] = id; }
+        }
+    }
+    return tail;
+}
+
+fn temporal_read_source(h: TemporalHistory*, read: TemporalRead*): u32 {
+    if read.insertion != 0 { return read.insertion - 1; }
+    return temporal_survivor(h, read.producer);
+}
+
+// For each run of new writes the old predecessor owns every external read
+// up to the next old write. Readers can be unordered after a removal. Keep
+// the last matched position while walking this list in either direction.
+fn temporal_insert_readers(h: TemporalHistory*, step: TemporalSubscriptionStep): void {
+    for(var id = h.saved_versions; id < h.versions.length; id++) {
+        var v = &h.versions.data[id];
+        if v.removed || convert(usize, v.phase / 2) == h.calls.length || convert(usize, v.prior) >= h.saved_versions { continue; }
+        var link = &h.versions.data[v.prior].readers;
+        var cursor = convert(u32, id);
+        while *link != 0 {
+            var index = *link;
+            var read = &h.reads.data[index - 1];
+            if read.region < v.phase / 2 { link = &read.next; continue; }
+            if step != TemporalSubscriptionStep.Prepare {
+                var target = read.insertion - 1;
+                read.insertion = 0;
+                if step == TemporalSubscriptionStep.Publish {
+                    *link = read.next;
+                    read.producer = target;
+                    read.next = h.versions.data[target].readers;
+                    h.versions.data[target].readers = index;
+                    continue;
+                }
+            } else {
+                while h.versions.data[cursor].phase / 2 > read.region { cursor = h.versions.data[cursor].prior; }
+                var next = h.versions.data[cursor].successor;
+                while convert(usize, next) > h.saved_versions && h.versions.data[next - 1].phase / 2 <= read.region {
+                    cursor = next - 1;
+                    next = h.versions.data[cursor].successor;
+                }
+                read.insertion = cursor + 1;
+                temporal_enqueue(h, read.region);
+            }
+            link = &read.next;
+        }
+    }
+}
+
 // A reattached reader may get the same byte, even when its new producer
 // changes during this very repair. Compare after earlier calls have settled.
 fn temporal_reads_changed(h: TemporalHistory*, call: TemporalCall*): bool {
@@ -524,8 +595,8 @@ fn temporal_reads_changed(h: TemporalHistory*, call: TemporalCall*): bool {
         var op = &h.accesses.data[i];
         if op.kind == TemporalAccessKind.Load {
             for(var j: u32 = 0; j < op.width; j++) {
-                var old = h.reads.data[op.first + j].producer;
-                if h.versions.data[old].value != h.versions.data[temporal_survivor(h, old)].candidate { return true; }
+                var read = &h.reads.data[op.first + j];
+                if h.versions.data[read.producer].value != h.versions.data[temporal_read_source(h, read)].candidate { return true; }
             }
         }
     }
@@ -562,6 +633,13 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
         return h.status;
     }
     if !h.invalid {
+        var inserting = h.inputs.length != h.saved_inputs;
+        var tail = h.tail_input;
+        if inserting {
+            if tail != 0 { tail = temporal_splice_inputs(h, true, tail); }
+            tail = temporal_splice_inputs(h, false, tail);
+            temporal_insert_readers(h, TemporalSubscriptionStep.Prepare);
+        }
         var link = h.changes;
         while link != 0 {
             var v = &h.versions.data[link - 1];
@@ -572,7 +650,7 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
         while h.heap.length != 0 {
             var region = temporal_dequeue(h);
             var call = &h.calls.data[region];
-            if h.removals != 0 && !temporal_reads_changed(h, call) { continue; }
+            if (inserting || h.removals != 0) && !temporal_reads_changed(h, call) { continue; }
             var frame: TemporalFrame = { history: h, region: region, cursor: call.first, end: call.end, replay: true, ..default };
             h.reruns++;
             var arguments: u8* = call.has_arguments ? h.captures.data + call.argument_offset : null;
@@ -580,6 +658,16 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
             if frame.failed || frame.cursor != frame.end { h.invalid = true; break; }
         }
         h.running = false;
+        if inserting {
+            temporal_insert_readers(h, h.invalid ? TemporalSubscriptionStep.Discard : TemporalSubscriptionStep.Publish);
+            if !h.invalid { h.tail_input = tail; }
+            for(var id = h.saved_versions; id < h.versions.length; id++) {
+                var v = &h.versions.data[id];
+                if v.removed { continue; }
+                if h.invalid { temporal_unlink_lane(h, convert(u32, id)); }
+                else { if v.successor == 0 { h.bytes[v.address] = v.value; } }
+            }
+        }
     }
     temporal_finish_edit(h, !h.invalid);
     h.status = h.invalid ? TemporalStatus.Trap : TemporalStatus.Ok;
