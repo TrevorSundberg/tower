@@ -29,9 +29,11 @@ fn run_bundle_window(argc: i32, argv: u8**, vertex: WindowModuleFile, fragment: 
         defer fclose(options.capture);
         if !enter_bundle_resources() { return 1; }
         if chdir("generated_draw") != 0 { puts("missing generated_draw resources"); return 1; }
-        if !run_window(&options) { return 1; }
+        var rendered = run_window(&options);
         if fseek(options.capture, 0, 0) != 0 { puts("cannot rewind frames.bin"); return 1; }
-        return check_capture_stream(options.capture) ? 0 : 1;
+        // A tag failure can still leave a full stream for the packet and pixel oracle.
+        var matched = check_capture_stream(options.capture);
+        return rendered && matched ? 0 : 1;
     }
     if options.shader.fragment.path == null {
         if !enter_bundle_resources() { return 1; }
