@@ -149258,6 +149258,7 @@ for a later recording trial. The linked edit regression establishes the output
 oracle. It does not instrument LLVM's own host code.
 [Pinned assembler](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/MC/MCAssembler.cpp#L945-L962)
 and [x86 fixup implementation](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp#L648-L678).
+
 ### Coordinated exported signature edits on the native disk client
 
 Host 4 assignment 5d7d12b9 starts from public be918f3941f0baf3909914f46b1a27f15b4075f1,
@@ -149270,3 +149271,126 @@ The modules contract supports qualified imports and callable values. Explicit
 re-exports are future work. An exploratory aggregate return on an exported
 function was rejected at 3:1 by the foreign ABI check. A scalar f64 result
 through the imported callable alias compiled and its guest returned 144.
+
+Public main advanced to d022b63766fa3c58acf94bdf4a727f2cc9853c00 during the
+experiment. The rebase preserved its relocation test and the corresponding
+README section. Fetching directly into the partial-clone alternate initially
+failed to resolve deltas. Enabling the promisor remote hydrated the missing
+blobs. A clean documented bootstrap build on the merged tree produced the
+CLI and optional retained client. The final Tower fixture source is
+`cc4298ff`. The first implementation submitted editor buffers to the pair
+and wrote its published bytes to disk. The final implementation closes both
+editor saves first, reads both paths, repairs once, and checks both published
+identities, lengths and byte sequences before admitting the native request.
+Pre-rebase and earlier buffer-based results have separate packet directories.
+
+**Publication boundary.** The fixture coordinator owns two file identities
+(provider 1 and entry 2) with capacities derived from the largest source in
+the corpus. Its disk buffers outlive the single pair repair. It releases them
+before the build byte. With source files frozen until reply, one disk client
+refreshes the importing entry and independent neighbor in order. The native
+resolver observes the qualified import during an ordinary frontend build.
+Subsequent requests compare the entry and observed file paths, read statuses
+and contents, including failed lookups. A changed source or import closes
+the unit's old joined batch and creates a fresh world. Failure disposes the
+entry's inputs and batch. The neighbor survives and is reached again on the
+next success. The pair contains no semantic work callbacks. A callable's
+identity and type are resolved during ordinary compilation of the fresh unit.
+The observations show file-to-unit invalidation, including when no call reads
+the changed declaration. The compiler has no selective signature replay on
+this path.
+
+| Committed request | Cold observation | Retained entry |
+| --- | --- | --- |
+| Initial one-argument export | 110 | Build 1 |
+| Add argument and edit aliased call together | 122 | Build 2 |
+| Remove argument and repair caller together | 110 | Build 3 |
+| Producer first, then edit caller | Arity error at 6:22, then 122 | Builds 4, 5 |
+| Restore both originals | 110 | Build 6 |
+| Consumer first, then edit producer | Arity error at 6:22, then 122 | Builds 7, 8 |
+| Change only result i32 to f64, then update local and convert | Type error at 6:22, then 144 | Builds 9, 10 |
+| Leave callable in an uncalled function, then remove its second parameter | 107, then arity error at 6:12 | Builds 11, 12 |
+| Restore two-argument producer | 107 | Build 13 |
+| Import without a call, then remove the parameter | 107 on each save | Builds 14, 15 |
+| Undo to initial caller and rewrite both identical files | 110 twice | Build 16, then reuse |
+
+Each width has 17 requests, four rejections and 13 successful publications.
+For each snapshot the ordinary CLI emits Foundation and an object in separate
+processes for each unit. The independent library still compiles in isolation
+on rejected snapshots. The cold objects are linked and executed. Both clients
+match all four successful artifact byte strings, static executable bytes,
+guest stdout and diagnostic bytes. All four invalid replies withdraw the four
+live products. A fresh link then diagnoses both missing objects and creates
+no guest. The batched save has a single reply. Explicit intermediate saves
+expose exactly their cold diagnostics. All three paths to the same revision
+restore identical source and products. On identical undo the two live units
+still format and emit. The independent file keeps unit-local source identity
+1, content revision 1 and build count 1 throughout the retained session.
+File and world lifetimes differ. For example, the importing root's history
+ID is 8 on builds 2 and 3. On failure its history closes and reports zero.
+All per-request IDs, probe paths, build counts, kernel work, live bytes and
+process start times are in the packet.
+
+This is a synchronous, opt-in native client. It publishes four files and its
+reply, and the test links a separate guest for each successful revision.
+An earlier archived executable remains independently runnable. Concurrent
+filesystem writers or readers opening paths between the individual writes
+fall outside the frozen request contract. The caller uses the reply as its
+publication boundary. The nine received two-unit controls replayed in fresh
+native processes at both widths. Both repeats reproduced 26, 22, 26, 26, 36,
+26, 40, rejection at neighbor.tower 2:47, and 26. Those values match the
+received native report and both browser guest ledgers. Browser controls are
+prior evidence for that corpus. The new signature corpus ran on Linux x64.
+
+**Costs and checks.** Host 4 used a Ryzen 7 5800H (8 cores, 16 logical),
+Linux x86-64, LLVM 19.1.7, 15.36 CPU quota and a 64,061,702,144-byte cgroup
+memory cap. The native Release build used the checked-in bootstrap, four
+build lanes and one compiler job per input. The target was optimized Linux
+x64. The disk client processes units in sequence and grants each unit a
+256 MiB frontend budget. Both widths used CPUs 0–3 under the host timing
+lock with one process tree at a time. With warm filesystem caches, one
+warm-up preceded two scored samples per configuration in reversed
+configuration order. Below, wall and user+system CPU are means in seconds
+for all 17 requests; RSS is maximum KiB. The end-to-end process includes
+pair reads/repair, snapshots, publication, per-request links, guests and
+fixture comparisons. The separate comparison with stock CLI outputs runs
+outside that clock. Native request nanoseconds and charge after each reply
+are recorded separately in the packet.
+
+| Workers | Client | Trace off wall / CPU / RSS | Trace on wall / CPU / RSS |
+| ---: | --- | --- | --- |
+| 1 | Direct | 5.585 / 5.585 / 98,936 | 5.555 / 5.555 / 98,476 |
+| 1 | Retained | 3.390 / 3.395 / 103,872 | 3.375 / 3.375 / 103,512 |
+| 4 | Direct | 6.500 / 7.035 / 115,304 | 6.445 / 7.005 / 112,468 |
+| 4 | Retained | 4.010 / 4.320 / 116,072 | 3.945 / 4.270 / 115,600 |
+
+The earlier buffer-first coordinator on the same merged compiler took
+3.350/3.915 s at one/four workers for the untraced retained sequence. The
+disk-first run exercised two additional file reads per request. The raw
+samples include jitter. The small trace-on differences do not establish
+an observer speedup. Four workers cost more on this corpus. Across either
+width direct/retained performed 30/17 semantic checks, 105/65 body
+kernels, 115/62 lowering kernels and 26/26 object emissions. After the last
+retained request the frontend held 9,334,948/9,335,460 charged bytes at
+one/four workers, with 5,113,421 bytes of disk history at either width.
+These client charges exclude the pair in the controller, LLVM storage and
+other unmetered memory. No allocation count or lock-contention profile
+was collected.
+
+The original layout suite passed at one worker and the independently added
+relocation suite passed at four. The pre-change and final direct layout
+controls both took 3.76 s wall in single samples. The final four-worker
+ASan/LSan and TSan clients completed all 17 revisions in each mode. The
+instrumented Tower IR had hooks in the fixture's pair update, disk admission
+and reply checks and in the native client's refresh. The driver maps identify
+libtower-compiler-memory.a's tower-compiler-host.o allocator and
+tower_work_host.o pthread transport. Other compiler objects used ordinary
+Release instrumentation settings. The container denied TSan's personality
+request on 23 direct and four retained starts before the successful runs.
+The first sanitizer launcher used an obsolete packet-relative helper path.
+The fixture's early logging declaration conflicted with the existing fprintf,
+and a setenv declaration initially used a reserved parameter name. All
+three diagnostics and their corrections are recorded in the packet.
+Tower source-level UBSan is unavailable. The source bundle, raw inputs,
+cold/actual files, traces, timings, maps and commands belong to assignment
+5d7d12b9-d018-4b38-987a-9b1939b4fd69. Publication remains with the manager.
