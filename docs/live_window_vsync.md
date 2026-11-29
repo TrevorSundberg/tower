@@ -247,3 +247,41 @@ LINK=/timestamp:0 bootstrap/linux-x64/towerc \
   -o window_probe.exe
 cmp window_probe.exe docs/evidence/win64_window_probe.exe
 ```
+
+#### Ordinary V on the Windows console
+
+To run just the V case on the accepted revision, use the same workflow or
+the native PowerShell entry point. A push that matches the workflow paths
+runs the ordinary, exclusive and focus checks before the V case.
+
+```sh
+gh workflow run windows_transitions.yml --repo TrevorSundberg/tower --ref main -f vsync_only=true
+```
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly -Report windows-vsync
+```
+
+The V case launches the sealed executable in a decorated window with its
+packaged triangle and push-color fragment shaders. The game prints
+`presented_push_color` after a draw returns `FrameStatus.Presented`. This
+also flushes the preceding swapchain decision to the observer. Each of two
+unmodified V down/up pairs must reach the focused SDL window. Each phase
+gets 20 seconds for the decision, a successful presentation and both
+shader colors at physical client pixel (8,2). The observer also checks
+the fixed shader colors at (2,8) and (8,8), the monitor, foreground HWND,
+PID and full client rectangle. Coordinates are relative to the client.
+
+In the uploaded artifact, read `vsync/decisions.stdout` with
+`vsync/app.stdout` for the surface enumeration and result of each request.
+Press 0 is the initial FIFO selection. With IMMEDIATE available, the two
+presses must select IMMEDIATE and then FIFO. With FIFO and MAILBOX alone,
+each press must report refused mode 0 and retained mode 2 and continue
+drawing. Read `vsync/app.stderr` for the key events and the SDL close,
+quit and window destruction. `vsync/probe.stdout` records the corresponding
+pixels and rectangles. `vsync/status.txt` must give zero for the probe,
+game and post-exit checker. The game's quit exit propagates its live
+swapchain retirement result. Individual successful Vulkan calls have no
+numeric trace in this launch. `inputs.csv`, `runtime.csv` and the root
+`host.txt` identify the executables, sources, mapped DLLs and console
+display. This workflow qualifies the pinned SwiftShader CPU driver.

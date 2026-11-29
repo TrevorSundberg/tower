@@ -153230,6 +153230,93 @@ replays rejected the wrong color and wrong ICC profile. The hidden-interval
 count measures entries to these Vulkan calls. CPU utilization, kernel GPU
 activity and physical scanout were outside the measurement. This result
 entry changes no executable or site asset.
+#### Ordinary V on the Windows console, qualification preparation
+
+Assignment 1b25063f uses published main `582962fc56dc544e91ae9c4bd24599f14b90d7e4`.
+Host 12 verified artifact 15329286117 from run 46309030167 against GitHub's
+digest above and tested the ZIP CRCs. Its ordinary app.stdout enumerates FIFO
+(2) and MAILBOX (1) at the initial 720×450 surface and selects FIFO. The
+ordinary, exclusive and task-switch results belong to that Windows run.
+It supplied no V decision. The sealed game source at `9a370c5a` already
+handles fresh V down, prints each surface offer and reports either the
+created mode or the refused and retained modes. Its SDL quit path returns
+the result of draining the live chain. The proposed trial uses the same
+game and samples the castle after SDL receives each ordinary V pair.
+
+**Implementation.** The ordinary castle flushes its first frame and a
+refusal, but an accepted live recreation can stay buffered until close.
+The separate V arm therefore uses the same game PE with the ZIP's existing
+triangle and draw_color modules. The command passes their actual lengths
+and digests plus `--push-colors 2643169 5941784`. Each new pulse is flushed
+only after the sealed renderer returns `FrameStatus.Presented`. The
+fragment reads a Vulkan push constant. In the sealed 720×450 CPU
+reference, RGB at (2,8), (8,8) and (8,2) encodes COLORREF 11822100,
+14745599 and 2643169. The third pixel alternates with 5941784 in this arm.
+
+The observer sends a down/up pair only to the visible foreground PID/HWND
+with a usable input queue and no held V or shortcut modifier. Each decision
+must match a new surface enumeration. A refusal retains the old extent and
+mode. A selection must include a new matching swapchain extent. The
+observer gates each pair of desktop colors on the SDL receipt and a
+post-decision presentation, then posts WM_CLOSE. After reap, the report
+rechecks the complete mode, driver and SDL event histories. An SDL quit
+returns present_release's boolean to main. With a live chain that requires
+a successful device-idle return. No successful per-call Vulkan trace or
+physical refresh timing is exposed by this PE. Existing native cases
+keep their original launches. The [Windows run instructions](live_window_vsync.md#ordinary-v-on-the-windows-console)
+include the isolated dispatch and report paths.
+
+**Local evidence on host 12.** Debian 12 x86-64, AMD EPYC 7282, 16 cores,
+32 logical CPUs, quota 15.36 CPUs. One observer build or checker ran at
+a time. The checked bootstrap and resources passed SHA256SUMS. The
+documented Win64 build used LLVM/LLD 19.1.7, jobs 1, timestamp 0 and
+the verified SDL 3.4.20 import library. The 582962fc build reproduced the
+original observer `dd5676a4514e22dcd96335c21210568f3ce3c47b78afdf162963ae24b715dcd7`.
+Two frozen builds reproduced the 55,296-byte PE
+`3ec130f64f6dc383f24d77d8835c45557e43c94fc91b7d608f87f7bd614f59f2`.
+The baseline build took 1.42 s wall, 1.41 s CPU, 131752 KiB peak RSS.
+The successor took 1.55–1.57 s wall, 1.55–1.58 s CPU and 140468–140508 KiB.
+The game ZIP remains `1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`,
+game PE `994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`.
+These are observer build and replay costs. The V observer uses one thread
+and fixed-size buffers, reopening the two short logs at each sample.
+
+The baseline Windows artifact matched SHA-256
+`0eb56f5d279d3df46d718fd778e6117337b00b80d2ac0d4e2b480c2fed70f10e`.
+The previous and modified Linux checkers each replayed the three native
+drawable reports 30 times with byte-identical output after CRLF
+normalization. Warm suite wall/CPU/peak RSS were 0.32 s/0.48 s/3100 KiB
+before and 0.31 s/0.45 s/3100 KiB after, including process launch and
+comparison. The native baseline used Hyper-V Video 10.0.20348.1 and
+SwiftShader CPU 1ae0:c0de, driver ID 10/version 20971520, UUID
+53776966745368616465725555494400, graphics/present family 0.
+
+The tests below selected five passing Tower tests. The native Linux report
+harness accepted two synthetic transcripts and rejected 21 damaged ones
+in both normal and LLVM AddressSanitizer builds. A second Tower harness
+executed the real V loop with scripted Win32 calls, SDL events and color
+changes. It passed grant/reverse and two refusals and rejected all ten
+faults (wrong PID, lost foreground, moved or hidden client, wrong or stale
+pixels, held V, short insertion, missing decision and failed close) in
+both builds. A short insertion released its accepted down. The prior
+ordinary/exclusive/focus reports also passed under ASan. PowerShell 7.4.13
+parsed the supervisor and returned 1 on Linux with the required native
+console diagnostic. Actionlint 1.7.9 accepted the workflow.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/examples/vulkan_generated_draw/vsync_report.tower \
+  --foundation scaffolding/foundation.tower --jobs 1 --test-details
+```
+
+Pilot builds caught an unsupported bare-array copy and hexadecimal
+literal in the pinned compiler. The interpreter lacked a strlen binding
+for an early parser test. The repository test now exercises the ordinary
+decision function directly. The Linux native controls exercise the full
+stream parser. Windows process instrumentation and Tower source-level
+UBSan were unavailable. The observer has no worker pool. Host 12 has no
+native Windows console. The current V result, driver returns, desktop
+pixels and retirement/close on that console require the manager's
+Windows run. The Wine V and native Mac V jobs were not repeated.
 
 ## Callback entry counts in the editable fare meter
 

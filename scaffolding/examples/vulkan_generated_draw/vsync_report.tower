@@ -1,0 +1,152 @@
+// Check only complete records from the sealed application's own streams.
+import tower;
+import transition_report;
+import library.graphics.vulkan.presentation_types;
+
+var VPresses: u32 = 2;
+var PushOrange: u32 = 2643169;
+var PushGreen: u32 = 5941784;
+var ShaderBlue: u32 = 11822100;
+var ShaderDiagonal: u32 = 14745599;
+
+struct VHistory {
+    decisions: u32; effective: QueuePresentMode; offers: bool; fifo: bool; immediate: bool; refused: bool;
+    building: ProbeExtent; extent: ProbeExtent; pulses: u32; decorated: bool; first_frame: bool; color: u32;
+    focused: u32; window: u32; down: bool; presses: u32; closed: bool; quit: bool; destroyed: bool;
+}
+
+fn decimal_field(line: u8*, prefix: u8*, value: u32*): bool {
+    var p = line + strlen(prefix);
+    if *p == 0 { return false; }
+    var n: u32 = 0;
+    while *p != 0 {
+        if *p < 48 || *p > 57 { return false; }
+        var digit = convert(u32, *p - 48);
+        if n > (~convert(u32, 0) - digit) / 10 { return false; }
+        n = n * 10 + digit; p++;
+    }
+    *value = n; return true;
+}
+
+fn v_mode_line(s: VHistory*, line: u8*, log: bool): bool {
+    var value: u32;
+    if starts(line, "available_present_mode=") {
+        if s.refused || s.building.w != 0 || !decimal_field(line, "available_present_mode=", &value) { return false; }
+        s.offers = true;
+        if value == convert(u32, QueuePresentMode.Fifo) { s.fifo = true; }
+        if value == convert(u32, QueuePresentMode.Immediate) { s.immediate = true; }
+        if log { puts(line); }
+        return true;
+    }
+    if starts(line, "swapchain_width=") {
+        return s.fifo && !s.refused && s.building.w == 0 && decimal_field(line, "swapchain_width=", &s.building.w) && s.building.w != 0;
+    }
+    if starts(line, "swapchain_height=") {
+        return s.building.w != 0 && s.building.h == 0 && decimal_field(line, "swapchain_height=", &s.building.h) && s.building.h != 0;
+    }
+    if starts(line, "presented_push_color=") {
+        if s.decisions == 0 || s.offers || !decimal_field(line, "presented_push_color=", &value)
+            || value != (s.color == PushOrange ? PushGreen : PushOrange) { return false; }
+        s.color = value; s.pulses++; return true;
+    }
+    if strcmp(line, "first frame presented") == 0 {
+        if s.decisions != 1 || s.first_frame { return false; }
+        s.first_frame = true; return true;
+    }
+    if starts(line, "effective_window_mode=") { s.decorated = strcmp(line, "effective_window_mode=0") == 0; return s.decorated; }
+    if starts(line, "VkResult=") || starts(line, "presented_frames=") { return false; }
+    var reply = ModeReply.Selected; var prefix: u8* = "present_mode=";
+    if starts(line, "refused_present_mode=") { reply = ModeReply.Refused; prefix = "refused_present_mode="; }
+    if starts(line, "retained_present_mode=") { reply = ModeReply.Retained; prefix = "retained_present_mode="; }
+    if !starts(line, prefix) { return true; }
+    return decimal_field(line, prefix, &value) && v_decision(s, reply, value, log);
+}
+
+enum ModeReply: u32 { Selected, Refused, Retained }
+fn v_decision(s: VHistory*, reply: ModeReply, value: u32, log: bool): bool {
+    if s.decisions > VPresses || !s.fifo || (s.decisions != 0 && (!s.first_frame || s.pulses == 0)) { return false; }
+    var wanted = s.decisions != 0 && s.effective == QueuePresentMode.Fifo ? QueuePresentMode.Immediate : QueuePresentMode.Fifo;
+    if wanted == QueuePresentMode.Immediate && !s.immediate {
+        if s.building.w != 0 { return false; }
+        if reply == ModeReply.Refused && !s.refused && value == convert(u32, wanted) { s.refused = true; return true; }
+        if !s.refused || reply != ModeReply.Retained || value != convert(u32, s.effective) { return false; }
+    } else {
+        if reply != ModeReply.Selected || value != convert(u32, wanted)
+            || s.building.h == 0 || (s.decisions != 0 && (s.building.w != s.extent.w || s.building.h != s.extent.h)) { return false; }
+        s.extent = s.building; s.building = default; s.effective = wanted;
+    }
+    if log {
+        printf("press=%u requested=%u effective=%u ", convert(usize, s.decisions), convert(usize, wanted), convert(usize, s.effective), 0);
+        puts(s.refused ? "status=refused" : "status=selected");
+    }
+    s.decisions++; s.pulses = 0; s.offers = false; s.fifo = false; s.immediate = false; s.refused = false;
+    return true;
+}
+
+fn v_event_line(s: VHistory*, line: u8*): bool {
+    var event = strstr(line, "SDL EVENT: SDL_EVENT_");
+    if event == null { return true; }
+    if starts(event, "SDL EVENT: SDL_EVENT_QUIT ") { s.quit = true; return s.closed; }
+    var down = starts(event, "SDL EVENT: SDL_EVENT_KEY_DOWN ");
+    var key = down || starts(event, "SDL EVENT: SDL_EVENT_KEY_UP ");
+    var field = strstr(event, " windowid="); var id: u32; var unused: u32;
+    if field == null || sscanf(field, " windowid=%u", &id, &unused) != 1 { return !key; }
+    if starts(event, "SDL EVENT: SDL_EVENT_WINDOW_FOCUS_GAINED ") {
+        if s.window == 0 { s.window = id; }
+        s.focused = id; return id != 0 && s.window == id;
+    }
+    if starts(event, "SDL EVENT: SDL_EVENT_WINDOW_FOCUS_LOST ") { s.focused = 0; return s.closed || s.window == 0; }
+    if starts(event, "SDL EVENT: SDL_EVENT_WINDOW_CLOSE_REQUESTED ") {
+        if id != s.window || s.focused != id || s.down || s.presses != VPresses || s.closed { return false; }
+        s.closed = true; return true;
+    }
+    if starts(event, "SDL EVENT: SDL_EVENT_WINDOW_DESTROYED ") && id == s.window { s.destroyed = true; return s.quit; }
+    if !key { return true; }
+    var mods = strstr(field, " scancode=25 keycode=118 mod=0x");
+    var mask: u32; var end: u8 = 0;
+    // Num Lock, Caps Lock and Scroll Lock do not form a shortcut chord.
+    var locks: u32 = 4096 | 8192 | 32768;
+    if mods == null || sscanf(mods, " scancode=25 keycode=118 mod=0x%x%c", &mask, bits(u32*, &end)) != 2 || end != *")" || (mask & ~locks) != 0 { return false; }
+    // SDL reports keyboard which=0 for SendInput on the Windows console.
+    if s.closed || id == 0 || id != s.focused || id != s.window || s.down == down || s.presses >= VPresses
+        || strstr(field, down ? " state=pressed repeat=false " : " state=released repeat=false ") == null { return false; }
+    s.down = down; if !down { s.presses++; }
+    return true;
+}
+
+fn v_stream(path: u8*, modes: bool, log: bool, s: VHistory*): bool {
+    var file = fopen(path, "r"); if file == null { puts(path); return false; }
+    defer fclose(file);
+    var driver = expected_swiftshader();
+    var line: u8[2048];
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var end = strcspn(&line[0], "\r\n");
+        if line[end] == 0 {
+            if !log && feof(file) != 0 { break; }
+            puts("truncated game record"); return false;
+        }
+        line[end] = 0;
+        if modes && log { record_driver(&driver, &line[0]); }
+        if !(modes ? v_mode_line(s, &line[0], log) : v_event_line(s, &line[0])) {
+            puts("unexpected game record"); puts(&line[0]); return false;
+        }
+    }
+    return feof(file) != 0 && (!modes || !log || swiftshader_confirmed(&driver));
+}
+
+fn v_snapshot(s: VHistory*, log: bool): bool {
+    *s = default;
+    return v_stream("app.stdout", true, log, s) && v_stream("app.stderr", false, log, s);
+}
+fn v_presenting(s: VHistory*, presses: u32): bool {
+    return s.decisions == 1 + presses && s.decorated && s.first_frame && s.pulses != 0 && !s.offers
+        && !s.refused && s.building.w == 0 && s.presses == presses && !s.down && s.window != 0;
+}
+fn v_closed_report(): bool {
+    var s: VHistory;
+    if !v_snapshot(&s, true) || !v_presenting(&s, VPresses) || s.effective != QueuePresentMode.Fifo || !s.closed || !s.quit || !s.destroyed {
+        puts("incomplete V decisions, presentations or SDL close"); return false;
+    }
+    printf("sdl_window=%u releases=%u quit_and_destroyed\n", convert(usize, s.window), convert(usize, s.presses), 0, 0);
+    return true;
+}
