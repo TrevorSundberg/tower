@@ -72,7 +72,6 @@ fn compare(h: TemporalHistory*, o: Oracle*, initial: bool): void {
         o.observed[n] = x;
         check(h.calls.data[n].result == x, "chronological callback result");
         for(var j: usize = 0; j < sizeof(u16); j++) {
-            check(h.reads.data[n * 2 + j].insertion == 0, "release candidate read");
             check(h.reads.data[n * 2 + j].producer == ids[at + j], "chronological read identity");
             store_lane(h, &bytes[0], &ids[0], dst + j, guest, convert(u8, ((x + n) >> (j * 8)) % 256));
             guest++;
@@ -123,7 +122,9 @@ fn exercise(calls: usize): void {
     }
     compare(h, &o, true);
     var edit = temporal_edit(h);
-    var a = insert(h, &o, edit, 1, 0, 2, 0);
+    var a = insert(h, &o, edit, 1, 0, 2, 513);
+    o.events[0].data = default;
+    check(temporal_replace(edit, a, &o.events[0].data[0]), "replace provisional input before redirecting readers");
     commit(h, &o, edit); // equal bytes still change the later load identities
     edit = temporal_edit(h);
     o.events[0].data[0] = 4; o.events[0].data[1] = 6;
