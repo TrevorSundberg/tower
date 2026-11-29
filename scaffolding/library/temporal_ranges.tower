@@ -28,8 +28,8 @@ fn temporal_range_copy(values: TemporalRangeValue*, count: usize, mirror: u8*, s
 
 // Coordinator only, after receipt. Each subscription must read the original
 // input version for its entire span. Local scratch outside the mirror is free
-// to change. A store into the mirror, move, or load straddling two producers
-// requires a different contract. A failure exposes zero usable handles.
+// to change. A fixed scalar load may span one publication boundary. A failure
+// exposes zero usable handles, including when earlier loads used some slots.
 fn temporal_range_observe(h: TemporalHistory*, input: TemporalWrite, values: TemporalRangeValue*, count: usize,
     reads: TemporalRangeRead*, capacity: usize, used: usize*): TemporalRangeStatus {
     *used = 0;
@@ -57,13 +57,22 @@ fn temporal_range_observe(h: TemporalHistory*, input: TemporalWrite, values: Tem
         var producer: usize = 0;
         var offset = local;
         while offset >= values[producer].length { offset -= values[producer].length; producer++; }
-        if width > values[producer].length - offset { return TemporalRangeStatus.CrossProducer; }
+        var available = values[producer].length - offset;
         for(var lane: usize = 0; lane < width; lane++) {
             var source_id = convert(usize, binding.first) + local + lane;
             if convert(usize, h.reads.data[convert(usize, op.first) + lane].producer) != source_id
                 || convert(usize, h.latest[local + lane]) != source_id {
                 return TemporalRangeStatus.ShadowedInput;
             }
+        }
+        if width > available {
+            // The checked mirror extent guarantees an adjacent publication.
+            var remaining = width - available;
+            if remaining > values[producer + 1].length { return TemporalRangeStatus.CrossProducer; }
+            if capacity - found < 2 { return TemporalRangeStatus.Capacity; }
+            reads[found] = { producer: producer, offset: offset, length: available, local: local };
+            found++;
+            producer++; offset = 0; local += available; width = remaining;
         }
         reads[found] = { producer: producer, offset: offset, length: width, local: local };
         found++;
