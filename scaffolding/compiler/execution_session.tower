@@ -186,7 +186,7 @@ fn execution_session_compile_mode(execution: ExecutionSession*, world: void*, so
     frontend_compile_sources(&execution.program, inputs, count, modules);
     if execution_session_program_failed(execution) { return false; }
     execution.machine.stack = InterpreterRootBase;
-    execution.machine.heap = 4194304;
+    execution.machine.heap = InterpreterStackBytes;
     return !execution.machine.failed;
 }
 
@@ -225,7 +225,7 @@ fn execution_session_fast(execution: ExecutionSession*): bool {
 // lifetime for this whole run. Guest heap slots and nested frames can be reused.
 fn execution_session_trace_region(execution: ExecutionSession*, region: TemporalRegion*): bool {
     if region == null || region.size == 0 || region.events == null || region.length != 0
-        || execution.machine.temporal != null || execution.machine.steps != 0
+        || execution.machine.temporal != null || execution.machine.selective != null || execution.machine.steps != 0
         || !execution_session_start(execution) { return false; }
     var end = convert(u64, execution.machine.stack);
     if region.base < convert(u64, InterpreterRootBase) || region.base > end

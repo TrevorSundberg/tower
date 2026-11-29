@@ -1,0 +1,190 @@
+import tower;
+import ..library.vector;
+import ..library.temporal_history;
+import ..library.testing;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+// Linux x64 serial test link. Only the semantics object's decoder import
+// reaches this hook. The parser and formatter still use the native symbol.
+extern fn syntax_identifier_decode_in_place(text: u8*, length: usize): usize;
+extern fn identifier_driver(argc: i32, argv: u8**): i32;
+extern fn compiler_world_create_workers(workers: usize): void*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, length: usize): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+var name_words: usize = 4;
+var name_bytes: usize = name_words * sizeof(u64);
+struct Counts {
+    direct: usize;
+    quoted: usize;
+    decoded: usize;
+    repaired: usize;
+    converged: usize;
+    decoder_ns: usize;
+    worlds_opened: usize;
+    worlds_closed: usize;
+}
+struct Slot { input: TemporalWrite; call: TemporalCall*; }
+struct Controller { slots: vector(Slot); counts: Counts; retained: bool; world: void*; }
+var active: Controller* = null;
+
+fn now(): usize {
+    var stamp: usize[2];
+    assert(clock_gettime(1, &stamp[0]) == 0);
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+// Observe the ordinary driver's request-world ownership at its two imports.
+export fn identifier_world_open(workers: usize): void* {
+    assert(workers == 1 && active.world == null);
+    active.world = compiler_world_create_workers(workers);
+    if active.world != null { active.counts.worlds_opened++; }
+    return active.world;
+}
+export fn identifier_world_close(world: void*): bool {
+    assert(world != null && world == active.world);
+    if !compiler_world_dispose(world) { return false; }
+    active.world = null;
+    active.counts.worlds_closed++;
+    return true;
+}
+
+// Each entry reads a fixed little-endian padded argument into aligned scratch.
+// The original decoder writes only to that scratch. Publish the meaningful
+// prefix, its NUL and zero padding, so tail bytes cannot affect convergence.
+fn decode(frame: TemporalFrame*, arguments: u8*): usize {
+    var region = frame.history.bytes;
+    var words: u64[name_words];
+    for (var i: usize = 0; i < name_words; i++) {
+        words[i] = temporal_record_load(frame, region + i * sizeof(u64), sizeof(u64));
+    }
+    var length = temporal_record_load(frame, region + name_bytes, 1);
+    var text = bits(u8*, &words[0]);
+    active.counts.decoded++;
+    var result = syntax_identifier_decode_in_place(text, convert(usize, length));
+    fill(text + result, 0, name_bytes - result);
+    for (var i: usize = 0; i < name_words; i++) {
+        temporal_record_store(frame, region + name_bytes + 1 + i * sizeof(u64), words[i], sizeof(u64));
+    }
+    return result;
+}
+
+export fn identifier_semantic_decode(text: u8*, length: usize): usize {
+    if length < 2 || length >= name_bytes || text[0] != 96 || text[length - 1] != 96 {
+        active.counts.direct++;
+        return syntax_identifier_decode_in_place(text, length);
+    }
+    var begin = now();
+    defer { active.counts.decoder_ns += now() - begin; }
+    var index = active.counts.quoted;
+    active.counts.quoted++;
+    if !active.retained {
+        active.counts.decoded++;
+        return syntax_identifier_decode_in_place(text, length);
+    }
+
+    var input: u8[name_bytes + 1] = default;
+    copy(&input[0], text, length);
+    input[name_bytes] = convert(u8, length);
+    var history: TemporalHistory* = null;
+    if index == active.slots.length {
+        history = temporal_create();
+        assert(history != null);
+        var region = temporal_record_region(history, sizeof(decltype(input)) + name_bytes);
+        assert(region != null);
+        var edit = temporal_edit(history);
+        var handle = temporal_store_at(edit, temporal_point(history), region, &input[0], sizeof(decltype(input)));
+        assert(handle.owner == history && temporal_repair(edit) == TemporalStatus.Ok);
+        temporal_run(history, decode, null, 0);
+        assert(history.status == TemporalStatus.Ok
+            && vector_push(&active.slots, init(Slot) { input: handle, call: history.calls.data }));
+    } else {
+        var slot = active.slots.data[index];
+        var handle = slot.input;
+        history = handle.owner;
+        var previous: u8[name_bytes];
+        var output = history.bytes + sizeof(decltype(input));
+        var old_length = history.calls.data[0].result;
+        copy(&previous[0], output, name_bytes);
+        var edit = temporal_edit(history);
+        assert(temporal_replace(edit, handle, &input[0]));
+        assert(temporal_repair(edit) == TemporalStatus.Ok && history.reruns <= 1);
+        assert(slot.call == history.calls.data && history.calls.length == 1);
+        active.counts.repaired += history.reruns;
+        if history.reruns == 1 && old_length == history.calls.data[0].result
+            && memcmp(&previous[0], output, name_bytes) == 0 { active.counts.converged++; }
+    }
+    var result = history.calls.data[0].result;
+    assert(result < length);
+    copy(text, history.bytes + sizeof(decltype(input)), result + 1);
+    return result;
+}
+
+fn retained_bytes(session: Controller*): usize {
+    var bytes = session.slots.capacity * sizeof(Slot);
+    foreach (var &slot in &session.slots) {
+        var h = slot.input.owner;
+        bytes += sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+            + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+            + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+            + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+    }
+    return bytes;
+}
+
+// Arguments after the mode, emit type and scratch source path are (source, output) pairs for
+// base, rename, semantic edit, equivalent spelling, negative, repair, repeat.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 18 { return 2; }
+    var session: Controller = default;
+    session.retained = strcmp(argv[1], "retained") == 0;
+    assert(session.retained || strcmp(argv[1], "direct") == 0);
+    active = &session;
+    defer {
+        foreach (var &slot in &session.slots) { assert(temporal_destroy(slot.input.owner)); }
+        vector_dispose(&session.slots);
+        active = null;
+    }
+    var args: u8*[9];
+    args[0] = argv[0]; args[2] = "--jobs"; args[3] = "1";
+    args[4] = "--emit"; args[5] = argv[2]; args[6] = "-o"; args[8] = null;
+    args[1] = argv[3];
+    for (var i: usize = 4; i < convert(usize, argc); i += 2) {
+        var source: ByteBuffer = default;
+        defer bytes_dispose(&source);
+        assert(driver_read_file(argv[i], &source) && driver_write_file(args[1], source.data, source.length));
+        args[7] = argv[i + 1];
+        var phase = (i - 4) / 2;
+        session.counts = default;
+        var previous = session.slots.length;
+        var begin = now();
+        var status = identifier_driver(8, &args[0]);
+        var elapsed = now() - begin;
+        var counts = session.counts;
+        printf("phase=%zu direct=%zu quoted=%zu decoded=%zu repaired=%zu converged=%zu\n",
+            phase, counts.direct, counts.quoted, counts.decoded, counts.repaired, counts.converged);
+        printf("phase=%zu prior_histories=%zu live_histories=%zu status=%zu new=%zu reused=%zu\n",
+            phase, previous, session.slots.length, convert(usize, status), session.slots.length - previous,
+            session.retained ? counts.quoted - (session.slots.length - previous) : 0);
+        printf("phase=%zu worlds_opened=%zu worlds_closed=%zu decoder_ns=%zu compiler_ns=%zu history_bytes=%zu\n",
+            phase, counts.worlds_opened, counts.worlds_closed, counts.decoder_ns, elapsed, retained_bytes(&session));
+        assert(counts.worlds_opened == 1 && counts.worlds_closed == 1 && session.world == null);
+        assert(status == (phase == 4 ? 1 : 0), "unexpected compiler status");
+        assert(counts.quoted != 0 && counts.decoded == (session.retained ?
+            session.slots.length - previous + counts.repaired : counts.quoted), "decoder count mismatch");
+        if session.retained {
+            if phase == 1 || phase == 4 || phase == 5 {
+                assert(counts.repaired > 0 && counts.decoded < counts.quoted);
+            }
+            if phase == 2 || phase == 6 { assert(counts.decoded == 0); }
+            if phase == 3 { assert(counts.repaired > 0 && counts.converged == counts.repaired); }
+        }
+    }
+    return 0;
+}
