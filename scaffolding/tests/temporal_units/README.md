@@ -244,3 +244,17 @@ are historical evidence. For equivalent-input timing, repeat in a fresh
 directory with `TOWER_EDIT_UNTRACED=1` to disable the native kernel and
 resolver trace output. The fixture still checks snapshots, diagnostics,
 published files and guest results.
+
+Set both `TOWER_SIGNATURE_EDITS=1` and `TOWER_CALLABLE_EDITS=1` to run 30
+requests in the same client. Two functions share the importing file. Only
+`bill` takes the qualified function as a value. Editing the result alias in
+the provider rejects its original caller. A caller with an explicit conversion
+accepts both signatures. The guest prints 5, 6 and 106 in order for both.
+The corpus also renames the export, repairs the reference and introduces an
+invalid provider signature while the importer uses only its independent body.
+
+The same controller accepts `TOWER_EDIT_MODE=bytes` after the direct reference
+run. This selects the disk client's byte-buffer snapshots for the two units.
+The controller commits the same file pair in all three modes. Evidence packet
+`77ee1b0e-b50b-4b20-8172-a639fe5d0740` includes a separate checker probe
+and commands for the live work graph, retained owners and cold CLI comparison.

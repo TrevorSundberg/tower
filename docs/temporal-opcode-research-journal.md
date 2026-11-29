@@ -150052,3 +150052,55 @@ The complete runnable experiment is the second parent of this review, `4e2d44bca
 The manager checked the 15,972 indexed files in coordinator archive `1ff6682b8b98bdc20b872e9b9dc067458fecb940bb2b483d9239234650e15324`. The independent CLI agreed on both objects, both units' raw and optimized LLVM text, and guest output for all 52 successful snapshots. The four rejected snapshots agreed on diagnostics and withdrew the eight product files. Reading the counters and times directly from 672 traces reproduced the scored medians. Re-linking five object pairs with the pinned Tower runtime reproduced guest outputs 6, 15, 15, 17 and 20. Re-linking the old caller against the current provider gave 6 where the edited program required 15. The only changed call relocation in the caller moved from rose to mint at offset 7 with addend −4. Both caller instruction sections had SHA-256 `c9dc07528d06be7d0140229da468d4ea8310c9f6bbf7579bdc0e948c0e43ae15`.
 
 The next comparison uses an owned immutable byte buffer for one complete publication and a full equality check on replacement. Measure it against both direct emission and byte history on the identical edit stream, including publication cost, object calls, retained memory and total request time. Keep target and options in the identity and invalidate any incomplete publication after failure. The self-build experiment measures a different workload.
+### Checked bodies reading an imported callable
+
+Host 4 is testing whether the checked body and its observed declaration
+dependency survive the next imported-file edit in the disk client. The
+starting revision af87119d already covers staggered saves, an uncalled
+body and an importing entry with no reference. The extended fixture adds
+a provider result-type alias, two sibling bodies with observable effects,
+a renamed binding and an invalid provider signature with no reader.
+
+The completed run used the existing disk client and normal module resolver.
+In the 30-request sequence, both widths gave 22 successes and eight errors.
+All public Foundation files, ELF objects, linked executables, guest stdout
+and diagnostics matched fresh CLI invocations. The error for the stale
+call in the uncalled function was at entry.tower 6:12. Renaming price to
+quote diagnosed the old reference at 5:38. An importing unit containing
+only the independent function still diagnosed MissingAmount in the provider
+at 2:24. Repeated failure withdrew all four outputs and failed a fresh link.
+Repair and complete undo restored their expected bytes. Each later identical
+save reused the current successful owner.
+
+A disposable Tower observer ran inside sem_function_reference after resolution
+and sem_indirect_call when the local alias was consumed. The reference and call
+used the same structural signature entity. On converted_change the result
+changed from i32 to f64 while the guest effects stayed 5, 6, 106. Joined
+work_observe publications connected body 117 (bill) to declaration 37
+(price), and 37 to 35 (Amount). From body 114 (independent), neither
+declaration was reachable. These are ordinals from the observed graph.
+The observer checked actual tickets and rejected changes to revision, profile
+and dispatch. It traversed the joined graph just before disposal.
+
+The limiting owner is the stack SemanticContext in semantic_compile_budget.
+Its deferred sem_context_dispose releases the body work and the query graph
+before frontend_units_program returns the joined Foundation result. Keeping
+the old batch alive across replacement kept its functions, bodies and world
+readable even after a rejected edit. On the successful converted_change
+the new world supplied different body entities for both functions.
+The unchanged entry source still rebuilt both local bodies. A provider
+signature error also requires checking the imported declarations independent
+of body reads. Later identical saves kept the same function and body addresses
+within the same live world. Cross-save body reuse would require an owner
+for the observed relations and durable binding resolution across revisions,
+including lookup failures, before retiring the prior world. The experiment
+retains the ordinary conservative behavior.
+
+Direct and retained clients performed 52/29 semantic checks, 186/115 body
+kernels, 200/106 lowering kernels and 44/44 emissions per width. There were
+no checker or emitter changes. The separate live-owner observer is supplied
+as a patch in the evidence packet. At four workers both ASan/LSan and TSan
+completed direct and retained runs with the observer, the semantics object,
+the client and the controller instrumented. The compiler allocator and native
+worker transport remained Release objects. TSan required ten direct and eight
+retained startup retries. Tower's IR tool supports address and thread passes.

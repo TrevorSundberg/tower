@@ -337,7 +337,7 @@ fn exercise():void {
     var combined = strcmp(mode, "body-products") == 0;
     body_mode = combined || strcmp(mode, "body") == 0;
     products = combined || strcmp(mode, "products") == 0;
-    retained = body_mode || products || strcmp(mode, "retained") == 0;
+    retained = body_mode || products || strcmp(mode, "retained") == 0 || strcmp(mode, "bytes") == 0;
     assert(retained || strcmp(mode, "direct") == 0);
     zero_hits = getenv("TOWER_EDIT_ZERO") != null;
     assert(mkdir(mode, private_directory) == 0 && chdir(mode) == 0, "run direct then retained in a fresh directory");
