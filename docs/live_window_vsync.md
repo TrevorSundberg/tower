@@ -167,9 +167,17 @@ desktop pixels in each mode. [Native Windows run and artifact](https://github.co
 
 The final launch exercises foreground loss with the same sealed exclusive
 game. Its evidence lives in `exclusive/focus/`. The observer requires a
-local console session and creates a visible window of its own. It clicks
-that window, verifies its foreground HWND and PID, and samples the original
-game twice while the helper owns focus. The second sample follows a
+local console session. Immediately before creating its independent overlapped
+window, it checks the foreground game HWND/PID and snapshots SDL focus events.
+Read the helper stages in `probe.stdout` for the physical cursor and requested
+client point, both hit windows, their PIDs, classes and roots, the helper
+rectangle, visibility and foreground. The ticks bracket the topmost show
+and the targeted foreground request. When Windows denies activation, the
+observer can click the helper after checking the actual cursor hit, foreground,
+button state and foreground input queue. It requires the helper to receive
+both button messages. When showing the helper already transfers foreground,
+the observer proceeds directly to the hold. Each route requires a new SDL
+loss on the original fullscreen window. The second foreground sample follows a
 1.2-second hold. Read `probe.stdout` for `IsIconic`, both window rectangles,
 the game's monitor association and fresh Win32 mode reads on the selected
 device. Both an active exclusive timing and a restored desktop timing are
