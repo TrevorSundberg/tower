@@ -245,3 +245,8 @@ the operand's absolute checked range and the function's canonical text.
 This path is only for equal-width edits on a source whose function ranges
 have retained their original positions. Nested control, staging and grammar
 declarations fall back to checking the unit.
+
+Use `TOWER_MULTILINE_REFUSAL=1 TOWER_LEAF_LOCATIONS=1` in another fresh
+directory for a trailing comment that attaches to the following declaration.
+The projection loses that metadata. The comparison must restore the old
+value and spans before rebuilding. An identical request then hits the cache.

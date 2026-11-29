@@ -147308,3 +147308,30 @@ unchanged numbers of 18 library object emissions, Body/Lower entries
 decreased from 368/340 to 277/249 and from 5980/5220 to 4181/3421.
 The shorter semantic path still builds an isolated frontend and re-emits
 the whole changed library. Timings are for this optional client.
+
+A counterexample to using the block range alone places a trailing comment
+inside the previous block after its last return. The parser range is valid,
+but the normal comment attachment selects the following declaration. The
+projected extern drops that text. The two canonical function strings
+differed after the trial literal copy. The rollback audit verified the old
+bytes, every formatter span and revision 1 before the rebuild. Its repeat
+reused the new revision. Three fresh process comparisons verified these
+replies. A named kernel observer separately confirmed the changed function
+was the sole user Body and Lower entry on each of the seven admitted edits
+in the 258-definition session. For the loop, grammar and staged-callee
+edits all 258 entered both kernels.
+
+A separate open/edit/undo process pair on the 14-export input took
+0.840/0.850 s median (four scored pairs), a short-session regression.
+Its first build took 395.571/395.077 ms and peak RSS rose from 100312 to
+105672 KiB. ASan with leak detection and fixed-address TSan each passed
+the 25-request multiline suite, the producer's late relocation refusal,
+and the trailing-comment counterexample on the first launch. The linked
+driver and parser-nodes objects were instrumented. Maps identify
+runtime-allocate.o and tower_work_host.o. LLVM, the rest of the semantic
+pipeline and the guest were outside these passes. Source-level UBSan and
+parallel repair are outside the implemented instrumentation and client.
+The host lacks cgroup memory.peak: the final host telemetry command failed
+after all 28 main comparison runs. GNU time and sampled process RSS were
+collected for each run. Raw traces, receipts, sources, commands and build
+inputs are in worker packet a6935c07-bc42-4d32-bc2c-d4df7d719143.

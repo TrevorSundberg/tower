@@ -55,3 +55,15 @@ fn multiline_edits(visit: function(void, UnitEdit)): void {
     visit_pair(visit, {label:"write_failure", eligible_body:true, write_failure:true, ..default}, first, changed, false);
     visit({label:"retry", restore:"second_digit", output:"4\n6\n", ..default});
 }
+
+// A trailing comment in the preceding definition attaches to the next
+// declaration. Blanking the sibling in the probe changes that attachment.
+fn multiline_refusal(visit: function(void, UnitEdit)): void {
+    var entry = "import tower; extern fn neighbor(x:i32):i32; print(neighbor(4));";
+    var first = "export fn first(x:i32):i32 {\n    return x + 1;\n    // metadata for the following declaration\n}\n";
+    var second = "export fn neighbor(x:i32):i32 {\n    return x + 1;\n}\n";
+    var edit = "export fn neighbor(x:i32):i32 {\n    return x + 2;\n}\n";
+    visit_pair(visit, {label:"base", entry:entry, grammar:"import tower;", output:"5\n", ..default}, first, second, false);
+    visit_pair(visit, {label:"refused", probe_fallback:true, output:"6\n", ..default}, first, edit, false);
+    visit({label:"repeat", restore:"refused", output:"6\n", ..default});
+}
