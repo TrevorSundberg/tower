@@ -149717,3 +149717,31 @@ instrumented runtime, framed function and Clang ASan/UBSan reference. The
 system LLVM library was uninstrumented. Variable-length repair, foreign
 stores, threaded foreign callbacks, object emission and compiler self-build
 performance remain open. [Reproduction](../scaffolding/tests/temporal_foreign/README.md)
+
+### Packaging the qualified WebGPU sample for the playground
+
+Host 4, job `54a8ecfe-6946-4b4b-b50a-082be15ad877`. Source a265dde3
+includes assigned 6679ab6e. The sample, packager and playground inputs agree
+at those two revisions. The stock deployment verifier ran first against
+https://tower-lang.org/ with the complete expected 510097cc dist (Git tree
+ac5e1871, 131 checked file hashes). It exited 1 on deployment-manifest.json,
+expected 78506be885de8ceb7e1a849704fa9c1720b417357c835c69c529f9bf0c057cf2,
+served 4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256.
+A second GET returned the same bytes. The hosted browser phase did not run.
+
+The existing examples.json seeds editor projects. The indirect draw has its
+own page, canvas, controls and WebGPU device. The Project pane links directly
+to that page with a relative directory URL and the flat query. The normal
+build.mjs invokes package_playground_assets DIST EXAMPLES before serving.
+The Tower packager copies an explicit set from shader_indirect and hashes it
+with the other site files. The local static server resolves directory index
+requests and serves the module with a JavaScript MIME type. The sample also
+links the Tower shader sources beside their generated WGSL.
+
+The assigned Pages release supplies downloads/ebbb0270-linux-x64.tar.gz
+(SHA-256 3f447dd8bd9e3d1f1d23fbbbee22124c8aee105f38c69d7a7e662f877b668c04).
+All compiler package member checks passed. The ordinary rebuild with one job,
+LLVM 19, spirv-tools 2023.1 and the pinned naga-wasi-cli 0.1.0 reproduced
+all five SPIR-V modules, five WGSL modules and eight data files. The first
+attempt had only spirv-val on PATH and failed to find spirv-as. Both now
+come from the same Debian package. See the [sample contract and recorder](../scaffolding/examples/shader_indirect/README.md).

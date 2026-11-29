@@ -1,6 +1,13 @@
 # Compute a WebGPU indirect draw count in Tower
 
-Serve this directory on loopback and open the page in a WebGPU-capable browser.
+Select **WebGPU indirect draw** in the playground's Project pane to open the
+flat vertex color example. **Uniform color** on that page opens the original
+example. The normal playground build copies this page, its browser module,
+the five Tower shaders and their offline-generated WGSL, and the eight input
+and reference packets. The deployment manifest covers each file. The module
+and its fetches resolve against the sample directory under the site's prefix.
+
+To run from a checkout, serve this directory on loopback.
 
 ```sh
 python3 -m http.server 8080 --bind 127.0.0.1

@@ -157,3 +157,4 @@ main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:6px;
 .timing-popover .status-summary{margin-bottom:6px}
 .timings{font-variant-numeric:tabular-nums}
 #build-status{min-width:0;max-height:24px;overflow:auto}
+.shader-example{padding:4px 8px;font-size:12px}
