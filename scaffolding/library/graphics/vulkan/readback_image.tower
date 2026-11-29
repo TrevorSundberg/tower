@@ -20,8 +20,12 @@ fn vk_release_readback_image(owner: ReadbackImage*): void {
 
 // Transfer to the caller's empty owner only after the view exists.
 fn vk_acquire_readback_image(ctx: ReadbackDevice*, out: ReadbackImage*): bool {
+    return vk_acquire_color_image(ctx, {width: ReadbackWidth, height: ReadbackHeight}, out);
+}
+
+fn vk_acquire_color_image(ctx: ReadbackDevice*, extent: VkExtent2D, out: ReadbackImage*): bool {
     var info: VkImageCreateInfo = { sType: VkImageCreateTag, imageType: VkImage2D, format: VkRgba8Unorm,
-        extent: { width: ReadbackWidth, height: ReadbackHeight, depth: 1 }, mipLevels: 1, arrayLayers: 1,
+        extent: { width: extent.width, height: extent.height, depth: 1 }, mipLevels: 1, arrayLayers: 1,
         samples: VkSample1, usage: VkColorAttachmentUsage | VkTransferSrcUsage, ..default };
     var image: VkImageHandle*;
     if !vk_ok("vkCreateImage", vkCreateImage(ctx.device, &info, null, &image)) { return false; }

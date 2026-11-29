@@ -78,6 +78,9 @@ flat u32 at location zero. The WebGPU vertex uses signed i32 extraction
 before reinterpreting the widened result as u32. Pipeline creation checks
 both stages. [WebGPU generated indirect draw and pixel oracle](../shader_indirect/README.md)
 
+The [bound vertex color framebuffer](../shader_vertex_color/README.md) pairs
+the same flat fragment with independent vertex-buffer position and color inputs.
+
 ### Try the two-coordinate fragment
 
 Use a writable extraction of the Linux window shader kit. From the repository
