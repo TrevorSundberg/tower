@@ -150052,3 +150052,16 @@ The complete runnable experiment is the second parent of this review, `4e2d44bca
 The manager checked the 15,972 indexed files in coordinator archive `1ff6682b8b98bdc20b872e9b9dc067458fecb940bb2b483d9239234650e15324`. The independent CLI agreed on both objects, both units' raw and optimized LLVM text, and guest output for all 52 successful snapshots. The four rejected snapshots agreed on diagnostics and withdrew the eight product files. Reading the counters and times directly from 672 traces reproduced the scored medians. Re-linking five object pairs with the pinned Tower runtime reproduced guest outputs 6, 15, 15, 17 and 20. Re-linking the old caller against the current provider gave 6 where the edited program required 15. The only changed call relocation in the caller moved from rose to mint at offset 7 with addend −4. Both caller instruction sections had SHA-256 `c9dc07528d06be7d0140229da468d4ea8310c9f6bbf7579bdc0e948c0e43ae15`.
 
 The next comparison uses an owned immutable byte buffer for one complete publication and a full equality check on replacement. Measure it against both direct emission and byte history on the identical edit stream, including publication cost, object calls, retained memory and total request time. Keep target and options in the identity and invalidate any incomplete publication after failure. The self-build experiment measures a different workload.
+### Generated-draw acquire and submit fence comparison on Intel Mac
+
+Assignment 7dacf24d, host 4. Base b55825a5 includes ce7ac5be and the
+published native results above. The relevant Tower paths and Mac check were
+identical at both revisions. Downloaded Intel artifact 15315928638 from run
+46276127132 and verified ZIP SHA-256
+`3b550b9da890669101e1f65a6ca69b26cea5d6b0c388a74ac2499241dcf9af5e`.
+The acquire wait and the graphics wait precede the map. The shared handle
+is reset before submit and again after present. Resize retires the chain
+and its acquire fence. The experiment varies the identity passed to the
+pre-submit reset, graphics submit and graphics wait. The test owns the
+extra fence across both extents. The existing chain retirement path also
+drains pending submissions before cleanup on errors.

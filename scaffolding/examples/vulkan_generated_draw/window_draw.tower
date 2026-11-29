@@ -1,5 +1,6 @@
 import tower;
 import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_completion;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.presentation_device;
 import library.graphics.vulkan.shader_module;
@@ -37,9 +38,13 @@ var SmallHeight: u32 = 293;
 struct DrawArguments { vertices: u32; instances: u32; first_vertex: u32; first_instance: u32; }
 struct DrawPacket { prefix: u8[256]; draw: DrawArguments; suffix: u8[12]; }
 var FramesPerExtent: u32 = 6;
-enum StagingTrace: u32 { Off, Reused, Fresh, QuietTag, HostOnly }
+enum StagingTrace: u32 { Off, Reused, Fresh, QuietTag, HostOnly, SplitQuietTag, SharedFence, SplitFence }
+fn quiet_tag(trace: StagingTrace): bool {
+    return trace == StagingTrace.QuietTag || trace == StagingTrace.SplitQuietTag;
+}
 fn log_staging(trace: StagingTrace): bool {
-    return trace == StagingTrace.Reused || trace == StagingTrace.Fresh || trace == StagingTrace.HostOnly;
+    return trace == StagingTrace.Reused || trace == StagingTrace.Fresh || trace == StagingTrace.HostOnly
+        || trace == StagingTrace.SharedFence || trace == StagingTrace.SplitFence;
 }
 struct GeneratedDraw {
     device: VkDeviceHandle*;
@@ -202,7 +207,7 @@ fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
     var pixels = convert(usize, state.width * state.height) * sizeof(u32);
     readback_number("fenced_presented_frame", state.frame);
     readback_number("vertex_count", convert(u32, bytes[convert(usize, CountOffset)]));
-    if state.trace == StagingTrace.QuietTag {
+    if quiet_tag(state.trace) {
         // Keep the fenced observation, defer its diagnostics until all maps have closed.
         state.observed_tags[state.frame] = *bits(u32*, &bytes[sizeof(DrawPacket)]);
     }
@@ -228,6 +233,16 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, 
     if capture == null { state.captures = fopen("frames.bin", "wb"); }
     if state.captures == null { return vk_failure("open frame capture"); }
     defer { if capture == null { fclose(state.captures); } }
+    var probe: PresentFenceProbe = {log_calls: trace == StagingTrace.SharedFence || trace == StagingTrace.SplitFence, ..default};
+    if trace == StagingTrace.SplitQuietTag || trace == StagingTrace.SplitFence {
+        if !vk_create_unsignaled_fence(ctx.device, "create persistent graphics fence", &probe.submit) { return false; }
+    }
+    if probe.log_calls || probe.submit != null { ctx.fence_probe = &probe; }
+    // Registered before chain cleanup so any pending submission drains first.
+    defer {
+        ctx.fence_probe = null;
+        if probe.submit != null { vkDestroyFence(ctx.device, probe.submit, null); }
+    }
     var swap: WindowSwapchain = default;
     defer present_release(ctx, &swap);
     var selected = VkFifoMode;
@@ -240,6 +255,7 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, 
         var geometry: WindowState;
         if !window_state(window, &geometry) { return false; }
         var index: u32;
+        if probe.log_calls { probe.frame = state.frame; }
         var status = sdl_acquire_frame(ctx, &swap, sdl_present_drawable(&geometry), &selected, false,
             VkColorAttachmentUsage | VkTransferSrcUsage, &feedback, &index);
         if status == FrameStatus.Failed { return false; }
@@ -259,7 +275,7 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, 
             if !SDL_SetWindowSize(window, convert(i32, state.width), convert(i32, state.height)) || !SDL_SyncWindow(window) { return window_error("capture resize"); }
         }
     }
-    if trace == StagingTrace.QuietTag {
+    if quiet_tag(trace) {
         for (var i: u32 = 0; i < state.frame; i++) {
             var tag = state.observed_tags[i];
             readback_number("gpu_frame_tag", tag);

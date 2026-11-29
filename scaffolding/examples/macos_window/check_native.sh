@@ -3,8 +3,8 @@
 set -euo pipefail
 mode=${5:---generated-draw}
 if [[ $# -lt 4 || $# -gt 5 || ! $2 =~ ^(arm64|x86_64)$ || ! $3 =~ ^(0|[1-9][0-9]{0,8})$ ||
-      ! $mode =~ ^--(generated-draw|staging-quiet-tag|staging-host-only|trace-reused-staging|trace-fresh-staging)$ ]]; then
-    echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY [--generated-draw|--staging-quiet-tag|--staging-host-only|--trace-reused-staging|--trace-fresh-staging]" >&2
+      ! $mode =~ ^--(generated-draw|staging-quiet-tag|staging-split-quiet-tag|trace-shared-fence|trace-split-fence|staging-host-only|trace-reused-staging|trace-fresh-staging)$ ]]; then
+    echo "Usage: $0 APP EXPECTED_ARCH ADAPTER NEW_REPORT_DIRECTORY [--generated-draw|--staging-quiet-tag|--staging-split-quiet-tag|--trace-shared-fence|--trace-split-fence|--staging-host-only|--trace-reused-staging|--trace-fresh-staging]" >&2
     exit 2
 fi
 app=$(cd "$1" && pwd -P)
@@ -110,12 +110,12 @@ if [[ $mode != --generated-draw ]]; then
     sed -n "s/^$tag_field=//p" app.stdout >"${tag_field%%_*}-tags.txt"
     diff -u <(seq 1 12) "${tag_field%%_*}-tags.txt"
 fi
-# Both quiet modes keep visibility, image and slot logging out of the maps.
-if [[ $mode == --generated-draw || $mode == --staging-quiet-tag ]]; then
+# Ordinary and quiet-tag runs keep visibility, image and slot logging out of the maps.
+if [[ $mode == --generated-draw || $mode == --staging*quiet-tag ]]; then
     if grep -Eq '^(staging_memory_flags|visibility|acquired_image|staging_slot)=' app.stdout; then
         echo "Unexpected staging logs in $mode" >&2; exit 1
     fi
-    if [[ $mode == --staging-quiet-tag ]]; then
+    if [[ $mode == --staging*quiet-tag ]]; then
         awk '/^fenced_presented_frame=11$/ {done=1} /^gpu_frame_tag=/ && !done {exit 1}' app.stdout
     fi
 else
@@ -128,6 +128,38 @@ else
     else
         diff -u <(seq 0 11 | sed 's/.*/0/') staging-slots.txt
     fi
+fi
+# Check the last acquisition attempt for each mapped frame. Timeout and
+# out-of-date attempts have no mapping. Handle values are process-local.
+if [[ $mode == --trace-shared-fence || $mode == --trace-split-fence ]]; then
+    awk -F= -v mode="$mode" '
+        function reject(reason) {
+            print mode, "mapped frame", $2, reason, "(acquire", acq, "submit", submitted ")" > "/dev/stderr"
+            exit 1
+        }
+        /^fence_frame=/ {frame=$2; acq=submitted=steps=""}
+        /^acquire_fence=/ {acq=$2}
+        /^submit_fence=/ {submitted=$2}
+        /^(acquire|present)_result=(0|1000001003)$/ {steps=steps "/" $1}
+        /^(acquire_wait|submit_reset|submit|submit_wait|acquire_reset)_result=0$/ {steps=steps "/" $1}
+        /^fenced_presented_frame=/ {
+            if (steps != "/acquire_result/acquire_wait_result/submit_reset_result/submit_result/submit_wait_result/present_result/acquire_reset_result")
+                reject("unexpected fence results " steps)
+            if ("f" frame != "f" $2 || length(acq) != 16 || length(submitted) != 16 ||
+                acq !~ /^[0-9a-f]+$/ || submitted !~ /^[0-9a-f]+$/ || acq ~ /^0+$/ || submitted ~ /^0+$/)
+                reject("missing frame or invalid fence handle")
+            if (mode == "--trace-split-fence") {
+                if ("h" acq == "h" submitted) reject("shared fence in split mode")
+                if (count && "h" persistent != "h" submitted) reject("graphics fence changed")
+                persistent=submitted
+            } else if ("h" acq != "h" submitted) reject("distinct fences in shared mode")
+            print frame, acq, submitted
+            count++
+        }
+        END {if (count != 12) exit 1}
+    ' app.stdout >fence-pairs.txt
+elif grep -Eq '^(fence_frame|acquire_fence|submit_fence)=' app.stdout; then
+    echo "Unexpected fence trace in $mode" >&2; exit 1
 fi
 if [[ $mode == --staging-host-only || $mode == --generated-draw ]]; then
     if grep -q '^gpu_frame_tag=' app.stdout; then echo "Unexpected GPU tag in $mode" >&2; exit 1; fi

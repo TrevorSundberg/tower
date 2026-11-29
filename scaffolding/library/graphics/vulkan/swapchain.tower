@@ -199,9 +199,20 @@ fn present_submit_recorded(ctx: PresentDevice*, swap: WindowSwapchain*): bool {
     var cmd = ctx.primary.command;
     var submit: VkSubmitInfo;
     if !vk_ok("end frame", tower_vk_command_end_for_submit_v1(&submit, &cmd, null, null, null)) { return false; }
-    if !vk_ok("reset acquire fence for submit", vkResetFences(ctx.device, 1, &swap.fence)) { return false; }
-    if !vk_ok("submit frame", tower_vk_queue_submit_one_v1(ctx.graphics, &submit, swap.fence)) { return false; }
-    return vk_ok("wait frame fence", vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0)));
+    var probe = ctx.fence_probe;
+    var log = probe != null && probe.log_calls;
+    var fence = swap.fence;
+    if probe != null && probe.submit != null { fence = probe.submit; }
+    if log { trace_handle("submit_fence", bits(usize, fence)); }
+    var reset = vkResetFences(ctx.device, 1, &fence);
+    if log { trace_status("submit_reset_result", reset); }
+    if !vk_ok("reset fence for submit", reset) { return false; }
+    var result = tower_vk_queue_submit_one_v1(ctx.graphics, &submit, fence);
+    if log { trace_status("submit_result", result); }
+    if !vk_ok("submit frame", result) { return false; }
+    var waited = vkWaitForFences(ctx.device, 1, &fence, 1, ~convert(u64, 0));
+    if log { trace_status("submit_wait_result", waited); }
+    return vk_ok("wait frame fence", waited);
 }
 
 // One in-flight image. Host waits on acquisition before recording and on all
@@ -257,12 +268,19 @@ fn present_acquire_frame_usage(ctx: PresentDevice*, swap: WindowSwapchain*, draw
     // A resized or newly configured surface can submit its first buffer.
     if previous_frame_pending { return FrameStatus.Suspended; }
     var acquire_timeout_ns: u64 = 16000000;
+    var log = ctx.fence_probe != null && ctx.fence_probe.log_calls;
+    if log {
+        readback_number("fence_frame", ctx.fence_probe.frame);
+        trace_handle("acquire_fence", bits(usize, swap.fence));
+    }
     var result = vkAcquireNextImageKHR(ctx.device, swap.chain, acquire_timeout_ns, null, swap.fence, index);
+    if log { trace_status("acquire_result", result); }
     if result == VkTimeout { return FrameStatus.Retry; }
     if result == VkOutOfDate { swap.dirty = true; return FrameStatus.Retry; }
     if result != VkSuboptimal && !vk_ok("acquire image", result) { return FrameStatus.Failed; }
     swap.dirty = result == VkSuboptimal;
     var acquired = vkWaitForFences(ctx.device, 1, &swap.fence, 1, ~convert(u64, 0));
+    if log { trace_status("acquire_wait_result", acquired); }
     if !vk_ok("wait acquired image", acquired) {
         if acquired == VkDeviceLost { return FrameStatus.Failed; }
         // Acquisition is a WSI signal; device-idle alone cannot retire it.
@@ -289,10 +307,14 @@ fn present_render_commands(T: type, ctx: PresentDevice*, swap: WindowSwapchain*,
     } else { if !present_draw(T, ctx, swap, index, color, data, paint) { return FrameStatus.Failed; } }
     var present: PresentInfo = { tag: VkPresentTag, count: 1, chains: &swap.chain, indices: &index, ..default };
     var result = vkQueuePresentKHR(ctx.present, &present);
+    var log = ctx.fence_probe != null && ctx.fence_probe.log_calls;
+    if log { trace_status("present_result", result); }
     if result == VkOutOfDate { swap.dirty = true; return FrameStatus.Retry; }
     if result == VkSuboptimal { swap.dirty = true; }
     else { if !vk_ok("queue present", result) { return FrameStatus.Failed; } }
-    if !vk_ok("reset frame fence for acquire", vkResetFences(ctx.device, 1, &swap.fence)) { return FrameStatus.Failed; }
+    var reset = vkResetFences(ctx.device, 1, &swap.fence);
+    if log { trace_status("acquire_reset_result", reset); }
+    if !vk_ok("reset frame fence for acquire", reset) { return FrameStatus.Failed; }
     return FrameStatus.Presented;
 }
 
