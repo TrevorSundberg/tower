@@ -147507,6 +147507,130 @@ and produced an empty capture. No crash stack was in the original report
 Follow-up job 7342c647 owns both diagnostics. These native tests used the
 original generated draw with fragment push color. The flat vertex output
 was tested independently on Linux.
+
+### Native Mac capture reconciliation and staging probes (7342c647, host 4)
+
+Both original ZIPs matched the digests above. Their transport receipts name
+application `dcd640ac` and tar SHA-256 `7357d974…ca483` from workflow
+`e9919da8`. The captures matched their embedded checksums. The dyld
+records for each application's PID show its executable, SDL, loader and ICD
+inside the sealed bundle. The loader found the bundle-local manifest. Both
+guests passed the signature and slice checks.
+
+| Original observation | Apple silicon | Intel |
+| --- | --- | --- |
+| Host | macOS 15.8.2 (24H232), Darwin 24.6.0 arm64 | macOS 15.7.9 (24G830), Darwin 24.6.0 x86_64 |
+| Display profiler | Exit 0, no display rows | Apple Paravirtualized Graphics Device, vendor 0x106b, device 0xeeee, 64 MB, Metal 2, 1920×1080 at 30 Hz |
+| Vulkan application | Selected Apple Paravirtual device 0, integrated device type, UUID `0000106b0f0802050000000000000000`, API 1.3.357, MoltenVK 1.4.2 (driver ID 14) | Cocoa instance extensions printed, then abort. No selected device, feature, queue or swapchain receipt |
+| Capture | Exit 1, 11,372,952 bytes, SHA-256 `15228f76d1c2d7a6727636e7de368b1768a0238b26675109bd25964058696a26` | Exit 134, zero bytes, SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+
+On arm, graphics and present used family 0, queue flags 7. Storage alignment
+was 16. Both identity-transform chains used BGRA8 UNORM (44), FIFO (2),
+three images, supported usage 31 and requested usage 17. Reaching the draw
+required the dynamic rendering feature check. The OS and Vulkan records
+describe the guest. The physical GPU, scanout and staging memory flags are
+unknown. On Intel the app (PID 12015) also loaded AppleParavirtGPUMetal.
+The shell's abort message names the timeout parent (12011). Buffered stdout
+and the last manifest search cannot localize the abort. The report contains
+no crash stack. Metal 2 alone does not establish Vulkan 1.3 capability.
+
+The evidence's Tower checker read every arm header, compared all 284 packet
+bytes and every BGRA pixel to the clear and triangle CPU rows, and checked
+the oracle and capture EOFs. At 720×450, frames 1 and 5 contained exactly
+the clear image, frames 3 and 4 exactly the triangle image. Each differed
+from its intended result at packet offset 256 and 162,000 pixels. All other
+bytes matched, including both guards, frames 0 and 2, and all six 511×293
+frames. Both direct controls failed at the large extent even though their
+vertex counts are explicit draw arguments. An incorrect indirect count
+alone cannot explain their images. The header comes from the CPU after
+present. Identical clear and triangle payloads cannot identify a source
+submission. The checker returned 1 on arm, 2 for the empty Intel stream
+and 0 on the Linux control.
+
+**Diagnostic source.** Commit `e81ad7a7` was reconciled from assignment
+base `10784206` onto `948b5927` with identical rendering inputs.
+`present_submit_recorded` already resets the acquire fence, submits and
+waits on the submission fence before present. The GPU copies the packet and
+image to disjoint ranges of one staging buffer, then records a transfer-write
+to host-read buffer barrier. After presentation, `vk_read_mapped` maps the
+whole allocation, invalidates for noncoherent memory, consumes it and unmaps.
+Both extents share the buffer. MoltenVK's Metal buffer synchronization path
+depends on host access, coherency and unified memory. The original report
+does not identify that path. [MoltenVK 1.4.2 buffer barriers](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/MoltenVK/MoltenVK/GPUObjects/MVKBuffer.mm)
+
+The existing workflow packages the triggering application revision using the
+compiler from `dcd640ac` and records both identities. Arm runs the ordinary
+control and two tagged variants on the same guest and adapter, each in its
+own directory, including after a failed control. Both write frame + 1 in the
+unused staging gap at offset 284 after the packet and image copies in the
+same submission. They record acquired image index, allocation slot, mapped
+memory flags, visibility operation and the observed tag. Reused selects one
+allocation. Fresh selects twelve distinct live allocations of 1,296,512
+requested bytes each. The ordinary submit, wait, present and mapping order
+is shared. A wrong tag fails after all frames have been captured and the
+packet and pixel checker still runs. No queue or device wait was added.
+
+A wrong tag would show that the tag read by the CPU is inconsistent with
+this submission. If only the reused run has wrong tags or pixels, storage
+reuse or its timing warrants investigation. A current tag next to wrong
+packet bytes or pixels leaves their producers, copy ranges and partial
+visibility in question. If the ordinary control fails but both probes pass,
+the extra GPU command or timing may matter. None of these comparisons alone
+establishes a driver bug or justifies a production allocation change.
+
+On Intel exit 134, Xcode LLDB launches the executable itself with the same
+arguments and loader environment. An abort breakpoint and crash hooks collect
+all thread stacks and loaded image addresses. A 90-second deadline escalates
+after five seconds. The direct and debugger exits, streams, any captures and
+new app-named system crash reports have independent paths. LLDB 19.1.7 on
+Linux captured a caller stack at a real libc abort breakpoint and separately
+at a SIGABRT stop. Its zero exits illustrate why the workflow returns the
+direct app failure. [LLDB batch commands](https://lldb.llvm.org/man/lldb.html)
+
+**Linux control.** Host 4, Debian 12, Ryzen 7 5800H (8 cores, 16 logical),
+one application at a time, one in-flight frame, TigerVNC X11 :91, RTX 3060
+Laptop GPU, NVIDIA 615.71.09, UUID `ede38fa85d359c56d65f1daa39181f4c`.
+Compiled `bundle_entry.tower` with the checked-in `7430bdb3` compiler, one
+job, LLVM 19.1.7, first against `git archive dcd640ac scaffolding`, then
+against the candidate. Linked the same bundle entry as an ELF and ran from a
+directory outside its resources with the original five packet files, three
+pinned shaders and four CPU rows. Each command returned zero.
+
+```sh
+"$native/baseline" --generated-draw --adapter 0
+"$native/candidate" --generated-draw --adapter 0
+"$native/candidate" --trace-reused-staging --adapter 0
+"$native/candidate" --trace-fresh-staging --adapter 0
+```
+
+All streams matched the retained Linux reference
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+Both traced modes observed flags 6, coherent maps, tags 1–12 and 2,842,338
+matching pixels. The synchronization-validation runs loaded the Khronos
+layer and reported no VUID or synchronization hazard. A private negative
+control wrote the zero-based frame number. It retained the complete
+matching capture, checked frame 11 and returned 1 for the tag mismatch.
+
+One warm-up per mode and five scored processes alternated order. Median
+wall/CPU seconds and maximum RSS (KiB) were 0.52/0.44 and 103,048 (public),
+0.52/0.44 and 102,948 (candidate ordinary), 0.51/0.44 and 102,960 (reused),
+and 0.53/0.45 and 130,816 (fresh). These include startup, presentation,
+capture I/O, the CPU checker and teardown. Fresh deliberately retains eleven
+additional staging allocations. No native Mac performance result is claimed.
+
+Both tagged modes passed the address-instrumented ELF with leak detection
+disabled. LSan returned 1 for each, reporting 11,168 bytes in six allocations,
+the same totals as the [X11 swapchain investigation](#linux-x11-swapchain-destruction-under-leaksanitizer).
+Both final TSan processes failed at startup on restricted address randomization.
+An earlier reused run faulted inside TSan before a checked frame. The Tower
+application and host runtime were instrumented from LLVM IR. SDL, loader
+and driver were external. Source-level Tower UBSan and completed TSan coverage
+are unavailable here. LLVM confirmed both Mac target object architectures.
+Bash syntax and actionlint 1.7.12 passed. The older 1.7.7 catalog rejected
+the existing Intel runner label. Native tag measurements and an Intel
+application stack await manager publication through the existing workflow.
+No Linux cross-packaging qualification was rerun.
+
 ### Host 12 receiver qualification for the flat-u32 Pages distribution
 
 The supplied flat-u32.bundle was 12,906 bytes with SHA-256
