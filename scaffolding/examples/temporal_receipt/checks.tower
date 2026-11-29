@@ -1,0 +1,40 @@
+import tower;
+import meter;
+import ..library.testing;
+import ..library.temporal_file;
+import ..library.temporal_source_diff;
+
+fn check_sequence(): void {
+    var kept: FareMeter = default;
+    defer { if kept.file.history != null { temporal_file_close(&kept.file); } }
+    // Both prices and passenger counts vary. 63 -> 73 converges at cars;
+    // 74 -> 48 changes both producers but leaves the total at eight.
+    var snapshots: u8* = "637373744800990063";
+    var previous: SourceSnapshot = default;
+    var previous_cars: usize = 0;
+    for (var i: usize = 0; snapshots[i] != 0; i += input_digits) {
+        var image = init(SourceSnapshot) { data: snapshots + i, size: input_digits };
+        var kept_row: FareReceipt = default;
+        assert(fare_submit(&kept, image, &kept_row), "retained request");
+        var cold: FareMeter = default;
+        var fresh_row: FareReceipt = default;
+        assert(fare_submit(&cold, image, &fresh_row), "cold request");
+        assert(temporal_file_close(&cold.file), "cold drain");
+        var passengers = image.data[0] - digit_zero;
+        var price = convert(usize, image.data[1] - digit_zero);
+        var cars: usize = passengers == 0 ? 0 : passengers <= 4 ? 1 : passengers <= 8 ? 2 : 3;
+        assert(kept_row.values[0] == cars && kept_row.values[1] == price && kept_row.values[2] == cars * price, "fare oracle");
+        for (var row: usize = 0; row < fare_rows; row++) {
+            assert(kept_row.values[row] == fresh_row.values[row] && fresh_row.entries[row] == 1, "fresh execution");
+        }
+        var price_ran = i == 0 || image.data[1] != previous.data[1];
+        assert(kept_row.entries[0] == convert(usize, i == 0 || image.data[0] != previous.data[0]), "cars entries");
+        assert(kept_row.entries[1] == convert(usize, price_ran), "price entries");
+        assert(kept_row.entries[2] == convert(usize, price_ran || cars != previous_cars), "total entries");
+        var revision = kept.file.revision;
+        assert(!fare_submit(&kept, {data: "x3", size: input_digits}, &kept_row), "invalid edit accepted");
+        assert(kept.file.revision == revision, "invalid edit published");
+        previous = image; previous_cars = cars;
+    }
+}
+check_sequence();

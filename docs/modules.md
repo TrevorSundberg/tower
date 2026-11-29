@@ -271,3 +271,13 @@ the Linux x64/LLVM 19 development profile and the hash-pinned manifest. An expli
 `TOWER_BOOTSTRAP_COMPILER` override is still available for compatible predecessor
 comparisons. The old native seed is not regenerated. This development artifact
 does not satisfy the future standalone portable compiler release gates.
+
+## Editable imports in a native executable
+
+On Linux x64, importing `library.script_import` enables
+`script import "scripts/score.tower" as score;`. The declaration binds a
+typed module descriptor. The native host can resolve its exported byte-region
+entry on demand while ordinary Tower imports in the same program compile
+normally. The [native example](../scaffolding/examples/script_import/README.md)
+describes the guest signature, executable-relative package, reload and
+lifetime rules.

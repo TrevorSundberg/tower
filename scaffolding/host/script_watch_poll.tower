@@ -1,0 +1,31 @@
+import .library.script_watch;
+import .library.bytes;
+import .library.bytes_types;
+import .library.temporal_source_diff;
+import counted_stream;
+
+extern fn driver_open_regular_input(path: u8*, allow_replace: bool, missing: bool*): void*;
+
+// Select the driver's POSIX or Windows regular-file boundary at link time.
+// The owner calls once per watched path per polling tick, then flushes once.
+// A concurrent rename after open belongs to a later observation.
+fn script_poll_path(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, revision: u64,
+    now: u64, path: u8*, byte_limit: usize): ScriptWatchStatus {
+    var check = script_check(w, ticket);
+    if check != ScriptWatchStatus.Ok { return check; }
+    if path == null { return ScriptWatchStatus.Invalid; }
+    var missing = false;
+    var file = driver_open_regular_input(path, true, &missing);
+    if file == null {
+        if !missing { return ScriptWatchStatus.Io; }
+        return script_push(w, ticket, key, revision, now, ScriptPresence.Missing, default);
+    }
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    var result = read_counted_stream(file, byte_limit, &bytes);
+    if fclose(file) != 0 || result == StreamReadStatus.Io { return ScriptWatchStatus.Io; }
+    if result == StreamReadStatus.Limit { return ScriptWatchStatus.Limit; }
+    if result == StreamReadStatus.Memory { return ScriptWatchStatus.Memory; }
+    var image = init(SourceSnapshot) { data: bytes.data, size: bytes.length };
+    return script_push(w, ticket, key, revision, now, ScriptPresence.Present, image);
+}

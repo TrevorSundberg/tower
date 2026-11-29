@@ -1,3 +1,5 @@
+include("${CMAKE_CURRENT_LIST_DIR}/TowerScriptWatchTests.cmake")
+
 # Tower-only execution contracts against production compiler/interpreter objects.
 option(TOWER_EXECUTION_TESTS "Build Tower execution and package tests" OFF)
 function(tower_execution_tests)
@@ -44,6 +46,7 @@ function(tower_execution_tests)
     set_tests_properties(tower-temporal-source-diff PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
     set(file_dir "${CMAKE_CURRENT_BINARY_DIR}/temporal-file")
     file(MAKE_DIRECTORY "${file_dir}")
+    tower_script_watch_tests("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/script-watch")
     add_test(NAME tower-temporal-file-compile COMMAND towerc
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_checks.tower" --jobs 1
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
@@ -53,6 +56,15 @@ function(tower_execution_tests)
     set_tests_properties(tower-temporal-file-repair PROPERTIES FIXTURES_REQUIRED temporal_file
       ENVIRONMENT "TEMPORAL_FILE=${file_dir}/input.bin")
     set_tests_properties(tower-temporal-file-compile tower-temporal-file-repair PROPERTIES
+      LABELS "native;focused;temporal" TIMEOUT 120)
+    add_test(NAME tower-temporal-fare-compile COMMAND towerc
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/temporal_receipt/checks.tower" --jobs 1
+      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${file_dir}/fare-checks")
+    set_tests_properties(tower-temporal-fare-compile PROPERTIES FIXTURES_SETUP temporal_fare)
+    add_test(NAME tower-temporal-fare-receipts COMMAND "${file_dir}/fare-checks")
+    set_tests_properties(tower-temporal-fare-receipts PROPERTIES FIXTURES_REQUIRED temporal_fare)
+    set_tests_properties(tower-temporal-fare-compile tower-temporal-fare-receipts PROPERTIES
       LABELS "native;focused;temporal" TIMEOUT 120)
     add_test(NAME tower-temporal-file-watch-compile COMMAND towerc
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_watch_checks.tower" --jobs 1
@@ -234,6 +246,12 @@ function(tower_execution_tests)
       "$<TARGET_FILE:towerc>" "${CMAKE_C_COMPILER}")
     set_tests_properties(tower-temporal-entry-native-program PROPERTIES FIXTURES_SETUP temporal_program_modules
       WORKING_DIRECTORY "${program_dir}" LABELS "native;focused;temporal" TIMEOUT 180)
+    find_program(TOWER_DRIVER_CLANG NAMES clang-19 clang REQUIRED)
+    add_test(NAME tower-temporal-native-code-edit-receipts COMMAND bash
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/temporal_receipt/run_native_code_edits.sh"
+      "$<TARGET_FILE:towerc>" "${TOWER_DRIVER_CLANG}")
+    set_tests_properties(tower-temporal-native-code-edit-receipts PROPERTIES FIXTURES_REQUIRED temporal_program_modules
+      WORKING_DIRECTORY "${program_dir}" LABELS "native;focused;temporal" TIMEOUT 90)
     add_test(NAME tower-temporal-entry-native-owner COMMAND tower-temporal-execution-tests
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_entry_guest.tower" native owner)

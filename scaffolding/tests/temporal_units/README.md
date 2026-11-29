@@ -299,3 +299,20 @@ run. This selects the disk client's byte-buffer snapshots for the two units.
 The controller commits the same file pair in all three modes. Evidence packet
 `77ee1b0e-b50b-4b20-8172-a639fe5d0740` includes a separate checker probe
 and commands for the live work graph, retained owners and cold CLI comparison.
+
+## Probing a changed body in an imported file
+
+Use `import-probe RESOURCE_ROOT ENTRY OBJECT.o` on the native client to test
+whether the remaining frontend budget can check one changed definition while
+the previous checked unit stays live. Set `TOWER_UNIT_TRACE=1` for the import
+identity, dirty range, disjoint body count, projection diagnostic, charges
+and per-request kernel counts. `TOWER_UNIT_JOBS` accepts 1 or 4. Send one
+`b` per frozen edit and read through the flushed `reply=` line. An error
+withdraws the object and depfile. This mode accepts a repair on the same
+connection and returns the last build's status at EOF.
+
+The probe installs its private projection only in the trial resolver. A
+changed import currently runs the full original unit after the probe. A
+successful projection still needs evidence for executed consumers before
+its checked result can be transferred. An identical save may reuse the
+existing product and rewrites both output files.

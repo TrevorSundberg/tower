@@ -1,0 +1,8 @@
+import script_watch_poll_checks;
+import .host.driver_input_windows;
+
+extern fn MoveFileExA(from: u8*, to: u8*, flags: u32): i32;
+export fn script_fixture_replace(from: u8*, to: u8*): bool {
+    var replace_existing: u32 = 1;
+    return MoveFileExA(from, to, replace_existing) != 0;
+}

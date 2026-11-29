@@ -1,0 +1,193 @@
+import tower;
+import ..library.vector;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import ..library.temporal_source_diff;
+import ..compiler.grammar_types;
+import ..compiler.semantic_program_types;
+import ..compiler.foundation_types;
+import body_repair;
+import ..compiler.format_types;
+import ..compiler.component_kinds;
+import support;
+import file_inputs;
+import ..compiler.parser_types;
+import ..library.work_budget_types;
+
+extern fn frontend_modules_source_count(env: void*): usize;
+extern fn frontend_modules_source_name(env: void*, index: usize): u8*;
+extern fn frontend_modules_source_base(env: void*, index: usize): usize;
+extern fn frontend_modules_source_length(env: void*, index: usize): usize;
+extern fn frontend_modules_source(env: void*, name: u8*, text: u8*, length: usize): bool;
+extern fn frontend_units_failure_resource(batch: void*): WorkBudgetError;
+extern fn sem_match(node: void*): ParserMatchData*;
+extern fn sem_member(node: void*, name: u8*): void*;
+extern fn compiler_node_label(node: void*, name: u8*): bool;
+extern fn entity_child_at(node: void*, index: usize): void*;
+
+// A single paused library-edge owner. Byte comparisons and both parser
+// captures refer to the same joined file generation. The experiment's
+// projected import is private to the probe resolver and never reaches disk.
+struct ImportEdit {
+    input: ObservedInput*;
+    next: vector(u8);
+    first: usize;
+    old_end: usize;
+    new_end: usize;
+}
+
+fn changed_import(inputs: UnitFileInputs*, edit: ImportEdit*): u8* {
+    foreach (var row in &inputs.disk) {
+        var text: vector(u8) = default;
+        defer vector_dispose(&text);
+        if frontend_module_read_disk(row.path.data, &text) != row.status { return "resolver-status"; }
+        if !row.image.present { continue; }
+        var file = &row.image.history;
+        var first: usize = 0;
+        if file.length == text.length && memcmp(file.history.bytes, text.data, file.length) == 0 { continue; }
+        if edit.input != null { return "multiple-imports"; }
+        while first < file.length && first < text.length && file.history.bytes[first] == text.data[first] { first++; }
+        var old_end = file.length;
+        var new_end = text.length;
+        while old_end > first && new_end > first && file.history.bytes[old_end - 1] == text.data[new_end - 1] {
+            old_end--; new_end--;
+        }
+        *edit = { input:row, next:text, first:first, old_end:old_end, new_end:new_end };
+        text = default;
+    }
+    return null;
+}
+
+struct ImportProjection { bytes: ByteBuffer; changed: usize; siblings: usize; }
+
+// Retain offsets outside the edit. Replace only a disjoint definition with
+// its ordinary extern signature, padded to the original declaration length.
+// The checker may require that definition, including for staged execution.
+fn project_import(batch: void*, edit: ImportEdit*, result: ImportProjection*): u8* {
+    var env = frontend_units_environment(batch, 1);
+    var program = frontend_units_program(batch, 1);
+    var file = &edit.input.image.history;
+    var base = ~convert(usize, 0);
+    for (var i: usize = 0; i < frontend_modules_source_count(env); i++) {
+        if strcmp(frontend_modules_source_name(env, i), edit.input.path.data) == 0 {
+            if base != ~convert(usize, 0) || frontend_modules_source_length(env, i) != file.length { return "ambiguous-source-map"; }
+            base = frontend_modules_source_base(env, i);
+        }
+    }
+    if base == ~convert(usize, 0) { return "missing-source-map"; }
+    if !bytes_append(&result.bytes, edit.next.data, edit.next.length) { return "projection-allocation"; }
+    for (var i: usize = 1; i < program.functions.length; i++) {
+        var subject = program.functions.data[i];
+        var f = sem_get(subject);
+        if f.external || f.body == null || f.start < base || f.start - base >= file.length { continue; }
+        var decl = sem_match(subject);
+        var body_node = sem_member(subject, "body");
+        if decl == null || body_node == null || !compiler_node_label(body_node, "CoreBlock")
+            || !(compiler_node_label(subject, "CoreFunction") || compiler_node_label(subject, "CoreExport")) { return "missing-ordinary-parser-body"; }
+        var body = sem_match(body_node);
+        var start = f.start - base;
+        if decl.start != start || decl.length > file.length - start || body.start < start
+            || body.start > start + decl.length || body.length != start + decl.length - body.start { return "inconsistent-parser-range"; }
+        if body.start < edit.first && edit.old_end < start + decl.length {
+            if result.changed != 0 { return "ambiguous-body"; }
+            result.changed = i;
+            continue;
+        }
+        if start < edit.old_end && edit.first < start + decl.length { return "declaration-boundary"; }
+        var at = start < edit.old_end ? start : start - edit.old_end + edit.new_end;
+        var head = f.exported ? entity_child_at(subject, 1) : entity_child_at(subject, 0);
+        var keyword = sem_match(head);
+        if keyword == null || keyword.start < start || keyword.start > body.start || keyword.length != 2
+            || memcmp(file.history.bytes + keyword.start, "fn", 2) != 0 { return "missing-declaration-keyword"; }
+        var size = body.start - keyword.start;
+        var prefix = "extern ";
+        var prefix_size = strlen(prefix);
+        if prefix_size + size >= decl.length { return "insufficient-signature-space"; }
+        var dest = result.bytes.data + at;
+        copy(dest, prefix, prefix_size);
+        copy(dest + prefix_size, file.history.bytes + keyword.start, size);
+        dest[prefix_size + size] = *";";
+        fill(dest + prefix_size + size + 1, *" ", decl.length - prefix_size - size - 1);
+        result.siblings++;
+    }
+    return result.changed == 0 ? "no-changed-definition" : null;
+}
+
+fn probe_import(batch: void*, path: u8*, entry: SourceSnapshot, edit: ImportEdit*, resources: u8*,
+    bedrock: u8*, foundation: u8*, revision: u64, counts: Counts*, trace: bool): u8* {
+    var projected: ImportProjection = default;
+    defer bytes_dispose(&projected.bytes);
+    var reason = project_import(batch, edit, &projected);
+    if trace {
+        printf("import=%s identity=%zu dirty_start=%zu old_end=%zu new_end=%zu disjoint=%zu\n",
+            bits(usize, edit.input.path.data), convert(usize, edit.input.image.history.identity),
+            edit.first, edit.old_end, edit.new_end, projected.siblings);
+    }
+    if reason != null { return reason; }
+    var program = frontend_units_program(batch, 1);
+    var subject = program.functions.data[projected.changed];
+    var budget = frontend_units_work_budget(batch);
+    var available = budget.bytes - budget.used_bytes;
+    var width = program.pointer_bytes;
+    if trace {
+        printf("changed=%s ordinal=%zu owner_entity=%zu old_charge=%zu probe_available=%zu lanes=%zu\n",
+            bits(usize, sem_get(subject).name.data), projected.changed, entity_id(subject), budget.used_bytes, available, budget.lanes);
+    }
+    var probe = frontend_units_create_bounded(1, budget.lanes, available, width, revision, convert(u64, width),
+        bedrock, foundation, resources);
+    if probe == null { return "probe-admission"; }
+    defer frontend_units_close(probe);
+    var env = frontend_units_environment(probe, 1);
+    if !frontend_units_source(probe, 1, path, entry.data, entry.size)
+        || !frontend_modules_source(env, edit.input.path.data, projected.bytes.data, projected.bytes.length) { return "probe-input"; }
+    var world = frontend_modules_world(env);
+    if trace { compiler_world_grammar(world).observer = { context:bits(void*, counts), event:observe }; }
+    while !frontend_units_step(probe, true) {}
+    compiler_world_grammar(world).observer = default;
+    var checked = frontend_units_program(probe, 1);
+    if trace {
+        printf("probe_bodies=%zu probe_lowers=%zu peak=%zu resource=%zu offset=%zu diagnostic=%s\n",
+            counts.bodies, counts.lower_jobs, frontend_units_work_budget(probe).peak_bytes,
+            convert(usize, frontend_units_failure_resource(probe)), frontend_units_error_offset(probe),
+            bits(usize, checked == null ? frontend_units_error(probe) : ""));
+    }
+    if checked == null {
+        if trace {
+            var local: usize = 0;
+            var line: usize = 0;
+            var column: usize = 0;
+            var owner = frontend_modules_source_location(env, frontend_units_error_offset(probe), &local, &line, &column);
+            printf("probe_diagnostic_file=%s byte=%zu line=%zu column=%zu\n", bits(usize, owner), local, line, column, 0, 0);
+        }
+        return "projection-check";
+    }
+    // Declaration ordinals alone cannot identify a function across worlds.
+    // Resolve the new body by its checked source and local parser start.
+    var before = sem_match(subject);
+    for (var i: usize = 1; i < checked.functions.length; i++) {
+        var after = checked.functions.data[i];
+        var f = sem_get(after);
+        var parsed = sem_match(after);
+        if f.external || f.body == null || parsed == null || parsed.start != before.start { continue; }
+        var local: usize = 0;
+        var line: usize = 0;
+        var column: usize = 0;
+        var owner = frontend_modules_source_location(env, f.start, &local, &line, &column);
+        if local != before.start || strcmp(owner, edit.input.path.data) != 0 { continue; }
+        if strcmp(f.name.data, sem_get(subject).name.data) != 0 { return "changed-declaration-name"; }
+        if trace {
+            var old_text: FormatResult = default;
+            var new_text: FormatResult = default;
+            defer format_dispose(&old_text);
+            defer format_dispose(&new_text);
+            function_text(subject, &old_text);
+            function_text(after, &new_text);
+            printf("checked_name=%s new_ordinal=%zu old_foundation_bytes=%zu new_foundation_bytes=%zu same_text=%zu old_body_in_probe_world=%zu\n",
+                bits(usize, f.name.data), i, old_text.text.length, new_text.text.length,
+                convert(usize, old_text.text.length == new_text.text.length && memcmp(old_text.text.data, new_text.text.data, old_text.text.length) == 0),
+                convert(usize, entity_component_get(sem_get(subject).body, compiler_node_type(after, CompilerFoundation)) != null));
+        }
+        return "executed-consumer-reads-unavailable";
+    }
+    return "projected-declaration-absent";
+}

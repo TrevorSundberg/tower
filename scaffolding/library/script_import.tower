@@ -1,0 +1,7 @@
+import tower;
+
+// Module paths are relative to the executable's directory. Declaring an
+// import performs no I/O. The native resolver checks its entry on demand.
+struct ScriptModule { path: u8*; }
+parse Statement |= 'script' 'import' $path:String 'as' $alias:Identifier ';'
+    => replace { var $alias: ScriptModule = { path: $path }; };

@@ -925,6 +925,10 @@ The parser module is approximately 3.9 MiB before HTTP compression. LLVM is a
 separate larger download. Opening the editor only loads the parser module and
 the small foundation module.
 
+## Temporal execution example
+
+The [fare meter](https://tower-lang.org/temporal_receipt/) shows which Tower callbacks ran after each input edit. The [source and native example](../scaffolding/examples/temporal_receipt/README.md) include the fresh-run control and the threshold cases.
+
 ## Checks
 
 For compiler body/continuation development, use the existing Linux native build

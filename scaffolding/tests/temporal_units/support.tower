@@ -87,7 +87,7 @@ struct Counts {
     gate: void*;
     checks: usize; bodies: usize; lower_jobs: usize;
     formats: usize; backend_lowers: usize; emits: usize; writes: usize; equal_ir: usize;
-    content_hits: usize; repair_formats: usize;
+    content_hits: usize; repair_formats: usize; optimizations: usize;
 }
 
 fn observe(context: void*, phase: GrammarPhase, entering: bool, ordinal: usize, kind: usize): void {
@@ -185,6 +185,7 @@ fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts
     }
     if converged { counts.equal_ir++; }
     else {
+        counts.optimizations++;
         if !backend_optimize(backend, true) { driver_error("Cannot optimize object: ", backend_error(backend)); return false; }
         counts.emits++;
         if !backend_emit(backend) { driver_error("Cannot emit object: ", backend_error(backend)); return false; }
