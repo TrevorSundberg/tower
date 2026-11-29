@@ -123462,3 +123462,68 @@ are single qualification samples. The evidence archive SHA-256 is
 `f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
 This journal update reuses the Pages assets from 4290907e. When checked,
 the public HTTPS build receipt still identified a580e70a.
+
+### Linux notifications for the retained file sample (host 11)
+
+The assignment's producer archive and its two required members matched their
+manifest digests. The source bundle advanced public `56aef337` to
+`862352ee7493b99eb35047ecd305853a21e34204`. Its checks and retained
+eight-version profile ran with the checked-in Linux x64 compiler at one job.
+The native profile reproduced the producer's 48,000 callbacks, 4,416,000
+checksum and 6,068 bytes of retained capacity over 16,000 reads.
+
+The watcher borrows one basename and owns an inotify descriptor and a directory
+descriptor. The sample controller still owns the history. A bounded queue
+drain selects one snapshot to pass to the existing ticketed update. A sibling
+rename during a replay callback left its event queued for the next call. The
+first native fixture also reproduced the cold image and calculation after a
+kernel queue overflow. A synthetic overflow isolated the nameless, wd=-1 case.
+
+Twelve isolated native runs passed. Each observed the kernel overflow counter
+advance after filling the host's 16,384-event queue, observed exact replay entry
+IDs, and checked every byte, length lane, guest store and return against an
+independent calculation after reading the file again. Each also accepted
+complete immutable inodes during 257 renames by a forked writer, joined the
+writer and compared the final state with a fresh recording. The standalone
+entry reported 228, 225, a missing-file diagnostic retaining revision 2, and
+228 after recreation. Moving its parent produced the terminal diagnostic.
+Three source mutations independently failed at the sibling-prefix, overflow-only
+and queued-followup assertions. The producer's range projection and replay code
+stayed at the verified input revision.
+
+The first baseline link needed the Debian sysroot for Scrt1.o. Exploratory
+compiles exposed unsupported hex literals, a reserved fixture parameter,
+an old function name and an unresolved byte-buffer provider. Final builds used
+the verified bootstrap and an explicit LLVM 19.1.7 Linux sysroot, one compiler
+job and the stock hosted allocator. ASan/LSan and TSan each instrumented 107
+fixture and adapter definitions plus 43 runtime definitions. Both ran the native
+fixture. TSan's first three launches failed during runtime startup when the
+container denied personality(ADDR_NO_RANDOMIZE). Its fourth launch passed.
+There is one synchronous controller per history and a separate editor process.
+The project IR instrumenter offers no Tower source-level UBSan pass.
+
+On host 11 (two Xeon E5-2699 v4 sockets, 44 physical cores, 88 logical CPUs),
+one process and one controller ran at a time on CPU 2 under the timing lock.
+The cgroup allowed 10.56 CPUs, 137,666,494,464 bytes of memory and zero swap.
+One warm-up per mode preceded five alternating-order pairs on local overlayfs.
+Each trial wrote the same eight producer images 2,000 times. Timing began after
+the writer's close returned and ended after the adapter returned. The medians
+of five within-process means were 26.74 µs for consuming a queued notification
+and repairing, and 21.61 µs for direct snapshot and repair. The median paired
+increment was 4.60 µs. This measures a ready event on the caller's thread.
+Scheduling a sleeping consumer in another process has a separate cost.
+
+Matched trials each produced 48,000 reexecutions, checksum 4,416,000 and
+7,642,000 cumulative temporary diff bytes. History capacity stayed at 6,068
+bytes. The watcher retained another 48 userspace bytes and two descriptors.
+The kernel queue and its variable storage are outside that payload count.
+Median process peaks were 1,416 KiB in both modes. Median wall/user/system
+seconds were 9.19/0.18/6.80 for notification and 8.77/0.15/6.39 for direct.
+Separate strace runs added 16,000 polls and 32,001 reads across the notification
+trial, including the initial empty drain and end-of-batch EAGAIN. Close calls
+dominated traced system time in both modes. Raw per-case times, second-cycle
+samples, maps, instrumentation hooks, limits and commands accompany the source
+bundle in the host 11 assignment packet. The producer's recorded host 4 latency
+used a different machine and read boundary. The local paired runs measure
+watcher overhead. The supported writer and drain contracts and the commands
+for running the native entry are in the [test guide](../scaffolding/tests/README.md#watching-the-temporal-file-sample-on-linux-x86-64).

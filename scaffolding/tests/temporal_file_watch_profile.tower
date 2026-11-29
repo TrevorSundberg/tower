@@ -1,0 +1,71 @@
+import temporal_file_watch_fixture;
+import temporal_file_watch;
+import temporal_file_sample;
+import temporal_file_profile_inputs;
+import .host.driver_files;
+import .library.bytes;
+import .host.file_watch_linux;
+import .library.temporal_file;
+import .library.temporal_history;
+import .library.temporal_source_diff;
+import .library.testing;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+
+fn watch_profile(): void {
+    var mode = getenv("MODE");
+    assert(mode != null);
+    var notify = strcmp(mode, "notify") == 0;
+    assert(notify || strcmp(mode, "snapshot") == 0);
+    var name = "input";
+    var versions: u8*[8];
+    profile_versions(&versions);
+    var count = sizeof(decltype(versions)) / sizeof(u8*);
+    assert(driver_write_file(name, versions[count - 1], strlen(versions[count - 1])));
+    var w: FileWatch = default;
+    var file: TemporalFile = default;
+    var report: FileRepair = default;
+    var cwd: i32 = -100;
+    if notify {
+        assert(watch_open(&w, ".", name));
+        assert(sample_watch_step(&w, &file, 1, 500, &report) == WatchStatus.Ready);
+    } else {
+        assert(sample_file_snapshot(cwd, name, &file, 1, &report) == WatchStatus.Ready);
+    }
+    var payload = sample_payload(&file);
+    var elapsed: usize[8] = default; var second: usize[8] = default;
+    var work: usize = 0; var checksum: usize = 0;
+    var scratch: usize = 0;
+    var cycles: usize = 2000;
+    for (var cycle: usize = 0; cycle < cycles; cycle++) {
+        for (var j: usize = 0; j < count; j++) {
+            var text = versions[j];
+            var length = strlen(text);
+            assert(driver_write_file(name, text, length));
+            var start = profile_now();
+            var status = notify ? sample_watch_step(&w, &file, 1, 500, &report)
+                : sample_file_snapshot(cwd, name, &file, 1, &report);
+            var duration = profile_now() - start;
+            assert(status == WatchStatus.Ready);
+            elapsed[j] += duration;
+            if cycle == 1 { second[j] = duration; }
+            sample_check(&file, init(SourceSnapshot) { data: text, size: length });
+            checksum += file.history.calls.data[sample_effects - 1].result;
+            work += report.repaired_regions;
+            scratch += report.diff_bytes;
+        }
+    }
+    assert(file.revision == convert(u64, cycles * count + 1) && sample_payload(&file) == payload);
+    printf("events=%zu checksum=%zu callbacks=%zu cumulative_diff_bytes=%zu\n", cycles * count, checksum, work, scratch);
+    printf("retained_history=%zu watcher=%zu fds=%zu controllers=%zu\n", payload,
+        notify ? sizeof(FileWatch) : 0, notify ? 2 : 0, 1);
+    for (var j: usize = 0; j < count; j++) {
+        printf("case=%zu samples=%zu elapsed_ns=%zu second_ns=%zu\n", j, cycles, elapsed[j], second[j]);
+    }
+    if notify { assert(watch_close(&w)); }
+    assert(temporal_file_close(&file));
+    assert(unlink(name) == 0);
+}
+watch_fixture(watch_profile);

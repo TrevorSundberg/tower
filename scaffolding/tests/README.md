@@ -2742,3 +2742,52 @@ arena uses wasi-libc byte primitives. The production fixed and growing heaps
 use `guest-wasm32.o`. All three start at 128 KiB. The fixed heap has a 128 KiB
 maximum, and both growing heaps have a 512 KiB maximum. The Linux GNU native
 ABI and main declarations use the hosted test runtime and compare guest stdout.
+
+### Watching the temporal file sample on Linux x86-64
+
+Build the native entry with the checked-in bootstrap. It follows one local
+regular file in a stable parent directory. The sample accepts 0–32 bytes.
+Supply the directory and one basename through the environment. The entry
+prints the revision, replay count and final guest word after each acceptance.
+
+```sh
+c=$(env -u TOWER_BOOTSTRAP_COMPILER bash playground/scripts/build-bootstrap.sh)
+"$c" scaffolding/tests/temporal_file_watch_main.tower --foundation scaffolding/foundation.tower --jobs 1 -o /tmp/temporal-watch
+TEMPORAL_DIRECTORY="$PWD" TEMPORAL_NAME=sample.bin /tmp/temporal-watch
+```
+
+The entry installs its directory watch before the initial scan. It groups
+close-write, attribute and directory-entry events for the exact basename.
+Each step reads at most sixteen 4 KiB event buffers. A queue overflow also
+requests a scan. Each accepted batch samples one open descriptor through EOF
+and lends that complete counted buffer to the existing temporal file adapter.
+The initial recording takes revision 1. Every subsequent acceptance consumes
+one revision, including a byte-identical batch. A missing, inaccessible,
+nonregular, symlink or oversized input leaves the last accepted state intact.
+A subsequent event for the name or an overflow retries the scan.
+
+For coherent concurrent publication, finish writing a temporary regular file,
+close it, then rename it over the selected name. Keep each published inode
+immutable. The snapshot belongs to the inode opened for that revision. A rename
+can become visible during sampling or repair, and its notification stays
+queued for a subsequent step. Multiple edits can collapse into one revision.
+In-place truncation and writes give a coherent image when they finish before
+sampling and the inode stays unchanged through EOF. During an overlapping
+in-place write a sample can observe intermediate bytes. Once the writer closes
+and events drain, the next accepted state agrees with the quiescent file.
+Changes made via other hard-link names, mmap, or remote filesystems are outside
+this contract.
+
+One controller owns the descriptors and borrows the immutable basename until
+close. Keep the parent path stable from open through close. Parent loss ends
+the session with a diagnostic. To drain after writers stop, call
+`sample_watch_step` with zero timeout until `Idle`, handling `Again` by
+continuing and reporting any source or terminal errors. Closing drops queued
+events and releases both descriptors synchronously. The caller closes the
+history separately.
+
+Build `temporal_file_watch_checks.tower` with the same flags and run the binary
+from a writable local directory. It creates a private temporary directory.
+The real queue saturation test exercises queue limits from 1 to 65,536.
+`temporal_file_watch_profile.tower` accepts `MODE=notify` or `MODE=snapshot`.
+Both modes check the same eight edit images over 2,000 cycles.

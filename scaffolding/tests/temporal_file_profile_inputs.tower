@@ -1,0 +1,29 @@
+import .library.temporal_history;
+import .library.temporal_file;
+import .library.testing;
+
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+fn profile_now(): usize {
+    var stamp: i64[2];
+    assert(clock_gettime(1, &stamp[0]) == 0);
+    return convert(usize, stamp[0]) * 1000000000 + convert(usize, stamp[1]);
+}
+fn sample_payload(file: TemporalFile*): usize {
+    var h = file.history;
+    return sizeof(TemporalFile) + sizeof(TemporalWrite) * file.capacity + sizeof(TemporalHistory)
+        + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccess)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+}
+
+fn profile_versions(versions: u8*[8]*): void {
+    (*versions)[0] = "Aaaaaaa!Bbbbbbb?Ccccccc.";
+    (*versions)[1] = "#Aaaaaaa!Bbbbbbb?Ccccccc.";
+    (*versions)[2] = (*versions)[0];
+    (*versions)[3] = "Ccccccc.Aaaaaaa!Bbbbbbb?";
+    (*versions)[4] = (*versions)[3];
+    (*versions)[5] = "Ccccccc.Aaaaaaa!Bbbzbbb?";
+    (*versions)[6] = "Ecccccc.Aaaaaaa!Bbbzbbb?";
+    (*versions)[7] = "Dcccccc.Aaaaaaa!Bbbzbbb?";
+}
