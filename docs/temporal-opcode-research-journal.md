@@ -150674,3 +150674,132 @@ Each run checked 60 fixed signed inputs at both result widths against independen
 On Debian 12 x86-64, Ryzen 7 5800H (8 cores/16 logical CPUs), quota 15.36 CPUs, the timing lock serialized one single-threaded process on CPU 0. The throughput caller narrows then widens each of 4,194,304 finite normal values. Every run returned checksum 562949953421312. After one warmup, five warm-filesystem launches took 0.153, 0.153, 0.155, 0.155 and 0.154 seconds wall, including launch, checksum and output (Bash time around taskset/GNU time). Median 27.2 million pairs/s. User CPU ranged from 0.150 to 0.152 seconds, system from 0.002 to 0.004 seconds, and process peak RSS from 908 to 1040 KiB. The loop makes no Tower allocations. Allocator grants and system-wide contention were unmeasured. Candidate throughput and speedup remain open.
 
 The cached Tower LLVM address instrumenter instrumented the caller, strict and libc providers, throughput caller and pinned runtime IR. Clang linked separate ASan binaries. All three positive executable runs returned the exact ordinary output with leak detection enabled and empty stderr. The libc provider has a load check, the runtime has load and store checks, and every instrumented object references ASan initialization. The Tower instrumenter has no source-level UBSan mode. These callers start no workers. Numerical evidence covers the default process floating environment on this Linux x64 host. Candidate instruction selection, other floating environments, other targets and publication remain open. The assignment archive contains the frozen objects, input sources, commands, outputs, diagnostics, timing files and sanitizer records.
+
+### Native scalar recording after checked frame moves on host 4
+
+Assignment `f3208162-6655-421a-8a69-e37a555a7d88` started on local main
+`9522b919`. The manifest's producer archive and its three required members
+matched their byte counts and SHA-256. The source bundle verifies against
+public `56aef337` and advertises `ffe05239`. The scalar reference pairs
+compiler `3281a135` with runtime `13d9f25b`. The checked-move runtime and
+compiler come from `ffe05239` (last code change `c8c207c9`). Separate source
+exports and native build directories kept these inputs fixed. Both compilers
+built with their checked-in Linux x64 bootstrap. All three ordinary benchmark
+executables rebuilt byte-for-byte to the producer hashes. The benchmark and
+its two disjoint-copy workloads are the producer's `range_profile.tower`.
+
+The acceptance check asks whether the same scalar recording workload slows
+down on a second host, what part of the generated recording path accounts
+for the difference, and whether a Tower change improves it while preserving
+the frame, replay and memory contracts. Host 11 used a Xeon E5-2699 v4.
+Host 4 used a Ryzen 7 5800H (8 cores, 16 threads), Debian 12, LLVM/Clang
+19.1.7 and a 15.36-CPU quota. Each fresh process had one thread pinned to
+CPU 2. The host timing lock serialized the measurements. The benchmark
+clock covers recording after region setup, then each of two visible
+single-byte replacements. Each repair checks both spans and the callback
+count. An independent snapshot oracle covers actual overlapping copies.
+
+Recalculating the host 11 log with sample zero excluded gives median record
+wall increases of 6.32% (4 bytes × 32,768 calls) and 7.64% (4,096 × 64).
+Seven of nine paired rounds were slower at each size. On host 4 the exact
+three retained ELFs ran in all six orders, alternating size order. After
+three warmup rounds, 36 paired rounds gave the following recording times.
+
+| Workload | Predecessor scalar, median ms | Frame revision scalar, median ms | Range, median ms | Paired scalar change, median [P25, P75] | Slower pairs |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Short | 8.312 | 8.503 | 5.392 | +2.59% [+1.00, +4.10] | 28/36 |
+| Large | 13.065 | 13.368 | 6.151 | +2.27% [+0.78, +4.38] | 33/36 |
+
+Both scalar ELFs use the same 168-byte guest loop. Each recorded lane calls
+a load and a store. In the predecessor, the store side of
+`temporal_access` inlines version-vector extension and calls the allocator
+only on growth. In the frame revision it calls the 140-byte version
+extension function even with free capacity. That adds 131,072 and 262,144
+calls in the two recording intervals. The scalar bounds check also gained
+a compare after calculating its failure offset. Changing just the sentinel
+removed that compare with a paired recording change of +0.02%/+0.21%
+(short/large). Forcing only the version extension call to inline in
+otherwise matched optimized IR gave −0.92%/−0.69% paired median. The
+external llc control emitted different code from the ordinary compiler.
+These experiments identify a contributor. They leave the allocation of
+the original Xeon's full loss to particular instructions open.
+
+Placement matters. Unexecuted 0/16/32/48-byte text prefixes moved the
+same controller objects across a 64-byte boundary. The zero-prefix
+executables matched the ordinary text sections. In two passes in reverse
+placement order, each with 12 measured rounds per placement after three
+warmups, paired frame-revision scalar slowdowns varied from +0.10% to
++2.44% short and +0.95% to +3.02% large. A capacity guard around
+`vector_reserve` still called the extension helper. Reusing the write
+head pointer and restoring the predecessor store expression gave mixed
+results. A fast capacity check only in the store and a typed append helper
+both recovered part of the large-input loss.
+
+Review commit **`4c79a5e5d1a2ad6acb7fc892cf0f5ba9d9f06ec5`** has parent
+`ffe05239` and changes only `scaffolding/library/temporal_history.tower`.
+Each scalar hook checks the borrowed frame, then supplies its history's
+read or version vector to the generic access helper. Both paths retain
+access-first reservation, replay validation and the same published rows.
+The compiler inlines the helper into each hook. Its capacity-hit record
+path contains no helper calls. The disassembly retains the calls for
+physical growth and checked-conversion traps. GNU size reports 193 more
+text bytes for each linked executable.
+
+The final matrix interleaved five executables within each round. Each of
+two passes visited all four placements. At each placement and size, two
+warmups preceded 20 rounds with rotating starts and reversed order. The
+table pools the 40 measured rounds at the ordinary text placement.
+Times are medians. Retained history capacity counts the region and vectors,
+excluding allocator headers, harness input and executable text.
+
+| Width × calls | Runtime and guest | Record wall / CPU ms | Repair 1 / 2 wall ms | Peak RSS KiB | Retained B |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 × 32,768 | Predecessor scalar | 8.273 / 8.277 | 3.255 / 3.275 | 12,882 | 14,811,696 |
+| | Frame revision scalar | 8.353 / 8.354 | 3.335 / 3.340 | 12,834 | 14,811,697 |
+| | Proposed scalar | 7.852 / 7.856 | 3.139 / 3.177 | 12,850 | 14,811,697 |
+| | Frame revision range | 5.307 / 5.312 | 2.318 / 2.375 | 9,866 | 11,665,969 |
+| | Proposed range | 5.327 / 5.332 | 2.366 / 2.391 | 9,844 | 11,665,969 |
+| 4,096 × 64 | Predecessor scalar | 13.133 / 13.138 | 3.795 / 3.808 | 19,264 | 24,164,104 |
+| | Frame revision scalar | 13.343 / 13.346 | 3.927 / 3.938 | 19,270 | 24,164,105 |
+| | Proposed scalar | 12.517 / 12.514 | 3.465 / 3.469 | 19,236 | 24,164,105 |
+| | Frame revision range | 6.028 / 6.033 | 1.411 / 1.384 | 11,074 | 15,777,545 |
+| | Proposed range | 6.052 / 6.052 | 1.401 / 1.381 | 11,074 | 15,777,545 |
+
+At ordinary placement the proposed scalar reduced paired recording time
+by 5.89% short (IQR 4.76–6.65%) and 6.39% large (5.72–7.10%) versus the
+frame revision. Across the eight pass/placement groups the reductions
+were 5.83–7.18% and 6.19–8.66%. The range arm had the same retained bytes
+and its ratio of group medians moved by less than 1% either way.
+Every timed repair checked 32,768 or 64 callback executions and both
+spans, with successive checksums 111/112 or 522241/522242.
+
+The ordinary and archived scalar objects reproduced the producer bytes
+from both compilers, optimized and unoptimized. All four caller checks
+printed 42. Both frame guest optimization settings matched the retained
+objects at one and four compiler jobs. A separate Tower oracle exercised
+both 4- and 4,096-byte overlaps in both directions with each applicable
+scalar and real frame guest. All five links checked bytes, heads, producer
+subscriptions, and exactly zero then one callback on unread then visible
+edits. The producer oracle and a 4,096-byte two-move variant passed on
+both frame runtimes. They checked zero masked and exactly two visible
+callbacks, failed append, failed repair, rollback, retry and removal.
+The proposed history and removal suites returned 42, the 80 MiB refusal
+case returned 43, and the lane caller passed.
+
+Separate ASan/LSan and TSan executions passed for the short and wide frame
+oracles and both scalar suites. The instrumented modules contain 38 ASan
+report calls and six TSan access calls in each typed access specialization.
+The executable maps and runtime IR identify the hosted malloc/realloc
+allocator. These guest histories have a single synchronous controller.
+TSan encountered 32 personality startup failures before the successful
+runs. Source UBSan, hardware counters and host-wide exclusivity were
+unavailable. CPU boost and the SMT sibling were uncontrolled. The Xeon
+replay of the proposed change and integration remain open.
+
+The assignment packet contains the original receipt and archive, raw timings
+and spread, the failed and successful diagnostic commands, disassembly,
+oracles, sanitizer maps, a public-based source bundle and a 754-byte delta
+over the producer. Fetching the public-based bundle into a receiver with
+only the prerequisite and rebuilding from that tree reproduced both
+proposed executables. The assigned main records the results. The runtime
+commit stays on the producer ancestry for the manager's review.
