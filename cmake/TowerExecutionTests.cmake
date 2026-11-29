@@ -218,7 +218,7 @@ function(tower_execution_tests)
       target_link_options(tower-temporal-execution-tests PRIVATE "-Wl,--export-dynamic-symbol=temporal_record_${hook}")
     endforeach()
     foreach(engine IN ITEMS graph fast)
-      foreach(mode IN ITEMS check check32 program)
+      foreach(mode IN ITEMS check check32 program owner)
         add_test(NAME tower-temporal-entry-${engine}-${mode} COMMAND tower-temporal-execution-tests
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_entry_guest.tower" "${engine}" "${mode}")
@@ -232,8 +232,13 @@ function(tower_execution_tests)
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_live_edits/lower_programs.sh"
       "$<TARGET_FILE:tower-temporal-execution-tests>" "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
       "$<TARGET_FILE:towerc>" "${CMAKE_C_COMPILER}")
-    set_tests_properties(tower-temporal-entry-native-program PROPERTIES
+    set_tests_properties(tower-temporal-entry-native-program PROPERTIES FIXTURES_SETUP temporal_program_modules
       WORKING_DIRECTORY "${program_dir}" LABELS "native;focused;temporal" TIMEOUT 180)
+    add_test(NAME tower-temporal-entry-native-owner COMMAND tower-temporal-execution-tests
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_entry_guest.tower" native owner)
+    set_tests_properties(tower-temporal-entry-native-owner PROPERTIES FIXTURES_REQUIRED temporal_program_modules
+      WORKING_DIRECTORY "${program_dir}" LABELS "native;focused;temporal" TIMEOUT 90)
     # The measurement owns a Linux x64 getrusage ABI. Keep it outside the
     # portable execution runner and reuse this same production link closure.
     set(profile_input "${CMAKE_CURRENT_BINARY_DIR}/tower_type_reachability_profile.tower")

@@ -8,6 +8,8 @@ import interpreter_types;
 import foundation_types;
 import foundation_tags;
 import .library.temporal_history;
+import .library.temporal_guest;
+import .library.work_budget_types;
 
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn entity_retain(node: void*): usize;
@@ -123,4 +125,26 @@ fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel
         } else { fast_interpreter_dispose(bits(void*, entry.prepared)); }
     }
     return result;
+}
+
+fn execution_guest_release(root: void*): bool {
+    entity_release(root);
+    return true;
+}
+
+fn execution_guest_record(h: TemporalHistory*, image: TemporalGuestImage*, revision: TemporalGuestRevision): void {
+    var view: ExecutionHistory = { history: h, root: image.resource };
+    execution_history_run(&view, revision.item, revision.profile == TemporalGuestProfile.CheckedFastV1, revision.fuel);
+}
+
+// The installed image owns the checked root independently of the session.
+// Its compiler world has the same lifetime contract as ExecutionHistory.
+fn execution_guest_install(catalog: TemporalGuestCatalog*, image: TemporalGuestImage*, program: ExecutionSession*): bool {
+    if program.program.root == null || program.machine.failed || program.program.error.length != 0
+        || program.program.resource.error != WorkBudgetError.None { return false; }
+    var binding: TemporalGuestImage = { resource: program.program.root, release: execution_guest_release,
+        record: execution_guest_record, pointer_bytes: program.program.pointer_bytes, ..default };
+    if entity_retain(binding.resource) == 0 { return false; }
+    if !temporal_guest_install(catalog, image, binding) { entity_release(binding.resource); return false; }
+    return true;
 }
