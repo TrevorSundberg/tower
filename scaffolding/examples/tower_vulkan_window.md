@@ -131,6 +131,16 @@ Each fullscreen exit restored the floating position on that output. All 405 Vulk
 
 Alt+Enter used the full 2160×1440 output and restored the 613×347 window at its original position. The final move back to the 1× output restored a 511×293 drawable. This test used Sway 1.10.1, Mesa software Vulkan and two virtual outputs. Hardware Wayland presentation and physical scanout remain open. [Fractional-scale and minimize verification](../../docs/temporal-opcode-research-journal.md#fractional-wayland-buffers-and-win64-minimize-and-restore)
 
+### Window decorations
+
+Press **B** in the focused, floating game window to toggle its frame. Holding
+the key changes the style once. **Alt+Enter** restores the selected style
+when you leave fullscreen. The Linux X11 test preserved the 511×293 client
+and its position in both directions. Openbox also exercised a refused
+decoration request while the game continued presenting. The window manager
+controls the visible frame and placement. If its output was just removed,
+press B again after the window appears on a surviving display. [Window controls and reported modes](../../docs/live_window_vsync.md)
+
 ### Removing the fullscreen output
 
 When SDL reports that the window's display was removed, the game keeps

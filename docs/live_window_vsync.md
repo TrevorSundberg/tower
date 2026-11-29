@@ -1,9 +1,24 @@
-# VSync in the desktop Vulkan sample
+# Window controls in the desktop Vulkan sample
 
 Run `./open` for the castle or `./open_fragment` for the checked vertex and
 fragment shaders. Focus the game window and press **V**. FIFO (VSync) changes
 to IMMEDIATE. From IMMEDIATE or another launch mode, V selects FIFO. Holding
 the key makes one request. Alt+Enter retains its fullscreen behavior.
+
+Press **B** in the focused, floating window to hide or show its frame. Release
+the key before pressing again. The sample keeps the client size and requests
+its previous position if the window manager moves it. **Alt+Enter** enters
+fullscreen and restores the chosen windowed style. B has no effect while
+fullscreen, maximized or minimized. `--undecorated` starts without a frame.
+
+The game reports `effective_window_mode` (0 decorated, 1 borderless, 2
+desktop fullscreen, 3 exclusive). A live border request that
+disagrees with the observed style prints `ungranted_window_mode`. If an SDL
+call failed but the sampled style matches, the game prints `unconfirmed_window_mode`.
+On mapped X11 windows the sample checks the frame insets SDL exposes.
+SDL3 reports zero insets while its borderless flag is set, even if the WM
+draws its own frame. The game identifies this result as SDL-reported.
+Other video backends report SDL's window mode. The WM controls placement.
 
 `--present-mode ID` still selects the initial swapchain mode. For example,
 `./open_fragment --undecorated --present-mode 0` starts borderless in
