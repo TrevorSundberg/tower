@@ -4,7 +4,7 @@ import vector;
 // Single-controller, fixed-shape native subset of temporal-core-api.md.
 // Handles borrow a live history until destroy. Treat their fields, the trace
 // and the region as read-only outside this module. A callback may use only its
-// immutable captured arguments, deterministic local computation and the two
+// immutable captured arguments, deterministic local computation and the compiler
 // record hooks. Its frame is borrowed for that invocation only. All persistent
 // reads/writes go through the hooks, including aliases and read-after-write.
 // No ambient root, nested entry, external effects, concurrent access, dynamic
@@ -21,7 +21,7 @@ import vector;
 // temporal_record_* are private compiler/loader hooks. The explicit frame
 // parameter is the Tower lowering ABI for an instrumented entry.
 enum TemporalStatus: u32 { Ok, OrphanedPoint, Trap }
-enum TemporalAccessKind: u32 { Load, Store }
+enum TemporalAccessKind: u32 { Load, Store, MoveSource, MoveDestination }
 
 // All packed row indices are zero based. Linked lists use index + 1, zero
 // terminating. The row bound leaves room for that encoding on 32-bit hosts.
@@ -153,7 +153,7 @@ export fn temporal_record_region(h: TemporalHistory*, size: usize): u8* {
 fn temporal_offset(h: TemporalHistory*, address: u8*, width: usize): usize {
     var base = bits(usize, h.bytes);
     var at = bits(usize, address);
-    if at < base || at - base >= h.size || width > h.size - (at - base) { return h.size; }
+    if at < base || at - base > h.size || width > h.size - (at - base) { return h.size + 1; }
     return at - base;
 }
 
@@ -204,7 +204,7 @@ fn temporal_store_at(edit: TemporalEdit, point: TemporalPoint, destination: u8*,
     var offset = temporal_offset(h, destination, count);
     var first = h.versions.length;
     var slot = h.inputs.length;
-    if h.invalid || point.owner != h || point.gap != h.gap || offset == h.size || count == 0
+    if h.invalid || point.owner != h || point.gap != h.gap || offset > h.size || count == 0
         || !temporal_source(h, source, count)
         || !temporal_extend(&h.versions, count) || !temporal_extend(&h.inputs, 1) {
         h.invalid = true; return default;
@@ -391,13 +391,8 @@ fn temporal_notify(h: TemporalHistory*, version: TemporalVersion*): void {
     }
 }
 
-fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccess* {
-    if frame == null || frame.failed { return null; }
+fn temporal_access_row(frame: TemporalFrame*, offset: usize, width: usize, kind: TemporalAccessKind): TemporalAccess* {
     var h = frame.history;
-    var offset = temporal_offset(h, address, width);
-    if offset == h.size || (width != 1 && width != 2 && width != 4 && width != 8) {
-        frame.failed = true; return null;
-    }
     if frame.replay {
         if frame.cursor >= frame.end { frame.failed = true; return null; }
         var op = &h.accesses.data[frame.cursor];
@@ -410,7 +405,7 @@ fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: Temp
     var index = h.accesses.length;
     if !temporal_extend(&h.accesses, 1) { frame.failed = true; return null; }
     var first = h.reads.length;
-    if kind == TemporalAccessKind.Load {
+    if kind == TemporalAccessKind.Load || kind == TemporalAccessKind.MoveSource {
         if !temporal_extend(&h.reads, width) { frame.failed = true; return null; }
     } else {
         first = h.versions.length;
@@ -418,6 +413,20 @@ fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: Temp
     }
     h.accesses.data[index] = { address: convert(u32, offset), first: convert(u32, first), width: convert(u32, width), kind: kind };
     return &h.accesses.data[index];
+}
+
+fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccess* {
+    if frame == null || frame.failed { return null; }
+    var offset = temporal_offset(frame.history, address, width);
+    if offset > frame.history.size || (width != 1 && width != 2 && width != 4 && width != 8) {
+        frame.failed = true; return null;
+    }
+    return temporal_access_row(frame, offset, width, kind);
+}
+
+fn temporal_read_byte(h: TemporalHistory*, producer: u32): u8 {
+    if h.removals != 0 { producer = temporal_survivor(h, producer); }
+    return h.versions.data[producer].candidate;
 }
 
 export fn temporal_record_load(frame: TemporalFrame*, address: u8*, width: usize): u64 {
@@ -428,31 +437,57 @@ export fn temporal_record_load(frame: TemporalFrame*, address: u8*, width: usize
     for(var i: u32 = 0; i < op.width; i++) {
         var read = &h.reads.data[op.first + i];
         if !frame.replay { *read = { producer: h.latest[op.address + i], region: frame.region, ..default }; }
-        var producer = read.producer;
-        if h.removals != 0 { producer = temporal_survivor(h, producer); }
-        var byte = h.versions.data[producer].candidate;
-        value |= convert(u64, byte) << convert(u64, i * 8);
+        value |= convert(u64, temporal_read_byte(h, read.producer)) << convert(u64, i * 8);
     }
     return value;
+}
+
+fn temporal_write_byte(frame: TemporalFrame*, id: u32, at: u32, byte: u8): void {
+    var h = frame.history;
+    var v = &h.versions.data[id];
+    if frame.replay {
+        temporal_stage(h, id, byte);
+        temporal_notify(h, v);
+    } else {
+        *v = { address: at, prior: h.latest[at], value: byte, candidate: byte, ..default };
+        h.latest[at] = id;
+    }
 }
 
 export fn temporal_record_store(frame: TemporalFrame*, address: u8*, value: u64, width: usize): void {
     var op = temporal_access(frame, address, width, TemporalAccessKind.Store);
     if op == null { return; }
-    var h = frame.history;
     for(var i: u32 = 0; i < op.width; i++) {
         var id = op.first + i;
         var byte = convert(u8, value & 255);
         value >>= 8;
-        var v = &h.versions.data[id];
-        if frame.replay {
-            temporal_stage(h, id, byte);
-            temporal_notify(h, v);
-        } else {
-            var at = op.address + i;
-            *v = { address: at, prior: h.latest[at], value: byte, candidate: byte, ..default };
-            h.latest[at] = id;
+        temporal_write_byte(frame, id, op.address + i, byte);
+    }
+}
+
+// Both spans and both fixed-shape events are admitted before any byte effects.
+export fn temporal_record_move(frame: TemporalFrame*, destination: u8*, source: u8*, count: usize): void {
+    if frame == null || frame.failed { return; }
+    var h = frame.history;
+    var from = temporal_offset(h, source, count);
+    var to = temporal_offset(h, destination, count);
+    if from > h.size || to > h.size { frame.failed = true; return; }
+    var load = temporal_access_row(frame, from, count, TemporalAccessKind.MoveSource);
+    if load == null { return; }
+    // Growing accesses for the destination can relocate the source row.
+    var first = load.first;
+    var store = temporal_access_row(frame, to, count, TemporalAccessKind.MoveDestination);
+    if store == null { return; }
+    if !frame.replay {
+        for (var i: u32 = 0; i < store.width; i++) {
+            h.reads.data[first + i] = { producer: h.latest[from + convert(usize, i)], region: frame.region, ..default };
         }
+    }
+    // A producer is an immutable position strictly before this move. Its
+    // candidate includes earlier writes from this synchronous invocation.
+    for (var i: u32 = 0; i < store.width; i++) {
+        var byte = temporal_read_byte(h, h.reads.data[first + i].producer);
+        temporal_write_byte(frame, store.first + i, store.address + i, byte);
     }
 }
 
@@ -522,7 +557,7 @@ fn temporal_run(h: TemporalHistory*, entry: function(usize, TemporalFrame*, u8*)
 fn temporal_reads_changed(h: TemporalHistory*, call: TemporalCall*): bool {
     for(var i = call.first; i < call.end; i++) {
         var op = &h.accesses.data[i];
-        if op.kind == TemporalAccessKind.Load {
+        if op.kind == TemporalAccessKind.Load || op.kind == TemporalAccessKind.MoveSource {
             for(var j: u32 = 0; j < op.width; j++) {
                 var old = h.reads.data[op.first + j].producer;
                 if h.versions.data[old].value != h.versions.data[temporal_survivor(h, old)].candidate { return true; }
