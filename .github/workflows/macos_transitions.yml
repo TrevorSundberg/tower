@@ -38,19 +38,23 @@ jobs:
           { uname -sm; sw_vers; sysctl hw.model hw.logicalcpu; xcrun clang --version; system_profiler SPDisplaysDataType; } >report/guest.txt 2>&1
           cat report/guest.txt
           test "$(uname -sm)" = 'Darwin arm64'
-      - uses: actions/download-artifact@v4
-        with:
-          name: universal-macos-window
-          github-token: ${{ github.token }}
-          run-id: 46290105970
-          path: transport
-      - name: Verify the original archive and application seal
+      - name: Fetch the repaired universal app from the geometry run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/15327128685"
+          gh api "$artifact" >report/app-artifact.json
+          jq -e '.name == "universal-macos-window" and .workflow_run.id == 46305463011' report/app-artifact.json
+          gh api "$artifact/zip" >"$RUNNER_TEMP/app.zip"
+          (cd "$RUNNER_TEMP" && echo '5fb122409e1bfa9729ce7f18730c2ff6dca40eb3f4a4113d0fed7c88280b2817  app.zip' | shasum -a 256 -c -)
+          unzip -q "$RUNNER_TEMP/app.zip" -d transport
+      - name: Verify the repaired archive and application seal
         working-directory: transport
         run: |
           cp archive.sha256 app-source.txt compiler-source.txt ../report/
-          grep -Fx 0690ca24c49cde7b5c4d7337914a1a231cd2ba9f app-source.txt
+          grep -Fx 303ea05ed27aa15b53c500327b9dd43d7cf7d23e app-source.txt
           grep -Fx dcd640ac37b163d1839406129ef1766ec4d32d09 compiler-source.txt
-          echo 'f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33  Tower-Shader-Window-macOS-universal.tar.gz' | shasum -a 256 -c -
+          echo '74f263fa71d23d33a1a3595ec113736016bd2de6aed0bbcda1da2104bd1e399f  Tower-Shader-Window-macOS-universal.tar.gz' | shasum -a 256 -c -
           tar xzf Tower-Shader-Window-macOS-universal.tar.gz
           app='Tower Vulkan Window.app'
           codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee ../report/seal.log

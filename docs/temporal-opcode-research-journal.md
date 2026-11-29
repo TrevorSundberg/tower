@@ -153768,3 +153768,56 @@ accepted the native streams. With the trace withheld the checker exited 1
 and identified the missing file. The counts cover completed API calls in
 the observed interval. Physical scanout, hardware rendering and timing
 of in-flight work remain unmeasured.
+
+#### Repaired Cocoa app input for the standing transition comparison
+
+On host 11 (Linux x86-64), assignment `f26d6eaf-7ee0-4689-bd07-cf6b416f44fe`
+used published main `a8557ab235b0033f6b9069621dd651771d046abf`, a descendant
+of `69a7e243`. The standing comparison still downloaded the game at
+`0690ca24`. Only the transitions workflow now selects the repaired package.
+It retrieves artifact 15327128685 by ID, checks its name and source run, and
+verifies the ZIP before unpacking. The native job then checks the application
+and compiler revisions, tar digest, Apple seal and both executable slices.
+Minimize, VSync and exclusive retain their package selections.
+
+The GitHub receipt and downloaded ZIP agreed on SHA-256
+`5fb122409e1bfa9729ce7f18730c2ff6dca40eb3f4a4113d0fed7c88280b2817`.
+Package job 141479665859 built `303ea05ed27aa15b53c500327b9dd43d7cf7d23e`
+with compiler `dcd640ac37b163d1839406129ef1766ec4d32d09`. Host 11
+extracted the ZIP and checked the tar with `shasum -a 256 -c`. Its SHA-256
+was `74f263fa71d23d33a1a3595ec113736016bd2de6aed0bbcda1da2104bd1e399f`.
+The packaged executable matched the universal executable receipt in arm64
+report 15327698749 at `f0e113516ce372f03dee2e83b5487dafd775bcd95332fdf484d9c6c527aa9783`.
+The two signed resources matched the observer inputs and the game log:
+
+| Resource | SHA-256 |
+| --- | --- |
+| triangle.spv | `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7` |
+| color_regions_push.spv | `419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70` |
+
+The arm64 report ZIP matched the published digest
+`b631c00f6506ffef82e60fe9314707f0882954512a30b4f4a4e8e5a5875f9b7b`.
+Its Apple tools transcript records exit 0 for deep strict bundle signature
+verification and both architectures. Its universal geometry trials exited 0
+on macOS 15.8.2, VirtualMac2,1, Apple Paravirtual device 0, MoltenVK 1.4.2.
+The separate fence step failed in that job.
+[Package job](https://github.com/TrevorSundberg/tower/actions/runs/46305463011/job/141479665859)
+[Apple tools and geometry report](https://github.com/TrevorSundberg/tower/actions/runs/46305463011/job/141480192257)
+
+Host 11 retained the original failure ZIP (15333498531) and verified all
+49 entries in its `SHA256SUMS`. WindowServer ID 44 on display 1 restored
+to (152,112) 720×478 from (152,140) 720×450. Its borderless observer
+exited 1 on geometry, while colors and SDL repeat passed. Both games and
+the decorated observer exited 0. The current observer source, arm64 object,
+Quartz bridge, two check scripts and all workflow steps from observer link
+through report upload compared byte-for-byte with the archived control.
+The older nine-capture replay and wrong-color, wrong-profile and missing-repeat
+controls still run against artifact 15325315236.
+[Archived failure](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
+
+Host 11 parsed the workflow YAML, ran `bash -n` on its commands and
+checked the diff. This changes CI package selection only, so runtime
+profiling and sanitization do not apply. The repaired game's standing
+comparison awaits the rendering manager's main push. Read both style
+exits, five phases per style, game and observer exits, SDL receipts and
+replay log in that run's `arm64-interactive-window-restoration` artifact.
