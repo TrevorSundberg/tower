@@ -151366,3 +151366,100 @@ Delivery preparation received HTTP 200 for Jenkins candidate `a580e70a`,
 already live, and skipped publication. The hosted verifier measured manifest
 `4fdd7963` against Git's `6d5d0529`. The native test passed independently.
 [Delivery log](https://github.com/TrevorSundberg/tower/actions/runs/46294668949/job/141445817083)
+
+### Bound Tower vertex streams on the Chromium WebGPU canvas, 2026-11-29
+
+Host 2 reproduced the original and swapped 64×32 images at every pixel in
+the mapped WebGPU texture copies, the browser surface and the X11 desktop.
+The browser check is `39a2f798f4b6419bafd9bd88bec26941f480830e`, based on
+`c44c62d01dbe17081a477517020d8cfd17a5fe1e`. The shader sources and ordinary
+driver were frozen separately at `6626191de7581b4c3d597277fca314b1741093d3`.
+The fragment runner and shared presenter have identical blobs at the two
+input revisions. The [replay instructions](../scaffolding/examples/shader_vertex_color/webgpu/README.md)
+give the exact driver, translator, fixture and browser commands.
+
+The registered b24818ca archive matched SHA-256
+`0ddbc3b8ad6d3839a435c71b012d702c9a11a48e154643a5881f2a86784e885d`. All
+indexed members verified. Its separately registered 14,933-byte source
+bundle matched the archived member and SHA-256
+`56690aa25adfe4622579870a0fedb8b76e8b31cfb9e684d98425ec75f1c56712`.
+Git verified the prerequisite 4eb4d966 and fetched the frozen review head.
+The packet's ordinary Linux driver (dc233580) emitted both modules with
+`--jobs 1 --target webgpu-spirv`; both matched the retained SPIR-V bytes.
+Offline Naga WASI CLI 0.1.0 translated each. The checker traced the actual
+module objects through pipeline creation and both render-pass bindings.
+
+| Stage | SPIR-V SHA-256 | Bound WGSL SHA-256 |
+| --- | --- | --- |
+| Vertex | 5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7 | cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792 |
+| Fragment | cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447 | 0be5d9c729285b53554d9ec0ac960e803fca1bf0780ae34aa04fe3dd50c18c7c |
+
+Chromium 156.0.8078.114 selected the discrete NVIDIA GeForce RTX 3060,
+Ampere, PCI 10de:2504, backend Vulkan, fallback false, driver
+`NVIDIA: 615.71.09 615.71.9.0`. NVIDIA-SMI reported UUID
+4c279005-76da-6475-d3ee-6f88f8a0699a. Location 0 fetched two signed
+16-bit coordinates into i32 lanes. The emitted vertex code extracts the
+low signed 16 bits of each lane and converts them to f32. Location 1 is an
+unsigned 32-bit word carried flat to the fragment. With the same modules,
+changing location 0 to uint16x2 produced a pipeline validation error
+identifying Uint versus the shader's Sint at location 0.
+
+The original signed pairs and six words occupied 24 bytes per stream.
+The API trace showed a single pipeline, the same two buffer handles, two
+draw(6,1,0,0) calls on the same canvas texture, staging offsets 0 and
+8192, a single command buffer submission, queue completion, then one
+successful 16,384-byte read mapping. In place of the Vulkan full color
+buffer update between passes, two GPU copies exchanged only words 0 and
+3 from the immutable upload. Texture snapshots kept both results
+available for presentation. A later copy-only submission displayed the
+second snapshot. Both screenshots followed queue completion.
+
+| Frame | Left, 160 texels | Right, 192 texels | Full RGBA SHA-256 for texture, browser and desktop |
+| --- | --- | --- | --- |
+| Original | c5 0b 39 ff | 11 9b f5 ff | dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c |
+| Swapped | 11 9b f5 ff | c5 0b 39 ff | 7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233 |
+
+The other 1,696 texels in each frame retained 11 22 33 ff. The independent
+Tower pixel-center oracle, the retained native capture and the complete
+browser pair agreed (be7e22eb). The incomplete swap left word 3 unchanged.
+Its original image passed. Its second image disagreed with the correct
+swap at all 192 right-triangle pixels, first at (55,12), expected
+c5 0b 39 ff, observed 11 9b f5 ff. Both captured control frames matched
+the retained native control byte for byte (pair 214bdd6c). The browser
+and desktop displayed the same defect. The original clear contract is at
+Tower a580e70a / Draw 7be8d020. The recorded readback_rows and
+readback_oracle checksums also matched the Git blobs at 3dd5f11f.
+
+WebGPU's top-left framebuffer transform and Naga's explicit clip-space Y
+negation gave the same rows as the positive-height Vulkan viewport. The
+preferred canvas format on this device was rgba8unorm, opaque sRGB,
+matching native RGBA channel order. The raw results needed neither a row
+flip nor a channel swap. Chromium captured a 1024×712 viewport; TigerVNC
+and Openbox showed a 1024×768, depth-24 desktop. The browser rectangle at
+(32,88) mapped to desktop (32,144) at DPR 1. The checker measured the
+viewport offset from screen and client pointer coordinates and verified
+each complete unscaled crop. Desktop RGB was decoded to opaque RGBA.
+
+During setup the first runner invocation lacked its Playwright core
+dependency. The next used a browser-level CDP session for the current
+window instead of a page target. The first completed pair of readbacks
+then exposed a 56-pixel browser UI offset in the desktop capture setup.
+The final measurements use a page-target window lookup, integer canvas
+geometry and the measured viewport origin. The local CPU fixture passed
+address and thread instrumentation with byte-identical outputs. The first
+ASan compile-and-link command had instrumented already-instrumented IR
+again and faulted; the documented separate object compilation and runtime
+link succeeded. The TSan IR contains function entry/exit hooks on this
+single-threaded helper. Browser/driver sanitization, source-level UBSan,
+physical scanout and other browser/backend configurations remain untested.
+
+After pixel validation, one repeat of the complete browser check used a
+fresh profile and warm filesystem on Ryzen 5 3600, six cores/twelve
+threads, affinity 0–11, one browser, two sequential page loads. GNU time
+reported 2.64 s wall, 1.84 s user, 0.54 s system and 230,820 KiB maximum
+RSS. This measures the harness including launch, presentation, screenshots
+and control. There is no equivalent earlier WebGPU execution of these
+inputs for a speed comparison. Assignment
+6ab0b6ca-afe1-4994-a26d-ef1aa111c6cd retains the raw bytes, full screenshots,
+provenance, intermediate failures, API traces and bounded handoff bundle.
+Packaging and deployment remain with assignment a0745bf7.
