@@ -153230,3 +153230,15 @@ replays rejected the wrong color and wrong ICC profile. The hidden-interval
 count measures entries to these Vulkan calls. CPU utilization, kernel GPU
 activity and physical scanout were outside the measurement. This result
 entry changes no executable or site asset.
+### Bound vertex colors on the existing Linux window, host 10
+
+Assignment aa0a7b09 starts at published Tower 503028a1. The Vulkan offscreen
+oracle and WebGPU reference use the same six XY pairs and six color words.
+On the assigned Debian 12 host the NVIDIA ICD selected the discrete RTX 5060
+Ti and vkcube presented on the 1440×900 X11 virtual desktop. The unchanged
+offscreen check passed both 64×32 frames with a signaled fence and zero
+validation callbacks. The proposed window check uses that extent, a single
+ordinary SDL window, its existing mode/event loop and its graphics queue.
+The second color configuration must be observable on the same displayed
+drawable. Capture the client from the desktop independently of the Vulkan
+submission and compare both states against the existing CPU fixture.

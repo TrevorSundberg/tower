@@ -1,0 +1,69 @@
+import tower;
+import vertex_input;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.swapchain;
+
+extern fn vkCmdSetViewport(cmd: VkCommandBufferHandle*, first: u32, count: u32, views: VkViewport*): void;
+extern fn vkCmdSetScissor(cmd: VkCommandBufferHandle*, first: u32, count: u32, scissors: VkRect2D*): void;
+
+struct VertexColorScene {
+    device: VkDeviceHandle*;
+    layout: VkPipelineLayoutHandle*; pipeline: VkPipelineHandle*;
+    format: u32;
+    positions: BoundBuffer; colors: BoundBuffer; data: VertexColorData;
+    uploaded: bool; swapped: bool; uploaded_swap: bool;
+}
+
+fn vertex_color_open(ctx: PresentDevice*, scene: VertexColorScene*): bool {
+    scene.device = ctx.device;
+    scene.data = original_vertex_colors();
+    var allocation: ReadbackDevice = { device: ctx.device, ..default };
+    vkGetPhysicalDeviceMemoryProperties(ctx.physical, &allocation.memory);
+    var usage = VkTransferDstUsage | VkVertexUsage;
+    var info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
+    return vk_ok("create vertex color layout", vkCreatePipelineLayout(ctx.device, &info, null, &scene.layout))
+        && vk_create_bound_buffer(&allocation, &scene.positions, convert(u64, sizeof(decltype(scene.data.points))), usage, 0,
+            {create: "create window positions", bind: "bind window position memory"})
+        && vk_create_bound_buffer(&allocation, &scene.colors, convert(u64, sizeof(decltype(scene.data.colors))), usage, 0,
+            {create: "create window colors", bind: "bind window color memory"});
+}
+
+fn vertex_color_close(scene: VertexColorScene*): void {
+    vk_release_bound_buffer(scene.device, &scene.colors);
+    vk_release_bound_buffer(scene.device, &scene.positions);
+    vkDestroyPipeline(scene.device, scene.pipeline, null);
+    vkDestroyPipelineLayout(scene.device, scene.layout, null);
+}
+
+fn vertex_color_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: u32, scene: VertexColorScene*): bool {
+    if scene.format != swap.format {
+        vkDestroyPipeline(scene.device, scene.pipeline, null);
+        scene.pipeline = null;
+        if !color_pipeline(scene.device, scene.layout, swap.extent, swap.format, true, &scene.pipeline) { return false; }
+        scene.format = swap.format;
+    }
+    if !scene.uploaded { upload_positions(cmd, scene.positions.handle, &scene.data); }
+    if !scene.uploaded || scene.swapped != scene.uploaded_swap {
+        if scene.swapped != scene.uploaded_swap { swap_provoking_colors(&scene.data); }
+        upload_vertex_colors(cmd, scene.colors.handle, &scene.data, scene.uploaded);
+        scene.uploaded_swap = scene.swapped; scene.uploaded = true;
+    }
+    var clear: VkClearValue = default;
+    clear.float32[0] = 17.0 / 255.0; clear.float32[1] = 34.0 / 255.0;
+    clear.float32[2] = 51.0 / 255.0; clear.float32[3] = 1.0;
+    present_begin_color(cmd, swap, index, clear);
+    var view: VkViewport = {width: convert(f32, swap.extent.width), height: convert(f32, swap.extent.height), maxDepth: 1.0, ..default};
+    var rect: VkRect2D = {extent: swap.extent, ..default};
+    vkCmdSetViewport(cmd, 0, 1, &view); vkCmdSetScissor(cmd, 0, 1, &rect);
+    bind_vertex_colors(cmd, scene.pipeline, scene.positions.handle, scene.colors.handle);
+    vkCmdDraw(cmd, ColorVertexCount, 1, 0, 0);
+    vkCmdEndRendering(cmd);
+    present_finish_image(cmd, swap.images[index], VkColorLayout, VkColorWrite, VkStageColor);
+    return true;
+}

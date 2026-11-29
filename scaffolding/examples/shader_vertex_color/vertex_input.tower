@@ -1,0 +1,72 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.shader_module;
+
+extern fn vkCmdBindVertexBuffers(cmd: VkCommandBufferHandle*, first: u32, count: u32, buffers: VkBufferHandle**, offsets: u64*): void;
+extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
+
+var VkVertexUsage: u32 = 128;
+var VkAttributeRead: u32 = 4;
+var R16G16Sint: u32 = 82;
+var R32Uint: u32 = 98;
+struct Point { x: i16; y: i16; }
+var VertexColorWidth: u32 = 64;
+var VertexColorHeight: u32 = 32;
+var ColorVertexCount: u32 = 6;
+struct VertexColorData { points: Point[ColorVertexCount]; colors: u32[ColorVertexCount]; }
+
+fn original_vertex_colors(): VertexColorData {
+    return {points: {{x: -3, y: -3}, {x: -1, y: -3}, {x: -3, y: 2},
+        {x: 3, y: 3}, {x: 0, y: 3}, {x: 3, y: -1}},
+        colors: {3735928559, 19473, 854991, 1161423475, 33717, 7265}};
+}
+
+fn swap_provoking_colors(data: VertexColorData*): void {
+    var old = data.colors[0]; data.colors[0] = data.colors[3]; data.colors[3] = old;
+}
+
+fn upload_positions(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, data: VertexColorData*): void {
+    vkCmdUpdateBuffer(cmd, buffer, 0, convert(u64, sizeof(decltype(data.points))), bits(void*, &data.points[0]));
+    counted_buffer_barrier(cmd, buffer, VkStageTransfer, VkStageVertexInput, VkTransferWrite, VkAttributeRead);
+}
+
+fn upload_vertex_colors(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, data: VertexColorData*, previously_read: bool): void {
+    if previously_read { counted_buffer_barrier(cmd, buffer, VkStageVertexInput, VkStageTransfer, VkAttributeRead, VkTransferWrite); }
+    vkCmdUpdateBuffer(cmd, buffer, 0, convert(u64, sizeof(decltype(data.colors))), bits(void*, &data.colors[0]));
+    counted_buffer_barrier(cmd, buffer, VkStageTransfer, VkStageVertexInput, VkTransferWrite, VkAttributeRead);
+}
+
+fn bind_vertex_colors(cmd: VkCommandBufferHandle*, pipeline: VkPipelineHandle*, xy: VkBufferHandle*, words: VkBufferHandle*): void {
+    var streams: VkBufferHandle*[2] = {xy, words};
+    var offsets: u64[2] = default;
+    vkCmdBindVertexBuffers(cmd, 0, convert(u32, sizeof(decltype(streams)) / sizeof(VkBufferHandle*)), &streams[0], &offsets[0]);
+    vkCmdBindPipeline(cmd, VkGraphicsBindPoint, pipeline);
+}
+
+fn color_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, extent: VkExtent2D, format: u32,
+    dynamic_views: bool, pipeline: VkPipelineHandle**): bool {
+    var vertex: VkShaderModuleHandle* = null;
+    var fragment: VkShaderModuleHandle* = null;
+    defer vkDestroyShaderModule(device, vertex, null);
+    defer vkDestroyShaderModule(device, fragment, null);
+    if !checked_shader_file(vk_create_shader_module, device, "vertex.spv", 856,
+        "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7", &vertex)
+        || !checked_shader_file(vk_create_shader_module, device, "fragment.spv", 472,
+        "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", &fragment) { return false; }
+    var bindings: VkVertexInputBindingDescription[2] = {
+        {binding: 0, stride: convert(u32, sizeof(Point)), ..default},
+        {binding: 1, stride: convert(u32, sizeof(u32)), ..default}};
+    var attrs: VkVertexInputAttributeDescription[2] = {
+        {location: 0, binding: 0, format: R16G16Sint, ..default},
+        {location: 1, binding: 1, format: R32Uint, ..default}};
+    var input: VkPipelineVertexInputStateCreateInfo = {sType: VkVertexInputTag,
+        vertexBindingDescriptionCount: convert(u32, sizeof(decltype(bindings)) / sizeof(VkVertexInputBindingDescription)),
+        pVertexBindingDescriptions: &bindings[0],
+        vertexAttributeDescriptionCount: convert(u32, sizeof(decltype(attrs)) / sizeof(VkVertexInputAttributeDescription)),
+        pVertexAttributeDescriptions: &attrs[0], ..default};
+    return triangle_pipeline(device, layout, vertex, fragment, extent, format, &input, dynamic_views, pipeline);
+}
