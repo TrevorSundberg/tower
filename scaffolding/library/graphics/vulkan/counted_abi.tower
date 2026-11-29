@@ -15,8 +15,8 @@ struct VkBufferViewHandle {}
 struct VkSamplerHandle {}
 struct VkPipelineCacheHandle {}
 struct VkSpecializationInfo {}
-struct VkVertexInputBindingDescription {}
-struct VkVertexInputAttributeDescription {}
+struct VkVertexInputBindingDescription { binding: u32; stride: u32; inputRate: u32; }
+struct VkVertexInputAttributeDescription { location: u32; binding: u32; format: u32; offset: u32; }
 struct VkPipelineTessellationStateCreateInfo {}
 struct VkPipelineDepthStencilStateCreateInfo {}
 struct VkPipelineDynamicStateCreateInfo {

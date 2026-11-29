@@ -1,0 +1,22 @@
+import library.testing;
+import transition_report;
+
+test() {
+    // A prior completed focus cycle cannot qualify a helper already in front.
+    var baseline: FocusEvents = {window: 2, losses: 1, regains: 1, fullscreen: true, ..default};
+    var current = baseline;
+    assert(!fresh_focus_change(baseline, current, true));
+    assert(!fresh_focus_change(baseline, current, false));
+    current.losses++;
+    current.away = true;
+    assert(fresh_focus_change(baseline, current, true));
+    assert(!fresh_focus_change(baseline, current, false));
+    current.window++;
+    assert(!fresh_focus_change(baseline, current, true));
+    current.window = baseline.window;
+    current.regains++;
+    current.away = false;
+    assert(fresh_focus_change(baseline, current, false));
+    current.closed = true;
+    assert(!fresh_focus_change(baseline, current, false));
+}

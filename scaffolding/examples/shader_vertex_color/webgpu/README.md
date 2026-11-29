@@ -1,0 +1,115 @@
+# Bound vertex colors on a WebGPU canvas
+
+This is a hardware execution check for the reviewed Tower shaders at
+`6626191de7581b4c3d597277fca314b1741093d3`. The X11 runner checks every
+texel of both 64×32 images three ways: a mapped texture copy, a Chromium
+surface screenshot and a separate capture of the visible desktop. The
+buttons display the saved original and swapped images.
+
+The two 24-byte streams have stride four and vertex step mode. Location 0
+fetches `sint16x2` into `vec2<i32>`. Location 1 fetches `uint32` into a
+scalar `u32`. The CPU fixture supplies the reviewed positions and all six
+little-endian color words. With the original colors, 160 pixels of the
+left triangle are `c5 0b 39 ff`, 192 pixels of the right triangle are
+`11 9b f5 ff` and the other 1,696 are `11 22 33 ff`. Exchanging words
+0 and 3 exchanges the two triangle colors. The CPU oracle evaluates pixel
+centers and uses literal RGBA values independently of the uploaded words.
+
+The existing presenter acquires one canvas texture. One command buffer
+copies the two initial streams, draws six vertices and copies the first
+image to staging. Two four-byte GPU copies update the provoking words. The
+second pass binds the same pipeline and both vertex buffers, draws six and
+copies to offset 8192 of the same staging buffer. Row pitch is 256 bytes.
+The browser manages resource transitions. After the single submission, the
+check awaits queue completion, maps the 16,384 bytes, copies them and unmaps.
+The presenter keeps a GPU texture copy of each pass so the original is
+visible at first presentation. Selecting Swapped copies its saved texture
+to the next canvas texture. Presentation adds no draw or CPU pixel upload.
+
+## View the two frames
+
+Download the [tested browser sample](../../../../docs/evidence/shader_vertex_color/webgpu.zip)
+and run these commands in the download directory.
+
+```sh
+unzip webgpu.zip -d vertex-colors
+python3 -m http.server 8000 --bind 127.0.0.1 --directory vertex-colors
+```
+
+Open `http://127.0.0.1:8000/` in a WebGPU-capable browser. Select **Original**
+or **Swapped** to show the two frames. The archive contains the HTML, browser
+modules, two vertex streams and two translated shaders from the hardware run.
+Its SHA-256 is `f83174e3c7b72d6e74107eb12f451efedfdf740b7cab77119e548350513c8701`.
+
+## Replay on Linux x64
+
+Use an extracted and verified evidence packet from assignment
+`b24818ca-f086-4e8d-9804-85d38b15e87b` as `PACKET`. Its archive SHA-256 is
+`0ddbc3b8ad6d3839a435c71b012d702c9a11a48e154643a5881f2a86784e885d`.
+Set `NAGA_TGZ` to the offline naga-wasi-cli 0.1.0 tarball. Use Node 20+,
+LLVM/Clang 19, SPIRV-Tools, a headed Chromium with WebGPU developer
+features, the project's Playwright and Python Pillow with XCB capture.
+Run on a 1× X11 display. Set `DISPLAY`, `XAUTHORITY` and `CHROMIUM` to
+the display, its authorization file and the browser executable.
+
+From the checkout containing this browser check and the registered bundle's
+prerequisite `4eb4d966c32b80de1a5a7984ade7bc0355f28b04`:
+
+```sh
+set -eu
+repo=$PWD
+packet=$(realpath "$PACKET")
+naga=$(realpath "$NAGA_TGZ")
+out=$repo/build/vertex-webgpu
+mkdir -p "$out/site" "$out/reference"
+(cd "$packet" && sha256sum --strict --quiet -c SHA256SUMS)
+echo "56690aa25adfe4622579870a0fedb8b76e8b31cfb9e684d98425ec75f1c56712  $packet/source.bundle" | sha256sum -c -
+git bundle verify "$packet/source.bundle"
+git fetch "$packet/source.bundle" refs/heads/rendering/bound-vertex-color
+test "$(git rev-parse FETCH_HEAD)" = 6626191de7581b4c3d597277fca314b1741093d3
+shaders=scaffolding/examples
+git show "FETCH_HEAD:$shaders/shader_vertex_color/vertex.tower" > "$out/vertex.tower"
+git show "FETCH_HEAD:$shaders/shader_indirect/shaders/flat_fragment.tower" > "$out/fragment.tower"
+sample=$repo/$shaders/shader_vertex_color/webgpu
+tc=$packet/build/native/towerc
+echo "dc2335809c49ed3be5ed802c8966bdf8b7dc1145db824003c2b411492ad3a60a  $tc" | sha256sum -c -
+echo "ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c  $naga" | sha256sum -c -
+tar xzf "$naga" -C "$out"
+export PATH="$(llvm-config-19 --bindir):$PATH"
+cd "$out/reference"
+"$tc" ../vertex.tower --jobs 1 --target webgpu-spirv --shader-stage vertex --entry vertex -o vertex.spv
+"$tc" ../fragment.tower --jobs 1 --target webgpu-spirv --shader-stage fragment --entry pixel -o fragment.spv
+for stage in vertex fragment; do
+  spirv-val --target-env vulkan1.1 "$stage.spv"
+  node ../package/bin/naga.mjs "$stage.spv" "$stage.wgsl"
+done
+cmp vertex.spv "$packet/build/receipt/vertex-webgpu-spirv-1.spv"
+cmp fragment.spv "$packet/build/receipt/after/flat_fragment-webgpu-spirv-1.spv"
+cmp vertex.wgsl "$packet/build/receipt/vertex.wgsl"
+echo "0be5d9c729285b53554d9ec0ac960e803fca1bf0780ae34aa04fe3dd50c18c7c  fragment.wgsl" | sha256sum -c -
+"$tc" "$sample/fixture.tower" --library --jobs 1 --emit llvm-optimized -o fixture.ll
+llc -relocation-model=pic -filetype=obj fixture.ll -o fixture.o
+clang -Wl,--gc-sections,--dependency-file=fixture.d fixture.o "$packet/build/frozen/runtime.o" -latomic -o fixture
+./fixture
+cmp original.rgba "$packet/build/receipt/frame-0.rgba"
+cmp swapped.rgba "$packet/build/receipt/frame-1.rgba"
+cp "$packet/controls/capture.rgba" native-incomplete.rgba
+cp positions.bin colors.bin vertex.wgsl fragment.wgsl "$sample/index.html" "$sample/page.mjs" "$out/site/"
+cp "$repo/$shaders/shader_fragment/webgpu/presentation.mjs" "$out/site/"
+python3 -m http.server 28179 --bind 127.0.0.1 --directory "$out/site"
+```
+
+With the server running, use a second shell in the checkout:
+
+```sh
+out=$PWD/build/vertex-webgpu
+node scaffolding/examples/shader_fragment/webgpu_check.mjs http://127.0.0.1:28179/ \
+  "$out/captures" "$out/reference" --bound-vertex
+```
+
+The runner records the shader text associated with the pipeline actually
+bound at both draws, the formats, device identity, copy and draw order,
+completion, screenshots and raw bytes. A pipeline using unsigned
+`uint16x2` for the signed position input must be refused. The
+`?incomplete-swap` control omits the update to word 3. Frame zero must
+still pass and the second frame must reproduce the native control capture.

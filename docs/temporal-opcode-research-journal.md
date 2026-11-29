@@ -150836,6 +150836,118 @@ This entry publishes the review. The runtime source and its executable tests
 await matching installed and browser resource qualification. The review changes
 documentation only and reuses the existing distribution and its build identities.
 
+### Bound vertex color on the native Vulkan framebuffer
+
+Host 2 started on c9ffdb686be05b18f9a88d370cdebb0251ad5f0d, which includes
+157ba9204336e5dc47cc46866902b1df7aba65ce. The normal driver selects
+backend/spirv_compute.tower for both graphics targets. Its vertex interface
+only took VertexIndex and a checked output pointer. Fragment flat loads and
+the vertex return already used checked bindings. The older Vulkan library
+compute_expression emitter also only took VertexIndex. The shared raster
+pipeline supplied empty vertex input descriptions. The proposed native test
+uses independent signed XY and unsigned word streams, an empty descriptor
+and push-constant layout, and reuses the existing checked flat fragment.
+
+**Implementation and hardware receipt, 2026-11-29.** Source
+`f0d22c1c711351b8223e2f9adee4a31d1dd27f24` incorporates published
+`4eb4d966c32b80de1a5a7984ade7bc0355f28b04`. The two public commits
+since the assignment base changed documentation. A clean Linux x64 build
+used the checked-in hash-verified bootstrap, LLVM 19.1.7 Release, three Ninja
+lanes and one compiler job. The driver matched the incremental build,
+SHA-256 `dc2335809c49ed3be5ed802c8966bdf8b7dc1145db824003c2b411492ad3a60a`.
+The clean build took 28.17 s wall, 76.59 s CPU and 793952 KiB peak RSS.
+The [sample contract and commands](../scaffolding/examples/shader_vertex_color/README.md)
+give the fixed interface and entry points, shader digests, input layout,
+submission lifetimes, CPU oracle, byte counts and order.
+
+The synchronous emitter borrows the checked program's parameter, field
+and local declarations. IDs and text buffers live only through emission.
+The new three input IDs fit in the same initial eight-element binding
+reservation as the single VertexIndex ID. The host lends two descriptions
+of each kind during pipeline creation. Each vertex buffer holds 24 bytes
+and the two staging ranges hold 8192 disjoint bytes each. Both draws share
+one command buffer, graphics queue and fence.
+
+The vertex module matched at jobs 1/4 on both targets (`5bcb21a7`).
+Offline Naga WASI CLI 0.1.0 translated the WebGPU profile to WGSL
+`cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792`.
+Six pairs of concurrent jobs-4 driver processes reproduced all twelve
+modules. All five existing indirect sample shaders matched the c9ffdb68
+driver on both targets at both widths (20 comparisons). The base refused
+the new entry. The candidate rejected a signed color and preserved the
+previous module and depfile. Both builds ran the zero-buffer X11 flat CLI
+and matched all 12 packets and 2,842,338 pixels (`dc223cfc`). The original
+generated-draw CLI matched `6f961402`. Readback image acquisition, rendering
+barrier and window usage regression checks passed.
+
+Native Vulkan selected hardware NVIDIA GeForce RTX 3060, PCI 10de:2504,
+UUID 4c27900576da6475d3ee6f88f8a0699a, driver 615.71.09, API 1.4.351,
+family 0 queue 0. Device limits were 32 attributes and 32 bindings,
+maximum offset 2047, stride 2048 and framebuffer extent 32768×32768.
+The runner used core 1.3 dynamic rendering with Vulkan 1.1 / SPIR-V 1.3
+modules. All 4096 pixels matched. The 160 left and 192 right samples
+exchanged `c5 0b 39 ff` and `11 9b f5 ff`. The 1696 remaining samples
+per frame stayed `11 22 33 ff`. Frame hashes were
+`dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`
+and `7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233`.
+The fence signaled, staging was host-coherent, and Khronos synchronization
+validation 1.3.239 reported zero warning/error callbacks. Omitting half the
+swap passed frame zero and failed frame one at (55,12), expected red,
+observed blue. Both runs used the same shaders. In a Make replay using only
+GNU ld's generated depfile, touching each private fixture object, selected
+runtime object and loader individually relinked exactly once. The fixture
+object stayed clean for runtime and loader touches.
+
+Public a580e70a lacks the named CPU fixture files. Its direct child
+3dd5f11f supplies readback_oracle.tower, SHA-256
+`eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`,
+and readback_rows.tower,
+`18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+Both sources matched the public blobs. The original 2×2 fixture passed its
+guard, pitch, span, short-source and hardware clear checks (`f02bfdb4`).
+Draw 7be8d020 is the revision in the Tower contract.
+
+**Process measurements.** Host 2, Ryzen 5 3600, 6 cores / 12 threads.
+GNU time with one warmup and four measured launches per cell. Legacy arms
+alternated order. Jobs 1 and 4 used CPU 0 and CPUs 0–3 respectively. Each
+output matched the oracle. The table reports median elapsed time, median
+user plus system time and maximum measured RSS. The CLI exposes bootstrap
+and total time without per-emission heap or idle-time attribution.
+
+| Workload | Before wall / CPU s / peak KiB | After wall / CPU s / peak KiB |
+| --- | --- | --- |
+| Legacy flat vertex compile, jobs 1 | 0.210 / 0.210 / 72624 | 0.210 / 0.200 / 73104 |
+| Legacy flat vertex compile, jobs 4 | 0.250 / 0.260 / 80192 | 0.255 / 0.265 / 78760 |
+| Twelve-frame flat window and CPU checks, CPUs 0–3 | 0.530 / 0.455 / 125240 | 0.500 / 0.430 / 125316 |
+
+New vertex compilation took 0.210 / 0.210 s, peak 72620 KiB at jobs 1,
+and 0.245 / 0.255 s, peak 78016 KiB at jobs 4. The new framebuffer check
+took 0.180 / 0.180 s, peak 102852 KiB on CPUs 0–3. GPU run measurements
+followed successful on-device checks and include startup, validation and I/O.
+
+**Failures and limits.** The first fixture compile used reserved token
+`expected` as a local. The first raw runtime link defined a second main.
+The final check uses the existing internalized runtime recipe. Vulkan
+returned −9 until the worker extracted Debian libegl1 for the NVIDIA ICD.
+Sanitizer configuration needed LLVM's bin directory and a fresh CMake cache.
+Both ASan and TSan compiler link maps resolve allocation through
+runtime-allocate.o and native worker transport through tower_work_host.o.
+Instrumented memory accesses were present in vertex_interface, word_shader
+and vertex_module. Both drivers emitted the expected module at jobs 1/4.
+
+ASan verified the framebuffer pixels. Unfiltered LSan then reported 3895
+bytes in nine allocations. Slow unwinding and the same process's loader map
+place allocation stacks in libVkLayer_khronos_validation. The original 2×2
+fixture reported 3511 bytes in eight allocations with this layer. Preloading
+the layer and ICD together failed instance creation (−6). An address-only
+rerun completed with leak detection disabled. The GPU TSan runner stopped
+on a signal at address 0x1048, exit 66. The original 2×2 fixture stopped at
+the same address. Ignoring noninstrumented modules did not resolve it.
+Hardware thread sanitization remains open. Tower's IR tool supplies address
+and thread passes. Source-level UBSan and on-device WebGPU execution of this
+new vertex input remain unverified. Job b24818ca-f086-4e8d-9804-85d38b15e87b
+retains the source bundle, disassembly, WGSL, raw maps/captures, commands,
+timings and failure logs for rendering-manager review.
 ### An owned immutable input for Linux ELF emission
 
 Host 11, private trial ef222815. The acceptance check was to replace the
@@ -151249,6 +151361,76 @@ manifest check, served `4fdd7963`, expected `6d5d0529`. This delivery run
 did not establish a Jenkins build result for the application revision.
 [Delivery run](https://github.com/TrevorSundberg/tower/actions/runs/46290105962)
 
+### Apple silicon interactive window observer on host 2
+
+Assignment 7680b576 prepared observer source
+`debb5ffcbe350085ac53adfaf38246ede7510a4b` on the assigned
+`316d9e18` base. Host 2 runs Debian 12 x86-64. It has no macOS guest,
+WindowServer or Apple SDK. The new eight-minute job runs on a push of the
+observer to main and reuses the universal app from run 46290105970 on one
+`macos-15` guest. Native interactive results are pending manager publication.
+[Commands, expected observations and report contents](../scaffolding/examples/macos_window/README.md#check-the-interactive-window-on-apple-silicon)
+
+**Verified inputs.** GitHub listed artifact 15321333264 at ZIP SHA-256
+`878faf455f150ddfa951ada03925b992274820a2c86e05525e24651203308caa`.
+The anonymous GitHub REST ZIP request returned HTTP 401. The public download
+of the same ZIP via nightly.link matched GitHub's digest. The inner tar matched
+`f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33`,
+app source `0690ca24`, and compiler source `dcd640ac`.
+`llvm-lipo-19` verified both slices. The bundled Finder triangle and
+two-color fragment sources matched the corresponding Git blobs. The SPIR-V
+hashes were `3fd5358ae13c61e808ed6364680f541c9bd772683e9a4f004ffd0c481509cec7`
+and `419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70`.
+[Original workflow and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46290105970)
+
+The earlier ARM report ZIP matched
+`47a61fa3cf2c5f1128c52ab62dfe0425dc6bb283c5afddb38775fc2581b79803`.
+Its generated draw ran on macOS 15.8.2 (24H232), Darwin 24.6.0 arm64,
+Cocoa, Apple Paravirtual device 0, UUID
+`0000106b0f0802050000000000000000`, MoltenVK 1.4.2, graphics/present
+family 0. Its display profiler returned zero without listing a display.
+That process used the fixture's single-density drawable. Interactive
+display scale, input permission and restoration remain unmeasured.
+
+**What the new job checks.** The ordinary high-density window runs with
+`--adapter 0 --push-colors 2643169 5941784`. A second launch adds
+`--undecorated`. Quartz targets the game PID and the observer requires one
+foreground window ID across plain Return, Option+Return, a repeat while
+Return stays down, and a fresh press after release. SDL's queued event log
+must confirm delivery, modifiers and repeat. AppKit supplies screen scale
+and titled-frame metrics. The job checks the outer geometry against the
+live drawable and requires changing shader colors in window captures at
+all five phases. Each launch retains application and observer exits. Missing
+screen or input permission yields a failed check with partial evidence.
+Physical scanout, hardware key repeat and mixed-density physical displays
+require a local display session. [SDL Cocoa keyboard source](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoakeyboard.m)
+
+**Host 2 rehearsal.** The published Linux x64 bootstrap `7430bdb3` at
+one job reproduced the 8,320-byte ARM64 observer object, SHA-256
+`697dcb95436b6caf1c930bb2d0dd337296421931f4f947796c16d52a84c057f0`.
+The evidence directory contains `replay.tower`, `rehearse.sh`,
+`check_inputs.sh` and `check_asan.sh`. Run the shell scripts from the
+source checkout. With a scripted foreign boundary the Linux observer
+accepted both complete sequences. It rejected all eleven controls covering
+extra repeat transitions, displaced client, missing decoration, stale
+color, incorrect blue, scaled image, changed window ID, missing display,
+denied input/capture and missing SDL key receipt. LLVM 19 ASan with leak
+checking gave the same thirteen exit statuses. This is serial observer
+coverage. Native Cocoa execution and instrumentation remain open. The
+bootstrap provides no source-level Tower UBSan check.
+
+The normal compile-and-replay invocation on a Ryzen 5 3600, 12 logical CPUs,
+took 1.10 s wall, 0.86 s user and 0.24 s system, peak RSS 100,764 KiB.
+This includes three object compilations, linking and the synthetic cases.
+The job changes no rendering code and makes no GPU timing comparison.
+Early rehearsal attempts used a reserved helper name and compiled mutable
+fixture globals as a library. The final fixture compiles as a program.
+The sanitizer tool required its selected Tower runtime functions at link.
+The bootstrap rejected a trial shader-stage compile, so shader identity
+was verified against the received sealed bytes and public source.
+Workflow lint and shell syntax checks passed. Host 2 did not dispatch
+or publish a job.
+
 ### Win32 exclusive display-mode observer and host 12 replays
 
 Rendering assignment 181dde4b started on public main da8c4744, a descendant
@@ -151577,6 +151759,1477 @@ main advanced to `4efed449` with other work. The 16-path delta from the public
 parent includes journal and platform changes. Neither temporal library changed
 there. The observed Pages parent stayed at `fe3460bc`. The manager owns source
 integration, atomic publication and hosted verification.
+### Independent review of bound vertex inputs
+
+The rendering manager verified the bounded Git bundle and all 346 checksums from
+job `b24818ca-f086-4e8d-9804-85d38b15e87b`. Its tested source is
+`6626191de7581b4c3d597277fca314b1741093d3`. On the receiver, the archived Linux
+driver `dc233580` compiled both shader stages for Vulkan 1.1 and WebGPU SPIR-V
+at one and four jobs. All eight modules passed spirv-val and matched the
+frozen binaries. Disassembly of the vertex shader showed a signed
+two-component load at location 0, an unsigned word load at location 1 and a
+flat output at location 0. A signed color input failed in each configuration
+and preserved the preceding module and depfile. All twenty previous shader
+outputs matched the archived baseline.
+
+For the RTX 3060 captures the receiver transformed the six source positions to
+framebuffer coordinates, tested pixel centers against both triangles, then
+evaluated the fragment expression on each triangle's first vertex color.
+The resulting 16,384 bytes matched the two fence-completed readbacks exactly
+(SHA-256 `be7e22ebe5c98f679e6ad235ae1f6dd225c9e473488b2cc0df87c9f720b92b08`).
+Swapping the colors changed 352 pixels. Omitting half the swap left 192
+incorrect pixels in the second image, beginning at (55, 12). The worker's
+unfiltered GPU LSan reported allocations in the validation layer, and GPU
+TSan stopped on the fixture and the older clear control. The four instrumented
+compiler runs completed. Shared-pool job `a0745bf7` owns the Linux distribution
+and Playground verification. Job `6ab0b6ca` owns the WebGPU canvas check with
+these vertex buffers.
+### Bound vertex color compiler download and editable Playground sources
+
+Rendering assignment a0745bf7-79d1-4adc-abf8-21978192fd55 on host 11 used
+the 14,933-byte source.bundle from b24818ca. Its SHA-256 is
+56690aa25adfe4622579870a0fedb8b76e8b31cfb9e684d98425ec75f1c56712.
+Git verified its public prerequisite 4eb4d966 and supplied review tip
+6626191de7581b4c3d597277fca314b1741093d3, tree
+eb13d2f3171633e1c64cf08e70403e675a5c770e, implementation f0d22c1c.
+Host 11 checked the producer evidence archive against its intake checksum
+and its extracted member ledger. The source checkout came from the bundle.
+The initial pull in the shared host checkout conflicted while replaying
+bebb7951. Aborting restored a26bba27 with all 19 unpublished commits.
+Local main checkouts kept the frozen build and journal integration separate.
+
+The established Linux development package procedure used the checked-in
+bootstrap (7430bdb3), LLVM 19.1.7 Release, one Ninja lane and one Tower
+compiler job. The build command was
+`bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1 -DCMAKE_SKIP_RPATH=ON`
+with TOWER_NATIVE_BUILD set to a fresh cache. Host 11 was Debian 12 x86-64,
+two Intel Xeon E5-2699 v4 sockets, 88 logical CPUs and a 10.56 CPU quota.
+GNU time observed 134.71 s wall, 133.45 s CPU and 787548 KiB peak RSS.
+This measures a clean packaging build. The comparison against the host 2
+binary uses the same inputs and makes no cross-host timing comparison.
+The package_bootstrap, package_playground_assets and verify_compiler tools
+were built from the freeze using build-bootstrap.sh --tools. The new native
+package qualified from a fresh extraction, with 68 checksummed payloads
+and 2914 source hashes. The development relocation suite passed and the
+restricted lane observed the expected missing Clang. The producer used an
+LLVM RUNPATH. Relinking the delivery objects with that RUNPATH reproduced
+the stripped producer binary. Installed Tower sources matched the producer,
+and the nine runtime IR texts matched after excluding the ModuleID path line.
+
+The editable project contains 858 rows. All 832 source-backed rows matched
+the frozen file bytes. All 26 generated rows and all reactor recipes matched
+the parent. The rebuilt Tower source collector returned 810 rows. The first
+collector compile needed explicit Bedrock and Foundation paths to avoid a
+duplicate i32 identity. A preflight that assumed a fixed file set detected a
+new compiler/units/driver_linux_x64.tower row. The packaged project includes
+it in the ordinary sorted order. The other delta is backend/spirv_compute.tower.
+The 25 packaged build units and the selected threaded transport compiled
+from the materialized project. Their 414 source file hashes matched the
+previous reactor dependency ledger. The 440 native dependency hashes and
+the complete development.json are in the packet.
+
+The extracted download emitted the 856-byte bound vertex and the 472-byte
+flat fragment for vulkan1.1 and webgpu-spirv at --jobs 1 and 4. All four
+bound vertex modules matched 5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7.
+All 24 candidate modules passed spirv-val --target-env vulkan1.1. The
+20 legacy modules matched the retained before/after files and an extraction
+of the ebbb0270 download. Each width/profile refused signed_color, preserved
+the preceding module and depfile, and the predecessor refused the new vertex.
+The package reproduced the reviewed offline WGSL cb12135f. An initial
+comparison used the checked-in WebGPU draw_color module as a Vulkan oracle.
+The final comparison uses each target's own sealed module. Naga resolved
+its input after the command used paths relative to its working directory.
+
+A CPU-only wrapper ran the frozen check_frames calculation against the
+producer's complete before/swap capture. Both 2048-pixel frames passed.
+The sealed missing-swap control failed at frame 1, (55,12), expected
+4281928645, observed 4294286097. The first wrapper launch lacked
+libatomic on its loader path. The ordinary legacy frame checker required
+its three/zero packet files and CPU reference images in its working directory.
+The extracted compiler built that fixture and checker. The generated packet
+bytes matched the deployed inputs. The zero-buffer flat and generated-draw
+captures each passed 12 packets and 2,842,338 pixels against the new CPU
+outputs. The host 2 Vulkan receipt independently records RTX 3060,
+driver 615.71.09, signaled fence, coherent staging, zero validation
+warnings/errors and both bound-color frames. On-device WebGPU for the new
+bound input and the producer's hardware TSan limitation remain open.
+
+Candidate Pages d8b3740183d7e4be694de8a5386c306b4c4777d0 has sole parent
+fe3460bc13bb5dcc78680ce638feb905961ad761 and tree
+8127d5485627571e2f5604b889854c9f5b5db502. All 150 retained asset digests
+match, including the existing shader_indirect page, every prior download,
+the installer, the four reactors and the editable project's support files.
+The new manifest preserves the parent's build receipt and provenance.
+The archive contains downloads/6626191d-linux-x64.tar.gz
+(SHA-256 660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174).
+Its driver hashes to d3298a0a5659d2cfb68c0a16792cb87445c7ff0fdf4f712aec45d00c1e467a8c.
+The editable project hashes to 5534684b432764d2c48ec64a76e3df37ea8738edd12f29a4c6eb9e7391615332,
+the manifest to 7abb4962468cec842e33ffcd8992555a5ebe9c6cc5aa84c6d3f5995494ba66eb,
+and the normalized site archive before the build receipt to
+9ae5be022098082d6998abbad6a3d509dae94618a17f0d529d4f129f17a788d0.
+
+The stock loopback deployment check ran on this exact candidate with
+Playwright 1.65.1 and Chromium headless shell 159.0.8154.6. The first
+launch stopped on a missing libnspr4; the retry supplied the host's
+existing Debian browser libraries. All 152 HTTP responses matched,
+desktop and Pixel 7 emulation each returned 42 with zero page errors,
+and both downloaded Linux x64 executables printed 5, 84 and 42.
+The successful run took 99.30 s wall, 55.74 s CPU and 321556 KiB peak RSS.
+The rendering manager owns public delivery and the subsequent Jenkins check.
+
+Public main advanced from da8c4744 through 4efed449 to c44c62d0 while
+Pages stayed fe3460bc. Local merge 3777c5cc preserves c44c62d0 and the
+reviewed build commit. All 440 native dependencies, 414 reactor dependencies,
+the collected editable rows and the sealed sample inputs also match that
+merge. The development package's full source ledger still names its frozen
+build revision. The concurrent native Mac and Windows window changes keep
+their own source and test identity.
+### Bound Tower vertex streams on the Chromium WebGPU canvas, 2026-11-29
+
+Host 2 reproduced the original and swapped 64×32 images at every pixel in
+the mapped WebGPU texture copies, the browser surface and the X11 desktop.
+The browser check is `39a2f798f4b6419bafd9bd88bec26941f480830e`, based on
+`c44c62d01dbe17081a477517020d8cfd17a5fe1e`. The shader sources and ordinary
+driver were frozen separately at `6626191de7581b4c3d597277fca314b1741093d3`.
+The fragment runner and shared presenter have identical blobs at the two
+input revisions. The [replay instructions](../scaffolding/examples/shader_vertex_color/webgpu/README.md)
+give the exact driver, translator, fixture and browser commands.
+
+The registered b24818ca archive matched SHA-256
+`0ddbc3b8ad6d3839a435c71b012d702c9a11a48e154643a5881f2a86784e885d`. All
+indexed members verified. Its separately registered 14,933-byte source
+bundle matched the archived member and SHA-256
+`56690aa25adfe4622579870a0fedb8b76e8b31cfb9e684d98425ec75f1c56712`.
+Git verified the prerequisite 4eb4d966 and fetched the frozen review head.
+The packet's ordinary Linux driver (dc233580) emitted both modules with
+`--jobs 1 --target webgpu-spirv`; both matched the retained SPIR-V bytes.
+Offline Naga WASI CLI 0.1.0 translated each. The checker traced the actual
+module objects through pipeline creation and both render-pass bindings.
+
+| Stage | SPIR-V SHA-256 | Bound WGSL SHA-256 |
+| --- | --- | --- |
+| Vertex | 5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7 | cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792 |
+| Fragment | cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447 | 0be5d9c729285b53554d9ec0ac960e803fca1bf0780ae34aa04fe3dd50c18c7c |
+
+Chromium 156.0.8078.114 selected the discrete NVIDIA GeForce RTX 3060,
+Ampere, PCI 10de:2504, backend Vulkan, fallback false, driver
+`NVIDIA: 615.71.09 615.71.9.0`. NVIDIA-SMI reported UUID
+4c279005-76da-6475-d3ee-6f88f8a0699a. Location 0 fetched two signed
+16-bit coordinates into i32 lanes. The emitted vertex code extracts the
+low signed 16 bits of each lane and converts them to f32. Location 1 is an
+unsigned 32-bit word carried flat to the fragment. With the same modules,
+changing location 0 to uint16x2 produced a pipeline validation error
+identifying Uint versus the shader's Sint at location 0.
+
+The original signed pairs and six words occupied 24 bytes per stream.
+The API trace showed a single pipeline, the same two buffer handles, two
+draw(6,1,0,0) calls on the same canvas texture, staging offsets 0 and
+8192, a single command buffer submission, queue completion, then one
+successful 16,384-byte read mapping. In place of the Vulkan full color
+buffer update between passes, two GPU copies exchanged only words 0 and
+3 from the immutable upload. Texture snapshots kept both results
+available for presentation. A later copy-only submission displayed the
+second snapshot. Both screenshots followed queue completion.
+
+| Frame | Left, 160 texels | Right, 192 texels | Full RGBA SHA-256 for texture, browser and desktop |
+| --- | --- | --- | --- |
+| Original | c5 0b 39 ff | 11 9b f5 ff | dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c |
+| Swapped | 11 9b f5 ff | c5 0b 39 ff | 7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233 |
+
+The other 1,696 texels in each frame retained 11 22 33 ff. The independent
+Tower pixel-center oracle, the retained native capture and the complete
+browser pair agreed (be7e22eb). The incomplete swap left word 3 unchanged.
+Its original image passed. Its second image disagreed with the correct
+swap at all 192 right-triangle pixels, first at (55,12), expected
+c5 0b 39 ff, observed 11 9b f5 ff. Both captured control frames matched
+the retained native control byte for byte (pair 214bdd6c). The browser
+and desktop displayed the same defect. The original clear contract is at
+Tower a580e70a / Draw 7be8d020. The recorded readback_rows and
+readback_oracle checksums also matched the Git blobs at 3dd5f11f.
+
+WebGPU's top-left framebuffer transform and Naga's explicit clip-space Y
+negation gave the same rows as the positive-height Vulkan viewport. The
+preferred canvas format on this device was rgba8unorm, opaque sRGB,
+matching native RGBA channel order. The raw results needed neither a row
+flip nor a channel swap. Chromium captured a 1024×712 viewport; TigerVNC
+and Openbox showed a 1024×768, depth-24 desktop. The browser rectangle at
+(32,88) mapped to desktop (32,144) at DPR 1. The checker measured the
+viewport offset from screen and client pointer coordinates and verified
+each complete unscaled crop. Desktop RGB was decoded to opaque RGBA.
+
+During setup the first runner invocation lacked its Playwright core
+dependency. The next used a browser-level CDP session for the current
+window instead of a page target. The first completed pair of readbacks
+then exposed a 56-pixel browser UI offset in the desktop capture setup.
+The final measurements use a page-target window lookup, integer canvas
+geometry and the measured viewport origin. The local CPU fixture passed
+address and thread instrumentation with byte-identical outputs. The first
+ASan compile-and-link command had instrumented already-instrumented IR
+again and faulted; the documented separate object compilation and runtime
+link succeeded. The TSan IR contains function entry/exit hooks on this
+single-threaded helper. Browser/driver sanitization, source-level UBSan,
+physical scanout and other browser/backend configurations remain untested.
+
+After pixel validation, one repeat of the complete browser check used a
+fresh profile and warm filesystem on Ryzen 5 3600, six cores/twelve
+threads, affinity 0–11, one browser, two sequential page loads. GNU time
+reported 2.64 s wall, 1.84 s user, 0.54 s system and 230,820 KiB maximum
+RSS. This measures the harness including launch, presentation, screenshots
+and control. There is no equivalent earlier WebGPU execution of these
+inputs for a speed comparison. Assignment
+6ab0b6ca-afe1-4994-a26d-ef1aa111c6cd retains the raw bytes, full screenshots,
+provenance, intermediate failures, API traces and bounded handoff bundle.
+Packaging and deployment remain with assignment a0745bf7.
+
+During handoff, upstream main advanced to
+`316d9e18ec8818a99ea20f5164e65046afa37708`. The reconciled implementation
+is `a7468a8dfd76e1c2af00e92d568b7c16ada9c302`. Its browser inputs and
+runner matched the tested source blobs. A fresh headed run on that tree
+repeated both full-frame, presentation and refusal checks using the inputs
+regenerated by the documented recipe.
+
+### Bound vertex compiler review on the variable-read release
+
+Rendering receipt `a0745bf7` produced Linux download
+`6626191d-linux-x64.tar.gz` (SHA-256
+`660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174`).
+Manager review checked all 402 evidence digests, verified both Git bundles,
+and checked the extracted package and its internal file ledger. With the
+packaged compiler, the predecessor SDK's LLVM 19.1 and SPIRV-Tools on the
+manager path, the bound vertex source compiled at one and four jobs for
+both Vulkan and WebGPU. All four modules matched the RTX frame fixture.
+The signed-color control returned 1 and preserved the previous module and
+depfile in each case. All 24 returned modules passed `spirv-val`, and all
+20 legacy modules matched their respective predecessor bytes.
+
+Source merge `d168a04a236902e29f200ce604a739c03ba6e424` contains the
+qualified shader compiler and public `316d9e18` variable-read sources.
+All 440 native and 414 reactor dependency hashes match the worker's
+freeze. Pages advanced from `fe3460bc` to `4883fd51` during packaging.
+The worker candidate passed 152 loopback responses and desktop/mobile
+compilation, but would roll back the public temporal libraries and remove
+two published archives. Starting from the worker's editable project and
+substituting the two public temporal rows gives 5,394,592 bytes, SHA-256
+`5dfb4ea0afb769b039f318b81aaf0c862285d6993fe84b183dce8b2a7abefd04`.
+All 832 source rows match the merged checkout and the 26 generated rows
+match the previous package. Shared-pool assignment `c94462e8` owns the
+complete combined-site loopback replay and deployment bundle.
+
+In the independent WebGPU comparison at `bfc5440b`, the captured texture,
+Chromium surface and X11 desktop each reproduced the two previously reviewed
+native frames. All 4,096 pixel centers matched. The incomplete swap differed
+at the 192 right-triangle pixels of frame one, first at (55,12). The unsigned
+position format produced a pipeline validation error. The hardware run used
+Chromium 156 on an RTX 3060 with NVIDIA 615.71.09. Manager review matched
+all 227 packet entries, both shader modules and the captured bytes. The
+worker timing and sanitizer limits above apply to the measured paths. This
+integration and evidence review add no compiler or browser runtime changes.
+### Replaying the qualified WebGPU vertex-buffer draw from the public checkout
+
+The seven runtime files served in the reconciled RTX 3060 run are in
+`docs/evidence/shader_vertex_color/webgpu.zip`. The relative link and
+local-server command are in the [sample guide](../scaffolding/examples/shader_vertex_color/webgpu/README.md#view-the-two-frames).
+The manager compared both WGSL files against the runtime shader captures,
+the HTML and browser modules against `bfc5440b`, and the entire archive
+against the indexed worker files. The original and swapped frames each
+covered 2,048 pixels. The GPU texture, Chromium surface and X11 desktop
+matched both native frames. Omitting the second four-byte copy reproduced
+the 192 expected differences. The test and sample are independent of the
+Playground compiler download. They add no Playground build inputs. Their
+release reuses the public deployment at `4883fd51` with its original
+source and build identities. The archived bytes are the ones already
+measured under Chromium 156. Repackaging them adds no runtime change.
+
+### Native Apple silicon fullscreen restoration on the sealed game
+
+Run `46298115348` used observer revision `3068323a`, signed game source
+`0690ca24`, compiler `dcd640ac` and a 1024×768, 1× Apple Virtual display
+under macOS 15.8.2 (24H232). Screen capture and event-post permissions were
+available. The manager reproduced the arm64 observer object from the public
+bootstrap and verified every indexed file in the native artifact. The ZIP
+SHA-256 was `71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5`.
+[Native job](https://github.com/TrevorSundberg/tower/actions/runs/46298115348/job/141456626332)
+
+| WindowServer ID and floating style | Before fullscreen | After returning from 1024×768 fullscreen |
+| --- | --- | --- |
+| 23, decorated | Outer (152,112) 720×478, drawable 720×450 | Same ID, display, frame and drawable |
+| 45, borderless | Outer (152,140) 720×450, drawable 720×450 | Same ID and display, outer (152,112) 720×478, drawable 720×478 |
+
+Both games exited 0 and both observers exited 1. The 28 extra rows in the
+restored borderless drawable equal the decorated title inset. Each style
+delivered three nonrepeated Return key-downs to SDL. The posted repeated
+key produced no corresponding SDL repeat entry, so the run did not
+exercise the game's repeat filter through its ordinary input path.
+
+At mid-height the manager decoded the raw RGBA pixels one eighth and seven
+eighths across all nine retained PNGs. The left sample was (20,100,180)
+every time. The right sample was (225,84,40) or (24,170,90), and all alpha
+values were 255. All nine PNGs embed the same Apple Virtual ICC profile.
+The observer converted those pixels to sRGB, yielding (18,122,193),
+(233,106,52) and (7,181,109), then compared them with the original shader
+triples. The raw samples confirm both colors across captures. Proving both
+colors in each phase still requires a comparison in a common color space.
+
+The geometry repair must preserve the last resized floating client rectangle.
+The independent observer repair must verify color and SDL-delivered key
+repeat on the sealed binary. This entry records an observed failure. It
+changes no game, compiler or Playground bytes and adds no performance result.
+
+### Exclusive foreground loss and regain, host 10 observer handoff
+
+Rendering assignment 701f3050 started on 7117299c0eb1e27f6f42962d49d7497522a0dfa3,
+a descendant of c44c62d0. Native run 46294668947 at 4efed449 passed the
+earlier Alt+Enter and exclusive-close checks on the Windows Server 2022
+console. The public artifact metadata confirms ZIP 15323835513 and SHA-256
+`ab7a9a843ff35852ca6d8751615223d6916726fbf11daaf93f0bc6b48a3088e7`.
+Downloading that ZIP through the worker's anonymous API returned HTTP 401.
+Its published 800×600 at 64 Hz result and historic Wine receipt c0476f95
+supply no native foreground-loss measurement.
+[Previous native job](https://github.com/TrevorSundberg/tower/actions/runs/46294668947/job/141445817062)
+
+**Implementation.** The existing Windows job runs a separate exclusive
+process after the six window transitions, unsupported request and two
+Alt+Enter events. This isolates focus-related swapchain records. The game
+continues to own its HWND, Vulkan and SDL resources. A Tower observer clicks
+its own visible Win32 button and checks the foreground HWND and the owner
+PID of each window. Reads on entry, while away twice, and on return record
+native geometry, current GDI device timing and the latest flushed game
+swapchain extent. The observer makes no assumption about minimization or
+the active timing while away. It gives the original window the foreground,
+requests restoration if it is still iconic, and checks newly sampled
+desktop pixels. The final report joins the SDL focus and exclusive-close
+events by SDL window ID and rejects displaced output coverage. The
+after-close check and finalizer use the device snapshot from before either
+exclusive launch. [Commands and report paths](live_window_vsync.md#native-windows-transition-check)
+
+**Frozen inputs.** The checked-in bootstrap and resource manifest verified
+before building. LLVM/LLD 19.1.7, the SDL 3.4.20 VC import library, GNU
+Win64 libraries, one Tower build job and `LINK=/timestamp:0` reproduced
+the published observer `2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e`
+and twice built the focus observer
+`ca27fcb176945c402b9515e56044904a384bfe9472c48eb0ff4654974d27fdc8`.
+The game archive hash is `1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`,
+game PE `994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`
+and SDL DLL `66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40`.
+The local control used the job's verified Chrome for Testing archive
+`e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb`.
+
+**Wine control, overall exit 1.** On an isolated TigerVNC/Openbox display
+with Wine 8, game HWND 0x90050 (PID 300) transferred the foreground to
+helper 0x20068 (PID 400). SDL window 2 lost focus and minimized.
+Its iconic client shrank to zero at (−32000,−32000). Both fresh reads saw
+the original 1024×768 at 60 Hz while the helper was foreground. After
+activation the game was still iconic. SC_RESTORE returned the output to
+800×600 at 60 Hz. Both fresh castle COLORREFs appeared again beside the
+white boundary. The game reported one 800×600 FIFO swapchain on display 1,
+format 44, SwiftShader CPU 1ae0:c0de, driver ID 10/version 20971520 and
+graphics/present family 0. WM_CLOSE retired the game with status 0.
+All three independent post-close reads confirmed the original desktop
+without repair. The client and outer frame returned at (152,159) on an
+output starting at (0,0), so the drawable check failed. There is no
+physical scanout or hardware performance measurement.
+
+The first live pilot failed when an iconic window had no monitor
+association. The code now records that null handle and queries the selected
+device independently. Alt+Tab injection under Wine did not select the
+game. Direct activation alone left it iconic. An explicit restore returned
+the offset client. Sampling at its actual coordinates and evaluating coverage
+after close preserved the pixels, exit and finalizer evidence for this
+failure. Earlier setup failures involved missing Clang, a relocated Wine
+launcher, zlib1.dll, and an empty Wine tasklist result. Local PID discovery
+used the isolated prefix's process list. No such discovery is needed in
+the PowerShell job, which retains the launched process.
+
+**Validation and cost.** On Debian 12, AMD EPYC 7302, 32 logical CPUs,
+15.36-CPU quota, one game and observer, the frozen local control took
+7.40 s wall / 2.88 s CPU / 142332 KiB peak RSS for the game. The observer
+took 4.73 s / 0.19 s / 23180 KiB including foreground and pixel waits.
+Warm builds of the previous and new PE took 1.14 and 1.31 s wall, 1.16 and
+1.32 s CPU, and peaked at 115652 and 124268 KiB. Both legacy report paths
+produced byte-identical output from frozen synthetic traces before and
+after the change. Three warm single-process samples of 1,000 report scans
+each took 0.04–0.05 s wall. Peak RSS ranged from 1292 to 1308 KiB.
+The offline checker ran against ten focus traces, including the real
+offset failure and a synthetic correctly placed window. The other edits
+exercise missing Win32/SDL focus evidence, repeated pixels, wrong SDL
+identity, timing, extent, driver and close. Linux LLVM 19 ASan exercised
+the checker. An initial harness linked main twice, then accidentally
+applied ASan twice. Compiling the instrumented IR before linking the
+ASan runtime corrected the harness. PowerShell 7.4.13 parsed the job
+script and rejected the Linux platform as expected. Win32 process
+sanitization and Tower source-level UBSan remain unavailable in this kit.
+The observer adds no worker pool or shared-memory concurrency.
+
+**Open native check.** Host 10 has no Windows input desktop and the worker
+has read-only origin access. The rendering manager's accepted push triggers
+`windows_transitions.yml` on the existing windows-2022 runner. Record its
+checkout, artifact digest, session, actual display timings, SDL and Win32
+focus transitions, minimized state, swapchain records, post-regain pixels
+and finalizer status before qualifying native Windows foreground recovery.
+
+### Native Win32 exclusive focus trial stopped before input delivery
+
+The Windows Server 2022 x64 console (OS build 20348, session 2, WTS
+protocol 0) ran the sealed SwiftShader game at checkout `e5124802`.
+The manager verified all 281 worker evidence hashes, the committed
+observer PE, the ten report replay statuses and the native workflow
+archive. The native ZIP was 16,596 bytes, artifact `15325794586`,
+SHA-256 `bcd2ede10ed3d1bb8d7e44be12552058cdca73cd87c4eafa985ff1c195875c3c`.
+[Windows job and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+
+The windowed and exclusive Alt+Enter controls passed. The unsupported
+timing exited before presentation. In the subsequent focus trial the
+game (PID 2460, HWND 0x8003c) owned the foreground. Its outer and client
+rectangles matched the selected output, (0,0) to (800,600) at 64 Hz. The
+observer sampled COLORREFs 0xbf9f20 and 0x2060df, then created helper
+HWND 0x401f8 in PID 6852. The pre-click guard combined three checks:
+the window at the target point, the current foreground window and the
+game's PID. Its diagnostic did not identify which condition failed. No
+click was sent. SDL window 2 logged initial focus gain and the close
+request. There was no focus loss. The observer exited 1, the supervisor
+requested close, and the game exited 0. Two final reads confirmed the
+original 1024×768 desktop at 64 Hz without intervention.
+
+On Wine the helper acquired the foreground. The recovered 800×600 game
+drew both colors but returned at (152,159) on a display starting at
+(0,0). The native trial ended too early to test for this offset. The
+follow-up records the hit-test and foreground identities before input,
+then checks SDL delivery, restored geometry, fresh pixels and desktop
+restoration on the same console. This evidence entry changes no runtime
+or Playground asset and adds no performance measurement.
+
+### Win32 foreground helper repair on host 10
+
+Assignment 4c559745 starts from `884c372a`. The 16,596-byte native
+artifact 15325794586 downloaded from nightly.link matched SHA-256
+`bcd2ede10ed3d1bb8d7e44be12552058cdca73cd87c4eafa985ff1c195875c3c`.
+Its last measured game foreground precedes a fresh-process timing query
+and the BUTTON helper setup. The combined hit, foreground and PID guard
+then failed. Its three operands cannot be recovered from the logs.
+SDL recorded no loss. Both cleanup reads matched 1024×768 at 64 Hz.
+The earlier Wine placement error remains a separate observation.
+The checked bootstrap and the prior worker's hashed build inputs reproduced
+the original observer PE before editing. The native baseline was not rerun.
+
+The observer registers DefWindowProcA on an unowned overlapped window.
+Immediately before creating it, it records the foreground game and the SDL
+event counts. It queries the visible hit at the requested and actual cursor
+positions before and after showing the helper. It requests activation by
+HWND. A denied request can lead to a click only after checking the cursor,
+hit, ownership, foreground input queue and button state. The helper must
+receive both button messages. Win32 does not lock the hit target between
+the check and SendInput. Partial insertion attempts release and fails the
+case. If setup already activated the helper, acceptance still requires a
+new SDL loss on the original window during the hold and a new gain on return.
+[Win32 activation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow)
+· [Z-order](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos)
+· [Hit testing](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint)
+
+**Wine observation.** On the private Wine 8/TigerVNC desktop, (54,69)
+initially hit SDL_app 0x90050 (PID 300). SetWindowPos ran from tick
+12861693759 to 12861693763 ms. The same point now hit the visible
+TowerFocusProbe root 0x20068 (PID 400), rectangle (30,30,250,130).
+The cursor stayed at (512,384) through the show. Direct activation
+succeeded without a click. SDL window 2 recorded a new loss across the
+1.2 s hold and a new gain on return. Both castle colors and the white tile
+boundary returned. The 800×600 client and outer frame started at (152,159),
+so the post-close checker exited 1. All three post-close reads matched the
+original 1024×768 at 60 Hz. SwiftShader CPU adapter 0 (1ae0:c0de, UUID
+53776966745368616465725555494400, driver ID 10/version 20971520) used
+queue family 0 for graphics and presentation and reported one 800×600 FIFO
+swapchain. Physical scanout and hardware timings remain unmeasured.
+
+Two diagnostic builds exercised real alternate paths under Wine. Omitting
+the foreground request exercised the mouse route. The actual and requested
+points matched and the helper received down and up. Allowing the show call
+to activate the helper exercised the already-active route. Both recorded
+new SDL loss and regain and rejected the displaced client at close.
+
+**Reproduction.** The prior worker packet matched SHA-256
+`0b2b9e6034b6b55530cf4afd24160542038a713289b14e13595ddeecaaf8cfd3`
+and its member manifest verified. The sealed game ZIP remained
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`
+and the game PE remained
+`994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`.
+Two documented jobs-1 builds with LLVM/LLD 19.1.7 and a zero PE timestamp
+produced observer
+`c0f847a1ac6eb44b0b79665a75fe2ffe601e307e77894e8c8d6e788ecc6aa680`.
+The first compile rejected hex literal syntax. The next link rejected
+strtoull in the Win64 CRT. Decimal constants and the CRT's pointer scan for
+its own printed HWNDs resolved those failures.
+
+```sh
+bootstrap/linux-x64/towerc --test scaffolding/examples/vulkan_generated_draw/transition_report.tower --foundation scaffolding/foundation.tower --jobs 1 --test-details
+```
+
+All three selected tests passed, including stale SDL setup evidence and
+wrong identity. The Win64 PE and Linux LLVM ASan checker agreed on 13
+replays. Only the synthetic correctly placed window passed. The other
+cases covered displaced client, missing hold, stale colors, extent,
+timing, wrong SDL ID, missing regain, missing close, driver identity and
+missing/wrong foreground during hold or return. Replaying the original
+native logs through the PE reproduced both passing control reports byte
+for byte and rejected the incomplete focus run. Win64 process sanitization
+and source-level Tower UBSan were unavailable. The observer uses one UI
+thread and adds no worker dispatch.
+
+**Cost.** On Debian 12, AMD EPYC 7302, 32 logical CPUs, quota 15.36, one
+sealed game and one observer on the isolated software display, the previous
+and revised observers took 4.71/4.73 s wall, 0.19/0.20 s CPU and
+23100/23292 KiB peak RSS. The game took 7.39/7.41 s wall, 2.92/2.89 s CPU
+and 142548/142548 KiB. These single observations include input and pixel
+waits. The builds took 1.34/1.43 s wall, 1.36/1.44 s CPU and
+124044/131788 KiB. Per-allocation counts were unavailable.
+
+Host 10 has no native Windows input desktop. The rendering manager's
+accepted main push triggers the existing windows-2022 job with its
+fail-on-repair finalizer. Native recovery remains open pending its HWND,
+SDL, pixel, geometry, process exit and original-mode receipts.
+[Native baseline](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+· [Observer commands](live_window_vsync.md#native-windows-transition-check)
+
+### Combined bound vertex and variable-read Playground distribution
+
+Assignment `c94462e8-6f05-4dc6-9e2a-f242cd543e54` on host 4 verified
+the 9,848,058-byte registered handoff from `a0745bf7`, SHA-256
+`5bab4ef0eafc58c1cd207dfed25aaaeadad21030dc2357b0fb2a16c88f1e2ac6`.
+All 402 indexed members matched, including the source/journal and Pages
+bundles. From `316d9e18` and `fbc2657a`, Git's merge-tree produced
+`c21fe8d7e97aa0ed1069132689532a55ad00fdbf`. Writing the supplied raw
+commit reproduced `d168a04a236902e29f200ce604a739c03ba6e424`. This clean
+checkout supplied the site and editable project. The worker retained the
+earlier controls and device receipts in the original evidence packet.
+
+The inventory wrapper called `compiler_project_sources` and
+`compiler_project_json_file` from that checkout and returned 810 rows.
+Merging them by path with the recipe from Pages `4883fd51` gave 858 unique
+rows. All 832 source-backed texts matched the checkout. All 26 generated
+texts, the entry, unit list and reactor recipes matched the parent.
+`backend/spirv_compute.tower` changed and
+`compiler/units/driver_linux_x64.tower` entered the project. Both temporal
+library rows matched their served modules. The complete recipe SHA-256 is
+`5dfb4ea0afb769b039f318b81aaf0c862285d6993fe84b183dce8b2a7abefd04`.
+The path, origin and SHA-256 ledger for all rows hashes to
+`ee17c7299bae75f078641286997e959027d7f4a3fa8bc27e8436be670d803721`.
+
+Host 4 used the checked-in Linux x64 bootstrap `7430bdb3`, LLVM 19.1.7
+and the ordinary `playground/scripts/build-native.sh` with two Ninja lanes,
+one Tower job and `-DCMAKE_SKIP_RPATH=ON`. The clean audit build took
+39.94 s wall, 75.89 s CPU and 791,060 KiB peak RSS on an AMD Ryzen 7
+5800H with 16 logical CPUs. Each of its 38 full depfiles matched the dated
+build after path normalization, including generated wrapper references.
+The 440 checkout dependencies matched by SHA-256. Their ledger hashes to
+`72327dc7907d24e6c15ff88dac55b1ea8183934a44fdbfe2e103865fbb0365e6`.
+The 21 generated native inputs are fingerprinted separately. The native
+build rules match the freeze. The fresh ELF and the dated ELF differ
+before stripping. GNU strip produced byte-identical files with digest
+`0fb65e07ea90928af1b06460aca1f992ab4284a4ff873f9dff95c729f5ca9af5`.
+
+From the materialized final project, the bootstrap compiled all 25 recipe
+units plus the retained threaded transport at one job for wasm32. All 26
+depfiles matched in full and order. The 414-path ledger matches the reactor
+producer's ledger at `86a2627f4312623742798add73ef4d649baf2475d45f5d3417665e23934be742`.
+An additional compile checked the generated runtime wrapper and its five
+source inputs against the retained row and `317f03fa`. The four shipped
+reactors matched their packed and raw digests.
+
+The original `6626191d` download was copied from the retained Git blob.
+Its SHA-256 is `660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174`
+and the compiler hashes to `d3298a0a5659d2cfb68c0a16792cb87445c7ff0fdf4f712aec45d00c1e467a8c`.
+The extracted member ledger and all 2,914 source hashes verified at that
+revision. The dated download entry includes its build command, predecessor,
+package manifest and dependency-ledger identity. Both `174f09b8` temporal
+archives, their qualification and all previous downloads remain available.
+The original archive's temporal resources retain their own vintage.
+
+The combined site used `build-bootstrap.sh --tools package_playground_assets`
+and ran that Tower tool on the assembled directory. Of 153 parent manifest
+assets, 152 matched byte for byte. The recipe changed and the dated download
+was added. The parent receipt and provenance are embedded in the new manifest.
+The earlier rendering handoff used gzip level 6. Reproducing the temporal
+parent required GNU tar with sorted paths, epoch, numeric owner/group 0,
+normalized modes and `gzip -n -9`. This reproduced its 119,151,040-byte
+archive and public checksum before the same normalization was applied here.
+
+| Final loopback candidate | Identity |
+| --- | --- |
+| Pages commit | `58153487a239e092a504aac6187812ba2369b311` |
+| Sole parent | `4883fd51a780702986b46f09c6e9b0c611e41322` |
+| Tree | `6295ee0f13106b12cbd21b969e69a29ff3f553ef` |
+| Bounded Pages bundle, 2,310,225 bytes | `1bd649649fdc68e1e36115505d79ae72583737a21bef0dc8c90f4372a1672f2f` |
+| Pre-receipt site archive, 121,453,449 bytes | `00e30dc9a832ea9041d1bbeb8ab12d38763f6e663a912ab4e3f1091a4bcfe369` |
+| Deployment manifest | `9464294098f5434ac3d0c54921f0eabbb5fa730a844be50fabee7b20e7c9d19c` |
+| All 156 site files, including manifest and receipt, ledger SHA-256 | `f573bdd8cb745a199e836568d8f2383244416e43bc0b4451ac16029ba34e6688` |
+
+A separate depth-one receiver fetched the public Pages parent, verified the
+bundle, fast-forwarded offline, passed full fsck and matched the assembled
+tree, every file and the entire pre-receipt archive. The stock
+`npm run test:deployment` ran `verify-deployment.mjs` on that final site's
+loopback server. Chromium's first launch lacked libnspr4. A private extraction
+of the Debian browser libraries resolved its loader dependencies. Playwright
+1.65.1 and Chromium 159.0.8154.6 then passed 154 HTTP comparisons, desktop
+and Pixel 7 compilation, execution and five native-target downloads each,
+with zero page errors. The successful check took 46.60 s wall, 22.55 s CPU
+and 331,364 KiB peak RSS. Both x64 and both emulated arm64 Linux downloads
+printed 5, 84 and 42. The arm64 rerun set the executable mode on the
+download before invoking qemu-aarch64.
+
+An isolated native-driver rebuild consumed the materialized editable rows.
+The first attempt exposed one checkout input outside the browser collector,
+`tools/tool_file_identity_linux.tower`. Supplying this one fingerprinted
+native dependency and the ordinary native link inputs reproduced the sealed
+856-byte vertex module in both profiles. Editing only the color input's
+SPIR-V location from 1 to 2 changed the driver object and just that
+decoration in the disassembly. Both edited modules passed spirv-val and
+hashed to `17004dd60723afb9581bf9930edb79e668c6d4aa9de88fb97281e5579e999a23`.
+The dated and combined compilers emitted the sealed `5bcb21a7` module.
+Separately, changing the shader's clip W from 4 to 3 produced a validated
+module with digest `5b69200758acda32e9af141c70353159be2403afb8f679eac0781d5fe58acd2b`.
+
+The variable-read client used the integrated `interleaved` and `internal_reads`
+fixture functions. Nine repairs switched suppliers and varied trace length
+across fixed stores, checking result bytes, reruns, reader links and cleanup.
+It returned 42 using the installed `174f09b8` Linux package. Desktop and
+Pixel 7 emulation ran it independently with the final served modules. Graph,
+Fast and LLVM/Wasm each returned 42. The evidence preserves prior GPU results
+and earlier failed and superseded tests. This package audit adds no GPU run,
+runtime change or performance comparison.
+
+Public main advanced through `7117299c` (WebGPU sample and macOS evidence),
+`e5124802` (Win32 focus observer) and `be9a249c` (native trial outcome).
+The local source handoff retains all three and the assigned merge. The
+ordinary collector, both dependency ledgers, Playground sources and build
+rules matched the tested freeze after reconciliation. Public Pages remained
+at `4883fd51` at the final observation. The rendering manager owns atomic
+publication, hosted verification and the Jenkins observation.
+
+The manager reconstructed the 121,453,449-byte normalized site from Pages
+commit `58153487`. Its SHA-256 matched the worker receipt. All 156 files
+matched the independent inventory, including the manifest and build receipt.
+All 832 source rows matched the integrated checkout and all 26 generated
+rows matched the preceding site. The native and Wasm source-input ledgers
+also matched. The edit control changed only `OpDecorate %3 Location 1` to
+`OpDecorate %3 Location 2` in each disassembly. Both desktop and mobile
+loopback reports recorded five native downloads and zero page errors.
+The source merge retains both earlier bound-vertex review entries and the
+native Windows and macOS window results. The recorded site build remains
+at `d168a04a`.
+
+### Sealed Apple silicon observer replay and native handoff on host 10
+
+Observer source `43c8f19c49b1015fd0622daa19458a517fc67ca4` starts from
+assigned main `884c372a`. The harness and bootstrap at that base match
+the ones in public observer revision `3068323a`. The game in transport
+artifact 15321333264 is still `0690ca24`, built with `dcd640ac`.
+Host 10 verified the transport ZIP (`878faf45`) and the sealed tar
+(`f32d9067`). GitHub's anonymous ZIP endpoint returned 401. The public
+artifact downloads matched the GitHub digests. [Native commands, full
+hashes and report paths](../scaffolding/examples/macos_window/README.md#check-the-interactive-window-on-apple-silicon)
+
+**Archived native measurements.** All 34 indexed files in run 46298115348,
+artifact 15325315236, verified after checking ZIP SHA-256
+`71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5`.
+The guest reported VirtualMac2,1, three logical CPUs, macOS 15.8.2, Cocoa,
+Apple Paravirtual device 0, UUID `0000106b0f0802050000000000000000`,
+MoltenVK 1.4.2, queue family 0. Both game processes exited 0. The two
+actual game stderr files each contain three Return down/up pairs on SDL
+window 2, device 1, scancode 40 and zero repeated downs. Observed restored
+geometry still differs by 28 pixels on borderless. [Native run](https://github.com/TrevorSundberg/tower/actions/runs/46298115348)
+
+At half height, x = width/8 and 7×width/8, ImageMagick 6 and LittleCMS on
+Linux decoded all nine PNGs. Each opaque left pixel was 14 64 b4. Right
+was e1 54 28 for both initial and fullscreen frames and decorated held,
+and 18 aa 5a for both plain Returns, decorated restored and borderless
+held. All nine embedded ICC byte streams have SHA-256
+`b4448f8fc1c80bab450493b8f106f25fd01dcd3e2a2024feea6af8ac9e7e4ad4`.
+Using Debian's sRGB ICC file, the independently constructed swatches and
+both actual samples agreed in all nine frames after conversion as well.
+ImageMagick's 8-bit hex output was 13 64 b4, e1 54 28 and 17 aa 59.
+The earlier AppKit actual-only path yielded the different triples recorded
+above. The targets and conversion paths differ. The nine images establish
+one color pair per saved frame. Fresh native captures must still establish
+both alternating right-hand colors in every window phase.
+
+**Implementation for the next native run.** The AppKit bridge gets the
+raw samples and embedded ICC data, compares its SHA-256 with the observed
+display profile and converts both actual and expected swatches through
+that embedded profile. Tower requires exact raw RGB, the existing sRGB
+tolerance, matching frame dimensions and two saved colors per window
+phase. Each accepted capture falls between reads of the same game
+presentation counter and push value. A geometry mismatch remains a failure
+and allows the two color captures and the SDL check to finish.
+
+The second ordinary Quartz down arrives while Option and Return are held
+if Cocoa delivers it. SDL itself classifies the down against its retained
+key state. The observer polls game stderr before key-up, then requires
+another fullscreen presentation, the release, the fresh press and its
+release. The script checks the drained game log again. The workflow
+also replays the original PNGs, checks explicit wrong-color and wrong-ICC
+rejections, and rejects both original native no-repeat logs. It requests
+no additional OS grant. [Cocoa key dispatch](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoakeyboard.m)
+and [SDL repeat classification](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/events/SDL_keyboard.c)
+
+**Linux validation.** Debian 12 x64, AMD EPYC 7302, 32 visible logical
+CPUs, one job, warm files and fresh compiler processes. The checked-in
+bootstrap and complete SHA256SUMS verified. LLVM 19.1.7 and GNU time
+were missing on startup and were unpacked locally from Debian packages.
+The documented arm64 object command reproduced the prior 8,320-byte
+object (`697dcb95`). Two independent successor builds produced 10,744
+identical bytes, SHA-256
+`668fd72902988c8226ebc7a749881550d93517060ba5615bd7e30d3ca60e9a70`.
+Old/new compile wall seconds were 0.42 and 0.46/0.46, user seconds
+0.35 and 0.39/0.39, system seconds 0.07 and 0.06/0.07, peak KiB
+100432 and 101528/101864. The native entry and production libraries have
+no changes. A Clang 19 cross-compile with the macOS 11.3 SDK and
+`-Wall -Werror` and ld64.lld framework link succeeded. This caught an
+AppKit return-type warning and an unresolved Tower checked-narrowing
+trap in an earlier build. The observer now selects the validated u32
+color without that runtime dependency. Bash syntax and actionlint 1.7.9 passed.
+
+Host 2's prior standalone rehearsal scripts were absent from public Git
+and host 10's assignment evidence. A Tower ABI fixture reconstructed the
+two normal styles and all eleven documented faults. The old and revised
+observers gave the expected exits in the same 23 applicable cases (missing
+title applies only to decorated). A warm sequential run of the suite
+including shell and file IO took 0.18/0.31 s wall, 0.02/0.08 s user,
+0.16/0.22 s system, 3108/3104 KiB peak before/after. The successor reads
+the game log around captures and continues checking after geometry errors.
+The enlarged suite added wrong converted blue, exchanged color phases and
+a repeat following release in both styles. All 29 scripted exits and the
+two archived no-repeat rejections agreed normally and with LLVM ASan and
+leak checking. Displaced restoration failed geometry alone, a wrong
+converted swatch failed colors alone and a missing repeat failed the SDL
+check alone. The full normal/ASan runs took 0.41/1.15 s, peaking at
+3100/20500 KiB. These are single-threaded harness measurements. The
+fixture's SDL-shaped records measure parser behavior only. There is no
+new native GPU timing, physical keyboard observation or source-level Tower
+UBSan result. Native AppKit instrumentation and execution remain open.
+
+Worker receipt `43cc58d3` contains the bounded Git bundle, the previous
+native ZIP, decode and build recipes, exact commands, tool identities,
+fixtures and raw test outputs. Publication and the normal path-filtered
+macOS job require the rendering manager. A fresh native artifact must
+show the repeated SDL down between the held press and its release, a
+later desktop presentation and ten phase/color captures for each style.
+The sealed game can still fail its independent geometry verdict.
+
+### Color and received Return repeat on the native Apple silicon window
+
+macOS 15.8.2 arm64 (24H232, VirtualMac2,1) ran observer `09fc4421`
+against signed game `0690ca24` on a 1024×768 Apple Virtual display. The
+manager rebuilt the arm64 observer byte-for-byte and verified the worker's
+299 checksums. The native artifact `15327184129` had 49 indexed files,
+290,705 ZIP bytes and SHA-256
+`db24da45d88a7a902c9b8fe1f22deb3e1e94906171be29e0c20933d9a5afb3fc`.
+[Native run](https://github.com/TrevorSundberg/tower/actions/runs/46304799094/job/141477577107)
+
+The manager decoded all 20 compositor PNGs independently. One eighth
+across at mid-height, each contained opaque RGB (20,100,180). Seven
+eighths across, each phase and style had both (225,84,40) and (24,170,90).
+All 20 had the same embedded Apple Virtual profile. The native control
+replayed all nine prior captures successfully and rejected the wrong
+color, wrong profile and both old event logs without a repeat.
+
+For each style the sealed app's SDL stream showed seven Return events
+on window 2, keyboard 1. A plain press and release preceded the first
+Option-modified press, its received repeat, its release, and a fresh
+modified press and release. The held-phase observation confirmed another
+presentation in fullscreen after SDL logged the repeat. Both game
+processes exited 0. The decorated observer exited 0. Borderless exited 1
+on geometry alone. Window 46 entered fullscreen from (152,142) at
+720×450 and restored to (152,114) at 720×478. This independently
+repeats the 28-pixel geometry error. The candidate game repair is a
+separate qualification. This receipt adds no runtime or timing change.
+### Cocoa borderless client restoration candidate
+
+Assignment `c699582a-9956-49dc-8b80-9a3af7e3fd21`, host 11. The
+observer at `3068323a` measured the sealed game from `0690ca24` on a
+1024×768, 1× Apple Virtual display. WindowServer ID 45 returned to
+(152,112) 720×478 from (152,140) 720×450 on the same display. Its Vulkan
+drawable gained the same 28 rows. Decorated ID 23 retained its outer
+(152,112) 720×478 and 720×450 client. GitHub identifies artifact
+15325315236 by SHA-256
+`71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5`.
+Host 11 verified the public receipt, the manager's published observations
+at `7117299c`, and the reproducible observer object. The archive download
+endpoint required authentication. [Native job](https://github.com/TrevorSundberg/tower/actions/runs/46298115348/job/141456626332)
+
+In SDL 3.2.24 the Cocoa desktop Space path sends `toggleFullScreen:`.
+`windowWillEnterFullScreen:` sets a titled, resizable style even on a
+borderless NSWindow. On exit `windowDidExitFullScreen:` sets the
+floating style mask and only sends `setContentSize:` and
+`setFrameOrigin:` for pending operations. It then reports a move and a
+resize using `contentRectForFrameRect:`. Tower synchronizes fullscreen
+exit and requests the original border style. SDL skips the border setter
+when its flag already matches. These source operations and the measured
+title inset explain the candidate fix. The baseline has no AppKit method
+trace. [Pinned Cocoa implementation](https://github.com/libsdl-org/SDL/blob/a8589a84226a6202831a3d49ff4edda4acab9acd/src/video/cocoa/SDL_cocoawindow.m#L1372-L1559)
+[SDL border flag check](https://github.com/libsdl-org/SDL/blob/a8589a84226a6202831a3d49ff4edda4acab9acd/src/video/SDL_video.c#L2972-L2988)
+
+On public main `884c372a` the interactive frame loop saves the live SDL
+client in logical points immediately before leaving a floating Cocoa
+borderless window. After the synchronized return, on the same output, it
+sets the size and then the position. Cocoa constructs the complete frame
+from the content size during the first call. The second sets the origin
+using the resulting height. The owner clears the saved display on removal
+and takes a fresh snapshot on each entry. Maximized, minimized, decorated
+and other video drivers retain SDL's placement policy. The Wayland remap
+still belongs to the original output-removal path.
+
+The existing macos_window workflow packages the checked-out application
+with compiler `dcd640ac`. Its arm64 job now links a second executable on
+the Mac from that run's sample and runtime objects and seals the bundle.
+The job records both executable hashes, the object manifest, the compiler
+and application refs and the Apple toolchain. A geometry observer follows
+one foreground window and compares WindowServer ID, display and frame,
+client rectangle in points, and Vulkan swapchain extent across subsequent
+presentations. It requires two cycles per floating style, then a top-left
+Quartz drag that changes both borderless size and position, and two more
+cycles from that new rectangle. It exercises both the native link and the
+packaged universal executable. The sealed baseline's independent repeat
+and color checks continue in their own workflow.
+
+Host 11 rebuilt the pinned compiler from its public bootstrap with
+`bash playground/scripts/build-native.sh`, clang/LLVM 19.1.7, two build
+lanes and one Tower worker. The DMG, SDK, libSystem stub, extractor and
+signer checksums passed. `fetch_inputs.sh` and `package.sh` regenerated
+all shaders, CPU fixtures and both slices. Local universal archive
+SHA-256 was `fd55eb2c65d9325f0af5ebfacfe77142224d1211b590387a0f82db59dbb5b93a`.
+Its executable was `e3de1d3bf22925494ac8fc61b20510c3c0a84192ef1b4d76156c0a1e46da2c7b`.
+The arm64 depfile names the edited owner. Both the predecessor observer
+and the new arm64 geometry observer compiled. The Win64 entry emitted
+an AMD64 COFF object. Native Windows execution remains open for this tree.
+
+On the same Xeon E5-2699 v4 Linux host, a private 1024×768 TigerVNC and
+Openbox session ran one process at a time. The Quadro RTX 6000 selected
+Vulkan driver 615.71.10, UUID `26f60f6cead65faf0253a959b2e93a2d`.
+Both base and candidate completed two cycles per style at 720×450 and
+again at 511×293. The XID, X11 client bounds, frame extents and swapchain
+dimensions matched on each return. This checks geometry. No pixel or GPU
+timing claim follows from it. Single-worker compilation of the same macOS
+bundle entry with the checked bootstrap took 2.05/2.41 s wall at the base
+and 2.07/2.01 s at the candidate (two successive compilations, warm
+filesystem). User/system seconds were 1.92/0.13 and 2.24/0.17 at the base,
+1.93/0.14 and 1.88/0.12 at the candidate. Peak RSS was 189576/189892 and
+190256/189212 KiB respectively. The placement snapshot uses stack storage.
+
+The Linux sanitizer build instrumented the frame loop in the normal app.
+Both styles completed their geometry transitions under ASan. LeakSanitizer
+failed at shutdown with 55,840 bytes in 30 allocations, also seen in the
+base control. Captured process maps locate both allocation callers in
+`libnvidia-glcore.so.615.71.10` at offsets 0x9e74f1 and 0x9e77ad.
+TSan failed after Vulkan device selection on the candidate with a nested
+SEGV. The base TSan launch failed at the host personality check before
+guest execution. Source UBSan and instrumented Cocoa execution remain
+unavailable. The handoff includes the failed link attempts, diagnostics,
+manifests and run logs.
+
+Host 11 has Linux x86-64 and no WindowServer. On manager publication
+the workflow change triggers the existing macOS package and native jobs.
+Manual invocation on the accepted main is
+`gh workflow run macos_window.yml --repo TrevorSundberg/tower --ref main -f arm_adapter=0 -f intel_adapter=0`.
+Read the four geometry exits and both executable identities in
+`macos-window-arm64-report`. The worker made no publication. Native
+restoration, the native signature checks, the live drag and multi-display
+recovery remain open until observed.
+
+The geometry worker built against the previous observer interface. During
+integration, the manager adapted its Option+Return calls to the three-argument
+Quartz bridge and made geometry-cycle success depend on both the accumulated
+placement and pixel results. Every cycle retains its own named captures. The
+resize check uses fresh press/release pairs; the separate sealed-game trial
+continues to verify its held-Return sequence after process exit. The integrated
+geometry observer compiled for Darwin arm64 and exports the Quartz entry and
+the PNG decoder. The game source matches the worker's tested candidate. Native
+WindowServer qualification is required for the integrated executable.
+
+#### Native Cocoa restoration after a corner drag
+
+[Run 46305463011](https://github.com/TrevorSundberg/tower/actions/runs/46305463011)
+built application `303ea05ed27aa15b53c500327b9dd43d7cf7d23e` with compiler
+`dcd640ac37b163d1839406129ef1766ec4d32d09`. The universal app tar hashes to
+`74f263fa71d23d33a1a3595ec113736016bd2de6aed0bbcda1da2104bd1e399f`.
+The native arm64 link used that build's application and runtime objects.
+Both signed executables ran on macOS 15.8.2 (24H232), VirtualMac2,1, with
+one 1024×768 display. The four geometry trials, observers and games exited 0.
+
+| Executable | WindowServer ID | Initial outer rectangle | After corner drag |
+| --- | --- | --- | --- |
+| Native arm64 decorated | 29 | (152,112) 720×478 | — |
+| Native arm64 borderless | 65 | (152,142) 720×450 | (233,199) 639×393 |
+| Universal decorated | 131 | (152,114) 720×478 | — |
+| Universal borderless | 167 | (152,141) 720×450 | (233,198) 639×393 |
+
+Each window returned to the same rectangle and drawable twice after visiting
+desktop fullscreen. Each borderless window then repeated the two cycles at
+its resized placement. Decorated clients measured 720×450 inside the titled
+frame. The manager checked all twelve returns against the initial or resized
+rectangle on the same window ID and display. Independent PNG decoding
+matched both sample points in all sixty captures. The arm64 report archive
+SHA-256 was `b631c00f6506ffef82e60fe9314707f0882954512a30b4f4a4e8e5a5875f9b7b`.
+The separate arm64 fence comparison failed its first staging-quiet-tag trial.
+Intel's default generated draw exited 134 and its comparison also failed.
+This run covers Apple silicon virtual-display geometry. Physical display
+changes and hardware keyboard repeat cadence remain unmeasured. The receipt
+and README edits add no executable code or Playground build inputs.
+
+#### Native Win32 foreground request and hit test on the exclusive console
+
+[Native job 141482991530](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+ran the sealed game with observer `c0f847a1ac6e` from main `d9903786` in
+Windows Server 2022 build 20348, session 2, console protocol 0. The display
+was Microsoft Hyper-V Video and Vulkan used SwiftShader. The manager verified
+the worker's 346 member hashes, the frozen source and PE, and reran all three
+Tower tests. The Linux ASan checker and Win64 PE agreed on 13 archived report
+cases. The manager downloaded native artifact 15327937586 (16,788 bytes),
+checked SHA-256 `3d2b9a5d98ec998f159a58ac420024d9a6519a2760826b95d4ecf7f3e21b599f`
+and compared the Win32 trace with SDL events, client measurements and exits.
+
+The ordinary window, supported exclusive timing and unsupported-timing
+controls passed. In the focus run, game HWND 0x501ec, PID 7956, covered
+(0,0) through (800,600) and drew both colors at 64 Hz. Its SDL window 2
+had zero losses and regains before the helper was created. Helper HWND
+0x5009a, PID 7944, became visible at (30,30) through (250,130). At tick
+171968 its foreground request returned zero. At tick 172468 the requested
+point (58,77) still hit the game. The actual cursor stayed at (400,300).
+The observer stopped before moving the cursor or injecting a click.
+SDL logged no loss. The observer exited 1, the supervisor closed the game,
+and the game exited 0. Both final reads confirmed the original 1024×768
+at 64 Hz without a repair. The native trial measured the obstruction
+that the older guard could only report as a combined failure.
+
+The worker's Wine trace did enter the helper and return to the game, but
+the regained client was displaced from the output origin. Native regain
+and its geometry still require a real focus transfer. Follow-up
+`64d2168c-a271-44c6-af93-a846aaa7ec9b` exercises the normal task switcher
+with the helper established as the previous foreground window. These
+result entries change no runtime or Playground inputs.
+
+### Packaging the bound vertex color page in the Playground
+
+Assignment `0f3de630-91f8-44de-b095-b50ee5c7eef1`, host 4. The
+assigned release `884c372a` is an ancestor of public main `09fc4421`.
+The Playground sources, examples and asset collector matched across those
+revisions. The public Pages ref resolved to `58153487`. The locally
+available Git objects reproduced its tree `6295ee0f` and all 154
+collector hashes. Its index matched the checkout.
+
+The Project pane now links to `./shader_vertex_color/`. The ordinary
+Tower asset packager copies the source HTML and module, the existing
+fragment shader from shader_indirect and the shared shader_fragment
+presenter. The only newly tracked runtime inputs are the two 24-byte
+streams and the 899-byte translated vertex shader from the reviewed
+archive. All seven emitted files matched the corresponding members of
+`docs/evidence/shader_vertex_color/webgpu.zip` (SHA-256
+`f83174e3c7b72d6e74107eb12f451efedfdf740b7cab77119e548350513c8701`,
+introduced at `ab2d03ea`). The renderer, shaders and compiler retain their
+earlier qualification. The existing compiler project and downloads are
+inputs from Pages. The asset collector includes each new served file in
+its SHA-256 manifest.
+
+The first assembled index passed the desktop deployment verifier. In
+the 393×851 Pixel 7 compiler project the second link reduced the file
+list to 20 CSS pixels. The existing deployment check requires over 40.
+A browser experiment retained 46 px with a 3.5 rem minimum and scrolled
+the second link fully into view. The shipped pane allows vertical
+scrolling when constrained and reserves 4 rem for the file list. This
+keeps the sample links in the same pane and preserves the verifier.
+
+#### Hardware, layout and delivery verification
+
+The packaging source is `fe1962213e19ca694a6e6200508106605e7abbc7`.
+Host 4 used Debian 12 x64, a Ryzen 7 5800H (8 cores, 16 logical CPUs,
+15.36 CPU quota), LLVM 19.1.7, one build job and one browser at a time.
+The public bootstrap `7430bdb3` built the Tower collector through
+`bash playground/scripts/build-bootstrap.sh --tools package_playground_assets`.
+A clean build reproduced collector SHA-256
+`11e54eb6cd1f9c56da3a08cc15d3c9d4a83fe56f77ba6136c740fd77493eba05`.
+The warm serial collector on the complete site took 0.59 s on each of
+three before and three after runs. CPU was 0.57–0.58 s before and
+0.58–0.59 s after. Peak RSS was 47,292–47,368 and 47,036–47,252 KiB.
+On examples alone, 100 warm fresh invocations took 0.67/0.80 s wall,
+0.64/0.80 s CPU and 3,108/3,236 KiB peak before/after. Seven extra
+reads, writes and manifest entries are visible in this smaller workload.
+These are host process measurements. The packager uses one serial lane.
+
+The checked-in fixture regenerated both 24-byte streams and the two CPU
+images. The archive's vertex and fragment WGSL (cb12135f and 0be5d9c7)
+matched the modules bound at both six-vertex draws. Headed Chromium
+156.0.8078.114 selected the discrete NVIDIA GeForce RTX 3060 Laptop GPU
+(10de:2560, Ampere, Vulkan, NVIDIA 615.71.09, fallback false).
+The trace records a single submission, completion and a 16,384-byte
+mapping with a 256-byte pitch. At 64×32 the mapped original, browser
+surface and visible X11 crop each hashed to
+`dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`.
+The swapped digest for all three was
+`7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233`.
+The left triangle had 160 pixels, the right had 192, and all 1,696
+background pixels remained 11 22 33 ff. The incomplete-swap run reproduced
+the earlier control digest prefix 214bdd6c using an independently
+regenerated CPU control. The unsigned position format was refused.
+
+The final headed check used the sample guide's Vulkan developer flags on
+a private 1280×900, 1× TigerVNC/Openbox display. The complete frame and
+refusal runner took 2.54 s wall, 2.05 s CPU, 223,380 KiB peak RSS.
+The navigation runner followed both links from the index at the origin
+root and under `/tower/`, clicked Swapped then Original, and matched all
+four canvas screenshots. With colors.bin physically removed a cold page
+reported `Error: colors.bin returned HTTP 404` and displayed no frame.
+After restoration Original returned. The two-base run took 4.49 s wall,
+4.57 s CPU, 253,392 KiB peak RSS. Both runners had zero uncaught page
+errors. The logs include the existing indirect page's favicon 404s,
+aborted editor requests during navigation and container D-Bus/settings
+diagnostics. An ordinary headed launch without the WebGPU flags on this
+host displayed `Error: No WebGPU adapter`. There is no physical-panel
+capture, GPU-only timing or browser/driver sanitizer result.
+
+The stock deployment verifier checked 161 HTTP responses. Desktop and
+Pixel 7 each returned 42 and exercised five native targets with zero
+page errors. The compiler project file list was 52 CSS pixels tall on
+mobile; scrolling exposed the second link. Both Linux x64 downloads
+and both qemu-aarch64 downloads printed 5, 84 and 42. The verifier took
+45.45 s wall, 17.59 s CPU and 310,108 KiB peak RSS. The packaging fixture
+passed and missing colors.bin made the packager exit 1 before writing its
+manifest in a fresh destination. LLVM ASan with leak checking and TSan
+instrumented the packager and runtime, and both produced the seven exact
+files. TSan's PIE executable failed at startup when the container denied
+personality(ADDR_NO_RANDOMIZE); a non-PIE link completed. This exercises
+the serial native tool. Tower source-level UBSan is unavailable here.
+
+The Pages candidate `b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac` has
+sole parent `58153487a239e092a504aac6187812ba2369b311` and tree
+`c0193ad37e3b99482effee5aae964c38142012de`. Of 154 parent collector
+entries, 152 retained their bytes. Only index.html and style.css changed.
+The seven new files add 11,909 bytes. The manifest and outer build receipt
+were regenerated, giving 163 site files. All 18 download paths, 13 editor
+projects, reactors, compiler recipe, prior provenance and prior receipt
+were verified against the parent. The assembled manifest SHA-256 is
+`43c3f9a9ca00db33cd3266c52f2a4c79094039df88049ec761b8b89fb89f7f5a`.
+The normalized pre-receipt site hashes to
+`5bd50a6852224df8ab45e3c9557c9dfa7e97a4a1bcda5b86f6f96a11cdb15c43`.
+The bounded Pages bundle hashes to
+`ceb3561690b4027cd0cde784c045ff752b6ec90610189c35ee3faa171d5ed50a`.
+
+A separate depth-one receiver fetched the public Pages parent, verified
+the bundle, fast-forwarded and passed full Git fsck. Reassembly from that
+parent reproduced the normalized archive, the complete site ledger and
+the destination Git tree. The concurrent main update to `87878cdf`
+changed the Mac guide and journal. Merge `32125d91` retains it and the
+packaging build commit. All packaging and sample inputs match the tested
+revision. The assignment packet contains the commands, hashes, screenshots,
+mapped data, failed harness runs, diffs and both review bundles. Atomic
+publication, hosted verification and the Jenkins observation belong to
+the rendering manager.
+
+During final delivery review main advanced again, to the Win32 focus
+change `d9903786`. Rebasing the local review branch rewrote the packaged
+source ID. The final merge preserves the original build commit and
+the public Win32 changes. The packaging inputs still match `fe196221`;
+the Pages parent remained `58153487`.
+
+Final reconciliation includes the Windows observation at `30d8c465`.
+Its two documentation changes preserve all frozen package inputs.
+
+During manager integration, an ordinary rebase replayed the source commits
+on current main and omitted the merge ancestry for the tested build. The
+reachability check stopped publication. Merging the verified worker head
+restored the original build commit and concurrent journal entries. The tree
+then matched the worker head exactly before this receipt was added.
+
+The manager verified all 314 packet members and all 161 Pages manifest
+assets. Each of the seven served sample files matched the existing qualified
+ZIP, including the translator's whitespace in the vertex shader. Independent
+decoding of the two Chromium viewport PNGs and two X11 desktop PNGs matched
+every RGBA byte to the corresponding CPU reference and GPU readback. The
+160 left and 192 right triangle pixels exchanged colors; all 1,696 background
+pixels stayed fixed in both frames. These checks used the archived headed
+browser run. The default-flags trial on that host reported no WebGPU adapter.
+### Sealed Apple silicon live VSync observer
+
+Assignment `1e04e6c7`, host 10. The V test starts from observer `09fc4421`
+on assignment base `87878cdf`, reconciled with public main `30d8c465`. Sealed app `0690ca24` queries the active
+surface before accepting a live V request. Its swapchain builder emits
+`present_mode` after image views and the fence are ready. A refused request
+prints `refused_present_mode` and `retained_present_mode`. Its push-color
+log is flushed after presentation. [Sealed swapchain source](https://github.com/TrevorSundberg/tower/blob/0690ca24/scaffolding/library/graphics/vulkan/swapchain.tower)
+
+The worker verified the manifest of archived native artifact 15325315236
+(ZIP SHA-256 `71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5`).
+The original decorated 720×450 drawable on Apple Paravirtual device,
+UUID `0000106b0f0802050000000000000000`, MoltenVK 1.4.2, offered
+2 and 0 and selected 2. The return-key tests, including later run
+46304799094, do not exercise V. The separate V trial must read its own
+offers, attribute every creation or refusal to a fresh press and observe
+new color phases on the same decorated window after the decision and repeat.
+
+**Implemented trial.** `macos_vsync.yml` downloads `universal-macos-window`
+from run 46290105970. It checks both provenance files, the original archive
+SHA-256 `f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33`,
+the universal slices and the app seal. The shared runner checks both shader
+hashes on disk and in the game log, the Cocoa surface, driver ID 14 and adapter
+0. The V-only link uses the shared Quartz bridge's live entry for
+`observe_vsync` and its post-exit receipt command for `vsync_drained`.
+
+On one decorated foreground game window the observer posts macOS keycode 9
+down, down again while held, up, fresh down and up. It checks SDL's focused
+window, keyboard, scancode 25, keycode 118, modifiers, states and repeat flags.
+The five capture phases are initial, first down, held repeat, released and
+second down. At each checkpoint it waits for the expected SDL and Vulkan
+records, reads the presentation counter, then requires a subsequent pulse,
+both ICC-checked shader colors, and the initial WindowServer ID, display and
+client geometry. It checks the decision count again after the captures.
+The second down only follows the release checkpoint. The final SDL and mode
+histories are read again after the game exits.
+
+When each enumeration offers FIFO and IMMEDIATE the only accepted creations
+are 2, 0 and 2. The hold and release add no decisions. When each enumeration
+offers FIFO without IMMEDIATE, each fresh V must instead log refusal of 0
+followed by retention of 2. An extra creation, a change in availability of
+IMMEDIATE or a failed capture fails the trial. The refusal result identifies
+the missing positive path. The 120-second observer deadline, game teardown
+and partial-report convention come from the original runner.
+
+**Worker checks.** On Debian 12 x86-64, AMD EPYC 7302, 32 visible logical
+CPUs, one Tower job per compiler process and warm filesystem inputs,
+the checked bootstrap and its resources passed their manifest. Two builds
+of the existing observer reproduced its 10,744-byte published object.
+Two builds of the V observer produced 17,936 identical bytes, SHA-256
+`21e906ea5eb0bf141f102dfaeb183033b9a617edefa59103f82ab0f49b1be367`.
+Wall/user/system seconds and peak RSS in KiB were 0.45/0.38/0.07/101580
+and 0.46/0.38/0.06/101300 for the existing entry, and
+0.55/0.47/0.07/105992 and 0.52/0.46/0.06/105176 for the new entry.
+These measure observer compilation with LLVM 19.1.7. The sealed game
+has identical executable, shader and allocation paths.
+
+Clang 19 compiled the AppKit bridge against macOS SDK 11.3 with
+`-Wall -Werror`; ld64.lld linked it to the new arm64 object. Actionlint
+1.7.9 checked both workflows. Early compiler checks caught unsupported
+chained else-if syntax and a missing direct import of the module declaring
+`puts`. The Linux scripted Tower fixture passed both offer cases and
+rejected all 33 applicable faulty streams or observations. They include a
+wrong selected mode, a repeated toggle, wrong SDL focus/window/device, a
+different WindowServer ID, missing/wrong refusal, missing presentation,
+stale pixels and extra post-checkpoint records. All 35 expected exits also
+matched with LLVM AddressSanitizer and leak detection. Normal/ASan suite
+wall times were 0.26/0.74 s, user 0.02/0.19 s, system 0.23/0.55 s, and
+peak RSS 3116/9240 KiB. The fixture is serial with simulated OS calls.
+Native input, AppKit instrumentation and source-level UBSan remain open.
+These runs provide no GPU timings, scanout, display-tearing or VRR evidence.
+
+To reproduce the distributed object from the repository root with
+libLLVM19 available, use a fresh output path.
+
+```bash
+(cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
+bootstrap/linux-x64/towerc scaffolding/examples/macos_window/vsync_observer.tower \
+  --foundation scaffolding/foundation.tower --library --emit object \
+  --target arm64-apple-macos11 --jobs 1 -o /tmp/macos_vsync_arm64.o
+cmp /tmp/macos_vsync_arm64.o docs/evidence/macos_vsync_arm64.o
+```
+
+**Pending native evidence.** Host 10 runs Linux and has no WindowServer.
+The manager's accepted main push triggers the independent workflow. For a
+manual repeat on that revision use the following command.
+
+```bash
+gh workflow run macos_vsync.yml --repo TrevorSundberg/tower --ref main
+```
+
+Download `arm64-sealed-vsync` for that revision and run
+`shasum -a 256 -c SHA256SUMS` inside it. Check the seal, adapter/driver
+and every surface offer and decision in `decorated/app.stdout`, both
+process exits, five geometry/color verdicts, ten retained PNGs and the
+SDL history in `decorated/app.stderr` and `decorated/returns-after-exit.log`.
+The latter filename comes from the shared launcher. In this link its
+contents report V. The worker packet includes the rehearsal source,
+scripts, raw streams, compiler/link evidence and bundle for review.
+
+#### V releases and swapchain decisions on the Apple silicon guest
+
+[Native job 141486349087](https://github.com/TrevorSundberg/tower/actions/runs/46307578393/job/141486349087)
+passed on macOS 15.8.2 (24H232), VirtualMac2,1, with MoltenVK 1.4.2 and
+the Apple Paravirtual device. The observer checkout was `5f775040` and
+the original signed game was from `0690ca24`, compiler `dcd640ac`.
+The worker packet passed all 239 member hashes. On the manager host the
+checked bootstrap reproduced the distributed arm64 observer byte for byte.
+
+The app enumerated FIFO and IMMEDIATE three times, selecting FIFO (2),
+IMMEDIATE (0), then FIFO (2). SDL window 2 on keyboard 1 recorded V down,
+repeated down, up, fresh down and up with no modifier. The held and released
+checkpoints both kept IMMEDIATE. Presentation pulse counts at the five
+checkpoints were 2, 5, 7, 9 and 12. WindowServer ID 23 stayed on display 1
+at (152,112) with the same 720×450 drawable. The app and observer exited 0.
+
+The manager checked the SHA-256 of artifact 15328786322
+(`266e89881e832f055a49d5fbc1d1d91e89b2de5b0ae480e75399dbe9dda17a9d`)
+and all 27 listed files, then compared the final SDL and swapchain histories.
+Independent decoding at one-eighth and seven-eighths width at mid-height
+matched the blue sample and the expected orange or green in all ten PNGs.
+All ten carried the same Apple Virtual ICC profile. FIFO-only refusal was
+covered in the scripted tests. This guest offered both modes. Physical
+scanout, tearing, variable refresh and hardware keyboard repeat cadence
+were unmeasured. Recording these results changes no executable or site asset.
+
+The preceding Playground delivery run for `820fcc9c` received HTTP 200
+from Jenkins. Its candidate `a580e70a` passed the ancestry check, then
+matched the live revision, so the job skipped upload. The new bound-vertex
+site in the Git distribution still needs its own Jenkins delivery.
+[Artifact selection job](https://github.com/TrevorSundberg/tower/actions/runs/46307224232/job/141485228870)
+
+#### Windows exclusive task switching with a prelaunch helper
+
+Rendering worker 64d2168c started at `30d8c465`. It recovered the 16,788-byte
+ZIP from run 46306517857, job 141482991530 at `d9903786`. Artifact
+15327937586 matched SHA-256
+`3d2b9a5d98ec998f159a58ac420024d9a6519a2760826b95d4ecf7f3e21b599f`.
+The native probe saw the exclusive game at (58,77) both when the helper's
+activation request returned zero and 500 ms later. The SDL log has initial
+gain and close on window 2. The game stayed foreground and the cleanup
+reads both matched 1024×768 at 64 Hz. The same packet contains the passing
+ordinary and exclusive controls. [Native job](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+
+**Observer implementation.** `99696c08656015b267397adb6d8a372f504a882a`
+on `ef3e060c` shows a switchable top-level helper before the supervisor
+starts the game. The supervisor owns the game process and publishes its
+PID by atomic rename in the fresh report directory. The helper can hand
+the foreground to the visible game during launch. Once exclusive, the
+observer sends one Alt+Tab from each owned foreground window, pumps the
+helper's messages, timestamps sampled foreground changes and verifies
+each destination. Each chord includes its key-up events. A short insertion
+attempts independent releases for its accepted prefix and fails. The
+existing report still joins native geometry, SDL identity, exact timing,
+two colors per phase, the 1.2-second helper hold and exclusive close.
+
+**Host 2 controls.** Debian 12, Ryzen 5 3600, 12 logical CPUs, quota 11.52
+CPUs, one observer and one sealed game on a private Wine 8, TigerVNC and
+Openbox display. Unassisted Win32 SendInput queued the complete chord.
+SDL received Alt down, Tab down, Tab up and Alt up. The game stayed
+foreground until the observer timed out. The held-Shift trial stopped
+before sending the chord. A valid but wrong PID failed the foreground owner
+check. Malformed and missing game PID handoffs stopped
+before game input. Each launched game exited zero after a close request
+and the 1024×768 desktop at 60 Hz returned without repair.
+
+In a **separate Openbox control**, the harness sent an additional X11
+Alt+Tab to the host window manager in each direction, after checking
+the X11 foreground title. Win32 observed helper HWND 0x20044 (PID 32),
+game 0x4006a (PID 316), helper, then game. SDL window 2 recorded loss,
+minimize, restore, gain and close. Both away timing reads found 1024×768.
+The game was iconic at the second sample. On regain, client, outer and
+monitor rectangles all measured (0,0,800,600) at 60 Hz. The two new
+COLORREFs were 0xbf9f20 and 0x2060df beside the white tile. The original
+game, observer, drawable report and all post-close checks exited zero.
+The game used SwiftShader CPU 1ae0:c0de, UUID
+53776966745368616465725555494400, driver ID 10/version 20971520,
+graphics/present family 0 and one 800×600 FIFO swapchain, format 44.
+This is a software virtual-display result. The unassisted Windows shell
+route, physical scanout and hardware performance remain unverified.
+
+**Reproduction and costs.** The checked-in bootstrap and resources verified.
+The documented jobs-1 LLVM/LLD 19.1.7 build reproduced the prior observer
+`c0f847a1ac6eb44b0b79665a75fe2ffe601e307e77894e8c8d6e788ecc6aa680`.
+Two frozen builds produced the 47,616-byte PE
+`dd5676a4514e22dcd96335c21210568f3ce3c47b78afdf162963ae24b715dcd7`.
+The sealed game archive remained
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`.
+The previous build took 1.09 s wall / 1.06 s CPU / 132340 KiB peak RSS.
+The replacements took 1.06–1.07 s / 1.06–1.07 s / 131960–132284 KiB.
+These single-process builds used the same host, tools and target libraries.
+The frozen unassisted observer took 12.94 s / 0.11 s / 23728 KiB including
+the failed wait. The host-assisted observer took 6.42 s / 0.14 s /
+23640 KiB. The original failed native activation was replayed from disk.
+
+The original PE, rebuilt observer and Linux LLVM ASan report checker agreed
+on all 22 frozen reports. Six successful native drawable reports from three
+archives reproduced byte-for-byte through both PEs. Both original native
+focus failures were rejected. The host-assisted positive passed and eleven
+single-fault edits failed, including wrong HWND, lost hold, displaced
+coverage, stale colors, SDL identity, timing and close. Another ASan control
+exercised the observer's keyboard sender with all eight possible insertion
+prefixes for Alt+Tab and B, including failure to release Tab followed by an
+independent attempt to release Alt. All three Tower report tests passed.
+PowerShell 7.4.13 parsed the workflow script and rejected the Linux host.
+Win64 process sanitization and Tower source-level UBSan were unavailable.
+The observer has a single UI thread.
+
+Local setup initially lacked Wine's zlib1.dll. Wine also stripped the
+Vulkan ICD setting inherited from Linux. Supplying it inside the guest
+launcher selected the pinned app-local SwiftShader DLL. A first assisted
+trial exposed a missing WM_CLOSE receipt despite a graceful game exit.
+Recording the receipt where the observer posts the message fixed the
+report. Raw traces, failed pilots, replay inputs and commands accompany
+the worker bundle. The manager's existing windows-2022 workflow runs the
+following entry point after accepting the source. Record the native artifact
+and foreground timeline before qualifying the Windows route.
+[Build and console contract](live_window_vsync.md#native-windows-transition-check)
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -Report windows-transitions
+```
+
+#### Exclusive Alt+Tab on the native Windows console
+
+Windows job 141490940454 passed with checkout
+`f4be24e043b71a7ea835dc4ac6ee57cc4da74881`, the sealed game archive and
+observer `dd5676a4`. The 17,809-byte native artifact 15329286117 matched
+GitHub's SHA-256 `0eb56f5d279d3df46d718fd778e6117337b00b80d2ac0d4e2b480c2fed70f10e`.
+All 49 ZIP entries passed their CRC checks. The manager compared the
+foreground HWNDs and process IDs in `exclusive/focus/probe.stdout` with
+the game's SDL events, both pixel samples, and the post-close display reads.
+[Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46309030167/job/141490940454)
+
+Windows Server 2022 build 20348 used session 2, console protocol 0,
+Microsoft Hyper-V Video and the SwiftShader CPU Vulkan driver. The helper
+(HWND 0x600c8, PID 4832) held foreground before launch. From the exclusive
+game (HWND 0x501ec, PID 5036), Alt+Tab passed through the Windows shell
+task switcher and reached that helper. At both samples 1,235 ms apart the
+game was minimized and the desktop measured 1024×768 at 64 Hz. The
+return chord selected the same game HWND. SDL window 2 recorded one new
+loss and one regain. The restored client, outer frame and output each
+covered (0,0) to (800,600) at 64 Hz. The post-regain pixel samples read
+0xbf9f20 and 0x2060df. The observer posted WM_CLOSE. The game, observer
+and drawable checker exited 0. The post-close and finalizer reads all
+found the original desktop mode without repair. Physical scanout and
+hardware Vulkan remain unmeasured. Recording this result changes no
+runtime inputs and requires no new performance measurement.
+
+#### Hosted check for the bound vertex Playground sample
+
+Worker `182a68f4` ran the hosted verifier against the tested Pages manifest
+at `b4621a9a`. It exited 1 at the manifest comparison, before desktop,
+mobile or GPU checks. The manager verified the 28 checksums in packet
+`ab835bb99a40373c45ae78fa7903ad5e0e8842d3162c182bed33077f0d353eee`
+and repeated the public HTTPS reads. The served manifest had 109 assets
+and SHA-256 `4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256`.
+The Git distribution had 161 assets and manifest SHA-256
+`43c3f9a9ca00db33cd3266c52f2a4c79094039df88049ec761b8b89fb89f7f5a`.
+All seven files under `shader_vertex_color/` matched their Git manifest
+hashes. The live index lacked the link and the sample URL returned HTTP 404.
+[Public build receipt](https://tower-lang.org/kinmen-build.json) · [Tested Git distribution](https://github.com/TrevorSundberg/tower/tree/b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac/shader_vertex_color)
+
+At both `820fcc9c` and `f4be24e0`, Jenkins offered `a580e70a` with HTTP
+200. The candidate passed the ancestry check and matched the live build.
+GitHub therefore skipped upload and publication. The delivery record gave
+no Jenkins build number or result for a successor. Hosted frame checks
+remain pending a verified build containing the sample. This entry records
+delivery evidence and changes no runtime inputs.
+[First selection](https://github.com/TrevorSundberg/tower/actions/runs/46307224232/job/141485228870) · [Repeated selection](https://github.com/TrevorSundberg/tower/actions/runs/46309030154/job/141490940507)
+
+### Sealed Apple silicon decorated window minimize and restore
+
+Worker assignment `b70529cf` starts from public main `503028a1`. Native
+job 141486349087 already established live VSync on the sealed universal app
+from run 46290105970. The minimize trial uses the same app and shader pair.
+SDL 3.2.24 installs a Window → Minimize menu item with Command-M and restores
+its minimized window when the application becomes active again. MoltenVK
+1.4.2 can trace individual Vulkan function entries on stderr. The trial will
+correlate these entries with the SDL events and an independent enumeration
+of on-screen WindowServer IDs. [SDL Cocoa application](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoaevents.m)
+and [MoltenVK trace writer](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/MoltenVK/MoltenVK/Vulkan/vulkan.mm)
+
+**Candidate implementation.** One macos-15 job downloads the same-origin
+artifact 15321333264, checks app source `0690ca24`, compiler `dcd640ac`,
+the pinned archive digest and the universal app seal. The separate observer
+sends Command-M to the focused game. Once SDL logs MINIMIZED for the focused
+SDL ID and Quartz omits the selected CGWindowID from a nonempty on-screen
+list, the observer samples visibility and driver-call totals for at least
+2,000 monotonic milliseconds. It records the elapsed time and sample count.
+A missing window list, input refusal or missing event fails the check.
+
+Reactivation uses AppKit's ordinary application switch. If the minimized
+game is still frontmost, the observer switches to Finder and waits for
+focus to leave before reactivating the original PID. It requires SDL RESTORED
+and renewed SDL focus on the original ID. The restored frame must be titled
+and retain the WindowServer ID, display, outer size and drawable size.
+Both client origins are recorded. A subsequent push-color pulse starts
+a fresh two-color compositor check. The shared decoder checks the display
+ICC, blue left sample and orange and green right samples; both PNGs survive.
+Wrong-color and wrong-profile replays must exit 1 for the expected reason.
+
+The sole driver setting enabled by the trial is MoltenVK's Vulkan call
+trace. Each of vkAcquireNextImageKHR, vkQueueSubmit and vkQueuePresentKHR
+must advance before minimize, hold still during the hidden sample and
+advance again after restore. The drained log additionally checks the counts
+at the actual SDL event boundaries and requires SDL QUIT. SDL handles TERM
+through its quit path. The job retains both exits, raw streams, scene and
+driver identities, captures, guest details, source and partial failures.
+These counts measure API entries, including attempted calls. Physical GPU
+completion, scanout and CPU consumption during the dwell are unmeasured.
+
+**Worker evidence.** A fresh main checkout at `503028a1` preserved the
+shared checkout's 19 local commits after its initial pull encountered
+unrelated shader conflicts. Verified the checked bootstrap manifest and
+twice compiled the old transition and new minimize observers, one job each
+on Linux x86-64 (Xeon E5-2699 v4, 88 logical CPUs, LLVM 19.1.7, warm
+inputs). The transition builds took 0.56/0.55 s wall, 0.51/0.50 s user,
+0.04/0.04 s system and 101164/101036 KiB peak RSS. The minimize builds
+took 0.79/0.71 s wall, 0.72/0.66 s user, 0.06/0.05 s system and
+118112/117164 KiB peak RSS. Both reproduced the 20,664-byte minimize
+object with SHA-256 `e1653909072aea73029d6a9aff99120e8fd865e1a6c5d2b56f9c065546e46f93`.
+These timings cover observer compilation. The game executable is reused.
+
+Clang 19 with macOS SDK 11.3 compiled the bridge at `-Wall -Werror`.
+ld64.lld linked an ARM64 Mach-O executable. The first link caught an
+unbounded narrowing conversion's runtime trap reference. Checking the
+SDL ID and elapsed-time ranges before conversion fixed the standalone
+link. Actionlint 1.7.9 and Bash syntax checks passed. A single-thread
+Tower rehearsal accepted two valid observations and rejected all nineteen
+fault cases, with the same expected exits under ASan/LSan. Cases include
+loss of input, capture or WindowServer access, refused actions, missing SDL
+events or quit, a hidden submission, stale pixels, a changed display or
+window, and a changed size. Loss of the driver trace still exercises the
+restore and fails qualification. Applying ASan twice crashed the test build.
+Compiling already instrumented IR to an object and linking the runtime once
+gave the reported results. Native AppKit and driver instrumentation remain
+open. The harness adds no worker threads.
+
+**Native handoff.** Job 141486349087 at `5f775040` already observed the
+sealed game's 720×450 drawable, Apple Paravirtual device, MoltenVK 1.4.2,
+and FIFO/IMMEDIATE/FIFO on macOS 15.8.2. That job did not minimize the
+window. The artifacts API still lists the sealed app and that run's report.
+Host 11 has Linux and read-only remote access. A reviewed push to Tower
+main triggers `macos_minimize.yml`. Download `arm64-sealed-minimize` and
+verify `shasum -a 256 -c SHA256SUMS` in the report root, including on a
+failed job. Compare `decorated/app.stderr`, `app.stdout`, `observer.log`,
+`drained.log`, exits and all four retained PNGs before recording a native
+verdict. The worker's checksum-indexed packet includes the local Git bundle,
+scripted controls and commands to repeat the build and link.
+[Prior native job](https://github.com/TrevorSundberg/tower/actions/runs/46307578393/job/141486349087)
+
+```bash
+(cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
+bootstrap/linux-x64/towerc scaffolding/examples/macos_window/minimize_observer.tower \
+  --foundation scaffolding/foundation.tower --library --emit object \
+  --target arm64-apple-macos11 --jobs 1 -o /tmp/macos_minimize.o
+cmp /tmp/macos_minimize.o docs/evidence/macos_minimize_arm64.o
+```
+
+#### Native Apple silicon minimize and restore on the sealed game
+
+At observer revision `f3917ab3`, macOS job 141500398880 ran the signed
+game from `0690ca24` on macOS 15.8.2 (24H232), VirtualMac2,1, with the
+Apple Paravirtual Vulkan device and MoltenVK 1.4.2. The manager checked
+all 149 worker evidence hashes and reproduced the distributed arm64 observer
+object byte for byte. The native artifact 15330471814 was 93,285 bytes,
+SHA-256 `0369d0453122408e79a7400a9eec3bdba96954a366f5fd52feeb3e11d4644621`.
+All 25 indexed files matched.
+[Native job and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46312044507/job/141500398880)
+
+Command-M minimized SDL window 2. WindowServer window 23 was off screen
+at all 16 observations across 2,153 ms. The manager independently counted
+105 entries each for vkAcquireNextImageKHR, vkQueueSubmit and
+vkQueuePresentKHR at both SDL's minimized and restored events. Activating
+Finder and then the game brought back window 23 on display 1, with its
+original outer origin (152,112) and 720×450 drawable. By SDL quit the three
+counters had each reached 283. The observer and game exited 0.
+
+Independent decoding of the four 720×478 PNGs found RGB 1464b4 at one-eighth
+width and the expected e15428 or 18aa5a at seven-eighths width, at mid-height,
+in both phases. All four embedded Apple Virtual profiles matched. The native
+replays rejected the wrong color and wrong ICC profile. The hidden-interval
+count measures entries to these Vulkan calls. CPU utilization, kernel GPU
+activity and physical scanout were outside the measurement. This result
+entry changes no executable or site asset.
 
 ## Callback entry counts in the editable fare meter
 

@@ -1,0 +1,49 @@
+// Use the same WindowServer frame and presented swapchain measurements as the
+// sealed-game baseline. Each process follows one foreground window.
+import tower;
+import transition_observer;
+import library.graphics.native_window;
+
+extern fn mac_drag_corner(window: u32): bool;
+
+fn toggle_geometry(): bool {
+    if !mac_key(MacLeftOption, true, true) { return false; }
+    defer mac_key(MacLeftOption, false, false);
+    return mac_key(MacReturn, true, true) && mac_key(MacReturn, false, true);
+}
+
+fn geometry_cycles(run: Run*, changes: i32, resized: bool): bool {
+    var fullscreen: u8*[2] = {"fullscreen-1", "fullscreen-2"};
+    var restored: decltype(fullscreen) = {"restored-1", "restored-2"};
+    var resized_fullscreen: decltype(fullscreen) = {"resized-fullscreen-1", "resized-fullscreen-2"};
+    var resized_restored: decltype(fullscreen) = {"resized-restored-1", "resized-restored-2"};
+    for (var i: usize = 0; i < sizeof(decltype(fullscreen)) / sizeof(u8*); i++) {
+        if !toggle_geometry() || !phase(run, resized ? resized_fullscreen[i] : fullscreen[i], convert(i32, WindowMode.Desktop), ++changes, false)
+            || !toggle_geometry() || !phase(run, resized ? resized_restored[i] : restored[i], run.floating, ++changes, false) { return false; }
+    }
+    return run.geometry_ok && run.pixels_ok;
+}
+
+export fn observe_geometry(floating: i32, input: bool, capture: bool): i32 {
+    var run: Run = { floating: floating, capture: capture, geometry_ok: true, pixels_ok: true, ..default };
+    if !input || !capture { puts("Quartz input and screen capture required for the geometry check"); return 1; }
+    if !phase(&run, "initial", floating, 1, true) || !geometry_cycles(&run, 1, false) { return 1; }
+    if floating == convert(i32, WindowMode.Undecorated) {
+        var before = run.initial;
+        if !mac_drag_corner(before.window) { puts("posting the Quartz corner drag failed"); return 1; }
+        var moved: MacFrame;
+        for (var i: i32 = 0; i < 50; i++) {
+            if mac_frame(&moved) && moved.w != before.w && moved.h != before.h { break; }
+            usleep(100000);
+        }
+        if !phase(&run, "resized", floating, 5, true) { return 1; }
+        if run.initial.window != before.window || run.initial.display != before.display
+            || run.initial.x == before.x || run.initial.y == before.y
+            || run.initial.w == before.w || run.initial.h == before.h {
+            puts("corner drag must move and resize the same floating window"); return 1;
+        }
+        if !geometry_cycles(&run, 5, true) { return 1; }
+    }
+    puts("floating geometry cycles passed");
+    return 0;
+}
