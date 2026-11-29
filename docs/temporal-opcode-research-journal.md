@@ -152074,3 +152074,126 @@ The geometry repair must preserve the last resized floating client rectangle.
 The independent observer repair must verify color and SDL-delivered key
 repeat on the sealed binary. This entry records an observed failure. It
 changes no game, compiler or Playground bytes and adds no performance result.
+
+### Exclusive foreground loss and regain, host 10 observer handoff
+
+Rendering assignment 701f3050 started on 7117299c0eb1e27f6f42962d49d7497522a0dfa3,
+a descendant of c44c62d0. Native run 46294668947 at 4efed449 passed the
+earlier Alt+Enter and exclusive-close checks on the Windows Server 2022
+console. The public artifact metadata confirms ZIP 15323835513 and SHA-256
+`ab7a9a843ff35852ca6d8751615223d6916726fbf11daaf93f0bc6b48a3088e7`.
+Downloading that ZIP through the worker's anonymous API returned HTTP 401.
+Its published 800×600 at 64 Hz result and historic Wine receipt c0476f95
+supply no native foreground-loss measurement.
+[Previous native job](https://github.com/TrevorSundberg/tower/actions/runs/46294668947/job/141445817062)
+
+**Implementation.** The existing Windows job runs a separate exclusive
+process after the six window transitions, unsupported request and two
+Alt+Enter events. This isolates focus-related swapchain records. The game
+continues to own its HWND, Vulkan and SDL resources. A Tower observer clicks
+its own visible Win32 button and checks the foreground HWND and the owner
+PID of each window. Reads on entry, while away twice, and on return record
+native geometry, current GDI device timing and the latest flushed game
+swapchain extent. The observer makes no assumption about minimization or
+the active timing while away. It gives the original window the foreground,
+requests restoration if it is still iconic, and checks newly sampled
+desktop pixels. The final report joins the SDL focus and exclusive-close
+events by SDL window ID and rejects displaced output coverage. The
+after-close check and finalizer use the device snapshot from before either
+exclusive launch. [Commands and report paths](live_window_vsync.md#native-windows-transition-check)
+
+**Frozen inputs.** The checked-in bootstrap and resource manifest verified
+before building. LLVM/LLD 19.1.7, the SDL 3.4.20 VC import library, GNU
+Win64 libraries, one Tower build job and `LINK=/timestamp:0` reproduced
+the published observer `2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e`
+and twice built the focus observer
+`ca27fcb176945c402b9515e56044904a384bfe9472c48eb0ff4654974d27fdc8`.
+The game archive hash is `1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`,
+game PE `994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`
+and SDL DLL `66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40`.
+The local control used the job's verified Chrome for Testing archive
+`e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb`.
+
+**Wine control, overall exit 1.** On an isolated TigerVNC/Openbox display
+with Wine 8, game HWND 0x90050 (PID 300) transferred the foreground to
+helper 0x20068 (PID 400). SDL window 2 lost focus and minimized.
+Its iconic client shrank to zero at (−32000,−32000). Both fresh reads saw
+the original 1024×768 at 60 Hz while the helper was foreground. After
+activation the game was still iconic. SC_RESTORE returned the output to
+800×600 at 60 Hz. Both fresh castle COLORREFs appeared again beside the
+white boundary. The game reported one 800×600 FIFO swapchain on display 1,
+format 44, SwiftShader CPU 1ae0:c0de, driver ID 10/version 20971520 and
+graphics/present family 0. WM_CLOSE retired the game with status 0.
+All three independent post-close reads confirmed the original desktop
+without repair. The client and outer frame returned at (152,159) on an
+output starting at (0,0), so the drawable check failed. There is no
+physical scanout or hardware performance measurement.
+
+The first live pilot failed when an iconic window had no monitor
+association. The code now records that null handle and queries the selected
+device independently. Alt+Tab injection under Wine did not select the
+game. Direct activation alone left it iconic. An explicit restore returned
+the offset client. Sampling at its actual coordinates and evaluating coverage
+after close preserved the pixels, exit and finalizer evidence for this
+failure. Earlier setup failures involved missing Clang, a relocated Wine
+launcher, zlib1.dll, and an empty Wine tasklist result. Local PID discovery
+used the isolated prefix's process list. No such discovery is needed in
+the PowerShell job, which retains the launched process.
+
+**Validation and cost.** On Debian 12, AMD EPYC 7302, 32 logical CPUs,
+15.36-CPU quota, one game and observer, the frozen local control took
+7.40 s wall / 2.88 s CPU / 142332 KiB peak RSS for the game. The observer
+took 4.73 s / 0.19 s / 23180 KiB including foreground and pixel waits.
+Warm builds of the previous and new PE took 1.14 and 1.31 s wall, 1.16 and
+1.32 s CPU, and peaked at 115652 and 124268 KiB. Both legacy report paths
+produced byte-identical output from frozen synthetic traces before and
+after the change. Three warm single-process samples of 1,000 report scans
+each took 0.04–0.05 s wall. Peak RSS ranged from 1292 to 1308 KiB.
+The offline checker ran against ten focus traces, including the real
+offset failure and a synthetic correctly placed window. The other edits
+exercise missing Win32/SDL focus evidence, repeated pixels, wrong SDL
+identity, timing, extent, driver and close. Linux LLVM 19 ASan exercised
+the checker. An initial harness linked main twice, then accidentally
+applied ASan twice. Compiling the instrumented IR before linking the
+ASan runtime corrected the harness. PowerShell 7.4.13 parsed the job
+script and rejected the Linux platform as expected. Win32 process
+sanitization and Tower source-level UBSan remain unavailable in this kit.
+The observer adds no worker pool or shared-memory concurrency.
+
+**Open native check.** Host 10 has no Windows input desktop and the worker
+has read-only origin access. The rendering manager's accepted push triggers
+`windows_transitions.yml` on the existing windows-2022 runner. Record its
+checkout, artifact digest, session, actual display timings, SDL and Win32
+focus transitions, minimized state, swapchain records, post-regain pixels
+and finalizer status before qualifying native Windows foreground recovery.
+
+### Native Win32 exclusive focus trial stopped before input delivery
+
+The Windows Server 2022 x64 console (OS build 20348, session 2, WTS
+protocol 0) ran the sealed SwiftShader game at checkout `e5124802`.
+The manager verified all 281 worker evidence hashes, the committed
+observer PE, the ten report replay statuses and the native workflow
+archive. The native ZIP was 16,596 bytes, artifact `15325794586`,
+SHA-256 `bcd2ede10ed3d1bb8d7e44be12552058cdca73cd87c4eafa985ff1c195875c3c`.
+[Windows job and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+
+The windowed and exclusive Alt+Enter controls passed. The unsupported
+timing exited before presentation. In the subsequent focus trial the
+game (PID 2460, HWND 0x8003c) owned the foreground. Its outer and client
+rectangles matched the selected output, (0,0) to (800,600) at 64 Hz. The
+observer sampled COLORREFs 0xbf9f20 and 0x2060df, then created helper
+HWND 0x401f8 in PID 6852. The pre-click guard combined three checks:
+the window at the target point, the current foreground window and the
+game's PID. Its diagnostic did not identify which condition failed. No
+click was sent. SDL window 2 logged initial focus gain and the close
+request. There was no focus loss. The observer exited 1, the supervisor
+requested close, and the game exited 0. Two final reads confirmed the
+original 1024×768 desktop at 64 Hz without intervention.
+
+On Wine the helper acquired the foreground. The recovered 800×600 game
+drew both colors but returned at (152,159) on a display starting at
+(0,0). The native trial ended too early to test for this offset. The
+follow-up records the hit-test and foreground identities before input,
+then checks SDL delivery, restored geometry, fresh pixels and desktop
+restoration on the same console. This evidence entry changes no runtime
+or Playground asset and adds no performance measurement.

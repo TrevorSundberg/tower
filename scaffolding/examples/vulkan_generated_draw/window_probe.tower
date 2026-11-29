@@ -52,30 +52,31 @@ var RemoteSessionMetric: i32 = 4096;
 var CurrentSession: u32 = 4294967295;
 var ClientProtocolType: u32 = 16;
 var PerMonitorAware: i64 = -3;
-var CastleTeal: u32 = 12558112; // COLORREF 0x00bf9f20
-var CastleOrange: u32 = 2121951; // COLORREF 0x002060df
 var CastleWhite: u32 = 16777215;
 var ProbeWidth: i32 = 511;
 var ProbeHeight: i32 = 293;
 var PhaseMs: u64 = 10000;
-enum Phase: u32 { Initial, Resized, Borderless, Decorated, Fullscreen, Restored }
+enum Phase: u32 { Initial, Resized, Borderless, Decorated, Fullscreen, Restored, FocusReturned }
 
 fn owned(hwnd: Window*, pid: u32): bool {
     var owner: u32 = 0;
     return hwnd != null && GetWindowThreadProcessId(hwnd, &owner) != 0 && owner == pid;
 }
-fn sample(hwnd: Window*, s: State*): bool {
+fn geometry(hwnd: Window*, s: State*): bool {
     var origin: Point = default;
-    var info: MonitorInfo = { size: convert(u32, sizeof(MonitorInfo)), ..default };
-    s.monitor = MonitorFromWindow(hwnd, 0);
-    if s.monitor == null || GetMonitorInfoA(s.monitor, &info) == 0
-        || GetWindowRect(hwnd, &s.outer) == 0 || GetClientRect(hwnd, &s.client) == 0
+    if GetWindowRect(hwnd, &s.outer) == 0 || GetClientRect(hwnd, &s.client) == 0
         || ClientToScreen(hwnd, &origin) == 0 { return false; }
-    s.screen = info.screen;
     s.client.left = origin.x; s.client.right += origin.x;
     s.client.top = origin.y; s.client.bottom += origin.y;
     s.style = GetWindowLongA(hwnd, StyleField);
     return s.style != 0;
+}
+fn sample(hwnd: Window*, s: State*): bool {
+    var info: MonitorInfo = {size: convert(u32, sizeof(MonitorInfo)), ..default};
+    s.monitor = MonitorFromWindow(hwnd, 0);
+    if s.monitor == null || GetMonitorInfoA(s.monitor, &info) == 0 { return false; }
+    s.screen = info.screen;
+    return geometry(hwnd, s);
 }
 fn same(a: Rect, b: Rect): bool {
     return a.left == b.left && a.right == b.right && a.top == b.top && a.bottom == b.bottom;
@@ -94,6 +95,7 @@ fn report(hwnd: Window*, s: State*, phase: Phase): void {
 }
 fn matches(s: State*, phase: Phase, target: Rect): bool {
     if (s.style & MinimizedOrMaximized) != 0 { return false; }
+    if phase == Phase.FocusReturned { return (s.style & Popup) != 0 && (s.style & Caption) == 0; }
     if phase == Phase.Fullscreen {
         return (s.style & Popup) != 0 && (s.style & Caption) == 0 && same(s.outer, s.screen) && same(s.client, s.screen);
     }
@@ -153,12 +155,143 @@ fn keyboard(hwnd: Window*, pid: u32, alt: bool): bool {
     return SendInput(count, &keys[0], convert(i32, sizeof(Input))) == count;
 }
 extern fn _spawnv(wait_mode: i32, path: u8*, args: u8**): i64;
-fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*): bool {
+struct Message { window: Window*; message: u32; wparam: usize; lparam: i64; time: u32; point: Point; private_value: u32; }
+struct MouseInput { kind: u32; padding: u32; x: i32; y: i32; data: u32; flags: u32; time: u32; reserved: u32; extra: usize; }
+extern fn CreateWindowExA(ex: u32, class_name: u8*, title: u8*, style: u32, x: i32, y: i32, w: i32, h: i32,
+    parent: Window*, menu: void*, module: void*, param: void*): Window*;
+extern fn GetModuleHandleA(name: u8*): void*;
+extern fn GetCurrentProcessId(): u32;
+extern fn DestroyWindow(hwnd: Window*): i32;
+extern fn IsIconic(hwnd: Window*): i32;
+extern fn IsWindowVisible(hwnd: Window*): i32;
+extern fn PeekMessageA(msg: Message*, hwnd: Window*, first: u32, last: u32, remove: u32): i32;
+extern fn DispatchMessageA(msg: Message*): i64;
+extern fn GetCursorPos(point: Point*): i32;
+extern fn SetCursorPos(x: i32, y: i32): i32;
+extern fn WindowFromPoint(point: u64): Window*;
+
+var Topmost: usize = ~convert(usize, 0);
+var ShowNoMoveSizeActivate: u32 = 64 | 1 | 2 | 16;
+var LeftDown: u32 = 2;
+var LeftUp: u32 = 4;
+var RemoveMessage: u32 = 1;
+var SystemCommand: u32 = 274;
+var SystemRestore: usize = 61728;
+
+fn wait_foreground(game: Window*, pid: u32, helper: Window*, wanted: Window*, hold_ms: u64): bool {
+    var start = GetTickCount64();
+    var since: u64 = 0;
+    while GetTickCount64() - start < PhaseMs {
+        var msg: Message;
+        while PeekMessageA(&msg, null, 0, 0, RemoveMessage) != 0 { DispatchMessageA(&msg); }
+        if !owned(game, pid) || !owned(helper, GetCurrentProcessId()) || IsWindowVisible(helper) == 0 {
+            puts("game or visible focus helper lost identity"); return false;
+        }
+        if GetForegroundWindow() == wanted {
+            if since == 0 { since = GetTickCount64(); }
+            if GetTickCount64() - since >= hold_ms { return true; }
+        } else { if since != 0 { puts("foreground changed during hold"); return false; } }
+        Sleep(20);
+    }
+    printf("foreground timeout wanted=%p actual=%p\n", bits(usize, wanted), bits(usize, GetForegroundWindow()), 0, 0);
+    return false;
+}
+
+fn mode_sample(executable: u8*, command: u8*): bool {
+    var args: u8*[3] = {"window_probe", command, null};
+    fflush(null);
+    if _spawnv(0, executable, &args[0]) != 0 { puts("native mode sample failed"); return false; }
+    return true;
+}
+
+fn click_helper(game: Window*, pid: u32, helper: Window*): bool {
+    var target: Point = {x: 20, y: 16};
+    if ClientToScreen(helper, &target) == 0 || SetCursorPos(target.x, target.y) == 0 { puts("cannot target focus helper"); return false; }
+    // POINT is an eight-byte by-value Win64 argument.
+    var packed = convert(u64, bits(u32, target.x)) | (convert(u64, bits(u32, target.y)) << 32);
+    if WindowFromPoint(packed) != helper || GetForegroundWindow() != game || !owned(game, pid) {
+        puts("click requires visible helper over foreground game"); return false;
+    }
+    var click: MouseInput[2] = {{flags: LeftDown, ..default}, {flags: LeftUp, ..default}};
+    var count = convert(u32, sizeof(decltype(click)) / sizeof(MouseInput));
+    var sent = SendInput(count, bits(Input*, &click[0]), convert(i32, sizeof(MouseInput)));
+    if sent != count {
+        if sent == 1 && SendInput(1, bits(Input*, &click[1]), convert(i32, sizeof(MouseInput))) != 1 { puts("could not release left button"); }
+        puts("focus click failed"); return false;
+    }
+    return true;
+}
+
+fn focus_away(game: Window*, pid: u32, monitor: Monitor*, helper: Window*, executable: u8*): bool {
+    if !click_helper(game, pid, helper) { return false; }
+    for (var i: u32 = 0; i < 2; i++) {
+        var hold_ms: u64 = 0; if i != 0 { hold_ms = 1200; }
+        if !wait_foreground(game, pid, helper, helper, hold_ms) { return false; }
+        var state: State;
+        var info: MonitorInfo = {size: convert(u32, sizeof(MonitorInfo)), ..default};
+        var association = MonitorFromWindow(game, 0);
+        if GetMonitorInfoA(monitor, &info) == 0 || !geometry(game, &state) {
+            printf("cannot read background geometry error=%u\n", convert(usize, GetLastError()), 0, 0, 0); return false;
+        }
+        printf("game_monitor=%p selected_monitor=%p selected_device=%s\n", bits(usize, association), bits(usize, monitor), bits(usize, &info.device[0]), 0);
+        if association != monitor && (association != null || IsIconic(game) == 0) { puts("background game changed output"); return false; }
+        printf("away_sample=%u game=%p helper=%p foreground=%p\n", convert(usize, i), bits(usize, game), bits(usize, helper), bits(usize, GetForegroundWindow()));
+        printf("iconic=%u visible=%u style=%08x tick=%llu\n", convert(usize, IsIconic(game)), convert(usize, IsWindowVisible(game)), convert(usize, state.style), convert(usize, GetTickCount64()));
+        rect_line("monitor_ltrb=%d,%d,%d,%d\n", info.screen);
+        rect_line("window_ltrb=%d,%d,%d,%d\n", state.outer);
+        rect_line("client_ltrb=%d,%d,%d,%d\n", state.client);
+        if !mode_sample(executable, "--away") || !flushed_swapchain() || GetForegroundWindow() != helper || !owned(game, pid) {
+            puts("lost background observation"); return false;
+        }
+    }
+    puts("focus_away_verified");
+    if GetForegroundWindow() != helper || SetForegroundWindow(game) == 0 {
+        puts("foreground helper could not activate the game"); return false;
+    }
+    if !wait_foreground(game, pid, helper, game, 0) { return false; }
+    if IsIconic(game) != 0 {
+        puts("requested SC_RESTORE for foreground iconic game");
+        if PostMessageA(game, SystemCommand, SystemRestore, 0) == 0 { puts("cannot post restore"); return false; }
+        var start = GetTickCount64();
+        while IsIconic(game) != 0 && GetTickCount64() - start < PhaseMs {
+            if !owned(game, pid) || GetForegroundWindow() != game { puts("lost game during restore"); return false; }
+            Sleep(20);
+        }
+        if IsIconic(game) != 0 { puts("foreground game stayed iconic after SC_RESTORE"); return false; }
+    }
+    return true;
+}
+
+fn observe_focus(game: Window*, pid: u32, monitor: Monitor*, executable: u8*): bool {
+    var state: State;
+    if !observe(game, pid, monitor, Phase.Fullscreen, default, &state) || !mode_sample(executable, "--during") || !flushed_swapchain() { return false; }
+    var saved: Point;
+    if GetCursorPos(&saved) == 0 { puts("cannot save cursor"); return false; }
+    var helper = CreateWindowExA(0, "BUTTON", "Tower focus observer", Caption,
+        state.screen.left + 30, state.screen.top + 30, 220, 100, null, null, GetModuleHandleA(null), null);
+    if helper == null { puts("cannot create focus helper"); return false; }
+    printf("helper=%p helper_pid=%u game=%p game_pid=%u\n", bits(usize, helper), convert(usize, GetCurrentProcessId()), bits(usize, game), convert(usize, pid));
+    var away = SetWindowPos(helper, bits(Window*, Topmost), 0, 0, 0, 0, ShowNoMoveSizeActivate) != 0
+        && focus_away(game, pid, monitor, helper, executable);
+    var destroyed = DestroyWindow(helper);
+    var cursor = SetCursorPos(saved.x, saved.y);
+    if destroyed == 0 || cursor == 0 { puts("cannot destroy helper or restore cursor"); return false; }
+    if !away { puts("focus transfer failed"); return false; }
+    puts("focus_regain_verified");
+    // Sample inside the actual client even if restoration misplaced it.
+    // The post-close report rejects that geometry after preserving the pixels.
+    if !observe(game, pid, monitor, Phase.FocusReturned, default, &state) || !mode_sample(executable, "--during") || !flushed_swapchain() { return false; }
+    printf("regained_covers_output=%u\n", convert(usize, same(state.outer, state.screen) && same(state.client, state.screen)), 0, 0, 0);
+    return owned(game, pid) && GetForegroundWindow() == game && PostMessageA(game, CloseMessage, 0, 0) != 0;
+}
+
+fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*, kind: ProbeCase): bool {
     var plan: DisplayPlan;
     var info: MonitorInfo = {size: convert(u32, sizeof(MonitorInfo)), ..default};
     if !load_plan(&plan) || GetMonitorInfoA(monitor, &info) == 0 || strcmp(&info.device[0], &plan.info.device[0]) != 0 {
         puts("game monitor differs from original display snapshot"); return false;
     }
+    if kind == ProbeCase.Focus { return observe_focus(hwnd, pid, monitor, executable); }
     var phases: Phase[3] = {Phase.Fullscreen, Phase.Initial, Phase.Fullscreen};
     for (var i: usize = 0; i < sizeof(decltype(phases)) / sizeof(Phase); i++) {
         if i != 0 && !keyboard(hwnd, pid, true) { puts("exclusive Alt+Enter failed"); return false; }
@@ -166,19 +299,18 @@ fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*
         if !observe(hwnd, pid, monitor, phases[i], default, &s) { return false; }
         // Read the active timing in a fresh process. Wine 8 can retain its
         // process-local display settings after another process changes mode.
-        var args: u8*[3] = {"window_probe", "--after", null};
+        var command: u8* = "--after";
         if phases[i] == Phase.Fullscreen {
-            args[1] = "--during";
+            command = "--during";
             if plan.request.width != convert(u32, s.client.right-s.client.left) || plan.request.height != convert(u32, s.client.bottom-s.client.top) {
                 puts("exclusive client and request disagree"); return false;
             }
         }
-        fflush(null);
-        if _spawnv(0, executable, &args[0]) != 0 { puts("native mode sample failed"); return false; }
+        if !mode_sample(executable, command) { return false; }
     }
     return owned(hwnd, pid) && PostMessageA(hwnd, CloseMessage, 0, 0) != 0;
 }
-fn probe(pid: u32, exclusive: bool, executable: u8*): bool {
+fn probe(pid: u32, kind: ProbeCase, executable: u8*): bool {
     if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
     printf("pid=%u SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, pid), convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0);
     var protocol: u16* = null; var bytes: u32 = 0;
@@ -186,7 +318,8 @@ fn probe(pid: u32, exclusive: bool, executable: u8*): bool {
         defer WTSFreeMemory(bits(void*, protocol));
         if protocol == null || bytes < convert(u32, sizeof(u16)) { puts("invalid WTS session protocol"); return false; }
         printf("WTSClientProtocolType=%u (0 console, 2 RDP)\n", convert(usize, *protocol), 0, 0, 0);
-    } else { printf("WTS session protocol unavailable error=%u\n", convert(usize, GetLastError()), 0, 0, 0); }
+        if kind == ProbeCase.Focus && (*protocol != 0 || GetSystemMetrics(RemoteSessionMetric) != 0) { puts("focus check requires the local console"); return false; }
+    } else { printf("WTS session protocol unavailable error=%u\n", convert(usize, GetLastError()), 0, 0, 0); if kind == ProbeCase.Focus { return false; } }
     var hwnd: Window* = null;
     var start = GetTickCount64();
     while GetTickCount64() - start < PhaseMs {
@@ -199,7 +332,7 @@ fn probe(pid: u32, exclusive: bool, executable: u8*): bool {
     var s: State;
     if !sample(hwnd, &s) { puts("cannot sample initial monitor"); return false; }
     var monitor = s.monitor;
-    if exclusive { return observe_exclusive(hwnd, pid, monitor, executable); }
+    if kind != ProbeCase.Window { return observe_exclusive(hwnd, pid, monitor, executable, kind); }
     var target: Rect = default;
     if !observe(hwnd, pid, monitor, Phase.Initial, target, &s) { return false; }
     var x = s.screen.left + 80; var y = s.screen.top + 90;
@@ -228,21 +361,32 @@ fn run_probe(argc: i32, argv: u8**): bool {
         if strcmp(command, "--plan") == 0 { return make_plan(); }
         if strcmp(command, "--after") == 0 { return restored_mode(false); }
         if strcmp(command, "--cleanup") == 0 { return restored_mode(true); }
-        if strcmp(command, "--during") == 0 {
+        var away = strcmp(command, "--away") == 0;
+        if away || strcmp(command, "--during") == 0 {
             var plan: DisplayPlan; var mode: DevMode;
-            return load_plan(&plan) && active_mode(&plan, &mode) && native_timing(&mode, plan.request);
+            if !load_plan(&plan) || !active_mode(&plan, &mode) { return false; }
+            if away {
+                printf("away_matches_original=%u away_matches_request=%u\n",
+                    convert(usize, same_native(&mode, &plan.original)), convert(usize, native_timing(&mode, plan.request)), 0, 0);
+                return true;
+            }
+            return native_timing(&mode, plan.request);
         }
-        if strcmp(command, "--check-report") == 0 { return transition_report(false, default, default); }
-        if strcmp(command, "--check-exclusive") == 0 {
+        if strcmp(command, "--check-report") == 0 { return transition_report(ProbeCase.Window, default, default); }
+        var kind = ProbeCase.Exclusive;
+        if strcmp(command, "--check-focus") == 0 { kind = ProbeCase.Focus; }
+        if kind == ProbeCase.Focus || strcmp(command, "--check-exclusive") == 0 {
             var plan: DisplayPlan;
-            return load_plan(&plan) && transition_report(true, plan.desktop, plan.request);
+            return load_plan(&plan) && transition_report(kind, plan.desktop, plan.request);
         }
     }
-    var exclusive = argc == 3 && strcmp(argv[1], "--exclusive") == 0;
-    if argc != 2 && !exclusive { puts("expected a game PID or observer command"); return false; }
+    var kind = ProbeCase.Window;
+    if argc == 3 && strcmp(argv[1], "--exclusive") == 0 { kind = ProbeCase.Exclusive; }
+    if argc == 3 && strcmp(argv[1], "--focus") == 0 { kind = ProbeCase.Focus; }
+    if argc != 2 && kind == ProbeCase.Window { puts("expected a game PID or observer command"); return false; }
     var end: u8*;
     var pid = strtoul(argv[argc-1], &end, 10);
-    if pid == 0 || *end != 0 || !probe(pid, exclusive, argv[0]) { return false; }
+    if pid == 0 || *end != 0 || !probe(pid, kind, argv[0]) { return false; }
     puts("posted WM_CLOSE"); return true;
 }
 fn window_probe(): void {

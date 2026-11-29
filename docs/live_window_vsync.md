@@ -165,6 +165,42 @@ the same HWND to 800×600. Closing it while exclusive restored 1024×768.
 All three swapchain extents matched the client, and SwiftShader produced fresh
 desktop pixels in each mode. [Native Windows run and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46294668947)
 
+The final launch exercises foreground loss with the same sealed exclusive
+game. Its evidence lives in `exclusive/focus/`. The observer requires a
+local console session and creates a visible window of its own. It clicks
+that window, verifies its foreground HWND and PID, and samples the original
+game twice while the helper owns focus. The second sample follows a
+1.2-second hold. Read `probe.stdout` for `IsIconic`, both window rectangles,
+the game's monitor association and fresh Win32 mode reads on the selected
+device. Both an active exclusive timing and a restored desktop timing are
+recordable while the game is in the background.
+
+On Windows Server 2022 the focus trial reached 800×600 at 64 Hz and
+sampled both game colors. The observer created its helper, then failed
+the guard before sending the click. SDL recorded initial focus gain and
+the cleanup close. Foreground loss and regain on native Windows are still
+unverified. Both final mode reads confirmed the original 1024×768 at
+64 Hz. In a separate Wine run, foreground transfer succeeded and the
+game resumed drawing at an incorrect offset.
+[Native console run](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+
+The helper activates the original game and posts `SC_RESTORE` if the
+foreground game is still iconic. The observer reports that intervention,
+samples two new castle colors at the actual client coordinates, measures
+coverage of the output, and posts WM_CLOSE. `app.stderr` records SDL focus
+and display events. The report checks loss, regain and the exclusive close
+on the same SDL window ID. Each `flushed_swapchains` line describes the
+latest complete extent visible in game stdout at that checkpoint. Compare
+the counts with every creation in the completed `app.stdout` before
+drawing conclusions about a recreation. These observations do not count
+present calls while the game is obscured.
+
+Read `exclusive/after-focus-close.stdout` for the independent restoration
+check and `exclusive/cleanup*.stdout` for the fail-on-repair finalizer.
+An offset fullscreen client fails the post-close drawable check even if
+both colors changed and the original desktop returned. The focus case
+uses the existing 80-second observer deadline and eight-minute job limit.
+
 The small Win64 observer ships beside the sealed archive so the Windows
 job can run on one machine. Rebuild it on Linux x64 from the repository
 root using the checked-in bootstrap with LLVM/LLD 19 on PATH and the SDL 3.4.20 VC development archive
