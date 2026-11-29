@@ -1,0 +1,75 @@
+import tower;
+import ..compiler.foundation_types;
+import ..compiler.semantic_evaluation_types;
+import ..compiler.semantic_work_ids;
+import ..library.work_graph;
+import ..library.vector;
+import ..library.testing;
+
+extern fn sem_get(node:void*):FoundationNode*;
+extern fn compiler_node_world(node:void*):void*;
+extern fn getenv(name:u8*):u8*;
+extern fn printf(format:u8*, a:usize, b:usize, c:usize, d:usize, e:usize, f:usize):i32;
+extern fn fflush(stream:void*):i32;
+
+fn trace_kernel(name:u8*, subject:void*):void {
+    var node = sem_get(subject);
+    if node != null && node.name.data != null {
+        printf("kernel=%s function=%s ordinal=%zu\n", bits(usize,name), bits(usize,node.name.data), node.index, 0, 0, 0);
+    }
+}
+
+// Inspect a joined evaluation while its ticket is still live. Keep the
+// traversal private so the diagnostic cannot change coordinator scheduling.
+fn trace_reads(graph:WorkGraph*, result:SemanticEvaluation*, reads:vector(void*)*):void {
+    if result.owner == null || result.inferred { return; }
+    var name = sem_get(result.owner).name.data;
+    if name == null { return; }
+    assert(work_ticket_valid(graph, &result.ticket));
+    var stale = result.ticket;
+    stale.revision++;
+    assert(!work_ticket_valid(graph, &stale));
+    stale = result.ticket;
+    stale.profile++;
+    assert(!work_ticket_valid(graph, &stale));
+    stale = result.ticket;
+    stale.dispatch++;
+    assert(!work_ticket_valid(graph, &stale));
+    printf("evaluation=%s task=%zu dispatch=%zu reads=%zu graph_tasks=%zu graph_edges=%zu\n",
+        bits(usize,name), result.ticket.task, convert(usize,result.ticket.dispatch), reads.length, graph.tasks.length, graph.edges.length);
+    if reads.length == 0 { return; }
+    var marked:vector(bool) = default;
+    var pending:vector(usize) = default;
+    defer vector_dispose(&marked);
+    defer vector_dispose(&pending);
+    assert(vector_reserve(&marked, graph.tasks.length + 1));
+    fill(marked.data, 0, (graph.tasks.length + 1) * sizeof(bool));
+    marked.data[result.ticket.task] = true;
+    assert(vector_push(&pending, result.ticket.task));
+    while pending.length != 0 {
+        pending.length--;
+        var id = pending.data[pending.length];
+        var next = work_task(graph, id).dependencies;
+        while next != 0 {
+            var edge = &graph.edges.data[next-1];
+            if !marked.data[edge.dependency] {
+                marked.data[edge.dependency] = true;
+                assert(vector_push(&pending, edge.dependency));
+            }
+            next = edge.next_dependency;
+        }
+    }
+    foreach (var callee in reads) {
+        assert(compiler_node_world(callee) == compiler_node_world(result.subject));
+        var executable = work_find(graph, callee, convert(u32,SemanticQuery.ExecutableFunction), 0);
+        var body = work_find(graph, callee, convert(u32,SemanticQuery.Body), 0);
+        assert(executable != 0 && body != 0);
+        printf("read=%s callee=%s executable=%zu reachable=%zu body=%zu reachable_body=%zu\n",
+            bits(usize,name), bits(usize,sem_get(callee).name.data), executable, convert(usize,marked.data[executable]),
+            body, convert(usize,marked.data[body]));
+        if getenv("TOWER_REQUIRE_EXECUTED_EDGE") != null {
+            assert(fflush(null) == 0);
+            assert(marked.data[executable] || marked.data[body], "executed callee has no dependency path to its checked body");
+        }
+    }
+}

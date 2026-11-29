@@ -11,6 +11,8 @@ struct UnitEdit {
     library: u8*;
     restore: u8*;
     library_error: bool;
+    projected_siblings: usize;
+    required_siblings: usize;
 }
 
 fn unit_edits(visit: function(void, UnitEdit)): void {

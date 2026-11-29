@@ -146366,3 +146366,96 @@ prepare and invoke functions. Combining the sources requires a fresh build
 and execution against the resulting images. Public HTTPS still served marker
 a580e70a and returned 404 for library/temporal_ranges.tower at review time.
 This journal update reuses the current distribution and its build provenance.
+## Staged executable reads in a retained native unit
+
+Host 4 assignment e8b5880f tests the joined one-lane client on public
+be4bf56a. The supplied bounded bundle contains f86296c1 over 1df761ca.
+Its driver and body repair sources match the integrated public tree.
+The supplied middle-function digit controls reuse two siblings. The new
+sequence keeps those same siblings around a longer expression, then puts
+two staged callers and a third untaken call around one editable callee.
+The experiment compares the reads that actually execute with the query
+graph while both still have a live owner.
+
+**Measured boundary.** The diagnostic build records each successful
+`ix_call` lookup of an `IMFunctionInput` in that invocation, before
+replacing the declaration with the executable clone. After dispatch joins
+and before `work_finish`, the coordinator traverses all transitive
+dependencies of the live Evaluation ticket. In the seven-function library
+there are 164 tasks and 231 edges at completion of both reached stages.
+Ticket 141 for `hot` reaches both the executable (163) and Body (119)
+of `leaf`. Ticket 144 for `via_hot` executes `via`, then `leaf`. It
+reaches the executable (164) and Body (122) of `via`, but neither 163
+nor 119. The already-ready nested call succeeds without entering the
+waiting-function arm that calls `sem_executable_request` and
+`work_suspend`. The untaken `cold` stage executes zero calls. Taking
+its arm produces one read and changes the guest from 26 to 22. With
+the loop in the callee the graph happens to reach the Body transitively,
+while still missing the executable. Reachability varies with other work.
+
+A production joined batch exposes the program root, function/type indexes
+and diagnostics through its unit world. Each worker result and interpreter
+invocation belongs to the current semantic compilation. The read observer
+borrows original declarations in that same world and releases its vector in
+invocation disposal. The collector checks the running graph ticket and
+rejects independently altered revision, profile and dispatch. The inner
+graph starts at revision 1 and pointer width in each compilation. These
+ticket numbers and the world's handles have no cross-compilation identity.
+`sem_context_dispose` retires the graph before the joined client can obtain
+the program. The generic file history tracks bytes, length, file identity
+and revision, and the outer CompilerWork owns the session ticket. Neither
+retains the missing Evaluation-to-callee edge. The existing digit path
+transfers only checked immediate bits. The longer expression adds a bound
+temporary, and the loop needs additional locals and control bindings.
+
+**Results.** The stock opt-in driver and direct cold CLI used the public
+bootstrap, one lane, x86_64-pc-linux-gnu and LLVM 19.1.7. Forty-five
+requests in three sequences compare both Foundation files, both ELF
+objects, exact diagnostics, failure withdrawal and linked guest values.
+The 15 inherited controls and first 14 large requests reproduce all
+174 comparable per-unit count rows across direct, retained and body
+modes. Across hosts, 129 saved products/guest results agree byte-for-byte
+and four diagnostic streams agree after replacing the source directory.
+The existing 34-request grammar suite passed in direct and retained modes.
+
+The middle digit edit checked one function, sparing two siblings. Its
+longer replacement rechecked three. The large last-function digit edit
+checked one and spared all 256 siblings (3 Body / 4 Lower kernels).
+The following expression rechecked 257 (259 / 260). Its named trace
+contains exactly one Body and one Lower per `part_0` through `part_255`.
+In the staged edits all seven named functions ran each kernel once,
+including `cold` and `sample`. The two reached constants changed 3 to
+10 to 5 as the callee changed, while the untaken one stayed 7. Renaming
+the loop binder preserved the object. Each invalid edit ran nine Body
+kernels, zero Lower kernels and published zero products. Undo restored
+the earlier bytes and repeat ran zero semantic kernels in both owners.
+
+Four observer-off samples per mode after warm-up on host 4 (Ryzen 7
+5800H, eight cores, sixteen logical CPUs, CPU 2 affinity, timing lock)
+gave these medians. For the large whole-unit/body sessions, digit requests
+were 419.4/372.7 ms, longer expressions 421.0/421.4 ms, wall time
+5.515/5.460 s, CPU 5.380/5.335 s and peak RSS 131530/137888 KiB.
+For the small function sequence whole/body wall time was 2.940/2.915 s,
+CPU 2.830/2.810 s, RSS 103362/107484 KiB, longer expression
+184.6/179.7 ms, changing staged callee 187.2/183.3 ms and loop
+187.3/183.5 ms. These latter edits perform the same semantic work.
+All new retained measurements are at one lane.
+
+The ordinary test's selective-replay assertion exits 1 on the first longer
+expression. The diagnostic build's stricter executed-dependency assertion
+aborts on the nested `leaf` read. ASan/LSan and initialized TSan clients
+with the semantic and interpreter objects instrumented completed the
+15 new requests. The independently instrumented Tower controller completed
+direct/body comparisons in both modes. There were 18 pre-main TSan
+personality failures for the client and four for the controller. The
+ordinary runtime and LLVM were outside instrumentation. There is no
+Tower-source UBSan run or multi-lane publication test. The diagnostic
+patch, link maps, hooks, nonzero exits, input bundle, bounded source,
+products and raw timings are in the assignment packet.
+
+The blocked result is a world-independent checked function with complete
+executed inputs. A successor must capture already-ready reads and publish
+a receipt keyed to the owning declaration, session revision and profile
+before graph retirement. It would also need to reconstruct the changed
+function's locals, types, calls and control flow in the destination world.
+The worker retained the stock compilation path and made no release.

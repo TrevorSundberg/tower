@@ -1,5 +1,6 @@
 import tower;
 import edit_sequence;
+import function_edits;
 import ..host.driver_files;
 import ..library.bytes;
 import ..library.testing;
@@ -28,6 +29,7 @@ var missing_file:i32 = 2;
 var commands:void*;
 var replies:void*;
 var retained:bool;
+var body_mode:bool;
 var revision:usize;
 var diagnostic_offset:usize;
 var builds:usize[2];
@@ -68,6 +70,8 @@ fn check_bytes(edit:UnitEdit*, name:u8*, data:u8*, length:usize):void {
 fn check_reply(edit:UnitEdit*, trace:void*):void {
     var success = edit.output != null;
     var seen:usize = 0;
+    var local_reused:usize; var local_checked:usize;
+    var local_counts = false;
     var line:u8[8192];
     var text = &line[0];
     loop {
@@ -75,13 +79,25 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
         var length = strlen(text);
         assert(length != 0 && text[length-1] == *"\n" && fwrite(text, 1, length, trace) == length);
         var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
+        if body_mode && sscanf(text, "unit=%zu local_reused=%zu local_rechecked=%zu", &unit, &local_reused, &local_checked, null, null, null) == 3 {
+            assert(!local_counts && unit == seen, "missing or duplicate local counts");
+            local_counts = true;
+            if unit == 0 { continue; }
+            if edit.projected_siblings != 0 { assert(local_reused == edit.projected_siblings && local_checked == 1, "digit repair lost its siblings"); }
+            if edit.required_siblings != 0 && getenv("TOWER_REQUIRE_FUNCTION_REPLAY") != null {
+                assert(local_reused == edit.required_siblings && local_checked == 1, "expression edit rechecked an unchanged sibling");
+            }
+        }
         if sscanf(text, "unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu",
                   &unit, &checks, &bodies, &lowers, &emits, &total) == 6 {
             assert(unit == seen && unit < 2, "missing or duplicate unit counters");
             var reached = unit == 0 || success || edit.library_error;
             var edited = unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null;
             var rebuild = reached && (!retained || !live[unit] || edited);
-            builds[unit] += convert(usize, rebuild);
+            assert(!body_mode || local_counts, "missing local body counts");
+            var projected = body_mode && unit == 1 && edited && local_reused != 0 && local_checked != 0;
+            local_counts = false;
+            builds[unit] += convert(usize, rebuild && !projected);
             assert(total == builds[unit] && emits == convert(usize, success), "unexpected owner or emission count");
             if !rebuild { assert(checks == 0 && bodies == 0 && lowers == 0, "unexpected semantic work"); }
             if rebuild && success { assert(checks == 1, "missing check of rebuilt owner"); }
@@ -145,15 +161,16 @@ fn visit_edit(edit:UnitEdit):void {
 
 fn exercise():void {
     var mode = getenv("TOWER_EDIT_MODE");
-    assert(mode != null && (strcmp(mode, "direct") == 0 || strcmp(mode, "retained") == 0));
-    retained = strcmp(mode, "retained") == 0;
+    assert(mode != null && (strcmp(mode, "direct") == 0 || strcmp(mode, "retained") == 0 || strcmp(mode, "body") == 0));
+    retained = strcmp(mode, "direct") != 0;
+    body_mode = strcmp(mode, "body") == 0;
     assert(mkdir(mode, private_directory) == 0 && chdir(mode) == 0, "run direct then retained in a fresh directory");
     assert(mkdir("out", private_directory) == 0 && mkfifo("commands", private_directory) == 0);
     replies = popen("root=$(cd .. && pwd -P) && echo $$ > pid && ln -s /proc/$$/stat process.stat && TOWER_UNIT_TRACE=1 exec \"$TOWER_EDIT_DRIVER\" \"$TOWER_EDIT_MODE\" \"$TOWER_EDIT_RESOURCES\" \"$root/entry.tower\" \"$root/neighbor.tower\" out <commands 2>stderr", "r");
     assert(replies != null);
     commands = fopen("commands", "wb");
     assert(commands != null);
-    unit_edits(visit_edit);
+    if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); } else { unit_edits(visit_edit); }
     assert(fclose(commands) == 0);
     var end:u8[2];
     assert(fgets(&end[0], 2, replies) == null && feof(replies) != 0);
