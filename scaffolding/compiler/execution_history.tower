@@ -1,5 +1,9 @@
 import tower;
 import execution_session;
+import fast_interpreter_types;
+import .library.work_vector_types;
+import .library.work_vector;
+import .library.work_budget_types;
 import interpreter_types;
 import foundation_types;
 import foundation_tags;
@@ -13,8 +17,11 @@ extern fn interpreter_write(machine: IMState*, address: u64, value: u64, type: F
 // callees until all captured callbacks have retired. Its compiler world must
 // outlive the controller, as for an ordinary session. The history owns the one
 // stable guest allocation. The guest sees only its target address.
-struct ExecutionHistory { history: TemporalHistory*; root: void*; }
-struct HistoricalEntry { function: void*; stack_base: usize; fast: bool; fuel: usize; }
+extern fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: FMPreparationError*): FMState*;
+extern fn fast_interpreter_invoke(machine: IMState*, prepared: FMState*, fuel: usize): void;
+
+struct ExecutionHistory { history: TemporalHistory*; root: void*; prepared: work_vector(FMState*); }
+struct HistoricalEntry { function: void*; stack_base: usize; prepared: FMState*; fuel: usize; }
 struct HistoricalMemory { view: IMSelectiveMemory; frame: TemporalFrame*; }
 
 fn execution_history_open(owner: ExecutionHistory*, program: ExecutionSession*, size: usize): bool {
@@ -24,12 +31,14 @@ fn execution_history_open(owner: ExecutionHistory*, program: ExecutionSession*, 
     if h == null { return false; }
     if temporal_record_region(h, size) == null { temporal_destroy(h); return false; }
     entity_retain(program.program.root);
-    *owner = { history: h, root: program.program.root };
+    *owner = { history: h, root: program.program.root, ..default };
     return true;
 }
 
 fn execution_history_close(owner: ExecutionHistory*): bool {
     if !temporal_destroy(owner.history) { return false; }
+    foreach(var cache in &owner.prepared) { fast_interpreter_dispose(bits(void*, cache)); }
+    work_vector_dispose(&owner.prepared);
     entity_release(owner.root);
     *owner = default;
     return true;
@@ -64,8 +73,8 @@ fn historical_invoke(frame: TemporalFrame*, capture: u8*): usize {
         var parameter = sem_get(function.parameters.data[0]);
         interpreter_write(&run.machine, convert(u64, entry.stack_base + parameter.byte_offset),
             convert(u64, InterpreterStackBytes), &parameter.type, parameter.start);
-        if entry.fast && !execution_session_fast(&run) { temporal_record_fail(frame); return 0; }
-        execution_session_step(&run, entry.fuel);
+        if entry.prepared != null { fast_interpreter_invoke(&run.machine, entry.prepared, entry.fuel); }
+        else { execution_session_step(&run, entry.fuel); }
     }
     if run.machine.failed || !run.machine.done { temporal_record_fail(frame); return 0; }
     return convert(usize, run.machine.entry_result);
@@ -78,7 +87,7 @@ fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel
     if h == null { return 0; }
     var root = sem_get(owner.root);
     h.status = TemporalStatus.Trap;
-    if item >= root.items.length || root.frame_size > InterpreterStackBytes - InterpreterRootBase { return 0; }
+    if h.running || h.editing || item >= root.items.length || root.frame_size > InterpreterStackBytes - InterpreterRootBase { return 0; }
     var node = root.items.data[item];
     var f = sem_get(node);
     if convert(usize, f.type.pointer_bytes) > sizeof(usize) || f.kind != KFunction || f.external || f.body == null || f.parameters.length != 1
@@ -88,6 +97,30 @@ fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel
     // Exclude the module's global storage from every private stack access.
     var base = InterpreterRootBase + im_align(root.frame_size);
     if f.frame_size > InterpreterStackBytes - base { return 0; }
-    var entry: HistoricalEntry = { function: node, stack_base: base, fast: fast, fuel: fuel };
-    return temporal_run(h, historical_invoke, bits(u8*, &entry), sizeof(HistoricalEntry));
+    var entry: HistoricalEntry = { function: node, stack_base: base, fuel: fuel, ..default };
+    var fresh = false;
+    if fast {
+        foreach(var cache in &owner.prepared) {
+            if cache.functions.data[0].node == node { entry.prepared = cache; break; }
+        }
+        if entry.prepared == null {
+            var budget = compiler_world_work_budget(compiler_node_world(node));
+            var failure: FMPreparationError = default;
+            entry.prepared = fast_interpreter_prepare(node, convert(usize, f.type.pointer_bytes), budget, &failure);
+            if entry.prepared == null { return 0; }
+            if !work_vector_reserve(&owner.prepared, budget, owner.prepared.length + 1) {
+                fast_interpreter_dispose(bits(void*, entry.prepared));
+                return 0;
+            }
+            fresh = true;
+        }
+    }
+    var result = temporal_run(h, historical_invoke, bits(u8*, &entry), sizeof(HistoricalEntry));
+    if fresh {
+        if h.status == TemporalStatus.Ok {
+            owner.prepared.data[owner.prepared.length] = entry.prepared;
+            owner.prepared.length++;
+        } else { fast_interpreter_dispose(bits(void*, entry.prepared)); }
+    }
+    return result;
 }

@@ -76,9 +76,9 @@ fn fm_append(T: type, f: FMState*, values: work_vector(T)*, value: T): bool {
     return fm_push(f, values, &value);
 }
 
-fn fm_fail(m: IMState*, f: FMState*): void {
-    im_storage_result(m, f.error);
-    im_fail(m, f.error_message, f.error_offset);
+fn fm_fail(m: IMState*, failure: FMPreparationError): void {
+    im_storage_result(m, failure.kind);
+    im_fail(m, failure.message, failure.offset);
     m.done = true;
 }
 
@@ -744,20 +744,18 @@ fn fm_statement(f: FMState*, node: void*, breaks: work_vector(usize)*, continue_
     fm_value(f, node);
 }
 
-export fn fast_interpreter_create(m: IMState*): FMState* {
-    if m.failed { return null; }
+export fn fast_interpreter_prepare(root: void*, pointer_bytes: usize, budget: WorkBudget*, failure: FMPreparationError*): FMState* {
     var storage: WorkBuffer = default;
-    var result = work_buffer_resize(&storage, m.budget, sizeof(FMState), 0);
-    if !im_storage_result(m, result) {
-        im_fail(m, "Cannot allocate interpreter execution cache", 0);
-        m.done = true;
+    var result = work_buffer_resize(&storage, budget, sizeof(FMState), 0);
+    if result != WorkBudgetError.None {
+        *failure = { kind: result, message: "Cannot allocate interpreter execution cache", offset: 0 };
         return null;
     }
     var f = bits(FMState*, storage.data);
-    *f = { budget: m.budget, pointer_bytes: im_pointer_bytes(m), storage: storage, ..default };
+    *f = { budget: budget, pointer_bytes: pointer_bytes, storage: storage, ..default };
     var published = false;
     defer { if !published { fast_interpreter_dispose(f); } }
-    fm_function(f, im_root(m));
+    fm_function(f, root);
     for(var i: usize = 0; i < f.functions.length && fm_build_ok(f); i++) {
         var node = f.functions.data[i].node;
         var n = im_node(node);
@@ -789,26 +787,38 @@ export fn fast_interpreter_create(m: IMState*): FMState* {
             fm_storage_result(f, WorkBudgetError.Invalid, "Fast interpreter jump target is missing", f.current_offset);
         }
     }
-    if !fm_build_ok(f) { fm_fail(m, f); return null; }
+    if !fm_build_ok(f) {
+        *failure = { kind: f.error, message: f.error_message, offset: f.error_offset };
+        return null;
+    }
     work_vector_dispose(&f.labels);
     work_vector_dispose(&f.jumps);
     work_vector_dispose(&f.locals);
     work_vector_dispose(&f.escaped);
-    f.base = im_base(m);
-    f.register_count = f.functions.data[0].registers;
-    if !fm_reserve(f, &f.registers, f.register_count) { fm_fail(m, f); return null; }
-    f.registers.length = f.register_count;
+    published = true;
+    return f;
+}
+
+fn fm_start(m: IMState*, f: FMState*, run: FMActivation*): bool {
+    run.base = im_base(m);
+    run.register_count = f.functions.data[0].registers;
+    var result = work_vector_reserve_result(&run.registers, m.budget, run.register_count);
+    if result != WorkBudgetError.None {
+        fm_fail(m, { kind: result, message: "Cannot allocate Fast interpreter execution storage", offset: f.current_offset });
+        return false;
+    }
+    run.registers.length = run.register_count;
     // A function entry already has its arguments in the graph frame. Move
     // register-resident parameters before retiring that frame.
     var entry = &f.functions.data[0];
     for(var i: usize = 0; i < entry.parameter_count; i++) {
         var parameter = &f.parameters.data[entry.parameters + i];
         if parameter.register_slot != 0 {
-            f.registers.data[parameter.register_slot - 1] = im_load_size(m,
-                convert(u64, f.base + parameter.offset), parameter.size, 0);
+            run.registers.data[parameter.register_slot - 1] = im_load_size(m,
+                convert(u64, run.base + parameter.offset), parameter.size, 0);
         }
     }
-    if m.failed { return null; }
+    if m.failed { return false; }
     // Keep bounded geometric capacity instead of allocating nine replacement
     // buffers solely to shrink this private cache. Scratch owners retire above.
     // Release graph scheduling storage only after the complete cache is ready.
@@ -819,8 +829,24 @@ export fn fast_interpreter_create(m: IMState*): FMState* {
     work_vector_dispose(&graph_frame.addresses);
     work_vector_dispose(&m.frames);
     work_vector_dispose(&m.node_cache);
-    published = true;
+    return true;
+}
+
+export fn fast_interpreter_create(m: IMState*): FMState* {
+    if m.failed { return null; }
+    var failure: FMPreparationError = default;
+    var f = fast_interpreter_prepare(im_root(m), im_pointer_bytes(m), m.budget, &failure);
+    if f == null { fm_fail(m, failure); return null; }
+    if !fm_start(m, f, &f.activation) { fast_interpreter_dispose(f); return null; }
     return f;
+}
+
+// A historical callback borrows only the prepared tables. Every entry starts
+// with a fresh activation and imports parameters from its own Graph frame.
+export fn fast_interpreter_invoke(m: IMState*, prepared: FMState*, fuel: usize): void {
+    var run: FMActivation = default;
+    defer { work_vector_dispose(&run.registers); work_vector_dispose(&run.frames); }
+    if !m.failed && fm_start(m, prepared, &run) { fm_step(m, prepared, &run, fuel); }
 }
 export fn fast_interpreter_dispose(f: FMState*): void {
     work_vector_dispose(&f.escaped);
@@ -837,8 +863,8 @@ export fn fast_interpreter_dispose(f: FMState*): void {
     work_vector_dispose(&f.conversions);
     work_vector_dispose(&f.strings);
     work_vector_dispose(&f.sources);
-    work_vector_dispose(&f.registers);
-    work_vector_dispose(&f.frames);
+    work_vector_dispose(&f.activation.registers);
+    work_vector_dispose(&f.activation.frames);
     var storage = f.storage;
     work_buffer_dispose(&storage);
 }
@@ -895,6 +921,10 @@ fn fm_binary(m: IMState*, opcode: usize, x: u64, y: u64): u64 {
 }
 
 export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
+    fm_step(m, f, &f.activation, budget);
+}
+
+fn fm_step(m: IMState*, f: FMState*, run: FMActivation*, budget: usize): void {
     var count: usize = 0;
     loop {
         var stop = im_or(m.done, m.failed);
@@ -904,9 +934,9 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
         if stop {
             break;
         }
-        var pc = f.pc;
+        var pc = run.pc;
         var word = f.words.data[pc];
-        f.pc++;
+        run.pc++;
         var fm_condition_28 = word &255;
 
         var op = convert(usize, fm_condition_28);
@@ -927,20 +957,20 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
             b = convert(usize, f.words.data[at]);
             at++;
             c = convert(usize, f.words.data[at]);
-            f.pc = at + 1;
+            run.pc = at + 1;
         } else {
             var jump = op == 13;
             var branch = op == 14;
             if jump {
-                a = convert(usize, f.words.data[f.pc]);
-                f.pc++;
+                a = convert(usize, f.words.data[run.pc]);
+                run.pc++;
             }
             if branch {
-                b = convert(usize, f.words.data[f.pc]);
-                f.pc++;
+                b = convert(usize, f.words.data[run.pc]);
+                run.pc++;
             }
         }
-        var r = &f.registers.data[f.register_base];
+        var r = &run.registers.data[run.register_base];
         count++;
         m.steps++;
         if op == FMTypeConstruction {
@@ -959,12 +989,12 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
             else { if encoded == 0 { im_fail(m, "Invalid function reference", offset); }
             else { if op == FMCheckFunction {
                 if !im_function_matches(f.functions.data[encoded - 1].node, f.types.data[b]) { im_fail(m, "Function reference signature mismatch", offset); }
-            } else { fm_call(m, f, a, encoded - 1, c, offset); } } }
+            } else { fm_call(m, f, run, a, encoded - 1, c, offset); } } }
             if m.failed { m.done = true; }
             continue;
         }
         if op == 22 {
-            f.preserve_error_offset = true;
+            run.preserve_error_offset = true;
             im_raise(m, r[a], r[b]);
             m.done = true;
             continue;
@@ -985,7 +1015,7 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
                 else {
                     selected = op == 2;
                     if selected {
-                        var address = f.base + b;
+                        var address = run.base + b;
                         r[a] = convert(u64, address);
                     }
                     else {
@@ -1056,39 +1086,39 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
                                                 else {
                                                     selected = op == 13;
                                                     if selected {
-                                                        f.pc = a;
+                                                        run.pc = a;
                                                     }
                                                     else {
                                                         selected = op == 14;
                                                         if selected {
                                                             if r[a] == 0 {
-                                                                f.pc = b;
+                                                                run.pc = b;
                                                             }
                                                         }
                                                         else {
                                                             selected = op == FMDirectCall;
                                                             if selected {
-                                                                fm_call(m, f, a, b, c, 0);
+                                                                fm_call(m, f, run, a, b, c, 0);
                                                             }
                                                             else {
                                                                 selected = op == 16;
                                                                 if selected {
                                                                     var value = r[a];
-                                                                    m.stack = f.base;
-                                                                    if f.frames.length == 0 {
+                                                                    m.stack = run.base;
+                                                                    if run.frames.length == 0 {
                                                                         m.entry_result = value;
                                                                         m.done = true;
                                                                     }
                                                                     else {
-                                                                        f.frames.length--;
-                                                                        var frame = &f.frames.data[f.frames.length];
-                                                                        f.pc = frame.pc;
-                                                                        f.base = frame.base;
-                                                                        f.register_base = frame.registers;
-                                                                        f.register_count = frame.count;
-                                                                        f.registers.length = f.register_base + f.register_count;
-                                                                        var dest = f.register_base + frame.result;
-                                                                        f.registers.data[dest] = value;
+                                                                        run.frames.length--;
+                                                                        var frame = &run.frames.data[run.frames.length];
+                                                                        run.pc = frame.pc;
+                                                                        run.base = frame.base;
+                                                                        run.register_base = frame.registers;
+                                                                        run.register_count = frame.count;
+                                                                        run.registers.length = run.register_base + run.register_count;
+                                                                        var dest = run.register_base + frame.result;
+                                                                        run.registers.data[dest] = value;
                                                                     }
                                                                 }
                                                                 else {
@@ -1108,7 +1138,7 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
 
                                                                             selected = im_or(fm_condition_34, fm_condition_35);
                                                                             if selected {
-                                                                                var base = f.base;
+                                                                                var base = run.base;
                                                                                 if op == 23 {
                                                                                     base = 16;
                                                                                 }
@@ -1139,7 +1169,7 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
             }
         }
         if m.failed {
-            if !f.preserve_error_offset {
+            if !run.preserve_error_offset {
                 m.error_offset = fm_offset(f, pc);
             }
             m.done = true;
@@ -1147,13 +1177,13 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
     }
 }
 
-fn fm_call(m: IMState*, f: FMState*, dest: usize, index: usize, first: usize, offset: usize): void {
+fn fm_call(m: IMState*, f: FMState*, run: FMActivation*, dest: usize, index: usize, first: usize, offset: usize): void {
     var function = &f.functions.data[index];
-    var arg_index = f.register_base + first;
+    var arg_index = run.register_base + first;
     if function.external {
         if m.temporal != null {
             im_fail(m, "Temporal region cannot observe a foreign call", offset);
-            f.preserve_error_offset = true;
+            run.preserve_error_offset = true;
             return;
         }
         if m.selective != null { im_fail(m, "Unsupported historical external call", offset); return; }
@@ -1161,17 +1191,17 @@ fn fm_call(m: IMState*, f: FMState*, dest: usize, index: usize, first: usize, of
             im_missing_foreign(m, function.node, offset);
             return;
         }
-        var value = im_foreign(m, function.node, &f.registers.data[arg_index], function.parameter_count);
+        var value = im_foreign(m, function.node, &run.registers.data[arg_index], function.parameter_count);
         if m.failed {
-            f.preserve_error_offset = true;
+            run.preserve_error_offset = true;
         }
-        var at = f.register_base + dest;
-        f.registers.data[at] = value;
+        var at = run.register_base + dest;
+        run.registers.data[at] = value;
         return;
     }
     var remaining = InterpreterStackBytes;
     remaining = remaining - m.stack;
-    var exhausted = f.frames.length >= FMFrameLimit;
+    var exhausted = run.frames.length >= FMFrameLimit;
     var fm_condition_36 = function.frame_size > remaining;
 
     exhausted = im_or(exhausted, fm_condition_36);
@@ -1179,23 +1209,23 @@ fn fm_call(m: IMState*, f: FMState*, dest: usize, index: usize, first: usize, of
         im_fail(m, "Tower call stack limit exceeded", offset);
         return;
     }
-    var frame: FMFrame = { pc: f.pc, base: f.base, registers: f.register_base, result: dest, count: f.register_count };
-    var register_base = f.register_base + f.register_count;
+    var frame: FMFrame = { pc: run.pc, base: run.base, registers: run.register_base, result: dest, count: run.register_count };
+    var register_base = run.register_base + run.register_count;
     var needed = register_base + function.registers;
-    var depth = f.frames.length + 1;
+    var depth = run.frames.length + 1;
     var admission = WorkBudgetError.None;
-    if depth == 0 || register_base < f.register_base || needed < register_base {
+    if depth == 0 || register_base < run.register_base || needed < register_base {
         admission = WorkBudgetError.Invalid;
-    } else { if depth > f.frames.capacity {
-        admission = work_vector_reserve_result(&f.frames, f.budget, depth);
+    } else { if depth > run.frames.capacity {
+        admission = work_vector_reserve_result(&run.frames, f.budget, depth);
     } }
     if admission != WorkBudgetError.None {
         im_storage_result(m, admission);
         im_fail(m, "Cannot allocate Fast interpreter call frames", offset);
         return;
     }
-    if needed > f.registers.capacity {
-        admission = work_vector_reserve_result(&f.registers, f.budget, needed);
+    if needed > run.registers.capacity {
+        admission = work_vector_reserve_result(&run.registers, f.budget, needed);
         if admission != WorkBudgetError.None {
             im_storage_result(m, admission);
             im_fail(m, "Cannot allocate Fast interpreter registers", offset);
@@ -1204,31 +1234,31 @@ fn fm_call(m: IMState*, f: FMState*, dest: usize, index: usize, first: usize, of
     }
     // Reserve both owners before publishing the frame, stack or callee effects.
     // A retained capacity increase is harmless if the second admission fails.
-    f.frames.data[f.frames.length] = frame;
-    f.frames.length = depth;
-    f.registers.length = needed;
-    f.register_count = function.registers;
-    f.register_base = register_base;
-    f.base = m.stack;
+    run.frames.data[run.frames.length] = frame;
+    run.frames.length = depth;
+    run.registers.length = needed;
+    run.register_count = function.registers;
+    run.register_base = register_base;
+    run.base = m.stack;
     m.stack = m.stack + function.frame_size;
     var pinned_bytes = function.pinned * sizeof(u64);
-    fill(&f.registers.data[register_base], 0, pinned_bytes);
+    fill(&run.registers.data[register_base], 0, pinned_bytes);
     var i: usize = 0;
     for(; i != function.parameter_count; i++) {
         var param_index = function.parameters + i;
         var parameter = &f.parameters.data[param_index];
-        var address = f.base + parameter.offset;
+        var address = run.base + parameter.offset;
         var arg = arg_index + i;
         var pinned = parameter.register_slot != 0;
         if pinned {
             var destination = register_base + parameter.register_slot;
             destination--;
-            f.registers.data[destination] = f.registers.data[arg];
+            run.registers.data[destination] = run.registers.data[arg];
         } else {
-            im_write_size(m, convert(u64, address), f.registers.data[arg], parameter.size, offset);
+            im_write_size(m, convert(u64, address), run.registers.data[arg], parameter.size, offset);
         }
     }
-    f.pc = function.entry;
+    run.pc = function.entry;
 }
 
 export fn fast_interpreter_stat(f: FMState*, key: usize): usize {
@@ -1247,7 +1277,7 @@ export fn fast_interpreter_stat(f: FMState*, key: usize): usize {
     }
     selected = key == 3;
     if selected {
-        var bytes = f.registers.capacity * sizeof(u64);
+        var bytes = f.activation.registers.capacity * sizeof(u64);
         return bytes;
     }
     var bytes = f.constants.capacity *sizeof(u64);
@@ -1265,11 +1295,11 @@ export fn fast_interpreter_stat(f: FMState*, key: usize): usize {
     bytes = bytes + extra;
     extra = f.sources.capacity * sizeof(FMSource);
     bytes = bytes + extra;
-    extra = f.frames.capacity * sizeof(FMFrame);
+    extra = f.activation.frames.capacity * sizeof(FMFrame);
     bytes = bytes + extra;
     extra = f.words.capacity * sizeof(u32);
     bytes = bytes + extra;
-    extra = f.registers.capacity * sizeof(u64);
+    extra = f.activation.registers.capacity * sizeof(u64);
     bytes = bytes + extra;
     bytes = bytes + sizeof(FMState);
     return bytes;
