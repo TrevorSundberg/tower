@@ -141192,3 +141192,21 @@ On Sway 1.10.1, virtual outputs and Mesa lavapipe, the 511×293 floating client 
 The manager verified all 1,142 indexed evidence files in archive 686433ff317d06a1c5004d41f41b781e5d82a65785a1a1ea9ceea894ec02fbaf, regenerated five Vulkan and Wayland trace ledgers and checked 25 captured images against the Tower oracle or the blank desktop. Both original and fixed Linux ELFs rebuilt byte for byte. The live fix is 1e981e1b6087cb95bf6908d91e6a6cb428c668dc with Linux ELF 8985a3306bd2f4e00951075dfe3e21ec0a2b4e2b424053aa8013915e11f4a1da. Integration with the B decoration control produced ELF 0c8e88cfd342055c3d91c7d42e9900ed7c959f26d9c0f137f692b64136f4607f and a Win64 object. The detached-display and VSync recording tests passed on the integrated source. Launch the tested Linux package with ./open_fragment on a Vulkan Wayland desktop. Cross-compositor placement, physical unplug and hardware Wayland timing remain unverified.
 
 For three interleaved 60-frame trials, the 720×450 wall medians were unchanged at 1.03 s on one CPU and 1.06 s on four. At 1440×900 they changed from 1.12 to 1.17 s and 1.14 to 1.18 s, respectively. Four-CPU median CPU time stayed at 0.76 s and peak RSS fell from 112,244 to 107,512 KiB. The hidden close passed address-only ASan. Baseline and candidate both reported 4,191 bytes in 12 allocations with leak checking and lavapipe races under TSan. Job c436bcf8-5e49-5639-954c-e2e1ff4ec614 separately exercises hiding and revealing the mapped window across workspaces.
+
+### Rendering and shader driver integration on canonical main
+
+The rendering manager reconciled desktop integration 5eb5af81 and shader
+driver db05033d with canonical 56aef337. The two merge commits preserve the
+desktop, shader and compiler histories. The normal driver now accepts the
+native hardware-float option and the Vulkan and WebGPU SPIR-V targets in the
+same option parser. Shader requests still use their target-specific checks.
+The window example rebuilds its shaders through this driver. Generated WGSL
+retains the translator's exact bytes for the existing package checksums.
+
+The Linux Wayland restore evidence belongs to worker 1e981e1b and the
+shader/device receipts identify their own tested revisions. The rendering
+manager owns validation of the combined source, atomic main/Pages publication
+and the separate Jenkins check. At integration, canonical main was 56aef337
+and gh-pages was 4290907e. The live site's kinmen-build.json identified
+a580e70a. A worker must produce and verify the new editable compiler project
+and the deployment manifest before the rendering manager can publish them.
