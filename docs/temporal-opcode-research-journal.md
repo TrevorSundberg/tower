@@ -125131,3 +125131,142 @@ and [live build receipt](https://tower-lang.org/kinmen-build.json).
 Worker task `3d2da603-9b0f-4d11-9896-d50ce4edd6a9` measures how much
 retained memory read rows spend on insertion targets, including the peak
 scratch cost of storing that information only during a historical edit.
+
+### Reconstructing the bounded semantic decoder experiment on host 11
+
+The manifest's 42,690-byte checkpoint verified as SHA-256
+ac5a65810030aac8b4f8860faaba3589faf9030d9cb31cd414b070f9a3b49544.
+Its proposed semantic hook has no source or transcript in the checkpoint.
+The advertised ref is 2434ef79 over 56aef337. No prior assignment worktree or
+identifier fixture was present on this host. This experiment starts a new
+fixture on cd6fb115, which contains the qualified temporal library from
+42af35a8. The acceptance check compares ordinary compiler observations on
+each revision against a fresh compiler process and counts invocations at
+the semantic provider's identifier decoder boundary.
+
+**Source and ownership.** The frozen fixture is 4ebce4d0046e65d46aed88519b5606e0b7133280,
+tree b317df686d69d429ed95af4feb890c01ac35c56c. The checked-in Linux x64
+bootstrap 7430bdb3 built the ordinary driver c470561f and the test entry.
+The test link renames the semantic provider's undefined decoder symbol and
+the driver's entry and request-world imports in private copies of two objects.
+The controller owns a history and one stable call record for each reached
+ordinal of a short quoted name. The input is a length and 32 padded bytes.
+Replay in this test calls the native production decoder on stack scratch.
+It records fixed-width accesses at the adapter boundary. The caller consumes
+the returned length and decoded bytes in its own allocation. Ordinals can
+change meaning when error handling changes the call sequence. Every reached
+ordinal receives its entire current argument before reuse. The synchronous
+controller releases all slots after the last request. The test changes no
+production object or compiler entry point in the distribution.
+[Fixture and link commands](../scaffolding/tests/temporal_identifier/README.md)
+
+**Observed work.** Both emit modes produced the following counts. Every row
+also made 937 ordinary decodes outside the short quoted-name selection.
+“Reused” counts reached prior call records whose addresses were checked.
+“Equal” counts actual replays with identical decoded length and padded bytes.
+
+| Source revision | Eligible | Decoder invocations | New records | Reused | Equal | Guest |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Base | 12 | 12 | 12 | 0 | 0 | 42 |
+| Rename local declaration and use | 12 | 9 | 0 | 12 | 0 | 42 |
+| Change addition from 1 to 2 | 12 | 0 | 0 | 12 | 0 | 45 |
+| Change escaped tab to literal tab | 12 | 9 | 0 | 12 | 9 | 45 |
+| Unbound use | 14 | 8 | 2 | 12 | 0 | diagnostic |
+| Restore valid use | 12 | 6 | 0 | 12 | 0 | 45 |
+| Repeat same source | 12 | 0 | 0 | 12 | 0 | 45 |
+
+Fourteen initial recordings and thirty replays called the eligible decoder
+44 times across 86 reaches. Direct mode made 86. Two slots from the longer
+error path stayed idle on the last two requests. Each request opened one
+driver world and successfully disposed that same world. Zero request worlds
+and zero checked programs carried forward. Parser, semantic checking and
+emission still ran. This qualifies selective repair of semantic identifier
+decoding. Compiler-wide incremental execution and parallel controller
+ownership remain open.
+
+**Independent oracle.** The seven snapshots replaced the same input path.
+For each emit mode, a fresh unhooked native driver compiled every snapshot.
+Six successes gave byte-identical Foundation and objects across cold,
+retained and direct modes. Foundation changed with the local rename while
+the ELF object stayed at a9eef9ea. The arithmetic change produced object
+f385fd35. The escaped and literal tab spellings produced identical Foundation
+b2165a4d. Interpreting each successful cold and retained Foundation and
+linking and running each corresponding object returned the literal expected
+stdout. The negative exited 1 at line 5 column 12 with `Unknown local 'absent'`
+and emitted neither artifact. Repair and repeat matched the earlier valid
+revision. A second fixture link used exactly the history module from 42af35a8
+(SHA-256 307391a0 versus 503b349a at cd6fb115). Its object and Foundation
+sequences reproduced every cold artifact, status and diagnostic. All 437
+checkout source paths collected from the native depfiles and the pinned
+bootstrap were unchanged between those two revisions.
+
+**Matched measurements.** Host 11 has two Xeon E5-2699 v4 sockets, 44
+physical cores, 88 logical CPUs, a 10.56-CPU quota, 137,666,494,464-byte
+memory ceiling and zero swap. LLVM 19.1.7, Linux x64, default optimized object
+emission, one compiler job, one process at a time on CPU 2 under the host
+timing lock. Each process created a fresh controller. One process per mode
+warmed the filesystem, then five alternating-order pairs compiled the same
+seven snapshots. Each trial compared all objects and the error to the
+unhooked oracle. The medians for direct/retained were 2.27/2.35 s process
+wall, 2.26/2.34 s user plus system CPU and 88,180/89,096 KiB peak RSS.
+The median paired wall difference was +0.07 s. Summing the timed eligible
+hook visits within each process gave medians of 7.786/180.722 microseconds.
+On the second request (rename), the medians were 0.988/20.746 microseconds.
+Both modes include the same clock observations. Temporal bookkeeping,
+convergence observation and copying cost more here than the skipped short
+decodes. The process measurements include all compiler work. They cannot
+attribute the whole paired wall difference to the decoder. History and slot
+heap capacity was 60,200 bytes at 12 slots and 70,148 at 14, excluding
+allocator overhead. Direct mode held zero history bytes.
+
+**Qualification and limits.** The first build tried an unavailable absolute
+path in the local SDK namespace. Rebinding the actual checkout path allowed
+configuration. A three-lane build stopped at a guest runtime generation
+command with no further diagnostic. After draining it, a one-lane retry
+completed. Early fixture compiles exposed the imported vector, borrowed
+iteration and executable-object requirements. An attempted arbitrary escape
+was rejected by the shipped identifier grammar. The successful spelling
+test uses its supported escaped and literal tab forms. Exact commands,
+outputs, maps and checksums accompany host 11 assignment 13c0efc4.
+
+The project's LLVM instrumenter marked 77 fixture/history definitions and
+1,561 parser-provider definitions, including the production decoder.
+The link selected runtime-allocate.o from libtower-compiler-memory.a and
+the Linux pthread transport. The driver requested one job. An initial ASan
+link incorrectly localized its registration symbol. Restricting localization
+to the fixture's Tower exports preserved sanitizer registration. ASan with
+leak checking completed all seven requests. TSan's first launch failed at
+personality(ADDR_NO_RANDOMIZE) before the fixture ran. Its second launch
+completed all seven requests. Each successful run matched the cold objects
+and diagnostic. The remaining compiler objects were ordinary native objects.
+The instrumenter offers no source-level Tower UBSan mode. The serial hook
+provides no evidence for shared-controller concurrency. Publication and
+integration on subsequent main revisions belong to the manager.
+
+### Independent review of the seven compiler requests
+
+The manager verified 350 evidence checksums for worker 13c0efc4. For both
+Foundation and ELF emission the retained transcript recorded 44 actual
+decoder invocations in 86 eligible visits across the seven requests. Six
+pairs of emitted artifacts matched the unhooked process on every byte.
+All three modes gave the same diagnostic for the unbound name in the fifth
+request. All seven request worlds closed. From
+the individual timed transcripts the median eligible hook totals were 7.786
+µs direct and 180.722 µs retained. The corresponding median elapsed times
+for the process were 2.27 s and 2.35 s over five scored pairs.
+
+On the manager's x86-64 Linux host the pinned bootstrap compiled checks.tower
+against the a27a53c3 history module. Using LLVM 19 to link all six retained
+ELF objects with the pinned Linux runtime reproduced the outputs 42, 42, 45,
+45, 45, 45. The worker ran the full hooked driver on cd6fb115 and its
+older-library control. A follow-up should retain a costlier compiler result,
+consume it in ordinary output and measure whether recovery costs less than
+recomputing it.
+
+The incoming paths are confined to this journal and the Linux native test
+directory. The compiler project source collector reads test files from its
+explicit inventory, which contains none of these fixtures. The manager
+verified the 120 assets of gh-pages 893c509d against manifest
+ec2dc4604f068d095a0a4a595b76f5cfd1b538869f622ecd6ea5f44b56e2d6a8.
+This fixture needs no change to the deployed distribution. At review time
+the public site served the older a580e70a build.
