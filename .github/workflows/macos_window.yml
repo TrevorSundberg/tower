@@ -48,14 +48,21 @@ jobs:
           dpkg-deb -x "$asset" extractor
           PATH="$PWD/extractor/usr/bin:$PATH" "$GITHUB_WORKSPACE/scaffolding/examples/macos_window/fetch_inputs.sh" "$PWD/sdk"
       - run: bash playground/scripts/build-native.sh
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: application
+          persist-credentials: false
       - name: Seal the universal app and record this build
         run: |
           sdk="$RUNNER_TEMP/sdk"
-          example=scaffolding/examples/macos_window
+          example=application/scaffolding/examples/macos_window
+          export TOWERC="$PWD/build/native/towerc"
           PATH="$sdk/bin:$PATH" "$example/package.sh" "$RUNNER_TEMP/package" "$sdk/SDL3.framework" "$sdk/macOS" "$sdk/libSystem.tbd" "$sdk/notices"
           mkdir transport
           mv "$RUNNER_TEMP/package/Tower-Shader-Window-macOS-universal.tar.gz" transport/
-          git rev-parse HEAD >transport/app-source.txt
+          git -C application rev-parse HEAD >transport/app-source.txt
+          git rev-parse HEAD >transport/compiler-source.txt
           sha256sum build/native/towerc >transport/compiler.sha256
           { clang-19 --version; ld64.lld-19 --version; spirv-val --version; "$sdk/bin/rcodesign" --version; } >transport/build-tools.txt
           cd transport
@@ -96,18 +103,39 @@ jobs:
           if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
           echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
       - name: Run the sealed app from an empty directory
+        id: direct
         env:
           ARCH: ${{ matrix.arch }}
           ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
         run: |
           scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
+      - name: Compare tagged submissions with reused and fresh staging
+        if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.direct.outcome != 'skipped' }}
+        env:
+          ADAPTER: ${{ inputs.arm_adapter || '0' }}
+        run: |
+          failed=0
+          for mode in reused fresh; do
+            result=0
+            scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" arm64 "$ADAPTER" \
+              "report/$mode" "--trace-$mode-staging" >"$mode.log" 2>&1 || result=$?
+            cat "$mode.log"
+            echo "$result" >"$mode.exit"
+            if (( result != 0 )); then failed=1; fi
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: macos-window-${{ matrix.arch }}-report
           path: |
             native-check.log
+            reused.log
+            fresh.log
+            reused.exit
+            fresh.exit
             report/
             transport/archive.sha256
             transport/app-source.txt
+            transport/compiler-source.txt
           if-no-files-found: error

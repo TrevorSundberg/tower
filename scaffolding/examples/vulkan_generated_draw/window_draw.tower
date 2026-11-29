@@ -36,9 +36,13 @@ var SmallHeight: u32 = 293;
 
 struct DrawArguments { vertices: u32; instances: u32; first_vertex: u32; first_instance: u32; }
 struct DrawPacket { prefix: u8[256]; draw: DrawArguments; suffix: u8[12]; }
+var FramesPerExtent: u32 = 6;
+enum StagingTrace: u32 { Off, Reused, Fresh }
 struct GeneratedDraw {
     device: VkDeviceHandle*;
-    packet: BoundBuffer; seed_buffer: BoundBuffer; staging: BoundBuffer;
+    packet: BoundBuffer; seed_buffer: BoundBuffer;
+    staging: BoundBuffer[2 * FramesPerExtent]; slot: u32;
+    trace: StagingTrace; stale_tag: bool; image_index: u32;
     compute: CountedPipelines;
     graphics_layout: VkPipelineLayoutHandle*; graphics: VkPipelineHandle*; format: u32;
     vertex: VkShaderModuleHandle*; fragment: VkShaderModuleHandle*;
@@ -48,7 +52,6 @@ struct GeneratedDraw {
 }
 var CountOffset: u64 = 256;
 var PixelsOffset: u64 = 512;
-var FramesPerExtent: u32 = 6;
 
 fn draw_file(path: u8*, out: u8*, size: usize): bool {
     var file = fopen(path, "rb");
@@ -78,8 +81,12 @@ fn generated_open(ctx: PresentDevice*, state: GeneratedDraw*): bool {
     if !vk_create_bound_buffer(&allocation, &state.seed_buffer, convert(u64, sizeof(decltype(state.seeds))),
         VkTransferSrcUsage | VkTransferDstUsage, 0, {create: "create immutable seeds", bind: "bind immutable seeds"}) { return false; }
     var staging_bytes = PixelsOffset + convert(u64, LargeWidth * LargeHeight) * convert(u64, sizeof(u32));
-    if !vk_create_bound_buffer(&allocation, &state.staging, staging_bytes, VkTransferDstUsage, VkHostVisible,
-        {create: "create draw readback", bind: "bind draw readback"}) { return false; }
+    // Keep every fresh allocation live so no two logical frames can reuse its storage.
+    var slots = state.trace == StagingTrace.Fresh ? 2 * FramesPerExtent : 1;
+    for (var i: u32 = 0; i < slots; i++) {
+        if !vk_create_bound_buffer(&allocation, &state.staging[i], staging_bytes, VkTransferDstUsage, VkHostVisible,
+            {create: "create draw readback", bind: "bind draw readback"}) { return false; }
+    }
     var device = ctx.device;
     var module: VkShaderModuleHandle* = null;
     defer vkDestroyShaderModule(device, module, null);
@@ -113,7 +120,7 @@ fn generated_close(device: VkDeviceHandle*, state: GeneratedDraw*): void {
     vkDestroyShaderModule(device, state.fragment, null);
     vkDestroyShaderModule(device, state.vertex, null);
     counted_destroy_pipelines(device, &state.compute);
-    vk_release_bound_buffer(device, &state.staging);
+    foreach (var &buffer in &state.staging) { vk_release_bound_buffer(device, buffer); }
     vk_release_bound_buffer(device, &state.seed_buffer);
     vk_release_bound_buffer(device, &state.packet);
 }
@@ -171,10 +178,17 @@ fn generated_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: 
     else { vkCmdDraw(cmd, enabled ? 3 : 0, 1, state.flat_draw ? 4 : 0, 0); }
     vkCmdEndRendering(cmd);
     var copy: VkBufferCopy = {size: convert(u64, sizeof(DrawPacket)), ..default};
-    vkCmdCopyBuffer(cmd, packet, state.staging.handle, 1, &copy);
+    var staging = state.staging[state.slot].handle;
+    vkCmdCopyBuffer(cmd, packet, staging, 1, &copy);
     var range: VkImageSubresourceRange = {aspectMask: VkColorAspect, levelCount: 1, layerCount: 1, ..default};
-    vk_copy_color_extent(cmd, swap.images[index], range, state.staging.handle, PixelsOffset, extent);
-    draw_barrier(cmd, state.staging.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    vk_copy_color_extent(cmd, swap.images[index], range, staging, PixelsOffset, extent);
+    if state.trace != StagingTrace.Off {
+        // Stamp the unused aligned gap between the packet and the image in this submission.
+        var tag = state.frame + 1;
+        vkCmdUpdateBuffer(cmd, staging, convert(u64, sizeof(DrawPacket)), convert(u64, sizeof(u32)), bits(void*, &tag));
+        state.image_index = index;
+    }
+    draw_barrier(cmd, staging, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
     present_finish_image(cmd, swap.images[index], VkCopyLayout, VkTransferRead, VkStageTransfer);
     return true;
 }
@@ -184,13 +198,20 @@ fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
     var pixels = convert(usize, state.width * state.height) * sizeof(u32);
     readback_number("fenced_presented_frame", state.frame);
     readback_number("vertex_count", convert(u32, bytes[convert(usize, CountOffset)]));
+    if state.trace != StagingTrace.Off {
+        var tag = *bits(u32*, &bytes[sizeof(DrawPacket)]);
+        readback_number("acquired_image", state.image_index);
+        readback_number("staging_slot", state.slot);
+        readback_number("gpu_frame_tag", tag);
+        if tag != state.frame + 1 { state.stale_tag = true; }
+    }
     return fwrite(bits(u8*, &header[0]), sizeof(decltype(header)), 1, state.captures) == 1
         && fwrite(bytes, sizeof(DrawPacket), 1, state.captures) == 1
         && fwrite(&bytes[convert(usize, PixelsOffset)], pixels, 1, state.captures) == 1;
 }
 
-fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, flat_draw: bool): bool {
-    var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, captures: capture, flat_draw: flat_draw, ..default};
+fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, flat_draw: bool, trace: StagingTrace): bool {
+    var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, captures: capture, flat_draw: flat_draw, trace: trace, ..default};
     defer generated_close(ctx.device, &state);
     if !generated_open(ctx, &state) { return false; }
     if capture == null { state.captures = fopen("frames.bin", "wb"); }
@@ -212,12 +233,14 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, 
             VkColorAttachmentUsage | VkTransferSrcUsage, &feedback, &index);
         if status == FrameStatus.Failed { return false; }
         if status != FrameStatus.Ready { continue; }
+        if trace == StagingTrace.Fresh { state.slot = state.frame; }
         status = present_render_commands(GeneratedDraw*, ctx, &swap, index, default, &state, null, generated_record);
         if status == FrameStatus.Failed { return false; }
         if status != FrameStatus.Presented { SDL_Delay(8); continue; }
         if feedback.callback != null { feedback.last_present = SDL_GetTicks(); }
-        if !vk_read_mapped(ctx.device, state.staging.memory, state.staging.flags,
-            {map: "map fenced capture", invalidate: "invalidate fenced capture", report_visibility: false}, &state, capture_generated)
+        var staging = &state.staging[state.slot];
+        if !vk_read_mapped(ctx.device, staging.memory, staging.flags,
+            {map: "map fenced capture", invalidate: "invalidate fenced capture", report_visibility: trace != StagingTrace.Off}, &state, capture_generated)
             { return vk_failure("write fenced capture"); }
         state.frame++;
         if state.frame == FramesPerExtent {
@@ -225,5 +248,6 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, 
             if !SDL_SetWindowSize(window, convert(i32, state.width), convert(i32, state.height)) || !SDL_SyncWindow(window) { return window_error("capture resize"); }
         }
     }
-    return fflush(state.captures) == 0 && present_release(ctx, &swap);
+    return fflush(state.captures) == 0 && present_release(ctx, &swap)
+        && (!state.stale_tag || vk_failure("staging frame tag mismatch"));
 }
