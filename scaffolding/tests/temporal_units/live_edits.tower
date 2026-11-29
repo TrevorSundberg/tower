@@ -3,11 +3,16 @@ import edit_sequence;
 import product_edits;
 import function_edits;
 import layout_edits;
+import signature_edits;
+import ..library.temporal_file;
+import ..library.temporal_file_pair;
 import ..host.driver_files;
 import ..library.bytes;
 import ..library.testing;
 
 extern fn getenv(name:u8*):u8*;
+extern fn setenv(name:u8*, value:u8*, overwrite:i32):i32;
+extern fn unsetenv(name:u8*):i32;
 extern fn strcmp(a:u8*, b:u8*):i32;
 extern fn strncmp(a:u8*, b:u8*, n:usize):i32;
 extern fn strlen(text:u8*):usize;
@@ -28,6 +33,7 @@ extern fn puts(text:u8*):i32;
 
 var private_directory:u32 = 448;
 var missing_file:i32 = 2;
+var linker_exit_one:i32 = 1 << 8;
 var commands:void*;
 var replies:void*;
 var retained:bool;
@@ -35,7 +41,9 @@ var products:bool;
 var zero_hits:bool;
 var body_sequence:bool;
 var layout_sequence:bool;
-var previous_layout_label:u8*;
+var signature_sequence:bool;
+var timing_without_trace:bool;
+var previous_label:u8*;
 var semantic_revisions:usize[2];
 var product_generations:usize[2];
 var body_mode:bool;
@@ -80,8 +88,8 @@ fn snapshot_source(edit:UnitEdit*, from:u8*, name:u8*, replacement:u8*):void {
     var bytes = load(from);
     defer bytes_dispose(&bytes);
     assert(driver_write_file(name, bytes.data, bytes.length), name);
-    if layout_sequence {
-        if replacement == null { compare_snapshot("../", previous_layout_label, name, bytes.data, bytes.length); }
+    if layout_sequence || signature_sequence {
+        if replacement == null { compare_snapshot("../", previous_label, name, bytes.data, bytes.length); }
         if edit.restore != null { compare_snapshot("../", edit.restore, name, bytes.data, bytes.length); }
         if retained { compare_snapshot("../../direct/", edit.label, name, bytes.data, bytes.length); }
     }
@@ -180,7 +188,7 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
         if strncmp(text, "reply=", strlen("reply=")) == 0 {
             var index:usize; var ok:usize;
             assert(sscanf(text, "reply=%zu ok=%zu", &index, &ok, null, null, null, null) == 2);
-            assert(index == revision && ok == convert(usize, success) && seen == 2, edit.label);
+            assert(index == revision && ok == convert(usize, success) && seen == (timing_without_trace ? 0 : 2), edit.label);
             if sibling_error != null {
                 assert(fclose(trace) == 0);
                 close_driver();
@@ -203,9 +211,13 @@ fn visit_edit(edit:UnitEdit):void {
     }
     revision++;
     puts(edit.label); fflush(null);
-    text_file("../entry.tower", edit.entry);
-    text_file("../edit_rules.tower", edit.grammar);
-    if edit.resave_import { save_copy("../edit_rules.tower", "../edit_rules.tower"); }
+    var pair_repair:FileRepair = default;
+    if signature_sequence { pair_repair = commit_signature(&edit, revision); }
+    else {
+        text_file("../entry.tower", edit.entry);
+        text_file("../edit_rules.tower", edit.grammar);
+        if edit.resave_import { save_copy("../edit_rules.tower", "../edit_rules.tower"); }
+    }
     text_file("../neighbor.tower", edit.library);
     if edit.library != null {
         if body_sequence { extend_sibling(getenv("TOWER_EDIT_LARGE") != null ? 256 : 12, true); }
@@ -222,9 +234,14 @@ fn visit_edit(edit:UnitEdit):void {
     snapshot_source(&edit, "../../entry.tower", "entry.tower", edit.entry);
     snapshot_source(&edit, "../../edit_rules.tower", "edit_rules.tower", edit.grammar);
     snapshot_source(&edit, "../../neighbor.tower", "neighbor.tower", edit.library);
-    if layout_sequence { previous_layout_label = edit.label; }
+    if layout_sequence || signature_sequence { previous_label = edit.label; }
     var trace = fopen("trace", "wb");
     assert(trace != null && fwrite("b", 1, 1, commands) == 1 && fflush(commands) == 0);
+    if signature_sequence {
+        assert(fprintf(trace, "pair_revision=%zu changed_bytes=%zu\n", convert(usize, signature_pair.revision), pair_repair.changed_bytes) > 0
+            && fprintf(trace, "producer_id=%zu caller_id=%zu\n", convert(usize, signature_pair.bindings[0].identity),
+                convert(usize, signature_pair.bindings[1].identity)) > 0);
+    }
     check_reply(&edit, trace);
     if edit.write_failure { assert(system("prlimit --pid $(cat ../pid) --fsize=unlimited:unlimited") == 0); }
     save_copy("../process.stat", "process.stat");
@@ -264,6 +281,11 @@ fn visit_edit(edit:UnitEdit):void {
             }
         }
     }
+    if signature_sequence && edit.output == null {
+        assert(system("ld.lld -static -e tower_start ../out/entry.o ../out/neighbor.o \"$TOWER_EDIT_RUNTIME\" -o guest > link.stdout 2> link.stderr") == linker_exit_one,
+            "invalid request still links or linker failed to launch");
+        assert(access("guest", 0) == -1 && *__errno_location() == missing_file, "invalid request left a guest");
+    }
     if edit.output != null {
         assert(system("ld.lld -static -e tower_start entry.o neighbor.o \"$TOWER_EDIT_RUNTIME\" -o guest && ./guest > stdout") == 0, "link or guest execution failed");
         var result = load("stdout");
@@ -294,6 +316,12 @@ fn check_relocation_edits():void {
 
 fn run_edits():void {
     if getenv("TOWER_RELOCATION_EDITS") != null { check_relocation_edits(); return; }
+    if signature_sequence {
+        signature_edits(measure_signature_images);
+        signature_edits(visit_edit);
+        assert(file_pair_close(&signature_pair));
+        return;
+    }
     if layout_sequence { layout_edits(visit_edit); return; }
     if zero_hits { different_products(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
@@ -313,12 +341,16 @@ fn exercise():void {
     zero_hits = getenv("TOWER_EDIT_ZERO") != null;
     assert(mkdir(mode, private_directory) == 0 && chdir(mode) == 0, "run direct then retained in a fresh directory");
     assert(mkdir("out", private_directory) == 0 && mkfifo("commands", private_directory) == 0);
-    replies = popen("trap '' 25 && root=$(cd .. && pwd -P) && echo $$ > pid && ln -s /proc/$$/stat process.stat && TOWER_UNIT_TRACE=1 exec \"$TOWER_EDIT_DRIVER\" \"$TOWER_EDIT_MODE\" \"$TOWER_EDIT_RESOURCES\" \"$root/entry.tower\" \"$root/neighbor.tower\" out <commands 2>stderr", "r");
+    timing_without_trace = getenv("TOWER_EDIT_UNTRACED") != null;
+    assert(!timing_without_trace || getenv("TOWER_SIGNATURE_EDITS") != null, "untraced signature timing control");
+    assert((timing_without_trace ? unsetenv("TOWER_UNIT_TRACE") : setenv("TOWER_UNIT_TRACE", "1", 1)) == 0);
+    replies = popen("trap '' 25 && root=$(cd .. && pwd -P) && echo $$ > pid && ln -s /proc/$$/stat process.stat && exec \"$TOWER_EDIT_DRIVER\" \"$TOWER_EDIT_MODE\" \"$TOWER_EDIT_RESOURCES\" \"$root/entry.tower\" \"$root/neighbor.tower\" out <commands 2>stderr", "r");
     assert(replies != null);
     commands = fopen("commands", "wb");
     assert(commands != null);
     body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null;
     layout_sequence = getenv("TOWER_LAYOUT_EDITS") != null;
+    signature_sequence = getenv("TOWER_SIGNATURE_EDITS") != null;
     run_edits();
     close_driver();
     assert(unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");
