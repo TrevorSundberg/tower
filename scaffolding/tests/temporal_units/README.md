@@ -225,9 +225,9 @@ and the diagnostic against the direct run and compares both restorations.
 Use the live-edits build above with `TOWER_SIGNATURE_EDITS=1`. In a fresh
 working directory run direct then retained at each of `TOWER_UNIT_JOBS=1`
 and `4`. Each client serves 17 committed pairs. The producer and entry
-buffers have distinct identities in one TemporalFilePair. One repair
-publishes both lengths and images before the fixture writes the edited paths
-and sends the compiler one build byte. The independent neighbor keeps its
+files have distinct identities in one TemporalFilePair. The fixture reads
+both frozen paths after the saves, commits both images with one repair
+and checks them against the disk reads before sending one build byte. The neighbor keeps its
 own compiler unit. The result-type edit changes i32 to f64 and updates the
 consumer through its callable alias. An uncalled function still has to
 type-check. Failed replies must withdraw all four products and a fresh link

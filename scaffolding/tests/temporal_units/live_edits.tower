@@ -212,12 +212,13 @@ fn visit_edit(edit:UnitEdit):void {
     revision++;
     puts(edit.label); fflush(null);
     var pair_repair:FileRepair = default;
-    if signature_sequence { pair_repair = commit_signature(&edit, revision); }
-    else {
-        text_file("../entry.tower", edit.entry);
-        text_file("../edit_rules.tower", edit.grammar);
-        if edit.resave_import { save_copy("../edit_rules.tower", "../edit_rules.tower"); }
+    text_file("../entry.tower", edit.entry);
+    text_file("../edit_rules.tower", edit.grammar);
+    if edit.resave_import {
+        save_copy("../edit_rules.tower", "../edit_rules.tower");
+        if signature_sequence { save_copy("../entry.tower", "../entry.tower"); }
     }
+    if signature_sequence { pair_repair = commit_signature(revision, edit.resave_import); }
     text_file("../neighbor.tower", edit.library);
     if edit.library != null {
         if body_sequence { extend_sibling(getenv("TOWER_EDIT_LARGE") != null ? 256 : 12, true); }

@@ -9,6 +9,7 @@ import ..library.temporal_source_diff;
 import ..library.testing;
 
 extern fn strlen(text:u8*):usize;
+extern fn memcmp(a:u8*, b:u8*, count:usize):i32;
 
 fn signature_edits(visit:function(void, UnitEdit)):void {
     var original = "import tower;\nexport fn price(x:i32):i32 { return x+2; }\n";
@@ -39,8 +40,6 @@ fn signature_edits(visit:function(void, UnitEdit)):void {
     visit({label:"undo_save", resave_import:true, restore:"baseline", output:"110\n", ..default});
 }
 
-// One paused fixture coordinator stages the two editor buffers. Only committed
-// bytes go to the native resolver paths, before one build byte is sent.
 var signature_pair:TemporalFilePair;
 var signature_capacities:usize[file_pair_count];
 fn measure_signature_images(edit:UnitEdit):void {
@@ -51,32 +50,30 @@ fn measure_signature_images(edit:UnitEdit):void {
         }
     }
 }
-fn commit_signature(edit:UnitEdit*, request:usize):FileRepair {
-    var sources:u8*[file_pair_count] = {edit.grammar, edit.entry};
+// The editor has closed both files. Only this controller writes them. Keep
+// these disk reads live through the single repair, then release the buffers
+// before admitting the compiler on the same frozen paths.
+fn commit_signature(request:usize, identical:bool):FileRepair {
     var paths:u8*[file_pair_count] = {"../edit_rules.tower", "../entry.tower"};
+    var disk:ByteBuffer[file_pair_count] = default;
+    defer { for (var i:usize=0; i<file_pair_count; i++) { bytes_dispose(&disk[i]); } }
     var images:FilePairImage[file_pair_count];
     for (var i:usize=0; i<file_pair_count; i++) {
-        var source = sources[i];
-        var b = &signature_pair.bindings[i];
-        var snapshot:SourceSnapshot;
-        if source != null { snapshot = {data:source, size:strlen(source)}; }
-        else { snapshot = {data:signature_pair.history.bytes+b.offset, size:b.length}; }
-        images[i] = {identity:convert(u64,i+1), image:snapshot};
+        assert(driver_read_file(paths[i], &disk[i]), paths[i]);
+        images[i] = {identity:convert(u64,i+1), image: init(SourceSnapshot) {data:disk[i].data, size:disk[i].length}};
     }
     var repair:FileRepair = default;
     if signature_pair.history == null {
         assert(file_pair_open(&signature_pair, &signature_capacities, &images, 0));
     } else {
         repair = file_pair_update(&signature_pair, file_pair_ticket(&signature_pair), &images, ~convert(usize,0));
-        assert(repair.status == FileRepairStatus.Ok);
-        assert((repair.changed_bytes == 0) == edit.resave_import, "unexpected signature input change");
+        assert(repair.status == FileRepairStatus.Ok && (repair.changed_bytes == 0) == identical);
     }
     assert(signature_pair.revision == convert(u64,request));
     for (var i:usize=0; i<file_pair_count; i++) {
         var b = &signature_pair.bindings[i];
-        if sources[i] != null || edit.resave_import {
-            assert(driver_write_file(paths[i], signature_pair.history.bytes+b.offset, b.length));
-        }
+        assert(b.identity == images[i].identity && b.length == disk[i].length
+            && memcmp(signature_pair.history.bytes+b.offset, disk[i].data, b.length) == 0, paths[i]);
     }
     return repair;
 }
