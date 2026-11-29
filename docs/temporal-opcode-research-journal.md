@@ -150961,3 +150961,88 @@ foreign stores and varying store shapes remain outside the tested contract.
 The reverse scan of previous stores and unlinking from long subscriber lists
 can cost more with other access patterns. No runtime, bootstrap or deployment
 artifacts were published by this worker.
+
+### Linux x64 and browser distribution of variable byte reads on host 2
+
+Assignment `a7dec1b9-a58a-497e-b0e3-46fb01e73b48` qualified source
+`174f09b8c40b7bf368f3fa844251e9479a2b5f49`, tree
+`a6811911cc76546f9375200a962a89effa69ac16`. Both parents, the producer's
+881 indexed evidence files, the four required members and the 5,266-byte
+merge bundle verified. A private main fast-forwarded from public `4eb4d966`.
+The independently produced Clang objects and the allocation, sanitizer and
+timing receipts belong to reviewed parent `89dccc29`. Both runtime source
+blobs are identical to that review.
+
+**Consumers and package.** The Linux archive, standalone browser modules and
+editable project each carried the same seven temporal modules on Pages
+`fe3460bc`. A generated depfile for the temporal execution fixture includes
+`execution_history.tower` and `temporal_history.tower`. The actual Linux
+driver link and its compile dependencies, the 26 generated browser units
+(including the runtime) and the threaded transport wrapper exclude both
+changed modules. Those 27 Wasm dependency records used the reactor producer
+source at `317f03fa`. The reactor plans and generated unit texts match that
+producer's distribution. All four images and all eleven support/import assets
+match its Git blobs. The worker rebuilt the Linux driver from `ebbb0270`
+with the repository seed on LLVM 19.1.7. Its full ELF differs in section
+metadata. Every file-backed LOAD segment matches the shipped binary after
+excluding the ELF header's section-table offset. The candidate ships the
+original executable, SHA-256
+`a7c2e7f1c1bc66fbaa12f894ccdff6d6e0655742a262e62428a3cb2b99155bb8`.
+
+The Tower project collector reproduced the parent after applying its compact
+JSON encoding. The project retains its 831 source-backed rows and 26 generated
+rows. Two library texts changed. The asset packager hashed the staged site,
+including the new full Linux archive and temporal module supplement. The
+previous deployment provenance, installers, downloads and unrelated assets
+remain in the Pages child. The compiler from the predecessor and the compiler
+with the new resources each built the same successor from the Linux producer's
+source. That successor built another generation at the same build path. All
+96 compiler, object and resource records agree across these three runs.
+
+**Acceptance.** In a fresh installation outside the checkout the ordinary
+Tower program imported the shipped history and range libraries. Its first
+edit added a continuation read. Editing that byte reran one callback and
+changed the stored result. Moving the fixed output store trapped after one
+rerun and preserved all four image bytes and the prior result. Retrying with
+the valid store read the new continuation. Returning to the one-byte input
+dropped the subscription. Editing the dropped byte reran zero callbacks.
+The program checked each result against fresh arithmetic. Fixed-range
+observation rejected a variable-read history with zero handles, and successful
+fixed observation prevented enabling variable reads. Native execution, Graph
+and Fast returned 42. The installed compiler emitted two identical objects.
+
+Desktop Chromium 159 and Pixel 7 emulation each fetched both library modules
+from their installed paths and verified their response hashes. Graph, Fast
+and LLVM/Wasm each returned 42. The predecessor rejected the same client with
+an unknown-function diagnostic in the Linux compiler and both browser
+contexts. The Clang-linked installed client reproduced the reviewed ordinary
+and framed reference transcript, including the byte-pair domain. The omitted
+lead-read mutant exited 1 with a stale return of 1 against fresh 0 and zero
+reruns. The retained allocation, sanitizer and timing evidence applies to
+identical implementation bytes. This distribution adds no runtime performance
+measurement.
+
+**Delivery.** Candidate `4883fd51a780702986b46f09c6e9b0c611e41322`, tree
+`60823e33344c871c3a6f2f7a99c7ec201cfcd83b`, directly extends
+`fe3460bc13bb5dcc78680ce638feb905961ad761`. The stock loopback verifier
+checked 153 responses in 56.42 seconds wall, 27.76 seconds CPU and 351,832 KiB
+peak RSS on the Ryzen 5 3600. Its two downloaded x64 guests and two arm64
+guests (qemu-aarch64) each printed 5, 84 and 42. A depth-one offline receiver
+verified the bounded Pages bundle, fast-forwarded, passed full fsck and
+reproduced the complete 119,151,040-byte pre-receipt archive, SHA-256
+`528837e2aae90803c432d70568207f3fa3c094a5c72485f08d8af5da5149688a`.
+The deployment manifest SHA-256 is
+`f7e0c92635a5ad98c514aa1f801323a0edab91855a9b878877b99d029f8a9a02`.
+
+The first Wasm dependency audit placed generated wrappers outside their
+relative-import tree. The corrected run used sibling compiler and library
+directories. An initial collector comparison exposed equivalent newline escapes.
+Compact JSON reproduced the predecessor byte for byte before the two changes.
+The predecessor browser test first waited on the editor diagnostic while the
+execution alert held the error. The final run asserted that alert on each
+device. Its retry also fixed a race reading the server's previous port log.
+All attempt logs are indexed in the assignment evidence. The observed public
+main advanced to `4efed449` with other work. The 16-path delta from the public
+parent includes journal and platform changes. Neither temporal library changed
+there. The observed Pages parent stayed at `fe3460bc`. The manager owns source
+integration, atomic publication and hosted verification.
