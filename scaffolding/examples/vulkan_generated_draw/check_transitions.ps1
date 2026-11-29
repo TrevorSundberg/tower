@@ -6,12 +6,12 @@ $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
 $package = Join-Path $dir package
 
-function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds) {
-    $probe = Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$dir/$Name.stdout" -RedirectStandardError "$dir/$Name.stderr"
+function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [string]$Directory = $dir) {
+    $probe = Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput "$Directory/$Name.stdout" -RedirectStandardError "$Directory/$Name.stderr"
     try {
         if (!$probe.WaitForExit(1000 * $Seconds)) { throw "$Name exceeded $Seconds seconds" }
         $probe.WaitForExit()
-        "$($Name)_exit=$($probe.ExitCode)" | Add-Content "$dir/status.txt"
+        "$($Name)_exit=$($probe.ExitCode)" | Add-Content "$Directory/status.txt"
         if ($probe.ExitCode -ne 0) { throw "$Name exited $($probe.ExitCode). See $Name.stdout" }
     } finally {
         if (!$probe.HasExited) {
@@ -47,7 +47,7 @@ function Confirm-Runtime($app) {
     }
 }
 
-function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [switch]$Negative) {
+function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [switch]$Focus, [switch]$Negative) {
     "tower_vulkan_window.exe $Arguments" | Set-Content "$dir/command.txt"
     $app = Start-Process "$package/tower_vulkan_window.exe" -ArgumentList $Arguments -NoNewWindow -PassThru -WorkingDirectory $package -Environment $environment -RedirectStandardOutput "$dir/app.stdout" -RedirectStandardError "$dir/app.stderr"
     try {
@@ -57,6 +57,7 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [swit
             Confirm-Runtime $app
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
+            if ($Focus) { $arg = "--focus $arg" }
             Invoke-WindowProbe $arg probe 80
             if (!$app.WaitForExit(8000)) { throw 'WM_CLOSE did not retire the game in 8 seconds' }
         }
@@ -101,7 +102,7 @@ try {
         Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
     ) | Set-Content "$dir/host.txt"
     if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne '2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e') { throw 'Unexpected game archive or window probe digest' }
+        $probeHash -ne 'ca27fcb176945c402b9515e56044904a384bfe9472c48eb0ff4654974d27fdc8') { throw 'Unexpected game archive or window probe digest' }
     Expand-Archive -LiteralPath $archive -DestinationPath $package
     Copy-Item -LiteralPath $observer -Destination $package
     $observer = Join-Path $package win64_window_probe.exe
@@ -133,6 +134,14 @@ try {
         Invoke-Game $dir "--adapter 0 --frames 12000 --exclusive $timing" -Exclusive
         Invoke-WindowProbe '--after' after-close 5
         Invoke-WindowProbe '--check-exclusive' drawables 5
+
+        $focus = (New-Item -ItemType Directory -Path "$dir/focus").FullName
+        Copy-Item -LiteralPath "$dir/display-plan.bin" -Destination $focus
+        $environment['SDL_EVENT_LOGGING'] = '1'
+        Invoke-Game $focus "--adapter 0 --frames 12000 --exclusive $timing" -Focus
+        # The authoritative snapshot and the fail-on-repair finalizer stay in $dir.
+        Invoke-WindowProbe '--after' after-focus-close 5
+        Invoke-WindowProbe '--check-focus' drawables 5 -Directory $focus
     } catch {
         $_ | Out-File "$dir/case-failure.txt"
         throw

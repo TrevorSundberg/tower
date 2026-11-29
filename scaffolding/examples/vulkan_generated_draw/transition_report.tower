@@ -3,6 +3,9 @@
 import tower;
 import library.graphics.display_mode;
 
+var CastleTeal: u32 = 12558112; // COLORREF 0x00bf9f20
+var CastleOrange: u32 = 2121951; // COLORREF 0x002060df
+enum ProbeCase: u32 { Window, Exclusive, Focus }
 struct ReportFile {}
 struct ProbeExtent { w: u32; h: u32; }
 extern fn fopen(path: u8*, mode: u8*): ReportFile*;
@@ -12,6 +15,7 @@ extern fn feof(file: ReportFile*): i32;
 extern fn strcspn(line: u8*, ends: u8*): usize;
 extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn strncmp(a: u8*, b: u8*, length: usize): i32;
+extern fn strstr(line: u8*, part: u8*): u8*;
 extern fn strlen(s: u8*): usize;
 extern fn sscanf(line: u8*, format: u8*, a: u32*, b: u32*): i32;
 extern fn puts(text: u8*): i32;
@@ -23,17 +27,66 @@ fn timing_field(file: ReportFile*, format: u8*, out: u32*): bool {
     var line: u8[128]; var unused: u32;
     return fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null && sscanf(&line[0], format, out, &unused) == 1;
 }
-fn confirm_sdl_timing(file: ReportFile*, wanted: FullscreenDisplayMode): bool {
-    var mode: FullscreenDisplayMode;
+fn read_sdl_timing(file: ReportFile*, mode: FullscreenDisplayMode*): bool {
     if !timing_field(file, "display_width=%u", &mode.width) || !timing_field(file, "display_height=%u", &mode.height)
         || !timing_field(file, "refresh_numerator=%u", &mode.refresh_numerator) || !timing_field(file, "refresh_denominator=%u", &mode.refresh_denominator) {
         puts("missing SDL current display timing"); return false;
     }
     printf("sdl_current=%u %u %u %u\n", convert(usize, mode.width), convert(usize, mode.height), convert(usize, mode.refresh_numerator), convert(usize, mode.refresh_denominator));
-    if !fullscreen_mode_matches(wanted, mode) { puts("SDL did not report expected exact timing"); return false; }
     return true;
 }
-fn transition_report(exclusive: bool, desktop: FullscreenDisplayMode, request: FullscreenDisplayMode): bool {
+// Each snapshot reads only complete, flushed game lines. The post-exit scan
+// below includes any swapchain records the sealed CRT buffered until close.
+fn flushed_swapchain(): bool {
+    var file = fopen("app.stdout", "r");
+    if file == null { puts("cannot open live game stdout"); return false; }
+    defer fclose(file);
+    var line: u8[512]; var pending: u32 = 0;
+    var latest: ProbeExtent = default;
+    var count: u32 = 0; var unused: u32;
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        if line[strcspn(&line[0], "\r\n")] == 0 { continue; }
+        var value: u32;
+        if sscanf(&line[0], "swapchain_width=%u", &value, &unused) == 1 { pending = value; }
+        if sscanf(&line[0], "swapchain_height=%u", &value, &unused) == 1 && pending != 0 {
+            latest = {w: pending, h: value}; count++; pending = 0;
+        }
+    }
+    printf("flushed_swapchains=%u last_extent=%ux%u\n", convert(usize, count), convert(usize, latest.w), convert(usize, latest.h), 0);
+    return feof(file) != 0 && count != 0 && latest.h != 0;
+}
+
+// Join the focus events to the SDL window that actually entered fullscreen.
+// Its numeric SDL window ID is separate from the native HWND and PID.
+fn focus_events(): bool {
+    var file = fopen("app.stderr", "r");
+    if file == null { puts("missing SDL event log"); return false; }
+    defer fclose(file);
+    var line: u8[512]; var window: u32 = 0; var lost = false; var regained = false; var fullscreen = false;
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var field = strstr(&line[0], " windowid=");
+        if field == null { continue; }
+        var id: u32; var unused: u32;
+        if sscanf(field, " windowid=%u", &id, &unused) != 1 || id == 0 { continue; }
+        if strstr(field, " event=SDL_EVENT_WINDOW_ENTER_FULLSCREEN ") != null {
+            if window == 0 { window = id; }
+            if id == window { fullscreen = true; }
+        }
+        if id != window { continue; }
+        if strstr(field, " event=SDL_EVENT_WINDOW_LEAVE_FULLSCREEN ") != null { fullscreen = false; }
+        if strstr(field, " event=SDL_EVENT_WINDOW_FOCUS_LOST ") != null { lost = true; regained = false; }
+        if lost && strstr(field, " event=SDL_EVENT_WINDOW_FOCUS_GAINED ") != null { regained = true; }
+        if strstr(field, " event=SDL_EVENT_WINDOW_CLOSE_REQUESTED ") != null && regained && fullscreen {
+            printf("sdl_focus_loss_regain_and_exclusive_close windowid=%u\n", convert(usize, window), 0, 0, 0);
+            return true;
+        }
+    }
+    puts("missing ordered SDL focus loss, regain and fullscreen close on the same window"); return false;
+}
+
+fn transition_report(kind: ProbeCase, desktop: FullscreenDisplayMode, request: FullscreenDisplayMode): bool {
+    var exclusive = kind != ProbeCase.Window;
+    var focus = kind == ProbeCase.Focus;
     var clients: ProbeExtent[6] = default;
     var ordinary_modes: u32[5] = {0, 1, 0, 2, 0};
     var exclusive_modes: u32[3] = {3, 0, 3};
@@ -41,6 +94,9 @@ fn transition_report(exclusive: bool, desktop: FullscreenDisplayMode, request: F
     var phases = sizeof(decltype(ordinary_modes)) / sizeof(u32);
     var observations = sizeof(decltype(clients)) / sizeof(ProbeExtent);
     if exclusive { expected_modes = &exclusive_modes[0]; phases = sizeof(decltype(exclusive_modes)) / sizeof(u32); observations = phases; }
+    if focus { phases = 1; observations = 2; }
+    var color_pairs: usize = 0;
+    var away = false; var regain = false; var covers = false;
     var client_count: usize = 0;
     var closed = false;
     var line: u8[512];
@@ -57,9 +113,20 @@ fn transition_report(exclusive: bool, desktop: FullscreenDisplayMode, request: F
             }
             clients[client_count++] = client;
         }
-        if strcmp(&line[0], "posted WM_CLOSE") == 0 { closed = true; }
+        if focus && starts(&line[0], "fresh_desktop_colors=") {
+            var a: u32; var b: u32;
+            if client_count != color_pairs + 1 || sscanf(&line[0], "fresh_desktop_colors=%x,%x", &a, &b) != 2
+                || !((a == CastleTeal && b == CastleOrange) || (a == CastleOrange && b == CastleTeal)) {
+                puts("invalid focus phase color pair"); return false;
+            }
+            color_pairs++;
+        }
+        if strcmp(&line[0], "focus_away_verified") == 0 && client_count == 1 { away = true; }
+        if strcmp(&line[0], "focus_regain_verified") == 0 && client_count == 1 && away { regain = true; }
+        if strcmp(&line[0], "regained_covers_output=1") == 0 && regain && client_count == observations { covers = true; }
+        if strcmp(&line[0], "posted WM_CLOSE") == 0 && client_count == observations { closed = true; }
     }
-    if feof(probe) == 0 || !closed || client_count != observations {
+    if feof(probe) == 0 || !closed || client_count != observations || (focus && (!regain || color_pairs != observations)) {
         puts("incomplete native observations or missing WM_CLOSE"); return false;
     }
     var app = fopen("app.stdout", "r");
@@ -72,6 +139,7 @@ fn transition_report(exclusive: bool, desktop: FullscreenDisplayMode, request: F
     var mode_count: usize = 0;
     var extents: decltype(clients) = default;
     var width: u32 = 0;
+    var latest_mode: u32 = 0; var latest_timing: FullscreenDisplayMode = default;
     while fgets(&line[0], convert(i32, sizeof(decltype(line))), app) != null {
         line[strcspn(&line[0], "\r\n")] = 0;
         for (var i: usize = 0; i < sizeof(decltype(required)) / sizeof(u8*); i++) {
@@ -85,7 +153,12 @@ fn transition_report(exclusive: bool, desktop: FullscreenDisplayMode, request: F
         if sscanf(&line[0], "effective_window_mode=%u", &value, &unused) == 1 {
             if exclusive {
                 var timing = request; if value == 0 { timing = desktop; }
-                if !confirm_sdl_timing(app, timing) { return false; }
+                if !read_sdl_timing(app, &latest_timing) { return false; }
+                if (!focus || mode_count == 0) && !fullscreen_mode_matches(timing, latest_timing) {
+                    puts("SDL did not report expected exact timing"); return false;
+                }
+                latest_mode = value;
+                if focus && mode_count != 0 { continue; }
             }
             if mode_count != 0 && expected_modes[mode_count-1] == value { continue; }
             if mode_count == phases || value != expected_modes[mode_count] {
@@ -100,9 +173,17 @@ fn transition_report(exclusive: bool, desktop: FullscreenDisplayMode, request: F
         if sscanf(&line[0], "swapchain_height=%u", &value, &unused) == 1 {
             if width == 0 || value == 0 || mode_count == 0 { puts("unpaired swapchain extent"); return false; }
             var slot = mode_count; if exclusive { slot--; }
+            if focus {
+                printf("reported_swapchain=%ux%u\n", convert(usize, width), convert(usize, value), 0, 0);
+                if extents[0].w == 0 { extents[0] = {w: width, h: value}; }
+                slot = 1;
+            }
             extents[slot] = {w: width, h: value}; width = 0;
             if !exclusive && mode_count == 1 && extents[0].w == 0 { extents[0] = extents[1]; }
         }
+    }
+    if focus && (latest_mode != exclusive_modes[0] || !fullscreen_mode_matches(request, latest_timing)) {
+        puts("final SDL report does not confirm exclusive timing"); return false;
     }
     foreach (var missing in &required) {
         if missing != null { puts("missing game receipt"); puts(missing); return false; }
@@ -116,5 +197,7 @@ fn transition_report(exclusive: bool, desktop: FullscreenDisplayMode, request: F
             puts("native client and game swapchain disagree"); return false;
         }
     }
+    if focus && !focus_events() { return false; }
+    if focus && !covers { puts("regained exclusive game did not cover the selected output"); return false; }
     return true;
 }
