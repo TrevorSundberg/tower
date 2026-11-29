@@ -147636,3 +147636,107 @@ Public Pages subsequently gained a changed shader emitter in its editable
 compiler and a versioned Linux download at `d34103e2`. The combined
 compiler needs a matching package. This evidence entry uses the existing
 public runtime. It changes documentation only, so it has no runtime cost.
+
+### Imported field layout across retained disk saves
+
+On public `6812b09c`, the tiny two-file probe compiled an imported
+`Pair` and a named local initializer. Its Linux x64 guest printed field
+offsets 0 and 4 and values 17 and 53. The experiment uses address
+differences within that one live object. The insertion has a zero baseline
+from `..default`; the guest reads only the two initialized named fields.
+The two-unit disk client owns the entry's import snapshot and the independent
+library's joined program separately. Failure retires the entry owner.
+
+The new layout sequence uses the same paths and FIFO across eleven requests.
+The entry remains byte-identical through the reorder, identical provider save,
+insertion, rename and repeated error. A second entry imports the provider and
+only calls the independent neighbor. Fresh controls use the same snapshots.
+
+All eleven requests completed in each native client at one and four jobs.
+The retained session kept one Linux PID and process start time across the
+saves. For each width a separate invocation of the freshly built `towerc`
+compiled each file in each snapshot with `--emit foundation` and
+`--emit object` (library mode for the neighbor). All four published files
+matched byte for byte on the nine valid revisions. Linking and running
+each fresh pair reproduced the literal guest output. The two invalid
+revisions diagnosed `Unknown initializer field 'first'` at 4:22, matched
+the fresh diagnostic bytes and withdrew all four files. The independent
+library still compiled by itself. Across widths the fresh artifacts agreed.
+
+| Retained request | Size and offsets (first, second) | Entry work | Independent unit |
+| --- | --- | --- | --- |
+| Baseline | 8, (0, 4) | build 1 | build 1 |
+| Equal-width reorder | 8, (4, 0) | build 2 | reuse |
+| Re-save reordered provider | same | reuse | reuse |
+| Middle insertion | 12, (8, 0) | build 3 | reuse |
+| Rename, identical invalid save | diagnostic both times | builds 4, 5 fail | unreached |
+| Repair initializer and accesses | 12, (8, 0) | build 6 | reuse |
+| Import without reading Pair | guest prints 20 | build 7 | reuse |
+| Restore two-field provider under that importer | guest prints 20 | build 8 | reuse |
+| Undo entry and provider to baseline | 8, (0, 4) | build 9 | reuse |
+| Re-save restored provider | identical to baseline | reuse | reuse |
+
+The visible field results stayed 18 (17 through neighbor plus one) and 53
+across all valid layout reads. Entry object bytes changed at the reorder
+and insertion. The repaired names gave the same object as the insertion.
+The unused import edit changed Foundation but preserved object bytes.
+Full undo rebuilt the entry and restored all baseline products. Successful
+retained hits still formatted and emitted both units in this mode.
+
+In a separate instrumented semantics object, the existing `trace_kernel`
+logged names inside the real Body and Lower callbacks at both widths. On
+each successful entry rebuild the named kernels ran for `show`,
+`signed_integer` and `unsigned_integer`. Each failed build entered all three
+Body kernels and no Lower kernel. The independent `neighbor` ran only on
+baseline in retained mode. The whole-unit kernel counts were three Body
+and four Lower per successful rebuild, including the unnamed entry lowering.
+This controller invalidates the whole importing unit on changed resolver
+bytes. The trace supplies no persistent per-field dependency or selective
+replay of initializer, layout, address or load operations.
+
+Host 4 used an AMD Ryzen 7 5800H (8 cores, 16 threads), Linux x86-64,
+LLVM 19.1.7 and a Release native build from the checked-in Linux bootstrap.
+`playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1` and
+`cmake --build "$TOWER_NATIVE_BUILD" --target tower-retained-units` built
+the ordinary CLI and client. An initial fixture build diagnosed a missing
+direct import of the work gate. Adding that import allowed the client to
+synchronize threaded observer counters. The unit budget remained 256 MiB.
+The frontend accepted the requested lane count on each owner creation.
+One client handled one unit at a time.
+
+With tracing off, the following are means of three whole-process replays
+of the same eleven disk snapshots after one warm-up per configuration.
+CPUs 0–3 were available to every process, including serial runs. Trials
+used the host timing lock, counterbalanced configuration order and separate
+processes per sequence. The controller compared each reply's products to
+the Tower fixture. CPU is user plus system. RSS is the largest sample.
+
+| Client and width | Wall s | CPU s | Sum of request times ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Base direct 1 | 3.870 | 3.643 | 3775.7 | 98604 |
+| Candidate direct 1 | 3.887 | 3.660 | 3794.9 | 98368 |
+| Base retained 1 | 2.100 | 1.943 | 2008.5 | 103468 |
+| Candidate retained 1 | 2.080 | 1.910 | 1984.9 | 104168 |
+| Candidate direct 4 | 4.433 | 4.593 | 4340.9 | 113408 |
+| Candidate retained 4 | 2.423 | 2.453 | 2326.7 | 115636 |
+
+Four requested jobs cost more on this tiny input. The candidate one-job
+retained trace after insertion showed 9,048,462 live frontend bytes and
+5,133,073 history bytes, versus 9,048,974 and 5,133,073 at four jobs.
+After undo the serial frontend charge returned to 9,048,150 bytes and
+the file histories kept their larger capacity. Allocation call counts,
+contention and individual operation costs were not measured.
+
+The pre-existing 34-edit grammar regression passed in direct and retained
+at one job. The 15-edit function corpus passed direct and body at four.
+Address- and thread-instrumented Tower IR for the live-edits harness and
+disk client passed both layout modes at four jobs. The link maps resolve
+the compiler allocator to tower-compiler-host.o and pthread transport to
+tower_work_host.o in libtower-compiler-memory.a. Both instrumented objects
+contain load/store hooks in the exercised functions. TSan had three
+personality startup failures before each completed mode. Those starts
+executed no test. Other compiler objects were uninstrumented. Tower
+source-level UBSan remains unavailable. The evidence packet for
+`ca2e167a-9f4a-405e-8b35-ebdf8e94667c` carries the frozen sources,
+per-request files, detailed work tables, timing samples, observer patch,
+commands, sanitizer logs and link maps for manager review.
