@@ -9,6 +9,13 @@ on:
       - docs/evidence/generated-draw-win64.zip
   workflow_dispatch:
     inputs:
+      renderer:
+        description: Windows Vulkan qualification
+        type: choice
+        options:
+          - vendor-wddm
+          - swiftshader
+        default: vendor-wddm
       adapter:
         description: Vulkan adapter index
         type: string
@@ -23,6 +30,7 @@ permissions:
 
 jobs:
   native:
+    name: ${{ inputs.renderer == 'swiftshader' && 'Native Win32 / SwiftShader (CPU software)' || 'native' }}
     runs-on: windows-2022
     timeout-minutes: 8
     steps:
@@ -32,15 +40,16 @@ jobs:
       - name: Present and check the sealed Win64 fixture
         shell: pwsh
         env:
+          RENDERER: ${{ inputs.renderer || 'vendor-wddm' }}
           ADAPTER: ${{ inputs.adapter || '0' }}
           DEVICE_UUID: ${{ inputs.device_uuid }}
         run: |
-          ./scaffolding/examples/vulkan_generated_draw/check_native.ps1 -Adapter $env:ADAPTER -DeviceUuid $env:DEVICE_UUID
+          ./scaffolding/examples/vulkan_generated_draw/check_native.ps1 -Renderer $env:RENDERER -Adapter $env:ADAPTER -DeviceUuid $env:DEVICE_UUID
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: windows-generated-draw-report
+          name: ${{ inputs.renderer == 'swiftshader' && 'windows-swiftshader-generated-draw-report' || 'windows-generated-draw-report' }}
           path: |
             windows-report/
             !windows-report/package/

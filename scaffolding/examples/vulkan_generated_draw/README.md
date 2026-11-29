@@ -167,6 +167,57 @@ exited with `0xC0000135` before printing a Vulkan device or presenting a
 frame. The checker exited 1 with no capture. Native vendor-GPU presentation
 still requires a Windows desktop with its Vulkan driver installed.
 
+#### Native Windows software Vulkan
+
+After the workflow is on public `main`, select **swiftshader** in *Native
+Windows generated draw* or dispatch one run with the command below. Pushes
+and dispatches with the default selection continue to run the vendor/WDDM
+gate. Both selections use the existing x64 `windows-2022` runner.
+
+```sh
+gh workflow run windows_window.yml --ref main -f renderer=swiftshader -f adapter=0
+```
+
+On a Windows desktop, use PowerShell 7.4 or later and a fresh report path.
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_native.ps1 -Renderer swiftshader -Adapter 0 -Report windows-swiftshader-report
+```
+
+The software gate downloads Google's Chrome for Testing 158.0.8127.88
+Win64 headless-shell ZIP and checks SHA-256
+`e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb`
+before extracting the following files beside the sealed application. The
+PowerShell process starts the Tower executable directly. Only its child
+environment selects the absolute loader and ICD manifest paths through
+`SDL_VULKAN_LIBRARY` and `VK_DRIVER_FILES`. [Pinned Win64 distribution](https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/win64/chrome-headless-shell-win64.zip)
+
+| Archive member | SHA-256 |
+| --- | --- |
+| vulkan-1.dll | `e6ae3d4b5071068b7cb2762cfeff8038a086fed24eb9d9a85c3e9d36de05c9fe` |
+| vk_swiftshader.dll | `ba648aa2337f64d61a5c11a5fa180cba09b2118d74371457df774da7b7bffdb5` |
+| vk_swiftshader_icd.json | `32d83ff113fef532a9f97e0d2831f8656628ab1c99e9060f0332b1532839afd9` |
+| LICENSE.headless_shell | `22b1dcd67a8831f2181162f046233337ccf0ad7f1f017d4928d883d4a4e1d5ae` |
+
+Google's version manifest identifies revision 1727472. Chromium pins
+Khronos Vulkan-Loader `3172c4859f613576c1811b9e7a25d61230ecaeaa`
+and Google SwiftShader `cddb5c91b23ff70a1f607ea31610aa0d7f4b5ad5`.
+The archive carries the SwiftShader Apache-2.0 license and the loader's
+Apache-2.0 and permissive component notices. SwiftShader queries the Win32
+client rectangle and uses GDI to present to the HWND. [Google version manifest](https://googlechromelabs.github.io/chrome-for-testing/158.0.8127.88.json)
+· [Chromium dependency pins](https://chromium.googlesource.com/chromium/src/+/refs/tags/158.0.8127.88/DEPS)
+· [SwiftShader Win32 surface](https://github.com/google/swiftshader/blob/cddb5c91b23ff70a1f607ea31610aa0d7f4b5ad5/src/WSI/Win32SurfaceKHR.cpp)
+
+Read the `windows-swiftshader-generated-draw-report` artifact. A pass
+requires the app-local loaded module paths and hashes, the SwiftShader CPU
+device (`1ae0:c0de`, driver ID 10), its UUID, a present-capable Win32
+queue, and the twelve fenced presents and checked captures across both
+extents. A second checker invocation must reject a copy with its last byte
+flipped at frame 11, pixel (510,292). The original capture and digest stay
+in the report. A failed launch or present retains its own exit and streams.
+This selection qualifies software rendering only. The first native
+SwiftShader run is pending manager publication and dispatch.
+
 ## Rendering contract and observed results
 
 The checked sources and CPU fixture are identical to rendering review
