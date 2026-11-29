@@ -48,6 +48,12 @@ struct TemporalLowering {
     store: void*;
     site_kind: u32;
     next_site: u64;
+    frame: void*;
+}
+
+// Appending the borrowed frame preserves source parameter and ABI attribute indices.
+fn temporal_frame_parameter(function: void*): void* {
+    return LLVMGetParam(function, LLVMCountParams(function) - 1);
 }
 
 // Private stack slots and GEPs into those slots retain the ordinary lowering.
@@ -98,19 +104,21 @@ fn temporal_access(t: TemporalLowering*, instruction: void*, store: bool): void 
     }
     LLVMPositionBuilderBefore(b.builder, instruction);
     var integer = LLVMIntTypeInContext(b.context, convert(u32, width * 8));
-    var args: void*[3];
-    args[0] = address;
+    var args: void*[4];
+    var first: u32 = t.frame == null ? 1 : 0;
+    args[0] = t.frame;
+    args[1] = address;
     var bytes = LLVMConstInt(b.size_type, width, 0);
     var call: void*;
     if store {
         if pointer { value = LLVMBuildPtrToInt(b.builder, value, b.i64, ""); }
         if floating { value = LLVMBuildBitCast(b.builder, value, integer, ""); }
-        args[1] = LLVMBuildIntCast2(b.builder, value, b.i64, 0, "");
-        args[2] = bytes;
-        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.store), t.store, &args[0], 3, "");
+        args[2] = LLVMBuildIntCast2(b.builder, value, b.i64, 0, "");
+        args[3] = bytes;
+        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.store), t.store, &args[first], 4 - first, "");
     } else {
-        args[1] = bytes;
-        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &args[0], 2, "");
+        args[2] = bytes;
+        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &args[first], 3 - first, "");
         value = LLVMBuildIntCast2(b.builder, call, integer, 0, "");
         if pointer { value = LLVMBuildIntToPtr(b.builder, value, type, ""); }
         if floating { value = LLVMBuildBitCast(b.builder, value, type, ""); }
@@ -163,25 +171,34 @@ fn temporal_scalar_lower(b: Backend*): bool {
     var load_name = "builtin_temporal_load";
     var store_name = "builtin_temporal_store";
     var marker_name = "__tower_temporal_scalar_v1";
+    var framed = b.execution_profile == BackendExecutionProfile.TemporalFrameV1;
+    if framed {
+        load_name = "temporal_record_load";
+        store_name = "temporal_record_store";
+        marker_name = "__tower_temporal_frame_v1";
+    }
     if LLVMGetNamedFunction(b.module, load_name) != null || LLVMGetNamedFunction(b.module, store_name) != null
         || LLVMGetNamedFunction(b.module, marker_name) != null {
         backend_fail(b, "Temporal scalar profile reserves its recording and profile symbols");
         return false;
     }
-    var types: void*[3];
+    var first: u32 = framed ? 0 : 1;
+    var types: void*[4];
     types[0] = b.pointer_type;
-    types[1] = b.size_type;
+    types[1] = b.pointer_type;
+    types[2] = b.size_type;
     var t: TemporalLowering = default;
     t.backend = b;
-    t.load = LLVMAddFunction(b.module, load_name, LLVMFunctionType(b.i64, &types[0], 2, 0));
-    types[1] = b.i64;
-    types[2] = b.size_type;
-    t.store = LLVMAddFunction(b.module, store_name, LLVMFunctionType(LLVMVoidTypeInContext(b.context), &types[0], 3, 0));
+    t.load = LLVMAddFunction(b.module, load_name, LLVMFunctionType(b.i64, &types[first], 3 - first, 0));
+    types[2] = b.i64;
+    types[3] = b.size_type;
+    t.store = LLVMAddFunction(b.module, store_name, LLVMFunctionType(LLVMVoidTypeInContext(b.context), &types[first], 4 - first, 0));
     var key = "tower.temporal.site";
     t.site_kind = LLVMGetMDKindIDInContext(b.context, key, convert(u32, backend_length(key)));
     for (var i: usize = 0; i < b.functions.length; i++) {
         var function = b.functions.data[i];
-        if function == null { continue; }
+        if function == null || LLVMIsDeclaration(function) != 0 { continue; }
+        if framed { t.frame = temporal_frame_parameter(function); }
         b.source_offset = sem_get(b.source_functions.data[i]).start;
         for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
             var instruction = LLVMGetFirstInstruction(block);

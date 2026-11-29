@@ -432,7 +432,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     var options = state.request.options;
     var program = &state.execution.program;
     var parsed = driver_clock();
-    if options.execution_profile != null && !backend_enable_temporal_scalar(state.backend) {
+    if options.execution_profile != null && !backend_enable_temporal_profile(state.backend, options.profile) {
         driver_backend_failed(state);
         return 1;
     }

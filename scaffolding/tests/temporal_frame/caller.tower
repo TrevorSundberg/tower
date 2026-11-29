@@ -1,0 +1,90 @@
+import tower;
+import ..library.temporal_history;
+import library.testing;
+
+import lane_call;
+
+struct Trial { h: TemporalHistory*; masked: TemporalWrite; visible: TemporalWrite; }
+
+fn append(h: TemporalHistory*, source: usize, destination: usize): usize {
+    var lane: Lane = { source: bits(u16*, h.bytes + source), destination: bits(u16*, h.bytes + destination), step: 7 };
+    return temporal_run(h, callback, bits(u8*, &lane), sizeof(Lane));
+}
+
+fn trial(hidden: u16, visible: u16): Trial {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, 12) != null, "history setup");
+    var edit = temporal_edit(h);
+    var point = temporal_point(h);
+    var masked = temporal_store_at(edit, point, h.bytes + 1, bits(u8*, &hidden), sizeof(u16));
+    var active = temporal_store_at(edit, point, h.bytes + 1, bits(u8*, &visible), sizeof(u16));
+    assert(masked.owner == h && active.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "ordered inputs");
+    assert(append(h, 1, 3) == convert(usize, visible) + 7 && h.status == TemporalStatus.Ok, "first lane");
+    assert(append(h, 7, 9) == 7 && h.status == TemporalStatus.Ok, "independent lane");
+    return { h: h, masked: masked, visible: active };
+}
+
+fn replace_word(write: TemporalWrite, word: u16, reruns: usize): void {
+    var edit = temporal_edit(write.owner);
+    assert(temporal_replace(edit, write, bits(u8*, &word)), "stage replacement");
+    assert(temporal_repair(edit) == TemporalStatus.Ok && write.owner.reruns == reruns, "repair work");
+}
+
+fn check_trace(t: Trial): void {
+    var h = t.h;
+    assert(h.calls.length == 2 && h.accesses.length == 6 && h.reads.length == 8, "dynamic site counts");
+    for (var i: usize = 0; i < h.calls.length; i++) {
+        var call = h.calls.data[i];
+        assert(call.first == i * 3 && call.end == call.first + 3, "three events per callback");
+        var load = h.accesses.data[call.first];
+        var store = h.accesses.data[call.first + 1];
+        var again = h.accesses.data[call.first + 2];
+        var source: u32 = i == 0 ? 1 : 7;
+        assert(load.kind == TemporalAccessKind.Load && load.address == source && load.width == convert(u32, sizeof(u16)), "source load");
+        assert(store.kind == TemporalAccessKind.Store && store.address == source + 2 && store.width == load.width, "destination store");
+        assert(again.kind == TemporalAccessKind.Load && again.address == store.address && again.width == store.width, "read own store");
+        for (var byte: u32 = 0; byte < load.width; byte++) {
+            var first = i == 0 ? h.inputs.data[t.visible.slot].first : source;
+            assert(h.reads.data[load.first + byte].producer == first + byte, "exact input producer");
+            assert(h.reads.data[again.first + byte].producer == store.first + byte, "exact stored producer");
+        }
+    }
+}
+
+fn compare(t: Trial, hidden: u16, visible: u16): void {
+    var cold = trial(hidden, visible);
+    check_trace(t);
+    for (var i: usize = 0; i < t.h.size; i++) { assert(t.h.bytes[i] == cold.h.bytes[i], "cold bytes"); }
+    for (var i: usize = 0; i < t.h.calls.length; i++) {
+        assert(t.h.calls.data[i].result == cold.h.calls.data[i].result, "cold callback result");
+    }
+    assert(temporal_destroy(cold.h), "cold disposal");
+}
+
+var a = trial(104, 300);
+var b = trial(294, 800);
+replace_word(a.masked, 999, 0);
+replace_word(b.visible, 900, 1);
+compare(a, 999, 300);
+replace_word(a.visible, 511, 1);
+replace_word(b.masked, 401, 0);
+compare(a, 999, 511);
+compare(b, 401, 900);
+
+// A legitimate load followed by a foreign store must publish no rows.
+var versions = a.h.versions.length;
+var gap = a.h.gap;
+var bad: Lane = { source: bits(u16*, a.h.bytes + 1), destination: bits(u16*, b.h.bytes + 1), step: 4 };
+assert(temporal_run(a.h, callback, bits(u8*, &bad), sizeof(Lane)) == 0 && a.h.status == TemporalStatus.Trap, "foreign destination");
+assert(a.h.versions.length == versions && a.h.gap == gap, "append rollback");
+compare(b, 401, 900);
+// Wrapping the private sum to zero changes the last load after a staged store.
+var changed_shape: u16 = 65529;
+var shape_edit = temporal_edit(a.h);
+assert(temporal_replace(shape_edit, a.visible, bits(u8*, &changed_shape)), "stage shape change");
+assert(temporal_repair(shape_edit) == TemporalStatus.Trap && a.h.reruns == 1, "shape rejection");
+compare(a, 999, 511);
+replace_word(a.visible, 512, 1);
+compare(a, 999, 512);
+assert(temporal_destroy(a.h) && temporal_destroy(b.h), "history disposal");
+print(42);

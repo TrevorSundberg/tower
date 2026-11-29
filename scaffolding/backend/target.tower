@@ -92,11 +92,16 @@ export fn backend_enable_hardware_float(backend: Backend*): bool {
 }
 
 export fn backend_enable_temporal_scalar(b: Backend*): bool {
+    return backend_enable_temporal_profile(b, BackendExecutionProfile.TemporalScalarV1);
+}
+
+export fn backend_enable_temporal_profile(b: Backend*, profile: BackendExecutionProfile): bool {
+    if profile != BackendExecutionProfile.TemporalScalarV1 && profile != BackendExecutionProfile.TemporalFrameV1 { return false; }
     if b == null || backend_failed(b) || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
     if !b.x64_gnu {
         backend_fail(b, "Temporal scalar lowering requires an x86-64 GNU/Linux target");
         return false;
     }
-    b.execution_profile = BackendExecutionProfile.TemporalScalarV1;
+    b.execution_profile = profile;
     return true;
 }
