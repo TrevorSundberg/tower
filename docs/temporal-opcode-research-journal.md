@@ -146912,3 +146912,29 @@ identities. Production-driver sources, browser resources and todo.txt
 have no delta from the public base. The manager owns publication.
 
 The manager independently replayed the archived body client and cold oracles on Linux x86-64. All 45 body replies and the direct and retained 34-edit grammar sequences matched. This compatibility replay introduced no runtime change or new timing measurement.
+
+### Receiver checks for property rows and adjacent-range distribution
+
+The e3032ee8 fixture now runs in the focused Linux x64 execution suite.
+Selecting `ctest -R '^tower-temporal-property-inspector$'` also compiles
+the guest through its setup fixture. The registered run clears INSPECTOR_MODE
+so a profiling environment cannot change the eleven-edit correctness check.
+The receiver configured the native execution tests with LLVM 19, used the
+public 7430bdb3 bootstrap and matching library sources, and passed both
+registrations with INSPECTOR_MODE initially set to an invalid value.
+An independent rebuild reproduced the eleven callback masks and all row bytes.
+The 30,520 executable segment bytes matched the worker ELF exactly. Whole ELF
+digests differed. Substituting left publication for right publication in the
+foreign-write case failed the visibility assertion before refresh.
+
+The adjacent-range handoff archive from 2cb1f156 contains 9,068,805 bytes at
+SHA-256 0585aa6433067812968a9a01554b975f0d4b1371ee9d2159477e9a206e1b3817.
+The restored 7da7f84c Pages tree differs from public 405910fb only in its
+deployment manifest. The receiver checked all 125 HTTP asset records from
+49a84406 against their public Git blobs. Chromium on the worker ran Graph,
+Fast and LLVM-Wasm against that exact archive on desktop and emulated mobile.
+Replacing the range module with its parent changed both combined results
+from 42 to −6 on every backend. Removing the pair module returned HTTP 404
+and left all three guest outputs empty. The receiver's live HTTPS check still
+found build a580e70a and HTTP 404 for the range module. The native test and
+its CTest registration add no browser payload or compiler resource.
