@@ -150836,6 +150836,118 @@ This entry publishes the review. The runtime source and its executable tests
 await matching installed and browser resource qualification. The review changes
 documentation only and reuses the existing distribution and its build identities.
 
+### Bound vertex color on the native Vulkan framebuffer
+
+Host 2 started on c9ffdb686be05b18f9a88d370cdebb0251ad5f0d, which includes
+157ba9204336e5dc47cc46866902b1df7aba65ce. The normal driver selects
+backend/spirv_compute.tower for both graphics targets. Its vertex interface
+only took VertexIndex and a checked output pointer. Fragment flat loads and
+the vertex return already used checked bindings. The older Vulkan library
+compute_expression emitter also only took VertexIndex. The shared raster
+pipeline supplied empty vertex input descriptions. The proposed native test
+uses independent signed XY and unsigned word streams, an empty descriptor
+and push-constant layout, and reuses the existing checked flat fragment.
+
+**Implementation and hardware receipt, 2026-11-29.** Source
+`f0d22c1c711351b8223e2f9adee4a31d1dd27f24` incorporates published
+`4eb4d966c32b80de1a5a7984ade7bc0355f28b04`. The two public commits
+since the assignment base changed documentation. A clean Linux x64 build
+used the checked-in hash-verified bootstrap, LLVM 19.1.7 Release, three Ninja
+lanes and one compiler job. The driver matched the incremental build,
+SHA-256 `dc2335809c49ed3be5ed802c8966bdf8b7dc1145db824003c2b411492ad3a60a`.
+The clean build took 28.17 s wall, 76.59 s CPU and 793952 KiB peak RSS.
+The [sample contract and commands](../scaffolding/examples/shader_vertex_color/README.md)
+give the fixed interface and entry points, shader digests, input layout,
+submission lifetimes, CPU oracle, byte counts and order.
+
+The synchronous emitter borrows the checked program's parameter, field
+and local declarations. IDs and text buffers live only through emission.
+The new three input IDs fit in the same initial eight-element binding
+reservation as the single VertexIndex ID. The host lends two descriptions
+of each kind during pipeline creation. Each vertex buffer holds 24 bytes
+and the two staging ranges hold 8192 disjoint bytes each. Both draws share
+one command buffer, graphics queue and fence.
+
+The vertex module matched at jobs 1/4 on both targets (`5bcb21a7`).
+Offline Naga WASI CLI 0.1.0 translated the WebGPU profile to WGSL
+`cb12135fb9e21cab26dee4a89ca070cca271020d1aa3b3258bb869923c2aa792`.
+Six pairs of concurrent jobs-4 driver processes reproduced all twelve
+modules. All five existing indirect sample shaders matched the c9ffdb68
+driver on both targets at both widths (20 comparisons). The base refused
+the new entry. The candidate rejected a signed color and preserved the
+previous module and depfile. Both builds ran the zero-buffer X11 flat CLI
+and matched all 12 packets and 2,842,338 pixels (`dc223cfc`). The original
+generated-draw CLI matched `6f961402`. Readback image acquisition, rendering
+barrier and window usage regression checks passed.
+
+Native Vulkan selected hardware NVIDIA GeForce RTX 3060, PCI 10de:2504,
+UUID 4c27900576da6475d3ee6f88f8a0699a, driver 615.71.09, API 1.4.351,
+family 0 queue 0. Device limits were 32 attributes and 32 bindings,
+maximum offset 2047, stride 2048 and framebuffer extent 32768×32768.
+The runner used core 1.3 dynamic rendering with Vulkan 1.1 / SPIR-V 1.3
+modules. All 4096 pixels matched. The 160 left and 192 right samples
+exchanged `c5 0b 39 ff` and `11 9b f5 ff`. The 1696 remaining samples
+per frame stayed `11 22 33 ff`. Frame hashes were
+`dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c`
+and `7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233`.
+The fence signaled, staging was host-coherent, and Khronos synchronization
+validation 1.3.239 reported zero warning/error callbacks. Omitting half the
+swap passed frame zero and failed frame one at (55,12), expected red,
+observed blue. Both runs used the same shaders. In a Make replay using only
+GNU ld's generated depfile, touching each private fixture object, selected
+runtime object and loader individually relinked exactly once. The fixture
+object stayed clean for runtime and loader touches.
+
+Public a580e70a lacks the named CPU fixture files. Its direct child
+3dd5f11f supplies readback_oracle.tower, SHA-256
+`eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`,
+and readback_rows.tower,
+`18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+Both sources matched the public blobs. The original 2×2 fixture passed its
+guard, pitch, span, short-source and hardware clear checks (`f02bfdb4`).
+Draw 7be8d020 is the revision in the Tower contract.
+
+**Process measurements.** Host 2, Ryzen 5 3600, 6 cores / 12 threads.
+GNU time with one warmup and four measured launches per cell. Legacy arms
+alternated order. Jobs 1 and 4 used CPU 0 and CPUs 0–3 respectively. Each
+output matched the oracle. The table reports median elapsed time, median
+user plus system time and maximum measured RSS. The CLI exposes bootstrap
+and total time without per-emission heap or idle-time attribution.
+
+| Workload | Before wall / CPU s / peak KiB | After wall / CPU s / peak KiB |
+| --- | --- | --- |
+| Legacy flat vertex compile, jobs 1 | 0.210 / 0.210 / 72624 | 0.210 / 0.200 / 73104 |
+| Legacy flat vertex compile, jobs 4 | 0.250 / 0.260 / 80192 | 0.255 / 0.265 / 78760 |
+| Twelve-frame flat window and CPU checks, CPUs 0–3 | 0.530 / 0.455 / 125240 | 0.500 / 0.430 / 125316 |
+
+New vertex compilation took 0.210 / 0.210 s, peak 72620 KiB at jobs 1,
+and 0.245 / 0.255 s, peak 78016 KiB at jobs 4. The new framebuffer check
+took 0.180 / 0.180 s, peak 102852 KiB on CPUs 0–3. GPU run measurements
+followed successful on-device checks and include startup, validation and I/O.
+
+**Failures and limits.** The first fixture compile used reserved token
+`expected` as a local. The first raw runtime link defined a second main.
+The final check uses the existing internalized runtime recipe. Vulkan
+returned −9 until the worker extracted Debian libegl1 for the NVIDIA ICD.
+Sanitizer configuration needed LLVM's bin directory and a fresh CMake cache.
+Both ASan and TSan compiler link maps resolve allocation through
+runtime-allocate.o and native worker transport through tower_work_host.o.
+Instrumented memory accesses were present in vertex_interface, word_shader
+and vertex_module. Both drivers emitted the expected module at jobs 1/4.
+
+ASan verified the framebuffer pixels. Unfiltered LSan then reported 3895
+bytes in nine allocations. Slow unwinding and the same process's loader map
+place allocation stacks in libVkLayer_khronos_validation. The original 2×2
+fixture reported 3511 bytes in eight allocations with this layer. Preloading
+the layer and ICD together failed instance creation (−6). An address-only
+rerun completed with leak detection disabled. The GPU TSan runner stopped
+on a signal at address 0x1048, exit 66. The original 2×2 fixture stopped at
+the same address. Ignoring noninstrumented modules did not resolve it.
+Hardware thread sanitization remains open. Tower's IR tool supplies address
+and thread passes. Source-level UBSan and on-device WebGPU execution of this
+new vertex input remain unverified. Job b24818ca-f086-4e8d-9804-85d38b15e87b
+retains the source bundle, disassembly, WGSL, raw maps/captures, commands,
+timings and failure logs for rendering-manager review.
 ### An owned immutable input for Linux ELF emission
 
 Host 11, private trial ef222815. The acceptance check was to replace the
@@ -151577,3 +151689,103 @@ main advanced to `4efed449` with other work. The 16-path delta from the public
 parent includes journal and platform changes. Neither temporal library changed
 there. The observed Pages parent stayed at `fe3460bc`. The manager owns source
 integration, atomic publication and hosted verification.
+### Bound vertex color compiler download and editable Playground sources
+
+Rendering assignment a0745bf7-79d1-4adc-abf8-21978192fd55 on host 11 used
+the 14,933-byte source.bundle from b24818ca. Its SHA-256 is
+56690aa25adfe4622579870a0fedb8b76e8b31cfb9e684d98425ec75f1c56712.
+Git verified its public prerequisite 4eb4d966 and supplied review tip
+6626191de7581b4c3d597277fca314b1741093d3, tree
+eb13d2f3171633e1c64cf08e70403e675a5c770e, implementation f0d22c1c.
+Host 11 checked the producer evidence archive against its intake checksum
+and its extracted member ledger. The source checkout came from the bundle.
+The initial pull in the shared host checkout conflicted while replaying
+bebb7951. Aborting restored a26bba27 with all 19 unpublished commits.
+Local main checkouts kept the frozen build and journal integration separate.
+
+The established Linux development package procedure used the checked-in
+bootstrap (7430bdb3), LLVM 19.1.7 Release, one Ninja lane and one Tower
+compiler job. The build command was
+`bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1 -DCMAKE_SKIP_RPATH=ON`
+with TOWER_NATIVE_BUILD set to a fresh cache. Host 11 was Debian 12 x86-64,
+two Intel Xeon E5-2699 v4 sockets, 88 logical CPUs and a 10.56 CPU quota.
+GNU time observed 134.71 s wall, 133.45 s CPU and 787548 KiB peak RSS.
+This measures a clean packaging build. The comparison against the host 2
+binary uses the same inputs and makes no cross-host timing comparison.
+The package_bootstrap, package_playground_assets and verify_compiler tools
+were built from the freeze using build-bootstrap.sh --tools. The new native
+package qualified from a fresh extraction, with 68 checksummed payloads
+and 2914 source hashes. The development relocation suite passed and the
+restricted lane observed the expected missing Clang. The producer used an
+LLVM RUNPATH. Relinking the delivery objects with that RUNPATH reproduced
+the stripped producer binary. Installed Tower sources matched the producer,
+and the nine runtime IR texts matched after excluding the ModuleID path line.
+
+The editable project contains 858 rows. All 832 source-backed rows matched
+the frozen file bytes. All 26 generated rows and all reactor recipes matched
+the parent. The rebuilt Tower source collector returned 810 rows. The first
+collector compile needed explicit Bedrock and Foundation paths to avoid a
+duplicate i32 identity. A preflight that assumed a fixed file set detected a
+new compiler/units/driver_linux_x64.tower row. The packaged project includes
+it in the ordinary sorted order. The other delta is backend/spirv_compute.tower.
+The 25 packaged build units and the selected threaded transport compiled
+from the materialized project. Their 414 source file hashes matched the
+previous reactor dependency ledger. The 440 native dependency hashes and
+the complete development.json are in the packet.
+
+The extracted download emitted the 856-byte bound vertex and the 472-byte
+flat fragment for vulkan1.1 and webgpu-spirv at --jobs 1 and 4. All four
+bound vertex modules matched 5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7.
+All 24 candidate modules passed spirv-val --target-env vulkan1.1. The
+20 legacy modules matched the retained before/after files and an extraction
+of the ebbb0270 download. Each width/profile refused signed_color, preserved
+the preceding module and depfile, and the predecessor refused the new vertex.
+The package reproduced the reviewed offline WGSL cb12135f. An initial
+comparison used the checked-in WebGPU draw_color module as a Vulkan oracle.
+The final comparison uses each target's own sealed module. Naga resolved
+its input after the command used paths relative to its working directory.
+
+A CPU-only wrapper ran the frozen check_frames calculation against the
+producer's complete before/swap capture. Both 2048-pixel frames passed.
+The sealed missing-swap control failed at frame 1, (55,12), expected
+4281928645, observed 4294286097. The first wrapper launch lacked
+libatomic on its loader path. The ordinary legacy frame checker required
+its three/zero packet files and CPU reference images in its working directory.
+The extracted compiler built that fixture and checker. The generated packet
+bytes matched the deployed inputs. The zero-buffer flat and generated-draw
+captures each passed 12 packets and 2,842,338 pixels against the new CPU
+outputs. The host 2 Vulkan receipt independently records RTX 3060,
+driver 615.71.09, signaled fence, coherent staging, zero validation
+warnings/errors and both bound-color frames. On-device WebGPU for the new
+bound input and the producer's hardware TSan limitation remain open.
+
+Candidate Pages d8b3740183d7e4be694de8a5386c306b4c4777d0 has sole parent
+fe3460bc13bb5dcc78680ce638feb905961ad761 and tree
+8127d5485627571e2f5604b889854c9f5b5db502. All 150 retained asset digests
+match, including the existing shader_indirect page, every prior download,
+the installer, the four reactors and the editable project's support files.
+The new manifest preserves the parent's build receipt and provenance.
+The archive contains downloads/6626191d-linux-x64.tar.gz
+(SHA-256 660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174).
+Its driver hashes to d3298a0a5659d2cfb68c0a16792cb87445c7ff0fdf4f712aec45d00c1e467a8c.
+The editable project hashes to 5534684b432764d2c48ec64a76e3df37ea8738edd12f29a4c6eb9e7391615332,
+the manifest to 7abb4962468cec842e33ffcd8992555a5ebe9c6cc5aa84c6d3f5995494ba66eb,
+and the normalized site archive before the build receipt to
+9ae5be022098082d6998abbad6a3d509dae94618a17f0d529d4f129f17a788d0.
+
+The stock loopback deployment check ran on this exact candidate with
+Playwright 1.65.1 and Chromium headless shell 159.0.8154.6. The first
+launch stopped on a missing libnspr4; the retry supplied the host's
+existing Debian browser libraries. All 152 HTTP responses matched,
+desktop and Pixel 7 emulation each returned 42 with zero page errors,
+and both downloaded Linux x64 executables printed 5, 84 and 42.
+The successful run took 99.30 s wall, 55.74 s CPU and 321556 KiB peak RSS.
+The rendering manager owns public delivery and the subsequent Jenkins check.
+
+Public main advanced from da8c4744 through 4efed449 to c44c62d0 while
+Pages stayed fe3460bc. Local merge 3777c5cc preserves c44c62d0 and the
+reviewed build commit. All 440 native dependencies, 414 reactor dependencies,
+the collected editable rows and the sealed sample inputs also match that
+merge. The development package's full source ledger still names its frozen
+build revision. The concurrent native Mac and Windows window changes keep
+their own source and test identity.
