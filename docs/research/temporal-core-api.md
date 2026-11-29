@@ -16,6 +16,42 @@ not replace this contract: nested control, arbitrary byte accesses, native
 allocation lifetimes, internal Points and general dynamic traces remain outside
 that experiment. See its [storage and performance analysis](temporal-native-model.md).
 
+## Using the Tower implementation
+
+An ordinary controller imports `library.temporal_history`. Create a history
+with `temporal_create()`, allocate its owned bytes with
+`temporal_record_region(history, size)`, and enter a callback with
+`temporal_run`. A Tower callback receives a borrowed `TemporalFrame*`
+and a pointer to copied argument bytes. Check the history status after
+the call because zero can also be a successful result. Pointers inside
+the copied arguments still require their original owners to stay live.
+
+Save a `temporal_point` between callbacks. Open a `temporal_edit` and use
+`temporal_store_at` to insert captured bytes there. Retain its
+`TemporalWrite` to replace or remove that write in a later edit. Call
+`temporal_repair` and check its status before exposing the new values,
+or discard the open edit with `temporal_cancel`. Destroy the history
+after its callbacks drain. The library defines the exact Tower handle
+types and return values. [History implementation](../../scaffolding/library/temporal_history.tower)
+
+For a Linux LLVM guest using ordinary pointer expressions, compile its
+library object with `--execution-profile` and the
+`tower.temporal.frame.v1` profile. The paired file-backed example links
+both the ordinary and instrumented objects into the same controller.
+It shows which calls carry the frame and how to compare a repaired
+result with a fresh run. [Build and run the file-backed example](../../scaffolding/tests/temporal_file_frame/README.md)
+
+For a fixed dependency graph, also import `library.temporal_ranges`.
+Give each concurrent callback exclusive use of its history. Publish
+small values by copy and register the byte ranges observed in executed
+scalar loads. The coordinator can then dispatch affected siblings on
+available workers, drain their receipts and run a dependent join once.
+The example cancels one edit after sibling work and checks the last
+published generation before retrying. Its producer values have a maximum
+size of eight bytes and each observed load fits in a single producer.
+[Range library](../../scaffolding/library/temporal_ranges.tower) and
+[threaded diamond example](../../scaffolding/tests/temporal_handoff.tower)
+
 ## Compiler responsibilities
 
 The compiler emits ordinary arithmetic, load/store, branch, loop, call and return
