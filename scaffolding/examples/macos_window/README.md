@@ -380,6 +380,15 @@ starting at (152,142) with a 720×450 drawable. Only its geometry check
 failed. Both game processes exited normally.
 [Sealed-game run](https://github.com/TrevorSundberg/tower/actions/runs/46304799094/job/141477577107)
 
+The game at `303ea05e` restores the borderless client size and position on
+Cocoa. On the same macOS version, the universal app and a separately linked
+arm64 app passed twelve fullscreen round trips. In the universal app the
+borderless window returned twice to (152,141) at 720×450. After a corner drag,
+it returned twice to (233,198) at 639×393. Both executables also restored
+the decorated window. All sixty compositor screenshots contained the expected
+shader colors. The separate fence comparison failed on this runner.
+[Apple silicon geometry check and report](https://github.com/TrevorSundberg/tower/actions/runs/46305463011/job/141480192257)
+
 The job reads the existing screen recording and event-posting permissions.
 A missing grant, missing foreground window, unreceived key or mismatching
 capture leaves the check failed with partial evidence. The job hashes
