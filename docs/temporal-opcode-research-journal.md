@@ -147348,3 +147348,45 @@ the next rebuild. In the broken consumer the forwarded leaf's changed
 version and arithmetic input were ignored. The checked guest printed 29,
 the broken one 28; its via_hot still returned 3. The body-transfer work
 owned by 57203440 and the prior milestone packaging are independent.
+
+**Final validation.** Implementation commit `7cb7fd01` passed the
+16-request direct, verification-only and admitted-reuse sequences at each
+width. The received 95f993e6 CLI independently reproduced the successful
+Foundation and objects and the source failures. The fresh count control
+compares 96 per-library rows. The opt-in result table held 2,912 bytes for
+the original three rows. Enabling the cold branch raised that to 3,456.
+Previous, pending and temporary receipt storage peaked at 6,912 bytes.
+A zero-byte allowance produced the same ordinary outputs with zero retained
+rows at both widths. Five additional four-lane edit sequences passed.
+A diagnostic overlay cancelled the actual reused ticket before publication
+on the cancel edit. Both widths recorded one live ticket, two pending rows
+and zero workers, then zero live tickets, workers, receipts and retained
+charge before repair. The broken nested-version control failed at both widths.
+
+Both query-continuations and semantic-staging-frontier passed. A clean
+default build used the checked bootstrap without overrides. Its three
+changed native objects matched the test-enabled build. Each clean client
+reproduced the one/four-lane direct and staged corpus. ASan/LSan and TSan
+instrumented the semantics, frontend-unit, retained-driver and interpreter
+objects. All four 16-edit runs finished on their first start. Link maps
+identify tower-compiler-host.o for compiler allocation and tower_work_host.o
+for native transport from libtower-compiler-memory.a. The packet has the
+instrumentation hooks, commands, maps and stderr. The Tower instrumentation
+tool offers address and thread modes. LLVM, browser/Wasm and source-level
+UBSan coverage remain open.
+
+On host 2 (Ryzen 5 3600, 6C/12T, quota 11.52 CPUs), LLVM 19.1.7
+Release, fixed Linux x64, CPUs 2 or 2–5, the observer-off comparison
+serialized one process per timing interval. Four scored warm-cache pairs
+followed a warmup. Each process served two requests. Small independent
+edit medians in retained/staged mode were 195.2/194.9 ms at one lane and
+222.1/221.3 ms at four. Adding 256 independent loop functions gave
+442.8/442.0 ms and 461.4/469.8 ms. Large four-lane whole-session wall
+was 1.225/1.240 s, CPU 1.330/1.325 s and peak RSS 137916/140928 KiB.
+The two skipped slices yielded no consistent end-to-end speedup. The
+stock one-lane client took 194.4 and 442.6 ms for the two edits. A larger
+initial four-lane CLI difference shrank in a separate ten-pair comparison
+of clean default builds: stock/current wall .315/.320 s, CPU .355/.355 s.
+The packet contains all samples and individual section, program, source,
+journal and toolchain identities. General staged result reuse, in-flight
+worker interruption, and checked body transfer remain outside this slice.
