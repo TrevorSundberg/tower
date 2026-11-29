@@ -145514,3 +145514,99 @@ verified raw LLVM module before optimization. Fresh formatting preserves
 source and reflection changes. The session fixes the two paths and roles,
 target, options, loaded LLVM, and object format. Body repair is a separate
 mode with mutable program nodes and cannot participate in owner hits.
+
+**Implementation and comparisons.** Commit 9ae3f3dd adds the opt-in
+`products` mode. Each unit's build counter is unique for the session
+and checked for exhaustion. The coordinator reads it only after refresh
+succeeds and obtains the program from the current joined batch. An old
+counter can select an object only after a new lower and exact byte comparison
+of verified LLVM text. The cache owns no entity, stage, or backend pointer.
+A rebuilt owner always formats: the extra comment changed Foundation from
+1,404 to 1,423 bytes while preserving the entry object. The same process,
+per-slot role and ordinary backend configuration scope that comparison.
+No cross-session key or changes to production compiler services were needed.
+
+Host 12 replayed the attached 219ab263 driver and Tower test in both modes.
+Fresh direct and retained controls at this base reproduced the predecessor's
+136 per-unit rows for builds, check/body/lowering counts, emissions and
+success. All original products and stdout matched the attachment; only the
+checkout prefix was translated for the cross-host error comparison. Same-host
+comparisons use the original diagnostic bytes. The ordinary 34 revisions
+made 52 formatter, native lower and object emission calls without product
+reuse. The new mode made 26 formatter calls, 26 native lowers and 23 object
+emissions. Both wrote 104 files successfully. All 28 semantic checks, 69
+body kernels and 79 semantic lowering kernels remained. The cross-generation
+object hits were restore_boundary, grammar_repair and scope_repair. Undo
+after an intervening different module missed the one-entry cache.
+
+For the extended 38 replies the reference made 60 calls at each boundary.
+Product reuse gave 28 formatter calls, 28 native lowers, four equal verified
+modules and 24 LLVM emissions. Both modes completed 118 file writes. The
+8192-byte soft file-size limit failed the subsequent sibling Foundation
+write after two successful entry writes. All four paths were absent at
+failure. Both units republished from memory on retry. The unchanged source
+save also repaired an erased entry object and corrupted sibling Foundation.
+The small and 256-extra-export variants both exhibited these counts. In the
+four-edit control both units changed on every request. Each mode made eight
+formatter/lower/emission calls and completed 16 writes.
+
+**Performance.** AMD EPYC 7282, Debian Linux x86-64, LLVM 19.1.7, checked-in
+7430bdb3 bootstrap, Release, optimized objects, generic x64 GNU/Linux ABI,
+one production lane on logical CPU 2. Each workload used one warm-up pair
+and five scored pairs with order selected by shuf. One test process group ran
+at a time. Wall and user+system CPU include the test, driver, captured files,
+guest links and executions. The median of each measurement is below, in
+retained-frontend / retained-products order. RSS is the median GNU time
+process-family high-water mark. Product storage is the peak sum of the two
+slots' buffer capacities over one session, excluding their fixed descriptors.
+
+| Workload | Wall s | CPU s | Peak RSS KiB | Product bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Small, 38 replies | 10.44 / 10.29 | 10.41 / 10.26 | 106172 / 106604 | 0 / 194777 |
+| Large, 38 replies | 13.84 / 10.92 | 13.78 / 10.86 | 115440 / 115376 | 0 / 202108 |
+| Zero hits, four replies | 2.14 / 2.14 | 2.13 / 2.14 | 100436 / 100624 | 0 / 6567 |
+
+The small run grows its sibling for the failed-write revision. Before that
+extension the original 34-reply small run peaked at 14,170 product bytes.
+The last reply in both extended runs held 15,833,473 charged frontend bytes,
+6,525,390 input/history bytes and 194,777 product bytes. The five randomized
+large pairs happened to place the control first. An additional pair ran
+products first at 10.91 s, then retained at 13.81 s. Large-sibling wall
+improvement in the five-pair medians was 21.1%. The zero-hit sample resolves
+no median wall difference at the timer's 0.01 s precision. Source checking
+and LLVM lowering still run for every rebuilt owner. The experiment compares
+raw IR before optimization, stores a single generation per role, and uses
+one lane throughout.
+
+**Validation and coverage.** The clean native build used three outer jobs
+and one compiler lane. Its first link could not find Scrt1.o. Exposing the
+SDK's three startup objects through proot completed the documented build.
+The first candidate compile needed an explicit vector import in support.
+Touching support regenerated the driver object and linked the executable
+once; the next Ninja call was clean. Both hashes reproduced. The fixed-input
+eight-phase caller was compiled and linked separately; both modes ran and
+their publication directories compared equal.
+
+The checked-in compiler made 292 fresh CLI invocations over both output kinds
+at the same source paths for all 80 inputs (38 small, 38 large, four control).
+All four products on success and all 32 cold diagnostic streams on source
+rejection compared byte-for-byte. For the publication fault the CLI verified
+the valid source against the following retry, and the session diagnostic
+matched the expected failed destination. The Tower test linked each successful
+pair and checked guest stdout. Replacing the generation comparison in a
+private driver with a nonempty-cache test produced the first revision's
+object on the second zero-hit input. The Tower regression exited 1 with
+“unexpected format/lowering”; that stale object differed from the fresh one.
+
+The driver compiled from instrumented Tower IR passed all 38 small requests
+under ASan with leak detection and under TSan. TSan had two pre-request
+address-layout startup failures before its completed run. The first IR
+inspection looked for the public spelling of a private symbol. Selecting
+tower.fn.emit_program exposed its instrumented accesses. Both link maps
+resolve runtime-allocate.o and tower_work_host.o in libtower-compiler-memory.a.
+The compiler libraries, LLVM and Tower controller were ordinary in these
+focused runs. The Tower IR instrumentation tool supports address and thread
+modes only. This evidence covers a serialized editor with frozen inputs;
+wider admission and unrestricted cross-profile reuse remain outside it.
+The local packet carries source, client, checker, corpus matrices, per-run
+captures, timings, cold outputs, negative control and sanitizer receipts.
