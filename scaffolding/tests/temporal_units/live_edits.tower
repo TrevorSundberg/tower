@@ -71,7 +71,15 @@ fn check_bytes(edit:UnitEdit*, name:u8*, data:u8*, length:usize):void {
     if edit.restore != null { compare_snapshot("../", edit.restore, name, data, length); }
 }
 
+fn close_driver():void {
+    assert(fclose(commands) == 0);
+    var end:u8[2];
+    assert(fgets(&end[0], 2, replies) == null && feof(replies) != 0);
+    assert(pclose(replies) == 0, "driver teardown");
+}
+
 fn check_reply(edit:UnitEdit*, trace:void*):void {
+    var sibling_error:u8* = null;
     var success = edit.output != null;
     var checked = success || edit.write_failure;
     var formats:usize; var backend:usize; var equal:usize; var writes:usize; var capacity:usize;
@@ -95,9 +103,12 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             assert(!local_counts && unit == seen, "missing or duplicate local counts");
             local_counts = true;
             if unit == 0 { continue; }
-            if edit.projected_siblings != 0 { assert(local_reused == edit.projected_siblings && local_checked == 1, "digit repair lost its siblings"); }
-            if edit.required_siblings != 0 && getenv("TOWER_REQUIRE_FUNCTION_REPLAY") != null {
-                assert(local_reused == edit.required_siblings && local_checked == 1, "expression edit rechecked an unchanged sibling");
+            if edit.projected_siblings != 0 && (local_reused != edit.projected_siblings || local_checked != 1) {
+                sibling_error = "digit repair lost its siblings";
+            }
+            if edit.required_siblings != 0 && getenv("TOWER_REQUIRE_FUNCTION_REPLAY") != null
+                && (local_reused != edit.required_siblings || local_checked != 1) {
+                sibling_error = "expression edit rechecked an unchanged sibling";
             }
         }
         if sscanf(text, "unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu",
@@ -132,6 +143,12 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             var index:usize; var ok:usize;
             assert(sscanf(text, "reply=%zu ok=%zu", &index, &ok, null, null, null, null) == 2);
             assert(index == revision && ok == convert(usize, success) && seen == 2, edit.label);
+            if sibling_error != null {
+                assert(fclose(trace) == 0);
+                close_driver();
+                assert(unlink("../commands") == 0 && unlink("../process.stat") == 0);
+                assert(false, sibling_error);
+            }
             return;
         }
     }
@@ -213,9 +230,7 @@ fn exercise():void {
             if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
         }
     }
-    assert(fclose(commands) == 0);
-    var end:u8[2];
-    assert(fgets(&end[0], 2, replies) == null && feof(replies) != 0);
-    assert(pclose(replies) == 0 && unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");
+    close_driver();
+    assert(unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");
 }
 exercise();

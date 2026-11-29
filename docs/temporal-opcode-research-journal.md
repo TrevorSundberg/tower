@@ -146603,3 +146603,11 @@ are identical to those before this test integration. Follow-up
 `ce407a0d-4264-47c4-86c5-b5d8e4d9df28` covers recording ready callees
 with the live evaluation ticket, including taken, untaken and stale-ticket
 controls at multiple worker widths.
+
+The first manager run of the strict sibling check exited during a trace
+row and left its exited driver for PID 1 to reap. The controller now
+reads the complete reply, flushes the trace, closes the command pipe
+and joins the client before reporting this failure. Rebuilt with the same
+bootstrap, all four 15-request sequences passed again. The strict test
+exited 1 after saving reply 3, with the client PID gone and its FIFO
+and process link removed.
