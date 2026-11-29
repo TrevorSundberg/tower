@@ -99,6 +99,7 @@ struct TemporalHistory {
     generation: u64;
     editing: bool;
     running: bool;
+    fixed_ranges_observed: bool; // A coordinator can retain these subscriptions for the history's lifetime.
     invalid: bool;
     saved_versions: usize;
     // Zero tail selects the last callback boundary (or the initial point).
@@ -447,7 +448,7 @@ fn temporal_matches(op: TemporalAccessRow*, offset: usize, width: usize, kind: T
 // is a fixed byte load. Only the following byte load may move. Both precede
 // the sole, fixed byte store, so the entry gap identifies the exact read time.
 fn temporal_allow_selected_byte(h: TemporalHistory*, region: usize): bool {
-    if h == null || h.running || h.editing || region >= h.calls.length { return false; }
+    if h == null || h.running || h.editing || h.fixed_ranges_observed || region >= h.calls.length { return false; }
     var call = &h.calls.data[region];
     if call.end - call.first != 3 { return false; }
     var ops = h.accesses.data + call.first;

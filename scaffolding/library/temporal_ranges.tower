@@ -47,6 +47,8 @@ fn temporal_range_observe(h: TemporalHistory*, input: TemporalWrite, values: Tem
     if extent != size { return TemporalRangeStatus.InvalidMirror; }
     var found: usize = 0;
     foreach(var &op in &h.accesses) {
+        // A selected load in scratch can enter the mirror on a later edit.
+        if op.kind == TemporalAccessKind.SelectedByte { return TemporalRangeStatus.UnsupportedAccess; }
         var local = convert(usize, op.address);
         if local >= size { continue; }
         var width = convert(usize, op.width);
@@ -68,6 +70,7 @@ fn temporal_range_observe(h: TemporalHistory*, input: TemporalWrite, values: Tem
         reads[found] = { producer: producer, offset: offset, length: width, local: local };
         found++;
     }
+    h.fixed_ranges_observed = true;
     *used = found;
     return TemporalRangeStatus.Ok;
 }
