@@ -123529,3 +123529,123 @@ The initial fixture's checked widening conversion introduced an unsupported
 trap call, so the final guest uses a consistent 16-bit type. The packet
 retains this diagnostic, early SDK setup failures, commands, maps, IR, raw
 timings and checksums. Native x86-64 GNU/Linux is the qualified target.
+
+### Checked frame byte moves on host 11, 2026-11-29
+
+The two manifest receipts supply compiler 3281a135 and removal runtime
+13d9f25b (parent 20142de5), both verifiable from public 56aef337.
+Foundation defines overlap for `copy(dst, src, bytes)`. Native KCopy emits
+LLVMBuildMemMove with byte alignment. The JS core adversarial overlap test
+snapshots the source in both directions. The guest needs the source producers
+from callback time, including its own preceding writes. The proposed hook
+records two range events and uses one read and one version per byte. Empty
+spans may name either endpoint of the registered allocation. They retain both
+shape events with no lanes. The borrowed frame stays inside the synchronous
+callback. The registered allocation owns all reachable bytes until destruction.
+
+At code freeze `c8c207c9` the native backend recognizes the exact
+`llvm.memmove.p0.p0.i64` declaration during frame lowering, before general
+optimization. Its coordinator adds site metadata and forwards the guest
+function's borrowed frame. Ordinary scalar stack accesses keep the existing
+escape checks. Mixed and stack-only moves diagnose at compilation. The hook
+checks each numeric address and tests the count against the remaining extent
+by subtraction. It reserves both access rows, all reads and then all versions.
+Recording snapshots the producer indices before changing any head. Replay
+checks both rows before staging writes and reads each producer's candidate,
+following removals. The existing coordinator publishes subscriptions only
+after a successful append and commits or discards repaired versions together.
+
+The first TSan fixture reached the live-frame assertion on an empty foreign
+destination. A separate instrumented probe confirmed that the second history's
+allocation began at the first history's logical end. Reserving one extra byte
+per history makes the valid empty end address unique across live allocations.
+That byte is outside positive-width guest spans and controller input captures.
+The final allocator, owned-region accounting and two-history tests include it.
+
+The forward oracle starts with independently initialized bytes, snapshots
+each move, assigns chronological version numbers, and checks every final byte
+and head, read producer, subscription, store version and result. Per-callback
+counters in the ordinary adapter agree with changes to the prior external
+read values. Left and right overlap, self-move, partial and adjacent spans,
+untouched bytes and an empty end move pass. Two chained moves see earlier
+stores in the same invocation. The masked edit ran zero callbacks. One
+visible byte edit ran exactly two. Removal rebound the source subscription.
+Malformed spans failed before any access row in the live frame. A foreign
+probe after a successful move rolled back append. Changing a later move's
+destination or width during repair discarded the earlier staged move, and
+retry with the recorded shape succeeded.
+
+Optimized and unoptimized guests produced identical objects across one and
+four compiler jobs for each optimization setting. Their harnesses all printed
+42. The archived scalar and ordinary guest objects reproduced the compiler
+predecessor at both optimization settings, and both original callers passed.
+The no-range frame object also matched. The host 4 removal ELF rebuilt to
+the retained SHA-256 `fabe243bda04d45a8ee880b38e22766b472268def9c3633aa45d2113741fe0ea`.
+The integrated removal and replacement suites printed 42, and the 80 MiB
+allocation-refusal selection printed 43. The replacement fixture's former
+expectation of unsupported removal was updated for the imported runtime.
+Three executable negative controls caught live-head copying, missing removal
+propagation and skipping empty-span validation. The core and byte JS
+adversarial suites passed 32 and 14 cases respectively. Touching the profile,
+guest object and hosted runtime separately rebuilt the expected outputs once.
+Each following Ninja invocation was clean. External calls and guest printing
+failed compilation and preserved the preexisting output files.
+
+The Debian 12 worker used LLVM/Clang 19.1.7, the 61 verified bootstrap
+members and an extracted target SDK. The generated native link commands
+supplied the SDK path. The clean 51-step Release compiler matched the
+incremental build. Early configuration lacked LLVM linker tools, a static
+CMake probe selected `-lpthreads`, and the first sanitizer link lacked
+libjansson. An explicit-main measurement initially selected a second hosted
+main. The successful fixture links use the retained runtime recipe with the
+two entry definitions removed. A reserved test identifier and a negative
+fixture whose array initialization introduced an earlier memset diagnostic
+were corrected. The packet keeps the failed attempts and successful commands.
+
+ASan/LSan and TSan compilers emitted the same guest objects at one and four
+jobs. Both instrumented guest, controller/history and hosted-runtime processes
+printed 42. The compiler maps select memory_runtime's allocator and the
+pthread transport in work_linux. Instrumented IR contains 24 ASan access
+report sites in temporal_instruction and 97 in temporal_record_move. TSan
+contains 13 and 65 read/write sites respectively. Fifteen TSan personality
+startup refusals in the final run preceded successful invocations. The
+checked-in instrumenter supports address and thread passes. Source UBSan,
+system LLVM instrumentation and concurrent guest history access are outside
+this evidence.
+
+Host 11 has two Xeon E5-2699 v4 sockets, 88 logical CPUs and a 10.56-CPU
+cgroup quota. The native microbenchmarks ran sequentially on CPU 2 under the
+host timing lock. One warmup preceded nine measured fresh processes per arm,
+with warm file caches and alternating order. Each arm recorded the same
+disjoint copies and replaced one visible source byte twice. Every repair
+checked the rerun count and both spans. The table gives median wall/CPU
+milliseconds, process peak RSS and retained history capacity including the
+endpoint byte. Capacity excludes allocator headers and harness-owned input.
+
+| Width × calls | Implementation | Record wall/CPU ms | First repair wall/CPU ms | Second repair wall/CPU ms | Peak KiB | Retained B |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4 × 32,768 | Predecessor scalar | 10.58/10.59 | 5.13/5.10 | 5.08/5.08 | 11,976 | 14,811,696 |
+| 4 × 32,768 | Integrated scalar | 11.25/11.26 | 5.13/5.12 | 5.13/5.13 | 12,672 | 14,811,697 |
+| 4 × 32,768 | Frame range | 5.46/5.46 | 3.45/3.45 | 3.52/3.51 | 9,160 | 11,665,969 |
+| 4,096 × 64 | Predecessor scalar | 15.34/15.32 | 6.18/6.18 | 6.13/6.13 | 19,008 | 24,164,104 |
+| 4,096 × 64 | Integrated scalar | 16.51/16.48 | 6.79/6.79 | 6.73/6.73 | 18,316 | 24,164,105 |
+| 4,096 × 64 | Frame range | 6.71/6.71 | 2.24/2.24 | 2.26/2.26 | 10,560 | 15,777,545 |
+
+The first implementation shared an out-of-line byte writer with scalar
+stores. In its five-sample freeze the integrated scalar loop took 12.03 and
+19.62 ms to record the short and large inputs, against 9.50 and 16.13 ms
+with the predecessor. Reserving a move pair together restored the original
+scalar append/replay loop and removed a per-byte frame dispatch. On the final
+nine-sample freeze scalar recording still cost 6.3% and 7.6% more than the
+predecessor. The range benchmark retains one source row and one destination
+row per move, with linear per-byte producer and version storage.
+
+On CPUs 0–3, one warmup and three measured samples compiled the scalar guest
+and the larger oracle/controller. At one job predecessor/candidate median
+wall was 0.38/0.38 s and 1.14/1.14 s respectively. At four jobs those pairs
+were 0.45/0.43 and 1.26/1.24 s. All output bytes matched. The candidate
+large four-job median was 1.35 CPU seconds and 132,052 KiB peak RSS. These
+small CLI trials showed no multi-core speedup. Runtime evidence covers one
+registered allocation per synchronous fixed-shape history on x86-64 GNU/Linux.
+Cross-target execution, external effects and a parallel history scheduler
+remain outside this qualification.
