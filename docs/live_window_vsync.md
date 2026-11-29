@@ -5,6 +5,15 @@ fragment shaders. Focus the game window and press **V**. FIFO (VSync) changes
 to IMMEDIATE. From IMMEDIATE or another launch mode, V selects FIFO. Holding
 the key makes one request. Alt+Enter retains its fullscreen behavior.
 
+On an Apple silicon macOS 15.8.2 guest, the decorated game window started
+in FIFO, switched to IMMEDIATE on the first **V** press, and returned to
+FIFO on the next fresh press. SDL recorded a repeat while the key was
+held. The game kept presenting in IMMEDIATE through that repeat and the
+release. All ten compositor captures showed the expected shader colors
+in the same 720×450 drawable. The run used MoltenVK 1.4.2 and the Apple
+Paravirtual display. Physical scanout and variable refresh were unmeasured.
+[Native Mac run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46307578393/job/141486349087)
+
 Press **B** in the focused, floating window to hide or show its frame. Release
 the key before pressing again. On X11 the sample waits up to 120 ms for SDL
 to report the requested frame style, then requests the saved client origin

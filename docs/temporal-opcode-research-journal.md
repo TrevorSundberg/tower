@@ -152943,3 +152943,35 @@ SDL history in `decorated/app.stderr` and `decorated/returns-after-exit.log`.
 The latter filename comes from the shared launcher. In this link its
 contents report V. The worker packet includes the rehearsal source,
 scripts, raw streams, compiler/link evidence and bundle for review.
+
+#### V releases and swapchain decisions on the Apple silicon guest
+
+[Native job 141486349087](https://github.com/TrevorSundberg/tower/actions/runs/46307578393/job/141486349087)
+passed on macOS 15.8.2 (24H232), VirtualMac2,1, with MoltenVK 1.4.2 and
+the Apple Paravirtual device. The observer checkout was `5f775040` and
+the original signed game was from `0690ca24`, compiler `dcd640ac`.
+The worker packet passed all 239 member hashes. On the manager host the
+checked bootstrap reproduced the distributed arm64 observer byte for byte.
+
+The app enumerated FIFO and IMMEDIATE three times, selecting FIFO (2),
+IMMEDIATE (0), then FIFO (2). SDL window 2 on keyboard 1 recorded V down,
+repeated down, up, fresh down and up with no modifier. The held and released
+checkpoints both kept IMMEDIATE. Presentation pulse counts at the five
+checkpoints were 2, 5, 7, 9 and 12. WindowServer ID 23 stayed on display 1
+at (152,112) with the same 720×450 drawable. The app and observer exited 0.
+
+The manager checked the SHA-256 of artifact 15328786322
+(`266e89881e832f055a49d5fbc1d1d91e89b2de5b0ae480e75399dbe9dda17a9d`)
+and all 27 listed files, then compared the final SDL and swapchain histories.
+Independent decoding at one-eighth and seven-eighths width at mid-height
+matched the blue sample and the expected orange or green in all ten PNGs.
+All ten carried the same Apple Virtual ICC profile. FIFO-only refusal was
+covered in the scripted tests. This guest offered both modes. Physical
+scanout, tearing, variable refresh and hardware keyboard repeat cadence
+were unmeasured. Recording these results changes no executable or site asset.
+
+The preceding Playground delivery run for `820fcc9c` received HTTP 200
+from Jenkins. Its candidate `a580e70a` passed the ancestry check, then
+matched the live revision, so the job skipped upload. The new bound-vertex
+site in the Git distribution still needs its own Jenkins delivery.
+[Artifact selection job](https://github.com/TrevorSundberg/tower/actions/runs/46307224232/job/141485228870)
