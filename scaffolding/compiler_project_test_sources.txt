@@ -13,6 +13,7 @@ library/gzip_test_data.tower
 library/queue_test.tower
 library/sha256_test.tower
 library/stack_test.tower
+library/temporal_region_test.tower
 library/test_data.tower
 library/work_budget_test.tower
 library/work_graph_test.tower

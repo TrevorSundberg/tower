@@ -123519,3 +123519,38 @@ publication of exclusive writes and input versions after join. Shared allocator
 metadata must not create spurious dependencies between unrelated allocations.
 Compiler adoption needs a successful clean-output differential, edit latency
 and retained/peak memory against the same uninstrumented build and workloads.
+
+### Byte history and local-rename controls
+
+The second recorder test enumerates all 81 source and destination placements
+of a four-byte copy in a twelve-byte allocation. A six-byte window observes
+the copy. An independent loop reads from an immutable preimage to compute the
+expected destination. Seeking the history forward reproduced that window in
+every placement, and seeking back restored its original bytes. The two
+companion tests passed at one and four compiler jobs. Both test bodies also
+ran as ordinary functions with the published Linux bootstrap under
+`--interpret`, `--interpret-fast` and `--emit exe --cc /usr/bin/clang-19`.
+The native executable and both interpreters reached the final output of 81.
+These runs qualify the recorder algorithm. Running the new execution-session
+fixture inside a rebuilt interpreter is assigned to worker 9613f917.
+
+The compiler project packager gets library modules from
+`scaffolding/builtin_modules.txt`. The recorder is registered there and its
+test is in the test-source inventory. Native CMake configuration used the
+checked-in Linux bootstrap and LLVM 19's bin directory for the host
+toolchain. The initial configure could not locate unversioned Clang. With
+driver tests enabled, CTest listed the one- and four-job temporal cases and
+the staged production module matched the source byte for byte.
+
+The clean-build rename control at base 56aef337 compiled the same file path
+three times. The function `area(input: u32)` adds one and multiplies the
+result by three. Renaming its local `width` to `span_width` preserved
+`area(13) == 42` in both interpreters. The x86-64 ELF object was 904 bytes,
+SHA-256 `3553d260121c26d89be4c7a87addee967e30761f3b0505f281edcc6da8f3386c`.
+The 1,226-byte Tower bytecode had SHA-256
+`beca7e6e5118c58c9a308e845ee4eff785a889d191b042b3522e46472e5fbf06`.
+Both files were byte-identical across the rename. Two lines of formatted
+Foundation retained the changed spelling. Changing the multiplier to four
+gave 56 and changed both artifact hashes. This establishes the expected
+result for a repair experiment. Selective instruction counts and
+incremental build latency still need measurement.
