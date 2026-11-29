@@ -1,0 +1,215 @@
+import tower;
+import .library.temporal_history;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
+
+fn clock_ns(clock: i32): usize {
+    var t: usize[2];
+    check(clock_gettime(clock, bits(i64*, &t[0])) == 0, "read monotonic clock");
+    return t[0] * 1000000000 + t[1];
+}
+
+fn capacity(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+}
+// Single-controller Linux x64 benchmark. Word inputs are little endian.
+// All three evaluators use the same pure operation and observed result word.
+extern fn atoi(text: u8*): i32;
+enum Strategy: u32 { Repair, Plain, Rebuild }
+var sequence_edits: usize = 64;
+var sequence_seed: usize = 47;
+var shuffle_stride: usize = 379;
+var result_width: usize = sizeof(u64);
+struct Lane { index: usize; count: usize; hash: bool; }
+struct Recording { h: TemporalHistory*; writes: TemporalWrite*; }
+struct Plain { bytes: u8*; results: usize*; }
+fn size_for(count: usize): usize { return count * 3 + result_width; }
+fn output(word: usize, lane: Lane): u8 {
+    // An ignored input bit models two spellings with the same logical value.
+    var key = word & 32767;
+    if lane.hash {
+        // syntax_emission.tower emission_hash, over one immutable 256-byte slice.
+        var corpus: u8* = "fn parse_declaration(module: Module*, token: Token): Declaration { read the source and bind an identifier in the current scope } fn resolve_type(scope: Scope*, name: Name): Type { inspect the symbol table and follow its canonical binding } fn emit_expression(context: Context*, node: Node): Value { emit the checked operands and preserve their order of evaluation }";
+        var offset = (key + lane.index) % 96;
+        var hash: usize = 2166136261;
+        for(var i: usize = 0; i < 256; i++) { hash ^= convert(usize, corpus[offset + i]); hash *= 16777619; }
+        return convert(u8, hash & 255);
+    }
+    var v = convert(u32, key + lane.index);
+    for(var j: usize = 0; j < 16; j++) { v = v * 1664525 + 1013904223; v ^= v >> 13; }
+    return convert(u8, v & 255);
+}
+fn invoke(frame: TemporalFrame*, args: u8*): usize {
+    var lane = bits(Lane*, args);
+    var bytes = frame.history.bytes;
+    var word = convert(usize, temporal_record_load(frame, bytes + 2 * lane.index, 2));
+    temporal_record_store(frame, bytes + 2 * lane.count + lane.index, convert(u64, output(word, *lane)), 1);
+    return word;
+}
+fn shared(frame: TemporalFrame*, args: u8*): usize {
+    var count = *bits(usize*, args);
+    var bytes = frame.history.bytes + 2 * count;
+    var sum: usize = 0;
+    for(var i: usize = 0; i < count; i++) { sum += convert(usize, temporal_record_load(frame, bytes + i, 1)); }
+    temporal_record_store(frame, bytes + count, convert(u64, sum), result_width);
+    return sum;
+}
+fn release(r: Recording): void {
+    if r.h != null { check(temporal_destroy(r.h), "release history"); free(r.writes); }
+}
+fn record(words: u16*, count: usize, hash: bool, calls: usize*): Recording {
+    var r: Recording = { h: temporal_create(), writes: alloc(TemporalWrite, count) };
+    check(r.h != null && r.writes != null, "allocate history and handles");
+    var bytes = temporal_record_region(r.h, size_for(count)); check(bytes != null, "region");
+    var point = temporal_point(r.h);
+    var edit = temporal_edit(r.h);
+    for(var i: usize = 0; i < count; i++) {
+        r.writes[i] = temporal_store_at(edit, point, bytes + i * 2, bits(u8*, words + i), 2);
+        check(r.writes[i].owner == r.h, "record editable input");
+    }
+    check(temporal_repair(edit) == TemporalStatus.Ok && r.h.reruns == 0, "publish inputs");
+    for(var i: usize = 0; i < count; i++) {
+        var lane: Lane = { index: i, count: count, hash: hash };
+        temporal_run(r.h, invoke, bits(u8*, &lane), sizeof(Lane));
+        check(r.h.status == TemporalStatus.Ok, "record lane"); *calls += 1;
+    }
+    temporal_run(r.h, shared, bits(u8*, &count), sizeof(usize));
+    check(r.h.status == TemporalStatus.Ok, "record shared reader"); *calls += 1;
+    return r;
+}
+fn fresh(p: Plain, words: u16*, count: usize, hash: bool, calls: usize*): void {
+    copy(p.bytes, bits(u8*, words), 2 * count);
+    for(var i: usize = 0; i < count; i++) {
+        var x = convert(usize, p.bytes[2 * i]) + 256 * convert(usize, p.bytes[2 * i + 1]);
+        p.results[i] = x;
+        p.bytes[2 * count + i] = output(x, { index: i, count: count, hash: hash });
+        *calls += 1;
+    }
+    var sum: usize = 0;
+    for(var i: usize = 0; i < count; i++) { sum += convert(usize, p.bytes[2 * count + i]); }
+    p.results[count] = sum;
+    copy(p.bytes + 3 * count, bits(u8*, &sum), result_width); *calls += 1;
+}
+fn initial(i: usize): u16 { return convert(u16, (97 * i + sequence_seed) % 32768); }
+fn origin(revision: usize, count: usize): usize { return (sequence_seed + 1459 * revision) % count; }
+fn mask(revision: usize): u16 { return revision % 2 == 1 && revision <= sequence_edits ? 32768 : 1; }
+// The oracle reconstructs each lane from revision zero by inverting the
+// permutation. It shares no edited inputs, history, staging or fresh image.
+fn oracle(p: Plain, r: Recording, count: usize, width: usize, hash: bool, revision: usize,
+    repairing: bool, calls: usize, inverse: usize, previous: u8*): void {
+    var bytes = r.h == null ? p.bytes : r.h.bytes;
+    var dirty: usize = 0; var changed = false; var sum: usize = 0;
+    for(var i: usize = 0; i < count; i++) {
+        var x = initial(i);
+        for(var e: usize = 1; e <= revision; e++) {
+            var position = ((count + i - origin(e, count)) * inverse) % count;
+            if position < (e > sequence_edits ? 1 : width) {
+                x ^= mask(e);
+                if e == revision { dirty++; }
+            }
+        }
+        var lane: Lane = { index: i, count: count, hash: hash };
+        var y = output(convert(usize, x), lane);
+        var result = r.h == null ? p.results[i] : r.h.calls.data[i].result;
+        check(result == convert(usize, x), "oracle lane return");
+        check(bytes[2*i] == convert(u8, x & 255) && bytes[2*i+1] == convert(u8, x >> 8), "oracle input bytes");
+        check(bytes[2*count+i] == y, "oracle output byte");
+        if revision > 0 && previous[i] != y { changed = true; }
+        previous[i] = y; sum += convert(usize, y);
+    }
+    for(var i: usize = 0; i < result_width; i++) {
+        check(bytes[3*count+i] == convert(u8, (sum >> (8*i)) & 255), "oracle summary bytes");
+    }
+    var result = r.h == null ? p.results[count] : r.h.calls.data[count].result;
+    check(sum == result, "oracle shared return");
+    var wanted = repairing ? dirty + convert(usize, changed) : count + 1;
+    check(calls == wanted, "oracle invocation count");
+}
+struct Sample { wall: usize; cpu: usize; stage: usize; publication: usize; calls: usize; }
+fn measure(strategy: Strategy, hash: bool, count: usize, width: usize, audit: bool, split: bool): void {
+    var metrics = alloc(Sample, sequence_edits + 2); check(metrics != null, "samples"); defer free(metrics);
+    var inverse: usize = 1;
+    while (shuffle_stride * inverse) % count != 1 { inverse++; }
+    var previous: u8* = null;
+    if audit { previous = alloc(u8, count); check(previous != null, "oracle storage"); }
+    defer free(previous);
+    var cpu = clock_ns(2); var wall = clock_ns(1);
+    var words = alloc(u16, count); check(words != null, "word inputs"); defer free(words);
+    for(var i: usize = 0; i < count; i++) { words[i] = initial(i); }
+    var p: Plain = default; var r: Recording = default;
+    var calls: usize = 0;
+    if strategy == Strategy.Plain {
+        p.bytes = alloc(u8, size_for(count)); p.results = alloc(usize, count + 1);
+        check(p.bytes != null && p.results != null, "plain outputs");
+        fresh(p, words, count, hash, &calls);
+    } else { r = record(words, count, hash, &calls); }
+    metrics[0] = { wall: clock_ns(1) - wall, cpu: clock_ns(2) - cpu, calls: calls, ..default };
+    if audit { oracle(p, r, count, width, hash, 0, false, calls, inverse, previous); }
+    for(var e: usize = 1; e <= sequence_edits + 1; e++) {
+        var repairing = strategy == Strategy.Repair || (strategy == Strategy.Rebuild && e > sequence_edits);
+        var edit: TemporalEdit = default;
+        var begin: usize = 0;
+        if split { begin = clock_ns(1); }
+        if repairing { edit = temporal_edit(r.h); }
+        var k = e > sequence_edits ? 1 : width;
+        var start = origin(e, count);
+        for(var j: usize = 0; j < k; j++) {
+            var i = (start + j * shuffle_stride) % count;
+            words[i] ^= mask(e);
+            if repairing { check(temporal_replace(edit, r.writes[i], bits(u8*, words + i)), "replace"); }
+        }
+        var staged: usize = 0;
+        if split { staged = clock_ns(1); }
+        calls = 0;
+        if repairing {
+            check(temporal_repair(edit) == TemporalStatus.Ok, "publish changes"); calls = r.h.reruns;
+        } else {
+            if strategy == Strategy.Plain { fresh(p, words, count, hash, &calls); }
+            else {
+                var next = record(words, count, hash, &calls);
+                release(r); r = next;
+            }
+        }
+        var m = &metrics[e]; *m = default; m.calls = calls;
+        if split { m.publication = clock_ns(1) - staged; m.stage = staged - begin; }
+        // Keep only logarithmic checkpoints on the whole-loop timing path.
+        if split || (e & (e - 1)) == 0 || e > sequence_edits {
+            m.wall = clock_ns(1) - wall; m.cpu = clock_ns(2) - cpu;
+        }
+        if audit { oracle(p, r, count, width, hash, e, repairing, calls, inverse, previous); }
+    }
+    var usage: i64[18]; check(getrusage(0, &usage[0]) == 0, "peak RSS");
+    var history_bytes = r.h == null ? 0 : capacity(r.h);
+    var owned = count * sizeof(u16) + (r.h == null ? size_for(count) + (count+1)*sizeof(usize) : history_bytes + count*sizeof(TemporalWrite));
+    var bytes = r.h == null ? p.bytes : r.h.bytes;
+    var checksum: usize = 0;
+    for(var i: usize = 0; i < size_for(count); i++) { checksum = checksum * 31 + convert(usize, bytes[i]); }
+    printf("end %zu %zu %zu %zu %zu\n", convert(usize, usage[4]), history_bytes, owned, checksum, count);
+    for(var i: usize = 0; i <= sequence_edits + 1; i++) {
+        var m = &metrics[i];
+        printf("rev %zu %zu %zu %zu %zu\n", i, m.wall, m.cpu, m.stage, m.publication);
+        printf("calls %zu %zu %zu %zu %zu\n", i, m.calls, 0, 0, 0);
+    }
+    release(r); free(p.bytes); free(p.results);
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 6 { return 2; }
+    var strategy = Strategy.Repair;
+    if strcmp(argv[1], "plain") == 0 { strategy = Strategy.Plain; }
+    else { if strcmp(argv[1], "rebuild") == 0 { strategy = Strategy.Rebuild; }
+        else { if strcmp(argv[1], "repair") != 0 { return 2; } }
+    }
+    var count = convert(usize, atoi(argv[2])); var width = convert(usize, atoi(argv[3]));
+    var hash = strcmp(argv[4], "hash") == 0;
+    var audit = strcmp(argv[5], "audit") == 0; var split = strcmp(argv[5], "split") == 0;
+    if (count != 64 && count != 4096) || width < 1 || width > count || (!hash && strcmp(argv[4], "cheap") != 0)
+        || (!audit && !split && strcmp(argv[5], "whole") != 0) { return 2; }
+    measure(strategy, hash, count, width, audit, split); return 0;
+}

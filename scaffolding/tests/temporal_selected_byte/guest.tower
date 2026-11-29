@@ -1,0 +1,24 @@
+import tower;
+
+export fn producer(source: u8*, destination: u8*): u8 {
+    var value = *source;
+    *destination = value;
+    return value;
+}
+
+export fn choose(selector: u8*, cells: u8*, out: u8*): u8 {
+    var offset: usize = *selector == 0 ? 0 : 1;
+    var value = cells[offset];
+    *out = value;
+    return value;
+}
+
+// A changed destination in this strict consumer exercises late failure.
+export fn consume(source: u8*, out: u8*): u8 {
+    var value = *source;
+    var offset: usize = value == 255 ? 1 : 0;
+    out[offset] = value;
+    return value;
+}
+
+export fn hide(cells: u8*): void { cells[0] = 201; cells[1] = 202; }

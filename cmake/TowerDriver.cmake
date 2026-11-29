@@ -160,30 +160,34 @@ function(tower_driver_integrate)
         set_tests_properties(${test}-replay PROPERTIES FIXTURES_REQUIRED ${test}-link)
         list(APPEND scalar_tests ${test}-object ${test}-link ${test}-replay)
       endforeach()
-      set(file_fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_frame")
-      set(file_work "${CMAKE_CURRENT_BINARY_DIR}/temporal-file-frame")
-      file(MAKE_DIRECTORY "${file_work}")
-      foreach(mode IN ITEMS ordinary framed)
-        set(profile_args "")
-        if(mode STREQUAL "framed")
-          set(profile_args --execution-profile "${frame_fixture}/execution.profile")
+      foreach(suite IN ITEMS file-frame selected-byte)
+        string(REPLACE "-" "_" suite_dir "${suite}")
+        set(file_fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_${suite_dir}")
+        set(file_work "${CMAKE_CURRENT_BINARY_DIR}/temporal-${suite}")
+        file(MAKE_DIRECTORY "${file_work}")
+        set(test "tower-temporal-${suite}")
+        foreach(mode IN ITEMS ordinary framed)
+          set(profile_args "")
+          if(mode STREQUAL "framed")
+            set(profile_args --execution-profile "${frame_fixture}/execution.profile")
+          endif()
+          add_test(NAME ${test}-${mode} COMMAND towerc "${file_fixture}/guest.tower" --library
+            --jobs 1 ${profile_args} -o "${file_work}/${mode}.o")
+          set_tests_properties(${test}-${mode} PROPERTIES FIXTURES_SETUP ${test}-${mode})
+          list(APPEND scalar_tests ${test}-${mode})
+        endforeach()
+        add_test(NAME ${test}-link COMMAND towerc "${file_fixture}/checks.tower"
+          --jobs 1 --cc "${CMAKE_C_COMPILER}" --link "${file_work}/ordinary.o"
+          --link "${file_work}/framed.o" -o "${file_work}/checks")
+        set_tests_properties(${test}-link PROPERTIES
+          FIXTURES_REQUIRED "${test}-ordinary;${test}-framed" FIXTURES_SETUP temporal_${suite_dir}_exe)
+        add_test(NAME ${test}-repair COMMAND "${file_work}/checks")
+        set_tests_properties(${test}-repair PROPERTIES FIXTURES_REQUIRED temporal_${suite_dir}_exe)
+        if(suite STREQUAL "file-frame")
+          set_tests_properties(${test}-repair PROPERTIES ENVIRONMENT "TEMPORAL_FILE=${file_work}/image")
         endif()
-        set(test "tower-temporal-file-frame-${mode}")
-        add_test(NAME ${test} COMMAND towerc "${file_fixture}/guest.tower" --library
-          --jobs 1 ${profile_args} -o "${file_work}/${mode}.o")
-        set_tests_properties(${test} PROPERTIES FIXTURES_SETUP ${test})
-        list(APPEND scalar_tests ${test})
+        list(APPEND scalar_tests ${test}-link ${test}-repair)
       endforeach()
-      add_test(NAME tower-temporal-file-frame-link COMMAND towerc "${file_fixture}/checks.tower"
-        --jobs 1 --cc "${CMAKE_C_COMPILER}" --link "${file_work}/ordinary.o"
-        --link "${file_work}/framed.o" -o "${file_work}/checks")
-      set_tests_properties(tower-temporal-file-frame-link PROPERTIES
-        FIXTURES_REQUIRED "tower-temporal-file-frame-ordinary;tower-temporal-file-frame-framed"
-        FIXTURES_SETUP temporal_file_frame_exe)
-      add_test(NAME tower-temporal-file-frame-repair COMMAND "${file_work}/checks")
-      set_tests_properties(tower-temporal-file-frame-repair PROPERTIES
-        FIXTURES_REQUIRED temporal_file_frame_exe ENVIRONMENT "TEMPORAL_FILE=${file_work}/image")
-      list(APPEND scalar_tests tower-temporal-file-frame-link tower-temporal-file-frame-repair)
       set_tests_properties(${scalar_tests}
         PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
     endif()

@@ -1,0 +1,155 @@
+import tower;
+import splice;
+import ..library.temporal_file;
+import ..library.temporal_history;
+import ..library.temporal_source_diff;
+import ..library.testing;
+
+extern fn producer(source: u8*, destination: u8*): u8;
+extern fn choose(selector: u8*, cells: u8*, out: u8*): u8;
+extern fn consume(source: u8*, out: u8*): u8;
+extern fn hide(cells: u8*): void;
+extern fn tower_history_v1_producer(source: u8*, destination: u8*, frame: TemporalFrame*): u8;
+extern fn tower_history_v1_choose(selector: u8*, cells: u8*, out: u8*, frame: TemporalFrame*): u8;
+extern fn tower_history_v1_consume(source: u8*, out: u8*, frame: TemporalFrame*): u8;
+extern fn tower_history_v1_hide(cells: u8*, frame: TemporalFrame*): void;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize): i32;
+
+struct Input { selector: u8; left: u8; right: u8; }
+var cells: usize = sizeof(Input) + sizeof(u32);
+var workspace: usize = 5;
+enum Entry: u32 { Left, Right, Choose, Consume, Hide }
+
+fn snapshot(input: Input*): SourceSnapshot { return { data: bits(u8*, input), size: sizeof(Input) }; }
+
+fn dispatch(frame: TemporalFrame*, capture: u8*): usize {
+    var bytes = frame.history.bytes;
+    var pair = bytes + cells;
+    // Test-only dispatch observer, borrowed until file close.
+    var trace = *bits(usize**, capture);
+    *trace = *trace * 10 + convert(usize, frame.region) + 1;
+    match convert(Entry, frame.region) {
+        Entry.Left => { return convert(usize, tower_history_v1_producer(bytes + 1, pair, frame)); }
+        Entry.Right => { return convert(usize, tower_history_v1_producer(bytes + 2, pair + 1, frame)); }
+        Entry.Choose => { return convert(usize, tower_history_v1_choose(bytes, pair, pair + 2, frame)); }
+        Entry.Consume => { return convert(usize, tower_history_v1_consume(pair + 2, pair + 3, frame)); }
+        _ => { tower_history_v1_hide(pair, frame); return 0; }
+    }
+}
+
+// Fresh ordinary code runs over a zeroed allocation. IDs below count initial
+// storage, the file seed and each guest store in execution order.
+fn observe(file: TemporalFile*, input: Input, revision: u64): void {
+    var h = file.history;
+    var plain: u8[cells + workspace] = default;
+    var n = convert(u32, h.size);
+    assert(h.size == sizeof(decltype(plain)) && file.revision == revision);
+    copy(&plain[0], bits(u8*, &input), sizeof(Input));
+    plain[sizeof(Input)] = convert(u8, sizeof(Input));
+    var pair = &plain[cells];
+    var left = producer(&plain[1], pair);
+    var right = producer(&plain[2], pair + 1);
+    var chosen = choose(&plain[0], pair, pair + 2);
+    var sink = consume(pair + 2, pair + 3);
+    hide(pair);
+    var out: u8[5] = { left, right, chosen, sink, 0 };
+    var w = n + convert(u32, cells);
+    var selected: u32 = input.selector == 0 ? 0 : 1;
+    var sources: u32[5] = { n + 1, n + 2, n, w + selected, w + 2 };
+    var at = convert(u32, cells);
+    var written_at: u32[6] = { at, at + 1, at + 2, at + 3, at, at + 1 };
+    var values: u8[6] = { left, right, chosen, sink, 201, 202 };
+    var heads: u32[cells + workspace];
+    var successors: u32[cells + workspace + cells + 6] = default;
+    assert(temporal_version_count(h) == sizeof(decltype(successors)) / sizeof(u32));
+    for (var i: u32 = 0; i < n; i++) { heads[i] = i; }
+    for (var id = n; convert(usize, id) < temporal_version_count(h); id++) {
+        var guest = id >= w;
+        var addr = guest ? written_at[id - w] : id - n;
+        var value = guest ? values[id - w] : plain[addr];
+        var v = temporal_written(h, id);
+        assert(v.address == addr && v.prior == heads[addr] && v.value == value && v.candidate == value
+            && !v.touched && !v.removed, "cold version");
+        successors[heads[addr]] = id + 1;
+        heads[addr] = id;
+    }
+    assert(h.reads.length == sizeof(decltype(sources)) / sizeof(u32));
+    assert(h.calls.length == sizeof(decltype(out)));
+    var seen: bool[5] = default;
+    for (var id: u32 = 0; convert(usize, id) < temporal_version_count(h); id++) {
+        var links = temporal_links(h, id);
+        assert(links.successor == successors[id], "successor");
+        var link = links.readers;
+        while link != 0 {
+            assert(convert(usize, link) <= h.reads.length);
+            var slot = link - 1;
+            assert(!seen[slot] && sources[slot] == id, "reader listed once at historical producer");
+            seen[slot] = true;
+            link = h.reads.data[slot].next;
+        }
+    }
+    var regions: u32[5] = { 0, 1, 2, 2, 3 };
+    for (var i: usize = 0; i < h.reads.length; i++) {
+        var r = h.reads.data[i];
+        assert(seen[i] && r.producer == sources[i] && r.region == regions[i] && r.insertion == 0);
+    }
+    var site = &h.accesses.data[h.calls.data[2].first + 1];
+    assert(site.address == at + selected && site.width == 1 && site.first == 3);
+    for (var i: usize = 0; i < h.size; i++) { assert(h.latest[i] == heads[i] && h.bytes[i] == plain[i], "cold byte and head"); }
+    for (var i: usize = 0; i < h.calls.length; i++) {
+        assert(h.calls.data[i].result == convert(usize, out[i]) && h.calls.data[i].candidate == h.calls.data[i].result);
+    }
+}
+
+fn step(file: TemporalFile*, trace: usize*, prior: Input*, next: Input, order: usize, fail: bool): void {
+    var ticket = temporal_file_ticket(file);
+    *trace = 0;
+    var update = temporal_file_update(file, ticket, snapshot(&next), 4096);
+    var reruns: usize = 0;
+    for (var digits = order; digits != 0; digits /= 10) { reruns++; }
+    assert(*trace == order && file.history.reruns == reruns, "dispatch");
+    if fail {
+        // The ordinary candidate really stores one byte beyond its old sink.
+        var pair: u8[2] = { next.left, next.right };
+        var output: u8[3] = default;
+        var value = choose(&next.selector, &pair[0], &output[0]);
+        assert(value == 255 && consume(&output[0], &output[1]) == value && output[1] == 0 && output[2] == value);
+        assert(update.status == FileRepairStatus.Trap && update.repaired_regions == 0);
+        observe(file, *prior, ticket.revision);
+    } else {
+        assert(update.status == FileRepairStatus.Ok && update.repaired_regions == reruns);
+        *prior = next;
+        observe(file, next, ticket.revision + 1);
+    }
+    printf("revision=%zu trace=%zu result=%zu\n", convert(usize, file.revision), *trace, file.history.calls.data[2].result);
+}
+
+fn run(): void {
+    var input: Input = { selector: 0, left: 11, right: 11 };
+    var file: TemporalFile = default;
+    assert(temporal_file_open(&file, 1, sizeof(Input), workspace, snapshot(&input)));
+    defer temporal_file_close(&file);
+    var trace: usize = 0;
+    var ptr = &trace;
+    for (var i: usize = 0; i <= convert(usize, Entry.Hide); i++) {
+        temporal_run(file.history, dispatch, bits(u8*, &ptr), sizeof(usize*));
+        assert(file.history.status == TemporalStatus.Ok);
+    }
+    assert(trace == 12345);
+    assert(!temporal_allow_selected_byte(file.history, convert(usize, Entry.Consume)));
+    assert(temporal_allow_selected_byte(file.history, convert(usize, Entry.Choose)));
+    observe(&file, input, 1);
+    step(&file, &trace, &input, { selector: 1, left: 11, right: 11 }, 3, false);
+    step(&file, &trace, &input, { selector: 1, left: 17, right: 11 }, 1, false);
+    step(&file, &trace, &input, { selector: 1, left: 17, right: 33 }, 234, false);
+    step(&file, &trace, &input, { selector: 0, left: 19, right: 33 }, 134, false);
+    step(&file, &trace, &input, { selector: 1, left: 19, right: 255 }, 234, true);
+    step(&file, &trace, &input, { selector: 0, left: 21, right: 33 }, 134, false);
+    step(&file, &trace, &input, { selector: 1, left: 21, right: 31 }, 234, false);
+    step(&file, &trace, &input, { selector: 0, left: 31, right: 31 }, 13, false);
+}
+run();
+splice_check();
+shape_checks();
+fanout_check();
+print(42);
