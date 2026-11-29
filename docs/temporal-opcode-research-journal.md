@@ -125623,3 +125623,7 @@ candidate predates the separately packaged temporal_ranges module.
 It is retained for its runtime and generated recipe evidence. A
 successor package needs to include both sets of inputs. The full
 evidence archive is 4df51abe426b2616fc6fb579036bfcae3535ff27efc15841448052d05347ec84.
+
+## Combined range library and native widening distribution
+
+An independent receiver on Vast 4 restored Pages candidate 66a1eb06 on 700feb54 and matched the manifest dc3e680954d2eaafb6f51a96fa51852f966d6905a4de4f7da0d71c94b7d07127 against the manager copy. It checked 121 assets and the complete installed path set. Desktop and Pixel 7 Chromium imported library.temporal_ranges, published all 256 byte values and checked unsigned widening through Graph, Fast and LLVM/Wasm. All six runs returned 42. Removing the installed module caused the stock verifier to exit 1 on its HTTP 404. Stock loopback verification took 48.00 s and peaked at 350212 KiB. These are prepublication checks. The browser logs, raw outputs, negative run and restoration commands are in worker receipt 59fa3cb6 under evidence/combined.
