@@ -1,0 +1,111 @@
+import tower;
+import temporal_history;
+
+// A coordinator publishes small values by copy. Producer identity is the index
+// in its append-only, topologically ordered namespace. Each stage sees a fixed
+// prefix, packed into one private input write at offset zero in each history.
+struct TemporalRangeValue { bytes: u8[8]; length: usize; }
+struct TemporalRangeRead { producer: usize; offset: usize; length: usize; local: usize; }
+enum TemporalRangeStatus: u32 { Ok, InvalidMirror, UnsupportedAccess, CrossProducer, Capacity, ShadowedInput }
+
+fn temporal_range_publish(value: TemporalRangeValue*, source: u8*, size: usize): bool {
+    if size == 0 || size > sizeof(decltype(value.bytes)) || source == null { return false; }
+    copy(&value.bytes[0], source, size);
+    value.length = size;
+    return true;
+}
+
+fn temporal_range_copy(values: TemporalRangeValue*, count: usize, mirror: u8*, size: usize): bool {
+    var at: usize = 0;
+    for(var i: usize = 0; i < count; i++) {
+        var value = &values[i];
+        if value.length == 0 || value.length > sizeof(decltype(value.bytes)) || value.length > size - at { return false; }
+        copy(mirror + at, &value.bytes[0], value.length);
+        at += value.length;
+    }
+    return at == size;
+}
+
+// Coordinator only, after receipt. Each subscription must read the original
+// input version for its entire span. Local scratch outside the mirror is free
+// to change. A store into the mirror, move, or load straddling two producers
+// requires a different contract. A failure exposes zero usable handles.
+fn temporal_range_observe(h: TemporalHistory*, input: TemporalWrite, values: TemporalRangeValue*, count: usize,
+    reads: TemporalRangeRead*, capacity: usize, used: usize*): TemporalRangeStatus {
+    *used = 0;
+    if h == null || h.running || h.editing || input.owner != h || input.slot >= h.inputs.length { return TemporalRangeStatus.InvalidMirror; }
+    var binding = &h.inputs.data[input.slot];
+    if input.generation != binding.generation || temporal_written(h, binding.first).removed
+        || temporal_written(h, binding.first).address != 0 { return TemporalRangeStatus.InvalidMirror; }
+    var size = convert(usize, binding.count);
+    var extent: usize = 0;
+    for(var i: usize = 0; i < count; i++) {
+        var n = values[i].length;
+        if n == 0 || n > sizeof(decltype(values[i].bytes)) || n > size - extent { return TemporalRangeStatus.InvalidMirror; }
+        extent += n;
+    }
+    if extent != size { return TemporalRangeStatus.InvalidMirror; }
+    var found: usize = 0;
+    foreach(var &op in &h.accesses) {
+        var local = convert(usize, op.address);
+        if local >= size { continue; }
+        var width = convert(usize, op.width);
+        if op.kind != TemporalAccessKind.Load || width == 0 || width > size - local {
+            return TemporalRangeStatus.UnsupportedAccess;
+        }
+        if found == capacity { return TemporalRangeStatus.Capacity; }
+        var producer: usize = 0;
+        var offset = local;
+        while offset >= values[producer].length { offset -= values[producer].length; producer++; }
+        if width > values[producer].length - offset { return TemporalRangeStatus.CrossProducer; }
+        for(var lane: usize = 0; lane < width; lane++) {
+            var source_id = convert(usize, binding.first) + local + lane;
+            if convert(usize, h.reads.data[convert(usize, op.first) + lane].producer) != source_id
+                || convert(usize, h.latest[local + lane]) != source_id {
+                return TemporalRangeStatus.ShadowedInput;
+            }
+        }
+        reads[found] = { producer: producer, offset: offset, length: width, local: local };
+        found++;
+    }
+    *used = found;
+    return TemporalRangeStatus.Ok;
+}
+
+// Handles and mirror belong to the same last successful private history. The
+// coordinator freezes the layout through its last reader. Retry compares to
+// that private baseline even when a previous generation was never published.
+fn temporal_range_changed(values: TemporalRangeValue*, reads: TemporalRangeRead*, used: usize, mirror: u8*): bool {
+    for(var i: usize = 0; i < used; i++) {
+        var read = &reads[i];
+        var value = &values[read.producer];
+        for(var lane: usize = 0; lane < read.length; lane++) {
+            if value.bytes[read.offset + lane] != mirror[read.local + lane] { return true; }
+        }
+    }
+    return false;
+}
+
+// Registered before dispatch. The history owns the stable byte mirror. The
+// caller supplies handle storage and retains both allocations until drain.
+struct TemporalRangeConsumer {
+    parents: usize;
+    mirror: u8*;
+    reads: TemporalRangeRead*;
+    capacity: usize;
+    used: usize;
+    observed: bool;
+    local_dirty: bool;
+}
+
+// Enumerate each ready consumer once, even if several parents or byte lanes
+// changed. The caller admits the resulting wave only after the scan finishes.
+fn temporal_range_next(consumers: TemporalRangeConsumer*, count: usize, start: usize,
+    values: TemporalRangeValue*, parents: usize): usize {
+    for(var i = start; i < count; i++) {
+        var consumer = &consumers[i];
+        if consumer.parents == parents && (!consumer.observed || consumer.local_dirty
+            || temporal_range_changed(values, consumer.reads, consumer.used, consumer.mirror)) { return i; }
+    }
+    return count;
+}
