@@ -149869,3 +149869,39 @@ request the direct emitter reproduced the published interpreter object.
 The reconstructed emitter already changed instruction selection and function
 sizes. The driver records real worker callbacks, wall and process CPU clocks,
 a separate optional allocation observer and explicit negative comparisons.
+
+Across the three alternating ten-request pairs the direct and owned paths
+both optimized seven times, emitted seven times and linked nine times per
+session. The candidate serialized seven times. The repeat converged on the
+content revision, and repair after a rejected imported binding converged on
+raw IR. The rename and its undo first converged after emission within each
+arm. The 225,304-byte baseline and rename images differed at 8,724 bytes.
+Their disassemblies differ only in generated local control-value numbers.
+An offline no-op pass with discarded SSA names gave identical bitcode for
+them and distinct outputs for XOR, OR and AND. Scored images retained all
+names. OR changed guest output from 4 to 7, AND to 3. A deliberately stale
+object incorrectly returned 4 in the OR state in both arms.
+
+On this Ryzen 7 5800H (8C/16T, affinity 0–3, quota 15.36, LLVM 19.1.7),
+direct took 20.23–20.46 s wall per sequence, owned 20.29–20.59 s including
+links. Median CPU was 20.09/20.22 s and median peak driver RSS 334,468/
+334,732 KiB. The extra private image and receipt accounted for 226,969
+bytes. The separately observed driver requested 41,733,948 more bytes per
+owned sequence. Each arm's nine links used the same command and non-unit
+inputs. The fresh 51-action baseline took 69.92 s wall, 69.47 s CPU and
+796,992 KiB peak child RSS. This is separate from the live one-unit timings.
+
+All 27 valid direct outputs matched fresh ELF objects, relocation tables,
+depfiles, linked executables and behavioral receipts. All 27 owned outputs
+matched the dependency and behavioral receipts but differed in machine code,
+relocations and linked bytes. The invalid edit withdrew the two unit outputs,
+reported the exact seed diagnostic, and recovered in process. An unscored
+control changed only LLVM's ShouldPreserveUseListOrder argument at the
+bitcode writer. With use-list order recorded, reconstruction reproduced
+the full fresh object and linked compiler at all four distinct valid inputs.
+The payload grew to 252,544 bytes and the rename images still differed.
+The tested exact publication therefore saved zero incremental emitter calls
+and failed fresh object identity. ASan/LSan and TSan passed two requests in
+the changed one-lane client. The LLVM DSO is outside this instrumentation.
+Stamped sources, raw requests, independent oracles, sanitizer maps, allocation
+probes and a verified lightweight replay are in the 12f3ecb4 evidence packet.
