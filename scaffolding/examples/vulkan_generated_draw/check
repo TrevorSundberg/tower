@@ -5,8 +5,10 @@ set -euo pipefail
 sibling=${1:-}
 for size in large small; do
     if [[ $size == large ]]; then w=720; h=450; first=0; else w=511; h=293; first=4; fi
-    for shape in clear triangle; do ./fixture "$shape" "$w" "$h" > "$size-$shape.rgba"; done
-    if [[ -n "$sibling" ]]; then
+    shapes=(clear triangle)
+    if [[ $sibling == --flat-draw ]]; then shapes=(clear flat-zero flat-four); fi
+    for shape in "${shapes[@]}"; do ./fixture "$shape" "$w" "$h" > "$size-$shape.rgba"; done
+    if [[ -n "$sibling" && $sibling != --flat-draw ]]; then
         for i in 0 1 2 3; do
             shape=triangle
             if (( i == 0 || i == 3 )); then shape=clear; fi
@@ -15,4 +17,5 @@ for size in large small; do
         done
     fi
 done
-./check_frames frames.bin
+if [[ $sibling == --flat-draw ]]; then exec ./check_frames frames.bin --flat-draw; fi
+exec ./check_frames frames.bin

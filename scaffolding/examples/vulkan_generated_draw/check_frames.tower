@@ -1,19 +1,22 @@
 import tower;
 import frame_comparison;
 
+extern fn strcmp(a: u8*, b: u8*): i32;
+
 fn check_capture(path: u8*, sibling_index: u8*): i32 {
     var file = fopen(path, "rb");
     if file == null { return 1; }
     defer fclose(file);
-    if sibling_index != null {
+    var flat_draw = sibling_index != null && strcmp(sibling_index, "--flat-draw") == 0;
+    if sibling_index != null && !flat_draw {
         // Sibling .map files have one frame per file, four per extent.
         var digit = sibling_index[0];
         if digit < 48 || digit > 55 || sibling_index[1] != 0 { return 2; }
         var frame = convert(u32, digit - 48);
         if frame >= 4 { frame += 2; }
-        if !compare_frame(file, frame, true) { return 1; }
+        if !compare_frame(file, frame, true, false) { return 1; }
     } else {
-        return check_capture_stream(file) ? 0 : 1;
+        return check_draw_capture_stream(file, flat_draw) ? 0 : 1;
     }
     return ended(file) ? 0 : 1;
 }

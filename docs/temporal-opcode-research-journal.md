@@ -147206,3 +147206,26 @@ desktop/mobile loopback runs, sanitizer logs and serial timing samples.
 The two preparations over 512 edits apply to the two measured guest
 workloads. Concurrent recording and repair using retained Fast code on
 separate history owners needs its own overlap and lifetime evidence.
+### One flat u32 across the checked Vulkan graphics stages
+
+Host 4 began at `00d8346bd21d163fdec0f4d866f7c127605ef037`, which
+contains the assigned public base `cb8d9a5da21ae77c5226213cf724e666d7dec11a`.
+The existing fragment signature regression rejects four positional scalar
+arguments. A by-value record experiment reached the frontend diagnostic
+"Foreign/exported aggregate signatures require an explicit pointer ABI".
+The implemented Vulkan pair uses a u32 vertex return and a single fragment
+u32 pointer. The emitter follows checked parameter/local bindings and
+dereferences of that input. All state belongs to one synchronous emission.
+The ordinary driver still validates and publishes each module separately.
+
+The first Linux X11 run with Khronos validation on the RTX 3060 Laptop GPU
+(driver 615.71.09) presented and fenced twelve frames. Both triangle draws
+cover identical sample positions. Indirect firstVertex 0 and direct
+firstVertex 4 produced RGBA (245,145,54,255) and (193,246,198,255).
+The CPU checker accepted all 2,842,338 pixels and every guarded packet.
+The legacy generated-draw run and WSI acquisition recorder also passed.
+The first shader kit dependency build lacked X11 headers. Local Debian
+headers enabled SDL 3.4.20 X11. The first checker build required a declaration
+for strcmp. Disassembly, raw frames and before/after output comparisons
+are retained for local handoff. Reconciliation with the independent macOS
+window integration and final verification follow.

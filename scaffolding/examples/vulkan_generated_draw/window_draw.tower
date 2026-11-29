@@ -42,6 +42,7 @@ struct GeneratedDraw {
     compute: CountedPipelines;
     graphics_layout: VkPipelineLayoutHandle*; graphics: VkPipelineHandle*; format: u32;
     vertex: VkShaderModuleHandle*; fragment: VkShaderModuleHandle*;
+    flat_draw: bool;
     initial: DrawPacket; seeds: u32[2]; color: u32;
     frame: u32; width: u32; height: u32; captures: void*;
 }
@@ -68,7 +69,7 @@ fn generated_open(ctx: PresentDevice*, state: GeneratedDraw*): bool {
     state.device = ctx.device;
     if !draw_file("initial.bin", bits(u8*, &state.initial), sizeof(DrawPacket))
         || !draw_file("inputs.bin", bits(u8*, &state.seeds[0]), sizeof(decltype(state.seeds)))
-        || !draw_file("color.bin", bits(u8*, &state.color), sizeof(u32)) { return vk_failure("invalid draw fixture"); }
+        || (!state.flat_draw && !draw_file("color.bin", bits(u8*, &state.color), sizeof(u32))) { return vk_failure("invalid draw fixture"); }
     var allocation: ReadbackDevice = { device: ctx.device, ..default };
     vkGetPhysicalDeviceMemoryProperties(ctx.physical, &allocation.memory);
     var usage = VkTransferDstUsage | VkTransferSrcUsage | StorageBufferUsage | IndirectBufferUsage;
@@ -83,18 +84,27 @@ fn generated_open(ctx: PresentDevice*, state: GeneratedDraw*): bool {
     var module: VkShaderModuleHandle* = null;
     defer vkDestroyShaderModule(device, module, null);
     if !checked_shader_file(vk_create_shader_module, device, "count.spv", 516,
-        "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7", &module)
-        || !checked_shader_file(vk_create_shader_module, device, "triangle.spv", 820,
-        "5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1", &state.vertex)
-        || !checked_shader_file(vk_create_shader_module, device, "draw_color.spv", 876,
-        "419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70", &state.fragment) { return false; }
+        "4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7", &module) { return false; }
+    // The window selects a verified pair before either module enters the graphics pipeline.
+    if state.flat_draw {
+        if !checked_shader_file(vk_create_shader_module, device, "flat_vertex.spv", 956,
+            "5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9", &state.vertex)
+            || !checked_shader_file(vk_create_shader_module, device, "flat_fragment.spv", 472,
+            "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", &state.fragment) { return false; }
+    } else {
+        if !checked_shader_file(vk_create_shader_module, device, "triangle.spv", 820,
+            "5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1", &state.vertex)
+            || !checked_shader_file(vk_create_shader_module, device, "draw_color.spv", 876,
+            "419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70", &state.fragment) { return false; }
+    }
     if !counted_storage_range(device, &state.compute, state.packet.handle, CountOffset, convert(u64, sizeof(u32)), false) { return false; }
     var compute_info: VkComputePipelineCreateInfo = { sType: VkComputePipelineTag, layout: state.compute.layout,
         stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default };
     if !vk_ok("create count pipeline", vkCreateComputePipelines(device, null, 1, &compute_info, null, &state.compute.compute)) { return false; }
     var color: VkPushConstantRange = {stageFlags: VkFragmentShader, size: convert(u32, sizeof(u32)), ..default};
-    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, pushConstantRangeCount: 1, pPushConstantRanges: &color, ..default};
-    return vk_ok("create fragment push layout", vkCreatePipelineLayout(device, &layout, null, &state.graphics_layout));
+    var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
+    if !state.flat_draw { layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &color; }
+    return vk_ok(state.flat_draw ? "create flat graphics layout" : "create fragment push layout", vkCreatePipelineLayout(device, &layout, null, &state.graphics_layout));
 }
 
 fn generated_close(device: VkDeviceHandle*, state: GeneratedDraw*): void {
@@ -154,9 +164,11 @@ fn generated_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, index: 
     var rect: VkRect2D = {extent: extent, ..default};
     vkCmdBindPipeline(cmd, GraphicsBind, state.graphics);
     vkCmdSetViewport(cmd, 0, 1, &view); vkCmdSetScissor(cmd, 0, 1, &rect);
-    vkCmdPushConstants(cmd, state.graphics_layout, VkFragmentShader, 0, convert(u32, sizeof(u32)), bits(void*, &state.color));
+    if !state.flat_draw {
+        vkCmdPushConstants(cmd, state.graphics_layout, VkFragmentShader, 0, convert(u32, sizeof(u32)), bits(void*, &state.color));
+    }
     if phase < 4 { vkCmdDrawIndirect(cmd, packet, CountOffset, 1, convert(u32, sizeof(DrawArguments))); }
-    else { vkCmdDraw(cmd, enabled ? 3 : 0, 1, 0, 0); }
+    else { vkCmdDraw(cmd, enabled ? 3 : 0, 1, state.flat_draw ? 4 : 0, 0); }
     vkCmdEndRendering(cmd);
     var copy: VkBufferCopy = {size: convert(u64, sizeof(DrawPacket)), ..default};
     vkCmdCopyBuffer(cmd, packet, state.staging.handle, 1, &copy);
@@ -177,8 +189,8 @@ fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
         && fwrite(&bytes[convert(usize, PixelsOffset)], pixels, 1, state.captures) == 1;
 }
 
-fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*): bool {
-    var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, captures: capture, ..default};
+fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, flat_draw: bool): bool {
+    var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, captures: capture, flat_draw: flat_draw, ..default};
     defer generated_close(ctx.device, &state);
     if !generated_open(ctx, &state) { return false; }
     if capture == null { state.captures = fopen("frames.bin", "wb"); }

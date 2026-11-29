@@ -36,7 +36,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if tool_process_status(tool_process(argv[1], &args[0])) != 0
         || !driver_read_file(binary, &previous) || !driver_read_file(deps, &rule)
         || previous.length == 0 || rule.length == 0 { puts("failed to publish the two-coordinate shader"); return 1; }
-    var entries: u8*[8] = {"no_coordinates", "extra_word", "pointer_color", "signed_color", "wide_color", "signed_column", "pointer_row", "signed_result"};
+    var entries: u8*[9] = {"no_coordinates", "extra_word", "pointer_color", "signed_color", "wide_color", "signed_column", "pointer_row", "signed_result", "signed_flat"};
     args[1] = argv[3];
     for (var i: usize = 0; i < sizeof(decltype(entries)) / sizeof(u8*); i++) {
         if !rejects_preserving(&args[0], entries[i], &previous, &rule) { return 1; }
