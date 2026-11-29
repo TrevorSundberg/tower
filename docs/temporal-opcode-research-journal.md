@@ -144808,3 +144808,104 @@ the complete edit transcripts, lowerings, wrong-binding controls, sanitizer
 logs, link maps and a Git bundle over the assignment base. Transparent live
 code replacement and retaining unaffected regions across a program edit
 remain unimplemented.
+
+### Replacing one retained guest on host 2
+
+Assignment c233df8b starts from the four verified members of the cb863f04
+packet over 106fc02f. Its lookup was local to a fixture and compared live
+root or function addresses. The seven original CTests passed in a clean
+host-2 build. The main checkout's initial pull conflicted in the unrelated
+execution_core fixture. Aborting restored its 68 unpublished commits. This
+implementation uses a private main at the received commit.
+
+The single controller pins immutable code images and stages one new trace
+from the committed input versions. A revision ticket contains the catalog
+namespace, installation generation, root item, versioned profile, target word
+size and fuel. A synchronous visitor holds the publication through its last
+read. Checked images retain their Foundation root. The native loader transfers
+one module reference with a frame-v1 export and a release operation.
+
+**Acceptance.** The code freeze is `ad429891`. Commit `90cea093` registers
+the native owner run as its own CTest and reuses the lowered modules. All ten
+entry selections passed. Both the before and after runners reproduced the
+75 received rows byte-for-byte. The new visitor agreed with a fresh history
+on each ordered effect, its address, width and read or written values, and
+with a fresh ordinary entry on the return and all eight region bytes. All
+75 new corpus decisions, including four selective move refusals, matched
+the received source/shape/result/image evidence.
+
+On the 25 primary edit steps, Graph and Fast each committed 23 fresh calls,
+discarded 22 previous calls and reused 23 on identical-ticket requests.
+Native committed 25, discarded 24 and reused 25. Each failed move left the
+old publication and its input available. Counts exclude final teardown,
+the independent owner, fresh oracles, sibling transitions and failure/retry
+controls. Changed code had zero in-place history repairs. Input correction
+continues to use the ordinary fixed-shape repair. Installing two generations
+of the same resident native export produced the same function address and
+distinct tickets. The old ticket failed at the production visitor.
+
+Sibling functions in the same root initially agreed on return, ordered
+effects and bytes. One sibling then trapped after a store on corrected
+input. The previous publication survived, and retrying the same sibling
+ticket succeeded after correcting the input again. A loop reading beyond
+byte seven exercised the same failure and retry through all three engines.
+The independent first-generation sum still reran after the active owner
+closed. The installed-library consumer attempted teardown from inside an
+active callback during recording and repair, then closed, reopened the
+same storage and rejected its stale ticket. Removing the visitor's revision
+predicate caused all three negative controls to exit 1.
+
+**Measurements.** Host 2 was a Ryzen 5 3600, 6 cores/12 threads, affinity
+0–11, quota 11.52 CPUs, memory cap 32,222,740,480 bytes. Linux x86-64,
+Clang/LLVM 19.1.7, Release, checked-in bootstrap SHA-256
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The ordinary build used four Ninja jobs and one Tower job. The host timing
+lock admitted one process pinned to CPU 2. One warm-up preceded four scored
+rounds alternating the runners. The 512-edit loop checked checksum 9984 and
+640 traced or 1,024 ordinary calls each time.
+
+| Path | Before median wall / CPU ms | After median wall / CPU ms | Before / after peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Graph ordinary | 34.581 / 34.583 | 34.333 / 34.335 | 73966 / 74290 |
+| Fast ordinary | 35.258 / 35.259 | 35.262 / 35.264 | 74064 / 74022 |
+| Graph traced | 4.513 / 4.514 | 4.464 / 4.466 | 71630 / 71564 |
+| Fast traced | 5.659 / 5.661 | 5.686 / 5.688 | 71570 / 71546 |
+
+Those loops retained 24 bytes of ordinary outputs or 1,673 bytes of trace
+storage. Successful changed-code publications in the new corpus had median
+wall times of 13.936 µs Graph, 13.626 µs Fast and 1.985 µs native. The
+corresponding identical requests took 60, 60 and 30 ns including clock
+overhead. Per active owner, image descriptor, history and reserved vectors,
+the checked paths retained 1,793–2,017 bytes and native 1,769–1,993 bytes.
+These counts exclude the Foundation world, loader, allocator bookkeeping,
+independent owner and transient candidate. Complete corpus processes including
+compilation and fresh oracles took median 0.27 / 0.27 / 0.07 s respectively.
+There is no parallel speedup claim for this serial ownership boundary.
+
+**Instrumentation and reproduction.** Run the ordinary build with
+`-DTOWER_COMPILER_JOBS=1 -DTOWER_EXECUTION_TESTS=ON`, build
+`tower-temporal-execution-tests`, then run
+`ctest -V --no-tests=error -R '^tower-temporal-entry-'` in the build.
+Separate `TOWER_SANITIZER=address` and `thread` builds instrumented the
+runner, production compiler objects, allocator and worker transport.
+The link maps identify runtime-allocate.o and tower_work_host.o. Instructions
+in temporal_guest_publish and all 26 plain/framed guest IR modules were
+instrumented. ASan/LSan and TSan each completed all three owner replays with
+matching normalized output on their first process launches. The supported
+Tower instrumenter has no source-level UBSan mode. The controller requires
+serialized access. These checks do not exercise concurrent mutation.
+
+The first API build exposed unsupported chained else-if syntax. The initial
+fixture visitor needed an explicit opaque context cast. The first map
+extraction stopped on a closed pipe and was repeated with bounded matching.
+The external package consumer needed an explicit exit declaration and LLVM's
+bin directory in PATH. The packet retains those failed logs and the successful
+commands. The public bootstrap and todo.txt are unchanged. Publication belongs
+to the manager.
+
+A clean final build with the default bootstrap reproduced the ordinary
+compiler SHA-256 `9eaacd470e60e2215c521288855d63228295457ec04037cfe2c9e5f238ec8306`
+and runner `9413c4579d2425ab14f49c5325278a866c8fdd2468fa4b2ec9407ae83999754c`.
+Its ten selection tests passed. The host exposes memory.max but has no
+memory.peak cgroup file. Per-process peak RSS and counted retained capacity
+are recorded above.
