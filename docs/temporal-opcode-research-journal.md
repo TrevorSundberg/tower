@@ -153821,3 +153821,31 @@ profiling and sanitization do not apply. The repaired game's standing
 comparison awaits the rendering manager's main push. Read both style
 exits, five phases per style, game and observer exits, SDL receipts and
 replay log in that run's `arm64-interactive-window-restoration` artifact.
+
+#### Native result for the repaired Cocoa app in the standing transitions check
+
+Job 141543586960 ran workflow revision `19efaf88` on Darwin arm64,
+macOS 15.8.2 (24H232), VirtualMac2,1. The strict app seal and universal
+slice check passed on game `303ea05e`. The game selected Apple Paravirtual
+device 0 (UUID `0000106b0f0802050000000000000000`) and its bundled
+MoltenVK 1.4.2. Artifact 15335518191 had 290,953 bytes and SHA-256
+`71d4fe6f8bd0d937a55506c46a557d73185c7b76b43047c4abeff4748111ebad`.
+The manager verified all 50 manifest entries and compared the six archived
+workflow and observer inputs with the published commit.
+[Native job and captures](https://github.com/TrevorSundberg/tower/actions/runs/46325617810/job/141543586960)
+
+On display 1 at scale 1, decorated window 24 returned to its original
+(152,112) outer frame of 720×478 with a 720×450 drawable. Borderless
+window 47 started and ended at (152,140) with a 720×450 frame and drawable.
+The old app at the same initial borderless rectangle restored at (152,112)
+with a 720×478 drawable. Each repaired window covered (0,0) 1024×768
+in fullscreen. The SDL streams showed a plain Return, a fresh Option+Return,
+an Option-modified repeat, a release and a new Option+Return. Both windows
+presented both shader colors while the repeat held them fullscreen.
+
+Independent PNG decoding confirmed the expected opaque left and right
+samples and Apple Virtual ICC profile in all 20 saved captures. Both games,
+both observers and both style checks exited 0. The control replay accepted
+nine historical captures and rejected the wrong color, wrong profile, and
+missing repeat for each style. The repeat was posted to the game process.
+Physical keyboard repeat cadence and physical display scanout remain open.

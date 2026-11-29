@@ -396,6 +396,15 @@ the decorated window. All sixty compositor screenshots contained the expected
 shader colors. The separate fence comparison failed on this runner.
 [Apple silicon geometry check and report](https://github.com/TrevorSundberg/tower/actions/runs/46305463011/job/141480192257)
 
+The standing transitions check also passed on the repaired app. After
+Option+Return entered and left 1024×768 desktop fullscreen, the borderless
+window returned to (152,140) with its original 720×450 drawable. The
+decorated window recovered the same client size and its 28-pixel title bar.
+Holding Return through a repeat kept both windows fullscreen until release
+and a fresh press. Both shader colors appeared in each of the five phases
+for both styles on the Apple virtual display.
+[Native standing check and captures](https://github.com/TrevorSundberg/tower/actions/runs/46325617810/job/141543586960)
+
 The job reads the existing screen recording and event-posting permissions.
 A missing grant, missing foreground window, unreceived key or mismatching
 capture leaves the check failed with partial evidence. The job hashes
