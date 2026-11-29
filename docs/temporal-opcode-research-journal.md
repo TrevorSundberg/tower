@@ -124874,3 +124874,89 @@ This review changed no runtime inputs and has no performance measurement.
 Independent job 4e5bb57d uses the published source to test whether a
 selector edit can safely move a read subscription between two historical
 bytes while preserving the existing fixed-shape contract.
+
+### Compact-history lookup qualification on host 4
+
+Worker assignment d23a381b verified both producer archives and imported
+the bounded bundles from 56aef337 through 3f8c9fc0 and 289ae013 to
+c33273702f188c4181346184722861cbc82e473f, tree
+ca7b5f744739cf4afff88b5b6a0f771a5b3cefbf. Two isolated main checkouts
+built the exact parent and candidate with the checked-in Linux x64
+bootstrap, Clang 19 and three outer build jobs. Each passed all 34 native
+temporal CTests. The expanded chronological oracle, an 80 MiB capped
+allocation refusal/retry, raw/optimized overlapping moves and the
+ordinary/framed LLVM file guest passed on both. Revision 13 reproduced
+calls 123567, sum 536 and total 1608.
+
+The adapted producer harness accounted for the initial ID range, packed
+initial links, terminal byte and written-row capacities. Forty audits at
+64 and 4,096 calls compared every callback word, byte and rerun count
+to fresh chronological execution. At 4,096 shared-address shuffled
+calls, 6,144 lookups walked 5,230,698 prior links before the change and
+33,316 prior plus 26,329 successor links after it. These reproduce the
+producer's noncompact counts. The result remained 520331. Both retained
+1,249,571 logical bytes and made zero allocations during repair. The
+eligible batch adds 1,028 stack bytes. Colliding pairs produced 329 valid
+hints in 6,102 probes. Distinct, wide and sparse-address controls made
+zero probes.
+
+On a Ryzen 7 5800H, eight scored fresh-process pairs pinned to CPU 2
+followed one warmup pair per case. Split repair median wall/CPU fell
+from 20.933/20.929 ms to 0.695/0.694 ms. Staging took 0.215/0.206 ms
+wall before/after. In a separate series without per-edit clock reads,
+the whole shuffled batch took 21.002/0.891 ms, with fresh replay taking
+0.090 ms. Sparse separate edits took 0.682/0.717 ms. Shuffled distinct
+addresses spread across a wide region took 1.374/1.454 ms. Split-series
+target peak process RSS ranged from 2,392–2,452 KiB before and
+2,332–2,488 KiB after. Raw clocks, controls, capacities, allocation
+requests and all eight pairs are in the worker packet.
+
+ASan/LSan checked the two oracle builds, file/move guests and large
+recipe audits. Native ASan/LSan and TSan exercised one, two and four
+exclusive history owners and drain. A second fixture inserted 160
+historical inputs during each owner's gated repair. Full-width repair
+intervals overlapped in both four-lane cohorts, including the third
+invocation on the same live pool. Those intervals include paced
+callbacks. Same-history concurrent writers are outside the ABI.
+The packet records the TSan startup layout failures and successful
+retries separately. Tower IR has no UBSan mode.
+
+The Pages candidate is 5a773ca245f7ceddacea4419557f0eb1ff703b79,
+tree 056d491937d47233bae7cbeb8c0fb99ca3fce6a5, on 7d2fedd5.
+The required-backend/threads npm build carries c3327370 bytes in
+library/temporal_history.tower and compiler/project.json. All 824
+checkout-backed project entries matched. The object depfiles exclude
+the changed resource and the four reactor receipts retain their actual
+3f8c9fc0 build identity. The prior provenance and downloads survive.
+A symlinked dependency tree initially changed a source-map path.
+The final build used a local copy and only the two payloads and the
+manifest differ from the published parent.
+
+The local deployment verifier hashed 120 served files, ran desktop and
+mobile through execution and exports, and obtained 42 and empty page
+error arrays on both. Missing and stale responses failed at the expected
+status and digest checks. An independent import reproduced the commit,
+tree and every asset hash. Manifest SHA-256 is
+28bc9d32c40ec66bd8b36cf632833e88dd6112f558eeaaf5ceca284f11aa5562.
+The bounded Pages bundle SHA-256 is
+df32cf2fddcced4773c2ceb310d1c6dac5f3031156f129834869e2c7eb048657.
+The manager owns publication of reachable source and Pages refs and
+live verification. The original worktrees and build inputs remain
+frozen for handoff.
+
+Manager d23a381b integration verified all 345 evidence digests, recomputed
+the eight-pair medians from timed.tsv and checked all 120 Pages payloads.
+The editable compiler project differs from its parent at one source path.
+The standalone history module and embedded source both match c3327370.
+The release joins the qualified source and the existing public history.
+Later temporal compiler changes have their own qualification builds.
+
+At 06:32 UTC on November 29 the manager verified the atomic push of
+main `df3b285dcfcb5c27443223ecbbfa72917aaa8bf9` and Pages
+`5a773ca245f7ceddacea4419557f0eb1ff703b79` by reading both remote refs.
+HTTPS still returned build `a580e70a`, the 109-asset manifest and HTTP
+404 for the history library. Pages run 46233897660 finished preparation,
+skipped upload and publication, and recorded zero artifacts. The public
+browser check remains pending. Worker ff7f7762 will compare repair against
+both ordinary fresh execution and reconstruction of reusable history over
+successive edits. The new trial will record cold setup and warm edit costs.
