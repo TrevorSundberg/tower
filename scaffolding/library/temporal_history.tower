@@ -395,13 +395,22 @@ fn temporal_notify(h: TemporalHistory*, version: TemporalVersion*): void {
     }
 }
 
-fn temporal_access_row(frame: TemporalFrame*, offset: usize, width: usize, kind: TemporalAccessKind): TemporalAccess* {
+fn temporal_matches(op: TemporalAccess*, offset: usize, width: usize, kind: TemporalAccessKind): bool {
+    return op.address == convert(u32, offset) && op.width == convert(u32, width) && op.kind == kind;
+}
+
+fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccess* {
+    if frame == null || frame.failed { return null; }
     var h = frame.history;
+    var offset = temporal_offset(h, address, width);
+    if offset > h.size || (width != 1 && width != 2 && width != 4 && width != 8) {
+        frame.failed = true; return null;
+    }
     if frame.replay {
         if frame.cursor >= frame.end { frame.failed = true; return null; }
         var op = &h.accesses.data[frame.cursor];
         frame.cursor++;
-        if op.address != convert(u32, offset) || op.width != convert(u32, width) || op.kind != kind {
+        if !temporal_matches(op, offset, width, kind) {
             frame.failed = true; return null;
         }
         return op;
@@ -409,7 +418,7 @@ fn temporal_access_row(frame: TemporalFrame*, offset: usize, width: usize, kind:
     var index = h.accesses.length;
     if !temporal_extend(&h.accesses, 1) { frame.failed = true; return null; }
     var first = h.reads.length;
-    if kind == TemporalAccessKind.Load || kind == TemporalAccessKind.MoveSource {
+    if kind == TemporalAccessKind.Load {
         if !temporal_extend(&h.reads, width) { frame.failed = true; return null; }
     } else {
         first = h.versions.length;
@@ -417,15 +426,6 @@ fn temporal_access_row(frame: TemporalFrame*, offset: usize, width: usize, kind:
     }
     h.accesses.data[index] = { address: convert(u32, offset), first: convert(u32, first), width: convert(u32, width), kind: kind };
     return &h.accesses.data[index];
-}
-
-fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccess* {
-    if frame == null || frame.failed { return null; }
-    var offset = temporal_offset(frame.history, address, width);
-    if offset > frame.history.size || (width != 1 && width != 2 && width != 4 && width != 8) {
-        frame.failed = true; return null;
-    }
-    return temporal_access_row(frame, offset, width, kind);
 }
 
 fn temporal_read_byte(h: TemporalHistory*, producer: u32): u8 {
@@ -446,26 +446,26 @@ export fn temporal_record_load(frame: TemporalFrame*, address: u8*, width: usize
     return value;
 }
 
-fn temporal_write_byte(frame: TemporalFrame*, id: u32, at: u32, byte: u8): void {
-    var h = frame.history;
-    var v = &h.versions.data[id];
-    if frame.replay {
-        temporal_stage(h, id, byte);
-        temporal_notify(h, v);
-    } else {
-        *v = { address: at, prior: h.latest[at], value: byte, candidate: byte, ..default };
-        h.latest[at] = id;
-    }
+fn temporal_append_byte(h: TemporalHistory*, id: u32, at: u32, byte: u8): void {
+    h.versions.data[id] = { address: at, prior: h.latest[at], value: byte, candidate: byte, ..default };
+    h.latest[at] = id;
 }
 
 export fn temporal_record_store(frame: TemporalFrame*, address: u8*, value: u64, width: usize): void {
     var op = temporal_access(frame, address, width, TemporalAccessKind.Store);
     if op == null { return; }
+    var h = frame.history;
     for(var i: u32 = 0; i < op.width; i++) {
         var id = op.first + i;
         var byte = convert(u8, value & 255);
         value >>= 8;
-        temporal_write_byte(frame, id, op.address + i, byte);
+        var v = &h.versions.data[id];
+        if frame.replay {
+            temporal_stage(h, id, byte);
+            temporal_notify(h, v);
+        } else {
+            temporal_append_byte(h, id, op.address + i, byte);
+        }
     }
 }
 
@@ -476,22 +476,41 @@ export fn temporal_record_move(frame: TemporalFrame*, destination: u8*, source: 
     var from = temporal_offset(h, source, count);
     var to = temporal_offset(h, destination, count);
     if from > h.size || to > h.size { frame.failed = true; return; }
-    var load = temporal_access_row(frame, from, count, TemporalAccessKind.MoveSource);
-    if load == null { return; }
-    // Growing accesses for the destination can relocate the source row.
-    var first = load.first;
-    var store = temporal_access_row(frame, to, count, TemporalAccessKind.MoveDestination);
-    if store == null { return; }
-    if !frame.replay {
+    if frame.replay {
+        if frame.end - frame.cursor < 2 { frame.failed = true; return; }
+        var load = &h.accesses.data[frame.cursor];
+        var store = &h.accesses.data[frame.cursor + 1];
+        if !temporal_matches(load, from, count, TemporalAccessKind.MoveSource)
+            || !temporal_matches(store, to, count, TemporalAccessKind.MoveDestination) { frame.failed = true; return; }
+        frame.cursor += 2;
         for (var i: u32 = 0; i < store.width; i++) {
-            h.reads.data[first + i] = { producer: h.latest[from + convert(usize, i)], region: frame.region, ..default };
+            var byte = temporal_read_byte(h, h.reads.data[load.first + i].producer);
+            var id = store.first + i;
+            temporal_stage(h, id, byte);
+            temporal_notify(h, &h.versions.data[id]);
         }
+        return;
     }
-    // A producer is an immutable position strictly before this move. Its
-    // candidate includes earlier writes from this synchronous invocation.
-    for (var i: u32 = 0; i < store.width; i++) {
-        var byte = temporal_read_byte(h, h.reads.data[first + i].producer);
-        temporal_write_byte(frame, store.first + i, store.address + i, byte);
+
+    var event = h.accesses.length;
+    var reads = convert(u32, h.reads.length);
+    var writes = convert(u32, h.versions.length);
+    // Reserve versions last. Append rollback walks every new version, so all
+    // of them must receive valid prior links once their length advances.
+    if !temporal_extend(&h.accesses, 2) || !temporal_extend(&h.reads, count) || !temporal_extend(&h.versions, count) {
+        frame.failed = true; return;
+    }
+    var width = convert(u32, count);
+    var src = convert(u32, from);
+    var dst = convert(u32, to);
+    h.accesses.data[event] = { address: src, first: reads, width: width, kind: TemporalAccessKind.MoveSource };
+    h.accesses.data[event + 1] = { address: dst, first: writes, width: width, kind: TemporalAccessKind.MoveDestination };
+    for (var i: u32 = 0; i < width; i++) {
+        h.reads.data[reads + i] = { producer: h.latest[src + i], region: frame.region, ..default };
+    }
+    for (var i: u32 = 0; i < width; i++) {
+        var byte = h.versions.data[h.reads.data[reads + i].producer].candidate;
+        temporal_append_byte(h, writes + i, dst + i, byte);
     }
 }
 
