@@ -8,6 +8,7 @@ import ..library.bytes_interface;
 import ..library.vector;
 import ..library.testing;
 
+extern fn entity_id(entity: void*): usize;
 extern fn sem_get(subject: void*): FoundationNode*;
 extern fn frontend_modules_source_location(env: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
 
@@ -25,6 +26,7 @@ struct CheckedEndpoint {
     identity: u64;
     revision: u64;
     scalar: u32;
+    entity: usize;
 }
 struct CheckedEdge { consumer: usize; producer: usize; dispatch: u64; }
 struct CheckedReads {
@@ -84,6 +86,7 @@ fn read_endpoint(c: ReadCandidate*, graph: WorkGraph*, task: usize, index: usize
             path = frontend_modules_source_location(c.env, node.start, &row.local, &line, &column);
             name = node.name.data ?? "";
             row.scalar = node.type.scalar;
+            row.entity = entity_id(work.subject);
             var image = observed_file(c, path);
             if image != null {
                 row.identity = image.history.identity;
@@ -134,8 +137,8 @@ fn trace_reads(reads: CheckedReads*, generation: usize): void {
     foreach (var &row in &reads.endpoints) {
         printf("endpoint=%zu query=%zu module=%s local=%zu name=%s scalar=%zu\n", row.task, convert(usize,row.query),
             bits(usize,reads.text.data+row.path), row.local, bits(usize,reads.text.data+row.name), convert(usize,row.scalar));
-        printf("endpoint=%zu file_identity=%zu file_revision=%zu argument=%zu\n", row.task,
-            convert(usize,row.identity), convert(usize,row.revision), convert(usize,row.argument), 0, 0);
+        printf("endpoint=%zu file_identity=%zu file_revision=%zu argument=%zu entity=%zu\n", row.task,
+            convert(usize,row.identity), convert(usize,row.revision), convert(usize,row.argument), row.entity, 0);
     }
     foreach (var &edge in &reads.edges) {
         printf("observed=%zu producer=%zu dispatch=%zu\n", reads.endpoints.data[edge.consumer].task,

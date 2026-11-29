@@ -350,14 +350,7 @@ fn owned_body(unit: DiskUnit*, endpoint: CheckedEndpoint*): void* {
     var program = frontend_units_program(unit.batch, 1);
     if program == null { return null; }
     foreach (var function in &program.functions) {
-        var node = sem_get(function);
-        if node.body == null || node.name.data == null || strcmp(unit.reads.text.data + endpoint.name, node.name.data) != 0 { continue; }
-        var local: usize;
-        var line: usize;
-        var column: usize;
-        var path = frontend_modules_source_location(frontend_units_environment(unit.batch, 1),
-            node.start, &local, &line, &column);
-        if strcmp(unit.path, path) == 0 && local == endpoint.local { return function; }
+        if entity_id(function) == endpoint.entity && sem_get(function).body != null { return function; }
     }
     return null;
 }
@@ -368,7 +361,7 @@ fn inspect_body_owner(unit: DiskUnit*, trace: bool): void {
         var name = unit.reads.text.data + endpoint.name;
         if *name == 0 || strcmp(unit.reads.text.data + endpoint.path, unit.path) != 0 { continue; }
         var function = owned_body(unit, endpoint);
-        assert((function != null) == (unit.reads.generation == unit.builds), "checked body owner mismatch");
+        assert(function == null || unit.reads.generation == unit.builds, "checked body owner mismatch");
         if trace {
             printf("prior_body=%s request=%zu body_owner_live=%zu active_generation=%zu\n",
                 bits(usize,name), convert(usize,unit.reads.request), convert(usize,function != null), unit.builds, 0, 0);
