@@ -148553,3 +148553,24 @@ temporal guest assets and a project row beyond the assigned parent.
 Publication requires manager reconciliation with that deployment followed
 by hosted verification. Mobile coverage was emulation. The build used
 about 3 GiB of additional local space before cleanup.
+
+### Receiver verification of the combined staged-call package
+
+The receiver verified the coordinator archive (SHA-256
+8c5d10791be8e50c1e88b705704d0fd14c5f36623da2985f20a4fdb3793d1a68),
+its 472 indexed members, all 130 candidate assets against the Git tree,
+and the 830 source digests against bbf9f84c. Across nine edits per width,
+active and fresh native artifacts or diagnostics agreed with the producer
+at one and four workers. Fresh and reused browser results agreed for all
+18 desktop and mobile-emulation pairs. Both rejected the unknown local at
+byte 60 and recovered the original object, guest and output on undo.
+The received vertex and fragment products and disassemblies matched the
+public controls at both widths.
+
+The current Pages project at 40328040 has a newer execution_history.tower
+and an additional library/temporal_guest.tower. The candidate contains
+three other updated compiler sources. Publishing f0441bec alone would drop
+the guest import and older callbacks would lose the published lifetime fix.
+The combined source at 27f4338c includes both implementations. Its assigned
+worker b8258f5e is checking the package on the 40328040 base. This journal
+publication reuses the current deployment and its recorded build identities.
