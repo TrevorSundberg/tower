@@ -46,7 +46,20 @@ struct FMFrame {
     count: usize;
 }
 
+struct FMActivation {
+    registers: work_vector(u64);
+    frames: work_vector(FMFrame);
+    pc: usize;
+    base: usize;
+    register_base: usize;
+    register_count: usize;
+    preserve_error_offset: bool;
+}
+
+struct FMPreparationError { kind: WorkBudgetError; message: u8*; offset: usize; }
+
 struct FMState {
+    activation: FMActivation;
     words: work_vector(u32);
     constants: work_vector(u64);
     type_values: TypeObjectIndex;
@@ -62,8 +75,6 @@ struct FMState {
     conversions: work_vector(FMConversion);
     strings: work_vector(void*);
     sources: work_vector(FMSource);
-    registers: work_vector(u64);
-    frames: work_vector(FMFrame);
     labels: work_vector(IMEntry);
     jumps: work_vector(IMEntry);
     locals: work_vector(IMEntry);
@@ -71,14 +82,9 @@ struct FMState {
     pinned: usize;
     next_register: usize;
     max_register: usize;
-    pc: usize;
-    base: usize;
-    register_base: usize;
-    register_count: usize;
     current_offset: usize;
     instructions: usize;
     wide_instructions: usize;
-    preserve_error_offset: bool;
     // Retain the provider target without shifting the existing hot cache fields.
     pointer_bytes: usize;
 }
