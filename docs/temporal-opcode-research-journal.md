@@ -123742,3 +123742,62 @@ backend/context.tower and host/driver_compile.tower. Its source inventory must
 include the new backend/temporal_scalar.tower import. The clean merged native
 driver and the rebuilt Pages distribution require worker verification before
 atomic publication.
+
+## Immutable source edits and the cold rename oracle
+
+The file-watcher experiment needs two pieces of information before it can
+repair a read: which old bytes correspond to new bytes, and which absolute
+offsets a retained execution observed. This milestone implements the first.
+The Tower library compares two counted byte snapshots. Its spans partition
+the new image into retained runs, verified moves and packed inserted bytes.
+It lists unused old ranges and paired old/new edit intervals. A reported
+move is a correspondence between snapshots. Executing an overlapping guest
+memory move has separate semantics.
+
+Worker a0c1eb6b supplied source c8fd45ea on public 56aef337. The receipt
+listed a checkout at 9522b919 and had no top-level Git bundle. The evidence
+archive (SHA-256 9fbb31538f60520278082f6245f73aa00dbf4d373101dd72ef5fba54fb22b85c)
+contained packet/source.bundle (d19c997baac8c0c13a13e2b774fec40ab25ca6702f63142ad12c4aa707e1809f).
+The manager verified its prerequisite and tip, checked all 379 inner hashes
+and integrated the three changed files as 324ccf03.
+
+A direct-mapped hash table proposes eight-byte anchors. The algorithm checks
+the original bytes and counts overlapping occurrences on both sides before
+using a seed. An increasing chain distinguishes retained anchors from moves.
+Repeated strings or colliding hashes can enlarge the returned edits. The
+budget covers cumulative allocation payload, including temporary indexes.
+The caller retains the matching old snapshot if it needs to reconstruct the
+new one. Workers can share immutable snapshots and own separate results.
+
+The manager rebuilt the independent Tower decoder with the pinned Linux x64
+bootstrap, replayed the files at a single source pathname and compared the
+emitted Foundation, object and bytecode with the worker's clean references.
+Renaming width to span_width inserted five bytes twice at old offsets 50 and
+85, target offsets 50 and 90. Foundation preserved the new spelling. Both
+x86-64 objects hashed to 3553d260121c26d89be4c7a87addee967e30761f3b0505f281edcc6da8f3386c,
+and both bytecodes to beca7e6e5118c58c9a308e845ee4eff785a889d191b042b3522e46472e5fbf06.
+Changing the multiplier from 3 to 4 replaced byte 103 and changed all three
+artifacts. The graph interpreter, fast interpreter and separately linked
+objects each produced 42, 42 and 56. These were independent compilations.
+
+The registered tower-temporal-source-diff CTest ran with the public bootstrap
+and selected all nine test declarations. The worker also ran the linked
+native suite at one and four compiler jobs, tested all 961 ordered short
+binary pairs, 180 generated edits with both hash policies, and individual
+allocation failures followed by retries. ASan with leak detection completed.
+Two independent clients each ran 2,000 comparisons under TSan on one
+successful launch after 21 startup failures. Tower source UBSan is unavailable.
+
+On the worker's Ryzen 7 5800H, pinned to one core with three warm samples,
+60,000 comparisons of the 116/126-byte rename took 0.12 s wall and CPU per
+sample, with 2,342 payload bytes allocated per call and 194 retained.
+For a 123,576/123,592-byte compiler file, 80 comparisons took 0.31 s wall
+and CPU per sample, with 2,224,872 bytes allocated and 360 retained.
+Process peak RSS was 2,708–2,768 KiB for the larger pair. These measure
+snapshot comparison and disposal. Whole-compiler repair time is still open.
+
+The source diff joins the built-in module inventory. The native and Pages
+qualifications must include the new module and run against frozen sources.
+Worker 4d9f6133 takes the verified diff and byte history as inputs. Its next
+fixture will apply on-disk edits to one retained execution and count reader
+reruns and downstream cutoffs against independent clean results.

@@ -37,6 +37,11 @@ function(tower_execution_tests)
     target_link_options(tower-execution-services PRIVATE "LINKER:-z,defs")
     tower_guest_runtime(native-test "${triple}" posix ON UNINSTRUMENTED)
     tower_selected_test_count("${triple}")
+    set(diff_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/temporal_source_diff_test.tower")
+    add_test(NAME tower-temporal-source-diff COMMAND tower-selected-test-count
+      "9 tests passed for ${diff_suite}" "$<TARGET_FILE:towerc>" --test "${diff_suite}"
+      --jobs 1 --test-details --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
+    set_tests_properties(tower-temporal-source-diff PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
     get_property(history_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
     tower_runtime_object(temporal-history-fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_history.tower" "${triple}")
     add_executable(tower-temporal-history-tests "${temporal-history-fixture_OBJECT}" "${history_runtime}")
