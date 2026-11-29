@@ -150205,7 +150205,8 @@ or Jenkins verification ran from this worker.
 ### Native Mac results with a dedicated Vulkan submission fence
 
 The implementation at `fdfee6f2f20b5938596a6fec6dbc90f6a8722613` ran
-on both macOS 15.8.2 guests. The workflow built the compiler at `dcd640ac`
+on macOS 15.8.2 (24H232, arm64) and 15.7.9 (24G830, x86_64).
+The workflow built the compiler at `dcd640ac`
 and the two guests verified the same universal archive, SHA-256
 `e0785c2b21ab0b6cbad1b03fd42b377744eeaface2172ad72cd964bb41452c3b`.
 Both guests passed the Apple tool and signature checks. The native executable's
