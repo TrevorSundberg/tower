@@ -151248,3 +151248,87 @@ It skipped upload and publication. The hosted verifier failed the first
 manifest check, served `4fdd7963`, expected `6d5d0529`. This delivery run
 did not establish a Jenkins build result for the application revision.
 [Delivery run](https://github.com/TrevorSundberg/tower/actions/runs/46290105962)
+
+### Win32 exclusive display-mode observer and host 12 replays
+
+Rendering assignment 181dde4b started on public main da8c4744, a descendant
+of c9ffdb68. That earlier revision's windows-2022 job 141419412718 passed
+the decorated/borderless/desktop transitions. GitHub's artifact API reports
+15320147920 with SHA-256
+`9a10d72616acc3f90f3fffd1c0e9079aa279fe669960f51eb7ab2bca02ee6895`.
+Its native 1024×768 SDL timing was 64/1. Receipt c0476f95 covered Wine.
+Neither supplied the Windows Server exclusive observations requested here.
+[Prior native job](https://github.com/TrevorSundberg/tower/actions/runs/46286239497/job/141419412718)
+
+The new observer enumerates the pinned SDL DLL's fullscreen offers and
+Win32 DEVMODEs for the same monitor. It saves the current Win32 mode,
+selects an exact SDL tuple and checks the game HWND's device name. On the
+leased Windows runner the original six-phase test runs first. A bounded
+negative request and an exclusive/windowed/exclusive sequence follow.
+Each foreground phase must show the changing castle and matching client
+and swapchain dimensions. A fresh process reads the native mode during
+each phase and after exit. If cleanup must repair the mode, the test fails
+even when the independent restoration check passes. The file containing
+the original DEVMODE is private to the fresh report directory.
+[Commands and report files](live_window_vsync.md#native-windows-transition-check)
+
+**Measured on host 12 under Wine 8.** One sealed application and one observer,
+with short-lived native mode readers, ran on Debian 12, AMD EPYC 7282,
+32 logical CPUs, cgroup quota 15.36. The Win64 package ZIP hashes to
+`1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734`,
+the game to `994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c`
+and the new observer to `2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e`.
+The same process-local loader/ICD and SDL 3.4.20 ran throughout. The game
+reported VK_KHR_win32_surface, SwiftShader Device (Subzero), CPU,
+1ae0:c0de, UUID 53776966745368616465725555494400, driver ID 10, version
+20971520, graphics/present family 0, format 44 and FIFO.
+
+| Isolated display | Baseline and active modes (W×H at Win32 Hz) | SDL requested/granted and game drawable |
+| --- | --- | --- |
+| TigerVNC/Openbox, 13 distinct offers | 1024×768 at 60 → 800×600 at 60 → 1024×768 at 60 → 800×600 at 60 → 1024×768 at 60 after close | Requested 800×600 at 60/1. SDL modes 3/0/3, drawables 800×600, 720×450, 800×600 on HWND 0x100022. |
+| Xorg dummy/Openbox, one resolution and rate | 1024×768 at 64 before, during, after both toggles and after close | Requested 1024×768 at 64/1. SDL modes 3/0/3, drawables 1024×768, 720×450, 1024×768 on HWND 0x90050. The Xorg modeline itself reports 64.04 Hz. |
+
+The foreground client showed the white tile boundary and both COLORREFs
+bf9f20 and 2060df at each phase. Both games closed on WM_CLOSE with status
+0. On both displays `--exclusive 1 1 60 1` exited 1 with “requested exclusive
+resolution and refresh unavailable”. The observer confirmed restoration after
+the rejection. The desktop-timing-only run establishes SDL exclusive behavior
+at one guest timing. GDI's integer frequency, physical scanout, Vulkan
+full-screen-exclusive extension ownership and hardware GPU timings are
+distinct measurements. The observer exercises no extension ownership calls.
+
+Two failed pilots exposed Wine details. A driver returned the 124-byte
+DEVMODE prefix and undefined values in unreported fields. The observer
+now accepts that prefix and compares reported fields. A long-lived reader
+returned stale 800×600 after the native client had returned to windowed
+mode. A fresh reader then reported the restored 1024×768. An independent
+forced 800×600 desktop edit made the after-check fail. Cleanup called
+ChangeDisplaySettingsExA with the original snapshot, returned a failing test
+status and a fresh Win32 read and RandR confirmed 1024×768. TigerVNC denied
+deletion of its built-in modes. Xvfb advertised zero Hz, so its timing
+could not be qualified. A private Xorg dummy display provided the measured
+single-timing case above. The isolated Wine prefix used the staged manifest
+registry entry. The Windows job uses its existing process environment.
+
+GNU time samples (warm filesystem, one sample per variant) give wall seconds /
+user+system CPU seconds / peak process RSS KiB. The sealed game on the
+six-phase desktop check measured 11.97 / 2.75 / 148744 with the previous
+observer and 11.15 / 2.58 / 148192 with the new observer. The corresponding
+observers measured 9.55 / 0.18 / 16284 and 9.49 / 0.21 / 21284. The new
+PE imports SDL. For the three-phase 800×600 run, game and observer measured
+6.83 / 2.48 / 144852 and 4.86 / 0.21 / 21796. Most wall time includes
+waiting for the animation. These samples cover the test harness and Wine.
+There is no change to the sealed renderer or its worker policy.
+
+The checked-in x64 Linux bootstrap and LLVM/LLD 19 rebuilt the PE with
+one job and the pinned SDL3.lib. The report checker passed a real trace
+and failed five independent edits (SDL refresh, exclusive mode, swapchain
+width, close, driver identity) both in the Win64 PE and in an LLVM 19
+address-instrumented Linux executable. Native Windows process sanitization,
+source-level UBSan, and native Windows exclusive timing/cleanup results
+are open. Actionlint accepted the workflow and PowerShell 7.4.13 exercised
+the platform guard on Linux. The worker has a read-only origin and no
+Windows runner lease or dispatch credentials. Publication by the rendering
+manager triggers the existing windows-2022 job on main. Retain its report
+ZIP, checksum, checkout, image, session, selected timings and restoration
+results before recording a native qualification.

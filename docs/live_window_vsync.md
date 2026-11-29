@@ -130,9 +130,38 @@ coordinates. The foreground HWND must be the game. WTS client protocol
 desktop available to the runner. Physical scanout and exclusive mode
 ownership need separate evidence.
 
+The same job then runs the exclusive check on its leased desktop. The observer
+joins SDL's primary display to its Win32 device name through the HMONITOR and
+checks the game HWND against that device. It saves the original DEVMODE and
+enumerates the native and SDL mode lists before starting the game. It prefers
+an offered smaller resolution, then a refresh change at the desktop resolution,
+then a larger or mixed-dimension mode. When SDL offers only the desktop timing,
+the report identifies that limit. A request for 1×1 at 60/1 Hz must be absent
+from the offers and exit 1 with the game's unavailable-timing diagnostic.
+
+In the artifact, read `exclusive/modes.stdout` for the offers and the exact
+`request=W H HZ_NUM HZ_DEN`. Read `exclusive/probe.stdout` for the same HWND
+in exclusive, decorated and exclusive modes, its changing castle pixels, and
+a fresh `EnumDisplaySettingsExA(ENUM_CURRENT_SETTINGS)` query at each phase.
+`exclusive/drawables.stdout` compares the game's SDL rational timing and its
+Vulkan swapchain extent with the request and physical client measurements.
+`exclusive/after-close.stdout` checks restoration after WM_CLOSE in exclusive
+mode. The unsupported command, streams and exit are in `exclusive/unsupported/`.
+
+Run this check only on an isolated, leased Windows desktop. After reaping the
+game, cleanup restores a changed mode with the saved device-specific DEVMODE,
+using a dynamic change. A fresh process verifies the result. Any required
+repair fails the test. GDI reports refresh in whole Hz. If the requested timing
+equals the desktop throughout, the evidence covers SDL exclusive window
+behavior at that timing. A native timing change requires different observed
+values. The check does not exercise `VK_EXT_full_screen_exclusive` ownership
+or measure physical scanout. [Win32 mode enumeration](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumdisplaysettingsexa)
+and [SDL 3.4.20 Windows refresh conversion](https://github.com/libsdl-org/SDL/blob/release-3.4.20/src/video/windows/SDL_windowsmodes.c).
+
 The small Win64 observer ships beside the sealed archive so the Windows
 job can run on one machine. Rebuild it on Linux x64 from the repository
-root using the checked-in bootstrap with LLVM/LLD 19 on PATH and the GNU
+root using the checked-in bootstrap with LLVM/LLD 19 on PATH and the SDL 3.4.20 VC development archive
+(`SDL3_ROOT` names its extracted SDL3-3.4.20 directory) and the GNU
 Win64 target libraries from the [window build](../scaffolding/examples/build_vulkan_window_win64.sh).
 
 ```bash
@@ -141,6 +170,7 @@ LINK=/timestamp:0 bootstrap/linux-x64/towerc \
   scaffolding/examples/vulkan_generated_draw/window_probe.tower \
   --foundation scaffolding/foundation.tower --target x86_64-w64-windows-gnu \
   --emit exe --linker lld-link --sysroot "$MINGW_SYSROOT" --jobs 1 \
+  --link "$SDL3_ROOT/lib/x64/SDL3.lib" \
   --link "$MINGW_SYSROOT/lib/libwtsapi32.a" --link "$MINGW_SYSROOT/lib/libuser32.a" \
   --link "$MINGW_SYSROOT/lib/libgdi32.a" --link "$MINGW_SYSROOT/lib/libmsvcrt.a" \
   --link "$MINGW_SYSROOT/lib/libkernel32.a" --link "$MINGW_GCC_LIB/libatomic.a" \

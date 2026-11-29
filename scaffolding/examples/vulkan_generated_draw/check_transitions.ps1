@@ -7,7 +7,7 @@ $dir = (New-Item -ItemType Directory -Path $Report).FullName
 $package = Join-Path $dir package
 
 function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds) {
-    $probe = Start-Process $observer -ArgumentList $Argument -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$dir/$Name.stdout" -RedirectStandardError "$dir/$Name.stderr"
+    $probe = Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$dir/$Name.stdout" -RedirectStandardError "$dir/$Name.stderr"
     try {
         if (!$probe.WaitForExit(1000 * $Seconds)) { throw "$Name exceeded $Seconds seconds" }
         $probe.WaitForExit()
@@ -21,6 +21,65 @@ function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds) {
         }
         $probe.Dispose()
     }
+}
+
+function Confirm-Runtime($app) {
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    $names = 'SDL3.dll','vulkan-1.dll','vk_swiftshader.dll'
+    do {
+        if ($app.HasExited) { throw "Game exited during startup ($($app.ExitCode))" }
+        $app.Refresh()
+        try {
+            $loaded = @($app.Modules | Where-Object ModuleName -in $names)
+        } catch {
+            $_.Exception.Message | Set-Content "$dir/module-probe.txt"
+            $loaded = @()
+        }
+        if ($loaded.Count -eq $names.Count) { break }
+        Start-Sleep -Milliseconds 50
+    } while ($deadline.Elapsed.TotalSeconds -lt 20)
+    $loaded | Select-Object ModuleName,FileName,@{n='SHA256';e={(Get-FileHash -LiteralPath $_.FileName).Hash}} | Export-Csv "$dir/runtime.csv" -NoTypeInformation
+    $runtime = Import-Csv "$dir/runtime.csv"
+    foreach ($name in $names) {
+        $module = @($runtime | Where-Object ModuleName -eq $name)
+        if ($module.Count -ne 1 -or $module[0].FileName -ne (Join-Path $package $name) -or
+            $module[0].SHA256 -ne $hashes[$name]) { throw "Missing or wrong mapped $name" }
+    }
+}
+
+function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [switch]$Negative) {
+    "tower_vulkan_window.exe $Arguments" | Set-Content "$dir/command.txt"
+    $app = Start-Process "$package/tower_vulkan_window.exe" -ArgumentList $Arguments -NoNewWindow -PassThru -WorkingDirectory $package -Environment $environment -RedirectStandardOutput "$dir/app.stdout" -RedirectStandardError "$dir/app.stderr"
+    try {
+        if ($Negative) {
+            if (!$app.WaitForExit(15000)) { throw 'Unsupported timing request exceeded 15 seconds' }
+        } else {
+            Confirm-Runtime $app
+            $arg = [string]$app.Id
+            if ($Exclusive) { $arg = "--exclusive $arg" }
+            Invoke-WindowProbe $arg probe 80
+            if (!$app.WaitForExit(8000)) { throw 'WM_CLOSE did not retire the game in 8 seconds' }
+        }
+    } finally {
+        if (!$app.HasExited) {
+            "failure_cleanup close_requested=$($app.CloseMainWindow())" | Add-Content "$dir/status.txt"
+            if (!$app.WaitForExit(3000)) {
+                'failure_cleanup killed_game' | Add-Content "$dir/status.txt"
+                $app.Kill($true)
+                if (!$app.WaitForExit(5000)) { throw 'Unable to reap game after termination' }
+            }
+        }
+        $app.WaitForExit()
+        $gameExit = $app.ExitCode
+        "app_exit=$gameExit" | Add-Content "$dir/status.txt"
+        $app.Dispose()
+    }
+    if ($Negative) {
+        $output = Get-Content "$dir/app.stdout"
+        if ($gameExit -ne 1 -or $output -notcontains 'requested exclusive resolution and refresh unavailable' -or $output -contains 'first frame presented') {
+            throw "Unexpected result for unoffered timing, exit $gameExit. See $dir/app.stdout and app.stderr"
+        }
+    } elseif ($gameExit -ne 0) { throw "Game exit $gameExit" }
 }
 
 try {
@@ -38,11 +97,14 @@ try {
         "tower_vulkan_window.exe --adapter 0 --frames 12000"
         "$archiveHash  generated-draw-win64.zip"
         "$probeHash  win64_window_probe.exe"
+        Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Out-String
         Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
     ) | Set-Content "$dir/host.txt"
     if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne '37b638bc5fca24e1193304344358230128bfd6fe601182982f454a37c3e769e5') { throw 'Unexpected game archive or window probe digest' }
+        $probeHash -ne '2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e') { throw 'Unexpected game archive or window probe digest' }
     Expand-Archive -LiteralPath $archive -DestinationPath $package
+    Copy-Item -LiteralPath $observer -Destination $package
+    $observer = Join-Path $package win64_window_probe.exe
     $hashes = & "$PSScriptRoot/stage_swiftshader.ps1" -Package $package -Report $dir
     $hashes['SDL3.dll'] = '66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40'
     $environment = @{
@@ -55,49 +117,30 @@ try {
         VK_LOADER_DRIVERS_DISABLE = $null
     }
     $environment | Out-File "$dir/swiftshader.txt" -Append -Width 512
-    $app = Start-Process "$package/tower_vulkan_window.exe" -ArgumentList '--adapter 0 --frames 12000' -NoNewWindow -PassThru -WorkingDirectory $package -Environment $environment -RedirectStandardOutput "$dir/app.stdout" -RedirectStandardError "$dir/app.stderr"
-    try {
-        $deadline = [Diagnostics.Stopwatch]::StartNew()
-        $names = 'SDL3.dll','vulkan-1.dll','vk_swiftshader.dll'
-        do {
-            if ($app.HasExited) { throw "Game exited during startup ($($app.ExitCode))" }
-            $app.Refresh()
-            try {
-                $loaded = @($app.Modules | Where-Object ModuleName -in $names)
-            } catch {
-                $_.Exception.Message | Set-Content "$dir/module-probe.txt"
-                $loaded = @()
-            }
-            if ($loaded.Count -eq $names.Count) { break }
-            Start-Sleep -Milliseconds 50
-        } while ($deadline.Elapsed.TotalSeconds -lt 20)
-        $loaded | Select-Object ModuleName,FileName,@{n='SHA256';e={(Get-FileHash -LiteralPath $_.FileName).Hash}} | Export-Csv "$dir/runtime.csv" -NoTypeInformation
-        $runtime = Import-Csv "$dir/runtime.csv"
-        foreach ($name in $names) {
-            $module = @($runtime | Where-Object ModuleName -eq $name)
-            if ($module.Count -ne 1 -or $module[0].FileName -ne (Join-Path $package $name) -or
-                $module[0].SHA256 -ne $hashes[$name]) { throw "Missing or wrong mapped $name" }
-        }
-
-        Invoke-WindowProbe ([string]$app.Id) probe 80
-        if (!$app.WaitForExit(8000)) { throw 'WM_CLOSE did not retire the game in 8 seconds' }
-    } finally {
-        if (!$app.HasExited) {
-            "failure_cleanup close_requested=$($app.CloseMainWindow())" | Add-Content "$dir/status.txt"
-            if (!$app.WaitForExit(3000)) {
-                'failure_cleanup killed_game' | Add-Content "$dir/status.txt"
-                $app.Kill($true)
-                if (!$app.WaitForExit(5000)) { throw 'Unable to reap game after termination' }
-            }
-        }
-        $app.WaitForExit()
-        $gameExit = $app.ExitCode
-        "app_exit=$gameExit" | Add-Content "$dir/status.txt"
-        $app.Dispose()
-    }
-    if ($gameExit -ne 0) { throw "Game exit $gameExit" }
+    Invoke-Game $dir '--adapter 0 --frames 12000'
     Invoke-WindowProbe '--check-report' drawables 5
     'Native Win32 SwiftShader window transitions passed' | Tee-Object "$dir/status.txt" -Append
+
+    $dir = (New-Item -ItemType Directory -Path "$dir/exclusive").FullName
+    Invoke-WindowProbe '--plan' modes 15
+    try {
+        $line = @(Select-String -Path "$dir/modes.stdout" -Pattern '^request=(\d+ \d+ \d+ \d+)$')
+        if ($line.Count -ne 1) { throw 'Expected one selected SDL timing' }
+        $timing = $line[0].Matches[0].Groups[1].Value
+        $negative = (New-Item -ItemType Directory -Path "$dir/unsupported").FullName
+        Invoke-Game $negative '--adapter 0 --frames 3 --exclusive 1 1 60 1' -Negative
+        Invoke-WindowProbe '--after' after-unsupported 5
+        Invoke-Game $dir "--adapter 0 --frames 12000 --exclusive $timing" -Exclusive
+        Invoke-WindowProbe '--after' after-close 5
+        Invoke-WindowProbe '--check-exclusive' drawables 5
+    } catch {
+        $_ | Out-File "$dir/case-failure.txt"
+        throw
+    } finally {
+        try { Invoke-WindowProbe '--cleanup' cleanup 8 }
+        finally { Invoke-WindowProbe '--after' cleanup-verification 5 }
+    }
+    'Native Win32 SDL exclusive timing and restoration checks passed' | Tee-Object "$dir/status.txt" -Append
 } catch {
     $_ | Out-File "$dir/failure.txt"
     throw
