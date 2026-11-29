@@ -459,6 +459,7 @@ fn selected_range_contract(select_first: bool): void {
     } else {
         check(observed == TemporalRangeStatus.Ok && used == 1, "record fixed mirror read");
         check(!temporal_allow_selected_byte(h, 0), "cached mirror stays fixed");
+        check(!temporal_allow_variable_reads(h, 0), "cached mirror retains its read set");
     }
     selector = 0;
     var status = correction(h, binding, &selector);

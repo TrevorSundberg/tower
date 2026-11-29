@@ -4,21 +4,8 @@ import identity;
 import ..library.temporal_history;
 import ..library.testing;
 
-extern fn clock_gettime(clock: i32, stamp: usize*): i32;
-var monotonic_clock: i32 = 1;
-var process_clock: i32 = 2;
-fn now(clock: i32): usize {
-    var stamp: usize[2];
-    assert(clock_gettime(clock, &stamp[0]) == 0);
-    return stamp[0] * 1000000000 + stamp[1];
-}
-fn retained(h: TemporalHistory*): usize {
-    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
-        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
-        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
-        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity
-        + h.selections.capacity * sizeof(TemporalSelection);
-}
+import profile_support;
+
 fn fold(image: Image*): usize {
     var sum: usize = 0;
     var p = bits(u8*, image);
