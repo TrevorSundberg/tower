@@ -22,6 +22,7 @@ var VkBgra8Unorm: u32 = 44;
 var VkRgba8Srgb: u32 = 43;
 var VkBgra8Srgb: u32 = 50;
 var VkSrgbSpace: u32 = 0;
+var VkSurfaceTransformIdentity: u32 = 1;
 
 // Host display token and current drawable extent in pixels. A zero axis suspends acquisition.
 struct PresentDrawable { pixels: VkExtent2D; display: u32; }
@@ -29,6 +30,7 @@ struct PresentDrawable { pixels: VkExtent2D; display: u32; }
 struct WindowSwapchain {
     chain: VkSwapchainHandle*; format: u32; images: VkImageHandle**; views: VkImageViewHandle**; live_views: u32;
     extent: VkExtent2D; drawable: VkExtent2D; display: u32; mode: u32; fence: VkFenceHandle*; dirty: bool;
+    usage: u32; clipped: u32; transform: u32;
 }
 enum FrameStatus: u32 { Presented, Retry, Suspended, Failed }
 
@@ -118,7 +120,7 @@ fn present_build_chain_usage(ctx: PresentDevice*, swap: WindowSwapchain*, pixels
         readback_number("surface_supported_usage", caps.usage);
         readback_number("requested_usage", usage);
         readback_number("surface_transform", caps.transform);
-        if caps.transform != 1 { puts("capture requires identity surface transform"); return FrameStatus.Failed; }
+        if caps.transform != VkSurfaceTransformIdentity { puts("capture requires identity surface transform"); return FrameStatus.Failed; }
     }
     if (caps.usage & usage) != usage || caps.alpha == 0 { puts("unsupported attachment usage or composite alpha"); return FrameStatus.Failed; }
     var format: SurfaceFormat;
@@ -133,11 +135,14 @@ fn present_build_chain_usage(ctx: PresentDevice*, swap: WindowSwapchain*, pixels
         indices[0] = ctx.graphics_family; indices[1] = ctx.present_family;
         info.sharing = 1; info.families = 2; info.indices = &indices[0];
     }
+    // Keep the live images on a capability refusal. Drain the old owner before replacing it.
+    if !present_release(ctx, swap) { return FrameStatus.Failed; }
     var chain: VkSwapchainHandle*;
     var created = vkCreateSwapchainKHR(ctx.device, &info, null, &chain);
     if created == VkOutOfDate { return FrameStatus.Retry; }
     if !vk_ok("create swapchain", created) { return FrameStatus.Failed; }
     swap.chain = chain; swap.format = format.format; swap.extent = extent; swap.drawable = pixels; swap.display = display; swap.mode = mode;
+    swap.dirty = true;
     if !vk_ok("count swapchain images", vkGetSwapchainImagesKHR(ctx.device, chain, &count, null)) { return FrameStatus.Failed; }
     swap.images = alloc(VkImageHandle*, convert(usize, count));
     swap.views = alloc(VkImageViewHandle*, convert(usize, count));
@@ -150,6 +155,8 @@ fn present_build_chain_usage(ctx: PresentDevice*, swap: WindowSwapchain*, pixels
         swap.live_views++;
     }
     if !vk_create_unsignaled_fence(ctx.device, "create frame fence", &swap.fence) { return FrameStatus.Failed; }
+    swap.usage = info.usage; swap.clipped = info.clipped; swap.transform = info.transform;
+    swap.dirty = false;
     readback_number("swapchain_display", display);
     readback_number("swapchain_width", extent.width); readback_number("swapchain_height", extent.height);
     readback_number("format", format.format); readback_number("present_mode", mode); readback_number("images", count);
@@ -228,9 +235,10 @@ fn present_frame_commands(T: type, ctx: PresentDevice*, swap: WindowSwapchain*, 
             fflush(null);
         }
     }
+    var capture = (usage & VkTransferSrcUsage) != 0;
     if swap.chain == null || swap.dirty || pixels.width != swap.drawable.width || pixels.height != swap.drawable.height
-        || drawable.display != swap.display || *selected != swap.mode {
-        if !present_release(ctx, swap) { return FrameStatus.Failed; }
+        || drawable.display != swap.display || *selected != swap.mode || (swap.usage & usage) != usage
+        || (capture && (swap.clipped != 0 || swap.transform != VkSurfaceTransformIdentity)) {
         return present_build_chain_usage(ctx, swap, pixels, drawable.display, *selected, verified, usage);
     }
     var index: u32;

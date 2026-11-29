@@ -123566,3 +123566,32 @@ sample includes startup. The preceding sanitizer findings retain their
 original run identity and remain open. The evidence packet preserves the
 original archive under its SHA-256 along with the stock compiler inputs,
 corrected build commands, validator output and new hardware trace.
+
+### Same-window Vulkan usage change on host 4
+
+Assignment 761451fc. The 63,568,506-byte producer archive matched SHA-256
+`c428f10f64d21b1088c1b33f22801de0658b6240064d1e07c802ae116ebefdea`.
+The packet, kit and window closure manifests verified. The incremental source
+bundle on 56aef337 reconstructed cdd191550ddd3edad468f6c10571768b3ccb9859.
+The five sealed compiler bundles verified in kit order through a7d3db5d
+(implementation 1ca69bf4). The unchanged example build reproduced all three
+modules and the window, fixture and checker executables byte for byte.
+
+At constant display 1, FIFO and 720×450, the Tower recording tested an
+ordinary acquire timeout followed by a transfer request. At cdd19155 the
+second request acquired the ordinary handle again. Totals were one caps
+query, one creation and two acquisitions (fixture exit 3). Both creations
+in the producer trace used usage 17, clipped 0 and identity transform.
+Three clean-process runs of the baseline on host 4 matched all 11,372,952
+retained frame bytes. The original capture remains valid.
+
+The swapchain now retains the usage mask, clipping flag and pre-transform
+passed at creation. Selection accepts a usage superset and applies the
+two additional transfer-source constraints. A capability refusal leaves
+the original chain usable. A successful preflight drains and disposes
+the previous chain before replacement. A partial new chain remains dirty
+and owns only successful creations. At the switch the recorder now sees
+two queries, two creates and one acquisition. Warm captures and return to
+ordinary drawing use the second handle. Missing transfer source, an additional
+unsupported usage bit, nonidentity transform, out-of-date create and failed
+view creation exercise refusal, signed results and disposal.
