@@ -148574,3 +148574,22 @@ the guest import and older callbacks would lose the published lifetime fix.
 The combined source at 27f4338c includes both implementations. Its assigned
 worker b8258f5e is checking the package on the 40328040 base. This journal
 publication reuses the current deployment and its recorded build identities.
+
+## Foreign LLVM bitcode as a temporal backend input
+
+The [backend instrumentation plan](temporal-opcode.md#plan-for-recording-a-backend-built-from-clang-bitcode) extends the owned-region model to a Clang-built library inside the host compiler. Tower currently inserts its temporal hooks while it owns the functions, source entities and frame convention. In `scaffolding/backend/pipeline.tower` optimization and object emission call the native LLVM library. Tracing target-program accesses leaves the implementation of those two calls opaque.
+
+The Fast cross-worker trial (receipt `6399ef8f`) observed overlapping loads during recording and repair at widths two and four. A paused history resumed on another pthread with its world exclusively owned. The range diamond reran only the affected sibling and join on one-sided edits. The short Fast guests favored one lane. These results motivate starting the foreign trial with per-operation ownership and measuring scheduling overhead separately.
+
+A format and pass check used upstream `llvm/lib/Support/ConvertUTF.cpp` from submodule commit `1e57ee22ca274b663eeb279fd86e7010a8441c99`, file SHA-256 `d425e131c4c1e59ad19139ba7bdbebb2cb78cd5253b568b0359001bf08a8a25e`. On Linux x86-64, Debian Clang 19.1.7 with its installed LLVM 19 headers produced a 12,496-byte module with 55 load and 35 store instructions. Verification passed and the object was 8,776 bytes. A separately marked build contained zero ASan report calls before the pass. Applying ASan to that bitcode yielded 62 load and 36 store report call sites and an ELF64 x86-64 object. These static counts come from two different optimization pipelines. The trial exercised foreign IR transformation and object generation. Temporal replay and backend speed remain unmeasured. [Pinned upstream source](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/Support/ConvertUTF.cpp)
+
+```sh
+clang++-19 -I /usr/lib/llvm-19/include -std=c++17 -O1 -emit-llvm -c ConvertUTF.cpp -o ordinary.bc
+opt-19 -passes=verify ordinary.bc -o verified.bc
+llc-19 -filetype=obj verified.bc -o ordinary.o
+clang++-19 -I /usr/lib/llvm-19/include -std=c++17 -O1 -fsanitize=address -Xclang -disable-llvm-passes -emit-llvm -c ConvertUTF.cpp -o marked.bc
+opt-19 -passes='asan,verify' marked.bc -o instrumented.bc
+llc-19 -filetype=obj instrumented.bc -o instrumented.o
+```
+
+The first runtime proof needs a changed input that alters a read range, a subsequent edit to that range, and a cold comparison after each. An omitted read must make the test fail. An uninstrumented writer with unknown effects must trigger the enclosing fallback or an explicit diagnostic. This planning change has no runtime performance delta.
