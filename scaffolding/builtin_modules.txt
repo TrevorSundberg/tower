@@ -28,6 +28,7 @@ library/queue.tower
 library/sha256.tower
 library/stack.tower
 library/storage.tower
+library/temporal_history.tower
 library/temporal_region.tower
 library/test_fixtures.tower
 library/test_rejections.tower

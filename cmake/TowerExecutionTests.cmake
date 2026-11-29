@@ -28,6 +28,15 @@ function(tower_execution_tests)
     target_link_options(tower-execution-services PRIVATE "LINKER:-z,defs")
     tower_guest_runtime(native-test "${triple}" posix ON UNINSTRUMENTED)
     tower_selected_test_count("${triple}")
+    get_property(history_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
+    tower_runtime_object(temporal-history-fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_history.tower" "${triple}")
+    add_executable(tower-temporal-history-tests "${temporal-history-fixture_OBJECT}" "${history_runtime}")
+    set_target_properties(tower-temporal-history-tests PROPERTIES LINKER_LANGUAGE C)
+    add_test(NAME tower-temporal-history COMMAND tower-temporal-history-tests)
+    add_test(NAME tower-temporal-history-allocation
+      COMMAND sh -c [=[ulimit -v 81920 && exec "$1" allocation]=] sh "$<TARGET_FILE:tower-temporal-history-tests>")
+    set_tests_properties(tower-temporal-history tower-temporal-history-allocation
+      PROPERTIES LABELS "native;focused;temporal" TIMEOUT 60)
     get_property(execution_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-selected-test-count)
     set(execution_services --test-native-runtime "${execution_guest}" --link "$<TARGET_FILE:tower-execution-services>"

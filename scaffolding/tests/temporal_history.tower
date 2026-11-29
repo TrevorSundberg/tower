@@ -1,5 +1,6 @@
 import tower;
 import .library.temporal_history;
+import .library.temporal_region;
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 
@@ -111,6 +112,34 @@ fn overlap_test(): void {
     check(live.slot == dead.slot && !temporal_replace(edit, dead, &x) && temporal_repair(edit) == TemporalStatus.Trap, "slot reuse rejects canceled write");
     edit = temporal_edit(h);
     check(!temporal_remove(edit, live) && temporal_repair(edit) == TemporalStatus.Trap, "unsupported removal consumes edit");
+}
+
+fn overwrite_seven(frame: TemporalFrame*, arguments: u8*): usize {
+    temporal_record_store(frame, frame.history.bytes, 7, 1);
+    return 7;
+}
+
+fn equal_overwrite_test(): void {
+    var h = temporal_create();
+    check(h != null, "create equal overwrite history");
+    defer temporal_destroy(h);
+    var bytes = temporal_record_region(h, 2);
+    check(bytes != null, "equal overwrite region");
+    var value: u8 = 7;
+    var seed = input(h, bytes, &value, 1);
+    var events: TemporalMemoryEvent[1];
+    var log: TemporalRegion = { base: 0, size: 1, events: &events[0], capacity: 1, length: 0 };
+    check(temporal_record(&log, TemporalAccess.Store, 0, bytes, 0, null, 7, 1)
+        && log.length == 1 && events[0].write && events[0].payload == 0, "retain zero-delta store");
+    check(temporal_run(h, overwrite_seven, null, 0) == 7 && h.status == TemporalStatus.Ok, "equal overwrite");
+    check(pair(h, 0, 1, 255) == 7, "read overwritten byte");
+    var original = h.inputs.data[seed.slot].first;
+    var overwrite = h.accesses.data[0].first;
+    check(overwrite != original && h.reads.data[0].producer == overwrite, "zero delta has a new producer");
+    value = 9;
+    check(correction(h, seed, &value) == TemporalStatus.Ok && h.reruns == 0
+        && bytes[0] == 7 && bytes[1] == 7 && h.versions.data[original].value == 9,
+        "edit to overwritten byte cannot reach the later reader");
 }
 
 fn propagation_test(): void {
@@ -303,6 +332,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc == 2 && strcmp(argv[1], "allocation") == 0 { allocation_test(); print(43); return 0; }
     if argc != 1 { return 2; }
     differential_test();
+    equal_overwrite_test();
     overlap_test();
     propagation_test();
     same_gap_test();

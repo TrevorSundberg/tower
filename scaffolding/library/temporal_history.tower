@@ -37,7 +37,7 @@ struct TemporalVersion {
     touched: bool;
 }
 struct TemporalRead { producer: u32; region: u32; next: u32; }
-struct TemporalAccess { address: u32; first: u32; width: u32; kind: TemporalAccessKind; }
+struct TemporalAccessRow { address: u32; first: u32; width: u32; kind: TemporalAccessKind; }
 struct TemporalInput { generation: u64; first: u32; count: u32; }
 struct TemporalFrame {
     history: TemporalHistory*;
@@ -64,7 +64,7 @@ struct TemporalHistory {
     size: usize;
     versions: vector(TemporalVersion);
     reads: vector(TemporalRead);
-    accesses: vector(TemporalAccess);
+    accesses: vector(TemporalAccessRow);
     inputs: vector(TemporalInput);
     calls: vector(TemporalCall);
     captures: vector(u8);
@@ -303,7 +303,7 @@ fn temporal_notify(h: TemporalHistory*, version: TemporalVersion*): void {
     }
 }
 
-fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccess* {
+fn temporal_access(frame: TemporalFrame*, address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccessRow* {
     if frame == null || frame.failed { return null; }
     var h = frame.history;
     var offset = temporal_offset(h, address, width);

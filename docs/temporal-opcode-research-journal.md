@@ -123554,3 +123554,74 @@ Foundation retained the changed spelling. Changing the multiplier to four
 gave 56 and changed both artifact hashes. This establishes the expected
 result for a repair experiment. Selective instruction counts and
 incremental build latency still need measurement.
+
+### Isolated byte-history repair and an equal-value overwrite
+
+Worker 133ebb7e-36e4-4202-a262-1ac337638507 returned implementation 20142de5
+and its interpreter contract at 0386bc3e. The manager verified the evidence
+archive (SHA-256 cf3b2606818095e770a9c26d110b940ef67052a6bd393dc757cb7e0e63422faf),
+its member manifest and the source against base 56aef337. The reference
+contract is abf427e:docs/research/temporal-core-api.md and its adjacent C header.
+This milestone implements capture and replacement for one serial controller,
+one zeroed allocation and fixed-shape Tower callbacks. Loads and stores accept
+1, 2, 4 or 8 bytes. The callback explicitly uses the recording hooks.
+The controller can append an input at the paused end and replace that write
+later. Cancellation, a changed access shape and a checked failure discard
+the candidate values and results. The tests exercise retry on the same owner.
+
+Each byte has a current producer index. Write versions and reader links are
+stored in growable arrays indexed by 32-bit row numbers. Each load lane
+binds to the write version that supplied it, including a preceding write
+by the same callback. Versions keep candidate values until the controller
+publishes. The history retains callback arguments in an aligned byte arena.
+A changed historical value queues its readers by invocation order. Comparing
+each recomputed version's value with its own published value stops propagation
+at an equal result. Every ordinary store introduces a producer even when the
+XOR delta used for rewind is zero.
+
+An independent cold oracle executes 96 overlapping, unaligned operations
+across 256 corrections and checks intermediate producers, stored bytes, final
+memory, callback results and the exact number of reruns. On the worker, four
+mutations each failed its behavioral oracle. ASan with leak detection passed
+using instrumented generated and guest runtime IR linked with GNU ld. The
+pinned Tower linker rejected the sanitizer object's relocations. The worker
+did not run UBSan or exercise parallel access to a history.
+
+A joint import with the region recorder initially failed at TemporalAccess.Store
+because the history module used TemporalAccess for a packed row. Renaming the
+row to TemporalAccessRow preserved the recorder enum. The joint regression
+records a store of 7 over 7, checks the zero delta and new producer, then
+replaces the earlier input with 9. The read following the overwrite retains 7
+and repair invokes zero callbacks. The ordinary module inventory now includes
+the history library. The tests run via tower-temporal-history and
+tower-temporal-history-allocation on native Linux x86-64.
+
+The manager rebuilt the fixture and profile object with the checked-in Linux
+x64 bootstrap and --jobs 1 --library. Linking the fixture with the public
+host runtime minus its executable entry produced 42 for the differential run
+and 43 under an 80 MiB address-space limit. The latter tests denial while an
+edit is staged and retries the same history. A fresh CMake/Ninja configuration
+with LLVM/Clang 19, TOWER_NATIVE, TOWER_DRIVER_TESTS and TOWER_EXECUTION_TESTS
+built tower-temporal-history-tests with -j1. Both CTests passed using the
+ordinary generated host-library runtime.
+
+On a pinned AMD EPYC 7282 logical CPU, the worker alternated five measured
+pairs after warmup. With 2,048 independent callbacks and 4,096 single-byte
+corrections, full replay evaluated 8,388,608 callbacks in a median 327.607 ms
+(327.577 ms CPU). Selective repair evaluated 4,096 in 1.163 ms (1.156 ms CPU).
+Checksums both equaled 524456. Initial recording took 0.172 and 1.340 ms
+respectively. Retained payload capacities were 4,096 and 463,104 bytes. Both
+processes peaked at 2,004 KiB RSS. With eight callbacks, median repair took
+2.560 and 1.197 ms with 16 and 2,064 bytes of payload capacity. These numbers
+measure independent fixed-shape callbacks and expose the cost of dense byte
+metadata. Compiler edit latency and interpreter throughput need their own runs.
+
+The original interpreter trace supports reversible byte observations. Feeding
+historical loads into ordinary graph/fast execution and recovering its computed
+store values requires execution boundaries, a translation for the tracked
+allocation and support for all effects crossing the boundary. Reading an old
+destination solely to encode XOR must never introduce a guest dependency.
+The next isolated runtime task is historical input removal and reattachment
+of surviving loads. Full compiler rename convergence, variable trace shape,
+allocation lifetimes, external effects and multiworker history publication
+still require implementation and qualification.
