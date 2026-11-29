@@ -262,3 +262,13 @@ On this small routine, fresh execution was 18 times faster across 65,536 edits.
 The next trial is to replace a callback's read dependencies when its control
 flow adds or drops a load, including rejection and undo. Backend-wide adoption
 still needs an end-to-end compilation measurement. [Fixture and reproduction](../scaffolding/tests/temporal_foreign/README.md)
+
+A separate trial measured convergence between the real LLVM optimizer and
+Linux x64 ELF object emission. A parameter rename changed raw IR, ran the
+optimizer and reused the existing object. Rebinding an external call changed
+its relocation and required a new object even though its instruction bytes
+were identical. Across 14 requests per configuration the per-byte receipt
+avoided two of 17 emissions and increased median request time by 0.42–1.09%.
+The next experiment compares one immutable buffer per publication with the
+per-byte receipt, including the cost of constructing and retaining both.
+[Measured native trial](temporal-opcode-research-journal.md#receiver-check-and-disposition-of-the-linux-elf-emission-trial)

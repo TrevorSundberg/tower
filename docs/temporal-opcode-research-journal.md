@@ -149793,3 +149793,142 @@ Retention reduced mean edit time and increased peak memory on both workloads. Th
 The native acceptance check passed. The source bundle remains frozen at e57254b6, and the journal travels in a separate commit. The worker made no production change and left publication to the manager.
 
 The manager verified all 12,601 indexed files in the coordinator packet (SHA-256 `6ad418f81e241210379341bcc875545409fb025c24f4cbf47bf862710d75aefd`) and checked the journal delta against the frozen Git tree. Of the 158 cold disk snapshots, 136 produced matching Foundation text, objects and guest output, including the four snapshots compared on retry. The other 22 produced matching diagnostics after normalizing the input directory. Both explicit cancellations withdrew output and ended with zero live grants. At each width the named Body and Lower traces identify six single-function repairs of `neighbor` and one of `first`. One of those seven requests deliberately failed during output publication. Relinking the four-worker runtime-callee and staged-callee objects independently produced the expected lines (5, 9) and (4, 9). The 36 scored observations reproduce all twelve timing rows, including peak memory. These measurements cover six edits to two-unit programs. The time to rebuild `towerc` after a compiler source edit is a separate experiment.
+
+### Optimized module publication on the retained two-unit client
+
+Host 12, assignment f6945727. The reference checkout is d022b637. The
+private integration parent a265dde3 contains that revision and the later
+signature and layout fixtures. The backend and relocation source strings
+are identical. The relocation receiver entry above identifies the first
+equal optimized product after a parameter rename.
+
+The experiment treats the LLVM emitter as an opaque reader of the whole
+optimized module and target-machine policy. The coordinator can compare
+private owned inputs only after the optimizer joins. A source diagnostic
+must withdraw both units before the reply. The cold reference uses the
+checked-in bootstrap, LLVM 19.1.7 and the published seven-edit sequence.
+The first host build lacked Scrt1.o. Binding the three SDK startup objects
+allowed the bootstrap link. The parallel proot build stopped with a
+segmentation fault. Native Ninja finished the compilation, followed by
+serial SDK-bound links. The packet retains the command logs.
+
+The implementation uses the existing TemporalHistory input writes, load
+subscriptions and repair queue. The coordinator declares two complete read
+ranges for the opaque emitter. Its pure receipt observes the serialized
+module and the profile. A changed extent replaces the receipt. A rerun
+admits real emission after repair. LLVM never receives a history pointer.
+Parsing the owned bitcode into a fresh context and constructing a fresh
+target machine on a miss removes the optimizer's mutable module and machine
+from the consumer inputs. Both stages call the ordinary backend entries.
+Only the Linux retained client requests this experiment. The ordinary CLI
+keeps its direct path.
+
+Ownership starts in the joined frontend unit. Its world and semantic
+program stay live while the coordinator formats and lowers the unit. An
+LLVM job exclusively borrows a private backend and Count fields. Optimization
+can write that module, builder state and its own result handle. Once both
+jobs drain, the coordinator can read either immutable bitcode buffer and
+repair its unit's private history. A second drained batch receives only
+ready emitters. The coordinator replaces owned products and writes files.
+On a late failure it drops receipts which could have advanced beyond their
+objects and withdraws partial files. Frontend failure before dispatch keeps
+private last-good histories and withdraws every public product.
+
+Host 12 built the base and integration client with the hash-verified
+checked-in Linux bootstrap. The fixture's first compile checks exposed a
+DiskUnit type outside its defining module, a missing direct import and a
+string initializer treated as a top-level statement. Moving the coordinator
+into the driver, adding the import and using a local profile string resolved
+all three. Those diagnostics are in the packet. The native toolchain uses
+Clang/LLVM 19.1.7. The test and both units are Tower source.
+
+The first fully thread-instrumented run stopped before main at the Linux
+personality check. The next reached the first concurrent LLVMRunPasses and
+reported a race between allocation of a 48-byte LLVM managed static and
+pthread_mutex_lock in llvm::TimerGroup::TimerGroup. The system LLVM DSO
+lacks TSan instrumentation. The report, symbolized offsets, mutex lock
+disassembly and pre-change link map remain in the packet. Both emission
+modes now run their first real optimized build on the caller. An invalid
+source or an unoptimized build cannot open parallel admission. After this
+change the full TSan build and the separate ASan/LSan build each finished
+the 14-request corpus and teardown at four frontend lanes. There were no
+suppressions. The maps identify the production allocator and Linux pthread
+transport. The packet includes instrumentation from the changed functions.
+LLVM internals and source-level Tower UBSan remain outside this coverage.
+
+The independently compiled CLI at d022b637 reproduced both ELF objects and
+both raw/optimized LLVM text pairs for every successful edit, at both
+widths with both provider sizes. Its fresh guest matched the live guest.
+The failed request withdrew eight paths, a fresh link failed, and the CLI
+diagnostic matched byte for byte. The first rebind preserves the caller's
+instruction bytes. The PLT32 relocation at offset 7, addend -4, changes
+from rose to mint. A deliberate link of the old caller against the current
+provider prints 6 while the new caller prints 15. The rename and rename undo
+each make one actual pass call and leave emission clean. The unchanged save
+makes neither call. Disabling optimization reaches emission with zero pass
+calls in both units. The control-flow change prints 17 and paired changes
+print 20 then 6. The legacy extended products regression also passed its
+destination corruption, partial write failure and retry.
+
+Release measurements used the AMD EPYC 7282, 16 cores and 32 hardware
+threads, with a 15.36 CPU quota. One frontend lane used CPU 2. Four
+frontend lanes used CPUs 2–5, with a maximum two lanes for the two ready
+LLVM jobs. A host lock serialized the measurements. Each size and width
+had one unscored session per mode and three scored sessions, alternating
+the order of control and history. The cgroup throttled-period counter
+stayed at 23,457. Each session used fresh owners, warm filesystem inputs,
+identical source paths for its modes, the same Release compiler, strict
+Linux x64 PIC object policy and the same trace and output checks. The
+large library added 256 exports. The control shares the worker dispatch,
+raw comparison, formatter and IR outputs. It emits from the original
+optimized context. Construction, history and reconstruction are the
+additional work in the trial.
+
+| Provider / frontend lanes | Control / history request wall (s) | Control / history process CPU (s) | Control / history peak RSS (KiB) |
+| --- | ---: | ---: | ---: |
+| Small / 1 | 3.525 / 3.564 | 3.541 / 3.574 | 101,976 / 102,252 |
+| Small / 4 | 4.918 / 4.949 | 5.667 / 5.692 | 115,560 / 117,028 |
+| Large / 1 | 4.150 / 4.168 | 4.166 / 4.184 | 111,992 / 114,328 |
+| Large / 4 | 5.594 / 5.641 | 6.408 / 6.441 | 127,416 / 130,336 |
+
+These medians sum request wall intervals across all 14 edits and take
+cumulative driver CPU and RSS at the last reply. Each mode executed
+LLVMRunPasses 15 times. The history mode reduced actual emissions from
+17 to 15. Its median wall time rose 0.42–1.09% across the four comparisons.
+The larger process peaks and small sample counts favor keeping this path
+opt-in. Both modes are slower end to end at four frontend lanes here.
+
+| Provider / lanes | First publication (µs) | Rename (µs) | Warm paired rebind / undo (µs) | First retained history (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Small / 1 | 253 | 88 | 180 / 177 | 214,620 |
+| Small / 4 | 267 | 84 | 254 / 251 | 214,620 |
+| Large / 1 | 2,006 | 85 | 1,340 / 1,335 | 1,750,716 |
+| Large / 4 | 2,264 | 85 | 1,722 / 1,727 | 1,750,716 |
+
+Construction sums each worker's bitcode-writing time and the coordinator's
+receipt time. Reconstruction is charged to emission. On the identical save,
+both materialization and repair cost zero in every sample. The 1,788-byte
+caller retains 107,228 history bytes. The 28,768-byte large provider retains
+1,643,488. Length-preserving symbol changes exercise the byte subscription;
+a new extent pays to construct the versions and read rows again. On the
+large four-lane paired undo, median optimizer intervals overlapped by
+1.120 ms and emitter intervals by 1.820 ms on distinct pthreads. The
+corresponding serial intervals had zero overlap. Small independent LLVM
+jobs cannot absorb the measured frontend and history costs on this corpus.
+
+An isolated loader test reporting LLVM 19.1.8 was refused with exit 2 and
+an empty output directory. This qualification covers the compiler's own
+lowered modules and pinned Linux ELF profile. Byte identity with a direct
+LLVM emission on other modules, releases and targets remains unqualified.
+The next cost experiment would store a single immutable image per opaque
+input and validate a revision change with a full byte comparison before
+publishing it to the generic consumer. The current per-byte receipt is the
+measured reference for that proposal.
+
+### Receiver check and disposition of the Linux ELF emission trial
+
+The complete runnable experiment is the second parent of this review, `4e2d44bcaf6c1f29ec4f5de606d223a611eced85`. Its README gives the driver, environment and edit sequence. The production compiler keeps its existing path. The bitcode receipt demonstrated convergence but increased median request time in all four comparisons. The code and its original measurements remain available together for comparisons across changes to history storage. [Trial source and reproduction](https://github.com/TrevorSundberg/tower/tree/4e2d44bcaf6c1f29ec4f5de606d223a611eced85/scaffolding/tests/temporal_units)
+
+The manager checked the 15,972 indexed files in coordinator archive `1ff6682b8b98bdc20b872e9b9dc067458fecb940bb2b483d9239234650e15324`. The independent CLI agreed on both objects, both units' raw and optimized LLVM text, and guest output for all 52 successful snapshots. The four rejected snapshots agreed on diagnostics and withdrew the eight product files. Reading the counters and times directly from 672 traces reproduced the scored medians. Re-linking five object pairs with the pinned Tower runtime reproduced guest outputs 6, 15, 15, 17 and 20. Re-linking the old caller against the current provider gave 6 where the edited program required 15. The only changed call relocation in the caller moved from rose to mint at offset 7 with addend −4. Both caller instruction sections had SHA-256 `c9dc07528d06be7d0140229da468d4ea8310c9f6bbf7579bdc0e948c0e43ae15`.
+
+The next comparison uses an owned immutable byte buffer for one complete publication and a full equality check on replacement. Measure it against both direct emission and byte history on the identical edit stream, including publication cost, object calls, retained memory and total request time. Keep target and options in the identity and invalidate any incomplete publication after failure. The self-build experiment measures a different workload.
