@@ -144808,3 +144808,25 @@ the complete edit transcripts, lowerings, wrong-binding controls, sanitizer
 logs, link maps and a Git bundle over the assignment base. Transparent live
 code replacement and retaining unaffected regions across a program edit
 remain unimplemented.
+
+### Independent check of guest opcode edits on Linux x86-64
+
+Worker 5d06a254 supplied the regression at cb863f04 and an evidence archive
+with SHA-256 `2a187f2f4f77a3269d52caa5e789042a272a877717ca0e77085b6e0c76a68ead`.
+The manager verified its 165 inventory entries, both seven-test CTest records,
+the 75 replay rows and all 26 LLVM modules with LLVM 19. The separately
+installed Tower compiler also ran the 13 final sources through ordinary Graph
+and Fast. All 26 runs reproduced the recorded return and eight output bytes.
+
+A caller holding the old sum can still get 5 when the edited product should
+give 6. Comparing only returns also misses a store redirected to a different
+address. The fixture catches both cases while both code owners are live.
+It creates a fresh history for each accepted code edit. Work item c233df8b
+covers a production code-revision check, failure recovery and the lifetime of
+an independent history across replacement.
+
+This change adds native test inputs and their build registration. None of the
+affected paths are among the 856 editable browser files or the shipped assets.
+All 123 assets at Pages b0d0c40c match its manifest. Its source, build, project
+and resource commits are reachable from this main. This publication reuses
+that distribution and its existing browser qualification.
