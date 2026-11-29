@@ -1,0 +1,276 @@
+import temporal_file_watch_fixture;
+import temporal_file_profile_inputs;
+import temporal_file_watch;
+import temporal_file_sample;
+import .host.file_watch_linux;
+import .host.driver_files;
+import .library.temporal_file;
+import .library.temporal_source_diff;
+import .library.temporal_history;
+import .library.bytes;
+import .library.bytes_types;
+import .library.testing;
+
+extern fn pipe2(fds: i32*, flags: i32): i32;
+extern fn fork(): i32;
+extern fn _exit(code: i32): void;
+extern fn waitpid(pid: i32, status: i32*, options: i32): i32;
+extern fn write(fd: i32, data: u8*, length: usize): i64;
+extern fn geteuid(): u32;
+extern fn rename(old: u8*, next: u8*): i32;
+extern fn mkfifo(path: u8*, mode: u32): i32;
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn chmod(path: u8*, mode: u32): i32;
+extern fn fcntl(fd: i32, command: i32): i32;
+extern fn atoi(text: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn printf(format: u8*, name: u8*, revision: usize, status: usize, entries: u8*): i32;
+
+var selected = "input";
+var sibling = "input-copy";
+var original = "A1234567B";
+var changed = "B1234567B";
+var unread = "Bx234567B";
+var wait_ms: i32 = 500;
+var trace: u8[7];
+var traced: usize = 0;
+var replace_during_replay = false;
+var entries: function(usize, TemporalFrame*, u8*)[6];
+
+// Test-only observation of the recorded entry, including its stable region ID.
+// For one case place an editor rename exactly between callback entry and return.
+fn trace_entry(frame: TemporalFrame*, args: u8*): usize {
+    assert(frame.replay && traced < sample_effects && convert(usize, frame.region) < sample_effects);
+    trace[traced] = convert(u8, frame.region + 48);
+    traced++;
+    if replace_during_replay {
+        replace_during_replay = false;
+        assert(rename(sibling, selected) == 0);
+    }
+    return entries[frame.region](frame, args);
+}
+
+fn disk_check(file: TemporalFile*): void {
+    var disk: ByteBuffer = default;
+    defer bytes_dispose(&disk);
+    assert(driver_read_file(selected, &disk));
+    var image = init(SourceSnapshot) { data: disk.data, size: disk.length };
+    sample_check(file, image);
+    var cold: TemporalFile = default;
+    sample_start(&cold, file.revision + 10, image);
+    assert(cold.history.size == file.history.size
+        && memcmp(cold.history.bytes, file.history.bytes, cold.history.size) == 0);
+    assert(temporal_file_close(&cold));
+}
+
+fn write_text(path: u8*, text: u8*): void {
+    assert(driver_write_file(path, text, strlen(text)));
+}
+
+fn check_event(w: FileWatch*, file: TemporalFile*, label: u8*, wanted: WatchStatus, ids: u8*): void {
+    var revision = file.revision;
+    var repair: FileRepair = default;
+    traced = 0;
+    var status = sample_watch_step(w, file, 1, wait_ms, &repair);
+    trace[traced] = 0;
+    printf("%s revision=%zu status=%zu entries=[%s]\n", label, convert(usize, file.revision),
+        convert(usize, status), &trace[0]);
+    fflush(null);
+    assert(status == wanted, "Unexpected watch result or notification timeout (500ms); see case above");
+    assert(file.revision == revision + convert(u64, status == WatchStatus.Ready));
+    assert(traced == strlen(ids) && memcmp(&trace[0], ids, traced) == 0 && repair.repaired_regions == traced);
+}
+
+fn require_quiet(w: FileWatch*): void {
+    assert(watch_wait(w, 0) == WatchStatus.Idle, "Unexpected pending target event after quiescence");
+}
+
+fn watch_checks(): void {
+    var w: FileWatch = default;
+    var file: TemporalFile = default;
+    assert(!watch_open(&w, ".", "../input") && !watch_open(&w, ".", ".") && !watch_open(&w, ".", ""));
+    write_text(selected, original);
+    assert(watch_open(&w, ".", selected));
+    check_event(&w, &file, "initial", WatchStatus.Ready, "");
+    disk_check(&file);
+    for (var i: usize = 0; i < sample_effects; i++) {
+        entries[i] = file.history.calls.data[i].entry;
+        file.history.calls.data[i].entry = trace_entry;
+    }
+    write_text(selected, original);
+    check_event(&w, &file, "unchanged close", WatchStatus.Ready, "");
+    disk_check(&file);
+    write_text(sibling, changed);
+    check_event(&w, &file, "sibling prefix", WatchStatus.Idle, "");
+    disk_check(&file);
+    assert(rename(sibling, selected) == 0);
+    check_event(&w, &file, "atomic replacement of read byte", WatchStatus.Ready, "045");
+    disk_check(&file);
+    write_text(selected, unread);
+    check_event(&w, &file, "unread byte", WatchStatus.Ready, "");
+    disk_check(&file);
+    for (var i: usize = 0; i < 12; i++) {
+        write_text(selected, original); write_text(sibling, unread);
+        assert(rename(sibling, selected) == 0);
+    }
+    check_event(&w, &file, "batch ends unchanged", WatchStatus.Ready, "");
+    require_quiet(&w);
+    disk_check(&file);
+    if geteuid() != 0 {
+        assert(chmod(selected, 0) == 0);
+        check_event(&w, &file, "permission denied", WatchStatus.Unavailable, "");
+        sample_check(&file, init(SourceSnapshot) { data: unread, size: strlen(unread) });
+        assert(chmod(selected, 384) == 0);
+        check_event(&w, &file, "permission restored", WatchStatus.Ready, "");
+        disk_check(&file);
+    }
+    assert(unlink(selected) == 0);
+    check_event(&w, &file, "absent", WatchStatus.Unavailable, "");
+    var prior = init(SourceSnapshot) { data: unread, size: strlen(unread) };
+    sample_check(&file, prior);
+    assert(mkfifo(selected, 384) == 0);
+    check_event(&w, &file, "unreadable as a regular file", WatchStatus.Unavailable, "");
+    sample_check(&file, prior);
+    assert(unlink(selected) == 0);
+    write_text(selected, "012345678901234567890123456789012");
+    check_event(&w, &file, "oversize", WatchStatus.TooLarge, "");
+    sample_check(&file, prior);
+    write_text(sibling, original);
+    assert(rename(sibling, selected) == 0);
+    check_event(&w, &file, "recreated", WatchStatus.Ready, "045");
+    disk_check(&file);
+    write_text(sibling, original);
+    write_text(selected, changed);
+    replace_during_replay = true;
+    check_event(&w, &file, "rename during repair", WatchStatus.Ready, "045");
+    sample_check(&file, init(SourceSnapshot) { data: changed, size: strlen(changed) });
+    check_event(&w, &file, "queued followup", WatchStatus.Ready, "045");
+    disk_check(&file);
+    require_quiet(&w);
+
+    // Lose the selected event, then deliver exactly the kernel overflow record.
+    write_text(selected, changed);
+    assert(watch_wait(&w, wait_ms) == WatchStatus.Ready);
+    require_quiet(&w);
+    var overflow = init(WatchEvent) { wd: -1, mask: watch_overflow, ..default };
+    assert(watch_collect(&w, bits(u8*, &overflow), sizeof(WatchEvent)) == WatchStatus.Ready);
+    check_event(&w, &file, "overflow only", WatchStatus.Ready, "045");
+    assert(w.overflows == 1);
+    disk_check(&file);
+
+    if getenv("TEMPORAL_WATCH_NORMAL") == null {
+        // Fill the real kernel queue with alternating unrelated names (consecutive
+        // identical events can coalesce). The final selected close is then lost.
+        var limit_text: ByteBuffer = default;
+        assert(driver_read_file("/proc/sys/fs/inotify/max_queued_events", &limit_text));
+        var limit = atoi(limit_text.data);
+        bytes_dispose(&limit_text);
+        assert(limit > 0 && limit <= 65536, "Real overflow fixture requires queue limit in 1..65536");
+        write_text(sibling, unread); write_text("other", unread);
+        for (var i: i32 = 0; i <= limit; i++) {
+            assert(chmod(i % 2 == 0 ? sibling : "other", 384) == 0);
+        }
+        write_text(selected, original);
+        var prior_revision = file.revision;
+        traced = 0;
+        var r: FileRepair = default;
+        var result = WatchStatus.Idle;
+        // Two short names, fixed-size event records. Even one record per read
+        // gives this many nonblocking steps a finite upper bound.
+        for (var i: i32 = 0; i <= limit + 2 && (result == WatchStatus.Idle || result == WatchStatus.Again); i++) {
+            result = sample_watch_step(&w, &file, 1, 0, &r);
+        }
+        assert(result == WatchStatus.Ready && file.revision == prior_revision + 1, "Kernel queue overflow did not rescan");
+        assert(w.overflows == 2, "Kernel did not deliver IN_Q_OVERFLOW after queue saturation");
+        assert(traced == 3 && memcmp(&trace[0], "045", traced) == 0 && r.repaired_regions == traced);
+        disk_check(&file);
+        require_quiet(&w);
+        assert(unlink("other") == 0);
+        puts("passed real kernel queue overflow");
+    } else {
+        write_text(selected, original);
+        check_event(&w, &file, "restored", WatchStatus.Ready, "045");
+        disk_check(&file);
+    }
+
+    var fd = w.fd; var directory = w.directory;
+    write_text(selected, changed);
+    assert(watch_close(&w) && !watch_close(&w) && watch_wait(&w, 0) == WatchStatus.Error);
+    var get_fd: i32 = 1; var bad_fd: i32 = 9;
+    assert(fcntl(fd, get_fd) == -1 && *__errno_location() == bad_fd);
+    assert(fcntl(directory, get_fd) == -1 && *__errno_location() == bad_fd);
+    sample_check(&file, init(SourceSnapshot) { data: original, size: strlen(original) });
+    assert(temporal_file_close(&file));
+
+    assert(mkdir("parent", 448) == 0 && watch_open(&w, "parent", selected));
+    assert(rename("parent", "moved") == 0);
+    assert(watch_wait(&w, wait_ms) == WatchStatus.Lost && watch_close(&w));
+}
+// A separate editor publishes complete inodes. The pipe holds the writer
+// after its first rename until the controller has observed that revision.
+fn concurrent_writer_check(): void {
+    var w: FileWatch = default;
+    var file: TemporalFile = default;
+    var r: FileRepair = default;
+    var versions: u8*[3];
+    versions[0] = "11111111111111111111111111111111";
+    versions[1] = "2222222";
+    versions[2] = "finished";
+    write_text(selected, original);
+    assert(watch_open(&w, ".", selected));
+    assert(sample_watch_step(&w, &file, 2, wait_ms, &r) == WatchStatus.Ready);
+    var gate: i32[2];
+    assert(pipe2(&gate[0], watch_cloexec) == 0);
+    var pid = fork();
+    assert(pid >= 0);
+    if pid == 0 {
+        close(gate[1]);
+        assert(watch_close(&w));
+        for (var i: usize = 0; i < 257; i++) {
+            write_text(sibling, i == 256 ? versions[2] : versions[i % 2]);
+            assert(rename(sibling, selected) == 0);
+            if i == 0 {
+                var p = init(WatchPoll) { fd: gate[0], events: 1, ..default };
+                var ack: u8;
+                assert(poll(&p, 1, 3000) == 1 && read(gate[0], &ack, 1) == 1,
+                    "Writer timed out waiting for first accepted replacement");
+            }
+        }
+        close(gate[0]);
+        _exit(0);
+    }
+    close(gate[0]);
+    var first = true;
+    var deadline = profile_now() + 5000000000;
+    loop {
+        assert(profile_now() < deadline, "Editor did not reach final atomic rename within 5 seconds");
+        var result = sample_watch_step(&w, &file, 2, wait_ms, &r);
+        if result == WatchStatus.Idle || result == WatchStatus.Again { continue; } // Temporary sibling may arrive first.
+        assert(result == WatchStatus.Ready);
+        var image = file.length == strlen(versions[0]) ? versions[0] : versions[1];
+        if file.length == strlen(versions[2]) { image = versions[2]; }
+        sample_check(&file, init(SourceSnapshot) { data: image, size: strlen(image) });
+        if first {
+            assert(image == versions[0] && write(gate[1], "!", 1) == 1);
+            first = false;
+        }
+        if image == versions[2] { break; }
+    }
+    close(gate[1]);
+    var child_status: i32 = -1;
+    assert(waitpid(pid, &child_status, 0) == pid && child_status == 0);
+    // A snapshot can see the final inode just before its rename notification.
+    var last = sample_watch_step(&w, &file, 2, 0, &r);
+    assert(last == WatchStatus.Idle || last == WatchStatus.Ready);
+    require_quiet(&w);
+    disk_check(&file);
+    assert(watch_close(&w) && temporal_file_close(&file));
+}
+
+fn run_checks(): void {
+    watch_checks();
+    concurrent_writer_check();
+    assert(unlink(selected) == 0 && rmdir("moved") == 0);
+    puts("passed notification repair, descriptor retirement and concurrent writer checks");
+}
+watch_fixture(run_checks);

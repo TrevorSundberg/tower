@@ -124543,3 +124543,122 @@ inputs, preserved the prior reads, and returned 43 after retry. Compiling
 the range controller as a library initially failed because it has a
 top-level entry. Its ordinary executable linked separately with the raw
 and optimized native move objects and returned 42 in both cases.
+### Temporal release qualification on host 4, November 29
+
+The manager delivered source bundle `ef8d485dc0ca9dd1904c87505e628363aceb66663217ae70401879936150c68c` over public `56aef337`. The clean build used `3f8c9fc03629bbb2111c5981baa3074c3c42cb0e`, tree `d9f322fa4b193bc8a207756c6c9519f7d8ccda8b`, and the checked-in Linux x64 bootstrap `7430bdb3…`. The earlier constituent bundle described the removal work at `13d9f25b`; the integrated input included the checked moves and compact producer storage. Host 4 built upstream LLVM while waiting for the private transfer. The manager file download had returned HTTP 401 before a worker-local delivery succeeded. The assignment packet retains the source and verified Pages bundles, tool versions, input hashes, commands, link maps and receipts.
+
+The full local Pages commit is `7d2fedd5d2e1fb12b68ae54efa2bbc3e5f15d791`, tree `e7a9f453ef39925239acb57fed205143020c3e97`, directly above `4290907e5d32d2cd01da246a1249bd097c3ed168`. Its manifest SHA-256 is `e59658ab2a6e444428e44a84df374ad64dc30fa3dbce6a97019af2dbef4f6222`. Portable and shared frontends, LLVM and cross reactors, and the editable project were rebuilt. All 824 checkout-backed entries in the 850-file project matched source. These include the temporal history, source-diff, root-region, file and backend scalar modules. The two builds of the edited compiler produced identical 25 objects and three reactors and retired all two and four workers respectively. Vendor archive member hashes agreed with the public parent for all 1452 LLVM and 1666 cross members. The distribution retained the exact support archives, targets, downloads and parent provenance.
+
+The ordinary local verifier checked 120 HTTP responses. Desktop and mobile Chromium printed 42 followed by LF with empty error arrays. Hiding the history module in a second served tree produced a 404 and the verifier exited 1 at that filename. A clean Git receiver restored the tested tree from the Pages bundle, including the installer executable bit. The manager owns public publication and hosted verification.
+
+On a Ryzen 7 5800H under Debian Linux, Clang 19.1.7, WASI SDK 34.0, Node 24.22.3, twelve outer build jobs and one job per bootstrap unit, the portable and shared builds took 25.54 and 25.14 seconds. LLVM/cross regeneration including project packaging took 44.68 seconds with warm vendor libraries. Their respective peak RSS values from GNU time were 897232, 897092 and 897436 KiB. Prior cold preparation took 61.17 seconds for TableGen and 912.30 seconds for the selected vendor libraries. The loopback deployment check took 45.39 seconds. The two edited generations took 71.46 seconds and reached 2818292 KiB peak RSS.
+
+All 30 registered temporal CTests passed without skips. The focused graph and fast core-static test checked traced loads and stores, replay and rewind, buffer exhaustion and foreign-call rejection. The native frame and checked byte moves returned 42 with and without optimization; mixed and stack ranges failed at the expected diagnostic. The pool ran one, two and four lanes and drained a partial failure. Gated trials observed concurrent calls. A further 36 stress processes completed, each invoking the same pool three times. The second invocation with 256 cells took 958, 523 and 310 microseconds at one, two and four lanes, with checksum 68868972 and 653384 retained bytes. The eight-cell case took 29, 88 and 48 microseconds. These are individual reuse measurements.
+
+ASan with leak detection and TSan passed the pool selectors and the graph/fast core-static entry on the combined code. TSan rejected the host address layout in 25 pool and 19 core-static startup attempts. The successful runs and startup failures have separate logs. ASan also passed the instrumented single-controller history, removal, insertion, file, frame and checked-move guests and runtimes. A first guest instrumentation command placed --library after --emit llvm and produced an ELF object. Moving the output mode after --library produced the intended IR. Source-level UBSan was unavailable. The browser release ran without sanitizer instrumentation.
+
+Five alternating process pairs on CPU 2 compared public and candidate portable reactors with the same untraced integer workloads. Each process scored 15 samples after three warmups and checked output against a live public graph interpreter. Median memory execution was 9.566/9.805 ms on the parent/candidate graph and 3.834/3.930 ms on fast. Both fast caches reserved 2320 bytes. With the extra baseline image the whole-process peak RSS medians were 155524/167052 KiB. Three single-image pairs gave 136584/132808 KiB. Raw samples and remaining workload results are in host 4 packet `694d6ad3-5ac3-4aed-95c5-86416b4ddac6`.
+
+The manager subsequently supplied native-test-only commit `289ae013882d99d3107fb449bf77fb662bd7bef8`, tree `56f6f4dfad3c26ca69512e533d156775da1ccdf1`. The bounded source bundle had SHA-256 `8a1ec719daa82af8be5c2c4b48bf4500e76cdc0d4277b78cb8d4740df2525323`. A separate configuration selected exactly four tower-temporal-file-frame tests. It used the existing 3f8c9fc0 native driver and matching resource directory, both compared byte for byte before execution. The ordinary guest object, framed guest object, link and file-repair checks all passed in 1.71 seconds total without skips. Revision 13 recorded calls 123567, sum 536 and total 1608. The sealed 7d2fedd5 Pages tree and its manifest still identify the 3f8c9fc0 runtimes.
+### Linux notifications for the retained file sample (host 11)
+
+The assignment's producer archive and its two required members matched their
+manifest digests. The source bundle advanced public `56aef337` to
+`862352ee7493b99eb35047ecd305853a21e34204`. Its checks and retained
+eight-version profile ran with the checked-in Linux x64 compiler at one job.
+The native profile reproduced the producer's 48,000 callbacks, 4,416,000
+checksum and 6,068 bytes of retained capacity over 16,000 reads.
+
+The watcher borrows one basename and owns an inotify descriptor and a directory
+descriptor. The sample controller still owns the history. A bounded queue
+drain selects one snapshot to pass to the existing ticketed update. A sibling
+rename during a replay callback left its event queued for the next call. The
+first native fixture also reproduced the cold image and calculation after a
+kernel queue overflow. A synthetic overflow isolated the nameless, wd=-1 case.
+
+Twelve isolated native runs passed. Each observed the kernel overflow counter
+advance after filling the host's 16,384-event queue, observed exact replay entry
+IDs, and checked every byte, length lane, guest store and return against an
+independent calculation after reading the file again. Each also accepted
+complete immutable inodes during 257 renames by a forked writer, joined the
+writer and compared the final state with a fresh recording. The standalone
+entry reported 228, 225, a missing-file diagnostic retaining revision 2, and
+228 after recreation. Moving its parent produced the terminal diagnostic.
+Three source mutations independently failed at the sibling-prefix, overflow-only
+and queued-followup assertions. The producer's range projection and replay code
+stayed at the verified input revision.
+
+The first baseline link needed the Debian sysroot for Scrt1.o. Exploratory
+compiles exposed unsupported hex literals, a reserved fixture parameter,
+an old function name and an unresolved byte-buffer provider. Final builds used
+the verified bootstrap and an explicit LLVM 19.1.7 Linux sysroot, one compiler
+job and the stock hosted allocator. ASan/LSan and TSan each instrumented 107
+fixture and adapter definitions plus 43 runtime definitions. Both ran the native
+fixture. TSan's first three launches failed during runtime startup when the
+container denied personality(ADDR_NO_RANDOMIZE). Its fourth launch passed.
+There is one synchronous controller per history and a separate editor process.
+The project IR instrumenter offers no Tower source-level UBSan pass.
+
+On host 11 (two Xeon E5-2699 v4 sockets, 44 physical cores, 88 logical CPUs),
+one process and one controller ran at a time on CPU 2 under the timing lock.
+The cgroup allowed 10.56 CPUs, 137,666,494,464 bytes of memory and zero swap.
+One warm-up per mode preceded five alternating-order pairs on local overlayfs.
+Each trial wrote the same eight producer images 2,000 times. Timing began after
+the writer's close returned and ended after the adapter returned. The medians
+of five within-process means were 26.74 µs for consuming a queued notification
+and repairing, and 21.61 µs for direct snapshot and repair. The median paired
+increment was 4.60 µs. This measures a ready event on the caller's thread.
+Scheduling a sleeping consumer in another process has a separate cost.
+
+Matched trials each produced 48,000 reexecutions, checksum 4,416,000 and
+7,642,000 cumulative temporary diff bytes. History capacity stayed at 6,068
+bytes. The watcher retained another 48 userspace bytes and two descriptors.
+The kernel queue and its variable storage are outside that payload count.
+Median process peaks were 1,416 KiB in both modes. Median wall/user/system
+seconds were 9.19/0.18/6.80 for notification and 8.77/0.15/6.39 for direct.
+Separate strace runs added 16,000 polls and 32,001 reads across the notification
+trial, including the initial empty drain and end-of-batch EAGAIN. Close calls
+dominated traced system time in both modes. Raw per-case times, second-cycle
+samples, maps, instrumentation hooks, limits and commands accompany the source
+bundle in the host 11 assignment packet. The producer's recorded host 4 latency
+used a different machine and read boundary. The local paired runs measure
+watcher overhead. The supported writer and drain contracts and the commands
+for running the native entry are in the [test guide](../scaffolding/tests/README.md#watching-the-temporal-file-sample-on-linux-x86-64).
+
+## Linux file notifications on the integrated byte-history runtime
+
+Worker eaf5cc80 returned the Linux x86-64 watcher on its earlier file-adapter
+source. The receiver verified all 225 evidence checksums and imported the
+named Git commit e00e17d2. Both file profilers share the input sequence and
+use the current compact access-row size, sentinel and initial-producer links
+when reporting retained memory. The worker measured the previous layout.
+Across five scored pairs its median was 26.74 microseconds per notification
+and repair versus 21.61 per direct snapshot and repair, with 48,000 callbacks
+and checksum 4,416,000 in both modes. These are measurements of six sample
+callbacks on a 32-byte file capacity.
+
+The ordinary Linux CTest compiles the Tower fixture and runs it as an
+unprivileged user in a private directory. It checks target selection,
+atomic replacement, permission loss, deletion and recreation, a rename during
+repair, a synthetic overflow, descriptor retirement and a concurrent editor.
+Real queue saturation remains available in the standalone worker stress run.
+During integration the first normal run passed restoration and then failed
+cleaning up a sibling created only by the saturation case. Moving its removal
+to that case fixed the failure. Both registered tests then passed in 2.02 s
+with the retained Linux compiler 195ca6a3 and repository sources. The pinned
+bootstrap also compiled both profiles, the check and the interactive sample.
+A separate process exercised the interactive entry. Initial output was 228,
+atomic replacement ran callbacks 0, 4 and 5 and produced 225, removing the file
+preserved revision 2, and recreation returned 228. Loss of the parent exited 1
+with the expected diagnostic. The worker's 12 stress runs, sanitizer results
+and timings apply to its frozen source. Its tracing compares against fresh
+runs and checks bytes after quiescence.
+
+The preceding independent release was pushed atomically as source 42af35a8
+and Pages 7d2fedd5. The receiver hashed all 120 manifest assets and verified
+the actual runtime build 3f8c9fc0 in published main. The first public Actions
+run 46229761873 skipped artifact upload and deployment. HTTPS still served
+a580e70a and returned 404 for library/temporal_history.tower at this check.
+Live verification is assigned under 540ebe3a. The real compiler-stage proof
+has separate work under 13c0efc4 after the prior job returned a journal-only
+checkpoint without the example sources or measured results.
