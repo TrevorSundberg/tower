@@ -48,7 +48,11 @@ scalar loads. The coordinator can then dispatch affected siblings on
 available workers, drain their receipts and run a dependent join once.
 The example cancels one edit after sibling work and checks the last
 published generation before retrying. Its producer values have a maximum
-size of eight bytes and each observed load fits in a single producer.
+size of eight bytes. A fixed scalar load can cover bytes from either one
+producer or two adjacent producers. Reserve a descriptor for each part
+of the load. On a capacity failure the observer returns zero usable
+descriptors, and the caller can retry with more space. A scalar load
+spanning three producers is rejected.
 [Range library](../../scaffolding/library/temporal_ranges.tower) and
 [threaded diamond example](../../scaffolding/tests/temporal_handoff.tower)
 

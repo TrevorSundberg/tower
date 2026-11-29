@@ -145501,3 +145501,252 @@ the opt-in build target and do not occur in the editable Pages project or
 the installed compiler. Pages e2d60f09 retains its verified runtime identities.
 Worker e8b5880f will test dependency-driven body selection after edits
 that change expression length or control flow.
+
+### Fixed scalar subscriptions across adjacent producers (host 4)
+
+Assignment 28d134ed starts at 2f94ef07, restored on private main over
+a27a53c3. Both the incoming archive and its source bundle matched the
+manifest. The previous crossing fixture completed four callbacks before
+the observer rejected its two-byte load. The version checks already walk
+the full load. The proposed change keeps those checks and splits only the
+subscription descriptor at a publication boundary. The fixed per-history
+access row, mirror owner, scheduler and publication point stay in place.
+
+Implementation freeze 9ae26e37 uses one existing 32-byte descriptor for a
+contained load and two (64 bytes) for a crossing on x86-64. The split uses
+the remaining bytes in the first publication, then starts the second at
+producer offset zero and advances the local offset by the first length.
+The original scalar stays one access row. Recording validates each lane's
+read version and current head against the input binding. Only a successful
+scan sets the usable count. The existing caller supplies the handle array,
+retains the history and its byte mirror, and reads both after the workers
+drain. No new allocation or per-edit scan was necessary.
+
+The native join loaded local [5,7) across two two-byte publications. Its
+handles were (producer 1, offset 1, length 1, local 5) and (producer 2,
+offset 0, length 1, local 6). The fixture verifies the recorded load's
+address and width as well as its handles. A four-byte load with a preceding
+valid subscription separately covered a 3+1 split, short capacity, a third
+producer, zero and excessive extents, an open edit and a stale input handle.
+A same-byte overlay on the final lane invalidated the head check. Removing
+it restored observation. A later full-width replacement owned every head
+but failed the original read-version check.
+
+At 1/2/4 lanes, the independent cold arithmetic agreed with every public
+row, result, published byte and generation. Each step also checked the
+individual invocations, drained receipts and visible snapshot. Roles in the
+trace are 1=root, 2=left, 3=right and 4=join.
+
+| Crossing request | Published generation | Callbacks | Receipts | Visible join word |
+| --- | ---: | --- | ---: | ---: |
+| Record with one handle slot | 0 | 1234 | 4 | 0 |
+| Retry with two slots | 1 | none | 1 | 1064 |
+| Source 33 changes the left producer's unsubscribed low byte | 2 | 12 | 2 | 1064 |
+| 65 changes its subscribed high byte | 3 | 124 | 3 | 1068 |
+| 67 changes the right subscribed byte | 4 | 134 | 3 | 1176 |
+| 75 changes both, join rejects after its store | 4 | 1234 | 4 | 1176 |
+| Retry 75 | 5 | 4 | 1 | 1216 |
+| 67 changes both back | 6 | 1234 | 4 | 1176 |
+
+Capacity failure exposed zero usable join handles. On the first retry the
+unobserved join returned a receipt without a callback. On the rejected
+edit, all ten private join bytes and its prior call result survived, with
+the old snapshot visible throughout both worker waves. Both successful
+parents were available for the single join on retry.
+
+The incoming scalar and diamond transcripts reproduced byte for byte before
+editing at all widths. After editing, all 150 scalar rows/steps and the ten
+original successful-diamond steps still matched. The combined new diamond
+transcript matched at all widths (SHA-256 1f23f49fa547646df102e35dfdc016a7efafdb5a41851828448a6e0b632dd995).
+The three baseline CTests passed. Each candidate width passed eight consecutive
+native handoff CTests including the overlap assertion, and both unchanged
+history and allocation selections passed. Five disposable controls each
+exited 6 at every width. The old observer rejected the split, omitting the
+second subscription lost the right-only update, widening the first selected
+an extra receipt, checking only the first segment missed the final shadow,
+and publishing a failed candidate exposed a different snapshot despite
+the correct four callback counts.
+
+Measurements used host 4, Ryzen 7 5800H (8 cores/16 logical CPUs), Linux
+7.0.0-43, quota 15.36 CPUs, affinity 0,2,4,6. The CMake native work-test
+target used the checked-in 7430bdb3 Tower bootstrap, x86_64-pc-linux-gnu,
+one compiler job and LLVM/Clang 19.1.7. The matched programs used the
+same fixture, optimizer settings, pool, bytes, arithmetic, output checks
+and request sequence. Baseline used the 2f94ef07 library and two one-byte
+loads. Candidate exercised both that contained shape and a single two-byte
+load. Runs held /tmp/tower-host4-timing.lock and alternated program and width
+order. After one warm pass, each cell is the median of eight process medians.
+Each process recorded 96 fresh graphs on one live pool. The median excludes
+its first graph. Recording starts with opened empty histories. The second
+edit reverses the first edit and executes all four callbacks. Both timed
+intervals include scheduling, snapshot checks and the cold oracle.
+
+| Width | Observer / loads | Record wall ns | Second edit wall ns | Record / edit CPU ns | Peak KiB |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Baseline contained | 1238 | 702 | 2084 / 1538 | 1546 |
+| 1 | Candidate contained | 1223 | 706 | 2064 / 1538 | 1516 |
+| 1 | Candidate crossing | 1218 | 691 | 2069 / 1518 | 1536 |
+| 2 | Baseline contained | 9332 | 7955 | 15249 / 13611 | 1690 |
+| 2 | Candidate contained | 9343 | 7945 | 15254 / 13536 | 1666 |
+| 2 | Candidate crossing | 9368 | 7925 | 15514 / 13776 | 1672 |
+| 4 | Baseline contained | 9388 | 7990 | 15624 / 13992 | 1674 |
+| 4 | Candidate contained | 9303 | 7925 | 15148 / 13486 | 1706 |
+| 4 | Candidate crossing | 9308 | 7920 | 15129 / 13501 | 1680 |
+
+Process CPU brackets both wall-clock reads. Peak RSS covers the process.
+The four wide histories retained 6666 bytes for every profile sample.
+The join had two active descriptors in both load shapes. The fixed fixture
+graph remained 1304 bytes with inline capacity for two descriptors per
+region. These sizes exclude pool slots and allocator overhead. The width-one
+path had the lowest cost for this short join. Only the sibling wave can use
+two threads. The checked 256-edit scalar stream's second live block cost
+331/349 ns per edit for the original/candidate executables at width one.
+Repeating with the identical candidate harness on both libraries gave
+343/349 ns. At widths two and four the matched stream gave 7147/7129 and
+7100/7190 ns per edit. The observer runs only during recording. These
+small differences in reuse include coordinator and fixture work and do
+not establish a change in the cost of byte comparison.
+
+ASan with leak checking and TSan each completed overlap and 96 fresh
+crossing graphs at every width (six processes each), with matching traces
+and no finding. TSan encountered 43 additional pre-main refusals of
+personality(ADDR_NO_RANDOMIZE). The evidence preserves every exit and
+startup log. The linked fixture uses compiler_buffer_allocate and the guest
+allocator backed by malloc/realloc/free. The link maps include the Linux
+pthread/semaphore objects and work_thread_entry. The changed observer's
+IR contains 129 ASan and 110 TSan memory/report call sites. Tower provides
+no source-level UBSan mode for this target.
+
+Local reproduction used the pinned executable as TOWER_BOOTSTRAP_COMPILER,
+absolute Clang 19 compiler paths, LLVM's bin directory on PATH and the
+ordinary Tower native linker. Setup attempts exposed a missing compiler
+setting, a missing clang on PATH, CMake resetting a compiler-name cache and
+the ordinary Tower linker rejecting Clang's map flags. Sanitized builds
+used Clang/lld with a link map. The predecessor fixture rejected the new
+Capacity result as expected. One fixture build rejected unbraced else-if.
+The evidence includes the commands, logs, input receipt, patches used for
+controls and matched samples. Publication and integration on current public
+main are the manager's checks. The load address and producer extents remain
+fixed for the lifetime of the registration.
+
+### Installed client check for reads across adjacent publications
+
+The manager restored the 28d134ed worker bundle and merged the observer into
+public-base main at 3f7f7cfd. The 438 evidence checksums passed. Across pool
+widths 1, 2 and 4, the independently restored receiver's scalar traces matched
+the baseline. Its diamond and crossing traces matched the candidate. All five
+deliberately broken variants failed at each width.
+
+A separate client imported library.temporal_history and library.temporal_ranges
+from the installed resources. It used the checked span_controls fixture from
+scaffolding/tests/temporal_handoff.tower, including the four-byte 3+1 split,
+capacity refusal, third producer, stale input and same-value shadow. Graph and
+Fast printed 42 with --interpret and --interpret-fast. Native x86-64 printed 42
+with --emit exe --cc /usr/bin/clang-19 --jobs 1. Its depfile named the installed
+modules. The same source against the preceding installation printed 0 and
+reported CrossProducer on the capacity test. The native link initially failed
+because this control host has clang-19 without an unversioned clang on PATH.
+
+The Tower project packager reproduced the parent compiler/project.json exactly
+(SHA-256 4615256536c4835df23e3b524d43d8963d2355dfab784a72c742f8be4d5759ca).
+One of 853 source rows changed. The Tower asset packager and an independent
+SHA-256 pass checked all 121 assets. Only the standalone range module and
+the editable project changed payload hashes. Pages candidate fcd1fbed is a
+direct child of 66a1eb06 and identifies 3f7f7cfd as its project source.
+The manager assembled this candidate from the native library work by 28d134ed.
+Its manifest hash is 4776186bc39be46371000eb1a7372e1b81ca1bf1a5d9c0403478076f6b37120c.
+Assignment 4298fa63 owns the exact browser qualification. The existing browser
+import evidence a935698b covers its earlier source. The installed client runs
+are functional checks. The paired performance measurements are those of the
+worker above.
+
+### Adjacent temporal subscriptions with selected-address registration
+
+The external client in qualification 4298fa63 imports library.temporal_ranges
+and library.temporal_history. Its two-byte load starts at the last byte of a
+two-byte publication. Observation returns two one-byte descriptors, at local
+offsets 1 and 2. With room for one descriptor it returns Capacity and a usable
+count of zero. The worker compared 177 trace rows at each pool width 1, 2 and
+4 with cold results. A refused join preserved the published word 1176. Only
+the join reran on retry, publishing 1216. Desktop and mobile browser runs and
+three installed backends returned 42 on the tested source 3f7f7cfd. Those
+measurements and controls belong to that source.
+
+Public main already rejected selected-address loads during observation and
+locked future address selection after successful observation. The merge
+cf0eac052ed49da756e82249e7eb21e597189c8f preserves both rules. A second
+external client recorded a crossing load and a three-operation scratch
+callback eligible for address selection. After a capacity refusal the scratch
+callback could register its selected byte, and observation then returned
+UnsupportedAccess with zero handles. On a fresh history observation succeeded
+with two slots, and registration returned false. Both orderings returned 42
+on Graph, Fast and a linked native executable. The installed adjacent and
+paired-file clients also returned 42 on all three. Tests ran serially on
+Linux x86-64 from an installation containing the six merged resource modules,
+with TOWER_RESOURCE_ROOT unset and LLVM 19 on PATH.
+
+The worker archive cda79f0b432bdf885f5306d695b6c1b626ab3a6bd7518133fbab1bcc94de2d40
+passed 94 inventory checks. The combined Pages candidate 83502fa4799b375eca73cc9a22f8f0650cd3e353
+descends from b0d0c40c. A separate Git receiver restored both bundles and
+verified all 124 asset hashes. The changed module is identical in Git, the
+standalone asset, the six-module Linux supplement and the editable project.
+Comparing parsed projects found one changed source row among 856 and identical
+generated unit lists. The Tower row serializer first collided with the runtime
+entry when linking. Emitting an object and removing the runtime main before
+linking with clang-19 resolved the collision. A dependency hash check then
+caught a module from another checkout. The final serializer used all 41
+transitive module inputs from the frozen source. Original compiler, packager
+and reactor build receipts remain in the manifest.
+
+Worker 470fa7b8 owns the combined qualification. The native interoperation
+checks above exercise two adjacent publications and a fixed read. A single
+read crossing three publications still returns CrossProducer. These results
+measure neither compiler-wide invalidation nor end-to-end rebuild time.
+
+A clean receiver also extracted the distributed 841e48e5 Linux archive,
+verified its installed SHA256SUMS, then overlaid only the new six-module
+supplement. The stock driver digest was 7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896.
+The adjacent client, both selected-address ordering cases, the existing
+span_controls cases and the two-file client each passed through Graph, Fast
+and LLVM from that installation. The span cases included a stale generation,
+a final shadowed lane, removing the overlay, invalid lengths and a read
+spanning three publications. Substituting the previous public range module
+in the installed adjacent client reproduced its expected -6 control through
+all three backends. The hosted build marker still identified a580e70a and
+the hosted module returned HTTP 404 during this candidate check.
+
+### Adjacent producers and the public fixed-range observation guard
+
+Host 11 qualified a two-byte fixed read whose low and high bytes came from
+separately published values. Registration with one descriptor slot returned
+Capacity and zero usable handles. On retry, two slots described byte 1 of
+the first producer and byte 0 of the second. Successful observation then
+rejected selected-address registration. In a fresh history the initial
+capacity refusal left selected-address registration available. Observing
+that dynamic history returned UnsupportedAccess.
+
+The manager checked all 349 entries in the 470fa7b8 qualification inventory.
+The 150 scalar and 27 diamond, crossing and diagnostic rows matched their
+reference digests at each of widths 1, 2 and 4. The join stayed at 1064
+across an edit outside its subscribed lanes. Edits to the left and right
+lanes produced 1068 and 1176. A refused two-input edit kept the visible
+generation and result, then the retry ran only the join and published 1216.
+A three-producer load, a stale input handle and a shadowed lane all returned
+their expected errors. The first width-2 overlap trial missed its threshold
+on the initial CPU set. The unchanged overlap assertion passed on the final
+worker CPU set. The benchmark's hot observation medians were 28.86, 32.82
+and 29.51 ns at widths 1, 2 and 4, respectively. These measure coordinator
+registration. They do not establish a speedup for a compiler build.
+
+The worker exercised desktop Chromium and an emulated Pixel 7 on loopback.
+The manager installed the 25e1da53 Linux download from public Pages
+e2d60f09, checked its inventory, and overlaid the six cf0eac05 modules.
+Running combined.tower and pair.tower from outside the installation gave
+42 twice and 42, respectively, in Graph, Fast and LLVM native execution.
+Replacing just the range module with the guard-only implementation gave
+-6 twice. The split-only implementation gave -11 and -12. Restoring the
+combined module restored both 42s. The public compiler images have separate
+build provenance. This change ships a Tower library resource.
+
+Worker e3032ee8 will apply the same two-producer contract to independently
+editable component fields and compare each property row with a full draw.
