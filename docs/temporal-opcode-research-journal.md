@@ -150880,3 +150880,128 @@ the passing build. The first two-leaf pilot established the capacity failure
 before the measurement freeze. The timed client adds the mapped diagnostic,
 actual optimization call count, four-lane admission with synchronized counters,
 and recovery after error in the new opt-in mode.
+
+**Executable measurements.** Host 11 is a two-socket Xeon E5-2699 v4
+(44 physical cores, 88 logical CPUs, cgroup quota 10.56 CPUs). Both host
+timing locks were held and the process family ran on CPUs 0–3. Ninja and
+the compiler had one job each. PRoot ran LLVM 19.1.7, CMake and Ninja
+from the same SDK as cb01cf26. The stock empty build took 138.52 s wall,
+120.91 s CPU and 788,924 KiB maximum child RSS. The immediate no-op took
+0.15 s wall. Page cache stayed warm for the three rotated comparison blocks.
+The table gives median seconds from source write to the executable link.
+CPU sums GNU time's child CPU and, for a live client, the daemon's Linux
+process ticks. It excludes the outer PRoot tracer. The optional clients
+had the kernel observer enabled as in the predecessor trial.
+
+| Save | Ordinary wall / CPU | Fresh wall / CPU | Retained probe wall / CPU |
+| --- | ---: | ---: | ---: |
+| Version | 2.08 / 1.61 | 2.11 / 1.56 | 3.20 / 2.42 |
+| Undo version | 1.97 / 1.50 | 2.10 / 1.53 | 3.35 / 2.47 |
+| Rename | 5.26 / 4.48 | 5.79 / 4.93 | 8.05 / 6.55 |
+| XOR to OR after rename | 5.26 / 4.37 | 5.91 / 5.02 | 8.10 / 6.63 |
+| Undo operator | 5.29 / 4.38 | 5.65 / 4.72 | 8.04 / 6.49 |
+| Undo rename | 5.24 / 4.44 | 5.38 / 4.46 | 8.03 / 6.47 |
+
+Fifty-four linked saves matched the clean objects, Make depfiles, executable,
+version, interpreted output and failing guest diagnostics. The semantic edit
+changed 4 to 7. Each save ran one backend lower, one LLVM optimization, one
+object emission and one executable link. The version save also rebuilt the
+host archive. The valid interpreter saves repeatedly hit the same capacity
+refusal. The probe and fallback together entered 1,175 Body / 710 Lower
+kernels, compared with 643 / 454 fresh or stock. The corresponding host
+counts were 307 / 253 and 156 / 129. Debugger breakpoints counted the stock
+calls outside the timed series. The change avoided zero of the 91 disjoint
+body rechecks in the published interpreter object.
+
+Initial construction for the interpreter had a median of 5.365 s wall /
+4.67 s daemon CPU and 306,072 KiB resident after the reply. The version
+unit took 1.561 s / 1.24 s and 166,484 KiB. These requests wrote objects
+without linking towerc. On the second interpreter save, the retained client
+used 157,439,876 frontend bytes, an estimated 41,564,307 bytes for file
+histories and 4,764,544 bytes of product capacity. Its median RSS and HWM
+were 418,956 KiB. Ninja's separate child peak was 73,752 KiB, compared with
+258,156 KiB for ordinary Ninja and 308,284 KiB for the fresh client. Its
+131 ms median link time compares with 122 ms for both other arms. The
+predecessor's live client did no projected check and took 5.40 s for this
+save. These timings concern this host and source freeze.
+
+The two measured objects agreed byte-for-byte with the cb01cf26 archive at
+baseline and after each edit. Substituting only the equal-length worktree
+path reproduced its executables, depfiles and diagnostics. All comparisons
+within the new series used the exact paths and bytes without substitution.
+The published seed emitted interpreter object b88854b9. The CLI built from
+the checkout independently emitted 794363ee at the same path with the same
+options. Pinning the trial client's native backend to the seed manifest's
+lowering module (provider object 7479778c) restored the published result.
+A rename changes raw LLVM local names but leaves the optimized object
+identical. The semantic save changes the optimized object as well.
+
+The invalid local produced the stock diagnostic at interpreter.tower:990:8.
+In the projection the byte offset still identified the edit, but padding had
+removed preceding newlines. Only the fallback diagnostic reached stderr.
+The client withdrew its object and depfile and entered no backend or link.
+The harness first removed the last executable to check that a failed Ninja
+build could not create one. On the same connection repairing the local ran
+643 Body, 454 Lower and one backend lower. The raw IR then matched the last
+successful revision. Optimization and object emission were skipped, the
+client rewrote the object and depfile and Ninja linked once. At four lanes
+the ordinary compiler, fresh initial history and live semantic edit and
+undo matched the serial objects, depfiles, executable and guest streams.
+The projected capacity failure selected locations in float_bits.tower at
+four lanes; its internal diagnostic did not affect the published result.
+
+**Capacity and effect controls.** An evidence-only client saved the exact
+76,924-byte projected import. After draining that owner, the same implementation
+path, library entry and projection succeeded in a single frontend under the
+original cap. The seed also accepted it. The projection needed 532 Body / 359
+Lower entries, 126,341,131 frontend bytes at publication and a peak of
+139,356,975. That peak exceeds the live owner's remaining budget by 28,361,395
+bytes. The joined owner cannot be dropped to recover this capacity while it
+still owns the sibling bodies. The private resolver and disk versions select
+the same file, but the resolver supplies the projection as a registered input
+and the standalone run reads it from disk. The full original unit's peak in
+this diagnostic build was 171,616,474 bytes. These are logical frontend
+charges; input snapshots, projected text and LLVM have separate lifetimes.
+
+The small imported-effect control isolated a changed function and two
+source-disjoint siblings. The probe checked the changed function in a second
+world. The unchanged sibling with an executed compile-time call had to change
+its result from 3 to 4; the untaken call still produced 7. The fallback
+matched the independent objects and depfiles at both revisions. Thus a
+successful projected check plus an unchanged source range is insufficient
+for transferring a body. The interpreter's first demonstrated requirement
+on this path is a smaller simultaneous checked owner or a check within the
+existing owner. Publishing a projected result would also require a validated
+account of executed body reads and bindings in that owner. No sibling or
+module-wide emission optimization is installed.
+
+ASan with leak detection at one lane and TSan at one and four lanes ran
+baseline, semantic edit, invalid local and repair through the opt-in client.
+The instrumented accesses in changed_import, project_import, probe_import
+and library_edge and the link maps for runtime-allocate.o and tower_work_host.o
+are in the packet. The four-lane TSan client encountered six personality
+startup failures before its completed run. Other compiler units and LLVM were
+outside the changed-unit instrumentation. Source-level Tower UBSan remains
+unsupported. The first standalone projection-control script stopped before
+building its client because the SDK lacked diff. Capturing the actual files
+instead allowed the comparison to finish; the first failure log is retained.
+
+Three further rotated blocks measured the rejected input and repair
+separately. Median rejection wall / CPU seconds were 2.83 / 2.02 ordinary,
+3.06 / 2.25 fresh and 4.96 / 3.57 retained. Repair to the previous valid
+bytes took 5.44 / 4.53, 5.65 / 4.75 and 3.43 / 2.61 respectively, through
+the verified executable link. All three live repairs hit the existing
+raw-LLVM product cache. This is a measured recovery benefit from that cache;
+the semantic checker rebuilt all bodies. A subsequent identical file write
+had one content hit, zero Body, Lower, backend, optimize or emit calls, and
+still rewrote the object and depfile and ran the link. The packet gives the
+per-arm RSS, live charges and raw time / process counters for every sample.
+
+The existing sanitizer sensitivity fixtures separately reported a one-byte
+heap-buffer-overflow (exit 1) and a data race (exit 66). The original
+two-unit client at one and four workers also matched its products, and
+the original library-edge failure protocol matched the seed diagnostic,
+withdrew both outputs and exited 1. These are host 11 results. The manager
+owns integration and cross-host conclusions. The source bundle keeps the
+assigned 4eb4d966 base; observed public main advanced to da8c4744 with no
+changes under scaffolding/compiler or scaffolding/tests/temporal_units.
