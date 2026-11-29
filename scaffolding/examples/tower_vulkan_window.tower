@@ -12,6 +12,8 @@ import library.graphics.vulkan.presentation_abi;
 import library.graphics.vulkan.readback_device;
 
 var WindowColorHoldFrames: u32 = 90;
+var WindowFrameGrantMs: u64 = 120;
+var WindowFramePollMs: u32 = 4;
 
 struct WindowOptions {
     mode: WindowMode; timing: FullscreenDisplayMode;
@@ -142,9 +144,23 @@ fn window_toggle_border(window: NativeWindow*, removed_display: u32): bool {
         return true;
     }
     var target = WindowMode.Undecorated;
-    if window_observed_mode(window, before.mode) == WindowMode.Undecorated { target = WindowMode.Decorated; }
+    var previous = window_observed_mode(window, before.mode);
+    if previous == WindowMode.Undecorated { target = WindowMode.Decorated; }
     var applied = window_apply_mode(window, target, default);
     SDL_PumpEvents();
+    var x11 = SDL_strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0;
+    if x11 {
+        // SDL uses cached frame extents to convert client to outer coordinates.
+        var start = SDL_GetTicks();
+        while window_observed_mode(window, previous) != target {
+            if SDL_GetTicks() - start >= WindowFrameGrantMs {
+                readback_number("ungranted_window_mode", convert(u32, target));
+                return true;
+            }
+            SDL_Delay(WindowFramePollMs);
+            SDL_PumpEvents();
+        }
+    }
     var after: WindowState;
     if !window_read_state(window, &after, removed_display) { return false; }
     if window_observed_mode(window, after.mode) != target {
@@ -158,7 +174,8 @@ fn window_toggle_border(window: NativeWindow*, removed_display: u32): bool {
         if after.width != before.width || after.height != before.height {
             if !SDL_SetWindowSize(window, before.width, before.height) { window_error("restore client size"); }
         }
-        if after.x != before.x || after.y != before.y {
+        // X11 can deliver the configure for the new frame after this snapshot.
+        if x11 || after.x != before.x || after.y != before.y {
             if !SDL_SetWindowPosition(window, before.x, before.y) { window_error("restore client position"); }
         }
     }
