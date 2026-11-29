@@ -175,6 +175,15 @@ the game's monitor association and fresh Win32 mode reads on the selected
 device. Both an active exclusive timing and a restored desktop timing are
 recordable while the game is in the background.
 
+On Windows Server 2022 the focus trial reached 800×600 at 64 Hz and
+sampled both game colors. The observer created its helper, then failed
+the guard before sending the click. SDL recorded initial focus gain and
+the cleanup close. Foreground loss and regain on native Windows are still
+unverified. Both final mode reads confirmed the original 1024×768 at
+64 Hz. In a separate Wine run, foreground transfer succeeded and the
+game resumed drawing at an incorrect offset.
+[Native console run](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+
 The helper activates the original game and posts `SC_RESTORE` if the
 foreground game is still iconic. The observer reports that intervention,
 samples two new castle colors at the actual client coordinates, measures
