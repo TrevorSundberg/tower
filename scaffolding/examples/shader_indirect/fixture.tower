@@ -59,6 +59,12 @@ export fn main(argc: i32, argv: u8**): i32 {
     var w = extent(argv[2]);
     var h = extent(argv[3]);
     var triangle = strcmp(argv[1], "triangle") == 0;
+    var flat_zero = strcmp(argv[1], "flat-zero") == 0;
+    var flat_four = strcmp(argv[1], "flat-four") == 0;
+    triangle ||= flat_zero || flat_four;
+    // Triangle-list provoking indices are 0 (indirect) and 4 (direct).
+    var first: u32 = flat_four ? 4 : 0;
+    var flat_color = opaque | ((first - 1) * 2365747 + 5942056);
     if w == 0 || h == 0 || (!triangle && strcmp(argv[1], "clear") != 0) { return 2; }
     var stride = convert(usize, w) * sizeof(u32);
     var row = alloc(u8, stride);
@@ -69,7 +75,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             var rgba = clear_rgba;
             // Pixel centers inside the top-left triangle. Its diagonal is an exclusive edge.
             if triangle && (2*x + 1)*h + (2*y + 1)*w < 2*w*h {
-                rgba = opaque | pixel(x, y, orange);
+                rgba = flat_zero || flat_four ? flat_color : (opaque | pixel(x, y, orange));
             }
             put_word(&row[convert(usize, x)*sizeof(u32)], rgba);
         }
