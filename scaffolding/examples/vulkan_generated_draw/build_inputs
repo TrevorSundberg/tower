@@ -1,0 +1,15 @@
+# Build the three checked stages, Linux CPU fixture and packet files in the current directory.
+for spec in count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel; do
+    IFS=: read -r name stage entry <<<"$spec"
+    "$tc" "$src/examples/shader_indirect/shaders/$name.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$name.spv" --depfile "$name.d"
+    spirv-val --target-env vulkan1.1 "$name.spv"
+    spirv-dis "$name.spv" -o "$name.dis"
+done
+api=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer
+opt -passes=internalize,globaldce -internalize-public-api-list="$api" "$runtime" -o runtime.bc
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj runtime.bc -o runtime.o
+for unit in fixture shaders/draw_color; do
+    "$tc" "$src/examples/shader_indirect/$unit.tower" --library -o "${unit##*/}.o"
+done
+cc -Wl,--gc-sections fixture.o draw_color.o runtime.o -o fixture
+for mode in initial inputs color zero three; do ./fixture "$mode" > "$mode.bin"; done

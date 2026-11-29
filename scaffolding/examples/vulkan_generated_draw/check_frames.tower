@@ -89,15 +89,14 @@ fn compare_frame(file: void*, frame: u32, browser: bool): bool {
     return ended(oracle);
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 2 && argc != 3 { return 2; }
-    var file = fopen(argv[1], "rb");
+fn check_capture(path: u8*, sibling_index: u8*): i32 {
+    var file = fopen(path, "rb");
     if file == null { return 1; }
     defer fclose(file);
-    if argc == 3 {
+    if sibling_index != null {
         // Sibling .map files have one frame per file, four per extent.
-        var digit = argv[2][0];
-        if digit < 48 || digit > 55 || argv[2][1] != 0 { return 2; }
+        var digit = sibling_index[0];
+        if digit < 48 || digit > 55 || sibling_index[1] != 0 { return 2; }
         var frame = convert(u32, digit - 48);
         if frame >= 4 { frame += 2; }
         if !compare_frame(file, frame, true) { return 1; }
@@ -107,4 +106,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
     }
     return ended(file) ? 0 : 1;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 && argc != 3 { return 2; }
+    return check_capture(argv[1], argc == 3 ? argv[2] : null);
 }
