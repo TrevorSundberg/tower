@@ -147082,3 +147082,19 @@ single-lane client has no effect on the shipped compiler or browser inputs.
 The receiver recomputed the worker's nine serial wall-time medians from the
 raw scored blocks. Current evidence covers these edit sessions and leaves
 whole-compiler speed and parallel body transfer open.
+**Native Mac qualification is pending.** Host 4 is Linux and this assignment
+had no authorized Mac with a presentable Metal device. Apple codesign and
+Gatekeeper assessment, dyld and ICD selection at launch, Finder presentation,
+Retina dimensions, fullscreen entry/restoration, compositor capture, the two
+MoltenVK swapchains and their actual guarded readback need native runs. No
+Mac adapter, completed frame, pixel result or hardware timing was recorded.
+
+The rendering manager verified all 151 entries in the evidence manifest and
+extracted the universal app. The app contained all 133 inventoried files and
+four framework symlinks. Reading the Mach-O files directly reproduced the
+signed code-page hashes for both architectures of the executable, SDL, the
+Vulkan loader and MoltenVK. Both executable slices sealed the extracted
+Info.plist and CodeResources. The ICD manifest resolved to the bundled
+MoltenVK. The three indirect shaders, five input buffers and four reference
+images matched the earlier Linux delivery byte for byte. Its 11,372,952-byte
+capture also matched the Linux control for the bundle entry.
