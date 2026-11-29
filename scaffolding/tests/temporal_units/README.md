@@ -244,3 +244,35 @@ are historical evidence. For equivalent-input timing, repeat in a fresh
 directory with `TOWER_EDIT_UNTRACED=1` to disable the native kernel and
 resolver trace output. The fixture still checks snapshots, diagnostics,
 published files and guest results.
+
+## One native library object
+
+The `library-edge` mode accepts the resource root, source path and build-owned
+object path. It runs the optimized Linux x64 library profile
+(`--jobs 1 --library --target x86_64-pc-linux-gnu`). Use absolute paths and
+freeze the ABI, Bedrock and Foundation files for the session. For a compiler
+build with explicit source grammars, the resource root is the source
+`scaffolding` directory. The object and its adjacent `.d` file belong in a
+dedicated build directory.
+
+```bash
+printf b | TOWER_UNIT_TRACE=1 "$TOWER_NATIVE_BUILD/tower-retained-units" \
+    library-edge "$PWD/scaffolding" "$TOWER_NATIVE_BUILD/tower_compiler_host.tower" \
+    "$TOWER_NATIVE_BUILD/tower-compiler-host.o"
+```
+
+An editing client can keep this process open. Send one `b` after each save and
+wait for the flushed reply. A successful request writes the object and its
+ordinary Make depfile before replying. A failed compilation or write withdraws
+both outputs and exits with status 1. Each unit retains import histories and
+the previous verified LLVM text and object. A changed import triggers a full
+frontend check. Exact equality of the newly lowered LLVM text can reuse the
+previous object. Archiving and executable linking belong to the build system.
+
+For a comparison with a bootstrap-built object, also match the producer's
+backend source. The native test target links the checkout's backend. On
+`d022b637` this matched the published bootstrap for the host-services object
+but produced a different interpreter object. Building the test client's
+backend provider with the bootstrap manifest's `backend/lowering.tower`
+from `841e48e5` reproduced both objects. The compiler executable under test
+continued to link the ordinary CMake providers.

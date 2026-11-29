@@ -150201,3 +150201,94 @@ retains the 45-second per-comparison deadline and the existing overall
 before it uploads a complete report. No workflow dispatch, push, deployment
 or Jenkins verification ran from this worker.
 [Native check instructions](../scaffolding/examples/macos_window/README.md#dispatch-the-two-native-checks)
+
+### Measuring saves through a linked Linux x64 development compiler
+
+Host 11 froze the production sources at `d022b637` and the review branch at
+`a265dde3`. The earlier two-unit experiment measured edits to a guest program.
+This experiment takes the object, any archive rebuild and the final executable
+link from the native CMake graph. The version string arrives through the
+generated host unit's imports. The interpreter test renames a local in
+`ix_binary_scalar`, changes its XOR operation and then undoes both edits.
+
+The opt-in client previously assigned library mode only to its second slot,
+emitted two fixture products per slot and lacked the compile edge's dependency
+file. The single-object mode uses the existing disk history, bounded frontend,
+optimized Linux x64 backend and module depfile writer. Its build-owned output
+is the actual object consumed by the linker. The first host-object comparison
+matched the ordinary object and ordered prerequisites byte for byte. A separate
+handshake and linker receipt are required for a complete save measurement.
+
+The first retained interpreter object failed the byte oracle. Both ordinary
+CLIs replayed the same unit, target and seed resources. The published compiler
+emitted the clean 125,160-byte object. The freshly built `d022b637` CLI and
+the retained client both emitted the same 125,144-byte object. Their host
+objects had matched. The native client links compiler providers built from
+the checkout, while the published executable uses the build-source manifest
+for `841e48e5`. The backends differ in lowering unsigned widening conversions,
+among other changes. Rebuilding only the client's backend provider with the
+verified `backend/lowering.tower` from that manifest restored byte equality
+on both object edges. The genuine compiler link still consumed its original
+providers. The packet retains the failed object, both ordinary controls,
+provider recipe and before/after hashes. Timings for the mismatched client
+are excluded.
+
+Three interleaved blocks ran on host 11, Xeon E5-2699 v4, Debian 12, LLVM
+19.1.7, CPUs 0–3, one Ninja job and one worker per compiler. The build cache
+was initially empty and the OS file cache warm. The SDK ran under PRoot.
+Two host locks serialized the workloads. The first complete native build
+took 145.83 s wall / 128.11 s CPU. Across that and two same-path clean
+rebuilds of the baseline, medians were 141.58 / 124.38 s with maximum
+child RSS of 790,864 KiB at the median. The immediate no-op ran zero
+recipes in 0.08 s. The first four-lane PRoot attempt failed before
+completion and is excluded.
+
+The table gives median wall / CPU seconds from writing each edit through
+the runnable compiler link. CPU includes the separate live process and
+excludes the outer PRoot tracer. Fresh starts the same history-enabled
+client once per edit. Ordinary Ninja invokes the published compiler.
+
+| Save | Ordinary Ninja | Fresh process with histories | Live process |
+| --- | ---: | ---: | ---: |
+| Version string | 2.00 / 1.49 | 2.08 / 1.61 | 1.97 / 1.43 |
+| Undo version | 1.98 / 1.42 | 2.09 / 1.55 | 2.03 / 1.57 |
+| Interpreter local rename | 5.32 / 4.57 | 5.66 / 4.77 | 5.14 / 4.32 |
+| XOR to OR after rename | 5.21 / 4.34 | 5.68 / 4.81 | 5.40 / 4.68 |
+| Undo XOR edit | 5.38 / 4.46 | 5.73 / 4.84 | 5.35 / 4.48 |
+| Undo local rename | 5.18 / 4.33 | 5.74 / 4.93 | 5.27 / 4.51 |
+
+For the second interpreter save, the ordinary object edge took 4.928 s
+and the link 0.133 s. The live compiler spent 5.147 s processing the unit
+and the linker took 0.129 s. Initializing the live host-object session
+cost 1.74 / 1.43 s and the interpreter session 5.13 / 4.41 s. The latter
+retained 157,439,876 frontend-charged bytes, 41,564,307 bytes in the input
+history estimate and 4,764,544 bytes of product capacity after the second
+save. Median daemon RSS at that point was 327,884 KiB.
+
+All 18 live saves invalidated the importer. Each version-unit edit ran
+156 Body and 129 Lower kernels. Each interpreter edit ran 643 and 454.
+Untimed breakpoints in the published compiler independently counted the
+same calls, one backend lower, one LLVM optimization and one emission.
+Each timed save wrote an object and depfile and invoked one genuine link.
+There were zero body repairs and zero raw-IR hits. The local rename changed
+LLVM local names, while the final interpreter object and executable stayed
+byte-identical. The semantic save changed the interpreted result from 4 to
+7 and undo restored 4. Across the ordinary, separately timed seed, fresh
+client and live arms, all 72 snapshots matched the same-path clean object,
+depfile, linked executable, positive output and failing-input diagnostic.
+
+The single-object client matched the published compiler's malformed-source
+diagnostic, withdrew both outputs and exited 1. The existing two-unit
+products matched at widths one and four. The changed driver unit passed
+ASan/LSan and TSan checks on the version save and undo. Six TSan startup
+failures in a separate two-request control preceded a successful run.
+The edge is serial. Unchanged providers and LLVM were outside this
+instrumentation. Tower source UBSan is unavailable in this profile.
+
+The worker packet is `cb01cf26-f0a6-4090-9c27-e421456e9e1d.tar.gz`.
+It contains per-save CLI and daemon measurements, exact inputs and commands,
+failed trials, release hashes, sanitizer maps and the source bundle. Tag
+`linked-towerc-host11-measured` identifies the client source on the original
+`d022b637` tree. The matching backend provider recipe and SHA-256 are in
+`pin-backend` and `pinned.sha256`. The review branch includes the intervening
+public journal entries. Publication belongs to the manager.

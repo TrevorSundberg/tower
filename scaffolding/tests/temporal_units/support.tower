@@ -153,14 +153,16 @@ fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts
     if products != null && products.content_revision == content_revision {
         assert(content_revision != 0);
         counts.content_hits++;
-        return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
+        return directory == null || publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
     }
     var result: FormatResult = default;
     defer format_dispose(&result);
-    counts.formats++;
-    format_entity(&result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
-        compiler_node_type(program.root, CompilerParserMatch));
-    if result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
+    if directory != null {
+        counts.formats++;
+        format_entity(&result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
+            compiler_node_type(program.root, CompilerParserMatch));
+        if result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
+    } else { assert(products != null); }
 
     var backend = backend_open("x86_64-pc-linux-gnu");
     if backend == null { driver_error("Cannot allocate native backend", ""); return false; }
@@ -202,5 +204,5 @@ fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts
     products.foundation = result.text;
     result.text = default;
     products.content_revision = content_revision;
-    return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
+    return directory == null || publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
 }
