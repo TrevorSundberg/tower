@@ -1,0 +1,20 @@
+:root { font: 105%/1.5 'Instrument Sans', system-ui, sans-serif; color: #22251f; background: #f5f5ed; }
+* { box-sizing: border-box; }
+main { max-width: 47rem; margin: auto; padding: clamp(1rem, 5vw, 3rem); }
+header { border-top: .45rem solid #263e31; }
+header p:first-child { color: #415747; font-weight: 650; }
+h1 { font-size: clamp(2.7rem, 9vw, 4.6rem); letter-spacing: -.06em; line-height: 1; margin: .6em 0 .3em; }
+h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
+section { padding: 1.25rem 0; border-top: 1px solid #99a292; }
+fieldset { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0; margin: 0; border: 0; }
+label { display: grid; gap: .2rem; }
+input { width: 7rem; padding: .4rem; font: inherit; }
+button { font: inherit; padding: .4rem .75rem; border: 1px solid #425545; border-radius: .3rem; background: transparent; color: inherit; cursor: pointer; }
+button:first-child { background: #263e31; color: white; }
+.actions { display: flex; flex-wrap: wrap; width: 100%; gap: .5rem; }
+:focus-visible { outline: .15rem solid #156c62; outline-offset: .12rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+td, th { text-align: left; border-bottom: 1px solid #acb4a6; padding: .65rem .3rem; }
+thead { color: #415747; }
+td:last-child { width: 43%; }
+:root { --execution-flash-color: #d5e7a4; }

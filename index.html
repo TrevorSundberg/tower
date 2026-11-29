@@ -36,9 +36,12 @@
       <aside class="project-panel panel" aria-label="Project files">
         <div class="panel-heading"><label for="project-kind">Project</label><select id="project-kind" aria-label="Project"></select></div>
         <nav id="file-tree" aria-label="Files"></nav>
+        <small id="script-source-status" role="status" hidden></small>
         <div class="project-actions"><button id="new-file" class="quiet">New file</button><button id="rename-file" class="quiet" disabled>Rename</button><button id="delete-file" class="quiet" disabled>Delete</button><button id="move-file-up" class="quiet" title="Compile this file earlier" disabled>Earlier</button></div>
         <details><summary>Test settings</summary><label>Companion suffix <input id="test-suffix" disabled placeholder="Compiler default"></label></details>
         <span id="project-storage" role="status">Loading projects...</span>
+        <a class="shader-example" href="./temporal_receipt/">Taxi fare meter</a>
+        <a class="shader-example" href="./byte_inspector/">Retained byte inspector</a>
         <a class="shader-example" href="./shader_indirect/?flat">WebGPU indirect draw</a>
         <a class="shader-example" href="./shader_vertex_color/">WebGPU bound vertex colors</a>
       </aside>
@@ -62,7 +65,7 @@
       <div class="execution-body"></div>
     </section>
     <div id="diagnostic" class="diagnostic" role="alert" hidden><span class="error-icon" aria-hidden="true">!</span><div><strong>Unable to continue</strong><p id="error-message"></p></div></div>
-    <footer class="statusbar"><details id="timing-details"><summary>Details</summary><div class="timing-popover"><div class="status-summary"><span id="status">Loading Tower…</span><span id="revision"></span><span id="steps"></span></div><div id="timings" class="timings" aria-label="Compilation and execution timings"></div></div></details><span id="build-status" role="status" aria-live="polite"></span><button id="clear-link-files" hidden>Clear link files</button><a href="./THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Notices</a></footer>
+    <footer class="statusbar"><details id="timing-details"><summary>Details</summary><div class="timing-popover"><div class="status-summary"><span id="status">Loading Tower…</span><span id="revision"></span><span id="steps"></span></div><div id="run-receipt" class="status-summary" aria-label="Latest execution"><span id="compiler-inputs"></span><span id="wasm-build"></span><span id="guest-run"></span></div><div id="timings" class="timings" aria-label="Compilation and execution timings"></div></div></details><span id="build-status" role="status" aria-live="polite"></span><button id="clear-link-files" hidden>Clear link files</button><a href="./THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Notices</a></footer>
   </main>
   <noscript>This playground needs JavaScript to host Tower’s WebAssembly module.</noscript>
 </body>

@@ -1,0 +1,4 @@
+@media (prefers-reduced-motion: no-preference) {
+  .execution-flash { animation: execution-flash .85s ease-out; }
+  @keyframes execution-flash { from { background: var(--execution-flash-color, #365849); } to { background: transparent; } }
+}

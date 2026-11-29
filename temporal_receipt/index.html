@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fare meter · Tower temporal examples</title>
+<link rel="stylesheet" href="receipt.css">
+<link rel="stylesheet" href="execution-flash.css">
+<main>
+  <header><p>Tower / Temporal examples</p><h1>Fare meter</h1>
+  <p>One car seats four people. Change the trip and watch which calculations run again.</p></header>
+  <section aria-labelledby="inputs"><h2 id="inputs">Trip inputs</h2>
+    <p id="trip-help">The first digit is the number of passengers. The second is the price in dollars per car. Try replacing 63 with 73, then replay the same input.</p>
+    <fieldset disabled><label>Trip input<input id="trip" type="text" inputmode="numeric" value="63" required pattern="[0-9]{2}" aria-describedby="trip-help"></label>
+    <div class="actions"><button id="repeat">Replay same input</button><button id="fresh">Run from scratch</button></div></fieldset>
+  </section>
+  <section aria-labelledby="receipt"><h2 id="receipt">Execution receipt</h2>
+    <p id="status" role="status">Loading Tower…</p>
+    <table><thead><tr><th scope="col">Calculation</th><th scope="col">Value</th><th scope="col">This run</th></tr></thead><tbody></tbody></table>
+    <p>“Ran” counts entries inside Tower callbacks. “Reused” means the callback was never entered during this edit.</p>
+  </section>
+  <template id="row"><tr><th scope="row"></th><td></td><td></td></tr></template>
+</main>
+<script type="module" src="receipt.mjs"></script>
+</html>
