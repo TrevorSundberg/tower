@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Run once per floating style, in a fresh directory, on native macOS.
 set -euo pipefail
-if [[ $# != 4 || $(uname -sm) != 'Darwin arm64' ]]; then
-    echo 'Usage on Apple silicon: check_transitions.sh APP OBSERVER decorated|borderless NEW_REPORT' >&2
+if [[ $# -lt 4 || $# -gt 5 || $(uname -sm) != 'Darwin arm64' ]]; then
+    echo 'Usage on Apple silicon: check_transitions.sh APP OBSERVER decorated|borderless NEW_REPORT [--geometry-cycles]' >&2
     exit 2
 fi
+if [[ $# == 5 && $5 != --geometry-cycles ]]; then echo "Unknown window check: $5" >&2; exit 2; fi
 app=$(cd "$1" && pwd)
 observer=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 args=(--adapter 0 --push-colors 2643169 5941784)
@@ -61,8 +62,12 @@ grep -Fx 'physical_device_index=0' app.stdout
 grep -Fx 'driver_id=14' app.stdout
 grep -Ex 'device_uuid=[[:xdigit:]]{32}' app.stdout
 while read -r digest path; do grep -Fx "$digest" app.stdout; done <modules.sha256
-receipt=0
-"$observer" --returns app.stderr >returns-after-exit.log 2>&1 || receipt=$?
-cat returns-after-exit.log
-test "$receipt" = 0
+if [[ ${5:-} == --geometry-cycles ]]; then
+    grep -Fx 'floating geometry cycles passed' observer.log
+else
+    receipt=0
+    "$observer" --returns app.stderr >returns-after-exit.log 2>&1 || receipt=$?
+    cat returns-after-exit.log
+    test "$receipt" = 0
+fi
 test "$result" = 0
