@@ -38,6 +38,8 @@ fn window_options(argc: i32, argv: u8**, options: WindowOptions*, bundled_fragme
         var arg = argv[i];
         if !bundled_fragment && strcmp(arg, "--flat-draw") == 0 { options.generated = true; options.flat_draw = true; continue; }
         if strcmp(arg, "--generated-draw") == 0 { options.generated = true; continue; }
+        if strcmp(arg, "--staging-quiet-tag") == 0 { options.generated = true; options.trace = StagingTrace.QuietTag; continue; }
+        if strcmp(arg, "--staging-host-only") == 0 { options.generated = true; options.trace = StagingTrace.HostOnly; continue; }
         if strcmp(arg, "--trace-reused-staging") == 0 { options.generated = true; options.trace = StagingTrace.Reused; continue; }
         if strcmp(arg, "--trace-fresh-staging") == 0 { options.generated = true; options.trace = StagingTrace.Fresh; continue; }
         if strcmp(arg, "--push-colors") == 0 {
@@ -345,7 +347,7 @@ fn run_window(options: WindowOptions*): bool {
 }
 
 fn window_usage(): i32 {
-    puts("Tower Vulkan Window [--generated-draw | --trace-reused-staging | --trace-fresh-staging | --flat-draw] [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
+    puts("Tower Vulkan Window [--generated-draw | --staging-quiet-tag | --staging-host-only | --trace-reused-staging | --trace-fresh-staging | --flat-draw] [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
     return 2;
 }
 

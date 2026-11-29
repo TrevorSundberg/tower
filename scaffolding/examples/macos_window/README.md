@@ -234,16 +234,35 @@ extents and frame comparisons in the same run. A hosted virtual adapter
 qualifies only that guest configuration. Physical monitor scanout, Developer
 ID signing and notarization require separate evidence.
 
-On arm64 the workflow also launches the same executable twice with
-`--trace-reused-staging` and `--trace-fresh-staging`. The first mode uses
-one readback buffer throughout. The second reserves one per frame and keeps
-all twelve allocations live. Each records a four-byte tag (frame index + 1)
-after the two copies in the same command buffer. The tag occupies staging
-offset 284 in the gap before the image at 512. The capture file layout and
-CPU reference rows are identical across the three runs. Compare the acquired
-image, slot, mapping flags, visibility operation and tag with the packet and
-pixels for that frame. The raw results are in `report/`, `report/reused/` and
-`report/fresh/`. Each launch must independently pass its checks.
+On each guest, one comparison block runs the following four modes in table
+order. A second block runs them in reverse. Each launch starts a new process
+using the same sealed app and adapter. Inspect `report/comparison.env`,
+the eight numbered directories in `report/`, their sibling check exits and
+logs, and the separate default launch in `report/`. The script records the
+actual capture hash even for a partial or mismatching stream. Each comparison
+launch has a 45-second deadline with a five-second kill grace period.
+
+| Mode | Commands after packet and image copies | Extra CPU work during the fenced mapping |
+| --- | --- | --- |
+| `--generated-draw` | Ordinary barrier | Ordinary packet and image capture |
+| `--staging-quiet-tag` | Write frame + 1, then the ordinary barrier | Save the four-byte mapped tag. Print and verify all twelve after the last mapping closes |
+| `--staging-host-only` | Ordinary barrier | Log memory flags, visibility, acquired image, slot and the CPU frame + 1. The unwritten tag gap is never read |
+| `--trace-reused-staging` | Write frame + 1, then the ordinary barrier | Log the same fields with the observed GPU tag and check it |
+
+All four share one staging allocation across both extents. The tag occupies
+offset 284, before the pixels at 512. Only the packet and pixels enter the
+capture after its header. The checker consumes all twelve complete records
+even when an earlier frame differs. It reports mismatching packet offsets
+and bytes, the first wrong pixel and the total wrong pixels in each affected
+frame. Invalid structure, a short read or trailing data fails the check.
+
+Compare outcomes within one UUID and argument-buffer setting. Repeated
+quiet-tag success with host-only failures would support testing the tag
+command with its minimal mapped read. The reverse would implicate host
+observation or timing. If only the fully traced mode passes, the interaction
+remains open. The existing fresh-allocation probe can still be run explicitly
+with `--trace-fresh-staging`.
+[Original tagged captures](https://github.com/TrevorSundberg/tower/actions/runs/46268310039)
 
 On an Intel exit 134 the script launches the same binary and arguments
 directly under Xcode LLDB in `report/debugger/`, with a 90-second deadline
@@ -252,13 +271,9 @@ breakpoint or crash stop, all thread stacks and the loaded images. The
 script also collects any new TowerVulkanWindow system crash report. Read
 `app.exit` from the direct run and `debugger/lldb.exit` from the debugger.
 
-After both tagged launches, the Apple silicon runner repeats the ordinary
-capture in `report/repeat/`. This tests whether a later launch of the
-ordinary app also produces the expected stream.
-
-On Intel, LLDB located the original abort in Metal's argument encoder during
-MoltenVK physical-device initialization inside `vkCreateInstance`. If the
-ordinary Intel check fails, the workflow launches the same executable with
-`MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` and saves its independent result in
-`report/direct-bindings/`. The ordinary launch keeps the bundled driver's
-default settings. [Native diagnostic run](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)
+On Intel the first direct launch retains the bundled driver's default
+configuration. Only the eight comparison processes inherit
+`MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`. The direct launch and its debugger
+report stay visible if instance creation aborts again. All eight comparisons
+run after an ordinary capture mismatch, and any failing check fails the job.
+[Native diagnostic run](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)
