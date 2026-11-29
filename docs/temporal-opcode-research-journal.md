@@ -147136,3 +147136,111 @@ directory guard. Replaying with a fresh mode directory on the integrated build
 produced the expected sibling error. The first candidate compile identified
 a missing DiskUnit type import, the next a missing vector import. The final
 build used Linux x64 Release, LLVM 19 and one self-host compiler job.
+
+**Acceptance evidence for 6a8aca67.** The strict 15-request gate now passes.
+At request 3 the declaration and parameter kept their identities. Only
+neighbor entered the user Body and Lower kernels, once apiece. Sample and
+after had zero entries. A separate observer applied only the two named
+kernel hooks from e8b5880f. In the 258-function sequence the expression,
+local introduction, rename, for-loop replacement, undo, redo and write-fault
+edit each checked only neighbor. Editing the preceding first function and
+undoing it checked only first. The edited function's declaration and
+parameter and at least the advertised sibling count of body identities
+survived. The entry had zero kernels on these library edits. The staged
+part of the original corpus continued to rebuild the complete library.
+
+All 67 direct and retained requests across seven workloads agreed. The
+standalone public compiler emitted Foundation and objects for each unit in
+fresh processes at the live source paths. The 60 valid snapshots include
+three deliberate output faults. Their four cold products and linked stdout
+agreed with successful publication or retry. The seven invalid snapshots
+agreed on diagnostic bytes. The focused stale local was at 3:49 on both
+attempts. On the 14-function case, the first variable-length edit reused
+13 definitions. On the 258-function case it reused 257. Every emitted
+formatter span in the small, staged and late-refusal cases agreed on
+output interval, file, local offset, line and column. The old direct and
+new body traces match the cold products from both supplied packets on all
+28 corresponding snapshots, normalizing only the foreign checkout prefix
+for diagnostic comparisons. The original red trace counted 5 Body and
+6 Lower entries on request 3. The candidate counted 3 and 4 including
+the prelude. The first auxiliary observer compiled against the original
+resource root and had no named hooks. A depfile and object-string gate
+verified the corrected observer before its named checks ran.
+
+On a valid edit with an oversized following function, the candidate copied
+and compared the new private body before refusing relocation. With the
+source world still open the old canonical bytes, complete span array and
+product revision survived. Both the ordinary rebuild and next identical
+request succeeded. A failed write on revision 13 withdrew all four files
+and retried at the same semantic revision with two content hits. Removing
+only the successful repair revision update caused the executable to print
+4 and 8 after the expression edit. The independent cold result was 4 and
+15. The byte comparison exited 1. The unmodified client printed 4 and 15.
+
+**Matched one-lane native sessions.** Host 4, Ryzen 7 5800H, 8 cores /
+16 logical CPUs, Linux x86-64, LLVM 19.1.7, Release, 256 MiB per frontend
+unit, 15.36-CPU quota. The public bootstrap digest was
+7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896.
+One server and its controller shared CPU 2 under the host timing lock.
+The same absolute paths and checked inputs were used for every mode. Each
+server stayed live for its complete sequence. One unscored warm-up and all
+six orders preceded/comprised the six scored samples per cell. Trace and
+glibc allocation observations used separate runs. GNU time measures the
+server process including time awaiting its controller. CPU is server user
+plus system time. Filesystem/product comparisons stayed active at every
+reply. No new cgroup throttling occurred. The cgroup lifetime memory peak
+55,016,304,640 bytes includes other jobs. Session RSS below is in KiB.
+
+| Session | Direct wall / CPU s / RSS | Existing body-products | Leaf candidate |
+| --- | --- | --- | --- |
+| Sparse, 14 functions | 5.380 / 4.985 / 98368 | 2.840 / 2.550 / 102696 | 2.885 / 2.585 / 108180 |
+| Sparse, 258 functions | 6.520 / 6.130 / 103128 | 3.880 / 3.590 / 108558 | 3.780 / 3.480 / 118402 |
+| Four all-miss, 1 function | 1.550 / 1.430 / 97372 | 1.570 / 1.455 / 101964 | 1.555 / 1.435 / 101764 |
+| Four all-miss, 257 functions | 1.925 / 1.805 / 100552 | 1.990 / 1.870 / 112062 | 1.985 / 1.860 / 112640 |
+
+Sparse library Body entries in direct / existing / candidate modes were
+224 / 208 / 91 at small and 3640 / 3380 / 1067 at large. Corresponding
+Lower entries were 204 / 187 / 70 and 3132 / 2871 / 558. Each retained mode
+emitted ten library objects. All-miss work was identical in each mode.
+The median paired wall changes against existing body-products were +1.94%
+for small sparse (slower in all six) and -2.71% for large sparse (faster in
+all six). Small / large all-miss changes were -0.64% / -0.75%; the retained
+client did additional work relative to direct on the large all-miss case.
+For request 2 on the live worker, median expression times in direct /
+existing / candidate modes were 367.40 / 189.92 / 195.41 ms at small and
+462.51 / 285.00 / 283.71 ms at large. Loop replacement took 368.10 /
+189.54 / 193.91 ms and 461.81 / 288.39 / 276.32 ms, respectively.
+
+Separate LD_PRELOAD libmemusage counts include native frontend and LLVM
+malloc, realloc and calloc calls. Direct / existing / candidate totals were
+10,528,240 / 5,313,989 / 5,306,816 at small sparse and 13,232,575 /
+7,632,283 / 7,462,415 at large sparse. Small all-miss totals were
+2,970,113 / 2,970,759 / 2,970,611, large 3,888,359 / 3,892,197 /
+3,892,057. Candidate concurrent retained-library plus probe peak charges
+reached 23,889,566 and 31,144,327 bytes at the two sparse sizes. Maximum
+post-reply charges for both retained units were 8,948,286 and 16,190,291
+bytes. The corresponding input histories peaked at 5,172,369 / 6,565,929
+bytes and product capacities at 21,667 / 198,121 bytes. Keeping the probe
+and retained world live raised glibc heap peaks from 31,385,723 to
+36,951,942 and 36,367,969 to 46,715,601 bytes. The small sequence saved
+few user checks relative to the cost of checking the projection, copying
+the result and relocating following definitions. The evidence supports
+bounded reuse with a small-input cost and higher peak memory.
+
+**Coverage.** Configured ASan with leak detection and TSan instrumented
+the optional driver and parser-nodes translation units, including the
+changed source-map service. Hook listings cover project_leaf, prepare_leaf,
+publish_leaf, refresh and frontend_modules_replace_final_source. The link
+maps identify runtime-allocate.o and tower_work_host.o in the native
+compiler-memory archive. Both builds completed the 14-request focused
+sequence and the late-rejection/rollback sequence through the ordinary
+body-products command. PIE TSan failed before main at the container
+personality check on 37 focused and 20 refusal launches before successful
+runs. Relinking the same instrumented objects with -no-pie passed both
+sequences (two preceding focused startup failures). LLVM, the semantic
+kernel objects, guest and controller did not receive this instrumentation.
+Source-level UBSan is unavailable. Independent cold --jobs 4 builds agreed
+with --jobs 1 on the large expression, loop and invalid cases. Transfer,
+publication and timing ran at one lane only. Parallel repair, editor syntax
+replacement, general staged dependencies and whole-compiler speedup remain
+open. No deployment, packaging or external publication was attempted.

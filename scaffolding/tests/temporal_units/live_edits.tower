@@ -4,6 +4,7 @@ import product_edits;
 import function_edits;
 import ..host.driver_files;
 import ..library.bytes;
+import ..library.vector;
 import ..library.testing;
 
 extern fn getenv(name:u8*):u8*;
@@ -38,6 +39,8 @@ var product_generations:usize[2];
 var body_mode:bool;
 var revision:usize;
 var diagnostic_offset:usize;
+struct FunctionIdentity { declaration:usize; body:usize; parameter:usize; }
+var previous_functions:vector(FunctionIdentity);
 var builds:usize[2];
 var live:bool[2];
 
@@ -90,6 +93,8 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
     var content:usize; var hits:usize; var repair_formats:usize;
     var locations:ByteBuffer = default;
     defer bytes_dispose(&locations);
+    var functions:vector(FunctionIdentity) = default;
+    defer vector_dispose(&functions);
     var rollback = false;
     var seen:usize = 0;
     var local_reused:usize; var local_checked:usize;
@@ -100,6 +105,13 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
         assert(fgets(text, convert(i32, sizeof(decltype(line))), replies) != null, "driver closed before reply");
         var length = strlen(text);
         assert(length != 0 && text[length-1] == *"\n" && fwrite(text, 1, length, trace) == length);
+        if strncmp(text, "function=", 9) == 0 {
+            var id:FunctionIdentity;
+            assert(sscanf(text, "%*s entity=%zu body=%zu parameter=%zu", &id.declaration, &id.body, &id.parameter, null, null, null) == 3);
+            assert(vector_reserve(&functions, functions.length + 1));
+            functions.data[functions.length++] = id;
+            continue;
+        }
         if strncmp(text, "span=", 5) == 0 { assert(bytes_append(&locations, text, length)); continue; }
         if strncmp(text, "rollback_verified=1", 19) == 0 { rollback = true; continue; }
         var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
@@ -132,6 +144,20 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             var edited = unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null;
             assert(!body_mode || local_counts, "missing local body counts");
             var repaired = body_mode && unit == 1 && edited && local_reused != 0 && local_checked != 0;
+            if unit == 1 && getenv("TOWER_LEAF_LOCATIONS") != null {
+                if body_mode && local_reused != 0 {
+                    assert(previous_functions.length == functions.length && functions.length == local_reused + local_checked);
+                    var stable:usize = 0;
+                    for (var i:usize = 0; i < functions.length; i++) {
+                        var old = previous_functions.data[i];
+                        var current = functions.data[i];
+                        assert(old.declaration == current.declaration && old.parameter == current.parameter);
+                        if old.body == current.body { stable++; }
+                    }
+                    assert(stable >= local_reused, "unchanged function lost its body");
+                }
+                vector_move(&previous_functions, &functions);
+            }
             if body_mode && body_sequence && unit == 1 { assert(repaired == edit.eligible_body, "unexpected body repair"); }
             local_counts = false;
             var rebuild = !repaired && reached && (!retained || !live[unit] || edited);
@@ -267,6 +293,7 @@ fn run_edits():void {
 }
 
 fn exercise():void {
+    defer vector_dispose(&previous_functions);
     var mode = getenv("TOWER_EDIT_MODE");
     assert(mode != null);
     var combined = strcmp(mode, "body-products") == 0;
