@@ -152552,3 +152552,24 @@ continues to verify its held-Return sequence after process exit. The integrated
 geometry observer compiled for Darwin arm64 and exports the Quartz entry and
 the PNG decoder. The game source matches the worker's tested candidate. Native
 WindowServer qualification is required for the integrated executable.
+### Packaging the bound vertex color page in the Playground
+
+Assignment `0f3de630-91f8-44de-b095-b50ee5c7eef1`, host 4. The
+assigned release `884c372a` is an ancestor of public main `09fc4421`.
+The Playground sources, examples and asset collector matched across those
+revisions. The public Pages ref resolved to `58153487`. The locally
+available Git objects reproduced its tree `6295ee0f` and all 154
+collector hashes. Its index matched the checkout.
+
+The Project pane now links to `./shader_vertex_color/`. The ordinary
+Tower asset packager copies the source HTML and module, the existing
+fragment shader from shader_indirect and the shared shader_fragment
+presenter. The only newly tracked runtime inputs are the two 24-byte
+streams and the 899-byte translated vertex shader from the reviewed
+archive. All seven emitted files matched the corresponding members of
+`docs/evidence/shader_vertex_color/webgpu.zip` (SHA-256
+`f83174e3c7b72d6e74107eb12f451efedfdf740b7cab77119e548350513c8701`,
+introduced at `ab2d03ea`). The renderer, shaders and compiler retain their
+earlier qualification. The existing compiler project and downloads are
+inputs from Pages. The asset collector includes each new served file in
+its SHA-256 manifest.
