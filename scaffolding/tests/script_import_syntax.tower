@@ -1,0 +1,17 @@
+import tower;
+import library.script_import;
+
+// These files need not exist when formatting or compiling the host.
+script import "scripts/a b.tower" as first;
+script import "second.tower" as second;
+
+fn same_script_path(module: ScriptModule, path: u8*): bool {
+    var i: usize = 0;
+    while module.path[i] == path[i] {
+        if path[i] == 0 { return true; }
+        i++;
+    }
+    return false;
+}
+if !same_script_path(first, "scripts/a b.tower") || !same_script_path(second, "second.tower") { trap("Script path changed", 0); }
+print(42);

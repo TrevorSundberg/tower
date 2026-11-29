@@ -153493,3 +153493,15 @@ recording reproduced all 1,212 Vulkan calls in the submitted call log.
 All 60 presents used the acquired image index and the queue that submitted
 the draw. The shader modules and the three position/color uploads matched
 the corresponding byte ranges in the decompressed trace.
+### Executable-relative script imports on Linux x64
+
+Worker 1657c037 started from public cc1c6821 on host 12. The existing
+retained-unit resolver observes successful and failed disk probes. Its
+reader runs synchronously. The checked guest adapter retains a Foundation
+root and prepared Fast entries, while its caller owns the world. The
+native example composes them by running an isolated, single-lane compiler
+request on a Linux worker and publishing the candidate after the join.
+A script declaration expands through the existing Tower grammar replacement
+facility. The checked-in compiler accepted the declaration and emitted the
+typed descriptor in Foundation. No compiler, build tool or runtime module
+depends on the new surface spelling. The example uses it as client code.
