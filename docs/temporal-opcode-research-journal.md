@@ -141727,6 +141727,52 @@ and the missing-compiler and missing-runtime diagnostics passed. The five
 changed paths fall outside the 124 Pages assets and the 856 editable
 compiler files. The existing distribution retains its tested build revision.
 
+### Linux X11 swapchain destruction under LeakSanitizer
+
+On the Quadro RTX 6000 with NVIDIA 615.71.10, the six host allocations in
+the two-swapchain window run came from the driver during
+`vkDestroySwapchainKHR`. Each destruction allocated two 1,392-byte objects
+with `malloc` and one 2,800-byte object with `calloc`. A recoverable
+LeakSanitizer scan found them unreachable as soon as the call returned.
+The same addresses remained in the report after device, surface, instance,
+window and SDL video teardown. The internal object types and the operation
+intended to free them are unknown.
+
+Rendering receipt `135565dd-cf2c-49a6-8675-f9114a800d50` tested public
+source `223edb93` on Linux x86-64, X11/Openbox, Vulkan loader 1.3.239 and
+LLVM 19.1.7. The worker built the public compiler and ran
+`scaffolding/examples/vulkan_generated_draw/build` and the generated
+`run` entry point. A diagnostic executable bracketed real Vulkan calls and
+wrote allocator events to a file. The unwrapped sanitizer run reported the
+same six objects. In a debugger replay, all six allocation addresses on
+the destruction thread matched that process's exit-time LeakSanitizer
+report. The return PCs in `libnvidia-glcore.so.615.71.10` had offsets
+`0x9e74f2` and `0x9e77ae`.
+
+| X11 control | Result |
+| --- | --- |
+| Ordinary window, 200 frames and four resizes | Five destructions, 27,920 bytes in 15 objects |
+| Two windows with six resize and surface-query rounds | Zero reported leaks |
+| Same control with six swapchains created and destroyed, zero frames | 33,504 bytes in 18 objects |
+| Direct Xlib/Vulkan, two or five swapchain images | 5,584 bytes in three objects in each process |
+| Debian vkcube with the same NVIDIA driver | Same driver triplet, plus 352 bytes in libxcb |
+| Mesa llvmpipe | Both minimal controls exited cleanly. The generated window and vkcube each reported 112 bytes in two objects. |
+
+Manager review verified all 187 archive digests and decoded the allocator
+and Vulkan event records. The reported address sets matched the raw hook
+stream at all seven generated-window and fifteen two-window checkpoints.
+The acquire, wait, submit, wait and present operations paired for every
+frame in both the 12-frame and 200-frame runs. The release capture matched
+the previously verified 11,372,952 bytes, including all guards and 2,842,338
+pixels at both extents. The signed failure-retirement fixture passed.
+Two slow-unwind attempts stopped before the first frame. Their outputs
+were excluded. Evidence archive SHA-256
+`75cd1571e5a10d634f27cc1e81508de195f9a1a2e77eebb20da607e517dc218e`.
+
+This documentation records a driver-specific observation. The Mesa result
+has a separate outstanding attribution. Runtime performance measurements
+are inapplicable to this journal change.
+
 ## X11 client position across live frame changes
 
 On the frozen `7f421589` sample, Openbox removed a frame with left/right/top/bottom insets of 1/1/20/5 around a 511×293 client. After one SDL event pump the first B handler still saw the saved origin (121,110) and skipped the move. The settled root-relative client and SDL position were both (120,90). Repeating B/B and fullscreen return kept that displaced origin. The same failure occurred without the SDL logging wrappers. Issuing an immediate move on every toggle worked with prompt grants but added (1,20) per frame addition when Openbox was paused for 60 ms. SDL 3.2.24 subtracts its cached frame extents when submitting the X11 move. [SDL X11 window implementation](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/x11/SDL_x11window.c#L1154-L1171)
