@@ -150731,3 +150731,21 @@ stopped-process control timed out on its first color and the resumed
 game closed normally. Actionlint accepted the Windows dispatch and
 PowerShell 7.4.13 rejected a Linux invocation at the platform guard.
 No native Windows transition job was dispatched from this worker.
+
+### Running the Win32 transition check on its published inputs
+
+The manager recovered the implementation and its source bundle from coordinator
+evidence for job 46d6e6c8. The short checkout report described unrelated disk
+cleanup. The archive digest was
+`af98dcc7f868d16853fc33bd790ef4fd60ef2e4a475d8268c90ba8ec18f92528`.
+All 66 file checksums and the Git bundle prerequisite matched. The Wine
+traces show one foreground HWND through all six phases, two distinct castle
+background colors per phase, and the same decorated outer and client
+rectangles after both restores. The valid report passed both worker checkers.
+All five altered reports failed both. The stopped-window control timed out.
+
+The published Win64 probe hashes to `37b638bc` and the sealed game archive
+to `1066318e`. The manual dispatch from the manager returned GitHub CLI
+status 4 because it had no authenticated CLI session. The workflow now also
+runs when its inputs change on main, like the existing native Windows
+generated-draw check. This changes CI scheduling only.

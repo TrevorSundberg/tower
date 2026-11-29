@@ -1,6 +1,16 @@
 name: Native Windows live window transitions
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows_transitions.yml
+      - scaffolding/examples/vulkan_generated_draw/check_transitions.ps1
+      - scaffolding/examples/vulkan_generated_draw/stage_swiftshader.ps1
+      - scaffolding/examples/vulkan_generated_draw/transition_report.tower
+      - scaffolding/examples/vulkan_generated_draw/window_probe.tower
+      - docs/evidence/win64_window_probe.exe
+      - docs/evidence/generated-draw-win64.zip
   workflow_dispatch:
 
 permissions:
