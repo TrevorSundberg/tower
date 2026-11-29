@@ -152573,3 +152573,11 @@ introduced at `ab2d03ea`). The renderer, shaders and compiler retain their
 earlier qualification. The existing compiler project and downloads are
 inputs from Pages. The asset collector includes each new served file in
 its SHA-256 manifest.
+
+The first assembled index passed the desktop deployment verifier. In
+the 393×851 Pixel 7 compiler project the second link reduced the file
+list to 20 CSS pixels. The existing deployment check requires over 40.
+A browser experiment retained 46 px with a 3.5 rem minimum and scrolled
+the second link fully into view. The shipped pane allows vertical
+scrolling when constrained and reserves 4 rem for the file list. This
+keeps the sample links in the same pane and preserves the verifier.
