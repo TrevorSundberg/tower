@@ -153092,3 +153092,25 @@ and drawable checker exited 0. The post-close and finalizer reads all
 found the original desktop mode without repair. Physical scanout and
 hardware Vulkan remain unmeasured. Recording this result changes no
 runtime inputs and requires no new performance measurement.
+
+#### Hosted check for the bound vertex Playground sample
+
+Worker `182a68f4` ran the hosted verifier against the tested Pages manifest
+at `b4621a9a`. It exited 1 at the manifest comparison, before desktop,
+mobile or GPU checks. The manager verified the 28 checksums in packet
+`ab835bb99a40373c45ae78fa7903ad5e0e8842d3162c182bed33077f0d353eee`
+and repeated the public HTTPS reads. The served manifest had 109 assets
+and SHA-256 `4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256`.
+The Git distribution had 161 assets and manifest SHA-256
+`43c3f9a9ca00db33cd3266c52f2a4c79094039df88049ec761b8b89fb89f7f5a`.
+All seven files under `shader_vertex_color/` matched their Git manifest
+hashes. The live index lacked the link and the sample URL returned HTTP 404.
+[Public build receipt](https://tower-lang.org/kinmen-build.json) · [Tested Git distribution](https://github.com/TrevorSundberg/tower/tree/b4621a9a6b8f7b8b10d64a5a21e754b1570c7bac/shader_vertex_color)
+
+At both `820fcc9c` and `f4be24e0`, Jenkins offered `a580e70a` with HTTP
+200. The candidate passed the ancestry check and matched the live build.
+GitHub therefore skipped upload and publication. The delivery record gave
+no Jenkins build number or result for a successor. Hosted frame checks
+remain pending a verified build containing the sample. This entry records
+delivery evidence and changes no runtime inputs.
+[First selection](https://github.com/TrevorSundberg/tower/actions/runs/46307224232/job/141485228870) · [Repeated selection](https://github.com/TrevorSundberg/tower/actions/runs/46309030154/job/141490940507)
