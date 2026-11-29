@@ -158,3 +158,9 @@ main{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;gap:6px;
 .timings{font-variant-numeric:tabular-nums}
 #build-status{min-width:0;max-height:24px;overflow:auto}
 .shader-example{padding:4px 8px;font-size:12px}
+
+#script-controls:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:5px 8px; border-bottom:1px solid var(--line); }
+#script-controls label { display:flex; align-items:center; gap:4px; }
+#script-controls input { width:6rem; }
+#script-controls select { max-width:14rem; }
+#script-result { overflow-wrap:anywhere; }

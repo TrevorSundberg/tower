@@ -62,6 +62,14 @@
         <div class="execution-title"><strong>Instructions &amp; results</strong><span id="execution-status" role="status" aria-live="polite">Ready</span><button id="test-location" class="quiet" hidden></button></div>
         <div class="execution-controls"><details id="build-targets" class="target-picker"><summary>Targets</summary><div class="target-menu"><div id="target-options"></div><label title="LLVM O2 optimization for C, native, WebAssembly and the fast interpreter. Unchecked emits unoptimized C and uses the fast interpreter's debug lowering profile."><input id="optimize" type="checkbox" checked> Optimize with LLVM (O2)</label><label title="Carry source comments into Tower instructions, C and reconstructed bytecode. Optimized output retains comments at module scope."><input id="preserve-comments" type="checkbox" checked> Preserve source comments</label></div></details><label class="auto-execute"><input id="auto-execute" type="checkbox" checked> Auto execute</label><button id="execute" disabled>Execute</button><button id="run-tests" title="Run tests for the selected file" disabled>Run tests</button><button id="cancel-execution" disabled>Cancel</button></div>
       </div>
+      <section id="script-controls" hidden aria-label="Retained script">
+        <label>Script (bundled Checked Fast runtime) <select id="script-path"></select></label>
+        <label>UTF-8 input <input id="script-input" value="P0"></label>
+        <button id="script-load">Load script</button>
+        <button id="script-apply" disabled>Apply input</button>
+        <button id="script-fresh" disabled>Run script fresh</button>
+        <output id="script-result" role="status"></output>
+      </section>
       <div class="execution-body"></div>
     </section>
     <div id="diagnostic" class="diagnostic" role="alert" hidden><span class="error-icon" aria-hidden="true">!</span><div><strong>Unable to continue</strong><p id="error-message"></p></div></div>
