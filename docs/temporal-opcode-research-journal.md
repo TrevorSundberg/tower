@@ -123478,3 +123478,52 @@ suite, including both extents, fullscreen, retirement and policy refusal.
 Its four windowed captures matched the retained captures and native oracles.
 The nine-word compute replay matched the retained 304 bytes. Both original
 standalone source trees remain available through the input bundles.
+
+The standalone ZIP from implementation 0015064d had SHA-256
+`d5d588cfb2447ac8cd5768e3e1d51c0087c0e659252adb293c71a329f56db3cb`.
+The unpacked ZIP supplied all HTTP application responses for final replay.
+The [clear capture](evidence/shader_indirect/clear.png) and
+[triangle capture](evidence/shader_indirect/triangle.png) record the two
+720×450 states. Cropping the two independent 1200×850 X11 root grabs at
+(38,248) also reproduced all 1,296,000 oracle bytes in each state.
+The active RGBA SHA-256 digests were
+`4bf63ef350dca49e566ec0df59539993eab340f0b982f5ae45eaf01f1507286f` and
+`2006e2dde3b82170c733d17bd4f8e72dbe634cebc7e175b675a070b706b9dfb3`.
+A 284-byte packet and the padded texture occupied maps of 1,382,912 and
+600,576 bytes at the two extents. Each map followed queue completion,
+was copied in full, unmapped and destroyed. The last observed operations
+drained the queue, unconfigured the canvas and destroyed the three
+persistent buffers and device.
+
+The paired controls on the same live pipeline compared indirect against
+a direct call using the known vertex count. Both included seed copy,
+compute, raster, packet/texture transfer, completion, map, CPU copy,
+guard check and retirement of staging. Every active pixel was checked
+outside the timed interval. Host 4 had one RTX 3060 Laptop GPU, a Ryzen
+7 5800H with 8 cores / 16 logical CPUs and quota 15.36 CPUs. One browser
+client submitted one frame at a time. With one warm pair per count/extent
+and three measured pairs, median direct/indirect milliseconds were
+5.5/6.3 and 5.3/5.2 (511×293, counts 0 and 3) and 8.2/8.2 and 7.9/7.8
+(720×450). The whole headed hardware check took 3.86 s wall, 1.74 s user,
+0.85 s system and peak RSS 262,148 KiB. These samples include host and
+queue costs. They establish neither a speedup nor isolated GPU duration.
+
+Jobs 1 and 4 reproduced all three SPIR-V/WGSL stages, depfiles and CPU
+data. The predecessor compute driver test and its fragment signature,
+control and missing-return suite passed. Fresh native execution of
+3dd5f11f's CPU controls rejected pitch 7, span 19 and source size 263
+with guards intact. Project LLVM 19 address instrumentation on the
+new single-threaded fixture, fragment and hosted allocation runtime
+passed five packet/input outputs, eight images and five malformed input
+cases under ASan/LSan. The instrumentation helper initially linked
+against the wrong runtime export set. Retaining tower_print,
+tower_reallocate and tower_deallocate resolved it. The project has no
+source UBSan or browser GPU sanitizer in this run. No threaded native
+fixture or compiler change was introduced.
+
+Assignment 106781c1 carries both input packets, commands, raw default
+and hardware observations, all maps, CPU references, PNGs, local Git
+bundle and the standalone ZIP. The example's build-source revision
+remains 0015064d. Public main advanced by a journal-only commit
+(56aef337) during verification. A three-way merge-tree check preserved
+both journal entries. Publication belongs to the rendering manager.
