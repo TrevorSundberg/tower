@@ -150719,3 +150719,15 @@ took 11.89 s, 2.68 s CPU, 149680 KiB and 9.53 s, 0.16 s CPU, 15988 KiB.
 The probes waited for the 1.6 s color changes. These are process costs
 for qualifying the window, including Wine overhead. The sealed app,
 shader work and worker policy did not change.
+
+After rebasing onto public b1781a2e, implementation 87aa142a rebuilt
+the 25,600-byte observer from the checked-in bootstrap with SHA-256
+37b638bc5fca24e1193304344358230128bfd6fe601182982f454a37c3e769e5.
+A fresh replay gave PID 436, HWND 0x9004a and the same six styles,
+rectangles and drawable results above. Both processes exited zero. The
+PE receipt checker and the ASan-instrumented Linux checker accepted
+the measurements and rejected the five altered reports. The final
+stopped-process control timed out on its first color and the resumed
+game closed normally. Actionlint accepted the Windows dispatch and
+PowerShell 7.4.13 rejected a Linux invocation at the platform guard.
+No native Windows transition job was dispatched from this worker.
