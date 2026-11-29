@@ -15,13 +15,17 @@ capture-scan reuse, LR range ordering, raw-owner page savings and LR shift index
 The predecessor at `c49c8b37` added reachable-production grammar emission, shared
 LR predictions and budgeted worker scratch that transfers to the graph after joins.
 The checked-in Linux x64 compiler was built from
-`841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415`. Package commit
-`fb0f85deaeac4123c2f3d191312d30837c33766a` holds the 2,288,512-byte
-executable (SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`)
-and its adjacent resources. The native test command runs inline and companion
-tests and supports fixture files and affected-test selection. The versioned archive
-contains the same package, including its build metadata. For archive extraction,
-installer identity and earlier downloads, see the [Linux install instructions](../README.md#install-the-linux-x64-development-compiler).
+`c44c62d01dbe17081a477517020d8cfd17a5fe1e` on Ubuntu 24.04 with LLVM 19.1.1.
+The 2,333,336-byte executable has SHA-256
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+It emits a direct zero extension for lossless unsigned widening. Its 68 package
+members include the temporal libraries listed in the source's builtin inventory.
+The native test command runs inline and companion tests and supports fixture
+files and affected-test selection.
+The [Jenkins 103 investigation](../docs/temporal-opcode-research-journal.md#jenkins-103-and-the-linux-x64-utf-8-comparison)
+records the predecessor comparison and generation checks. The versioned
+`841e48e5` download and installer use the earlier package at `fb0f85de`.
+See the [Linux install instructions](../README.md#install-the-linux-x64-development-compiler).
 See the [9ab581c8 pin and host verification](../docs/temporal-opcode-research-journal.md#canonical-linux-production-generations-at-9ab581c8)
 and [previous generation record](../docs/compiler_generation_c49c8b37.md). Executable and
 adjacent resources are hashed together in `development.json`, including the

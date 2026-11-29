@@ -54,65 +54,54 @@ target triple = "x86_64-apple-macos11"
 @46 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
 @47 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
 @48 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@49 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@50 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@51 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@52 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@49 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
 @tower.string.2 = private global [31 x i8] c"Floating decimal scratch limit\00", align 1
+@50 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@51 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@52 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@tower.string.3 = private global [31 x i8] c"Floating decimal scratch limit\00", align 1
 @53 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
 @54 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
 @55 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
 @56 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@tower.string.3 = private global [31 x i8] c"Floating decimal scratch limit\00", align 1
 @57 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@58 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@58 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
 @59 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@60 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@61 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@62 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@60 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@61 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@62 = private unnamed_addr constant [25 x i8] c"Signed division overflow\00", align 1
 @63 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@64 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@65 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@66 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@67 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@68 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@69 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@70 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@71 = private unnamed_addr constant [25 x i8] c"Signed division overflow\00", align 1
-@72 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@73 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@74 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@75 = private unnamed_addr constant [25 x i8] c"Signed division overflow\00", align 1
+@64 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@65 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@66 = private unnamed_addr constant [25 x i8] c"Signed division overflow\00", align 1
 @tower.string.4 = private global [2 x i8] c"0\00", align 1
 @tower.string.5 = private global [4 x i8] c"nan\00", align 1
 @tower.string.6 = private global [5 x i8] c"-inf\00", align 1
 @tower.string.7 = private global [4 x i8] c"inf\00", align 1
-@76 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@77 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@78 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@79 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@80 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@67 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@68 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@69 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@70 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@71 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
 @tower.string.8 = private global [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@81 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@82 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@83 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@84 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@85 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@72 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@73 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@74 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@75 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
 @tower.string.9 = private global [6 x i8] c"true\0A\00", align 1
 @tower.string.10 = private global [7 x i8] c"false\0A\00", align 1
-@86 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
 @tower.string.11 = private global [17 x i8] c"0123456789abcdef\00", align 1
-@87 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@88 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@89 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@90 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@91 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@92 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@93 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@94 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
-@95 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@96 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
-@97 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@76 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@77 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@78 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@79 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@80 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@81 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@82 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@83 = private unnamed_addr constant [17 x i8] c"Division by zero\00", align 1
+@84 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@85 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
+@86 = private unnamed_addr constant [67 x i8] c"Numeric conversion out of range; use bits for bit reinterpretation\00", align 1
 @tower.string.12 = private global [2 x i8] c"\0A\00", align 1
 
 define internal void @tower.fn.float_layout(i32 %0, ptr %1) {
@@ -14827,279 +14816,249 @@ entry:
   store i32 %3, ptr %"control value 20.0", align 1
   %4 = load i32, ptr %"control value 20.0", align 1
   %5 = zext i32 %4 to i64
-  %6 = icmp ule i64 %5, -1
-  %7 = and i1 true, %6
-  br i1 %7, label %valid, label %error
-
-valid:                                            ; preds = %entry
-  %8 = zext i32 %4 to i64
-  store i64 %8, ptr %"control value 20.1", align 1
-  %9 = load i64, ptr %"control value 20.1", align 1
-  store i64 %9, ptr %carry, align 1
+  store i64 %5, ptr %"control value 20.1", align 1
+  %6 = load i64, ptr %"control value 20.1", align 1
+  store i64 %6, ptr %carry, align 1
   store i64 0, ptr %i, align 1
   br label %loop
 
-error:                                            ; preds = %entry
-  call void @tower_trap(ptr @48, i64 34866)
-  unreachable
-
-loop:                                             ; preds = %if.end, %valid
-  %10 = load i64, ptr %i, align 1
-  store i64 %10, ptr %"control value 20.2", align 1
-  %11 = load ptr, ptr %value, align 1
-  store ptr %11, ptr %"control value 20.3", align 1
-  %12 = load ptr, ptr %"control value 20.3", align 1
-  %13 = getelementptr i8, ptr %12, i64 2048
-  %14 = load i64, ptr %13, align 1
-  store i64 %14, ptr %"control value 20.4", align 1
-  %15 = load i64, ptr %"control value 20.2", align 1
-  %16 = load i64, ptr %"control value 20.4", align 1
-  %17 = icmp ult i64 %15, %16
-  %18 = zext i1 %17 to i8
-  store i8 %18, ptr %"control value 20.5", align 1
-  %19 = load i8, ptr %"control value 20.5", align 1
-  store i8 %19, ptr %"control check 20.0", align 1
-  %20 = load i8, ptr %"control check 20.0", align 1
-  store i8 %20, ptr %"control value 20.6", align 1
-  %21 = load i8, ptr %"control value 20.6", align 1
-  %22 = icmp ne i8 %21, 0
-  br i1 %22, label %if.body, label %if.else
+loop:                                             ; preds = %if.end, %entry
+  %7 = load i64, ptr %i, align 1
+  store i64 %7, ptr %"control value 20.2", align 1
+  %8 = load ptr, ptr %value, align 1
+  store ptr %8, ptr %"control value 20.3", align 1
+  %9 = load ptr, ptr %"control value 20.3", align 1
+  %10 = getelementptr i8, ptr %9, i64 2048
+  %11 = load i64, ptr %10, align 1
+  store i64 %11, ptr %"control value 20.4", align 1
+  %12 = load i64, ptr %"control value 20.2", align 1
+  %13 = load i64, ptr %"control value 20.4", align 1
+  %14 = icmp ult i64 %12, %13
+  %15 = zext i1 %14 to i8
+  store i8 %15, ptr %"control value 20.5", align 1
+  %16 = load i8, ptr %"control value 20.5", align 1
+  store i8 %16, ptr %"control check 20.0", align 1
+  %17 = load i8, ptr %"control check 20.0", align 1
+  store i8 %17, ptr %"control value 20.6", align 1
+  %18 = load i8, ptr %"control value 20.6", align 1
+  %19 = icmp ne i8 %18, 0
+  br i1 %19, label %if.body, label %if.else
 
 loop.end:                                         ; preds = %if.else
-  %23 = load i64, ptr %carry, align 1
-  store i64 %23, ptr %"control value 20.35", align 1
-  %24 = load i64, ptr %"control value 20.35", align 1
-  %25 = icmp ne i64 %24, 0
-  %26 = zext i1 %25 to i8
-  store i8 %26, ptr %"control value 20.36", align 1
-  %27 = load i8, ptr %"control value 20.36", align 1
-  %28 = icmp ne i8 %27, 0
-  br i1 %28, label %if.body14, label %if.else15
+  %20 = load i64, ptr %carry, align 1
+  store i64 %20, ptr %"control value 20.35", align 1
+  %21 = load i64, ptr %"control value 20.35", align 1
+  %22 = icmp ne i64 %21, 0
+  %23 = zext i1 %22 to i8
+  store i8 %23, ptr %"control value 20.36", align 1
+  %24 = load i8, ptr %"control value 20.36", align 1
+  %25 = icmp ne i8 %24, 0
+  br i1 %25, label %if.body8, label %if.else9
 
 if.body:                                          ; preds = %loop
-  %29 = load ptr, ptr %value, align 1
-  store ptr %29, ptr %"control value 20.7", align 1
-  %30 = load i64, ptr %i, align 1
-  store i64 %30, ptr %"control value 20.8", align 1
-  %31 = load ptr, ptr %"control value 20.7", align 1
-  %32 = getelementptr i8, ptr %31, i64 0
-  %33 = load i64, ptr %"control value 20.8", align 1
-  %34 = mul i64 %33, 4
-  %35 = getelementptr i8, ptr %32, i64 %34
-  %36 = load i32, ptr %35, align 1
-  store i32 %36, ptr %"control value 20.9", align 1
-  %37 = load i32, ptr %"control value 20.9", align 1
+  %26 = load ptr, ptr %value, align 1
+  store ptr %26, ptr %"control value 20.7", align 1
+  %27 = load i64, ptr %i, align 1
+  store i64 %27, ptr %"control value 20.8", align 1
+  %28 = load ptr, ptr %"control value 20.7", align 1
+  %29 = getelementptr i8, ptr %28, i64 0
+  %30 = load i64, ptr %"control value 20.8", align 1
+  %31 = mul i64 %30, 4
+  %32 = getelementptr i8, ptr %29, i64 %31
+  %33 = load i32, ptr %32, align 1
+  store i32 %33, ptr %"control value 20.9", align 1
+  %34 = load i32, ptr %"control value 20.9", align 1
+  %35 = zext i32 %34 to i64
+  store i64 %35, ptr %"control value 20.10", align 1
+  %36 = load i32, ptr %factor, align 1
+  store i32 %36, ptr %"control value 20.11", align 1
+  %37 = load i32, ptr %"control value 20.11", align 1
   %38 = zext i32 %37 to i64
-  %39 = icmp ule i64 %38, -1
-  %40 = and i1 true, %39
-  br i1 %40, label %valid1, label %error2
+  store i64 %38, ptr %"control value 20.12", align 1
+  %39 = load i64, ptr %"control value 20.10", align 1
+  %40 = load i64, ptr %"control value 20.12", align 1
+  %41 = mul i64 %39, %40
+  store i64 %41, ptr %"control value 20.13", align 1
+  %42 = load i64, ptr %carry, align 1
+  store i64 %42, ptr %"control value 20.14", align 1
+  %43 = load i64, ptr %"control value 20.13", align 1
+  %44 = load i64, ptr %"control value 20.14", align 1
+  %45 = add i64 %43, %44
+  store i64 %45, ptr %"control value 20.15", align 1
+  %46 = load i64, ptr %"control value 20.15", align 1
+  store i64 %46, ptr %product, align 1
+  %47 = load ptr, ptr %value, align 1
+  store ptr %47, ptr %"control value 20.16", align 1
+  %48 = load i64, ptr %i, align 1
+  store i64 %48, ptr %"control value 20.17", align 1
+  %49 = load ptr, ptr %"control value 20.16", align 1
+  %50 = getelementptr i8, ptr %49, i64 0
+  %51 = load i64, ptr %"control value 20.17", align 1
+  %52 = mul i64 %51, 4
+  %53 = getelementptr i8, ptr %50, i64 %52
+  store ptr %53, ptr %"control value 20.18", align 1
+  %54 = load i64, ptr %product, align 1
+  store i64 %54, ptr %"control value 20.19", align 1
+  store i64 4294967295, ptr %"control value 20.20", align 1
+  %55 = load i64, ptr %"control value 20.19", align 1
+  %56 = load i64, ptr %"control value 20.20", align 1
+  %57 = and i64 %55, %56
+  store i64 %57, ptr %"control value 20.21", align 1
+  %58 = load i64, ptr %"control value 20.21", align 1
+  %59 = icmp ule i64 %58, 4294967295
+  %60 = and i1 true, %59
+  br i1 %60, label %valid, label %error
 
 if.else:                                          ; preds = %loop
   br label %loop.end
 
-if.end:                                           ; preds = %loop.end8
+if.end:                                           ; preds = %loop.end2
   store ptr %i, ptr %"control value 20.32", align 1
-  %41 = load ptr, ptr %"control value 20.32", align 1
-  %42 = load i64, ptr %41, align 1
-  store i64 %42, ptr %"control value 20.33", align 1
-  %43 = load i64, ptr %"control value 20.33", align 1
-  %44 = add i64 %43, 1
-  store i64 %44, ptr %"control value 20.34", align 1
-  %45 = load ptr, ptr %"control value 20.32", align 1
-  %46 = load i64, ptr %"control value 20.34", align 1
-  store i64 %46, ptr %45, align 1
+  %61 = load ptr, ptr %"control value 20.32", align 1
+  %62 = load i64, ptr %61, align 1
+  store i64 %62, ptr %"control value 20.33", align 1
+  %63 = load i64, ptr %"control value 20.33", align 1
+  %64 = add i64 %63, 1
+  store i64 %64, ptr %"control value 20.34", align 1
+  %65 = load ptr, ptr %"control value 20.32", align 1
+  %66 = load i64, ptr %"control value 20.34", align 1
+  store i64 %66, ptr %65, align 1
   br label %loop
 
-valid1:                                           ; preds = %if.body
-  %47 = zext i32 %37 to i64
-  store i64 %47, ptr %"control value 20.10", align 1
-  %48 = load i32, ptr %factor, align 1
-  store i32 %48, ptr %"control value 20.11", align 1
-  %49 = load i32, ptr %"control value 20.11", align 1
-  %50 = zext i32 %49 to i64
-  %51 = icmp ule i64 %50, -1
-  %52 = and i1 true, %51
-  br i1 %52, label %valid3, label %error4
+valid:                                            ; preds = %if.body
+  %67 = trunc i64 %58 to i32
+  store i32 %67, ptr %"control value 20.22", align 1
+  %68 = load ptr, ptr %"control value 20.18", align 1
+  %69 = load i32, ptr %"control value 20.22", align 1
+  store i32 %69, ptr %68, align 1
+  store ptr %carry, ptr %"control value 20.23", align 1
+  %70 = load i64, ptr %product, align 1
+  store i64 %70, ptr %"control value 20.24", align 1
+  store i32 32, ptr %"control value 20.25", align 1
+  %71 = load i32, ptr %"control value 20.25", align 1
+  %72 = and i32 %71, 63
+  store i32 %72, ptr %"control value 20.26", align 1
+  %73 = load i32, ptr %"control value 20.26", align 1
+  store i32 %73, ptr %"control value 20.27", align 1
+  %74 = load i64, ptr %"control value 20.24", align 1
+  store i64 %74, ptr %"control value 20.28", align 1
+  br label %loop1
 
-error2:                                           ; preds = %if.body
+error:                                            ; preds = %if.body
+  call void @tower_trap(ptr @48, i64 34955)
+  unreachable
+
+loop1:                                            ; preds = %valid6, %valid
+  %75 = load i32, ptr %"control value 20.27", align 1
+  %76 = icmp eq i32 %75, 0
+  %77 = zext i1 %76 to i8
+  store i8 %77, ptr %"control value 20.29", align 1
+  %78 = load i8, ptr %"control value 20.29", align 1
+  %79 = icmp ne i8 %78, 0
+  br i1 %79, label %if.body3, label %if.else4
+
+loop.end2:                                        ; preds = %if.body3
+  %80 = load ptr, ptr %"control value 20.23", align 1
+  %81 = load i64, ptr %"control value 20.28", align 1
+  store i64 %81, ptr %80, align 1
+  br label %if.end
+
+if.body3:                                         ; preds = %loop1
+  br label %loop.end2
+
+if.else4:                                         ; preds = %loop1
+  br label %if.end5
+
+if.end5:                                          ; preds = %if.else4
+  %82 = load i64, ptr %"control value 20.28", align 1
+  br i1 true, label %valid6, label %error7
+
+valid6:                                           ; preds = %if.end5
+  %83 = udiv i64 %82, 2
+  store i64 %83, ptr %"control value 20.30", align 1
+  %84 = load i64, ptr %"control value 20.30", align 1
+  store i64 %84, ptr %"control value 20.28", align 1
+  %85 = load i32, ptr %"control value 20.27", align 1
+  %86 = sub i32 %85, 1
+  store i32 %86, ptr %"control value 20.31", align 1
+  %87 = load i32, ptr %"control value 20.31", align 1
+  store i32 %87, ptr %"control value 20.27", align 1
+  br label %loop1
+
+error7:                                           ; preds = %if.end5
   call void @tower_trap(ptr @49, i64 34955)
   unreachable
 
-valid3:                                           ; preds = %valid1
-  %53 = zext i32 %49 to i64
-  store i64 %53, ptr %"control value 20.12", align 1
-  %54 = load i64, ptr %"control value 20.10", align 1
-  %55 = load i64, ptr %"control value 20.12", align 1
-  %56 = mul i64 %54, %55
-  store i64 %56, ptr %"control value 20.13", align 1
-  %57 = load i64, ptr %carry, align 1
-  store i64 %57, ptr %"control value 20.14", align 1
-  %58 = load i64, ptr %"control value 20.13", align 1
-  %59 = load i64, ptr %"control value 20.14", align 1
-  %60 = add i64 %58, %59
-  store i64 %60, ptr %"control value 20.15", align 1
-  %61 = load i64, ptr %"control value 20.15", align 1
-  store i64 %61, ptr %product, align 1
-  %62 = load ptr, ptr %value, align 1
-  store ptr %62, ptr %"control value 20.16", align 1
-  %63 = load i64, ptr %i, align 1
-  store i64 %63, ptr %"control value 20.17", align 1
-  %64 = load ptr, ptr %"control value 20.16", align 1
-  %65 = getelementptr i8, ptr %64, i64 0
-  %66 = load i64, ptr %"control value 20.17", align 1
-  %67 = mul i64 %66, 4
-  %68 = getelementptr i8, ptr %65, i64 %67
-  store ptr %68, ptr %"control value 20.18", align 1
-  %69 = load i64, ptr %product, align 1
-  store i64 %69, ptr %"control value 20.19", align 1
-  store i64 4294967295, ptr %"control value 20.20", align 1
-  %70 = load i64, ptr %"control value 20.19", align 1
-  %71 = load i64, ptr %"control value 20.20", align 1
-  %72 = and i64 %70, %71
-  store i64 %72, ptr %"control value 20.21", align 1
-  %73 = load i64, ptr %"control value 20.21", align 1
-  %74 = icmp ule i64 %73, 4294967295
-  %75 = and i1 true, %74
-  br i1 %75, label %valid5, label %error6
-
-error4:                                           ; preds = %valid1
-  call void @tower_trap(ptr @50, i64 34955)
-  unreachable
-
-valid5:                                           ; preds = %valid3
-  %76 = trunc i64 %73 to i32
-  store i32 %76, ptr %"control value 20.22", align 1
-  %77 = load ptr, ptr %"control value 20.18", align 1
-  %78 = load i32, ptr %"control value 20.22", align 1
-  store i32 %78, ptr %77, align 1
-  store ptr %carry, ptr %"control value 20.23", align 1
-  %79 = load i64, ptr %product, align 1
-  store i64 %79, ptr %"control value 20.24", align 1
-  store i32 32, ptr %"control value 20.25", align 1
-  %80 = load i32, ptr %"control value 20.25", align 1
-  %81 = and i32 %80, 63
-  store i32 %81, ptr %"control value 20.26", align 1
-  %82 = load i32, ptr %"control value 20.26", align 1
-  store i32 %82, ptr %"control value 20.27", align 1
-  %83 = load i64, ptr %"control value 20.24", align 1
-  store i64 %83, ptr %"control value 20.28", align 1
-  br label %loop7
-
-error6:                                           ; preds = %valid3
-  call void @tower_trap(ptr @51, i64 34955)
-  unreachable
-
-loop7:                                            ; preds = %valid12, %valid5
-  %84 = load i32, ptr %"control value 20.27", align 1
-  %85 = icmp eq i32 %84, 0
-  %86 = zext i1 %85 to i8
-  store i8 %86, ptr %"control value 20.29", align 1
-  %87 = load i8, ptr %"control value 20.29", align 1
-  %88 = icmp ne i8 %87, 0
-  br i1 %88, label %if.body9, label %if.else10
-
-loop.end8:                                        ; preds = %if.body9
-  %89 = load ptr, ptr %"control value 20.23", align 1
-  %90 = load i64, ptr %"control value 20.28", align 1
-  store i64 %90, ptr %89, align 1
-  br label %if.end
-
-if.body9:                                         ; preds = %loop7
-  br label %loop.end8
-
-if.else10:                                        ; preds = %loop7
-  br label %if.end11
-
-if.end11:                                         ; preds = %if.else10
-  %91 = load i64, ptr %"control value 20.28", align 1
-  br i1 true, label %valid12, label %error13
-
-valid12:                                          ; preds = %if.end11
-  %92 = udiv i64 %91, 2
-  store i64 %92, ptr %"control value 20.30", align 1
-  %93 = load i64, ptr %"control value 20.30", align 1
-  store i64 %93, ptr %"control value 20.28", align 1
-  %94 = load i32, ptr %"control value 20.27", align 1
-  %95 = sub i32 %94, 1
-  store i32 %95, ptr %"control value 20.31", align 1
-  %96 = load i32, ptr %"control value 20.31", align 1
-  store i32 %96, ptr %"control value 20.27", align 1
-  br label %loop7
-
-error13:                                          ; preds = %if.end11
-  call void @tower_trap(ptr @52, i64 34955)
-  unreachable
-
-if.body14:                                        ; preds = %loop.end
-  %97 = load ptr, ptr %value, align 1
-  store ptr %97, ptr %"control value 20.37", align 1
-  %98 = load ptr, ptr %"control value 20.37", align 1
-  %99 = getelementptr i8, ptr %98, i64 2048
-  %100 = load i64, ptr %99, align 1
-  store i64 %100, ptr %"control value 20.38", align 1
+if.body8:                                         ; preds = %loop.end
+  %88 = load ptr, ptr %value, align 1
+  store ptr %88, ptr %"control value 20.37", align 1
+  %89 = load ptr, ptr %"control value 20.37", align 1
+  %90 = getelementptr i8, ptr %89, i64 2048
+  %91 = load i64, ptr %90, align 1
+  store i64 %91, ptr %"control value 20.38", align 1
   store i64 512, ptr %"control value 20.39", align 1
-  %101 = load i64, ptr %"control value 20.38", align 1
-  %102 = load i64, ptr %"control value 20.39", align 1
-  %103 = icmp eq i64 %101, %102
-  %104 = zext i1 %103 to i8
-  store i8 %104, ptr %"control value 20.40", align 1
-  %105 = load i8, ptr %"control value 20.40", align 1
-  %106 = icmp ne i8 %105, 0
-  br i1 %106, label %if.body17, label %if.else18
+  %92 = load i64, ptr %"control value 20.38", align 1
+  %93 = load i64, ptr %"control value 20.39", align 1
+  %94 = icmp eq i64 %92, %93
+  %95 = zext i1 %94 to i8
+  store i8 %95, ptr %"control value 20.40", align 1
+  %96 = load i8, ptr %"control value 20.40", align 1
+  %97 = icmp ne i8 %96, 0
+  br i1 %97, label %if.body11, label %if.else12
 
-if.else15:                                        ; preds = %loop.end
-  br label %if.end16
+if.else9:                                         ; preds = %loop.end
+  br label %if.end10
 
-if.end16:                                         ; preds = %valid20, %if.else15
+if.end10:                                         ; preds = %valid14, %if.else9
   ret void
 
-if.body17:                                        ; preds = %if.body14
+if.body11:                                        ; preds = %if.body8
   call void @tower_trap(ptr @tower.string.2, i64 0)
   unreachable
 
-if.else18:                                        ; preds = %if.body14
-  br label %if.end19
+if.else12:                                        ; preds = %if.body8
+  br label %if.end13
 
-if.end19:                                         ; preds = %if.else18
-  %107 = load ptr, ptr %value, align 1
-  store ptr %107, ptr %"control value 20.41", align 1
-  %108 = load ptr, ptr %value, align 1
-  store ptr %108, ptr %"control value 20.42", align 1
-  %109 = load ptr, ptr %"control value 20.42", align 1
-  %110 = getelementptr i8, ptr %109, i64 2048
-  store ptr %110, ptr %"control value 20.43", align 1
-  %111 = load ptr, ptr %"control value 20.43", align 1
-  %112 = load i64, ptr %111, align 1
-  store i64 %112, ptr %"control value 20.44", align 1
-  %113 = load i64, ptr %"control value 20.44", align 1
-  %114 = add i64 %113, 1
-  store i64 %114, ptr %"control value 20.45", align 1
-  %115 = load ptr, ptr %"control value 20.43", align 1
-  %116 = load i64, ptr %"control value 20.45", align 1
-  store i64 %116, ptr %115, align 1
-  %117 = load ptr, ptr %"control value 20.41", align 1
-  %118 = getelementptr i8, ptr %117, i64 0
-  %119 = load i64, ptr %"control value 20.44", align 1
-  %120 = mul i64 %119, 4
-  %121 = getelementptr i8, ptr %118, i64 %120
-  store ptr %121, ptr %"control value 20.46", align 1
-  %122 = load i64, ptr %carry, align 1
-  store i64 %122, ptr %"control value 20.47", align 1
-  %123 = load i64, ptr %"control value 20.47", align 1
-  %124 = icmp ule i64 %123, 4294967295
-  %125 = and i1 true, %124
-  br i1 %125, label %valid20, label %error21
+if.end13:                                         ; preds = %if.else12
+  %98 = load ptr, ptr %value, align 1
+  store ptr %98, ptr %"control value 20.41", align 1
+  %99 = load ptr, ptr %value, align 1
+  store ptr %99, ptr %"control value 20.42", align 1
+  %100 = load ptr, ptr %"control value 20.42", align 1
+  %101 = getelementptr i8, ptr %100, i64 2048
+  store ptr %101, ptr %"control value 20.43", align 1
+  %102 = load ptr, ptr %"control value 20.43", align 1
+  %103 = load i64, ptr %102, align 1
+  store i64 %103, ptr %"control value 20.44", align 1
+  %104 = load i64, ptr %"control value 20.44", align 1
+  %105 = add i64 %104, 1
+  store i64 %105, ptr %"control value 20.45", align 1
+  %106 = load ptr, ptr %"control value 20.43", align 1
+  %107 = load i64, ptr %"control value 20.45", align 1
+  store i64 %107, ptr %106, align 1
+  %108 = load ptr, ptr %"control value 20.41", align 1
+  %109 = getelementptr i8, ptr %108, i64 0
+  %110 = load i64, ptr %"control value 20.44", align 1
+  %111 = mul i64 %110, 4
+  %112 = getelementptr i8, ptr %109, i64 %111
+  store ptr %112, ptr %"control value 20.46", align 1
+  %113 = load i64, ptr %carry, align 1
+  store i64 %113, ptr %"control value 20.47", align 1
+  %114 = load i64, ptr %"control value 20.47", align 1
+  %115 = icmp ule i64 %114, 4294967295
+  %116 = and i1 true, %115
+  br i1 %116, label %valid14, label %error15
 
-valid20:                                          ; preds = %if.end19
-  %126 = trunc i64 %123 to i32
-  store i32 %126, ptr %"control value 20.48", align 1
-  %127 = load ptr, ptr %"control value 20.46", align 1
-  %128 = load i32, ptr %"control value 20.48", align 1
-  store i32 %128, ptr %127, align 1
-  br label %if.end16
+valid14:                                          ; preds = %if.end13
+  %117 = trunc i64 %114 to i32
+  store i32 %117, ptr %"control value 20.48", align 1
+  %118 = load ptr, ptr %"control value 20.46", align 1
+  %119 = load i32, ptr %"control value 20.48", align 1
+  store i32 %119, ptr %118, align 1
+  br label %if.end10
 
-error21:                                          ; preds = %if.end19
-  call void @tower_trap(ptr @53, i64 35170)
+error15:                                          ; preds = %if.end13
+  call void @tower_trap(ptr @50, i64 35170)
   unreachable
 }
 
@@ -15273,132 +15232,130 @@ valid:                                            ; preds = %if.end4
   store i32 %23, ptr %"control value 22.8", align 1
   %24 = load i32, ptr %"control value 22.8", align 1
   %25 = zext i32 %24 to i64
-  %26 = icmp ule i64 %25, -1
-  %27 = and i1 true, %26
-  br i1 %27, label %valid5, label %error6
+  store i64 %25, ptr %"control value 22.9", align 1
+  %26 = load i64, ptr %"control value 22.9", align 1
+  store i64 %26, ptr %words, align 1
+  %27 = load i32, ptr %count, align 1
+  store i32 %27, ptr %"control value 22.10", align 1
+  store i32 32, ptr %"control value 22.11", align 1
+  %28 = load i32, ptr %"control value 22.10", align 1
+  %29 = load i32, ptr %"control value 22.11", align 1
+  %30 = icmp ne i32 %29, 0
+  br i1 %30, label %valid5, label %error6
 
 error:                                            ; preds = %if.end4
-  call void @tower_trap(ptr @54, i64 35641)
+  call void @tower_trap(ptr @51, i64 35641)
   unreachable
 
 valid5:                                           ; preds = %valid
-  %28 = zext i32 %24 to i64
-  store i64 %28, ptr %"control value 22.9", align 1
-  %29 = load i64, ptr %"control value 22.9", align 1
-  store i64 %29, ptr %words, align 1
-  %30 = load i32, ptr %count, align 1
-  store i32 %30, ptr %"control value 22.10", align 1
-  store i32 32, ptr %"control value 22.11", align 1
-  %31 = load i32, ptr %"control value 22.10", align 1
-  %32 = load i32, ptr %"control value 22.11", align 1
-  %33 = icmp ne i32 %32, 0
-  br i1 %33, label %valid7, label %error8
+  %31 = urem i32 %28, %29
+  store i32 %31, ptr %"control value 22.12", align 1
+  %32 = load i32, ptr %"control value 22.12", align 1
+  store i32 %32, ptr %bits_count, align 1
+  %33 = load ptr, ptr %value, align 1
+  store ptr %33, ptr %"control value 22.13", align 1
+  %34 = load ptr, ptr %"control value 22.13", align 1
+  %35 = getelementptr i8, ptr %34, i64 2048
+  %36 = load i64, ptr %35, align 1
+  store i64 %36, ptr %"control value 22.14", align 1
+  %37 = load i64, ptr %words, align 1
+  store i64 %37, ptr %"control value 22.15", align 1
+  %38 = load i64, ptr %"control value 22.14", align 1
+  %39 = load i64, ptr %"control value 22.15", align 1
+  %40 = add i64 %38, %39
+  store i64 %40, ptr %"control value 22.16", align 1
+  %41 = load i64, ptr %"control value 22.16", align 1
+  %42 = add i64 %41, 1
+  store i64 %42, ptr %"control value 22.17", align 1
+  store i64 512, ptr %"control value 22.18", align 1
+  %43 = load i64, ptr %"control value 22.17", align 1
+  %44 = load i64, ptr %"control value 22.18", align 1
+  %45 = icmp ugt i64 %43, %44
+  %46 = zext i1 %45 to i8
+  store i8 %46, ptr %"control value 22.19", align 1
+  %47 = load i8, ptr %"control value 22.19", align 1
+  %48 = icmp ne i8 %47, 0
+  br i1 %48, label %if.body7, label %if.else8
 
 error6:                                           ; preds = %valid
-  call void @tower_trap(ptr @55, i64 35641)
+  call void @tower_trap(ptr @52, i64 35641)
   unreachable
 
-valid7:                                           ; preds = %valid5
-  %34 = urem i32 %31, %32
-  store i32 %34, ptr %"control value 22.12", align 1
-  %35 = load i32, ptr %"control value 22.12", align 1
-  store i32 %35, ptr %bits_count, align 1
-  %36 = load ptr, ptr %value, align 1
-  store ptr %36, ptr %"control value 22.13", align 1
-  %37 = load ptr, ptr %"control value 22.13", align 1
-  %38 = getelementptr i8, ptr %37, i64 2048
-  %39 = load i64, ptr %38, align 1
-  store i64 %39, ptr %"control value 22.14", align 1
-  %40 = load i64, ptr %words, align 1
-  store i64 %40, ptr %"control value 22.15", align 1
-  %41 = load i64, ptr %"control value 22.14", align 1
-  %42 = load i64, ptr %"control value 22.15", align 1
-  %43 = add i64 %41, %42
-  store i64 %43, ptr %"control value 22.16", align 1
-  %44 = load i64, ptr %"control value 22.16", align 1
-  %45 = add i64 %44, 1
-  store i64 %45, ptr %"control value 22.17", align 1
-  store i64 512, ptr %"control value 22.18", align 1
-  %46 = load i64, ptr %"control value 22.17", align 1
-  %47 = load i64, ptr %"control value 22.18", align 1
-  %48 = icmp ugt i64 %46, %47
-  %49 = zext i1 %48 to i8
-  store i8 %49, ptr %"control value 22.19", align 1
-  %50 = load i8, ptr %"control value 22.19", align 1
-  %51 = icmp ne i8 %50, 0
-  br i1 %51, label %if.body9, label %if.else10
-
-error8:                                           ; preds = %valid5
-  call void @tower_trap(ptr @56, i64 35641)
-  unreachable
-
-if.body9:                                         ; preds = %valid7
+if.body7:                                         ; preds = %valid5
   call void @tower_trap(ptr @tower.string.3, i64 0)
   unreachable
 
-if.else10:                                        ; preds = %valid7
-  br label %if.end11
+if.else8:                                         ; preds = %valid5
+  br label %if.end9
 
-if.end11:                                         ; preds = %if.else10
+if.end9:                                          ; preds = %if.else8
   store i32 0, ptr %carry, align 1
   store i64 0, ptr %i, align 1
   br label %loop
 
-loop:                                             ; preds = %if.end14, %if.end11
-  %52 = load i64, ptr %i, align 1
-  store i64 %52, ptr %"control value 22.20", align 1
-  %53 = load ptr, ptr %value, align 1
-  store ptr %53, ptr %"control value 22.21", align 1
-  %54 = load ptr, ptr %"control value 22.21", align 1
-  %55 = getelementptr i8, ptr %54, i64 2048
-  %56 = load i64, ptr %55, align 1
-  store i64 %56, ptr %"control value 22.22", align 1
-  %57 = load i64, ptr %"control value 22.20", align 1
-  %58 = load i64, ptr %"control value 22.22", align 1
-  %59 = icmp ult i64 %57, %58
-  %60 = zext i1 %59 to i8
-  store i8 %60, ptr %"control value 22.23", align 1
-  %61 = load i8, ptr %"control value 22.23", align 1
-  store i8 %61, ptr %"control check 22.0", align 1
-  %62 = load i8, ptr %"control check 22.0", align 1
-  store i8 %62, ptr %"control value 22.24", align 1
-  %63 = load i8, ptr %"control value 22.24", align 1
-  %64 = icmp ne i8 %63, 0
-  br i1 %64, label %if.body12, label %if.else13
+loop:                                             ; preds = %if.end12, %if.end9
+  %49 = load i64, ptr %i, align 1
+  store i64 %49, ptr %"control value 22.20", align 1
+  %50 = load ptr, ptr %value, align 1
+  store ptr %50, ptr %"control value 22.21", align 1
+  %51 = load ptr, ptr %"control value 22.21", align 1
+  %52 = getelementptr i8, ptr %51, i64 2048
+  %53 = load i64, ptr %52, align 1
+  store i64 %53, ptr %"control value 22.22", align 1
+  %54 = load i64, ptr %"control value 22.20", align 1
+  %55 = load i64, ptr %"control value 22.22", align 1
+  %56 = icmp ult i64 %54, %55
+  %57 = zext i1 %56 to i8
+  store i8 %57, ptr %"control value 22.23", align 1
+  %58 = load i8, ptr %"control value 22.23", align 1
+  store i8 %58, ptr %"control check 22.0", align 1
+  %59 = load i8, ptr %"control check 22.0", align 1
+  store i8 %59, ptr %"control value 22.24", align 1
+  %60 = load i8, ptr %"control value 22.24", align 1
+  %61 = icmp ne i8 %60, 0
+  br i1 %61, label %if.body10, label %if.else11
 
-loop.end:                                         ; preds = %if.else13
-  %65 = load i32, ptr %carry, align 1
-  store i32 %65, ptr %"control value 22.59", align 1
-  %66 = load i32, ptr %"control value 22.59", align 1
-  %67 = icmp ne i32 %66, 0
-  %68 = zext i1 %67 to i8
-  store i8 %68, ptr %"control value 22.60", align 1
-  %69 = load i8, ptr %"control value 22.60", align 1
-  %70 = icmp ne i8 %69, 0
-  br i1 %70, label %if.body35, label %if.else36
+loop.end:                                         ; preds = %if.else11
+  %62 = load i32, ptr %carry, align 1
+  store i32 %62, ptr %"control value 22.59", align 1
+  %63 = load i32, ptr %"control value 22.59", align 1
+  %64 = icmp ne i32 %63, 0
+  %65 = zext i1 %64 to i8
+  store i8 %65, ptr %"control value 22.60", align 1
+  %66 = load i8, ptr %"control value 22.60", align 1
+  %67 = icmp ne i8 %66, 0
+  br i1 %67, label %if.body29, label %if.else30
 
-if.body12:                                        ; preds = %loop
-  %71 = load ptr, ptr %value, align 1
-  store ptr %71, ptr %"control value 22.25", align 1
-  %72 = load i64, ptr %i, align 1
-  store i64 %72, ptr %"control value 22.26", align 1
-  %73 = load ptr, ptr %"control value 22.25", align 1
-  %74 = getelementptr i8, ptr %73, i64 0
-  %75 = load i64, ptr %"control value 22.26", align 1
-  %76 = mul i64 %75, 4
-  %77 = getelementptr i8, ptr %74, i64 %76
-  %78 = load i32, ptr %77, align 1
-  store i32 %78, ptr %"control value 22.27", align 1
-  %79 = load i32, ptr %"control value 22.27", align 1
-  %80 = zext i32 %79 to i64
-  %81 = icmp ule i64 %80, -1
-  %82 = and i1 true, %81
-  br i1 %82, label %valid15, label %error16
+if.body10:                                        ; preds = %loop
+  %68 = load ptr, ptr %value, align 1
+  store ptr %68, ptr %"control value 22.25", align 1
+  %69 = load i64, ptr %i, align 1
+  store i64 %69, ptr %"control value 22.26", align 1
+  %70 = load ptr, ptr %"control value 22.25", align 1
+  %71 = getelementptr i8, ptr %70, i64 0
+  %72 = load i64, ptr %"control value 22.26", align 1
+  %73 = mul i64 %72, 4
+  %74 = getelementptr i8, ptr %71, i64 %73
+  %75 = load i32, ptr %74, align 1
+  store i32 %75, ptr %"control value 22.27", align 1
+  %76 = load i32, ptr %"control value 22.27", align 1
+  %77 = zext i32 %76 to i64
+  store i64 %77, ptr %"control value 22.28", align 1
+  %78 = load i32, ptr %bits_count, align 1
+  store i32 %78, ptr %"control value 22.29", align 1
+  %79 = load i32, ptr %"control value 22.29", align 1
+  %80 = and i32 %79, 63
+  store i32 %80, ptr %"control value 22.30", align 1
+  %81 = load i32, ptr %"control value 22.30", align 1
+  store i32 %81, ptr %"control value 22.31", align 1
+  %82 = load i64, ptr %"control value 22.28", align 1
+  store i64 %82, ptr %"control value 22.32", align 1
+  br label %loop13
 
-if.else13:                                        ; preds = %loop
+if.else11:                                        ; preds = %loop
   br label %loop.end
 
-if.end14:                                         ; preds = %valid33
+if.end12:                                         ; preds = %valid27
   store ptr %i, ptr %"control value 22.56", align 1
   %83 = load ptr, ptr %"control value 22.56", align 1
   %84 = load i64, ptr %83, align 1
@@ -15411,352 +15368,324 @@ if.end14:                                         ; preds = %valid33
   store i64 %88, ptr %87, align 1
   br label %loop
 
-valid15:                                          ; preds = %if.body12
-  %89 = zext i32 %79 to i64
-  store i64 %89, ptr %"control value 22.28", align 1
-  %90 = load i32, ptr %bits_count, align 1
-  store i32 %90, ptr %"control value 22.29", align 1
-  %91 = load i32, ptr %"control value 22.29", align 1
-  %92 = and i32 %91, 63
-  store i32 %92, ptr %"control value 22.30", align 1
-  %93 = load i32, ptr %"control value 22.30", align 1
-  store i32 %93, ptr %"control value 22.31", align 1
-  %94 = load i64, ptr %"control value 22.28", align 1
-  store i64 %94, ptr %"control value 22.32", align 1
-  br label %loop17
+loop13:                                           ; preds = %if.end17, %if.body10
+  %89 = load i32, ptr %"control value 22.31", align 1
+  %90 = icmp eq i32 %89, 0
+  %91 = zext i1 %90 to i8
+  store i8 %91, ptr %"control value 22.33", align 1
+  %92 = load i8, ptr %"control value 22.33", align 1
+  %93 = icmp ne i8 %92, 0
+  br i1 %93, label %if.body15, label %if.else16
 
-error16:                                          ; preds = %if.body12
-  call void @tower_trap(ptr @57, i64 35962)
-  unreachable
-
-loop17:                                           ; preds = %if.end21, %valid15
-  %95 = load i32, ptr %"control value 22.31", align 1
-  %96 = icmp eq i32 %95, 0
-  %97 = zext i1 %96 to i8
-  store i8 %97, ptr %"control value 22.33", align 1
-  %98 = load i8, ptr %"control value 22.33", align 1
-  %99 = icmp ne i8 %98, 0
-  br i1 %99, label %if.body19, label %if.else20
-
-loop.end18:                                       ; preds = %if.body19
-  %100 = load i32, ptr %carry, align 1
-  store i32 %100, ptr %"control value 22.36", align 1
-  %101 = load i32, ptr %"control value 22.36", align 1
-  %102 = zext i32 %101 to i64
-  %103 = icmp ule i64 %102, -1
-  %104 = and i1 true, %103
-  br i1 %104, label %valid22, label %error23
-
-if.body19:                                        ; preds = %loop17
-  br label %loop.end18
-
-if.else20:                                        ; preds = %loop17
-  br label %if.end21
-
-if.end21:                                         ; preds = %if.else20
-  %105 = load i64, ptr %"control value 22.32", align 1
-  %106 = mul i64 %105, 2
-  store i64 %106, ptr %"control value 22.34", align 1
-  %107 = load i64, ptr %"control value 22.34", align 1
-  store i64 %107, ptr %"control value 22.32", align 1
-  %108 = load i32, ptr %"control value 22.31", align 1
-  %109 = sub i32 %108, 1
-  store i32 %109, ptr %"control value 22.35", align 1
-  %110 = load i32, ptr %"control value 22.35", align 1
-  store i32 %110, ptr %"control value 22.31", align 1
-  br label %loop17
-
-valid22:                                          ; preds = %loop.end18
-  %111 = zext i32 %101 to i64
-  store i64 %111, ptr %"control value 22.37", align 1
-  %112 = load i64, ptr %"control value 22.32", align 1
-  %113 = load i64, ptr %"control value 22.37", align 1
-  %114 = or i64 %112, %113
-  store i64 %114, ptr %"control value 22.38", align 1
-  %115 = load i64, ptr %"control value 22.38", align 1
-  store i64 %115, ptr %combined, align 1
-  %116 = load ptr, ptr %value, align 1
-  store ptr %116, ptr %"control value 22.39", align 1
-  %117 = load i64, ptr %i, align 1
-  store i64 %117, ptr %"control value 22.40", align 1
-  %118 = load ptr, ptr %"control value 22.39", align 1
-  %119 = getelementptr i8, ptr %118, i64 0
-  %120 = load i64, ptr %"control value 22.40", align 1
-  %121 = mul i64 %120, 4
-  %122 = getelementptr i8, ptr %119, i64 %121
-  store ptr %122, ptr %"control value 22.41", align 1
-  %123 = load i64, ptr %combined, align 1
-  store i64 %123, ptr %"control value 22.42", align 1
+loop.end14:                                       ; preds = %if.body15
+  %94 = load i32, ptr %carry, align 1
+  store i32 %94, ptr %"control value 22.36", align 1
+  %95 = load i32, ptr %"control value 22.36", align 1
+  %96 = zext i32 %95 to i64
+  store i64 %96, ptr %"control value 22.37", align 1
+  %97 = load i64, ptr %"control value 22.32", align 1
+  %98 = load i64, ptr %"control value 22.37", align 1
+  %99 = or i64 %97, %98
+  store i64 %99, ptr %"control value 22.38", align 1
+  %100 = load i64, ptr %"control value 22.38", align 1
+  store i64 %100, ptr %combined, align 1
+  %101 = load ptr, ptr %value, align 1
+  store ptr %101, ptr %"control value 22.39", align 1
+  %102 = load i64, ptr %i, align 1
+  store i64 %102, ptr %"control value 22.40", align 1
+  %103 = load ptr, ptr %"control value 22.39", align 1
+  %104 = getelementptr i8, ptr %103, i64 0
+  %105 = load i64, ptr %"control value 22.40", align 1
+  %106 = mul i64 %105, 4
+  %107 = getelementptr i8, ptr %104, i64 %106
+  store ptr %107, ptr %"control value 22.41", align 1
+  %108 = load i64, ptr %combined, align 1
+  store i64 %108, ptr %"control value 22.42", align 1
   store i64 4294967295, ptr %"control value 22.43", align 1
-  %124 = load i64, ptr %"control value 22.42", align 1
-  %125 = load i64, ptr %"control value 22.43", align 1
-  %126 = and i64 %124, %125
-  store i64 %126, ptr %"control value 22.44", align 1
-  %127 = load i64, ptr %"control value 22.44", align 1
-  %128 = icmp ule i64 %127, 4294967295
-  %129 = and i1 true, %128
-  br i1 %129, label %valid24, label %error25
+  %109 = load i64, ptr %"control value 22.42", align 1
+  %110 = load i64, ptr %"control value 22.43", align 1
+  %111 = and i64 %109, %110
+  store i64 %111, ptr %"control value 22.44", align 1
+  %112 = load i64, ptr %"control value 22.44", align 1
+  %113 = icmp ule i64 %112, 4294967295
+  %114 = and i1 true, %113
+  br i1 %114, label %valid18, label %error19
 
-error23:                                          ; preds = %loop.end18
-  call void @tower_trap(ptr @58, i64 35962)
-  unreachable
+if.body15:                                        ; preds = %loop13
+  br label %loop.end14
 
-valid24:                                          ; preds = %valid22
-  %130 = trunc i64 %127 to i32
-  store i32 %130, ptr %"control value 22.45", align 1
-  %131 = load ptr, ptr %"control value 22.41", align 1
-  %132 = load i32, ptr %"control value 22.45", align 1
-  store i32 %132, ptr %131, align 1
+if.else16:                                        ; preds = %loop13
+  br label %if.end17
+
+if.end17:                                         ; preds = %if.else16
+  %115 = load i64, ptr %"control value 22.32", align 1
+  %116 = mul i64 %115, 2
+  store i64 %116, ptr %"control value 22.34", align 1
+  %117 = load i64, ptr %"control value 22.34", align 1
+  store i64 %117, ptr %"control value 22.32", align 1
+  %118 = load i32, ptr %"control value 22.31", align 1
+  %119 = sub i32 %118, 1
+  store i32 %119, ptr %"control value 22.35", align 1
+  %120 = load i32, ptr %"control value 22.35", align 1
+  store i32 %120, ptr %"control value 22.31", align 1
+  br label %loop13
+
+valid18:                                          ; preds = %loop.end14
+  %121 = trunc i64 %112 to i32
+  store i32 %121, ptr %"control value 22.45", align 1
+  %122 = load ptr, ptr %"control value 22.41", align 1
+  %123 = load i32, ptr %"control value 22.45", align 1
+  store i32 %123, ptr %122, align 1
   store ptr %carry, ptr %"control value 22.46", align 1
-  %133 = load i64, ptr %combined, align 1
-  store i64 %133, ptr %"control value 22.47", align 1
+  %124 = load i64, ptr %combined, align 1
+  store i64 %124, ptr %"control value 22.47", align 1
   store i32 32, ptr %"control value 22.48", align 1
-  %134 = load i32, ptr %"control value 22.48", align 1
-  %135 = and i32 %134, 63
-  store i32 %135, ptr %"control value 22.49", align 1
-  %136 = load i32, ptr %"control value 22.49", align 1
-  store i32 %136, ptr %"control value 22.50", align 1
-  %137 = load i64, ptr %"control value 22.47", align 1
-  store i64 %137, ptr %"control value 22.51", align 1
-  br label %loop26
+  %125 = load i32, ptr %"control value 22.48", align 1
+  %126 = and i32 %125, 63
+  store i32 %126, ptr %"control value 22.49", align 1
+  %127 = load i32, ptr %"control value 22.49", align 1
+  store i32 %127, ptr %"control value 22.50", align 1
+  %128 = load i64, ptr %"control value 22.47", align 1
+  store i64 %128, ptr %"control value 22.51", align 1
+  br label %loop20
 
-error25:                                          ; preds = %valid22
-  call void @tower_trap(ptr @59, i64 35962)
+error19:                                          ; preds = %loop.end14
+  call void @tower_trap(ptr @53, i64 35962)
   unreachable
 
-loop26:                                           ; preds = %valid31, %valid24
-  %138 = load i32, ptr %"control value 22.50", align 1
-  %139 = icmp eq i32 %138, 0
-  %140 = zext i1 %139 to i8
-  store i8 %140, ptr %"control value 22.52", align 1
-  %141 = load i8, ptr %"control value 22.52", align 1
-  %142 = icmp ne i8 %141, 0
-  br i1 %142, label %if.body28, label %if.else29
+loop20:                                           ; preds = %valid25, %valid18
+  %129 = load i32, ptr %"control value 22.50", align 1
+  %130 = icmp eq i32 %129, 0
+  %131 = zext i1 %130 to i8
+  store i8 %131, ptr %"control value 22.52", align 1
+  %132 = load i8, ptr %"control value 22.52", align 1
+  %133 = icmp ne i8 %132, 0
+  br i1 %133, label %if.body22, label %if.else23
 
-loop.end27:                                       ; preds = %if.body28
-  %143 = load i64, ptr %"control value 22.51", align 1
-  %144 = icmp ule i64 %143, 4294967295
-  %145 = and i1 true, %144
-  br i1 %145, label %valid33, label %error34
+loop.end21:                                       ; preds = %if.body22
+  %134 = load i64, ptr %"control value 22.51", align 1
+  %135 = icmp ule i64 %134, 4294967295
+  %136 = and i1 true, %135
+  br i1 %136, label %valid27, label %error28
 
-if.body28:                                        ; preds = %loop26
-  br label %loop.end27
+if.body22:                                        ; preds = %loop20
+  br label %loop.end21
 
-if.else29:                                        ; preds = %loop26
-  br label %if.end30
+if.else23:                                        ; preds = %loop20
+  br label %if.end24
 
-if.end30:                                         ; preds = %if.else29
-  %146 = load i64, ptr %"control value 22.51", align 1
-  br i1 true, label %valid31, label %error32
+if.end24:                                         ; preds = %if.else23
+  %137 = load i64, ptr %"control value 22.51", align 1
+  br i1 true, label %valid25, label %error26
 
-valid31:                                          ; preds = %if.end30
-  %147 = udiv i64 %146, 2
-  store i64 %147, ptr %"control value 22.53", align 1
-  %148 = load i64, ptr %"control value 22.53", align 1
-  store i64 %148, ptr %"control value 22.51", align 1
-  %149 = load i32, ptr %"control value 22.50", align 1
-  %150 = sub i32 %149, 1
-  store i32 %150, ptr %"control value 22.54", align 1
-  %151 = load i32, ptr %"control value 22.54", align 1
-  store i32 %151, ptr %"control value 22.50", align 1
-  br label %loop26
+valid25:                                          ; preds = %if.end24
+  %138 = udiv i64 %137, 2
+  store i64 %138, ptr %"control value 22.53", align 1
+  %139 = load i64, ptr %"control value 22.53", align 1
+  store i64 %139, ptr %"control value 22.51", align 1
+  %140 = load i32, ptr %"control value 22.50", align 1
+  %141 = sub i32 %140, 1
+  store i32 %141, ptr %"control value 22.54", align 1
+  %142 = load i32, ptr %"control value 22.54", align 1
+  store i32 %142, ptr %"control value 22.50", align 1
+  br label %loop20
 
-error32:                                          ; preds = %if.end30
-  call void @tower_trap(ptr @60, i64 35962)
+error26:                                          ; preds = %if.end24
+  call void @tower_trap(ptr @54, i64 35962)
   unreachable
 
-valid33:                                          ; preds = %loop.end27
-  %152 = trunc i64 %143 to i32
-  store i32 %152, ptr %"control value 22.55", align 1
-  %153 = load ptr, ptr %"control value 22.46", align 1
-  %154 = load i32, ptr %"control value 22.55", align 1
-  store i32 %154, ptr %153, align 1
-  br label %if.end14
+valid27:                                          ; preds = %loop.end21
+  %143 = trunc i64 %134 to i32
+  store i32 %143, ptr %"control value 22.55", align 1
+  %144 = load ptr, ptr %"control value 22.46", align 1
+  %145 = load i32, ptr %"control value 22.55", align 1
+  store i32 %145, ptr %144, align 1
+  br label %if.end12
 
-error34:                                          ; preds = %loop.end27
-  call void @tower_trap(ptr @61, i64 35962)
+error28:                                          ; preds = %loop.end21
+  call void @tower_trap(ptr @55, i64 35962)
   unreachable
 
-if.body35:                                        ; preds = %loop.end
-  %155 = load ptr, ptr %value, align 1
-  store ptr %155, ptr %"control value 22.61", align 1
-  %156 = load ptr, ptr %value, align 1
-  store ptr %156, ptr %"control value 22.62", align 1
-  %157 = load ptr, ptr %"control value 22.62", align 1
-  %158 = getelementptr i8, ptr %157, i64 2048
-  store ptr %158, ptr %"control value 22.63", align 1
-  %159 = load ptr, ptr %"control value 22.63", align 1
-  %160 = load i64, ptr %159, align 1
-  store i64 %160, ptr %"control value 22.64", align 1
-  %161 = load i64, ptr %"control value 22.64", align 1
-  %162 = add i64 %161, 1
-  store i64 %162, ptr %"control value 22.65", align 1
-  %163 = load ptr, ptr %"control value 22.63", align 1
-  %164 = load i64, ptr %"control value 22.65", align 1
-  store i64 %164, ptr %163, align 1
-  %165 = load ptr, ptr %"control value 22.61", align 1
-  %166 = getelementptr i8, ptr %165, i64 0
-  %167 = load i64, ptr %"control value 22.64", align 1
-  %168 = mul i64 %167, 4
-  %169 = getelementptr i8, ptr %166, i64 %168
-  store ptr %169, ptr %"control value 22.66", align 1
-  %170 = load i32, ptr %carry, align 1
-  store i32 %170, ptr %"control value 22.67", align 1
-  %171 = load ptr, ptr %"control value 22.66", align 1
-  %172 = load i32, ptr %"control value 22.67", align 1
-  store i32 %172, ptr %171, align 1
-  br label %if.end37
+if.body29:                                        ; preds = %loop.end
+  %146 = load ptr, ptr %value, align 1
+  store ptr %146, ptr %"control value 22.61", align 1
+  %147 = load ptr, ptr %value, align 1
+  store ptr %147, ptr %"control value 22.62", align 1
+  %148 = load ptr, ptr %"control value 22.62", align 1
+  %149 = getelementptr i8, ptr %148, i64 2048
+  store ptr %149, ptr %"control value 22.63", align 1
+  %150 = load ptr, ptr %"control value 22.63", align 1
+  %151 = load i64, ptr %150, align 1
+  store i64 %151, ptr %"control value 22.64", align 1
+  %152 = load i64, ptr %"control value 22.64", align 1
+  %153 = add i64 %152, 1
+  store i64 %153, ptr %"control value 22.65", align 1
+  %154 = load ptr, ptr %"control value 22.63", align 1
+  %155 = load i64, ptr %"control value 22.65", align 1
+  store i64 %155, ptr %154, align 1
+  %156 = load ptr, ptr %"control value 22.61", align 1
+  %157 = getelementptr i8, ptr %156, i64 0
+  %158 = load i64, ptr %"control value 22.64", align 1
+  %159 = mul i64 %158, 4
+  %160 = getelementptr i8, ptr %157, i64 %159
+  store ptr %160, ptr %"control value 22.66", align 1
+  %161 = load i32, ptr %carry, align 1
+  store i32 %161, ptr %"control value 22.67", align 1
+  %162 = load ptr, ptr %"control value 22.66", align 1
+  %163 = load i32, ptr %"control value 22.67", align 1
+  store i32 %163, ptr %162, align 1
+  br label %if.end31
 
-if.else36:                                        ; preds = %loop.end
-  br label %if.end37
+if.else30:                                        ; preds = %loop.end
+  br label %if.end31
 
-if.end37:                                         ; preds = %if.else36, %if.body35
-  %173 = load ptr, ptr %value, align 1
-  store ptr %173, ptr %"control value 22.68", align 1
-  %174 = load ptr, ptr %"control value 22.68", align 1
-  %175 = getelementptr i8, ptr %174, i64 2048
-  %176 = load i64, ptr %175, align 1
-  store i64 %176, ptr %"control value 22.69", align 1
-  %177 = load i64, ptr %"control value 22.69", align 1
-  store i64 %177, ptr %index, align 1
-  br label %loop38
+if.end31:                                         ; preds = %if.else30, %if.body29
+  %164 = load ptr, ptr %value, align 1
+  store ptr %164, ptr %"control value 22.68", align 1
+  %165 = load ptr, ptr %"control value 22.68", align 1
+  %166 = getelementptr i8, ptr %165, i64 2048
+  %167 = load i64, ptr %166, align 1
+  store i64 %167, ptr %"control value 22.69", align 1
+  %168 = load i64, ptr %"control value 22.69", align 1
+  store i64 %168, ptr %index, align 1
+  br label %loop32
 
-loop38:                                           ; preds = %if.end42, %if.end37
-  %178 = load i64, ptr %index, align 1
-  store i64 %178, ptr %"control value 22.70", align 1
-  %179 = load i64, ptr %"control value 22.70", align 1
-  %180 = icmp ne i64 %179, 0
-  %181 = zext i1 %180 to i8
-  store i8 %181, ptr %"control value 22.71", align 1
-  %182 = load i8, ptr %"control value 22.71", align 1
-  store i8 %182, ptr %"control check 22.1", align 1
-  %183 = load i8, ptr %"control check 22.1", align 1
-  store i8 %183, ptr %"control value 22.72", align 1
-  %184 = load i8, ptr %"control value 22.72", align 1
-  %185 = icmp ne i8 %184, 0
-  br i1 %185, label %if.body40, label %if.else41
+loop32:                                           ; preds = %if.end36, %if.end31
+  %169 = load i64, ptr %index, align 1
+  store i64 %169, ptr %"control value 22.70", align 1
+  %170 = load i64, ptr %"control value 22.70", align 1
+  %171 = icmp ne i64 %170, 0
+  %172 = zext i1 %171 to i8
+  store i8 %172, ptr %"control value 22.71", align 1
+  %173 = load i8, ptr %"control value 22.71", align 1
+  store i8 %173, ptr %"control check 22.1", align 1
+  %174 = load i8, ptr %"control check 22.1", align 1
+  store i8 %174, ptr %"control value 22.72", align 1
+  %175 = load i8, ptr %"control value 22.72", align 1
+  %176 = icmp ne i8 %175, 0
+  br i1 %176, label %if.body34, label %if.else35
 
-loop.end39:                                       ; preds = %if.else41
+loop.end33:                                       ; preds = %if.else35
   store i64 0, ptr %i1, align 1
-  br label %loop43
+  br label %loop37
 
-if.body40:                                        ; preds = %loop38
+if.body34:                                        ; preds = %loop32
   store ptr %index, ptr %"control value 22.73", align 1
-  %186 = load ptr, ptr %"control value 22.73", align 1
-  %187 = load i64, ptr %186, align 1
-  store i64 %187, ptr %"control value 22.74", align 1
-  %188 = load i64, ptr %"control value 22.74", align 1
-  %189 = sub i64 %188, 1
-  store i64 %189, ptr %"control value 22.75", align 1
-  %190 = load ptr, ptr %"control value 22.73", align 1
-  %191 = load i64, ptr %"control value 22.75", align 1
-  store i64 %191, ptr %190, align 1
-  %192 = load ptr, ptr %value, align 1
-  store ptr %192, ptr %"control value 22.76", align 1
-  %193 = load i64, ptr %index, align 1
-  store i64 %193, ptr %"control value 22.77", align 1
-  %194 = load i64, ptr %words, align 1
-  store i64 %194, ptr %"control value 22.78", align 1
-  %195 = load i64, ptr %"control value 22.77", align 1
-  %196 = load i64, ptr %"control value 22.78", align 1
-  %197 = add i64 %195, %196
-  store i64 %197, ptr %"control value 22.79", align 1
-  %198 = load ptr, ptr %"control value 22.76", align 1
-  %199 = getelementptr i8, ptr %198, i64 0
-  %200 = load i64, ptr %"control value 22.79", align 1
-  %201 = mul i64 %200, 4
-  %202 = getelementptr i8, ptr %199, i64 %201
-  store ptr %202, ptr %"control value 22.80", align 1
-  %203 = load ptr, ptr %value, align 1
-  store ptr %203, ptr %"control value 22.81", align 1
-  %204 = load i64, ptr %index, align 1
-  store i64 %204, ptr %"control value 22.82", align 1
-  %205 = load ptr, ptr %"control value 22.81", align 1
-  %206 = getelementptr i8, ptr %205, i64 0
-  %207 = load i64, ptr %"control value 22.82", align 1
-  %208 = mul i64 %207, 4
-  %209 = getelementptr i8, ptr %206, i64 %208
-  %210 = load i32, ptr %209, align 1
-  store i32 %210, ptr %"control value 22.83", align 1
-  %211 = load ptr, ptr %"control value 22.80", align 1
-  %212 = load i32, ptr %"control value 22.83", align 1
-  store i32 %212, ptr %211, align 1
-  br label %if.end42
+  %177 = load ptr, ptr %"control value 22.73", align 1
+  %178 = load i64, ptr %177, align 1
+  store i64 %178, ptr %"control value 22.74", align 1
+  %179 = load i64, ptr %"control value 22.74", align 1
+  %180 = sub i64 %179, 1
+  store i64 %180, ptr %"control value 22.75", align 1
+  %181 = load ptr, ptr %"control value 22.73", align 1
+  %182 = load i64, ptr %"control value 22.75", align 1
+  store i64 %182, ptr %181, align 1
+  %183 = load ptr, ptr %value, align 1
+  store ptr %183, ptr %"control value 22.76", align 1
+  %184 = load i64, ptr %index, align 1
+  store i64 %184, ptr %"control value 22.77", align 1
+  %185 = load i64, ptr %words, align 1
+  store i64 %185, ptr %"control value 22.78", align 1
+  %186 = load i64, ptr %"control value 22.77", align 1
+  %187 = load i64, ptr %"control value 22.78", align 1
+  %188 = add i64 %186, %187
+  store i64 %188, ptr %"control value 22.79", align 1
+  %189 = load ptr, ptr %"control value 22.76", align 1
+  %190 = getelementptr i8, ptr %189, i64 0
+  %191 = load i64, ptr %"control value 22.79", align 1
+  %192 = mul i64 %191, 4
+  %193 = getelementptr i8, ptr %190, i64 %192
+  store ptr %193, ptr %"control value 22.80", align 1
+  %194 = load ptr, ptr %value, align 1
+  store ptr %194, ptr %"control value 22.81", align 1
+  %195 = load i64, ptr %index, align 1
+  store i64 %195, ptr %"control value 22.82", align 1
+  %196 = load ptr, ptr %"control value 22.81", align 1
+  %197 = getelementptr i8, ptr %196, i64 0
+  %198 = load i64, ptr %"control value 22.82", align 1
+  %199 = mul i64 %198, 4
+  %200 = getelementptr i8, ptr %197, i64 %199
+  %201 = load i32, ptr %200, align 1
+  store i32 %201, ptr %"control value 22.83", align 1
+  %202 = load ptr, ptr %"control value 22.80", align 1
+  %203 = load i32, ptr %"control value 22.83", align 1
+  store i32 %203, ptr %202, align 1
+  br label %if.end36
 
-if.else41:                                        ; preds = %loop38
-  br label %loop.end39
+if.else35:                                        ; preds = %loop32
+  br label %loop.end33
 
-if.end42:                                         ; preds = %if.body40
-  br label %loop38
+if.end36:                                         ; preds = %if.body34
+  br label %loop32
 
-loop43:                                           ; preds = %if.end47, %loop.end39
-  %213 = load i64, ptr %i1, align 1
-  store i64 %213, ptr %"control value 22.84", align 1
-  %214 = load i64, ptr %words, align 1
-  store i64 %214, ptr %"control value 22.85", align 1
-  %215 = load i64, ptr %"control value 22.84", align 1
-  %216 = load i64, ptr %"control value 22.85", align 1
-  %217 = icmp ult i64 %215, %216
-  %218 = zext i1 %217 to i8
-  store i8 %218, ptr %"control value 22.86", align 1
-  %219 = load i8, ptr %"control value 22.86", align 1
-  store i8 %219, ptr %"control check 22.2", align 1
-  %220 = load i8, ptr %"control check 22.2", align 1
-  store i8 %220, ptr %"control value 22.87", align 1
-  %221 = load i8, ptr %"control value 22.87", align 1
-  %222 = icmp ne i8 %221, 0
-  br i1 %222, label %if.body45, label %if.else46
+loop37:                                           ; preds = %if.end41, %loop.end33
+  %204 = load i64, ptr %i1, align 1
+  store i64 %204, ptr %"control value 22.84", align 1
+  %205 = load i64, ptr %words, align 1
+  store i64 %205, ptr %"control value 22.85", align 1
+  %206 = load i64, ptr %"control value 22.84", align 1
+  %207 = load i64, ptr %"control value 22.85", align 1
+  %208 = icmp ult i64 %206, %207
+  %209 = zext i1 %208 to i8
+  store i8 %209, ptr %"control value 22.86", align 1
+  %210 = load i8, ptr %"control value 22.86", align 1
+  store i8 %210, ptr %"control check 22.2", align 1
+  %211 = load i8, ptr %"control check 22.2", align 1
+  store i8 %211, ptr %"control value 22.87", align 1
+  %212 = load i8, ptr %"control value 22.87", align 1
+  %213 = icmp ne i8 %212, 0
+  br i1 %213, label %if.body39, label %if.else40
 
-loop.end44:                                       ; preds = %if.else46
-  %223 = load ptr, ptr %value, align 1
-  store ptr %223, ptr %"control value 22.94", align 1
-  %224 = load ptr, ptr %"control value 22.94", align 1
-  %225 = getelementptr i8, ptr %224, i64 2048
-  store ptr %225, ptr %"control value 22.95", align 1
-  %226 = load ptr, ptr %"control value 22.95", align 1
-  %227 = load i64, ptr %226, align 1
-  store i64 %227, ptr %"control value 22.96", align 1
-  %228 = load i64, ptr %words, align 1
-  store i64 %228, ptr %"control value 22.97", align 1
-  %229 = load i64, ptr %"control value 22.96", align 1
-  %230 = load i64, ptr %"control value 22.97", align 1
-  %231 = add i64 %229, %230
-  store i64 %231, ptr %"control value 22.98", align 1
-  %232 = load ptr, ptr %"control value 22.95", align 1
-  %233 = load i64, ptr %"control value 22.98", align 1
-  store i64 %233, ptr %232, align 1
+loop.end38:                                       ; preds = %if.else40
+  %214 = load ptr, ptr %value, align 1
+  store ptr %214, ptr %"control value 22.94", align 1
+  %215 = load ptr, ptr %"control value 22.94", align 1
+  %216 = getelementptr i8, ptr %215, i64 2048
+  store ptr %216, ptr %"control value 22.95", align 1
+  %217 = load ptr, ptr %"control value 22.95", align 1
+  %218 = load i64, ptr %217, align 1
+  store i64 %218, ptr %"control value 22.96", align 1
+  %219 = load i64, ptr %words, align 1
+  store i64 %219, ptr %"control value 22.97", align 1
+  %220 = load i64, ptr %"control value 22.96", align 1
+  %221 = load i64, ptr %"control value 22.97", align 1
+  %222 = add i64 %220, %221
+  store i64 %222, ptr %"control value 22.98", align 1
+  %223 = load ptr, ptr %"control value 22.95", align 1
+  %224 = load i64, ptr %"control value 22.98", align 1
+  store i64 %224, ptr %223, align 1
   ret void
 
-if.body45:                                        ; preds = %loop43
-  %234 = load ptr, ptr %value, align 1
-  store ptr %234, ptr %"control value 22.88", align 1
-  %235 = load i64, ptr %i1, align 1
-  store i64 %235, ptr %"control value 22.89", align 1
-  %236 = load ptr, ptr %"control value 22.88", align 1
-  %237 = getelementptr i8, ptr %236, i64 0
-  %238 = load i64, ptr %"control value 22.89", align 1
-  %239 = mul i64 %238, 4
-  %240 = getelementptr i8, ptr %237, i64 %239
-  store ptr %240, ptr %"control value 22.90", align 1
-  %241 = load ptr, ptr %"control value 22.90", align 1
-  store i32 0, ptr %241, align 1
-  br label %if.end47
+if.body39:                                        ; preds = %loop37
+  %225 = load ptr, ptr %value, align 1
+  store ptr %225, ptr %"control value 22.88", align 1
+  %226 = load i64, ptr %i1, align 1
+  store i64 %226, ptr %"control value 22.89", align 1
+  %227 = load ptr, ptr %"control value 22.88", align 1
+  %228 = getelementptr i8, ptr %227, i64 0
+  %229 = load i64, ptr %"control value 22.89", align 1
+  %230 = mul i64 %229, 4
+  %231 = getelementptr i8, ptr %228, i64 %230
+  store ptr %231, ptr %"control value 22.90", align 1
+  %232 = load ptr, ptr %"control value 22.90", align 1
+  store i32 0, ptr %232, align 1
+  br label %if.end41
 
-if.else46:                                        ; preds = %loop43
-  br label %loop.end44
+if.else40:                                        ; preds = %loop37
+  br label %loop.end38
 
-if.end47:                                         ; preds = %if.body45
+if.end41:                                         ; preds = %if.body39
   store ptr %i1, ptr %"control value 22.91", align 1
-  %242 = load ptr, ptr %"control value 22.91", align 1
-  %243 = load i64, ptr %242, align 1
-  store i64 %243, ptr %"control value 22.92", align 1
-  %244 = load i64, ptr %"control value 22.92", align 1
-  %245 = add i64 %244, 1
-  store i64 %245, ptr %"control value 22.93", align 1
-  %246 = load ptr, ptr %"control value 22.91", align 1
-  %247 = load i64, ptr %"control value 22.93", align 1
-  store i64 %247, ptr %246, align 1
-  br label %loop43
+  %233 = load ptr, ptr %"control value 22.91", align 1
+  %234 = load i64, ptr %233, align 1
+  store i64 %234, ptr %"control value 22.92", align 1
+  %235 = load i64, ptr %"control value 22.92", align 1
+  %236 = add i64 %235, 1
+  store i64 %236, ptr %"control value 22.93", align 1
+  %237 = load ptr, ptr %"control value 22.91", align 1
+  %238 = load i64, ptr %"control value 22.93", align 1
+  store i64 %238, ptr %237, align 1
+  br label %loop37
 }
 
 define internal zeroext i8 @tower.fn.float_big_decimal(ptr %0) {
@@ -15860,7 +15789,7 @@ loop.end:                                         ; preds = %if.else
   store i8 %21, ptr %"control value 26.37", align 1
   %22 = load i8, ptr %"control value 26.36", align 1
   %23 = icmp ne i8 %22, 0
-  br i1 %23, label %if.body16, label %if.else17
+  br i1 %23, label %if.body10, label %if.else11
 
 if.body:                                          ; preds = %loop
   store ptr %i, ptr %"control value 26.5", align 1
@@ -15888,7 +15817,7 @@ if.body:                                          ; preds = %loop
 if.else:                                          ; preds = %loop
   br label %loop.end
 
-if.end:                                           ; preds = %valid14
+if.end:                                           ; preds = %valid8
   br label %loop
 
 loop1:                                            ; preds = %if.end5, %if.body
@@ -15914,9 +15843,33 @@ loop.end2:                                        ; preds = %if.body3
   store i32 %47, ptr %"control value 26.18", align 1
   %48 = load i32, ptr %"control value 26.18", align 1
   %49 = zext i32 %48 to i64
-  %50 = icmp ule i64 %49, -1
-  %51 = and i1 true, %50
-  br i1 %51, label %valid, label %error
+  store i64 %49, ptr %"control value 26.19", align 1
+  %50 = load i64, ptr %"control value 26.12", align 1
+  %51 = load i64, ptr %"control value 26.19", align 1
+  %52 = or i64 %50, %51
+  store i64 %52, ptr %"control value 26.20", align 1
+  %53 = load i64, ptr %"control value 26.20", align 1
+  store i64 %53, ptr %number, align 1
+  %54 = load ptr, ptr %value, align 1
+  store ptr %54, ptr %"control value 26.21", align 1
+  %55 = load i64, ptr %i, align 1
+  store i64 %55, ptr %"control value 26.22", align 1
+  %56 = load ptr, ptr %"control value 26.21", align 1
+  %57 = getelementptr i8, ptr %56, i64 0
+  %58 = load i64, ptr %"control value 26.22", align 1
+  %59 = mul i64 %58, 4
+  %60 = getelementptr i8, ptr %57, i64 %59
+  store ptr %60, ptr %"control value 26.23", align 1
+  %61 = load i64, ptr %number, align 1
+  store i64 %61, ptr %"control value 26.24", align 1
+  store i32 10, ptr %"control value 26.25", align 1
+  %62 = load i32, ptr %"control value 26.25", align 1
+  %63 = zext i32 %62 to i64
+  store i64 %63, ptr %"control value 26.26", align 1
+  %64 = load i64, ptr %"control value 26.24", align 1
+  %65 = load i64, ptr %"control value 26.26", align 1
+  %66 = icmp ne i64 %65, 0
+  br i1 %66, label %valid, label %error
 
 if.body3:                                         ; preds = %loop1
   br label %loop.end2
@@ -15925,194 +15878,140 @@ if.else4:                                         ; preds = %loop1
   br label %if.end5
 
 if.end5:                                          ; preds = %if.else4
-  %52 = load i64, ptr %"control value 26.12", align 1
-  %53 = mul i64 %52, 2
-  store i64 %53, ptr %"control value 26.14", align 1
-  %54 = load i64, ptr %"control value 26.14", align 1
-  store i64 %54, ptr %"control value 26.12", align 1
-  %55 = load i32, ptr %"control value 26.11", align 1
-  %56 = sub i32 %55, 1
-  store i32 %56, ptr %"control value 26.15", align 1
-  %57 = load i32, ptr %"control value 26.15", align 1
-  store i32 %57, ptr %"control value 26.11", align 1
+  %67 = load i64, ptr %"control value 26.12", align 1
+  %68 = mul i64 %67, 2
+  store i64 %68, ptr %"control value 26.14", align 1
+  %69 = load i64, ptr %"control value 26.14", align 1
+  store i64 %69, ptr %"control value 26.12", align 1
+  %70 = load i32, ptr %"control value 26.11", align 1
+  %71 = sub i32 %70, 1
+  store i32 %71, ptr %"control value 26.15", align 1
+  %72 = load i32, ptr %"control value 26.15", align 1
+  store i32 %72, ptr %"control value 26.11", align 1
   br label %loop1
 
 valid:                                            ; preds = %loop.end2
-  %58 = zext i32 %48 to i64
-  store i64 %58, ptr %"control value 26.19", align 1
-  %59 = load i64, ptr %"control value 26.12", align 1
-  %60 = load i64, ptr %"control value 26.19", align 1
-  %61 = or i64 %59, %60
-  store i64 %61, ptr %"control value 26.20", align 1
-  %62 = load i64, ptr %"control value 26.20", align 1
-  store i64 %62, ptr %number, align 1
-  %63 = load ptr, ptr %value, align 1
-  store ptr %63, ptr %"control value 26.21", align 1
-  %64 = load i64, ptr %i, align 1
-  store i64 %64, ptr %"control value 26.22", align 1
-  %65 = load ptr, ptr %"control value 26.21", align 1
-  %66 = getelementptr i8, ptr %65, i64 0
-  %67 = load i64, ptr %"control value 26.22", align 1
-  %68 = mul i64 %67, 4
-  %69 = getelementptr i8, ptr %66, i64 %68
-  store ptr %69, ptr %"control value 26.23", align 1
-  %70 = load i64, ptr %number, align 1
-  store i64 %70, ptr %"control value 26.24", align 1
-  store i32 10, ptr %"control value 26.25", align 1
-  %71 = load i32, ptr %"control value 26.25", align 1
-  %72 = zext i32 %71 to i64
-  %73 = icmp ule i64 %72, -1
-  %74 = and i1 true, %73
-  br i1 %74, label %valid6, label %error7
+  %73 = udiv i64 %64, %65
+  store i64 %73, ptr %"control value 26.27", align 1
+  %74 = load i64, ptr %"control value 26.27", align 1
+  %75 = icmp ule i64 %74, 4294967295
+  %76 = and i1 true, %75
+  br i1 %76, label %valid6, label %error7
 
 error:                                            ; preds = %loop.end2
-  call void @tower_trap(ptr @62, i64 37644)
+  call void @tower_trap(ptr @56, i64 37644)
   unreachable
 
 valid6:                                           ; preds = %valid
-  %75 = zext i32 %71 to i64
-  store i64 %75, ptr %"control value 26.26", align 1
-  %76 = load i64, ptr %"control value 26.24", align 1
-  %77 = load i64, ptr %"control value 26.26", align 1
-  %78 = icmp ne i64 %77, 0
-  br i1 %78, label %valid8, label %error9
+  %77 = trunc i64 %74 to i32
+  store i32 %77, ptr %"control value 26.28", align 1
+  %78 = load ptr, ptr %"control value 26.23", align 1
+  %79 = load i32, ptr %"control value 26.28", align 1
+  store i32 %79, ptr %78, align 1
+  store ptr %carry, ptr %"control value 26.29", align 1
+  %80 = load i64, ptr %number, align 1
+  store i64 %80, ptr %"control value 26.30", align 1
+  store i32 10, ptr %"control value 26.31", align 1
+  %81 = load i32, ptr %"control value 26.31", align 1
+  %82 = zext i32 %81 to i64
+  store i64 %82, ptr %"control value 26.32", align 1
+  %83 = load i64, ptr %"control value 26.30", align 1
+  %84 = load i64, ptr %"control value 26.32", align 1
+  %85 = icmp ne i64 %84, 0
+  br i1 %85, label %valid8, label %error9
 
 error7:                                           ; preds = %valid
-  call void @tower_trap(ptr @63, i64 37644)
+  call void @tower_trap(ptr @57, i64 37644)
   unreachable
 
 valid8:                                           ; preds = %valid6
-  %79 = udiv i64 %76, %77
-  store i64 %79, ptr %"control value 26.27", align 1
-  %80 = load i64, ptr %"control value 26.27", align 1
-  %81 = icmp ule i64 %80, 4294967295
-  %82 = and i1 true, %81
-  br i1 %82, label %valid10, label %error11
-
-error9:                                           ; preds = %valid6
-  call void @tower_trap(ptr @64, i64 37644)
-  unreachable
-
-valid10:                                          ; preds = %valid8
-  %83 = trunc i64 %80 to i32
-  store i32 %83, ptr %"control value 26.28", align 1
-  %84 = load ptr, ptr %"control value 26.23", align 1
-  %85 = load i32, ptr %"control value 26.28", align 1
-  store i32 %85, ptr %84, align 1
-  store ptr %carry, ptr %"control value 26.29", align 1
-  %86 = load i64, ptr %number, align 1
-  store i64 %86, ptr %"control value 26.30", align 1
-  store i32 10, ptr %"control value 26.31", align 1
-  %87 = load i32, ptr %"control value 26.31", align 1
-  %88 = zext i32 %87 to i64
-  %89 = icmp ule i64 %88, -1
-  %90 = and i1 true, %89
-  br i1 %90, label %valid12, label %error13
-
-error11:                                          ; preds = %valid8
-  call void @tower_trap(ptr @65, i64 37644)
-  unreachable
-
-valid12:                                          ; preds = %valid10
-  %91 = zext i32 %87 to i64
-  store i64 %91, ptr %"control value 26.32", align 1
-  %92 = load i64, ptr %"control value 26.30", align 1
-  %93 = load i64, ptr %"control value 26.32", align 1
-  %94 = icmp ne i64 %93, 0
-  br i1 %94, label %valid14, label %error15
-
-error13:                                          ; preds = %valid10
-  call void @tower_trap(ptr @66, i64 37644)
-  unreachable
-
-valid14:                                          ; preds = %valid12
-  %95 = urem i64 %92, %93
-  store i64 %95, ptr %"control value 26.33", align 1
-  %96 = load ptr, ptr %"control value 26.29", align 1
-  %97 = load i64, ptr %"control value 26.33", align 1
-  store i64 %97, ptr %96, align 1
+  %86 = urem i64 %83, %84
+  store i64 %86, ptr %"control value 26.33", align 1
+  %87 = load ptr, ptr %"control value 26.29", align 1
+  %88 = load i64, ptr %"control value 26.33", align 1
+  store i64 %88, ptr %87, align 1
   br label %if.end
 
-error15:                                          ; preds = %valid12
-  call void @tower_trap(ptr @67, i64 37644)
+error9:                                           ; preds = %valid6
+  call void @tower_trap(ptr @58, i64 37644)
   unreachable
 
-if.body16:                                        ; preds = %loop.end
-  %98 = load ptr, ptr %value, align 1
-  store ptr %98, ptr %"control value 26.38", align 1
-  %99 = load ptr, ptr %value, align 1
-  store ptr %99, ptr %"control value 26.39", align 1
-  %100 = load ptr, ptr %"control value 26.39", align 1
-  %101 = getelementptr i8, ptr %100, i64 2048
-  %102 = load i64, ptr %101, align 1
-  store i64 %102, ptr %"control value 26.40", align 1
-  %103 = load i64, ptr %"control value 26.40", align 1
-  %104 = sub i64 %103, 1
-  store i64 %104, ptr %"control value 26.41", align 1
-  %105 = load ptr, ptr %"control value 26.38", align 1
-  %106 = getelementptr i8, ptr %105, i64 0
-  %107 = load i64, ptr %"control value 26.41", align 1
-  %108 = mul i64 %107, 4
-  %109 = getelementptr i8, ptr %106, i64 %108
-  %110 = load i32, ptr %109, align 1
-  store i32 %110, ptr %"control value 26.42", align 1
-  %111 = load i32, ptr %"control value 26.42", align 1
-  %112 = icmp eq i32 %111, 0
-  %113 = zext i1 %112 to i8
-  store i8 %113, ptr %"control value 26.43", align 1
-  %114 = load i8, ptr %"control value 26.43", align 1
-  store i8 %114, ptr %"control value 26.37", align 1
-  br label %if.end18
+if.body10:                                        ; preds = %loop.end
+  %89 = load ptr, ptr %value, align 1
+  store ptr %89, ptr %"control value 26.38", align 1
+  %90 = load ptr, ptr %value, align 1
+  store ptr %90, ptr %"control value 26.39", align 1
+  %91 = load ptr, ptr %"control value 26.39", align 1
+  %92 = getelementptr i8, ptr %91, i64 2048
+  %93 = load i64, ptr %92, align 1
+  store i64 %93, ptr %"control value 26.40", align 1
+  %94 = load i64, ptr %"control value 26.40", align 1
+  %95 = sub i64 %94, 1
+  store i64 %95, ptr %"control value 26.41", align 1
+  %96 = load ptr, ptr %"control value 26.38", align 1
+  %97 = getelementptr i8, ptr %96, i64 0
+  %98 = load i64, ptr %"control value 26.41", align 1
+  %99 = mul i64 %98, 4
+  %100 = getelementptr i8, ptr %97, i64 %99
+  %101 = load i32, ptr %100, align 1
+  store i32 %101, ptr %"control value 26.42", align 1
+  %102 = load i32, ptr %"control value 26.42", align 1
+  %103 = icmp eq i32 %102, 0
+  %104 = zext i1 %103 to i8
+  store i8 %104, ptr %"control value 26.43", align 1
+  %105 = load i8, ptr %"control value 26.43", align 1
+  store i8 %105, ptr %"control value 26.37", align 1
+  br label %if.end12
 
-if.else17:                                        ; preds = %loop.end
-  br label %if.end18
+if.else11:                                        ; preds = %loop.end
+  br label %if.end12
 
-if.end18:                                         ; preds = %if.else17, %if.body16
-  %115 = load i8, ptr %"control value 26.37", align 1
-  %116 = icmp ne i8 %115, 0
-  br i1 %116, label %if.body19, label %if.else20
+if.end12:                                         ; preds = %if.else11, %if.body10
+  %106 = load i8, ptr %"control value 26.37", align 1
+  %107 = icmp ne i8 %106, 0
+  br i1 %107, label %if.body13, label %if.else14
 
-if.body19:                                        ; preds = %if.end18
-  %117 = load ptr, ptr %value, align 1
-  store ptr %117, ptr %"control value 26.44", align 1
-  %118 = load ptr, ptr %"control value 26.44", align 1
-  %119 = getelementptr i8, ptr %118, i64 2048
-  store ptr %119, ptr %"control value 26.45", align 1
-  %120 = load ptr, ptr %"control value 26.45", align 1
-  %121 = load i64, ptr %120, align 1
-  store i64 %121, ptr %"control value 26.46", align 1
-  %122 = load i64, ptr %"control value 26.46", align 1
-  %123 = sub i64 %122, 1
-  store i64 %123, ptr %"control value 26.47", align 1
-  %124 = load ptr, ptr %"control value 26.45", align 1
-  %125 = load i64, ptr %"control value 26.47", align 1
-  store i64 %125, ptr %124, align 1
-  br label %if.end21
+if.body13:                                        ; preds = %if.end12
+  %108 = load ptr, ptr %value, align 1
+  store ptr %108, ptr %"control value 26.44", align 1
+  %109 = load ptr, ptr %"control value 26.44", align 1
+  %110 = getelementptr i8, ptr %109, i64 2048
+  store ptr %110, ptr %"control value 26.45", align 1
+  %111 = load ptr, ptr %"control value 26.45", align 1
+  %112 = load i64, ptr %111, align 1
+  store i64 %112, ptr %"control value 26.46", align 1
+  %113 = load i64, ptr %"control value 26.46", align 1
+  %114 = sub i64 %113, 1
+  store i64 %114, ptr %"control value 26.47", align 1
+  %115 = load ptr, ptr %"control value 26.45", align 1
+  %116 = load i64, ptr %"control value 26.47", align 1
+  store i64 %116, ptr %115, align 1
+  br label %if.end15
 
-if.else20:                                        ; preds = %if.end18
-  br label %if.end21
+if.else14:                                        ; preds = %if.end12
+  br label %if.end15
 
-if.end21:                                         ; preds = %if.else20, %if.body19
+if.end15:                                         ; preds = %if.else14, %if.body13
   store i8 48, ptr %"control value 26.48", align 1
-  %126 = load i64, ptr %carry, align 1
-  store i64 %126, ptr %"control value 26.49", align 1
-  %127 = load i64, ptr %"control value 26.49", align 1
-  %128 = icmp ule i64 %127, 255
-  %129 = and i1 true, %128
-  br i1 %129, label %valid22, label %error23
+  %117 = load i64, ptr %carry, align 1
+  store i64 %117, ptr %"control value 26.49", align 1
+  %118 = load i64, ptr %"control value 26.49", align 1
+  %119 = icmp ule i64 %118, 255
+  %120 = and i1 true, %119
+  br i1 %120, label %valid16, label %error17
 
-valid22:                                          ; preds = %if.end21
-  %130 = trunc i64 %127 to i8
-  store i8 %130, ptr %"control value 26.50", align 1
-  %131 = load i8, ptr %"control value 26.48", align 1
-  %132 = load i8, ptr %"control value 26.50", align 1
-  %133 = add i8 %131, %132
-  store i8 %133, ptr %"control value 26.51", align 1
-  %134 = load i8, ptr %"control value 26.51", align 1
-  ret i8 %134
+valid16:                                          ; preds = %if.end15
+  %121 = trunc i64 %118 to i8
+  store i8 %121, ptr %"control value 26.50", align 1
+  %122 = load i8, ptr %"control value 26.48", align 1
+  %123 = load i8, ptr %"control value 26.50", align 1
+  %124 = add i8 %122, %123
+  store i8 %124, ptr %"control value 26.51", align 1
+  %125 = load i8, ptr %"control value 26.51", align 1
+  ret i8 %125
 
-error23:                                          ; preds = %if.end21
-  call void @tower_trap(ptr @68, i64 37575)
+error17:                                          ; preds = %if.end15
+  call void @tower_trap(ptr @59, i64 37575)
   unreachable
 }
 
@@ -16592,7 +16491,7 @@ valid:                                            ; preds = %loop14
   br i1 %184, label %valid16, label %error17
 
 error:                                            ; preds = %loop14
-  call void @tower_trap(ptr @69, i64 42589)
+  call void @tower_trap(ptr @60, i64 42589)
   unreachable
 
 valid16:                                          ; preds = %valid
@@ -16603,7 +16502,7 @@ valid16:                                          ; preds = %valid
   br i1 %188, label %valid18, label %error19
 
 error17:                                          ; preds = %valid
-  call void @tower_trap(ptr @70, i64 42589)
+  call void @tower_trap(ptr @61, i64 42589)
   unreachable
 
 valid18:                                          ; preds = %valid16
@@ -16617,7 +16516,7 @@ valid18:                                          ; preds = %valid16
   br i1 %194, label %valid20, label %error21
 
 error19:                                          ; preds = %valid16
-  call void @tower_trap(ptr @71, i64 42589)
+  call void @tower_trap(ptr @62, i64 42589)
   unreachable
 
 valid20:                                          ; preds = %valid18
@@ -16642,7 +16541,7 @@ valid20:                                          ; preds = %valid18
   br i1 %206, label %valid22, label %error23
 
 error21:                                          ; preds = %valid18
-  call void @tower_trap(ptr @72, i64 42589)
+  call void @tower_trap(ptr @63, i64 42589)
   unreachable
 
 valid22:                                          ; preds = %valid20
@@ -16653,7 +16552,7 @@ valid22:                                          ; preds = %valid20
   br i1 %209, label %valid24, label %error25
 
 error23:                                          ; preds = %valid20
-  call void @tower_trap(ptr @73, i64 42589)
+  call void @tower_trap(ptr @64, i64 42589)
   unreachable
 
 valid24:                                          ; preds = %valid22
@@ -16664,7 +16563,7 @@ valid24:                                          ; preds = %valid22
   br i1 %213, label %valid26, label %error27
 
 error25:                                          ; preds = %valid22
-  call void @tower_trap(ptr @74, i64 42589)
+  call void @tower_trap(ptr @65, i64 42589)
   unreachable
 
 valid26:                                          ; preds = %valid24
@@ -16684,7 +16583,7 @@ valid26:                                          ; preds = %valid24
   br i1 %222, label %if.body28, label %if.else29
 
 error27:                                          ; preds = %valid24
-  call void @tower_trap(ptr @75, i64 42589)
+  call void @tower_trap(ptr @66, i64 42589)
   unreachable
 
 if.body28:                                        ; preds = %valid26
@@ -17527,7 +17426,7 @@ valid:                                            ; preds = %if.end9
   br i1 %240, label %if.body19, label %if.else20
 
 error:                                            ; preds = %if.end9
-  call void @tower_trap(ptr @76, i64 43041)
+  call void @tower_trap(ptr @67, i64 43041)
   unreachable
 
 if.body19:                                        ; preds = %valid
@@ -17566,7 +17465,7 @@ valid22:                                          ; preds = %if.body19
   br label %if.end21
 
 error23:                                          ; preds = %if.body19
-  call void @tower_trap(ptr @77, i64 43739)
+  call void @tower_trap(ptr @68, i64 43739)
   unreachable
 
 loop24:                                           ; preds = %if.end28, %if.else20
@@ -17714,7 +17613,7 @@ valid37:                                          ; preds = %if.else35
   br label %if.end36
 
 error38:                                          ; preds = %if.else35
-  call void @tower_trap(ptr @78, i64 43041)
+  call void @tower_trap(ptr @69, i64 43041)
   unreachable
 
 if.body39:                                        ; preds = %if.end36
@@ -18289,7 +18188,7 @@ valid:                                            ; preds = %entry
   br i1 %19, label %valid1, label %error2
 
 error:                                            ; preds = %entry
-  call void @tower_trap(ptr @79, i64 45688)
+  call void @tower_trap(ptr @70, i64 45688)
   unreachable
 
 valid1:                                           ; preds = %valid
@@ -18302,7 +18201,7 @@ valid1:                                           ; preds = %valid
   ret void
 
 error2:                                           ; preds = %valid
-  call void @tower_trap(ptr @80, i64 45688)
+  call void @tower_trap(ptr @71, i64 45688)
   unreachable
 }
 
@@ -18547,7 +18446,7 @@ valid:                                            ; preds = %if.body
   br i1 %28, label %if.body1, label %if.else2
 
 error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @81, i64 47134)
+  call void @tower_trap(ptr @72, i64 47134)
   unreachable
 
 if.body1:                                         ; preds = %valid
@@ -18891,7 +18790,7 @@ valid4:                                           ; preds = %if.end3
   br i1 %53, label %if.body5, label %if.else6
 
 error:                                            ; preds = %if.end3
-  call void @tower_trap(ptr @82, i64 48724)
+  call void @tower_trap(ptr @73, i64 48724)
   unreachable
 
 if.body5:                                         ; preds = %valid4
@@ -18916,7 +18815,7 @@ valid8:                                           ; preds = %if.end7
   ret i64 %59
 
 error9:                                           ; preds = %if.end7
-  call void @tower_trap(ptr @83, i64 48724)
+  call void @tower_trap(ptr @74, i64 48724)
   unreachable
 }
 
@@ -19185,1030 +19084,1010 @@ if.body:                                          ; preds = %entry
   store i32 %12, ptr %"control value 51.4", align 1
   %13 = load i32, ptr %"control value 51.4", align 1
   %14 = zext i32 %13 to i64
-  %15 = icmp ule i64 %14, -1
-  %16 = and i1 true, %15
-  br i1 %16, label %valid3, label %error
+  store i64 %14, ptr %"control value 51.5", align 1
+  %15 = load ptr, ptr %"control value 51.3", align 1
+  %16 = load i64, ptr %"control value 51.5", align 1
+  store i64 %16, ptr %15, align 1
+  %17 = load i64, ptr %capacity, align 1
+  store i64 %17, ptr %"control value 51.6", align 1
+  %18 = load i64, ptr %length, align 1
+  store i64 %18, ptr %"control value 51.7", align 1
+  %19 = load i64, ptr %"control value 51.6", align 1
+  %20 = load i64, ptr %"control value 51.7", align 1
+  %21 = icmp ule i64 %19, %20
+  %22 = zext i1 %21 to i8
+  store i8 %22, ptr %"control value 51.8", align 1
+  %23 = load i8, ptr %"control value 51.8", align 1
+  %24 = icmp ne i8 %23, 0
+  br i1 %24, label %if.body3, label %if.else4
 
 if.else:                                          ; preds = %entry
   br label %if.end
 
 if.end:                                           ; preds = %if.else
-  %17 = load i32, ptr %kind, align 1
-  store i32 %17, ptr %"control value 51.19", align 1
+  %25 = load i32, ptr %kind, align 1
+  store i32 %25, ptr %"control value 51.19", align 1
   store i32 10, ptr %"control value 51.20", align 1
-  %18 = load i32, ptr %"control value 51.19", align 1
-  %19 = load i32, ptr %"control value 51.20", align 1
-  %20 = icmp eq i32 %18, %19
-  %21 = zext i1 %20 to i8
-  store i8 %21, ptr %"control value 51.21", align 1
-  %22 = load i8, ptr %"control value 51.21", align 1
-  store i8 %22, ptr %"control value 51.22", align 1
-  %23 = load i8, ptr %"control value 51.21", align 1
-  %24 = icmp ne i8 %23, 0
-  br i1 %24, label %if.body9, label %if.else10
+  %26 = load i32, ptr %"control value 51.19", align 1
+  %27 = load i32, ptr %"control value 51.20", align 1
+  %28 = icmp eq i32 %26, %27
+  %29 = zext i1 %28 to i8
+  store i8 %29, ptr %"control value 51.21", align 1
+  %30 = load i8, ptr %"control value 51.21", align 1
+  store i8 %30, ptr %"control value 51.22", align 1
+  %31 = load i8, ptr %"control value 51.21", align 1
+  %32 = icmp ne i8 %31, 0
+  br i1 %32, label %if.body7, label %if.else8
 
-valid3:                                           ; preds = %if.body
-  %25 = zext i32 %13 to i64
-  store i64 %25, ptr %"control value 51.5", align 1
-  %26 = load ptr, ptr %"control value 51.3", align 1
-  %27 = load i64, ptr %"control value 51.5", align 1
-  store i64 %27, ptr %26, align 1
-  %28 = load i64, ptr %capacity, align 1
-  store i64 %28, ptr %"control value 51.6", align 1
-  %29 = load i64, ptr %length, align 1
-  store i64 %29, ptr %"control value 51.7", align 1
-  %30 = load i64, ptr %"control value 51.6", align 1
-  %31 = load i64, ptr %"control value 51.7", align 1
-  %32 = icmp ule i64 %30, %31
-  %33 = zext i1 %32 to i8
-  store i8 %33, ptr %"control value 51.8", align 1
-  %34 = load i8, ptr %"control value 51.8", align 1
-  %35 = icmp ne i8 %34, 0
-  br i1 %35, label %if.body4, label %if.else5
-
-error:                                            ; preds = %if.body
-  call void @tower_trap(ptr @84, i64 51533)
-  unreachable
-
-if.body4:                                         ; preds = %valid3
+if.body3:                                         ; preds = %if.body
   ret i64 0
 
-if.else5:                                         ; preds = %valid3
-  br label %if.end6
+if.else4:                                         ; preds = %if.body
+  br label %if.end5
 
-if.end6:                                          ; preds = %if.else5
-  %36 = load ptr, ptr %output, align 1
-  store ptr %36, ptr %"control value 51.9", align 1
-  %37 = load i64, ptr %value, align 1
-  store i64 %37, ptr %"control value 51.10", align 1
-  %38 = load i64, ptr %"control value 51.10", align 1
-  %39 = icmp ule i64 %38, -1
-  %40 = and i1 true, %39
-  br i1 %40, label %valid7, label %error8
+if.end5:                                          ; preds = %if.else4
+  %33 = load ptr, ptr %output, align 1
+  store ptr %33, ptr %"control value 51.9", align 1
+  %34 = load i64, ptr %value, align 1
+  store i64 %34, ptr %"control value 51.10", align 1
+  %35 = load i64, ptr %"control value 51.10", align 1
+  %36 = icmp ule i64 %35, -1
+  %37 = and i1 true, %36
+  br i1 %37, label %valid6, label %error
 
-valid7:                                           ; preds = %if.end6
-  store i64 %38, ptr %"control value 51.11", align 1
-  %41 = load i64, ptr %"control value 51.11", align 1
-  %42 = inttoptr i64 %41 to ptr
-  store ptr %42, ptr %"control value 51.12", align 1
-  %43 = load i64, ptr %length, align 1
-  store i64 %43, ptr %"control value 51.13", align 1
-  %44 = load ptr, ptr %"control value 51.9", align 1
-  %45 = load ptr, ptr %"control value 51.12", align 1
-  %46 = load i64, ptr %"control value 51.13", align 1
-  call void @llvm.memmove.p0.p0.i64(ptr align 1 %44, ptr align 1 %45, i64 %46, i1 false)
-  %47 = load ptr, ptr %output, align 1
-  store ptr %47, ptr %"control value 51.14", align 1
-  %48 = load i64, ptr %length, align 1
-  store i64 %48, ptr %"control value 51.15", align 1
-  %49 = load ptr, ptr %"control value 51.14", align 1
-  %50 = load i64, ptr %"control value 51.15", align 1
-  %51 = mul i64 %50, 1
-  %52 = getelementptr i8, ptr %49, i64 %51
-  store ptr %52, ptr %"control value 51.16", align 1
-  %53 = load ptr, ptr %"control value 51.16", align 1
-  store i8 10, ptr %53, align 1
-  %54 = load i64, ptr %length, align 1
-  store i64 %54, ptr %"control value 51.17", align 1
-  %55 = load i64, ptr %"control value 51.17", align 1
-  %56 = add i64 %55, 1
-  store i64 %56, ptr %"control value 51.18", align 1
-  %57 = load i64, ptr %"control value 51.18", align 1
-  ret i64 %57
+valid6:                                           ; preds = %if.end5
+  store i64 %35, ptr %"control value 51.11", align 1
+  %38 = load i64, ptr %"control value 51.11", align 1
+  %39 = inttoptr i64 %38 to ptr
+  store ptr %39, ptr %"control value 51.12", align 1
+  %40 = load i64, ptr %length, align 1
+  store i64 %40, ptr %"control value 51.13", align 1
+  %41 = load ptr, ptr %"control value 51.9", align 1
+  %42 = load ptr, ptr %"control value 51.12", align 1
+  %43 = load i64, ptr %"control value 51.13", align 1
+  call void @llvm.memmove.p0.p0.i64(ptr align 1 %41, ptr align 1 %42, i64 %43, i1 false)
+  %44 = load ptr, ptr %output, align 1
+  store ptr %44, ptr %"control value 51.14", align 1
+  %45 = load i64, ptr %length, align 1
+  store i64 %45, ptr %"control value 51.15", align 1
+  %46 = load ptr, ptr %"control value 51.14", align 1
+  %47 = load i64, ptr %"control value 51.15", align 1
+  %48 = mul i64 %47, 1
+  %49 = getelementptr i8, ptr %46, i64 %48
+  store ptr %49, ptr %"control value 51.16", align 1
+  %50 = load ptr, ptr %"control value 51.16", align 1
+  store i8 10, ptr %50, align 1
+  %51 = load i64, ptr %length, align 1
+  store i64 %51, ptr %"control value 51.17", align 1
+  %52 = load i64, ptr %"control value 51.17", align 1
+  %53 = add i64 %52, 1
+  store i64 %53, ptr %"control value 51.18", align 1
+  %54 = load i64, ptr %"control value 51.18", align 1
+  ret i64 %54
 
-error8:                                           ; preds = %if.end6
-  call void @tower_trap(ptr @85, i64 51533)
+error:                                            ; preds = %if.end5
+  call void @tower_trap(ptr @75, i64 51533)
   unreachable
 
-if.body9:                                         ; preds = %if.end
-  br label %if.end11
+if.body7:                                         ; preds = %if.end
+  br label %if.end9
 
-if.else10:                                        ; preds = %if.end
-  %58 = load i32, ptr %kind, align 1
-  store i32 %58, ptr %"control value 51.23", align 1
+if.else8:                                         ; preds = %if.end
+  %55 = load i32, ptr %kind, align 1
+  store i32 %55, ptr %"control value 51.23", align 1
   store i32 11, ptr %"control value 51.24", align 1
-  %59 = load i32, ptr %"control value 51.23", align 1
-  %60 = load i32, ptr %"control value 51.24", align 1
-  %61 = icmp eq i32 %59, %60
-  %62 = zext i1 %61 to i8
-  store i8 %62, ptr %"control value 51.25", align 1
-  %63 = load i8, ptr %"control value 51.25", align 1
-  store i8 %63, ptr %"control value 51.22", align 1
-  br label %if.end11
+  %56 = load i32, ptr %"control value 51.23", align 1
+  %57 = load i32, ptr %"control value 51.24", align 1
+  %58 = icmp eq i32 %56, %57
+  %59 = zext i1 %58 to i8
+  store i8 %59, ptr %"control value 51.25", align 1
+  %60 = load i8, ptr %"control value 51.25", align 1
+  store i8 %60, ptr %"control value 51.22", align 1
+  br label %if.end9
 
-if.end11:                                         ; preds = %if.else10, %if.body9
-  %64 = load i8, ptr %"control value 51.22", align 1
-  %65 = icmp ne i8 %64, 0
-  br i1 %65, label %if.body12, label %if.else13
+if.end9:                                          ; preds = %if.else8, %if.body7
+  %61 = load i8, ptr %"control value 51.22", align 1
+  %62 = icmp ne i8 %61, 0
+  br i1 %62, label %if.body10, label %if.else11
 
-if.body12:                                        ; preds = %if.end11
+if.body10:                                        ; preds = %if.end9
   store ptr %length, ptr %"control value 51.26", align 1
-  %66 = load i64, ptr %value, align 1
-  store i64 %66, ptr %"control value 51.27", align 1
-  %67 = load i32, ptr %kind, align 1
-  store i32 %67, ptr %"control value 51.28", align 1
+  %63 = load i64, ptr %value, align 1
+  store i64 %63, ptr %"control value 51.27", align 1
+  %64 = load i32, ptr %kind, align 1
+  store i32 %64, ptr %"control value 51.28", align 1
   store i32 10, ptr %"control value 51.29", align 1
-  %68 = load i32, ptr %"control value 51.28", align 1
-  %69 = load i32, ptr %"control value 51.29", align 1
-  %70 = icmp eq i32 %68, %69
-  %71 = zext i1 %70 to i8
-  store i8 %71, ptr %"control value 51.30", align 1
+  %65 = load i32, ptr %"control value 51.28", align 1
+  %66 = load i32, ptr %"control value 51.29", align 1
+  %67 = icmp eq i32 %65, %66
+  %68 = zext i1 %67 to i8
+  store i8 %68, ptr %"control value 51.30", align 1
   store i32 0, ptr %"control value 51.31", align 1
-  %72 = load i8, ptr %"control value 51.30", align 1
-  %73 = icmp ne i8 %72, 0
-  br i1 %73, label %if.body15, label %if.else16
+  %69 = load i8, ptr %"control value 51.30", align 1
+  %70 = icmp ne i8 %69, 0
+  br i1 %70, label %if.body13, label %if.else14
 
-if.else13:                                        ; preds = %if.end11
-  br label %if.end14
+if.else11:                                        ; preds = %if.end9
+  br label %if.end12
 
-if.end14:                                         ; preds = %if.else13
-  %74 = load i32, ptr %kind, align 1
-  store i32 %74, ptr %"control value 51.47", align 1
+if.end12:                                         ; preds = %if.else11
+  %71 = load i32, ptr %kind, align 1
+  store i32 %71, ptr %"control value 51.47", align 1
   store i32 2, ptr %"control value 51.48", align 1
-  %75 = load i32, ptr %"control value 51.47", align 1
-  %76 = load i32, ptr %"control value 51.48", align 1
-  %77 = icmp eq i32 %75, %76
-  %78 = zext i1 %77 to i8
-  store i8 %78, ptr %"control value 51.49", align 1
-  %79 = load i8, ptr %"control value 51.49", align 1
-  %80 = icmp ne i8 %79, 0
-  br i1 %80, label %if.body21, label %if.else22
+  %72 = load i32, ptr %"control value 51.47", align 1
+  %73 = load i32, ptr %"control value 51.48", align 1
+  %74 = icmp eq i32 %72, %73
+  %75 = zext i1 %74 to i8
+  store i8 %75, ptr %"control value 51.49", align 1
+  %76 = load i8, ptr %"control value 51.49", align 1
+  %77 = icmp ne i8 %76, 0
+  br i1 %77, label %if.body19, label %if.else20
 
-if.body15:                                        ; preds = %if.body12
+if.body13:                                        ; preds = %if.body10
   store i32 32, ptr %"control value 51.32", align 1
-  %81 = load i32, ptr %"control value 51.32", align 1
-  store i32 %81, ptr %"control value 51.31", align 1
-  br label %if.end17
+  %78 = load i32, ptr %"control value 51.32", align 1
+  store i32 %78, ptr %"control value 51.31", align 1
+  br label %if.end15
 
-if.else16:                                        ; preds = %if.body12
+if.else14:                                        ; preds = %if.body10
   store i32 64, ptr %"control value 51.33", align 1
-  %82 = load i32, ptr %"control value 51.33", align 1
-  store i32 %82, ptr %"control value 51.31", align 1
-  br label %if.end17
+  %79 = load i32, ptr %"control value 51.33", align 1
+  store i32 %79, ptr %"control value 51.31", align 1
+  br label %if.end15
 
-if.end17:                                         ; preds = %if.else16, %if.body15
-  %83 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %83, ptr %"control value 51.34", align 1
-  %84 = load i64, ptr %"control value 51.27", align 1
-  %85 = load i32, ptr %"control value 51.31", align 1
-  %86 = load ptr, ptr %"control value 51.34", align 1
-  %87 = call i64 @tower.fn.float_text(i64 %84, i32 %85, ptr %86)
-  store i64 %87, ptr %"control value 51.35", align 1
-  %88 = load ptr, ptr %"control value 51.26", align 1
-  %89 = load i64, ptr %"control value 51.35", align 1
-  store i64 %89, ptr %88, align 1
+if.end15:                                         ; preds = %if.else14, %if.body13
+  %80 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %80, ptr %"control value 51.34", align 1
+  %81 = load i64, ptr %"control value 51.27", align 1
+  %82 = load i32, ptr %"control value 51.31", align 1
+  %83 = load ptr, ptr %"control value 51.34", align 1
+  %84 = call i64 @tower.fn.float_text(i64 %81, i32 %82, ptr %83)
+  store i64 %84, ptr %"control value 51.35", align 1
+  %85 = load ptr, ptr %"control value 51.26", align 1
+  %86 = load i64, ptr %"control value 51.35", align 1
+  store i64 %86, ptr %85, align 1
   store ptr %length, ptr %"control value 51.36", align 1
-  %90 = load ptr, ptr %"control value 51.36", align 1
-  %91 = load i64, ptr %90, align 1
-  store i64 %91, ptr %"control value 51.37", align 1
-  %92 = load i64, ptr %"control value 51.37", align 1
-  %93 = add i64 %92, 1
-  store i64 %93, ptr %"control value 51.38", align 1
-  %94 = load ptr, ptr %"control value 51.36", align 1
-  %95 = load i64, ptr %"control value 51.38", align 1
-  store i64 %95, ptr %94, align 1
-  %96 = load i64, ptr %"control value 51.37", align 1
-  %97 = mul i64 %96, 1
-  %98 = getelementptr i8, ptr %buffer, i64 %97
-  store ptr %98, ptr %"control value 51.39", align 1
-  %99 = load ptr, ptr %"control value 51.39", align 1
-  store i8 10, ptr %99, align 1
-  %100 = load i64, ptr %capacity, align 1
-  store i64 %100, ptr %"control value 51.40", align 1
-  %101 = load i64, ptr %length, align 1
-  store i64 %101, ptr %"control value 51.41", align 1
-  %102 = load i64, ptr %"control value 51.40", align 1
-  %103 = load i64, ptr %"control value 51.41", align 1
-  %104 = icmp ult i64 %102, %103
-  %105 = zext i1 %104 to i8
-  store i8 %105, ptr %"control value 51.42", align 1
-  %106 = load i8, ptr %"control value 51.42", align 1
-  %107 = icmp ne i8 %106, 0
-  br i1 %107, label %if.body18, label %if.else19
+  %87 = load ptr, ptr %"control value 51.36", align 1
+  %88 = load i64, ptr %87, align 1
+  store i64 %88, ptr %"control value 51.37", align 1
+  %89 = load i64, ptr %"control value 51.37", align 1
+  %90 = add i64 %89, 1
+  store i64 %90, ptr %"control value 51.38", align 1
+  %91 = load ptr, ptr %"control value 51.36", align 1
+  %92 = load i64, ptr %"control value 51.38", align 1
+  store i64 %92, ptr %91, align 1
+  %93 = load i64, ptr %"control value 51.37", align 1
+  %94 = mul i64 %93, 1
+  %95 = getelementptr i8, ptr %buffer, i64 %94
+  store ptr %95, ptr %"control value 51.39", align 1
+  %96 = load ptr, ptr %"control value 51.39", align 1
+  store i8 10, ptr %96, align 1
+  %97 = load i64, ptr %capacity, align 1
+  store i64 %97, ptr %"control value 51.40", align 1
+  %98 = load i64, ptr %length, align 1
+  store i64 %98, ptr %"control value 51.41", align 1
+  %99 = load i64, ptr %"control value 51.40", align 1
+  %100 = load i64, ptr %"control value 51.41", align 1
+  %101 = icmp ult i64 %99, %100
+  %102 = zext i1 %101 to i8
+  store i8 %102, ptr %"control value 51.42", align 1
+  %103 = load i8, ptr %"control value 51.42", align 1
+  %104 = icmp ne i8 %103, 0
+  br i1 %104, label %if.body16, label %if.else17
 
-if.body18:                                        ; preds = %if.end17
+if.body16:                                        ; preds = %if.end15
   ret i64 0
 
-if.else19:                                        ; preds = %if.end17
-  br label %if.end20
+if.else17:                                        ; preds = %if.end15
+  br label %if.end18
 
-if.end20:                                         ; preds = %if.else19
-  %108 = load ptr, ptr %output, align 1
-  store ptr %108, ptr %"control value 51.43", align 1
-  %109 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %109, ptr %"control value 51.44", align 1
-  %110 = load i64, ptr %length, align 1
-  store i64 %110, ptr %"control value 51.45", align 1
-  %111 = load ptr, ptr %"control value 51.43", align 1
-  %112 = load ptr, ptr %"control value 51.44", align 1
-  %113 = load i64, ptr %"control value 51.45", align 1
-  call void @llvm.memmove.p0.p0.i64(ptr align 1 %111, ptr align 1 %112, i64 %113, i1 false)
-  %114 = load i64, ptr %length, align 1
-  store i64 %114, ptr %"control value 51.46", align 1
-  %115 = load i64, ptr %"control value 51.46", align 1
-  ret i64 %115
+if.end18:                                         ; preds = %if.else17
+  %105 = load ptr, ptr %output, align 1
+  store ptr %105, ptr %"control value 51.43", align 1
+  %106 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %106, ptr %"control value 51.44", align 1
+  %107 = load i64, ptr %length, align 1
+  store i64 %107, ptr %"control value 51.45", align 1
+  %108 = load ptr, ptr %"control value 51.43", align 1
+  %109 = load ptr, ptr %"control value 51.44", align 1
+  %110 = load i64, ptr %"control value 51.45", align 1
+  call void @llvm.memmove.p0.p0.i64(ptr align 1 %108, ptr align 1 %109, i64 %110, i1 false)
+  %111 = load i64, ptr %length, align 1
+  store i64 %111, ptr %"control value 51.46", align 1
+  %112 = load i64, ptr %"control value 51.46", align 1
+  ret i64 %112
 
-if.body21:                                        ; preds = %if.end14
-  %116 = load i64, ptr %value, align 1
-  store i64 %116, ptr %"control value 51.50", align 1
-  %117 = load i64, ptr %"control value 51.50", align 1
-  %118 = icmp ne i64 %117, 0
-  %119 = zext i1 %118 to i8
-  store i8 %119, ptr %"control value 51.51", align 1
-  %120 = load i8, ptr %"control value 51.51", align 1
-  %121 = icmp ne i8 %120, 0
-  br i1 %121, label %if.body24, label %if.else25
+if.body19:                                        ; preds = %if.end12
+  %113 = load i64, ptr %value, align 1
+  store i64 %113, ptr %"control value 51.50", align 1
+  %114 = load i64, ptr %"control value 51.50", align 1
+  %115 = icmp ne i64 %114, 0
+  %116 = zext i1 %115 to i8
+  store i8 %116, ptr %"control value 51.51", align 1
+  %117 = load i8, ptr %"control value 51.51", align 1
+  %118 = icmp ne i8 %117, 0
+  br i1 %118, label %if.body22, label %if.else23
 
-if.else22:                                        ; preds = %if.end14
-  %122 = load i32, ptr %kind, align 1
-  store i32 %122, ptr %"control value 51.56", align 1
+if.else20:                                        ; preds = %if.end12
+  %119 = load i32, ptr %kind, align 1
+  store i32 %119, ptr %"control value 51.56", align 1
   store i32 3, ptr %"control value 51.57", align 1
-  %123 = load i32, ptr %"control value 51.56", align 1
-  %124 = load i32, ptr %"control value 51.57", align 1
-  %125 = icmp eq i32 %123, %124
-  %126 = zext i1 %125 to i8
-  store i8 %126, ptr %"control value 51.58", align 1
-  %127 = load i8, ptr %"control value 51.58", align 1
-  %128 = icmp ne i8 %127, 0
-  br i1 %128, label %if.body27, label %if.else28
+  %120 = load i32, ptr %"control value 51.56", align 1
+  %121 = load i32, ptr %"control value 51.57", align 1
+  %122 = icmp eq i32 %120, %121
+  %123 = zext i1 %122 to i8
+  store i8 %123, ptr %"control value 51.58", align 1
+  %124 = load i8, ptr %"control value 51.58", align 1
+  %125 = icmp ne i8 %124, 0
+  br i1 %125, label %if.body25, label %if.else26
 
-if.end23:                                         ; preds = %if.end29, %if.end26
-  %129 = load i64, ptr %capacity, align 1
-  store i64 %129, ptr %"control value 51.198", align 1
-  %130 = load i64, ptr %length, align 1
-  store i64 %130, ptr %"control value 51.199", align 1
-  %131 = load i64, ptr %"control value 51.198", align 1
-  %132 = load i64, ptr %"control value 51.199", align 1
-  %133 = icmp uge i64 %131, %132
-  %134 = zext i1 %133 to i8
-  store i8 %134, ptr %"control value 51.200", align 1
-  %135 = load i8, ptr %"control value 51.200", align 1
-  %136 = icmp ne i8 %135, 0
-  br i1 %136, label %if.body101, label %if.else102
+if.end21:                                         ; preds = %if.end27, %if.end24
+  %126 = load i64, ptr %capacity, align 1
+  store i64 %126, ptr %"control value 51.198", align 1
+  %127 = load i64, ptr %length, align 1
+  store i64 %127, ptr %"control value 51.199", align 1
+  %128 = load i64, ptr %"control value 51.198", align 1
+  %129 = load i64, ptr %"control value 51.199", align 1
+  %130 = icmp uge i64 %128, %129
+  %131 = zext i1 %130 to i8
+  store i8 %131, ptr %"control value 51.200", align 1
+  %132 = load i8, ptr %"control value 51.200", align 1
+  %133 = icmp ne i8 %132, 0
+  br i1 %133, label %if.body97, label %if.else98
 
-if.body24:                                        ; preds = %if.body21
-  %137 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %137, ptr %"control value 51.52", align 1
-  %138 = load ptr, ptr %"control value 51.52", align 1
-  call void @llvm.memmove.p0.p0.i64(ptr align 1 %138, ptr align 1 @tower.string.9, i64 5, i1 false)
+if.body22:                                        ; preds = %if.body19
+  %134 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %134, ptr %"control value 51.52", align 1
+  %135 = load ptr, ptr %"control value 51.52", align 1
+  call void @llvm.memmove.p0.p0.i64(ptr align 1 %135, ptr align 1 @tower.string.9, i64 5, i1 false)
   store ptr %length, ptr %"control value 51.53", align 1
-  %139 = load ptr, ptr %"control value 51.53", align 1
-  store i64 5, ptr %139, align 1
-  br label %if.end26
+  %136 = load ptr, ptr %"control value 51.53", align 1
+  store i64 5, ptr %136, align 1
+  br label %if.end24
 
-if.else25:                                        ; preds = %if.body21
-  %140 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %140, ptr %"control value 51.54", align 1
-  %141 = load ptr, ptr %"control value 51.54", align 1
-  call void @llvm.memmove.p0.p0.i64(ptr align 1 %141, ptr align 1 @tower.string.10, i64 6, i1 false)
+if.else23:                                        ; preds = %if.body19
+  %137 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %137, ptr %"control value 51.54", align 1
+  %138 = load ptr, ptr %"control value 51.54", align 1
+  call void @llvm.memmove.p0.p0.i64(ptr align 1 %138, ptr align 1 @tower.string.10, i64 6, i1 false)
   store ptr %length, ptr %"control value 51.55", align 1
-  %142 = load ptr, ptr %"control value 51.55", align 1
-  store i64 6, ptr %142, align 1
-  br label %if.end26
+  %139 = load ptr, ptr %"control value 51.55", align 1
+  store i64 6, ptr %139, align 1
+  br label %if.end24
 
-if.end26:                                         ; preds = %if.else25, %if.body24
-  br label %if.end23
+if.end24:                                         ; preds = %if.else23, %if.body22
+  br label %if.end21
 
-if.body27:                                        ; preds = %if.else22
-  %143 = load i32, ptr %pointer_bytes, align 1
-  store i32 %143, ptr %"control value 51.59", align 1
-  %144 = load i32, ptr %"control value 51.59", align 1
-  %145 = icmp eq i32 %144, 4
-  %146 = zext i1 %145 to i8
-  store i8 %146, ptr %"control value 51.60", align 1
-  %147 = load i8, ptr %"control value 51.60", align 1
-  store i8 %147, ptr %valid, align 1
+if.body25:                                        ; preds = %if.else20
+  %140 = load i32, ptr %pointer_bytes, align 1
+  store i32 %140, ptr %"control value 51.59", align 1
+  %141 = load i32, ptr %"control value 51.59", align 1
+  %142 = icmp eq i32 %141, 4
+  %143 = zext i1 %142 to i8
+  store i8 %143, ptr %"control value 51.60", align 1
+  %144 = load i8, ptr %"control value 51.60", align 1
+  store i8 %144, ptr %valid, align 1
   store ptr %valid, ptr %"control value 51.61", align 1
-  %148 = load ptr, ptr %"control value 51.61", align 1
-  %149 = load i8, ptr %148, align 1
-  store i8 %149, ptr %"control value 51.62", align 1
-  %150 = load i8, ptr %"control value 51.62", align 1
-  store i8 %150, ptr %"control value 51.63", align 1
-  %151 = load i8, ptr %"control value 51.63", align 1
-  store i8 %151, ptr %"control value 51.64", align 1
-  %152 = load i8, ptr %"control value 51.63", align 1
-  %153 = icmp ne i8 %152, 0
-  br i1 %153, label %if.body30, label %if.else31
+  %145 = load ptr, ptr %"control value 51.61", align 1
+  %146 = load i8, ptr %145, align 1
+  store i8 %146, ptr %"control value 51.62", align 1
+  %147 = load i8, ptr %"control value 51.62", align 1
+  store i8 %147, ptr %"control value 51.63", align 1
+  %148 = load i8, ptr %"control value 51.63", align 1
+  store i8 %148, ptr %"control value 51.64", align 1
+  %149 = load i8, ptr %"control value 51.63", align 1
+  %150 = icmp ne i8 %149, 0
+  br i1 %150, label %if.body28, label %if.else29
 
-if.else28:                                        ; preds = %if.else22
+if.else26:                                        ; preds = %if.else20
   store i32 64, ptr %"control value 51.94", align 1
-  %154 = load i32, ptr %"control value 51.94", align 1
-  store i32 %154, ptr %width, align 1
-  %155 = load i32, ptr %kind, align 1
-  store i32 %155, ptr %"control value 51.95", align 1
+  %151 = load i32, ptr %"control value 51.94", align 1
+  store i32 %151, ptr %width, align 1
+  %152 = load i32, ptr %kind, align 1
+  store i32 %152, ptr %"control value 51.95", align 1
   store i32 12, ptr %"control value 51.96", align 1
-  %156 = load i32, ptr %"control value 51.95", align 1
-  %157 = load i32, ptr %"control value 51.96", align 1
-  %158 = icmp eq i32 %156, %157
-  %159 = zext i1 %158 to i8
-  store i8 %159, ptr %"control value 51.97", align 1
-  %160 = load i8, ptr %"control value 51.97", align 1
-  %161 = icmp ne i8 %160, 0
-  br i1 %161, label %if.body45, label %if.else46
+  %153 = load i32, ptr %"control value 51.95", align 1
+  %154 = load i32, ptr %"control value 51.96", align 1
+  %155 = icmp eq i32 %153, %154
+  %156 = zext i1 %155 to i8
+  store i8 %156, ptr %"control value 51.97", align 1
+  %157 = load i8, ptr %"control value 51.97", align 1
+  %158 = icmp ne i8 %157, 0
+  br i1 %158, label %if.body41, label %if.else42
 
-if.end29:                                         ; preds = %loop.end97, %loop.end
-  %162 = load i64, ptr %length, align 1
-  store i64 %162, ptr %"control value 51.193", align 1
-  %163 = load i64, ptr %"control value 51.193", align 1
-  %164 = mul i64 %163, 1
-  %165 = getelementptr i8, ptr %buffer, i64 %164
-  store ptr %165, ptr %"control value 51.194", align 1
-  %166 = load ptr, ptr %"control value 51.194", align 1
-  store i8 10, ptr %166, align 1
+if.end27:                                         ; preds = %loop.end93, %loop.end
+  %159 = load i64, ptr %length, align 1
+  store i64 %159, ptr %"control value 51.193", align 1
+  %160 = load i64, ptr %"control value 51.193", align 1
+  %161 = mul i64 %160, 1
+  %162 = getelementptr i8, ptr %buffer, i64 %161
+  store ptr %162, ptr %"control value 51.194", align 1
+  %163 = load ptr, ptr %"control value 51.194", align 1
+  store i8 10, ptr %163, align 1
   store ptr %length, ptr %"control value 51.195", align 1
-  %167 = load ptr, ptr %"control value 51.195", align 1
-  %168 = load i64, ptr %167, align 1
-  store i64 %168, ptr %"control value 51.196", align 1
-  %169 = load i64, ptr %"control value 51.196", align 1
-  %170 = add i64 %169, 1
-  store i64 %170, ptr %"control value 51.197", align 1
-  %171 = load ptr, ptr %"control value 51.195", align 1
-  %172 = load i64, ptr %"control value 51.197", align 1
-  store i64 %172, ptr %171, align 1
-  br label %if.end23
+  %164 = load ptr, ptr %"control value 51.195", align 1
+  %165 = load i64, ptr %164, align 1
+  store i64 %165, ptr %"control value 51.196", align 1
+  %166 = load i64, ptr %"control value 51.196", align 1
+  %167 = add i64 %166, 1
+  store i64 %167, ptr %"control value 51.197", align 1
+  %168 = load ptr, ptr %"control value 51.195", align 1
+  %169 = load i64, ptr %"control value 51.197", align 1
+  store i64 %169, ptr %168, align 1
+  br label %if.end21
 
-if.body30:                                        ; preds = %if.body27
-  br label %if.end32
+if.body28:                                        ; preds = %if.body25
+  br label %if.end30
 
-if.else31:                                        ; preds = %if.body27
-  %173 = load i32, ptr %pointer_bytes, align 1
-  store i32 %173, ptr %"control value 51.65", align 1
-  %174 = load i32, ptr %"control value 51.65", align 1
-  %175 = icmp eq i32 %174, 8
-  %176 = zext i1 %175 to i8
-  store i8 %176, ptr %"control value 51.66", align 1
-  %177 = load i8, ptr %"control value 51.66", align 1
-  store i8 %177, ptr %"control value 51.64", align 1
-  %178 = load ptr, ptr %"control value 51.61", align 1
-  %179 = load i8, ptr %"control value 51.66", align 1
-  store i8 %179, ptr %178, align 1
-  br label %if.end32
+if.else29:                                        ; preds = %if.body25
+  %170 = load i32, ptr %pointer_bytes, align 1
+  store i32 %170, ptr %"control value 51.65", align 1
+  %171 = load i32, ptr %"control value 51.65", align 1
+  %172 = icmp eq i32 %171, 8
+  %173 = zext i1 %172 to i8
+  store i8 %173, ptr %"control value 51.66", align 1
+  %174 = load i8, ptr %"control value 51.66", align 1
+  store i8 %174, ptr %"control value 51.64", align 1
+  %175 = load ptr, ptr %"control value 51.61", align 1
+  %176 = load i8, ptr %"control value 51.66", align 1
+  store i8 %176, ptr %175, align 1
+  br label %if.end30
 
-if.end32:                                         ; preds = %if.else31, %if.body30
-  %180 = load i8, ptr %valid, align 1
-  store i8 %180, ptr %"control value 51.67", align 1
-  %181 = load i8, ptr %"control value 51.67", align 1
-  %182 = icmp eq i8 0, %181
-  %183 = zext i1 %182 to i8
-  store i8 %183, ptr %"control value 51.68", align 1
-  %184 = load i8, ptr %"control value 51.68", align 1
-  %185 = icmp ne i8 %184, 0
-  br i1 %185, label %if.body33, label %if.else34
+if.end30:                                         ; preds = %if.else29, %if.body28
+  %177 = load i8, ptr %valid, align 1
+  store i8 %177, ptr %"control value 51.67", align 1
+  %178 = load i8, ptr %"control value 51.67", align 1
+  %179 = icmp eq i8 0, %178
+  %180 = zext i1 %179 to i8
+  store i8 %180, ptr %"control value 51.68", align 1
+  %181 = load i8, ptr %"control value 51.68", align 1
+  %182 = icmp ne i8 %181, 0
+  br i1 %182, label %if.body31, label %if.else32
 
-if.body33:                                        ; preds = %if.end32
+if.body31:                                        ; preds = %if.end30
   ret i64 0
 
-if.else34:                                        ; preds = %if.end32
-  br label %if.end35
+if.else32:                                        ; preds = %if.end30
+  br label %if.end33
 
-if.end35:                                         ; preds = %if.else34
-  %186 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %186, ptr %"control value 51.69", align 1
-  %187 = load ptr, ptr %"control value 51.69", align 1
-  store i8 48, ptr %187, align 1
-  %188 = getelementptr i8, ptr %buffer, i64 1
-  store ptr %188, ptr %"control value 51.70", align 1
-  %189 = load ptr, ptr %"control value 51.70", align 1
-  store i8 120, ptr %189, align 1
-  %190 = load i32, ptr %pointer_bytes, align 1
-  store i32 %190, ptr %"control value 51.71", align 1
-  %191 = load i32, ptr %"control value 51.71", align 1
-  %192 = zext i32 %191 to i64
-  %193 = icmp ule i64 %192, -1
-  %194 = and i1 true, %193
-  br i1 %194, label %valid36, label %error37
-
-valid36:                                          ; preds = %if.end35
-  %195 = zext i32 %191 to i64
-  store i64 %195, ptr %"control value 51.72", align 1
-  %196 = load i64, ptr %"control value 51.72", align 1
-  %197 = mul i64 %196, 2
-  store i64 %197, ptr %"control value 51.73", align 1
-  %198 = load i64, ptr %"control value 51.73", align 1
-  store i64 %198, ptr %digits, align 1
+if.end33:                                         ; preds = %if.else32
+  %183 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %183, ptr %"control value 51.69", align 1
+  %184 = load ptr, ptr %"control value 51.69", align 1
+  store i8 48, ptr %184, align 1
+  %185 = getelementptr i8, ptr %buffer, i64 1
+  store ptr %185, ptr %"control value 51.70", align 1
+  %186 = load ptr, ptr %"control value 51.70", align 1
+  store i8 120, ptr %186, align 1
+  %187 = load i32, ptr %pointer_bytes, align 1
+  store i32 %187, ptr %"control value 51.71", align 1
+  %188 = load i32, ptr %"control value 51.71", align 1
+  %189 = zext i32 %188 to i64
+  store i64 %189, ptr %"control value 51.72", align 1
+  %190 = load i64, ptr %"control value 51.72", align 1
+  %191 = mul i64 %190, 2
+  store i64 %191, ptr %"control value 51.73", align 1
+  %192 = load i64, ptr %"control value 51.73", align 1
+  store i64 %192, ptr %digits, align 1
   store ptr %length, ptr %"control value 51.74", align 1
-  %199 = load i64, ptr %digits, align 1
-  store i64 %199, ptr %"control value 51.75", align 1
-  %200 = load i64, ptr %"control value 51.75", align 1
-  %201 = add i64 %200, 2
-  store i64 %201, ptr %"control value 51.76", align 1
-  %202 = load ptr, ptr %"control value 51.74", align 1
-  %203 = load i64, ptr %"control value 51.76", align 1
-  store i64 %203, ptr %202, align 1
-  %204 = load i64, ptr %length, align 1
-  store i64 %204, ptr %"control value 51.77", align 1
-  %205 = load i64, ptr %"control value 51.77", align 1
-  store i64 %205, ptr %at, align 1
+  %193 = load i64, ptr %digits, align 1
+  store i64 %193, ptr %"control value 51.75", align 1
+  %194 = load i64, ptr %"control value 51.75", align 1
+  %195 = add i64 %194, 2
+  store i64 %195, ptr %"control value 51.76", align 1
+  %196 = load ptr, ptr %"control value 51.74", align 1
+  %197 = load i64, ptr %"control value 51.76", align 1
+  store i64 %197, ptr %196, align 1
+  %198 = load i64, ptr %length, align 1
+  store i64 %198, ptr %"control value 51.77", align 1
+  %199 = load i64, ptr %"control value 51.77", align 1
+  store i64 %199, ptr %at, align 1
   store ptr @tower.string.11, ptr %hex, align 1
   br label %loop
 
-error37:                                          ; preds = %if.end35
-  call void @tower_trap(ptr @86, i64 52275)
-  unreachable
+loop:                                             ; preds = %valid39, %if.end33
+  %200 = load i64, ptr %at, align 1
+  store i64 %200, ptr %"control value 51.78", align 1
+  %201 = load i64, ptr %"control value 51.78", align 1
+  %202 = icmp eq i64 %201, 2
+  %203 = zext i1 %202 to i8
+  store i8 %203, ptr %"control value 51.79", align 1
+  %204 = load i8, ptr %"control value 51.79", align 1
+  store i8 %204, ptr %done, align 1
+  %205 = load i8, ptr %done, align 1
+  store i8 %205, ptr %"control value 51.80", align 1
+  %206 = load i8, ptr %"control value 51.80", align 1
+  %207 = icmp ne i8 %206, 0
+  br i1 %207, label %if.body34, label %if.else35
 
-loop:                                             ; preds = %valid43, %valid36
-  %206 = load i64, ptr %at, align 1
-  store i64 %206, ptr %"control value 51.78", align 1
-  %207 = load i64, ptr %"control value 51.78", align 1
-  %208 = icmp eq i64 %207, 2
-  %209 = zext i1 %208 to i8
-  store i8 %209, ptr %"control value 51.79", align 1
-  %210 = load i8, ptr %"control value 51.79", align 1
-  store i8 %210, ptr %done, align 1
-  %211 = load i8, ptr %done, align 1
-  store i8 %211, ptr %"control value 51.80", align 1
-  %212 = load i8, ptr %"control value 51.80", align 1
-  %213 = icmp ne i8 %212, 0
-  br i1 %213, label %if.body38, label %if.else39
+loop.end:                                         ; preds = %if.body34
+  br label %if.end27
 
-loop.end:                                         ; preds = %if.body38
-  br label %if.end29
-
-if.body38:                                        ; preds = %loop
+if.body34:                                        ; preds = %loop
   br label %loop.end
 
-if.else39:                                        ; preds = %loop
-  br label %if.end40
+if.else35:                                        ; preds = %loop
+  br label %if.end36
 
-if.end40:                                         ; preds = %if.else39
+if.end36:                                         ; preds = %if.else35
   store ptr %at, ptr %"control value 51.81", align 1
-  %214 = load ptr, ptr %"control value 51.81", align 1
-  %215 = load i64, ptr %214, align 1
-  store i64 %215, ptr %"control value 51.82", align 1
-  %216 = load i64, ptr %"control value 51.82", align 1
-  %217 = sub i64 %216, 1
-  store i64 %217, ptr %"control value 51.83", align 1
-  %218 = load ptr, ptr %"control value 51.81", align 1
-  %219 = load i64, ptr %"control value 51.83", align 1
-  store i64 %219, ptr %218, align 1
-  %220 = load i64, ptr %value, align 1
-  store i64 %220, ptr %"control value 51.84", align 1
-  %221 = load i64, ptr %"control value 51.84", align 1
-  br i1 true, label %valid41, label %error42
+  %208 = load ptr, ptr %"control value 51.81", align 1
+  %209 = load i64, ptr %208, align 1
+  store i64 %209, ptr %"control value 51.82", align 1
+  %210 = load i64, ptr %"control value 51.82", align 1
+  %211 = sub i64 %210, 1
+  store i64 %211, ptr %"control value 51.83", align 1
+  %212 = load ptr, ptr %"control value 51.81", align 1
+  %213 = load i64, ptr %"control value 51.83", align 1
+  store i64 %213, ptr %212, align 1
+  %214 = load i64, ptr %value, align 1
+  store i64 %214, ptr %"control value 51.84", align 1
+  %215 = load i64, ptr %"control value 51.84", align 1
+  br i1 true, label %valid37, label %error38
 
-valid41:                                          ; preds = %if.end40
-  %222 = urem i64 %221, 16
-  store i64 %222, ptr %"control value 51.85", align 1
-  %223 = load i64, ptr %"control value 51.85", align 1
-  store i64 %223, ptr %index, align 1
-  %224 = load i64, ptr %at, align 1
-  store i64 %224, ptr %"control value 51.86", align 1
-  %225 = load i64, ptr %"control value 51.86", align 1
+valid37:                                          ; preds = %if.end36
+  %216 = urem i64 %215, 16
+  store i64 %216, ptr %"control value 51.85", align 1
+  %217 = load i64, ptr %"control value 51.85", align 1
+  store i64 %217, ptr %index, align 1
+  %218 = load i64, ptr %at, align 1
+  store i64 %218, ptr %"control value 51.86", align 1
+  %219 = load i64, ptr %"control value 51.86", align 1
+  %220 = mul i64 %219, 1
+  %221 = getelementptr i8, ptr %buffer, i64 %220
+  store ptr %221, ptr %"control value 51.87", align 1
+  %222 = load ptr, ptr %hex, align 1
+  store ptr %222, ptr %"control value 51.88", align 1
+  %223 = load i64, ptr %index, align 1
+  store i64 %223, ptr %"control value 51.89", align 1
+  %224 = load ptr, ptr %"control value 51.88", align 1
+  %225 = load i64, ptr %"control value 51.89", align 1
   %226 = mul i64 %225, 1
-  %227 = getelementptr i8, ptr %buffer, i64 %226
-  store ptr %227, ptr %"control value 51.87", align 1
-  %228 = load ptr, ptr %hex, align 1
-  store ptr %228, ptr %"control value 51.88", align 1
-  %229 = load i64, ptr %index, align 1
-  store i64 %229, ptr %"control value 51.89", align 1
-  %230 = load ptr, ptr %"control value 51.88", align 1
-  %231 = load i64, ptr %"control value 51.89", align 1
-  %232 = mul i64 %231, 1
-  %233 = getelementptr i8, ptr %230, i64 %232
-  %234 = load i8, ptr %233, align 1
-  store i8 %234, ptr %"control value 51.90", align 1
-  %235 = load ptr, ptr %"control value 51.87", align 1
-  %236 = load i8, ptr %"control value 51.90", align 1
-  store i8 %236, ptr %235, align 1
+  %227 = getelementptr i8, ptr %224, i64 %226
+  %228 = load i8, ptr %227, align 1
+  store i8 %228, ptr %"control value 51.90", align 1
+  %229 = load ptr, ptr %"control value 51.87", align 1
+  %230 = load i8, ptr %"control value 51.90", align 1
+  store i8 %230, ptr %229, align 1
   store ptr %value, ptr %"control value 51.91", align 1
-  %237 = load i64, ptr %value, align 1
-  store i64 %237, ptr %"control value 51.92", align 1
-  %238 = load i64, ptr %"control value 51.92", align 1
-  br i1 true, label %valid43, label %error44
+  %231 = load i64, ptr %value, align 1
+  store i64 %231, ptr %"control value 51.92", align 1
+  %232 = load i64, ptr %"control value 51.92", align 1
+  br i1 true, label %valid39, label %error40
 
-error42:                                          ; preds = %if.end40
-  call void @tower_trap(ptr @87, i64 52664)
+error38:                                          ; preds = %if.end36
+  call void @tower_trap(ptr @76, i64 52664)
   unreachable
 
-valid43:                                          ; preds = %valid41
-  %239 = udiv i64 %238, 16
-  store i64 %239, ptr %"control value 51.93", align 1
-  %240 = load ptr, ptr %"control value 51.91", align 1
-  %241 = load i64, ptr %"control value 51.93", align 1
-  store i64 %241, ptr %240, align 1
+valid39:                                          ; preds = %valid37
+  %233 = udiv i64 %232, 16
+  store i64 %233, ptr %"control value 51.93", align 1
+  %234 = load ptr, ptr %"control value 51.91", align 1
+  %235 = load i64, ptr %"control value 51.93", align 1
+  store i64 %235, ptr %234, align 1
   br label %loop
 
-error44:                                          ; preds = %valid41
-  call void @tower_trap(ptr @88, i64 52664)
+error40:                                          ; preds = %valid37
+  call void @tower_trap(ptr @77, i64 52664)
   unreachable
 
-if.body45:                                        ; preds = %if.else28
+if.body41:                                        ; preds = %if.else26
   store ptr %width, ptr %"control value 51.98", align 1
   store i32 8, ptr %"control value 51.99", align 1
-  %242 = load ptr, ptr %"control value 51.98", align 1
-  %243 = load i32, ptr %"control value 51.99", align 1
-  store i32 %243, ptr %242, align 1
-  br label %if.end47
+  %236 = load ptr, ptr %"control value 51.98", align 1
+  %237 = load i32, ptr %"control value 51.99", align 1
+  store i32 %237, ptr %236, align 1
+  br label %if.end43
 
-if.else46:                                        ; preds = %if.else28
-  br label %if.end47
+if.else42:                                        ; preds = %if.else26
+  br label %if.end43
 
-if.end47:                                         ; preds = %if.else46, %if.body45
-  %244 = load i32, ptr %kind, align 1
-  store i32 %244, ptr %"control value 51.100", align 1
+if.end43:                                         ; preds = %if.else42, %if.body41
+  %238 = load i32, ptr %kind, align 1
+  store i32 %238, ptr %"control value 51.100", align 1
   store i32 13, ptr %"control value 51.101", align 1
-  %245 = load i32, ptr %"control value 51.100", align 1
-  %246 = load i32, ptr %"control value 51.101", align 1
-  %247 = icmp eq i32 %245, %246
-  %248 = zext i1 %247 to i8
-  store i8 %248, ptr %"control value 51.102", align 1
-  %249 = load i8, ptr %"control value 51.102", align 1
-  %250 = icmp ne i8 %249, 0
-  br i1 %250, label %if.body48, label %if.else49
+  %239 = load i32, ptr %"control value 51.100", align 1
+  %240 = load i32, ptr %"control value 51.101", align 1
+  %241 = icmp eq i32 %239, %240
+  %242 = zext i1 %241 to i8
+  store i8 %242, ptr %"control value 51.102", align 1
+  %243 = load i8, ptr %"control value 51.102", align 1
+  %244 = icmp ne i8 %243, 0
+  br i1 %244, label %if.body44, label %if.else45
 
-if.body48:                                        ; preds = %if.end47
+if.body44:                                        ; preds = %if.end43
   store ptr %width, ptr %"control value 51.103", align 1
   store i32 16, ptr %"control value 51.104", align 1
-  %251 = load ptr, ptr %"control value 51.103", align 1
-  %252 = load i32, ptr %"control value 51.104", align 1
-  store i32 %252, ptr %251, align 1
-  br label %if.end50
+  %245 = load ptr, ptr %"control value 51.103", align 1
+  %246 = load i32, ptr %"control value 51.104", align 1
+  store i32 %246, ptr %245, align 1
+  br label %if.end46
 
-if.else49:                                        ; preds = %if.end47
-  br label %if.end50
+if.else45:                                        ; preds = %if.end43
+  br label %if.end46
 
-if.end50:                                         ; preds = %if.else49, %if.body48
-  %253 = load i32, ptr %kind, align 1
-  store i32 %253, ptr %"control value 51.105", align 1
+if.end46:                                         ; preds = %if.else45, %if.body44
+  %247 = load i32, ptr %kind, align 1
+  store i32 %247, ptr %"control value 51.105", align 1
   store i32 0, ptr %"control value 51.106", align 1
-  %254 = load i32, ptr %"control value 51.105", align 1
-  %255 = load i32, ptr %"control value 51.106", align 1
-  %256 = icmp eq i32 %254, %255
-  %257 = zext i1 %256 to i8
-  store i8 %257, ptr %"control value 51.107", align 1
-  %258 = load i8, ptr %"control value 51.107", align 1
-  %259 = icmp ne i8 %258, 0
-  br i1 %259, label %if.body51, label %if.else52
+  %248 = load i32, ptr %"control value 51.105", align 1
+  %249 = load i32, ptr %"control value 51.106", align 1
+  %250 = icmp eq i32 %248, %249
+  %251 = zext i1 %250 to i8
+  store i8 %251, ptr %"control value 51.107", align 1
+  %252 = load i8, ptr %"control value 51.107", align 1
+  %253 = icmp ne i8 %252, 0
+  br i1 %253, label %if.body47, label %if.else48
 
-if.body51:                                        ; preds = %if.end50
+if.body47:                                        ; preds = %if.end46
   store ptr %width, ptr %"control value 51.108", align 1
   store i32 32, ptr %"control value 51.109", align 1
-  %260 = load ptr, ptr %"control value 51.108", align 1
-  %261 = load i32, ptr %"control value 51.109", align 1
-  store i32 %261, ptr %260, align 1
-  br label %if.end53
+  %254 = load ptr, ptr %"control value 51.108", align 1
+  %255 = load i32, ptr %"control value 51.109", align 1
+  store i32 %255, ptr %254, align 1
+  br label %if.end49
 
-if.else52:                                        ; preds = %if.end50
-  br label %if.end53
+if.else48:                                        ; preds = %if.end46
+  br label %if.end49
 
-if.end53:                                         ; preds = %if.else52, %if.body51
-  br i1 true, label %valid54, label %error55
+if.end49:                                         ; preds = %if.else48, %if.body47
+  br i1 true, label %valid50, label %error51
 
-valid54:                                          ; preds = %if.end53
+valid50:                                          ; preds = %if.end49
   store i64 0, ptr %"control value 51.110", align 1
-  %262 = load i64, ptr %"control value 51.110", align 1
-  %263 = xor i64 -1, %262
-  store i64 %263, ptr %"control value 51.111", align 1
+  %256 = load i64, ptr %"control value 51.110", align 1
+  %257 = xor i64 -1, %256
+  store i64 %257, ptr %"control value 51.111", align 1
   store i32 64, ptr %"control value 51.112", align 1
-  %264 = load i32, ptr %width, align 1
-  store i32 %264, ptr %"control value 51.113", align 1
-  %265 = load i32, ptr %"control value 51.112", align 1
-  %266 = load i32, ptr %"control value 51.113", align 1
-  %267 = sub i32 %265, %266
-  store i32 %267, ptr %"control value 51.114", align 1
-  %268 = load i32, ptr %"control value 51.114", align 1
-  %269 = and i32 %268, 63
-  store i32 %269, ptr %"control value 51.115", align 1
-  %270 = load i32, ptr %"control value 51.115", align 1
-  store i32 %270, ptr %"control value 51.116", align 1
-  %271 = load i64, ptr %"control value 51.111", align 1
-  store i64 %271, ptr %"control value 51.117", align 1
-  br label %loop56
+  %258 = load i32, ptr %width, align 1
+  store i32 %258, ptr %"control value 51.113", align 1
+  %259 = load i32, ptr %"control value 51.112", align 1
+  %260 = load i32, ptr %"control value 51.113", align 1
+  %261 = sub i32 %259, %260
+  store i32 %261, ptr %"control value 51.114", align 1
+  %262 = load i32, ptr %"control value 51.114", align 1
+  %263 = and i32 %262, 63
+  store i32 %263, ptr %"control value 51.115", align 1
+  %264 = load i32, ptr %"control value 51.115", align 1
+  store i32 %264, ptr %"control value 51.116", align 1
+  %265 = load i64, ptr %"control value 51.111", align 1
+  store i64 %265, ptr %"control value 51.117", align 1
+  br label %loop52
 
-error55:                                          ; preds = %if.end53
-  call void @tower_trap(ptr @89, i64 52941)
+error51:                                          ; preds = %if.end49
+  call void @tower_trap(ptr @78, i64 52941)
   unreachable
 
-loop56:                                           ; preds = %valid61, %valid54
-  %272 = load i32, ptr %"control value 51.116", align 1
-  %273 = icmp eq i32 %272, 0
-  %274 = zext i1 %273 to i8
-  store i8 %274, ptr %"control value 51.118", align 1
-  %275 = load i8, ptr %"control value 51.118", align 1
-  %276 = icmp ne i8 %275, 0
-  br i1 %276, label %if.body58, label %if.else59
+loop52:                                           ; preds = %valid57, %valid50
+  %266 = load i32, ptr %"control value 51.116", align 1
+  %267 = icmp eq i32 %266, 0
+  %268 = zext i1 %267 to i8
+  store i8 %268, ptr %"control value 51.118", align 1
+  %269 = load i8, ptr %"control value 51.118", align 1
+  %270 = icmp ne i8 %269, 0
+  br i1 %270, label %if.body54, label %if.else55
 
-loop.end57:                                       ; preds = %if.body58
-  %277 = load i64, ptr %"control value 51.117", align 1
-  store i64 %277, ptr %mask, align 1
+loop.end53:                                       ; preds = %if.body54
+  %271 = load i64, ptr %"control value 51.117", align 1
+  store i64 %271, ptr %mask, align 1
   store ptr %value, ptr %"control value 51.121", align 1
+  %272 = load ptr, ptr %"control value 51.121", align 1
+  %273 = load i64, ptr %272, align 1
+  store i64 %273, ptr %"control value 51.122", align 1
+  %274 = load i64, ptr %mask, align 1
+  store i64 %274, ptr %"control value 51.123", align 1
+  %275 = load i64, ptr %"control value 51.122", align 1
+  %276 = load i64, ptr %"control value 51.123", align 1
+  %277 = and i64 %275, %276
+  store i64 %277, ptr %"control value 51.124", align 1
   %278 = load ptr, ptr %"control value 51.121", align 1
-  %279 = load i64, ptr %278, align 1
-  store i64 %279, ptr %"control value 51.122", align 1
-  %280 = load i64, ptr %mask, align 1
-  store i64 %280, ptr %"control value 51.123", align 1
-  %281 = load i64, ptr %"control value 51.122", align 1
-  %282 = load i64, ptr %"control value 51.123", align 1
-  %283 = and i64 %281, %282
-  store i64 %283, ptr %"control value 51.124", align 1
-  %284 = load ptr, ptr %"control value 51.121", align 1
-  %285 = load i64, ptr %"control value 51.124", align 1
-  store i64 %285, ptr %284, align 1
-  %286 = load i32, ptr %kind, align 1
-  store i32 %286, ptr %"control value 51.125", align 1
+  %279 = load i64, ptr %"control value 51.124", align 1
+  store i64 %279, ptr %278, align 1
+  %280 = load i32, ptr %kind, align 1
+  store i32 %280, ptr %"control value 51.125", align 1
   store i32 12, ptr %"control value 51.126", align 1
-  %287 = load i32, ptr %"control value 51.125", align 1
-  %288 = load i32, ptr %"control value 51.126", align 1
-  %289 = icmp eq i32 %287, %288
-  %290 = zext i1 %289 to i8
-  store i8 %290, ptr %"control value 51.127", align 1
-  %291 = load i8, ptr %"control value 51.127", align 1
-  store i8 %291, ptr %"control value 51.128", align 1
-  %292 = load i8, ptr %"control value 51.127", align 1
-  %293 = icmp ne i8 %292, 0
-  br i1 %293, label %if.body63, label %if.else64
+  %281 = load i32, ptr %"control value 51.125", align 1
+  %282 = load i32, ptr %"control value 51.126", align 1
+  %283 = icmp eq i32 %281, %282
+  %284 = zext i1 %283 to i8
+  store i8 %284, ptr %"control value 51.127", align 1
+  %285 = load i8, ptr %"control value 51.127", align 1
+  store i8 %285, ptr %"control value 51.128", align 1
+  %286 = load i8, ptr %"control value 51.127", align 1
+  %287 = icmp ne i8 %286, 0
+  br i1 %287, label %if.body59, label %if.else60
 
-if.body58:                                        ; preds = %loop56
-  br label %loop.end57
+if.body54:                                        ; preds = %loop52
+  br label %loop.end53
 
-if.else59:                                        ; preds = %loop56
-  br label %if.end60
+if.else55:                                        ; preds = %loop52
+  br label %if.end56
 
-if.end60:                                         ; preds = %if.else59
-  %294 = load i64, ptr %"control value 51.117", align 1
-  br i1 true, label %valid61, label %error62
+if.end56:                                         ; preds = %if.else55
+  %288 = load i64, ptr %"control value 51.117", align 1
+  br i1 true, label %valid57, label %error58
 
-valid61:                                          ; preds = %if.end60
-  %295 = udiv i64 %294, 2
-  store i64 %295, ptr %"control value 51.119", align 1
-  %296 = load i64, ptr %"control value 51.119", align 1
-  store i64 %296, ptr %"control value 51.117", align 1
-  %297 = load i32, ptr %"control value 51.116", align 1
-  %298 = sub i32 %297, 1
-  store i32 %298, ptr %"control value 51.120", align 1
-  %299 = load i32, ptr %"control value 51.120", align 1
-  store i32 %299, ptr %"control value 51.116", align 1
-  br label %loop56
+valid57:                                          ; preds = %if.end56
+  %289 = udiv i64 %288, 2
+  store i64 %289, ptr %"control value 51.119", align 1
+  %290 = load i64, ptr %"control value 51.119", align 1
+  store i64 %290, ptr %"control value 51.117", align 1
+  %291 = load i32, ptr %"control value 51.116", align 1
+  %292 = sub i32 %291, 1
+  store i32 %292, ptr %"control value 51.120", align 1
+  %293 = load i32, ptr %"control value 51.120", align 1
+  store i32 %293, ptr %"control value 51.116", align 1
+  br label %loop52
 
-error62:                                          ; preds = %if.end60
-  call void @tower_trap(ptr @90, i64 52941)
+error58:                                          ; preds = %if.end56
+  call void @tower_trap(ptr @79, i64 52941)
   unreachable
 
-if.body63:                                        ; preds = %loop.end57
-  br label %if.end65
+if.body59:                                        ; preds = %loop.end53
+  br label %if.end61
 
-if.else64:                                        ; preds = %loop.end57
-  %300 = load i32, ptr %kind, align 1
-  store i32 %300, ptr %"control value 51.129", align 1
+if.else60:                                        ; preds = %loop.end53
+  %294 = load i32, ptr %kind, align 1
+  store i32 %294, ptr %"control value 51.129", align 1
   store i32 13, ptr %"control value 51.130", align 1
-  %301 = load i32, ptr %"control value 51.129", align 1
-  %302 = load i32, ptr %"control value 51.130", align 1
-  %303 = icmp eq i32 %301, %302
-  %304 = zext i1 %303 to i8
-  store i8 %304, ptr %"control value 51.131", align 1
-  %305 = load i8, ptr %"control value 51.131", align 1
-  store i8 %305, ptr %"control value 51.128", align 1
-  br label %if.end65
+  %295 = load i32, ptr %"control value 51.129", align 1
+  %296 = load i32, ptr %"control value 51.130", align 1
+  %297 = icmp eq i32 %295, %296
+  %298 = zext i1 %297 to i8
+  store i8 %298, ptr %"control value 51.131", align 1
+  %299 = load i8, ptr %"control value 51.131", align 1
+  store i8 %299, ptr %"control value 51.128", align 1
+  br label %if.end61
 
-if.end65:                                         ; preds = %if.else64, %if.body63
-  %306 = load i8, ptr %"control value 51.128", align 1
-  store i8 %306, ptr %"control value 51.132", align 1
-  %307 = load i8, ptr %"control value 51.128", align 1
-  %308 = icmp ne i8 %307, 0
-  br i1 %308, label %if.body66, label %if.else67
+if.end61:                                         ; preds = %if.else60, %if.body59
+  %300 = load i8, ptr %"control value 51.128", align 1
+  store i8 %300, ptr %"control value 51.132", align 1
+  %301 = load i8, ptr %"control value 51.128", align 1
+  %302 = icmp ne i8 %301, 0
+  br i1 %302, label %if.body62, label %if.else63
 
-if.body66:                                        ; preds = %if.end65
-  br label %if.end68
+if.body62:                                        ; preds = %if.end61
+  br label %if.end64
 
-if.else67:                                        ; preds = %if.end65
-  %309 = load i32, ptr %kind, align 1
-  store i32 %309, ptr %"control value 51.133", align 1
+if.else63:                                        ; preds = %if.end61
+  %303 = load i32, ptr %kind, align 1
+  store i32 %303, ptr %"control value 51.133", align 1
   store i32 0, ptr %"control value 51.134", align 1
-  %310 = load i32, ptr %"control value 51.133", align 1
-  %311 = load i32, ptr %"control value 51.134", align 1
-  %312 = icmp eq i32 %310, %311
-  %313 = zext i1 %312 to i8
-  store i8 %313, ptr %"control value 51.135", align 1
-  %314 = load i8, ptr %"control value 51.135", align 1
-  store i8 %314, ptr %"control value 51.132", align 1
-  br label %if.end68
+  %304 = load i32, ptr %"control value 51.133", align 1
+  %305 = load i32, ptr %"control value 51.134", align 1
+  %306 = icmp eq i32 %304, %305
+  %307 = zext i1 %306 to i8
+  store i8 %307, ptr %"control value 51.135", align 1
+  %308 = load i8, ptr %"control value 51.135", align 1
+  store i8 %308, ptr %"control value 51.132", align 1
+  br label %if.end64
 
-if.end68:                                         ; preds = %if.else67, %if.body66
-  %315 = load i8, ptr %"control value 51.132", align 1
-  store i8 %315, ptr %"control value 51.136", align 1
-  %316 = load i8, ptr %"control value 51.132", align 1
-  %317 = icmp ne i8 %316, 0
-  br i1 %317, label %if.body69, label %if.else70
+if.end64:                                         ; preds = %if.else63, %if.body62
+  %309 = load i8, ptr %"control value 51.132", align 1
+  store i8 %309, ptr %"control value 51.136", align 1
+  %310 = load i8, ptr %"control value 51.132", align 1
+  %311 = icmp ne i8 %310, 0
+  br i1 %311, label %if.body65, label %if.else66
 
-if.body69:                                        ; preds = %if.end68
-  br label %if.end71
+if.body65:                                        ; preds = %if.end64
+  br label %if.end67
 
-if.else70:                                        ; preds = %if.end68
-  %318 = load i32, ptr %kind, align 1
-  store i32 %318, ptr %"control value 51.137", align 1
+if.else66:                                        ; preds = %if.end64
+  %312 = load i32, ptr %kind, align 1
+  store i32 %312, ptr %"control value 51.137", align 1
   store i32 6, ptr %"control value 51.138", align 1
-  %319 = load i32, ptr %"control value 51.137", align 1
-  %320 = load i32, ptr %"control value 51.138", align 1
-  %321 = icmp eq i32 %319, %320
-  %322 = zext i1 %321 to i8
-  store i8 %322, ptr %"control value 51.139", align 1
-  %323 = load i8, ptr %"control value 51.139", align 1
-  store i8 %323, ptr %"control value 51.136", align 1
-  br label %if.end71
+  %313 = load i32, ptr %"control value 51.137", align 1
+  %314 = load i32, ptr %"control value 51.138", align 1
+  %315 = icmp eq i32 %313, %314
+  %316 = zext i1 %315 to i8
+  store i8 %316, ptr %"control value 51.139", align 1
+  %317 = load i8, ptr %"control value 51.139", align 1
+  store i8 %317, ptr %"control value 51.136", align 1
+  br label %if.end67
 
-if.end71:                                         ; preds = %if.else70, %if.body69
-  %324 = load i8, ptr %"control value 51.136", align 1
-  store i8 %324, ptr %signed, align 1
-  %325 = load i8, ptr %signed, align 1
-  store i8 %325, ptr %"control value 51.140", align 1
-  %326 = load i8, ptr %"control value 51.140", align 1
-  store i8 %326, ptr %"control value 51.141", align 1
-  %327 = load i8, ptr %"control value 51.140", align 1
-  %328 = icmp ne i8 %327, 0
-  br i1 %328, label %if.body72, label %if.else73
+if.end67:                                         ; preds = %if.else66, %if.body65
+  %318 = load i8, ptr %"control value 51.136", align 1
+  store i8 %318, ptr %signed, align 1
+  %319 = load i8, ptr %signed, align 1
+  store i8 %319, ptr %"control value 51.140", align 1
+  %320 = load i8, ptr %"control value 51.140", align 1
+  store i8 %320, ptr %"control value 51.141", align 1
+  %321 = load i8, ptr %"control value 51.140", align 1
+  %322 = icmp ne i8 %321, 0
+  br i1 %322, label %if.body68, label %if.else69
 
-if.body72:                                        ; preds = %if.end71
-  %329 = load i64, ptr %value, align 1
-  store i64 %329, ptr %"control value 51.142", align 1
-  %330 = load i64, ptr %mask, align 1
-  store i64 %330, ptr %"control value 51.143", align 1
+if.body68:                                        ; preds = %if.end67
+  %323 = load i64, ptr %value, align 1
+  store i64 %323, ptr %"control value 51.142", align 1
+  %324 = load i64, ptr %mask, align 1
+  store i64 %324, ptr %"control value 51.143", align 1
   store i32 1, ptr %"control value 51.144", align 1
-  %331 = load i32, ptr %"control value 51.144", align 1
-  store i32 %331, ptr %"control value 51.145", align 1
-  %332 = load i64, ptr %"control value 51.143", align 1
-  store i64 %332, ptr %"control value 51.146", align 1
-  br label %loop75
+  %325 = load i32, ptr %"control value 51.144", align 1
+  store i32 %325, ptr %"control value 51.145", align 1
+  %326 = load i64, ptr %"control value 51.143", align 1
+  store i64 %326, ptr %"control value 51.146", align 1
+  br label %loop71
 
-if.else73:                                        ; preds = %if.end71
-  br label %if.end74
+if.else69:                                        ; preds = %if.end67
+  br label %if.end70
 
-if.end74:                                         ; preds = %loop.end76, %if.else73
-  %333 = load i8, ptr %"control value 51.141", align 1
-  store i8 %333, ptr %negative, align 1
-  %334 = load i8, ptr %negative, align 1
-  store i8 %334, ptr %"control value 51.151", align 1
-  %335 = load i8, ptr %"control value 51.151", align 1
-  %336 = icmp ne i8 %335, 0
-  br i1 %336, label %if.body82, label %if.else83
+if.end70:                                         ; preds = %loop.end72, %if.else69
+  %327 = load i8, ptr %"control value 51.141", align 1
+  store i8 %327, ptr %negative, align 1
+  %328 = load i8, ptr %negative, align 1
+  store i8 %328, ptr %"control value 51.151", align 1
+  %329 = load i8, ptr %"control value 51.151", align 1
+  %330 = icmp ne i8 %329, 0
+  br i1 %330, label %if.body78, label %if.else79
 
-loop75:                                           ; preds = %valid80, %if.body72
-  %337 = load i32, ptr %"control value 51.145", align 1
-  %338 = icmp eq i32 %337, 0
+loop71:                                           ; preds = %valid76, %if.body68
+  %331 = load i32, ptr %"control value 51.145", align 1
+  %332 = icmp eq i32 %331, 0
+  %333 = zext i1 %332 to i8
+  store i8 %333, ptr %"control value 51.147", align 1
+  %334 = load i8, ptr %"control value 51.147", align 1
+  %335 = icmp ne i8 %334, 0
+  br i1 %335, label %if.body73, label %if.else74
+
+loop.end72:                                       ; preds = %if.body73
+  %336 = load i64, ptr %"control value 51.142", align 1
+  %337 = load i64, ptr %"control value 51.146", align 1
+  %338 = icmp ugt i64 %336, %337
   %339 = zext i1 %338 to i8
-  store i8 %339, ptr %"control value 51.147", align 1
-  %340 = load i8, ptr %"control value 51.147", align 1
-  %341 = icmp ne i8 %340, 0
-  br i1 %341, label %if.body77, label %if.else78
+  store i8 %339, ptr %"control value 51.150", align 1
+  %340 = load i8, ptr %"control value 51.150", align 1
+  store i8 %340, ptr %"control value 51.141", align 1
+  br label %if.end70
 
-loop.end76:                                       ; preds = %if.body77
-  %342 = load i64, ptr %"control value 51.142", align 1
-  %343 = load i64, ptr %"control value 51.146", align 1
-  %344 = icmp ugt i64 %342, %343
-  %345 = zext i1 %344 to i8
-  store i8 %345, ptr %"control value 51.150", align 1
-  %346 = load i8, ptr %"control value 51.150", align 1
-  store i8 %346, ptr %"control value 51.141", align 1
-  br label %if.end74
+if.body73:                                        ; preds = %loop71
+  br label %loop.end72
 
-if.body77:                                        ; preds = %loop75
-  br label %loop.end76
+if.else74:                                        ; preds = %loop71
+  br label %if.end75
 
-if.else78:                                        ; preds = %loop75
-  br label %if.end79
+if.end75:                                         ; preds = %if.else74
+  %341 = load i64, ptr %"control value 51.146", align 1
+  br i1 true, label %valid76, label %error77
 
-if.end79:                                         ; preds = %if.else78
-  %347 = load i64, ptr %"control value 51.146", align 1
-  br i1 true, label %valid80, label %error81
+valid76:                                          ; preds = %if.end75
+  %342 = udiv i64 %341, 2
+  store i64 %342, ptr %"control value 51.148", align 1
+  %343 = load i64, ptr %"control value 51.148", align 1
+  store i64 %343, ptr %"control value 51.146", align 1
+  %344 = load i32, ptr %"control value 51.145", align 1
+  %345 = sub i32 %344, 1
+  store i32 %345, ptr %"control value 51.149", align 1
+  %346 = load i32, ptr %"control value 51.149", align 1
+  store i32 %346, ptr %"control value 51.145", align 1
+  br label %loop71
 
-valid80:                                          ; preds = %if.end79
-  %348 = udiv i64 %347, 2
-  store i64 %348, ptr %"control value 51.148", align 1
-  %349 = load i64, ptr %"control value 51.148", align 1
-  store i64 %349, ptr %"control value 51.146", align 1
-  %350 = load i32, ptr %"control value 51.145", align 1
-  %351 = sub i32 %350, 1
-  store i32 %351, ptr %"control value 51.149", align 1
-  %352 = load i32, ptr %"control value 51.149", align 1
-  store i32 %352, ptr %"control value 51.145", align 1
-  br label %loop75
-
-error81:                                          ; preds = %if.end79
-  call void @tower_trap(ptr @91, i64 52941)
+error77:                                          ; preds = %if.end75
+  call void @tower_trap(ptr @80, i64 52941)
   unreachable
 
-if.body82:                                        ; preds = %if.end74
-  %353 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %353, ptr %"control value 51.152", align 1
-  %354 = load ptr, ptr %"control value 51.152", align 1
-  store i8 45, ptr %354, align 1
+if.body78:                                        ; preds = %if.end70
+  %347 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %347, ptr %"control value 51.152", align 1
+  %348 = load ptr, ptr %"control value 51.152", align 1
+  store i8 45, ptr %348, align 1
   store ptr %length, ptr %"control value 51.153", align 1
-  %355 = load ptr, ptr %"control value 51.153", align 1
-  store i64 1, ptr %355, align 1
+  %349 = load ptr, ptr %"control value 51.153", align 1
+  store i64 1, ptr %349, align 1
   store ptr %value, ptr %"control value 51.154", align 1
   store i64 0, ptr %"control value 51.155", align 1
-  %356 = load i64, ptr %value, align 1
-  store i64 %356, ptr %"control value 51.156", align 1
-  %357 = load i64, ptr %"control value 51.155", align 1
-  %358 = load i64, ptr %"control value 51.156", align 1
-  %359 = sub i64 %357, %358
-  store i64 %359, ptr %"control value 51.157", align 1
-  %360 = load ptr, ptr %"control value 51.154", align 1
-  %361 = load i64, ptr %"control value 51.157", align 1
-  store i64 %361, ptr %360, align 1
+  %350 = load i64, ptr %value, align 1
+  store i64 %350, ptr %"control value 51.156", align 1
+  %351 = load i64, ptr %"control value 51.155", align 1
+  %352 = load i64, ptr %"control value 51.156", align 1
+  %353 = sub i64 %351, %352
+  store i64 %353, ptr %"control value 51.157", align 1
+  %354 = load ptr, ptr %"control value 51.154", align 1
+  %355 = load i64, ptr %"control value 51.157", align 1
+  store i64 %355, ptr %354, align 1
   store ptr %value, ptr %"control value 51.158", align 1
+  %356 = load ptr, ptr %"control value 51.158", align 1
+  %357 = load i64, ptr %356, align 1
+  store i64 %357, ptr %"control value 51.159", align 1
+  %358 = load i64, ptr %mask, align 1
+  store i64 %358, ptr %"control value 51.160", align 1
+  %359 = load i64, ptr %"control value 51.159", align 1
+  %360 = load i64, ptr %"control value 51.160", align 1
+  %361 = and i64 %359, %360
+  store i64 %361, ptr %"control value 51.161", align 1
   %362 = load ptr, ptr %"control value 51.158", align 1
-  %363 = load i64, ptr %362, align 1
-  store i64 %363, ptr %"control value 51.159", align 1
-  %364 = load i64, ptr %mask, align 1
-  store i64 %364, ptr %"control value 51.160", align 1
-  %365 = load i64, ptr %"control value 51.159", align 1
-  %366 = load i64, ptr %"control value 51.160", align 1
-  %367 = and i64 %365, %366
-  store i64 %367, ptr %"control value 51.161", align 1
-  %368 = load ptr, ptr %"control value 51.158", align 1
-  %369 = load i64, ptr %"control value 51.161", align 1
-  store i64 %369, ptr %368, align 1
-  br label %if.end84
+  %363 = load i64, ptr %"control value 51.161", align 1
+  store i64 %363, ptr %362, align 1
+  br label %if.end80
 
-if.else83:                                        ; preds = %if.end74
-  br label %if.end84
+if.else79:                                        ; preds = %if.end70
+  br label %if.end80
 
-if.end84:                                         ; preds = %if.else83, %if.body82
+if.end80:                                         ; preds = %if.else79, %if.body78
   store i64 0, ptr %count, align 1
-  br label %loop85
+  br label %loop81
 
-loop85:                                           ; preds = %if.end95, %if.end84
-  %370 = load i64, ptr %value, align 1
-  store i64 %370, ptr %"control value 51.162", align 1
-  %371 = load i64, ptr %"control value 51.162", align 1
+loop81:                                           ; preds = %if.end91, %if.end80
+  %364 = load i64, ptr %value, align 1
+  store i64 %364, ptr %"control value 51.162", align 1
+  %365 = load i64, ptr %"control value 51.162", align 1
+  br i1 true, label %valid83, label %error84
+
+loop.end82:                                       ; preds = %if.body89
+  br label %loop92
+
+valid83:                                          ; preds = %loop81
+  %366 = urem i64 %365, 10
+  store i64 %366, ptr %"control value 51.163", align 1
+  %367 = load i64, ptr %"control value 51.163", align 1
+  store i64 %367, ptr %digit, align 1
+  store ptr %digit, ptr %"control value 51.164", align 1
+  %368 = load i64, ptr %digit, align 1
+  store i64 %368, ptr %"control value 51.165", align 1
+  %369 = load i64, ptr %"control value 51.165", align 1
+  %370 = add i64 %369, 48
+  store i64 %370, ptr %"control value 51.166", align 1
+  %371 = load ptr, ptr %"control value 51.164", align 1
+  %372 = load i64, ptr %"control value 51.166", align 1
+  store i64 %372, ptr %371, align 1
+  %373 = load i64, ptr %count, align 1
+  store i64 %373, ptr %"control value 51.167", align 1
+  %374 = load i64, ptr %"control value 51.167", align 1
+  %375 = mul i64 %374, 1
+  %376 = getelementptr i8, ptr %digits1, i64 %375
+  store ptr %376, ptr %"control value 51.168", align 1
+  %377 = load i64, ptr %digit, align 1
+  store i64 %377, ptr %"control value 51.169", align 1
+  %378 = load i64, ptr %"control value 51.169", align 1
+  %379 = icmp ule i64 %378, 255
+  %380 = and i1 true, %379
+  br i1 %380, label %valid85, label %error86
+
+error84:                                          ; preds = %loop81
+  call void @tower_trap(ptr @81, i64 53688)
+  unreachable
+
+valid85:                                          ; preds = %valid83
+  %381 = trunc i64 %378 to i8
+  store i8 %381, ptr %"control value 51.170", align 1
+  %382 = load ptr, ptr %"control value 51.168", align 1
+  %383 = load i8, ptr %"control value 51.170", align 1
+  store i8 %383, ptr %382, align 1
+  store ptr %count, ptr %"control value 51.171", align 1
+  %384 = load ptr, ptr %"control value 51.171", align 1
+  %385 = load i64, ptr %384, align 1
+  store i64 %385, ptr %"control value 51.172", align 1
+  %386 = load i64, ptr %"control value 51.172", align 1
+  %387 = add i64 %386, 1
+  store i64 %387, ptr %"control value 51.173", align 1
+  %388 = load ptr, ptr %"control value 51.171", align 1
+  %389 = load i64, ptr %"control value 51.173", align 1
+  store i64 %389, ptr %388, align 1
+  store ptr %value, ptr %"control value 51.174", align 1
+  %390 = load i64, ptr %value, align 1
+  store i64 %390, ptr %"control value 51.175", align 1
+  %391 = load i64, ptr %"control value 51.175", align 1
   br i1 true, label %valid87, label %error88
 
-loop.end86:                                       ; preds = %if.body93
-  br label %loop96
-
-valid87:                                          ; preds = %loop85
-  %372 = urem i64 %371, 10
-  store i64 %372, ptr %"control value 51.163", align 1
-  %373 = load i64, ptr %"control value 51.163", align 1
-  store i64 %373, ptr %digit, align 1
-  store ptr %digit, ptr %"control value 51.164", align 1
-  %374 = load i64, ptr %digit, align 1
-  store i64 %374, ptr %"control value 51.165", align 1
-  %375 = load i64, ptr %"control value 51.165", align 1
-  %376 = add i64 %375, 48
-  store i64 %376, ptr %"control value 51.166", align 1
-  %377 = load ptr, ptr %"control value 51.164", align 1
-  %378 = load i64, ptr %"control value 51.166", align 1
-  store i64 %378, ptr %377, align 1
-  %379 = load i64, ptr %count, align 1
-  store i64 %379, ptr %"control value 51.167", align 1
-  %380 = load i64, ptr %"control value 51.167", align 1
-  %381 = mul i64 %380, 1
-  %382 = getelementptr i8, ptr %digits1, i64 %381
-  store ptr %382, ptr %"control value 51.168", align 1
-  %383 = load i64, ptr %digit, align 1
-  store i64 %383, ptr %"control value 51.169", align 1
-  %384 = load i64, ptr %"control value 51.169", align 1
-  %385 = icmp ule i64 %384, 255
-  %386 = and i1 true, %385
-  br i1 %386, label %valid89, label %error90
-
-error88:                                          ; preds = %loop85
-  call void @tower_trap(ptr @92, i64 53688)
+error86:                                          ; preds = %valid83
+  call void @tower_trap(ptr @82, i64 53688)
   unreachable
 
-valid89:                                          ; preds = %valid87
-  %387 = trunc i64 %384 to i8
-  store i8 %387, ptr %"control value 51.170", align 1
-  %388 = load ptr, ptr %"control value 51.168", align 1
-  %389 = load i8, ptr %"control value 51.170", align 1
-  store i8 %389, ptr %388, align 1
-  store ptr %count, ptr %"control value 51.171", align 1
-  %390 = load ptr, ptr %"control value 51.171", align 1
-  %391 = load i64, ptr %390, align 1
-  store i64 %391, ptr %"control value 51.172", align 1
-  %392 = load i64, ptr %"control value 51.172", align 1
-  %393 = add i64 %392, 1
-  store i64 %393, ptr %"control value 51.173", align 1
-  %394 = load ptr, ptr %"control value 51.171", align 1
-  %395 = load i64, ptr %"control value 51.173", align 1
-  store i64 %395, ptr %394, align 1
-  store ptr %value, ptr %"control value 51.174", align 1
-  %396 = load i64, ptr %value, align 1
-  store i64 %396, ptr %"control value 51.175", align 1
-  %397 = load i64, ptr %"control value 51.175", align 1
-  br i1 true, label %valid91, label %error92
+valid87:                                          ; preds = %valid85
+  %392 = udiv i64 %391, 10
+  store i64 %392, ptr %"control value 51.176", align 1
+  %393 = load ptr, ptr %"control value 51.174", align 1
+  %394 = load i64, ptr %"control value 51.176", align 1
+  store i64 %394, ptr %393, align 1
+  %395 = load i64, ptr %value, align 1
+  store i64 %395, ptr %"control value 51.177", align 1
+  %396 = load i64, ptr %"control value 51.177", align 1
+  %397 = icmp eq i64 %396, 0
+  %398 = zext i1 %397 to i8
+  store i8 %398, ptr %"control value 51.178", align 1
+  %399 = load i8, ptr %"control value 51.178", align 1
+  store i8 %399, ptr %done2, align 1
+  %400 = load i8, ptr %done2, align 1
+  store i8 %400, ptr %"control value 51.179", align 1
+  %401 = load i8, ptr %"control value 51.179", align 1
+  %402 = icmp ne i8 %401, 0
+  br i1 %402, label %if.body89, label %if.else90
 
-error90:                                          ; preds = %valid87
-  call void @tower_trap(ptr @93, i64 53688)
+error88:                                          ; preds = %valid85
+  call void @tower_trap(ptr @83, i64 53688)
   unreachable
 
-valid91:                                          ; preds = %valid89
-  %398 = udiv i64 %397, 10
-  store i64 %398, ptr %"control value 51.176", align 1
-  %399 = load ptr, ptr %"control value 51.174", align 1
-  %400 = load i64, ptr %"control value 51.176", align 1
-  store i64 %400, ptr %399, align 1
-  %401 = load i64, ptr %value, align 1
-  store i64 %401, ptr %"control value 51.177", align 1
-  %402 = load i64, ptr %"control value 51.177", align 1
-  %403 = icmp eq i64 %402, 0
-  %404 = zext i1 %403 to i8
-  store i8 %404, ptr %"control value 51.178", align 1
-  %405 = load i8, ptr %"control value 51.178", align 1
-  store i8 %405, ptr %done2, align 1
-  %406 = load i8, ptr %done2, align 1
-  store i8 %406, ptr %"control value 51.179", align 1
-  %407 = load i8, ptr %"control value 51.179", align 1
-  %408 = icmp ne i8 %407, 0
-  br i1 %408, label %if.body93, label %if.else94
+if.body89:                                        ; preds = %valid87
+  br label %loop.end82
 
-error92:                                          ; preds = %valid89
-  call void @tower_trap(ptr @94, i64 53688)
-  unreachable
+if.else90:                                        ; preds = %valid87
+  br label %if.end91
 
-if.body93:                                        ; preds = %valid91
-  br label %loop.end86
+if.end91:                                         ; preds = %if.else90
+  br label %loop81
 
-if.else94:                                        ; preds = %valid91
-  br label %if.end95
+loop92:                                           ; preds = %if.end96, %loop.end82
+  %403 = load i64, ptr %count, align 1
+  store i64 %403, ptr %"control value 51.180", align 1
+  %404 = load i64, ptr %"control value 51.180", align 1
+  %405 = icmp ne i64 %404, 0
+  %406 = zext i1 %405 to i8
+  store i8 %406, ptr %"control value 51.181", align 1
+  %407 = load i8, ptr %"control value 51.181", align 1
+  store i8 %407, ptr %"control check 51.0", align 1
+  %408 = load i8, ptr %"control check 51.0", align 1
+  store i8 %408, ptr %"control value 51.182", align 1
+  %409 = load i8, ptr %"control value 51.182", align 1
+  %410 = icmp ne i8 %409, 0
+  br i1 %410, label %if.body94, label %if.else95
 
-if.end95:                                         ; preds = %if.else94
-  br label %loop85
+loop.end93:                                       ; preds = %if.else95
+  br label %if.end27
 
-loop96:                                           ; preds = %if.end100, %loop.end86
-  %409 = load i64, ptr %count, align 1
-  store i64 %409, ptr %"control value 51.180", align 1
-  %410 = load i64, ptr %"control value 51.180", align 1
-  %411 = icmp ne i64 %410, 0
-  %412 = zext i1 %411 to i8
-  store i8 %412, ptr %"control value 51.181", align 1
-  %413 = load i8, ptr %"control value 51.181", align 1
-  store i8 %413, ptr %"control check 51.0", align 1
-  %414 = load i8, ptr %"control check 51.0", align 1
-  store i8 %414, ptr %"control value 51.182", align 1
-  %415 = load i8, ptr %"control value 51.182", align 1
-  %416 = icmp ne i8 %415, 0
-  br i1 %416, label %if.body98, label %if.else99
-
-loop.end97:                                       ; preds = %if.else99
-  br label %if.end29
-
-if.body98:                                        ; preds = %loop96
+if.body94:                                        ; preds = %loop92
   store ptr %count, ptr %"control value 51.183", align 1
-  %417 = load ptr, ptr %"control value 51.183", align 1
-  %418 = load i64, ptr %417, align 1
-  store i64 %418, ptr %"control value 51.184", align 1
-  %419 = load i64, ptr %"control value 51.184", align 1
-  %420 = sub i64 %419, 1
-  store i64 %420, ptr %"control value 51.185", align 1
-  %421 = load ptr, ptr %"control value 51.183", align 1
-  %422 = load i64, ptr %"control value 51.185", align 1
-  store i64 %422, ptr %421, align 1
-  %423 = load i64, ptr %length, align 1
-  store i64 %423, ptr %"control value 51.186", align 1
-  %424 = load i64, ptr %"control value 51.186", align 1
-  %425 = mul i64 %424, 1
-  %426 = getelementptr i8, ptr %buffer, i64 %425
-  store ptr %426, ptr %"control value 51.187", align 1
-  %427 = load i64, ptr %count, align 1
-  store i64 %427, ptr %"control value 51.188", align 1
-  %428 = load i64, ptr %"control value 51.188", align 1
-  %429 = mul i64 %428, 1
-  %430 = getelementptr i8, ptr %digits1, i64 %429
-  %431 = load i8, ptr %430, align 1
-  store i8 %431, ptr %"control value 51.189", align 1
-  %432 = load ptr, ptr %"control value 51.187", align 1
-  %433 = load i8, ptr %"control value 51.189", align 1
-  store i8 %433, ptr %432, align 1
-  br label %if.end100
+  %411 = load ptr, ptr %"control value 51.183", align 1
+  %412 = load i64, ptr %411, align 1
+  store i64 %412, ptr %"control value 51.184", align 1
+  %413 = load i64, ptr %"control value 51.184", align 1
+  %414 = sub i64 %413, 1
+  store i64 %414, ptr %"control value 51.185", align 1
+  %415 = load ptr, ptr %"control value 51.183", align 1
+  %416 = load i64, ptr %"control value 51.185", align 1
+  store i64 %416, ptr %415, align 1
+  %417 = load i64, ptr %length, align 1
+  store i64 %417, ptr %"control value 51.186", align 1
+  %418 = load i64, ptr %"control value 51.186", align 1
+  %419 = mul i64 %418, 1
+  %420 = getelementptr i8, ptr %buffer, i64 %419
+  store ptr %420, ptr %"control value 51.187", align 1
+  %421 = load i64, ptr %count, align 1
+  store i64 %421, ptr %"control value 51.188", align 1
+  %422 = load i64, ptr %"control value 51.188", align 1
+  %423 = mul i64 %422, 1
+  %424 = getelementptr i8, ptr %digits1, i64 %423
+  %425 = load i8, ptr %424, align 1
+  store i8 %425, ptr %"control value 51.189", align 1
+  %426 = load ptr, ptr %"control value 51.187", align 1
+  %427 = load i8, ptr %"control value 51.189", align 1
+  store i8 %427, ptr %426, align 1
+  br label %if.end96
 
-if.else99:                                        ; preds = %loop96
-  br label %loop.end97
+if.else95:                                        ; preds = %loop92
+  br label %loop.end93
 
-if.end100:                                        ; preds = %if.body98
+if.end96:                                         ; preds = %if.body94
   store ptr %length, ptr %"control value 51.190", align 1
-  %434 = load ptr, ptr %"control value 51.190", align 1
-  %435 = load i64, ptr %434, align 1
-  store i64 %435, ptr %"control value 51.191", align 1
-  %436 = load i64, ptr %"control value 51.191", align 1
-  %437 = add i64 %436, 1
-  store i64 %437, ptr %"control value 51.192", align 1
-  %438 = load ptr, ptr %"control value 51.190", align 1
-  %439 = load i64, ptr %"control value 51.192", align 1
-  store i64 %439, ptr %438, align 1
-  br label %loop96
+  %428 = load ptr, ptr %"control value 51.190", align 1
+  %429 = load i64, ptr %428, align 1
+  store i64 %429, ptr %"control value 51.191", align 1
+  %430 = load i64, ptr %"control value 51.191", align 1
+  %431 = add i64 %430, 1
+  store i64 %431, ptr %"control value 51.192", align 1
+  %432 = load ptr, ptr %"control value 51.190", align 1
+  %433 = load i64, ptr %"control value 51.192", align 1
+  store i64 %433, ptr %432, align 1
+  br label %loop92
 
-if.body101:                                       ; preds = %if.end23
-  %440 = load ptr, ptr %output, align 1
-  store ptr %440, ptr %"control value 51.201", align 1
-  %441 = getelementptr i8, ptr %buffer, i64 0
-  store ptr %441, ptr %"control value 51.202", align 1
-  %442 = load i64, ptr %length, align 1
-  store i64 %442, ptr %"control value 51.203", align 1
-  %443 = load ptr, ptr %"control value 51.201", align 1
-  %444 = load ptr, ptr %"control value 51.202", align 1
-  %445 = load i64, ptr %"control value 51.203", align 1
-  call void @llvm.memmove.p0.p0.i64(ptr align 1 %443, ptr align 1 %444, i64 %445, i1 false)
-  %446 = load i64, ptr %length, align 1
-  store i64 %446, ptr %"control value 51.204", align 1
-  %447 = load i64, ptr %"control value 51.204", align 1
-  ret i64 %447
+if.body97:                                        ; preds = %if.end21
+  %434 = load ptr, ptr %output, align 1
+  store ptr %434, ptr %"control value 51.201", align 1
+  %435 = getelementptr i8, ptr %buffer, i64 0
+  store ptr %435, ptr %"control value 51.202", align 1
+  %436 = load i64, ptr %length, align 1
+  store i64 %436, ptr %"control value 51.203", align 1
+  %437 = load ptr, ptr %"control value 51.201", align 1
+  %438 = load ptr, ptr %"control value 51.202", align 1
+  %439 = load i64, ptr %"control value 51.203", align 1
+  call void @llvm.memmove.p0.p0.i64(ptr align 1 %437, ptr align 1 %438, i64 %439, i1 false)
+  %440 = load i64, ptr %length, align 1
+  store i64 %440, ptr %"control value 51.204", align 1
+  %441 = load i64, ptr %"control value 51.204", align 1
+  ret i64 %441
 
-if.else102:                                       ; preds = %if.end23
-  br label %if.end103
+if.else98:                                        ; preds = %if.end21
+  br label %if.end99
 
-if.end103:                                        ; preds = %if.else102
+if.end99:                                         ; preds = %if.else98
   ret i64 0
 }
 
@@ -20411,7 +20290,7 @@ valid10:                                          ; preds = %if.end9
   br i1 %70, label %valid11, label %error12
 
 error:                                            ; preds = %if.end9
-  call void @tower_trap(ptr @95, i64 54664)
+  call void @tower_trap(ptr @84, i64 54664)
   unreachable
 
 valid11:                                          ; preds = %valid10
@@ -20426,7 +20305,7 @@ valid11:                                          ; preds = %valid10
   br i1 %76, label %if.body13, label %if.else14
 
 error12:                                          ; preds = %valid10
-  call void @tower_trap(ptr @96, i64 54664)
+  call void @tower_trap(ptr @85, i64 54664)
   unreachable
 
 if.body13:                                        ; preds = %valid11
@@ -20458,7 +20337,7 @@ valid16:                                          ; preds = %if.end15
   br label %loop
 
 error17:                                          ; preds = %if.end15
-  call void @tower_trap(ptr @97, i64 54664)
+  call void @tower_trap(ptr @86, i64 54664)
   unreachable
 }
 
