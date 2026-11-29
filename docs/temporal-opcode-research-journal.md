@@ -149717,3 +149717,79 @@ instrumented runtime, framed function and Clang ASan/UBSan reference. The
 system LLVM library was uninstrumented. Variable-length repair, foreign
 stores, threaded foreign callbacks, object emission and compiler self-build
 performance remain open. [Reproduction](../scaffolding/tests/temporal_foreign/README.md)
+
+### Optimized module publication on the retained two-unit client
+
+Host 12, assignment f6945727. The reference checkout is d022b637. The
+private integration parent a265dde3 contains that revision and the later
+signature and layout fixtures. The backend and relocation source strings
+are identical. The relocation receiver entry above identifies the first
+equal optimized product after a parameter rename.
+
+The experiment treats the LLVM emitter as an opaque reader of the whole
+optimized module and target-machine policy. The coordinator can compare
+private owned inputs only after the optimizer joins. A source diagnostic
+must withdraw both units before the reply. The cold reference uses the
+checked-in bootstrap, LLVM 19.1.7 and the published seven-edit sequence.
+The first host build lacked Scrt1.o. Binding the three SDK startup objects
+allowed the bootstrap link. The parallel proot build stopped with a
+segmentation fault. Native Ninja finished the compilation, followed by
+serial SDK-bound links. The packet retains the command logs.
+
+The implementation uses the existing TemporalHistory input writes, load
+subscriptions and repair queue. The coordinator declares two complete read
+ranges for the opaque emitter. Its pure receipt observes the serialized
+module and the profile. A changed extent replaces the receipt. A rerun
+admits real emission after repair. LLVM never receives a history pointer.
+Parsing the owned bitcode into a fresh context and constructing a fresh
+target machine on a miss removes the optimizer's mutable module and machine
+from the consumer inputs. Both stages call the ordinary backend entries.
+Only the Linux retained client requests this experiment. The ordinary CLI
+keeps its direct path.
+
+Ownership starts in the joined frontend unit. Its world and semantic
+program stay live while the coordinator formats and lowers the unit. An
+LLVM job exclusively borrows a private backend and Count fields. Optimization
+can write that module, builder state and its own result handle. Once both
+jobs drain, the coordinator can read either immutable bitcode buffer and
+repair its unit's private history. A second drained batch receives only
+ready emitters. The coordinator replaces owned products and writes files.
+On a late failure it drops receipts which could have advanced beyond their
+objects and withdraws partial files. Frontend failure before dispatch keeps
+private last-good histories and withdraws every public product.
+
+Host 12 built the base and integration client with the hash-verified
+checked-in Linux bootstrap. The fixture's first compile checks exposed a
+DiskUnit type outside its defining module, a missing direct import and a
+string initializer treated as a top-level statement. Moving the coordinator
+into the driver, adding the import and using a local profile string resolved
+all three. Those diagnostics are in the packet. The native toolchain uses
+Clang/LLVM 19.1.7. The test and both units are Tower source.
+
+The first fully thread-instrumented run stopped before main at the Linux
+personality check. The next reached the first concurrent LLVMRunPasses and
+reported a race between allocation of a 48-byte LLVM managed static and
+pthread_mutex_lock in llvm::TimerGroup::TimerGroup. The system LLVM DSO
+lacks TSan instrumentation. The report, symbolized offsets, mutex lock
+disassembly and pre-change link map remain in the packet. Both emission
+modes now run their first real optimized build on the caller. An invalid
+source or an unoptimized build cannot open parallel admission. After this
+change the full TSan build and the separate ASan/LSan build each finished
+the 14-request corpus and teardown at four frontend lanes. There were no
+suppressions. The maps identify the production allocator and Linux pthread
+transport. The packet includes instrumentation from the changed functions.
+LLVM internals and source-level Tower UBSan remain outside this coverage.
+
+The independently compiled CLI at d022b637 reproduced both ELF objects and
+both raw/optimized LLVM text pairs for every successful edit, at both
+widths with both provider sizes. Its fresh guest matched the live guest.
+The failed request withdrew eight paths, a fresh link failed, and the CLI
+diagnostic matched byte for byte. The first rebind preserves the caller's
+instruction bytes. The PLT32 relocation at offset 7, addend -4, changes
+from rose to mint. A deliberate link of the old caller against the current
+provider prints 6 while the new caller prints 15. The rename and rename undo
+each make one actual pass call and leave emission clean. The unchanged save
+makes neither call. Disabling optimization reaches emission with zero pass
+calls in both units. The control-flow change prints 17 and paired changes
+print 20 then 6. The legacy extended products regression also passed its
+destination corruption, partial write failure and retry.

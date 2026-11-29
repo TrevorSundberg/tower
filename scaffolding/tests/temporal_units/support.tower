@@ -1,5 +1,7 @@
 import tower;
 import ..library.vector;
+import ..backend.codegen_types;
+import emission_history;
 import ..library.work_gate;
 import ..library.temporal_history;
 import ..library.testing;
@@ -22,6 +24,7 @@ extern fn __errno_location(): i32*;
 extern fn getenv(name: u8*): u8*;
 extern fn strlen(text: u8*): usize;
 extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn pthread_self(): usize;
 extern fn clock_gettime(clock: i32, stamp: usize*): i32;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
 
@@ -42,15 +45,21 @@ extern fn compiler_node_type(node: void*, kind: u32): void*;
 extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
 extern fn format_entity(out: FormatResult*, root: void*, syntax: void*, foundation: void*, matches: void*): void;
 extern fn format_dispose(out: FormatResult*): void;
-extern fn backend_open(target: u8*): void*;
+extern fn backend_open_codegen(target: u8*, codegen: BackendCodegen): void*;
+extern fn backend_open_emission_bitcode(bitcode: void*): void*;
+extern fn backend_optimized_bitcode(backend: void*): void*;
+extern fn backend_optimized(backend: void*): u8*;
+extern fn LLVMGetBufferStart(buffer: void*): u8*;
+extern fn LLVMGetBufferSize(buffer: void*): usize;
+extern fn LLVMDisposeMemoryBuffer(buffer: void*): void;
 extern fn backend_error(backend: void*): u8*;
 extern fn backend_close(backend: void*): void;
 extern fn backend_retain_ir(backend: void*, retain: bool): bool;
 extern fn backend_lower(backend: void*, root: void*, functions: void**, count: usize, width: u32, library: bool): bool;
 extern fn backend_raw(backend: void*): u8*;
 extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
-extern fn backend_optimize(backend: void*, optimize: bool): bool;
-extern fn backend_emit(backend: void*): bool;
+extern fn backend_optimize_counted(backend: void*, optimize: bool, calls: usize*): bool;
+extern fn backend_emit_counted(backend: void*, calls: usize*): bool;
 extern fn backend_bytes(backend: void*): u8*;
 extern fn backend_size(backend: void*): usize;
 
@@ -88,6 +97,9 @@ struct Counts {
     checks: usize; bodies: usize; lower_jobs: usize;
     formats: usize; backend_lowers: usize; emits: usize; writes: usize; equal_ir: usize;
     content_hits: usize; repair_formats: usize;
+    optimize_start: usize; optimize_end: usize; optimize_thread: usize;
+    emit_start: usize; emit_end: usize; emit_thread: usize;
+    passes: usize; clean: usize; serialization_ns: usize; history_ns: usize; bitcode_bytes: usize;
 }
 
 fn observe(context: void*, phase: GrammarPhase, entering: bool, ordinal: usize, kind: usize): void {
@@ -127,12 +139,17 @@ fn withdraw(directory: u8*): void {
 // survive replacement of a joined world. Zero denotes an empty slot.
 struct UnitProducts {
     content_revision: u64;
+    optimize: bool;
+    history: EmissionHistory;
+    optimized: ByteBuffer;
     foundation: vector(u8);
     raw: ByteBuffer;
     object: ByteBuffer;
 }
 
 fn dispose_products(products: UnitProducts*): void {
+    forget_emission(&products.history);
+    bytes_dispose(&products.optimized);
     vector_dispose(&products.foundation);
     bytes_dispose(&products.raw);
     bytes_dispose(&products.object);
@@ -148,59 +165,149 @@ fn publish_products(directory: u8*, library: bool, foundation: vector(u8)*,
     return true;
 }
 
-fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts: Counts*,
-    products: UnitProducts*, content_revision: u64): bool {
-    if products != null && products.content_revision == content_revision {
-        assert(content_revision != 0);
-        counts.content_hits++;
-        return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
-    }
-    var result: FormatResult = default;
-    defer format_dispose(&result);
-    counts.formats++;
-    format_entity(&result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
-        compiler_node_type(program.root, CompilerParserMatch));
-    if result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
+// A worker exclusively borrows one backend and its counters until drain.
+// The LLVM phases never traverse the joined source world or publish files.
+struct LLVMProductJob {
+    backend: void*;
+    counts: Counts*;
+    optimize: bool;
+    serialize: bool;
+    emit: bool;
+    measure: bool;
+    success: bool;
+    bitcode: void*;
+    emitter: void*;
+}
 
-    var backend = backend_open("x86_64-pc-linux-gnu");
+fn run_llvm_product(payload: void*): void {
+    var job = bits(LLVMProductJob*, payload);
+    if job.emit {
+        if job.measure { job.counts.emit_thread = pthread_self(); job.counts.emit_start = now(); }
+        defer { if job.measure { job.counts.emit_end = now(); } }
+        var backend = job.backend;
+        if job.bitcode != null {
+            job.emitter = backend_open_emission_bitcode(job.bitcode);
+            backend = job.emitter;
+        }
+        job.success = backend != null && backend_emit_counted(backend, &job.counts.emits);
+        return;
+    }
+    if job.measure { job.counts.optimize_thread = pthread_self(); job.counts.optimize_start = now(); }
+    defer { if job.measure { job.counts.optimize_end = now(); } }
+    job.success = backend_optimize_counted(job.backend, job.optimize, &job.counts.passes);
+    if job.success && job.serialize {
+        var start = now();
+        job.bitcode = backend_optimized_bitcode(job.backend);
+        job.counts.serialization_ns = now() - start;
+        job.success = job.bitcode != null;
+        if job.success { job.counts.bitcode_bytes = LLVMGetBufferSize(job.bitcode); }
+    }
+}
+
+struct PreparedProduct {
+    llvm: LLVMProductJob;
+    result: FormatResult;
+    prior: UnitProducts*;
+    revision: u64;
+    lower: bool;
+    optimize_module: bool;
+    emit_object: bool;
+}
+
+fn close_product(p: PreparedProduct*): void {
+    backend_close(p.llvm.emitter);
+    if p.llvm.bitcode != null { LLVMDisposeMemoryBuffer(p.llvm.bitcode); }
+    backend_close(p.llvm.backend);
+    format_dispose(&p.result);
+}
+
+fn prepare_product(p: PreparedProduct*, program: SemanticProgram*, library: bool): bool {
+    var counts = p.llvm.counts;
+    var prior = p.prior;
+    var same_profile = prior != null && prior.content_revision != 0 && prior.optimize == p.llvm.optimize;
+    if same_profile && prior.content_revision == p.revision {
+        counts.content_hits++;
+        return true;
+    }
+    p.lower = true;
+    counts.formats++;
+    format_entity(&p.result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
+        compiler_node_type(program.root, CompilerParserMatch));
+    if p.result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
+    var backend = backend_open_codegen("x86_64-pc-linux-gnu", p.llvm.optimize ? BackendCodegen.Default : BackendCodegen.None);
+    p.llvm.backend = backend;
     if backend == null { driver_error("Cannot allocate native backend", ""); return false; }
-    defer backend_close(backend);
-    if !backend_retain_ir(backend, products != null) { driver_error("Cannot configure native backend", ""); return false; }
+    if !backend_retain_ir(backend, prior != null) { driver_error("Cannot configure native backend", ""); return false; }
     counts.backend_lowers++;
     if !backend_lower(backend, program.root, program.functions.data, program.functions.length, program.pointer_bytes, library) {
         driver_error("Cannot lower object: ", backend_error(backend)); return false;
     }
-
-    // Compare the module after lowering all source/reflection-dependent
-    // values under this process's fixed ABI and backend profile.
     var raw = backend_raw(backend);
-    var size: usize = 0;
-    var converged = false;
-    if products != null {
-        if raw == null { driver_error("Missing verified LLVM text", ""); return false; }
-        size = strlen(raw);
-        converged = products.content_revision != 0 && size == products.raw.length && memcmp(raw, products.raw.data, size) == 0;
+    if prior != null && raw == null { driver_error("Missing verified LLVM text", ""); return false; }
+    if same_profile && strlen(raw) == prior.raw.length && memcmp(raw, prior.raw.data, prior.raw.length) == 0 {
+        counts.equal_ir++;
+        return true;
     }
-    if converged { counts.equal_ir++; }
-    else {
-        if !backend_optimize(backend, true) { driver_error("Cannot optimize object: ", backend_error(backend)); return false; }
-        counts.emits++;
-        if !backend_emit(backend) { driver_error("Cannot emit object: ", backend_error(backend)); return false; }
-        if products == null {
-            return publish_products(directory, library, &result.text, backend_bytes(backend), backend_size(backend), counts);
-        }
+    p.optimize_module = true;
+    p.emit_object = true;
+    return true;
+}
+
+fn finish_product(p: PreparedProduct*, directory: u8*, library: bool, keep_ir: bool): bool {
+    var prior = p.prior;
+    var backend = p.llvm.backend;
+    var counts = p.llvm.counts;
+    if prior == null {
+        return publish_products(directory, library, &p.result.text, backend_bytes(backend), backend_size(backend), counts);
+    }
+    if p.optimize_module {
+        var emitted = p.llvm.emitter != null ? p.llvm.emitter : backend;
         var next_raw: ByteBuffer = default;
         var next_object: ByteBuffer = default;
-        if !bytes_append(&next_raw, raw, size) || !bytes_append(&next_object, backend_bytes(backend), backend_size(backend)) {
-            bytes_dispose(&next_raw); bytes_dispose(&next_object);
+        var next_optimized: ByteBuffer = default;
+        var raw = backend_raw(backend);
+        var optimized = backend_optimized(backend);
+        if !bytes_append(&next_raw, raw, strlen(raw))
+            || (p.emit_object && !bytes_append(&next_object, backend_bytes(emitted), backend_size(emitted)))
+            || (keep_ir && (optimized == null || !bytes_append(&next_optimized, optimized, strlen(optimized)))) {
+            bytes_dispose(&next_raw); bytes_dispose(&next_object); bytes_dispose(&next_optimized);
             driver_error("Cannot retain native output", ""); return false;
         }
-        bytes_dispose(&products.raw); products.raw = next_raw;
-        bytes_dispose(&products.object); products.object = next_object;
+        bytes_dispose(&prior.raw); prior.raw = next_raw;
+        bytes_dispose(&prior.optimized); prior.optimized = next_optimized;
+        if p.emit_object { bytes_dispose(&prior.object); prior.object = next_object; }
     }
-    vector_dispose(&products.foundation);
-    products.foundation = result.text;
-    result.text = default;
-    products.content_revision = content_revision;
-    return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
+    if p.lower {
+        vector_dispose(&prior.foundation);
+        prior.foundation = p.result.text;
+        p.result.text = default;
+        prior.content_revision = p.revision;
+        prior.optimize = p.llvm.optimize;
+    }
+    if keep_ir && (!write_output(directory, library ? "neighbor.raw.ll" : "entry.raw.ll", prior.raw.data, prior.raw.length)
+        || !write_output(directory, library ? "neighbor.opt.ll" : "entry.opt.ll", prior.optimized.data, prior.optimized.length)) {
+        return false;
+    }
+    return publish_products(directory, library, &prior.foundation, prior.object.data, prior.object.length, counts);
+}
+
+fn emit_program_options(program: SemanticProgram*, library: bool, directory: u8*, counts: Counts*,
+    products: UnitProducts*, content_revision: u64, optimize: bool): bool {
+    var p: PreparedProduct = {prior: products, revision: content_revision, ..default};
+    p.llvm = {counts: counts, optimize: optimize, ..default};
+    defer close_product(&p);
+    if !prepare_product(&p, program, library) { return false; }
+    if p.optimize_module {
+        run_llvm_product(bits(void*, &p.llvm));
+        if !p.llvm.success { driver_error("Cannot optimize object: ", backend_error(p.llvm.backend)); return false; }
+        p.llvm.emit = true;
+        run_llvm_product(bits(void*, &p.llvm));
+        if !p.llvm.success { driver_error("Cannot emit object: ", backend_error(p.llvm.backend)); return false; }
+    }
+    return finish_product(&p, directory, library, false);
+}
+
+fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts: Counts*,
+    products: UnitProducts*, content_revision: u64): bool {
+    return emit_program_options(program, library, directory, counts, products, content_revision, true);
 }

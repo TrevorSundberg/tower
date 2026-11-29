@@ -9,6 +9,9 @@ import ..library.work_gate;
 import support;
 import file_inputs;
 import body_repair;
+import emission_jobs;
+import emission_history;
+import ..library.work_pool;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
@@ -119,10 +122,13 @@ fn live_inputs(inputs: UnitFileInputs*): usize {
 // Opt-in native two-unit frontend client. Read one 'b' per build. Complete
 // withdrawal/emission before replying. EOF closes both joined owners.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
+    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products|emission|emission-control RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
     var start = now();
     var combined = strcmp(argv[1], "body-products") == 0;
-    var products = combined || strcmp(argv[1], "products") == 0;
+    var record = strcmp(argv[1], "emission") == 0;
+    var joined = record || strcmp(argv[1], "emission-control") == 0;
+    if (joined && !qualified_emitter()) { driver_error("Emission trial requires LLVM 19.1.7", ""); return 2; }
+    var products = joined || combined || strcmp(argv[1], "products") == 0;
     var body = combined || strcmp(argv[1], "body") == 0;
     var plain = strcmp(argv[1], "bytes") == 0;
     var session: DiskSession = { workers:1, retained: products || body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
@@ -133,6 +139,16 @@ export fn main(argc: i32, argv: u8**): i32 {
         if strcmp(jobs, "4") != 0 { driver_error("TOWER_UNIT_JOBS expects 1 or 4", ""); return 2; }
         session.workers = 4;
     }
+    var pool: WorkPool = default;
+    if joined {
+        var width: usize = session.workers > 1 ? 2 : 1;
+        if !work_pool_open_kernel(&pool, width, run_llvm_product) || pool.count != width {
+            work_pool_close(&pool);
+            driver_error("Requested LLVM pool width unavailable", ""); return 2;
+        }
+    }
+    defer { if joined { work_pool_close(&pool); } }
+    var warmed_llvm = false;
     var gate: void* = null;
     if session.trace && session.workers > 1 {
         gate = work_gate_open();
@@ -152,11 +168,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     loop {
         var command = getchar();
         if command == -1 { break; }
-        if command != convert(i32, *"b") { driver_error("Invalid build command", ""); return 2; }
+        var optimize = command == convert(i32, *"b");
+        if !optimize && command != convert(i32, *"n") { driver_error("Invalid build command", ""); return 2; }
         var began = now();
         assert(session.revision != ~convert(u64, 0), "session revision exhausted");
         session.revision++;
         withdraw(argv[5]);
+        if joined { withdraw_ir(argv[5]); }
         var ok = true;
         for (var i: usize = 0; i < count; i++) {
             units[i].counts = { gate:gate, ..default };
@@ -164,14 +182,19 @@ export fn main(argc: i32, argv: u8**): i32 {
             units[i].rechecked = 0;
             if ok { ok = refresh(&session, &units[i], i != 0); }
         }
+        if ok && joined {
+            ok = emit_joined(&pool, &units[0], count, argv[5], optimize, record, warmed_llvm);
+            if ok && optimize { warmed_llvm = true; }
+            if !ok { withdraw(argv[5]); withdraw_ir(argv[5]); }
+        }
         var charged: usize = 0;
         var histories: usize = 0;
         for (var i: usize = 0; i < count; i++) {
             var unit = &units[i];
-            if ok {
+            if ok && !joined {
                 var program = frontend_units_program(unit.batch, 1);
                 assert(program != null && compiler_node_world(program.root) == frontend_modules_world(frontend_units_environment(unit.batch, 1)));
-                ok = emit_program(program, i != 0, argv[5], &unit.counts, products ? &unit.products : null, unit.content_revision);
+                ok = emit_program_options(program, i != 0, argv[5], &unit.counts, products ? &unit.products : null, unit.content_revision, optimize);
                 if !ok { withdraw(argv[5]); }
             }
             if !session.retained { release_unit(unit); }
@@ -185,6 +208,17 @@ export fn main(argc: i32, argv: u8**): i32 {
                 printf("unit=%zu formats=%zu backend_lowers=%zu equal_ir=%zu writes=%zu product_bytes=%zu\n", i, unit.counts.formats,
                     unit.counts.backend_lowers, unit.counts.equal_ir, unit.counts.writes,
                     unit.products.foundation.capacity + unit.products.object.capacity + unit.products.raw.capacity);
+                printf("unit=%zu passes=%zu llvm_emits=%zu clean_emission=%zu bitcode_bytes=%zu pool=%zu\n", i,
+                    unit.counts.passes, unit.counts.emits, unit.counts.clean, unit.counts.bitcode_bytes, pool.count);
+                printf("unit=%zu serialize_ns=%zu receipt_ns=%zu history_bytes=%zu optimized_capacity=%zu\n", i,
+                    unit.counts.serialization_ns, unit.counts.history_ns, history_bytes(unit.products.history.history),
+                    unit.products.optimized.capacity, 0);
+                if joined {
+                    printf("unit=%zu optimizer_thread=%zu start_ns=%zu end_ns=%zu\n", i, unit.counts.optimize_thread,
+                        unit.counts.optimize_start, unit.counts.optimize_end, 0, 0);
+                    printf("unit=%zu emitter_thread=%zu start_ns=%zu end_ns=%zu\n", i, unit.counts.emit_thread,
+                        unit.counts.emit_start, unit.counts.emit_end, 0, 0);
+                }
                 printf("unit=%zu local_reused=%zu local_rechecked=%zu\n", i, unit.reused, unit.rechecked, 0, 0, 0);
                 foreach (var row in &unit.inputs.disk) {
                     printf("unit=%zu probe=%s status=%zu identity=%zu size=%zu\n", i, bits(usize, row.path.data),
@@ -193,6 +227,12 @@ export fn main(argc: i32, argv: u8**): i32 {
                 printf("unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu\n", i, unit.counts.checks,
                     unit.counts.bodies, unit.counts.lower_jobs, unit.counts.emits, unit.builds);
             }
+        }
+        if session.trace {
+            var usage: i64[18];
+            assert(getrusage(0, &usage[0]) == 0);
+            printf("peak_rss_kib=%zu user_us=%zu sys_us=%zu\n", convert(usize, usage[4]),
+                convert(usize, usage[0]*1000000 + usage[1]), convert(usize, usage[2]*1000000 + usage[3]), 0, 0, 0);
         }
         printf("reply=%zu ok=%zu ns=%zu charged=%zu histories=%zu\n", convert(usize, session.revision),
             convert(usize, ok), now() - began, charged, histories, 0);
@@ -238,5 +278,52 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
         printf("user_bodies_reused=%zu user_bodies_rechecked=1 probe_charge=%zu concurrent_peak_charge=%zu projection_capacity=%zu\n",
             unit.reused, frontend_units_work_budget(batch).used_bytes, budget.used_bytes + frontend_units_work_budget(batch).peak_bytes, projection.source.capacity, 0, 0);
     }
+    return true;
+}
+
+fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, optimize: bool, record: bool, warmed: bool): bool {
+    var prepared: PreparedProduct[2] = default;
+    assert(count == sizeof(decltype(prepared)) / sizeof(PreparedProduct));
+    var complete = false;
+    defer {
+        for (var i: usize = 0; i < count; i++) {
+            close_product(&prepared[i]);
+            // A failed publication can leave a repaired history ahead of its
+            // object. Revoke that pair before accepting another command.
+            if !complete { dispose_products(&units[i].products); }
+        }
+    }
+    for (var i: usize = 0; i < count; i++) {
+        var unit = &units[i];
+        var p = &prepared[i];
+        if !optimize { dispose_products(&unit.products); }
+        p.prior = &unit.products;
+        p.revision = unit.content_revision;
+        p.llvm = {counts: &unit.counts, optimize: optimize, serialize: record && optimize, measure: true, ..default};
+        if !prepare_product(p, frontend_units_program(unit.batch, 1), i != 0) { return false; }
+    }
+    if !dispatch_products(pool, &prepared[0], count, false, warmed && optimize) { return false; }
+    for (var i: usize = 0; i < count; i++) {
+        var p = &prepared[i];
+        var bitcode = p.llvm.bitcode;
+        if bitcode != null {
+            var start = now();
+            var emission_options = "llvm19.1.7/x86_64-pc-linux-gnu/p64/generic/features=/PIC/default-model/default-codegen/strict/O2/object";
+            var demand = emission_demand(&p.prior.history, emission_options, strlen(emission_options),
+                LLVMGetBufferStart(bitcode), LLVMGetBufferSize(bitcode));
+            p.llvm.counts.history_ns = now() - start;
+            if demand == EmissionDemand.Failed { driver_error("Cannot publish emission history", ""); return false; }
+            if demand == EmissionDemand.Clean {
+                assert(p.prior.object.length != 0, "emission history has no published object");
+                p.emit_object = false;
+                p.llvm.counts.clean++;
+            }
+        }
+    }
+    if !dispatch_products(pool, &prepared[0], count, true, warmed && optimize) { return false; }
+    for (var i: usize = 0; i < count; i++) {
+        if !finish_product(&prepared[i], directory, i != 0, true) { return false; }
+    }
+    complete = true;
     return true;
 }

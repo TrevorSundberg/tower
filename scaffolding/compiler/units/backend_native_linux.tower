@@ -1,3 +1,31 @@
 import tower;
 import backend.target_once_linux;
 import backend.units;
+import backend.context;
+import backend.bindings;
+import backend.target;
+
+extern fn LLVMWriteBitcodeToMemoryBuffer(module: void*): void*;
+
+// Native client takes ownership of an immutable LLVM buffer before emission,
+// which may mutate the module. The backend never retains the returned handle.
+export fn backend_optimized_bitcode(b: Backend*): void* {
+    if b == null || backend_failed(b) || b.optimized == null || b.object != null { return null; }
+    return LLVMWriteBitcodeToMemoryBuffer(b.module);
+}
+
+extern fn LLVMParseBitcodeInContext2(context: void*, bitcode: void*, module: void**): i32;
+
+// Reconstruct in a fresh context and machine. Only the bitcode and the
+// fixed native target policy below can reach the opaque object emitter.
+export fn backend_open_emission_bitcode(bitcode: void*): Backend* {
+    var b = backend_open("x86_64-pc-linux-gnu");
+    if b == null || backend_failed(b) { return b; }
+    var module: void* = null;
+    if LLVMParseBitcodeInContext2(b.context, bitcode, &module) != 0 {
+        backend_fail(b, "Cannot parse optimized bitcode"); return b;
+    }
+    LLVMDisposeModule(b.module);
+    b.module = module;
+    return b;
+}

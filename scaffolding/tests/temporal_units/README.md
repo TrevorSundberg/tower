@@ -221,8 +221,9 @@ undoing the entire sequence must reproduce their respective earlier products.
 Set `TOWER_RELOCATION_EDITS=1` when running the controller above, first with
 `TOWER_EDIT_MODE=direct` and then with `TOWER_EDIT_MODE=products` in the same
 fresh output directory. Keep the LLVM tools directory on PATH for `llvm-objcopy`.
-The seven requests rebind a call between two exports, rename a parameter, change
-the argument, introduce an unknown callee, recover and undo. On x64 the call
+The requests rebind a call between two exports, rename a parameter, change
+the argument and control flow, switch optimization off and on, fail, recover
+and undo. A final pair of coordinated changes modifies both units. On x64 the call
 instructions remain identical across the rebind. The caller object changes,
 the provider object stays identical, and the linked output changes from 6 to 15.
 The argument edit prints 21. The controller checks all four compiler products
@@ -244,3 +245,62 @@ are historical evidence. For equivalent-input timing, repeat in a fresh
 directory with `TOWER_EDIT_UNTRACED=1` to disable the native kernel and
 resolver trace output. The fixture still checks snapshots, diagnostics,
 published files and guest results.
+
+## Publishing optimized LLVM input to the object emitter
+
+On Linux x64 with LLVM 19.1.7, build the driver and controller above.
+In a fresh directory with the same absolute source paths throughout, run
+
+```sh
+export TOWER_RELOCATION_EDITS=1 TOWER_UNIT_JOBS=4
+for mode in direct emission-control emission; do
+    TOWER_EDIT_MODE="$mode" ./test || exit 1
+done
+```
+
+Repeat with one frontend lane, and with `TOWER_EDIT_LARGE=1` for 256
+additional provider definitions. Set `TOWER_EDIT_CLI` to the absolute path
+of an independent towerc for clean object, raw IR, optimized IR, diagnostic
+and linked guest comparisons on every edit in the two emission modes.
+Use a fresh directory for each combination. The corpus has 14 requests,
+including a repeated save, rename undo, control flow, a code-generation flag
+change and two paired edits. The build command byte `n` selects the CLI's
+`--no-optimize` pass and machine policy for that request. The next `b`
+selects the optimized profile again.
+
+Both emission modes lower and format each changed unit on the coordinator.
+Each ready LLVM job exclusively owns its context, machine, module and
+scratch until the pool drains. Only then can the coordinator read its
+serialization, schedule emission or retire the frontend world. The first
+successful optimized build runs on the caller to initialize LLVM's shared
+timer and backend state. Later eligible pairs use the caller and one pool
+worker, within the frontend width. The two-unit client never needs more
+than two LLVM lanes. Each pool stays live until EOF.
+
+In `emission`, the optimizer serializes the verified module to LLVM bitcode.
+The session owns a separate TemporalHistory for each unit. Its two writes
+contain the emission policy and every bitcode byte. The receipt subscribes
+to both ranges with ordinary temporal loads. A repair that runs the receipt
+makes the emitter ready. An equal image leaves it clean. A changed extent
+requires a fresh receipt. Ready work parses the bitcode in a new context,
+creates a fresh generic PIC Linux x64 machine and invokes the ordinary
+object emitter. This makes the serialized input sufficient even when an
+earlier pass retained private LLVM state. The bitcode is private to this
+LLVM process. The canonical Foundation, raw IR and optimized text have
+separate ownership. The two emission modes expose the latter views as
+`{entry,neighbor}.{raw,opt}.ll`. Failure withdraws all eight files.
+
+The control emits from the ordinary optimized context. Both modes share
+the revision and complete raw-IR checks under a fixed profile. The
+unoptimized request discards previous products and runs the ordinary
+emitter without registering a receipt. An unsupported LLVM version rejects
+the emission client at startup. The host freezes sources and options
+between the command byte and its reply. No worker has a reference to the
+history or authority to publish a path.
+
+Trace rows report the actual pass-manager and object-emitter calls,
+serialized length, serialization and receipt wall time, private history
+allocation capacities, process CPU and peak RSS. Optimizer and emitter
+intervals include worker identity. History bytes exclude LLVM arenas,
+allocator overhead and the separate formatted, raw, optimized and object
+buffers. The process peak includes those costs.

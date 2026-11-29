@@ -38,6 +38,9 @@ var commands:void*;
 var replies:void*;
 var retained:bool;
 var products:bool;
+var joined_emission:bool;
+var recorded_emission:bool;
+var no_optimize:bool[2];
 var zero_hits:bool;
 var body_sequence:bool;
 var layout_sequence:bool;
@@ -108,6 +111,8 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
     var checked = success || edit.write_failure;
     var formats:usize; var backend:usize; var equal:usize; var writes:usize; var capacity:usize;
     var product_row = false;
+    var calls_row = false;
+    var passes:usize; var object_calls:usize; var clean:usize; var bitcode:usize; var pool:usize;
     var content_row = false;
     var content:usize; var hits:usize; var repair_formats:usize;
     var seen:usize = 0;
@@ -129,6 +134,11 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             &unit, &formats, &backend, &equal, &writes, &capacity) == 6 {
             assert(unit == seen && !product_row);
             product_row = true;
+        }
+        if sscanf(text, "unit=%zu passes=%zu llvm_emits=%zu clean_emission=%zu bitcode_bytes=%zu pool=%zu",
+            &unit, &passes, &object_calls, &clean, &bitcode, &pool) == 6 {
+            assert(!calls_row && unit == seen);
+            calls_row = true;
         }
         if sscanf(text, "unit=%zu local_reused=%zu local_rechecked=%zu", &unit, &local_reused, &local_checked, null, null, null) == 3 {
             assert(!local_counts && unit == seen, "missing or duplicate local counts");
@@ -164,9 +174,20 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             if body_sequence && rebuild && checked && unit == 1 { assert(local_checked > 1, "expected whole library"); }
             if product_row || products {
                 assert(product_row);
-                var fresh = checked && (!products || semantic_revisions[unit] != product_generations[unit]);
+                var fresh = checked && (!products || semantic_revisions[unit] != product_generations[unit] || no_optimize[unit] != edit.no_optimize || (joined_emission && edit.no_optimize));
                 assert(formats == convert(usize, fresh) && backend == formats, "unexpected format/lowering");
-                assert(equal <= formats && emits + equal == formats, "unexpected object emission");
+                if calls_row {
+                    assert(passes == (edit.no_optimize ? 0 : formats - equal) && object_calls == emits, "wrong LLVM call counts");
+                    assert((bitcode != 0) == (recorded_emission && passes != 0), "missing optimized publication");
+                    if recorded_emission && unit == 0 && getenv("TOWER_RELOCATION_EDITS") != null {
+                        var renamed = strcmp(edit.label, "local_rename") == 0 || strcmp(edit.label, "rename_undo") == 0;
+                        assert(clean == convert(usize, renamed), "unexpected clean emission consumer");
+                        if renamed { assert(passes == 1 && emits == 0, "rename did not reach the optimizer"); }
+                        if strcmp(edit.label, "rebind") == 0 { assert(passes == 1 && emits == 1, "missing relocation emission"); }
+                    }
+                } else { assert(!joined_emission, "missing LLVM call counts"); clean = 0; }
+                calls_row = false;
+                assert(equal <= formats && emits + equal + clean == formats, "unexpected object emission");
                 if zero_hits || !products { assert(equal == 0); }
                 if products && edit.equal_entry && unit == 0 { assert(equal == 1, "missing cross-owner convergence"); }
                 assert(writes == (success || (edit.write_failure && unit == 0) ? 2 : 0), "publication count");
@@ -176,7 +197,7 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
                     assert(repair_formats == (repaired ? 2 : 0), "wrong repair formatter count");
                     content_row = false;
                 }
-                if checked { product_generations[unit] = semantic_revisions[unit]; }
+                if checked { product_generations[unit] = semantic_revisions[unit]; no_optimize[unit] = edit.no_optimize; }
                 assert((capacity != 0) == (products && product_generations[unit] != 0));
                 product_row = false;
             } else { assert(emits == convert(usize, success)); }
@@ -198,6 +219,33 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             return;
         }
     }
+}
+
+fn compare_cli(name:u8*, oracle:u8*):void {
+    var bytes = load(oracle);
+    defer bytes_dispose(&bytes);
+    compare_snapshot("./", ".", name, bytes.data, bytes.length);
+}
+
+fn check_relocation_cli(edit:UnitEdit*):void {
+    assert(setenv("TOWER_EDIT_OPT", edit.no_optimize ? "--no-optimize" : "", 1) == 0);
+    var entry_status = system("root=$(cd ../.. && pwd -P) && exec \"$TOWER_EDIT_CLI\" \"$root/entry.tower\" --jobs \"${TOWER_UNIT_JOBS:-1}\" $TOWER_EDIT_OPT --emit object --raw-ir cli.entry.raw.ll --optimized-ir cli.entry.opt.ll -o cli.entry.o 2>cli.diagnostics");
+    assert(entry_status == (edit.output != null ? 0 : linker_exit_one), "unexpected clean CLI status");
+    compare_cli("diagnostics", "cli.diagnostics");
+    if edit.output == null {
+        assert(access("cli.entry.o", 0) == -1 && *__errno_location() == missing_file);
+        return;
+    }
+    assert(system("root=$(cd ../.. && pwd -P) && exec \"$TOWER_EDIT_CLI\" \"$root/neighbor.tower\" --jobs \"${TOWER_UNIT_JOBS:-1}\" $TOWER_EDIT_OPT --library --emit object --raw-ir cli.neighbor.raw.ll --optimized-ir cli.neighbor.opt.ll -o cli.neighbor.o 2>cli.neighbor.diagnostics") == 0);
+    compare_cli("diagnostics", "cli.neighbor.diagnostics");
+    compare_cli("entry.o", "cli.entry.o");
+    compare_cli("neighbor.o", "cli.neighbor.o");
+    compare_cli("entry.raw.ll", "cli.entry.raw.ll");
+    compare_cli("entry.opt.ll", "cli.entry.opt.ll");
+    compare_cli("neighbor.raw.ll", "cli.neighbor.raw.ll");
+    compare_cli("neighbor.opt.ll", "cli.neighbor.opt.ll");
+    assert(system("ld.lld -static -e tower_start cli.entry.o cli.neighbor.o \"$TOWER_EDIT_RUNTIME\" -o cli.guest && ./cli.guest >cli.stdout") == 0);
+    compare_cli("stdout", "cli.stdout");
 }
 
 fn visit_edit(edit:UnitEdit):void {
@@ -237,7 +285,7 @@ fn visit_edit(edit:UnitEdit):void {
     snapshot_source(&edit, "../../neighbor.tower", "neighbor.tower", edit.library);
     if layout_sequence || signature_sequence { previous_label = edit.label; }
     var trace = fopen("trace", "wb");
-    assert(trace != null && fwrite("b", 1, 1, commands) == 1 && fflush(commands) == 0);
+    assert(trace != null && fwrite(edit.no_optimize ? "n" : "b", 1, 1, commands) == 1 && fflush(commands) == 0);
     if signature_sequence {
         assert(fprintf(trace, "pair_revision=%zu changed_bytes=%zu\n", convert(usize, signature_pair.revision), pair_repair.changed_bytes) > 0
             && fprintf(trace, "producer_id=%zu caller_id=%zu\n", convert(usize, signature_pair.bindings[0].identity),
@@ -282,7 +330,25 @@ fn visit_edit(edit:UnitEdit):void {
             }
         }
     }
-    if signature_sequence && edit.output == null {
+    if joined_emission {
+        var views:u8*[4] = {"entry.raw.ll", "entry.opt.ll", "neighbor.raw.ll", "neighbor.opt.ll"};
+        foreach (var name in &views) {
+            var path:ByteBuffer = default;
+            defer bytes_dispose(&path);
+            assert(bytes_append(&path, "../out/", strlen("../out/")) && bytes_append(&path, name, strlen(name)+1));
+            if edit.output == null {
+                assert(access(path.data, 0) == -1 && *__errno_location() == missing_file, "failed edit exposed IR");
+            } else {
+                save_copy(path.data, name);
+                if edit.restore != null {
+                    var view = load(name);
+                    defer bytes_dispose(&view);
+                    compare_snapshot("../", edit.restore, name, view.data, view.length);
+                }
+            }
+        }
+    }
+    if (signature_sequence || joined_emission) && edit.output == null {
         assert(system("ld.lld -static -e tower_start ../out/entry.o ../out/neighbor.o \"$TOWER_EDIT_RUNTIME\" -o guest > link.stdout 2> link.stderr") == linker_exit_one,
             "invalid request still links or linker failed to launch");
         assert(access("guest", 0) == -1 && *__errno_location() == missing_file, "invalid request left a guest");
@@ -293,6 +359,9 @@ fn visit_edit(edit:UnitEdit):void {
         defer bytes_dispose(&result);
         assert(result.length == strlen(edit.output) && memcmp(result.data, edit.output, result.length) == 0, edit.label);
         if retained { compare_snapshot("../../direct/", edit.label, "stdout", result.data, result.length); }
+    }
+    if joined_emission && getenv("TOWER_EDIT_CLI") != null && getenv("TOWER_RELOCATION_EDITS") != null {
+        check_relocation_cli(&edit);
     }
 }
 
@@ -313,6 +382,14 @@ fn check_relocation_edits():void {
     assert(before.length != after.length || memcmp(before.data, after.data, after.length) != 0,
         "rebinding an external call must change the object");
     compare_snapshot("", "local_rename", "entry.o", after.data, after.length);
+    if joined_emission {
+        var raw = load("rebind/entry.raw.ll");
+        var renamed = load("local_rename/entry.raw.ll");
+        var optimized = load("rebind/entry.opt.ll");
+        defer bytes_dispose(&raw); defer bytes_dispose(&renamed); defer bytes_dispose(&optimized);
+        assert(raw.length != renamed.length || memcmp(raw.data, renamed.data, raw.length) != 0, "rename lost raw IR");
+        compare_snapshot("", "local_rename", "entry.opt.ll", optimized.data, optimized.length);
+    }
 }
 
 fn run_edits():void {
@@ -336,7 +413,9 @@ fn exercise():void {
     assert(mode != null);
     var combined = strcmp(mode, "body-products") == 0;
     body_mode = combined || strcmp(mode, "body") == 0;
-    products = combined || strcmp(mode, "products") == 0;
+    recorded_emission = strcmp(mode, "emission") == 0;
+    joined_emission = recorded_emission || strcmp(mode, "emission-control") == 0;
+    products = joined_emission || combined || strcmp(mode, "products") == 0;
     retained = body_mode || products || strcmp(mode, "retained") == 0;
     assert(retained || strcmp(mode, "direct") == 0);
     zero_hits = getenv("TOWER_EDIT_ZERO") != null;

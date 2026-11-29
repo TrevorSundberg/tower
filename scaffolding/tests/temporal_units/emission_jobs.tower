@@ -1,0 +1,48 @@
+import tower;
+import ..library.work_pool;
+import support;
+import ..library.bytes_interface;
+import ..library.testing;
+
+extern fn LLVMGetVersion(major: u32*, minor: u32*, patch: u32*): void;
+extern fn getrusage(who: i32, usage: i64*): i32;
+
+fn qualified_emitter(): bool {
+    var major: u32; var minor: u32; var patch: u32;
+    LLVMGetVersion(&major, &minor, &patch);
+    return major == 19 && minor == 1 && patch == 7;
+}
+
+fn withdraw_ir(directory: u8*): void {
+    var names: u8*[4] = {"entry.raw.ll", "entry.opt.ll", "neighbor.raw.ll", "neighbor.opt.ll"};
+    foreach (var name in &names) {
+        var file = path(directory, name);
+        defer bytes_dispose(&file);
+        assert(unlink(file.data) == 0 || *__errno_location() == 2, "withdraw IR output");
+    }
+}
+
+fn dispatch_products(pool: WorkPool*, prepared: PreparedProduct*, count: usize, emit: bool, parallel: bool): bool {
+    var jobs: void*[2];
+    var ready: usize = 0;
+    for (var i: usize = 0; i < count; i++) {
+        var p = &prepared[i];
+        if emit ? p.emit_object : p.optimize_module {
+            p.llvm.emit = emit;
+            jobs[ready++] = bits(void*, &p.llvm);
+        }
+    }
+    // First real O2 pass and ELF emission initialize LLVM process-wide state
+    // on the caller before a later batch can use it from another thread.
+    if !work_pool_batch(pool, &jobs[0], ready, 0, parallel ? pool.count - 1 : 0) {
+        driver_error("Cannot dispatch LLVM jobs", ""); return false;
+    }
+    for (var i: usize = 0; i < ready; i++) {
+        var job = bits(LLVMProductJob*, jobs[i]);
+        if !job.success {
+            driver_error(emit ? "Cannot emit object: " : "Cannot optimize or serialize object: ", backend_error(job.emitter != null ? job.emitter : job.backend));
+            return false;
+        }
+    }
+    return true;
+}

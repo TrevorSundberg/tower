@@ -90,8 +90,18 @@ fn relocation_edits(visit:function(void, UnitEdit)):void {
     visit({label:"base", entry:base, library:providers, grammar:"import tower;", output:"6\n", ..default});
     visit({label:"rebind", entry:rebound, output:"15\n", ..default});
     visit({label:"local_rename", entry:renamed, output:"15\n", ..default});
+    visit({label:"repeat", restore:"local_rename", output:"15\n", ..default});
+    visit({label:"rename_undo", entry:rebound, restore:"rebind", output:"15\n", ..default});
     visit({label:"argument", entry:argument, output:"21\n", ..default});
+    visit({label:"branch", entry:"import tower; extern fn rose(x:i32):i32; extern fn mint(x:i32):i32; fn choose(value:i32):i32 { if rose(value)>5 { return mint(value)+2; } return rose(value); } print(choose(5));",
+        output:"17\n", ..default});
+    visit({label:"no_optimize", no_optimize:true, output:"17\n", ..default});
+    visit({label:"optimize_again", restore:"branch", output:"17\n", ..default});
     visit({label:"invalid", entry:invalid, ..default});
     visit({label:"recover", entry:rebound, restore:"rebind", output:"15\n", ..default});
     visit({label:"undo", entry:base, restore:"base", output:"6\n", ..default});
+    visit({label:"pair_rebind", entry:renamed,
+        library:"import tower; export fn rose(x:i32):i32 { return x + 1; } export fn mint(x:i32):i32 { return x * 4; }",
+        output:"20\n", ..default});
+    visit({label:"pair_undo", entry:base, library:providers, restore:"base", output:"6\n", ..default});
 }

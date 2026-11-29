@@ -13,6 +13,7 @@ struct UnitEdit {
     restore: u8*;
     library_error: bool;
     write_failure: bool;
+    no_optimize: bool;
     damage: bool;
     equal_entry: bool;
     projected_siblings: usize;

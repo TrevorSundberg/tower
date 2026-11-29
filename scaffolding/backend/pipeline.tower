@@ -20,6 +20,10 @@ fn backend_verify(b: Backend*): bool {
 }
 
 export fn backend_optimize(b: Backend*, optimize: bool): bool {
+    return backend_optimize_counted(b, optimize, null);
+}
+
+export fn backend_optimize_counted(b: Backend*, optimize: bool, calls: usize*): bool {
     var phase = BackendPhase.Optimization;
     backend_observe(b, phase, true);
     defer backend_observe(b, phase, false);
@@ -30,6 +34,7 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
     if optimize {
         var options = LLVMCreatePassBuilderOptions();
         LLVMPassBuilderOptionsSetVerifyEach(options, BackendVerifyEach);
+        if calls != null { *calls += 1; }
         var error = LLVMRunPasses(b.module, "function(sroa,mem2reg,instcombine<no-verify-fixpoint>,simplifycfg),default<O2>", b.machine, options);
         LLVMDisposePassBuilderOptions(options);
         failed = error != null;
@@ -51,6 +56,10 @@ export fn backend_optimize(b: Backend*, optimize: bool): bool {
 }
 
 export fn backend_emit(b: Backend*): bool {
+    return backend_emit_counted(b, null);
+}
+
+export fn backend_emit_counted(b: Backend*, calls: usize*): bool {
     backend_observe(b, BackendPhase.Emission, true);
     defer backend_observe(b, BackendPhase.Emission, false);
     var failed = backend_failed(b);
@@ -59,6 +68,7 @@ export fn backend_emit(b: Backend*): bool {
     }
     var message: u8* = null;
     // LLVMObjectFile, not assembly or an interchange encoding.
+    if calls != null { *calls += 1; }
     var status = LLVMTargetMachineEmitToMemoryBuffer(b.machine, b.module, 1, &message, &b.object);
     failed = status != 0;
     if failed {

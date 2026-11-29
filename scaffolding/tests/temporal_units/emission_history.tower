@@ -1,0 +1,66 @@
+import tower;
+import ..library.temporal_history;
+import ..library.testing;
+
+// A paused coordinator owns both writes and their fixed-extent history.
+// LLVM emission is an opaque consumer. Subscribe to every byte of both
+// producers, including the target/options and the complete bitcode buffer.
+struct EmissionHistory {
+    history: TemporalHistory*;
+    options: TemporalWrite;
+    module: TemporalWrite;
+    options_size: usize;
+}
+
+fn observe_emission(frame: TemporalFrame*, capture: u8*): usize {
+    var h = frame.history;
+    for (var at: usize = 0; at < h.size;) {
+        var width: usize = h.size - at >= sizeof(u64) ? sizeof(u64) : sizeof(u8);
+        temporal_record_load(frame, h.bytes + at, width);
+        at += width;
+    }
+    return 0;
+}
+
+fn forget_emission(slot: EmissionHistory*): void {
+    if slot.history != null { assert(temporal_destroy(slot.history)); }
+    *slot = default;
+}
+
+enum EmissionDemand: u8 { Failed, Ready, Clean }
+
+fn emission_demand(slot: EmissionHistory*, options: u8*, options_size: usize,
+    module: u8*, size: usize): EmissionDemand {
+    if size == 0 || options_size == 0 || options_size > temporal_row_limit / 2
+        || size > temporal_row_limit / 2 - options_size { return EmissionDemand.Failed; }
+    var total = options_size + size;
+    if slot.history != null && (slot.history.size != total || slot.options_size != options_size) {
+        forget_emission(slot);
+    }
+    var fresh = slot.history == null;
+    if fresh {
+        slot.history = temporal_create();
+        if slot.history == null || temporal_record_region(slot.history, total) == null { return EmissionDemand.Failed; }
+        slot.options_size = options_size;
+    }
+    var h = slot.history;
+    var edit = temporal_edit(h);
+    if edit.owner == null { return EmissionDemand.Failed; }
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    if fresh {
+        var point = temporal_point(h);
+        slot.options = temporal_store_at(edit, point, h.bytes, options, options_size);
+        slot.module = temporal_store_at(edit, point, h.bytes + options_size, module, size);
+        if slot.options.owner == null || slot.module.owner == null { return EmissionDemand.Failed; }
+    } else {
+        if !temporal_replace(edit, slot.options, options) || !temporal_replace(edit, slot.module, module) {
+            return EmissionDemand.Failed;
+        }
+    }
+    if temporal_repair(edit) != TemporalStatus.Ok { return EmissionDemand.Failed; }
+    if fresh {
+        temporal_run(h, observe_emission, null, 0);
+        if h.status != TemporalStatus.Ok { return EmissionDemand.Failed; }
+    }
+    return fresh || h.reruns != 0 ? EmissionDemand.Ready : EmissionDemand.Clean;
+}
