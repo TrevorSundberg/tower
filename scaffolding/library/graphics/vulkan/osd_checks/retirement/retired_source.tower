@@ -1,5 +1,5 @@
 import tower;
-import readback_abi;
+import ..readback_abi;
 
 extern fn osd_fixture_release_extra_views(device: VkDeviceHandle*, view: VkImageViewHandle*): void;
 extern fn osd_destroy_retired_image(device: VkDeviceHandle*, view: VkImageViewHandle*,

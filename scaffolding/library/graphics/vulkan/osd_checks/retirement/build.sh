@@ -45,7 +45,11 @@ rg "undefined symbol: $symbol$" missing-link.log
 mkdir "$D/fixture"
 tar xf "$P/input/fixture-inputs.tar" -C "$D/fixture"
 app=$D/fixture/scaffolding/library/graphics/vulkan
-cp "$P/input/"{wine_device,win_io}.tower "$C/"{gpu,shapes,oracle,texture_memory,allocation_memory}.tower "$H/retired_source.tower" "$app/"
+# The sealed fixture places these overlays alongside its pinned Vulkan modules.
+for overlay in "$C/"{wine_device,win_io,gpu,shapes,oracle,texture_memory,allocation_memory}.tower "$H/retired_source.tower"; do
+    sed -E 's/^import \.{1,2}/import /' "$overlay" >"$app/${overlay##*/}"
+done
+cmp "$C/readback_output.tower" "$app/readback_output.tower"
 sed -i 's/import library.graphics.indexed_indirect;/import .indexed_indirect;/' "$app/"{counted_record,indexed_draw}.tower
 sed -i '/^struct ReadbackDevice {/a\    physical: VkPhysicalDeviceHandle*;' "$app/readback_device.tower"
 sed -i '/out.family = family;/a\        out.physical = physical;' "$app/readback_device.tower"

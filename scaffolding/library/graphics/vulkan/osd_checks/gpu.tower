@@ -1,14 +1,14 @@
 import tower;
 import shapes;
 import oracle;
-import readback_abi;
-import readback_clear;
+import .readback_abi;
+import .readback_clear;
 import texture_memory as memory;
-import readback_device;
+import .readback_device;
 import readback_output as output;
-import counted_abi;
-import counted_capture;
-import command_begin;
+import .counted_abi;
+import .counted_capture;
+import .command_begin;
 import win_io;
 import wine_device;
 extern fn osd_record(cmd: VkCommandBufferHandle*, src: VkBufferHandle*, dst: VkImageHandle*,

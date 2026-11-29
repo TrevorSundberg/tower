@@ -1,0 +1,23 @@
+import tower;
+import .readback_device;
+import readback_output as output;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn QueryPerformanceCounter(value: i64*): i32;
+extern fn QueryPerformanceFrequency(value: i64*): i32;
+extern fn exit(code: i32): void;
+
+fn now(): u64 {
+    var tick: i64;
+    if QueryPerformanceCounter(&tick) == 0 { puts("QueryPerformanceCounter failed"); exit(3); }
+    return convert(u64, tick);
+}
+
+fn report_frequency(): bool {
+    var hz: i64;
+    if QueryPerformanceFrequency(&hz) == 0 || hz <= 0 { return vk_failure("QueryPerformanceFrequency failed"); }
+    output.readback_label("qpc_hz"); output.readback_decimal(convert(u64, hz));
+    return true;
+}

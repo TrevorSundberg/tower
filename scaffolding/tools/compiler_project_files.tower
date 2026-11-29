@@ -159,7 +159,8 @@ fn compiler_project_dependencies(project: CompilerProjectFiles*, build: u8*, obj
         if !compiler_project_suffix(word.data, ".tower") { continue; }
         if !compiler_project_path(&path, build, word.data) { return false; }
         if !tool_path_identity(&physical, path.data) {
-            puts("Cannot resolve required compiler project dependency:"); puts(path.data); puts(strerror(*__errno_location())); return false;
+            var error = *__errno_location();
+            puts("Cannot resolve required compiler project dependency:"); puts(path.data); puts(strerror(error)); return false;
         }
         if tool_path_relative(&name, path.data, source_root.data) {
             if builtin_module_namespace(name.data)
@@ -207,6 +208,7 @@ fn compiler_project_dependencies(project: CompilerProjectFiles*, build: u8*, obj
 }
 
 extern fn memcmp(left: u8*, right: u8*, length: usize): i32;
+extern fn __errno_location(): i32*;
 extern fn strerror(error: i32): u8*;
 fn compiler_project_generated_path(out: ByteBuffer*, object: u8*, suffix: u8*): bool {
     var name = compiler_project_basename(object);

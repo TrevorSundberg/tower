@@ -1,0 +1,26 @@
+import tower;
+import .readback_abi;
+import .readback_device;
+import .readback_validation;
+fn validated_upload(messages: u32*, need_sync2: bool, run: function(bool, ReadbackDevice*)): bool {
+    var debug: VkMessengerInfo = { sType: VkDebugMessengerTag, severity: VkDebugWarningsAndErrors,
+        kinds: VkDebugAllMessageTypesV1, callback: readback_message, user: bits(void*, messages), ..default };
+    var app: VkApplicationInfo = { sType: VkApplicationTag, pApplicationName: "Tower staged buffer upload", apiVersion: VkApi13, ..default };
+    var extension = "VK_EXT_debug_utils";
+    var info: VkInstanceCreateInfo = { sType: VkInstanceTag, pNext: bits(void*, &debug), pApplicationInfo: &app,
+        enabledExtensionCount: 1, ppEnabledExtensionNames: &extension, ..default };
+    var instance: VkInstanceHandle*;
+    if !vk_ok("vkCreateInstance (debug utils required)", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    var create = bits(CreateMessenger, vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
+    var destroy = bits(DestroyMessenger, vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
+    if create == null || destroy == null { return vk_failure("Debug messenger functions unavailable"); }
+    var messenger: VkMessenger*;
+    if !vk_ok("vkCreateDebugUtilsMessengerEXT", create(instance, &debug, null, &messenger)) { return false; }
+    defer destroy(instance, messenger, null);
+    puts("backend=Vulkan requested_api=1.3 guest=debug_utils host_sync_validation=requested severity=warning,error");
+    var ctx: ReadbackDevice = default;
+    if !readback_open_device_for_upload(instance, 0, &ctx, need_sync2) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    return run(&ctx);
+}

@@ -1,6 +1,6 @@
 import tower;
-import readback_abi;
-import readback_device;
+import .readback_abi;
+import .readback_device;
 import texture_memory as original;
 
 extern fn osd_check_allocation(device: VkDeviceHandle*, image: VkImageHandle*, types: VkMemoryType*,

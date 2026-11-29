@@ -141310,3 +141310,33 @@ and a slower toggle repeated the displacement. This fails the window-position
 check on the frozen source. The window fix and its hardware trace are tracked
 separately in `bbe349dc`. The compiler and GPU receipts above apply to the
 frozen source. The independent Pages build remains with `c22a7acb`.
+
+### Ordinary Pages packager and staged Vulkan fixture imports
+
+Vast 12 reconstructed the same `7f421589` source. Rendering verified the 547
+indexed files in the `c22a7acb` packet (SHA-256 `8730d26c1305cc4af6fee6d0176b009dce663fd1bc01279383b340ec02995856`).
+Four Wasm reactors built. The public bootstrap and the rebuilt compiler both
+rejected the packager's undeclared `__errno_location`. The old transitive
+declaration had moved behind a module alias. In `build-llvm.sh`, assigning
+both host-tool builds to the same shell variable also lost the path to the
+LLVM restoration tool when the second assignment failed.
+
+The packager now declares the Linux libc function it calls and saves the
+error number before printing the path. The EXIT trap retains the preparation
+tools directory independently of the packager build. The checked-in bootstrap
+compiled `scaffolding/tools/package_compiler_project.tower` to optimized LLVM.
+
+The owned-path test failed on a sibling import in the Vulkan OSD fixture.
+The fixture's retirement recipe historically flattened the source directory
+into a sealed SDK. The sources now name the SDK parents of their checked-in
+locations. Three previously packet-only Tower helpers accompany the fixture.
+At the archive boundary the build resolves the parent spellings back to the
+flat layout. Comparing all ten inputs with the previous source and sealed
+packet gave byte-identical inputs for that historical replay. The standalone
+`module-path-names.test.mjs` passed both cases against the worker-built reactor.
+
+The worker's diagnostic build passed 90 native CTests and 246 desktop/mobile
+browser cases. Its Node suite had one failure on those source paths. The
+diagnostic Pages tree `6f3af731` preserves the public installer and downloads.
+The ordinary release build and deployment checks must run against the repaired
+source before publication.

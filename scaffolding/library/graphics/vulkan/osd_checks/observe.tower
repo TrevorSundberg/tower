@@ -1,7 +1,7 @@
 import tower;
 import shapes;
-import readback_abi;
-import buffer_upload_record as upload;
+import .readback_abi;
+import .buffer_upload_record as upload;
 import readback_output as output;
 
 struct ImageTransition {
