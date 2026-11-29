@@ -466,3 +466,65 @@ The `macos_minimize.yml` workflow runs this check against the signed sample.
 Its `arm64-sealed-minimize` artifact contains the SDL events and Vulkan
 trace in `decorated/app.stderr`, WindowServer observations in
 `decorated/observer.log`, and four PNGs from before and after minimization.
+
+### Exclusive timing on Apple silicon
+
+On the macOS 15.8.2 arm64 guest, the signed game switched the Apple Virtual
+display from 1024×768 to 1024×576 at 60 Hz. CoreGraphics confirmed mode ID 2
+while the game filled the display at (0, 0). The captured left sample stayed
+blue while the right sample switched from orange to green. On graceful quit,
+CoreGraphics reported the original mode ID 3 again without a repair. An
+unavailable 1×1 request exited 1 before creating a swapchain. Every offered
+timing used 60 Hz, so changing refresh rate and physical-panel scanout remain
+unverified. [Native exclusive-mode run](https://github.com/TrevorSundberg/tower/actions/runs/46320463429/job/141527132893)
+
+The existing `macos_minimize.yml` job also runs the sealed game's ordinary
+`--exclusive W H HZ_NUM HZ_DEN` path. Its separate `arm64-sealed-exclusive`
+artifact contains the original CoreGraphics display snapshot, SDL and
+CoreGraphics offers, both game processes' streams and exits, two color
+captures, and the desktop checks after rejection and graceful quit.
+
+`display/offers.log` records the requested rational rate. When several
+timings are available, the observer prefers a smaller resolution, then a
+refresh-only change, then a larger mode. If SDL offers only the original
+timing, the log says so and the game exercises exclusive entry at that
+timing. The live window must cover the selected display from its origin
+and its Vulkan drawable must match the backing pixels. CoreGraphics can
+return a zero refresh rate. In that case the log includes CoreVideo's
+nominal period on the active display. Neither measurement observes a
+physical panel.
+
+The rejection case requires exit 1 and the game's own
+`requested exclusive resolution and refresh unavailable` diagnostic.
+The successful case requires the SDL quit event, exit 0 and the original
+display identity, mode, bounds and refresh. On failure the wrapper reaps
+the child and checks the desktop again. If necessary it attempts to
+restore the saved mode for the current session and records the result.
+A run that requires repair fails qualification.
+
+To reproduce the observer object on the checked Linux x64 bootstrap:
+
+```bash
+(cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
+bootstrap/linux-x64/towerc scaffolding/examples/macos_window/exclusive_observer.tower \
+  --foundation scaffolding/foundation.tower --library --emit object \
+  --target arm64-apple-macos11 --jobs 1 -o /tmp/macos-exclusive.o
+cmp /tmp/macos-exclusive.o docs/evidence/macos_exclusive_arm64.o
+```
+
+With the verified universal app extracted on a logged-in arm64 Mac, run
+the following from the repository root. Supply its absolute path in
+`APP`, and put GNU `gtimeout` on `PATH`.
+
+```bash
+set -eu
+work=$(mktemp -d)
+example=scaffolding/examples/macos_window
+fw="$APP/Contents/Frameworks"
+codesign --verify --deep --strict "$APP"
+xcrun clang -arch arm64 -fobjc-arc -F "$fw" "$example/exclusive_quartz.m" \
+  docs/evidence/macos_exclusive_arm64.o "$fw/SDL3.framework/SDL3" \
+  -Xlinker -rpath -Xlinker "$fw" -framework AppKit -framework CoreVideo \
+  -framework CoreGraphics -framework CoreFoundation -framework Foundation -o "$work/observe"
+"$example/check_exclusive.sh" "$APP" "$work/observe" "$work/display"
+```

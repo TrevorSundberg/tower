@@ -1,4 +1,4 @@
-name: Apple silicon sealed-game minimize and restore
+name: Apple silicon sealed-game minimize, restore and exclusive timing
 
 on:
   push:
@@ -11,6 +11,10 @@ on:
       - scaffolding/examples/macos_window/check_minimize.sh
       - scaffolding/examples/macos_window/minimize_quartz.m
       - docs/evidence/macos_minimize_arm64.o
+      - scaffolding/examples/macos_window/check_exclusive.sh
+      - scaffolding/examples/macos_window/exclusive_quartz.m
+      - scaffolding/examples/macos_window/exclusive_observer.tower
+      - docs/evidence/macos_exclusive_arm64.o
   workflow_dispatch:
 
 permissions:
@@ -47,7 +51,8 @@ jobs:
           github-token: ${{ github.token }}
           run-id: 46290105970
           path: transport
-      - name: Verify the original game and both slices
+      - id: verify
+        name: Verify the original game and both slices
         run: |
           cp transport/{archive.sha256,app-source.txt,compiler-source.txt} report/
           grep -Fx 0690ca24c49cde7b5c4d7337914a1a231cd2ba9f report/app-source.txt
@@ -56,6 +61,11 @@ jobs:
           (cd transport && tar xzf Tower-Shader-Window-macOS-universal.tar.gz)
           codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee report/seal.log
           lipo "$APP/Contents/MacOS/TowerVulkanWindow" -verify_arch arm64 x86_64
+      - name: Locate GNU timeout
+        id: timeout
+        run: |
+          if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
+          echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
       - name: Link the minimize observer
         run: |
           shasum -a 256 -c - <<'SUMS'
@@ -67,18 +77,54 @@ jobs:
             -framework AppKit -framework CoreGraphics -framework CoreFoundation -framework Foundation \
             -o "$RUNNER_TEMP/observe" 2>&1 | tee report/link.log
           shasum -a 256 "$RUNNER_TEMP/observe" >report/observer.sha256
-          if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
-          echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
       - name: Minimize the focused window, sample hidden calls and reactivate the game
         run: |
           "$EXAMPLE/check_minimize.sh" "$APP" "$RUNNER_TEMP/observe" report/decorated 2>&1 | tee report/check.log
       - name: Hash partial and complete observations
         if: ${{ !cancelled() }}
         working-directory: report
-        run: find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + >SHA256SUMS
+        run: |
+          find . -type f -exec shasum -a 256 {} + >"$RUNNER_TEMP/minimize-sums"
+          mv "$RUNNER_TEMP/minimize-sums" SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: arm64-sealed-minimize
           path: report/
+          if-no-files-found: error
+      - id: exclusive
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' && steps.timeout.outcome == 'success' }}
+        name: Link the observer to the sealed game's SDL framework
+        run: |
+          mkdir exclusive
+          cp report/{app-source.txt,compiler-source.txt,archive.sha256,seal.log,guest.txt,observer-revision.txt} exclusive/
+          git archive -o exclusive/observer-source.tar HEAD .github/workflows/macos_minimize.yml \
+            "$EXAMPLE"/{check_exclusive.sh,exclusive_quartz.m,quartz_window.m,exclusive_observer.tower,transition_observer.tower} \
+            docs/evidence/macos_exclusive_arm64.o
+          shasum -a 256 -c - <<'SUMS'
+          6adae5d628222afdd2c135524352f0148d23282aee0978edac1ed99ec4d7c9d7  scaffolding/examples/macos_window/exclusive_observer.tower
+          1468b6bb97cb46d743e83c8a7951927e97d8513cf4c5135d926aa63fb9b1311e  scaffolding/examples/macos_window/transition_observer.tower
+          a1660c1570791b357d7c155e91a4921174b11c6978587b209257d10ef05aeee7  docs/evidence/macos_exclusive_arm64.o
+          SUMS
+          fw=$(cd "$APP/Contents/Frameworks" && pwd)
+          xcrun clang -arch arm64 -fobjc-arc -F "$fw" "$EXAMPLE/exclusive_quartz.m" docs/evidence/macos_exclusive_arm64.o \
+            "$fw/SDL3.framework/SDL3" -Xlinker -rpath -Xlinker "$fw" -framework AppKit -framework CoreVideo \
+            -framework CoreGraphics -framework CoreFoundation -framework Foundation -o "$RUNNER_TEMP/observe-exclusive" 2>&1 | tee exclusive/link.log
+          otool -L "$RUNNER_TEMP/observe-exclusive" >exclusive/observer-libraries.txt
+          shasum -a 256 "$RUNNER_TEMP/observe-exclusive" "$fw/SDL3.framework/SDL3" >exclusive/observer.sha256
+      - name: Check unavailable and enumerated exclusive requests and desktop restoration
+        if: ${{ !cancelled() && steps.exclusive.outcome == 'success' }}
+        run: |
+          "$EXAMPLE/check_exclusive.sh" "$APP" "$RUNNER_TEMP/observe-exclusive" exclusive/display 2>&1 | tee exclusive/check.log
+      - name: Hash partial and complete observations
+        if: ${{ !cancelled() && steps.exclusive.outcome != 'skipped' }}
+        working-directory: exclusive
+        run: |
+          find . -type f -exec shasum -a 256 {} + >"$RUNNER_TEMP/report-sums"
+          mv "$RUNNER_TEMP/report-sums" SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.exclusive.outcome != 'skipped' }}
+        with:
+          name: arm64-sealed-exclusive
+          path: exclusive/
           if-no-files-found: error

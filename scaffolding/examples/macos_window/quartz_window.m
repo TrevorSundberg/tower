@@ -23,6 +23,7 @@ extern bool check_png(const char *path, const char *digest, uint32_t wanted);
 static pid_t gamePID;
 static CGWindowID gameWindow;
 static CGFloat backingScale;
+static int32_t additionalWindowLayer; // Normal by default. Exclusive Cocoa windows can be above the menu.
 static NSScreen *gameScreen;
 
 bool mac_frame(MacFrame *out) {
@@ -33,8 +34,9 @@ bool mac_frame(MacFrame *out) {
         NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
             kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
         for (NSDictionary *win in windows) {
+            int layer = [win[(__bridge NSString *)kCGWindowLayer] intValue];
             if ([win[(__bridge NSString *)kCGWindowOwnerPID] intValue] != gamePID ||
-                [win[(__bridge NSString *)kCGWindowLayer] intValue] != 0 || [win[(__bridge NSString *)kCGWindowAlpha] doubleValue] <= 0) continue;
+                (layer != 0 && layer != additionalWindowLayer) || [win[(__bridge NSString *)kCGWindowAlpha] doubleValue] <= 0) continue;
             CGWindowID wid = [win[(__bridge NSString *)kCGWindowNumber] unsignedIntValue];
             if (gameWindow && gameWindow != wid) continue;
             CGRect bounds;
@@ -52,6 +54,7 @@ bool mac_frame(MacFrame *out) {
                     lround(desktop.origin.x*s), lround(desktop.origin.y*s),
                     lround(desktop.size.width*s), lround(desktop.size.height*s), display, wid,
                     lround((bounds.size.height - client.size.height)*s)};
+                if (!gameWindow && additionalWindowLayer) printf("exclusive observer window layer=%d\n", layer);
                 if (!gameWindow) printf("PID %d window %u display %u (%s) backingScaleFactor %.3f\n",
                     gamePID, wid, display, screen.localizedName.UTF8String, s);
                 gameWindow = wid; backingScale = s; gameScreen = screen;

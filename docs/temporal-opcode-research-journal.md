@@ -154295,3 +154295,121 @@ native example applies a separate host multiplier. The browser panel opens
 one script explicitly and uses the bundled reactor even with a user-built
 ordinary compiler. The native filesystem watcher and ordinary package
 resolver remain their respective owners' integration surfaces.
+### Sealed macOS exclusive display timing, host 12 preparation
+
+Assignment `3e52e93d` started from public `19f80510770a89a29225d3f628df68d80e24c863`,
+a descendant of the requested `187032ce`. The shared checkout's first
+`git pull --rebase` stopped on an existing unstaged edit. A separate clean
+checkout on main preserved the edit and seven unpublished commits. The
+worker has Linux x86-64 and read-only remote access.
+
+**Inputs.** The worker verified GitHub artifact 15321333264 (ZIP SHA-256
+`878faf455f150ddfa951ada03925b992274820a2c86e05525e24651203308caa`),
+its universal app archive
+`f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33`,
+and all 25 indexed files in prior artifact 15330471814. That arm64 run
+observed an Apple Virtual desktop at 1024×768, SDL 60/1, the Apple
+Paravirtual device and MoltenVK 1.4.2. Those are minimize-run observations.
+The exclusive job reuses the same game from `0690ca24`, compiler
+`dcd640ac`, bundled SDL 3.2.24, and two push colors.
+[Prior arm64 job](https://github.com/TrevorSundberg/tower/actions/runs/46312044507/job/141500398880)
+
+**Implemented.** An additional check in the same macOS job records
+CoreGraphics mode IDs, logical and backing sizes, rates, flags, origin and
+display UUID, and enumerates SDL's rational offers for its primary display.
+SDL Cocoa initializes the CG main display first and uses CG logical sizes
+for SDL mode width and height. Where CG returns zero Hz, the observer
+records the active CoreVideo nominal period, including its flags.
+It prefers a genuinely different SDL timing and reports desktop-only
+coverage explicitly. The sealed game receives the exact four positive
+integers on its ordinary command line. The game mode and rate, independent
+live system timing (within 0.0005 Hz), window origin, drawable and display
+backing extents, and two phase-matched PNGs must all agree. An alternative
+must also change the system's observed size or nominal refresh. The
+shared Quartz observer accepts Cocoa's above-menu window level only when
+enabled for this check. The PID, window ID, foreground, ICC and shader
+swatch checks still apply. A reaped SDL quit must restore the saved
+snapshot. The unavailable 1×1 at 60000/1001 control must print the real
+selector diagnostic, exit 1 before a swapchain, and preserve that snapshot.
+[SDL Cocoa modes](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoamodes.m)
+and [window levels](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoawindow.m)
+
+**Local evidence.** Two one-job compiles per observer used the checked
+Linux bootstrap on the same EPYC 7282 (16 cores/32 threads, shared 15.36
+CPU quota), warmed inputs, target arm64-apple-macos11. The earlier
+transition observer took 0.45/0.46 s wall, 0.44/0.45 s CPU and
+101440/101116 KiB peak RSS. The exclusive observer took 0.48/0.49 s
+wall, 0.47/0.48 s CPU and 103504/103520 KiB. Each pair reproduced
+its object. Exclusive arm64 SHA-256 is
+`a1660c1570791b357d7c155e91a4921174b11c6978587b209257d10ef05aeee7`.
+Clang 19.1.7 compiled the ObjC bridge with SDK 11.3 at -Wall -Werror
+and linked against the signed app's own SDL framework. The workflow,
+Bash syntax and ShellCheck passed. These measurements cover observer
+compilation. The game was reused, with no render throughput measurement.
+
+Thirteen Tower transport cases ran normally and under Linux ASan. They
+exercised the actual plan and phase entries with smaller, refresh-only
+and desktop-only selections, rational rates, empty/invalid offers,
+another display, unavailable capture, incorrect pixels, origin, extent,
+and a failed independent timing check. Each case checked its expected
+outcome. The Linux rehearsal needed explicit raw IR plus the host trap
+runtime with its entry localized. Clang's sanitizer flags at the IR
+stage do not establish source-level undefined-behavior coverage.
+
+Three subprocess controls ran the actual shell supervisor with simulated
+display state. The first rehearsal revealed that a bare shell return
+in the EXIT trap could bypass repair after a previously reaped child
+failed the desktop check. An explicit success return and independent
+cleanup status fixed it. The frozen controls exercised rejection with a
+changed desktop, observer failure with a cooperative child, and observer
+failure with a child exiting 7 and leaving the desktop changed. Each
+child was reaped, all three qualifications failed as intended, and the
+state returned to its original value. A native repair uses
+kCGConfigureForSession on the saved display and exact offered mode,
+checks the resulting snapshot, and leaves the run failed. The new
+observer logic runs serially. Native Cocoa/driver sanitization, live
+macOS offers, exclusive capture and restoration await the published job.
+
+**Native handoff.** The rendering manager's normal push to main starts
+`macos_minimize.yml`. Download `arm64-sealed-exclusive` even on
+failure. Run `shasum -a 256 -c SHA256SUMS` after extraction and inspect
+`display/offers.log`, `original.plist`, both app streams and exits,
+`granted/observer.log`, both tagged PNGs and all post-close and cleanup
+logs. Record the actual offer, selected adapter, driver, independent
+effective timing and restoration from that run. The virtual guest cannot
+qualify physical-panel scanout.
+[Object reproduction and native commands](../scaffolding/examples/macos_window/README.md#exclusive-timing-on-apple-silicon)
+
+### Native Apple silicon exclusive mode and desktop restoration
+
+The renderer published the observer at `9253c5d9` after checking the 114
+worker file hashes and reproducing its arm64 object. Job 141527132893
+ran on Darwin arm64, macOS 15.8.2 (24H232), VirtualMac2,1. It verified the
+seal of the universal game from `0690ca24`, running the Cocoa/Metal
+surface on Apple Paravirtual device 0 through MoltenVK 1.4.2. SDL offered
+11 timings and CoreGraphics listed 12, all at 60 Hz. The 1×1 request at
+60000/1001 exited 1 with the unavailable-resolution diagnostic before
+presentation. CoreGraphics confirmed original mode ID 3 after rejection.
+
+The ordinary game then requested 1024×576 at 60/1. CoreGraphics measured
+mode ID 2 during the draw. WindowServer ID 34 and its Vulkan drawable
+covered the display at (0, 0) with zero inset. The manager checked the
+GitHub digest of exclusive artifact 15333449185
+(`2c452ad4a5d33747e56a9f1b93eabcd2bfeb20494e767a592e77d4ddfd738dad`),
+all 33 file hashes, and all seven archived observer inputs against the
+tested Git revision. Decoding the two 1024×576 PNGs independently gave
+RGB 1464b4 at the left sample, e15428 then 18aa5a at the right, and the
+same embedded display ICC digest in both. Wrong-color and wrong-profile
+replays failed as expected. Game and observer exited 0. The original
+display identity, mode ID 3, origin and 1024×768 at 60 Hz matched the
+pre-launch snapshot on quit and at cleanup without repair. The run covers
+a resolution change on a virtual display. A refresh-rate change and
+physical scanout remain open. [Signed-game run](https://github.com/TrevorSundberg/tower/actions/runs/46320463429/job/141527132893)
+
+The VSync and minimize checks on this revision passed. The independent
+floating-window workflow still targets the old sealed game at `0690ca24`.
+Its decorated trial passed. Its borderless trial again returned 28 pixels
+higher and 28 pixels taller after leaving desktop fullscreen, with colors
+and key repeat passing. The repaired app at `303ea05e` already passed the
+native geometry check. The remaining work is to exercise that repaired
+artifact in the standing transitions workflow. [Borderless run](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)

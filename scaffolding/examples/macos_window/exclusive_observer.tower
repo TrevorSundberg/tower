@@ -1,0 +1,64 @@
+// The signed game and the observer use the same SDL framework in separate processes.
+import tower;
+import transition_observer;
+import library.graphics.display_mode;
+import library.graphics.native_window;
+
+extern fn SDL_GetPrimaryDisplay(): u32;
+extern fn mac_sdl_mode(label: u8*, display: u32, mode: NativeDisplayMode*): void;
+extern fn mac_active_timing(request: FullscreenDisplayMode*, window_display: u32, pixels_w: i32, pixels_h: i32): bool;
+
+enum OfferRank: u32 { None, Desktop, Larger, Refresh, Smaller }
+
+fn rank_offer(desktop: FullscreenDisplayMode, offer: FullscreenDisplayMode): OfferRank {
+    if offer.width == 0 || offer.height == 0 || offer.refresh_numerator == 0 || offer.refresh_denominator == 0 {
+        return OfferRank.None;
+    }
+    if fullscreen_mode_matches(desktop, offer) { return OfferRank.Desktop; }
+    if desktop.width == offer.width && desktop.height == offer.height { return OfferRank.Refresh; }
+    if offer.width <= desktop.width && offer.height <= desktop.height { return OfferRank.Smaller; }
+    return OfferRank.Larger;
+}
+
+export fn exclusive_plan(request: FullscreenDisplayMode*): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL display observer"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var display = SDL_GetPrimaryDisplay();
+    var current = SDL_GetCurrentDisplayMode(display);
+    var desktop = SDL_GetDesktopDisplayMode(display);
+    if current == null || desktop == null { return window_error("read primary SDL modes"); }
+    mac_sdl_mode("sdl_current", display, current);
+    mac_sdl_mode("sdl_desktop", display, desktop);
+    var original = window_display_timing(current);
+    var count: i32 = 0;
+    var modes = SDL_GetFullscreenDisplayModes(display, &count);
+    if modes == null { return window_error("enumerate primary SDL fullscreen modes"); }
+    defer SDL_free(bits(void*, modes));
+    var best = OfferRank.None;
+    var valid = true;
+    for (var i: i32 = 0; i < count; i++) {
+        var mode = modes[i];
+        mac_sdl_mode("sdl_offer", display, mode);
+        var t = window_display_timing(mode);
+        if mode.display != display || (t.width == 1 && t.height == 1) { valid = false; }
+        var rank = rank_offer(original, t);
+        if rank == OfferRank.None { valid = false; }
+        if convert(u32, rank) > convert(u32, best) { best = rank; *request = t; }
+    }
+    if !valid || best == OfferRank.None { puts("missing or unusable SDL offer or negative control"); return false; }
+    if !fullscreen_mode_matches(original, window_display_timing(desktop)) || !mac_active_timing(&original, 0, 0, 0) {
+        puts("original SDL and system desktop timing mismatch"); return false;
+    }
+    puts(best == OfferRank.Desktop ? "coverage=only-original-SDL-timing" : "coverage=alternative-SDL-timing");
+    return true;
+}
+
+export fn exclusive_pixels(request: FullscreenDisplayMode*, capture: bool): bool {
+    var mode = convert(i32, WindowMode.Exclusive);
+    var run: Run = { floating: -1, capture: capture, geometry_ok: true, pixels_ok: true, ..default };
+    var entry = mac_active_timing(request, 0, 0, 0);
+    var presented = phase(&run, "exclusive", mode, 1, true);
+    // phase checks both colors, stable window ID, client vs drawable, and all four display bounds.
+    var live = mac_active_timing(request, run.initial.display, run.client_w, run.client_h);
+    return entry && live && presented && run.geometry_ok && run.pixels_ok;
+}
