@@ -7,6 +7,7 @@ import ..library.bytes_interface;
 import ..library.vector;
 import support;
 import file_inputs;
+import body_repair;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
@@ -17,9 +18,12 @@ struct DiskUnit {
     inputs: UnitFileInputs;
     counts: Counts;
     builds: usize;
+    reused: usize;
+    rechecked: usize;
 }
 struct DiskSession {
     retained: bool;
+    body: bool;
     trace: bool;
     resources: u8*;
     bedrock: ByteBuffer;
@@ -35,7 +39,7 @@ fn release_unit(unit: DiskUnit*): void {
 
 // Input files are frozen from the client's build byte to the reply. Standard
 // grammar texts, options, paths and target belong to this session's profile.
-fn refresh(session: DiskSession*, unit: DiskUnit*): bool {
+fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
     if !driver_read_file(unit.path, &source) {
@@ -45,7 +49,21 @@ fn refresh(session: DiskSession*, unit: DiskUnit*): bool {
     }
     var image = init(SourceSnapshot) { data: source.data, size: source.length };
     if unit.batch != null {
-        if inputs_match(&unit.inputs, image) { return true; }
+        var projection: BodyProjection = default;
+        defer bytes_dispose(&projection.source);
+        var offset = session.body && library ? changed_digit(&unit.inputs.entry.history, image) : image.size;
+        var change = update_image(&unit.inputs, &unit.inputs.entry, image);
+        if change == InputChange.Same {
+            if disk_matches(&unit.inputs) {
+                if session.trace { unit.reused = local_bodies(unit.batch, unit.path); }
+                return true;
+            }
+        } else {
+            if change == InputChange.SingleByte && offset < image.size && disk_matches(&unit.inputs) {
+                if project_edit(frontend_units_program(unit.batch, 1), image, offset, &projection)
+                    && repair_body(session, unit, &projection) { return true; }
+            }
+        }
         frontend_units_close(unit.batch);
     } else {
         if session.retained { update_image(&unit.inputs, &unit.inputs.entry, image); }
@@ -67,6 +85,7 @@ fn refresh(session: DiskSession*, unit: DiskUnit*): bool {
         frontend_modules_observe_disk(env, null, null);
         if frontend_units_program(unit.batch, 1) != null {
             if session.retained { finish_inputs(&unit.inputs, true); }
+            if session.trace { unit.rechecked = local_bodies(unit.batch, unit.path); }
             return true;
         }
     }
@@ -76,8 +95,9 @@ fn refresh(session: DiskSession*, unit: DiskUnit*): bool {
     return false;
 }
 
-fn image_bytes(file: TemporalFile*): usize {
-    return history_bytes(file.history) + file.capacity * sizeof(TemporalWrite);
+fn image_bytes(image: InputImage*): usize {
+    var file = &image.history;
+    return image.bytes.capacity + history_bytes(file.history) + file.capacity * sizeof(TemporalWrite);
 }
 
 fn live_inputs(inputs: UnitFileInputs*): usize {
@@ -89,16 +109,18 @@ fn live_inputs(inputs: UnitFileInputs*): usize {
 // Opt-in native two-unit frontend client. Read one 'b' per build. Complete
 // withdrawal/emission before replying. EOF closes both joined owners.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
+    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|bytes|body RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
     var start = now();
-    var session: DiskSession = { retained: strcmp(argv[1], "retained") == 0, resources: argv[2],
+    var body = strcmp(argv[1], "body") == 0;
+    var plain = strcmp(argv[1], "bytes") == 0;
+    var session: DiskSession = { retained: body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
         trace: getenv("TOWER_UNIT_TRACE") != null, ..default };
     if !session.retained && strcmp(argv[1], "direct") != 0 { return 2; }
     session.bedrock = read(session.resources, "bedrock.tower");
     session.foundation = read(session.resources, "foundation.tower");
     var units: DiskUnit[2] = default;
     var count = sizeof(decltype(units)) / sizeof(DiskUnit);
-    for (var i: usize = 0; i < count; i++) { units[i].path = argv[3 + i]; }
+    for (var i: usize = 0; i < count; i++) { units[i].path = argv[3 + i]; units[i].inputs.plain = plain; }
     defer {
         for (var i: usize = 0; i < count; i++) { release_unit(&units[i]); }
         bytes_dispose(&session.foundation); bytes_dispose(&session.bedrock);
@@ -114,7 +136,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         var ok = true;
         for (var i: usize = 0; i < count; i++) {
             units[i].counts = default;
-            if ok { ok = refresh(&session, &units[i]); }
+            units[i].reused = 0;
+            units[i].rechecked = 0;
+            if ok { ok = refresh(&session, &units[i], i != 0); }
         }
         var charged: usize = 0;
         var histories: usize = 0;
@@ -130,9 +154,10 @@ export fn main(argc: i32, argv: u8**): i32 {
             if unit.batch != null { charged += frontend_units_work_budget(unit.batch).used_bytes; }
             histories += live_inputs(&unit.inputs);
             if session.trace {
+                printf("unit=%zu local_reused=%zu local_rechecked=%zu\n", i, unit.reused, unit.rechecked, 0, 0, 0);
                 foreach (var row in &unit.inputs.disk) {
                     printf("unit=%zu probe=%s status=%zu identity=%zu size=%zu\n", i, bits(usize, row.path.data),
-                        convert(usize, row.status), convert(usize, row.image.identity), row.image.length, 0);
+                        convert(usize, row.status), convert(usize, row.image.history.identity), unit.inputs.plain ? row.image.bytes.length : row.image.history.length, 0);
                 }
                 printf("unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu\n", i, unit.counts.checks,
                     unit.counts.bodies, unit.counts.lower_jobs, unit.counts.emits, unit.builds);
@@ -143,4 +168,44 @@ export fn main(argc: i32, argv: u8**): i32 {
         assert(fflush(null) == 0);
     }
     return 0;
+}
+
+fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjection*): bool {
+    if !stock_inputs(&unit.inputs, session.resources, &session.bedrock, &session.foundation) { return false; }
+    var width = convert(u32, sizeof(usize));
+    // Stay within the original logical limit while the joined owner is live.
+    var budget = frontend_units_work_budget(unit.batch);
+    var batch = frontend_units_create_bounded(1, 1, budget.bytes - budget.used_bytes, width, session.revision, convert(u64, width),
+        session.bedrock.data, session.foundation.data, session.resources);
+    if batch == null {
+        if session.trace { printf("retry_full=1 projection_allocation_refused=1\n", 0, 0, 0, 0, 0, 0); }
+        return false;
+    }
+    defer frontend_units_close(batch);
+    var world = frontend_modules_world(frontend_units_environment(batch, 1));
+    if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
+    if !frontend_units_source(batch, 1, unit.path, projection.source.data, projection.source.length) {
+        if session.trace { printf("retry_full=1 projection_source_refused=1\n", 0, 0, 0, 0, 0, 0); }
+        return false;
+    }
+    while !frontend_units_step(batch, true) {}
+    compiler_world_grammar(world).observer = default;
+    var probe = frontend_units_program(batch, 1);
+    if probe == null {
+        if session.trace {
+            printf("retry_full=1 projection_error=%s offset=%zu\n", bits(usize, frontend_units_error(batch)),
+                frontend_units_error_offset(batch), 0, 0, 0, 0);
+        }
+        return false;
+    }
+    var program = frontend_units_program(unit.batch, 1);
+    if !copy_checked_literal(program, probe, projection.ordinal, session.trace) { return false; }
+    if session.trace {
+        unit.reused = projection.siblings;
+        unit.rechecked = local_bodies(batch, unit.path);
+        assert(unit.rechecked == 1 && local_bodies(unit.batch, unit.path) == projection.siblings + 1);
+        printf("user_bodies_reused=%zu user_bodies_rechecked=1 probe_charge=%zu concurrent_peak_charge=%zu projection_capacity=%zu\n",
+            unit.reused, frontend_units_work_budget(batch).used_bytes, budget.used_bytes + frontend_units_work_budget(batch).peak_bytes, projection.source.capacity, 0, 0);
+    }
+    return true;
 }

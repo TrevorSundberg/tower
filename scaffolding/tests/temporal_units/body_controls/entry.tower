@@ -1,0 +1,4 @@
+import tower;
+extern fn sample(x:i32):i32;
+extern fn neighbor(x:i32):i32;
+print(sample(13) + neighbor(13));

@@ -145157,3 +145157,221 @@ disk-observer exports. The relocated Linux package passed its checksums and
 the external file-pair guest printed 42 on Graph, Fast and linked native.
 The source integration includes the host 4 publication record and the public
 opcode regressions. The hosted Jenkins rollout has a separate build receipt.
+
+## Repairing one checked native function in its joined world
+
+Host 2, assignment b0f14cf7. The starting point was the verified b7524317
+packet, SHA-256 `b217ac8368d1d56ff7828ca2b5743e8fc88e0ffe9717d723c98c0e12511bb4d3`.
+Its bundle restored `1df761cabfbc3f1a44950f4ba501145d18c71d8e`,
+tree `c7bdcdfaefc4f772633107edb5521fcd93d61765`, into a private local
+main. A rebase of the host's unrelated 68 unpublished commits stopped at
+48f7f66f in execution_core.tower. Aborting restored the original clean
+3a2f6ef5 checkout. This experiment uses the supplied source freeze.
+
+**Ownership and the reuse boundary.** frontend_compile_sources attaches
+module declarations in source order to the unit's root. sem_bodies_pump
+demands a Body query on each eligible function entity. semantic_body_kernel
+checks the declaration's syntax using its lexical scope, parameter bindings,
+types, staged queries, and private result stage. sem_body_publish observes
+the worker's query reads and publishes evaluation aliases and type
+observations after the join. sem_lower_register_first requests Lowering on
+the same subject after Body, KnownSnapshot and aggregate preparation where
+present. semantic_lowering_kernel uses the declaration ordinal to name new
+locals and writes the lowered block in its stage. sem_lower_completed checks
+the subject, query, revision, profile, dispatch and succeeded state.
+
+semantic_compile_budget disposes the SemanticContext, including those
+queries, before the frontend returns. The joined SemanticProgram holds a
+root and an ordered borrowed function index. Its block, parameter, local,
+callee binding and nominal record pointers belong to its unit world.
+frontend_units_close releases the root, destroys the module environment
+and disposes the world. On the 256-sibling edit, the retained function had
+store ID 136558 and the isolated checker returned function 117102. Both
+Foundation kinds had numeric ID 46013. While both worlds were live,
+entity_component_get found the retained function's own component and
+returned null for its lookup with the other world's kind.
+
+**Implemented experiment.** Only the opt-in native two-unit client changes.
+The temporal file repair receipt must report one changed fixed byte at
+unchanged length. The driver checks the old and new digit and all positive
+and negative resolver probes. A small admission predicate checks the
+stock language inputs and the source interval against the joined exported
+declarations. A candidate has a scalar i32 parameter and result, no nominal
+record and no pointers. Each unchanged body is restricted to runtime
+operations on parameter/local names and literal values. The edited expression
+can use an ordinary named sibling call. The driver gives the edited function
+and extern signatures for all its siblings, in their original order, to
+the ordinary frontend. The implementation stores no additional semantic
+graph or persistent per-function dependency list.
+
+The old batch remains joined throughout. The probe has one lane and its
+byte ceiling is the old unit limit less its live charge. After that worker
+joins, the coordinator copies only the checked i32 literal bits onto the
+unique matching Foundation operand, compares the entire formatted function
+and rolls back on mismatch. The callee, parameter and local binding edges
+stay in the old world. The probe closes before backend emission. Source
+offsets retain their width. Only formatting and native emission consume
+this private reused graph. Source syntax and staged analysis results have
+no incremental update contract. Changes outside the admitted subset
+rebuild the unit with the actual source and resolver.
+
+**Oracle admission.** The checked-in Linux bootstrap and LLVM 19 built the
+native driver and opt-in client. The two original 15-request sequences
+reproduced the prior direct and whole-unit work counts. For each size, 65
+Foundation, object and guest files matched the producer bytes. Four captured
+diagnostic streams per size matched after substituting the absolute source
+directory across hosts. Comparisons between modes and fresh cold processes
+on host 2 use the same paths and exact diagnostics. The first compile of
+the extension used the reserved identifier token. A second compile needed
+an explicit import for Foundation tags. Later compilation also caught the
+reserved identifier expected. The packet retains these failed attempts.
+
+**Frozen result.** Implementation `6f232ed5aca98badece3783154d99719e081eebe`
+was built from an empty cache with compiler jobs 1 and four outer build jobs.
+The SHA-256 of the checked-in bootstrap was
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The ordinary compiler reproduced `dc3ed1dda3cc5296f659c7211c2a55aedd4e54fa4ded3d3987a33fd4012735a9`.
+The measured opt-in driver was `f387a7f32f5537e2482e2b20e3da0bacfbb38a2cd9ee2d1a41852e059804416c`.
+On request 14 of the large recorded sequence, both worlds bound the call
+at function ordinal 259 to their own declaration at ordinal 3. The retained
+and probe parameter entity IDs were 136524 and 117068. Publication checks
+the call's bound declaration against its world-local function index, checks a
+read of the owning parameter, and requires an unbound constant i32 operand.
+
+The small library reused one sibling and rechecked one user function. The
+large library reused 256 and rechecked one. Body/lower kernels for the large
+library fell from 259/260 to 3/4, including two prelude bodies. Entry had
+one local definition, retained on that request. On the original local rename
+the entry definition was fully rechecked, its object remained identical and
+its Foundation contained the new declaration and uses. Shadow creation,
+dependency edits, the missing import and its repair all followed the normal
+resolver. Requests 10 and 11 withdrew the previous four files. The packet's
+counts.tsv has both units at every request for all four modes and three series.
+It distinguishes published local definitions from all executed body kernels.
+On the extra stale-local failures, five kernel entries preceded rejection
+and zero library results were published.
+
+The additional same-unit sequence linked and ran with results 20, 21, 21,
+11, 13, 11, 11, 12, 20, two errors, 20, 169, 182 and 195. Replacing the
+last digit under an executed staged call changed the unchanged sibling's
+canonical return from 4 to 5. Whole-unit checking was required. Editing
+the untaken arm containing division by zero preserved the exact object and
+Foundation. Two consecutive one-digit edits of multiplication in the
+middle function reused both surrounding functions each time. The stale
+local failed at line 2 column 49 and repair restored all four outputs.
+Every success compared both Foundation files, both native objects, and an
+independently linked guest. Error streams and withdrawal were checked on
+every failing request.
+
+**Matched cost.** Ryzen 5 3600, six cores/twelve threads, 11.52 CPU quota,
+32,222,740,480-byte cgroup cap. Linux 5.15, LLVM/Clang 19.1.7, optimized
+x86_64-pc-linux-gnu objects. One compiler lane and one sequence at a time
+on CPU 2 under the host timing lock. After the counted run and an unscored
+warm-up, four observer-off samples per mode used rotated order. All modes
+read the same edits at the same paths. GNU time includes both processes,
+validation of input images, output, copies, RSS observations and teardown.
+Cold CLI oracle generation and verification of guest artifacts ran outside
+the timed interval. The table shows medians over the four scored samples.
+
+| Size and mode | 15 replies wall / CPU s | Library edit ms | Peak RSS KiB | Final live unit charge B | Final input metadata and images B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small direct | 5.605 / 5.510 | 378.2 | 97,558 | 0 | 0 |
+| Small whole, temporal | 2.830 / 2.795 | 193.4 | 102,616 | 9,428,344 | 5,138,950 |
+| Small whole, byte equality | 2.815 / 2.780 | 191.7 | 97,746 | 9,428,344 | 44,479 |
+| Small body repair | 2.840 / 2.800 | 194.6 | 107,466 | 9,428,344 | 5,138,950 |
+| Large direct | 8.810 / 8.625 | 617.6 | 121,996 | 0 | 0 |
+| Large whole, temporal | 5.330 / 5.205 | 435.8 | 129,874 | 34,305,626 | 7,906,519 |
+| Large whole, byte equality | 5.315 / 5.210 | 436.8 | 122,266 | 34,305,626 | 66,556 |
+| Large body repair | 5.280 / 5.145 | 379.3 | 135,576 | 34,305,626 | 7,906,519 |
+
+The large edit was faster in all four pairs. It saved 56.5 ms at the median,
+while inclusive wall time fell by 50 ms across 15 replies. The small edit
+showed no speedup. Large peak RSS rose 5,702 KiB relative to whole-unit
+temporal retention. The repair uses no persistent body index. Its large
+signature projection had 8,192 bytes capacity, its temporary batch held
+7,202,165 charged bytes after joining, and its peak plus the old library's
+live charge was 48,440,060 bytes. The entry owner and input histories have
+separate accounting. The byte-equality control saved 7,839,963 bytes of
+input/history storage on the large sequence with similar whole-unit time.
+
+The opt-in predicate is deliberately narrow. Renames, imports and staged
+consumers still require whole-unit validation. Higher worker counts,
+concurrent edits, general alias rebinding and editor inspection of a repaired
+world are open. A wider proof would need to retain the actually observed
+producer identities through semantic-context disposal, including their
+binding and type revisions.
+
+**Charge and instrumentation controls.** A diagnostic-only Tower link
+wrapper around the ordinary frontend_units_step sampled each batch after
+join. All eight size/mode runs repeated their cold oracles. On large request
+14 the full library peaked at 36,845,502 bytes and joined with 29,246,245
+bytes in 20,109 live grants for direct, whole temporal and whole byte
+modes. The probe peaked at 19,193,815 and joined with 7,202,165 bytes in
+5,464 grants. The entry retained 5,059,381 bytes. Including both worlds
+and the parked entry gives 53,499,441 simultaneous charged bytes for
+the repair and 41,904,883 for a whole-library rebuild. Peak lanes was one
+in all four runs. The wrapper is excluded from the paired timing samples.
+
+Targeted ASan with leak detection and TSan each completed the entire
+large 15-request sequence, checked all artifacts and diagnostics, withdrew
+on both failures and took the 256-sibling repair. The project LLVM
+instrumenter marked 144 driver/history definitions and 1,563 parser/module
+definitions. Its final maps select runtime-allocate.o and tower_work_host.o.
+The changed transfer and admission functions have the corresponding
+sanitize_address/sanitize_thread attribute. The memory sensitivity fixture
+exited 1 with the expected ASan heap-buffer-overflow. The existing race
+control exited 66 with the expected TSan data race on its first launch.
+Other compiler and LLVM objects were uninstrumented. This is a serial
+owner experiment with no parallel editor coverage. The instrumenter
+supports no Tower source UBSan mode.
+
+Touching only the new body module regenerated the opt-in object and
+relinked the executable once with identical bytes. The following Ninja
+invocation had no work. The production compiler and bootstrap inputs
+did not change. The portable packet includes the source snapshot, bounded
+Git bundle, input receipt, original and extra cold oracles, paired samples,
+kernel and charge traces, instrumented IR excerpts, link maps, controls and
+replay commands. Publication is reserved for the manager.
+
+**Source transport control.** A fresh receiver restored the producer bundle
+and the local delta. A second empty-cache build from the standalone tracked
+source archive in a different absolute directory reproduced the experimental
+driver object byte-for-byte. The first comparison of the unstripped
+executables failed. Three local generic symbol names in each ELF contain
+the absolute path to entity_stage_types.tower. After llvm-objcopy --strip-all,
+the compiler pairs and client pairs were identical. The relocated
+unstripped client then passed the full large oracle including the
+256-sibling edit. The archive and bundle carry source, with no claim of
+path-independent unstripped executable provenance.
+
+### Receiver check for the one-function edit trial
+
+The manager verified all 4,960 checksums in the host 2 inventory, then
+compared the four modes on the small and large libraries and the staged-call
+controls. Across those 180 replies, 624 published Foundation and object
+files matched cold compilation. All 24 rejected requests had the cold
+diagnostic and withdrew the four session outputs. Linking the recorded
+object pairs locally reproduced all 39 successful guest results. The Linux
+compiler packaged at 25e1da53 also passed 60 fresh compiler invocations on
+the 15 supplementary inputs, including the invalid local and its repair.
+
+The public 7430bdb3 bootstrap reproduced the original optional client object
+with SHA-256 47673351ec15c4a6418c5fab10784519a3d797e60dfdcaf05b42bde8dce84b35.
+Two of its 29 Tower dependencies had advanced on public main. Compiling
+with the public file and history libraries produced
+f0590ee1d4e343e271e73c46166482b915bf44a54e95f3dbc0be76432b8fcc27.
+A linked receiver check exercised the merged input classifier in both
+history and byte-copy modes across unchanged text, one changed digit,
+two changed bytes, growth, undo and an empty image. The timed and sanitized
+full sessions above used the original object. Worker b70a7ec3 has the
+merged-client replay and the existing 34-request regression.
+
+The optimization recognizes a narrow source form in the optional native
+test client. The four-pair medians for the large edited request were
+435.8 ms for whole-unit retention and 379.3 ms for body repair. Across
+15 requests the corresponding medians were 5.330 s and 5.280 s. The small
+sequence took 2.830 s and 2.840 s. The changed client and fixtures belong to
+the opt-in build target and do not occur in the editable Pages project or
+the installed compiler. Pages e2d60f09 retains its verified runtime identities.
+Worker e8b5880f will test dependency-driven body selection after edits
+that change expression length or control flow.

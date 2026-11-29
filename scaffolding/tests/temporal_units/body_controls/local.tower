@@ -1,0 +1,4 @@
+import tower;
+export fn step(x:i32):i32 { var copy_x=x; return copy_x; }
+export fn sample(x:i32):i32 { return x; }
+export fn neighbor(x:i32):i32 { return step(x) - 6; }

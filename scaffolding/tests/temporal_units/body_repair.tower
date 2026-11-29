@@ -1,0 +1,267 @@
+import tower;
+import support;
+import file_inputs;
+import ..compiler.foundation_types;
+import ..compiler.foundation_tags;
+import ..compiler.component_kinds;
+import ..compiler.format_types;
+import ..compiler.semantic_program_types;
+import ..library.temporal_file;
+import ..library.temporal_source_diff;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..library.testing;
+import ..library.sha256;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+fn token_at(s: SourceSnapshot, at: usize*, spelling: u8*): bool {
+    var n = strlen(spelling);
+    if *at > s.size || n > s.size - *at || memcmp(s.data + *at, spelling, n) != 0 { return false; }
+    *at += n;
+    return true;
+}
+
+fn digit(b: u8): bool { return b >= *"0" && b <= *"9"; }
+fn letter(b: u8): bool { return b >= *"a" && b <= *"z" || b >= *"A" && b <= *"Z" || b == *"_"; }
+
+fn word_matches(name: u8*, start: u8*, count: usize): bool {
+    return name != null && strlen(name) == count && memcmp(name, start, count) == 0;
+}
+
+// Admission for the published, stock i32 grammar. Reject operations outside
+// this small vocabulary even when the ordinary frontend accepts the program.
+// An unchanged function can use local arithmetic and for loops. Exclude
+// calls, including indirect calls through a parenthesized expression.
+fn closed_body(s: SourceSnapshot, at: usize*, f: FoundationNode*): bool {
+    var depth: usize = 1;
+    var loop_header = false;
+    while *at < s.size {
+        var b = s.data[*at];
+        if letter(b) {
+            var start = *at;
+            while *at < s.size && (letter(s.data[*at]) || digit(s.data[*at])) { (*at)++; }
+            var name = s.data + start;
+            var n = *at - start;
+            var ok = word_matches("var", name, n) || word_matches("for", name, n)
+                || word_matches("return", name, n) || word_matches("i32", name, n);
+            foreach (var p in &f.parameters) { ok ||= word_matches(sem_get(p).name.data, name, n); }
+            foreach (var p in &f.locals) { ok ||= word_matches(sem_get(p).name.data, name, n); }
+            if !ok { return false; }
+            loop_header = word_matches("for", name, n);
+            continue;
+        }
+        (*at)++;
+        if b == *" " { continue; }
+        if b == *"(" && !loop_header { return false; }
+        loop_header = false;
+        if b == *"{" { depth++; continue; }
+        if b == *"}" { depth--; if depth == 0 { return token_at(s, at, "\n"); } continue; }
+        var allowed = " ;:()=+-*<>";
+        var ok = digit(b);
+        for (var i: usize = 0; allowed[i] != 0; i++) { ok ||= b == allowed[i]; }
+        if !ok { return false; }
+    }
+    return false;
+}
+
+fn scalar_i32(t: FoundationType*): bool { return t.scalar == SI32 && t.pointers == 0 && t.record == null; }
+
+fn binary_literal(program: SemanticProgram*, ordinal: usize, callee: usize*): FoundationNode* {
+    var f = sem_get(program.functions.data[ordinal]);
+    var reads_parameter = false;
+    if f.body == null { return null; }
+    var literal: FoundationNode* = null;
+    foreach (var item in &sem_get(f.body).items) {
+        var decl = sem_get(item);
+        if decl.kind != KDeclare || decl.value == null { continue; }
+        var expr = sem_get(decl.value);
+        if expr.kind == KOperand && expr.binding == f.parameters.data[0] { reads_parameter = true; }
+        if expr.kind == KCall {
+            if expr.value != null || expr.binding == null || *callee != 0 { return null; }
+            var index = sem_get(expr.binding).index;
+            if index == 0 || index >= program.functions.length || program.functions.data[index] != expr.binding { return null; }
+            *callee = index;
+        }
+        if expr.kind != KBinary || expr.right == null { continue; }
+        var value = sem_get(expr.right);
+        if literal != null || value.kind != KOperand || value.binding != null || !value.constant || !scalar_i32(&value.type) { return null; }
+        literal = value;
+    }
+    return reads_parameter ? literal : null;
+}
+
+// Only a digit-to-digit input edit can enter the probe. TemporalFile's
+// SingleByte receipt separately proves equality of every other byte.
+fn changed_digit(file: TemporalFile*, next: SourceSnapshot): usize {
+    if file.history == null || file.length != next.size || next.size == 0
+        || memcmp(file.history.bytes, next.data, next.size) == 0 { return next.size; }
+    var at: usize = 0;
+    while at < next.size && file.history.bytes[at] == next.data[at] { at++; }
+    return at < next.size && digit(file.history.bytes[at]) && digit(next.data[at]) ? at : next.size;
+}
+
+struct BodyProjection { source: ByteBuffer; ordinal: usize; siblings: usize; }
+
+// An ordinary i32 return expression with a parameter or a runtime call on
+// its left. The isolated checker supplies the result and literal type.
+fn runtime_return(program: SemanticProgram*, s: SourceSnapshot, at: usize*, param: u8*, change: usize): bool {
+    if !token_at(s, at, "return ") { return false; }
+    var start = *at;
+    while *at < s.size && (letter(s.data[*at]) || digit(s.data[*at])) { (*at)++; }
+    var length = *at - start;
+    if token_at(s, at, "(") {
+        var bound = false;
+        for (var j: usize = 1; j < program.functions.length; j++) {
+            var f = sem_get(program.functions.data[j]);
+            bound ||= f.exported && word_matches(f.name.data, s.data + start, length);
+        }
+        if !bound || !token_at(s, at, param) || !token_at(s, at, ")") { return false; }
+    } else { if !word_matches(param, s.data + start, length) { return false; } }
+    if !(token_at(s, at, " - ") || token_at(s, at, " + ") || token_at(s, at, " * ")) { return false; }
+    start = *at;
+    while *at < s.size && digit(s.data[*at]) { (*at)++; }
+    return start <= change && change < *at && token_at(s, at, "; }\n");
+}
+
+// Keep every declaration in order. The lowerer uses its ordinal in control
+// names. A formatting/grammar variation outside this experiment goes through
+// the full frontend, with the original document and diagnostic offsets.
+fn project_edit(program: SemanticProgram*, next: SourceSnapshot, change: usize, projection: BodyProjection*): bool {
+    var reduced = &projection.source;
+    var at: usize = 0;
+    if !token_at(next, &at, "import tower;\n") { return false; }
+    assert(bytes_append(reduced, next.data, at));
+    for (var i: usize = 1; i < program.functions.length; i++) {
+        var f = sem_get(program.functions.data[i]);
+        if !f.exported { continue; }
+        var start = at;
+        if f.parameters.length != 1 || !scalar_i32(&f.type) || !token_at(next, &at, "export fn ") { return false; }
+        var header = at;
+        var param = sem_get(f.parameters.data[0]);
+        if !scalar_i32(&param.type) || !token_at(next, &at, f.name.data) || !token_at(next, &at, "(")
+            || !token_at(next, &at, param.name.data) || !token_at(next, &at, ":i32):i32") { return false; }
+        var end = at;
+        if !token_at(next, &at, " { ") { return false; }
+        var line_end = at;
+        while line_end < next.size && next.data[line_end] != 10 { line_end++; }
+        if change >= at && change < line_end {
+            if !runtime_return(program, next, &at, param.name.data, change) { return false; }
+            projection.ordinal = i;
+            assert(bytes_append(reduced, next.data + start, at - start));
+        } else {
+            if !closed_body(next, &at, f) { return false; }
+            append(reduced, "extern fn ");
+            assert(bytes_append(reduced, next.data + header, end - header));
+            append(reduced, ";\n");
+            projection.siblings++;
+        }
+    }
+    return at == next.size && projection.ordinal != 0 && projection.siblings != 0;
+}
+
+// The installed language defines the implicit operators. Verify the contents
+// at the read boundary before relying on the frozen grammar's vocabulary.
+fn exact_digest(data: u8*, size: usize, reference: u8*): bool {
+    var h: Sha256;
+    sha256_init(&h);
+    assert(sha256_update(&h, data, size));
+    var digest = sha256_finish(&h);
+    var hex: u8[Sha256DigestBytes * 2 + 1];
+    sha256_hex(&digest, &hex[0]);
+    return strcmp(&hex[0], reference) == 0;
+}
+
+fn stock_inputs(inputs: UnitFileInputs*, root: u8*, bedrock: ByteBuffer*, foundation: ByteBuffer*): bool {
+    var names: u8*[5] = {"tower.tower", "types.tower", "foundation.tower", "foundation_syntax.tower", "bedrock.tower"};
+    var hashes: u8*[5] = {
+        "7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9",
+        "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
+        "e0caac02144c79f1e255160fd6eae8d0219218ea15967e5cd7730dc6ea2c96a5",
+        "6e0433ca18790c68668ec7fb731d5bbe6e2b49375479bb1a372045ae3fee26aa",
+        "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259" };
+    var seen: usize = 0;
+    foreach (var row in &inputs.disk) {
+        if !row.image.present { continue; }
+        var file = &row.image.history;
+        var matched = false;
+        for (var i: usize = 0; i < sizeof(decltype(names)) / sizeof(u8*); i++) {
+            var reference = path(root, names[i]);
+            defer bytes_dispose(&reference);
+            if strcmp(row.path.data, reference.data) == 0 && exact_digest(file.history.bytes, file.length, hashes[i]) {
+                seen |= convert(usize, 1) << i;
+                matched = true;
+                break;
+            }
+        }
+        if !matched { return false; }
+    }
+    return seen == (convert(usize, 1) << (sizeof(decltype(hashes)) / sizeof(u8*))) - 1
+        && exact_digest(bedrock.data, bedrock.length, hashes[4])
+        && exact_digest(foundation.data, foundation.length, hashes[2]);
+}
+
+fn function_text(subject: void*, out: FormatResult*): void {
+    format_entity(out, subject, compiler_node_type(subject, CompilerSyntax), null, compiler_node_type(subject, CompilerParserMatch));
+    assert(!out.failed);
+}
+
+// Only copy the checked immediate. Every parameter, call target and nominal
+// type reference remains bound in its own joined world. Both formatters run
+// before retiring the probe; the edited owner is exclusive to this driver.
+extern fn entity_id(entity: void*): usize;
+extern fn entity_component_get(owner: void*, kind: void*): void*;
+
+fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize, trace: bool): bool {
+    if old.functions.length != probe.functions.length { return false; }
+    var target = old.functions.data[i];
+    var source = probe.functions.data[i];
+    assert(compiler_node_world(source) != compiler_node_world(target));
+    var old_kind = compiler_node_type(target, CompilerFoundation);
+    var new_kind = compiler_node_type(source, CompilerFoundation);
+    assert(entity_component_get(target, old_kind) != null && entity_component_get(target, new_kind) == null);
+    if trace {
+        printf("retained_entity=%zu probe_entity=%zu retained_kind=%zu probe_kind=%zu foreign_component=0\n",
+            entity_id(target), entity_id(source), entity_id(old_kind), entity_id(new_kind), 0, 0);
+    }
+    var retained_callee: usize = 0;
+    var probe_callee: usize = 0;
+    var dst = binary_literal(old, i, &retained_callee);
+    var src = binary_literal(probe, i, &probe_callee);
+    if dst == null || src == null || retained_callee != probe_callee { return false; }
+    if trace {
+        printf("function_ordinal=%zu callee_ordinal=%zu retained_parameter=%zu probe_parameter=%zu\n",
+            i, retained_callee, entity_id(sem_get(target).parameters.data[0]), entity_id(sem_get(source).parameters.data[0]), 0, 0);
+    }
+    var previous = dst.bits;
+    dst.bits = src.bits;
+    var a: FormatResult = default;
+    var b: FormatResult = default;
+    defer format_dispose(&a);
+    defer format_dispose(&b);
+    function_text(target, &a);
+    function_text(source, &b);
+    if a.text.length == b.text.length && memcmp(a.text.data, b.text.data, a.text.length) == 0 { return true; }
+    dst.bits = previous;
+    return false;
+}
+
+extern fn frontend_modules_source_location(env: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+
+// Count distinct definitions in the input path, separately from the kernel
+// observer (which includes imports, the prelude and resumed jobs).
+fn local_bodies(batch: void*, path: u8*): usize {
+    var program = frontend_units_program(batch, 1);
+    var env = frontend_units_environment(batch, 1);
+    var count: usize = 0;
+    for (var i: usize = 1; i < program.functions.length; i++) {
+        var f = sem_get(program.functions.data[i]);
+        if f.body == null || f.external { continue; }
+        var offset: usize;
+        var line: usize;
+        var column: usize;
+        var owner = frontend_modules_source_location(env, f.start, &offset, &line, &column);
+        if strcmp(owner, path) == 0 { count++; }
+    }
+    return count;
+}
