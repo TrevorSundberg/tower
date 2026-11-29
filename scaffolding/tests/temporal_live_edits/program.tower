@@ -9,6 +9,7 @@ import ..library.bytes_types;
 import ..host.driver_support;
 import ..compiler.execution_history;
 import ..library.temporal_history;
+import ..library.temporal_guest;
 
 extern fn dlopen(path: u8*, flags: i32): void*;
 extern fn dlsym(handle: void*, name: u8*): void*;
@@ -149,11 +150,15 @@ fn check_shape(h: TemporalHistory*, shape: u8*): void {
 }
 
 fn check_fresh(record: ProgramRecord*, code: GuestCode*, input: ProgramImage*, shape: u8*, refused: bool): usize {
+    execution_check(refused || published_call(record, code) != null, "current fixture binding");
+    return check_fresh_history(record.owner.history, code, input, shape, refused);
+}
+
+fn check_fresh_history(h: TemporalHistory*, code: GuestCode*, input: ProgramImage*, shape: u8*, refused: bool): usize {
     var fresh: ProgramRecord = default;
     record_program(&fresh, code, input);
     defer close_record(&fresh);
     var reference = fresh.owner.history;
-    var h = record.owner.history;
     var image: ProgramImage;
     copy(&image, input, sizeof(ProgramImage));
     var result = plain_program(code, &image);
@@ -170,9 +175,8 @@ fn check_fresh(record: ProgramRecord*, code: GuestCode*, input: ProgramImage*, s
             && memcmp(h.bytes, reference.bytes, sizeof(ProgramImage)) == 0, "failed recording rolls back all effects");
         return result;
     }
-    var current = published_call(record, code);
     execution_check(reference.status == TemporalStatus.Ok && h.status == TemporalStatus.Ok
-        && reference.calls.length == 1 && h.calls.length == 1 && current != null && current.result == result
+        && reference.calls.length == 1 && h.calls.length == 1 && h.calls.data[0].result == result
         && reference.calls.data[0].result == result && memcmp(h.bytes, reference.bytes, sizeof(ProgramImage)) == 0
         && memcmp(h.bytes, &image[0], sizeof(ProgramImage)) == 0, "checked return and complete image against fresh and ordinary entries");
     check_shape(h, shape);
@@ -272,7 +276,7 @@ fn check_program_repairs(record: ProgramRecord*, code: GuestCode*, revision: Pro
     return result;
 }
 
-fn program_edits(mode: u8*, modules: void*): void {
+fn program_edits(mode: u8*, modules: void*, owners: bool): void {
     var sum = init(ProgramEdit) { "sum", "", "var v=p[0]+p[1]; p[4]=v; return convert(usize,v);", "r01r11w41", 5 };
     var branch = "var v=p[0]; p[4]=v; if v==2 {v+=p[1];} else {v+=p[3];} p[5]=v; return convert(usize,v);";
     var invoke = "var v=f(p); p[4]=v; return convert(usize,v);";
@@ -299,6 +303,8 @@ fn program_edits(mode: u8*, modules: void*): void {
     execution_check(sources || engine != ProgramEngine.Graph || strcmp(mode, "graph") == 0, "program engine");
     var steps = sources ? count : count * 2 - 1;
     var previous: ProgramEdit* = null;
+    var probe: GuestOwnerProbe = default;
+    probe.catalog.namespace_id = 1;
     for(var step: usize = 0; step < steps; step++) {
         var revision = &edits[step < count ? step : steps - 1 - step];
         if sources {
@@ -311,7 +317,17 @@ fn program_edits(mode: u8*, modules: void*): void {
             var code = &codes[step % 2];
             var record = &records[step % 2];
             var input: ProgramImage = {2,3,5,7,0,0,0,0};
+            if owners && engine != ProgramEngine.Native && strcmp(revision.name, "sum") == 0 {
+                revision.helper = "fn sibling(p:u8*):usize{var v=calc(p); if v==13 {p[8]=0;} return v;}";
+            }
             open_code(code, engine, revision, modules);
+            if owners {
+                owner_step(&probe, code, revision, &input, step + 1 == steps);
+                if code.module != null { execution_check(dlclose(code.module) == 0, "close oracle module"); }
+                else { execution_session_close(&code.program); }
+                *code = default;
+                continue;
+            }
             record_program(record, code, &input);
             var h = record.owner.history;
             var move = strcmp(revision.name, "move") == 0;
@@ -332,5 +348,188 @@ fn program_edits(mode: u8*, modules: void*): void {
         }
         previous = revision;
     }
-    if !sources { retire(&records[(steps-1)%2], &codes[(steps-1)%2]); }
+    if !sources && !owners { retire(&records[(steps-1)%2], &codes[(steps-1)%2]); }
+}
+
+struct GuestOwnerProbe {
+    catalog: TemporalGuestCatalog;
+    images: TemporalGuestImage[3];
+    active: TemporalGuestOwner;
+    independent: TemporalGuestOwner;
+}
+struct GuestComparison {
+    owner: TemporalGuestOwner*;
+    code: GuestCode*;
+    input: ProgramImage*;
+    shape: u8*;
+    result: usize;
+}
+
+fn compare_guest(h: TemporalHistory*, context: void*): void {
+    var c = bits(GuestComparison*, context);
+    var owner = c.owner;
+    execution_check(!temporal_guest_close(owner) && !temporal_guest_unload(owner.image)
+        && temporal_guest_publish(owner, owner.image, owner.revision, null, 0) == TemporalGuestChange.Refused,
+        "visitor keeps the history, root or native module and callback state live");
+    c.result = check_fresh_history(h, c.code, c.input, c.shape, false);
+}
+
+fn reject_guest(h: TemporalHistory*, context: void*): void { execution_check(false, "unexpected stale revision visit"); }
+fn release_module(handle: void*): bool { return dlclose(handle) == 0; }
+
+fn check_guest_revision(owner: TemporalGuestOwner*, ticket: TemporalGuestRevision, code: GuestCode*, input: ProgramImage*, shape: u8*): usize {
+    var c: GuestComparison = { owner: owner, code: code, input: input, shape: shape, ..default };
+    execution_check(temporal_guest_visit(owner, ticket, compare_guest, bits(void*, &c)), "read accepted revision");
+    return c.result;
+}
+
+fn history_capacity(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (sizeof(u8) + sizeof(u32) + sizeof(TemporalLinks)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.captures.capacity + h.heap.capacity * sizeof(u32);
+}
+extern fn driver_clock(): u64;
+
+fn owner_step(p: GuestOwnerProbe*, code: GuestCode*, edit: ProgramEdit*, input: ProgramImage*, last: bool): void {
+    var image = &p.images[0];
+    for(var i: usize = 0; i < sizeof(decltype(p.images)) / sizeof(TemporalGuestImage); i++) {
+        if p.images[i].resource == null { image = &p.images[i]; break; }
+    }
+    var profile = code.engine == ProgramEngine.Fast ? TemporalGuestProfile.CheckedFastV1 : TemporalGuestProfile.CheckedGraphV1;
+    var fuel = ProgramFuel;
+    if code.engine == ProgramEngine.Native {
+        // An independent dlopen reference goes to the owner. The fresh oracle
+        // drops its original reference at the end of every step.
+        var path: ByteBuffer = default;
+        defer bytes_dispose(&path);
+        execution_check(execution_append_text(&path, "./") && execution_append_text(&path, edit.name)
+            && execution_append_text(&path, ".so") && host_text_terminate(&path), "owner module path");
+        var lease = dlopen(path.data, 2);
+        execution_check(temporal_guest_native(&p.catalog, image, lease, code.framed, release_module), "install frame export");
+        profile = TemporalGuestProfile.NativeFrameV1;
+        fuel = 0;
+    } else { execution_check(execution_guest_install(&p.catalog, image, &code.program), "install checked root"); }
+    var ticket = temporal_guest_revision(image, code.item, profile, fuel);
+    var owner = &p.active;
+    var old = owner.image;
+    var prior = owner.revision;
+    var before = owner.history;
+    var old_count: usize = 0;
+    if before != null { old_count = before.calls.length; }
+    execution_check(!temporal_guest_visit(owner, ticket, reject_guest, null), "previous publication rejects new generation");
+    var first = old == null;
+    var start = driver_clock();
+    var change = temporal_guest_publish(owner, image, ticket, first ? &(*input)[0] : null, first ? sizeof(ProgramImage) : 0);
+    var elapsed = driver_clock() - start;
+    if code.engine != ProgramEngine.Native && strcmp(edit.name, "move") == 0 {
+        execution_check(change == TemporalGuestChange.Refused && image.users == 0 && owner.history == before
+            && temporal_guest_same(owner.revision, prior), "unsupported move preserves old publication");
+        execution_check(temporal_guest_publish(owner, image, ticket, null, 0) == TemporalGuestChange.Refused
+            && temporal_guest_unload(image), "failed retry releases all candidate leases");
+        printf("owner\t%s\trefused=1\trecorded=0\tdiscarded=0\tpublish_ns=%zu\n", bits(usize, edit.name), convert(usize, elapsed), 0, 0, 0);
+        return;
+    }
+    execution_check(change == TemporalGuestChange.Recorded && owner.history != before && owner.history.calls.length == 1,
+        "changed code creates one fresh recording");
+    if strcmp(edit.name, "loop") == 0 {
+        check_loop_retry(p, image, ticket, code, input, edit.shape);
+    }
+    if old != null && old.users == 0 { execution_check(temporal_guest_unload(old), "retire prior image"); }
+    execution_check(!temporal_guest_visit(owner, prior, reject_guest, null), "retired ticket rejected");
+    var current = owner.history;
+    start = driver_clock();
+    var same = temporal_guest_publish(owner, image, ticket, null, 0);
+    var reuse_elapsed = driver_clock() - start;
+    execution_check(same == TemporalGuestChange.Reused && owner.history == current && current.calls.length == 1,
+        "identical revision retains original recording");
+    execution_check(check_guest_revision(owner, ticket, code, input, edit.shape) == edit.result, "new publication agrees with fresh entries");
+    if first {
+        execution_check(temporal_guest_publish(&p.independent, image, ticket, &(*input)[0], sizeof(ProgramImage)) == TemporalGuestChange.Recorded,
+            "open independent history on original code");
+    }
+    if first && code.engine != ProgramEngine.Native {
+        var sibling = item_index(sem_get(code.program.program.root), KFunction, "sibling");
+        var other = temporal_guest_revision(image, sibling, profile, fuel);
+        (*input)[1] = 11;
+        execution_check(temporal_guest_repair(owner, ticket, &(*input)[0], sizeof(ProgramImage))
+            && temporal_guest_publish(owner, image, other, null, 0) == TemporalGuestChange.Refused
+            && check_guest_revision(owner, ticket, code, input, edit.shape) == 13,
+            "sibling traps after writing, preserving corrected input and old effects");
+        (*input)[1] = 4;
+        execution_check(temporal_guest_repair(owner, ticket, &(*input)[0], sizeof(ProgramImage)), "correct input for retry");
+        execution_check(!temporal_guest_visit(owner, other, reject_guest, null)
+            && temporal_guest_publish(owner, image, other, null, 0) == TemporalGuestChange.Recorded
+            && !temporal_guest_visit(owner, ticket, reject_guest, null), "same-root sibling has distinct identity");
+        var item = code.item;
+        code.item = sibling;
+        check_guest_revision(owner, other, code, input, edit.shape);
+        code.item = item;
+        var invalid = temporal_guest_revision(image, item, profile, 1);
+        execution_check(temporal_guest_publish(owner, image, invalid, null, 0) == TemporalGuestChange.Refused
+            && !temporal_guest_visit(owner, invalid, reject_guest, null), "candidate fuel failure keeps sibling");
+        code.item = sibling;
+        check_guest_revision(owner, other, code, input, edit.shape);
+        code.item = item;
+        execution_check(temporal_guest_publish(owner, image, ticket, null, 0) == TemporalGuestChange.Recorded, "retry original generation and item");
+        execution_check(check_guest_revision(owner, ticket, code, input, edit.shape) == 6, "undo uses latest committed inputs");
+        var different = ticket;
+        different.pointer_bytes = 4;
+        execution_check(!temporal_guest_visit(owner, different, reject_guest, null)
+            && temporal_guest_publish(owner, image, different, null, 0) == TemporalGuestChange.Refused, "ABI mismatch");
+        different = ticket;
+        different.profile = profile == TemporalGuestProfile.CheckedFastV1 ? TemporalGuestProfile.CheckedGraphV1 : TemporalGuestProfile.CheckedFastV1;
+        execution_check(!temporal_guest_visit(owner, different, reject_guest, null), "engine mismatch");
+    }
+    (*input)[1] = 11;
+    execution_check(temporal_guest_repair(owner, ticket, &(*input)[0], sizeof(ProgramImage)), "correct owner pre-call input");
+    check_guest_revision(owner, ticket, code, input, edit.shape);
+    (*input)[1] = 3;
+    execution_check(temporal_guest_repair(owner, ticket, &(*input)[0], sizeof(ProgramImage)), "restore owner pre-call input");
+    check_guest_revision(owner, ticket, code, input, edit.shape);
+    printf("owner\t%s\trecorded=%zu\tdiscarded=%zu\treused=1\tretained=%zu\tpublish_ns=%zu\n", bits(usize, edit.name),
+        owner.history.calls.length, old_count, history_capacity(owner.history) + sizeof(TemporalGuestOwner) + sizeof(TemporalGuestImage), convert(usize, elapsed));
+    var word: u64;
+    copy(&word, owner.history.bytes, sizeof(ProgramImage));
+    printf("publication\t%s\t%s\tresult=%zu\tbytes_le=%016lx\treuse_ns=%zu\n", bits(usize, edit.name),
+        bits(usize, edit.shape), owner.history.calls.data[0].result, convert(usize, word), convert(usize, reuse_elapsed));
+    if last {
+        var independent = &p.independent;
+        execution_check(!temporal_guest_visit(owner, independent.revision, reject_guest, null),
+            "undo has distinct generation even when source and result agree");
+        if code.engine == ProgramEngine.Native {
+            execution_check(independent.image.native == image.native, "distinct native generations share an actual entry address");
+        }
+        execution_check(temporal_guest_close(owner) && temporal_guest_unload(image), "close last revision");
+        (*input)[1] = 11;
+        execution_check(temporal_guest_repair(independent, independent.revision, &(*input)[0], sizeof(ProgramImage))
+            && check_guest_revision(independent, independent.revision, code, input, edit.shape) == 13,
+            "first history still executes after all replacements and oracle sessions close");
+        var original = independent.image;
+        execution_check(temporal_guest_close(independent) && temporal_guest_unload(original), "last dependent releases original code");
+    }
+}
+
+// At count eight the loop reaches byte eight. Exercise the real checked
+// entry and lowered native frame before retrying the exact same ticket.
+fn check_loop_retry(p: GuestOwnerProbe*, image: TemporalGuestImage*, ticket: TemporalGuestRevision,
+    code: GuestCode*, input: ProgramImage*, shape: u8*): void {
+    var trial: TemporalGuestOwner = default;
+    var original = &p.independent;
+    (*input)[0] = 8;
+    execution_check(temporal_guest_publish(&trial, original.image, original.revision, &(*input)[0], sizeof(ProgramImage))
+        == TemporalGuestChange.Recorded, "record sum before failing loop");
+    var before = trial.history;
+    var bytes: ProgramImage;
+    copy(&bytes, before.bytes, sizeof(ProgramImage));
+    execution_check(temporal_guest_publish(&trial, image, ticket, null, 0) == TemporalGuestChange.Refused
+        && trial.history == before && temporal_guest_same(trial.revision, original.revision)
+        && before.calls.data[0].result == 11 && memcmp(before.bytes, &bytes[0], sizeof(ProgramImage)) == 0,
+        "failing loop preserves complete sum publication");
+    check_shape(before, "r01r11w41");
+    (*input)[0] = 2;
+    execution_check(temporal_guest_repair(&trial, original.revision, &(*input)[0], sizeof(ProgramImage))
+        && temporal_guest_publish(&trial, image, ticket, null, 0) == TemporalGuestChange.Recorded
+        && check_guest_revision(&trial, ticket, code, input, shape) == 8
+        && temporal_guest_close(&trial), "same loop revision succeeds on corrected input");
 }
