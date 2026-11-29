@@ -1,0 +1,89 @@
+# Native Vulkan generated draw
+
+Run `linux/run` from the host 2 evidence packet on an x86-64 Linux desktop with
+SDL's host libraries, a Vulkan 1.3 loader and a presentable graphics+compute
+queue. It opens the game window, presents six frames at each extent, writes
+`linux/frames.bin`, executes the Tower CPU fixture and checks every frame. A
+nonzero exit preserves the failing stage. The original game and shader options
+remain available through `tower_vulkan_window`. The qualification entry accepts
+`--adapter INDEX` and controls its own resize sequence.
+
+## Rendering contract and observed results
+
+The checked sources and CPU fixture are identical to rendering review
+`35bc1162` (106781c1). The window and shared Vulkan helpers come from
+`b2c2fb43`, on Tower base `56aef337` for this integration. Rendering owns the
+example and the pinned shader-driver change. The older draw-tower-rgba8/v1
+control names Tower base `a580e70a`, Tower fixture `3dd5f11f` and Draw C oracle
+`36f61b4b312e41846742985bab4884f99f2c62ed`. Its checksummed Tower rows and
+oracle passed the guarded 2×2 CPU test, including short pitch and span rejection.
+
+* The window owns SDL, the instance, surface, device, queues, primary command
+  buffer and swapchain. The example borrows them. It requests color attachment
+  and transfer source usage, an identity surface transform and unclipped pixels.
+* The packet has 256 bytes of 0xa5, four little-endian u32 draw arguments and
+  12 bytes of 0x5a. A GPU copy seeds only byte offset 256 from the immutable
+  two-word input. Set 0, binding 0 exposes those four bytes to the single
+  compute invocation. The fragment module reads the packed color from a
+  four-byte push range at offset 0. The draw reads the same buffer at 256.
+* In one primary command buffer, transfer writes become visible to storage,
+  indirect and transfer reads. Compute writes become visible to the indirect
+  and transfer stages. Rendering stores the acquired image, transitions it
+  to transfer source, copies it to staging and transitions it to present.
+  A transfer-to-host barrier precedes submit. The owner waits for the submit
+  fence, presents, then the example maps staging and invalidates noncoherent
+  memory if necessary. The owner drains the device before swapchain release.
+* Each capture contains a four-u32 header (frame, Vulkan format, width,
+  height), the complete 284-byte packet and tightly packed image rows. The
+  positive-height Vulkan viewport maps clip y=-1 to the top row. The fragment
+  module uses OriginUpperLeft. The checker compares linear RGBA8 CPU channels
+  in attachment order and applies the sRGB transfer function to RGB for sRGB
+  attachment formats. The observed BGRA8 UNORM attachment in the sRGB nonlinear
+  color space required B/R swizzling and no gamma conversion.
+
+| Extent | Indirect counts | Direct counts | Pixels compared per frame | Mismatches |
+| --- | --- | --- | ---: | ---: |
+| 720×450 | 0, 3, 3, 0 | 0, 3 | 324000 | 0 |
+| 511×293 | 0, 3, 3, 0 | 0, 3 | 149723 | 0 |
+
+On host 2, the NVIDIA GeForce RTX 3060 (discrete, UUID
+`4c27900576da6475d3ee6f88f8a0699a`, driver 615.71.09) presented all 12
+frames on X11. Supported usage was 159, requested usage 17 and storage
+alignment 16 bytes. The trace shows queue 5, primary command buffer 7,
+draw buffer 8, staging buffer 12, compute pipeline 21 and graphics pipeline
+31 across both swapchains. The two fences were 30 and 39, one per chain.
+The extracted SPIR-V matched all three compiled modules byte-for-byte.
+The Tower CPU rows also matched the eight accepted Dawn/Vulkan readbacks from
+the sibling RTX 3060 Laptop GPU. Each packet retained instanceCount 1, both
+zero start fields and both guards.
+
+## Build and replay
+
+Set `P` to the extracted evidence directory and run from this source checkout.
+The packet contains the rendering compiler, SPIRV-Tools, the kit inputs and
+the independent browser captures. The build uses LLVM 19, a C linker, the
+Linux CRT and the Vulkan loader.
+
+```sh
+export KIT="$P/kit" TOWERC="$P/toolchain/driver/towerc"
+export VULKAN_LOADER=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
+scaffolding/examples/vulkan_generated_draw/build build/generated-draw
+build/generated-draw/run
+(cd build/generated-draw && ./check "$P/inputs/webgpu")
+```
+
+The shader commands use `--target vulkan-spirv`, stages compute/vertex/fragment
+and entries vertex_count/vertex/pixel. The supplied compiler at `7852defc`
+accepted only `vulkan1.1` for Vulkan. Apply `vulkan_target.patch` to **that
+rendering compiler revision** and run its normal
+`bash playground/scripts/build-native.sh` to regenerate the driver. Both target
+spellings produced identical Vulkan modules at jobs 1 and 4. The patch changes
+the option parser and help text.
+
+The evidence packet includes the live traces, extracted modules, raw readback,
+validation logs, sanitizer results and exact source closure. A validation run
+with synchronization checking completed with zero diagnostics. LeakSanitizer
+reported 11,168 bytes in six allocations with two swapchains, including in a
+resized default-window control. TSan faulted before confirming a frame in both
+modes. An address-only run completed and matched the captures. Physical scanout,
+sRGB-format hardware pixels, device loss and other adapters remain unqualified.

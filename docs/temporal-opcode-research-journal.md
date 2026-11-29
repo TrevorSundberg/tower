@@ -123462,3 +123462,79 @@ are single qualification samples. The evidence archive SHA-256 is
 `f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
 This journal update reuses the Pages assets from 4290907e. When checked,
 the public HTTPS build receipt still identified a580e70a.
+
+### Native Vulkan generated draw on host 2
+
+Assignment 49add9d8 joins the accepted WebGPU packet from 106781c1 to the
+game window from b2c2fb43 on base 56aef337. The manifest's three archive
+digests and the two selected window members matched. The browser oracle
+uses byte offset 256 and expects counts 0,3,3,0 with words 1,0,0 after each
+count. It checks the top-left triangle at 720×450 and 511×293. The retained
+native shader kit demonstrated direct draws and the browser demonstrated
+compute-to-indirect, each on its own recorded adapter.
+
+On host 2 the pinned driver from 7852defc rejected the requested target
+spelling for all three stages. Its Vulkan profile was spelled vulkan1.1.
+A rendering-local patch against that source accepts vulkan-spirv as another
+name for the existing profile. The stock Linux window ran on X11 display
+91 with NVIDIA 615.71.09 and a GeForce RTX 3060, family 0, format 44.
+
+The alias was built from the checked-in bootstrap in a fresh source archive of
+7852defc. The build and fixture commands are in
+[the native example](../scaffolding/examples/vulkan_generated_draw/README.md).
+Ordinary Vulkan emission at one and four workers matched stock vulkan1.1
+for count, triangle and draw_color. SPIRV-Tools accepted all modules. The
+compute module has local size 1,1,1 and an in-place u32 array at set 0
+binding 0. The vertex stage uses VertexIndex. The fragment stage uses a
+u32 push block, offset zero. Loaded module SHA-256 values, in that order,
+were 4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7,
+5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1 and
+419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70.
+
+The first layer run reported an unknown optional FIFO-latest-ready feature
+in Debian Vulkan validation 1.3.239. The qualification requests FIFO only.
+Its device policy now omits that optional extension. The game keeps its live
+present-mode policy. The final synchronization validation run completed
+without a diagnostic. The first gfxreconstruct recording with default page
+guard tracking failed while writing mapped bytes to a file. With unassisted
+tracking the synchronous recordings succeeded. GPU commands initialize all
+buffers. The app only reads mapped memory. The validation and traced runs
+returned identical capture bytes. The final trace repeated the command
+indices, results and arguments of the preceding successful run apart from
+host addresses. Querying vulkaninfo directly on the virtual desktop produced
+X_CreateWindow BadMatch. The game itself supplied the device and surface
+measurements.
+
+On the assigned X11 desktop the trace contains 12 compute dispatches, eight
+indirect and four direct draws, 12 submits, 24 successful acquire/submit
+fence waits, 12 successful presents, 12 maps and two device-idle calls.
+Every copied image was the acquired and presented chain member. Staging
+memory 13 was the only mapped allocation. Only the two swapchains' images,
+views and fences changed on resize. All packet and image bytes matched
+the accepted oracle at each extent and the archived WebGPU maps independently
+passed the same comparison. Corrupting a prefix byte or the first pixel's
+alpha failed the checker. The initial driver refusals, rejected builds,
+preflight results, intermediate traces, memory maps and final outputs are
+retained with their separate identities.
+
+On the AMD Ryzen 5 3600 (6 cores, 12 logical CPUs, affinity 0–11, quota
+11.52 CPUs), three fresh processes per profile compiled the same warm files.
+Median count module wall time was 0.24 s at one worker and 0.30 s at four
+for both driver versions. Wall, user, system and max RSS for each stage and
+width are in raw/profiles. For the unchanged 12-frame pushed-color entry,
+old/new median wall was 0.43/0.40 s, user 0.03/0.03 s, system 0.26/0.24 s
+and RSS 95,940/95,880 KiB. These small end-to-end samples include process and
+device startup. One final validated package run including reference generation
+and checking took 0.55 s wall, 0.07 s user, 0.40 s system, 126,740 KiB max
+RSS. There is one serial window client and one Vulkan graphics/compute queue.
+
+ASan-instrumented Tower window and runtime IR completed the byte comparisons
+with address checking enabled. LSan reported 5,584 bytes in three allocations
+on a single-chain default window and 11,168 bytes in six allocations in
+both the generated run and a default window resized to a second chain.
+Live address maps place the malloc/calloc callers in NVIDIA GLCore. Retaining
+the GLX driver with a preload aborted. Allocation lifetime remains open.
+TSan faulted reading 0x1048 before a confirmed frame in the generated and
+default modes. The packet retains the instrumented function accesses, link
+maps and exit codes. Source-level UBSan and instrumentation of GPU shader
+execution are outside these checks. Publication belongs to the manager.
