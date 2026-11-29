@@ -169,6 +169,14 @@ The final launch exercises foreground loss with the same sealed exclusive
 game. Its evidence lives in `exclusive/focus/`. The observer requires a
 local console session. Immediately before creating its independent overlapped
 window, it checks the foreground game HWND/PID and snapshots SDL focus events.
+
+On Windows Server 2022 the helper became visible, but Windows denied its
+foreground request. Half a second later Windows still identified the exclusive
+game under the helper's intended click point. The observer stopped before
+clicking. SDL recorded no focus loss, so native exclusive regain is still open.
+The game exited normally and the desktop returned to 1024×768 at 64 Hz.
+[Native foreground trial](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+
 Read the helper stages in `probe.stdout` for the physical cursor and requested
 client point, both hit windows, their PIDs, classes and roots, the helper
 rectangle, visibility and foreground. The ticks bracket the topmost show
