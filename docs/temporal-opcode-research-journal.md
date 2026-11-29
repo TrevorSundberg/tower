@@ -123677,3 +123677,17 @@ from the build directory with the pinned bootstrap. Qualifying the rebuilt
 interpreter and Pages engines belongs to the frozen build on the worker queue.
 The next raw-byte test assignment compares the archived adversarial and
 seeded replacement cases with the shared runtime.
+
+The manager also replayed the native scalar recording handoff at eab4739f
+from receipt cac2c1f0. All 464 entries in its evidence manifest verified.
+Using its rebuilt x86-64 GNU/Linux driver, the tracked guest object reproduced
+SHA-256 a5df59c6fd8886978420807b377720afcadcc062b2d47f0219601139cbe7dbdd.
+The separate uninstrumented caller linked the guest and recorder, checked
+addresses, bit patterns and event ordering, and printed 42. The bulk-copy
+control rejected llvm.memmove and emitted no object. The same driver also
+passed both seven-example interpreter commands. This source is preserved
+separately from the frozen history milestone. Its scalar callbacks receive
+address, value and width; the shared repair runtime additionally needs an
+invocation frame to find historical values. Worker cc7b8b6c has both source
+packets for that integration. General threaded replay and an incremental
+compiler rebuild have not been qualified by these fixture runs.
