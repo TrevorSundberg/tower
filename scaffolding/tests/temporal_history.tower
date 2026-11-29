@@ -403,16 +403,30 @@ fn allocation_test(): void {
     var size: usize = 3 * 1024 * 1024;
     var bytes = temporal_record_region(other, size);
     check(bytes != null, "provision capped region");
+    var start = temporal_point(other);
     var value: u8 = 97;
     var earlier = input(other, bytes, &value, 1);
+    for (var i: usize = 0; i < 2; i++) {
+        check(pair(other, 0, 1, 255) == 97, "two readers before historical edit");
+    }
+    var producer = other.inputs.data[earlier.slot].first;
+    var versions = temporal_version_count(other);
     var edit = temporal_edit(other);
     value = 112;
     check(temporal_replace(edit, earlier, &value), "stage before refused growth");
-    var versions = temporal_version_count(other);
-    check(temporal_store_at(edit, temporal_point(other), bytes, bytes, size).owner == null
-        && temporal_repair(edit) == TemporalStatus.Trap && bytes[0] == 97 && other.inputs.length == 1
-        && temporal_version_count(other) == versions, "failed trace growth preserves inputs and values");
-    check(correction(other, earlier, &value) == TemporalStatus.Ok && bytes[0] == 112, "retry after refused trace growth");
+    var prefix = temporal_store_at(edit, start, bytes, &value, 1);
+    check(prefix.owner == other && temporal_store_at(edit, start, bytes, bytes, size).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap && bytes[0] == 97 && bytes[1] == 97
+        && other.reruns == 0 && other.inputs.length == 1 && temporal_version_count(other) == versions
+        && temporal_links(other, producer).readers == 2 && other.reads.data[1].next == 1
+        && other.reads.data[0].producer == producer && other.reads.data[1].producer == producer,
+        "refusal after prepared prefix preserves both subscriptions");
+    edit = temporal_edit(other);
+    var retry = temporal_store_at(edit, start, bytes, &value, 1);
+    check(retry.owner == other && retry.slot == prefix.slot && retry.generation != prefix.generation
+        && temporal_repair(edit) == TemporalStatus.Ok && other.reruns == 2 && bytes[0] == 112 && bytes[1] == 112
+        && temporal_links(other, producer).readers == 0 && other.reads.data[0].producer == other.inputs.data[retry.slot].first
+        && other.reads.data[1].producer == other.inputs.data[retry.slot].first, "retry redirects both readers");
 }
 
 export fn main(argc: i32, argv: u8**): i32 {

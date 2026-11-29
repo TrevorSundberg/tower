@@ -125627,3 +125627,172 @@ evidence archive is 4df51abe426b2616fc6fb579036bfcae3535ff27efc15841448052d05347
 ## Combined range library and native widening distribution
 
 An independent receiver on Vast 4 restored Pages candidate 66a1eb06 on 700feb54 and matched the manifest dc3e680954d2eaafb6f51a96fa51852f966d6905a4de4f7da0d71c94b7d07127 against the manager copy. It checked 121 assets and the complete installed path set. Desktop and Pixel 7 Chromium imported library.temporal_ranges, published all 256 byte values and checked unsigned widening through Graph, Fast and LLVM/Wasm. All six runs returned 42. Removing the installed module caused the stock verifier to exit 1 on its HTTP 404. Stock loopback verification took 48.00 s and peaked at 350212 KiB. These are prepublication checks. The browser logs, raw outputs, negative run and restoration commands are in worker receipt 59fa3cb6 under evidence/combined.
+
+### Historical insertion targets on host 11
+
+The assignment names a27a53c3. Its history library, range profile and checked-in
+bootstrap match the 183f194a integration base. The proposed representation
+reuses the read's producer during prepare. The old version continues to own
+the linked list until publish or discard. Each provisional version lends
+its value byte for the published predecessor byte until repair publishes its
+candidate. The experiment checks recording, historical insertion, removal,
+replacement, same-owner reuse and failure with the ordinary library.
+
+**Adopt the 12-byte read.** The former 16-byte row reserved four bytes per
+capacity slot for an insertion target. Recording and replace-only edits use
+none of those targets. In the existing chronological insertion fixture,
+the 22 committed batches containing inserts redirected 0–5 of 10 reads
+(36 of 220 read observations) on the five-call owner, and 0–312 of 320
+(966 of 7,040) on the 160-call owner. The count is the number of reads
+pointing to a new version after publication. The before and after series
+match, including mixed insert/remove batches.
+
+The history owns the read, version, input, capture, access, call and queue
+vectors through destruction. It owns the fixed bytes and initial head/link
+allocation separately. The edit borrows this single closed owner. Staging
+admits new input/version rows before splicing, with the usual checked ID
+and byte bounds. Once spliced, every new contiguous run has one old list
+owner. Prepare changes a read's producer ID in place while leaving its list
+links attached to that owner. A new lane inherits the old published byte
+through its predecessor even if another provisional lane intervenes. Replay
+uses its candidate byte. Publish transfers the existing links and commits
+the candidate. Discard restores each ID from the list owner before unlinking
+and truncating new versions. Within-call reads retain their original IDs.
+No map, target array or new allocation lifetime enters repair.
+
+Host 11 ran Linux x86-64 on two Xeon E5-2699 v4 sockets, 22 cores/socket,
+two threads/core, cgroup quota 10.56 CPUs. Each guest ran synchronously,
+one process at a time on CPU 2 under the host timing lock. Its SMT sibling
+46 and frequency were uncontrolled. Inputs were warm on disk with fresh
+processes per arm. The supplied ordinary controller rebuilt byte-identically
+and the clean native driver's candidate object matched the bootstrap's.
+Both scalar and range guest objects matched the supplied evidence. LLVM
+was Debian 19.1.7. The table shows 20 scored alternating pairs after two
+warmups. Times are record wall / process CPU milliseconds. Retained bytes
+count owner capacities and exclude allocator overhead.
+
+| Shape and guest | Read capacity B, old → new | Total retained B, old → new | Record old → new (ms) | Process peak KiB, old → new |
+| --- | ---: | ---: | --- | ---: |
+| 4 bytes × 32,768, scalar | 2,097,152 → 1,572,864 | 16,384,625 → 15,860,337 | 9.092 / 9.096 → 8.956 / 8.960 | 12,672 → 12,672 |
+| 4 bytes × 32,768, range | 2,097,152 → 1,572,864 | 13,238,897 → 12,714,609 | 5.932 / 5.937 → 5.794 / 5.799 | 9,856 → 9,152 |
+| 4,096 bytes × 64, scalar | 4,194,304 → 3,145,728 | 27,375,369 → 26,326,793 | 15.614 / 15.622 → 14.856 / 14.834 | 21,120 → 19,008 |
+| 4,096 bytes × 64, range | 4,194,304 → 3,145,728 | 18,988,809 → 17,940,233 | 7.516 / 7.514 → 7.318 / 7.323 | 11,968 → 11,264 |
+
+Ordinary paired scalar recording changed −2.27% short and −4.66% large
+against a27a53c3. A second rotation scored 32 rounds with an immediate
+identical warmup per arm. It gave −2.43% and +0.26%, with identical-binary
+control medians +2.07% and −2.53%. Against the supplied controller that
+predates the scalar recording optimization (813c536b), the new controller
+was 13.68% and 16.28% faster in that rotation. Its interquartile changes
+were [−25.35%, −5.61%] and [−21.98%, −8.93%]. This supports preserving
+the earlier scalar gain. An additional recording speedup over a27a53c3
+is unresolved. The supplied host 4 baseline measured the earlier scalar
+optimization at −6.48% and −9.06% on its Ryzen 7 5800H.
+
+Both successive replace-only repairs invoked every expected callback.
+Paired wall changes on the two repairs were −1.59/−1.43% short scalar,
+−3.74/−0.75% short range, −4.37/−2.92% large scalar and −1.59/−3.22%
+large range. All checksums matched the supplied 111/112 and 522241/522242.
+Counting hosted malloc/realloc separately from timing gave identical
+recording grant counts of 88/86 for short scalar/range and 55/34 for large.
+The candidate's cumulative recording requests were 31,718,248 / 25,426,792
+and 52,209,448 / 35,387,272 bytes, respectively.
+
+For historical edits, sparse overlays covered one lane for the last
+sixteenth of calls. Dense overlays covered every lane from the start.
+Each process inserted and removed an overlay six times on one owner.
+Every output write and read producer was checked after each edit against
+a fresh chronological calculation, including masked older outputs.
+Reader lists, final heads, bytes, callback results and actual callback
+counts matched. Every affected callback had to change a distinct output
+version, so the expected count also checks the callback set here.
+The table gives paired median wall change over 12 scored alternating pairs
+after two warmups. The archive retains all six samples and both clocks.
+
+| Shape and guest | Redirected reads / recorded reads | Insert, first / sixth | Remove, first / sixth |
+| --- | ---: | ---: | ---: |
+| Short scalar, sparse | 2,048 / 131,072 | −12.40% / +2.42% | +6.82% / +7.12% |
+| Short scalar, dense | 131,072 / 131,072 | +2.50% / −3.46% | +4.35% / +0.17% |
+| Short range, sparse | 2,048 / 131,072 | −12.21% / −4.60% | −13.67% / −0.75% |
+| Short range, dense | 131,072 / 131,072 | −4.86% / −14.16% | −2.49% / −7.33% |
+| Large scalar, sparse | 4 / 262,144 | −4.22% / −2.33% | +2.32% / +1.27% |
+| Large scalar, dense | 262,144 / 262,144 | −10.79% / +2.31% | +0.36% / −8.24% |
+| Large range, sparse | 4 / 262,144 | −16.89% / −23.76% | −4.11% / −6.55% |
+| Large range, dense | 262,144 / 262,144 | −1.64% / −4.65% | −1.15% / +0.32% |
+
+Peak extra heap for redirection was zero. All observed replacements,
+insert stages, insert repairs, remove stages and remove repairs made zero
+allocator requests with these precharged capacities. In both arms the
+preallocated scheduler queue peaked at 8,192 / 131,072 bytes for short
+sparse/dense and 16 / 256 bytes for large. Only source versions have readers
+in these workloads, so the full queue before replay is the high-water mark.
+Both ordinary repair prologues reserve 1,112 stack bytes plus six saved
+registers. The batched splice hint occupies 1,028 bytes when needed. Read
+capacity and total retained capacity stayed flat through cycle six. The
+input and version vectors still consume logical rows for removed inputs.
+These trials give no long-run bound on that growth. Short scalar sparse
+removal cost more in both sampled cycles, with wide paired dispersion.
+The adoption decision rests on the retained saving, preserved recording
+gain and correctness across rollback.
+
+Validation ran history, insertion, removal, both overlap directions with
+both guest objects, short and wide frame oracles and reduced row bounds.
+A 31-row read control filled the last encodable subscription, refused the
+next append, and redirected and restored the final reader. Another control
+admitted the last written ID. Under an 80 MiB address-space cap a staged
+replacement and one admitted historic input preceded a refused version
+growth. Both subscriptions, bytes and counts survived and retry redirected
+both readers. Once reader preparation starts, this path makes no allocation.
+A later callback failure exercises rollback after redirection. Removing the
+old-byte assignment failed the rerun-count oracle and omitting ID restoration
+failed the chronological read oracle. Each control exited 1. Nine ASan/LSan
+and nine TSan runs completed on the candidate, with 53 distinct TSan startup
+refusals. The instrumented Tower hooks and hosted allocator appear in the
+IR and link maps. Source UBSan was unavailable. These are single-controller
+checks.
+
+The checkout's default bootstrap and a serial clean build ran through
+`playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1` under the host
+Debian SDK. A synthetic mount path failed the bootstrap executable check.
+A four-job attempt using the real path failed in the SDK copy/Clang steps.
+The fresh serial attempt passed. The bootstrap compiled the controllers in
+library mode. The clean driver compiled the guest execution profiles. The
+first fixture link needed the matching SDK Clang on PATH, and the TSan link
+needed libgcc unwinding. The allocator observer required an external alias
+for libc realloc and emitted events directly. The private assignment archive
+3d2da603-9b0f-4d11-9896-d50ce4edd6a9 includes the Tower experiments,
+build/run commands, paired samples, allocation logs, mutation failures and
+sanitizer startup logs. Manager integration and hosted verification follow
+this local qualification.
+
+**Rebase qualification.** Public main advanced to 8dc02c4b during handoff.
+Its range observer checks that a history has finished running and editing
+before inspecting read IDs. It therefore sees the committed subscriptions.
+A second clean default build passed after rebasing. The installed history
+and ranges modules matched their source. Upstream unsigned-widening lowering
+changed both controller objects. The range guest, scalar guest and hosted
+runtime still reproduced the supplied objects byte for byte.
+
+Repeating the entire paired matrix with both controllers built by that
+driver reproduced every retained-byte total, subscription count and
+checked result. Ordinary scalar record deltas were +9.49% short and
+−1.22% large. The short measurement had a wide interquartile interval
+[−28.49%, +17.61%]. The independently warmed 32-pair rotation gave
+−3.50% and −4.15% against the immediate parent, and −14.63% and −15.89%
+against 813c536b rebuilt with the same compiler. Identical-binary controls
+gave +0.06% and +1.13%. The short direction against the immediate parent
+depends on the run. On the sixth insert/remove cycle, scalar sparse deltas
+were −12.79/−2.92% short and −6.38/−1.03% large. Dense deltas were
+−6.00/−3.73% short and −8.15/−1.51% large. The raw integrated matrix
+includes both range workloads and first-cycle costs.
+
+The rebuilt history, insertion and removal suites passed, including the
+80 MiB refusal/retry. Each ran with ASan/LSan and TSan on the merged
+driver's output. There were 32 further TSan startup refusals. The integrated
+pool and range-handoff overlap fixtures passed at one, two and four lanes
+in ordinary, address- and thread-instrumented builds. Four-lane pool drain
+also passed in the ordinary build. The threaded fixtures had 26 additional
+TSan startup refusals. Byte-identical mapped relinks identify the tested
+Tower fixture, guest allocator and native Linux worker objects. The handoff
+reported 6,080 retained bytes across its four owners, against the preceding
+qualification's 6,144. Publication is reserved for the manager.

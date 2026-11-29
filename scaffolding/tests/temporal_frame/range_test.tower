@@ -187,7 +187,7 @@ fn insert_around_moves(): void {
     edit = temporal_edit(h);
     var rejected = temporal_store_at(edit, between, h.bytes + 1, &poison, 1);
     assert(rejected.owner == h && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 1
-        && h.reads.data[read].producer == first_destination && h.reads.data[read].insertion == 0
+        && h.reads.data[read].producer == first_destination && temporal_links(h, first_destination).readers == read + 1
         && h.latest[1] == first_destination && h.bytes[1] == 0 && h.bytes[2] == 0
         && h.calls.data[1].result == 0, "failed insertion restores move subscription and bytes");
     edit = temporal_edit(h);

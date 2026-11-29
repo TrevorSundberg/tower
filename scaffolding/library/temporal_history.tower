@@ -49,7 +49,7 @@ struct TemporalVersion {
     touched: bool;
     removed: bool;
 }
-struct TemporalRead { producer: u32; region: u32; next: u32; insertion: u32; }
+struct TemporalRead { producer: u32; region: u32; next: u32; }
 struct TemporalAccessRow { address: u32; first: u32; width: u32; kind: TemporalAccessKind; }
 struct TemporalInput {
     generation: u64;
@@ -465,8 +465,8 @@ fn temporal_access(T: type, frame: TemporalFrame*, rows: vector(T)*, first_id: u
 fn temporal_read_byte(frame: TemporalFrame*, read: TemporalRead*): u8 {
     var h = frame.history;
     var producer = read.producer;
-    if frame.replay && (h.removals != 0 || h.inputs.length != h.saved_inputs) {
-        producer = temporal_read_source(h, read);
+    if frame.replay && h.removals != 0 {
+        producer = temporal_survivor(h, producer);
     }
     return temporal_candidate(h, producer);
 }
@@ -655,6 +655,10 @@ fn temporal_splice_inputs(h: TemporalHistory*, anchored: bool, tail: u32, hints:
             }
             while convert(usize, prior) >= h.size && temporal_written(h, prior).phase > v.phase { prior = temporal_written(h, prior).prior; }
             var before = temporal_links(h, prior);
+            // During replay a new lane carries the published byte of the old
+            // predecessor and its own staged byte in candidate. A provisional
+            // predecessor already carries that same published byte.
+            v.value = temporal_value(h, prior);
             v.prior = prior;
             v.links.successor = before.successor;
             before.successor = id + 1;
@@ -673,11 +677,6 @@ fn temporal_splice_batch(h: TemporalHistory*, tail: u32): u32 {
     return temporal_splice_inputs(h, false, tail, &hints);
 }
 
-fn temporal_read_source(h: TemporalHistory*, read: TemporalRead*): u32 {
-    if read.insertion != 0 { return read.insertion - 1; }
-    return temporal_survivor(h, read.producer);
-}
-
 // For each run of new writes the old predecessor owns every external read
 // up to the next old write. Readers can be unordered after a removal. Keep
 // the last matched position while walking this list in either direction.
@@ -692,15 +691,15 @@ fn temporal_insert_readers(h: TemporalHistory*, step: TemporalSubscriptionStep):
             var read = &h.reads.data[index - 1];
             if read.region < v.phase / 2 { link = &read.next; continue; }
             if step != TemporalSubscriptionStep.Prepare {
-                var target = read.insertion - 1;
-                read.insertion = 0;
                 if step == TemporalSubscriptionStep.Publish {
                     *link = read.next;
-                    read.producer = target;
-                    read.next = temporal_links(h, target).readers;
-                    temporal_links(h, target).readers = index;
+                    var target = temporal_links(h, read.producer);
+                    read.next = target.readers;
+                    target.readers = index;
                     continue;
                 }
+                // Until publication this list still belongs to the old producer.
+                read.producer = v.prior;
             } else {
                 while convert(usize, cursor) >= h.size && temporal_written(h, cursor).phase / 2 > read.region { cursor = temporal_written(h, cursor).prior; }
                 var next = temporal_links(h, cursor).successor;
@@ -708,7 +707,7 @@ fn temporal_insert_readers(h: TemporalHistory*, step: TemporalSubscriptionStep):
                     cursor = next - 1;
                     next = temporal_links(h, cursor).successor;
                 }
-                read.insertion = cursor + 1;
+                read.producer = cursor;
                 temporal_enqueue(h, read.region);
             }
             link = &read.next;
@@ -724,7 +723,7 @@ fn temporal_reads_changed(h: TemporalHistory*, call: TemporalCall*): bool {
         if op.kind == TemporalAccessKind.Load || op.kind == TemporalAccessKind.MoveSource {
             for(var j: u32 = 0; j < op.width; j++) {
                 var read = &h.reads.data[op.first + j];
-                if temporal_value(h, read.producer) != temporal_candidate(h, temporal_read_source(h, read)) { return true; }
+                if temporal_value(h, read.producer) != temporal_candidate(h, temporal_survivor(h, read.producer)) { return true; }
             }
         }
     }
@@ -794,7 +793,10 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
                 var v = temporal_written(h, convert(u32, id));
                 if v.removed { continue; }
                 if h.invalid { temporal_unlink_lane(h, convert(u32, id)); }
-                else { if v.links.successor == 0 { h.bytes[v.address] = v.value; } }
+                else {
+                    v.value = v.candidate;
+                    if v.links.successor == 0 { h.bytes[v.address] = v.value; }
+                }
             }
         }
     }
