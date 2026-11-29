@@ -1,0 +1,46 @@
+import tower;
+import edit_sequence;
+import ..library.bytes;
+import ..library.testing;
+
+extern fn strlen(text:u8*):usize;
+
+fn layout_consumer(field:u8*):ByteBuffer {
+    var parts:u8*[9] = {
+        "import edit_rules;\nextern fn neighbor(x:i32):i32;\nfn show():void {\n    var pair:Pair = {",
+        field, ":17, second:53, ..default};\n    print(sizeof(Pair));\n    print(bits(usize, &pair.",
+        field, ") - bits(usize, &pair));\n    print(bits(usize, &pair.second) - bits(usize, &pair));\n",
+        "    print(neighbor(pair.", field, "));\n    print(pair.second);\n}\n", "show();\n"
+    };
+    var source:ByteBuffer = default;
+    foreach (var part in &parts) { assert(bytes_append(&source, part, strlen(part))); }
+    assert(bytes_push(&source, 0));
+    return source;
+}
+
+fn layout_edits(visit: function(void, UnitEdit)): void {
+    var original = "import tower;\nstruct Pair { first:i32; second:i32; }\n";
+    var reordered = "import tower;\nstruct Pair { second:i32; first:i32; }\n";
+    var inserted = "import tower;\nstruct Pair { second:i32; middle:i32; first:i32; }\n";
+    var renamed = "import tower;\nstruct Pair { second:i32; middle:i32; other:i32; }\n";
+    var library = "import tower;\nexport fn neighbor(x:i32):i32 { return x + 1; }\n";
+    var consumer = layout_consumer("first");
+    var repaired = layout_consumer("other");
+    defer bytes_dispose(&consumer);
+    defer bytes_dispose(&repaired);
+    var unused = "import edit_rules;\nextern fn neighbor(x:i32):i32;\nfn show():void { print(neighbor(19)); }\nshow();\n";
+    var base = "8\n0\n4\n18\n53\n";
+    var swapped = "8\n4\n0\n18\n53\n";
+    var shifted = "12\n8\n0\n18\n53\n";
+    visit({label:"baseline", grammar:original, entry:consumer.data, library:library, output:base, ..default});
+    visit({label:"reorder", grammar:reordered, output:swapped, ..default});
+    visit({label:"reorder_save", resave_import:true, output:swapped, restore:"reorder", ..default});
+    visit({label:"insert", grammar:inserted, output:shifted, ..default});
+    visit({label:"rename", grammar:renamed, ..default});
+    visit({label:"rename_save", resave_import:true, restore:"rename", ..default});
+    visit({label:"repair", entry:repaired.data, output:shifted, ..default});
+    visit({label:"unused", entry:unused, output:"20\n", ..default});
+    visit({label:"unused_reorder", grammar:reordered, output:"20\n", ..default});
+    visit({label:"undo", entry:consumer.data, grammar:original, output:base, restore:"baseline", ..default});
+    visit({label:"undo_save", resave_import:true, output:base, restore:"baseline", ..default});
+}

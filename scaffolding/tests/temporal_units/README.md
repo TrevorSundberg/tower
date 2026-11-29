@@ -273,3 +273,21 @@ Use `TOWER_MULTILINE_REFUSAL=1 TOWER_LEAF_LOCATIONS=1` in another fresh
 directory for a trailing comment that attaches to the following declaration.
 The projection loses that metadata. The comparison must restore the old
 value and spans before rebuilding. An identical request then hits the cache.
+
+## Imported struct layout edits
+
+Build the client and live-edits test as above. Set `TOWER_LAYOUT_EDITS=1`
+and run `direct` followed by `retained` in a fresh working directory per
+width. `TOWER_UNIT_JOBS=1` (the default) and `TOWER_UNIT_JOBS=4` select
+the native frontend budget for each unit. The controller checks the two
+units in sequence. At four jobs the kernel observer synchronizes its counters.
+
+The entry initializes two imported i32 fields to 17 and 53 by name. It
+prints the type size, both offsets within the same local value, the first
+field plus one via a separately compiled function, and the second field.
+Reordering preserves size 8 and reverses offsets 0/4 to 4/0. Inserting a
+middle i32 moves the first named field to offset 8. Renaming it diagnoses
+the unchanged initializer until the entry is repaired. Another entry
+imports the same provider and uses only the independent function. Its
+provider edit exercises conservative invalidation. Real identical saves
+rewrite the provider on disk, including after a failed build and a full undo.

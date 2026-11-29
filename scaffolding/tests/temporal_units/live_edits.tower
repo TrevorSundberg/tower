@@ -4,6 +4,7 @@ import product_edits;
 import multiline_edits;
 import function_edits;
 import staged_edits;
+import layout_edits;
 import ..host.driver_files;
 import ..library.bytes;
 import ..library.vector;
@@ -36,6 +37,8 @@ var retained:bool;
 var products:bool;
 var zero_hits:bool;
 var body_sequence:bool;
+var layout_sequence:bool;
+var previous_layout_label:u8*;
 var semantic_revisions:usize[2];
 var product_generations:usize[2];
 var body_mode:bool;
@@ -77,6 +80,17 @@ fn check_bytes(edit:UnitEdit*, name:u8*, data:u8*, length:usize):void {
     assert(driver_write_file(name, data, length), name);
     if retained { compare_snapshot("../../direct/", edit.label, name, data, length); }
     if edit.restore != null { compare_snapshot("../", edit.restore, name, data, length); }
+}
+
+fn snapshot_source(edit:UnitEdit*, from:u8*, name:u8*, replacement:u8*):void {
+    var bytes = load(from);
+    defer bytes_dispose(&bytes);
+    assert(driver_write_file(name, bytes.data, bytes.length), name);
+    if layout_sequence {
+        if replacement == null { compare_snapshot("../", previous_layout_label, name, bytes.data, bytes.length); }
+        if edit.restore != null { compare_snapshot("../", edit.restore, name, bytes.data, bytes.length); }
+        if retained { compare_snapshot("../../direct/", edit.label, name, bytes.data, bytes.length); }
+    }
 }
 
 fn close_driver():void {
@@ -155,7 +169,7 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             assert(unit == seen && unit < 2, "missing or duplicate unit counters");
             var reached = unit == 0 || checked || edit.library_error;
             var edited = (unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null) || edit.command != null && *edit.command == *"p";
-            assert(!body_mode || local_counts, "missing local body counts");
+            assert(!(body_mode || layout_sequence) || local_counts, "missing local body counts");
             var repaired = body_mode && unit == 1 && edited && local_reused != 0 && local_checked != 0;
             if unit == 1 && getenv("TOWER_LEAF_LOCATIONS") != null {
                 if body_mode && local_reused != 0 {
@@ -174,6 +188,11 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             if body_mode && body_sequence && unit == 1 { assert(repaired == edit.eligible_body, "unexpected body repair"); }
             local_counts = false;
             var rebuild = !repaired && reached && (!retained || !live[unit] || edited);
+            if layout_sequence {
+                assert(local_checked == convert(usize, success && rebuild), "expected one local definition per successful unit build");
+                assert(local_reused == convert(usize, reached && !rebuild), "unexpected local body reuse");
+                assert((bodies != 0) == rebuild && (lowers != 0) == (success && rebuild), "unexpected layout kernel work");
+            }
             builds[unit] += convert(usize, rebuild);
             assert(total == builds[unit], "unexpected joined generation");
             if (rebuild || repaired) && (checked || (unit == 0 && edit.library_error)) { semantic_revisions[unit] = revision; }
@@ -243,6 +262,7 @@ fn visit_edit(edit:UnitEdit):void {
     puts(edit.label); fflush(null);
     text_file("../entry.tower", edit.entry);
     text_file("../edit_rules.tower", edit.grammar);
+    if edit.resave_import { save_copy("../edit_rules.tower", "../edit_rules.tower"); }
     text_file("../neighbor.tower", edit.library);
     if edit.library != null {
         if body_sequence { extend_sibling(getenv("TOWER_EDIT_LARGE") != null ? 256 : 12, true); }
@@ -256,9 +276,10 @@ fn visit_edit(edit:UnitEdit):void {
     if edit.write_failure { assert(system(body_sequence ? "prlimit --pid $(cat pid) --fsize=2048:unlimited" : "prlimit --pid $(cat pid) --fsize=8192:unlimited") == 0); }
     assert(mkdir(edit.label, private_directory) == 0 && chdir(edit.label) == 0);
     defer { assert(chdir("..") == 0); }
-    save_copy("../../entry.tower", "entry.tower");
-    save_copy("../../edit_rules.tower", "edit_rules.tower");
-    save_copy("../../neighbor.tower", "neighbor.tower");
+    snapshot_source(&edit, "../../entry.tower", "entry.tower", edit.entry);
+    snapshot_source(&edit, "../../edit_rules.tower", "edit_rules.tower", edit.grammar);
+    snapshot_source(&edit, "../../neighbor.tower", "neighbor.tower", edit.library);
+    if layout_sequence { previous_layout_label = edit.label; }
     var trace = fopen("trace", "wb");
     assert(trace != null && fwrite(edit.command ?? "b", 1, 1, commands) == 1 && fflush(commands) == 0);
     check_reply(&edit, trace);
@@ -270,6 +291,12 @@ fn visit_edit(edit:UnitEdit):void {
     assert(diagnostics.length >= diagnostic_offset);
     var count = diagnostics.length - diagnostic_offset;
     assert((count == 0) == (edit.output != null), "wrong diagnostic presence");
+    if layout_sequence && count != 0 {
+        var suffix = ":4:22: Unknown initializer field 'first'\n";
+        var length = strlen(suffix);
+        assert(count >= length && memcmp(diagnostics.data + diagnostics.length - length, suffix, length) == 0,
+            "unexpected field rename diagnostic");
+    }
     check_bytes(&edit, "diagnostics", diagnostics.data + diagnostic_offset, count);
     diagnostic_offset = diagnostics.length;
 
@@ -308,6 +335,7 @@ fn run_edits():void {
     if getenv("TOWER_MULTILINE_EDITS") != null { multiline_edits(visit_edit); return; }
     if getenv("TOWER_LEAF_REFUSAL") != null { leaf_refusal(visit_edit); return; }
     if getenv("TOWER_SCALAR_EDITS") != null { scalar_edits(visit_edit); return; }
+    if layout_sequence { layout_edits(visit_edit); return; }
     if zero_hits { different_products(visit_edit); return; }
     if getenv("TOWER_LEAF_EDITS") != null { leaf_edits(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
@@ -335,6 +363,7 @@ fn exercise():void {
     assert(commands != null);
     body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null || getenv("TOWER_LEAF_EDITS") != null || getenv("TOWER_MULTILINE_EDITS") != null
         || getenv("TOWER_MULTILINE_REFUSAL") != null;
+    layout_sequence = getenv("TOWER_LAYOUT_EDITS") != null;
     run_edits();
     close_driver();
     assert(unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");

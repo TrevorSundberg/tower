@@ -156,10 +156,13 @@ binaries, notices and SDL framework symlinks.
 
 ## Native smoke checklist
 
-Both macOS 15 guests verified the bundled signatures. The Apple silicon guest
-presented all 12 generated draws and failed four readbacks. The Intel guest
-exited 134 with an empty capture. Interactive checks on physical Macs, Developer
-ID signing and notarization remain open. [Native run 46263404802](https://github.com/TrevorSundberg/tower/actions/runs/46263404802)
+Both macOS 15 guests verified the bundled signatures. On Apple silicon the
+ordinary draw presented all twelve frames, with intermittent wrong counts and
+triangle pixels. Both frame-tagged probes passed. On the Intel guest,
+MoltenVK's default Metal argument encoder aborted during instance creation.
+Running with `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` allowed it to present
+all twelve frames, with mismatches in three readbacks. Native generated-draw
+qualification and physical display testing remain open. [Native captures and debugger reports](https://github.com/TrevorSundberg/tower/actions/runs/46268310039)
 
 1. Record `sw_vers`, `uname -m`, GPU and display details from
    `system_profiler SPDisplaysDataType`, display scaling and refresh. Run
@@ -248,3 +251,14 @@ and a five-second kill grace period. The transcript includes the abort
 breakpoint or crash stop, all thread stacks and the loaded images. The
 script also collects any new TowerVulkanWindow system crash report. Read
 `app.exit` from the direct run and `debugger/lldb.exit` from the debugger.
+
+After both tagged launches, the Apple silicon runner repeats the ordinary
+capture in `report/repeat/`. This tests whether a later launch of the
+ordinary app also produces the expected stream.
+
+On Intel, LLDB located the original abort in Metal's argument encoder during
+MoltenVK physical-device initialization inside `vkCreateInstance`. If the
+ordinary Intel check fails, the workflow launches the same executable with
+`MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` and saves its independent result in
+`report/direct-bindings/`. The ordinary launch keeps the bundled driver's
+default settings. [Native diagnostic run](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)

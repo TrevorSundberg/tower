@@ -9,6 +9,7 @@ struct UnitEdit {
     output: u8*;
     entry: u8*;
     grammar: u8*;
+    resave_import: bool;
     library: u8*;
     restore: u8*;
     library_error: bool;

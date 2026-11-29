@@ -138,6 +138,7 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
     unit.batch = frontend_units_create_bounded(1, session.workers, UnitByteLimit, width, session.revision, session.profile,
         session.bedrock.data, session.foundation.data, session.resources);
     assert(unit.batch != null);
+    assert(frontend_units_work_budget(unit.batch).lanes == session.workers, "requested frontend width unavailable");
     var env = frontend_units_environment(unit.batch, 1);
     var world = frontend_modules_world(env);
     var request: ScalarRequest = { budget: &session.scalar_budget, previous: &unit.scalars, pending: &unit.pending_scalars,
@@ -295,7 +296,7 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
     var width = convert(u32, sizeof(usize));
     // Stay within the original logical limit while the joined owner is live.
     var budget = frontend_units_work_budget(unit.batch);
-    var batch = frontend_units_create_bounded(1, 1, budget.bytes - budget.used_bytes, width, session.revision, convert(u64, width),
+    var batch = frontend_units_create_bounded(1, session.workers, budget.bytes - budget.used_bytes, width, session.revision, convert(u64, width),
         session.bedrock.data, session.foundation.data, session.resources);
     if batch == null {
         if session.trace { printf("retry_full=1 projection_allocation_refused=1\n", 0, 0, 0, 0, 0, 0); }

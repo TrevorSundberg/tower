@@ -148931,3 +148931,308 @@ The host lacks cgroup memory.peak: the final host telemetry command failed
 after all 28 main comparison runs. GNU time and sampled process RSS were
 collected for each run. Raw traces, receipts, sources, commands and build
 inputs are in worker packet a6935c07-bc42-4d32-bc2c-d4df7d719143.
+### Reused and fresh staging on native Apple silicon, and the Intel instance abort
+
+Actions run [46267739397](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)
+packaged application f2ea108a with the compiler from dcd640ac. On the Apple
+silicon macOS 15 guest, the ordinary 12-frame stream had SHA-256
+`61abe524f79f602d0dc36c939dc3e19bbdfa26a22da02746f529cfb5ccf3ee04`.
+Frames 1, 3 and 5 at 720 by 450 each differed from the CPU reference in one
+packet byte at offset 256 and exactly 162,000 triangle pixels. Every other
+frame, including all six at 511 by 293, matched. The two tagged launches on
+the same adapter returned 0. Both produced the full reference stream
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+Tags 1 through 12 and the expected slots matched. Both reported memory flags
+15 and coherent mappings. One reused the same staging allocation throughout.
+The comparison changes both command recording and host observation. A
+subsequent cold process using the ordinary path after the two probes tests
+whether launch order alone can yield the same clean result.
+
+The Intel guest again returned 134 with zero capture bytes. LLDB stopped in
+abort on the main thread. Its direct caller was Metal's
+`newIndirectArgumentEncoderWithLayout:`, reached via MoltenVK 1.4.2
+`MVKPhysicalDevice::initMetalFeatures`, the instance constructor and
+`vkCreateInstance`. The stack returns to Tower's ordinary instance creation
+wrapper, before application adapter selection. MoltenVK's argument-buffer
+size query creates this encoder when its argument-buffer mode is enabled.
+The next Intel comparison disables that documented setting for one separate
+process and retains the original abort. [MoltenVK implementation](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm#L2723-L2729)
+and [configuration](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/Docs/MoltenVK_Configuration_Parameters.md#mvk_config_use_metal_argument_buffers).
+
+The two native report ZIPs have SHA-256
+`fcb7d16b799cbe9eb50c57f675e3717001fd39dcb66fd6b888ab0da0e61a3703` and
+`a6ae11006ed12a3b5426481352cb6ab400f22ca773683aac80da8a9a9e43d532`.
+The extra CI launches use the same application, shader inputs, packet checker
+and time limits. They measure functional outcomes. Timing and peak-memory
+measurements for these diagnostic modes are recorded in the Linux worker entry.
+
+### Native Mac repeat and Intel direct-binding capture
+
+Application 5843b9ea, compiler dcd640ac, workflow
+[46268310039](https://github.com/TrevorSundberg/tower/actions/runs/46268310039).
+The Intel default launch again exited 134 during instance creation and wrote
+zero bytes. With `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`, the same binary
+selected the Apple Paravirtual device with UUID
+`0000106b0000eeeeffffffffffff739f`, graphics and present family 0,
+MoltenVK 1.4.2 and FIFO. It presented all 12 frames, then the checker
+returned 1. Capture SHA-256
+`00d990db2fabf59ae97e9554b681b14fb6564f71897b5f49177047e4a9bcb7e5`.
+Compared to the reference, frame 5 differed at the count byte and all
+162,000 triangle pixels. Frames 9 and 11 each differed at the same byte
+and 74,861 triangle pixels after resize. All other packet and pixel bytes
+matched. The option bypassed the observed instance-creation abort on this
+Intel guest. It has only been exercised as a process-local comparison.
+
+Apple silicon's ordinary capture again differed on frames 1, 3 and 5. The
+tagged reused and fresh launches both returned 0, matched all tags and
+produced the complete 11,372,952-byte reference stream. The later ordinary
+launch returned 1 and differed on frames 3 and 5. A later process launch
+alone did not resolve the readback failure. Job 8a289fb4 will separately
+test the extra GPU tag command and host logging using one staging allocation.
+These are correctness comparisons on virtual Mac GPUs. The launch results
+do not measure production frame time or physical scanout.
+
+The manager verified the GitHub artifact digests, independently parsed all
+captured frame headers, 284-byte packets and attachments and compared each
+pixel to the verified reference. The second arm/Intel ZIP digests are
+`a50bf1aeb201271ea0bcfc5dcb00e0e7c93575b6ce54a1a275343fcc4cc6f262` and
+`1cf03ccf37c4e796802541ab87b12920d0c0840cb65b2c1b256ebf0857dcd2dc`.
+This documentation update reuses the published Pages assets and their build
+source. It changes no runtime so no further timing run applies.
+
+### Imported field layout across retained disk saves
+
+On public `6812b09c`, the tiny two-file probe compiled an imported
+`Pair` and a named local initializer. Its Linux x64 guest printed field
+offsets 0 and 4 and values 17 and 53. The experiment uses address
+differences within that one live object. The insertion has a zero baseline
+from `..default`; the guest reads only the two initialized named fields.
+The two-unit disk client owns the entry's import snapshot and the independent
+library's joined program separately. Failure retires the entry owner.
+
+The new layout sequence uses the same paths and FIFO across eleven requests.
+The entry remains byte-identical through the reorder, identical provider save,
+insertion, rename and repeated error. A second entry imports the provider and
+only calls the independent neighbor. Fresh controls use the same snapshots.
+
+All eleven requests completed in each native client at one and four jobs.
+The retained session kept one Linux PID and process start time across the
+saves. For each width a separate invocation of the freshly built `towerc`
+compiled each file in each snapshot with `--emit foundation` and
+`--emit object` (library mode for the neighbor). All four published files
+matched byte for byte on the nine valid revisions. Linking and running
+each fresh pair reproduced the literal guest output. The two invalid
+revisions diagnosed `Unknown initializer field 'first'` at 4:22, matched
+the fresh diagnostic bytes and withdrew all four files. The independent
+library still compiled by itself. Across widths the fresh artifacts agreed.
+
+| Retained request | Size and offsets (first, second) | Entry work | Independent unit |
+| --- | --- | --- | --- |
+| Baseline | 8, (0, 4) | build 1 | build 1 |
+| Equal-width reorder | 8, (4, 0) | build 2 | reuse |
+| Re-save reordered provider | same | reuse | reuse |
+| Middle insertion | 12, (8, 0) | build 3 | reuse |
+| Rename, identical invalid save | diagnostic both times | builds 4, 5 fail | unreached |
+| Repair initializer and accesses | 12, (8, 0) | build 6 | reuse |
+| Import without reading Pair | guest prints 20 | build 7 | reuse |
+| Restore two-field provider under that importer | guest prints 20 | build 8 | reuse |
+| Undo entry and provider to baseline | 8, (0, 4) | build 9 | reuse |
+| Re-save restored provider | identical to baseline | reuse | reuse |
+
+The visible field results stayed 18 (17 through neighbor plus one) and 53
+across all valid layout reads. Entry object bytes changed at the reorder
+and insertion. The repaired names gave the same object as the insertion.
+The unused import edit changed Foundation but preserved object bytes.
+Full undo rebuilt the entry and restored all baseline products. Successful
+retained hits still formatted and emitted both units in this mode.
+
+In a separate instrumented semantics object, the existing `trace_kernel`
+logged names inside the real Body and Lower callbacks at both widths. On
+each successful entry rebuild the named kernels ran for `show`,
+`signed_integer` and `unsigned_integer`. Each failed build entered all three
+Body kernels and no Lower kernel. The independent `neighbor` ran only on
+baseline in retained mode. The whole-unit kernel counts were three Body
+and four Lower per successful rebuild, including the unnamed entry lowering.
+This controller invalidates the whole importing unit on changed resolver
+bytes. The trace supplies no persistent per-field dependency or selective
+replay of initializer, layout, address or load operations.
+
+Host 4 used an AMD Ryzen 7 5800H (8 cores, 16 threads), Linux x86-64,
+LLVM 19.1.7 and a Release native build from the checked-in Linux bootstrap.
+`playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1` and
+`cmake --build "$TOWER_NATIVE_BUILD" --target tower-retained-units` built
+the ordinary CLI and client. An initial fixture build diagnosed a missing
+direct import of the work gate. Adding that import allowed the client to
+synchronize threaded observer counters. The unit budget remained 256 MiB.
+The frontend accepted the requested lane count on each owner creation.
+One client handled one unit at a time.
+
+With tracing off, the following are means of three whole-process replays
+of the same eleven disk snapshots after one warm-up per configuration.
+CPUs 0–3 were available to every process, including serial runs. Trials
+used the host timing lock, counterbalanced configuration order and separate
+processes per sequence. The controller compared each reply's products to
+the Tower fixture. CPU is user plus system. RSS is the largest sample.
+
+| Client and width | Wall s | CPU s | Sum of request times ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Base direct 1 | 3.870 | 3.643 | 3775.7 | 98604 |
+| Candidate direct 1 | 3.887 | 3.660 | 3794.9 | 98368 |
+| Base retained 1 | 2.100 | 1.943 | 2008.5 | 103468 |
+| Candidate retained 1 | 2.080 | 1.910 | 1984.9 | 104168 |
+| Candidate direct 4 | 4.433 | 4.593 | 4340.9 | 113408 |
+| Candidate retained 4 | 2.423 | 2.453 | 2326.7 | 115636 |
+
+Four requested jobs cost more on this tiny input. The candidate one-job
+retained trace after insertion showed 9,048,462 live frontend bytes and
+5,133,073 history bytes, versus 9,048,974 and 5,133,073 at four jobs.
+After undo the serial frontend charge returned to 9,048,150 bytes and
+the file histories kept their larger capacity. Allocation call counts,
+contention and individual operation costs were not measured.
+
+The pre-existing 34-edit grammar regression passed in direct and retained
+at one job. The 15-edit function corpus passed direct and body at four.
+Address- and thread-instrumented Tower IR for the live-edits harness and
+disk client passed both layout modes at four jobs. The link maps resolve
+the compiler allocator to tower-compiler-host.o and pthread transport to
+tower_work_host.o in libtower-compiler-memory.a. Both instrumented objects
+contain load/store hooks in the exercised functions. TSan had three
+personality startup failures before each completed mode. Those starts
+executed no test. Other compiler objects were uninstrumented. Tower
+source-level UBSan remains unavailable. The evidence packet for
+`ca2e167a-9f4a-405e-8b35-ebdf8e94667c` carries the frozen sources,
+per-request files, detailed work tables, timing samples, observer patch,
+commands, sanitizer logs and link maps for manager review.
+
+### Receiver comparison of imported field layout edits
+
+The receiver verified the 6,127 indexed files from worker ca2e167a.
+Across direct and retained runs at widths one and four, each of the 36
+successful snapshots matched the cold compiler's two Foundation files,
+two object files and guest stdout. Each of the eight failed snapshots
+matched the cold initializer diagnostic at 4:22 and withdrew all four
+products. Each controller kept its process identity across all eleven saves.
+
+With unchanged consumer text, the equal-size reorder reversed field offsets
+0 and 4. Insertion moved the first named field to offset 8. Full undo
+restored the initial products. The independent unit built once. Changing
+the layout also caused an importer with no field read to repeat semantic
+work. The current disk client tracks that dependency at file granularity.
+The measured one- and four-worker results and sanitizer scope are recorded
+above. The fixture lives in the native test client, outside the distributed
+compiler inputs. The existing deployment retains its build-source identity.
+### Host 12 combined staged-call and flat-varying compiler qualification
+
+The public source prerequisite was 6812b09c. Receipt 24362f69 supplied the
+nested evaluation implementation on ff33a9a3 and its journal at bc046bdb.
+All four declared members and the 38,729,616-byte archive passed their SHA-256
+checks. In a private main, the repository's union merge driver combined the
+journal automatically. Independently checking the complete ff33a9a3 byte
+prefix, appending its successor's suffix to the entire public journal and
+restaging gave tree 96c536ae8c2643f0088dccb8b6b61693468d379b.
+The prescribed author, committer, dates and message reproduced build commit
+bbf9f84c178233cc1cf23fa27a644e34a3b9619e.
+
+The assigned Pages parent d34103e2 holds the flat-u32 emitter and its Linux
+download. The staging producer's candidate 39511f1c holds the nested-call
+package and its separate build receipt. The combined release requires the
+editable source from both sets of inputs, freshly linked compiler images,
+an installed two-unit switch, rejection and repair, an emitted shader pair,
+and desktop/mobile comparison to a fresh compiler for each edit. The public
+remote advertised 40328040 for Pages when this assignment started.
+
+The checked-in Linux x64 bootstrap (7430bdb3) built the default Release CLI
+with LLVM 19.1.7 and no ELF RPATH. The normalized combined Linux download
+has SHA-256 3d34266055155a6644e931e50499977c9d8b692587de3b64a996d8728b43ca22.
+The installed ELF is 1066c781e84cd185bddeecdcddc5d5e1aa021a46b3b86adad92b9078d9f8e9f8.
+All four shipping reactors were built from the frozen source. The LLVM and
+cross links reused 63 upstream LLVM archives at gitlink 1e57ee22. The
+resulting four raw images and their served representations matched 39511f1c.
+Native tower-driver.o depends on spirv_compute.tower. The three browser
+build directories had no dependency on that emitter. Both semantic and
+evaluation providers were present in their applicable links.
+
+The editable collector matched all 830 source-backed rows to the frozen
+checkout. Its 26 generated rows, 25 units, three link plans and compressed
+support matched both predecessor recipes. The only row differing from
+39511f1c was backend/spirv_compute.tower. The three differences from
+d34103e2 were interpreter.tower, interpreter_context_types.tower and
+semantic_evaluation.tower under compiler/. On the restored distribution,
+four Node workers built all 25 objects and relinked three editable reactors
+to their producer hashes in 41.49 s wall, 166.65 s CPU, peak process RSS
+1,929,516 KiB. A fresh process relinked the saved objects to the same
+hashes in 4.83 s wall, 9.07 s CPU, peak 1,140,436 KiB. These are distinct
+workloads. The strict red/green semantic edge traces and native address
+and thread sanitizer results are retained producer evidence for unchanged
+compiler and staging fixture sources. The two registered continuation and
+frontier tests ran again on bbf9f84c and passed in 10.79 s.
+
+On host 12 (Debian 12, EPYC 7282, 16 cores/32 threads, affinity 0–31,
+CPU quota 15.36), the installed compiler ran each two-unit request at jobs
+1 and 4 in separate processes. Fresh directories and a reused active pair
+both gave 26, 22, 26, 26, 36, 26, 40, rejection, 26. The diagnostic named
+neighbor.tower line 2 column 47. Returning to the original compiled and
+ran cleanly. Across nine requests per width, fresh/active elapsed totals
+were 8.35/8.32 s at one and 11.26/11.10 s at four. The fresh path here
+opens a new input directory. All CLI calls start a new compiler process.
+
+Desktop Chromium 159 and Pixel 7 emulation exercised fresh and reused
+LLVM instances inside dedicated browser workers. Each successful library
+object, linked Wasm and stdout matched; the invalid request matched file,
+byte offset 60 and message, then undo withdrew the error. All 18 paired
+rows agreed with the retained host-4 results. At the second request,
+reused/fresh elapsed milliseconds were 35.3/323.3 desktop and 27.6/316.4
+mobile. Fresh includes instance creation, within a shared compiled Wasm
+module. These single, ordered samples do not establish cross-request
+dependency reuse. Both installed shader stages matched the signed-off
+public SPIR-V and disassemblies at jobs 1 and 4. Signed flat input was
+rejected on both profiles, preserving output and depfile.
+
+Pages candidate f0441bec29e3e914b12258e57692f449a5b282be is a direct
+child of d34103e2. Its manifest SHA-256 is
+163b7f34f8df4aeaca6db38871147c7682b6be191f00b903345cd035ae602345.
+It preserves both prior receipts and named downloads, adds the combined
+download, and retains 123 of 128 public asset hashes. A receiver with
+complete public prerequisite snapshots and no alternates ran strict
+Git fsck, checked all 130 asset hashes and reproduced the normalized site
+receipt. The stock loopback verifier passed in 77.45 s wall, 44.24 s CPU,
+peak process RSS 247,468 KiB. Both UI profiles returned 42 with empty
+page errors. All eight isolation, fallback and module error worker checks
+passed, with 76 of 76 observed dedicated workers retired.
+
+The partial upstream clone, broad proot wrapper, missing distro Ninja path,
+missing sparse libc++ license, one test linker rule without the SDK root,
+and an HTTP log readiness race interrupted first attempts. The packet
+preserves the failed commands and their successful retries. Copying the
+verified sparse checkout, mounting CRT files just for host helpers, setting
+the test link sysroot, reading the pinned license blob and waiting for
+the actual listener line let the same product checks finish.
+
+Assignment 7b69b068 retains the bundles, manifest, replay commands and raw
+checks. The frozen source bundle has public prerequisites ff33a9a3 and
+6812b09c. Public Pages 40328040 is a sibling of this candidate and adds
+temporal guest assets and a project row beyond the assigned parent.
+Publication requires manager reconciliation with that deployment followed
+by hosted verification. Mobile coverage was emulation. The build used
+about 3 GiB of additional local space before cleanup.
+
+### Receiver verification of the combined staged-call package
+
+The receiver verified the coordinator archive (SHA-256
+8c5d10791be8e50c1e88b705704d0fd14c5f36623da2985f20a4fdb3793d1a68),
+its 472 indexed members, all 130 candidate assets against the Git tree,
+and the 830 source digests against bbf9f84c. Across nine edits per width,
+active and fresh native artifacts or diagnostics agreed with the producer
+at one and four workers. Fresh and reused browser results agreed for all
+18 desktop and mobile-emulation pairs. Both rejected the unknown local at
+byte 60 and recovered the original object, guest and output on undo.
+The received vertex and fragment products and disassemblies matched the
+public controls at both widths.
+
+The current Pages project at 40328040 has a newer execution_history.tower
+and an additional library/temporal_guest.tower. The candidate contains
+three other updated compiler sources. Publishing f0441bec alone would drop
+the guest import and older callbacks would lose the published lifetime fix.
+The combined source at 27f4338c includes both implementations. Its assigned
+worker b8258f5e is checking the package on the 40328040 base. This journal
+publication reuses the current deployment and its recorded build identities.
