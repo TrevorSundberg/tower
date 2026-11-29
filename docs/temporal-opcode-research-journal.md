@@ -147206,3 +147206,63 @@ desktop/mobile loopback runs, sanitizer logs and serial timing samples.
 The two preparations over 512 edits apply to the two measured guest
 workloads. Concurrent recording and repair using retained Fast code on
 separate history owners needs its own overlap and lifetime evidence.
+
+### Host 12 qualification of the public guest revision library
+
+Host 12 accepted frozen source `72893717a1ed2b9f769bd7ff91f45d72d113b356`, tree `09c78b24b360a0d4f2717d84aebbffacfab578e0`, on public cb8d9a5d and producer 69b017ad. The producer archive and all four required members matched their sizes and SHA-256 digests. The 7,174-byte merge bundle verified against both parents. An ordinary private main checkout held the frozen source while the assigned worktree retained its original history.
+
+**Native replay.** The clean Release build used the checked-in 7430bdb3 bootstrap, LLVM 19, four Ninja jobs and one Tower lane. The initial host filesystem lacked Scrt1.o. A fresh build exposed the three host SDK startup objects at their ordinary paths with PRoot. The ten registered entry CTests passed in 26.60 seconds. The generated guest corpus and all 75 program rows matched the producer exactly. The 48 Graph, 48 Fast and 50 native owner/publication rows matched after stripping only the final nanosecond field. The CTests checked the cold ordinary result and eight bytes, and the fresh recorded effects. Graph and Fast refused both move steps. Graph and Fast each recorded 23, discarded 22 and reused 23. Native recorded 25, discarded 24 and reused 25.
+
+**Delivery.** Candidate `8e5871a0b7196194065ff94e5857608fe6fd60e7` has parent `405910fb8f82cb3113f3be6de3045236ba5832aa` and tree `769f0248a012928830927a21d0562a254cfe0855`. Its manifest SHA-256 is `491e5dc22becfcd2a3eb0a47c5379ffe16d3ab852483ce4f224b52da6288b16c`. The registry has 57 modules. The seventh temporal module has SHA-256 `f54d597a164518e33f69a67de7c8f7f8f2730deb13897b9a7ecccfc6cf0aef20` across checkout, standalone, editable project and installed archive. The seven-module Linux supplement is `downloads/72893717-temporal-resources.tar.gz`, SHA-256 `39d96483bfbd7909cead7a0bf8e72d67f000b247ac972ddf636c25a2ca9972ef`. The public 25e1da53 Linux package passed its own checksum list. An external consumer diagnosed the absent import with the prior supplement and passed native, Graph and Fast runs after installing the seven modules. Its depfile named the installed guest.
+
+The 27ec94ce Tower project packager collected the frozen sources using retained build inputs. For delivery we combined its ordered files array with the verified parent's recipe. The retained packager inputs produce different LLVM and cross support archives from the published parent. All shipped recipes, support blobs, runtimes, bootstrap identities, prior downloads, CNAME and the separate build receipt came from the parent. Of 856 prior rows, 829 matched source and parent, 26 generated rows matched the parent, and the checked adapter in compiler/execution_history.tower changed. The additional row is library/temporal_guest.tower. The receipt records both indices and all available digests for every row. Nine inherited support flags in the first candidate described an older deployment. The final manifest records the immediate parent and retains the older provenance under previousDeployment.
+
+**Browser.** Node 22.23.5, Playwright 1.65.1 and Chromium 159.0.8154.6 ran the frozen deployment verifier against loopback. All 127 served assets matched. Desktop and mobile finished with empty page-error arrays and the real Linux target default passed. In separate ordinary execution-worker requests, the public import printed 1 in Graph and LLVM-optimized Fast. The fixture checked recording, input correction, callback ownership, close and unload, reopening, visiting the new revision, refusing the previous revision, and release of both leases. Graph executed 15,563 steps and Fast 18,538. Omitting only the guest from the mounted builtins diagnosed the missing import in input.tower at byte 44, took zero steps and emitted no output in each engine. Earlier driver attempts navigated to a download, fetched the registry relative to the library directory and used a classic worker. The receipt preserves the errors and the successful module-worker runs.
+
+**Public observation.** At 11:54 UTC on 2026-11-29 public main was ff33a9a3 and gh-pages was 63e139e5. The HTTPS apex served manifest SHA-256 `4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256` and returned 404 for the standalone guest. Only the assigned 405910fb parent was qualified. Reconciliation with newer public receipts and subsequent live verification belong to the manager. No refs were pushed.
+
+Host 12 exposed an AMD EPYC 7282, 16 cores/32 threads, CPUs 0–31, quota 15.36 CPUs and memory.max 91,599,405,056 bytes. This resource release makes no performance comparison. Producer timing and sanitizer results retain their original identities. The packet contains the incremental Pages bundle, both source bundles, ordered comparisons, exact logs, browser outputs and a receiver verified against a fresh checkout.
+
+### Revision guard on the retained Fast release
+
+The receiver verified the three Git bundles and all 114 checksummed
+evidence files from job 35274615. The archive SHA-256 is
+`02871a252d7720c96e20dcc4b62ac97fae99b4265415b33b84161ec007deb318`.
+All 127 manifest asset hashes matched candidate 8e5871a0. All 831
+source-backed project rows matched frozen source 72893717, and the
+remaining 26 generated rows matched the candidate's parent. The 75
+edit results matched exactly. Across Graph, Fast and native the 146
+owner and publication records matched after excluding the timing field.
+These cases include callee replacement, branch and loop changes, byte
+width and address changes, insertion, removal and undo. Graph and Fast
+explicitly refused the two move steps on this freeze.
+
+The receiver unpacked public Linux build 317f03fa, checked its installed
+file hashes and applied its six-module resource supplement. Compilation
+of the external installed_owner.tower fixture diagnosed the missing guest
+import. Adding only the verified library/temporal_guest.tower from the
+candidate allowed the same fixture to pass through --interpret,
+--interpret-fast and a linked native executable. Its depfile resolved
+the installed module. The first native link could not find clang. Setting
+PATH to include /usr/lib/llvm-19/bin and rerunning succeeded. This tests
+the public API with a framed callback. The browser runs and ten registered
+compiler entry tests above belong to the worker's freeze.
+
+In the proposed compiler merge, execution_guest_record borrows a history
+and checked root through a stack-local ExecutionHistory. The public Fast
+path now retains prepared code in that owner's vector and copies its
+pointer into each recorded callback. Returning from execution_guest_record
+loses the vector needed to free the code. Freeing the code on return would
+invalidate subsequent repair, and closing the temporary owner would also
+destroy the borrowed history. This finding comes from tracing ownership
+in the two source trees. A measured leak size and a combined runtime
+regression test are pending.
+
+Job 56be28ad is assigned the combined fix, including a failed replacement
+after preparation, closing one owner while a second still repairs, and
+checking allocations after the last lease retires. The catalog contract
+requires serialized access. The candidate predates Pages 63e139e5 and
+omits its retained Fast distribution. This journal publication carries
+the qualification evidence only. Its deployment uses the existing Pages
+tree and build identity 317f03fa. Runtime timing and memory figures for
+the combined code require the worker's fixed build.
