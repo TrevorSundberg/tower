@@ -25,12 +25,24 @@ fn readback_decimal(value: u32): void {
 fn readback_number(label: u8*, value: u32): void {
     readback_label(label); readback_decimal(value);
 }
+fn trace_handle(label: u8*, value: usize): void {
+    readback_label(label);
+    var digits: u8* = "0123456789abcdef";
+    for (var n = sizeof(usize) * 2; n != 0; n--) {
+        putchar(convert(i32, digits[(value >> ((n - 1) * 4)) & 15]));
+    }
+    putchar(10);
+}
+
+fn trace_status(label: u8*, result: i32): void {
+    readback_label(label);
+    if result < 0 { putchar(45); readback_decimal(convert(u32, -convert(i64, result))); }
+    else { readback_decimal(convert(u32, result)); }
+}
+
 fn vk_ok(operation: u8*, result: i32): bool {
     if result == 0 { return true; }
-    puts(operation); readback_label("VkResult");
-    if result < 0 {
-        putchar(convert(i32, *"-")); readback_decimal(convert(u32, -convert(i64, result)));
-    } else { readback_decimal(convert(u32, result)); }
+    puts(operation); trace_status("VkResult", result);
     return false;
 }
 fn vk_failure(reason: u8*): bool { puts(reason); return false; }

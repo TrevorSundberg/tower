@@ -149793,3 +149793,17 @@ Retention reduced mean edit time and increased peak memory on both workloads. Th
 The native acceptance check passed. The source bundle remains frozen at e57254b6, and the journal travels in a separate commit. The worker made no production change and left publication to the manager.
 
 The manager verified all 12,601 indexed files in the coordinator packet (SHA-256 `6ad418f81e241210379341bcc875545409fb025c24f4cbf47bf862710d75aefd`) and checked the journal delta against the frozen Git tree. Of the 158 cold disk snapshots, 136 produced matching Foundation text, objects and guest output, including the four snapshots compared on retry. The other 22 produced matching diagnostics after normalizing the input directory. Both explicit cancellations withdrew output and ended with zero live grants. At each width the named Body and Lower traces identify six single-function repairs of `neighbor` and one of `first`. One of those seven requests deliberately failed during output publication. Relinking the four-worker runtime-callee and staged-callee objects independently produced the expected lines (5, 9) and (4, 9). The 36 scored observations reproduce all twelve timing rows, including peak memory. These measurements cover six edits to two-unit programs. The time to rebuild `towerc` after a compiler source edit is a separate experiment.
+
+### Generated-draw acquire and submit fence comparison on Intel Mac
+
+Assignment 7dacf24d, host 4. Base b55825a5 includes ce7ac5be and the
+published native results above. The relevant Tower paths and Mac check were
+identical at both revisions. Downloaded Intel artifact 15315928638 from run
+46276127132 and verified ZIP SHA-256
+`3b550b9da890669101e1f65a6ca69b26cea5d6b0c388a74ac2499241dcf9af5e`.
+The acquire wait and the graphics wait precede the map. The shared handle
+is reset before submit and again after present. Resize retires the chain
+and its acquire fence. The experiment varies the identity passed to the
+pre-submit reset, graphics submit and graphics wait. The test owns the
+extra fence across both extents. The existing chain retirement path also
+drains pending submissions before cleanup on errors.

@@ -26,21 +26,6 @@ var PresentFenceTag: u32 = 1000275001;
 struct ImageSignal { ready: VkSemaphoreHandle*; pending: bool; }
 struct Options { raw: bool; capture: bool; }
 
-fn trace_handle(label: u8*, value: usize): void {
-    readback_label(label);
-    var digits: u8* = "0123456789abcdef";
-    for (var n = sizeof(usize) * 2; n != 0; n--) {
-        putchar(convert(i32, digits[(value >> ((n - 1) * 4)) & 15]));
-    }
-    putchar(10);
-}
-
-fn trace_status(label: u8*, result: i32): void {
-    readback_label(label);
-    if result < 0 { putchar(45); readback_decimal(convert(u32, -convert(i64, result))); }
-    else { readback_decimal(convert(u32, result)); }
-}
-
 fn choose_mode(ctx: PresentDevice*, vsync: u32, raw: bool, chosen: u32*): bool {
     var count: u32;
     if !vk_ok("count modes", vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physical, ctx.surface, &count, null)) { return false; }

@@ -109,7 +109,7 @@ jobs:
           ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
         run: |
           scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
-      - name: Counterbalance staging command and host observation on one guest
+      - name: Compare shared and separate submission fences on one guest
         if: ${{ !cancelled() && steps.direct.outcome != 'skipped' }}
         env:
           TOWER_MAC_DRAW_TIMEOUT: 45s
@@ -118,8 +118,8 @@ jobs:
         run: |
           if [[ $ARCH == x86_64 ]]; then export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0; fi
           echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS-unset}" >report/comparison.env
-          modes=(generated-draw staging-quiet-tag staging-host-only trace-reused-staging)
-          order=(0 1 2 3 3 2 1 0)
+          modes=(generated-draw staging-quiet-tag staging-split-quiet-tag staging-host-only trace-reused-staging trace-shared-fence trace-split-fence)
+          order=(0 1 2 3 4 5 6 6 5 4 3 2 1 0)
           failed=0
           device=
           for i in "${!order[@]}"; do

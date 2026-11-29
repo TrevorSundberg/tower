@@ -234,10 +234,10 @@ extents and frame comparisons in the same run. A hosted virtual adapter
 qualifies only that guest configuration. Physical monitor scanout, Developer
 ID signing and notarization require separate evidence.
 
-On each guest, one comparison block runs the following four modes in table
+On each guest, one comparison block runs the following seven modes in table
 order. A second block runs them in reverse. Each launch starts a new process
 using the same sealed app and adapter. Inspect `report/comparison.env`,
-the eight numbered directories in `report/`, their sibling check exits and
+the fourteen numbered directories in `report/`, their sibling check exits and
 logs, and the separate default launch in `report/`. The script records the
 actual capture hash even for a partial or mismatching stream. Each comparison
 launch has a 45-second deadline with a five-second kill grace period.
@@ -246,22 +246,35 @@ launch has a 45-second deadline with a five-second kill grace period.
 | --- | --- | --- |
 | `--generated-draw` | Ordinary barrier | Ordinary packet and image capture |
 | `--staging-quiet-tag` | Write frame + 1, then the ordinary barrier | Save the four-byte mapped tag. Print and verify all twelve after the last mapping closes |
+| `--staging-split-quiet-tag` | Same tag and barrier, separate graphics fence | Same deferred tag check |
 | `--staging-host-only` | Ordinary barrier | Log memory flags, visibility, acquired image, slot and the CPU frame + 1. The unwritten tag gap is never read |
 | `--trace-reused-staging` | Write frame + 1, then the ordinary barrier | Log the same fields with the observed GPU tag and check it |
+| `--trace-shared-fence` | Same as traced reused staging, acquire and submit share the chain fence | Same mapped tag and slot logging |
+| `--trace-split-fence` | Same commands, one dedicated graphics fence across resize | Same mapped tag and slot logging |
 
-All four share one staging allocation across both extents. The tag occupies
+The last two modes also log the zero-based frame, both process-local fence
+handles, acquire and present results, both resets and both waits, and the
+graphics submit result. Look in `app.stdout` for all attempts, including
+failures. Successful checks write the mapped frame and its two handles to
+`fence-pairs.txt`. The split submit handle must stay constant across the
+resize and differ from the live acquire handle each frame. Vulkan may
+recycle a destroyed acquire handle's value on resize. The two quiet modes
+run without fence-call logging.
+
+All seven share one staging allocation across both extents. The tag occupies
 offset 284, before the pixels at 512. Only the packet and pixels enter the
 capture after its header. The checker consumes all twelve complete records
 even when an earlier frame differs. It reports mismatching packet offsets
 and bytes, the first wrong pixel and the total wrong pixels in each affected
 frame. Invalid structure, a short read or trailing data fails the check.
 
-Compare outcomes within one UUID and argument-buffer setting. Repeated
-quiet-tag success with host-only failures would support testing the tag
-command with its minimal mapped read. The reverse would implicate host
-observation or timing. If only the fully traced mode passes, the interaction
-remains open. The existing fresh-allocation probe can still be run explicitly
-with `--trace-fresh-staging`.
+Compare the two quiet modes and the two fence-logging modes within one
+adapter UUID and process configuration, in both launch orders. If shared
+runs reproduce stale tags and opposite full images while split runs pass,
+fence reuse is material under that guest configuration. A split failure
+shows separation is insufficient under the observed conditions. If both
+pass, the original failure did not reproduce in that pair. The existing fresh-allocation
+probe can still be run explicitly with `--trace-fresh-staging`.
 [Original tagged captures](https://github.com/TrevorSundberg/tower/actions/runs/46268310039)
 
 On an Intel exit 134 the script launches the same binary and arguments
@@ -272,8 +285,8 @@ script also collects any new TowerVulkanWindow system crash report. Read
 `app.exit` from the direct run and `debugger/lldb.exit` from the debugger.
 
 On Intel the first direct launch retains the bundled driver's default
-configuration. Only the eight comparison processes inherit
+configuration. Only the fourteen comparison processes inherit
 `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`. The direct launch and its debugger
-report stay visible if instance creation aborts again. All eight comparisons
+report stay visible if instance creation aborts again. All fourteen comparisons
 run after an ordinary capture mismatch, and any failing check fails the job.
 [Native diagnostic run](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)
