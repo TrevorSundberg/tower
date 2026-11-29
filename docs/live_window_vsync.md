@@ -5,6 +5,13 @@ fragment shaders. Focus the game window and press **V**. FIFO (VSync) changes
 to IMMEDIATE. From IMMEDIATE or another launch mode, V selects FIFO. Holding
 the key makes one request. Alt+Enter retains its fullscreen behavior.
 
+Press **B** in a focused floating window to toggle the frame. Release the
+key before pressing it again. Alt+Enter restores the chosen floating style.
+On Wayland, changing the frame can change the configured client size.
+The sample fits its drawable to that size. The compositor chooses whether
+to draw a title bar. Its policy can leave the window visually frameless
+even when SDL reports a decorated window.
+
 `--present-mode ID` still selects the initial swapchain mode. For example,
 `./open_fragment --undecorated --present-mode 0` starts borderless in
 IMMEDIATE when the surface supports it. FIFO is 2 and is the default.
