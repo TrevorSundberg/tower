@@ -126357,3 +126357,158 @@ these historical Fast entries. Browser qualification and public integration
 belong to the manager. No cross-workload amortization threshold was inferred.
 Packet 2eb0bac8 includes the bounded bundle, Tower probe patches, original
 transcripts, raw repetitions, link maps, reproduction commands and checksums.
+
+### Host 4 qualification of compact temporal reads and retained Fast entries
+
+Assignment 0297f37e-fe80-43b6-a7b3-8c9979eb51f4 tested source
+`fe41a3bd4db985255f89587feb41a07cc7c33fc6`, tree
+`3fc3063f20de48fe275110c02b61635ac203ec3b`. The acceptance check requires
+the selected-address and insertion paths to restore the same subscriptions,
+bytes and results after a late failure. Fast must retain the checked entry
+and callees within the correct program owner, retry after denial, and agree
+with ordinary execution at both widths. The build must restore from the
+delivered source and produce locally verifiable installed and browser packages.
+
+The two input archives and all six named members matched their sizes and
+SHA-256 values in the assignment manifest. Extracting those members from
+the archives reproduced their digests. A clean Git receiver fetched public
+`8dc02c4b`, verified the five prerequisites of the 95,548-byte source
+bundle and restored the exact commit and tree. The bundle digest was
+`4796f46defa2d8b72b3f2a84b791bc6f0d50b897e187fd1edba5d9e32fc089ad`.
+The shared checkout's initial prescribed pull encountered 22 unpublished
+commits and 501 upstream commits. The worker stopped the rebase and
+restored its original main at 6d10fe09. All builds used private directories
+with the checked-in Linux x64 bootstrap. No private compiler override was set.
+
+A first storage link reported undefined symbol backend_import_fixture_open.
+Enabling TOWER_BACKEND_TESTS alongside TOWER_STORAGE_TESTS supplied the
+repository fixture. All 49 temporal CTests then passed in 22.28 seconds
+with zero skips. The archive gives all names and their commands, including
+the four selected-byte stages, both file-pair stages, the allocation cases,
+ordinary and tracked guests, handoff and pool widths 1/2/4 and all four
+Graph/Fast entry/width selections. The storage CTest, execution core and
+core-static completed. The selected-byte fixture spliced at both addresses,
+trapped in the later callback, compared the restored reader list, retried,
+moved the reader and removed an early write on return to the initial byte.
+History tests exercised both observation/selection orders.
+
+Public Pages was 1e30beadcaddd42e3249b217f81cfe4dcb7fe8bf. GitHub
+refused a direct fetch of the unpublished ed258157 object. Its Host 4
+incremental bundle matched 5e226b61e04e9182a6dea9f703bc62ef463233d93e71875ca91000686de947ff
+and restored on 66a1eb06. The current public editable project includes
+backend/spirv_compute.tower and host/driver_spirv.tower from the concurrent
+rendering release. Neither path belongs to the requested freeze.
+
+All four browser reactors and the editable compiler project were regenerated.
+The two portable/shared builds took 25.62/25.76 seconds and peaked at
+894,984/899,928 KiB. Building the backends with cold vendor caches took
+16:44.23 and peaked at 932,984 KiB (GNU time maximum resident set). The
+source used LLVM submodule 1e57ee22, SDK 34 and 12 outer jobs on Host 4's
+Ryzen 7 5800H, 8 physical cores and 16 hardware threads, CPU quota 15.36.
+The large two-unit smoke regenerated the producer's eight input snapshots.
+Cold CLI and retained emission agreed on every emitted object and Foundation
+file for both modules in six successful revisions. The rename preserved the
+entry object, both invalid requests cleared seeded previous artifacts and
+reported the identical ghost diagnostic at line 6, column 12, and both
+recovered requests returned 60. Linked stdout was 42, 42, 45, 60, error,
+error, 60, 60. The single traced retained process took 2.56 seconds and
+125,936 KiB peak. This is one merged correctness smoke. The previous
+six-pair comparison remains in the producer's report.
+
+An isolated directory with the rebuilt driver and installed share directory
+ran an importing client under Graph and Fast and returned 42. Its initial
+linked compilation could not find unversioned clang on PATH.
+
+Host 4 repeated the historical comparison against 609297ea using 4 scored
+alternating pairs after one warmup. Both scalar and range used the same guest
+objects as the producer. The two widths recorded 131,072 and 262,144 readers.
+The measured row size fell from 16 to 12 bytes. Capacity was 2,097,152 to
+1,572,864 bytes and 4,194,304 to 3,145,728 bytes respectively. All six
+sparse and dense splice/remove cycles matched in redirected readers,
+callback counts and checksums. The merged representation adds 24 bytes of
+selected-load metadata on both comparison arms relative to Host 11.
+Every non-setup grant row exactly matched that earlier receipt. Total
+requests during recording fell by 1,048,544 or 2,097,120 bytes. Counts
+stayed at 88/86 small and 55/34 large, scalar/range. Insert, remove and
+replace used zero new grants in these precharged examples. Fault controls
+removing the staged predecessor value or the restored producer both exited
+1 with the chronological rerun/identity assertion. Both reduced-limit
+guards and the two overlap guests returned 42.
+
+For Fast the baseline was the first parent edb2bc01, which already has the
+compact rows. Six paired processes per shape followed a warmup, one process
+on logical CPU 2 with alternating order. The selective 512-edit median wall
+was 4.467 to 1.168 ms small and 24.248 to 4.333 ms large, with 640 repair
+calls and checksum 9984. Plain and freshly recorded paths each called the
+guests 1,024 times. All modes checked the return words and eight bytes.
+Median second producer call was 12.163 to 3.773 microseconds small, 64.512
+to 12.268 microseconds large. The first calls cost 60.024/56.342 and
+115.228/112.633 microseconds. The retained tables used 7,200 and 23,456
+bytes, plus an owner that grew from 16 to 96 bytes. Total selected
+capacity rose from 1,657 to 8,937 or 25,193 bytes. Fast process median
+peak during matched runs was 76,664/76,806 and 76,650/77,668 KiB.
+
+Independent grant-probed processes reproduced all Host 2 preparation,
+binding and stepping counts instruction-for-instruction (226 or 1,166
+producer instructions, 76 consumer). There were 642 to 2 preparations.
+Their grants fell from 9,244 to 28 and 11,939 to 35. Remaining table
+owners numbered 17, charging 7,744 or 24,000 bytes, then zero on close.
+The fixture denied a partial cold preparation and a warm activation,
+recovered both, distinguished same-named functions from two programs,
+reused one prepared entry at a different address and kept the survivor
+live after closing its peer. The ordinary untraced CLI memory benchmark
+returned 2839207360 on both arms and both engines. Median whole-process
+wall was 1.37/1.40 s Graph and 0.52/0.49 s Fast. These samples use one
+host and do not establish a general ordinary-mode speedup.
+
+Adding the LLVM 19 binary directory to PATH supplied clang for the isolated
+link and the executable returned 42. The ordinary CLI reproduced the
+worked-example output digest and rejected the strict uninitialized input
+at line 3, column 14, on Graph/Fast and wasm32/x86_64. The larger producer
+fixture also passed all four engine/width selections.
+
+The first instrumented link succeeded but the harness looked for an extra
+leading dot in its map filename. The retry used the emitted target map.
+ASan with leak detection and TSan each completed 11 production selections:
+four entry tests, core-static, and handoff/pool at 1/2/4 lanes. TSan had
+90 startup refusals at the container personality check. All 11 eventually
+completed. The same 162 ordered handoff trace lines appeared in each
+lane count across release/ASan/TSan, SHA-256
+90210bf9a4c128f8c9a616c66117fdcc00397d4dff09270393101a0efa67a046.
+Maps identify the native allocator and worker transport. Instrumented
+calls in the changed functions are in san/*/*-sites.txt. ASan separately
+exercised selected-byte rollback, the file pair and history/remove/insert
+guests. The Tower IR instrumenter has no source UBSan mode.
+
+The first Pages assembly rejected reuse of earlier vendor support archives.
+Of 1,666 cross and 1,452 LLVM objects, two in each inventory differed
+from the public parent. The strings contain this build's pinned LLVM
+revision in the version string. The final assembly used the unmodified
+new compiler project and fresh support bytes. All 854 editable rows
+were accounted for, including generated units. All source-backed rows
+matched the checkout. The current public project contains 855 rows.
+Relative to common deployment 66a1eb06 it added two SPIR-V files and
+changed nine existing host-driver files. This exact temporal freeze
+predates all eleven public project changes. The three-way file receipt
+is project-three-way.json. Public parentage preserves that Git history.
+Publishing both sets of editable sources together needs an integrated
+source revision and a package qualified against that revision.
+
+Private Pages commit `2d3bc05528c80c291e7dfe4e388ffd261f365d00`
+has tree `481478429008457151424dee375b09029c52b60d`. Its first
+parent is current public 1e30bead and its second parent is ed258157.
+Both histories include 66a1eb06. The manifest SHA-256 is
+`e33555b3a8cb887a66db759d33118d9915662ed67948bbdf6a79d0e82b01dfd8`.
+Its 122 asset hashes passed. All 828 checkout-backed project rows
+matched their sources, and the 26 generated rows came from the rebuilt
+package. The stock local desktop/mobile run took 46.03 seconds and
+345,720 KiB peak. Each form factor fetched library/temporal_ranges.tower
+and returned 42 in Graph, Fast and LLVM/Wasm with empty browser error
+arrays. Removing that module returned HTTP 404 and stock verification
+exited 1. An independent Git receiver restored the entire site tree,
+checked its files and executable installer, and regenerated the site
+archive SHA-256 daa8bb9da866034bd0bb367d62e34bcf68306b3408fca915a0129d41213e544c.
+The Pages bundle has 55,840,391 bytes and SHA-256
+`97a8882d1670fa3de6a1312333610745abd26aa78eb08b019b3c39f9c9057fa0`.
+This qualifies the assigned freeze locally. The manager owns the combined
+publication decision, public refs and hosted verification.
