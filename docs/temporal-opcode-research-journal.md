@@ -150201,3 +150201,63 @@ retains the 45-second per-comparison deadline and the existing overall
 before it uploads a complete report. No workflow dispatch, push, deployment
 or Jenkins verification ran from this worker.
 [Native check instructions](../scaffolding/examples/macos_window/README.md#dispatch-the-two-native-checks)
+
+### Native Mac results with a dedicated Vulkan submission fence
+
+The implementation at `fdfee6f2f20b5938596a6fec6dbc90f6a8722613` ran
+on both macOS 15.8.2 guests. The workflow built the compiler at `dcd640ac`
+and the two guests verified the same universal archive, SHA-256
+`e0785c2b21ab0b6cbad1b03fd42b377744eeaface2172ad72cd964bb41452c3b`.
+Both guests passed the Apple tool and signature checks. The native executable's
+x86_64 and arm64 text sections matched the respective worker-built sections,
+and all twelve generated-draw resource files matched. The receiver verified
+the worker bundle, the 1,079 evidence manifest entries and all 28 Linux
+rehearsal streams. [Native run and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
+
+The following counts are passing processes out of attempted processes. Each
+successful launch produced twelve packets and 2,842,338 reference pixels
+across the original and resized windows. Each guest ran both orders on its
+Apple Paravirtual adapter with MoltenVK 1.4.2 and queue family zero. Only
+the Intel comparison processes had Metal argument buffers disabled.
+
+| Guest | Default launch | Ordinary comparison | Quiet tag, shared / separate | Fence trace, shared / separate | Host-only / reused-staging trace |
+| --- | --- | --- | --- | --- | --- |
+| arm64 | 1/1 | 2/2 | 2/2 and 2/2 | 2/2 and 2/2 | 2/2 and 2/2 |
+| x86_64 | 0/1 | 0/2 | 0/2 and 2/2 | 0/2 and 2/2 | 0/2 and 0/2 |
+
+On Intel, all 48 frames from the four separate-fence processes matched the
+complete pixel and packet reference. All 48 observed GPU tags matched the
+submitted frames. Both logged split runs used distinct acquire and submit
+handles, with the same submit handle across resize. Both logged shared
+runs reused the acquisition handle for submission. Both configurations
+returned success for every logged acquire, submit and present, both waits
+and both resets before mapping. The Intel trace reported coherent memory
+flags 14. Fence reuse affected the outcome in both paired comparisons on
+this guest. All tested separate-fence paths wrote a GPU tag.
+
+Across Intel's 14 comparison launches, 120 of the 168 frame records matched
+the expected bytes. Another 46 had exactly the packet and full image for the
+opposite draw state at that extent. Two contained mixed images. In the
+reverse quiet shared run, frame 3 had the expected packet and 146,668 wrong
+pixels. In the reverse ordinary shared run, frame 5 had the opposite packet
+and 161,999 wrong pixels. Every differing pixel in these two frames had the
+value from the alternate reference at that location. The default Intel
+process exited 134 with zero capture bytes. LLDB showed the Metal argument
+encoder in MoltenVK physical-device initialization during `vkCreateInstance`.
+Fence selection happens later.
+
+The receiver checked the complete captures from the native ZIPs against the
+checked-in clear/triangle images and three/zero packets. The SHA-256 digests
+of the arm64 and Intel report ZIPs were
+`60a2327bd0ad2cffbe4ed7e6f404084e89aed16d4c3f7640d8abf439c47a8ff7`
+and `7527cfbd9543729c8376a256a5c3182e8509e19d841fcfdeaca417c5bd2e4382`.
+Shared-pool job `5b68a843-57c2-46ed-b32d-43397cc68158` tests the untagged
+generated-draw path with separate fences and retains the untagged shared
+control. This entry records execution outcomes. Performance and sanitizer
+observations for the code change are in the preceding entry.
+
+The published Pages branch retained `fe3460bc`. The hosted deployment
+verifier stopped on the first manifest comparison, expected `6d5d0529` and
+received `4fdd7963`. The live build receipt named `a580e70a`. The delivery
+workflow completed preparation and skipped publication for the application
+revision. [Jenkins delivery check](https://github.com/TrevorSundberg/tower/actions/runs/46283685181)
