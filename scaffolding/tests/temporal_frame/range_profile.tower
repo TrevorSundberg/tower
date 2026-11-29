@@ -1,0 +1,67 @@
+import tower;
+import ..library.temporal_history;
+
+extern fn tower_history_v1_range_move(dst: u8*, src: u8*, count: usize, frame: TemporalFrame*): void;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(id: i32, stamp: usize*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize): i32;
+struct Range { dst: u8*; src: u8*; count: usize; }
+
+fn require(ok: bool): void { if !ok { trap("range benchmark mismatch", 0); } }
+fn now(id: i32): usize {
+    var stamp: usize[2];
+    require(clock_gettime(id, &stamp[0]) == 0);
+    return stamp[0] * 1000000000 + stamp[1];
+}
+fn run(frame: TemporalFrame*, capture: u8*): usize {
+    var a = bits(Range*, capture);
+    tower_history_v1_range_move(a.dst, a.src, a.count, frame);
+    return a.count;
+}
+fn retained(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccess) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var large = strcmp(argv[1], "large") == 0;
+    if !large && strcmp(argv[1], "short") != 0 { return 2; }
+    var width: usize = large ? 4096 : 4;
+    var calls: usize = large ? 64 : 32768;
+    var h = temporal_create();
+    require(h != null);
+    defer temporal_destroy(h);
+    var bytes = temporal_record_region(h, width * 2);
+    require(bytes != null);
+    var initial = alloc(u8, width);
+    require(initial != null);
+    defer free(initial);
+    for (var j: usize = 0; j < width; j++) { initial[j] = convert(u8, (17 + j * 7) % 256); }
+    var edit = temporal_edit(h);
+    var write = temporal_store_at(edit, temporal_point(h), bytes, initial, width);
+    require(write.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    var a: Range = { dst: bytes + width, src: bytes, count: width };
+    var cpu = now(2);
+    var wall = now(1);
+    for (var j: usize = 0; j < calls; j++) {
+        require(temporal_run(h, run, bits(u8*, &a), sizeof(Range)) == width && h.status == TemporalStatus.Ok);
+    }
+    printf("record_wall_ns=%zu cpu_ns=%zu retained_B=%zu\n", now(1) - wall, now(2) - cpu, retained(h));
+    for (var sample: usize = 0; sample < 2; sample++) {
+        initial[width / 2]++;
+        cpu = now(2); wall = now(1);
+        edit = temporal_edit(h);
+        require(temporal_replace(edit, write, initial) && temporal_repair(edit) == TemporalStatus.Ok);
+        printf("repair_wall_ns=%zu cpu_ns=%zu calls=%zu\n", now(1) - wall, now(2) - cpu, h.reruns);
+        require(h.reruns == calls);
+        var checksum: usize = 0;
+        for (var j: usize = 0; j < width; j++) {
+            require(bytes[j] == initial[j] && bytes[width + j] == initial[j]);
+            checksum += convert(usize, bytes[width + j]);
+        }
+        printf("width=%zu calls=%zu checksum=%zu\n", width, calls, checksum);
+    }
+    return 0;
+}

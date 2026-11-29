@@ -20,8 +20,8 @@ except accesses to verified private stack slots. The runtime checks addresses
 and access shape. Loader and adapter code must keep the history and guest code
 live through the last replay, and keep host effects out of the callback.
 
-Apply the separate `evidence/source.patch` from receipt `133ebb7e` to the
-checkout to supply `scaffolding/library/temporal_history.tower` for the caller.
+The original scalar fixture used the runtime patch from receipt `133ebb7e`. This
+checkout includes `scaffolding/library/temporal_history.tower` for the caller.
 From the checkout root, with the rebuilt driver on PATH, run
 
 ```sh
@@ -43,6 +43,24 @@ marker in the object.
 
 The archived scalar profile retains its original entry names and
 `builtin_temporal_load/store` imports. The frame profile supports the history
-runtime's fixed-shape, synchronous scalar contract. It provides no protocol
+runtime's fixed-shape, synchronous recording contract. It provides no protocol
 for capturing host effects, guest allocation, indirect calls or changing the
 recorded sequence during repair.
+
+## Checked byte moves
+
+In a frame guest, Foundation `copy(destination, source, count)` invokes
+`temporal_record_move(frame, destination, source, count)`. Both spans must
+belong to the callback's registered region. An empty span can start anywhere
+through the logical end, which has its own reserved address. A move records
+a source and destination event even when their widths are zero. A self-move
+captures the old producers and creates new versions at the same addresses.
+Repair requires the same addresses, widths and event kinds. The callback
+borrows the frame for the duration of the call.
+
+Build `range_guest.tower` with the frame profile and link its object into the
+ordinary `range_test.tower` using the driver commands above. The test checks
+the complete byte state, version heads, source producers, subscriptions and
+callback invocations against forward replay. The stack-only and mixed-range
+fixtures exercise the compilation diagnostic. The runtime from commit
+13d9f25b and its range extension are included in the integrated source bundle.

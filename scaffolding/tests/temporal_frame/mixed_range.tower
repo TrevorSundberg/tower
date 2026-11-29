@@ -1,0 +1,6 @@
+import tower;
+
+export fn mixed_range(dst: u8*, count: usize): void {
+    var local: u8[8];
+    copy(dst, &local[0], count);
+}
