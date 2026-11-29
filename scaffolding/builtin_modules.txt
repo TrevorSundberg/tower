@@ -30,6 +30,7 @@ library/stack.tower
 library/storage.tower
 library/temporal_file.tower
 library/temporal_history.tower
+library/temporal_ranges.tower
 library/temporal_region.tower
 library/temporal_source_diff.tower
 library/test_fixtures.tower

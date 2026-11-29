@@ -32,8 +32,5 @@ changes its second read address during replay. Rejection after six earlier
 dispatches must preserve the old revision, words and bytes. A valid retry
 uses the same committed revision.
 
-The byte reader puts its input in the low byte of a zeroed private word.
-On this profile a checked `convert(u32, *source)` emits an out-of-range
-trap call even for an unsigned byte. The profile checks calls before
-optimization and rejects that form. The little-endian representation here
-matches the profile's x86-64 target.
+The byte reader widens its input with ordinary `convert(u32, *source)`.
+The framed guest records a one-byte load and a four-byte result store.

@@ -1,0 +1,636 @@
+import tower;
+import .library.temporal_ranges;
+import .library.temporal_history;
+import .library.work_pool;
+import .host.memory;
+
+extern fn pthread_self(): usize;
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn sem_clockwait(signal: void*, clock: i32, deadline: usize*): i32;
+extern fn __errno_location(): i32*;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+var Producer: usize = 1;
+var Left: usize = 2;
+var Right: usize = 3;
+var Independent: usize = 4;
+enum Disposition: u32 { Commit, FailRight, CancelAfterReceipt }
+enum Outcome: u32 { Published, Rejected, Cancelled, Broken, UnsupportedShape }
+
+var MonotonicClock: i32 = 1;
+var ThreadCpuClock: i32 = 3;
+
+fn clock_ns(id: i32): usize {
+    var stamp: usize[2];
+    if clock_gettime(id, &stamp[0]) != 0 { trap("clock_gettime failed", 0); }
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+fn rendezvous(own: void*, peer: void*): bool {
+    var stamp: usize[2];
+    if clock_gettime(MonotonicClock, &stamp[0]) != 0 { return false; }
+    stamp[0] += 5;
+    work_signal_post(peer);
+    while sem_clockwait(own, MonotonicClock, &stamp[0]) != 0 { if *__errno_location() != 4 { return false; } }
+    return true;
+}
+
+enum Program: u32 { Scalar, Split, Prefix, Suffix, Join, Crossing }
+struct Capture { role: usize; paced: bool; program: Program; input_size: usize; output_size: usize; }
+
+// Region bytes hold the private input mirror, one failure byte and the output.
+// Captures contain only scalars. No callback can follow an edge to another owner.
+fn evaluate(frame: TemporalFrame*, args: u8*): usize {
+    var capture = bits(Capture*, args);
+    var bytes = frame.history.bytes;
+    var x: usize = 0;
+    var mode = capture.program;
+    if mode == Program.Prefix || mode == Program.Suffix || mode == Program.Crossing {
+        var offset: usize = mode == Program.Prefix ? 0 : (mode == Program.Suffix ? 1 : capture.input_size - 2);
+        if mode == Program.Crossing { x = convert(usize, temporal_record_load(frame, bytes + offset, 1)); }
+        var pair = convert(usize, temporal_record_load(frame, bytes + offset, 2));
+        x += (pair & 255) + 3 * (pair >> 8);
+    } else {
+        if mode == Program.Join {
+            x = convert(usize, temporal_record_load(frame, bytes + capture.input_size - 2, 1));
+            x += convert(usize, temporal_record_load(frame, bytes + capture.input_size - 1, 1));
+        } else { x = convert(usize, temporal_record_load(frame, bytes, 1)); }
+    }
+    var reject = temporal_record_load(frame, bytes + capture.input_size, 1);
+    var word = capture.role == Producer ? 256 + x / 2 : capture.role * 257 + x * capture.role;
+    if mode == Program.Split { word = (x >> 5) | (((x >> 3) & 3) << 8) | (((x >> 1) & 3) << 16); }
+    temporal_record_store(frame, bytes + capture.input_size + 1, convert(u64, word), capture.output_size);
+    if reject != 0 { temporal_record_fail(frame); }
+    if capture.paced && frame.replay {
+        var product = word * (word + 1);
+        for(var i: usize = 0; i < 2097152; i++) { word = product / word; }
+    }
+    return word;
+}
+
+struct Result { role: usize; input: u8; byte: u8; word: usize; }
+struct Snapshot { generation: usize; rows: Result[4]; values: TemporalRangeValue[4]; }
+struct Region {
+    h: TemporalHistory*;
+    input: TemporalWrite;
+    fault: TemporalWrite;
+    capture: Capture;
+    thread: usize;
+    runs: usize;
+    begin: usize;
+    end: usize;
+    cpu_ns: usize;
+    ok: bool;
+    rejected: bool;
+    wanted: u8[8];
+    reads: TemporalRangeRead[2];
+    reject: u8;
+    own_gate: void*;
+    peer_gate: void*;
+}
+struct Handoff {
+    regions: Region[4];
+    consumers: TemporalRangeConsumer[4];
+    published: Snapshot;
+    gates: void*[2];
+}
+struct Request {
+    source: u8; independent: u8;
+    mode: Disposition;
+    reverse: bool;
+    probe: bool;
+}
+struct Attempt {
+    diagnostic: TemporalRangeStatus;
+    consumer: usize;
+    trace: usize; // Ordered callback IDs, folded after joins, independent of receipt order.
+    counts: usize[4];
+    receipts: usize;
+    cancelled: bool;
+    rejected: bool;
+    overlap_ns: usize;
+}
+
+fn same(a: Snapshot*, b: Snapshot*): bool {
+    if a.generation != b.generation { return false; }
+    for(var i: usize = 0; i < sizeof(decltype(a.rows)) / sizeof(Result); i++) {
+        var p = &a.rows[i]; var q = &b.rows[i];
+        var value = &a.values[i];
+        if value.length != b.values[i].length { return false; }
+        for(var lane: usize = 0; lane < value.length; lane++) {
+            if value.bytes[lane] != b.values[i].bytes[lane] { return false; }
+        }
+        if p.role != q.role || p.input != q.input || p.byte != q.byte || p.word != q.word { return false; }
+    }
+    return true;
+}
+
+fn run_region(r: Region*): bool {
+    var h = r.h;
+    var recording = h.calls.length == 0;
+    r.rejected = false;
+    r.runs = 0;
+    r.thread = pthread_self();
+    var edit = temporal_edit(h);
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    if recording {
+        var point = temporal_point(h);
+        r.input = temporal_store_at(edit, point, h.bytes, &r.wanted[0], r.capture.input_size);
+        r.fault = temporal_store_at(edit, point, h.bytes + r.capture.input_size, &r.reject, 1);
+        if r.input.owner != h || r.fault.owner != h { return false; }
+    } else {
+        if !temporal_replace(edit, r.input, &r.wanted[0]) || !temporal_replace(edit, r.fault, &r.reject) { return false; }
+    }
+    if r.own_gate != null {
+        if !rendezvous(r.own_gate, r.peer_gate) { return false; }
+        r.begin = clock_ns(MonotonicClock);
+        r.cpu_ns = clock_ns(ThreadCpuClock);
+    }
+    var status = temporal_repair(edit);
+    if r.own_gate != null {
+        r.cpu_ns = clock_ns(ThreadCpuClock) - r.cpu_ns;
+        r.end = clock_ns(MonotonicClock);
+    }
+    r.runs = h.reruns;
+    if status != TemporalStatus.Ok {
+        r.rejected = status == TemporalStatus.Trap && r.reject != 0 && h.reruns == 1;
+        return r.rejected;
+    }
+    if recording {
+        temporal_run(h, evaluate, bits(u8*, &r.capture), sizeof(Capture));
+        if h.status != TemporalStatus.Ok { return false; }
+        r.runs++;
+    }
+    return !h.running && !h.editing && h.bytes[0] == r.wanted[0] && h.bytes[r.capture.input_size] == r.reject && h.calls.length == 1;
+}
+
+export fn work_kernel_execute(payload: void*): void {
+    var r = bits(Region*, payload);
+    r.ok = run_region(r);
+}
+
+// Only the region descriptor and its own history are mutable during its loan.
+// Submission order may change the owning pthread. Joined callback traces are
+// consumed in stable region order. The coordinator alone reads published.
+fn wave(pool: WorkPool*, jobs: Region**, count: usize, reverse: bool, cancel: bool,
+    visible: Snapshot*, previous: Snapshot*, a: Attempt*): bool {
+    var base: usize = 0;
+    if count == 1 {
+        // With no sibling to overlap, keep the receipt on the caller.
+        var r = jobs[0];
+        r.ok = run_region(r);
+        a.receipts++; a.cancelled = a.cancelled || cancel;
+        if !r.ok || !same(visible, previous) { return false; }
+        base++;
+    }
+    while base < count {
+        var batch = count - base;
+        if batch > pool.count { batch = pool.count; }
+        var sent: usize = 0;
+        for(; sent < batch; sent++) {
+            var pos = base + sent;
+            var r = jobs[reverse ? count - 1 - pos : pos];
+            if !work_pool_submit(pool, bits(void*, r)) { break; }
+        }
+        var seen: usize = 0;
+        var ok = sent == batch;
+        while pool.running != 0 {
+            var done = bits(Region*, work_pool_receive(pool, true));
+            a.receipts++;
+            if cancel && base + sent == count { a.cancelled = true; }
+            if !same(visible, previous) { ok = false; }
+            var found = false;
+            for(var i: usize = 0; i < sent; i++) {
+                var pos = base + i;
+                if jobs[reverse ? count - 1 - pos : pos] == done {
+                    var bit = convert(usize, 1) << i;
+                    if (seen & bit) != 0 || !done.ok { ok = false; }
+                    seen |= bit;
+                    found = true;
+                }
+            }
+            if !found { ok = false; }
+        }
+        if !ok || seen != (convert(usize, 1) << sent) - 1 { return false; }
+        base += sent;
+    }
+    for(var i: usize = 0; i < count; i++) {
+        var r = jobs[i];
+        a.rejected = a.rejected || r.rejected;
+        a.counts[r.capture.role - 1] += r.runs;
+        if r.runs != 0 { a.trace = a.trace * 10 + r.capture.role; }
+    }
+    return true;
+}
+
+// A stage may read any published byte in its namespace. Only executed loads
+// become dependencies. Each dirty consumer receives a complete private copy
+// so both parents of a join are available to the same repair.
+fn publish_region(next: Snapshot*, r: Region*, input_offset: usize): bool {
+    var slot = r.capture.role - 1;
+    var bytes = r.h.bytes;
+    var start = r.capture.input_size + 1;
+    next.rows[slot] = { role: r.capture.role, input: bytes[input_offset],
+        byte: bytes[start], word: r.h.calls.data[0].result };
+    return temporal_range_publish(&next.values[slot], bytes + start, r.capture.output_size);
+}
+
+fn root_wave(pool: WorkPool*, r: Region*, value: u8, visible: Snapshot*, previous: Snapshot*, a: Attempt*): bool {
+    if r.h.calls.length != 0 && r.h.bytes[0] == value { return true; }
+    r.wanted[0] = value;
+    return wave(pool, &r, 1, false, false, visible, previous, a);
+}
+
+fn consumer_wave(g: Handoff*, pool: WorkPool*, next: Snapshot*, previous: Snapshot*, q: Request,
+    a: Attempt*, parents: usize): Outcome {
+    var pending: Region*[4];
+    var count: usize = 0;
+    var values = &next.values[0];
+    var n = sizeof(decltype(g.consumers)) / sizeof(TemporalRangeConsumer);
+    for(var i: usize = 0; i < n; i++) {
+        var c = &g.consumers[i];
+        if c.parents == parents {
+            var r = &g.regions[i];
+            r.reject = convert(u8, q.mode == Disposition.FailRight && r.capture.role == Right);
+            c.local_dirty = r.h.bytes[r.capture.input_size] != r.reject;
+        }
+    }
+    var index: usize = 0;
+    loop {
+        index = temporal_range_next(&g.consumers[0], n, index, values, parents);
+        if index == n { break; }
+        var r = &g.regions[index];
+        if r.capture.input_size > sizeof(decltype(r.wanted)) || !temporal_range_copy(values, parents, &r.wanted[0], r.capture.input_size) {
+            a.diagnostic = TemporalRangeStatus.InvalidMirror; a.consumer = r.capture.role;
+            return Outcome.UnsupportedShape;
+        }
+        r.own_gate = null; r.peer_gate = null;
+        if q.probe && pool.threaded && parents == 1 && count < 2 {
+            r.own_gate = g.gates[count]; r.peer_gate = g.gates[1 - count];
+        }
+        pending[count] = r; count++; index++;
+    }
+    if q.probe && parents == 1 && count != 2 { return Outcome.Broken; }
+    if !wave(pool, &pending[0], count, q.reverse, q.mode == Disposition.CancelAfterReceipt,
+        &g.published, previous, a) { return Outcome.Broken; }
+    if a.rejected { return Outcome.Rejected; }
+    if a.cancelled || q.mode == Disposition.CancelAfterReceipt { return Outcome.Cancelled; }
+    if q.probe && pool.threaded && parents == 1 {
+        var l = pending[0]; var r = pending[1];
+        var begin = l.begin > r.begin ? l.begin : r.begin;
+        var end = l.end < r.end ? l.end : r.end;
+        var earliest = l.begin < r.begin ? l.begin : r.begin;
+        var latest = l.end > r.end ? l.end : r.end;
+        var envelope = latest - earliest;
+        var cpu = l.cpu_ns + r.cpu_ns;
+        printf("left_cpu_ns=%zu right_cpu_ns=%zu envelope_ns=%zu left_wall_ns=%zu right_wall_ns=%zu\n",
+            l.cpu_ns, r.cpu_ns, envelope, l.end - l.begin, r.end - r.begin);
+        if end <= begin || cpu <= envelope || l.thread == r.thread { return Outcome.Broken; }
+        a.overlap_ns = end - begin;
+    }
+    for(var i: usize = 0; i < sizeof(decltype(g.regions)) / sizeof(Region); i++) {
+        var r = &g.regions[i];
+        var c = &g.consumers[i];
+        if c.parents != parents { continue; }
+        if !c.observed {
+            var status = temporal_range_observe(r.h, r.input, values, parents, c.reads, c.capacity, &c.used);
+            if status != TemporalRangeStatus.Ok {
+                a.diagnostic = status; a.consumer = r.capture.role;
+                return Outcome.UnsupportedShape;
+            }
+            c.observed = true;
+        }
+        if !publish_region(next, r, c.used == 0 ? 0 : c.reads[0].local) { return Outcome.UnsupportedShape; }
+    }
+    return Outcome.Published;
+}
+
+fn request(g: Handoff*, pool: WorkPool*, q: Request, a: Attempt*): Outcome {
+    var previous = g.published;
+    var next: Snapshot = { generation: previous.generation + 1, ..default };
+    if previous.generation == 0 && q.mode != Disposition.Commit { return Outcome.Broken; }
+    var root = &g.regions[Producer - 1];
+    if !root_wave(pool, root, q.source, &g.published, &previous, a) || !publish_region(&next, root, 0) { return Outcome.Broken; }
+    var outcome = consumer_wave(g, pool, &next, &previous, q, a, 1);
+    if outcome != Outcome.Published { return outcome; }
+    var last = &g.regions[Independent - 1];
+    var parents = g.consumers[Independent - 1].parents;
+    if parents == 0 {
+        if !root_wave(pool, last, q.independent, &g.published, &previous, a) || !publish_region(&next, last, 0) { return Outcome.Broken; }
+    } else {
+        outcome = consumer_wave(g, pool, &next, &previous, q, a, parents);
+        if outcome != Outcome.Published { return outcome; }
+    }
+    g.published = next;
+    return Outcome.Published;
+}
+
+// Cold serial forward execution from external inputs. The row sequence is
+// the public trace order. Arithmetic and dependency selection are independent
+// of the callback, subscriptions, private bytes and published results.
+fn cold(source: u8, independent: u8, generation: usize): Snapshot {
+    var result: Snapshot = { generation: generation, ..default };
+    var handed = convert(u8, convert(usize, source) >> 1);
+    var x = convert(usize, handed);
+    result.rows[0] = { role: Producer, input: source, byte: handed, word: 256 + x };
+    var left = 514 + x + x;
+    result.rows[1] = { role: Left, input: handed, byte: convert(u8, left & 255), word: left };
+    var right = 771 + 3 * x;
+    result.rows[2] = { role: Right, input: handed, byte: convert(u8, right & 255), word: right };
+    var other = 1028 + (convert(usize, independent) << 2);
+    result.rows[3] = { role: Independent, input: independent, byte: convert(u8, other & 255), word: other };
+    for(var i: usize = 0; i < sizeof(decltype(result.rows)) / sizeof(Result); i++) {
+        result.values[i].length = 1;
+        result.values[i].bytes[0] = result.rows[i].byte;
+    }
+    return result;
+}
+
+// Verify the retained history behind a cold row while the coordinator owns it.
+// Capture and input handles must still designate the original call and writes.
+fn matches_region(r: Region*, row: Result): bool {
+    var h = r.h;
+    if h.editing || h.running || h.size != 3 || h.inputs.length != 2 || h.calls.length != 1
+        || h.accesses.length != 3 || h.reads.length != 2 || h.captures.length != sizeof(Capture) { return false; }
+    var call = &h.calls.data[0]; var saved = bits(Capture*, h.captures.data);
+    if call.entry != evaluate || !call.has_arguments || call.argument_offset != 0 || saved.role != row.role
+        || saved.paced != r.capture.paced || call.first != 0 || convert(usize, call.end) != h.accesses.length
+        || call.result != row.word || h.bytes[0] != row.input || h.bytes[1] != 0 || h.bytes[2] != row.byte { return false; }
+    for(var i: usize = 0; i < h.accesses.length; i++) {
+        var access = &h.accesses.data[i];
+        if convert(usize, access.address) != i || access.width != 1 { return false; }
+        if i < h.inputs.length {
+            var write = i == 0 ? r.input : r.fault;
+            if write.owner != h || write.slot != i || access.kind != TemporalAccessKind.Load || convert(usize, access.first) >= h.reads.length { return false; }
+            var input = &h.inputs.data[i];
+            var read = &h.reads.data[access.first];
+            if input.generation != write.generation || input.count != 1 || read.region != 0 || read.producer != input.first
+                || h.latest[i] != input.first { return false; }
+        } else {
+            if access.kind != TemporalAccessKind.Store || access.first != h.latest[i] { return false; }
+        }
+    }
+    return true;
+}
+
+fn cold_diamond(source: u8, generation: usize): Snapshot {
+    var s: Snapshot = { generation: generation, ..default };
+    var x = convert(usize, source);
+    var lo = x / 32; var mid = (x / 8) % 4; var hi = (x / 2) % 4;
+    var root = lo + mid * 256 + hi * 65536;
+    var left = 514 + 2 * (lo + 3 * mid);
+    var right = 771 + 3 * (mid + 3 * hi);
+    var join = 1028 + 4 * (left % 256 + right % 256);
+    s.rows[0] = { role: Producer, input: source, byte: convert(u8, lo), word: root };
+    s.rows[1] = { role: Left, input: convert(u8, lo), byte: convert(u8, left % 256), word: left };
+    s.rows[2] = { role: Right, input: convert(u8, mid), byte: convert(u8, right % 256), word: right };
+    s.rows[3] = { role: Independent, input: convert(u8, left % 256), byte: convert(u8, join % 256), word: join };
+    for(var i: usize = 0; i < sizeof(decltype(s.rows)) / sizeof(Result); i++) {
+        s.values[i].length = 1; s.values[i].bytes[0] = s.rows[i].byte;
+    }
+    s.values[0].length = 4; s.values[0].bytes[1] = convert(u8, mid); s.values[0].bytes[2] = convert(u8, hi);
+    return s;
+}
+
+struct Check {
+    diamond: bool;
+    graph: Handoff;
+    oracle: Snapshot;
+    pool: WorkPool*;
+    verbose: bool;
+    step: usize;
+    overlap_ns: usize;
+    receipts: usize;
+}
+
+fn check(c: Check*, q: Request, outcome: Outcome, trace: usize): bool {
+    var a: Attempt = default;
+    var observed = request(&c.graph, c.pool, q, &a);
+    c.step++;
+    if outcome == Outcome.Published {
+        if c.diamond { c.oracle = cold_diamond(q.source, c.oracle.generation + 1); }
+        else { c.oracle = cold(q.source, q.independent, c.oracle.generation + 1); }
+    }
+    var counts = trace;
+    var wanted: usize[4] = default;
+    while counts != 0 { wanted[counts % 10 - 1]++; counts /= 10; }
+    var ok = true;
+    for(var i: usize = 0; i < sizeof(decltype(wanted)) / sizeof(usize); i++) {
+        if wanted[i] != a.counts[i] { ok = false; }
+        if !c.diamond && observed == Outcome.Published && !matches_region(&c.graph.regions[i], c.oracle.rows[i]) { ok = false; }
+    }
+    if a.receipts != (wanted[0] + wanted[1] + wanted[2] + wanted[3])
+        || (q.probe && c.pool.threaded && a.overlap_ns == 0) { ok = false; }
+    if !ok || observed != outcome || a.trace != trace || !same(&c.oracle, &c.graph.published) {
+        printf("receipts=%zu required=%zu snapshot_matches=%zu running=%zu\n", a.receipts, wanted[0] + wanted[1] + wanted[2] + wanted[3],
+            convert(usize, same(&c.oracle, &c.graph.published)), c.pool.running, 0);
+        printf("FAIL step=%zu outcome=%zu wanted_outcome=%zu trace=%zu wanted_trace=%zu\n",
+            c.step, convert(usize, observed), convert(usize, outcome), a.trace, trace);
+        return false;
+    }
+    if observed == Outcome.UnsupportedShape {
+        printf("unsupported_consumer=%zu range_status=%zu generation=%zu receipts=%zu running=%zu\n",
+            a.consumer, convert(usize, a.diagnostic), c.graph.published.generation, a.receipts, c.pool.running);
+        if a.diagnostic != TemporalRangeStatus.CrossProducer || a.consumer != Independent { return false; }
+    }
+    if c.diamond {
+        printf("diamond_step=%zu generation=%zu outcome=%zu calls_in_order=%zu receipts=%zu\n",
+            c.step, c.graph.published.generation, convert(usize, observed), a.trace, a.receipts);
+    }
+    if c.verbose {
+        for(var i: usize = 0; i < sizeof(decltype(c.oracle.rows)) / sizeof(Result); i++) {
+            var row = &c.graph.published.rows[i];
+            printf("row_step=%zu role=%zu input=%zu byte=%zu word=%zu\n", c.step, row.role, convert(usize, row.input), convert(usize, row.byte), row.word);
+        }
+        printf("step=%zu generation=%zu outcome=%zu calls_in_order=%zu receipts=%zu\n",
+            c.step, c.graph.published.generation, convert(usize, observed), a.trace, a.receipts);
+    }
+    c.overlap_ns += a.overlap_ns;
+    c.receipts += a.receipts;
+    return true;
+}
+
+fn retained(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (sizeof(u8) + sizeof(u32) + sizeof(TemporalLinks)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.captures.capacity + h.heap.capacity * sizeof(u32);
+}
+
+fn open_region(g: Handoff*, i: usize, parents: usize): bool {
+    var r = &g.regions[i];
+    r.h = temporal_create();
+    if r.h == null || temporal_record_region(r.h, r.capture.input_size + 1 + r.capture.output_size) == null { return false; }
+    g.consumers[i] = { parents: parents, mirror: r.h.bytes, reads: &r.reads[0],
+        capacity: sizeof(decltype(r.reads)) / sizeof(TemporalRangeRead), ..default };
+    return true;
+}
+
+fn trial(pool: WorkPool*, probe: bool, paced: bool, run: usize, pairs: usize): bool {
+    var c: Check = { pool: pool, verbose: probe, ..default };
+    var g = &c.graph;
+    var n = sizeof(decltype(g.regions)) / sizeof(Region);
+    defer {
+        for(var i: usize = 0; i < n; i++) {
+            if g.regions[i].h != null && !temporal_destroy(g.regions[i].h) { trap("History still active after drain", 0); }
+        }
+        work_signal_close(g.gates[0]); work_signal_close(g.gates[1]);
+    }
+    for(var i: usize = 0; i < n; i++) {
+        var r = &g.regions[i];
+        r.capture = { role: i + 1, input_size: 1, output_size: 1, program: Program.Scalar, paced: paced && (i + 1 == Left || i + 1 == Right) };
+        if !open_region(g, i, i + 1 == Left || i + 1 == Right ? 1 : 0) { return false; }
+    }
+    for(var i: usize = 0; i < sizeof(decltype(g.gates)) / sizeof(void*); i++) {
+        if probe && pool.threaded {
+            g.gates[i] = work_signal_open();
+            if g.gates[i] == null { return false; }
+        }
+    }
+    var q: Request = { source: 10, independent: 3, ..default };
+    if !check(&c, q, Outcome.Published, 1234) { return false; }
+    var first_left = g.regions[Left - 1].thread; var first_right = g.regions[Right - 1].thread;
+    q.source = 11;
+    if !check(&c, q, Outcome.Published, 1) { return false; }
+    q.source = 14; q.reverse = true; q.probe = probe;
+    if !check(&c, q, Outcome.Published, 123) { return false; }
+    var left = g.regions[Left - 1].thread; var right = g.regions[Right - 1].thread;
+    if (left != first_left) != pool.threaded || (right != first_right) != pool.threaded
+        || (pool.threaded && (left != first_right || right != first_left)) { return false; }
+    if probe {
+        printf("left_before=%zu left_after=%zu right_before=%zu right_after=%zu intersection_ns=%zu\n",
+            first_left, left, first_right, right, c.overlap_ns);
+    }
+    q.probe = false; q.reverse = false; q.independent = 4;
+    if !check(&c, q, Outcome.Published, 4) { return false; }
+    q.source = 18; q.mode = Disposition.FailRight;
+    if !check(&c, q, Outcome.Rejected, 123) { return false; }
+    // The successful sibling may stay privately prepared. Prove the failed
+    // store rolled back, and that the same source request can complete.
+    var failed_proposal = cold(q.source, q.independent, c.oracle.generation);
+    if !matches_region(&g.regions[Left - 1], failed_proposal.rows[Left - 1])
+        || !matches_region(&g.regions[Right - 1], c.oracle.rows[Right - 1]) { return false; }
+    q.mode = Disposition.Commit;
+    if !check(&c, q, Outcome.Published, 3) { return false; }
+    q.source = 22; q.mode = Disposition.CancelAfterReceipt;
+    if !check(&c, q, Outcome.Cancelled, 123) { return false; }
+    q.mode = Disposition.Commit;
+    if !check(&c, q, Outcome.Published, 0) { return false; }
+    // Supersede a failed request with an unrelated edit to the last published
+    // inputs. Producer and successful sibling need repair back to those inputs.
+    q.source = 28; q.mode = Disposition.FailRight;
+    if !check(&c, q, Outcome.Rejected, 123) { return false; }
+    q.source = 22; q.independent = 250; q.mode = Disposition.Commit;
+    if !check(&c, q, Outcome.Published, 124) { return false; }
+    c.verbose = false;
+    if probe { printf("coordinator_B=%zu subscriptions=%zu lanes=%zu\n", sizeof(Handoff),
+        g.consumers[1].used + g.consumers[2].used, pool.count, 0, 0); }
+    var bytes: usize = 0;
+    for(var i: usize = 0; i < n; i++) { bytes += retained(g.regions[i].h); }
+    // Same two edits, same live histories, pool and starting input each time.
+    for(var pass: usize = 1; pass <= 2; pass++) {
+        var before: i64[18]; var after: i64[18];
+        if getrusage(0, &before[0]) != 0 { return false; }
+        var start = clock_ns(MonotonicClock);
+        for(var pair: usize = 0; pair < pairs; pair++) {
+            q.source = 25;
+            if !check(&c, q, Outcome.Published, 123) { return false; }
+            q.source = 22;
+            if !check(&c, q, Outcome.Published, 123) { return false; }
+        }
+        var elapsed = clock_ns(MonotonicClock) - start;
+        if getrusage(0, &after[0]) != 0 { return false; }
+        var after_bytes: usize = 0;
+        for(var i: usize = 0; i < n; i++) { after_bytes += retained(g.regions[i].h); }
+        if after_bytes != bytes { return false; }
+        var cpu = (after[0] - before[0] + after[2] - before[2]) * 1000000 + after[1] - before[1] + after[3] - before[3];
+        printf("trial=%zu pass=%zu pairs=%zu wall_ns=%zu cpu_us=%zu\n", run, pass, pairs, elapsed, convert(usize, cpu));
+        printf("history_B=%zu peak_KiB=%zu generation=%zu receipts=%zu lanes=%zu\n", bytes, convert(usize, after[4]), c.oracle.generation, c.receipts, pool.count);
+    }
+    for(var i: usize = 0; i < pool.count; i++) { if pool.slots[i].job != null || pool.slots[i].busy { return false; } }
+    return pool.running == 0;
+}
+
+fn has_range(c: TemporalRangeConsumer*, i: usize, producer: usize, offset: usize, size: usize): bool {
+    if i >= c.used { return false; }
+    var r = &c.reads[i];
+    return r.producer == producer && r.offset == offset && r.length == size;
+}
+
+fn diamond_trial(pool: WorkPool*, malformed: bool): bool {
+    var c: Check = { pool: pool, diamond: true, ..default };
+    var g = &c.graph;
+    var n = sizeof(decltype(g.regions)) / sizeof(Region);
+    defer {
+        for(var i: usize = 0; i < n; i++) {
+            if g.regions[i].h != null && !temporal_destroy(g.regions[i].h) { trap("Undrained diamond history", 0); }
+        }
+    }
+    // Each consumer sees the entire preceding stage namespace. The two
+    // siblings execute different subrange loads. Only the join reads both.
+    for(var i: usize = 0; i < n; i++) {
+        var role = i + 1;
+        var program = role == Producer ? Program.Split : (role == Left ? Program.Prefix :
+            (role == Right ? Program.Suffix : (malformed ? Program.Crossing : Program.Join)));
+        g.regions[i].capture = { role: role, program: program, input_size: i == 0 ? 1 : (i == n - 1 ? 6 : 4),
+            output_size: i == 0 ? 4 : 1, ..default };
+        if !open_region(g, i, i == 0 ? 0 : (i == n - 1 ? i : 1)) { return false; }
+    }
+    var q: Request = default;
+    if malformed {
+        // One two-byte load starts in left and ends in right. Both histories
+        // and the join ran, but no snapshot or usable join handles may escape.
+        if !check(&c, q, Outcome.UnsupportedShape, 1234) || g.consumers[n - 1].used != 0 { return false; }
+        return pool.running == 0;
+    }
+    if !check(&c, q, Outcome.Published, 1234) { return false; }
+    var l = &g.consumers[1]; var r = &g.consumers[2]; var j = &g.consumers[3];
+    if l.used != 1 || r.used != 1 || j.used != 2 || !has_range(l, 0, 0, 0, 2)
+        || !has_range(r, 0, 0, 1, 2) || !has_range(j, 0, 1, 0, 1) || !has_range(j, 1, 2, 0, 1) { return false; }
+    q.source = 1;
+    if !check(&c, q, Outcome.Published, 1) { return false; }
+    q.source = 33;
+    if !check(&c, q, Outcome.Published, 124) { return false; }
+    q.source = 35;
+    if !check(&c, q, Outcome.Published, 134) { return false; }
+    q.source = 43;
+    if !check(&c, q, Outcome.Published, 1234) { return false; }
+    q.source = 51; q.mode = Disposition.FailRight;
+    if !check(&c, q, Outcome.Rejected, 123) { return false; }
+    q.source = 35; q.mode = Disposition.Commit;
+    if !check(&c, q, Outcome.Published, 1234) { return false; }
+    q.source = 43; q.mode = Disposition.CancelAfterReceipt;
+    if !check(&c, q, Outcome.Cancelled, 123) { return false; }
+    q.source = 35; q.mode = Disposition.Commit;
+    if !check(&c, q, Outcome.Published, 123) { return false; }
+    q.source = 43;
+    return check(&c, q, Outcome.Published, 1234) && pool.running == 0;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var lanes: usize = strcmp(argv[1], "4") == 0 ? 4 : (strcmp(argv[1], "2") == 0 ? 2 : (strcmp(argv[1], "1") == 0 ? 1 : 0));
+    var probe = strcmp(argv[2], "overlap") == 0;
+    var stream = strcmp(argv[2], "stream") == 0;
+    var compute = strcmp(argv[2], "compute") == 0;
+    if lanes == 0 || (!probe && !stream && !compute && strcmp(argv[2], "short") != 0) { return 2; }
+    var available = work_thread_pool_capacity();
+    if available > 0 && available < lanes {
+        printf("requires %zu lanes, host offers %zu\n", lanes, available, 0, 0, 0);
+        return 77;
+    }
+    var pool: WorkPool = default;
+    if !work_pool_open(&pool, lanes) { return 3; }
+    defer work_pool_close(&pool);
+    if pool.count != lanes || pool.threaded != (lanes > 1) {
+        printf("requested=%zu granted=%zu threaded=%zu\n", lanes, pool.count, convert(usize, pool.threaded), 0, 0);
+        return 4;
+    }
+    if probe && (!diamond_trial(&pool, false) || !diamond_trial(&pool, true)) { return 6; }
+    for(var i: usize = 1; i <= 3; i++) {
+        if !trial(&pool, probe, compute || (probe && pool.threaded), i, stream ? 128 : 1) { return 5; }
+    }
+    return 0;
+}
