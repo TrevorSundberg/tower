@@ -121,9 +121,87 @@ fn live_inputs(inputs: UnitFileInputs*): usize {
     return bytes;
 }
 
+extern fn frontend_modules_depfile(environment: void*, output: u8*, path: u8*): bool;
+
+// One optimized x86_64-pc-linux-gnu library object and its ordinary depfile.
+// The build owns the destination. Its seed texts, ABI and one lane are frozen
+// for this process. Read the next build byte only after both writes complete.
+fn library_edge(resources: u8*, source: u8*, object: u8*, owned: bool): i32 {
+    if !qualified_emitter() { driver_error("Expected LLVM 19.1.7", ""); return 2; }
+    var pool: WorkPool = default;
+    if !work_pool_open_kernel(&pool, 1, run_llvm_product) { return 2; }
+    defer work_pool_close(&pool);
+    var length = strlen(object);
+    if length < 2 || strcmp(object + length - 2, ".o") != 0 || strcmp(source, object) == 0 {
+        driver_error("Expected a separate .o destination: ", object);
+        return 2;
+    }
+    var depfile: ByteBuffer = default;
+    defer bytes_dispose(&depfile);
+    append(&depfile, object); append(&depfile, ".d");
+    assert(host_text_terminate(&depfile));
+    var session: DiskSession = { resources:resources, workers:1, retained:true,
+        trace:getenv("TOWER_UNIT_TRACE") != null, bedrock:read(resources, "bedrock.tower"),
+        foundation:read(resources, "foundation.tower"), ..default };
+    defer { bytes_dispose(&session.bedrock); bytes_dispose(&session.foundation); }
+    var unit: DiskUnit = { path:source, ..default };
+    defer { release_unit(&unit); dispose_products(&unit.products); }
+    loop {
+        var command = getchar();
+        if command == -1 { return 0; }
+        if command != convert(i32, *"b") { driver_error("Invalid build command", ""); return 2; }
+        var start = sample_edge();
+        assert(session.revision != ~convert(u64, 0));
+        session.revision++;
+        unit.counts = default;
+        var ok = refresh(&session, &unit, true);
+        report_edge("frontend", start);
+        if ok {
+            ok = emit_joined(&pool, &unit, 1, null, true, false, owned, false, false, false);
+        }
+        var writing = sample_edge();
+        if ok && !frontend_modules_depfile(frontend_units_environment(unit.batch, 1), object, depfile.data) {
+            driver_error("Cannot write dependency file: ", depfile.data); ok = false;
+        }
+        if ok && !driver_write_file(object, unit.products.object.data, unit.products.object.length) {
+            driver_error("Cannot write object: ", object); ok = false;
+        }
+        if !ok {
+            assert(unlink(object) == 0 || *__errno_location() == 2, "withdraw object");
+            assert(unlink(depfile.data) == 0 || *__errno_location() == 2, "withdraw depfile");
+        }
+        report_edge("output", writing);
+        var counts = &unit.counts;
+        var slot = &unit.products.publication;
+        printf("passes=%zu serializations=%zu emitted=%zu clean=%zu content_hits=%zu bitcode_bytes=%zu\n",
+            counts.passes, convert(usize, counts.bitcode_bytes > 0), counts.emits, counts.clean, counts.content_hits, counts.bitcode_bytes);
+        printf("image=%zu receipt=%zu revision=%zu object_revision=%zu\n", slot.image.size,
+            owned ? sizeof(EmissionPublication) + sizeof(usize) + history_bytes(slot.history) : 0, slot.image.revision, unit.products.object_revision, 0, 0);
+        if session.trace {
+            printf("builds=%zu bodies=%zu lowers=%zu backend_lowers=%zu equal_ir=%zu emits=%zu\n",
+                unit.builds, unit.counts.bodies, unit.counts.lower_jobs, unit.counts.backend_lowers,
+                unit.counts.equal_ir, unit.counts.emits);
+        }
+        var usage: i64[18];
+        assert(getrusage(0, &usage[0]) == 0);
+        printf("rss_kib=%zu\n", convert(usize, usage[4]), 0, 0, 0, 0, 0);
+        report_edge("request", start);
+        printf("reply=%zu ok=%zu ns=%zu charged=%zu histories=%zu products=%zu\n",
+            convert(usize, session.revision), convert(usize, ok), now() - start.wall,
+            unit.batch != null ? frontend_units_work_budget(unit.batch).used_bytes : 0,
+            live_inputs(&unit.inputs), unit.products.raw.capacity + unit.products.object.capacity);
+        assert(fflush(null) == 0);
+    }
+}
+
+
 // Opt-in native two-unit frontend client. Read one 'b' per build. Complete
 // withdrawal/emission before replying. EOF closes both joined owners.
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 5 {
+        var owned = strcmp(argv[1], "library-owned") == 0;
+        if owned || strcmp(argv[1], "library-direct") == 0 { return library_edge(argv[2], argv[3], argv[4], owned); }
+    }
     if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products|emission|emission-control|emission-owned RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
     var start = now();
     var combined = strcmp(argv[1], "body-products") == 0;
@@ -294,7 +372,8 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
 
 fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, optimize: bool, record: bool, owned: bool, warmed: bool, refuse: bool, cancel: bool): bool {
     var prepared: PreparedProduct[2] = default;
-    assert(count == sizeof(decltype(prepared)) / sizeof(PreparedProduct));
+    var edge = directory == null;
+    assert(edge ? count == 1 : count == sizeof(decltype(prepared)) / sizeof(PreparedProduct));
     var complete = false;
     defer {
         for (var i: usize = 0; i < count; i++) {
@@ -310,8 +389,11 @@ fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, 
         if !optimize && !owned { dispose_products(&unit.products); }
         p.prior = &unit.products;
         p.revision = unit.content_revision;
-        p.llvm = {counts: &unit.counts, optimize: optimize, serialize: owned || (record && optimize), measure: true, ..default};
-        if !prepare_product(p, frontend_units_program(unit.batch, 1), i != 0) { return false; }
+        p.llvm = {counts: &unit.counts, optimize: optimize, serialize: owned || (record && optimize), measure: true, edge:edge, ..default};
+        var stamp: EdgeSample = default;
+        if edge { stamp = sample_edge(); }
+        if !prepare_product(p, frontend_units_program(unit.batch, 1), edge || i != 0) { return false; }
+        if edge { report_edge("lower_and_compare", stamp); }
     }
     if !dispatch_products(pool, &prepared[0], count, false, warmed && optimize) { return false; }
     for (var i: usize = 0; i < count; i++) {
@@ -321,9 +403,16 @@ fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, 
             var began = now();
             var slot = &p.prior.publication;
             var fault: CompilerMemoryState = default;
+            var stamp: EdgeSample = default;
+            if edge { stamp = sample_edge(); }
             var demand = publish_emission(slot, emission_policy(optimize), LLVMGetBufferStart(bitcode),
                 LLVMGetBufferSize(bitcode), refuse && i + 1 == count ? &fault : null);
             p.llvm.counts.history_ns = now() - began;
+            if edge {
+                report_edge("publication", stamp);
+                var dump = getenv("TOWER_EDGE_BITCODE");
+                if dump != null { assert(driver_write_file(dump, LLVMGetBufferStart(bitcode), LLVMGetBufferSize(bitcode))); }
+            }
             if demand == EmissionDemand.Failed { driver_error("Cannot allocate or publish emission image", ""); return false; }
             p.llvm.ticket = slot.history.calls.data[0].result;
             p.emit_object = p.llvm.ticket != p.prior.object_revision;
@@ -350,7 +439,7 @@ fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, 
     if !dispatch_products(pool, &prepared[0], count, true, warmed && optimize) { return false; }
     if cancel { driver_error("Emission cancelled after worker drain", ""); return false; }
     for (var i: usize = 0; i < count; i++) {
-        if !finish_product(&prepared[i], directory, i != 0, true) { return false; }
+        if !finish_product(&prepared[i], directory, edge || i != 0, !edge) { return false; }
     }
     complete = true;
     return true;

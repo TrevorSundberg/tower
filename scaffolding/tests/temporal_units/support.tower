@@ -72,6 +72,25 @@ fn now(): usize {
     return stamp[0] * 1000000000 + stamp[1];
 }
 
+extern fn dlsym(handle: void*, name: u8*): void*;
+struct EdgeSample { wall: usize; cpu: usize; requested: usize; }
+fn sample_edge(): EdgeSample {
+    var stamp: usize[2];
+    assert(clock_gettime(2, &stamp[0]) == 0);
+    var sample = init(EdgeSample) {wall:now(), cpu:stamp[0] * 1000000000 + stamp[1], ..default};
+    var address = dlsym(null, "heap_bytes");
+    if address != null {
+        var bytes = bits(function(usize), address);
+        sample.requested = bytes();
+    }
+    return sample;
+}
+fn report_edge(stage: u8*, before: EdgeSample): void {
+    var after = sample_edge();
+    printf("stage=%s wall_ns=%zu cpu_ns=%zu requested=%zu\n", bits(usize, stage), after.wall-before.wall,
+        after.cpu-before.cpu, after.requested-before.requested, 0, 0);
+}
+
 fn append(buffer: ByteBuffer*, text: u8*): void { assert(bytes_append(buffer, text, strlen(text))); }
 fn path(directory: u8*, name: u8*): ByteBuffer {
     var out: ByteBuffer = default;
@@ -182,6 +201,7 @@ struct LLVMProductJob {
     serialize: bool;
     emit: bool;
     measure: bool;
+    edge: bool;
     success: bool;
     bitcode: void*;
     emitter: void*;
@@ -191,6 +211,8 @@ struct LLVMProductJob {
 
 fn run_llvm_product(payload: void*): void {
     var job = bits(LLVMProductJob*, payload);
+    var stamp: EdgeSample = default;
+    if job.edge { stamp = sample_edge(); }
     if job.emit {
         if job.measure { job.counts.emit_thread = pthread_self(); job.counts.emit_start = now(); }
         defer { if job.measure { job.counts.emit_end = now(); } }
@@ -209,16 +231,21 @@ fn run_llvm_product(payload: void*): void {
             job.emitter = backend_open_emission_bitcode(job.bitcode);
             backend = job.emitter;
         }
+        if job.edge && job.image != null { report_edge("reconstruct", stamp); stamp = sample_edge(); }
         job.success = backend != null && backend_emit_counted(backend, &job.counts.emits);
+        if job.edge { report_edge("emitter", stamp); }
         return;
     }
     if job.measure { job.counts.optimize_thread = pthread_self(); job.counts.optimize_start = now(); }
     defer { if job.measure { job.counts.optimize_end = now(); } }
     job.success = backend_optimize_counted(job.backend, job.optimize, &job.counts.passes);
+    if job.edge { report_edge("optimize", stamp); }
     if job.success && job.serialize {
+        if job.edge { stamp = sample_edge(); }
         var start = now();
         job.bitcode = backend_optimized_bitcode(job.backend);
         job.counts.serialization_ns = now() - start;
+        if job.edge { report_edge("serialize", stamp); }
         job.success = job.bitcode != null;
         if job.success { job.counts.bitcode_bytes = LLVMGetBufferSize(job.bitcode); }
     }
@@ -250,10 +277,12 @@ fn prepare_product(p: PreparedProduct*, program: SemanticProgram*, library: bool
         return true;
     }
     p.lower = true;
-    counts.formats++;
-    format_entity(&p.result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
-        compiler_node_type(program.root, CompilerParserMatch));
-    if p.result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
+    if !p.llvm.edge {
+        counts.formats++;
+        format_entity(&p.result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
+            compiler_node_type(program.root, CompilerParserMatch));
+        if p.result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
+    }
     var backend = backend_open_codegen("x86_64-pc-linux-gnu", p.llvm.optimize ? BackendCodegen.Default : BackendCodegen.None);
     p.llvm.backend = backend;
     if backend == null { driver_error("Cannot allocate native backend", ""); return false; }
@@ -305,6 +334,7 @@ fn finish_product(p: PreparedProduct*, directory: u8*, library: bool, keep_ir: b
         prior.content_revision = p.revision;
         prior.optimize = p.llvm.optimize;
     }
+    if directory == null { return true; }
     if keep_ir && (!write_output(directory, library ? "neighbor.raw.ll" : "entry.raw.ll", prior.raw.data, prior.raw.length)
         || !write_output(directory, library ? "neighbor.opt.ll" : "entry.opt.ll", prior.optimized.data, prior.optimized.length)) {
         return false;

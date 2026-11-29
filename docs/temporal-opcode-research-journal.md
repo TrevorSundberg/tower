@@ -149848,3 +149848,24 @@ The next cost experiment would store a single immutable image per opaque
 input and validate a revision change with a full byte comparison before
 publishing it to the generic consumer. The current per-byte receipt is the
 measured reference for that proposal.
+
+### Exact optimized interpreter image in a linked compiler build
+
+Host 4, assignment 12f3ecb4. Frozen input refs are the cb01cf26 source tag
+61de2cba and ef222815 trial 462b95d6. The native compiler graph is d022b637.
+The experiment ports the tag's single library-object protocol to the existing
+joined emitter, retaining its content and raw-IR comparisons and private
+publication. The function-body repair remains disabled. Both arms run the
+same one-worker frontend in the same driver and produce the interpreter
+object consumed by the ordinary final compiler link. The driver uses the
+verified 841e48e5 lowering provider used in cb01cf26. The checkout and the
+two historical packages remain separate.
+
+The first short-path fresh compiler agreed on the interpreter object but its
+full executable contained three different absolute paths in the ELF symbol
+string table. A second 51-action build in a new cache at the producer's
+actual path matched its complete baseline compiler. On the first baseline
+request the direct emitter reproduced the published interpreter object.
+The reconstructed emitter already changed instruction selection and function
+sizes. The driver records real worker callbacks, wall and process CPU clocks,
+a separate optional allocation observer and explicit negative comparisons.
