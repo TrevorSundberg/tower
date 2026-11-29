@@ -1,0 +1,100 @@
+import temporal_file_pair_oracle;
+import temporal_file_pair_sample;
+import temporal_file_watch_fixture;
+import temporal_file_profile_inputs;
+import .host.driver_files;
+import .host.file_watch_linux;
+import .library.bytes;
+import .library.temporal_file;
+import .library.temporal_file_pair;
+import .library.temporal_history;
+import .library.temporal_source_diff;
+import .library.testing;
+
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+
+fn plain_value(s: SourceSnapshot, rounds: usize): u32 {
+    return pair_mix(s.size == 0 ? 0 : convert(u32, s.data[0]), convert(u32, s.size), rounds);
+}
+
+fn pair_cpu_now(): usize {
+    var stamp: i64[2];
+    assert(clock_gettime(2, &stamp[0]) == 0);
+    return convert(usize, stamp[0]) * 1000000000 + convert(usize, stamp[1]);
+}
+
+fn pair_profile(): void {
+    var mode = getenv("MODE");
+    var cost = getenv("COST");
+    assert(mode != null && cost != null);
+    var plain = strcmp(mode, "plain") == 0;
+    var cold = strcmp(mode, "record") == 0;
+    assert(plain || cold || strcmp(mode, "retain") == 0);
+    var costly = strcmp(cost, "expensive") == 0;
+    assert(costly || strcmp(cost, "small") == 0);
+    var rounds: usize = costly ? 32768 : 0;
+    var left: SourceSnapshot[4]; var right: SourceSnapshot[4];
+    left[0] = pair_text("B0"); left[1] = pair_text("B1"); left[2] = pair_text("C"); left[3] = pair_text("A0");
+    right[0] = pair_text("z"); right[1] = right[0]; right[2] = pair_text("qq"); right[3] = right[0];
+    var cases = sizeof(decltype(left)) / sizeof(SourceSnapshot);
+    var values: PairValues[4];
+    for (var i: usize = 0; i < cases; i++) { values[i] = pair_reference(left[i], right[i], rounds); }
+    var cycles: usize = 300;
+    var l = "left/input"; var r = "right/input";
+    assert(mkdir("left", 448) == 0 && mkdir("right", 448) == 0);
+    var s: PairSample = default;
+    assert(pair_watch_open(&s, "left", "input", 1, "right", "input", 2));
+    var elapsed: usize[4] = default; var second: usize[4] = default;
+    var cpu: usize = 0;
+    var checksum: usize = 0; var calls: usize = 0; var scratch: usize = 0;
+    var initial: usize = 0;
+    var revision: u64 = 0;
+    // One initial image, then left-only, unread, both, both each cycle.
+    for (var event: usize = 0; event <= cases * cycles; event++) {
+        var j = (event + cases - 1) % cases;
+        assert(driver_write_file(l, left[j].data, left[j].size) && driver_write_file(r, right[j].data, right[j].size));
+        var report: FileRepair = default;
+        var result: u32 = 0;
+        var cpu_start = pair_cpu_now();
+        var start = profile_now();
+        if plain {
+            var batch: PairSnapshots;
+            assert(pair_watch_read(&s, 500, &batch) == WatchStatus.Ready);
+            result = 3 * plain_value(batch.images[0].image, rounds) + plain_value(batch.images[1].image, rounds);
+        } else {
+            if cold && event != 0 {
+                assert(file_pair_close(&s.files));
+                s.identities[0] += convert(u64, file_pair_count);
+                s.identities[1] += convert(u64, file_pair_count);
+            }
+            assert(pair_watch_step(&s, 500, rounds, ~convert(usize, 0), &report) == WatchStatus.Ready);
+            result = convert(u32, s.files.history.calls.data[pair_effects - 1].result);
+        }
+        var duration = profile_now() - start;
+        var used = pair_cpu_now() - cpu_start;
+        revision++;
+        assert(result == values[j].words[2]);
+        if !plain { pair_check_values(&s.files, cold ? 1 : revision, left[j], right[j], values[j]); }
+        if event == 0 { initial = duration; continue; }
+        elapsed[j] += duration;
+        cpu += used;
+        if event > cases && event <= cases * 2 { second[j] = duration; }
+        checksum += convert(usize, result);
+        calls += plain || cold ? pair_effects : report.repaired_regions;
+        scratch += report.diff_bytes;
+    }
+    assert(calls == cycles * (plain || cold ? pair_effects * cases : 8));
+    printf("rounds=%zu events=%zu callbacks=%zu checksum=%zu\n", rounds, cases * cycles, calls, checksum);
+    printf("initial_ns=%zu diff_grant_bytes=%zu watch_bytes=%zu descriptors=%zu\n", initial, scratch,
+        sizeof(decltype(s.watches)), file_pair_count * 2);
+    printf("inner_cpu_ns=%zu cycles=%zu bytes_controller=%zu bytes_snapshots=%zu\n", cpu, cycles, sizeof(PairSample), sizeof(PairSnapshots));
+    for (var j: usize = 0; j < cases; j++) {
+        printf("case=%zu samples=%zu elapsed_ns=%zu second_ns=%zu\n", j, cycles, elapsed[j], second[j]);
+    }
+    assert(pair_watch_close(&s));
+    assert(unlink(l) == 0 && unlink(r) == 0 && rmdir("left") == 0 && rmdir("right") == 0);
+}
+watch_fixture(pair_profile);

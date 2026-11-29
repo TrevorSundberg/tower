@@ -1,0 +1,146 @@
+import .library.temporal_file_pair;
+import .library.temporal_file;
+import .library.temporal_history;
+import .library.temporal_source_diff;
+import .host.file_watch_linux;
+
+// Two explicit bounds, including support for an empty regular file. Open
+// both parent watches before either initial snapshot. The controller borrows
+// both basenames until close. The descriptors survive target replacement.
+var pair_left_bound: usize = 8;
+var pair_right_bound: usize = 12;
+var pair_effects: usize = 3;
+struct PairSample {
+    watches: FileWatch[file_pair_count]; identities: u64[file_pair_count];
+    files: TemporalFilePair;
+}
+struct PairReader { base: usize; length: usize; output: usize; rounds: usize; }
+
+fn pair_mix(first: u32, length: u32, rounds: usize): u32 {
+    var v = first + length * 257;
+    for (var i: usize = 0; i < rounds; i++) {
+        v ^= v >> 13;
+        v *= 16777619;
+    }
+    return v;
+}
+
+fn pair_reader(f: TemporalFrame*, args: u8*): usize {
+    var r = bits(PairReader*, args);
+    var base = f.history.bytes;
+    var first = temporal_record_load(f, base + r.base, 1);
+    var length = temporal_record_load(f, base + r.length, sizeof(u32));
+    var result = pair_mix(convert(u32, first), convert(u32, length), r.rounds);
+    temporal_record_store(f, base + r.output, convert(u64, result), sizeof(u32));
+    return convert(usize, result);
+}
+
+fn pair_common(f: TemporalFrame*, args: u8*): usize {
+    var outputs = f.history.bytes + *bits(usize*, args);
+    var left = temporal_record_load(f, outputs, sizeof(u32));
+    var right = temporal_record_load(f, outputs + sizeof(u32), sizeof(u32));
+    var result = convert(u32, left) * 3 + convert(u32, right);
+    temporal_record_store(f, outputs + file_pair_count * sizeof(u32), convert(u64, result), sizeof(u32));
+    return convert(usize, result);
+}
+
+fn pair_record(files: TemporalFilePair*, rounds: usize): bool {
+    var h = files.history;
+    var workspace = h.size - pair_effects * sizeof(u32);
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var b = &files.bindings[i];
+        var r = init(PairReader) { base: b.offset, length: b.offset + b.capacity,
+            output: workspace + i * sizeof(u32), rounds: rounds };
+        temporal_run(h, pair_reader, bits(u8*, &r), sizeof(PairReader));
+        if h.status != TemporalStatus.Ok { return false; }
+    }
+    temporal_run(h, pair_common, bits(u8*, &workspace), sizeof(usize));
+    return h.status == TemporalStatus.Ok;
+}
+
+fn pair_watch_open(s: PairSample*, left_dir: u8*, left_name: u8*, left_id: u64,
+    right_dir: u8*, right_name: u8*, right_id: u64): bool {
+    if left_id == 0 || right_id == 0 || left_id == right_id { return false; }
+    if !watch_open(&s.watches[0], left_dir, left_name) { return false; }
+    if !watch_open(&s.watches[1], right_dir, right_name) { watch_close(&s.watches[0]); return false; }
+    s.identities[0] = left_id;
+    s.identities[1] = right_id;
+    return true;
+}
+
+fn pair_watch_close(s: PairSample*): bool {
+    var a = watch_close(&s.watches[0]);
+    var b = watch_close(&s.watches[1]);
+    return (s.files.history == null || file_pair_close(&s.files)) && a && b;
+}
+
+fn pair_watch_wait(s: PairSample*, milliseconds: i32): WatchStatus {
+    if milliseconds < 0 { return WatchStatus.Error; }
+    var events: WatchPoll[file_pair_count];
+    var pending = false;
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        if s.watches[i].name == null { return WatchStatus.Error; }
+        events[i] = { fd: s.watches[i].fd, events: 1, ..default };
+        pending ||= s.watches[i].pending;
+    }
+    if !pending {
+        var ready = poll(&events[0], file_pair_count, milliseconds);
+        if ready == 0 { return WatchStatus.Idle; }
+        if ready < 0 { return *__errno_location() == watch_eintr ? WatchStatus.Again : WatchStatus.Error; }
+    }
+    var notified = false;
+    var retry = false;
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var state = watch_wait(&s.watches[i], 0);
+        if state == WatchStatus.Ready { notified = true; }
+        if state == WatchStatus.Again { retry = true; }
+        if state != WatchStatus.Ready && state != WatchStatus.Again && state != WatchStatus.Idle { return state; }
+    }
+    if notified { return WatchStatus.Ready; }
+    return retry ? WatchStatus.Again : WatchStatus.Idle;
+}
+
+// Acquire both images independently through their own directory descriptor.
+// The report and program result refer to exactly those two reads to EOF.
+struct PairSnapshots {
+    left: u8[pair_left_bound + 1]; right: u8[pair_right_bound + 1];
+    images: FilePairImage[file_pair_count];
+}
+
+fn pair_watch_read(s: PairSample*, milliseconds: i32, batch: PairSnapshots*): WatchStatus {
+    var ready = pair_watch_wait(s, milliseconds);
+    if ready != WatchStatus.Ready { return ready; }
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var w = &s.watches[i];
+        var data = i == 0 ? &batch.left[0] : &batch.right[0];
+        var size: usize = 0;
+        var room = i == 0 ? sizeof(decltype(batch.left)) : sizeof(decltype(batch.right));
+        var status = watch_snapshot(w.directory, w.name, data, room, &size);
+        if status != WatchStatus.Ready {
+            if status == WatchStatus.Again { w.pending = true; }
+            return status;
+        }
+        batch.images[i] = { identity: s.identities[i], image: init(SourceSnapshot) { data: data, size: size } };
+    }
+    return WatchStatus.Ready;
+}
+
+fn pair_watch_step(s: PairSample*, milliseconds: i32, rounds: usize, limit: usize, report: FileRepair*): WatchStatus {
+    *report = default;
+    var batch: PairSnapshots;
+    var ready = pair_watch_read(s, milliseconds, &batch);
+    if ready != WatchStatus.Ready { return ready; }
+    if s.files.history == null {
+        var caps: usize[file_pair_count];
+        caps[0] = pair_left_bound; caps[1] = pair_right_bound;
+        if !file_pair_open(&s.files, &caps, &batch.images, pair_effects * sizeof(u32)) { return WatchStatus.Error; }
+        if !pair_record(&s.files, rounds) { file_pair_close(&s.files); return WatchStatus.Error; }
+    } else {
+        *report = file_pair_update(&s.files, file_pair_ticket(&s.files), &batch.images, limit);
+        if report.status != FileRepairStatus.Ok {
+            s.watches[0].pending = true;
+            return WatchStatus.Error;
+        }
+    }
+    return WatchStatus.Ready;
+}

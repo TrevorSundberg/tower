@@ -124754,3 +124754,47 @@ candidate. Final manifest SHA-256 is
 The browser checks used the worker's loopback deployment. The Linux fixture
 covers one watched basename and a retained sample execution. Measuring a
 compiler rebuild after an edit still requires a real compiler-stage workload.
+
+## Two bounded file inputs in one paused history
+
+Host 4 started this API trial at published Linux watcher milestone
+`cd6fb115dbed33840a4ec5911fe69c93c00c3900`. Assignment
+`59fa3cb6-5f04-46bf-83f9-811ee13b36f8` supplied the verified source bundle
+and qualification report for `813c536b` over `42af35a8`. The milestone differs
+from the qualified source only in this journal. The public build marker on
+admission was `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+
+The trial binds two caller-assigned lifetime IDs to byte offsets in one
+history-owned region. The left and right regions each contain bounded,
+zero-padded bytes followed by a little-endian u32 length. The paused
+controller owns both watches, the history and one packed write-handle array.
+The sample uses bounds 8 and 12, then three u32 workspace words. Each
+independent callback records loads of its file's first byte and length and
+stores its result. The last callback loads both outputs. The history owns
+their argument copies, read edges, versions, replay queue and published bytes.
+Callbacks have no filesystem access in the application.
+
+Both parent watches open before the initial reads. On a notification the
+controller drains ready queues and opens the same basename relative to each
+directory descriptor. Both counted snapshots stay in separate call-local
+buffers while both diffs are prepared under one cumulative grant limit.
+One history edit stages the unequal lanes and both lengths. Its single
+repair publishes candidate results, then the paused owner advances its
+revision. Subsequent notifications can select newer images. Each observation
+describes the two actual reads to EOF. Linux gives these independent opens
+no cross-file snapshot guarantee, and a concurrent in-place writer can also
+race a read. Replacing the target with a rename leaves the binding intact.
+Reopening an owner requires fresh IDs. The original single-file API shares
+lane seeding, source diff preparation and staging with the pair.
+
+The same-basename fixture compared every file byte, padding byte, encoded
+length, result word and recorded result with an untracked calculation. It
+logged actual callback IDs on entry, checked the prior published region and
+revision during replay, and compared the final common callback return to the
+observable result. A second rename inside the common callback affected the
+following revision. The native transcript includes an absent second file, an
+oversized replacement, a diff limit consumed by the first file and a trap
+after both independent readers and the common reader ran. The successful
+retry consumed the pending snapshots with no intervening write. The packet
+also retains the initial compiler grammar/link diagnostics and the out-of-range
+narrowing caught by the first native oracle run.
