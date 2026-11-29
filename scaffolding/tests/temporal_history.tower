@@ -104,8 +104,14 @@ fn overlap_test(): void {
     check(temporal_replace(edit, b, bytes + 1), "capture from owned region");
     check(temporal_cancel(edit) && temporal_repair(edit) == TemporalStatus.Trap && bytes[8] == 17, "cancel and reject consumed edit");
     edit = temporal_edit(h);
-    check(temporal_store_at(edit, start, bytes, &x, 1).owner == null
-        && temporal_repair(edit) == TemporalStatus.Trap, "reject older point");
+    var past = temporal_store_at(edit, start, bytes, &x, 1);
+    check(past.owner == h && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1
+        && bytes[0] == x && h.reads.data[0].producer == h.inputs.data[past.slot].first
+        && h.calls.data[0].result == 85002505, "insert before overlapping load with equal result");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, past) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1
+        && bytes[0] == initial[0] && h.reads.data[0].producer == va && h.calls.data[0].result == 85002505,
+        "removing historical input restores original read producer");
     edit = temporal_edit(h);
     var dead = temporal_store_at(edit, temporal_point(h), bytes, &x, 1);
     check(dead.owner == h && temporal_cancel(edit), "cancel provisional");

@@ -63,7 +63,7 @@ function(tower_execution_tests)
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
     set_tests_properties(tower-temporal-byte-contract PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
     get_property(history_runtime GLOBAL PROPERTY TOWER_GUEST_host-library_OBJECT)
-    foreach(fixture IN ITEMS history remove)
+    foreach(fixture IN ITEMS history remove insert)
       tower_runtime_object(temporal-${fixture}-fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_${fixture}.tower" "${triple}")
       add_executable(tower-temporal-${fixture}-tests "${temporal-${fixture}-fixture_OBJECT}" "${history_runtime}")
       set_target_properties(tower-temporal-${fixture}-tests PROPERTIES LINKER_LANGUAGE C)
@@ -71,7 +71,7 @@ function(tower_execution_tests)
     endforeach()
     add_test(NAME tower-temporal-history-allocation
       COMMAND sh -c [=[ulimit -v 81920 && exec "$1" allocation]=] sh "$<TARGET_FILE:tower-temporal-history-tests>")
-    set_tests_properties(tower-temporal-history tower-temporal-remove tower-temporal-history-allocation
+    set_tests_properties(tower-temporal-history tower-temporal-remove tower-temporal-insert tower-temporal-history-allocation
       PROPERTIES LABELS "native;focused;temporal" TIMEOUT 60)
     get_property(execution_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-execution-tests tower-execution-services tower-guest-native-test tower-guest-native-test-libc tower-selected-test-count)

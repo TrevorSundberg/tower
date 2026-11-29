@@ -124133,3 +124133,54 @@ recorder's root region.
 Assignment eaf5cc80 takes the verified file adapter 862352ee from the
 coordinator's artifact manifest. It covers real Linux notifications,
 atomic replacement, deletion/recreation and comparison with a cold snapshot.
+
+### Inserting a captured input at a saved callback boundary
+
+A controller can save the start of a history or the end of a callback, then
+insert a write there after subsequent calls have run. Each inserted byte is
+linked between the versions on either side of that boundary. A load whose
+value stays equal still records its new producer, so later corrections
+reach the right reader. The controller publishes those changes after the
+affected callbacks finish. Cancellation or a checked failure restores the
+original chains and subscriptions. The region has one controller and a
+fixed callback and access sequence. Interior instructions and earlier
+input-end handles are outside the supported insertion points.
+
+Worker 6af88933 supplied commit eaa9622a on removal commit 13d9f25b.
+The coordinator's Git artifact route returned HTTP 404. The evidence archive
+contained the bounded Git bundle. Its SHA-256 was
+`3932e7f9abd15570514d8072bc8a8ae50d941498d1347830b8feaefddcff0fa9`.
+All 53 evidence entries verified. The integration at 21b4fa69 kept the
+existing TemporalAccessRow name and added the candidate producer to each read.
+The new six-byte chronological oracle checks exact read producers, subscriber
+lists, callback counts, results and final bytes, including rollback after two
+earlier calls and retry. Six deliberate mutations failed on the worker.
+The existing overlapping-load fixture now checks that insertion and removal
+each rerun one reader, restore the expected producer and preserve a converged result.
+
+With the checked-in Linux x64 bootstrap and LLVM 19, the manager built the
+history, removal and insertion test executables serially. CMake initially
+could not find clang by its unversioned name. Adding /usr/lib/llvm-19/bin
+to PATH fixed configuration. All eight selected CTests passed across history,
+removal, insertion, allocation refusal, byte capture, source diff and file
+compilation/repair. The file and driver-based checks used the retained native
+compiler from cc7b8b6c. The worker's ASan and leak checks passed. Source-level
+UBSan and concurrent access to this single-owner history were untested.
+
+The table gives the worker's six-trial medians on one logical CPU of a
+Ryzen 7 5800H. Each workload contained 4,096 callbacks and 4,096 insertions.
+Fresh execution recomputed the full result on each commit. The timers include
+staging and publication. A separate run audited every result and byte.
+
+| Input edits | Selective callbacks | Fresh callbacks | Selective wall / CPU ms | Fresh wall / CPU ms | Selective / fresh peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Independent addresses, separate edits | 4,096 | 16,777,216 | 0.639 / 0.642 | 212.145 / 212.077 | 2,674 / 1,560 |
+| Overlapping addresses, separate edits | 49,905 | 16,777,216 | 22.768 / 22.764 | 211.883 / 211.854 | 2,408 / 1,552 |
+| Overlapping addresses, one shuffled batch | 4,096 | 4,096 | 19.080 / 19.073 | 0.075 / 0.077 | 2,436 / 1,570 |
+
+The dense batch retained 1,217,010 runtime bytes, excluding the controller's
+edit recipe, and walked 5,230,698 prior-version links. Worker 38f14073 has
+both prerequisite bundles and the original benchmark to reduce that lookup
+cost and measure the effect on sparse edits. These measurements cover native
+callbacks on an isolated byte region. Whole-compiler rebuild performance
+and the integrated browser distribution still need verification.
