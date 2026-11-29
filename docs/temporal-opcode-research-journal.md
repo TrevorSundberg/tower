@@ -132906,3 +132906,61 @@ a drawIndirect command written by a checked Tower compute shader. At
 closeout browser canvas scaling 6dd2caa3 and fullscreen-output removal
 9decab3b were running on Vast 2 and 11. Win64 focus c0476f95 and the
 new compute-to-indirect test were ready in the shared pool.
+
+## WebGPU canvas pixels at fractional display scales
+
+Rendering receipt 6dd2caa3-17f3-4c58-af04-677b49622388 exercised the
+checked Tower per-draw fragment color in Chromium 156.0.8078.108 on an
+RTX 3060 (10de:2504, NVIDIA 615.71.09). The worker used the explicit
+Vulkan/ANGLE options in the packet and a 2400×1760 virtual X11 desktop.
+A separate launch with default browser options returned no WebGPU adapter.
+Chromium supplied the scale factors, both at launch and through live device
+metrics overrides. The window manager observed native fullscreen and Escape
+restored the original geometry.
+
+For a 511×293 CSS canvas, the current textures measured 511×293, 767×440
+and 1022×586 at scale factors 1, 1.5 and 2. The run also exercised a
+720×450 CSS canvas. The three fullscreen textures measured 2400×1704,
+2400×1677 and 2400×1648. The manager rebuilt the Tower CPU generator and
+pixel comparator from the packet, replayed `verify.sh` offline, decoded
+all 36 diagnostic RGBA readbacks and checked 37,525,960 texels. Both
+colors and every alpha byte matched. The six observer logs showed that
+each page reused one pipeline, rejected binding 1, and drained its queue
+before unconfiguring the canvas and destroying the uniform and device.
+A synthetic pagehide exercised this cleanup. The same DOM canvas then
+rendered both colors with a new device and pipeline.
+
+Of 108 browser screenshots, 102 matched the reference crop pixel for
+pixel, including every fullscreen and restored canvas. The six exceptions
+all came from the live transition to 1.5×. The canvas started at CSS
+(32,175), or physical (48,262.5). Cropping at row 263 gave 2,508 differing
+pixels out of 337,480 per color. Cropping at 262 gave 1,742. Launching
+directly at 1.5× placed the canvas top at physical row 262 and gave exact
+screenshots. The comparisons localize the difference to composition or
+capture after rendering. The sampling mechanism is unresolved. Independent
+X11 root captures included browser chrome in fullscreen and matched the
+reference after restore. These captures establish virtual desktop behavior.
+Physical panel and compositor-driven scale transitions need separate evidence.
+
+The manager verified all 605 manifest entries in archive
+`eccc3a334348edf36779eede0f8d822009d17466347ced68bcc32e68ad0d2618`.
+The exact sample ZIP
+`5b70a8471d94734e0a133a426b0ff7de3b6c9f8e5908629d52686a36b8ebe57f`
+matches the sample directory at worker 48c5485b and manager f6967b9e
+and 897115bf. The sample required no source or shader changes. This
+documentation update carries no runtime performance or sanitizer claim.
+
+Rendering integrated the evidence and example documentation at 877b417d
+on 897115bf. The canonical compiler publisher handoff carries the 3,101-byte
+bounded Git bundle 295797695cf7785974f7bd4e0bc2351d5860ee10a5a66b945f2a0cd238292e9a
+in messages d92f760f and 577ad65d. At review public main still advertised
+a580e70a and gh-pages 8417c9ae. The proposed hosted three-regions manifest
+returned HTTP 404. Public integration and deployment await the publisher.
+The owner capture tower-webgpu-live-150-percent-6dd2caa3.png has SHA-256
+06624f87f88fdcb7cb1c3dcb1aac6bc54fafa77d8a0495e7db564961a164299e.
+
+Job 129460a6-17b0-42bd-8e3f-4ca38ea8ea8a is ready to measure browser
+scaling driven by a native Wayland compositor, with the verified X11 browser
+packet and the prior Wayland fractional-output packet as inputs. At review
+9decab3b ran on Vast 11 and c0476f95 on Vast 4. The compute-to-indirect
+WebGPU test 106781c1 and this Wayland browser test were queued.
