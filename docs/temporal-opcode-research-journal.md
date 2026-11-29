@@ -125593,3 +125593,33 @@ module. The only asset changes were the module, builtin inventory and
 editable recipe. For this packaging change the measured worker costs
 above refer to the underlying implementation. Runtime builds retain the
 source identities in the parent deployment.
+
+### Qualification of instrumented unsigned widening on host 4
+
+Worker bd3c167c built a55a889a with the checked Linux x64 bootstrap.
+Its file-backed guest used ordinary unsigned conversion after a one-byte
+load. All 256 input values produced the same words on Graph, Fast and
+native. The framed native object had six load and four store relocations.
+Out-of-range narrowing, negative conversion and the foreign effect kept
+their diagnostics. The deliberately changed high-bit result failed the
+comparison. All 45 focused native tests passed. The two compiler
+generations reproduced all 93 inventory entries when built at the same
+path. An initial comparison differed in the ModuleID lines of nine LLVM
+files naming their build paths.
+
+Sixty additional handoff, pool and drain processes ran on the Ryzen 7
+5800H. The isolated ASan/LSan and TSan selections passed. One earlier
+ASan two-lane timing check missed its overlap threshold under load, and
+162 TSan invocations failed at startup. The successful runs and failures
+are recorded separately in the evidence. The file guest also ran under
+ASan and two file clients under TSan. The source-level Tower instrumenter
+offers no UBSan mode.
+
+The manager verified all 741 evidence members, both bounded Git bundles,
+the parent manifest, the four runtime build identities and all 120 files
+listed by the original worker manifest. Desktop and mobile Chromium ran
+on the worker against Pages candidate 64693a79 over 700feb54. That
+candidate predates the separately packaged temporal_ranges module.
+It is retained for its runtime and generated recipe evidence. A
+successor package needs to include both sets of inputs. The full
+evidence archive is 4df51abe426b2616fc6fb579036bfcae3535ff27efc15841448052d05347ec84.
