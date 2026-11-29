@@ -108,6 +108,8 @@ struct BodyProjection {
     ordinal: usize;
     siblings: usize;
     leaf: bool;
+    literal_start: usize;
+    literal_end: usize;
     previous_size: usize;
     suffix: usize;
 }
@@ -305,7 +307,8 @@ fn function_text(subject: void*, out: FormatResult*): bool {
 extern fn entity_id(entity: void*): usize;
 extern fn entity_component_get(owner: void*, kind: void*): void*;
 
-fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize, trace: bool, counts: Counts*): bool {
+fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, p: BodyProjection*, trace: bool, counts: Counts*, env: void*, path: u8*, image: SourceSnapshot): bool {
+    var i = p.ordinal;
     if old.functions.length != probe.functions.length { return false; }
     var target = old.functions.data[i];
     var source = probe.functions.data[i];
@@ -322,6 +325,8 @@ fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize
     var dst = binary_literal(old, i, &retained_callee);
     var src = binary_literal(probe, i, &probe_callee);
     if dst == null || src == null || retained_callee != probe_callee { return false; }
+    if p.literal_end != 0 && (dst.start != p.literal_start || dst.end != p.literal_end
+        || src.start != dst.start || src.end != dst.end) { return false; }
     if trace {
         printf("function_ordinal=%zu callee_ordinal=%zu retained_parameter=%zu probe_parameter=%zu\n",
             i, retained_callee, entity_id(sem_get(target).parameters.data[0]), entity_id(sem_get(source).parameters.data[0]), 0, 0);
@@ -334,10 +339,13 @@ fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize
     defer format_dispose(&b);
     counts.repair_formats += 2;
     if function_text(target, &a) && function_text(source, &b) && a.text.length == b.text.length
-        && memcmp(a.text.data, b.text.data, a.text.length) == 0 { return true; }
+        && memcmp(a.text.data, b.text.data, a.text.length) == 0
+        && (p.literal_end == 0 || frontend_modules_replace_final_source(env, path, image.size, image.data, image.size)) { return true; }
     dst.bits = previous;
     return false;
 }
+
+extern fn frontend_modules_replace_final_source(environment: void*, name: u8*, old_length: usize, data: u8*, length: usize): bool;
 
 extern fn frontend_modules_source_location(env: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
 

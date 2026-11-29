@@ -1,6 +1,7 @@
 import tower;
 import edit_sequence;
 import product_edits;
+import multiline_edits;
 import function_edits;
 import ..host.driver_files;
 import ..library.bytes;
@@ -283,6 +284,7 @@ fn visit_edit(edit:UnitEdit):void {
 }
 
 fn run_edits():void {
+    if getenv("TOWER_MULTILINE_EDITS") != null { multiline_edits(visit_edit); return; }
     if getenv("TOWER_LEAF_REFUSAL") != null { leaf_refusal(visit_edit); return; }
     if zero_hits { different_products(visit_edit); return; }
     if getenv("TOWER_LEAF_EDITS") != null { leaf_edits(visit_edit); return; }
@@ -308,7 +310,7 @@ fn exercise():void {
     assert(replies != null);
     commands = fopen("commands", "wb");
     assert(commands != null);
-    body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null || getenv("TOWER_LEAF_EDITS") != null;
+    body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null || getenv("TOWER_LEAF_EDITS") != null || getenv("TOWER_MULTILINE_EDITS") != null;
     run_edits();
     close_driver();
     assert(unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");

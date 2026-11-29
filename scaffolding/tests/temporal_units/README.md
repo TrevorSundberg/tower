@@ -228,3 +228,20 @@ Foundation offsets and a current final-module source map. Parser documents
 retain their immutable original syntax. The client serves native emission
 and formatter locations only. Editor queries, interpreter continuations
 and concurrent readers require separate admission and lifetime contracts.
+
+For multiline return edits, use the same fixture environment in a fresh
+directory. Set `TOWER_MULTILINE_EDITS=1` and run `direct` followed by
+`body-products`. Set `TOWER_LEAF_LOCATIONS=1` for formatter spans and
+entity identities or `TOWER_EDIT_LARGE=1` for 256 additional definitions.
+
+The optional client can check a changed decimal digit at the end of an
+ordinary i32 return expression in a multiline export. The CoreExport and
+CoreBlock matches belong to the existing declaration. They locate the
+signature, sibling bodies and returned token even when the same expression
+appears in comments or another definition. All definitions must have the
+supported unary signature and return a parameter or direct unary call
+combined with a decimal operand. The client checks the resolved call target,
+the operand's absolute checked range and the function's canonical text.
+This path is only for equal-width edits on a source whose function ranges
+have retained their original positions. Nested control, staging and grammar
+declarations fall back to checking the unit.

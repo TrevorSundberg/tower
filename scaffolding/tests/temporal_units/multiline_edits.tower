@@ -1,0 +1,57 @@
+import tower;
+import product_edits;
+import edit_sequence;
+import ..library.bytes;
+import ..library.testing;
+
+fn visit_pair(visit: function(void, UnitEdit), edit: UnitEdit, first: u8*, second: u8*, swapped: bool): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var parts: u8*[3] = {"import tower;\n", swapped ? second : first, swapped ? first : second};
+    foreach (var part in &parts) { assert(bytes_append(&source, part, strlen(part))); }
+    assert(bytes_push(&source, 0));
+    edit.library = source.data;
+    visit(edit);
+}
+
+fn multiline_edits(visit: function(void, UnitEdit)): void {
+    var entry = "import tower; extern fn first(x:i32):i32; extern fn neighbor(x:i32):i32; print(first(3)); print(neighbor(4));";
+    var first = "export fn first(x:i32):i32 {\n    // return x + 1; }\n    return x + 1;\n}\n";
+    var callee_edit = "export fn first(x:i32):i32 {\n    // return x + 1; }\n    return x + 2;\n}\n";
+    var staged = "export fn neighbor(x:i32):i32 {\n    return x + comptime(first(4));\n}\n";
+    var second = "export fn neighbor(x:i32):i32 {\n    // return x + 1; }\n    return x + 1;\n}\n";
+    var changed = "export fn neighbor(x:i32):i32 {\n    // return x + 1; }\n    return x + 2;\n}\n";
+    var comment = "export fn neighbor(x:i32):i32 {\n    // return x + 2; }\n    return x + 2;\n}\n";
+    var call = "export fn neighbor(x:i32):i32 {\n    return first(x) + 1;\n}\n";
+    var call_edit = "export fn neighbor(x:i32):i32 {\n    return first(x) + 3;\n}\n";
+    var nested = "export fn neighbor(x:i32):i32 {\n    // Closing brace in trivia }\n    for (var i=0; i<x; i++) {\n        if i>1 {\n            return first(i) + 1;\n        }\n    }\n    return x + 1;\n}\n";
+    var loop_edit = "export fn neighbor(x:i32):i32 {\n    // Closing brace in trivia }\n    for (var i=0; i<x; i++) {\n        if i>2 {\n            return first(i) + 1;\n        }\n    }\n    return x + 1;\n}\n";
+    var broken = "export fn neighbor(x:i32):i32 {\n    if x>1 {\n        return absent(x);\n    }\n    return x + 1;\n}\n";
+    var rules = "parse TowerExpression |= 'step' => replace { 7 };\nexport fn neighbor(x:i32):i32 {\n    return x + step;\n}\n";
+    var rules_edit = "parse TowerExpression |= 'step' => replace { 8 };\nexport fn neighbor(x:i32):i32 {\n    return x + step;\n}\n";
+    visit_pair(visit, {label:"base", entry:entry, grammar:"import tower;", output:"4\n5\n", ..default}, first, second, false);
+    visit_pair(visit, {label:"second_digit", eligible_body:true, output:"4\n6\n", ..default}, first, changed, false);
+    visit_pair(visit, {label:"undo", eligible_body:true, restore:"base", output:"4\n5\n", ..default}, first, second, false);
+    visit_pair(visit, {label:"redo", eligible_body:true, restore:"second_digit", output:"4\n6\n", ..default}, first, changed, false);
+    visit_pair(visit, {label:"comment_digit", output:"4\n6\n", ..default}, first, comment, false);
+    visit_pair(visit, {label:"call", output:"4\n6\n", ..default}, first, call, false);
+    visit_pair(visit, {label:"call_digit", eligible_body:true, output:"4\n8\n", ..default}, first, call_edit, false);
+    visit_pair(visit, {label:"runtime_callee", eligible_body:true, output:"5\n9\n", ..default}, callee_edit, call_edit, false);
+    visit_pair(visit, {label:"staged", output:"5\n10\n", ..default}, callee_edit, staged, false);
+    visit_pair(visit, {label:"staged_callee", output:"4\n9\n", ..default}, first, staged, false);
+    visit_pair(visit, {label:"reorder", output:"4\n8\n", ..default}, first, call_edit, true);
+    visit_pair(visit, {label:"forward_call", eligible_body:true, output:"4\n6\n", ..default}, first, call, true);
+    visit_pair(visit, {label:"loop", output:"4\n4\n", ..default}, first, nested, false);
+    visit_pair(visit, {label:"loop_digit", output:"4\n5\n", ..default}, first, loop_edit, false);
+    visit_pair(visit, {label:"invalid", library_error:true, ..default}, first, broken, false);
+    visit({label:"invalid_repeat", library_error:true, restore:"invalid", ..default});
+    visit_pair(visit, {label:"unclosed", library_error:true, ..default}, first, "export fn neighbor(x:i32):i32 {\n    if x>1 { return x; }\n", false);
+    visit_pair(visit, {label:"repair", restore:"loop", output:"4\n4\n", ..default}, first, nested, false);
+    visit_pair(visit, {label:"rule", output:"4\n11\n", ..default}, first, rules, false);
+    visit_pair(visit, {label:"rule_digit", output:"4\n12\n", ..default}, first, rules_edit, false);
+    visit_pair(visit, {label:"rule_missing", library_error:true, ..default}, first, "export fn neighbor(x:i32):i32 {\n    return x + step;\n}\n", false);
+    visit_pair(visit, {label:"undo_rule", restore:"rule_digit", output:"4\n12\n", ..default}, first, rules_edit, false);
+    visit_pair(visit, {label:"restore_base", restore:"base", output:"4\n5\n", ..default}, first, second, false);
+    visit_pair(visit, {label:"write_failure", eligible_body:true, write_failure:true, ..default}, first, changed, false);
+    visit({label:"retry", restore:"second_digit", output:"4\n6\n", ..default});
+}

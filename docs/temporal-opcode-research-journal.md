@@ -147244,3 +147244,67 @@ with --jobs 1 on the large expression, loop and invalid cases. Transfer,
 publication and timing ran at one lane only. Parallel repair, editor syntax
 replacement, general staged dependencies and whole-compiler speedup remain
 open. No deployment, packaging or external publication was attempted.
+
+### Host 2 multiline retained edits at 7a269016
+
+The admission trial uses the optional single-lane two-unit client. The
+acceptance gate compares each reply and all published products with a fresh
+compiler and checks sibling generations. A parser probe found CoreExport
+on the checked function entity itself and a local CoreBlock match on its
+body capture. In a 233-byte example the two export ranges began at 14 and
+63, and the blocks began at 41 and 93. The nested return and duplicate digit
+in the other function had distinct match ranges. The module reader itself
+is destroyed after joining. Its match components and the retained checked
+declaration have a common owner. A previously relocated body can leave an
+older parser tree behind, so that path needs separate admission.
+
+The first probe counted seven children on a block with three parse children.
+Body checking had attached Foundation children there. Admission now selects
+children carrying the ordinary ParserMatch component. The test client uses
+the export, block and decimal token matches, and the checked parameter,
+immediate, and direct callee ordinal. Between exports it requires whitespace,
+and in the current source it verifies the stock import and unary i32
+signatures. This rules out an intervening grammar declaration. It inspects
+all returns because a staged caller can depend on the edited function even
+after the interpreter has replaced the call in Foundation.
+
+For a single changed digit in a supported return, the coordinator checks a
+projection with same-width extern declarations. Both checked operands must
+match the absolute range from the parser. The declaration, parameter and
+body remain in the joined store. Only the immediate value and final module
+source snapshot change. Canonical comparison and source-map replacement
+precede revision publication. A failed comparison restores the old bits.
+The eligibility scan runs on edit and adds no persistent per-function index.
+
+Two 25-request sessions with 14 and 258 exports include comments, duplicate
+text, a direct and forward call, a changed callee, staging, reordering,
+nested for/if and early return, a grammar rule introducing an expression
+in the following export, unclosed syntax, repeated semantic errors, undo,
+and a failed write. The installed CLI at one worker independently compiled
+both units to Foundation and LLVM objects for every revision. A fresh link
+and execution checked each valid snapshot. Four large cold cases repeated
+at four workers. Each error withdrew all four destinations. A forced disk
+write failure and retry verified the retained product revisions. The
+seven eligible edits checked one definition per request and kept 13 or 257
+siblings. The staged callee edit updated both guest results via fallback.
+The complex nested control edit also rebuilt its library. A separate
+comparison matched 17 original leaf and refusal revisions to the host 4
+packet, normalizing the checkout prefix for diagnostics.
+
+On host 2 (Ryzen 5 3600, six cores/twelve threads, Linux x64, LLVM 19.1.7,
+one compiler lane pinned with the controller to CPU 2), four warm-cache
+balanced pairs gave median predecessor/candidate session wall times of
+5.195/5.145 s and 7.260/7.155 s. Server CPU was 4.850/4.805 s and
+6.745/6.710 s. Opening the first revision cost 394.317/394.122 ms and
+498.662/498.603 ms. GNU time process peak RSS increased from 103652 to
+107982 KiB and from 109376 to 117264 KiB. The final resident samples were
+101734/105838 KiB and 109376/115256 KiB. The two-unit frontend charge before
+the first edit stayed at 8828641 and 15868052 bytes. Product capacity
+peaked at 22088 and 198542 bytes for both executables. The short call-digit
+edit regressed from 191.878 to 196.829 ms even though only one body was
+checked. The large equivalent took 301.490/299.226 ms. Table rows for
+all revisions, including slower fallbacks, are in the worker packet. With
+unchanged numbers of 18 library object emissions, Body/Lower entries
+decreased from 368/340 to 277/249 and from 5980/5220 to 4181/3421.
+The shorter semantic path still builds an isolated frontend and re-emits
+the whole changed library. Timings are for this optional client.

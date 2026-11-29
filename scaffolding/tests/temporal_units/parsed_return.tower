@@ -1,0 +1,121 @@
+import tower;
+import body_repair;
+import ..compiler.parser_types;
+import ..compiler.semantic_program_types;
+import ..compiler.foundation_types;
+import ..library.bytes_interface;
+import ..library.temporal_source_diff;
+import support;
+
+extern fn sem_match(node: void*): ParserMatchData*;
+extern fn sem_child(node: void*, index: usize): void*;
+extern fn sem_child_count(node: void*): usize;
+extern fn sem_member(node: void*, name: u8*): void*;
+
+fn labeled(node: void*, label: u8*): bool {
+    var m = sem_match(node);
+    return m != null && m.label.data != null && strcmp(m.label.data, label) == 0;
+}
+
+// Checking attaches Foundation children alongside the original match children.
+fn parsed_child(node: void*, index: usize): void* {
+    for (var i: usize = 0; i < sem_child_count(node); i++) {
+        var child = sem_child(node, i);
+        if sem_match(child) == null { continue; }
+        if index == 0 { return child; }
+        index--;
+    }
+    return null;
+}
+
+// Descend single-child grammar wrappers only. Branches, including staged
+// expressions and calls, have their own shape and never disappear here.
+fn sole_value(node: void*): void* {
+    loop {
+        var child = parsed_child(node, 0);
+        if child == null || parsed_child(node, 1) != null { break; }
+        node = child;
+    }
+    return node;
+}
+
+fn gap(source: SourceSnapshot, start: usize, end: usize): bool {
+    if end < start || end > source.size { return false; }
+    for (var i = start; i < end; i++) {
+        var b = source.data[i];
+        if b != 32 && b != 9 && b != 10 && b != 13 { return false; }
+    }
+    return true;
+}
+
+// Every admitted definition returns one runtime arithmetic result. A direct
+// unary call must already have the checked binding used by binary_literal.
+// Staging can erase calls in Foundation, so also check the original syntax.
+fn return_number(program: SemanticProgram*, ordinal: usize, block: void*): ParserMatchData* {
+    if !labeled(block, "CoreBlock") || parsed_child(block, 3) != null { return null; }
+    var ret = sole_value(parsed_child(block, 1));
+    if !labeled(ret, "CoreReturn") { return null; }
+    var expr = sole_value(sem_member(ret, "value"));
+    if !labeled(expr, "TowerExpression") || parsed_child(expr, 3) != null { return null; }
+    var op = sole_value(parsed_child(expr, 1));
+    if !(labeled(op, "+") || labeled(op, "-") || labeled(op, "*")) { return null; }
+    var f = sem_get(program.functions.data[ordinal]);
+    var parameter = sem_get(f.parameters.data[0]).name.data;
+    var callee: usize = 0;
+    if binary_literal(program, ordinal, &callee) == null { return null; }
+    var left = sole_value(parsed_child(expr, 0));
+    if callee != 0 {
+        if !labeled(left, "CoreCall") || !labeled(sole_value(sem_member(left, "name")), sem_get(program.functions.data[callee]).name.data) { return null; }
+        left = sole_value(sem_member(left, "args"));
+    }
+    if parsed_child(left, 0) != null || !labeled(left, parameter) { return null; }
+    var right = sole_value(parsed_child(expr, 2));
+    var number = sem_match(right);
+    if number == null || parsed_child(right, 0) != null || number.length == 0 || number.label.length != number.length { return null; }
+    for (var i: usize = 0; i < number.length; i++) {
+        if !digit(number.label.data[i]) { return null; }
+    }
+    return number;
+}
+
+// Equal-width decimal edits preserve the immutable parser ranges, including
+// after earlier edits admitted here. The caller excludes relocated bodies.
+// Every source byte outside the exports must be the stock import or trivia.
+// This rejects grammar boundaries even when their expansion is a CoreExport.
+fn project_parsed_return(program: SemanticProgram*, base: usize, next: SourceSnapshot, change: usize, p: BodyProjection*): bool {
+    var at: usize = 0;
+    if !token_at(next, &at, "import tower;") || !bytes_append(&p.source, next.data, next.size) { return false; }
+    for (var i: usize = 1; i < program.functions.length; i++) {
+        var entity = program.functions.data[i];
+        var f = sem_get(entity);
+        if !f.exported { continue; }
+        var decl = sem_match(entity);
+        if !labeled(entity, "CoreExport") || !gap(next, at, decl.start)
+            || decl.length > next.size - decl.start || f.parameters.length != 1 || !scalar_i32(&f.type) { return false; }
+        var param = sem_get(f.parameters.data[0]);
+        var header = decl.start;
+        if !scalar_i32(&param.type) || !token_at(next, &header, "export fn ") || !token_at(next, &header, f.name.data)
+            || !token_at(next, &header, "(") || !token_at(next, &header, param.name.data) || !token_at(next, &header, ":i32):i32") { return false; }
+        var body = sem_member(entity, "body");
+        var number = return_number(program, i, body);
+        if number == null { return false; }
+        var b = sem_match(body);
+        at = decl.start + decl.length;
+        if !gap(next, header, b.start) || b.start > at || b.length != at-b.start || b.length == 0
+            || number.start < b.start || number.start >= at || number.length > at-number.start { return false; }
+        if change >= number.start && change-number.start < number.length {
+            p.ordinal = i;
+            p.literal_start = base + number.start;
+            p.literal_end = p.literal_start + number.length;
+        } else {
+            // Same-width keyword and blanked block preserve all later offsets.
+            copy(p.source.data+decl.start, "extern", 6);
+            for (var j = b.start; j < at; j++) {
+                if next.data[j] != 10 && next.data[j] != 13 { p.source.data[j] = 32; }
+            }
+            p.source.data[b.start] = *";";
+            p.siblings++;
+        }
+    }
+    return p.ordinal != 0 && p.siblings != 0 && gap(next, at, next.size);
+}

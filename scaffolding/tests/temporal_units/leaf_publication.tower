@@ -31,8 +31,6 @@ extern fn sem_attach_result(node: void*, kind: u32, error: WorkBudgetError*): Fo
 extern fn frontend_modules_source_count(environment: void*): usize;
 extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
 extern fn frontend_modules_source_name(environment: void*, index: usize): u8*;
-extern fn frontend_modules_replace_final_source(environment: void*, name: u8*, old_length: usize,
-    data: u8*, length: usize): bool;
 
 // These lists are temporary indexes into one live function, never cached
 // across worlds. Bound the linear index cost on unusually large leaf bodies.
