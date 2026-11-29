@@ -132964,3 +132964,66 @@ scaling driven by a native Wayland compositor, with the verified X11 browser
 packet and the prior Wayland fractional-output packet as inputs. At review
 9decab3b ran on Vast 11 and c0476f95 on Vast 4. The compute-to-indirect
 WebGPU test 106781c1 and this Wayland browser test were queued.
+
+### Win64 exclusive fullscreen focus and desktop fullscreen
+
+Rendering receipt c0476f95-a693-49ba-b7dd-4c61e24d5f92 exercised the
+ordinary Open Shader.cmd package on Wine 8. The GPU was an NVIDIA GeForce
+RTX 3060 Laptop GPU (10de:2560, driver 615.71.09) on a private
+TigerVNC/Openbox X11 display. The tested application source was 04966419,
+in the retained b2c2fb43 bundle. The ZIP SHA-256 was
+`37803be73233a8791720f00a154ff945c389f0ac42c6e9685fe92b87ed93a1b9`.
+The worker reproduced the packaged PE from the 41-file source closure
+with the pinned compiler and its Win64 link inputs. The manager checked
+the original PE digest
+`be3ed9ba1d516c57e4e1f6a4f37f719c661541127f1e558b8c46c62ee54b27f5`.
+The integrated desktop source also contains later argument parsing for the
+macOS bundle. The observed Win64 behavior belongs to the named PE.
+
+The worker switched foreground to Wine Notepad and back with Alt+Tab.
+GetForegroundWindow, IsIconic, SDL focus events, X11 window state and
+active RandR timing agreed. Exclusive 800×600 at 60 Hz minimized and
+returned the output to 1280×800 until focus returned. During the settled
+1.667-second interval, acquire, submit and present stayed at 189 each,
+and successful fence waits stayed at 378. Desktop fullscreen at 1280×800
+remained visible at 60 Hz. Its 1.665-second interval had 45 acquisitions,
+45 submissions and 44 successful presentations, with the last frame still
+between submit and present at the second checkpoint. Both modes resumed
+using the same HWND, queue and IMMEDIATE swapchain. Releasing V while away
+caused no game toggle. A fresh V after returning selected FIFO once.
+
+Both traces recorded 305 matched acquire/submit/present sequences, 610
+successful fence waits and seven swapchain generations, each retired after
+a successful device idle. Closing the window returned status 0. Six
+whole-client captures in each mode matched the Tower CPU shader. Alt+Enter
+restored the 511×293 client at (126,100). Its 149,723 RGB pixels also
+matched the previously accepted restored capture byte for byte. All 13
+distinct advertised resolution/refresh tuples granted the exact timing
+and presented eight frames. The unadvertised 800×600 at 75 Hz exited 1.
+The detailed Alt+Tab test used 800×600 at 60 Hz for the exclusive arm.
+
+The manager checked all 252 entries of archive
+`cbf94048c5aac178e5c1496dd37739e0bedb4abeacd15a1f38d4fc753e7d95a4`,
+reviewed the Tower Win32 observer and SDL mode probe, and reran the
+packet's audit and verdict scripts on both raw GFXReconstruct streams.
+All 40 prefixes and both lifetime reports reproduced. The standalone
+vulkaninfo probe hit X_CreateWindow BadMatch on VNC. The actual game
+traces identify the adapter and successful driver calls. Native WDDM and
+physical scanout remain unverified. This documents observed behavior.
+No application change or runtime performance comparison was necessary.
+
+The documentation commit for the compiler publisher is 4ac21e4a on
+9dd05749. Its 3,041-byte bounded Git bundle has SHA-256
+0e7e12f3b1af7c3a23f12719979cd43dfe0ab54f051177194ba172e395c306fd.
+The coordinator accepted the two handoff messages 00c0751c and c691c178.
+Public main was 8dc7929c and gh-pages 4290907e at review. The new document
+was absent from public main. The compiler publisher owns the final deployment.
+
+The rendering manager rebased its 212 local commits onto the new public
+scalar-float release. Both the upstream native lowering section and the
+pinned Draw C-link section were preserved in docs/floating-point.md. The
+original local tip c05db596 is retained under refs/kinmen/history. All
+212 commit subjects survived in the original order. The shared-pool
+successor 83bd1b91-f64d-48ee-ab4c-df71c8bcfc02 will exercise a live
+decorated/borderless windowed setting. At dispatch 9decab3b was running
+on Vast 11, 106781c1 on Vast 4 and 129460a6 on Vast 12.
