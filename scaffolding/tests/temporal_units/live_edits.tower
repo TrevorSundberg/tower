@@ -1,0 +1,162 @@
+import tower;
+import edit_sequence;
+import ..host.driver_files;
+import ..library.bytes;
+import ..library.testing;
+
+extern fn getenv(name:u8*):u8*;
+extern fn strcmp(a:u8*, b:u8*):i32;
+extern fn strncmp(a:u8*, b:u8*, n:usize):i32;
+extern fn strlen(text:u8*):usize;
+extern fn memcmp(a:u8*, b:u8*, n:usize):i32;
+extern fn mkdir(path:u8*, mode:u32):i32;
+extern fn mkfifo(path:u8*, mode:u32):i32;
+extern fn chdir(path:u8*):i32;
+extern fn access(path:u8*, flags:i32):i32;
+extern fn __errno_location():i32*;
+extern fn unlink(path:u8*):i32;
+extern fn popen(command:u8*, mode:u8*):void*;
+extern fn pclose(file:void*):i32;
+extern fn fflush(file:void*):i32;
+extern fn fgets(data:u8*, size:i32, file:void*):u8*;
+extern fn sscanf(data:u8*, format:u8*, a:usize*, b:usize*, c:usize*, d:usize*, e:usize*, f:usize*):i32;
+extern fn system(command:u8*):i32;
+extern fn puts(text:u8*):i32;
+
+var private_directory:u32 = 448;
+var missing_file:i32 = 2;
+var commands:void*;
+var replies:void*;
+var retained:bool;
+var revision:usize;
+var diagnostic_offset:usize;
+var builds:usize[2];
+var live:bool[2];
+
+fn text_file(path:u8*, text:u8*):void {
+    if text != null { assert(driver_write_file(path, text, strlen(text)), path); }
+}
+
+fn load(path:u8*):ByteBuffer {
+    var bytes:ByteBuffer = default;
+    assert(driver_read_file(path, &bytes), path);
+    return bytes;
+}
+
+fn save_copy(from:u8*, to:u8*):void {
+    var bytes = load(from);
+    defer bytes_dispose(&bytes);
+    assert(driver_write_file(to, bytes.data, bytes.length), to);
+}
+
+fn compare_snapshot(directory:u8*, label:u8*, name:u8*, data:u8*, length:usize):void {
+    var path:ByteBuffer = default;
+    defer bytes_dispose(&path);
+    assert(bytes_append(&path, directory, strlen(directory)) && bytes_append(&path, label, strlen(label))
+        && bytes_push(&path, *"/") && bytes_append(&path, name, strlen(name)+1));
+    var previous = load(path.data);
+    defer bytes_dispose(&previous);
+    assert(previous.length == length && (length == 0 || memcmp(previous.data, data, length) == 0), path.data);
+}
+
+fn check_bytes(edit:UnitEdit*, name:u8*, data:u8*, length:usize):void {
+    assert(driver_write_file(name, data, length), name);
+    if retained { compare_snapshot("../../direct/", edit.label, name, data, length); }
+    if edit.restore != null { compare_snapshot("../", edit.restore, name, data, length); }
+}
+
+fn check_reply(edit:UnitEdit*, trace:void*):void {
+    var success = edit.output != null;
+    var seen:usize = 0;
+    var line:u8[8192];
+    var text = &line[0];
+    loop {
+        assert(fgets(text, convert(i32, sizeof(decltype(line))), replies) != null, "driver closed before reply");
+        var length = strlen(text);
+        assert(length != 0 && text[length-1] == *"\n" && fwrite(text, 1, length, trace) == length);
+        var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
+        if sscanf(text, "unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu",
+                  &unit, &checks, &bodies, &lowers, &emits, &total) == 6 {
+            assert(unit == seen && unit < 2, "missing or duplicate unit counters");
+            var reached = unit == 0 || success || edit.library_error;
+            var edited = unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null;
+            var rebuild = reached && (!retained || !live[unit] || edited);
+            builds[unit] += convert(usize, rebuild);
+            assert(total == builds[unit] && emits == convert(usize, success), "unexpected owner or emission count");
+            if !rebuild { assert(checks == 0 && bodies == 0 && lowers == 0, "unexpected semantic work"); }
+            if rebuild && success { assert(checks == 1, "missing check of rebuilt owner"); }
+            if reached { live[unit] = success || (unit == 0 && edit.library_error); }
+            seen++;
+        }
+        if strncmp(text, "reply=", strlen("reply=")) == 0 {
+            var index:usize; var ok:usize;
+            assert(sscanf(text, "reply=%zu ok=%zu", &index, &ok, null, null, null, null) == 2);
+            assert(index == revision && ok == convert(usize, success) && seen == 2, edit.label);
+            return;
+        }
+    }
+}
+
+fn visit_edit(edit:UnitEdit):void {
+    revision++;
+    puts(edit.label); fflush(null);
+    text_file("../entry.tower", edit.entry);
+    text_file("../edit_rules.tower", edit.grammar);
+    text_file("../neighbor.tower", edit.library);
+    assert(mkdir(edit.label, private_directory) == 0 && chdir(edit.label) == 0);
+    defer { assert(chdir("..") == 0); }
+    save_copy("../../entry.tower", "entry.tower");
+    save_copy("../../edit_rules.tower", "edit_rules.tower");
+    save_copy("../../neighbor.tower", "neighbor.tower");
+    var trace = fopen("trace", "wb");
+    assert(trace != null && fwrite("b", 1, 1, commands) == 1 && fflush(commands) == 0);
+    check_reply(&edit, trace);
+    save_copy("../process.stat", "process.stat");
+    assert(fclose(trace) == 0);
+    var diagnostics = load("../stderr");
+    defer bytes_dispose(&diagnostics);
+    assert(diagnostics.length >= diagnostic_offset);
+    var count = diagnostics.length - diagnostic_offset;
+    assert((count == 0) == (edit.output != null), "wrong diagnostic presence");
+    check_bytes(&edit, "diagnostics", diagnostics.data + diagnostic_offset, count);
+    diagnostic_offset = diagnostics.length;
+
+    var names:u8*[4] = {"entry.foundation", "entry.o", "neighbor.foundation", "neighbor.o"};
+    foreach (var name in &names) {
+        var path:ByteBuffer = default;
+        defer bytes_dispose(&path);
+        assert(bytes_append(&path, "../out/", strlen("../out/")) && bytes_append(&path, name, strlen(name)+1));
+        if edit.output == null {
+            assert(access(path.data, 0) == -1 && *__errno_location() == missing_file, "failed publication left an artifact");
+        } else {
+            var bytes = load(path.data);
+            defer bytes_dispose(&bytes);
+            check_bytes(&edit, name, bytes.data, bytes.length);
+        }
+    }
+    if edit.output != null {
+        assert(system("ld.lld -static -e tower_start entry.o neighbor.o \"$TOWER_EDIT_RUNTIME\" -o guest && ./guest > stdout") == 0, "link or guest execution failed");
+        var result = load("stdout");
+        defer bytes_dispose(&result);
+        assert(result.length == strlen(edit.output) && memcmp(result.data, edit.output, result.length) == 0, edit.label);
+        if retained { compare_snapshot("../../direct/", edit.label, "stdout", result.data, result.length); }
+    }
+}
+
+fn exercise():void {
+    var mode = getenv("TOWER_EDIT_MODE");
+    assert(mode != null && (strcmp(mode, "direct") == 0 || strcmp(mode, "retained") == 0));
+    retained = strcmp(mode, "retained") == 0;
+    assert(mkdir(mode, private_directory) == 0 && chdir(mode) == 0, "run direct then retained in a fresh directory");
+    assert(mkdir("out", private_directory) == 0 && mkfifo("commands", private_directory) == 0);
+    replies = popen("root=$(cd .. && pwd -P) && echo $$ > pid && ln -s /proc/$$/stat process.stat && TOWER_UNIT_TRACE=1 exec \"$TOWER_EDIT_DRIVER\" \"$TOWER_EDIT_MODE\" \"$TOWER_EDIT_RESOURCES\" \"$root/entry.tower\" \"$root/neighbor.tower\" out <commands 2>stderr", "r");
+    assert(replies != null);
+    commands = fopen("commands", "wb");
+    assert(commands != null);
+    unit_edits(visit_edit);
+    assert(fclose(commands) == 0);
+    var end:u8[2];
+    assert(fgets(&end[0], 2, replies) == null && feof(replies) != 0);
+    assert(pclose(replies) == 0 && unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");
+}
+exercise();
