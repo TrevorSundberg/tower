@@ -49,4 +49,5 @@ struct DriverOptions {
     test_oracle: u8*;
     test_runtime: u8*;
     test_rule: TestFileRule;
+    execution_profile: u8*;
 }

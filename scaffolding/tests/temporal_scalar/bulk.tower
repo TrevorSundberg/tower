@@ -1,0 +1,5 @@
+import tower;
+
+export fn temporal_bulk(destination: u8*, source: u8*, bytes: usize): void {
+    copy(destination, source, bytes);
+}

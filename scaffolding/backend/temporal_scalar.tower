@@ -1,0 +1,211 @@
+import tower;
+import codegen_types;
+import context;
+import bindings;
+import text;
+import .compiler.foundation_types;
+import import_bindings;
+
+// LLVM 19 C ABI. This pass consumes only the native backend's own verified IR.
+extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAFunction(value: void*): void*;
+extern fn LLVMGetLinkage(global: void*): u32;
+extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
+extern fn LLVMMDNodeInContext2(context: void*, operands: void**, count: usize): void*;
+extern fn LLVMValueAsMetadata(value: void*): void*;
+extern fn LLVMMetadataAsValue(context: void*, metadata: void*): void*;
+extern fn LLVMGetMDKindIDInContext(context: void*, name: u8*, length: u32): u32;
+extern fn LLVMSetMetadata(instruction: void*, kind: u32, metadata: void*): void;
+extern fn LLVMMDStringInContext2(context: void*, text: u8*, length: usize): void*;
+extern fn LLVMAddModuleFlag(module: void*, behavior: u32, key: u8*, length: usize, value: void*): void;
+
+var TemporalReturn: u32 = 1;
+var TemporalBranch: u32 = 2;
+var TemporalUnreachable: u32 = 7;
+var TemporalAdd: u32 = 8;
+var TemporalXor: u32 = 25;
+var TemporalAlloca: u32 = 26;
+var TemporalLoad: u32 = 27;
+var TemporalStore: u32 = 28;
+var TemporalGEP: u32 = 29;
+var TemporalTrunc: u32 = 30;
+var TemporalPhi: u32 = 44;
+var TemporalCall: u32 = 45;
+var TemporalSelect: u32 = 46;
+var TemporalFNeg: u32 = 66;
+var TemporalIntegerType: u32 = 8;
+var TemporalPointerType: u32 = 12;
+var TemporalWeakODR: u32 = 6;
+var TemporalInternalLinkage: u32 = 8;
+var TemporalModuleFlagError: u32 = 0;
+
+struct TemporalLowering {
+    backend: Backend*;
+    load: void*;
+    store: void*;
+    site_kind: u32;
+    next_site: u64;
+}
+
+// Private stack slots and GEPs into those slots retain the ordinary lowering.
+// Validate every use of every derived stack address, including stores OF the
+// pointer. PHIs, calls and casts of stack addresses require lifetime modeling.
+fn temporal_stack_address(value: void*): bool {
+    while LLVMIsAInstruction(value) != null {
+        var op = LLVMGetInstructionOpcode(value);
+        if op != TemporalGEP { return op == TemporalAlloca; }
+        value = LLVMGetOperand(value, 0);
+    }
+    return false;
+}
+
+fn temporal_stack_uses(b: Backend*, address: void*): void {
+    for (var use = LLVMGetFirstUse(address); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        var op = LLVMGetInstructionOpcode(user);
+        if (op == TemporalGEP || op == TemporalLoad) && LLVMGetOperand(user, 0) == address { continue; }
+        if op == TemporalStore && LLVMGetOperand(user, 1) == address && LLVMGetOperand(user, 0) != address { continue; }
+        backend_fail(b, "Temporal scalar profile cannot trace an escaping or merged address of stack storage");
+        return;
+    }
+}
+
+fn temporal_access(t: TemporalLowering*, instruction: void*, store: bool): void {
+    var b = t.backend;
+    var address = LLVMGetOperand(instruction, store ? 1 : 0);
+    if LLVMGetVolatile(instruction) != 0 || LLVMGetOrdering(instruction) != 0 {
+        backend_fail(b, "Temporal scalar profile cannot trace volatile or atomic access");
+        return;
+    }
+    if temporal_stack_address(address) { return; }
+    var value = store ? LLVMGetOperand(instruction, 0) : instruction;
+    var type = LLVMTypeOf(value);
+    var kind = LLVMGetTypeKind(type);
+    var pointer = kind == TemporalPointerType;
+    var floating = type == LLVMFloatTypeInContext(b.context) || type == LLVMDoubleTypeInContext(b.context);
+    if !pointer && !floating && kind != TemporalIntegerType {
+        backend_fail(b, "Temporal scalar profile requires scalar guest memory accesses");
+        return;
+    }
+    var width = LLVMABISizeOfType(b.layout, type);
+    if !(width == 1 || width == 2 || width == 4 || width == 8)
+        || (kind == TemporalIntegerType && convert(u64, LLVMGetIntTypeWidth(type)) != width * 8) {
+        backend_fail(b, "Temporal scalar profile requires whole 1, 2, 4 or 8 byte values");
+        return;
+    }
+    LLVMPositionBuilderBefore(b.builder, instruction);
+    var integer = LLVMIntTypeInContext(b.context, convert(u32, width * 8));
+    var args: void*[3];
+    args[0] = address;
+    var bytes = LLVMConstInt(b.size_type, width, 0);
+    var call: void*;
+    if store {
+        if pointer { value = LLVMBuildPtrToInt(b.builder, value, b.i64, ""); }
+        if floating { value = LLVMBuildBitCast(b.builder, value, integer, ""); }
+        args[1] = LLVMBuildIntCast2(b.builder, value, b.i64, 0, "");
+        args[2] = bytes;
+        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.store), t.store, &args[0], 3, "");
+    } else {
+        args[1] = bytes;
+        call = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &args[0], 2, "");
+        value = LLVMBuildIntCast2(b.builder, call, integer, 0, "");
+        if pointer { value = LLVMBuildIntToPtr(b.builder, value, type, ""); }
+        if floating { value = LLVMBuildBitCast(b.builder, value, type, ""); }
+        LLVMReplaceAllUsesWith(instruction, value);
+    }
+    var site = LLVMValueAsMetadata(LLVMConstInt(b.i64, t.next_site++, 0));
+    LLVMSetMetadata(call, t.site_kind, LLVMMetadataAsValue(b.context, LLVMMDNodeInContext2(b.context, &site, 1)));
+    LLVMInstructionEraseFromParent(instruction);
+}
+
+fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
+    var b = t.backend;
+    var op = LLVMGetInstructionOpcode(instruction);
+    if op == TemporalLoad || op == TemporalStore { temporal_access(t, instruction, op == TemporalStore); return; }
+    if op == TemporalAlloca || op == TemporalGEP {
+        if temporal_stack_address(instruction) { temporal_stack_uses(b, instruction); }
+        return;
+    }
+    if op == TemporalCall {
+        var callee = LLVMGetCalledValue(instruction);
+        if LLVMIsAFunction(callee) == null {
+            backend_fail(b, "Temporal scalar profile cannot trace an indirect call");
+        } else { if LLVMIsDeclaration(callee) != 0 || LLVMGetLinkage(callee) != TemporalInternalLinkage {
+            var length: usize = 0;
+            backend_fail(b, "Temporal scalar profile requires a private in-module callee; unsupported call: ");
+            backend_text(&b.error, LLVMGetValueName2(callee, &length));
+        } }
+        return;
+    }
+    // Ordinary control, arithmetic, casts, comparisons and SSA merges.
+    // New memory or control effects must be admitted explicitly.
+    if op == TemporalReturn || op == TemporalBranch || op == TemporalUnreachable
+        || (op >= TemporalAdd && op <= TemporalXor) || (op >= TemporalTrunc && op <= TemporalPhi)
+        || op == TemporalSelect || op == TemporalFNeg { return; }
+    backend_fail(b, "Temporal scalar profile cannot trace this LLVM instruction");
+}
+
+fn temporal_scalar_lower(b: Backend*): bool {
+    // Promote only local slots. General optimization must follow tracing so
+    // even dead guest reads and equal-value stores reach the recording boundary.
+    var options = LLVMCreatePassBuilderOptions();
+    var error = LLVMRunPasses(b.module, "function(mem2reg)", b.machine, options);
+    LLVMDisposePassBuilderOptions(options);
+    if error != null {
+        var message = LLVMGetErrorMessage(error);
+        backend_fail(b, message);
+        LLVMDisposeErrorMessage(message);
+        return false;
+    }
+    var load_name = "builtin_temporal_load";
+    var store_name = "builtin_temporal_store";
+    var marker_name = "__tower_temporal_scalar_v1";
+    if LLVMGetNamedFunction(b.module, load_name) != null || LLVMGetNamedFunction(b.module, store_name) != null
+        || LLVMGetNamedFunction(b.module, marker_name) != null {
+        backend_fail(b, "Temporal scalar profile reserves its recording and profile symbols");
+        return false;
+    }
+    var types: void*[3];
+    types[0] = b.pointer_type;
+    types[1] = b.size_type;
+    var t: TemporalLowering = default;
+    t.backend = b;
+    t.load = LLVMAddFunction(b.module, load_name, LLVMFunctionType(b.i64, &types[0], 2, 0));
+    types[1] = b.i64;
+    types[2] = b.size_type;
+    t.store = LLVMAddFunction(b.module, store_name, LLVMFunctionType(LLVMVoidTypeInContext(b.context), &types[0], 3, 0));
+    var key = "tower.temporal.site";
+    t.site_kind = LLVMGetMDKindIDInContext(b.context, key, convert(u32, backend_length(key)));
+    for (var i: usize = 0; i < b.functions.length; i++) {
+        var function = b.functions.data[i];
+        if function == null { continue; }
+        b.source_offset = sem_get(b.source_functions.data[i]).start;
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var instruction = LLVMGetFirstInstruction(block);
+            while instruction != null {
+                var next = LLVMGetNextInstruction(instruction);
+                temporal_instruction(&t, instruction);
+                if backend_failed(b) { return false; }
+                instruction = next;
+            }
+        }
+    }
+    if LLVMGetFirstGlobal(b.module) != null {
+        backend_fail(b, "Temporal scalar profile requires caller-owned storage; module globals require registration");
+        return false;
+    }
+    var name = backend_execution_profile_name(b.execution_profile);
+    var profile_key = "tower.execution.profile";
+    LLVMAddModuleFlag(b.module, TemporalModuleFlagError, profile_key, backend_length(profile_key),
+        LLVMMDStringInContext2(b.context, name, backend_length(name)));
+    var identity = LLVMConstStringInContext(b.context, name, convert(u32, backend_length(name)), 0);
+    var marker = LLVMAddGlobal(b.module, LLVMTypeOf(identity), marker_name);
+    LLVMSetInitializer(marker, identity);
+    LLVMSetGlobalConstant(marker, 1);
+    LLVMSetLinkage(marker, TemporalWeakODR);
+    LLVMSetSection(marker, ".tower.execution");
+    return true;
+}

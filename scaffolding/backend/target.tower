@@ -73,7 +73,7 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
     LLVMSetTarget(b.module, triple);
     LLVMSetModuleDataLayout(b.module, b.layout);
     b.builder = LLVMCreateBuilderInContext(b.context);
-    b.hardware_float_supported = backend_hardware_float_target(triple);
+    b.x64_gnu = backend_x64_gnu_target(triple);
     return b;
 }
 
@@ -82,11 +82,21 @@ export fn backend_open_codegen(triple: u8*, codegen: BackendCodegen): Backend* {
 export fn backend_enable_hardware_float(backend: Backend*): bool {
     if backend == null || backend_failed(backend)
         || backend.source_root != null || backend.raw != null || backend.optimized != null || backend.object != null { return false; }
-    if !backend.hardware_float_supported {
+    if !backend.x64_gnu {
         backend.failed = true;
         backend.hardware_float_target_error = true;
         return false;
     }
     backend.hardware_float = true;
+    return true;
+}
+
+export fn backend_enable_temporal_scalar(b: Backend*): bool {
+    if b == null || backend_failed(b) || b.source_root != null || b.raw != null || b.optimized != null || b.object != null { return false; }
+    if !b.x64_gnu {
+        backend_fail(b, "Temporal scalar lowering requires an x86-64 GNU/Linux target");
+        return false;
+    }
+    b.execution_profile = BackendExecutionProfile.TemporalScalarV1;
     return true;
 }
