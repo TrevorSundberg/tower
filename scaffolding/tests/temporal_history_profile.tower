@@ -1,0 +1,116 @@
+import tower;
+import .library.temporal_history;
+
+// Single-threaded frozen workload. One captured input and one deterministic
+// callback per lane. The plain oracle reruns the complete callback sequence.
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+fn require(ok: bool): void { if !ok { trap("temporal profile oracle mismatch", 0); } }
+fn now(): usize {
+    var stamp: usize[2];
+    require(clock_gettime(1, bits(i64*, &stamp[0])) == 0);
+    return stamp[0] * 1000000000 + stamp[1];
+}
+fn mix(value: u8, lane: usize): u32 {
+    var v = convert(u32, value) + convert(u32, lane);
+    for(var j: usize = 0; j < 32; j++) {
+        v = v * 1664525 + 1013904223;
+        v ^= v >> 13;
+    }
+    return v;
+}
+struct Lane { index: usize; width: usize; }
+fn entry(frame: TemporalFrame*, arguments: u8*): usize {
+    var lane = bits(Lane*, arguments);
+    var bytes = frame.history.bytes;
+    var value = temporal_record_load(frame, bytes + lane.index, 1);
+    var output = mix(convert(u8, value), lane.index);
+    temporal_record_store(frame, bytes + lane.width + lane.index, convert(u64, output), 1);
+    return convert(usize, output);
+}
+fn run_plain(bytes: u8*, width: usize): void {
+    for(var i: usize = 0; i < width; i++) { bytes[width + i] = convert(u8, mix(bytes[i], i) & 255); }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var selective = strcmp(argv[1], "selective") == 0;
+    if !selective && strcmp(argv[1], "plain") != 0 { return 2; }
+    var large = strcmp(argv[2], "large") == 0;
+    if !large && strcmp(argv[2], "small") != 0 { return 2; }
+    var width: usize = large ? 2048 : 8;
+    var rounds: usize = 4096;
+    var inputs = alloc(u8, width);
+    require(inputs != null);
+    defer free(inputs);
+    for(var i: usize = 0; i < width; i++) { inputs[i] = convert(u8, (i * 17 + 53) % 256); }
+    var h: TemporalHistory* = null;
+    var handles: TemporalWrite* = null;
+    var bytes: u8* = null;
+    var record = now();
+    if selective {
+        h = temporal_create(); require(h != null);
+        bytes = temporal_record_region(h, width * 2);
+        handles = alloc(TemporalWrite, width);
+        require(bytes != null && handles != null);
+        var edit = temporal_edit(h);
+        var point = temporal_point(h);
+        for(var i: usize = 0; i < width; i++) {
+            handles[i] = temporal_store_at(edit, point, bytes + i, inputs + i, 1);
+            require(handles[i].owner == h);
+        }
+        require(temporal_repair(edit) == TemporalStatus.Ok);
+        for(var i: usize = 0; i < width; i++) {
+            var lane: Lane = { index: i, width: width };
+            require(temporal_run(h, entry, bits(u8*, &lane), sizeof(Lane)) == convert(usize, mix(inputs[i], i)) && h.status == TemporalStatus.Ok);
+        }
+    } else {
+        bytes = alloc(u8, width * 2); require(bytes != null);
+        copy(bytes, inputs, width); run_plain(bytes, width);
+    }
+    record = now() - record;
+    var start_cpu: i64[18]; var end_cpu: i64[18];
+    require(getrusage(0, &start_cpu[0]) == 0);
+    var start = now();
+    var work: usize = 0;
+    var checksum: usize = 0;
+    for(var edit_index: usize = 0; edit_index < rounds; edit_index++) {
+        var lane = (edit_index * 379 + 1) % width;
+        inputs[lane]++;
+        if selective {
+            var edit = temporal_edit(h);
+            require(temporal_replace(edit, handles[lane], inputs + lane) && temporal_repair(edit) == TemporalStatus.Ok);
+            work += h.reruns;
+        } else {
+            bytes[lane] = inputs[lane]; run_plain(bytes, width); work += width;
+        }
+        var wanted = convert(u8, mix(inputs[lane], lane) & 255);
+        require(bytes[width + lane] == wanted);
+        checksum += convert(usize, bytes[width + lane]);
+    }
+    var elapsed = now() - start;
+    require(getrusage(0, &end_cpu[0]) == 0);
+    var cpu = (end_cpu[0] - start_cpu[0] + end_cpu[2] - start_cpu[2]) * 1000000
+        + end_cpu[1] - start_cpu[1] + end_cpu[3] - start_cpu[3];
+    require(work == (selective ? rounds : width * rounds));
+    for(var i: usize = 0; i < width; i++) {
+        require(bytes[i] == inputs[i] && bytes[width + i] == convert(u8, mix(inputs[i], i) & 255));
+        if selective { require(h.calls.data[i].result == convert(usize, mix(inputs[i], i))); }
+    }
+    var retained = width * 2;
+    if selective {
+        retained = sizeof(TemporalHistory) + h.size * (1 + sizeof(u32))
+            + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+            + h.accesses.capacity * sizeof(TemporalAccess) + h.inputs.capacity * sizeof(TemporalInput)
+            + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+        require(temporal_destroy(h)); free(handles);
+    } else { free(bytes); }
+    // Payload capacity excludes allocator headers and the benchmark's oracle/handles.
+    printf("lanes=%zu rounds=%zu calls=%zu checksum=%zu retained_bytes=%zu\n", width, rounds, work, checksum, retained);
+    printf("record_ns=%zu repair_ns=%zu repair_cpu_us=%zu process_peak_rss_kib=%zu selective=%zu\n",
+        record, elapsed, convert(usize, cpu), convert(usize, end_cpu[4]), convert(usize, selective));
+    return 0;
+}
