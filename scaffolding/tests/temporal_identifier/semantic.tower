@@ -1,0 +1,8 @@
+import tower;
+
+fn `area`(input: i32): i32 {
+    var `row\twidth` = input + 2;
+    return `row\twidth` * 3;
+}
+
+print(area(13));

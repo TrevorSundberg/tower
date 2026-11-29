@@ -124754,3 +124754,15 @@ candidate. Final manifest SHA-256 is
 The browser checks used the worker's loopback deployment. The Linux fixture
 covers one watched basename and a retained sample execution. Measuring a
 compiler rebuild after an edit still requires a real compiler-stage workload.
+
+### Reconstructing the bounded semantic decoder experiment on host 11
+
+The manifest's 42,690-byte checkpoint verified as SHA-256
+ac5a65810030aac8b4f8860faaba3589faf9030d9cb31cd414b070f9a3b49544.
+Its proposed semantic hook has no source or transcript in the checkpoint.
+The advertised ref is 2434ef79 over 56aef337. No prior assignment worktree or
+identifier fixture was present on this host. This experiment starts a new
+fixture on cd6fb115, which contains the qualified temporal library from
+42af35a8. The acceptance check compares ordinary compiler observations on
+each revision against a fresh compiler process and counts invocations at
+the semantic provider's identifier decoder boundary.
