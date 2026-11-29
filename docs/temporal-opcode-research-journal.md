@@ -144900,3 +144900,15 @@ Worker 470fa7b8 owns the combined qualification. The native interoperation
 checks above exercise two adjacent publications and a fixed read. A single
 read crossing three publications still returns CrossProducer. These results
 measure neither compiler-wide invalidation nor end-to-end rebuild time.
+
+A clean receiver also extracted the distributed 841e48e5 Linux archive,
+verified its installed SHA256SUMS, then overlaid only the new six-module
+supplement. The stock driver digest was 7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896.
+The adjacent client, both selected-address ordering cases, the existing
+span_controls cases and the two-file client each passed through Graph, Fast
+and LLVM from that installation. The span cases included a stale generation,
+a final shadowed lane, removing the overlay, invalid lengths and a read
+spanning three publications. Substituting the previous public range module
+in the installed adjacent client reproduced its expected -6 control through
+all three backends. The hosted build marker still identified a580e70a and
+the hosted module returned HTTP 404 during this candidate check.
