@@ -158,6 +158,13 @@ values. The check does not exercise `VK_EXT_full_screen_exclusive` ownership
 or measure physical scanout. [Win32 mode enumeration](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumdisplaysettingsexa)
 and [SDL 3.4.20 Windows refresh conversion](https://github.com/libsdl-org/SDL/blob/release-3.4.20/src/video/windows/SDL_windowsmodes.c).
 
+On Windows Server 2022, the Hyper-V console offered 13 resolutions at 64 Hz.
+The sealed Tower game selected 800×600 exclusive from a 1024×768 desktop.
+Alt+Enter restored a 720×450 decorated client, and a second Alt+Enter returned
+the same HWND to 800×600. Closing it while exclusive restored 1024×768.
+All three swapchain extents matched the client, and SwiftShader produced fresh
+desktop pixels in each mode. [Native Windows run and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46294668947)
+
 The small Win64 observer ships beside the sealed archive so the Windows
 job can run on one machine. Rebuild it on Linux x64 from the repository
 root using the checked-in bootstrap with LLVM/LLD 19 on PATH and the SDL 3.4.20 VC development archive

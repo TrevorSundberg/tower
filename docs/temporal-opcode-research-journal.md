@@ -151332,3 +151332,37 @@ Windows runner lease or dispatch credentials. Publication by the rendering
 manager triggers the existing windows-2022 job on main. Retain its report
 ZIP, checksum, checkout, image, session, selected timings and restoration
 results before recording a native qualification.
+
+### Native Windows exclusive resolution and desktop restoration
+
+The Windows Server 2022 console ran the sealed game and the observer from
+`4efed449a8b94506a9da0f6d04c14b88975f2e78`. Rendering worker packet
+`181dde4b-042a-407e-be5c-d466eaeb7f40` supplied the observer sources and
+Wine controls. All 174 indexed hashes matched. In the native run the Hyper-V
+display offered 13 resolutions at 64 Hz. The game requested 800×600 at 64/1
+from a 1024×768 desktop. GDI, SDL and the game identified the same display.
+Across two Alt+Enter events HWND 0x400e6 stayed foreground. Its client and FIFO
+swapchain measured 800×600, 720×450 and 800×600. Each phase sampled both
+changing game colors on the console desktop. The decorated phase and the
+post-close query both returned the original desktop mode. The unsupported
+1×1 at 60/1 request exited 1 before presentation and preserved that mode.
+Both cleanup reads matched the original DEVMODE without intervention.
+The loaded Vulkan ICD was SwiftShader on CPU. The test covers Windows
+exclusive resolution changes at one reported refresh rate. Physical display
+scanout, changing refresh rate and Vulkan exclusive-extension acquisition
+remain separate qualifications. [Native job 141445817062](https://github.com/TrevorSundberg/tower/actions/runs/46294668947/job/141445817062)
+
+Artifact 15323835513, 12,093 bytes, SHA-256
+`ab7a9a843ff35852ca6d8751615223d6916726fbf11daaf93f0bc6b48a3088e7`,
+contains the mode lists, three HWND/pixel records, matched drawable extents,
+module hashes, exit statuses and four independent restoration reads. Manager
+review checked those streams against the game output and the original
+desktop snapshot. This receipt changes documentation only. The worker's
+observer timings above remain the performance evidence.
+
+Both Git refs were verified after the atomic source push. All 151 asset
+hashes in Pages commit `fe3460bc13bb5dcc78680ce638feb905961ad761` matched.
+Delivery preparation received HTTP 200 for Jenkins candidate `a580e70a`,
+already live, and skipped publication. The hosted verifier measured manifest
+`4fdd7963` against Git's `6d5d0529`. The native test passed independently.
+[Delivery log](https://github.com/TrevorSundberg/tower/actions/runs/46294668949/job/141445817083)
