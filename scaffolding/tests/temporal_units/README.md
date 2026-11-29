@@ -31,7 +31,7 @@ Success writes `entry.foundation`, `entry.o`, `neighbor.foundation` and
 and withdraws all four paths before replying. The resource directory,
 initial Bedrock/Foundation texts, target (optimized Linux x64), options,
 entry paths and one-worker budget belong to the session. Each unit owns its
-world and joined program until invalidation or EOF. Each successful request
+world and joined program until invalidation or EOF. By default each successful request
 formats both programs and emits both objects.
 
 The client observes native resolver probes, including an absent sibling
@@ -99,3 +99,50 @@ withdrawal on failure. It compares retained products and diagnostics with
 the direct run and restored revisions with their earlier snapshots. The
 grammar import case changes only the provider while the same process serves
 the consumer. The sibling unit exercises the same spelling outside that scope.
+
+## Retaining formatted text and native objects
+
+Use `products` with the same arguments as `retained`. Both modes use one
+compiler lane and the same file observations. In `products`, each of the
+two unit slots owns its most recent Foundation bytes, object bytes and raw
+LLVM module text. A successful join in that slot has a monotonic build
+number. Reusing the joined owner skips the formatter and the entire backend.
+A new join runs the shared formatter and lowers the program with the ordinary
+backend, including its current source bindings, reflected types and layout.
+If the complete verified raw LLVM text matches the previous text in that
+slot, the driver keeps its object and publishes the newly formatted text.
+A comment edit exercises different Foundation text with equal LLVM input.
+
+The cache lives within one process. Its namespace fixes the entry and
+library paths and roles, Bedrock/Foundation seeds, resource root, frontend
+options and native LLVM library. Code generation uses the ordinary execution
+profile, x86_64-pc-linux-gnu, 8-byte pointers, generic CPU, default codegen,
+PIC, strict default numerics, O2 passes and object output. A new session
+starts empty. The existing resolver checks observed source and grammar
+inputs, including absent candidates, before the immutable-owner shortcut.
+Only byte buffers survive an owner's retirement. The body-repair mode can
+mutate retained program nodes and uses its existing fresh output path.
+
+Every successful reply rewrites four files. On a write error the driver
+withdraws the partial publication and keeps any complete in-memory products.
+With tracing enabled, `formats`, `backend_lowers` and `emits` count calls,
+`equal_ir` counts verified module matches across generations, `writes`
+counts successful writes and `product_bytes` sums the three owned buffer
+capacities per slot. Charged frontend and input history bytes remain
+separate.
+
+To run the extended test, build the client and Tower fixture as above. In
+a fresh directory with the same driver/resource/runtime environment, run
+
+```sh
+export TOWER_EDIT_PRODUCTS=1
+for mode in direct retained products; do TOWER_EDIT_MODE="$mode" ./test || exit 1; done
+```
+
+This runs the 34 edits followed by a comment, an identical save with one
+missing and one damaged product, a failed sibling write after both entry
+files were published, and a retry. The Linux test uses `prlimit` on its
+own client process and requires an unlimited hard file-size limit. For the
+large sibling repeat in a fresh directory with `TOWER_EDIT_LARGE=1`.
+For the four-request control where both units change code every time,
+use `TOWER_EDIT_ZERO=1` in a third directory.

@@ -187,8 +187,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             if success {
                 var program = frontend_units_program(slot.owner, 1);
                 assert(program == slot.program && program.root == slot.root);
-                slot.counts.emits++;
-                assert(emit_program(program, i != 0, argv[5 + phase * 2]));
+                assert(emit_program(program, i != 0, argv[5 + phase * 2], &slot.counts, null, 0));
             }
             if !run.retained { retire(slot); }
             if slot.owner != null { charged += frontend_units_work_budget(slot.owner).used_bytes; }

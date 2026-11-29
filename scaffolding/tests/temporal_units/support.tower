@@ -1,4 +1,5 @@
 import tower;
+import ..library.vector;
 import ..library.temporal_history;
 import ..library.testing;
 import ..library.bytes_types;
@@ -45,6 +46,8 @@ extern fn backend_error(backend: void*): u8*;
 extern fn backend_close(backend: void*): void;
 extern fn backend_retain_ir(backend: void*, retain: bool): bool;
 extern fn backend_lower(backend: void*, root: void*, functions: void**, count: usize, width: u32, library: bool): bool;
+extern fn backend_raw(backend: void*): u8*;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
 extern fn backend_optimize(backend: void*, optimize: bool): bool;
 extern fn backend_emit(backend: void*): bool;
 extern fn backend_bytes(backend: void*): u8*;
@@ -79,7 +82,10 @@ fn write_output(directory: u8*, name: u8*, data: u8*, length: usize): bool {
 }
 
 
-struct Counts { checks: usize; bodies: usize; lower_jobs: usize; emits: usize; }
+struct Counts {
+    checks: usize; bodies: usize; lower_jobs: usize;
+    formats: usize; backend_lowers: usize; emits: usize; writes: usize; equal_ir: usize;
+}
 
 fn observe(context: void*, phase: GrammarPhase, entering: bool, ordinal: usize, kind: usize): void {
     if !entering { return; }
@@ -112,21 +118,83 @@ fn withdraw(directory: u8*): void {
     }
 }
 
-fn emit_program(program: SemanticProgram*, library: bool, directory: u8*): bool {
+// Private to a fixed path and role in one native session. Only owned bytes
+// survive replacement of a joined world. Zero is never a built generation.
+struct UnitProducts {
+    generation: usize;
+    foundation: vector(u8);
+    raw: ByteBuffer;
+    object: ByteBuffer;
+}
+
+fn dispose_products(products: UnitProducts*): void {
+    vector_dispose(&products.foundation);
+    bytes_dispose(&products.raw);
+    bytes_dispose(&products.object);
+    products.generation = 0;
+}
+
+fn publish_products(directory: u8*, library: bool, foundation: vector(u8)*,
+    object: u8*, size: usize, counts: Counts*): bool {
+    if !write_output(directory, library ? "neighbor.foundation" : "entry.foundation", foundation.data, foundation.length) { return false; }
+    counts.writes++;
+    if !write_output(directory, library ? "neighbor.o" : "entry.o", object, size) { return false; }
+    counts.writes++;
+    return true;
+}
+
+fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts: Counts*,
+    products: UnitProducts*, generation: usize): bool {
+    if products != null && products.generation == generation {
+        assert(generation != 0);
+        return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
+    }
     var result: FormatResult = default;
     defer format_dispose(&result);
+    counts.formats++;
     format_entity(&result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
         compiler_node_type(program.root, CompilerParserMatch));
     if result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
-    if !write_output(directory, library ? "neighbor.foundation" : "entry.foundation", result.text.data, result.text.length) { return false; }
+
     var backend = backend_open("x86_64-pc-linux-gnu");
     if backend == null { driver_error("Cannot allocate native backend", ""); return false; }
     defer backend_close(backend);
-    if !(backend_retain_ir(backend, false)
-        && backend_lower(backend, program.root, program.functions.data, program.functions.length, program.pointer_bytes, library)
-        && backend_optimize(backend, true) && backend_emit(backend)) {
-        driver_error("Cannot emit object: ", backend_error(backend));
-        return false;
+    if !backend_retain_ir(backend, products != null) { driver_error("Cannot configure native backend", ""); return false; }
+    counts.backend_lowers++;
+    if !backend_lower(backend, program.root, program.functions.data, program.functions.length, program.pointer_bytes, library) {
+        driver_error("Cannot lower object: ", backend_error(backend)); return false;
     }
-    return write_output(directory, library ? "neighbor.o" : "entry.o", backend_bytes(backend), backend_size(backend));
+
+    // Compare the module after lowering all source/reflection-dependent
+    // values under this process's fixed ABI and backend profile.
+    var raw = backend_raw(backend);
+    var size: usize = 0;
+    var converged = false;
+    if products != null {
+        if raw == null { driver_error("Missing verified LLVM text", ""); return false; }
+        size = strlen(raw);
+        converged = products.generation != 0 && size == products.raw.length && memcmp(raw, products.raw.data, size) == 0;
+    }
+    if converged { counts.equal_ir++; }
+    else {
+        if !backend_optimize(backend, true) { driver_error("Cannot optimize object: ", backend_error(backend)); return false; }
+        counts.emits++;
+        if !backend_emit(backend) { driver_error("Cannot emit object: ", backend_error(backend)); return false; }
+        if products == null {
+            return publish_products(directory, library, &result.text, backend_bytes(backend), backend_size(backend), counts);
+        }
+        var next_raw: ByteBuffer = default;
+        var next_object: ByteBuffer = default;
+        if !bytes_append(&next_raw, raw, size) || !bytes_append(&next_object, backend_bytes(backend), backend_size(backend)) {
+            bytes_dispose(&next_raw); bytes_dispose(&next_object);
+            driver_error("Cannot retain native output", ""); return false;
+        }
+        bytes_dispose(&products.raw); products.raw = next_raw;
+        bytes_dispose(&products.object); products.object = next_object;
+    }
+    vector_dispose(&products.foundation);
+    products.foundation = result.text;
+    result.text = default;
+    products.generation = generation;
+    return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
 }

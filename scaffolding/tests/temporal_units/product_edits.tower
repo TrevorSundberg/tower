@@ -1,0 +1,40 @@
+import tower;
+import edit_sequence;
+import ..library.testing;
+import ..host.driver_files;
+
+extern fn fprintf(file:void*, format:u8*, ordinal:usize, value:usize):i32;
+extern fn system(command:u8*):i32;
+extern fn unlink(path:u8*):i32;
+
+// Append independent exported functions to the actual sibling source.
+fn extend_sibling(count:usize):void {
+    var file = fopen("../neighbor.tower", "ab");
+    assert(file != null);
+    for (var i:usize = 0; i < count; i++) {
+        assert(fprintf(file, "\nexport fn sibling_%zu(x:i32):i32 {return x+%zu;}", i, i) > 0);
+    }
+    assert(fclose(file) == 0);
+}
+
+fn product_edits(visit:function(void, UnitEdit)):void {
+    visit({ label:"comment", entry:"import tower; /* output trial */ extern fn neighbor(x:i32):i32; print(neighbor(2 + 3 * 4));",
+        output:"14\n", equal_entry:true, ..default });
+    visit({ label:"destination_repair", damage:true, restore:"comment", output:"14\n", ..default });
+    visit({ label:"publication_failure", library:"import tower; export fn neighbor(x:i32):i32 { return x+1; }",
+        write_failure:true, ..default });
+    visit({ label:"publication_retry", output:"15\n", ..default });
+}
+
+// Each reached unit gets a fresh owner and a different raw LLVM module.
+// Reverting after one intervening edit misses the single retained product.
+fn different_products(visit:function(void, UnitEdit)):void {
+    var one = "import tower; extern fn neighbor(x:i32):i32; print(neighbor(1));";
+    var two = "import tower; extern fn neighbor(x:i32):i32; print(neighbor(2));";
+    var a = "import tower; export fn neighbor(x:i32):i32 {return x+1;}";
+    var b = "import tower; export fn neighbor(x:i32):i32 {return x+2;}";
+    visit({label:"first", entry:one, grammar:"import tower;", library:a, output:"2\n", ..default});
+    visit({label:"change", entry:two, library:b, output:"4\n", ..default});
+    visit({label:"revert", entry:one, library:a, output:"2\n", restore:"first", ..default});
+    visit({label:"change_again", entry:two, library:b, output:"4\n", restore:"change", ..default});
+}
