@@ -123462,3 +123462,19 @@ are single qualification samples. The evidence archive SHA-256 is
 `f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
 This journal update reuses the Pages assets from 4290907e. When checked,
 the public HTTPS build receipt still identified a580e70a.
+
+## Explicit byte publication between owned histories on host 4
+
+Assignment 750e3dd8 starts at 56aef337 and consumes removal.bundle (13d9f25b)
+and source.bundle (ee265f50) in that order. Both manifest members and the
+retained evidence archive matched their SHA-256 receipts. The rebuilt Linux
+pool fixture matched the producer's ordinary ELF and passed at 1/2/4 lanes.
+Its eight disjoint histories provide the ownership and overlap controls.
+
+The proposed experiment gives one coordinator authority over a four-result
+snapshot. Two registered edges carry the producer's joined byte to distinct
+captured history writes. Compare each private consumer's last successful
+input with the requested byte, including on retry. A trap or cancellation
+can leave private histories at different inputs. Only a complete successful
+request replaces the reader's snapshot. The experiment needs a cold ordered
+oracle, exact invocations, observed repair overlap and checked migration.
