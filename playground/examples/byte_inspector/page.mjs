@@ -28,7 +28,7 @@ function apply(fresh) {
     });
     showExecutionRows(body, rows, previous);
     const count = rows.reduce((sum, row, i) => sum + row.entries - (previous?.[i].entries ?? 0), 0);
-    receipt.textContent = `${previous ? 'Retained history' : 'Fresh history'} · ${count} callback entries`;
+    receipt.textContent = `${previous ? 'Retained history' : 'Fresh history'} · ${count} callback ${count === 1 ? 'entry' : 'entries'}`;
     previous = rows;
   } catch (error) {
     release(); body.replaceChildren(); receipt.textContent = error.message;

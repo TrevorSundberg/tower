@@ -2,8 +2,8 @@
 export function showExecutionRows(body, rows, previous) {
   body.replaceChildren(...rows.map(({label, display, value, entries}, i) => {
     const old = previous?.[i];
-    const entered = !old || old.entries !== entries;
-    const state = !old ? 'Fresh' : !entered ? 'Skipped' :
+    const entered = entries > (old?.entries ?? 0);
+    const state = !entered ? 'Skipped' : !old ? 'Fresh' :
       old.value === value ? 'Replayed · same value' : 'Replayed · changed';
     const row = document.createElement('tr');
     if (entered) row.className = 'execution-flash';

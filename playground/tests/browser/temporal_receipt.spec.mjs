@@ -10,7 +10,8 @@ test('a whole trip edit runs only the Tower callbacks that read changed bytes', 
   await expect(entries).toHaveText(['Ran · 1', 'Ran · 1', 'Ran · 1']);
   await input.fill('73');
   await expect(entries).toHaveText(['Ran · 1 · same value', 'Reused · 0', 'Reused · 0']);
-  await page.screenshot({path:info.outputPath('fare-cutoff.png')});
+  await expect(page.getByRole('status')).toContainText('1 callback entry.');
+  await page.screenshot({path:info.outputPath('fare-cutoff.png'),fullPage:true});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.emulateMedia({reducedMotion:'reduce'});
   expect(await entries.first().evaluate(cell => getComputedStyle(cell.parentElement).animationName)).toBe('none');

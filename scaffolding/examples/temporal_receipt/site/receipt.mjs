@@ -51,7 +51,8 @@ try {
       }
     }
     const mode = cold ? 'Fresh run' : previous ? 'Retained edit' : 'Initial recording';
-    status.textContent = mode + ' — ' + entries.reduce((a, b) => a + b, 0) + ' callback entries.';
+    const count = entries.reduce((a, b) => a + b, 0);
+    status.textContent = mode + ' — ' + count + (count === 1 ? ' callback entry.' : ' callback entries.');
     previous = values;
   }
   function submit(cold) {
