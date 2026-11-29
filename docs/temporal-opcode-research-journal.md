@@ -141280,3 +141280,33 @@ requested both uses from startup, so its pixel result stands. Rendering
 returned 49add9d8 for repair under 761451fc. Revision 7f421589 remains
 the code and build input for the two pending publication checks.
 This journal entry adds evidence only and changes no build input.
+
+### Frozen rendering compiler and desktop release check at 7f421589
+
+Vast 11 reconstructed commit `7f421589145ff205ae80707d810edf8859607b73`
+from public `56aef337` and checked tree `34d499fc41243c0fe1004f0168bd1ec513e5c977`.
+Two clean `playground/scripts/build-native.sh` builds with the checked-in
+Linux x64 bootstrap produced the same `towerc`, SHA-256
+`a55094281eee64288fbca10b2b10c85ac0205a9122f069e7f99f1c7a308c95b7`.
+The candidate builds took 127.46 and 134.09 seconds with peak RSS 789248
+and 785316 KiB. The public scalar baseline took 123.86 seconds and 790624 KiB.
+
+Rendering verified all 1118 indexed files in `7eec0123` evidence
+`6894a1f51a89f69cf4e3cfac9a10894e6a2f8ab33e3d15e0b345e262ea9fb599`.
+The six Vulkan and WebGPU SPIR-V stage outputs matched across the release,
+address-instrumented and thread-instrumented compilers. The three WebGPU
+outputs also matched the tracked sample binaries. Seven native float CTests
+passed. Chromium 156 on the Quadro RTX 6000 completed the nine-workgroup
+WebGPU dispatch and returned all 304 bytes including guards. The two Vulkan
+clear rows each contained `112233ff112233ff`.
+
+The 900-frame Sway/llvmpipe run restored the resized drawable and its RGB
+bytes. This worker’s headless Wayland surface offered no NVIDIA present queue.
+At 1.5× its screenshot comparison used logical dimensions for a 1080×675
+drawable and failed. On NVIDIA/X11 with Openbox, the 511×293 client started
+at (121,110).
+Toggling decorations off and on left it at (120,90). All final pixels matched,
+and a slower toggle repeated the displacement. This fails the window-position
+check on the frozen source. The window fix and its hardware trace are tracked
+separately in `bbe349dc`. The compiler and GPU receipts above apply to the
+frozen source. The independent Pages build remains with `c22a7acb`.
