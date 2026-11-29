@@ -6,21 +6,38 @@ import ..library.temporal_source_diff;
 extern fn getchar(): i32;
 extern fn putchar(c: i32): i32;
 extern fn puts(s: u8*): i32;
+extern fn printf(format: u8*, label: u8*, value: usize, entries: usize): i32;
+extern fn fflush(stream: void*): i32;
 extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn runtime_write_all(fd: i32, data: u8*, length: usize): bool;
 
-fn show_number(value: usize): void {
-    if value >= 10 { show_number(value / 10); }
-    putchar(convert(i32, value % 10) + convert(i32, digit_zero));
+fn fare_error(message: u8*): bool {
+    var length: usize = 0;
+    while message[length] != 0 { length++; }
+    return runtime_write_all(2, message, length);
 }
-fn show_row(label: u8*, value: usize, entries: usize): void {
-    for (var i: usize = 0; label[i] != 0; i++) { putchar(convert(i32, label[i])); }
-    show_number(value); putchar(9); show_number(entries); putchar(10);
+fn emit_receipt(input: u8*, receipt: FareReceipt*, executed_only: bool): bool {
+    var labels: u8*[fare_rows] = {"cars    ", "price   ", "total   "};
+    if !executed_only {
+        if putchar(convert(i32, input[0])) < 0 || putchar(convert(i32, input[1])) < 0
+            || puts("    value\tcallback entries") < 0 { return false; }
+    }
+    for (var i: usize = 0; i < fare_rows; i++) {
+        if !executed_only || receipt.entries[i] != 0 {
+            if printf("%s%zu\t%zu\n", labels[i], receipt.values[i], receipt.entries[i]) < 0 { return false; }
+        }
+    }
+    return fflush(null) == 0;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var fresh = argc == 2 && strcmp(argv[1], "--fresh") == 0;
-    if argc > 1 && !fresh { puts("usage: fare [--fresh] < snapshots"); return 2; }
+    var fresh = false;
+    var executed_only = false;
+    for (var i: i32 = 1; i < argc; i++) {
+        if strcmp(argv[i], "--fresh") == 0 { fresh = true; }
+        else { if strcmp(argv[i], "--executed") == 0 { executed_only = true; }
+        else { if !fare_error("Usage: fare [--fresh] [--executed] < snapshots\n") { return 1; } return 2; } }
+    }
     var meter: FareMeter = default;
     defer { if meter.file.history != null { temporal_file_close(&meter.file); } }
     var input: u8[input_digits];
@@ -33,20 +50,13 @@ export fn main(argc: i32, argv: u8**): i32 {
             if ch < 0 && size == 0 && !cr { break; }
             var image = init(SourceSnapshot) { data: &input[0], size: size };
             if (ch < 0 && cr) || !fare_valid(image) {
-                var message: u8* = "Expected two digits: passengers then price per car.\n";
-                var length: usize = 0;
-                while message[length] != 0 { length++; }
-                runtime_write_all(2, message, length);
+                if !fare_error("Expected two digits: passengers then price per car.\n") { return 1; }
                 rejected = true;
             } else {
                 if fresh && meter.file.history != null { temporal_file_close(&meter.file); }
                 var receipt: FareReceipt = default;
                 if !fare_submit(&meter, image, &receipt) { trap("fare history rejected a valid snapshot", 0); }
-                putchar(convert(i32, input[0])); putchar(convert(i32, input[1]));
-                puts("    value\tcallback entries");
-                show_row("cars    ", receipt.values[0], receipt.entries[0]);
-                show_row("price   ", receipt.values[1], receipt.entries[1]);
-                show_row("total   ", receipt.values[2], receipt.entries[2]);
+                if !emit_receipt(&input[0], &receipt, executed_only) { return 1; }
             }
             size = 0; cr = false;
             if ch < 0 { break; }

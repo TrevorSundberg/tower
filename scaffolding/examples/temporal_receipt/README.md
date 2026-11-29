@@ -45,6 +45,15 @@ printf '63\n73\n73\n74\n48\n' | "$work/fare" --fresh
 
 The controller writes a receipt to stdout after each accepted snapshot. Invalid input produces a diagnostic on stderr, preserves the previous valid history, and sets the final exit status to 2. The test compares each retained receipt with a fresh execution and checks each row against an independently specified fare and entry count.
 
+Use `--executed` to print one line per calculation that actually ran on an accepted edit. Each line contains the calculation, its value and its callback entry count. After the initial recording, changing `63` to `73` prints just the cars line, even though its value stays at two. Submitting `73` again prints nothing. Add `--fresh` to print all three lines on every submission. A pipe can read the lines as soon as the edit commits, while stdin is still open.
+
+```sh
+printf '63\n73\n73\n' | ./fare --executed
+printf '63\n73\n73\n' | ./fare --fresh --executed
+```
+
+The controller performs these stdout writes after successful repair, in table order. A rejected snapshot writes only to stderr. This lets you observe selective execution without putting an irreversible effect inside the recording.
+
 ## Output and compiler edits
 
 A terminal cannot retract a line that a process already wrote. The recording API requires deterministic callbacks and the instrumented LLVM profile rejects ordinary external I/O such as `printf`. In this example each callback publishes a value in owned memory. The controller can display those values in fixed rows or append a receipt after commit. The only untracked writes inside the callback are the measurement counters.
