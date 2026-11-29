@@ -149898,3 +149898,18 @@ A plain pull/rebase tried to replay that commit and stopped for missing
 committer identity. Aborting restored the local merge before final
 reconciliation. Pages remained 510097cc. The manager owns acceptance,
 publication, Jenkins and subsequent verification of the public route.
+
+The manager verified the 237 indexed evidence files and both bounded Git
+bundles. All 151 manifest entries matched the candidate Pages tree, including
+129 assets retained from 510097cc. Recreating the pre-receipt site archive
+reproduced SHA-256
+`53ddf417b7a4d3cbe6b2896dadce99f363dce367d5db46082e2cb52c040a3008`.
+The shipped sample files and the two updated playground assets matched the
+implementation at bf5eab73. The five regenerated WGSL stages and eight data
+files matched the packaged resources. Browser navigation in both configurations
+resolved the link below /demos/tower/ on the worker site. Independently
+computing the expected triangle coverage and colors for both first vertices
+and both extents matched the complete compositor PNGs, all 3,789,784 active
+pixels in the mapped buffers, and the 16 guarded indirect packets. The stock
+verifier on that site returned 42 with no page errors on desktop and mobile
+emulation. These browser results belong to the packaged site on loopback.
