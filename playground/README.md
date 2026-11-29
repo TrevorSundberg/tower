@@ -324,6 +324,12 @@ $env:HOST = '0.0.0.0'
 npm run serve
 ```
 
+Open **WebGPU indirect draw** in the Project pane to run the flat-color shader
+example. Its relative link, `./shader_indirect/?flat`, also works when the
+playground lives under a URL prefix. The sample's **Uniform color** link opens
+its original mode. Both use the packaged WGSL and data on the same origin.
+Use HTTPS or loopback for WebGPU. [Shader sources, CPU oracle and hardware checks](../scaffolding/examples/shader_indirect/README.md)
+
 Alternatively upload the **contents of `dist/`** to any ordinary static HTTP(S)
 host. All dependencies are bundled; there are no CDN scripts, API servers,
 cross-origin isolation requirements or shared-memory requirements. Keep the

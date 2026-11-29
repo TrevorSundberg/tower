@@ -73,6 +73,52 @@ fn playground_tests_example(json: ByteBuffer*, source: u8*): bool {
         && playground_example_file(json, dir.data, null, "test_points.tower") && playground_asset_text(json, "]}");
 }
 
+// The WebGPU example runs as its own page. Its module fetches relative to
+// that document, so keep the same paths as the qualified checkout example.
+fn playground_asset_directory(root: u8*, name: u8*, path: ByteBuffer*): bool {
+    var mode: u32 = 511;
+    if !tool_join(path, root, name) { return false; }
+    if mkdir(path.data, mode) == 0 || tool_file_kind(path.data, false) == ToolFileKind.Directory { return true; }
+    puts("Cannot create example directory"); puts(path.data); return false;
+}
+
+fn playground_static_file(source: u8*, destination: u8*, name: u8*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var contents: ByteBuffer = default; defer bytes_dispose(&contents);
+    if tool_join(&path, source, name) && tool_read_file(path.data, PlaygroundAssetLimit, &contents)
+        && playground_asset_write(destination, name, &contents) { return true; }
+    puts("Cannot package example asset"); puts(name); return false;
+}
+
+fn playground_shader_example(root: u8*, examples: u8*): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var page: ByteBuffer = default; defer bytes_dispose(&page);
+    var child: ByteBuffer = default; defer bytes_dispose(&child);
+    if !tool_join(&source, examples, "shader_indirect") || !playground_asset_directory(root, "shader_indirect", &page)
+        || !playground_asset_directory(page.data, "shaders", &child)
+        || !playground_asset_directory(page.data, "data", &child) { return false; }
+    return playground_static_file(source.data, page.data, "index.html")
+        && playground_static_file(source.data, page.data, "page.mjs")
+        && playground_static_file(source.data, page.data, "shaders/count.tower")
+        && playground_static_file(source.data, page.data, "shaders/count.wgsl")
+        && playground_static_file(source.data, page.data, "shaders/triangle.tower")
+        && playground_static_file(source.data, page.data, "shaders/triangle.wgsl")
+        && playground_static_file(source.data, page.data, "shaders/draw_color.tower")
+        && playground_static_file(source.data, page.data, "shaders/draw_color.wgsl")
+        && playground_static_file(source.data, page.data, "shaders/flat_vertex.tower")
+        && playground_static_file(source.data, page.data, "shaders/flat_vertex.wgsl")
+        && playground_static_file(source.data, page.data, "shaders/flat_fragment.tower")
+        && playground_static_file(source.data, page.data, "shaders/flat_fragment.wgsl")
+        && playground_static_file(source.data, page.data, "data/color.bin")
+        && playground_static_file(source.data, page.data, "data/flat_inputs.bin")
+        && playground_static_file(source.data, page.data, "data/initial.bin")
+        && playground_static_file(source.data, page.data, "data/inputs.bin")
+        && playground_static_file(source.data, page.data, "data/three.bin")
+        && playground_static_file(source.data, page.data, "data/three_four.bin")
+        && playground_static_file(source.data, page.data, "data/zero.bin")
+        && playground_static_file(source.data, page.data, "data/zero_four.bin");
+}
+
 fn playground_examples(root: u8*, source: u8*): bool {
     var json: ByteBuffer = default; defer bytes_dispose(&json);
     return playground_asset_text(&json, "[")
@@ -140,7 +186,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc != dist_only && argc != with_examples { puts("Usage: package_playground_assets DIST_DIRECTORY [EXAMPLE_SOURCE_DIRECTORY]"); return convert(i32, PlaygroundAssetExit.Usage); }
     var root = realpath(argv[1], null); defer free(root);
     if root == null || !tool_directory(root)
-        || (argc == with_examples && !playground_examples(root, argv[2]))
+        || (argc == with_examples && (!playground_examples(root, argv[2]) || !playground_shader_example(root, argv[2])))
         // Browser consumers load gzip; discard the redundant raw staging copy
         // only after its complete compressed replacement has been written.
         || !playground_asset_compress(root, "tower-llvm.wasm", true)

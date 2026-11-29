@@ -7,6 +7,7 @@
   #status { margin: 12px 0; line-height: 22px }
   canvas { display: block; margin-top: 16px }
   button, select { font: inherit }
+  a { color: #9cd2ff }
 </style>
 <h1>Tower indirect draw</h1>
 <p><a href="./">Uniform color</a> · <a href="?flat">Flat vertex color</a></p>
@@ -17,4 +18,7 @@
 <button id="refuse" disabled>Test missing INDIRECT usage</button>
 <p id="status" role="status">Opening GPU device…</p>
 <canvas width="720" height="450" aria-label="Indirect draw output"></canvas>
+<details><summary>Tower shader sources</summary>
+  <p><a href="shaders/count.tower">Compute count</a> · <a href="shaders/flat_vertex.tower">Flat vertex</a> · <a href="shaders/flat_fragment.tower">Flat fragment</a> · <a href="shaders/triangle.tower">Triangle vertex</a> · <a href="shaders/draw_color.tower">Uniform fragment</a></p>
+</details>
 <script type="module" src="./page.mjs"></script>
