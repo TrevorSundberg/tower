@@ -1,0 +1,5 @@
+import tower;
+import check_frames;
+
+extern fn exit(status: i32): void;
+exit(check_capture("frames.bin", null));

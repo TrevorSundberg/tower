@@ -145283,3 +145283,109 @@ disk-observer exports. The relocated Linux package passed its checksums and
 the external file-pair guest printed 42 on Graph, Fast and linked native.
 The source integration includes the host 4 publication record and the public
 opcode regressions. The hosted Jenkins rollout has a separate build receipt.
+
+### Win64 GPU-generated indirect draw from public Tower source, host 12
+
+Assignment 06213fec starts from public `223edb93fa5ad9feb1126d6fd1195997c3b5a0b5`.
+The shared Win64 window already reaches the Linux generated-draw recorder. The
+predecessor packaging step ships the PE and SDL alone. Its checked bootstrap
+rejects the shader-stage option. The new package mode uses the native driver
+built from this checkout for all three shaders and both Win64 executables. It
+shares the Linux input build and frame checker. The cross-build runs the integer
+Tower CPU fixture on Linux and ships its binary reference images and packets.
+
+On Debian 12 the checked Linux bootstrap built the native compiler with
+`bash playground/scripts/build-native.sh`, eight outer jobs and one per
+bootstrap compilation. The non-root build bound Debian's Scrt1.o, crti.o and
+crtn.o at the ordinary system paths using PRoot. With the public MinGW and SDL
+paths and Khronos import library set as in the [cross-build instructions](../scaffolding/examples/vulkan_generated_draw/README.md#windows-x64),
+`scaffolding/examples/build_vulkan_window_win64.sh OUT --generated-draw`
+built the window and checker. SPIRV-Tools 2023.1 validated every module for
+vulkan1.1. The unmodified Linux fixture generated five inputs/expected packets
+and four linear RGBA reference images. Win64's checker uses MinGW's libmingwex
+and libmingw32 for the sRGB conversion's pow call. The first two link trials
+failed at pow and its matherr helper respectively. The default Win64 build
+still produced the predecessor window PE byte for byte.
+
+From a freshly extracted directory with a space in its name, `run.cmd`
+completed in Wine 8.0 (Debian 8.0~repack-4) using SDL 3.4.20's windows
+backend, TigerVNC 1.12.0 and Openbox. The tested Linux command was
+`wine64 cmd /d /c run.cmd`. A launcher pilot combined pushd and its failure
+branch on one line. Wine took that branch before starting either PE. The
+tested launcher uses separate lines and propagates each program's exit.
+A call from a different working directory with `--adapter 0` also passed.
+
+The hardware was adapter 0, NVIDIA GeForce RTX 3090, driver 565.57.01,
+Vulkan 1.3.289, PCI 10de:2204, UUID cd3d9791fe794e0b3ec29fc16b74d31c.
+Graphics, compute and presentation used family 0. The FIFO swapchains had
+three BGRA8 UNORM images at 720×450 and then 511×293. Surface usage was 159,
+requested usage 17, and the storage-buffer alignment was 16. The loader
+inserted Khronos validation 1.3.239 with synchronization validation requested.
+The log contains loader warnings announcing the environment-selected layer.
+There were zero VUID, validation-error or synchronization-hazard messages.
+
+GFXReconstruct 0.9.18 recorded twelve compute dispatches, eight indirect
+draws at offset 256 with stride 16 and four direct control draws. Set 0
+binding 0 covers four bytes of buffer 26 at offset 256. The indirect calls
+read that buffer; all used command buffer 25. Each acquired swapchain and
+image index matched its successful present. The trace has twelve submits
+and twenty-four successful fence waits. Modules extracted from the live
+trace compared byte for byte with the compiler outputs.
+
+| Stage / Tower entry | Trace module | Bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| compute / vertex_count | 32 | 516 | `4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7` |
+| vertex / vertex | 33 | 820 | `5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1` |
+| fragment / pixel | 34 | 876 | `419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70` |
+
+At each extent the fenced vertex counts were 0, 3, 3, 0, 0, 3. Each 284-byte
+packet matched both guards and all four argument words. The checker swizzled
+red and blue and compared all four channels including alpha, with no gamma
+conversion for format 44. All 2,842,338 pixels matched. The 11,372,952-byte
+capture SHA-256 is `6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+Native Linux X11, on the same GPU, returned identical attachment and packet
+bytes. The same-window acquisition recorder also passed. The initial Linux
+SDL build had selected static archive names for dynamically loaded X11
+extensions. Reconfiguring SDL 3.4.20 with their public shared libraries in
+place enabled X11. Both compared Linux executables are byte-identical.
+
+The public 3dd5f11f row and oracle blobs matched the current checkout,
+SHA-256 `18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`
+and `eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`.
+The CPU control wrote (17,34,51,255) at the two guarded row offsets 4 and
+16 with pitch 12, span 24. Short pitch, span and source were rejected.
+The original compiler-manager fixture files are absent from the public
+a580e70a tree. The Draw revision for the C control remains the one
+identified in this example's [rendering contract](../scaffolding/examples/vulkan_generated_draw/README.md#rendering-contract-and-observed-results).
+
+The Win64 checker refused corruption in the prefix, vertex count, suffix and
+first pixel, a truncated stream and a trailing byte. The launcher propagated
+2 for an invalid option and 1 for an unavailable adapter, a wrong shader
+digest or a wrong CPU reference. Native Linux ASan with leak detection passed
+the shared checker on good and damaged captures. TSan terminated during
+startup at the personality/ASLR check. The changed checker runs serially.
+Win64 sanitizer instrumentation, source-level Tower UBSan, native Windows
+WDDM, physical scanout, an sRGB attachment and other adapters remain open.
+
+For a timing control, one window ran at a time on one EPYC 7282, 16 cores,
+32 logical CPUs with a 15.36-CPU quota, and the same RTX 3090. All measured
+windows reproduced the checked capture. The following medians cover process
+launch through window exit, one warmup followed by three alternating runs,
+including both swapchains and readback. GNU time reports process CPU and RSS.
+The Win64 baseline used the predecessor build entry with the same public inputs
+staged beside it. These samples include host/driver work and Wine startup.
+
+| Window build | Wall s | User s | System s | Peak RSS KiB (median) |
+| --- | ---: | ---: | ---: | ---: |
+| Win64 predecessor | 1.94 | 0.59 | 1.35 | 176172 |
+| Win64 package | 1.86 | 0.60 | 1.27 | 175936 |
+| Linux before | 0.56 | 0.03 | 0.45 | 72540 |
+| Linux after | 0.61 | 0.03 | 0.50 | 72644 |
+
+An isolated Ninja replay touched the SDL/Vulkan imports, the two checker
+math/CRT archives, atexit import, MSVCRT, kernel32, libgcc, libatomic and
+the selected runtime-windows-x64.ll individually. Each consuming PE rebuilt
+once with its previous digest. The object stayed clean and the invocation
+after each rebuild had no work. No renderer allocation or worker policy
+changed. Device timestamps, driver allocation counts and scanout latency were
+outside the measurement.
