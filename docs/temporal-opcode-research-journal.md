@@ -147282,3 +147282,86 @@ publication or rollback after validation. The literal repair still updates
 bits only. Source, overlay, negative controls and raw runs are in host-2
 assignment ce407a0d-4264-47c4-86c5-b5d8e4d9df28. Publication belongs
 to the manager.
+
+### Host 4 distribution check of nested evaluation calls, 2026-11-29
+
+Host 4 restored the source bundle from job ce407a0d over ff33a9a3 on a
+private main. The freeze is 95f993e67e01791d3f420d2f1de6e9d67bb61421,
+tree 8fe4fb7d8e8f5d9c99e60903fe8a68f9cf24cd78. All six required members
+and their enclosing archive matched the input receipt. Public 2203871a
+changed none of the four Tower implementation/test paths since ff33a9a3.
+
+A clean Release build with the public 7430bdb3 Linux x64 bootstrap and
+LLVM 19.1.7 passed the registered staging-frontier and query-continuation
+tests. Enabling the test profiles also links additional test code into the
+CLI. A separate default Release build supplied the distribution driver.
+The default ELF and the producer ELF have identical llvm-objcopy binary
+images, SHA-256 a603025971e793a9a42cad8ee37c4eb01479082f82f0a1123d47b9d7ca5f641c.
+The relocated package verified its own inventory, and its installed
+compiler relinked the complete default ELF byte for byte from the saved
+objects and production memory archive.
+
+The supplied predecessor observer exited 134 on evaluation 144. It saw
+both via and leaf but could reach only via's executable. The supplied
+strict observer on the freeze saw executable 163 for leaf reachable on
+dispatch 2 with 232 graph edges. The cold evaluation saw no calls until
+the branch was taken. Exact, taken, both selected function values and
+the cold recursive control agreed with the prior traces after normalizing
+the work directory and elapsed nanoseconds. The producer's final native
+ASan/LSan and TSan frontier controls, instrumentation hooks, link maps,
+status files and binary hashes were checked against the archive.
+
+The installed CLI compiled both exact units at one and four jobs.
+Cold, taken, undo, two function selections, semantic edit, invalid edit
+and repair matched fresh compiles and the producer guest results. The
+invalid case diagnosed Unknown local 'total' in neighbor.tower at 2:47.
+The unchanged predecessor browser distribution also produced the expected
+guest results. Guest behavior alone cannot establish the graph property.
+
+Host 4 then rebuilt the strict observer itself on ff33a9a3 and 95f993e6.
+The two exits were 134 and 0. Every evaluation/read row matched its
+respective retained control. On the release source, all tracked scaffolding
+files matched the source accompanying the producer's native sanitizer runs.
+
+Private Pages candidate 39511f1cfadb04d49dcc7da0c42a165fcc0f614a extends
+63e139e58e364897192bedd700b9520d576be151. Its manifest SHA-256 is
+1d67074cec4052988e97ba0d784c3d7264597bc147bfece3b870961178772a6d.
+The four rebuilt reactor images changed. The collector reproduced the
+complete compiler project in a second output directory. Of its 856 rows,
+830 matched the frozen source and 26 generated rows matched the parent.
+Only interpreter.tower, interpreter_context_types.tower and semantic_evaluation.tower
+changed in the project. The interpreter/evaluation and semantic objects
+come from the editable units. All 89 portable, 1,452 LLVM and 1,666 cross
+support members and their compressed archives matched the retained release.
+122 of the 127 inherited assets stayed byte-identical. Adding the versioned
+Linux package brought the manifest to 128. The previous manifest, build
+receipt, resource overrides, UI, target pack and Linux package history
+travel with the distribution.
+
+Independent receivers restored both Git deltas and verified all asset
+bytes and the normalized site archive receipt. The unedited recipe rebuilt
+25 objects. A separate receiver relinked them with the delivered support,
+verified the three image hashes and checked all declared exports. Two edited
+generations reproduced every object and reactor, ran the edited diagnostic
+and drained their workers. Chromium 159 passed the ordinary desktop edited-
+compiler activation/reset trial. The static desktop and Pixel 7 emulation
+verified the served assets and returned 42 with zero page errors. On both
+form factors the exact two-unit LLVM guest returned 26 cold and 22 taken,
+26 or 36 for the selected function, 40 after a leaf edit and 26 on repair.
+Every reused-instance result matched an independently initialized compiler
+in guest output, object and linked Wasm bytes, or in its diagnostic.
+
+The Linux development archive SHA-256 is
+ac7bab06d400771fb9042aa044899d0f607e97284f0ce09ce30be64b714597c9.
+The receiver ELF SHA-256 is
+735f796e916760c15f9f5b1c6075c74a9e21ebdeaadb536f94aaf487f6f9a0c2.
+Compared with the previous Linux archive, 57 inventory entries were
+identical and nine LLVM texts differed only in their first line.
+The initial browser backend build encountered a noexec filesystem when
+launching runtime_bind. The successful retry used the same pinned LLVM
+source and SDK with native helpers on executable storage. The host exposed
+a Ryzen 7 5800H, eight cores, sixteen threads, and a 15.36-CPU quota.
+The host-2 matched performance series is retained separately. No host-4
+performance comparison was made. Tower source UBSan, browser sanitizers,
+physical phones, hosted verification and cross-world function-body reuse
+have no new result here. The manager owns publication.
