@@ -145098,3 +145098,62 @@ The handoff includes the 2,297,872-byte Linux x64 driver (SHA-256
 219ab2631d2ea2ce4cde238ccd1d1bc8a1c354540d22af250bd7ddbedba110bb),
 resources, checker, full edit captures, command logs and source bundle.
 The manager owns publication.
+### Host 4 qualification of the retained import distribution
+
+Host 4 built release source `25e1da53407ae9862b7d5f391619a9ffc7ecebdb`, tree `599ca9259e45628a967ba287a1bc4f6925a7b55f`, for assignment `8c6bd3dc-fe4b-45a8-a6e6-b7e478393ac5`. The two producer archives, all five manifest members and their internal checksums verified. The manager source packet had SHA-256 `8f5d439e1dacd68ea3fc6cf7540bfe0af4c4c6b799ff30712b3da51f84670aa8`. All six prerequisites were reachable from public `aba5973a`. An independent unfiltered Git fetch included public main and Pages, 4,979 and 312 reachable commits respectively. The build used the documented Linux x64 bootstrap `7430bdb3`, LLVM 19 and WASI SDK 34 in private caches.
+
+The ordinary CLI ran each of the fifteen two-unit edits at both sizes in fresh processes. Across the 26 successful cases, both Foundation files, both objects and the linked output equalled the retained producer's cold oracle. The four expected failures agreed after mapping the checkout prefix. One long-lived client per sequence handled the same revisions, withdrew all four old artifacts on failure and recovered after the import appeared. Both trace modes reproduced the producer's kernel counts. The direct path had zero disk observer probes. Each retained trace produced the same 263 probes, including failed lookups, as the corresponding producer trace. The large semantic checks, body checks and lowerings went from 26/3,437/3,463 to 11/565/576. Both modes made 26 LLVM emissions. A separate live test began with an absent sibling and a valid library fallback yielding 75. An invalid UTF-8 sibling caused the ordinary CLI and retained client to emit the same diagnostic. The retained publication was empty. Repair of the nearer file returned 300 and its deletion returned 75 again. The same-module rename, stale reference and semantic-change controls also passed.
+
+The native driver and the portable, shared, LLVM and cross reactor link inputs all contain the parser object whose generated dependency file names `scaffolding/compiler/frontend_modules.tower`. All five shipping images were rebuilt. The Linux x64 driver digest is `764c72bcb7df908a211826b885037532b387ae9312c0f33ba748ebfb72d3c535`. Its new complete versioned download hashes to `9daabc266a48070f4f5c828a19c63828919e4bf8b68a2b94f9335b7526e267b2`. The opt-in retained executable hashes to `6819c32706a0b53dc53d3aa42d37d5b38077555ed190bf2f47323a142cede0d4`. The ordinary compiler-project packager preserved all 856 parent paths and the 25 generated unit definitions. All 830 repository-backed rows matched the release source. Only the editable resolver text changed. The candidate uses the generated support archives and the rebuilt reactors. All 109 asset hashes inherited directly from the parent are listed with their parent manifest. The versioned downloads, pinned default installer, module supplement, target packs and inherited build receipts keep their original identities.
+
+The Pages candidate is `e2d60f09b296877e8d6337c60ae891e9da55aa7c`, tree `702ceb177c2fabe6b54ee61eeb285d7675af195f`. Its sole parent is the warm paired release `b0d0c40c849890ff4727c4d5e0da1a219f7b590e`. The final manifest SHA-256 is `56c9142fba1d4a5f19fa4a79eebfd7ee2a86abc30e8f435a32506a8531f3380e`. The first Git bundle exceeded the transfer limit. Seven freshly generated support blobs already exist byte for byte in public Pages ancestor `8524b09e`. Excluding those blob IDs from the transport produced Pages bundle SHA-256 `0fafec3892508344bcf10fb080cd570ce16a91c327fad7b0246dffa8dc3cb7cc`. A fresh receiver seeded with just the two public snapshots restored the identical commit, tree and files. A full public Pages history also contains the required blobs.
+
+The relocated native archive passed every package checksum. An external two-file temporal update returned 42 in the linked program and both interpreters. The depfile named the relocated pair module. The historical compiler with the retained supplement also built and ran that example. The unmodified loopback verifier checked 124 served asset hashes and passed on desktop and emulated Pixel 7 Chromium in 45.69 seconds, with zero page errors. Both form factors fetched the pair module and returned 42 through Graph, Fast and LLVM/Wasm. Both stock three-runner selections passed. Removing only the pair module from a separate serve tree made the stock verifier exit 1 at the expected HTTP 404. These checks ran on the restored final bytes.
+
+Public main advanced beyond the integration base to `106fc02f`, retaining the live-edit corpus and Pages workflow changes. The source handoff includes that public line. The package provenance identifies the frozen build source. The manager owns the atomic push and hosted verification. Raw logs, commands, oracle results, dependency records and transfer checks accompany the coordinator archive.
+
+**Matched native measurements.** The Ryzen 7 5800H ran one timed process group at a time on logical CPU 2, one compiler lane, optimized Linux x64, warm filesystem, LLVM 19.1.7. Each size had a warm-up pair and four scored pairs with alternating order. Wall and CPU cover the complete 15-request controller and server through EOF. Linking and checking saved outputs followed each run. An earlier series overlapped Git transport preparation and is excluded. The isolated repeat ran after the builds, browser checks and transport verification drained.
+
+| Four-pair medians | Small direct | Small retained | Large direct | Large retained |
+| --- | ---: | ---: | ---: | ---: |
+| Wall seconds | 5.475 | 2.865 | 8.455 | 5.230 |
+| User plus system seconds | 5.295 | 2.775 | 8.285 | 5.105 |
+| Process peak RSS KiB | 98,266 | 104,492 | 123,308 | 131,074 |
+| Final reply RSS KiB | 96,134 | 102,194 | 122,374 | 129,792 |
+
+All eight scored pairs favored retention. The producer on an EPYC 7282 observed small direct/retained medians of 7.490/3.860 seconds and large medians of 11.630/7.090 seconds. The work counts agree across hosts. The elapsed comparisons above use arms from the same host. The final large counted reply reported 34,305,610 charged bytes and 7,906,159 history bytes on host 4. The profile covers the opt-in single-lane client with edits serialized between replies. It does not measure concurrent edits or a retained browser client.
+
+The stock compiler-project check loaded the received editable project, support archives and decompressed LLVM reactor. Editing its semantic diagnostic and building two generations produced 25 identical object pairs and three identical reactor pairs. Both successors emitted the edited diagnostic. The first and second generations drained all two and four workers respectively. The initial output collector used the wrong filename for a generation receipt after the stock test passed. Collecting the existing generation files by their actual names reproduced the object and reactor comparisons.
+
+During the final source receipt, public main reached `a8ad7de0`. Its two new commits register and qualify retained guest bindings across edits and undo. The new CMake changes are temporal execution test registrations and inputs. None of the changed Tower source paths appears in the delivered editable project or the parser object dependency records. The final handoff merges the qualified freeze over this public head and preserves both histories. Public Pages was still `b0d0c40c`.
+
+### Independent replay of 34 live native compiler requests
+
+The manager verified all 3,744 indexed files from host 11. The process
+identities and phase traces match the 136 per-unit counter rows. For all
+26 successful edits both units' Foundation and object files matched those
+from fresh invocations of the published compiler. For all eight failures
+both driver modes withdrew the four products and matched the cold diagnostic.
+With the consumer bytes fixed, changing the imported precedence and expansion
+produced 17, 14 and 25. Undo restored the original Foundation and object bytes.
+
+On a second Linux x86-64 host the archive's test and driver repeated the full
+sequence in each mode. The published 7430bdb3 bootstrap then built the Tower
+test from the public libraries and the two new fixture files. The rebuilt
+client also passed all 34 requests in each mode with the frozen driver
+219ab263. The unchanged final save performed zero semantic checks and one
+object emission per unit. Host 11 counted 52 object emissions in each mode.
+Work item d1e74863 will compare output reuse with this baseline and exercise
+withdrawal and republication. The paired 21.36 s and 12.70 s observations are
+single-lane measurements on host 11. Parser-wide TSan stopped at its deadline
+after 12 replies. Focused TSan and ASan/LSan completed both modes.
+
+The host 4 distribution was built from 25e1da53. Its resolver and unit driver
+sources match the host 11 trial. The manager verified all 2,417 inventory
+entries and all 124 asset hashes of the restored Pages commit e2d60f09. The
+editable project contains 856 paths. Only the resolver source row changed.
+The 25-unit list stayed identical, and the reactor recipes gained the two
+disk-observer exports. The relocated Linux package passed its checksums and
+the external file-pair guest printed 42 on Graph, Fast and linked native.
+The source integration includes the host 4 publication record and the public
+opcode regressions. The hosted Jenkins rollout has a separate build receipt.
