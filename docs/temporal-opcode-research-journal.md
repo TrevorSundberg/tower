@@ -151248,3 +151248,139 @@ It skipped upload and publication. The hosted verifier failed the first
 manifest check, served `4fdd7963`, expected `6d5d0529`. This delivery run
 did not establish a Jenkins build result for the application revision.
 [Delivery run](https://github.com/TrevorSundberg/tower/actions/runs/46290105962)
+
+### Session-owned joined checker reads on the callable edit
+
+Host 11 started at public `da8c4744`. The supplied host 4 packet was verified
+against its manifest, including its source bundle, observer patch, report and
+work table. Rebuilding the native CLI and retained test client on the assigned
+base reproduced all 240 rows of that table byte for byte, SHA-256
+`45c3ec53b3d1abc24c129c541ffa1c9bbc891adab9f35d0787bf037d3dc10113`.
+
+The experiment at `a7336b9e` installs an optional observer on the unit's
+compiler world before its frontend job runs. The coordinator calls it after
+every read in a joined result has passed `work_observe`. The callback copies
+ticket dispatch, exact consumer and producer query kinds and arguments, and
+their relationship into a private candidate. For declaration and body queries
+it copies the resolved name, lexical module path, module-local offset, scalar
+tag, file lifetime and revision, and the entity number within this generation.
+The module environment resolves the combined source position. The resolver's
+frozen inputs include its unsuccessful disk probes. No source signature scan
+participates. A declaration read such as the type of a function reference and
+an Evaluation read of a known value retain different producer queries. The
+scalar tag is diagnostic evidence only.
+
+A DiskUnit owns the successful publication and its input histories. The
+checker owns the graph, workers and scratch. A body belongs to the linked
+Foundation entities of the frontend batch. The driver removes the observer
+after the frontend joins and transfers only the successful candidate's owned
+storage. Each endpoint index is local to that publication. Generations advance
+monotonically within their owning unit. Only that unit's same-generation
+program may supply a live function entity. The previous receipt can still be
+inspected between closing the batch and running its replacement. A failed
+semantic or metadata candidate releases its storage and withdraws outputs.
+
+On the provider-only save the previous and new receipts both contain the
+executed chain from bill to price to Amount. The graph's revision and pointer
+profile repeat. The file and request revisions distinguish the snapshots.
+Independent's checked Foundation includes two operands whose binding is its
+own parameter entity. In `sem_function_begin`, the checker installs the new
+function's parameters in a new scope and selects its source body. The old
+generation supplies neither the new bindings nor a checked body for that
+scope. The candidate declines cross-generation reuse. It has no persistent
+representation of the code and no complete replay of lexical lookup, failed
+names, type records or side effects. Identical inputs can still use the batch
+through the existing whole-unit path.
+
+Early tests caught the aggregate-iteration pointer spelling. An experimental
+link that replaced only the semantics, entities and client objects crashed
+when tracing. The changed SemanticContext and world layouts also reach other
+objects. The complete configured target was rebuilt from frozen sources before
+collecting results. The checked-in Linux bootstrap verified. This Debian worker
+has an extracted LLVM 19 and system SDK. The first native tool link needed
+an explicit sysroot to find Scrt1.o. Generated Ninja host-link commands needed
+the same sysroot, without a Clang-only fuse-ld option in the Tower command.
+These local host adaptations are in the evidence scripts.
+
+**Host 11 results.** The ordinary disk client and cold CLI used Linux x64,
+the checked-in `7430bdb3` bootstrap and LLVM 19.1.7. The original 30 requests
+had 22 successful builds and eight errors at both widths. All 120 retained
+per-unit rows (build, check, body, lower, emit counts) matched the supplied
+baseline. Per width the retained client ran 115 body kernels versus 186 in
+the direct control. On converted_change the independent cold process and
+retained importer each actually entered signed_integer, unsigned_integer,
+price, independent and bill once. At entry, independent and bill each had
+one parameter and no attached checked body. The unchanged neighbor unit
+ran zero kernels. **Additional cross-world kernels skipped by this change
+were zero.**
+
+At request 20 the complete owned endpoint and read rows from request 19
+compared byte for byte with the prior publication after its world had closed.
+The retained graph traversal reached price and Amount from bill, and neither
+from independent. The resolved price binding had file identity 47, offset
+37, revisions 2 and 4, and scalar tags 0 and 11. Even its entity number
+111779 repeated. The session unit, publication generation, file lifetime
+and input revision scope those numbers. A separate known-publication read
+still points to an Evaluation query. Unknown or private query subjects keep
+their query kind and argument and have no source rebinding key. The observer
+copies successful joined read batches. It does not reconstruct every
+structural prerequisite, namespace search or suspended query.
+
+Four more states inserted and reordered another provider, changed the import
+qualifier and selected declaration, then restored the caller and provider.
+Task 37 at provider offset 37 selected other before the reorder and price
+afterward. The qualifier edit printed 5, 7, 107. The missed name, repaired
+name, incorrect uncalled body, invalid provider without a reader, undo and
+identical saves kept their cold behavior. All 34 states at each width matched
+the independent Foundation, objects, linked guest, stdout and diagnostic
+bytes. Failed combined builds withdrew outputs. A named kernel observer
+matched each rebuilt unit against cold calls. Identical saves kept their
+live batch and ran no kernels.
+
+Forcing the candidate read list to refuse a second edge retained a successful
+prefix only until join. The importer still ran all five kernels and six lower
+kernels. Its batch and published reads were withdrawn, it emitted nothing,
+and only the neighbor's 8,704 bytes of read storage remained. The next request
+recovered full cold output. The synchronized width-four transport also
+completed the 34 states and this refusal/retry under ASan with leak detection
+and TSan. There were two TSan personality startup refusals before each of the
+two completed runs. The maps and hooks cover the semantics, entity and client
+objects, with the Release host allocator and worker transport. Each observed
+pre-disposal boundary reported zero graph and worker jobs running. UBSan,
+browser execution, concurrent source writes and the exact compiler self-build
+were outside this trial.
+
+**Costs.** The Xeon E5-2699 v4 worker ran one measured process at a time,
+affinity 0–3, warm filesystem, one warm-up and two scored samples in reversed
+order. All timed outputs were checked. The 30-save process includes the
+controller, pair updates, compiler client, links and guests. Wall and CPU
+below are means in seconds. RSS is the maximum reported process RSS in KiB.
+The warm second-edit column uses the disk client's reply clock in a separate
+session seeded with converted. The last column changes both the provider
+and neighbor on the second request. Both units rechecked there (5 + 3 body
+kernel calls).
+
+| Workers | Client | 30-save wall | CPU | Peak RSS | Provider edit ms | Both units edited ms |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Baseline retained | 10.245 | 10.240 | 102,556 | 316.866 | 678.317 |
+| 1 | With owned reads | 10.480 | 10.480 | 100,664 | 337.948 | 673.034 |
+| 4 | Baseline retained | 13.355 | 14.630 | 117,740 | 455.648 | 930.052 |
+| 4 | With owned reads | 13.390 | 14.665 | 116,120 | 421.965 | 854.106 |
+
+The two live publications added up to 19,968 bytes of allocated table and
+text capacity at peak (11,264 importer + 8,704 neighbor). At the provider edit
+the separate world charge rose 32 bytes for the two world observer descriptors.
+Input-history bytes matched within each comparison. Sampling variation exceeds
+several timing differences. Neither timings nor widths establish a selective
+checking speedup. Any next attempt needs checked code with a validated mapping
+for each referenced binding, type and source lookup in the new owner, or a
+transaction that keeps a compatible world and updates all affected consumers.
+
+The final configured `tower-lr-work-tests scaffolding query-smoke` exited
+zero, including serial/threaded staging at guest pointer widths four and
+eight. The first configuration omitted `TOWER_BACKEND_TESTS` and did not
+register the target. The successful build enabled that option alongside
+`TOWER_WORK_TESTS`. The raw packet for worker assignment
+`e65cdeb3-4254-40f9-b09e-3890b978b3f1` includes the reproduction script,
+frozen source bundle, cold bytes, per-save work, sanitizer maps and failures,
+and per-process timings. Publication remains with the manager.
