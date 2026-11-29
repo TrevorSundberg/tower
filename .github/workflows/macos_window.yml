@@ -118,8 +118,9 @@ jobs:
         run: |
           if [[ $ARCH == x86_64 ]]; then export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0; fi
           echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS-unset}" >report/comparison.env
-          modes=(generated-draw staging-quiet-tag staging-split-quiet-tag staging-host-only trace-reused-staging trace-shared-fence trace-split-fence)
-          order=(0 1 2 3 4 5 6 6 5 4 3 2 1 0)
+          modes=(generated-draw generated-draw-shared-fence staging-quiet-tag staging-split-quiet-tag staging-host-only trace-reused-staging trace-shared-fence trace-split-fence)
+          order=("${!modes[@]}")
+          for ((i=${#modes[@]}-1; i>=0; i--)); do order+=("$i"); done
           failed=0
           device=
           for i in "${!order[@]}"; do
