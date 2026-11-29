@@ -131,6 +131,20 @@ Each fullscreen exit restored the floating position on that output. All 405 Vulk
 
 Alt+Enter used the full 2160×1440 output and restored the 613×347 window at its original position. The final move back to the 1× output restored a 511×293 drawable. This test used Sway 1.10.1, Mesa software Vulkan and two virtual outputs. Hardware Wayland presentation and physical scanout remain open. [Fractional-scale and minimize verification](../../docs/temporal-opcode-research-journal.md#fractional-wayland-buffers-and-win64-minimize-and-restore)
 
+### Removing the fullscreen output
+
+When SDL reports that the window's display was removed, the game keeps
+rendering from its current drawable dimensions while it waits for SDL to
+associate the window with a surviving display. During that interval the
+log prints `waiting for window display association`. In the two-output
+Sway run, the next frame used the old 1.5× density and the following frame
+used the new 1× density. Both matched the displayed pixel reference.
+
+Leaving fullscreen can restore the saved floating window outside the
+remaining output on Sway. Moving it back into view allowed normal resize
+and close. Closing it while it remained wholly offscreen missed the
+six-second test bound. [Reproduction and frame checks](../../docs/temporal-opcode-research-journal.md#fullscreen-recovery-when-a-wayland-output-disappears)
+
 ## Windows x64
 
 Extract the Win64 package and open `tower_vulkan_window.exe`. Keep the accompanying SDL3.dll beside it. The display driver must supply the 64-bit Windows Vulkan loader, a Vulkan 1.3 device with dynamic rendering and a present-capable queue. The sample uses the same Tower castle and SDL3 window owner as the Linux executable. Press Alt+Enter to toggle fullscreen. Close the window or press Alt+F4 to exit.

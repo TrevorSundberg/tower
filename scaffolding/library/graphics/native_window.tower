@@ -21,12 +21,14 @@ var SdlMinimized: u64 = 64;
 var SdlHighPixelDensity: u64 = 8192;
 var SdlVulkan: u64 = 268435456;
 var SdlQuitEvent: u32 = 256;
+var SdlDisplayRemoved: u32 = 339;
 var SdlKeyDown: u32 = 768;
 var SdlReturn: u32 = 13;
 var SdlKeypadEnter: u32 = 1073741912;
 var SdlAlt: u16 = 768;
 // SDL_Event is a 128-byte union, aligned for its largest pointer on 64-bit hosts.
 struct NativeEvent { kind: u32; reserved: u32; payload: u64[15]; }
+struct NativeDisplayEvent { kind: u32; reserved: u32; timestamp: u64; display: u32; data1: i32; data2: i32; }
 // SDL_KeyboardEvent member of SDL_Event on Linux x64 and Win64.
 struct NativeKeyboardEvent {
     kind: u32; reserved: u32; timestamp: u64; window_id: u32; keyboard_id: u32;
@@ -72,24 +74,35 @@ extern fn puts(text: u8*): i32;
 
 fn window_error(operation: u8*): bool { puts(operation); puts(SDL_GetError()); return false; }
 
-fn window_state(window: NativeWindow*, state: WindowState*): bool {
+fn window_read_state(window: NativeWindow*, state: WindowState*, removed_display: u32): bool {
     var flags = SDL_GetWindowFlags(window);
     var display = SDL_GetDisplayForWindow(window);
-    var current = SDL_GetCurrentDisplayMode(display);
-    var desktop = SDL_GetDesktopDisplayMode(display);
-    if current == null || desktop == null { return window_error("query display modes"); }
     var mode = WindowMode.Decorated;
     if (flags & SdlFullscreen) != 0 {
         mode = WindowMode.Desktop;
         if SDL_GetWindowFullscreenMode(window) != null { mode = WindowMode.Exclusive; }
     } else { if (flags & SdlBorderless) != 0 { mode = WindowMode.Undecorated; } }
-    *state = { mode: mode, display: display, current: *current, desktop: *desktop,
-        minimized: (flags & SdlMinimized) != 0, resizable: (flags & SdlResizable) != 0, ..default };
-    // The copies describe timings only; SDL owns and can replace its private mode data.
-    state.current.internal = null; state.desktop.internal = null;
+    var snapshot: WindowState = { mode: mode, display: display, minimized: (flags & SdlMinimized) != 0,
+        resizable: (flags & SdlResizable) != 0, ..default };
+    if removed_display != 0 && display == removed_display {
+        // Wayland can require a new surface commit before SDL associates the
+        // window with its surviving output. Only the removed output lost its timings.
+        snapshot.display = 0;
+    } else {
+        var current = SDL_GetCurrentDisplayMode(display);
+        var desktop = SDL_GetDesktopDisplayMode(display);
+        if current == null || desktop == null { return window_error("query display modes"); }
+        snapshot.current = *current; snapshot.desktop = *desktop;
+        snapshot.current.internal = null; snapshot.desktop.internal = null;
+    }
+    *state = snapshot;
     if !SDL_GetWindowPosition(window, &state.x, &state.y) || !SDL_GetWindowSize(window, &state.width, &state.height)
         || !SDL_GetWindowSizeInPixels(window, &state.pixels_w, &state.pixels_h) { return window_error("query window geometry"); }
     return true;
+}
+
+fn window_state(window: NativeWindow*, state: WindowState*): bool {
+    return window_read_state(window, state, 0);
 }
 
 fn window_display_timing(mode: NativeDisplayMode*): FullscreenDisplayMode {

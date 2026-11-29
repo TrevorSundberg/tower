@@ -132660,3 +132660,70 @@ vulkaninfo probe hit X_CreateWindow BadMatch on VNC. The actual game
 traces identify the adapter and successful driver calls. Native WDDM and
 physical scanout remain unverified. This documents observed behavior.
 No application change or runtime performance comparison was necessary.
+
+### Fullscreen recovery when a Wayland output disappears
+
+Receipt 9decab3b-773e-4271-85af-e85d548c4a5f removed a real wl_output
+from an SDL 3.2.24 client on two private Sway 1.10.1 virtual outputs.
+Sway moved the fullscreen window from 2160×1440 at scale 1.5 to the
+surviving 1600×1000 output at scale 1. SDL still returned the removed
+display ID until the game committed a buffer on the surviving output.
+The original game queried the old display's modes, printed
+`query display modes` and `Invalid display`, and exited 1 before making
+that commit. The floating-window control reassociated and continued.
+
+The frame loop now remembers the display-removed event for its window.
+While SDL still reports that ID, the state reader gets the current window
+geometry and pixel dimensions, and uses display token zero until a live
+association exists. Actual mode changes keep their strict timing check.
+On integration with the live VSync loop, the state reader also preserves
+the caller's prior state on a failed timing lookup. A linked regression
+exercises detached geometry, unrelated lookup failure and strict lookup
+failure. The added failure-output assertion returned 2 with the worker
+reader and passed with the integrated reader.
+
+Sway, SDL and the Mesa 22.3.6 lavapipe traces agree on the running window,
+wl_surface@3, Vulkan surface 2 and device 4. In the traced repair at
+81b6f799, frame 64 submitted 2400×1500 while SDL still reported the old
+density. Every pixel of the 1600×1000 compositor capture matched bilinear
+sampling of the Tower CPU image. Frame 65 submitted 1600×1000 at the new
+density. All 1,600,000 displayed pixels matched the native-size reference.
+The run had 123 successful presentations across seven swapchains, with the
+final device, surface and instance released. A second release build run
+without ltrace completed migration, visible resize and close. The manager
+replayed the raw Vulkan/Wayland, slot and image checks for seven captured
+runs, including the failing predecessor, both windowed controls and ASan.
+
+Leaving fullscreen exposed a separate problem. Sway restored the saved
+511×293 client at (1668,230), entirely off the remaining output. The
+all-background capture matched the empty desktop. Moving the window or
+resizing it until an 82×347 strip became visible allowed it to close
+normally. Close while wholly offscreen exceeded six seconds. Task
+28040b76-b7c6-4ec9-83bd-7ec3aef1c157 owns recovery and bounded close.
+
+The worker compared 60 FIFO frames per process after warm-up, three
+paired samples, on Xeon E5-2699 v4 with Mesa limited to one or four
+CPUs. At 720×450 the original/repaired median wall times were 1.07/1.04 s
+on one CPU and 1.08/1.08 s on four. At 1440×900 they were 1.15/1.13 s
+and 1.15/1.15 s. At 1440×900 on four CPUs, median CPU time was 0.88/0.87 s
+and peak RSS 112152/112196 KiB. The repair adds a display ID to the loop
+and allocates no heap storage. These measurements include startup and FIFO
+pacing. The initial mixed-size startup profile had different work per
+process and was excluded. Address-only ASan passed. LSan reported
+3,679 bytes in 11 allocations in both original and repaired windowed
+controls. TSan reported a lavapipe race on both. Source-level UBSan,
+hardware Wayland, physical unplug and physical scanout remain unverified.
+
+The manager verified all 3,850 archive entries. Archive SHA-256 is
+`b410e52d1bbe4a3b3c51e98aa6bc1a78e2d1890adfe42e2de6e4312ee3ca33b6`.
+The embedded Git bundle advertises main at 81b6f799 and was imported by
+that ref. The worker reproduced the original and repaired ELFs and both
+SPIR-V modules. The download tower-wayland-output-recovery-9decab3b.tar.gz
+contains the tested worker ELF `31aac939ad163e05d1ba26a077b0a7196a78dddf537f136a7c31efda9e0079bd`.
+Its original kit differs in the executable and the two Tower runtime
+source files covered by the checksum list. The archive SHA-256 is
+`8be77a18c5dd14508c59af485befe7241b447827c7033e061edc3d4e35fc20ca`.
+The manager built the merged Linux executable and Win64 COFF object with
+the ordinary Tower compiler. The merged Linux executable returned 2 for
+an invalid option, and the mock regression passed. The live presentation
+results above belong to the worker executable.
