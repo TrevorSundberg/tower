@@ -149615,3 +149615,11 @@ linked the fixture host object and ran direct then retained at width one with
 TOWER_SIGNATURE_EDITS=1. Both 17-request runs reproduced the cold Foundation,
 objects, guests and stdout. Diagnostics matched after removing the two workspace
 prefixes. The installed compiler and browser runtime have no changed inputs here.
+
+The manager independently verified the worker's 41 evidence digests, all 17
+members of the published Win64 package, its guarded draw packets and every
+pixel of the retained Wine capture. Both Win32 checks run as separate jobs
+when their inputs change. Manual dispatch retains the vendor default and can
+select the pinned software driver. Each job preserves its own result and
+artifact if the other fails. The software job uses the ordinary sealed app,
+checker and CPU fixtures. These checks have no playground distribution inputs.

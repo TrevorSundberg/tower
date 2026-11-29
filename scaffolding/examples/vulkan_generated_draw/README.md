@@ -169,10 +169,10 @@ still requires a Windows desktop with its Vulkan driver installed.
 
 #### Native Windows software Vulkan
 
-After the workflow is on public `main`, select **swiftshader** in *Native
-Windows generated draw* or dispatch one run with the command below. Pushes
-and dispatches with the default selection continue to run the vendor/WDDM
-gate. Both selections use the existing x64 `windows-2022` runner.
+Changes to the workflow, the Windows checks or the sealed fixture run both
+the vendor/WDDM and SwiftShader checks on independent x64 `windows-2022`
+runners. A manual run defaults to vendor/WDDM. Select **swiftshader** in
+*Native Windows generated draw* to run the software check on its own.
 
 ```sh
 gh workflow run windows_window.yml --ref main -f renderer=swiftshader -f adapter=0
@@ -215,8 +215,7 @@ queue, and the twelve fenced presents and checked captures across both
 extents. A second checker invocation must reject a copy with its last byte
 flipped at frame 11, pixel (510,292). The original capture and digest stay
 in the report. A failed launch or present retains its own exit and streams.
-This selection qualifies software rendering only. The first native
-SwiftShader run is pending manager publication and dispatch.
+The SwiftShader result qualifies the software rendering path.
 
 ## Rendering contract and observed results
 

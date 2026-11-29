@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/windows_window.yml
       - scaffolding/examples/vulkan_generated_draw/check_native.ps1
+      - scaffolding/examples/vulkan_generated_draw/stage_swiftshader.ps1
       - docs/evidence/generated-draw-win64.zip
   workflow_dispatch:
     inputs:
@@ -30,7 +31,11 @@ permissions:
 
 jobs:
   native:
-    name: ${{ inputs.renderer == 'swiftshader' && 'Native Win32 / SwiftShader (CPU software)' || 'native' }}
+    name: ${{ matrix.renderer == 'swiftshader' && 'Native Win32 / SwiftShader (CPU software)' || 'native' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: ${{ fromJSON(github.event_name == 'push' && '["vendor-wddm","swiftshader"]' || format('["{0}"]', inputs.renderer)) }}
     runs-on: windows-2022
     timeout-minutes: 8
     steps:
@@ -40,7 +45,7 @@ jobs:
       - name: Present and check the sealed Win64 fixture
         shell: pwsh
         env:
-          RENDERER: ${{ inputs.renderer || 'vendor-wddm' }}
+          RENDERER: ${{ matrix.renderer }}
           ADAPTER: ${{ inputs.adapter || '0' }}
           DEVICE_UUID: ${{ inputs.device_uuid }}
         run: |
@@ -49,7 +54,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: ${{ inputs.renderer == 'swiftshader' && 'windows-swiftshader-generated-draw-report' || 'windows-generated-draw-report' }}
+          name: ${{ matrix.renderer == 'swiftshader' && 'windows-swiftshader-generated-draw-report' || 'windows-generated-draw-report' }}
           path: |
             windows-report/
             !windows-report/package/
