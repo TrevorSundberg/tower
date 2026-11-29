@@ -148840,3 +148840,69 @@ of clean default builds: stock/current wall .315/.320 s, CPU .355/.355 s.
 The packet contains all samples and individual section, program, source,
 journal and toolchain identities. General staged result reuse, in-flight
 worker interruption, and checked body transfer remain outside this slice.
+
+### Native bootstrap recovery at 27f4338c
+
+Host 4, assignment `1a2590e4-1b73-493a-a9fd-0a3194c1b833`. The b8258f5e
+source bundle restored tree `099f697df36bdf4fc4470a8d8cb8e5a9206bf868`.
+Pages candidate `8d599d90` has parent `40328040`. The default
+`build-bootstrap.sh` selected the Ubuntu pin from `841e48e5` (ELF SHA-256
+`7430bdb3…`). The earlier passing explicit comparison selected the parent's
+Debian compiler from `fafc398a` (`04a2ef48…`). Both compared to the frozen
+Debian successor `e70432f0…`. All three verified package inventories and
+their complete identities are in the packet.
+
+The original default command failed again at Linux x64 UTF-8. Both objects
+hash to `c9e6bfc7…`; the optimized modules hash to `abcc3632…` and
+`bf01da13…`. Both drivers use the checkout's grammar and the same LLVM pass
+pipeline. At the first byte load in `tower_utf8_decode`, the old raw module
+zero-extends to i64, checks the u32 maximum and branches to a trap or a valid
+block. Commit `a55a889a8cb73dbb71f9804f3a250a8b45801753` emits a single
+i8-to-i32 zero extension for this lossless conversion. Optimization removes
+the redundant test in the old module. Block names and block order still
+differ. Graph, Fast and native checked every widened byte and returned 32640
+with each of the three compilers. Each rejected a dynamic 256-to-u8 and
+negative-one-to-u8. The independently implemented UTF-8 oracle, linked to the
+recovered object, returned its expected boundary seed 1774967352.
+
+Local pin commit `87aeb4e620995b17fe8eb591fe45e72f14906739` carries Ubuntu
+Gen3. Ubuntu 24.04.5, LLVM/Clang 19.1.1, Release, four outer jobs and one
+compiler worker built the freeze from the default published pin, then Gen1,
+then Gen2. Each empty cache occupied the same guest path `/native`. Gen1
+produced `105c635b…`. Ten of the 33 products changed in Gen2. Gen2 and Gen3
+matched on all 33 products and 68 package payloads. The package tool verified
+the copied modules and recorded 2,893 source hashes, all independently checked.
+Its initial attempt lacked llvm/LICENSE.TXT in the isolated checkout. The
+license from the pinned LLVM commit matched the published license verbatim.
+Gen3 ELF SHA-256 is
+`1e0d1020e1c45fcf969e7f07f1048c8eed0be9102ed781214a37d0b48d8d3506`.
+The complete Ubuntu archive hashes to
+`41229ea09505728c6c15791f6b098549c1f6cadd7a2ff224e716c3f59394039c`.
+The relocated package passed 21 development checks and the restricted
+environment produced the required missing-Clang failure.
+
+Installing the package as the checkout pin and running
+`bash playground/scripts/build-native.sh` with the override unset reproduced
+all 33 products and all 66 adjacent resource files. The documented
+`verify_bootstrap_symbols --compare` command then passed all 29 pairs,
+including both macOS Host targets, symbol policies and the grammar controls.
+The same default selection on Debian 12 / LLVM 19.1.7 passed against the
+exact b8258f5e candidate ELF and resources. Comparing the output inventories
+across checkout paths reproduced 102 of 118 producer files immediately.
+Entities embeds the lexical path of a generic type's defining module in LLVM
+names and objects. Compiling its four targets at the producer's source path
+reproduced all 16 remaining files verbatim. The post-repair controls rejected
+the old IR with equal objects, a one-byte object change with equal IR, a
+forbidden UTF-8 dependency and a one-byte change to Bedrock. The original
+failure and the two successful raw matrices are retained.
+
+Host 4 has a Ryzen 7 5800H, 8 cores / 16 threads and a 15.36-CPU quota.
+Fresh Ubuntu builds of Gen1/2/3 and the adopted default took 24.16, 24.25,
+24.68 and 24.34 seconds. Gen3 used 78.48 user and 7.20 system seconds with
+793128 KiB peak RSS. Separately, host-locked Debian object timings used one
+warm-up and three scored alternating pairs per input and width with exact
+object checks. Old/new median UTF-8 wall time was 0.22/0.22 s at one worker
+and 0.26/0.26 s at four. Entities took 2.08/2.07 s and 1.98/2.03 s.
+The packet includes per-process CPU and RSS. The change distributes existing
+compiler code. Sanitizer, browser and hosted evidence retains its original
+build identity. The manager owns publication of this candidate.
