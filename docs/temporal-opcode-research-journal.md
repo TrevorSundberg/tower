@@ -153474,3 +153474,22 @@ before the first frame. The results cover virtual X11 presentation on
 one hardware adapter. Physical monitor scanout, sRGB-only attachments,
 Wayland and other platforms for this scene remain unverified. The worker
 ran no browser, public hosting or Jenkins checks.
+
+#### Independent review of the Linux window captures
+
+The rendering manager verified all 268 checksums in the worker archive
+`97f5a9c0a1fbd28f0f396613d97b34035512471a02a445117651c7df7c6b9b21`.
+All 49 listed repository source inputs matched the integration with
+`ec56ac47`. The Linux compiler from the published Git distribution emitted
+the same vertex and fragment SPIR-V at one and four jobs. Each output
+passed Vulkan 1.1 validation and matched the corresponding packaged module.
+
+Using the client coordinates in xwininfo, the manager decoded both raw
+X11 desktop images and checked every pixel center against the two triangle
+edges and expected flat colors. The native offscreen readbacks also matched
+at every coordinate, including alpha. The same edge calculation at 192×96
+matched the resized client capture. Decoding the binary GFXReconstruct
+recording reproduced all 1,212 Vulkan calls in the submitted call log.
+All 60 presents used the acquired image index and the queue that submitted
+the draw. The shader modules and the three position/color uploads matched
+the corresponding byte ranges in the decompressed trace.
