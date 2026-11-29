@@ -148733,3 +148733,110 @@ on guest stdout for those requests and on diagnostics for all 16,
 including failure and cancellation. No repeatable end-to-end speedup was
 measured. The staged client checks a restricted class of direct calls and
 a single forwarder. Its trial source is separate from this Fast release.
+## Retaining reached scalar evaluation inputs across joined unit requests
+
+Host 2 assignment 6f5f6b98 starts at the checked 95f993e6 bundle over
+ff33a9a3. The previous live-world test found both the direct `via` and
+nested `leaf` executable queries at the Evaluation join. Running the
+supplied receiver in corpus mode reproduced its strict failing predecessor,
+all exact/taken/function-value read and kernel rows, 60 per-unit count
+rows, cold objects, Foundation, guest results and failure diagnostics.
+The older graph died with the semantic context. Reading the folded return
+literal in the retained program could not recover its producer identities.
+
+The opt-in native unit client now binds a unit-private scalar result
+consumer to the ordinary semantic compilation. Each running Evaluation
+ticket exposes its directly observed, succeeded ExecutableFunction inputs
+at the joined result publication. The coordinator sees the declaration
+subjects while their world and the executable clones are live. The
+consumer copies the result bits and the identity and source version of
+each reached executable into the retained disk unit's pending receipts before
+semantic teardown. The identity
+is scoped to the retained lexical module path and unique declared name.
+The version covers the existing source map's full declaration byte span.
+An explicit stage is distinguished by its offset within the owning
+declaration. Ambiguous names and other modules fall back. The outer
+semantic/target profile belongs to the receipt set. The current experiment
+fixes the compiler process, x86_64-pc-linux-gnu and eight-byte pointers.
+
+At the next ordinary request the direct-call consumer walks the currently
+bound evaluation function and ready executable mappings. Admission requires
+a literal i32 argument, optionally one directly bound forwarding frame,
+and one i32 arithmetic leaf. The operands must be the corresponding
+parameter, preceding local or immediate. The declarations, return and
+operand types, local binding identities, operation, argument and leaf
+immediate are checked. Unsupported control, function values, captures
+and effects run through the interpreter. No source evaluator runs here.
+The current preparation builds its usual clones. Missing producers run
+through the existing interpreter suspension. A hit attaches the current
+executable queries to the current ticket and skips its remaining kernel.
+Publication materializes the bits and updates the ordinary evaluation
+aliases after joining and closing the read view. World pointers, local
+indices and query ordinals never select a declaration across requests.
+
+An unchanged entry keeps its joined world, document and Foundation. On
+library edits its old world is closed before building a replacement.
+Only the disk histories and scalar records survive this boundary. The
+unit owns those records under a session byte ledger. Scratch pointers and
+the callback borrow last through the unit join or cancellation. Workers
+with program snapshots cannot publish into the scalar owner. A successful
+join moves the pending records to the disk unit. A failed/cancelled request
+withdraws products and retires receipts. Optional receipt allocation refusal
+drops the unavailable entry. The ordinary semantic result still publishes.
+No checked function body, local or control target moves between worlds.
+
+In the first paired edit the checked unit captured hot=3 and via_hot=3.
+Changing only sample preserved both receipts and skipped two Evaluation
+kernels (29 to 27), with nine Body and ten Lower kernels in either case.
+Changing the nested leaf then folded both callers to 4. Cold stayed 7
+with an empty executable set until its condition changed. Both the
+one-lane and four-lane sessions matched all cold products and failures.
+The outer cancellation trial discarded three pending receipts. The first
+controller incorrectly asserted that tentative work could never observe
+a hit before cancellation. The corrected assertion checks withdrawal and
+the next rebuild. In the broken consumer the forwarded leaf's changed
+version and arithmetic input were ignored. The checked guest printed 29,
+the broken one 28; its via_hot still returned 3. The body-transfer work
+owned by 57203440 and the prior milestone packaging are independent.
+
+**Final validation.** Implementation commit `7cb7fd01` passed the
+16-request direct, verification-only and admitted-reuse sequences at each
+width. The received 95f993e6 CLI independently reproduced the successful
+Foundation and objects and the source failures. The fresh count control
+compares 96 per-library rows. The opt-in result table held 2,912 bytes for
+the original three rows. Enabling the cold branch raised that to 3,456.
+Previous, pending and temporary receipt storage peaked at 6,912 bytes.
+A zero-byte allowance produced the same ordinary outputs with zero retained
+rows at both widths. Five additional four-lane edit sequences passed.
+A diagnostic overlay cancelled the actual reused ticket before publication
+on the cancel edit. Both widths recorded one live ticket, two pending rows
+and zero workers, then zero live tickets, workers, receipts and retained
+charge before repair. The broken nested-version control failed at both widths.
+
+Both query-continuations and semantic-staging-frontier passed. A clean
+default build used the checked bootstrap without overrides. Its three
+changed native objects matched the test-enabled build. Each clean client
+reproduced the one/four-lane direct and staged corpus. ASan/LSan and TSan
+instrumented the semantics, frontend-unit, retained-driver and interpreter
+objects. All four 16-edit runs finished on their first start. Link maps
+identify tower-compiler-host.o for compiler allocation and tower_work_host.o
+for native transport from libtower-compiler-memory.a. The packet has the
+instrumentation hooks, commands, maps and stderr. The Tower instrumentation
+tool offers address and thread modes. LLVM, browser/Wasm and source-level
+UBSan coverage remain open.
+
+On host 2 (Ryzen 5 3600, 6C/12T, quota 11.52 CPUs), LLVM 19.1.7
+Release, fixed Linux x64, CPUs 2 or 2–5, the observer-off comparison
+serialized one process per timing interval. Four scored warm-cache pairs
+followed a warmup. Each process served two requests. Small independent
+edit medians in retained/staged mode were 195.2/194.9 ms at one lane and
+222.1/221.3 ms at four. Adding 256 independent loop functions gave
+442.8/442.0 ms and 461.4/469.8 ms. Large four-lane whole-session wall
+was 1.225/1.240 s, CPU 1.330/1.325 s and peak RSS 137916/140928 KiB.
+The two skipped slices yielded no consistent end-to-end speedup. The
+stock one-lane client took 194.4 and 442.6 ms for the two edits. A larger
+initial four-lane CLI difference shrank in a separate ten-pair comparison
+of clean default builds: stock/current wall .315/.320 s, CPU .355/.355 s.
+The packet contains all samples and individual section, program, source,
+journal and toolchain identities. General staged result reuse, in-flight
+worker interruption, and checked body transfer remain outside this slice.

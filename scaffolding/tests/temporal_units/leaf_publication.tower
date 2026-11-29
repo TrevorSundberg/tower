@@ -1,5 +1,6 @@
 import tower;
 import body_repair;
+import staged_results;
 import file_inputs;
 import support;
 import ..library.testing;
@@ -22,6 +23,8 @@ struct DiskUnit {
     products: UnitProducts;
     reused: usize;
     rechecked: usize;
+    scalars: ScalarOwner;
+    pending_scalars: ScalarOwner;
 }
 
 extern fn entity_create_related_result(node: void*, error: WorkBudgetError*): void*;

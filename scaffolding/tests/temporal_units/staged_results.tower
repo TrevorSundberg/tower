@@ -1,0 +1,238 @@
+import tower;
+import support;
+import body_repair;
+import ..compiler.semantic_program_types;
+import ..compiler.foundation_types;
+import ..compiler.foundation_tags;
+import ..library.temporal_source_diff;
+import ..library.vector;
+import ..library.testing;
+import ..library.work_vector;
+import ..library.work_vector_types;
+import ..library.work_budget_types;
+import file_inputs;
+import ..compiler.interpreter_context_types;
+import ..library.sha256;
+
+// The unit owns the lexical module path. These values contain no world handles.
+// Version is the complete declaration source span. The site is relative to that declaration.
+struct ScalarDeclaration { name: Sha256Digest; version: Sha256Digest; }
+struct DirectScalarCall {
+    first: Sha256Digest;
+    argument: u64;
+    operand: u64;
+    operation: u32;
+}
+struct ScalarReceipt {
+    caller: ScalarDeclaration;
+    offset: usize;
+    inputs: work_vector(ScalarDeclaration);
+    value: u64;
+    direct: DirectScalarCall;
+    supported: bool;
+}
+struct ScalarOwner {
+    receipts: work_vector(ScalarReceipt);
+    profile: u64;
+}
+struct ScalarRequest {
+    previous: ScalarOwner*;
+    pending: ScalarOwner*;
+    path: u8*;
+    source: SourceSnapshot;
+    modules: void*;
+    budget: WorkBudget*;
+    replay: bool;
+    trace: bool;
+}
+extern fn entity_component_data(component: void*): void*;
+
+fn retire_scalars(owner: ScalarOwner*): void {
+    foreach (var &row in &owner.receipts) { work_vector_dispose(&row.inputs); }
+    work_vector_dispose(&owner.receipts);
+    *owner = default;
+}
+
+fn scalar_digest(data: u8*, length: usize): Sha256Digest {
+    var hash: Sha256;
+    sha256_init(&hash);
+    assert(sha256_update(&hash, data, length));
+    return sha256_finish(&hash);
+}
+
+fn same_digest(a: Sha256Digest*, b: Sha256Digest*): bool {
+    return memcmp(bits(u8*, a), bits(u8*, b), sizeof(Sha256Digest)) == 0;
+}
+
+fn same_declaration(a: ScalarDeclaration*, b: ScalarDeclaration*): bool {
+    return same_digest(&a.name, &b.name) && same_digest(&a.version, &b.version);
+}
+
+fn scalar_declaration(r: ScalarRequest*, program: SemanticProgram*, node: void*, out: ScalarDeclaration*): bool {
+    var f = sem_get(node);
+    if f == null || f.kind != KFunction || f.external || f.name.length == 0 { return false; }
+    var local: usize = 0;
+    var line: usize;
+    var column: usize;
+    var file = frontend_modules_source_location(r.modules, f.start, &local, &line, &column);
+    if strcmp(file, r.path) != 0 || local >= r.source.size { return false; }
+    if f.end <= f.start || f.end - f.start > r.source.size - local { return false; }
+    var span = f.end - f.start;
+    foreach (var candidate in &program.functions) {
+        if candidate == node { continue; }
+        var other = sem_get(candidate);
+        if other.name.length == f.name.length && memcmp(other.name.data, f.name.data, f.name.length) == 0 { return false; }
+    }
+    *out = { name: scalar_digest(f.name.data, f.name.length), version: scalar_digest(r.source.data + local, span) };
+    return true;
+}
+
+fn scalar_site(r: ScalarRequest*, site: StagedScalarSite*, row: ScalarReceipt*): bool {
+    if !scalar_declaration(r, site.program, site.owner, &row.caller) { return false; }
+    var start = sem_get(site.owner).start;
+    var use = sem_get(site.subject).start;
+    if use < start || use >= sem_get(site.owner).end { return false; }
+    row.offset = use - start;
+    return true;
+}
+
+fn previous_scalar(r: ScalarRequest*, row: ScalarReceipt*): ScalarReceipt* {
+    if r.previous.profile != r.pending.profile { return null; }
+    var found: ScalarReceipt* = null;
+    foreach (var &old in &r.previous.receipts) {
+        if old.offset == row.offset && same_declaration(&old.caller, &row.caller) {
+            if found != null { return null; }
+            found = old;
+        }
+    }
+    return found;
+}
+
+fn same_inputs(a: work_vector(ScalarDeclaration)*, b: work_vector(ScalarDeclaration)*): bool {
+    if a.length != b.length { return false; }
+    foreach (var &input in a) {
+        var matches: usize = 0;
+        foreach (var &candidate in b) { if same_declaration(input, candidate) { matches++; } }
+        if matches != 1 { return false; }
+    }
+    return true;
+}
+
+// Check the small, closed lowered i32 forms in the actual executable clone.
+// A binding is compared with THIS frame's parameter or initializer. A pending
+// staged operand, indirect call, memory access or extra statement is a miss.
+fn frame_local(frame: FoundationNode*, node: void*): bool {
+    var local = sem_get(node);
+    return !local.global && local.index < frame.locals.length && frame.locals.data[local.index] == node;
+}
+
+fn scalar_operand(site: StagedScalarSite*, entity: void*, binding: void*): bool {
+    var n = sem_get(entity);
+    return n != null && n.kind == KOperand && scalar_i32(&n.type) && n.binding == binding
+        && n.constant == (binding == null) && entity_component_get(entity, site.dependency_kind) == null;
+}
+
+fn scalar_node(site: StagedScalarSite*, entity: void*): FoundationNode* {
+    if entity == null || entity_component_get(entity, site.dependency_kind) != null { return null; }
+    return sem_get(entity);
+}
+
+fn scalar_initializer(site: StagedScalarSite*, item: void*): FoundationNode* {
+    var n = scalar_node(site, item);
+    if n == null || n.kind != KDeclare || n.global || !scalar_i32(&n.type) || n.value == null { return null; }
+    return scalar_node(site, n.value);
+}
+
+fn scalar_returns(site: StagedScalarSite*, statement: void*, binding: void*): bool {
+    var n = scalar_node(site, statement);
+    return n != null && n.kind == KReturn && scalar_operand(site, n.value, binding);
+}
+
+fn scalar_call(n: FoundationNode*): bool {
+    return n != null && n.kind == KCall && n.binding != null && n.value == null
+        && scalar_i32(&n.type) && n.items.length == 1;
+}
+
+fn direct_scalar(r: ScalarRequest*, site: StagedScalarSite*, row: ScalarReceipt*, declarations: vector(void*)*): bool {
+    var entry = sem_get(site.evaluation_function);
+    if scalar_node(site, entry.body) == null || entry.parameters.length != 0 { return false; }
+    var items = &sem_get(entry.body).items;
+    if items.length != 2 || !frame_local(entry, items.data[0]) || !scalar_returns(site, items.data[1], items.data[0]) { return false; }
+    var call = scalar_initializer(site, items.data[0]);
+    if !scalar_call(call) || !scalar_operand(site, call.items.data[0], null) { return false; }
+    row.direct.argument = sem_get(call.items.data[0]).bits;
+    var subject = call.binding;
+    // One leaf, optionally through one forwarding frame.
+    for (var depth: usize = 0; depth < 2; depth++) {
+        var input = bits(IMFunctionInput*, entity_component_data(entity_component_get(subject, site.executable_kind)));
+        if input == null || !input.ready || input.failed || input.function == null { return false; }
+        var fn_node = sem_get(input.function);
+        if scalar_node(site, fn_node.body) == null || fn_node.parameters.length != 1 || !scalar_i32(&fn_node.type)
+            || !scalar_i32(&sem_get(fn_node.parameters.data[0]).type) { return false; }
+        var ops = &sem_get(fn_node.body).items;
+        if ops.length != 3 || !frame_local(fn_node, fn_node.parameters.data[0])
+            || !frame_local(fn_node, ops.data[0]) || !frame_local(fn_node, ops.data[1]) || scalar_initializer(site, ops.data[0]) == null
+            || !scalar_operand(site, sem_get(ops.data[0]).value, fn_node.parameters.data[0])
+            || !scalar_returns(site, ops.data[2], ops.data[1]) { return false; }
+        var expr = scalar_initializer(site, ops.data[1]);
+        if expr == null || !scalar_i32(&expr.type) { return false; }
+        var decl: ScalarDeclaration;
+        if !scalar_declaration(r, site.program, subject, &decl) || !vector_push(declarations, subject)
+            || !work_vector_push(&row.inputs, r.budget, decl) { return false; }
+        if depth == 0 { row.direct.first = decl.name; }
+        if expr.kind == KBinary {
+            if !(expr.op == OAdd || expr.op == OSub || expr.op == OMul)
+                || !scalar_operand(site, expr.left, ops.data[0]) || !scalar_operand(site, expr.right, null) { return false; }
+            row.direct.operation = expr.op;
+            row.direct.operand = sem_get(expr.right).bits;
+            return true;
+        }
+        if !scalar_call(expr) || !scalar_operand(site, expr.items.data[0], ops.data[0]) { return false; }
+        subject = expr.binding;
+    }
+    return false;
+}
+
+fn lookup_scalar(context: void*, site: StagedScalarSite*, inputs: vector(void*)*, value: u64*): bool {
+    var r = bits(ScalarRequest*, context);
+    if !r.replay || r.previous.receipts.length == 0 { return false; }
+    var row: ScalarReceipt = default;
+    defer work_vector_dispose(&row.inputs);
+    if !scalar_site(r, site, &row) { return false; }
+    var old = previous_scalar(r, &row);
+    if old == null || !old.supported || !direct_scalar(r, site, &row, inputs)
+        || !same_inputs(&row.inputs, &old.inputs) || !same_digest(&row.direct.first, &old.direct.first)
+        || row.direct.operation != old.direct.operation || row.direct.operand != old.direct.operand
+        || row.direct.argument != old.direct.argument { return false; }
+    *value = old.value;
+    return true;
+}
+
+fn publish_scalar(context: void*, site: StagedScalarSite*, inputs: vector(void*)*, value: u64, reused: bool): void {
+    var r = bits(ScalarRequest*, context);
+    var row: ScalarReceipt = default;
+    defer work_vector_dispose(&row.inputs);
+    if !scalar_site(r, site, &row) { return; }
+    row.value = value;
+    foreach (var input in inputs) {
+        var decl: ScalarDeclaration;
+        if !scalar_declaration(r, site.program, input, &decl) || !work_vector_push(&row.inputs, r.budget, decl) { return; }
+        if r.trace { printf("scalar=%s input=%s\n", bits(usize, sem_get(site.owner).name.data), bits(usize, sem_get(input).name.data), 0, 0, 0, 0); }
+    }
+    var observed: ScalarReceipt = default;
+    var declarations: vector(void*) = default;
+    defer vector_dispose(&declarations);
+    defer work_vector_dispose(&observed.inputs);
+    row.supported = direct_scalar(r, site, &observed, &declarations) && same_inputs(&observed.inputs, &row.inputs);
+    row.direct = observed.direct;
+    var old = previous_scalar(r, &row);
+    var matches = old != null && same_inputs(&old.inputs, &row.inputs) && old.value == value;
+    if r.trace {
+        printf("scalar=%s inputs=%zu bits=%zu matched=%zu supported=%zu reused=%zu\n",
+            bits(usize, sem_get(site.owner).name.data), row.inputs.length, convert(usize, value),
+            convert(usize, matches), convert(usize, row.supported), convert(usize, reused));
+    }
+    var error = work_vector_push_result(&r.pending.receipts, r.budget, row);
+    if error == WorkBudgetError.None { row.inputs = default; }
+    else { if r.trace { printf("receipt_refused=%zu\n", convert(usize, error), 0, 0, 0, 0, 0); } }
+}

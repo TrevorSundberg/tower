@@ -228,3 +228,26 @@ Foundation offsets and a current final-module source map. Parser documents
 retain their immutable original syntax. The client serves native emission
 and formatter locations only. Editor queries, interpreter continuations
 and concurrent readers require separate admission and lifetime contracts.
+
+## Reached scalar results on the next request
+
+The `staged-check` mode recomputes explicit i32 evaluations and compares
+their reached declarations and values with the preceding successful
+library request. The `staged` mode can consume a matching result for a
+direct i32 literal call to a simple arithmetic leaf, including through
+one forwarding function. The validator follows the fresh executable's
+bindings. Other forms use the ordinary interpreter. A hit still needs the
+current prepared executable queries. It skips the remaining interpreter
+slice. Function-value selections are recorded after execution.
+
+Using the same controller, runtime and fresh-directory setup above, run
+`TOWER_SCALAR_EDITS=1` with `TOWER_EDIT_MODE=direct`, then
+`staged-check` and `staged`. Repeat in a new directory with
+`TOWER_UNIT_JOBS=4` for the four-lane budget. The default is one lane.
+The scalar controller also sends `p` to toggle the session profile for
+the current build and `c` to cancel a library request at the poll/join
+boundary. Profile changes keep the native output target fixed.
+`TOWER_UNIT_NO_RECEIPT_MEMORY=1` sets the optional receipt budget to zero.
+The trace reports Evaluation kernels, maximum dispatch lanes, live receipt
+charge and the selected declarations. EOF closes both worlds and checks
+that the receipt ledger has no live reservations.

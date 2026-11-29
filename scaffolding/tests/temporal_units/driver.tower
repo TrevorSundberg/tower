@@ -12,11 +12,27 @@ import support;
 import file_inputs;
 import body_repair;
 import leaf_publication;
+import staged_results;
+import ..library.work_gate;
+import ..compiler.semantic_program_types;
+
+extern fn frontend_units_staged_scalars(batch: void*, ordinal: usize, session: StagedScalarSession*): bool;
+extern fn frontend_units_cancel(batch: void*): void;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
 
+var UnitByteLimit: usize = 268435456;
+var AlternateProfileBit: u64 = 256;
+
 struct DiskSession {
+    scalar_budget: WorkBudget;
+    gate: void*;
+    staged: bool;
+    replay: bool;
+    workers: usize;
+    profile: u64;
+    cancel: bool;
     retained: bool;
     body: bool;
     trace: bool;
@@ -44,6 +60,7 @@ fn close_batch(unit: DiskUnit*): void {
 fn release_unit(unit: DiskUnit*): void {
     close_batch(unit);
     finish_inputs(&unit.inputs, false);
+    retire_scalars(&unit.scalars);
 }
 
 // Input files are frozen from the client's build byte to the reply. Standard
@@ -76,7 +93,7 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
         }
         var change = update_image(&unit.inputs, &unit.inputs.entry, image);
         if change == InputChange.Same {
-            if disk_matches(&unit.inputs) {
+            if (!session.staged || unit.scalars.profile == session.profile) && (!session.cancel || !library) && disk_matches(&unit.inputs) {
                 if session.trace { unit.reused = local_bodies(unit.batch, unit.path); }
                 return true;
             }
@@ -109,20 +126,40 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
     var width = convert(u32, sizeof(usize));
     assert(unit.builds != ~convert(usize, 0), "unit generation exhausted");
     unit.builds++;
-    unit.batch = frontend_units_create_bounded(1, 1, 268435456, width, session.revision, convert(u64, width),
+    unit.batch = frontend_units_create_bounded(1, session.workers, UnitByteLimit, width, session.revision, session.profile,
         session.bedrock.data, session.foundation.data, session.resources);
     assert(unit.batch != null);
     var env = frontend_units_environment(unit.batch, 1);
     var world = frontend_modules_world(env);
+    var request: ScalarRequest = { budget: &session.scalar_budget, previous: &unit.scalars, pending: &unit.pending_scalars,
+        source: image, modules: env, path: unit.path,
+        replay: session.replay, trace: session.trace, ..default };
+    request.pending.profile = session.profile;
+    defer retire_scalars(&unit.pending_scalars);
+    var scalars: StagedScalarSession = { program: null, context: bits(void*, &request), lookup: lookup_scalar, publish: publish_scalar };
+    if session.staged && library { assert(frontend_units_staged_scalars(unit.batch, 1, &scalars)); }
     if frontend_units_source(unit.batch, 1, unit.path, source.data, source.length) {
         if session.retained {
             frontend_modules_observe_disk(env, bits(void*, &unit.inputs), observe_input);
         }
         if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
+        if session.cancel && library {
+            frontend_units_step(unit.batch, false);
+            frontend_units_cancel(unit.batch);
+            compiler_world_grammar(world).observer = default;
+            frontend_modules_observe_disk(env, null, null);
+            if session.trace { printf("cancelled=1 pending_scalars=%zu\n", request.pending.receipts.length, 0, 0, 0, 0, 0); }
+            driver_error("Cancelled compilation of ", unit.path);
+            release_unit(unit);
+            return false;
+        }
         while !frontend_units_step(unit.batch, true) {}
         compiler_world_grammar(world).observer = default;
         frontend_modules_observe_disk(env, null, null);
         if frontend_units_program(unit.batch, 1) != null {
+            retire_scalars(&unit.scalars);
+            unit.scalars = unit.pending_scalars;
+            unit.pending_scalars = default;
             unit.content_revision = session.revision;
             if session.retained { finish_inputs(&unit.inputs, true); }
             if session.trace { unit.rechecked = local_bodies(unit.batch, unit.path); }
@@ -149,15 +186,27 @@ fn live_inputs(inputs: UnitFileInputs*): usize {
 // Opt-in native two-unit frontend client. Read one 'b' per build. Complete
 // withdrawal/emission before replying. EOF closes both joined owners.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
+    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products|staged|staged-check RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
     var start = now();
     var combined = strcmp(argv[1], "body-products") == 0;
     var products = combined || strcmp(argv[1], "products") == 0;
     var body = combined || strcmp(argv[1], "body") == 0;
+    var replay = strcmp(argv[1], "staged") == 0;
+    var staged = replay || strcmp(argv[1], "staged-check") == 0;
+    var lanes = getenv("TOWER_UNIT_JOBS");
+    if lanes != null && strcmp(lanes, "1") != 0 && strcmp(lanes, "4") != 0 { driver_error("Invalid TOWER_UNIT_JOBS ", lanes); return 2; }
     var plain = strcmp(argv[1], "bytes") == 0;
-    var session: DiskSession = { retained: products || body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
+    var session: DiskSession = { profile: convert(u64, sizeof(usize)), workers: lanes != null && strcmp(lanes, "4") == 0 ? 4 : 1,
+        staged: staged, replay: replay, retained: staged || products || body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
         trace: getenv("TOWER_UNIT_TRACE") != null, ..default };
     if !session.retained && strcmp(argv[1], "direct") != 0 { return 2; }
+    if session.workers > 1 && session.trace { session.gate = work_gate_open(); assert(session.gate != null); }
+    defer { if session.gate != null { work_gate_close(session.gate); } }
+    // Optional receipt storage is independent of any one compilation world.
+    var capacity = UnitByteLimit;
+    if getenv("TOWER_UNIT_NO_RECEIPT_MEMORY") != null { capacity = 0; }
+    assert(work_budget_init(&session.scalar_budget, 1, capacity, 1));
+    defer { assert(session.scalar_budget.live == 0 && work_budget_dispose(&session.scalar_budget)); }
     session.bedrock = read(session.resources, "bedrock.tower");
     session.foundation = read(session.resources, "foundation.tower");
     var units: DiskUnit[2] = default;
@@ -171,14 +220,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     loop {
         var command = getchar();
         if command == -1 { break; }
-        if command != convert(i32, *"b") { driver_error("Invalid build command", ""); return 2; }
+        var scalar_control = session.staged || !session.retained;
+        session.cancel = scalar_control && command == convert(i32, *"c");
+        if scalar_control && command == convert(i32, *"p") { session.profile ^= AlternateProfileBit; }
+        else {
+            if !session.cancel && command != convert(i32, *"b") { driver_error("Invalid build command", ""); return 2; }
+        }
         var began = now();
         assert(session.revision != ~convert(u64, 0), "session revision exhausted");
         session.revision++;
         withdraw(argv[5]);
         var ok = true;
         for (var i: usize = 0; i < count; i++) {
-            units[i].counts = default;
+            units[i].counts = { gate: session.gate, ..default };
             units[i].reused = 0;
             units[i].rechecked = 0;
             if ok { ok = refresh(&session, &units[i], i != 0); }
@@ -208,9 +262,17 @@ export fn main(argc: i32, argv: u8**): i32 {
                     printf("unit=%zu probe=%s status=%zu identity=%zu size=%zu\n", i, bits(usize, row.path.data),
                         convert(usize, row.status), convert(usize, row.image.history.identity), unit.inputs.plain ? row.image.bytes.length : row.image.history.length, 0);
                 }
+                if session.staged || session.workers > 1 {
+                    printf("unit=%zu evaluate_kernels=%zu max_dispatch_lanes=%zu\n", i, unit.counts.evaluations, unit.counts.lanes, 0, 0, 0);
+                }
                 printf("unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu\n", i, unit.counts.checks,
                     unit.counts.bodies, unit.counts.lower_jobs, unit.counts.emits, unit.builds);
             }
+        }
+        if session.staged && !ok { retire_scalars(&units[1].scalars); }
+        if session.staged && session.trace {
+            printf("receipts=%zu retained_charge=%zu peak_charge=%zu grants_live=%zu\n", units[1].scalars.receipts.length,
+                session.scalar_budget.used_bytes, session.scalar_budget.peak_bytes, session.scalar_budget.live, 0, 0);
         }
         printf("reply=%zu ok=%zu ns=%zu charged=%zu histories=%zu\n", convert(usize, session.revision),
             convert(usize, ok), now() - began, charged, histories, 0);
