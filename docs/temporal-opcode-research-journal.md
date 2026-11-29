@@ -147098,3 +147098,111 @@ Info.plist and CodeResources. The ICD manifest resolved to the bundled
 MoltenVK. The three indirect shaders, five input buffers and four reference
 images matched the earlier Linux delivery byte for byte. Its 11,372,952-byte
 capture also matched the Linux control for the bundle entry.
+
+### Host 12 combined resolver, adjacent reads and retained Fast distribution
+
+Assignment 7fa02f31 reconstructs source 317f03fab8d633a10eb526f2a4aab575775e6a8c
+from public 59bef1a4 and the supplied 3a403b7e source bundle. Restoring
+the journal from the first parent produced tree 2bcabd369c065e5048376b615f77ee9baad1b233.
+Public main was already at 495b697d at intake. The release base is Pages
+405910fb. The receiver verified the 65,123,297-byte evidence archive,
+its four required members and the producer's checksum inventory. Separate
+predecessor packages supplied reference results. The combined driver and
+reactors use the checked-in Linux x64 bootstrap in private build directories.
+
+The combined native registration ran 52 labelled cases without skips.
+The separate storage, core and core-static suites passed. The extracted
+versioned Linux package checked its inventory and executed an installed
+two-file repair returning 42 in Graph, Fast and linked native modes.
+The two-unit session served the grammar and program edit corpus in direct
+and retained modes. A separate retained session observed the absent local
+module before falling back, loaded its new sibling, withdrew outputs on
+invalid UTF-8, and recovered on repair and deletion. The linked values
+were 17, 23, 42 and 17. The session kept the unaffected library unit live.
+
+The two further registered region selections passed, as did the adjacent
+and crossing handoff selections at one, two and four lanes (96 trials per
+selection). The current eight selected-byte and fourteen file-pair event
+rows matched the earlier transcript. The registered program-edit test
+kept both code bindings live during the transition. A private control
+that returned the previous call for a different program root exited 1
+in Graph and Fast with “reject previous live code binding.”
+
+The 34 requests in each native compiler session produced 26 linked successes
+and eight rejections. Fresh CLI processes verified 104 successful Foundation
+and object files plus the eight diagnostics at the same absolute source paths.
+Each session retained the resource texts, paths and options. In retained
+mode an entry or imported grammar edit rebuilt the entry's joined world;
+a library-only edit kept that world and rebuilt the library. The final
+unchanged request kept both. An invalid entry withdrew all four output paths.
+The counters, program outputs, snapshots and process IDs are in the packet.
+
+The earlier six-pair host 12 medians for retained Fast were 2.060 ms small
+and 7.674 ms large. On the combined source one warmup and six timed
+512-edit samples on the EPYC 7282, CPU 2, one lane and the same timing lock
+gave 2.058 and 7.808 ms wall, 2.060 and 7.809 ms CPU, and 73,776 and
+73,918 KiB peak process RSS. Cold history reconstruction took 11.479
+and 49.345 ms wall. Each retained run checked both returns and eight
+bytes, with 640 callbacks and checksum 9984. The separate bounded-world
+probe counted two preparations, 17 extra live allocations and 7,744 or
+24,000 charged bytes, with zero budget usage after disposal. The producer's
+heap census and earlier sanitizer runs retain their original source scope.
+
+On the combined freeze the instrumented handoff, execution and observed
+resolver clients completed seven selections each under ASan/LSan and TSan.
+TSan had 65 pre-test startup refusals before completing those selections.
+Link maps identify the allocator and worker transports. The optimized
+ASan disk-reader wrapper delegates byte access to module_read_stream;
+its disassembly and the range and Fast hooks are in the packet. The
+tested Tower IR instrumenter exposes address and thread modes. These
+runs supply no Tower-level UBSan result.
+
+Private Pages ref refs/candidates/7fa02f31-pages is commit
+63e139e58e364897192bedd700b9520d576be151 with parent 405910fb.
+All four reactors were rebuilt. The resolver exports were present in all
+four, and the preparation and invocation exports were present in both
+Fast images. LLVM and cross reproduced their public image bytes.
+All 856 editable rows checked against source or the prior generated
+wrapper. The resolver and eleven rendering rows matched the public
+project. Only four editable rows changed. Each of the three complete
+link plans relinked and supplied its declared exports. The 89 portable,
+1,452 LLVM and 1,666 cross support-object digests compared by multiset.
+The distribution copied 112 identical assets with their provenance and
+added versioned Linux and six-module resource archives.
+
+The independent receiver restored both candidate bundles, checked
+127 asset hashes, the site archive marker and the ancestry of 33 release
+source revisions against restored main. Stock loopback checks passed
+on Chromium 159 desktop and mobile. Both the pair and adjacent imports
+returned 42 in Graph, Fast, LLVM/Wasm and independent execution of the
+downloaded module. Separate sites missing each module produced its
+specific startup diagnostic and HTTP 404 on both devices. The worker
+qualified the frozen tree locally. The manager owns publication and
+hosted verification. Public Pages was still at 405910fb and main was
+at 00d8346b when the worker checked during sealing.
+
+REPRODUCE.md in the assignment packet records the build flags, the
+SDK CRT and Ninja bindings, failed proot compiles, the failed collector
+staging directory, the unbounded phase probe, its bounded-world retry
+and the failed ASan wrapper-hook search. The candidate manifest SHA-256
+is 4d2f824c3e287f4ded02a8f051e4dbfd68403d02b81a49e39ce6703eb4ebda41.
+
+### Receiver verification of the retained Fast compiler package
+
+The integration receiver imported the source, journal and Pages bundles
+for 7fa02f31. All 653 indexed evidence files matched their SHA-256 values.
+The release is built from 317f03fa, tree 2bcabd36. Pages 63e139e5 extends
+405910fb. Hashing the 127 manifest-listed Git blobs matched every entry.
+112 assets keep the same blob and digest as in the Pages parent. All 830
+source-backed editable files matched both the build freeze and integrated
+main. The remaining 26 editable rows are generated. The receiver checked
+the ancestry of all 33 source revisions listed in the qualification packet.
+
+After extracting the new Linux package outside the source checkout and
+checking its installed SHA256SUMS, the receiver ran import_pair.tower
+and import_adjacent.tower from the packet. Each returned 42 through Graph,
+Fast and a separately linked native executable. The worker owns the
+desktop/mobile loopback runs, sanitizer logs and serial timing samples.
+The two preparations over 512 edits apply to the two measured guest
+workloads. Concurrent recording and repair using retained Fast code on
+separate history owners needs its own overlap and lifetime evidence.
