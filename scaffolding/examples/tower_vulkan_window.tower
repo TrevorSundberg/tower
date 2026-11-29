@@ -146,6 +146,8 @@ fn window_toggle_border(window: NativeWindow*, removed_display: u32): bool {
     } else { if !applied {
         readback_number("unconfirmed_window_mode", convert(u32, target));
     } }
+    // The Wayland configure sets the drawable and accounts for the new frame.
+    if SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0 { return true; }
     if after.mode == WindowMode.Decorated || after.mode == WindowMode.Undecorated {
         if after.width != before.width || after.height != before.height {
             if !SDL_SetWindowSize(window, before.width, before.height) { window_error("restore client size"); }

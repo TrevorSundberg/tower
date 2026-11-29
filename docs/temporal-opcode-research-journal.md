@@ -141216,3 +141216,15 @@ The fragment sample README gained a Wayland qualification note at
 db05033d after its manifest was generated. Updating that entry makes the
 documented verification command pass for all ten fragment files. All nine
 compute files also pass. No executable, shader or runtime data changed.
+
+The native Wayland decoration review arrived during release preparation.
+On Sway, hiding or adding the frame around a 511×293 floating client
+configured a 515×320 or 507×266 client. An immediate SDL resize to the
+old size left the submitted buffer out of step with that configure.
+The integrated window now accepts the compositor's configured dimensions
+and uses its ordinary swapchain resize path. This is the two-line change
+from f07c0e4e. Four llvmpipe launches on the worker passed all 40
+whole-client pixel checkpoints. Rendering reviewed the source and all
+1,301 evidence hashes in job 0243a687. The worker's timing, sanitizer
+results and software-device identity are recorded with its c005d9d1
+journal. Physical Wayland scanout needs separate qualification.
