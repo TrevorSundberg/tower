@@ -124544,6 +124544,82 @@ the range controller as a library initially failed because it has a
 top-level entry. Its ordinary executable linked separately with the raw
 and optimized native move objects and returned 42 in both cases.
 
+### Compact-history lookup qualification on host 4
+
+Worker assignment d23a381b verified both producer archives and imported
+the bounded bundles from 56aef337 through 3f8c9fc0 and 289ae013 to
+c33273702f188c4181346184722861cbc82e473f, tree
+ca7b5f744739cf4afff88b5b6a0f771a5b3cefbf. Two isolated main checkouts
+built the exact parent and candidate with the checked-in Linux x64
+bootstrap, Clang 19 and three outer build jobs. Each passed all 34 native
+temporal CTests. The expanded chronological oracle, an 80 MiB capped
+allocation refusal/retry, raw/optimized overlapping moves and the
+ordinary/framed LLVM file guest passed on both. Revision 13 reproduced
+calls 123567, sum 536 and total 1608.
+
+The adapted producer harness accounted for the initial ID range, packed
+initial links, terminal byte and written-row capacities. Forty audits at
+64 and 4,096 calls compared every callback word, byte and rerun count
+to fresh chronological execution. At 4,096 shared-address shuffled
+calls, 6,144 lookups walked 5,230,698 prior links before the change and
+33,316 prior plus 26,329 successor links after it. These reproduce the
+producer's noncompact counts. The result remained 520331. Both retained
+1,249,571 logical bytes and made zero allocations during repair. The
+eligible batch adds 1,028 stack bytes. Colliding pairs produced 329 valid
+hints in 6,102 probes. Distinct, wide and sparse-address controls made
+zero probes.
+
+On a Ryzen 7 5800H, eight scored fresh-process pairs pinned to CPU 2
+followed one warmup pair per case. Split repair median wall/CPU fell
+from 20.933/20.929 ms to 0.695/0.694 ms. Staging took 0.215/0.206 ms
+wall before/after. In a separate series without per-edit clock reads,
+the whole shuffled batch took 21.002/0.891 ms, with fresh replay taking
+0.090 ms. Sparse separate edits took 0.682/0.717 ms. Shuffled distinct
+addresses spread across a wide region took 1.374/1.454 ms. Split-series
+target peak process RSS ranged from 2,392–2,452 KiB before and
+2,332–2,488 KiB after. Raw clocks, controls, capacities, allocation
+requests and all eight pairs are in the worker packet.
+
+ASan/LSan checked the two oracle builds, file/move guests and large
+recipe audits. Native ASan/LSan and TSan exercised one, two and four
+exclusive history owners and drain. A second fixture inserted 160
+historical inputs during each owner's gated repair. Full-width repair
+intervals overlapped in both four-lane cohorts, including the third
+invocation on the same live pool. Those intervals include paced
+callbacks. Same-history concurrent writers are outside the ABI.
+The packet records the TSan startup layout failures and successful
+retries separately. Tower IR has no UBSan mode.
+
+The Pages candidate is 5a773ca245f7ceddacea4419557f0eb1ff703b79,
+tree 056d491937d47233bae7cbeb8c0fb99ca3fce6a5, on 7d2fedd5.
+The required-backend/threads npm build carries c3327370 bytes in
+library/temporal_history.tower and compiler/project.json. All 824
+checkout-backed project entries matched. The object depfiles exclude
+the changed resource and the four reactor receipts retain their actual
+3f8c9fc0 build identity. The prior provenance and downloads survive.
+A symlinked dependency tree initially changed a source-map path.
+The final build used a local copy and only the two payloads and the
+manifest differ from the published parent.
+
+The local deployment verifier hashed 120 served files, ran desktop and
+mobile through execution and exports, and obtained 42 and empty page
+error arrays on both. Missing and stale responses failed at the expected
+status and digest checks. An independent import reproduced the commit,
+tree and every asset hash. Manifest SHA-256 is
+28bc9d32c40ec66bd8b36cf632833e88dd6112f558eeaaf5ceca284f11aa5562.
+The bounded Pages bundle SHA-256 is
+df32cf2fddcced4773c2ceb310d1c6dac5f3031156f129834869e2c7eb048657.
+The manager owns publication of reachable source and Pages refs and
+live verification. The original worktrees and build inputs remain
+frozen for handoff.
+
+Manager d23a381b integration verified all 345 evidence digests, recomputed
+the eight-pair medians from timed.tsv and checked all 120 Pages payloads.
+The editable compiler project differs from its parent at one source path.
+The standalone history module and embedded source both match c3327370.
+The release joins the qualified source and the existing public history.
+Later temporal compiler changes have their own qualification builds.
+
 ### Linux notifications for the retained file sample (host 11)
 
 The assignment's producer archive and its two required members matched their
@@ -124647,6 +124723,38 @@ Live verification is assigned under 540ebe3a. The real compiler-stage proof
 has separate work under 13c0efc4 after the prior job returned a journal-only
 checkpoint without the example sources or measured results.
 
+### Linux watcher qualification on host 2, November 29
+
+The receiver verified the three producer receipts and all required members, imported the two advertised source refs on public 42af35a8, and applied the 9,485-byte thin pack with SHA-256 3aff2d199753c69f29d5898a0e50c772d337d4e41b35f58da18c6b96985540ff. The integrated source is 813c536b1b47052f32e0e3065db6cbdc78d43ba3, tree 6f2bb2150a8b8d281dabbc737cc731c5398c8def. The shared main's initial pull conflicted in unrelated local history. The receiver aborted its rebase, verified the original clean tip and performed the qualification in a private main checkout.
+
+The first configuration enabled driver tests alone and selected zero watcher CTests. With execution tests enabled, both registered cases passed twice. The second run used Linux x64 driver 8ceea61db90fd58cfda5c5f7e8820c3f16ab2f8ddc0443ecf43908de12267bb8 after it passed the development-package verifier and two interpreter oracle cases. The separate sample returned 228, 225 and 228 after recreation, retaining revision 2 across deletion. Moving the parent produced the expected exit 1. The standalone fixture saturated the host's 16,384-event queue, required an actual overflow and checked the repaired snapshot, callbacks, descriptor retirement and concurrent writer. ASan with leak detection and TSan passed the same scoped fixture on their first launch. Tower source-level UBSan remains uncovered.
+
+On an AMD Ryzen 5 3600 with LLVM 19.1.7, one controller on CPU 2 compared identical profile source compiled by the checked-in bootstrap at e00e17d2 and 813c536b. Four warm-up processes preceded five alternating-order scored rounds under the host 2 timing lock. Each run produced 48,000 callbacks and checksum 4,416,000 on 16,000 events. Median mean direct/notification times were 23.342/26.671 microseconds per event on the producer and 23.501/26.749 on the release. Median within-round notification increments were 3.345 and 3.241 microseconds respectively. Release process median peak RSS was 1,564 KiB in both modes. Watcher storage remained 48 bytes and two descriptors. History capacity estimates were 6,068 and 7,101 bytes with their respective layouts and accounting. These timings measure a ready event on the caller thread.
+
+The Pages tree 90251b140867eaf3c1aaecdadeefe035c0227169 in commit 48ddaacce6af55d925ef7bc2a8e3ca8a5936147e directly extends 7d2fedd5. Compared with compiler build 3f8c9fc0, all 346 portable, 347 threaded and 423 LLVM/cross recorded source inputs were unchanged. The two CMake diffs register native tests. Raw and installed hashes of all four reactors match their prior receipts. The package uses the project's ordinary Tower row encoder for the added host source and compact-history replacement and retains the parent's build provenance. The encoder helper's first two invocations exposed a missing string-length declaration and a duplicate guest main. Its final ordinary entry uses explicit environment arguments.
+
+An independent receiver restored the source and Pages bundles over their public parents, verified Git connectivity, all 120 manifest assets and all 825 checkout-backed project sources. Desktop and Pixel 7 Chromium each returned 42 with LF and no page errors. Hiding library/temporal_history.tower produced HTTP 404 and exit 1 naming the missing file. Deployment manifest SHA-256 is f618af04e2d76bb39dfd248f84839ca133043298e0b902b931baa3c9a715ca8b. Commands, maps, raw trials, driver checks, link inputs and browser reports accompany host 2 packet 51b3d231-392b-47f1-951e-c0bfeebba9df. This is local qualification. The manager owns publication and subsequent public verification.
+
+Manager review of worker 51b3d231 verified 393 evidence checksums and the
+source, journal and Pages bundles. The sample retained revision 2 across
+deletion. Its changed read byte ran callbacks 0, 4 and 5, and its unread-byte
+edit ran none. A fresh snapshot agreed after the native event queue overflowed.
+The paired release cost of consuming an already queued event was 3.241
+microseconds, recomputed from the five scored rounds.
+
+Pages commit 374574113eb5d5e4b22c41464ebf640c9df3931f joins the worker
+candidate to published 5a773ca2. The two served project files differ by one
+embedded source row, host/file_watch_linux.tower. The manager compared all
+825 checkout-backed rows with the qualified Git tree and all 120 asset hashes
+with their blobs. The final manifest retains the prior compact-history receipt,
+records the previous deployment and corrects the installed-input checksum to
+include the new project bytes. All served payloads match the tested worker
+candidate. Final manifest SHA-256 is
+4ae161c92f14308d98b04e673572c202d9548c96875cbe8b185fbc43e2a35cea.
+The browser checks used the worker's loopback deployment. The Linux fixture
+covers one watched basename and a retained sample execution. Measuring a
+compiler rebuild after an edit still requires a real compiler-stage workload.
+
 ## Scalar recording on the compact byte-history runtime
 
 On host 4 (Ryzen 7 5800H, Debian 12, LLVM 19.1.7), worker f3208162
@@ -124686,3 +124794,112 @@ overlap oracle in both directions, including byte heads, subscriptions
 and exactly zero then one callback on successive edits. Current-layout
 timing, sanitizer checks and package qualification are separate from the
 worker's original measurements.
+
+### Host 4 qualification of scalar recording with compact producer IDs
+
+Assignment `1609c70e-3681-4228-b9cd-f3fe24eb1686` compared parent
+`813c536b1b47052f32e0e3065db6cbdc78d43ba3` with
+`7e7c78a1b61b0cf9c0c65b589343d107f59d9556`, tree
+`0f00c1fd0b3c4f034ec5caa263298a48bf02b758`. The scalar recording gain
+survived integration. The compact runtime preserved the tested byte, ID,
+callback, memory and rollback contracts. The range control showed a small
+recording cost at ordinary placement. The earlier observation of less than
+1% movement in every range group did not reproduce on this source pair.
+
+Both source exports supplied their repository version of
+`scaffolding/tests/temporal_frame/range_profile.tower` (SHA-256
+`8c68a94f66be74806abbafe4dc23b1ee0788af2aa7d5c19dacafe97911adefd9`).
+It counts the compact initial links, written versions and current access rows.
+On Debian 12 x86-64, a Ryzen 7 5800H (8 cores, 16 hardware threads) ran one
+guest process at a time, pinned to CPU 2 under the host timing lock. The host
+quota was 15.36 CPUs. Clang/LLVM was 19.1.7. A clean ordinary native build
+used the candidate's pinned Linux bootstrap, four build jobs and no compiler
+override. The compiler source inputs match across the pair. Both rebuilt
+scalar move objects, both checked range objects and the hosted link runtime
+matched the f3208162 products byte for byte. CPU frequency and the SMT sibling
+were uncontrolled.
+
+Two passes visited four 16-byte placements in opposite orders. Each size
+and placement had two warmup rounds and twenty scored rounds per pass,
+with four fresh processes per round in rotated, reversed order. The complete
+executable load segment at zero padding matched ordinary placement for all
+four links. The table gives ordinary-placement medians over 40 pairs.
+Percentages are medians of within-round changes in recording wall time.
+
+| Workload | Parent wall / CPU ms | Candidate wall / CPU ms | Paired change [P25, P75] | Parent / candidate peak KiB | Retained bytes on both |
+| --- | --- | --- | --- | --- | --- |
+| Scalar, 4 × 32,768 | 9.140 / 9.139 | 8.550 / 8.546 | −6.48% [−6.97, −5.76] | 13,806 / 13,808 | 16,384,625 |
+| Scalar, 4,096 × 64 | 14.865 / 14.855 | 13.580 / 13.578 | −9.06% [−9.63, −8.44] | 21,288 / 21,284 | 27,375,369 |
+| Range, 4 × 32,768 | 5.838 / 5.843 | 5.883 / 5.888 | +1.07% [−1.23, +2.56] | 10,820 / 10,824 | 13,238,897 |
+| Range, 4,096 × 64 | 7.140 / 7.148 | 7.234 / 7.233 | +0.99% [−0.02, +2.63] | 13,096 / 13,092 | 18,988,809 |
+
+Every scalar pair at ordinary placement favored the candidate. The retained
+noncompact logs independently give −5.89% and −6.39%. The compact parent
+calls the common access helper from each scalar hook. Its recording path
+calls another function to extend read or version rows. The candidate inlines
+both operations into each hook. Disassembly shows calls for growth and traps
+only. Ordinary scalar repair medians fell from 3.471/3.490 to 3.242/3.275 ms
+short and from 4.167/4.186 to 3.720/3.725 ms large.
+
+The range guest calls the checked move directly. Neither range controller
+calls a scalar hook on that move. Both inline the reservations. Combining
+the version bounds removed a redundant comparison and changed the move
+function from 1,799 to 1,783 bytes. Its entry moved from 0x3630 to 0x3700
+and its recording byte loop moved from offset 0x5fe to 0x5ee. Two diagnostic
+Tower builds isolated the shared bounds change and the scalar hook change.
+Across a further 32 scored four-way rounds per size and layout, the complete
+candidate moved +0.15% short and +0.59% large at ordinary placement. Matching
+the move entry modulo 64 gave +0.58% and −0.32%. Matching the recording
+byte loop at residue 14 gave +0.44% and +0.72%, and at residue 46 gave
++0.58% and less than 0.01% absolute change. Code placement affects this
+small difference. The two source controls did not establish a stable cost
+from either change alone. The range control remained faster than scalar in
+both workloads. These measurements cover synchronous recording and repair.
+
+Both successive repairs checked both disjoint spans, exact callback counts
+and checksums 111/112 or 522241/522242. Both compact runtimes passed the
+independent short/wide overlap checks in each direction with each guest.
+The oracle compared initial and written ID domains, per-byte heads, reads,
+subscriptions, call/access counts and zero then one replay. Each runtime
+passed history, insertion, removal, the 80 MiB refusal/retry, and the
+short/wide frame tests for failed append, failed repair, rollback and retry.
+A separate boundary build changed only the row limit to 31. It admitted the
+last written ID, rejected one more scalar write, restored counts, bytes and
+head, and exercised null and already-failed frame guards. Optimized and raw
+range objects matched the retained binaries at one and four compiler jobs.
+The ordinary and instrumented scalar object/caller checks and lane caller passed.
+
+Sixteen ASan/LSan processes and sixteen successful TSan processes covered
+both runtime versions, including the reduced-limit control. The Tower LLVM
+instrumenter covered the actual hooks and hosted allocation runtime. The
+candidate's two typed specializations each had 38 address-report sites and
+22 thread read/write sites. The link maps and runtime IR identify hosted
+malloc/realloc. The host refused TSan startup 101 times before successful
+runs. Their logs are retained separately. The fixtures have a synchronous
+controller. Source UBSan and host-wide exclusion were unavailable.
+
+The local Pages build used the production project source collector,
+formatter and publisher with the verified generated units and support recipe,
+the required-threads/required-backends npm build, and the pinned asset
+packager. Reconstructing the earlier 3f8c9fc0 recipe reproduced its exact
+published bytes. All 825 checkout-backed texts in the new 851-file editable
+project matched the candidate, including the Linux watcher and the history
+builtin. The 26 generated texts and 25 units matched the qualified parent.
+The four reactor images retained their 3f8c9fc0 build receipts. The new
+standalone history SHA-256 is
+`57c3ebe372fb4f8f5bef3c240690cb62f240b0dbb102afea3556f24c908c5b87`.
+
+The first bundle restored and passed the desktop/mobile verifier on
+7d2fedd5. During qualification, public main advanced to cd6fb115 with
+journal-only changes against the measured parent, and Pages advanced to
+37457411. The final Pages commit `893c509dc9f364d40400e739cfaefeb179316e09`
+retains that publication's complete provenance. Only the history builtin,
+editable project and manifest differ from 37457411. Manifest SHA-256 is
+`ec2dc4604f068d095a0a4a595b76f5cfd1b538869f622ecd6ea5f44b56e2d6a8`.
+An independent receiver restored the bundle. The verification target is the
+restored loopback site, including a missing-builtin 404. Publication and
+hosted checks belong to the manager.
+On the final restored site all 120 served assets matched, desktop and mobile
+printed 42 with empty error arrays, and the real Linux target check passed.
+Removing the builtin from a disposable served copy produced HTTP 404 and
+made the ordinary verifier exit 1 at that resource.
