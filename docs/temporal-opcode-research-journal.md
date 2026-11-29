@@ -125801,3 +125801,29 @@ and checked that the compiler and resource build commits are ancestors of
 the source publication. The earlier browser runs retain their original
 build identity. Follow-up b7524317 owns discovery of actual imports and
 edits that change the lengths of the recorded file inputs.
+
+### Host 12 retained compiler inputs from the native resolver
+
+Assignment b7524317 starts at 440108e5. Its merge already contains public
+8dc02c4b and both commits from the supplied 724f0e0e bundle on b6bd0634.
+The only differences from 8dc02c4b are the journal and the accepted fixture.
+All three required manifest members matched their lengths and SHA-256.
+
+The baseline admission ran before implementation on the isolated EPYC 7282
+Linux x64 worker. The default checked bootstrap and LLVM 19.1.7 built towerc.
+The identifier control matched fresh CLI diagnostics, Foundation, native
+objects, interpreted and linked output. Its retained outputs matched the
+packet. The original small and large two-unit direct and retained controls
+matched the packet's four artifacts at each success and withdrew all four
+at both failures. One traced large pair took 5.45/3.50 s direct/retained on
+CPU 2. The earlier six-pair 3.880/2.545 s medians used a Ryzen 7 5800H.
+
+The CLI reads the entry in driver_units; frontend_units_source copies that
+counted buffer into its job. module_resolve tries the importing directory
+before library/fallback directories. module_complete_result reports the
+winning source after parsing. Its callback cannot identify a missing earlier
+candidate which will shadow that source if it appears. The one-shot unit
+also resets its compilation environment before returning a successful
+SemanticProgram. The design under test observes the disk branch of
+module_read, owns each counted path/image through the joined result's last
+emission and rechecks even failed probes before reusing that result.
