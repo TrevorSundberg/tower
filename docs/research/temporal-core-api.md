@@ -41,7 +41,26 @@ both the ordinary and instrumented objects into the same controller.
 It shows which calls carry the frame and how to compare a repaired
 result with a fresh run. [Build and run the file-backed example](../../scaffolding/tests/temporal_file_frame/README.md)
 
+A recorded callback can opt its second load into address changes with
+`temporal_allow_selected_byte(history, callback_index)`. The callback
+must have recorded two byte loads followed by one byte store. On repair,
+the first load and the store keep their addresses. The second load reads
+the byte that its new address held when the callback originally ran.
+This can change which future edits wake the callback, even when both
+bytes have the same value. [Selected-byte example](../../scaffolding/tests/temporal_selected_byte/README.md)
+
+To apply two acquired file snapshots in one edit, import
+`library.temporal_file_pair`. Open a pair with a distinct identity and
+capacity for each file. Pass both snapshots and a current
+`file_pair_ticket` to `file_pair_update`. A successful repair advances
+the pair revision once. A failure preserves the old revision and both
+published images for retry. The Linux example acquires the files
+separately. [Paired file controller](../../scaffolding/tests/temporal_file_pair_sample.tower)
+
 For a fixed dependency graph, also import `library.temporal_ranges`.
+Successful range observation freezes the history's load-address policy.
+The observer rejects a history with a selected load because that load
+could enter another producer's range on a later edit.
 Give each concurrent callback exclusive use of its history. Publish
 small values by copy and register the byte ranges observed in executed
 scalar loads. The coordinator can then dispatch affected siblings on
