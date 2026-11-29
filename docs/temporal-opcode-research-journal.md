@@ -150065,3 +150065,139 @@ and its acquire fence. The experiment varies the identity passed to the
 pre-submit reset, graphics submit and graphics wait. The test owns the
 extra fence across both extents. The existing chain retirement path also
 drains pending submissions before cleanup on errors.
+
+**Original captures.** Replayed all eight Intel comparison streams with
+the Tower stream checker against the checksummed native fixtures. Each
+had 11,372,952 bytes. The checker rejected seven. Frames 9 and 11 failed
+in all seven, and the first host-only launch also failed at 1 and 3. The
+second quiet launch passed. Both logged tagged failures and the first
+quiet launch reported tags 1 through 8 followed by 8, 9, 10 and 11. The
+original Cocoa adapter was the Apple Paravirtual device, index 0, UUID
+`0000106b0000eeeeffffffffffff739f`, MoltenVK 1.4.2, queue families 0/0.
+The separate default launch exited 134 with an empty capture. The preceding
+native entry records its LLDB stack and all nine arm64 outcomes.
+[Original native run](https://github.com/TrevorSundberg/tower/actions/runs/46276127132)
+
+**Implementation.** Local revision `1c1bdfe035368fa008e2db50e71f1bbf6d17bb2a`
+includes public main `3f65211498ef932db72fbfef0687319a86d1a37a`.
+The quiet A/B compares the existing quiet-tag mode with
+`--staging-split-quiet-tag`. Both issue the tag update after both copies
+and save the mapped word at offset 284. Both print the observations after
+the last map closes. The logged A/B adds identical fence-call reporting
+to the reused tagged mode in `--trace-shared-fence` and
+`--trace-split-fence`. In both pairs the selected graphics fence goes to
+the reset, submit and wait. The post-present reset always targets the
+chain's acquire fence. The first split reset of the new unsignaled fence
+is a permitted no-op. The remaining resets follow a successful wait.
+The WSI retry path rebuilds the dirty chain on out-of-date present.
+The draw clears the borrowed probe and destroys its successfully created
+fence after chain cleanup. Each captured frame still uses one graphics
+submit, one staging slot, the same host barrier, one present and one map.
+[Vulkan acquisition requirements](https://docs.vulkan.org/refpages/latest/refpages/source/vkAcquireNextImageKHR.html),
+[fence reset](https://docs.vulkan.org/refpages/latest/refpages/source/vkResetFences.html)
+and [fence destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyFence.html).
+
+**Linux qualification.** Host 4 ran Debian 12 x86-64, Ryzen 7 5800H
+(8 cores, 16 logical), X11 on TigerVNC, Vulkan loader 1.3.239,
+SDL 3.2.24 and NVIDIA 615.71.09. The selected adapter was the discrete
+RTX 3060 Laptop GPU, device 0, UUID `ede38fa85d359c56d65f1daa39181f4c`,
+graphics and present family 0, BGRA8 UNORM, FIFO. The checked-in Linux
+compiler (SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`)
+compiled the bundle entry with LLVM 19.1.7 and one job. The first
+baseline link required the missing Debian GBM and Wayland server libraries.
+All twelve fixture files matched the manifest from the previous sealed
+package. The independent 2×2 row and oracle files also matched the Git
+blobs from 3dd5f11f, child of a580e70a. The [v1 contract](draw_tower_rgba8_v1.md)
+records the Draw and Tower revisions.
+
+Ran the comparison step extracted from `.github/workflows/macos_window.yml`
+for both architecture branches, substituting the Linux launch and adapter
+checks for the Apple launch and inspection. Both blocks passed all 14
+processes in forward and reverse order. Every process produced 12 guarded
+packets (3,408 bytes), 2,842,338 matching pixels and capture SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+All physically tagged modes observed 1–12. The two trace modes recorded
+successful acquire, acquire wait, submit reset, submit, submit wait,
+present and acquire reset before each map. Every split pair differed and
+each process used its original graphics handle after resize. The quiet
+controls printed no fence handles, image indices, slot or visibility logs.
+Khronos synchronization validation ran separately on both logged fence
+modes and split quiet with matching captures and no reported violations.
+
+A test-only Tower wrapper counted the split fence creates and destroys.
+A full run had three successful creates, one chain-fence destruction at
+resize and both remaining destructions at shutdown. The only device-idle
+calls were the two existing chain retirements. Seven injected failures
+covered each fence creation, both resets, acquire wait, graphics submit
+and graphics wait. Each exited 1 with zero capture bytes and destroyed
+exactly the successfully created handles. After a failed acquire wait
+the ordinary second WSI wait succeeded. After a real graphics submit
+and a forced wait failure, existing device retirement returned success
+before either fence was destroyed. The first test wrapper failed to
+compile with mutable library globals, and a second draft used a reserved
+parameter name. Process-local test markers worked in the final wrapper.
+
+A negative shader-command recording stamped the previous tag from frame 8
+onward. Both split modes preserved the complete reference packet/image
+stream, reported the Intel lag sequence and exited 1. Injecting that
+failure into launch 2 of the Linux workflow rehearsal kept the failing
+step exit and retained the success at launch 13. Three additional receipt
+controls rejected a shared handle in split mode, a graphics handle changed
+at resize and an omitted submit wait result. The existing swapchain
+usage/failure test passed. The borrowed-queue example compiled with the
+shared trace formatters. Bash syntax and actionlint 1.7.12 passed.
+
+One warm-up per mode and four alternating-order measured processes per
+mode on the same desktop, one frame in flight, with the complete output
+checked before scoring. Values are median wall seconds, median user plus
+system seconds and maximum RSS in KiB. All modes requested one
+1,296,512-byte staging buffer. The split modes add one live Vulkan fence.
+The driver does not report per-fence bytes here. These measurements include
+startup, presentation, file I/O, CPU checking and teardown.
+
+| Linux executable and mode | Wall s | CPU s | RSS KiB |
+| --- | ---: | ---: | ---: |
+| Base ordinary | 0.520 | 0.450 | 103232 |
+| Candidate ordinary | 0.515 | 0.445 | 103304 |
+| Quiet shared | 0.520 | 0.450 | 103136 |
+| Quiet split | 0.515 | 0.440 | 103156 |
+| Logged shared | 0.515 | 0.450 | 102920 |
+| Logged split | 0.520 | 0.450 | 103216 |
+
+ASan-instrumented Tower code and runtime passed both logged modes with
+leak detection off. LSan exited 1 with 11,168 bytes in six allocations
+on both and on the original quiet baseline, the same counts previously
+observed during X11 teardown. Both TSan launches exited 139 before the
+draw when the runtime could not set ADDR_NO_RANDOMIZE. Source-level Tower
+UBSan and driver instrumentation were unavailable. The application uses
+one frame in flight and has no application worker-width comparison.
+
+**Handoff and remaining checks.** Built the workflow compiler from
+dcd640ac with the public bootstrap, two build jobs, one compiler worker
+and LLVM 19.1.7. Reused the checksummed prior sealed vendor libraries
+and notices, the pinned Zig system stub and rcodesign 0.29.0. Ran
+`scaffolding/examples/macos_window/package.sh` with those inputs. The
+sealed universal tar SHA-256 is
+`fb3aa3902d35809c0d229b00eb7eb6ef6d6116c194b0f765fab5dac86f35d246`.
+Both slices linked, all eight slice signature load commands were present
+and the generated resources passed the fixture manifest. Rebuilding after
+the rebase reproduced the Linux executable and the sealed Mac tar.
+The archive contains the package, input digests, compiler/link invocations,
+Linux reports and captures, original Intel ZIP, failure controls and
+review commits. The application changes have no Playground distribution
+inputs.
+
+No native Mac was available on host 4. Apple codesign verification,
+Cocoa execution, the new Intel paired outcomes and the arm64 regression
+remain open. The NVIDIA successes cannot establish the cause on the Apple
+guest. The manager's normal main publication triggers the existing package
+and native jobs. Compare the quiet pair and the logged pair independently
+in both orders on the same adapter. A split failure would show separation
+alone is insufficient for that case. If all shared controls pass, that
+run cannot distinguish the hypothesis. Keep the default Intel launch and
+its debugger result even when the comparison succeeds. The checked route
+retains the 45-second per-comparison deadline and the existing overall
+15-minute native job limit. A series of timeouts could exhaust the job
+before it uploads a complete report. No workflow dispatch, push, deployment
+or Jenkins verification ran from this worker.
+[Native check instructions](../scaffolding/examples/macos_window/README.md#dispatch-the-two-native-checks)
