@@ -147229,3 +147229,114 @@ headers enabled SDL 3.4.20 X11. The first checker build required a declaration
 for strcmp. Disassembly, raw frames and before/after output comparisons
 are retained for local handoff. Reconciliation with the independent macOS
 window integration and final verification follow.
+
+#### Linux qualification and local handoff
+
+Public `dcd640ac` moved the pixel comparator into `frame_comparison.tower`
+and let the macOS window lend an open capture stream. The Linux flat run
+uses that comparator and keeps the caller's stream ownership. Final source
+`e7fc54359dc33db91898d98386f206b7bce667bd` includes public
+`ff33a9a3da7925634631db28b52b74e5def4fd1d`. The new switch is opt-in.
+The public signature checks retain the four-scalar refusal. A single
+signed pointer now exercises the flat-input diagnostic. The driver kept
+both published destinations intact on refusal at jobs 1 and 4. Copies of
+the input pointer compiled. Stores, indexing and an unrelated local
+address each returned a lowering diagnostic.
+
+The following commands used the hashed, checked-in Linux bootstrap, LLVM
+19.1.7, SPIRV-Tools 2023.1 and a fresh native build directory. The shader
+build, disassembly and CPU checker commands are in the
+[window example](../scaffolding/examples/vulkan_generated_draw/README.md#flat-vertex-to-fragment-draw).
+
+```sh
+TOWER_NATIVE_BUILD="$PWD/build/verified-native" TOWER_BUILD_JOBS=3 bash playground/scripts/build-native.sh
+scaffolding/examples/vulkan_generated_draw/build build/verified-window --flat-draw
+VK_INSTANCE_LAYERS=VK_LAYER_LUNARG_api_dump:VK_LAYER_KHRONOS_validation build/verified-window/run --flat-draw --adapter 0
+build/verified-window/run --adapter 0
+scaffolding/examples/vulkan_generated_draw/check_usage build/verified-window
+```
+
+Both jobs 1 and 4 produced the following validated modules. The vertex
+module lists BuiltIn VertexIndex, BuiltIn Position and an Output pointer
+to OpTypeInt 32 0 with Flat and Location 0. The fragment lists an Input
+pointer to that same scalar with Flat and Location 0, and a vec4 color
+Output at Location 0. Its instructions load, multiply and add the word
+before unpacking normalized channels.
+
+| Stage | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Vertex | 956 | `5c50568faf0bffbb73041fa643396efa7c6cf8a508d7aa7bb52ca7f4c7064fa9` |
+| Fragment | 472 | `cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447` |
+
+SDL 3.4.20 presented to a mapped X11 window on a private TigerVNC
+desktop. Vulkan selected discrete device 0, NVIDIA 10de:2560, UUID
+`ede38fa85d359c56d65f1daa39181f4c`, graphics/present family 0.
+The captured command stream shows eight indirect draws at offset 256,
+four direct draws with firstVertex 4 (counts 0 and 3 per extent),
+twelve successful presents, and zero push-constant commands. The owner
+fenced each capture before mapping. The final run with Khronos validation
+1.4.313 and synchronization validation produced zero validation diagnostics.
+The two full captures have SHA-256
+`dc223cfce91fef50ab635a39824bde1fae120a39543c7d18cef23e7c1cd2d3c0`
+(flat) and `6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`
+(original). Forcing the indirect reference onto the direct draw failed
+on frame 5 at (0,0). A separate ordinary `--shaders` run displayed the
+indirect color for 180 frames. Its XWD capture recorded BGRA 36 91 f5 ff
+at the first pixel. The generic window enabled an optional present-mode
+extension newer than that layer's registry and received one warning.
+
+The checked window refused a same-size, individually valid vertex module
+with its output changed to location 1 at the digest check. For the generic
+pipeline negative, both files passed their own checks: the position-only
+vertex and flat fragment reached vkCreateGraphicsPipelines. The Khronos
+layer identified missing vertex Location 0 Component 0
+(VUID-RuntimeSpirv-OpEntryPoint-08743). The validation test enabled
+break-on-error and exited 133 at that call. A pilot with the Debian 1.3.239
+layer stopped earlier on an unrecognized optional device pNext structure.
+The evidence retains both logs. The generic shader-file API relies on the
+caller to pair compatible modules when validation is disabled.
+
+The original Vulkan and WebGPU compute, position-only vertex and
+coordinate/push/uniform fragment binaries matched the controls byte for
+byte. The existing return-path, signature, diagnostic preservation and
+acquisition fixtures passed. A separate guarded 2×2 readback passed all
+pitch/span controls and both hardware rows, with zero validation warnings
+or errors. The fixture sources matched public `3dd5f11f` (child of
+`a580e70a`), hashes eafff14f… and 18284e64…. Active bytes matched
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+Draw's C oracle revision and the ownership/row contract are in
+[draw-tower-rgba8/v1](draw_tower_rgba8_v1.md).
+
+Host 4 used a Ryzen 7 5800H, 16 visible CPUs, Linux x64. Paired process
+measurements used the `dcd640ac` control and the reconciled shader emitter
+on that same public source. One warm-up and five alternating samples per
+case compiled the unchanged triangle and nested fragment, checked the
+bytes, and included process startup, assembly and validation. Values
+below give median wall/CPU seconds and maximum process RSS in KiB.
+
+| Shader | Jobs | Control | Flat-capable compiler |
+| --- | ---: | --- | --- |
+| Triangle | 1 | 0.20 / 0.19 / 76,584 | 0.20 / 0.20 / 76,228 |
+| Nested fragment | 1 | 0.20 / 0.20 / 75,360 | 0.20 / 0.20 / 76,372 |
+| Triangle | 4 | 0.24 / 0.25 / 80,996 | 0.24 / 0.25 / 81,280 |
+| Nested fragment | 4 | 0.24 / 0.25 / 81,496 | 0.24 / 0.25 / 80,368 |
+
+The four-job cases took longer on these small inputs. The traversal
+borrows the checked program and reuses the existing per-emission binding
+vector and byte buffers. No GPU throughput claim was measured.
+
+ASan/LSan and initialized TSan compiler processes emitted matching modules
+at both worker counts on the reconciled source. The link maps identify
+the Tower allocator and pthread transport. The instrumented driver IR has
+read/write checks in the changed emitter functions. Two final TSan compiler
+starts failed before the request on restricted address randomization.
+Retries completed the intended cases. The address-instrumented X11 window
+passed the pixel oracle. With leak detection enabled, the flat and legacy
+window controls both reported 11,168 bytes in six allocations with
+unresolved external frames. Preloading libGLX_nvidia to retain symbols
+failed during Vulkan initialization. The TSan window faulted before a
+verified frame in both modes. Source-level Tower UBSan, physical scanout,
+other GPUs and on-device WebGPU, Windows and macOS execution were outside
+this Linux qualification. The Win64 entries and both macOS target triples
+received LLVM compile coverage. Local source and sealed evidence go to the
+rendering manager for integration.
