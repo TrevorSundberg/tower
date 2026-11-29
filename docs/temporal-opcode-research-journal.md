@@ -125627,3 +125627,85 @@ evidence archive is 4df51abe426b2616fc6fb579036bfcae3535ff27efc15841448052d05347
 ## Combined range library and native widening distribution
 
 An independent receiver on Vast 4 restored Pages candidate 66a1eb06 on 700feb54 and matched the manifest dc3e680954d2eaafb6f51a96fa51852f966d6905a4de4f7da0d71c94b7d07127 against the manager copy. It checked 121 assets and the complete installed path set. Desktop and Pixel 7 Chromium imported library.temporal_ranges, published all 256 byte values and checked unsigned widening through Graph, Fast and LLVM/Wasm. All six runs returned 42. Removing the installed module caused the stock verifier to exit 1 on its HTTP 404. Stock loopback verification took 48.00 s and peaked at 350212 KiB. These are prepublication checks. The browser logs, raw outputs, negative run and restoration commands are in worker receipt 59fa3cb6 under evidence/combined.
+### Recording cost and replay across small edits on the compact milestone
+
+Host 2 measured df3b285dcfcb5c27443223ecbbfa72917aaa8bf9 with the
+[seeded edit-sequence fixture](../scaffolding/tests/temporal_edit_sequence.tower)
+at da6cfa29. The acceptance check compares initial recording, staging, publication
+and a subsequent reusable-state edit across repair, plain fresh execution and
+fresh recording. Each strategy passed a cold chronological oracle at every
+revision for both sizes, both callback costs and nine edit widths. The oracle
+reconstructs the revision's input for each lane independently using the inverse
+of the seeded permutation. It checks every byte, callback return and actual
+invocation count. Rebuilt histories accepted the final singleton correction.
+
+The retained d23a381b packet and seven required members matched their size and
+SHA-256 receipts. Its shuffled shared batch yielded the same profile and
+whole-loop binaries when rebuilt on the checked bootstrap. Both returned
+520331 with 4,096 callbacks and 1,249,571 history bytes. The retained host-4
+rows reproduce 0.695 ms split repair and 0.090 ms whole plain execution.
+On the Ryzen 5 3600 the initial eight scored pairs gave 1.457 and 0.139 ms,
+with retained whole-edit wall at 1.711 ms.
+
+The new experiment replaces two-byte inputs to 64 or 4,096 independent
+readers. Their one-byte outputs feed a shared reader. Alternating edits
+toggle an ignored bit and a value bit, exercising both equal-output cutoffs
+and fan-in. All arms ran the same 16-round mixer or the compiler emission
+hash loop over a 256-byte slice. At 4,096 readers the ordinary publication
+took 49.2 µs for the mixer and 1,228.8 µs for the hash at width one.
+Six scored orders followed a warmup for each case on Linux native x64,
+Clang 19, with one runnable thread pinned to CPU 2 and a shared host timing
+lock. Wall and process CPU were measured separately. A second, eight-pair
+cheap-work series measured endpoints without intervening checks of the clock.
+
+| Readers and callback | Observed repair fraction still winning against plain at edit 64 | Next observed fraction, plain faster |
+| --- | ---: | ---: |
+| 64 cheap | 2.28% | 3.85% |
+| 4,096 cheap | 3.14% | 6.26% |
+| 64 hash | 74.62% | 99.23% |
+| 4,096 hash | 50.00% | 74.99% |
+
+Fractions count actual invocations, including the shared reader, across the
+64 edits. All six pairs agreed at each table boundary. For one cheap changed
+reader, the direct endpoint series split 4/8 at 60 edits small and 28 edits
+large. Repair won 8/8 at 64 edits small and 32 large. With two and four
+changes on the small case it first led at sampled edits 72 and 128, both
+7/8. Eight changes stayed behind plain through 256 edits. At 4,096 readers,
+changing 128 paid by edit 56 (6/8) and changing 256 had yet to pay at 256.
+Hashing with one changed reader paid by edit two small and edit one large.
+
+Against fresh recording, repair won through the densest small case and through
+3,072 independent changes on the large case. At 4,096 changes, repair / plain /
+rebuild took 40.795 / 4.305 / 35.955 ms cheap and 117.428 / 80.921 / 112.163
+ms hashing, including initial setup. On the dense cheap trace the next edit
+took 28.09 / 49.57 / 31.51 µs with 2 / 4,097 / 2 calls. At width one, the
+large retained arm recorded in 1.034 ms, then ran 96 callbacks across 64
+edits. Equal-output publication took 0.140 µs median. A changed output
+included a 4,096-byte shared scan and took 26.590 µs median. Initial recording
+made 8,192 predecessor lookups. Rebuilding after each edit made 532,480 total.
+A separate counted library verified this and every heap dequeue.
+
+The large history occupied 1,962,353 bytes. Inputs and handles brought the
+retained strategy to 2,068,849 bytes, against 53,264 bytes plain. Large
+median process peak RSS ranged from 1,398–1,514 KiB plain, 2,828–2,972 KiB
+repair and 6,194–6,344 KiB rebuilding with both owners live at handover.
+This is serial fixed-shape work with one shared scan and an unlocked CPU.
+The cost of a future editable state, callback work and session length each
+changed the decision. No production selection rule was changed.
+
+Public-default build-native.sh used three outer jobs and the 7430bdb3 Linux
+x64 pin. Direct compilation with that pin and compilation with the rebuilt
+driver produced identical benchmark executables. All 34 temporal CTests
+passed. ASan/LSan and TSan each passed 36 serial audit processes against
+instrumented guest and hosted runtime IR. Tower IR has no UBSan mode.
+The initial shared pull conflicted with pre-existing unpublished commits.
+Aborting restored the clean checkout. An isolated main at the milestone
+supplied the source and evidence. An early fixture compile, an IR site-name
+filter and premature final counter aggregation were corrected before acceptance.
+
+Packet ff7f7762-aeec-472c-8c72-c975b8e5493f contains the build commands,
+input identities, phase, whole and endpoint samples, pair counts, output
+and counter checks, maps, sanitizer logs and source/journal bundle. Both
+public checks served manifest 4fdd7963 and HTTP 404 for the library. The
+public build receipt named a580e70a. Exact hosted desktop/mobile verification
+of 5a773ca2 requires manifest 28bc9d32 and library 503b349a to be served together.
