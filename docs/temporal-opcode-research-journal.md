@@ -125340,3 +125340,20 @@ Loads spanning producers are diagnosed. Parent identities and ranges remain
 valid only under the registered layout. This trial measures independent
 siblings and their join. The real compiler decoder trial above remains the
 compiler-level measurement.
+
+The installed-module check built a clean client with `import
+library.temporal_ranges;` that published one byte, copied the producer
+to a mirror and returned 42. Graph, Fast and the linked Linux x86-64
+executable printed 42. The native depfile resolved the imports in the
+installed resource directory. The same client printed 42 on both engines
+using the packaged WASI reactor under Node. Removing the new resource
+produced the expected missing-import diagnostic. These runs check import
+resolution independently of the native pthread fixture.
+
+The project packager reproduced its parent recipe byte for byte before
+adding the range module. The new recipe contains 853 source rows. All
+121 assets in the candidate manifest matched, including the standalone
+module. The only asset changes were the module, builtin inventory and
+editable recipe. For this packaging change the measured worker costs
+above refer to the underlying implementation. Runtime builds retain the
+source identities in the parent deployment.
