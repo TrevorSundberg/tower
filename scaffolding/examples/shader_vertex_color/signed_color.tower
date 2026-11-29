@@ -1,0 +1,6 @@
+import tower;
+import vertex;
+
+export fn signed_color(x: i16, y: i16, color: i32, position: ClipPosition*): u32 {
+    return convert(u32, color);
+}

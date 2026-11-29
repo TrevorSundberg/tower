@@ -1,6 +1,8 @@
 import tower;
 import vulkan_generated_draw.window_draw;
 import shader_fragment.window_pipeline;
+import shader_vertex_color.window_scene;
+import shader_vertex_color.vertex_input;
 import library.graphics.display_mode;
 import library.graphics.native_window;
 import library.graphics.vulkan.sdl3_presentation;
@@ -18,7 +20,7 @@ var WindowFramePollMs: u32 = 4;
 struct WindowOptions {
     mode: WindowMode; timing: FullscreenDisplayMode;
     shader: WindowShaderFiles; colors: u32[2];
-    generated: bool; flat_draw: bool; trace: StagingTrace; dedicated_submit: bool;
+    bound_vertex: bool; generated: bool; flat_draw: bool; trace: StagingTrace; dedicated_submit: bool;
     capture: void*; adapter: u32; present_mode: u32; frames: u32;
 }
 
@@ -37,6 +39,7 @@ fn window_argument(text: u8*, number: u32*): bool {
 fn window_options(argc: i32, argv: u8**, options: WindowOptions*, bundled_fragment: bool): bool {
     for (var i: i32 = 1; i < argc; i++) {
         var arg = argv[i];
+        if !bundled_fragment && strcmp(arg, "--bound-vertex") == 0 { options.bound_vertex = true; continue; }
         if !bundled_fragment && strcmp(arg, "--flat-draw") == 0 { options.generated = true; options.flat_draw = true; continue; }
         if strcmp(arg, "--generated-draw") == 0 { options.generated = true; options.dedicated_submit = true; continue; }
         if strcmp(arg, "--generated-draw-shared-fence") == 0 { options.generated = true; continue; }
@@ -85,6 +88,7 @@ fn window_options(argc: i32, argv: u8**, options: WindowOptions*, bundled_fragme
         if strcmp(arg, "--present-mode") == 0 { options.present_mode = number; continue; }
         return false;
     }
+    if options.bound_vertex && (options.generated || options.shader.fragment.path != null || options.shader.push_color) { return false; }
     if options.generated {
         // The qualification controls its own mode, frame count and resize sequence.
         return argc == 2 || (argc == 4 && (strcmp(argv[1], "--adapter") == 0 || strcmp(argv[2], "--adapter") == 0));
@@ -206,6 +210,10 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var shader: WindowShader = default;
     defer { if options.shader.fragment.path != null { window_shader_close(ctx.device, &shader); } }
     if options.shader.fragment.path != null && !window_shader_open(ctx.device, &options.shader, &shader) { return false; }
+    var scene: VertexColorScene = default;
+    defer { if options.bound_vertex { vertex_color_close(&scene); } }
+    if options.bound_vertex && !vertex_color_open(&ctx, &scene) { return false; }
+    var report_colors = options.bound_vertex;
     var swap: WindowSwapchain = default;
     defer present_release(&ctx, &swap);
     var frames: u32 = 0;
@@ -220,14 +228,20 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     defer window_close_frames(&frames_ready);
     if !window_open_frames(window, &frames_ready) { return false; }
     var saved_display: u32 = 0;
+    var cocoa = SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") == 0;
+    var borderless: WindowState = default;
     var remap_restore = false;
     loop {
         var event: NativeEvent;
         while SDL_PollEvent(&event) {
             if event.kind == SdlQuitEvent { return present_release(&ctx, &swap); }
+            if options.bound_vertex && window_fresh_key(&event, *"c") {
+                scene.swapped = !scene.swapped; report_colors = true;
+            }
             if swap.chain != null { window_vsync_key(&event, &selected); }
             if event.kind == SdlDisplayRemoved {
                 var removed = bits(NativeDisplayEvent*, &event);
+                if removed.display == borderless.display { borderless.display = 0; }
                 if frames_ready.surface != null && removed.display == saved_display { remap_restore = true; }
                 if SDL_GetDisplayForWindow(window) == removed.display { removed_display = removed.display; }
             }
@@ -239,21 +253,34 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 }
             }
             if !fullscreen_after_map && window_alt_enter(&event) {
-                // SDL remembers the windowed placement, including live resizes.
                 var flags = SDL_GetWindowFlags(window);
                 var target = windowed;
                 if (flags & SdlFullscreen) == 0 {
                     saved_display = SDL_GetDisplayForWindow(window);
                     remap_restore = false;
+                    borderless.display = 0;
                     windowed = WindowMode.Decorated;
                     if (flags & SdlBorderless) != 0 { windowed = WindowMode.Undecorated; }
                     if frames != 0 && (flags & (SdlMaximized | SdlMinimized)) == 0 {
                         windowed = window_observed_mode(window, windowed);
                     }
+                    // A Cocoa fullscreen Space temporarily gives even a borderless
+                    // NSWindow a title bar. Save the client in points before that.
+                    if cocoa && windowed == WindowMode.Undecorated && (flags & (SdlMaximized | SdlMinimized)) == 0 {
+                        if !window_read_state(window, &borderless, removed_display) { return false; }
+                    }
                     target = fullscreen;
                 }
                 if !window_apply_mode(window, target, requested.timing) { return false; }
                 if target == windowed {
+                    if borderless.display != 0 && SDL_GetDisplayForWindow(window) == borderless.display {
+                        // The synchronized exit has restored the style. Cocoa's
+                        // size setter builds a frame, so set the origin last.
+                        if !SDL_SetWindowSize(window, borderless.width, borderless.height)
+                            || !SDL_SetWindowPosition(window, borderless.x, borderless.y)
+                            || !SDL_SyncWindow(window) { return window_error("restore Cocoa borderless client"); }
+                    }
+                    borderless.display = 0;
                     if remap_restore {
                         // Re-map only the floating placement whose output disappeared.
                         // The compositor chooses a placement for this new mapping.
@@ -291,7 +318,9 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
         if status == FrameStatus.Failed { return false; }
         if status != FrameStatus.Ready { continue; }
         var draw: WindowDraw = default;
-        if options.shader.fragment.path != null {
+        if options.bound_vertex {
+            status = present_render_commands(VertexColorScene*, &ctx, &swap, index, default, &scene, null, vertex_color_record);
+        } else { if options.shader.fragment.path != null {
             if !window_shader_fit(ctx.device, &swap, &shader) { return false; }
             draw.pipeline = shader.pipeline;
             if options.shader.push_color {
@@ -307,7 +336,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 color.float32[0] = 0.875; color.float32[1] = 0.375; color.float32[2] = 0.125;
             }
             status = present_render_frame_with(u32, &ctx, &swap, index, color, 0, paint_tower);
-        }
+        } }
         if frames_ready.callback != null && status == FrameStatus.Presented {
             frames_ready.last_present = SDL_GetTicks();
         }
@@ -320,6 +349,10 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 if !window_finish_mode(window, requested) { return false; }
                 fullscreen_after_map = false;
                 continue;
+            }
+            if report_colors {
+                readback_number("presented_swapped_colors", scene.swapped ? 1 : 0);
+                fflush(null); report_colors = false;
             }
             if options.shader.push_color && frames % WindowColorHoldFrames == 0 {
                 readback_number("presented_push_color", draw.color); fflush(null);
@@ -338,7 +371,8 @@ fn run_window(options: WindowOptions*): bool {
     if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video"); }
     defer SDL_QuitSubSystem(SdlVideo);
     puts(SDL_GetCurrentVideoDriver());
-    var window = native_vulkan_window_density("Tower Vulkan Window", 720, 450, !options.generated);
+    var window = native_vulkan_window_density("Tower Vulkan Window", options.bound_vertex ? convert(i32, VertexColorWidth) : 720,
+        options.bound_vertex ? convert(i32, VertexColorHeight) : 450, !options.generated);
     if window == null { return false; }
     defer SDL_DestroyWindow(window);
     var requested: RequestedWindowMode;
@@ -352,7 +386,7 @@ fn run_window(options: WindowOptions*): bool {
 }
 
 fn window_usage(): i32 {
-    puts("Tower Vulkan Window [--generated-draw | --generated-draw-shared-fence | --staging-quiet-tag | --staging-split-quiet-tag | --trace-shared-fence | --trace-split-fence | --staging-host-only | --trace-reused-staging | --trace-fresh-staging | --flat-draw] [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
+    puts("Tower Vulkan Window [--bound-vertex | --generated-draw | --generated-draw-shared-fence | --staging-quiet-tag | --staging-split-quiet-tag | --trace-shared-fence | --trace-split-fence | --staging-host-only | --trace-reused-staging | --trace-fresh-staging | --flat-draw] [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
     return 2;
 }
 

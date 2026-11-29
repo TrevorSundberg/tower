@@ -23,7 +23,7 @@ bash playground/scripts/build-temporal-receipt.sh build/fare-site
 python3 -m http.server --directory build/fare-site 8000
 ```
 
-Open `http://localhost:8000/`. Each valid edit submits both current input bytes to the same Tower Wasm session. **Replay same input** submits the identical snapshot again. **Run from scratch** opens a second, temporary history and shows that run's entry counts. The next edit resumes the original history. The flash marks execution, including equal-value writes. The table keeps the counts visible with reduced motion.
+Open `http://localhost:8000/`. Type or paste two digits in **Trip input**. Each complete edit submits one snapshot to the same Tower Wasm session. Partial or invalid text leaves the last accepted trip on screen. Select the whole field and replace `74` with `48` to change both input bytes together. All three calculations run once and the total stays at $8. **Replay same input** submits the identical snapshot again. **Run from scratch** opens a second, temporary history and shows that run's entry counts. The next edit resumes the original history. The flash marks execution, including equal-value writes. The table keeps the counts visible with reduced motion.
 
 ## On the terminal
 

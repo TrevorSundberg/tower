@@ -1,0 +1,85 @@
+name: Apple silicon sealed-game VSync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos_vsync.yml
+      - scaffolding/examples/macos_window/vsync_observer.tower
+      - scaffolding/examples/macos_window/transition_observer.tower
+      - scaffolding/examples/macos_window/check_transitions.sh
+      - scaffolding/examples/macos_window/quartz_window.m
+      - docs/evidence/macos_vsync_arm64.o
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  vsync:
+    runs-on: macos-15
+    timeout-minutes: 8
+    env:
+      EXAMPLE: scaffolding/examples/macos_window
+      APP: transport/Tower Vulkan Window.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record observer and guest
+        run: |
+          mkdir report
+          git rev-parse HEAD >report/observer-revision.txt
+          git archive -o report/observer-source.tar HEAD .github/workflows/macos_vsync.yml \
+            "$EXAMPLE"/{check_transitions.sh,quartz_window.m,vsync_observer.tower,transition_observer.tower} \
+            docs/evidence/macos_vsync_arm64.o
+          { uname -sm; sw_vers; sysctl hw.model hw.logicalcpu; xcrun clang --version; system_profiler SPDisplaysDataType; } >report/guest.txt
+          test "$(uname -sm)" = 'Darwin arm64'
+      - uses: actions/download-artifact@v4
+        with:
+          name: universal-macos-window
+          github-token: ${{ github.token }}
+          run-id: 46290105970
+          path: transport
+      - name: Verify the original game and both slices
+        run: |
+          cp transport/{archive.sha256,app-source.txt,compiler-source.txt} report/
+          grep -Fx 0690ca24c49cde7b5c4d7337914a1a231cd2ba9f report/app-source.txt
+          grep -Fx dcd640ac37b163d1839406129ef1766ec4d32d09 report/compiler-source.txt
+          (cd transport && echo 'f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33  Tower-Shader-Window-macOS-universal.tar.gz' | shasum -a 256 -c -)
+          (cd transport && tar xzf Tower-Shader-Window-macOS-universal.tar.gz)
+          codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee report/seal.log
+          lipo "$APP/Contents/MacOS/TowerVulkanWindow" -verify_arch arm64 x86_64
+      - name: Link the V observer to the existing Quartz bridge
+        run: |
+          shasum -a 256 -c - <<'SUMS'
+          0d9533b5cfbc6759148fe373d6d119e34e88c8792687ca096a25febea6854730  scaffolding/examples/macos_window/vsync_observer.tower
+          1468b6bb97cb46d743e83c8a7951927e97d8513cf4c5135d926aa63fb9b1311e  scaffolding/examples/macos_window/transition_observer.tower
+          21e906ea5eb0bf141f102dfaeb183033b9a617edefa59103f82ab0f49b1be367  docs/evidence/macos_vsync_arm64.o
+          SUMS
+          # Reuse the live entry and post-exit receipt command of the bridge.
+          xcrun clang -arch arm64 -fobjc-arc -Dobserve=observe_vsync -Dreceived_returns=vsync_drained \
+            "$EXAMPLE/quartz_window.m" docs/evidence/macos_vsync_arm64.o \
+            -framework AppKit -framework CoreGraphics -framework CoreFoundation -framework Foundation \
+            -o "$RUNNER_TEMP/observe-v" 2>&1 | tee report/link.log
+          shasum -a 256 "$RUNNER_TEMP/observe-v" >report/observer.sha256
+          if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
+          echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
+      - name: Press, hold, release and press V in one decorated window
+        run: |
+          "$EXAMPLE/check_transitions.sh" "$APP" "$RUNNER_TEMP/observe-v" decorated report/decorated 2>&1 | tee report/check.log
+      - name: Hash partial and complete observations
+        if: ${{ !cancelled() }}
+        working-directory: report
+        run: find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + >SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: arm64-sealed-vsync
+          path: report/
+          if-no-files-found: error

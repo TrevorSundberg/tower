@@ -1,0 +1,84 @@
+name: Apple silicon sealed-game minimize and restore
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos_minimize.yml
+      - scaffolding/examples/macos_window/minimize_observer.tower
+      - scaffolding/examples/macos_window/transition_observer.tower
+      - scaffolding/examples/macos_window/quartz_window.m
+      - scaffolding/examples/macos_window/check_minimize.sh
+      - scaffolding/examples/macos_window/minimize_quartz.m
+      - docs/evidence/macos_minimize_arm64.o
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  minimize:
+    runs-on: macos-15
+    timeout-minutes: 8
+    env:
+      EXAMPLE: scaffolding/examples/macos_window
+      APP: transport/Tower Vulkan Window.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record observer and guest
+        run: |
+          mkdir report
+          git rev-parse HEAD >report/observer-revision.txt
+          git archive -o report/observer-source.tar HEAD .github/workflows/macos_minimize.yml \
+            "$EXAMPLE"/{check_minimize.sh,minimize_quartz.m,quartz_window.m,minimize_observer.tower,transition_observer.tower} \
+            docs/evidence/macos_minimize_arm64.o
+          { uname -sm; sw_vers; sysctl hw.model hw.logicalcpu; xcrun clang --version; system_profiler SPDisplaysDataType; } >report/guest.txt
+          test "$(uname -sm)" = 'Darwin arm64'
+      - uses: actions/download-artifact@v4
+        with:
+          name: universal-macos-window
+          github-token: ${{ github.token }}
+          run-id: 46290105970
+          path: transport
+      - name: Verify the original game and both slices
+        run: |
+          cp transport/{archive.sha256,app-source.txt,compiler-source.txt} report/
+          grep -Fx 0690ca24c49cde7b5c4d7337914a1a231cd2ba9f report/app-source.txt
+          grep -Fx dcd640ac37b163d1839406129ef1766ec4d32d09 report/compiler-source.txt
+          (cd transport && echo 'f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33  Tower-Shader-Window-macOS-universal.tar.gz' | shasum -a 256 -c -)
+          (cd transport && tar xzf Tower-Shader-Window-macOS-universal.tar.gz)
+          codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee report/seal.log
+          lipo "$APP/Contents/MacOS/TowerVulkanWindow" -verify_arch arm64 x86_64
+      - name: Link the minimize observer
+        run: |
+          shasum -a 256 -c - <<'SUMS'
+          beb8f3682cadd313e26724e701bef2bf9284433e5187ba4fdf163639faced06c  scaffolding/examples/macos_window/minimize_observer.tower
+          1468b6bb97cb46d743e83c8a7951927e97d8513cf4c5135d926aa63fb9b1311e  scaffolding/examples/macos_window/transition_observer.tower
+          e1653909072aea73029d6a9aff99120e8fd865e1a6c5d2b56f9c065546e46f93  docs/evidence/macos_minimize_arm64.o
+          SUMS
+          xcrun clang -arch arm64 -fobjc-arc "$EXAMPLE/minimize_quartz.m" docs/evidence/macos_minimize_arm64.o \
+            -framework AppKit -framework CoreGraphics -framework CoreFoundation -framework Foundation \
+            -o "$RUNNER_TEMP/observe" 2>&1 | tee report/link.log
+          shasum -a 256 "$RUNNER_TEMP/observe" >report/observer.sha256
+          if ! brew list --versions coreutils >/dev/null; then brew install coreutils; fi
+          echo "$(brew --prefix coreutils)/bin" >> "$GITHUB_PATH"
+      - name: Minimize the focused window, sample hidden calls and reactivate the game
+        run: |
+          "$EXAMPLE/check_minimize.sh" "$APP" "$RUNNER_TEMP/observe" report/decorated 2>&1 | tee report/check.log
+      - name: Hash partial and complete observations
+        if: ${{ !cancelled() }}
+        working-directory: report
+        run: find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + >SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: arm64-sealed-minimize
+          path: report/
+          if-no-files-found: error

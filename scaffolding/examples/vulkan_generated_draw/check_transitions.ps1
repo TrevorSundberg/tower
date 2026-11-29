@@ -1,26 +1,34 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$Report = 'windows-transitions')
+param([string]$Report = 'windows-transitions', [switch]$VSyncOnly)
 
 $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
 $package = Join-Path $dir package
 
-function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds) {
-    $probe = Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $dir -NoNewWindow -PassThru -RedirectStandardOutput "$dir/$Name.stdout" -RedirectStandardError "$dir/$Name.stderr"
-    try {
-        if (!$probe.WaitForExit(1000 * $Seconds)) { throw "$Name exceeded $Seconds seconds" }
-        $probe.WaitForExit()
-        "$($Name)_exit=$($probe.ExitCode)" | Add-Content "$dir/status.txt"
-        if ($probe.ExitCode -ne 0) { throw "$Name exited $($probe.ExitCode). See $Name.stdout" }
-    } finally {
-        if (!$probe.HasExited) {
-            $probe.Kill($true)
-            if (!$probe.WaitForExit(5000)) { throw "Unable to reap $Name after termination" }
-            $probe.WaitForExit()
-        }
-        $probe.Dispose()
+function Start-WindowProbe([string]$Argument, [string]$Name, [string]$Directory) {
+    Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput "$Directory/$Name.stdout" -RedirectStandardError "$Directory/$Name.stderr"
+}
+
+function Wait-WindowProbe($probe, [string]$Name, [int]$Seconds, [string]$Directory) {
+    if (!$probe.WaitForExit(1000 * $Seconds)) { throw "$Name exceeded $Seconds seconds" }
+    $probe.WaitForExit()
+    "$($Name)_exit=$($probe.ExitCode)" | Add-Content "$Directory/status.txt"
+    if ($probe.ExitCode -ne 0) { throw "$Name exited $($probe.ExitCode). See $Name.stdout" }
+}
+
+function Stop-WindowProbe($probe) {
+    if (!$probe.HasExited) {
+        $probe.Kill($true)
+        if (!$probe.WaitForExit(5000)) { throw 'Unable to reap observer after termination' }
     }
+    $probe.WaitForExit()
+}
+
+function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [string]$Directory = $dir) {
+    $probe = Start-WindowProbe $Argument $Name $Directory
+    try { Wait-WindowProbe $probe $Name $Seconds $Directory }
+    finally { Stop-WindowProbe $probe; $probe.Dispose() }
 }
 
 function Confirm-Runtime($app) {
@@ -47,20 +55,27 @@ function Confirm-Runtime($app) {
     }
 }
 
-function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [switch]$Negative) {
+function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diagnostics.Process]$FocusProbe, [switch]$Negative, [switch]$VSync) {
     "tower_vulkan_window.exe $Arguments" | Set-Content "$dir/command.txt"
     $app = Start-Process "$package/tower_vulkan_window.exe" -ArgumentList $Arguments -NoNewWindow -PassThru -WorkingDirectory $package -Environment $environment -RedirectStandardOutput "$dir/app.stdout" -RedirectStandardError "$dir/app.stderr"
     try {
         if ($Negative) {
             if (!$app.WaitForExit(15000)) { throw 'Unsupported timing request exceeded 15 seconds' }
         } else {
+            if ($FocusProbe) {
+                [IO.File]::WriteAllText("$dir/game.pid.tmp", [string]$app.Id)
+                [IO.File]::Move("$dir/game.pid.tmp", "$dir/game.pid")
+            }
             Confirm-Runtime $app
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
-            Invoke-WindowProbe $arg probe 80
+            if ($VSync) { $arg = "--vsync $arg" }
+            if ($FocusProbe) { Wait-WindowProbe $FocusProbe probe 80 $dir }
+            else { Invoke-WindowProbe $arg probe 80 -Directory $dir }
             if (!$app.WaitForExit(8000)) { throw 'WM_CLOSE did not retire the game in 8 seconds' }
         }
     } finally {
+        if ($FocusProbe) { Stop-WindowProbe $FocusProbe }
         if (!$app.HasExited) {
             "failure_cleanup close_requested=$($app.CloseMainWindow())" | Add-Content "$dir/status.txt"
             if (!$app.WaitForExit(3000)) {
@@ -82,6 +97,23 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [swit
     } elseif ($gameExit -ne 0) { throw "Game exit $gameExit" }
 }
 
+function Invoke-VSyncCase([string]$reportRoot) {
+    $vsync = (New-Item -ItemType Directory -Path "$reportRoot/vsync").FullName
+    $sources = @("$PSScriptRoot/window_probe.tower", "$PSScriptRoot/vsync_report.tower",
+        "$PSScriptRoot/transition_report.tower", "$PSScriptRoot/exclusive_display.tower",
+        "$PSScriptRoot/check_transitions.ps1", "$PSScriptRoot/stage_swiftshader.ps1",
+        "$PSScriptRoot/../../../.github/workflows/windows_transitions.yml")
+    Get-FileHash -LiteralPath ($sources + @($archive, $observer, "$package/tower_vulkan_window.exe",
+        "$package/triangle.spv", "$package/draw_color.spv")) | Export-Csv "$vsync/inputs.csv" -NoTypeInformation
+    $gameHash = (Get-FileHash -LiteralPath "$package/tower_vulkan_window.exe").Hash
+    if ($gameHash -ne '994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c') { throw 'Unexpected game PE' }
+    $environment['SDL_EVENT_LOGGING'] = '1'
+    $shaders = '--shaders triangle.spv 820 5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1 draw_color.spv 876 419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70'
+    Invoke-Game $vsync "--adapter 0 --frames 12000 $shaders --push-colors 2643169 5941784" -VSync
+    Invoke-WindowProbe '--check-vsync' decisions 5 -Directory $vsync
+    'Native Win32 SwiftShader V decisions and close passed' | Tee-Object "$vsync/status.txt" -Append
+}
+
 try {
     if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64' -or
         [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Requires native x64 Windows with a visible input desktop' }
@@ -93,6 +125,7 @@ try {
     @(
         "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
         "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
+        "game_source=9a370c5a546fd163319a29d7677a70f8e557eb00 baseline_run=46309030167"
         "logical_processors=$([Environment]::ProcessorCount) compiler=sealed app renderer=SwiftShader"
         "tower_vulkan_window.exe --adapter 0 --frames 12000"
         "$archiveHash  generated-draw-win64.zip"
@@ -101,7 +134,7 @@ try {
         Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
     ) | Set-Content "$dir/host.txt"
     if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne '2a725824a102cc5836ade06b7638ab2b0121c92bbf219e29b86b16f380984e4e') { throw 'Unexpected game archive or window probe digest' }
+        $probeHash -ne '3ec130f64f6dc383f24d77d8835c45557e43c94fc91b7d608f87f7bd614f59f2') { throw 'Unexpected game archive or window probe digest' }
     Expand-Archive -LiteralPath $archive -DestinationPath $package
     Copy-Item -LiteralPath $observer -Destination $package
     $observer = Join-Path $package win64_window_probe.exe
@@ -117,6 +150,8 @@ try {
         VK_LOADER_DRIVERS_DISABLE = $null
     }
     $environment | Out-File "$dir/swiftshader.txt" -Append -Width 512
+    if ($VSyncOnly) { Invoke-VSyncCase $dir; return }
+    $reportRoot = $dir
     Invoke-Game $dir '--adapter 0 --frames 12000'
     Invoke-WindowProbe '--check-report' drawables 5
     'Native Win32 SwiftShader window transitions passed' | Tee-Object "$dir/status.txt" -Append
@@ -133,6 +168,23 @@ try {
         Invoke-Game $dir "--adapter 0 --frames 12000 --exclusive $timing" -Exclusive
         Invoke-WindowProbe '--after' after-close 5
         Invoke-WindowProbe '--check-exclusive' drawables 5
+
+        $focus = (New-Item -ItemType Directory -Path "$dir/focus").FullName
+        Copy-Item -LiteralPath "$dir/display-plan.bin" -Destination $focus
+        $environment['SDL_EVENT_LOGGING'] = '1'
+        $focusProbe = Start-WindowProbe '--focus' probe $focus
+        try {
+            $startup = [Diagnostics.Stopwatch]::StartNew()
+            while (!(Test-Path -LiteralPath "$focus/focus.ready")) {
+                if ($focusProbe.HasExited) { Wait-WindowProbe $focusProbe probe 0 $focus; throw 'Observer exited before helper was ready' }
+                if ($startup.Elapsed.TotalSeconds -ge 15) { throw 'Timed out waiting for foreground helper before game launch' }
+                Start-Sleep -Milliseconds 20
+            }
+            Invoke-Game $focus "--adapter 0 --frames 12000 --exclusive $timing" -FocusProbe $focusProbe
+        } finally { Stop-WindowProbe $focusProbe; $focusProbe.Dispose() }
+        # The authoritative snapshot and the fail-on-repair finalizer stay in $dir.
+        Invoke-WindowProbe '--after' after-focus-close 5
+        Invoke-WindowProbe '--check-focus' drawables 5 -Directory $focus
     } catch {
         $_ | Out-File "$dir/case-failure.txt"
         throw
@@ -141,6 +193,8 @@ try {
         finally { Invoke-WindowProbe '--after' cleanup-verification 5 }
     }
     'Native Win32 SDL exclusive timing and restoration checks passed' | Tee-Object "$dir/status.txt" -Append
+    $dir = $reportRoot
+    Invoke-VSyncCase $dir
 } catch {
     $_ | Out-File "$dir/failure.txt"
     throw

@@ -137,10 +137,16 @@ var VkDynamicScissor: u32 = 1;
 
 fn fullscreen_pipeline_views(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, vertex_module: VkShaderModuleHandle*,
     fragment_module: VkShaderModuleHandle*, extent: VkExtent2D, format: u32, dynamic_views: bool, pipeline: VkPipelineHandle**): bool {
+    var vertex: VkPipelineVertexInputStateCreateInfo = { sType: VkVertexInputTag, ..default };
+    return triangle_pipeline(device, layout, vertex_module, fragment_module, extent, format, &vertex, dynamic_views, pipeline);
+}
+
+fn triangle_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, vertex_module: VkShaderModuleHandle*,
+    fragment_module: VkShaderModuleHandle*, extent: VkExtent2D, format: u32, vertex: VkPipelineVertexInputStateCreateInfo*,
+    dynamic_views: bool, pipeline: VkPipelineHandle**): bool {
     var stages: VkPipelineShaderStageCreateInfo[2];
     stages[0] = { sType: VkShaderStageTag, stage: VkVertexShader, module: vertex_module, pName: "main", ..default };
     stages[1] = { sType: VkShaderStageTag, stage: VkFragmentShader, module: fragment_module, pName: "main", ..default };
-    var vertex: VkPipelineVertexInputStateCreateInfo = { sType: VkVertexInputTag, ..default };
     var assembly: VkPipelineInputAssemblyStateCreateInfo = { sType: VkAssemblyTag, topology: VkTriangleList, ..default };
     var viewport: VkViewport = { width: convert(f32, extent.width), height: convert(f32, extent.height), maxDepth: 1.0, ..default };
     var scissor: VkRect2D = { extent: extent, ..default };
@@ -154,7 +160,7 @@ fn fullscreen_pipeline_views(device: VkDeviceHandle*, layout: VkPipelineLayoutHa
         pColorAttachmentFormats: &format, ..default };
     var graphics: VkGraphicsPipelineCreateInfo = { sType: VkGraphicsPipelineTag, layout: layout,
         pNext: bits(void*, &render), stageCount: convert(u32, sizeof(decltype(stages)) / sizeof(VkPipelineShaderStageCreateInfo)),
-        pStages: &stages[0], pVertexInputState: &vertex, pInputAssemblyState: &assembly, pViewportState: &views,
+        pStages: &stages[0], pVertexInputState: vertex, pInputAssemblyState: &assembly, pViewportState: &views,
         pRasterizationState: &raster, pMultisampleState: &ms, pColorBlendState: &blend, ..default };
     var states: u32[2] = {VkDynamicViewport, VkDynamicScissor};
     var dynamic: VkPipelineDynamicStateCreateInfo = { sType: VkDynamicStateTag, dynamicStateCount: 2, pDynamicStates: &states[0], ..default };

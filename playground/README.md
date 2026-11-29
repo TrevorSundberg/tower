@@ -330,6 +330,10 @@ playground lives under a URL prefix. The sample's **Uniform color** link opens
 its original mode. Both use the packaged WGSL and data on the same origin.
 Use HTTPS or loopback for WebGPU. [Shader sources, CPU oracle and hardware checks](../scaffolding/examples/shader_indirect/README.md)
 
+Open **WebGPU bound vertex colors** in the same pane for the two-triangle
+sample at `./shader_vertex_color/`. Select **Original** or **Swapped** to
+see the colors exchanged between the left and right triangles. [Sample and pixel checks](../scaffolding/examples/shader_vertex_color/webgpu/README.md)
+
 Alternatively upload the **contents of `dist/`** to any ordinary static HTTP(S)
 host. All dependencies are bundled; there are no CDN scripts, API servers,
 cross-origin isolation requirements or shared-memory requirements. Keep the

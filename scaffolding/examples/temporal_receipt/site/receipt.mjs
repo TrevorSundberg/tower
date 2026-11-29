@@ -1,6 +1,5 @@
 const fieldset = document.querySelector('fieldset');
-const passengers = document.querySelector('#passengers');
-const price = document.querySelector('#price');
+const trip = document.querySelector('#trip');
 const status = document.querySelector('#status');
 const fresh = document.querySelector('#fresh');
 const repeat = document.querySelector('#repeat');
@@ -25,13 +24,13 @@ try {
   });
   let previous;
   function show(cold) {
-    const valid = passengers.validity.valid && price.validity.valid;
+    const valid = trip.validity.valid;
     fresh.disabled = repeat.disabled = !valid;
     if (!valid) {
-      status.textContent = 'Enter one digit from 0 to 9 in each field. The last valid receipt is still displayed.';
+      status.textContent = 'Enter two digits to submit a trip. The last valid receipt is still displayed.';
       return;
     }
-    if (!api.fare_edit(session, passengers.value.charCodeAt(0), price.value.charCodeAt(0), Number(cold))) {
+    if (!api.fare_edit(session, trip.value.charCodeAt(0), trip.value.charCodeAt(1), Number(cold))) {
       throw new Error('Tower rejected this snapshot');
     }
     const values = rows.map((_, i) => api.fare_value(session, i));
@@ -60,7 +59,7 @@ try {
     catch (error) { fieldset.disabled = true; status.textContent = error.message; }
   }
   fieldset.disabled = false;
-  for (const field of [passengers, price]) field.addEventListener('input', () => submit(false));
+  trip.addEventListener('input', () => submit(false));
   repeat.addEventListener('click', () => submit(false));
   fresh.addEventListener('click', () => submit(true));
   submit(false);

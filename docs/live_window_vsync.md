@@ -5,6 +5,15 @@ fragment shaders. Focus the game window and press **V**. FIFO (VSync) changes
 to IMMEDIATE. From IMMEDIATE or another launch mode, V selects FIFO. Holding
 the key makes one request. Alt+Enter retains its fullscreen behavior.
 
+On an Apple silicon macOS 15.8.2 guest, the decorated game window started
+in FIFO, switched to IMMEDIATE on the first **V** press, and returned to
+FIFO on the next fresh press. SDL recorded a repeat while the key was
+held. The game kept presenting in IMMEDIATE through that repeat and the
+release. All ten compositor captures showed the expected shader colors
+in the same 720×450 drawable. The run used MoltenVK 1.4.2 and the Apple
+Paravirtual display. Physical scanout and variable refresh were unmeasured.
+[Native Mac run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46307578393/job/141486349087)
+
 Press **B** in the focused, floating window to hide or show its frame. Release
 the key before pressing again. On X11 the sample waits up to 120 ms for SDL
 to report the requested frame style, then requests the saved client origin
@@ -165,6 +174,60 @@ the same HWND to 800×600. Closing it while exclusive restored 1024×768.
 All three swapchain extents matched the client, and SwiftShader produced fresh
 desktop pixels in each mode. [Native Windows run and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46294668947)
 
+The focus case requires a local Windows console. Its report lives in
+`exclusive/focus/`. The observer shows its own unowned, overlapped window
+on the selected display. If showing it leaves another window in front, it
+checks the unobscured helper client and input queue before clicking, verifies
+both button messages and restores the cursor. The supervisor waits for
+`focus.ready`, starts the sealed game, then publishes the launched PID in
+`game.pid`. The observer keeps its helper alive throughout the trial.
+
+Read `prelaunch_helper_foreground` and `launched_game_foreground` in
+`probe.stdout` for the initial task order. With the exclusive game in front,
+the observer samples its changing colors and takes a baseline of its SDL log.
+It checks both top-level windows and their owners, the source input queue and
+held modifiers before sending Alt+Tab. Each `alt_tab_inserted` records the
+expected destination. Compare the timestamped `switch_foreground` samples
+and `after_alt_tab` with that HWND. Short input insertion attempts to release
+each key the observer pressed and fails the trial.
+[Windows shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows) · [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput)
+
+The game must log a fresh focus loss on the original SDL window. The second
+helper foreground sample follows a 1.2-second hold. Both samples include
+the game's iconic state, rectangles, monitor association and a fresh
+Win32 timing query. The second Alt+Tab must return the foreground to the
+same game HWND. The observer posts `SC_RESTORE` if it is still iconic.
+
+Earlier native trials created the helper after exclusive entry. In the last
+one the helper's foreground request returned zero and its intended click
+point still hit the game 500 ms later. SDL saw no loss. Both cleanup reads
+confirmed the original 1024×768 at 64 Hz.
+[Earlier native trial](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069) · [Native hit test](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+
+With the helper in the foreground before game launch, Alt+Tab switched away
+and back on the Windows Server 2022 console. While the helper held focus,
+the game minimized and the desktop returned to 1024×768 at 64 Hz. The
+same game window regained the full 800×600 output at 64 Hz and drew both
+expected colors. Closing the game restored the desktop without intervention.
+The run used SwiftShader and Microsoft Hyper-V Video.
+[Native task-switch run](https://github.com/TrevorSundberg/tower/actions/runs/46309030167/job/141490940454)
+
+On return the observer samples two new castle colors at the actual client
+coordinates, measures coverage of the output, and posts WM_CLOSE. `app.stderr` records SDL focus
+and display events. The report checks loss, regain and the exclusive close
+on the same SDL window ID. Each `flushed_swapchains` line describes the
+latest complete extent visible in game stdout at that checkpoint. Compare
+the counts with every creation in the completed `app.stdout` before
+drawing conclusions about a recreation. These observations do not count
+present calls while the game is obscured.
+
+Read `exclusive/after-focus-close.stdout` for the independent restoration
+check and `exclusive/cleanup*.stdout` for the fail-on-repair finalizer.
+An offset fullscreen client fails the post-close drawable check even if
+both colors changed and the original desktop returned. The supervisor allows
+15 seconds for the helper to become ready and waits up to 80 seconds for
+the running probe after runtime module verification. The job limit is eight minutes.
+
 The small Win64 observer ships beside the sealed archive so the Windows
 job can run on one machine. Rebuild it on Linux x64 from the repository
 root using the checked-in bootstrap with LLVM/LLD 19 on PATH and the SDL 3.4.20 VC development archive
@@ -184,3 +247,50 @@ LINK=/timestamp:0 bootstrap/linux-x64/towerc \
   -o window_probe.exe
 cmp window_probe.exe docs/evidence/win64_window_probe.exe
 ```
+
+#### Ordinary V on the Windows console
+
+To run just the V case on the accepted revision, use the same workflow or
+the native PowerShell entry point. A push that matches the workflow paths
+runs the ordinary, exclusive and focus checks before the V case.
+
+```sh
+gh workflow run windows_transitions.yml --repo TrevorSundberg/tower --ref main -f vsync_only=true
+```
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly -Report windows-vsync
+```
+
+The V case launches the sealed executable in a decorated window with its
+packaged triangle and push-color fragment shaders. The game prints
+`presented_push_color` after a draw returns `FrameStatus.Presented`. This
+also flushes the preceding swapchain decision to the observer. Each of two
+unmodified V down/up pairs must reach the focused SDL window. Each phase
+gets 20 seconds for the decision, a successful presentation and both
+shader colors at physical client pixel (8,2). The observer also checks
+the fixed shader colors at (2,8) and (8,8), the monitor, foreground HWND,
+PID and full client rectangle. Coordinates are relative to the client.
+
+In the uploaded artifact, read `vsync/decisions.stdout` with
+`vsync/app.stdout` for the surface enumeration and result of each request.
+Press 0 is the initial FIFO selection. With IMMEDIATE available, the two
+presses must select IMMEDIATE and then FIFO. With FIFO and MAILBOX alone,
+each press must report refused mode 0 and retained mode 2 and continue
+drawing. Read `vsync/app.stderr` for the key events and the SDL close,
+quit and window destruction. `vsync/probe.stdout` records the corresponding
+pixels and rectangles. `vsync/status.txt` must give zero for the probe,
+game and post-exit checker. The game's quit exit propagates its live
+swapchain retirement result. Individual successful Vulkan calls have no
+numeric trace in this launch. `inputs.csv`, `runtime.csv` and the root
+`host.txt` identify the executables, sources, mapped DLLs and console
+display. This workflow qualifies the pinned SwiftShader CPU driver.
+
+On the Windows Server 2022 console, SwiftShader offered FIFO and MAILBOX.
+Both V presses requested IMMEDIATE. The game reported each refusal, kept
+the original FIFO swapchain and continued drawing. The foreground window
+kept its 720×450 client at (152,139). Its alternating orange and green
+pixels matched the shader output before input and after each press.
+The game, observer and post-exit checker all exited 0. Switching to
+IMMEDIATE on a native hardware driver remains open.
+[Native Windows VSync run](https://github.com/TrevorSundberg/tower/actions/runs/46313528582/job/141505095229)
