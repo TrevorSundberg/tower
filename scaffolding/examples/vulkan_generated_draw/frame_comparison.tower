@@ -31,7 +31,9 @@ fn encode(linear: u8): u8 {
     return convert(u8, encoded * 255.0 + 0.5);
 }
 
-fn compare_frame(file: void*, frame: u32, browser: bool, flat_draw: bool): bool {
+enum FrameComparison: u32 { Invalid, Mismatch, Match }
+
+fn compare_frame_result(file: void*, frame: u32, browser: bool, flat_draw: bool): FrameComparison {
     var large = frame < 6;
     var w: u32 = large ? 720 : 511;
     var h: u32 = large ? 450 : 293;
@@ -41,22 +43,33 @@ fn compare_frame(file: void*, frame: u32, browser: bool, flat_draw: bool): bool 
     if !browser {
         var header: u32[4];
         if !read_all(file, bits(u8*, &header[0]), sizeof(decltype(header))) || header[0] != frame
-            || header[2] != w || header[3] != h { return false; }
+            || header[2] != w || header[3] != h { return FrameComparison.Invalid; }
         format = header[1];
     }
-    if format != BgraUnorm && format != RgbaUnorm && format != BgraSrgb && format != RgbaSrgb { return false; }
+    if format != BgraUnorm && format != RgbaUnorm && format != BgraSrgb && format != RgbaSrgb { return FrameComparison.Invalid; }
     var packet = fopen(triangle ? "three.bin" : "zero.bin", "rb");
-    if packet == null { return false; }
+    if packet == null { return FrameComparison.Invalid; }
     defer fclose(packet);
     var reference_packet: u8[284]; var observed: u8[284];
     var size = sizeof(decltype(reference_packet));
-    if !read_all(packet, &reference_packet[0], size) || !ended(packet) || !read_all(file, &observed[0], size)
-        || memcmp(&reference_packet[0], &observed[0], size) != 0 { readback_number("packet_mismatch_frame", frame); return false; }
+    if !read_all(packet, &reference_packet[0], size) || !ended(packet)
+        || !read_all(file, &observed[0], size) { return FrameComparison.Invalid; }
+    var packet_matches = memcmp(&reference_packet[0], &observed[0], size) == 0;
+    if !packet_matches {
+        readback_number("packet_mismatch_frame", frame);
+        for (var i: usize = 0; i < size; i++) {
+            if observed[i] != reference_packet[i] {
+                readback_number("packet_offset", convert(u32, i));
+                readback_number("expected_byte", convert(u32, reference_packet[i]));
+                readback_number("observed_byte", convert(u32, observed[i]));
+            }
+        }
+    }
     var row_bytes = convert(usize, w) * sizeof(u32);
     var pitch = row_bytes;
     if browser {
         var padding: u8[512];
-        if !read_all(file, &padding[0], MapPixelsOffset - size) { return false; }
+        if !read_all(file, &padding[0], MapPixelsOffset - size) { return FrameComparison.Invalid; }
         pitch = ((row_bytes + WebGpuRowAlignment - 1) / WebGpuRowAlignment) * WebGpuRowAlignment;
     }
     var reference = large ? (triangle ? "large-triangle.rgba" : "large-clear.rgba") : (triangle ? "small-triangle.rgba" : "small-clear.rgba");
@@ -65,42 +78,58 @@ fn compare_frame(file: void*, frame: u32, browser: bool, flat_draw: bool): bool 
         else { reference = large ? "large-flat-zero.rgba" : "small-flat-zero.rgba"; }
     }
     var oracle = fopen(reference, "rb");
-    if oracle == null { return false; }
+    if oracle == null { return FrameComparison.Invalid; }
     defer fclose(oracle);
     var input = alloc(u8, pitch);
-    if input == null { return false; }
+    if input == null { return FrameComparison.Invalid; }
     defer free(input);
     var row = alloc(u8, row_bytes);
-    if row == null { return false; }
+    if row == null { return FrameComparison.Invalid; }
     defer free(row);
     var lookup: u8[256];
     for (var i: usize = 0; i < sizeof(decltype(lookup)); i++) {
         lookup[i] = (format == BgraSrgb || format == RgbaSrgb) ? encode(convert(u8, i)) : convert(u8, i);
     }
+    var wrong_pixels: u32 = 0;
     for (var y: u32 = 0; y < h; y++) {
-        if !read_all(file, input, pitch) || !read_all(oracle, row, row_bytes) { return false; }
+        if !read_all(file, input, pitch) || !read_all(oracle, row, row_bytes) { return FrameComparison.Invalid; }
         for (var x: u32 = 0; x < w; x++) {
             var p = convert(usize, x) * sizeof(u32);
             var bgra = format == BgraUnorm || format == BgraSrgb;
             if input[p] != lookup[row[p + (bgra ? 2 : 0)]] || input[p+1] != lookup[row[p+1]]
                 || input[p+2] != lookup[row[p + (bgra ? 0 : 2)]] || input[p+3] != row[p+3] {
-                readback_number("pixel_mismatch_frame", frame); readback_number("x", x); readback_number("y", y); return false;
+                if wrong_pixels == 0 {
+                    readback_number("pixel_mismatch_frame", frame); readback_number("x", x); readback_number("y", y);
+                }
+                wrong_pixels++;
             }
         }
     }
+    if !ended(oracle) { return FrameComparison.Invalid; }
+    if !packet_matches || wrong_pixels != 0 {
+        readback_number("mismatched_pixels", wrong_pixels);
+        return FrameComparison.Mismatch;
+    }
     readback_number("checked_frame", frame); readback_number("packet_count", convert(u32, observed[256]));
     readback_number("matching_pixels", w*h);
-    return ended(oracle);
+    return FrameComparison.Match;
+}
+
+fn compare_frame(file: void*, frame: u32, browser: bool, flat_draw: bool): bool {
+    return compare_frame_result(file, frame, browser, flat_draw) == FrameComparison.Match;
 }
 
 fn check_draw_capture_stream(file: void*, flat_draw: bool): bool {
+    var matched = true;
     for (var frame: u32 = 0; frame < 12; frame++) {
-        if !compare_frame(file, frame, false, flat_draw) {
+        var result = compare_frame_result(file, frame, false, flat_draw);
+        if result == FrameComparison.Invalid {
             readback_number("invalid_capture_frame", frame);
             return false;
         }
+        if result == FrameComparison.Mismatch { matched = false; }
     }
-    return ended(file) || vk_failure("unexpected trailing capture data");
+    return (ended(file) || vk_failure("unexpected trailing capture data")) && matched;
 }
 
 fn check_capture_stream(file: void*): bool { return check_draw_capture_stream(file, false); }
