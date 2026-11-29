@@ -152105,3 +152105,34 @@ has read-only origin access. The rendering manager's accepted push triggers
 checkout, artifact digest, session, actual display timings, SDL and Win32
 focus transitions, minimized state, swapchain records, post-regain pixels
 and finalizer status before qualifying native Windows foreground recovery.
+
+### Native Win32 exclusive focus trial stopped before input delivery
+
+The Windows Server 2022 x64 console (OS build 20348, session 2, WTS
+protocol 0) ran the sealed SwiftShader game at checkout `e5124802`.
+The manager verified all 281 worker evidence hashes, the committed
+observer PE, the ten report replay statuses and the native workflow
+archive. The native ZIP was 16,596 bytes, artifact `15325794586`,
+SHA-256 `bcd2ede10ed3d1bb8d7e44be12552058cdca73cd87c4eafa985ff1c195875c3c`.
+[Windows job and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069)
+
+The windowed and exclusive Alt+Enter controls passed. The unsupported
+timing exited before presentation. In the subsequent focus trial the
+game (PID 2460, HWND 0x8003c) owned the foreground. Its outer and client
+rectangles matched the selected output, (0,0) to (800,600) at 64 Hz. The
+observer sampled COLORREFs 0xbf9f20 and 0x2060df, then created helper
+HWND 0x401f8 in PID 6852. The pre-click guard combined three checks:
+the window at the target point, the current foreground window and the
+game's PID. Its diagnostic did not identify which condition failed. No
+click was sent. SDL window 2 logged initial focus gain and the close
+request. There was no focus loss. The observer exited 1, the supervisor
+requested close, and the game exited 0. Two final reads confirmed the
+original 1024×768 desktop at 64 Hz without intervention.
+
+On Wine the helper acquired the foreground. The recovered 800×600 game
+drew both colors but returned at (152,159) on a display starting at
+(0,0). The native trial ended too early to test for this offset. The
+follow-up records the hit-test and foreground identities before input,
+then checks SDL delivery, restored geometry, fresh pixels and desktop
+restoration on the same console. This evidence entry changes no runtime
+or Playground asset and adds no performance measurement.
