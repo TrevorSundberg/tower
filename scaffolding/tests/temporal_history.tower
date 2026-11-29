@@ -110,7 +110,8 @@ fn overlap_test(): void {
     edit = temporal_edit(h);
     check(live.slot == dead.slot && !temporal_replace(edit, dead, &x) && temporal_repair(edit) == TemporalStatus.Trap, "slot reuse rejects canceled write");
     edit = temporal_edit(h);
-    check(!temporal_remove(edit, live) && temporal_repair(edit) == TemporalStatus.Trap, "unsupported removal consumes edit");
+    check(temporal_remove(edit, live) && temporal_repair(edit) == TemporalStatus.Ok
+        && bytes[0] == initial[0], "remove live input restores its predecessor");
 }
 
 fn propagation_test(): void {

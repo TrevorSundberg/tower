@@ -26,6 +26,8 @@ enum TemporalAccessKind: u32 { Load, Store, MoveSource, MoveDestination }
 // All packed row indices are zero based. Linked lists use index + 1, zero
 // terminating. The row bound leaves room for that encoding on 32-bit hosts.
 var temporal_row_limit: usize = 2147483647;
+// Give the empty span at the logical end a unique numeric address.
+var temporal_end_bytes: usize = 1;
 
 struct TemporalVersion {
     address: u32;
@@ -135,7 +137,7 @@ fn temporal_destroy(h: TemporalHistory*): bool {
 export fn temporal_record_region(h: TemporalHistory*, size: usize): u8* {
     if h == null || h.running || h.editing || h.bytes != null || size == 0
         || size > temporal_row_limit || size > ~convert(usize, 0) / sizeof(u32) { return null; }
-    var bytes = alloc(u8, size);
+    var bytes = alloc(u8, size + temporal_end_bytes);
     if bytes == null { return null; }
     var latest = alloc(u32, size);
     if latest == null || !temporal_extend(&h.versions, size) {
@@ -150,6 +152,8 @@ export fn temporal_record_region(h: TemporalHistory*, size: usize): u8* {
     return bytes;
 }
 
+// size is a valid offset only for an empty range. size + 1 signals rejection.
+// The registration row limit leaves room for the end byte and the sentinel.
 fn temporal_offset(h: TemporalHistory*, address: u8*, width: usize): usize {
     var base = bits(usize, h.bytes);
     var at = bits(usize, address);
