@@ -154173,3 +154173,82 @@ portable and threaded module-input failure/retry controls. Shared production
 allocators and worker runtime objects came from the previous published site.
 The assignment packet records exact site and source revisions, matched
 measurements, extended suite results and sanitizer coverage.
+
+#### Frozen browser candidate and matched receipts
+
+Source 1296937e49a843ca28c6ad021473eee3c6a1df1d produced the final examples
+and UI. Local Pages candidate 59fb193f8a7d33a207fe4a9782c1b42de22ca312
+has parent b4621a9a and tree ce2af6cb641ad1a0e89642fdf7539ff53d8a75f7.
+The manifest SHA-256 is
+c616c546197bc3ff86fd67bf2e55b953b3b71f3b15832937bebb5c9382db1b63.
+All 176 tree blobs matched the local files. The stock loopback verifier
+checked 175 served hashes, desktop Chromium, emulated Pixel 7 and Linux
+target selection. Both viewport runs reported zero page errors. The manifest
+identifies 27 new or changed assets and 148 reused assets including the
+previous native package receipts. Both source ancestors, public main
+19f80510 and manager integration f7dfc438, are preserved. An attempted flat
+rebase flattened the manager merge and conflicted in the module inventory.
+Aborting it and verifying ancestry with a merge-preserving fast-forward-only
+pull kept the reviewed tree intact. The manager owns live publication.
+
+The ordinary execution, failure/retry and example suite passed 46/46 using
+one Playwright lane. The final first-flash and singular label adjustment
+passed 8/8 example and IDE cases again. The module, execution, LLVM and
+project suites passed 89/89 Node cases. The packaging test passed and
+exercised missing-artifact failures. Independent source touches each rebuilt
+only its own Wasm module. Touching the selected runtime-wasm32.ll rebuilt
+all three. Each next invocation was clean and the hashes matched the staged
+products. The standalone fare build and the regular CMake executable both
+returned the manager's reference callback counts and values.
+
+On the AMD EPYC 7302 host, Node 24.22.3 ran the same 17,18,18,19,17
+import edits against public and candidate hosts, one arm at a time. Each
+edit produced the expected line in nine graph guest steps. The small input
+had two Tower files. The large input added 256 stable files of 8 KiB.
+The serial arm used the portable Wasm compiler pinned to CPU 0. The shared
+compiler used four child slots and CPU affinity 0–3. These are short
+fixtures. The clock measurements exclude the first compiler request from
+the four warm means.
+
+| Input and transport | Warm upload ms, prior → candidate | Warm wall ms | Warm process CPU ms | Process peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Small, portable | 5.53 → 0.27 | 16.83 → 16.32 | 17.64 → 16.34 | 91,432 → 90,164 |
+| Large, portable | 11.87 → 0.37 | 26.21 → 17.55 | 27.56 → 17.57 | 109,428 → 98,432 |
+| Small, shared | 1.44 → 0.19 | 14.68 → 12.05 | 32.06 → 26.85 | 169,488 → 171,300 |
+| Large, shared | 7.66 → 0.46 | 21.14 → 13.42 | 40.40 → 29.40 | 189,444 → 173,532 |
+
+The large portable second request spent 6.93 versus 0.42 ms uploading,
+20.53 versus 11.00 ms elapsed. Final Wasm high-water sizes were respectively
+19,333,120 and 19,267,584 bytes. On the shared small input peak RSS increased
+1,812 KiB. Individual parser jobs, idle time and contention were not sampled.
+The evidence contains individual cold and warm rows with output, CPU and
+linear-memory sizes.
+
+A Chromium execution worker on CPUs 0–3 compiled an imported return value
+of 41, then 42, submitted 42 twice more and returned to 41. Every request
+received an execution permit and printed both the initial and incremented
+guest globals. The two repeats took 22.6/22.0 ms on the old worker and
+10.0/14.5 ms on the candidate. The old worker spent 10.9/10.7 ms in LLVM.
+The candidate selected its cached 1,670-byte executable and 19,778 bytes
+of displayed IR/disassembly for those two runs, then invoked LLVM on the
+change back. Cold wall time was 1,140/1,150 ms and process-family time
+reported peak RSS of 214,604/213,952 KiB. Whole harness wall time was
+2.16/2.15 seconds. These two repeated calls do not establish a general
+compiler speedup.
+
+Five samples of 5,000 fare submissions per arm gave 15,000 actual entries
+fresh and 9,000 retained in every sample. Both arms checked all fare
+values. Warm four-sample mean time was 12.92/8.58 ms. Sample two took
+9.68/9.53 ms. Each instance had 4,259,840 linear-memory bytes. Peak process
+RSS was 65,704/63,932 KiB. These counts and times measure the model ABI.
+
+Native ASan with leak detection and TSan each completed 128 create, update,
+cutoff, fresh-control, watcher and close cycles on the three model paths.
+Instrumented function excerpts and linker maps are in the packet. The first
+ASan link omitted crtn.o and stopped in startup. The first TSan link lacked
+libgcc_s. The corrected TSan executable initially encountered the container's
+personality/address-layout refusal. In the recorded retry series, startup
+failed eleven times and attempt twelve completed. This is single-owner
+native coverage. The browser JavaScript, Wasm worker scheduling and generic
+Tower undefined behavior were outside that instrumentation. The final journal
+addition changes documentation only.
