@@ -153066,3 +153066,29 @@ and foreground timeline before qualifying the Windows route.
 ```powershell
 ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -Report windows-transitions
 ```
+
+#### Exclusive Alt+Tab on the native Windows console
+
+Windows job 141490940454 passed with checkout
+`f4be24e043b71a7ea835dc4ac6ee57cc4da74881`, the sealed game archive and
+observer `dd5676a4`. The 17,809-byte native artifact 15329286117 matched
+GitHub's SHA-256 `0eb56f5d279d3df46d718fd778e6117337b00b80d2ac0d4e2b480c2fed70f10e`.
+All 49 ZIP entries passed their CRC checks. The manager compared the
+foreground HWNDs and process IDs in `exclusive/focus/probe.stdout` with
+the game's SDL events, both pixel samples, and the post-close display reads.
+[Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46309030167/job/141490940454)
+
+Windows Server 2022 build 20348 used session 2, console protocol 0,
+Microsoft Hyper-V Video and the SwiftShader CPU Vulkan driver. The helper
+(HWND 0x600c8, PID 4832) held foreground before launch. From the exclusive
+game (HWND 0x501ec, PID 5036), Alt+Tab passed through the Windows shell
+task switcher and reached that helper. At both samples 1,235 ms apart the
+game was minimized and the desktop measured 1024×768 at 64 Hz. The
+return chord selected the same game HWND. SDL window 2 recorded one new
+loss and one regain. The restored client, outer frame and output each
+covered (0,0) to (800,600) at 64 Hz. The post-regain pixel samples read
+0xbf9f20 and 0x2060df. The observer posted WM_CLOSE. The game, observer
+and drawable checker exited 0. The post-close and finalizer reads all
+found the original desktop mode without repair. Physical scanout and
+hardware Vulkan remain unmeasured. Recording this result changes no
+runtime inputs and requires no new performance measurement.

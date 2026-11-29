@@ -201,9 +201,16 @@ same game HWND. The observer posts `SC_RESTORE` if it is still iconic.
 Earlier native trials created the helper after exclusive entry. In the last
 one the helper's foreground request returned zero and its intended click
 point still hit the game 500 ms later. SDL saw no loss. Both cleanup reads
-confirmed the original 1024×768 at 64 Hz. Native shell switching with the
-prelaunch helper still needs a Windows run.
+confirmed the original 1024×768 at 64 Hz.
 [Earlier native trial](https://github.com/TrevorSundberg/tower/actions/runs/46301438383/job/141467022069) · [Native hit test](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+
+With the helper in the foreground before game launch, Alt+Tab switched away
+and back on the Windows Server 2022 console. While the helper held focus,
+the game minimized and the desktop returned to 1024×768 at 64 Hz. The
+same game window regained the full 800×600 output at 64 Hz and drew both
+expected colors. Closing the game restored the desktop without intervention.
+The run used SwiftShader and Microsoft Hyper-V Video.
+[Native task-switch run](https://github.com/TrevorSundberg/tower/actions/runs/46309030167/job/141490940454)
 
 On return the observer samples two new castle colors at the actual client
 coordinates, measures coverage of the output, and posts WM_CLOSE. `app.stderr` records SDL focus
