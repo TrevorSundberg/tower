@@ -331,6 +331,13 @@ GPU completion time are outside this measurement. [LunarG API Dump](https://gith
 The artifact includes `host.txt`, the game streams, input and mapped-DLL
 hashes, the saved native timing and the independent post-close mode check.
 The game, live probe and drained checker must exit 0. The missing-trace
-replay must exit 1 with the missing API dump diagnosis. The earlier Windows
-baseline covers SwiftShader CPU on Microsoft Hyper-V Video. Native minimize,
-restore and call totals await a console run of this case.
+replay must exit 1 with the missing API dump diagnosis.
+
+On Windows Server 2022 with SwiftShader and Microsoft Hyper-V Video, one
+title-bar click minimized the decorated window. During 2.532 seconds of
+confirmed minimize, the trace stayed at 108 returned acquisitions, 108
+submits and 108 presents. Restoring the same window brought its 720×450
+client back to (152, 139). Both fresh shader colors matched the sampled
+desktop pixels. All three counts reached 283 and the game closed normally.
+The desktop returned to 1024×768 at 64 Hz. This result covers a software
+Vulkan driver and a virtual display. [Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46324873821/job/141541229107)

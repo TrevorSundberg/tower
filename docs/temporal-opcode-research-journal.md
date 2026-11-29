@@ -153738,3 +153738,33 @@ Native Windows minimize has no result from this worker. The Windows
 console trial, its raw call counts and physical pixels on the virtual
 desktop, and manager publication remain open. The Wine and macOS trials
 were not repeated.
+
+#### Decorated minimize and restore on the native Windows console
+
+Observer revision `f48ad575538b6cb99252fe509f44c9f84f512f4a` passed
+on Windows Server 2022 build 20348, console session 2. The unchanged game
+selected SwiftShader (CPU) on Microsoft Hyper-V Video. The manager verified
+all 343 files in the worker packet, ran the six selected Tower tests and
+replayed the extra-hidden-submit and damaged-log controls. The 49,417-byte
+native artifact 15335890204 matched GitHub's SHA-256
+`8c8953a89e1247b2e2273e1d27bde9931d3f20d6896ecb0b377a62093740fc36`.
+All 82 ZIP entries and 14 native input hashes verified, including Windows
+line endings for scripts. [Native Windows job](https://github.com/TrevorSundberg/tower/actions/runs/46324873821/job/141541229107)
+
+One click on the minimize button made the original HWND 0x501D6 iconic.
+SDL window 2 reported minimize and focus loss. Independent recounts of
+the 585,811-byte flushed Vulkan trace gave 107/106/106 acquire, submit
+and present returns before the click. At acknowledged minimize all three
+had reached 108. Across 51 samples over 2,532 ms the trace stayed at byte
+224,365. After SC_RESTORE the foreground HWND, style, monitor and client
+rectangle (152,139) to (872,589) matched the initial measurements. The two
+new presented color words 2643169 and 5941784 each matched its desktop
+sample, alongside the two fixed colors. All three call counts reached
+283 after restore and every counted return was VK_SUCCESS.
+
+The game closed normally, and the post-close monitor snapshot recovered
+the original 1024×768 at 64 Hz. Both the ordinary and ASan report readers
+accepted the native streams. With the trace withheld the checker exited 1
+and identified the missing file. The counts cover completed API calls in
+the observed interval. Physical scanout, hardware rendering and timing
+of in-flight work remain unmeasured.
