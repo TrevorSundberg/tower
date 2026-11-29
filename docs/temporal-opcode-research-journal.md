@@ -139248,6 +139248,61 @@ display, Retina resizing and exclusive mode restoration await testing on
 a Mac. The packaging scripts and instructions from that source now accompany
 the SDK. The shipped app was built before the borrowed queue additions.
 
+### Native Mac generated-draw qualification route, host 12
+
+Assignment `67aa7260-3623-4df4-8d48-1b5891cea625` started at public
+`dcd640ac37b163d1839406129ef1766ec4d32d09`. The two existing Mach-O
+workflows run their own CLI fixtures. Neither accepts an app archive. The
+new manual workflow follows their artifact and runner conventions, with
+read-only repository access and a separate adapter input for each Mac.
+The package job checks out that exact app revision. The receiving jobs run
+the qualification script from the dispatch revision. See the
+[native check commands](../scaffolding/examples/macos_window/README.md#dispatch-the-two-native-checks).
+
+On the Debian 12 EPYC 7282 (16 cores, 32 threads, quota 15.36 CPUs), the
+checked Linux bootstrap and six outer build jobs produced the native compiler.
+The initial shared-checkout pull refused a dirty tree. Work continued in a
+separate main clone. The first link passed host Clang flags to the Tower
+linker, which rejected `-fuse-ld=lld`. Configuring `build-native.sh` with
+`-DCMAKE_EXE_LINKER_FLAGS=` preserved the sysroot compiler flags and finished
+the build. PRoot supplied the three Debian CRT objects at their usual paths.
+
+The Linux packager used LLVM/LLD 19.1.7, SPIRV-Tools 2023.1, 7zz 26.02
+and rcodesign 0.29.0. The initial Debian pool URL for 7zz returned 404.
+The Debian security pool supplied the hash-verified package. The existing
+`fetch_inputs.sh` verified its four downloads and fetched notices at pinned
+revisions. `package.sh` validated all six stages and compared the generated
+inputs to the checked fixtures. Its 6,359,007-byte tar reproduced SHA-256
+`74ed2206547d1036cf99e232babcf1e81feccca6bd5e97723d7012987f80db77`
+from assignment 974ec782. Extraction retained 133 files and four framework
+symlinks. LLVM confirmed arm64 and x86_64 for the executable, SDL, Vulkan
+Loader and MoltenVK. The guarded 2×2 row and oracle sources again matched
+public `3dd5f11f`. The [v1 contract](draw_tower_rgba8_v1.md) identifies the
+original Tower and Draw revisions.
+
+The native jobs verify the transported tar before extraction and run the
+app from a new writable sibling directory. They retain Apple's signature
+and slice reports, OS and display inventory, dyld and ICD logs, exit and
+any capture even on draw failure. A pass requires the embedded Tower
+packet and pixel checker to return zero, both ordered twelve-frame receipts,
+the capture length, Cocoa surface and queue records, MoltenVK driver ID and
+the actual app-local library paths. The deadline is 120 seconds with a
+five-second kill grace period. The two hosts report independently.
+
+ShellCheck 0.11.0 and actionlint 1.7.9 passed after replacing two filename
+globs in the workflow. On Linux, transport tests rejected a changed tar,
+invalid adapter and in-bundle report path. Synthetic Apple tool and app
+responses exercised the complete transcript, a missing frame, an external
+ICD library, failed signature, display refusal and timeout. All negative
+cases returned nonzero. Launch exits and partial captures survived the
+failure and timeout controls. These observations validate the workflow's
+handling of evidence. Runtime code and compiled app bytes match the
+predecessor, so a rendering performance or sanitizer comparison would
+exercise the same binary. Host 12 has no Apple runtime. Apple signature,
+dyld, actual adapter, swapchains and fenced pixels on both architectures
+await manager integration and dispatch. Hardware timing, physical scanout,
+Developer ID and notarization have no result from this run.
+
 ### Borrowed queue presentation on host 12
 
 Linux worker 8c292670 tested 4f77f7a8 on top of 415fb1c6. The six-entry

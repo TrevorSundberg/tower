@@ -193,3 +193,39 @@ ID signing and notarization are open.
    `codesign --verify --deep --strict "$app"` result after the run.
 
 [Window and presentation contract](../tower_vulkan_window.md)
+
+## Dispatch the two native checks
+
+After the qualification workflow reaches the default branch, a repository
+operator can run the two Mac jobs from a checkout with GitHub CLI access.
+
+```sh
+gh workflow run macos_window.yml --ref main -f intel_adapter=0 -f arm_adapter=0
+gh run list --workflow macos_window.yml --event workflow_dispatch --limit 5
+# Use the ID of this dispatch.
+gh run watch "$RUN_ID" --exit-status
+gh run download "$RUN_ID" --dir macos-reports
+```
+
+The manual workflow builds the app from public Tower
+`dcd640ac37b163d1839406129ef1766ec4d32d09` and sends the original tar to
+both runners. The Linux reference archive has 6,359,007 bytes and SHA-256
+`74ed2206547d1036cf99e232babcf1e81feccca6bd5e97723d7012987f80db77`.
+The transport artifact retains the actual checksum, app revision, compiler
+digest and tool versions for each dispatch. Each Mac verifies that checksum
+before extraction. To repeat on a Mac with GNU coreutils, extract the archive
+as above and run the following from the repository, with a fresh report path.
+
+```sh
+PATH="$(brew --prefix coreutils)/bin:$PATH" \
+  scaffolding/examples/macos_window/check_native.sh "$app" "$(uname -m)" 0 "$PWD/report"
+```
+
+Each architecture report records Apple signature checks before and after
+launch, slice and dylib inspection, OS and display information, dyld and
+loader diagnostics, the launch exit, and any full or partial capture. The
+120-second deadline preserves a stalled run as a failure. Inspect the selected
+device name, kind, driver, UUID, Cocoa surface, queue families, swapchain
+extents and frame comparisons in the same run. A hosted virtual adapter
+qualifies only that guest configuration. Physical monitor scanout, Developer
+ID signing and notarization require separate evidence.
