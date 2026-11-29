@@ -41,3 +41,36 @@ unit-local TemporalFile identity. Growing beyond a history's storage opens
 a new identity. Recompilation drops paths that the compiler stopped reading.
 The host must serialize edits with requests and wait for the reply before
 reading output. The earlier fixed-input admission remains in `checks.tower`.
+
+## Consecutive grammar and program edits
+
+Build the optional native client above. The Tower regression starts one
+client per mode and keeps its command stream open across every edit. Run
+both modes in the same fresh working directory so error paths compare
+exactly. These commands assume Linux x86-64, the LLVM 19 tools and Bash.
+
+```bash
+set -eu
+export PATH="$(llvm-config-19 --bindir):$PATH"
+b=$(realpath "$TOWER_NATIVE_BUILD")
+w=$(mktemp -d)
+export TOWER_EDIT_DRIVER="$b/tower-retained-units"
+export TOWER_EDIT_RESOURCES="$b/share/tower"
+export TOWER_EDIT_RUNTIME="$w/runtime.o"
+"$b/towerc" scaffolding/tests/temporal_units/live_edits.tower --jobs 1 --emit object -o "$w/test.o"
+clang -c "$TOWER_EDIT_RESOURCES/runtime-host-linux-x64.ll" -o "$w/host.o"
+clang "$w/test.o" "$w/host.o" -o "$w/test"
+clang -O2 -c "$TOWER_EDIT_RESOURCES/runtime-linux-x64.ll" -o "$TOWER_EDIT_RUNTIME"
+cd "$w"
+TOWER_EDIT_MODE=direct ./test
+TOWER_EDIT_MODE=retained ./test
+```
+
+Each labeled directory holds the three source snapshots, driver reply,
+Linux process identity and diagnostic bytes for that request. Success adds
+both units' canonical Foundation and objects, a linked guest and its output.
+The test checks the literal output, owner creations, semantic reuse and
+withdrawal on failure. It compares retained products and diagnostics with
+the direct run and restored revisions with their earlier snapshots. The
+grammar import case changes only the provider while the same process serves
+the consumer. The sibling unit exercises the same spelling outside that scope.

@@ -144724,3 +144724,61 @@ also resets its compilation environment before returning a successful
 SemanticProgram. The design under test observes the disk branch of
 module_read, owns each counted path/image through the joined result's last
 emission and rechecks even failed probes before reusing that result.
+
+### Host 11 consecutive grammar and program edits in a live native unit driver
+
+Assignment e0c8675e uses 106fc02f and the driver implementation 0ea71570
+from the b7524317 source bundle. The archive and the three required members
+matched the manifest sizes and hashes. No warm retained driver was present.
+The host's existing Debian LLVM 19 SDK built the optional target from these
+sources. A two-job build stopped during the macOS x64 guest resource command
+without a compiler diagnostic. A serial retry completed that resource and
+linked both native executables. The checkout's Linux bootstrap was used.
+
+The initial Tower corpus drove 29 requests over stdin in each of two
+processes. Direct mode dropped each reached owner at the reply. Retained
+mode kept the joined owners and watched the grammar dependency read from
+disk. Both reached the final repeated save. A change from prefix precedence
+140 to 125 returned 14 after 17, with the consumer file untouched. Restoring
+the imported rule restored the original objects. Independent CLI comparisons
+and the final named-rule scope cases are recorded below.
+
+The final sequence in scaffolding/tests/temporal_units/edit_sequence.tower
+also replaces a named parse rule using `=` after its first use. The old
+spelling becomes an unknown local at column 149. Restoring the source
+produces 79 and restores both formatted units and both objects. An invalid
+grammar declaration in the provider reports edit_rules.tower at column 48.
+A sibling using the consumer's grammar without importing it fails in
+neighbor.tower. Repairing the sibling reuses the entry's checked owner.
+
+On host 11, one direct process (PID 1096707, start tick 110100951)
+and one retained process (PID 1096850, start tick 110103088) each gave 34
+consecutive replies. The Linux process stat was read after every reply.
+At 26 successful revisions both Foundation texts and both objects matched,
+and both linked guests produced the literal expected stdout. All eight
+rejections withdrew the four published paths and agreed on the diagnostic
+bytes. Fresh invocations of the public Linux bootstrap 7430bdb3 at the
+same source paths agreed for both emitters at all 34 revisions. Changing
+only the imported rule took the output through 17, 14 and 25, then removal,
+repeated rejection and restoration to 17. The consumer SHA-256 throughout
+was 9749af8c53033ca8f9abb3ebeadded4faa92fd3e2d3e17db39d874a03d7a3c2a.
+Replacing the direct baseline object with the inlined revision's object in
+a private copy made the comparator exit 1 and name that object.
+
+At the last reply the direct entry/library had created 34/27 owners, versus
+29/5 retained. Parse failures can precede the semantic observer. Across both
+units, direct/retained recorded 55/28 semantic runs, 145/69 body kernels,
+94/79 lowering kernels and 52/52 object emissions. A warm-filesystem pair
+on one logical CPU (2) of the Xeon E5-2699 v4 with one compiler lane and
+LLVM 19.1.7 took 21.36/12.70 s wall and 21.33/12.67 s process-family CPU.
+GNU time reported 97,556/105,796 KiB maximum RSS. These times include the
+Tower checker, copies, linking and guest execution. Summing just the driver
+reply times gave 20.663/11.975 s. The retained last reply reported 8,438,669
+charged bytes plus 5,088,865 history/index bytes. This single pair measures
+this serial disk client. Multi-lane scaling and concurrent edits were outside
+its input-freezing and worker contracts.
+
+Both supplied 15-revision retained sequences (small and large) reproduced
+the predecessor's phase and owner counts, Foundation, objects, linked stdout
+and withdrawals here. Only the checkout path in the cross-host diagnostic
+comparison was translated. The new same-host comparisons used exact bytes.
