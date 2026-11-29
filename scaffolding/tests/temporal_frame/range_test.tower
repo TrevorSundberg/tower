@@ -1,0 +1,267 @@
+import tower;
+import ..library.temporal_history;
+import library.testing;
+
+extern fn tower_history_v1_range_probe(destination: u8*, source: u8*, count: usize, probe: u8*, frame: TemporalFrame*): u8;
+struct Args { dst: u8*; src: u8*; count: usize; probe: u8*; visits: usize*; }
+struct Move { dst: usize; src: usize; count: usize; probe: usize; }
+struct Seen { bytes: u8[16]; result: u8; visits: usize; }
+
+fn invoke(frame: TemporalFrame*, capture: u8*): usize {
+    var a = bits(Args*, capture);
+    if frame.replay && a.visits != null { *a.visits += 1; }
+    return convert(usize, tower_history_v1_range_probe(a.dst, a.src, a.count, a.probe, frame));
+}
+
+fn append(h: TemporalHistory*, m: Move, visits: usize*): void {
+    var a: Args = { dst: h.bytes + m.dst, src: h.bytes + m.src, count: m.count, probe: h.bytes + m.probe, visits: visits };
+    temporal_run(h, invoke, bits(u8*, &a), sizeof(Args));
+    assert(h.status == TemporalStatus.Ok, "append move");
+}
+
+// Walk the recipe from the initial zero-filled allocation. Number each write
+// in program order and snapshot the full source before advancing any head.
+fn compare(h: TemporalHistory*, base: u8*, overlay: u8, removed: bool, moves: Move*, seen: Seen*, count: usize, check_work: bool): usize {
+    var bytes: u8[16];
+    var heads: u32[16];
+    assert(h.size == sizeof(decltype(bytes)) && h.calls.length == count, "oracle dimensions");
+    var next = convert(u32, h.size);
+    for (var i: usize = 0; i < h.size; i++) { bytes[i] = base[i]; heads[i] = next++; }
+    if !removed { bytes[1] = overlay; heads[1] = next; }
+    next++;
+    var read: usize = 0;
+    var reruns: usize = 0;
+    var subscribers = alloc(bool, h.reads.length);
+    assert(subscribers != null, "subscribe scratch");
+    defer free(subscribers);
+    for (var n: usize = 0; n < count; n++) {
+        var m = moves[n];
+        var prior = &seen[n];
+        var snapshot: u8[16];
+        var changed = false;
+        var call = h.calls.data[n];
+        assert(call.end == call.first + 3, "move and probe shape");
+        var src = h.accesses.data[call.first];
+        var dst = h.accesses.data[call.first + 1];
+        var probe = h.accesses.data[call.first + 2];
+        assert(src.kind == TemporalAccessKind.MoveSource && convert(usize, src.address) == m.src
+            && convert(usize, src.width) == m.count && convert(usize, src.first) == read, "source shape");
+        assert(dst.kind == TemporalAccessKind.MoveDestination && convert(usize, dst.address) == m.dst
+            && dst.width == src.width && dst.first == next, "destination shape");
+        for (var lane: usize = 0; lane < m.count; lane++) {
+            var at = m.src + lane;
+            snapshot[lane] = bytes[at];
+            changed ||= snapshot[lane] != prior.bytes[lane];
+            assert(read < h.reads.length && h.reads.data[read].producer == heads[at]
+                && h.reads.data[read].region == convert(u32, n), "snapshot producer and reader");
+            subscribers[read++] = true;
+        }
+        for (var lane: usize = 0; lane < m.count; lane++) {
+            var at = m.dst + lane;
+            prior.bytes[lane] = snapshot[lane];
+            var v = h.versions.data[next];
+            assert(v.prior == heads[at] && v.address == convert(u32, at)
+                && v.value == snapshot[lane] && v.candidate == v.value && !v.touched, "fresh store version");
+            bytes[at] = snapshot[lane]; heads[at] = next++;
+        }
+        var external = m.probe < m.dst || m.probe >= m.dst + m.count;
+        var result = bytes[m.probe];
+        var needed = changed || (external && result != prior.result);
+        if needed { reruns++; }
+        if check_work { assert(prior.visits == convert(usize, needed), "exact callback invocations"); }
+        prior.visits = 0;
+        prior.result = result;
+        assert(call.result == convert(usize, result) && call.candidate == call.result, "fresh result");
+        assert(probe.kind == TemporalAccessKind.Load && convert(usize, probe.address) == m.probe
+            && probe.width == 1 && convert(usize, probe.first) == read, "probe shape");
+        assert(read < h.reads.length && h.reads.data[read].producer == heads[m.probe]
+            && h.reads.data[read].region == convert(u32, n), "post-move producer and reader");
+        subscribers[read++] = external;
+    }
+    assert(h.versions.length == convert(usize, next) && h.reads.length == read, "all rows");
+    for (var id: u32 = 0; id < next; id++) {
+        var link = h.versions.data[id].readers;
+        while link != 0 {
+            var i = convert(usize, link - 1);
+            assert(i < read && subscribers[i] && h.reads.data[i].producer == id, "unique subscription");
+            subscribers[i] = false; link = h.reads.data[i].next;
+        }
+    }
+    for (var i: usize = 0; i < read; i++) { assert(!subscribers[i], "missing subscription"); }
+    for (var i: usize = 0; i < h.size; i++) {
+        assert(bytes[i] == h.bytes[i] && heads[i] == h.latest[i], "fresh region bytes and heads");
+    }
+    return reruns;
+}
+
+// Observe the live frame before temporal_run can discard a partial append.
+fn invalid_range(frame: TemporalFrame*, capture: u8*): usize {
+    var h = frame.history;
+    var reads = h.reads.length; var writes = h.versions.length; var accesses = h.accesses.length;
+    invoke(frame, capture);
+    assert(frame.failed && h.reads.length == reads && h.versions.length == writes
+        && h.accesses.length == accesses, "validate both spans before recording");
+    return 0;
+}
+
+extern fn tower_history_v1_move_twice(bytes: u8*, frame: TemporalFrame*): u8;
+fn twice(frame: TemporalFrame*, capture: u8*): usize {
+    return convert(usize, tower_history_v1_move_twice(frame.history.bytes, frame));
+}
+
+fn same_call(): void {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, 6) != null, "chain history");
+    defer temporal_destroy(h);
+    var value: u8 = 37;
+    var edit = temporal_edit(h);
+    var input = temporal_store_at(edit, temporal_point(h), h.bytes + 5, &value, 1);
+    assert(input.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "chain input");
+    assert(temporal_run(h, twice, null, 0) == convert(usize, value) && h.status == TemporalStatus.Ok, "chain record");
+    edit = temporal_edit(h);
+    value = 49;
+    assert(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1, "chain repair");
+    // Input, scalar store, three preceding move destinations, then final destination.
+    var producers: u32[8] = {6, 7, 1, 2, 8, 9, 10, 11};
+    assert(h.reads.length == sizeof(decltype(producers)) / sizeof(u32), "chain length");
+    for (var i: usize = 0; i < h.reads.length; i++) {
+        assert(h.reads.data[i].producer == producers[i], "own earlier producer");
+    }
+    assert(h.bytes[0] == value && h.bytes[1] == value && h.bytes[2] == value && h.bytes[3] == 0
+        && h.bytes[4] == 0 && h.bytes[5] == value && h.calls.data[0].result == convert(usize, value), "chain bytes");
+}
+
+extern fn tower_history_v1_shape_move(bytes: u8*, frame: TemporalFrame*): u8;
+fn shaped(frame: TemporalFrame*, capture: u8*): usize {
+    return convert(usize, tower_history_v1_shape_move(frame.history.bytes, frame));
+}
+
+fn shape_repair(): void {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, 12) != null, "shape history");
+    defer temporal_destroy(h);
+    var value: u8 = 32;
+    var edit = temporal_edit(h);
+    var input = temporal_store_at(edit, temporal_point(h), h.bytes, &value, 1);
+    assert(input.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "shape input");
+    assert(temporal_run(h, shaped, null, 0) == 32 && h.status == TemporalStatus.Ok, "shape baseline");
+    var head = h.latest[8];
+    for (value = 1; value <= 2; value++) {
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Trap
+            && h.reruns == 1, "changed range shape");
+        assert(h.bytes[0] == 32 && h.bytes[4] == 32 && h.bytes[8] == 32 && h.latest[8] == head
+            && h.versions.data[h.latest[4]].candidate == 32 && h.calls.data[0].result == 32, "discard first move");
+    }
+    edit = temporal_edit(h);
+    assert(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1
+        && h.bytes[4] == value && h.bytes[8] == value && h.calls.data[0].result == convert(usize, value), "shape retry");
+}
+
+fn reject(h: TemporalHistory*, dst: u8*, src: u8*, width: usize): void {
+    var a: Args = { dst: dst, src: src, count: width, probe: h.bytes, ..default };
+    var reads = h.reads.length; var writes = h.versions.length; var events = h.accesses.length;
+    var calls = h.calls.length; var captures = h.captures.length; var gap = h.gap;
+    temporal_run(h, invalid_range, bits(u8*, &a), sizeof(Args));
+    assert(h.status == TemporalStatus.Trap && h.reads.length == reads && h.versions.length == writes
+        && h.accesses.length == events && h.calls.length == calls && h.captures.length == captures && h.gap == gap, "append rollback");
+}
+
+fn insert_around_moves(): void {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, 3) != null, "move insertion region");
+    defer temporal_destroy(h);
+    var beginning = temporal_point(h);
+    append(h, { dst: 1, src: 0, count: 1, probe: 1 }, null);
+    var between = temporal_point(h);
+    var first_destination = h.latest[1];
+    append(h, { dst: 2, src: 1, count: 1, probe: 2 }, null);
+
+    var edit = temporal_edit(h);
+    var value: u8 = 7;
+    var hidden = temporal_store_at(edit, beginning, h.bytes + 1, &value, 1);
+    assert(hidden.owner == h && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 0
+        && h.latest[1] == first_destination && h.bytes[2] == 0, "move masks earlier insertion");
+    var read = h.accesses.data[h.calls.data[1].first].first;
+    var poison: u8 = 255;
+    edit = temporal_edit(h);
+    var rejected = temporal_store_at(edit, between, h.bytes + 1, &poison, 1);
+    assert(rejected.owner == h && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 1
+        && h.reads.data[read].producer == first_destination && h.reads.data[read].insertion == 0
+        && h.latest[1] == first_destination && h.bytes[1] == 0 && h.bytes[2] == 0
+        && h.calls.data[1].result == 0, "failed insertion restores move subscription and bytes");
+    edit = temporal_edit(h);
+    var visible = temporal_store_at(edit, between, h.bytes + 1, &value, 1);
+    assert(visible.owner == h && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1
+        && h.calls.data[0].result == 0 && h.calls.data[1].result == 7
+        && h.bytes[1] == 7 && h.bytes[2] == 7, "move replays from inserted byte");
+    assert(h.reads.data[read].producer == h.latest[1], "move subscribed to insertion");
+    edit = temporal_edit(h);
+    assert(temporal_remove(edit, visible) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1
+        && h.reads.data[read].producer == first_destination && h.bytes[1] == 0 && h.bytes[2] == 0
+        && h.calls.data[1].result == 0, "remove restores move producer and result");
+}
+
+insert_around_moves();
+shape_repair();
+same_call();
+var h = temporal_create();
+var base: u8[16];
+var size = sizeof(decltype(base));
+assert(h != null && temporal_record_region(h, size) != null, "register");
+for (var i: usize = 0; i < size; i++) { base[i] = convert(u8, i + 10); }
+var cover: u8 = 31;
+var edit = temporal_edit(h);
+var point = temporal_point(h);
+assert(temporal_store_at(edit, point, h.bytes, h.bytes + size, 1).owner == null
+    && temporal_repair(edit) == TemporalStatus.Trap, "end byte is outside captured input");
+edit = temporal_edit(h);
+var seed = temporal_store_at(edit, point, h.bytes, &base[0], size);
+var mask = temporal_store_at(edit, point, h.bytes + 1, &cover, sizeof(u8));
+assert(seed.owner == h && mask.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "seed");
+var foreign = temporal_create();
+assert(foreign != null && temporal_record_region(foreign, size) != null, "second history");
+assert(foreign.bytes != h.bytes + size && h.bytes != foreign.bytes + size, "distinct logical endpoints");
+reject(h, foreign.bytes, h.bytes, 2);
+reject(h, h.bytes, foreign.bytes, 2);
+reject(h, h.bytes + size - 1, h.bytes, 2);
+reject(h, h.bytes, h.bytes + size - 1, 2);
+reject(h, h.bytes, h.bytes + 1, ~convert(usize, 0));
+reject(h, bits(u8*, ~convert(usize, 0)), h.bytes, 2);
+reject(h, foreign.bytes, h.bytes, 0);
+reject(h, h.bytes, null, 0);
+var bad_probe: Args = { dst: h.bytes + 1, src: h.bytes, count: 3, probe: foreign.bytes, ..default };
+temporal_run(h, invoke, bits(u8*, &bad_probe), sizeof(Args));
+assert(h.status == TemporalStatus.Trap && h.calls.length == 0 && h.accesses.length == 0, "reject after completed move");
+assert(temporal_destroy(foreign), "foreign disposal");
+var moves: Move[6];
+moves[0] = { dst: 2, src: 0, count: 7, probe: 3 };
+moves[1] = { dst: 1, src: 3, count: 5, probe: 1 };
+moves[2] = { dst: 2, src: 2, count: 3, probe: 2 };
+moves[3] = { dst: 9, src: 6, count: 3, probe: 10 };
+moves[4] = { dst: 14, src: 13, count: 1, probe: 15 };
+moves[5] = { dst: size, src: size, count: 0, probe: 15 };
+var count = sizeof(decltype(moves)) / sizeof(Move);
+var seen: Seen[6] = default;
+for (var i: usize = 0; i < count; i++) { append(h, moves[i], &seen[i].visits); }
+compare(h, &base[0], cover, false, &moves[0], &seen[0], count, false);
+base[1] = 44;
+edit = temporal_edit(h);
+assert(temporal_replace(edit, seed, &base[0]) && temporal_repair(edit) == TemporalStatus.Ok, "masked edit");
+assert(compare(h, &base[0], cover, false, &moves[0], &seen[0], count, true) == 0 && h.reruns == 0, "masked work");
+var poison: u8 = 255;
+edit = temporal_edit(h);
+assert(temporal_replace(edit, mask, &poison) && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 1, "shape rollback");
+assert(seen[0].visits == 1, "one attempted move before failure");
+seen[0].visits = 0;
+assert(compare(h, &base[0], cover, false, &moves[0], &seen[0], count, true) == 0, "rollback state");
+cover = 67;
+edit = temporal_edit(h);
+assert(temporal_replace(edit, mask, &cover) && temporal_repair(edit) == TemporalStatus.Ok, "retry visible edit");
+var affected = compare(h, &base[0], cover, false, &moves[0], &seen[0], count, true);
+assert(affected == h.reruns && affected == 2, "visible exact work");
+edit = temporal_edit(h);
+assert(temporal_remove(edit, mask) && temporal_repair(edit) == TemporalStatus.Ok, "remove and rebind source");
+assert(compare(h, &base[0], cover, true, &moves[0], &seen[0], count, true) == h.reruns, "removal work");
+assert(temporal_destroy(h), "dispose");
+print(42);

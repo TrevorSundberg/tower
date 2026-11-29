@@ -1,0 +1,10 @@
+import tower;
+
+// Equivalent scalar memmove, including right overlap.
+export fn range_move(destination: u8*, source: u8*, count: usize): void {
+    if bits(usize, destination) > bits(usize, source) {
+        while count != 0 { count--; destination[count] = source[count]; }
+    } else {
+        for (var i: usize = 0; i < count; i++) { destination[i] = source[i]; }
+    }
+}
