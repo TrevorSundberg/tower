@@ -1,0 +1,185 @@
+import temporal_file_sample;
+import .library.temporal_file;
+import .library.temporal_history;
+import .library.temporal_source_diff;
+import .library.testing;
+import .library.test_data;
+import .library.bytes;
+import .library.bytes_types;
+import .host.driver_files;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+fn file_image(bytes: ByteBuffer*): SourceSnapshot {
+    return { data: bytes.data, size: bytes.length };
+}
+fn cold_file(path: u8*, retained: TemporalFile*, lifetime: u64): void {
+    var read: ByteBuffer = default;
+    defer bytes_dispose(&read);
+    assert(driver_read_file(path, &read));
+    var image = file_image(&read);
+    var cold: TemporalFile = default;
+    sample_start(&cold, lifetime, image);
+    sample_check(&cold, image);
+    sample_check(retained, image);
+    assert(cold.history.size == retained.history.size
+        && test_bytes_equal(cold.history.bytes, retained.history.bytes, cold.history.size));
+    assert(temporal_file_close(&cold));
+}
+fn file_step(path: u8*, file: TemporalFile*, text: u8*, changed: usize, repaired: usize, downstream_cutoffs: usize): void {
+    assert(driver_write_file(path, text, strlen(text)));
+    var read: ByteBuffer = default;
+    defer bytes_dispose(&read);
+    assert(driver_read_file(path, &read));
+    var ticket = temporal_file_ticket(file);
+    var repair = sample_update(file, ticket, file_image(&read));
+    var result = repair.file;
+    assert(repair.downstream_cutoffs == downstream_cutoffs);
+    assert(result.status == FileRepairStatus.Ok && file.revision == ticket.revision + 1);
+    assert(result.changed_bytes == changed && result.repaired_regions == repaired);
+    assert(result.cutoff_regions == sample_effects - repaired);
+    if changed == 0 { assert(result.diff_bytes == 0); }
+    cold_file(path, file, file.revision + 100);
+    printf("revision=%zu changed=%zu reruns=%zu skipped=%zu downstream_skipped=%zu\n",
+        convert(usize, file.revision), changed, repaired, result.cutoff_regions,
+        repair.downstream_cutoffs);
+}
+
+fn file_sequence(path: u8*): void {
+    var original = "Aaaaaaa!Bbbbbbb?Ccccccc.";
+    var moved = "Ccccccc.Aaaaaaa!Bbbbbbb?";
+    var unused = "Ccccccc.Aaaaaaa!Bbbzbbb?";
+    assert(driver_write_file(path, original, strlen(original)));
+    var file: TemporalFile = default;
+    var first: ByteBuffer = default;
+    assert(driver_read_file(path, &first));
+    sample_start(&file, 1, file_image(&first));
+    bytes_dispose(&first);
+    cold_file(path, &file, 101);
+    var stale = temporal_file_ticket(&file);
+    file_step(path, &file, "#Aaaaaaa!Bbbbbbb?Ccccccc.", 10, 6, 0);
+    file_step(path, &file, original, 10, 6, 0);
+    file_step(path, &file, moved, 24, 4, 0);
+    file_step(path, &file, moved, 0, 0, 2);
+    file_step(path, &file, unused, 1, 0, 2);
+    file_step(path, &file, "Ecccccc.Aaaaaaa!Bbbzbbb?", 1, 1, 2);
+    var ticket = temporal_file_ticket(&file);
+    var huge = "012345678901234567890123456789012";
+    assert(driver_write_file(path, huge, strlen(huge)));
+    var proposal: ByteBuffer = default;
+    defer bytes_dispose(&proposal);
+    assert(driver_read_file(path, &proposal));
+    assert(temporal_file_update(&file, ticket, file_image(&proposal), sample_limit).status == FileRepairStatus.TooLarge);
+    var candidate = init(SourceSnapshot) { data: moved, size: strlen(moved) };
+    assert(temporal_file_update(&file, stale, candidate, sample_limit).status == FileRepairStatus.Stale);
+    var foreign = ticket;
+    foreign.identity++;
+    assert(temporal_file_update(&file, foreign, candidate, sample_limit).status == FileRepairStatus.Stale);
+    assert(temporal_file_update(&file, ticket, candidate, 0).status == FileRepairStatus.Limit);
+    sample_check(&file, init(SourceSnapshot) { data: "Ecccccc.Aaaaaaa!Bbbzbbb?", size: candidate.size });
+    assert(file.revision == ticket.revision);
+    file_step(path, &file, "Dcccccc.Aaaaaaa!Bbbzbbb?", 1, 3, 0);
+    file_step(path, &file, "Ecccccc.@aaaaaa!Bbbzbbb?", 2, 3, 1);
+    assert(temporal_file_close(&file));
+    sample_start(&file, 2, candidate);
+    assert(temporal_file_update(&file, stale, candidate, sample_limit).status == FileRepairStatus.Stale);
+    assert(temporal_file_close(&file));
+}
+
+fn byte_at(s: SourceSnapshot, at: usize): u8 { return at < s.size ? s.data[at] : 0; }
+fn file_stress(): void {
+    var file: TemporalFile = default;
+    var left: u8[32] = default;
+    var right: u8[32] = default;
+    var prior = init(SourceSnapshot) { data: &left[0], ..default };
+    var next = init(SourceSnapshot) { data: &right[0], ..default };
+    sample_start(&file, 1, prior);
+    var seed: u32 = 77371;
+    for (var i: usize = 0; i < 4096; i++) {
+        next.size = convert(usize, test_xorshift32(&seed)) % (sample_capacity + 1);
+        for (var j: usize = 0; j < next.size; j++) {
+            next.data[j] = convert(u8, test_xorshift32(&seed) & 7);
+        }
+        var changes: usize = 0;
+        for (var j: usize = 0; j < sample_capacity; j++) {
+            if byte_at(prior, j) != byte_at(next, j) { changes++; }
+        }
+        var a: u32[6]; var b: u32[6];
+        sample_plain(prior, &a[0]); sample_plain(next, &b[0]);
+        var work = convert(usize, byte_at(prior, 0) != byte_at(next, 0));
+        var sum_dirty = a[0] != b[0];
+        for (var j: usize = 1; j < sample_properties; j++) {
+            if a[j] != b[j] { work++; sum_dirty = true; }
+        }
+        work += convert(usize, sum_dirty) + convert(usize, a[4] != b[4]);
+        var result = temporal_file_update(&file, temporal_file_ticket(&file), next, sample_limit);
+        assert(result.status == FileRepairStatus.Ok && result.changed_bytes == changes);
+        assert(result.repaired_regions == work && result.cutoff_regions == sample_effects - work);
+        sample_check(&file, next);
+        var swap = prior; prior = next; next = swap;
+    }
+    assert(temporal_file_close(&file));
+}
+
+
+// Empty file and zero suffix. Only the length word changes during growth.
+fn file_zero_suffix(): void {
+    var empty: SourceSnapshot = default;
+    var zeroes: u8[32] = default;
+    var full = init(SourceSnapshot) { data: &zeroes[0], size: sizeof(decltype(zeroes)) };
+    var file: TemporalFile = default;
+    assert(temporal_file_open(&file, 17, 0, 0, empty));
+    assert(temporal_file_update(&file, temporal_file_ticket(&file), empty, 0).status == FileRepairStatus.Ok);
+    assert(temporal_file_close(&file));
+    sample_start(&file, 18, empty);
+    var report = sample_update(&file, temporal_file_ticket(&file), full);
+    assert(report.file.changed_bytes == 0 && report.file.repaired_regions == 3);
+    sample_check(&file, full);
+    report = sample_update(&file, temporal_file_ticket(&file), empty);
+    assert(report.file.changed_bytes == 0 && report.file.repaired_regions == 3);
+    sample_check(&file, empty);
+    assert(temporal_file_close(&file));
+}
+
+fn reject_hash(frame: TemporalFrame*, args: u8*): usize {
+    var value = temporal_record_load(frame, frame.history.bytes, 1);
+    if value == 35 { temporal_record_fail(frame); }
+    return convert(usize, value);
+}
+
+fn file_trap_rollback(): void {
+    var old = init(SourceSnapshot) { data: "Aaaaaaa!Bbbbbbb?Ccccccc.", size: 24 };
+    var inserted = init(SourceSnapshot) { data: "#Aaaaaaa!Bbbbbbb?Ccccccc.", size: 25 };
+    var file: TemporalFile = default;
+    sample_start(&file, 19, old);
+    var h = file.history;
+    temporal_run(h, reject_hash, null, 0);
+    assert(h.status == TemporalStatus.Ok);
+    var ticket = temporal_file_ticket(&file);
+    var before = alloc(u8, h.size);
+    assert(before != null);
+    defer free(before);
+    copy(&before[0], h.bytes, h.size);
+    var results = alloc(usize, h.calls.length);
+    assert(results != null);
+    defer free(results);
+    for (var i: usize = 0; i < h.calls.length; i++) { results[i] = h.calls.data[i].result; }
+    var result = temporal_file_update(&file, ticket, inserted, sample_limit);
+    assert(result.status == FileRepairStatus.Trap && h.reruns == h.calls.length);
+    assert(file.revision == ticket.revision && file.length == old.size && test_bytes_equal(&before[0], h.bytes, h.size));
+    for (var i: usize = 0; i < h.calls.length; i++) { assert(results[i] == h.calls.data[i].result); }
+    inserted.data = "!Aaaaaaa!Bbbbbbb?Ccccccc.";
+    result = temporal_file_update(&file, ticket, inserted, sample_limit);
+    assert(result.status == FileRepairStatus.Ok && result.repaired_regions == h.calls.length);
+    assert(file.length == inserted.size && test_bytes_equal(inserted.data, h.bytes, inserted.size));
+    assert(temporal_file_close(&file));
+}
+
+var path = getenv("TEMPORAL_FILE");
+assert(path != null);
+file_sequence(path);
+file_stress();
+file_zero_suffix();
+file_trap_rollback();

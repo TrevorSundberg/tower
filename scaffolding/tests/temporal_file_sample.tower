@@ -1,0 +1,102 @@
+import .library.temporal_history;
+import .library.temporal_file;
+import .library.temporal_source_diff;
+import .library.testing;
+
+// Native sample. File bytes, length and all six persistent effects use the
+// recorder's load/store ABI. The controller performs file I/O outside replay.
+var sample_capacity: usize = 32;
+var sample_effects: usize = 6;
+var sample_properties: usize = 4;
+var sample_limit: usize = ~convert(usize, 0);
+struct Property { offset: usize; width: usize; mask: u64; slot: usize; }
+
+fn sample_property(f: TemporalFrame*, args: u8*): usize {
+    var p = bits(Property*, args);
+    var base = f.history.bytes;
+    var value = temporal_record_load(f, base + p.offset, p.width) & p.mask;
+    temporal_record_store(f, base + sample_capacity + sizeof(u32) + p.slot * sizeof(u32), value, sizeof(u32));
+    return convert(usize, value);
+}
+fn sample_sum(f: TemporalFrame*, args: u8*): usize {
+    var outputs = f.history.bytes + sample_capacity + sizeof(u32);
+    var sum: u64 = 0;
+    for (var i: usize = 0; i < sample_properties; i++) {
+        sum += temporal_record_load(f, outputs + i * sizeof(u32), sizeof(u32));
+    }
+    temporal_record_store(f, outputs + sample_properties * sizeof(u32), sum, sizeof(u32));
+    return convert(usize, sum);
+}
+fn sample_total(f: TemporalFrame*, args: u8*): usize {
+    var sum = f.history.bytes + sample_capacity + (sample_properties + 1) * sizeof(u32);
+    var total = temporal_record_load(f, sum, sizeof(u32)) * 3;
+    temporal_record_store(f, sum + sizeof(u32), total, sizeof(u32));
+    return convert(usize, total);
+}
+fn sample_start(file: TemporalFile*, identity: u64, image: SourceSnapshot): void {
+    assert(temporal_file_open(file, identity, sample_capacity, sample_effects * sizeof(u32), image));
+    var offsets: usize[4];
+    offsets[0] = 0; offsets[1] = 8; offsets[2] = 24; offsets[3] = sample_capacity;
+    var h = file.history;
+    for (var i: usize = 0; i < sample_properties; i++) {
+        var p = init(Property) { offset: offsets[i], width: i == 3 ? sizeof(u32) : 1,
+            mask: i == 0 ? 1 : ~convert(u64, 0), slot: i };
+        temporal_run(h, sample_property, bits(u8*, &p), sizeof(Property));
+        assert(h.status == TemporalStatus.Ok);
+    }
+    temporal_run(h, sample_sum, null, 0);
+    assert(h.status == TemporalStatus.Ok);
+    temporal_run(h, sample_total, null, 0);
+    assert(h.status == TemporalStatus.Ok);
+}
+
+// Independent untracked execution. No history, diff, padding or recorded
+// callback inputs/results participate in this reference.
+fn sample_plain(image: SourceSnapshot, out: u32*): void {
+    out[0] = image.size > 0 ? convert(u32, image.data[0]) & 1 : 0;
+    out[1] = image.size > 8 ? convert(u32, image.data[8]) : 0;
+    out[2] = image.size > 24 ? convert(u32, image.data[24]) : 0;
+    out[3] = convert(u32, image.size);
+    out[4] = out[0] + out[1] + out[2] + out[3];
+    out[5] = 3 * out[4];
+}
+fn sample_check(file: TemporalFile*, image: SourceSnapshot): void {
+    assert(file.length == image.size);
+    var out: u32[6];
+    sample_plain(image, &out[0]);
+    var h = file.history;
+    for (var i: usize = 0; i < file.capacity; i++) {
+        assert(h.bytes[i] == (i < image.size ? image.data[i] : 0));
+    }
+    for (var i: usize = 0; i < sizeof(u32); i++) {
+        assert(h.bytes[file.capacity + i] == convert(u8, (image.size >> (8 * i)) & 255));
+    }
+    assert(h.calls.length == sample_effects);
+    for (var i: usize = 0; i < sample_effects; i++) {
+        assert(h.calls.data[i].result == convert(usize, out[i]));
+        for (var lane: usize = 0; lane < sizeof(u32); lane++) {
+            var shift = convert(u32, 8 * lane);
+            var at = file.capacity + sizeof(u32) + i * sizeof(u32) + lane;
+            assert(h.bytes[at] == convert(u8, (out[i] >> shift) & 255));
+        }
+    }
+}
+
+// Report the cutoffs specifically inside this sample's two downstream calls.
+// Each call loads a disjoint set of producer words exactly once. Their results
+// survive at the paused end, so value comparisons also identify which input
+// sets converged. The history independently counts actual replay invocations.
+struct SampleRepair { file: FileRepair; downstream_cutoffs: usize; }
+fn sample_update(file: TemporalFile*, ticket: TemporalFileTicket, next: SourceSnapshot): SampleRepair {
+    var h = file.history;
+    var before: usize[5];
+    for (var i: usize = 0; i <= sample_properties; i++) { before[i] = h.calls.data[i].result; }
+    var result = temporal_file_update(file, ticket, next, sample_limit);
+    if result.status != FileRepairStatus.Ok { return { file: result, ..default }; }
+    var properties_equal = true;
+    for (var i: usize = 0; i < sample_properties; i++) {
+        properties_equal &&= before[i] == h.calls.data[i].result;
+    }
+    var sum_equal = before[sample_properties] == h.calls.data[sample_properties].result;
+    return { file: result, downstream_cutoffs: convert(usize, properties_equal) + convert(usize, sum_equal) };
+}

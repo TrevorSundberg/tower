@@ -1,0 +1,104 @@
+import temporal_file_sample;
+import .library.temporal_history;
+import .library.temporal_file;
+import .library.temporal_source_diff;
+import .library.bytes_types;
+import .library.bytes;
+import .library.testing;
+import .host.driver_files;
+
+extern fn strlen(text: u8*): usize;
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+fn profile_now(): usize {
+    var stamp: i64[2];
+    assert(clock_gettime(1, &stamp[0]) == 0);
+    return convert(usize, stamp[0]) * 1000000000 + convert(usize, stamp[1]);
+}
+fn sample_payload(file: TemporalFile*): usize {
+    var h = file.history;
+    return sizeof(TemporalFile) + sizeof(TemporalWrite) * file.capacity + sizeof(TemporalHistory)
+        + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccess)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+}
+
+fn profile(): void {
+    var path = getenv("TEMPORAL_FILE"); var mode = getenv("MODE");
+    assert(path != null && mode != null);
+    var retained = strcmp(mode, "retained") == 0;
+    var cold = strcmp(mode, "cold") == 0;
+    assert(retained || cold || strcmp(mode, "plain") == 0);
+    var versions: u8*[8];
+    versions[0] = "Aaaaaaa!Bbbbbbb?Ccccccc.";
+    versions[1] = "#Aaaaaaa!Bbbbbbb?Ccccccc.";
+    versions[2] = versions[0];
+    versions[3] = "Ccccccc.Aaaaaaa!Bbbbbbb?";
+    versions[4] = versions[3];
+    versions[5] = "Ccccccc.Aaaaaaa!Bbbzbbb?";
+    versions[6] = "Ecccccc.Aaaaaaa!Bbbzbbb?";
+    versions[7] = "Dcccccc.Aaaaaaa!Bbbzbbb?";
+    var count = sizeof(decltype(versions)) / sizeof(u8*);
+    var file: TemporalFile = default;
+    var payload: usize = 0;
+    assert(driver_write_file(path, versions[count - 1], strlen(versions[count - 1])));
+    var initial: ByteBuffer = default;
+    assert(driver_read_file(path, &initial));
+    if retained {
+        sample_start(&file, 1, init(SourceSnapshot) { data: initial.data, size: initial.length });
+        payload = sample_payload(&file);
+    }
+    bytes_dispose(&initial);
+    var wall: usize[8] = default; var reads: usize[8] = default;
+    var second: usize[8] = default; var grants: usize[8] = default;
+    var work: usize[8] = default; var checksum: usize = 0;
+    var cycles: usize = 2000;
+    for (var i: usize = 0; i < cycles; i++) {
+        for (var j: usize = 0; j < count; j++) {
+            var text = versions[j];
+            assert(driver_write_file(path, text, strlen(text)));
+            var read: ByteBuffer = default;
+            var begin = profile_now();
+            assert(driver_read_file(path, &read));
+            var image = init(SourceSnapshot) { data: read.data, size: read.length };
+            var start = profile_now();
+            var total: usize = 0;
+            if retained {
+                var repair = temporal_file_update(&file, temporal_file_ticket(&file), image, sample_limit);
+                assert(repair.status == FileRepairStatus.Ok);
+                grants[j] = repair.diff_bytes;
+                work[j] += repair.repaired_regions;
+                total = file.history.calls.data[sample_effects - 1].result;
+            } else {
+                if cold {
+                    sample_start(&file, convert(u64, i * count + j + 1), image);
+                    total = file.history.calls.data[sample_effects - 1].result;
+                    assert(temporal_file_close(&file));
+                } else {
+                    var out: u32[6];
+                    sample_plain(image, &out[0]); total = convert(usize, out[5]);
+                }
+                work[j] += sample_effects;
+            }
+            var elapsed = profile_now() - start;
+            var reference: u32[6]; sample_plain(image, &reference[0]);
+            assert(total == convert(usize, reference[5]));
+            if retained { sample_check(&file, image); }
+            checksum += total;
+            bytes_dispose(&read);
+            reads[j] += start - begin; wall[j] += elapsed;
+            if i == 1 { second[j] = elapsed; }
+        }
+    }
+    if retained { assert(payload == sample_payload(&file) && temporal_file_close(&file)); }
+    printf("cycles=%zu checksum=%zu retained_capacity=%zu cases=%zu calls=%zu\n", cycles, checksum, payload, count, cycles * count);
+    for (var j: usize = 0; j < count; j++) {
+        printf("case=%zu read_ns=%zu apply_ns=%zu second_ns=%zu scratch_bytes=%zu\n", j, reads[j], wall[j], second[j], grants[j]);
+        print(work[j]);
+    }
+}
+profile();
