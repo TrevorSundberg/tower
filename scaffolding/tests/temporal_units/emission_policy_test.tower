@@ -1,0 +1,35 @@
+import tower;
+import emission_image;
+import emission_history;
+import ..library.temporal_history;
+import ..library.testing;
+import ..host.memory_types;
+
+export fn main(): i32 {
+    var slot: EmissionPublication = default;
+    defer close_publication(&slot);
+    var bytes: u8[4] = {3, 1, 4, 1};
+    var size = sizeof(decltype(bytes));
+    var source = &bytes[0];
+    var policy = emission_policy(true);
+    assert(publish_emission(&slot, policy, source, size, null) == EmissionDemand.Ready);
+    assert(slot.image.data != source && slot.history.calls.data[0].result == 1);
+    assert(publish_emission(&slot, policy, source, size, null) == EmissionDemand.Clean);
+    bytes[1] = 4; bytes[2] = 1;
+    var fault: CompilerMemoryState = default;
+    assert(publish_emission(&slot, policy, source, size, &fault) == EmissionDemand.Failed);
+    assert(fault.allocation_calls == 1 && fault.live_buffers == 0);
+    assert(slot.image.data[1] == 1 && slot.image.data[2] == 4 && slot.image.revision == 1);
+    assert(publish_emission(&slot, policy, source, size, null) == EmissionDemand.Ready);
+    assert(publish_emission(&slot, policy, source, size - 1, null) == EmissionDemand.Ready);
+    policy = emission_policy(false);
+    assert(publish_emission(&slot, policy, source, size - 1, null) == EmissionDemand.Ready);
+    // These two identity probes never dispatch an unsupported machine.
+    policy.target = "different target";
+    assert(publish_emission(&slot, policy, source, size - 1, null) == EmissionDemand.Ready);
+    policy.options = "different feature set";
+    assert(publish_emission(&slot, policy, source, size - 1, null) == EmissionDemand.Ready);
+    assert(publish_emission(&slot, policy, source, size - 1, null) == EmissionDemand.Clean);
+    assert(slot.image.revision == 6 && slot.history.calls.data[0].result == slot.image.revision);
+    return 0;
+}
