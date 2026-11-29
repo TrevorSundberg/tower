@@ -215,7 +215,11 @@ queue, and the twelve fenced presents and checked captures across both
 extents. A second checker invocation must reject a copy with its last byte
 flipped at frame 11, pixel (510,292). The original capture and digest stay
 in the report. A failed launch or present retains its own exit and streams.
-The SwiftShader result qualifies the software rendering path.
+On Windows Server 2022, SwiftShader presented six 720×450 frames and six
+511×293 frames in FIFO mode. All 12 guarded command packets and all
+2,842,338 pixels matched the CPU fixtures. The checker rejected the altered
+last pixel at (510, 292). The vendor run on the Hyper-V desktop still exited
+with `0xC0000135` before presentation. [SwiftShader job and capture](https://github.com/TrevorSundberg/tower/actions/runs/46278750338/job/141395907179)
 
 ## Rendering contract and observed results
 

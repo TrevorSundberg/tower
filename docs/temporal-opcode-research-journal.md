@@ -149623,3 +149623,42 @@ when their inputs change. Manual dispatch retains the vendor default and can
 select the pinned software driver. Each job preserves its own result and
 artifact if the other fails. The software job uses the ordinary sealed app,
 checker and CPU fixtures. These checks have no playground distribution inputs.
+
+### SwiftShader presents the sealed generated draw on native Windows
+
+At source 3b83cac7 the x64 Windows Server 2022 runner used the original
+9a370c5a executable and reference files. The software and vendor jobs each
+reported Windows build 20348, image 20261123.376.1, session 2 and the
+Hyper-V Video display 1414:008c, WDDM 1.3, 1024×768 at 64 Hz. Both jobs
+verified the same 17-member ZIP. The vendor run found no system Vulkan
+loader and exited 0xc0000135 before producing output. The checker returned
+1 and there was no capture. The workflow therefore reports a failed vendor
+job alongside a passed software job.
+[Windows jobs](https://github.com/TrevorSundberg/tower/actions/runs/46278750338).
+
+For the software job, the loaded app-local SDL3, Vulkan loader and
+SwiftShader DLL paths and hashes matched their sealed or pinned inputs.
+The loader reported the selected local manifest and SwiftShader ICD.
+The application used VK_KHR_win32_surface and selected SwiftShader Device
+(Subzero), CPU, Vulkan 1.3.0, vendor/device 1ae0:c0de, driver ID 10, UUID
+53776966745368616465725555494400. Graphics and presentation used queue
+family 0. Both swapchains used FIFO, BGRA8 UNORM, two images, identity
+transform and requested usage 17. The six 720×450 frames and subsequent
+six 511×293 frames reported their fence completions in order.
+
+Both ordinary process exits were zero. The manager rebuilt the expected
+12 frame headers, 3,408 packet bytes and all 2,842,338 pixels from the
+sealed CPU fixtures and verified EOF. The 11,372,952-byte native capture
+had SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+The negative changed the last byte of a copy, 255 to 254 at offset
+11,372,951. The sealed checker returned 1 at frame 11, pixel (510,292).
+The SwiftShader report ZIP (artifact 15316884566) matched GitHub digest
+`d0a9921933540186f682c267b749f2e666f1cd3eb6d74116dad06aece1d9d18e`.
+The vendor ZIP (15316844793) matched
+`35fbefbc01f930cdc902f9bf4989a8feaa0239ad35d74e673163c363d0c53464`.
+The evidence qualifies native Win32 surface presentation on this software
+device. Physical Windows vendor-GPU execution and scanout remain open.
+Job 46d6e6c8 covers borderless and desktop fullscreen restoration in an
+interactive Win32 window. This results entry changes no executable or
+performance claim. The playground retains the tested ebbb0270 distribution.
