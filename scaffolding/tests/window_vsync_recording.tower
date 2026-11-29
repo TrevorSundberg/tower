@@ -1,0 +1,101 @@
+import tower;
+import .examples.tower_vulkan_window;
+import library.graphics.native_window;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.presentation_types;
+import library.graphics.vulkan.presentation_device;
+import library.graphics.vulkan.sdl3_presentation;
+import library.graphics.vulkan.swapchain;
+
+// Linker-wrapped WSI boundary. No driver or display is called in this fixture.
+struct ModeRecording {
+    count_calls: u32; list_calls: u32; acquire_calls: u32; caps_calls: u32;
+    fail_list: bool; acquired_chain: VkSwapchainHandle*;
+}
+
+export fn __wrap_SDL_GetTicks(): u64 { return 1000; }
+export fn __wrap_SDL_WaitEventTimeout(event: NativeEvent*, ms: i32): bool {
+    if event != null || ms != 50 { abort(); }
+    puts("mapped FIFO waited 50 ms"); return false;
+}
+
+export fn __wrap_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, caps: SurfaceCaps*): i32 {
+    var record = bits(ModeRecording*, physical);
+    record.caps_calls++; return VkDeviceLost;
+}
+
+export fn __wrap_vkGetPhysicalDeviceSurfacePresentModesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, modes: u32*): i32 {
+    var record = bits(ModeRecording*, physical);
+    if modes == null { record.count_calls++; *count = 1; return 0; }
+    record.list_calls++;
+    if record.fail_list || *count != 1 { return VkDeviceLost; }
+    modes[0] = VkFifoMode;
+    return 0;
+}
+
+export fn __wrap_vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32 {
+    var record = bits(ModeRecording*, device);
+    record.acquire_calls++;
+    record.acquired_chain = chain;
+    return VkTimeout;
+}
+
+export fn __wrap_main(): i32 {
+    var selected = VkFifoMode;
+    var event: NativeEvent = default;
+    var key = bits(NativeKeyboardEvent*, &event);
+    key.kind = SdlKeyDown; key.key = convert(u32, *"v"); key.down = true;
+    key.repeat = true; window_vsync_key(&event, &selected);
+    if selected != VkFifoMode { return 1; }
+    key.repeat = false; key.down = false; window_vsync_key(&event, &selected);
+    if selected != VkFifoMode { return 2; }
+    key.down = true; window_vsync_key(&event, &selected);
+    if selected != convert(u32, QueuePresentMode.Immediate) { return 3; }
+
+    var record: ModeRecording = default;
+    var ctx: PresentDevice = { physical: bits(VkPhysicalDeviceHandle*, &record), device: bits(VkDeviceHandle*, &record), ..default };
+    var chain: VkSwapchainHandle;
+    var drawable: PresentDrawable = { pixels: { width: 720, height: 450 }, display: 1 };
+    var swap: WindowSwapchain = { chain: &chain, usage: VkColorAttachmentUsage, drawable: drawable.pixels, display: drawable.display, mode: VkFifoMode, ..default };
+    var color: VkClearValue = default;
+    var status = present_frame_selection_with(u32, &ctx, &swap, drawable, &selected, true, color, 0, present_clear_only);
+    if status != FrameStatus.Retry || selected != VkFifoMode || swap.chain != &chain || swap.dirty
+        || record.count_calls != 1 || record.list_calls != 1 || record.acquire_calls != 1 || record.acquired_chain != &chain { return 4; }
+    key.repeat = true; window_vsync_key(&event, &selected);
+    status = present_frame_selection_with(u32, &ctx, &swap, drawable, &selected, true, color, 0, present_clear_only);
+    if status != FrameStatus.Retry || record.count_calls != 1 || record.list_calls != 1 || record.acquire_calls != 2 { return 5; }
+
+    // Withheld feedback on FIFO must survive a refused IMMEDIATE request.
+    key.repeat = false; window_vsync_key(&event, &selected);
+    var index: u32;
+    status = present_acquire_frame(&ctx, &swap, drawable, &selected, true, true, &index);
+    if status != FrameStatus.Suspended || selected != VkFifoMode || record.acquire_calls != 2
+        || record.list_calls != 2 || swap.chain != &chain { return 8; }
+
+    record.fail_list = true; key.repeat = false; window_vsync_key(&event, &selected);
+    status = present_frame_selection_with(u32, &ctx, &swap, drawable, &selected, true, color, 0, present_clear_only);
+    if status != FrameStatus.Failed || swap.chain != &chain || record.acquire_calls != 2 || record.list_calls != 3 { return 6; }
+    selected = VkFifoLatestReady; window_vsync_key(&event, &selected);
+    if selected != VkFifoMode { return 7; }
+    // Even a transfer-capable handle must meet both capture constraints before the feedback wait.
+    var usage = VkColorAttachmentUsage | VkTransferSrcUsage;
+    swap.usage = usage; swap.clipped = 1; swap.transform = VkSurfaceTransformIdentity;
+    status = present_acquire_frame_usage(&ctx, &swap, drawable, &selected, false, true, usage, &index);
+    if status != FrameStatus.Failed || record.caps_calls != 1 { return 9; }
+    swap.clipped = 0; swap.transform = 2;
+    status = present_acquire_frame_usage(&ctx, &swap, drawable, &selected, false, true, usage, &index);
+    if status != FrameStatus.Failed || record.caps_calls != 2 { return 10; }
+    swap.transform = VkSurfaceTransformIdentity;
+    status = present_acquire_frame_usage(&ctx, &swap, drawable, &selected, false, true, usage, &index);
+    if status != FrameStatus.Suspended || record.caps_calls != 2 || record.acquire_calls != 2 || swap.chain != &chain { return 11; }
+    var feedback: WaylandFrames = {callback: bits(WlProxy*, &record), ..default};
+    status = sdl_acquire_frame(&ctx, &swap, drawable, &selected, false, usage, &feedback, &index);
+    if status != FrameStatus.Suspended || feedback.callback == null
+        || record.caps_calls != 2 || record.acquire_calls != 2 { return 12; }
+    puts("recording passed: repeat ignored, FIFO chain reacquired, query failure propagated, extension switched to FIFO");
+    puts("capture contract checked before suspended FIFO feedback");
+    return 0;
+}

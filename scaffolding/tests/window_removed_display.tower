@@ -1,0 +1,34 @@
+import tower;
+import library.graphics.native_window;
+
+// The Linux test link wraps SDL's getters. The test window owns its display ID.
+export fn __wrap_SDL_GetDisplayForWindow(w: NativeWindow*): u32 { return *bits(u32*, w); }
+export fn __wrap_SDL_GetWindowFlags(w: NativeWindow*): u64 { return SdlFullscreen | SdlResizable; }
+export fn __wrap_SDL_GetWindowFullscreenMode(w: NativeWindow*): NativeDisplayMode* { return null; }
+export fn __wrap_SDL_GetCurrentDisplayMode(id: u32): NativeDisplayMode* {
+    puts("mock current mode queried"); return null;
+}
+export fn __wrap_SDL_GetDesktopDisplayMode(id: u32): NativeDisplayMode* {
+    puts("mock desktop mode queried"); return null;
+}
+export fn __wrap_SDL_GetWindowPosition(w: NativeWindow*, x: i32*, y: i32*): bool {
+    *x = 0; *y = 0; return true;
+}
+export fn __wrap_SDL_GetWindowSize(w: NativeWindow*, x: i32*, y: i32*): bool {
+    *x = 1600; *y = 1000; return true;
+}
+export fn __wrap_SDL_GetWindowSizeInPixels(w: NativeWindow*, x: i32*, y: i32*): bool {
+    *x = 2400; *y = 1500; return true;
+}
+export fn __wrap_SDL_GetError(): u8* { return "mock mode unavailable"; }
+export fn main(): i32 {
+    var id: u32 = 1; var w = bits(NativeWindow*, &id); var state: WindowState;
+    if !window_read_state(w, &state, id) || state.display != 0
+        || state.mode != WindowMode.Desktop || !state.resizable || state.current.width != 0
+        || state.width != 1600 || state.height != 1000 || state.pixels_w != 2400 || state.pixels_h != 1500 { return 1; }
+    puts("detached geometry accepted");
+    state.display = 73;
+    if window_read_state(w, &state, 2) || state.display != 73 { return 2; }
+    if window_state(w, &state) || state.display != 73 { return 3; }
+    puts("window removal state checks passed"); return 0;
+}

@@ -11,7 +11,7 @@ import library.graphics.vulkan.swapchain;
 // The fake driver lends a different handle on each create, and never signals acquisition.
 struct UsageRecording {
     caps: SurfaceCaps; queries: u32; creates: u32; acquisitions: u32; destructions: u32;
-    created: SwapchainInfo; handles: u32[4]; active: VkSwapchainHandle*; acquired: VkSwapchainHandle*;
+    created: SwapchainInfo; handles: u32[6]; active: VkSwapchainHandle*; acquired: VkSwapchainHandle*;
     view: VkImageViewHandle*; fence: VkFenceHandle*; idle: bool; create_result: i32; view_result: i32;
 }
 
@@ -125,7 +125,10 @@ export fn main(): i32 {
     if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Retry || swap.chain != null || r.active != null
         || r.acquisitions != 5 || r.destructions != 3 { return 12; }
     // A driver may write an unusable output on failure. Only successful creations are owned.
-    r.creates = 0; r.create_result = 0; r.view_result = VkDeviceLost;
+    r.create_result = VkDeviceLost;
+    if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Failed || swap.chain != null || r.active != null
+        || r.destructions != 3 { return 15; }
+    r.create_result = 0; r.view_result = VkDeviceLost;
     if usage_frame(&ctx, &swap, drawable, capture) != FrameStatus.Failed || r.acquisitions != 5 { return 13; }
     if !present_release(&ctx, &swap) || r.active != null || r.destructions != 4 { return 14; }
     puts("passed ordinary, transfer, repeated capture, return to ordinary, refusal and signed failure retirement");

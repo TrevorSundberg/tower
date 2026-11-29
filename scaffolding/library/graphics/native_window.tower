@@ -21,12 +21,14 @@ var SdlMinimized: u64 = 64;
 var SdlHighPixelDensity: u64 = 8192;
 var SdlVulkan: u64 = 268435456;
 var SdlQuitEvent: u32 = 256;
+var SdlDisplayRemoved: u32 = 339;
 var SdlKeyDown: u32 = 768;
 var SdlReturn: u32 = 13;
 var SdlKeypadEnter: u32 = 1073741912;
 var SdlAlt: u16 = 768;
 // SDL_Event is a 128-byte union, aligned for its largest pointer on 64-bit hosts.
 struct NativeEvent { kind: u32; reserved: u32; payload: u64[15]; }
+struct NativeDisplayEvent { kind: u32; reserved: u32; timestamp: u64; display: u32; data1: i32; data2: i32; }
 // SDL_KeyboardEvent member of SDL_Event on Linux x64 and Win64.
 struct NativeKeyboardEvent {
     kind: u32; reserved: u32; timestamp: u64; window_id: u32; keyboard_id: u32;
@@ -72,24 +74,35 @@ extern fn puts(text: u8*): i32;
 
 fn window_error(operation: u8*): bool { puts(operation); puts(SDL_GetError()); return false; }
 
-fn window_state(window: NativeWindow*, state: WindowState*): bool {
+fn window_read_state(window: NativeWindow*, state: WindowState*, removed_display: u32): bool {
     var flags = SDL_GetWindowFlags(window);
     var display = SDL_GetDisplayForWindow(window);
-    var current = SDL_GetCurrentDisplayMode(display);
-    var desktop = SDL_GetDesktopDisplayMode(display);
-    if current == null || desktop == null { return window_error("query display modes"); }
     var mode = WindowMode.Decorated;
     if (flags & SdlFullscreen) != 0 {
         mode = WindowMode.Desktop;
         if SDL_GetWindowFullscreenMode(window) != null { mode = WindowMode.Exclusive; }
     } else { if (flags & SdlBorderless) != 0 { mode = WindowMode.Undecorated; } }
-    *state = { mode: mode, display: display, current: *current, desktop: *desktop,
-        minimized: (flags & SdlMinimized) != 0, resizable: (flags & SdlResizable) != 0, ..default };
-    // The copies describe timings only; SDL owns and can replace its private mode data.
-    state.current.internal = null; state.desktop.internal = null;
+    var snapshot: WindowState = { mode: mode, display: display, minimized: (flags & SdlMinimized) != 0,
+        resizable: (flags & SdlResizable) != 0, ..default };
+    if removed_display != 0 && display == removed_display {
+        // Wayland can require a new surface commit before SDL associates the
+        // window with its surviving output. Only the removed output lost its timings.
+        snapshot.display = 0;
+    } else {
+        var current = SDL_GetCurrentDisplayMode(display);
+        var desktop = SDL_GetDesktopDisplayMode(display);
+        if current == null || desktop == null { return window_error("query display modes"); }
+        snapshot.current = *current; snapshot.desktop = *desktop;
+        snapshot.current.internal = null; snapshot.desktop.internal = null;
+    }
+    *state = snapshot;
     if !SDL_GetWindowPosition(window, &state.x, &state.y) || !SDL_GetWindowSize(window, &state.width, &state.height)
         || !SDL_GetWindowSizeInPixels(window, &state.pixels_w, &state.pixels_h) { return window_error("query window geometry"); }
     return true;
+}
+
+fn window_state(window: NativeWindow*, state: WindowState*): bool {
+    return window_read_state(window, state, 0);
 }
 
 fn window_display_timing(mode: NativeDisplayMode*): FullscreenDisplayMode {
@@ -212,4 +225,71 @@ fn native_vulkan_window(title: u8*, width: i32, height: i32): NativeWindow* {
     var window = SDL_CreateWindow(title, width, height, SdlResizable | SdlVulkan | SdlHighPixelDensity);
     if window == null { window_error("create resizable Vulkan window"); }
     return window;
+}
+
+// Wayland FIFO WSI can wait inside queue present for the previous frame callback.
+// Request our own callback on the same buffer commit. SDL dispatches its surface's
+// queue on the video thread. Keep the listener and its owner stable until disposal.
+struct WlProxy {}
+struct WlInterface {}
+struct SdlSharedObject {}
+extern fn SDL_LoadObject(path: u8*): SdlSharedObject*;
+extern fn SDL_LoadFunction(object: SdlSharedObject*, name: u8*): function(void);
+extern fn SDL_UnloadObject(object: SdlSharedObject*): void;
+extern fn SDL_GetWindowProperties(window: NativeWindow*): u32;
+extern fn SDL_GetPointerProperty(props: u32, name: u8*, fallback: void*): void*;
+extern fn SDL_HideWindow(window: NativeWindow*): bool;
+extern fn SDL_ShowWindow(window: NativeWindow*): bool;
+extern fn SDL_WaitEventTimeout(event: NativeEvent*, ms: i32): bool;
+
+var WaylandSurfaceFrame: u32 = 3;
+var WlFrameRequest: type = function(WlProxy*, WlProxy*, u32, void**, WlInterface*);
+var WlFrameDone: type = function(void, WaylandFrames*, WlProxy*, u32);
+var WlListen: type = function(i32, WlProxy*, WlFrameDone*, WaylandFrames*);
+var WlDestroy: type = function(void, WlProxy*);
+struct WaylandFrames {
+    library: SdlSharedObject*; surface: WlProxy*; interface: WlInterface*;
+    request: WlFrameRequest; listen: WlListen; destroy: WlDestroy; done: WlFrameDone;
+    callback: WlProxy*; last_present: u64;
+}
+
+fn window_cancel_frame(frames: WaylandFrames*): void {
+    if frames.callback != null { frames.destroy(frames.callback); frames.callback = null; }
+}
+
+fn window_frame_done(frames: WaylandFrames*, callback: WlProxy*, time: u32): void {
+    window_cancel_frame(frames);
+}
+
+fn window_open_frames(window: NativeWindow*, frames: WaylandFrames*): bool {
+    if SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0 { return true; }
+    frames.surface = bits(WlProxy*, SDL_GetPointerProperty(SDL_GetWindowProperties(window), "SDL.window.wayland.surface", null));
+    if frames.surface == null { return window_error("get Wayland window surface"); }
+    frames.library = SDL_LoadObject("libwayland-client.so.0");
+    if frames.library == null { return window_error("load Wayland client"); }
+    // The POSIX SDL loader resolves the protocol's exported data and function symbols.
+    frames.interface = bits(WlInterface*, SDL_LoadFunction(frames.library, "wl_callback_interface"));
+    frames.request = bits(WlFrameRequest, SDL_LoadFunction(frames.library, "wl_proxy_marshal_array_constructor"));
+    frames.listen = bits(WlListen, SDL_LoadFunction(frames.library, "wl_proxy_add_listener"));
+    frames.destroy = bits(WlDestroy, SDL_LoadFunction(frames.library, "wl_proxy_destroy"));
+    frames.done = window_frame_done;
+    if frames.interface == null || frames.request == null || frames.listen == null || frames.destroy == null {
+        return window_error("resolve Wayland frame callback API");
+    }
+    return true;
+}
+
+fn window_close_frames(frames: WaylandFrames*): void {
+    window_cancel_frame(frames);
+    if frames.library != null { SDL_UnloadObject(frames.library); }
+}
+
+fn window_request_frame(frames: WaylandFrames*): bool {
+    if frames.callback != null { return true; }
+    var new_id: void* = null;
+    frames.callback = frames.request(frames.surface, WaylandSurfaceFrame, &new_id, frames.interface);
+    if frames.callback == null || frames.listen(frames.callback, &frames.done, frames) != 0 {
+        puts("request Wayland surface frame callback"); return false;
+    }
+    return true;
 }

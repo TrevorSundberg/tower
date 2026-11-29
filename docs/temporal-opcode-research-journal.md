@@ -123595,3 +123595,104 @@ two queries, two creates and one acquisition. Warm captures and return to
 ordinary drawing use the second handle. Missing transfer source, an additional
 unsupported usage bit, nonidentity transform, out-of-date create and failed
 view creation exercise refusal, signed results and disposal.
+
+#### Callback integration and hardware verification
+
+The usage fix is f63f4ddc666cb30767db316dcbae40ee42bb08b4. The integration
+uses the mapped Wayland acquisition/render split from 1e981e1b6087cb95bf6908d91e6a6cb428c668dc
+and its removed-display dependency from 42069b79. The SDL wait and frame
+request now serve both the ordinary loop and the generated recorder. The
+surface gets its first buffer after reconfiguration. Pending feedback on a
+compatible FIFO chain suspends acquisition. The wrapped host boundary saw
+the settled 50 ms wait, preserved the pending callback and recorded zero
+additional acquisitions. An otherwise transfer-capable clipped or rotated
+chain reached caps preflight before that wait. The first mock clock attempted
+a mutable module variable, which the kit rejected. The passing fixture
+uses a fixed clock and observes the SDL call. The removed-display and live
+mode refusal controls also passed. Earlier compositor visibility measurements
+belong to a16c4ad5. This qualification ran the X11 WSI used by the producer.
+The worker mirror's origin/main identified 56aef337. Integration with the
+manager's 7f421589 freeze remains a publication step owned by the manager.
+
+Host 4 used Debian 12 x86-64, kernel 7.0.0-43-generic, Ryzen 7 5800H
+(8 cores, 16 threads, affinity 0–15, quota 15.36 CPUs). SDL's X11 driver
+used display :91, drawable display 1, adapter 0 on PCI 0000:01:00.0,
+NVIDIA GeForce RTX 3060 Laptop GPU, UUID ede38fa85d359c56d65f1daa39181f4c,
+driver 615.71.09, Vulkan vendor/device 4318/9568 and queue family 0 for
+graphics and present. The producer used the desktop RTX 3060 on host 2.
+Both used FIFO, format 44 (BGRA8 UNORM), identity transform and three images
+per chain. Host 4 advertised usage 159 and storage offset alignment 16.
+
+With the producer's kit, run `build OUT`, `check_usage OUT` (both scripts
+in scaffolding/examples/vulkan_generated_draw), `OUT/run --adapter 0` and
+`(cd OUT && ./check "$P/inputs/webgpu")` with the README environment.
+The compiler was the supplied a7d3db5d driver, SHA-256
+`9de6c3853aba129927d9cb594e610bf7562d624f2f40fbc6994ba6273e3da2f3`,
+native target x86_64-unknown-linux-gnu, LLVM 19.1.7, GNU cc 12.2 and
+ld 2.40. At jobs 1 and 4, all three vulkan1.1 stages matched the
+producer and passed spirv-val. The traced live modules matched those
+bytes. The production ELF changed from SHA-256
+`b68980f9024683de62b179657294d5cbc8a9a7a7c08bd64b2a66813474189003` to
+`3b09c68710653f61b6f2e1872f9752d8076b05d8d09bebc3abab4dcbd754ac12`.
+
+Both production versions matched SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+All 12 packets and 2,842,338 pixels matched. Six frames per extent returned
+counts 0,3,3,0,0,3. All eight retained padded WebGPU maps matched the
+CPU references. Mutating one guard or one pixel in disposable copies
+failed the checker at frame 0. A separate ordinary 12-frame run completed.
+The Khronos 1.3.239 layer loaded with synchronization validation and produced
+zero validation diagnostics. GFXReconstruct 0.9.18 recorded 12 acquires,
+12 dispatches, eight indirect and four direct draws, 12 submits, 24 fence
+waits, 12 presents, 12 maps, two idle waits and two destroyed chains.
+All 302 selected command, acquire, submit, fence-wait, present and chain
+records matched the producer after replacing pData/pValues host addresses.
+
+An evidence-only Tower edit bracketed the same 12 captures with two actual
+ordinary presents, using the same window and swapchain owner. The GPU trace
+recorded chain 23 (720×450, usage 16, clipped 1) for one present, chain 31
+(same extent, usage 17, clipped 0) for six, and chain 40 (511×293, usage 17,
+clipped 0) for seven. All used identity transform. The last ordinary frame
+used chain 40. Both traced and sync-validated runs matched every original
+capture byte. The hardware-switch patch, ELF identity and trace are separate
+from the production run in the packet.
+
+The guarded 2×2 fixture from 3dd5f11f on a580e70a passed pitch 12,
+17/34/51/255, and short pitch, span and source controls. A shader-module
+recorder propagated signed VkResult -4 despite a scribbled driver output.
+It retained the empty or occupied caller slot on failure or refusal and
+destroyed the successful module once. The WSI recorder independently checked
+an out-of-date create, hard create failure, partial image-view failure, and
+ordered drain and disposal of each successful handle.
+
+Three fresh processes per revision used the same kit, native jobs 1, one
+window client and one queue. End-to-end measurements include startup, resize,
+reference generation and checking. OS and driver caches were left in place.
+
+| Measurement | cdd19155 | Integrated |
+| --- | ---: | ---: |
+| Median wall / user / system seconds | 0.56 / 0.04 / 0.43 | 0.57 / 0.04 / 0.45 |
+| Median process peak RSS (KiB) | 102920 | 102688 |
+| Clean build wall / user / system seconds, one run | 3.32 / 2.79 / 0.60 | 3.34 / 2.87 / 0.56 |
+| Clean build peak RSS (KiB) | 177568 | 178156 |
+
+The first baseline sample used 152452 KiB. Individual measurements are in
+the packet. The measured warm switch-back issued zero additional caps queries,
+creations or retirements. These process samples do not isolate GPU draw time.
+
+LLVM 19 ASan instrumented the optimized Tower window, recorder and host
+runtime IR. The map shows runtime.o supplying tower_allocate backed by libc
+allocation, a serial render client and external SDL/Vulkan driver code.
+The integrated sdl_acquire_frame IR contains instrumented accesses around
+both vkCreateSwapchainKHR and vkAcquireNextImageKHR. The WSI recorder passed
+with leak detection. Address-only checking passed all hardware frames.
+With leak checking, both original and revised GPU runs returned 1 after
+frame 11. Each reported 5568 direct and 5600 indirect bytes in six allocations.
+Same-process loader maps place both allocation callers in
+libnvidia-glcore.so.615.71.09 at offsets 0x9e74f1 and 0x9e77ad in each run.
+Allocation lifetime is unresolved. The PIE TSan recorder and window each
+exited 139 at the runtime's denied ADDR_NO_RANDOMIZE personality call.
+A non-PIE recorder passed on retry. The non-PIE GPU run exited 66 with a
+0x1048 read in TSan's allocator before a confirmed frame. The kit has no
+source-level Tower UBSan pass. Driver binaries, shaders, physical scanout
+and fresh live Wayland visibility timings are outside this sanitizer evidence.

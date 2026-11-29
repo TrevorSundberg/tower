@@ -92,3 +92,19 @@ reported 11,168 bytes in six allocations with two swapchains, including in a
 resized default-window control. TSan faulted before confirming a frame in both
 modes. An address-only run completed and matched the captures. Physical scanout,
 sRGB-format hardware pixels, device loss and other adapters remain unqualified.
+
+## Same-window acquisition regression
+
+After the Linux build above, run the Tower WSI recorder from the checkout.
+
+```sh
+scaffolding/examples/vulkan_generated_draw/check_usage build/generated-draw
+```
+
+On a 720×450 FIFO drawable the ordinary frame times out at acquisition.
+Requesting transfer source on the same drawable must produce totals of two
+capability queries, two creates and one acquisition. The new chain must
+request usage 17, identity transform and unclipped images. A second capture
+and a return to color-only drawing both reuse it. The fixture also refuses
+unsupported flags and rotation, retains the previous handle on refusal, and
+checks retirement after failed driver calls. It runs without a display.

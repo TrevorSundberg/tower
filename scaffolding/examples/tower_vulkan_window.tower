@@ -31,7 +31,7 @@ fn window_argument(text: u8*, number: u32*): bool {
     *number = value; return true;
 }
 
-fn window_options(argc: i32, argv: u8**, options: WindowOptions*): bool {
+fn window_options(argc: i32, argv: u8**, options: WindowOptions*, bundled_fragment: bool): bool {
     for (var i: i32 = 1; i < argc; i++) {
         var arg = argv[i];
         if strcmp(arg, "--generated-draw") == 0 { options.generated = true; continue; }
@@ -77,7 +77,7 @@ fn window_options(argc: i32, argv: u8**, options: WindowOptions*): bool {
         // The qualification controls its own mode, frame count and resize sequence.
         return argc == 2 || (argc == 4 && (strcmp(argv[1], "--adapter") == 0 || strcmp(argv[2], "--adapter") == 0));
     }
-    return !options.shader.push_color || options.shader.fragment.path != null;
+    return !options.shader.push_color || options.shader.fragment.path != null || bundled_fragment;
 }
 
 // Seven by nine pixel tiles keep the castle aspect ratio as the window resizes.
@@ -141,48 +141,76 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     if requested.mode == WindowMode.Exclusive { fullscreen = WindowMode.Exclusive; }
     var report_mode = true;
     var selected = options.present_mode;
+    var removed_display: u32 = 0;
+    var frames_ready: WaylandFrames = default;
+    defer window_close_frames(&frames_ready);
+    if !window_open_frames(window, &frames_ready) { return false; }
+    var saved_display: u32 = 0;
+    var remap_restore = false;
     loop {
         var event: NativeEvent;
         while SDL_PollEvent(&event) {
             if event.kind == SdlQuitEvent { return present_release(&ctx, &swap); }
             if swap.chain != null { window_vsync_key(&event, &selected); }
+            if event.kind == SdlDisplayRemoved {
+                var removed = bits(NativeDisplayEvent*, &event);
+                if frames_ready.surface != null && removed.display == saved_display { remap_restore = true; }
+                if SDL_GetDisplayForWindow(window) == removed.display { removed_display = removed.display; }
+            }
             if !fullscreen_after_map && window_alt_enter(&event) {
                 // SDL remembers the windowed placement, including live resizes.
                 var flags = SDL_GetWindowFlags(window);
                 var target = windowed;
                 if (flags & SdlFullscreen) == 0 {
+                    saved_display = SDL_GetDisplayForWindow(window);
+                    remap_restore = false;
                     windowed = WindowMode.Decorated;
                     if (flags & SdlBorderless) != 0 { windowed = WindowMode.Undecorated; }
                     target = fullscreen;
                 }
                 if !window_apply_mode(window, target, requested.timing) { return false; }
+                if target == windowed {
+                    if remap_restore {
+                        // Re-map only the floating placement whose output disappeared.
+                        // The compositor chooses a placement for this new mapping.
+                        if !present_release(&ctx, &swap) { return false; }
+                        window_cancel_frame(&frames_ready);
+                        if !SDL_HideWindow(window) || !SDL_ShowWindow(window) { return window_error("remap restored window"); }
+                    }
+                    saved_display = 0; remap_restore = false;
+                }
                 swap.dirty = true;
                 report_mode = true;
             }
         }
         var state: WindowState;
-        if !window_state(window, &state) { return false; }
+        if !window_read_state(window, &state, removed_display) { return false; }
         if !fullscreen_after_map && (report_mode || state.display != swap.display) {
             report_mode = false;
             readback_number("effective_window_mode", convert(u32, state.mode));
-            readback_number("display_width", convert(u32, state.current.width));
-            readback_number("display_height", convert(u32, state.current.height));
-            readback_number("refresh_numerator", convert(u32, state.current.numerator));
-            readback_number("refresh_denominator", convert(u32, state.current.denominator));
+            if state.display == 0 { puts("waiting for window display association"); } else {
+                readback_number("display_width", convert(u32, state.current.width));
+                readback_number("display_height", convert(u32, state.current.height));
+                readback_number("refresh_numerator", convert(u32, state.current.numerator));
+                readback_number("refresh_denominator", convert(u32, state.current.denominator));
+            }
         }
         var color: VkClearValue = default;
         color.float32[3] = 1.0;
         var drawable = sdl_present_drawable(&state);
-        var status: FrameStatus;
+        var index: u32;
+        var status = sdl_acquire_frame(&ctx, &swap, drawable, &selected, true, VkColorAttachmentUsage, &frames_ready, &index);
+        if status == FrameStatus.Failed { return false; }
+        if status != FrameStatus.Ready { continue; }
         var draw: WindowDraw = default;
         if options.shader.fragment.path != null {
-            if swap.chain != null && !window_shader_fit(ctx.device, &swap, &shader) { return false; }
+            if !window_shader_fit(ctx.device, &swap, &shader) { return false; }
             draw.pipeline = shader.pipeline;
             if options.shader.push_color {
                 draw.push_layout = shader.layout;
                 draw.color = options.colors[(frames / WindowColorHoldFrames) % convert(u32, sizeof(decltype(options.colors)) / sizeof(u32))];
             }
-            status = present_frame_selection_with(WindowDraw*, &ctx, &swap, drawable, &selected, true, color, &draw, paint_fragment);
+            status = present_render_frame_with(WindowDraw*, &ctx, &swap, index, color, &draw, paint_fragment);
         } else {
             var phase = ((SDL_GetTicks() - start) / 1600) % 2;
             if phase == 0 {
@@ -190,13 +218,17 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
             } else {
                 color.float32[0] = 0.875; color.float32[1] = 0.375; color.float32[2] = 0.125;
             }
-            status = present_frame_selection_with(u32, &ctx, &swap, drawable, &selected, true, color, 0, paint_tower);
+            status = present_render_frame_with(u32, &ctx, &swap, index, color, 0, paint_tower);
+        }
+        if frames_ready.callback != null && status == FrameStatus.Presented {
+            frames_ready.last_present = SDL_GetTicks();
         }
         if status == FrameStatus.Failed { return false; }
         if status == FrameStatus.Presented {
             // The initial buffer maps the Wayland toplevel. Request fullscreen
             // on the mapped window before counting any frames in that mode.
             if fullscreen_after_map {
+                saved_display = SDL_GetDisplayForWindow(window);
                 if !window_finish_mode(window, requested) { return false; }
                 fullscreen_after_map = false;
                 continue;
@@ -208,7 +240,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
             if frames == 1 { puts("first frame presented"); fflush(null); }
             if options.frames != 0 && frames >= options.frames { break; }
         }
-        if status == FrameStatus.Suspended { SDL_Delay(50); } else { SDL_Delay(8); }
+        SDL_Delay(8);
     }
     readback_number("presented_frames", frames);
     return present_release(&ctx, &swap);
@@ -231,11 +263,13 @@ fn run_window(options: WindowOptions*): bool {
     return ok;
 }
 
+fn window_usage(): i32 {
+    puts("Tower Vulkan Window [--generated-draw] [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
+    return 2;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var options: WindowOptions = { present_mode: VkFifoMode, ..default };
-    if !window_options(argc, argv, &options) {
-        puts("Tower Vulkan Window [--generated-draw] [--undecorated | --desktop | --exclusive W H HZ_NUM HZ_DEN] [--present-mode ID] [--shaders VERT.spv BYTES SHA256 FRAG.spv BYTES SHA256 | --fragment VERT.spv FRAG.spv FRAG_BYTES FRAG_SHA256] [--push-colors FIRST SECOND] [--adapter INDEX] [--frames N]");
-        return 2;
-    }
+    if !window_options(argc, argv, &options, false) { return window_usage(); }
     if !run_window(&options) { return 1; } return 0;
 }

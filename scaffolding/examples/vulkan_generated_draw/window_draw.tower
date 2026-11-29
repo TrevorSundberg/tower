@@ -187,16 +187,23 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*): bool {
     var swap: WindowSwapchain = default;
     defer present_release(ctx, &swap);
     var selected = VkFifoMode;
+    var feedback: WaylandFrames = default;
+    defer window_close_frames(&feedback);
+    if !window_open_frames(window, &feedback) { return false; }
     while state.frame < 2 * FramesPerExtent {
         var event: NativeEvent;
         while SDL_PollEvent(&event) { if event.kind == SdlQuitEvent { return vk_failure("capture interrupted"); } }
         var geometry: WindowState;
         if !window_state(window, &geometry) { return false; }
-        var clear: VkClearValue = default;
-        var status = present_frame_commands(GeneratedDraw*, ctx, &swap, sdl_present_drawable(&geometry), &selected, false,
-            clear, &state, null, VkColorAttachmentUsage | VkTransferSrcUsage, generated_record);
+        var index: u32;
+        var status = sdl_acquire_frame(ctx, &swap, sdl_present_drawable(&geometry), &selected, false,
+            VkColorAttachmentUsage | VkTransferSrcUsage, &feedback, &index);
+        if status == FrameStatus.Failed { return false; }
+        if status != FrameStatus.Ready { continue; }
+        status = present_render_commands(GeneratedDraw*, ctx, &swap, index, default, &state, null, generated_record);
         if status == FrameStatus.Failed { return false; }
         if status != FrameStatus.Presented { SDL_Delay(8); continue; }
+        if feedback.callback != null { feedback.last_present = SDL_GetTicks(); }
         if !vk_read_mapped(ctx.device, state.staging.memory, state.staging.flags,
             {map: "map fenced capture", invalidate: "invalidate fenced capture", report_visibility: false}, &state, capture_generated)
             { return vk_failure("write fenced capture"); }
