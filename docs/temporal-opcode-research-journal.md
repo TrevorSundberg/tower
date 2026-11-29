@@ -150835,3 +150835,48 @@ compiler timing remains the separate direct self-build experiment.
 This entry publishes the review. The runtime source and its executable tests
 await matching installed and browser resource qualification. The review changes
 documentation only and reuses the existing distribution and its build identities.
+
+### Host 11 probe of the imported interpreter body
+
+Assignment 2ccf1d77 follows the cb01cf26 linked-compiler trial. The acceptance
+check is a shorter save through the executable link with the same clean object,
+depfile, executable, guest output and diagnostics, or a reproducible first
+dependency that prevents reuse. The experiment uses the release CMake graph
+exported at ce9386c768f8fc41b1641decc82e433dfd735d4f. The review branch
+starts at 4eb4d966. The compiler, grammar, CMake files and optional driver
+used here have identical source at those two revisions. The prior packet
+df4542a4 and its 7,458-byte source bundle verified before the build.
+
+The optional native client accepts `import-probe` with the same arguments as
+`library-edge`. A paused request reads the observed resolver candidates while
+their old byte histories and checked batch are live. It requires one changed
+successful read, uses the prefix and suffix shared with that file's previous
+image, and maps the dirty interval through the joined source map. The ordinary
+parser's declaration and block captures identify a definition. In a separate
+bounded frontend the resolver supplies the changed import at its original path,
+with disjoint definitions replaced by same-length extern declarations. The
+ordinary entry, remaining imports and edited body go through the parser and
+checker. The old batch owns every old entity until the probe closes. Only
+the subsequent full build may publish an object. Source disjointness alone
+cannot establish which unchanged functions used the edited body at compile time.
+
+On the first real local rename, parser and source ownership selected
+`ix_binary_scalar`, ordinal 194 in the interpreter library unit, and 91
+disjoint definitions in its file. The retained frontend used 157,439,876 of
+268,435,456 bytes. The check of the projection entered 532 Body and 256 Lower
+kernels, reached a peak charge of 110,995,539 of the available 110,995,580
+bytes, and reported semantic memory exhaustion at byte 6343 of
+`library/float_text.tower` (159:53). The resulting full build entered 643
+Body and 454 Lower kernels. For the version file, the checker reached
+`driver_version` at the same source position and ordinal 111 after eliding
+five disjoint definitions. Its 148-byte checked function text changed. The
+old body lacks the probe world's Foundation component. The unit exposes no
+owned receipt of all consumers that executed the old function during checking.
+The existing scalar transfer cannot certify this edit.
+
+The first private driver build rejected a reserved keyword used as a local.
+The next build diagnosed a missing direct vector import. Both logs accompany
+the passing build. The first two-leaf pilot established the capacity failure
+before the measurement freeze. The timed client adds the mapped diagnostic,
+actual optimization call count, four-lane admission with synchronized counters,
+and recovery after error in the new opt-in mode.
