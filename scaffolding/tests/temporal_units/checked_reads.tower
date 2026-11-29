@@ -1,0 +1,144 @@
+import tower;
+import support;
+import file_inputs;
+import ..compiler.foundation_types;
+import ..compiler.semantic_work_ids;
+import ..library.work_graph;
+import ..library.bytes_interface;
+import ..library.vector;
+import ..library.testing;
+
+extern fn sem_get(subject: void*): FoundationNode*;
+extern fn frontend_modules_source_location(env: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+
+// Task numbers index a single publication. Module path, local offset and file
+// lifetime identify the resolved binding in its input snapshot. A changed
+// namespace or source revision requires lookup again. No Foundation pointer
+// or borrowed spelling may escape the join.
+struct CheckedEndpoint {
+    task: usize;
+    query: u32;
+    argument: u64;
+    path: usize;
+    name: usize;
+    local: usize;
+    identity: u64;
+    revision: u64;
+    scalar: u32;
+}
+struct CheckedEdge { consumer: usize; producer: usize; dispatch: u64; }
+struct CheckedReads {
+    request: u64;
+    graph_revision: u64;
+    profile: u64;
+    generation: usize;
+    endpoints: vector(CheckedEndpoint);
+    edges: vector(CheckedEdge);
+    text: ByteBuffer;
+}
+struct ReadCandidate {
+    result: CheckedReads;
+    env: void*;
+    inputs: UnitFileInputs*;
+    entry: u8*;
+    failed: bool;
+    limit: usize;
+    verify: bool;
+}
+
+fn dispose_reads(reads: CheckedReads*): void {
+    vector_dispose(&reads.endpoints);
+    vector_dispose(&reads.edges);
+    bytes_dispose(&reads.text);
+    *reads = default;
+}
+
+fn read_bytes(reads: CheckedReads*): usize {
+    return reads.endpoints.capacity * sizeof(CheckedEndpoint) + reads.edges.capacity * sizeof(CheckedEdge) + reads.text.capacity;
+}
+
+fn observed_file(c: ReadCandidate*, path: u8*): InputImage* {
+    if strcmp(c.entry, path) == 0 { return &c.inputs.entry; }
+    foreach (var row in &c.inputs.disk) {
+        if row.observed && strcmp(row.path.data, path) == 0 { return &row.image; }
+    }
+    return null;
+}
+
+fn read_endpoint(c: ReadCandidate*, graph: WorkGraph*, task: usize, index: usize*): bool {
+    var reads = &c.result;
+    for (var i: usize = 0; i < reads.endpoints.length; i++) {
+        if reads.endpoints.data[i].task == task { *index = i; return true; }
+    }
+    var work = work_task(graph, task);
+    var row: CheckedEndpoint = {task:task, query:work.query, argument:work.argument, ..default};
+    var path = "";
+    var name = "";
+    // Other query subjects can represent private evaluation state. Preserve
+    // their exact query and argument without treating them as declarations.
+    if work.query == convert(u32, SemanticQuery.Declaration) || work.query == convert(u32, SemanticQuery.Body) {
+        var node = sem_get(work.subject);
+        if node != null {
+            var line: usize;
+            var column: usize;
+            path = frontend_modules_source_location(c.env, node.start, &row.local, &line, &column);
+            name = node.name.data ?? "";
+            row.scalar = node.type.scalar;
+            var image = observed_file(c, path);
+            if image != null {
+                row.identity = image.history.identity;
+                row.revision = image.history.revision;
+            }
+        }
+    }
+    row.path = reads.text.length;
+    if !bytes_append(&reads.text, path, strlen(path)+1) { return false; }
+    row.name = reads.text.length;
+    if !bytes_append(&reads.text, name, strlen(name)+1) { return false; }
+    *index = reads.endpoints.length;
+    return vector_push(&reads.endpoints, row);
+}
+
+fn collect_reads(context: void*, graph: WorkGraph*, ticket: WorkTicket*, producers: vector(usize)*): void {
+    var c = bits(ReadCandidate*, context);
+    if c.failed { return; }
+    if c.verify {
+        assert(work_ticket_valid(graph, ticket));
+        var expired = *ticket;
+        expired.dispatch++;
+        assert(!work_ticket_valid(graph, &expired));
+        expired = *ticket;
+        expired.revision++;
+        assert(!work_ticket_valid(graph, &expired));
+        expired = *ticket;
+        expired.profile++;
+        assert(!work_ticket_valid(graph, &expired));
+    }
+    var reads = &c.result;
+    reads.graph_revision = ticket.revision;
+    reads.profile = ticket.profile;
+    var edge: CheckedEdge = { dispatch:ticket.dispatch, ..default };
+    if !read_endpoint(c, graph, ticket.task, &edge.consumer) { c.failed = true; return; }
+    foreach (var producer in producers) {
+        if reads.edges.length == c.limit || !read_endpoint(c, graph, producer, &edge.producer)
+            || !vector_push(&reads.edges, edge) { c.failed = true; return; }
+    }
+}
+
+// This can run after both the checker scratch and the old world are gone.
+fn trace_reads(reads: CheckedReads*, generation: usize): void {
+    if reads.request == 0 { return; }
+    printf("checked_request=%zu generation=%zu active_generation=%zu graph_revision=%zu profile=%zu retained_bytes=%zu\n",
+        convert(usize,reads.request), reads.generation, generation, convert(usize,reads.graph_revision),
+        convert(usize,reads.profile), read_bytes(reads));
+    foreach (var &row in &reads.endpoints) {
+        printf("endpoint=%zu query=%zu module=%s local=%zu name=%s scalar=%zu\n", row.task, convert(usize,row.query),
+            bits(usize,reads.text.data+row.path), row.local, bits(usize,reads.text.data+row.name), convert(usize,row.scalar));
+        printf("endpoint=%zu file_identity=%zu file_revision=%zu argument=%zu\n", row.task,
+            convert(usize,row.identity), convert(usize,row.revision), convert(usize,row.argument), 0, 0);
+    }
+    foreach (var &edge in &reads.edges) {
+        printf("observed=%zu producer=%zu dispatch=%zu\n", reads.endpoints.data[edge.consumer].task,
+            reads.endpoints.data[edge.producer].task, convert(usize,edge.dispatch), 0, 0, 0);
+    }
+}

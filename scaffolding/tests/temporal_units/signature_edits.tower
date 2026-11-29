@@ -51,6 +51,15 @@ fn signature_edits(visit:function(void, UnitEdit)):void {
         visit({label:"alias_repair", grammar:provider, restore:"alias", output:"5\n6\n106\n", ..default});
         visit({label:"converted", entry:converting, output:"5\n6\n106\n", ..default});
         visit({label:"converted_change", grammar:changed, output:"5\n6\n106\n", ..default});
+        if getenv("TOWER_READ_CONTROLS") != null {
+            var first = "import tower;\nvar Amount:type = f64;\nexport fn other(x:i32):Amount { print(x+1); return convert(Amount,x+1); }\nexport fn price(x:i32):Amount { print(x); return convert(Amount,x); }\n";
+            var second = "import tower;\nvar Amount:type = f64;\nexport fn price(x:i32):Amount { print(x); return convert(Amount,x); }\nexport fn other(x:i32):Amount { print(x+1); return convert(Amount,x+1); }\n";
+            var qualified = "import tower;\nimport edit_rules as fees;\nextern fn neighbor(x:i32):i32;\nfn independent(x:i32):i32 { print(x); return x+1; }\nfn bill(x:i32):i32 { var calculate = fees.other; return convert(i32,calculate(x)); }\nprint(neighbor(bill(independent(5))));\n";
+            visit({label:"provider_insert", grammar:first, output:"5\n6\n106\n", ..default});
+            visit({label:"provider_reorder", grammar:second, output:"5\n6\n106\n", ..default});
+            visit({label:"qualifier", entry:qualified, output:"5\n7\n107\n", ..default});
+            visit({label:"undo_qualifier", entry:converting, grammar:changed, restore:"converted_change", output:"5\n6\n106\n", ..default});
+        }
         visit({label:"rename_missing", grammar:renamed, ..default});
         visit({label:"rename_repair", entry:rebound, output:"5\n6\n106\n", ..default});
         visit({label:"no_reader", entry:alone, output:"7\n108\n", ..default});

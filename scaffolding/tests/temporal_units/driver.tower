@@ -9,6 +9,9 @@ import ..library.work_gate;
 import support;
 import file_inputs;
 import body_repair;
+import checked_reads;
+import ..compiler.semantic_work_ids;
+import ..compiler.foundation_tags;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
@@ -23,11 +26,14 @@ struct DiskUnit {
     products: UnitProducts;
     reused: usize;
     rechecked: usize;
+    reads: CheckedReads;
 }
 struct DiskSession {
     workers: usize;
     retained: bool;
     body: bool;
+    read_capture: bool;
+    refuse_reads: bool;
     trace: bool;
     resources: u8*;
     bedrock: ByteBuffer;
@@ -39,6 +45,7 @@ fn release_unit(unit: DiskUnit*): void {
     frontend_units_close(unit.batch);
     unit.batch = null;
     finish_inputs(&unit.inputs, false);
+    dispose_reads(&unit.reads);
 }
 
 // Input files are frozen from the client's build byte to the reply. Standard
@@ -59,6 +66,10 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
         var change = update_image(&unit.inputs, &unit.inputs.entry, image);
         if change == InputChange.Same {
             if disk_matches(&unit.inputs) {
+                if session.trace && session.read_capture {
+                    trace_reads(&unit.reads, unit.builds);
+                    inspect_body_owner(unit, session.trace);
+                }
                 if session.trace { unit.reused = local_bodies(unit.batch, unit.path); }
                 return true;
             }
@@ -84,15 +95,41 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
     assert(frontend_units_work_budget(unit.batch).lanes == session.workers, "requested frontend width unavailable");
     var env = frontend_units_environment(unit.batch, 1);
     var world = frontend_modules_world(env);
+    var candidate: ReadCandidate = {
+        env:env, inputs:&unit.inputs, entry:unit.path, verify:session.trace,
+        limit:session.refuse_reads && session.revision == 2 ? 1 : ~convert(usize,0),
+        result:init(CheckedReads) { request:session.revision, generation:unit.builds, ..default }, ..default
+    };
+    defer dispose_reads(&candidate.result);
+    if session.read_capture {
+        if session.trace { trace_reads(&unit.reads, unit.builds); }
+        inspect_body_owner(unit, session.trace);
+    }
     if frontend_units_source(unit.batch, 1, unit.path, source.data, source.length) {
         if session.retained {
             frontend_modules_observe_disk(env, bits(void*, &unit.inputs), observe_input);
         }
         if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
+        if session.read_capture { compiler_world_grammar(world).semantic_reads = { context:bits(void*, &candidate), joined:collect_reads }; }
         while !frontend_units_step(unit.batch, true) {}
+        if session.read_capture { compiler_world_grammar(world).semantic_reads = default; }
         compiler_world_grammar(world).observer = default;
         frontend_modules_observe_disk(env, null, null);
         if frontend_units_program(unit.batch, 1) != null {
+            if session.read_capture {
+                if candidate.failed {
+                    driver_error("Cannot retain joined checker reads for ", unit.path);
+                    release_unit(unit);
+                    return false;
+                }
+                dispose_reads(&unit.reads);
+                unit.reads = candidate.result;
+                candidate.result = default;
+                if session.trace {
+                    trace_reads(&unit.reads, unit.builds);
+                    inspect_body_owner(unit, true);
+                }
+            }
             unit.content_revision = session.revision;
             if session.retained { finish_inputs(&unit.inputs, true); }
             if session.trace { unit.rechecked = local_bodies(unit.batch, unit.path); }
@@ -187,6 +224,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var session: DiskSession = { workers:1, retained: products || body || plain || strcmp(argv[1], "retained") == 0, body: body, resources: argv[2],
         trace: getenv("TOWER_UNIT_TRACE") != null, ..default };
     if !session.retained && strcmp(argv[1], "direct") != 0 { return 2; }
+    session.read_capture = getenv("TOWER_UNIT_READS") != null && strcmp(argv[1], "retained") == 0;
+    session.refuse_reads = getenv("TOWER_REFUSE_SECOND_READS") != null;
     var jobs = getenv("TOWER_UNIT_JOBS");
     if jobs != null && strcmp(jobs, "1") != 0 {
         if strcmp(jobs, "4") != 0 { driver_error("TOWER_UNIT_JOBS expects 1 or 4", ""); return 2; }
@@ -253,6 +292,9 @@ export fn main(argc: i32, argv: u8**): i32 {
                     unit.counts.bodies, unit.counts.lower_jobs, unit.counts.emits, unit.builds);
             }
         }
+        if session.read_capture {
+            printf("read_storage=%zu\n", read_bytes(&units[0].reads) + read_bytes(&units[1].reads), 0, 0, 0, 0, 0);
+        }
         printf("reply=%zu ok=%zu ns=%zu charged=%zu histories=%zu\n", convert(usize, session.revision),
             convert(usize, ok), now() - began, charged, histories, 0);
         assert(fflush(null) == 0);
@@ -298,4 +340,55 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
             unit.reused, frontend_units_work_budget(batch).used_bytes, budget.used_bytes + frontend_units_work_budget(batch).peak_bytes, projection.source.capacity, 0, 0);
     }
     return true;
+}
+
+// A checked body borrows its parameter declarations, type records and code
+// from this DiskUnit's live batch. Even an unchanged source binding cannot
+// supply those entities to the next generation of the same unit.
+fn owned_body(unit: DiskUnit*, endpoint: CheckedEndpoint*): void* {
+    if unit.batch == null || unit.reads.generation != unit.builds { return null; }
+    var program = frontend_units_program(unit.batch, 1);
+    if program == null { return null; }
+    foreach (var function in &program.functions) {
+        var node = sem_get(function);
+        if node.body == null || node.name.data == null || strcmp(unit.reads.text.data + endpoint.name, node.name.data) != 0 { continue; }
+        var local: usize;
+        var line: usize;
+        var column: usize;
+        var path = frontend_modules_source_location(frontend_units_environment(unit.batch, 1),
+            node.start, &local, &line, &column);
+        if strcmp(unit.path, path) == 0 && local == endpoint.local { return function; }
+    }
+    return null;
+}
+
+fn inspect_body_owner(unit: DiskUnit*, trace: bool): void {
+    foreach (var &endpoint in &unit.reads.endpoints) {
+        if endpoint.query != convert(u32, SemanticQuery.Body) { continue; }
+        var name = unit.reads.text.data + endpoint.name;
+        if *name == 0 || strcmp(unit.reads.text.data + endpoint.path, unit.path) != 0 { continue; }
+        var function = owned_body(unit, endpoint);
+        assert((function != null) == (unit.reads.generation == unit.builds), "checked body owner mismatch");
+        if trace {
+            printf("prior_body=%s request=%zu body_owner_live=%zu active_generation=%zu\n",
+                bits(usize,name), convert(usize,unit.reads.request), convert(usize,function != null), unit.builds, 0, 0);
+            if function != null {
+                var node = sem_get(function);
+                var bound: usize = 0;
+                foreach (var item in &sem_get(node.body).items) {
+                    var declaration = sem_get(item);
+                    if declaration.kind != KDeclare || declaration.value == null { continue; }
+                    var value = sem_get(declaration.value);
+                    if value.kind != KOperand { continue; }
+                    foreach (var parameter in &node.parameters) {
+                        if value.binding == parameter {
+                            assert(compiler_node_world(parameter) == compiler_node_world(node.body));
+                            bound++;
+                        }
+                    }
+                }
+                printf("checked_body=%s parameter_operands=%zu generation=%zu\n", bits(usize,name), bound, unit.builds, 0, 0, 0);
+            }
+        }
+    }
 }
