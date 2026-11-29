@@ -1,0 +1,72 @@
+import tower;
+import ..library.temporal_history;
+import ..library.testing;
+
+extern fn __real_tower_reallocate(p: u8*, n: usize, width: usize): u8*;
+extern fn printf(format: u8*, a: usize): i32;
+var armed: bool = false;
+var requests: usize = 0;
+var refusal: usize = 0;
+export fn __wrap_tower_reallocate(p: u8*, n: usize, width: usize): u8* {
+    if armed {
+        requests++;
+        if requests == refusal { return null; }
+    }
+    return __real_tower_reallocate(p, n, width);
+}
+fn counted(frame: TemporalFrame*, args: u8*): usize {
+    var bytes = frame.history.bytes;
+    var n = convert(usize, temporal_record_load(frame, bytes, 1));
+    var result = n;
+    for (var i: usize = 0; i < n; i++) { result += convert(usize, temporal_record_load(frame, bytes + 1, 1)); }
+    temporal_record_store(frame, bytes + 2, convert(u64, result), 1);
+    return result;
+}
+fn resize(h: TemporalHistory*, seed: TemporalWrite, n: u8, deny: usize): TemporalStatus {
+    var edit = temporal_edit(h);
+    assert(temporal_replace(edit, seed, &n));
+    requests = 0; refusal = deny; armed = true;
+    var status = temporal_repair(edit);
+    armed = false;
+    assert(h.reruns == 1);
+    return status;
+}
+fn allocation_trial(deny: usize): usize {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, 3) != null);
+    var edit = temporal_edit(h);
+    var n: u8 = 0;
+    var seed = temporal_store_at(edit, temporal_point(h), h.bytes, &n, 1);
+    assert(seed.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    assert(temporal_run(h, counted, null, 0) == 0 && h.status == TemporalStatus.Ok && temporal_allow_variable_reads(h, 0));
+    var count: u8 = 12;
+    var first = h.inputs.data[seed.slot].first;
+    var status = resize(h, seed, count, deny);
+    var allocations = requests;
+    if deny != 0 {
+        assert(status == TemporalStatus.Trap && requests == deny && h.bytes[0] == 0 && h.bytes[1] == 0 && h.bytes[2] == 0);
+        assert(h.calls.data[0].result == 0 && h.byte_traces.data[0].active == 1 && h.reads.length == 1
+            && h.reads.data[0].producer == first && h.reads.data[0].region == 0 && h.reads.data[0].next == 0
+            && temporal_links(h, first).readers == 1 && temporal_links(h, 1).readers == 0);
+        status = resize(h, seed, count, 0);
+    }
+    assert(status == TemporalStatus.Ok && h.bytes[0] == count && h.bytes[2] == count
+        && h.calls.data[0].result == convert(usize, count));
+    var trace = &h.byte_traces.data[0];
+    assert(trace.active == convert(usize, count) + 1 && h.reads.length == trace.active);
+    var head = temporal_links(h, 1).readers;
+    for (var i = trace.active; i > 1; i--) {
+        var slot = trace.slots.data[i - 1];
+        assert(head == slot + 1 && h.reads.data[slot].producer == 1 && h.reads.data[slot].region == 0);
+        head = h.reads.data[slot].next;
+    }
+    assert(head == 0);
+    assert(resize(h, seed, 0, 1) == TemporalStatus.Ok && requests == 0 && temporal_links(h, 1).readers == 0);
+    assert(resize(h, seed, count, 1) == TemporalStatus.Ok && requests == 0 && trace.active == h.reads.length);
+    assert(temporal_destroy(h));
+    return allocations;
+}
+var count = allocation_trial(0);
+assert(count > 0);
+for (var n: usize = 1; n <= count; n++) { allocation_trial(n); }
+printf("independent growth refusals and recoveries=%zu\n", count);

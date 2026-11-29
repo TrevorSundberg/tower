@@ -1,11 +1,18 @@
 import tower;
 import history_client;
 import boundary;
+import variable_reads;
 var mode = getenv("FOREIGN_OMISSION_PROBE");
 if mode == null {
     check();
     shape_boundary();
     minimal_boundary();
+    variable_boundary();
+    variable_transaction();
+    shape_refusals();
+    internal_reads();
+    coarse_recovery();
+    variable_domain();
     identity_control();
     byte_domain();
     continuation_byte_domain();
