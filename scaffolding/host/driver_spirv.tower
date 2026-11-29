@@ -52,11 +52,18 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 
     var stage = driver_same(options.shader_stage, "vertex") ? WordShaderStage.Vertex
         : driver_same(options.shader_stage, "fragment") ? WordShaderStage.Fragment : WordShaderStage.Compute;
     var profile = driver_same(options.target, "webgpu-spirv") ? ShaderProfile.WebGPU : ShaderProfile.Vulkan;
-    var error = word_shader(program, options.entry, &assembly, stage, profile);
+    var entry_start: usize = 0;
+    var error = word_shader(program, options.entry, &assembly, stage, profile, &entry_start);
     if error != null {
+        if profile == ShaderProfile.WebGPU {
+            driver_message(2, "WebGPU cannot lower entry: ", options.entry, true);
+            var input = &request.text[DriverSourceText];
+            driver_report(error, entry_start, input.data, input.length, options.source, request.modules);
+            return 1;
+        }
         var detail = stage == WordShaderStage.Vertex ? "Vulkan vertex cannot lower entry: "
             : stage == WordShaderStage.Fragment ? "Vulkan u32 fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ";
-        driver_error(profile == ShaderProfile.WebGPU ? "WebGPU cannot lower entry: " : detail, error); return 1;
+        driver_error(detail, error); return 1;
     }
 
     var input: ByteBuffer = default;

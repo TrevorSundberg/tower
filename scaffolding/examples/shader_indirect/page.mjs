@@ -1,6 +1,8 @@
 const canvas = document.querySelector('canvas');
 const status = document.querySelector('#status');
 const controls = [...document.querySelectorAll('button,select')];
+const flat = new URLSearchParams(location.search).has('flat');
+document.querySelector('#first-control').hidden = !flat;
 const offset = 256;
 const word = Uint32Array.BYTES_PER_ELEMENT;
 
@@ -64,32 +66,34 @@ async function open() {
       usage:GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
     const compute = await device.createComputePipelineAsync({label:'vertex count', layout:'auto',
       compute:{module:await shader('count'), entryPoint:'main'}});
-    const raster = await device.createRenderPipelineAsync({label:'triangle', layout:'auto',
-      vertex:{module:await shader('triangle'), entryPoint:'main'},
-      fragment:{module:await shader('draw_color'), entryPoint:'main', targets:[{format}]}});
+    const raster = await device.createRenderPipelineAsync({label:flat ? 'flat vertex color' : 'triangle', layout:'auto',
+      vertex:{module:await shader(flat ? 'flat_vertex' : 'triangle'), entryPoint:'main'},
+      fragment:{module:await shader(flat ? 'flat_fragment' : 'draw_color'), entryPoint:'main', targets:[{format}]}});
 
     const command = await buffer('draw command', GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT |
       GPUBufferUsage.COPY_SRC, 'initial');
-    const seeds = await buffer('count inputs', GPUBufferUsage.COPY_SRC, 'inputs');
-    const color = await buffer('orange', GPUBufferUsage.UNIFORM, 'color');
+    const seeds = await buffer('count inputs', GPUBufferUsage.COPY_SRC, flat ? 'flat_inputs' : 'inputs');
+    const color = !flat && await buffer('orange', GPUBufferUsage.UNIFORM, 'color');
     const storage = device.createBindGroup({layout:compute.getBindGroupLayout(0),
       entries:[{binding:0, resource:{buffer:command, offset, size:word}}]});
-    const uniform = device.createBindGroup({layout:raster.getBindGroupLayout(0),
+    const uniform = !flat && device.createBindGroup({layout:raster.getBindGroupLayout(0),
       entries:[{binding:0, resource:{buffer:color}}]});
     const expected = [];
-    for (const name of ['zero','three'])
+    for (const name of flat ? ['zero','three','zero_four','three_four'] : ['zero','three'])
       expected.push(new Uint8Array(await (await asset('data/' + name + '.bin')).arrayBuffer()));
 
     function beginRender(encoder, texture) {
       const pass = encoder.beginRenderPass({colorAttachments:[{view:texture.createView(),
         loadOp:'clear', storeOp:'store', clearValue:[17/255,34/255,51/255,1]}]});
       pass.setPipeline(raster);
-      pass.setBindGroup(0, uniform);
+      if (uniform) pass.setBindGroup(0, uniform);
       return pass;
     }
 
     async function frame(enabled) {
       if (enabled !== 0 && enabled !== 1) throw Error('Input must be zero or one');
+      const first = flat ? Number(document.querySelector('#first').value) : 0;
+      const reference = expected[(first === 4 ? 2 : 0) + enabled];
       const [width,height] = document.querySelector('#size').value.split('x').map(Number);
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
@@ -102,6 +106,7 @@ async function open() {
         const encoder = device.createCommandEncoder();
         const texture = context.getCurrentTexture();
         encoder.copyBufferToBuffer(seeds, enabled * word, command, offset, word);
+        if (flat) encoder.copyBufferToBuffer(seeds, first === 4 ? 2 * word : 0, command, offset + 2 * word, word);
         const pass = encoder.beginComputePass();
         pass.setPipeline(compute);
         pass.setBindGroup(0, storage);
@@ -118,8 +123,8 @@ async function open() {
         await staging.mapAsync(GPUMapMode.READ, 0, length);
         const bytes = new Uint8Array(staging.getMappedRange(0, length)).slice();
         if (deviceError) throw deviceError;
-        if (expected[enabled].length !== command.size ||
-            !expected[enabled].every((v,i) => v === bytes[i])) throw Error('Guarded draw command mismatch');
+        if (reference.length !== command.size ||
+            !reference.every((v,i) => v === bytes[i])) throw Error('Guarded draw command mismatch');
         const count = new DataView(bytes.buffer).getUint32(offset,true);
         status.textContent = 'Completed · ' + count + ' vertices · ' + width + ' × ' + height;
         return {bytes, length, stride, pixelsOffset, commandBytes:command.size, width, height, count};
@@ -163,6 +168,7 @@ async function open() {
     const negative = () => run(refuse);
     document.querySelector('#clear').onclick = () => draw(0).catch(report);
     document.querySelector('#triangle').onclick = () => draw(1).catch(report);
+    document.querySelector('#first').onchange = () => draw(selected).catch(report);
     document.querySelector('#size').onchange = () => draw(selected).catch(report);
     document.querySelector('#refuse').onclick = () => negative().catch(report);
     window.addEventListener('pagehide', e => { if (!e.persisted) close().catch(report); });
