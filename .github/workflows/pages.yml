@@ -32,35 +32,51 @@ jobs:
           set -euo pipefail
           test -n "$READER"
           [[ "$BUILD_URL" =~ ^https://[a-zA-Z0-9.-]+/agents/jenkins/delivery/[a-z][a-z0-9-]+$ ]]
-          latest() { gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha; }
+          # Client errors may quote a delivery URL or response. Keep the exit code.
+          checked() {
+            local operation=$1 rc
+            shift
+            "$@" 2>/dev/null || { rc=$?; echo "$operation failed (exit $rc)" >&2; return "$rc"; }
+          }
+          latest() { checked main-head gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha; }
           args=(--proto '=https' --connect-timeout 15 --retry 3 -sS -H "Authorization: Bearer $READER")
-          status=$(curl "${args[@]}" -w '%{http_code}' -o candidate "$BUILD_URL/latest")
+          status=$(checked candidate curl "${args[@]}" -w '%{http_code}' -o candidate "$BUILD_URL/latest")
+          echo "Jenkins candidate HTTP $status"
           if [[ "$status" == 202 ]]; then echo "The first build is pending"; exit 0; fi
           [[ "$status" == 200 ]]
-          revision=$(jq -er .revision candidate)
-          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
-          relation() { gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq .status; }
-          [[ "$(relation "$revision" "$(latest)")" =~ ^(ahead|identical)$ ]] || exit 0
-          live=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
-          response=$(curl --proto '=https' --retry 2 -sS -o previous -w '%{http_code}' "${live%/}/kinmen-build.json?check=$GITHUB_RUN_ID")
+          revision=$(checked candidate-revision jq -er .revision candidate)
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid candidate revision"; exit 1; }
+          accept_relation() {
+            local head=$2 result
+            result=$(checked "$3" gh api "repos/$GITHUB_REPOSITORY/compare/$1...$head" --jq .status)
+            [[ "$head" =~ ^[a-f0-9]{40}$ ]] || head=unknown
+            case "$result" in ahead|identical|behind|diverged) ;; *) result=unknown ;; esac
+            local comparison="$3 base=$1 head=$head relation=$result"
+            if [[ "$result" =~ $4 ]]; then echo "Accepted $comparison"; return 0; fi
+            echo "Skip upload at $comparison"
+            return 1
+          }
+          accept_relation "$revision" "$(latest)" candidate-to-main '^(ahead|identical)$' || exit 0
+          live=$(checked pages gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url)
+          response=$(checked live-receipt curl --proto '=https' --retry 2 -sS -o previous -w '%{http_code}' "${live%/}/kinmen-build.json?check=$GITHUB_RUN_ID")
           case "$response" in
-            200) previous=$(jq -er .revision previous)
-                 [[ "$previous" =~ ^[a-f0-9]{40}$ ]]
-                 [[ "$previous" != "$revision" ]] || exit 0
-                 [[ "$(relation "$previous" "$revision")" == ahead ]] || exit 0 ;;
-            404) ;;
+            200) previous=$(checked live-revision jq -er .revision previous)
+                 [[ "$previous" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid live revision"; exit 1; }
+                 [[ "$previous" != "$revision" ]] || { echo "Already live at $revision"; exit 0; }
+                 accept_relation "$previous" "$revision" live-to-candidate '^ahead$' || exit 0 ;;
+            404) echo "Existing deployment receipt HTTP 404" ;;
             *) echo "Existing deployment receipt HTTP $response"; exit 1 ;;
           esac
-          status=$(curl "${args[@]}" -w '%{http_code}' -o receipt "$BUILD_URL/$revision/receipt")
+          status=$(checked receipt curl "${args[@]}" -w '%{http_code}' -o receipt "$BUILD_URL/$revision/receipt")
           case "$status" in
-            202) echo "Jenkins is building this revision. The next scheduled check will pick it up."; exit 0 ;;
+            202) echo "Jenkins receipt HTTP 202 for $revision"; exit 0 ;;
             200) ;;
-            *) echo "Jenkins receipt returned $status"; exit 1 ;;
+            *) echo "Jenkins receipt HTTP $status for $revision"; exit 1 ;;
           esac
-          grep -Ex '[a-f0-9]{64}  site\.tar\.gz' receipt
-          curl "${args[@]}" -f -o site.tar.gz "$BUILD_URL/$revision/archive"
-          sha256sum -c receipt
-          python3 - <<'PY'
+          checked receipt-format grep -Ex '[a-f0-9]{64}  site\.tar\.gz' receipt >/dev/null
+          checked archive curl "${args[@]}" -f -o site.tar.gz "$BUILD_URL/$revision/archive"
+          checked archive-checksum sha256sum -c receipt >/dev/null
+          checked archive-extraction python3 - <<'PY'
           import pathlib,tarfile
           root=pathlib.Path("site")
           root.mkdir()
@@ -78,6 +94,7 @@ jobs:
           jq -n --arg revision "$revision" --arg sha256 "$(cut -d' ' -f1 receipt)" '{revision:$revision,archiveSha256:$sha256}' >site/kinmen-build.json
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           echo publish=true >> "$GITHUB_OUTPUT"
+          echo "Selected verified artifact for $revision"
       - if: steps.artifact.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
@@ -101,9 +118,20 @@ jobs:
           REVISION: ${{ needs.prepare.outputs.revision }}
         run: |
           set -euo pipefail
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$REVISION...$head" --jq .status)
-          if [[ "$status" =~ ^(ahead|identical)$ ]]; then echo current=true >> "$GITHUB_OUTPUT"; fi
+          public_git() {
+            local rc
+            gh api "$@" 2>/dev/null || { rc=$?; echo "Deployment Git lookup failed (exit $rc)" >&2; return "$rc"; }
+          }
+          head=$(public_git "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          status=$(public_git "repos/$GITHUB_REPOSITORY/compare/$REVISION...$head" --jq .status)
+          [[ "$head" =~ ^[a-f0-9]{40}$ ]] || head=unknown
+          case "$status" in ahead|identical|behind|diverged) ;; *) status=unknown ;; esac
+          if [[ "$status" =~ ^(ahead|identical)$ ]]; then
+            echo current=true >> "$GITHUB_OUTPUT"
+            echo "Deploy $REVISION at main=$head relation=$status"
+          else
+            echo "Skip deployment of $REVISION at main=$head relation=$status"
+          fi
       - id: deployment
         if: steps.head.outputs.current == 'true'
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

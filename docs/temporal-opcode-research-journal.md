@@ -144171,3 +144171,57 @@ source at `440108e5` adds a journal entry series and a standalone
 temporal-unit test outside the editable project and release inputs. The
 source merge preserves those commits and the build identity `f94cae7b`.
 The desktop and mobile results above are from the restored site on loopback.
+
+### Pages artifact selection on the rendering integration
+
+The Pages push run for `aba5973a74dfde35285f7e7d0b51a9379f8732d1`
+was Actions run 134, attempt 1. Prepare job 141283967576 and its selection
+step succeeded. Upload and publish were skipped and the artifact count was
+zero. Host 11 verified the archive and six required members of evidence
+`51e0b5e8` against the assignment manifest. Both recorded verifier exits
+were 1 at the manifest digest check. The later public receipt named
+`a580e70a`. The tested Git distribution `1e30bead` names source
+`f94cae7b`. Git confirms that the three source commits, from `a580e70a`
+through `f94cae7b` to `aba5973a`, are in ancestry order.
+[Pages run 46243055851](https://github.com/TrevorSundberg/tower/actions/runs/46243055851).
+
+The authorized GitHub job-log read returned the script banner, followed by
+zero lines of command output before job finalization. Both HTTP 202 paths
+print a message. With this workflow and the successful selection step, the
+candidate endpoint returned 200 and supplied a syntactically valid revision.
+Three silent exits remain possible. The candidate-to-main comparison could
+have returned something other than ahead or identical. The live receipt
+could have matched the candidate. For a different live revision, the
+live-to-candidate comparison could have returned something other than
+ahead. The existing guards also treat an empty comparison as a non-match.
+All three exits precede the per-revision Jenkins receipt request. The log
+does not record the candidate, the main head sampled by the step, the live
+revision it read, or either comparison result. The later public receipt and
+the tested Git ref cannot supply those historical values. GitHub commit
+status queries for the integration and qualified source both returned empty
+lists. All retained check runs belong to GitHub Actions. A Jenkins build
+number, checkout SHA and outcome for this delivery remain unknown.
+
+The local workflow change labels each comparison with its direction, public
+revisions and result. It reports pending, already live, rejected comparison,
+verified selection and pre-deployment recheck decisions. Error diagnostics
+identify the operation and exit code where a client could print private
+transport data. The synthetic replay extracted both actual Bash blocks from
+each revision, substituted only GitHub and HTTP transports, and ran the
+ordinary JSON, checksum, extraction and receipt checks. All 30 cases matched
+their expected exits, request arguments/order and exact step outputs on each
+version. The three eligible prepare cases also matched their payload and site
+receipt. The diagnostic logs passed the token, URL, header and response
+canaries. All workflow fields outside the two run blocks compared equal.
+
+Host 11 used an Intel Xeon E5-2699 v4, 88 visible CPUs, quota 10.56 CPUs,
+and one case at a time. GNU time measured the Bash executions over three
+warm paired matrix runs, alternating order. Summing the per-process samples,
+median wall time was 1.75 s before and 1.81 s after, median user plus system
+CPU was 1.66 and 1.70 s, and maximum process RSS across samples was 19,764
+and 19,768 KiB. The synthetic transports omit service latency. There is no
+Tower runtime, worker pool or allocator change to instrument. The test
+commands, frozen inputs, per-case measurements and local commit are in
+assignment `bef9a102-ad26-466a-a1d5-44f16144e16d`. Manager review and the
+next ordinary run are pending. Hosted acceptance remains at the two recorded
+verifier failures.
