@@ -147794,3 +147794,82 @@ Public Pages subsequently gained a changed shader emitter in its editable
 compiler and a versioned Linux download at `d34103e2`. The combined
 compiler needs a matching package. This evidence entry uses the existing
 public runtime. It changes documentation only, so it has no runtime cost.
+
+### Host 11 qualification of checked Fast image ownership
+
+The code freeze is c589c440, tree 7156fa7607bf25a7316075afc26395a7a926d613.
+Private main also retains the subsequent public journal at 6812b09c. The
+52 retained Fast registrations and all ten guest revision registrations
+appear in the 57 passing temporal CTests. The three engines reproduced
+the same 75 edit rows, including the checked move refusals. All 146 owner
+and publication rows agreed on decisions, effects, results and bytes. Their
+timings varied. The history capacity estimate on successful rows fell by
+32 bytes with the public compact read slots. It excludes the separate
+checked-image allocations. Both region registrations, the six adjacent
+and crossing selections, storage, core, core-static and the full execution
+registration passed. The direct and retained unit clients finished their
+edit sequences. The retained resolver exercised fallback, sibling creation,
+invalid UTF-8, repair and deletion.
+
+A second bounded Tower fixture published nine entries from one installed
+root at each checked width. The first history stayed live while the second
+switched entries. On the ninth entry a low-fuel refusal left all eight
+original slots, the table address, both leases and the budget intact.
+Retry grew the table from eight to sixteen slots. At one, eight and nine
+entries the 64-bit world charged 3,248, 24,016 and 27,072 bytes above
+the compiled-session baseline. Closing the second owner left the first
+able to repair to 42. Unloading returned all image grants.
+
+LLVM 19.1.7 instrumented the native test link inputs, including the actual
+compiler buffer allocator, interpreter and pthread transport. Five ASan/LSan
+and five initialized TSan processes ran the ordinary fast check, check32 and
+Fast/Graph/native owner selections. Disassembly shows instrumented accesses
+in the checked loader, release, recording and invocation paths. TSan also
+had 44 pre-test personality failures, saved separately. The Tower IR tool
+supports address and thread instrumentation. Tower-level UBSan remains open.
+
+The host exposed two Xeon E5-2699 v4 sockets, 88 logical CPUs, a 10.56-CPU
+quota and 137,666,494,464 bytes of cgroup memory. With one controller on CPU 2,
+one warmup and six alternating pairs, baseline/fixed first-publication medians
+were 32.79/35.82 microseconds wall and 47.5/51 microseconds CPU. Publishing the
+same entry to a second history took 16.55/7.18 microseconds wall and 18/8.5
+microseconds CPU. Median cumulative process peak RSS was 82,476/82,442 KiB.
+The baseline includes the minimal initializer needed to run and fails the final
+budget assertion. CPU includes usage sampling. Both versions produced the same
+640 callbacks and checksum 9984 over the ordinary 512-edit repair loop. Its
+CPU 2 medians varied across sizes, 2.41/3.59 ms small and 11.65/9.05 ms large
+wall. A traced-only repeat on CPU 18 with twelve alternating pairs gave
+1.84/1.93 ms small and 6.83/6.63 ms large, with corresponding CPU medians
+1.84/1.93 and 6.82/6.63 ms. These serial samples do not establish a general
+speed change for ordinary repair.
+
+A clean Release native build used the pinned 7430bdb3 bootstrap. All 440
+scaffolding inputs in its 38 depfiles matched the shipped fafc398a source.
+Using the package's CMAKE_SKIP_RPATH option reproduced the installed driver
+after stripping symbols, SHA-256 bffd8c329e0340c0d8ac4159da7287cf5ee611e4b6eb1185475885733f49512b.
+Three unstripped generic symbol names include the checkout path. The checked
+adapter is exercised in the linked entry test. None of the 25 editable
+compiler units import it. The existing reactors, link recipes, Vulkan
+changes, Linux driver and build receipt keep their published identities.
+
+Pages candidate 40328040ac6ad2c7c7b6e4cb5830401c816122ae extends d34103e2.
+The Tower collector supplied the editable sources and the asset packager
+hashed the staged site. All 857 ordered rows matched their source or
+retained generated wrapper. The manifest covers 130 assets, 126 with
+unchanged bytes. Its SHA-256 is
+708333bbefd950169350524a2eb950bff16870680fa026f540636cfe6cd7b7b6.
+The seven-module supplement passed external guest, pair and adjacent imports
+through native, Graph and Fast on both the installed and freshly built drivers.
+The previous installed resources diagnosed the missing guest. Stock loopback
+verification passed on desktop and mobile, including the real Linux default.
+Each imported guest, adjacent and pair program passed Graph, Fast, LLVM and
+downloaded Wasm on both devices. Separate missing-module sites returned 404.
+Omitting the guest only from an execution worker produced the import diagnostic
+and zero steps on Graph and Fast on both devices.
+
+The pinned public Git HTTPS manifest, build receipt and fafc398a download
+matched the d34103e2 Git blobs. The apex served receipt a580e70a and returned
+404 for that Linux download. Candidate verification used loopback. The
+manager owns remote publication and subsequent verification at the apex.
+The 56be28ad evidence packet contains raw commands, comparisons, failed
+attempts, instrumented link maps, timing samples and incremental Git bundles.

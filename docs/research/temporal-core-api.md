@@ -85,6 +85,10 @@ address. Serialize operations on the catalog, images and owners.
 For a checked session, import `compiler.execution_history` and call
 `execution_guest_install`. The image retains the root, so the session may
 close. Keep the world live and the installed graph immutable until unload.
+Checked Fast histories on one installed image share a prepared instruction
+set for each successfully recorded entry. A repair uses a private activation.
+Unload returns the retained instruction and descriptor storage to the world
+budget after the last history releases the image.
 Install an edited graph as a new image. Select the root item, graph or fast
 profile and fuel with `temporal_guest_revision`. For native code, transfer
 one loader reference, the selected frame-v1 export and its release callback
