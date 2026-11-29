@@ -151049,3 +151049,122 @@ leave the whole-compiler speed question open. Worker 12f3ecb4 has the
 verified trial and linked self-build inputs to test the same boundary on
 `towerc`'s interpreter unit. It will count any object already skipped upstream
 and measure the complete edit through a working linked compiler.
+### Untagged generated-draw readback with a dedicated submission fence
+
+Host 4 started at `4eb4d966c32b80de1a5a7984ade7bc0355f28b04`, a
+descendant of the two-architecture comparison at `fdfee6f2`. The worker
+verified both native ZIPs against the digests in the preceding Mac results
+entry and retained them with the new Linux evidence. The previous Intel
+split-fence successes all included a GPU tag. This comparison selects the
+fence independently of staging diagnostics. Both untagged launches use the
+same recorder, capture callback and full-stream checker. The dedicated fence
+belongs to the generated draw. The swapchain borrows it for reset, submit
+and wait. Chain cleanup precedes fence destruction on every exit, including
+the last submit. Only the acquisition fence is retired at resize.
+
+The push workflow runs the ordinary mode and the explicit untagged shared
+control as adjacent fresh processes, then in reverse order, alongside the
+quiet-tag and logged fence pairs, host-only and reused-staging diagnostics. All comparison
+processes must report the same selected adapter UUID. The Intel argument-buffer
+override remains scoped to the comparison step. The default launch has its
+own status, stream and debugger report. [Predecessor native run](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
+
+**Linux execution at `a54f1c13b535abd8c5f9a04cd8553a01c02f299a`.**
+The checked-in Linux x64 bootstrap compiled the bundle entry with one job
+and optimized LLVM IR. LLVM 19.1.7 linked it against SDL 3.2.24 and the
+Debian 1.3.239 Vulkan loader. Host 4 used Debian 12 x86-64, a Ryzen 7 5800H
+(8 cores, 16 logical), TigerVNC X11 and the discrete RTX 3060 Laptop GPU
+at index 0, UUID `ede38fa85d359c56d65f1daa39181f4c`, NVIDIA 615.71.09.
+Graphics and present used family 0, FIFO and BGRA8 UNORM. One process ran
+at a time with one frame in flight during the timing comparison.
+
+The Linux bundle entry verified all twelve 284-byte packets and every
+pixel at 720×450 and 511×293. Both architecture branches of the workflow
+comparison ran locally with the Mac launcher and Apple identity checks
+replaced by the Linux launcher and byte comparison. All 32 processes
+returned zero. Each capture contained 11,372,952 bytes with SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+The explicit fresh-staging diagnostic passed separately. The ordinary and
+shared modes also passed with the Khronos synchronization validation layer.
+A changed packet guard in frame 0 and a changed pixel at (510, 292) in
+frame 11 each failed the Tower comparison with the other 11 frames passing.
+Adding a GPU tag line or a submit-wait result to either untagged receipt
+failed the shell check. Bash syntax and actionlint 1.7.12 passed.
+
+The packet, shader and CPU image inputs matched all twelve file hashes
+from the sealed predecessor. The five packet/input blobs matched
+`scaffolding/examples/shader_indirect/data`. Both row-copy and CPU-oracle
+sources still match `3dd5f11f`, child of the compiler base in the
+[v1 contract](draw_tower_rgba8_v1.md). Replaying the preceding run's
+original Mac streams with the Tower checker reproduced 15/15 matches on
+arm64, four tagged split matches on Intel, ten Intel comparison mismatches,
+and an empty Intel default stream. Those are observations of `fdfee6f2`.
+
+**Ownership checks.** An instrumented Linux link wrapped the Vulkan calls
+at the application boundary for both untagged modes. Each recorded only
+the three initial buffer updates, 12 acquisitions and 12 graphics submits.
+The split mode used the same graphics handle for all 12 submits. It differed
+from each acquired fence. It was the third and last fence destroyed. The
+shared control submitted with the live acquisition fence every time and
+destroyed two fences. Each mode made two existing chain-retirement calls.
+
+Eight failures before the first capture covered both initial fence creates,
+acquire, acquire wait, submit reset, submit, submit wait and acquire reset.
+Each exited 1 with an empty capture and destroyed exactly the successfully
+created handles. After a failed acquisition wait, the second WSI wait
+succeeded. After a real submit and injected wait failure, device retirement
+returned success before either fence was destroyed. A ninth injection failed
+the replacement acquire-fence creation at resize. All six preceding packets
+and images matched, the checker reported the missing frame 6, and the graphics
+fence survived destruction of the first chain fence. The test wrapper first
+failed to compile without the swapchain status constant. Importing it brought
+duplicate exports into the test link. Keeping only the wrapper exports in
+its test object resolved the link. Production uses the existing fence owner.
+
+**Release measurements.** After one warm-up per executable/mode, four
+processes per mode ran in alternating forward and reverse order with the
+same adapter, inputs and output checks. Times include process startup,
+presentation, capture, comparison and teardown. These are end-to-end
+measurements on Linux. The driver does not expose bytes per fence.
+
+| Executable and untagged mode | Median wall s | Median user + system s | Maximum RSS KiB |
+| --- | ---: | ---: | ---: |
+| Base ordinary, shared | 0.525 | 0.455 | 103244 |
+| Candidate ordinary, dedicated | 0.515 | 0.440 | 102904 |
+| Candidate shared control | 0.520 | 0.450 | 103144 |
+
+All three used one 1,296,512-byte staging slot. The dedicated mode adds one
+live Vulkan fence. ASan instrumented the Tower entry and runtime. With
+leak detection disabled, both candidate modes and the baseline completed
+and matched the reference. With it enabled, all three reported 11,168 bytes
+in six allocations at teardown and exited 1. The initial instrumentation
+audit searched for `generated_frames`, which LLVM inlined. The audit
+checked the instrumented option selector in the final binary's IR.
+The TSan ordinary launch exited 139 when the runtime could not set
+ADDR_NO_RANDOMIZE. The shared launch exited 66 with a nested TSan fault.
+Neither produced a checked frame. Source-level Tower UBSan and
+instrumentation inside the graphics driver were unavailable.
+
+**Package and native handoff.** Built the workflow compiler at `dcd640ac`
+with the pinned public bootstrap, two build jobs and one compiler worker.
+Ran `scaffolding/examples/macos_window/package.sh` with the verified vendor
+libraries, notices, pinned system stub and rcodesign 0.29.0. Both slices
+linked and the package script found the signature commands. The sealed
+worker tar has SHA-256
+`a476b7d423c3a0f7230beea0e43b36c6342e1b41fbe26834733c91f9a93d768c`.
+Its vendor binaries and ICD manifest match the preceding CI tar. All twelve
+fixture hashes verified again after extraction.
+
+The worker evidence for assignment `5b68a843-57c2-46ed-b32d-43397cc68158`
+contains the commands, captures, fault wrapper, original Mac report ZIPs,
+local package and Git bundle. On each native guest the existing push job
+runs `scaffolding/examples/macos_window/check_native.sh "$app" "$arch" 0 report`
+from the repository. The comparison step passes a fresh report path and the
+selected mode as its fifth argument for each process. Inspect the two
+`--generated-draw` exits and the two `--generated-draw-shared-fence` exits
+with their frame checks. On Intel, a complete match in both ordinary
+orders alongside a failing shared control would distinguish fence selection
+without a tag on that guest. If all four match, the failure did not
+reproduce in the control. The default Intel startup retains its own result.
+Host 4 has no native Mac. The manager's main push, native package verification
+on both Macs, new guest results and publication checks remain open.
