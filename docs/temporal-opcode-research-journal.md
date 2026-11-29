@@ -124846,3 +124846,31 @@ the complete expected transcript. The four range executions each returned
 32640. The separate narrowing, signed-negative and host-call controls
 retained their diagnostics. The checked bootstrap also compiled the changed
 lowering unit. Publication needs a fresh build from the combined source.
+
+### Public temporal distribution and hosted rollout check
+
+On 2026-11-29 worker 540ebe3a checked main
+`42af35a8b9d8861abad2c1d981bf09f70559764a` and gh-pages
+`7d2fedd5d2e1fb12b68ae54efa2bbc3e5f15d791` against the public site.
+The manager verified all 112 checksums in the evidence archive
+`b8f38799c570353b4de1f3bd0289ebf9bc4cea898c879b89b6d8156aa10f257b`.
+Every one of the 120 assets in the published Git tree matched its manifest.
+Its runtime source `3f8c9fc0` is reachable from published main.
+
+The worker's 06:18 UTC HTTPS check and a fresh manager GET both returned
+build `a580e70af42e67d5309c4121737fa9e21652a9dd`. The live manifest
+listed 109 assets. The four temporal library paths returned 404. The four
+reactor downloads matched the older manifest. The Pages workflow run
+46229761873 completed its preparation job, skipped the upload and publish
+steps and produced zero artifacts. Its log does not identify the early exit.
+The Jenkins delivery and revision receipt endpoints required authentication.
+The manager build-log lookup for the verification job returned “Unknown
+repair”. Diagnosing an upstream build failure requires its Jenkins record.
+Hosted desktop/mobile acceptance is pending the matching bytes. See the
+[live build receipt](https://tower-lang.org/kinmen-build.json) and
+[Pages run](https://github.com/TrevorSundberg/tower/actions/runs/46229761873).
+
+This review changed no runtime inputs and has no performance measurement.
+Independent job 4e5bb57d uses the published source to test whether a
+selector edit can safely move a read subscription between two historical
+bytes while preserving the existing fixed-shape contract.
