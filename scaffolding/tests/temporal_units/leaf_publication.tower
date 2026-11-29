@@ -1,0 +1,231 @@
+import tower;
+import body_repair;
+import file_inputs;
+import support;
+import ..library.testing;
+import ..compiler.foundation_types;
+import ..compiler.foundation_tags;
+import ..compiler.semantic_program_types;
+import ..compiler.format_types;
+import ..library.vector;
+import ..library.work_budget_types;
+import ..library.temporal_source_diff;
+
+struct DiskUnit {
+    path: u8*;
+    batch: void*;
+    body_owners: vector(void*);
+    inputs: UnitFileInputs;
+    counts: Counts;
+    builds: usize;
+    content_revision: u64;
+    products: UnitProducts;
+    reused: usize;
+    rechecked: usize;
+}
+
+extern fn entity_create_related_result(node: void*, error: WorkBudgetError*): void*;
+extern fn entity_release(node: void*): usize;
+extern fn sem_create_result(parent: void*, error: WorkBudgetError*): void*;
+extern fn sem_attach_result(node: void*, kind: u32, error: WorkBudgetError*): FoundationNode*;
+extern fn frontend_modules_source_count(environment: void*): usize;
+extern fn frontend_modules_source_base(environment: void*, index: usize): usize;
+extern fn frontend_modules_source_name(environment: void*, index: usize): u8*;
+extern fn frontend_modules_replace_final_source(environment: void*, name: u8*, old_length: usize,
+    data: u8*, length: usize): bool;
+
+// These lists are temporary indexes into one live function, never cached
+// across worlds. Bound the linear index cost on unusually large leaf bodies.
+var LeafNodeLimit: usize = 512;
+fn leaf_index(nodes: vector(void*)*, entity: void*): usize {
+    for (var i: usize = 0; i < nodes.length; i++) { if nodes.data[i] == entity { return i; } }
+    return nodes.length;
+}
+
+fn leaf_edge(nodes: vector(void*)*, entity: void*): bool {
+    return entity == null || leaf_index(nodes, entity) < nodes.length
+        || (nodes.length < LeafNodeLimit && vector_push(nodes, entity));
+}
+
+fn leaf_graph(root: void*, nodes: vector(void*)*): bool {
+    nodes.length = 0;
+    if !vector_push(nodes, root) { return false; }
+    for (var i: usize = 0; i < nodes.length; i++) {
+        var n = sem_get(nodes.data[i]);
+        if n == null || n.type.record != null || n.element.record != null || n.attributes.length != 0
+            || n.comments.length != 0 || n.global && i != 0 { return false; }
+        var k = n.kind;
+        if !(i == 0 && k == KFunction || k == KParameter || k == KDeclare || k == KAssign
+            || k == KOperand || k == KBinary || k == KAddress || k == KLoad || k == KBlock
+            || k == KIf || k == KLoop || k == KBreak || k == KReturn) { return false; }
+        if !leaf_edge(nodes, n.left) || !leaf_edge(nodes, n.right) || !leaf_edge(nodes, n.value)
+            || !leaf_edge(nodes, n.target) || !leaf_edge(nodes, n.body) || !leaf_edge(nodes, n.otherwise) { return false; }
+        foreach (var item in &n.items) { if !leaf_edge(nodes, item) { return false; } }
+        foreach (var item in &n.locals) { if !leaf_edge(nodes, item) { return false; } }
+        foreach (var item in &n.parameters) { if !leaf_edge(nodes, item) { return false; } }
+    }
+    foreach (var item in nodes) {
+        var binding = sem_get(item).binding;
+        if binding != null && leaf_index(nodes, binding) == nodes.length { return false; }
+    }
+    return true;
+}
+
+struct LeafCopy { from: vector(void*); to: vector(void*); }
+
+fn translated(map: LeafCopy*, node: void*): void* {
+    return node == null ? null : map.to.data[leaf_index(&map.from, node)];
+}
+fn translated_list(map: LeafCopy*, out: vector(void*)*, input: vector(void*)*): bool {
+    foreach (var node in input) { if !vector_push(out, translated(map, node)) { return false; } }
+    return true;
+}
+
+// New nodes belong to the retained store. The detached owner holds their
+// containment until rollback, supersession or batch close. The one parameter
+// borrows the retained declaration's parameter for exactly that lifetime.
+fn prepare_leaf(owner: void*, target: void*, source: void*): bool {
+    var map: LeafCopy = default;
+    defer vector_dispose(&map.from);
+    defer vector_dispose(&map.to);
+    if !leaf_graph(source, &map.from) { return false; }
+    var error: WorkBudgetError;
+    var f = sem_get(source);
+    var existing = sem_get(target);
+    if f.parameters.length != 1 || existing.parameters.length != 1 || !f.exported || f.external
+        || f.index != existing.index || strcmp(f.name.data, existing.name.data) != 0 { return false; }
+    for (var i: usize = 0; i < map.from.length; i++) {
+        var input = map.from.data[i];
+        var output = owner;
+        if input == f.parameters.data[0] { output = existing.parameters.data[0]; }
+        else { if i != 0 { output = sem_create_result(owner, &error); } }
+        if output == null || !vector_push(&map.to, output) { return false; }
+    }
+    for (var i: usize = 0; i < map.from.length; i++) {
+        var input = map.from.data[i];
+        if input == f.parameters.data[0] { continue; }
+        var s = sem_get(input);
+        var d = sem_attach_result(map.to.data[i], s.kind, &error);
+        if d == null { return false; }
+        // Both type records and all unhandled vectors were rejected above.
+        // Copy only value fields and construct each owned vector in this world.
+        d.type = s.type; d.element = s.element; d.op = s.op; d.bits = s.bits;
+        d.size = s.size; d.alignment = s.alignment; d.length = s.length;
+        d.byte_offset = s.byte_offset; d.frame_size = s.frame_size; d.index = s.index;
+        d.start = s.start; d.end = s.end; d.constant = s.constant; d.indirect = s.indirect;
+        d.global = s.global; d.exported = s.exported; d.external = s.external;
+        d.binding = translated(&map, s.binding);
+        d.left = translated(&map, s.left); d.right = translated(&map, s.right);
+        d.value = translated(&map, s.value); d.target = translated(&map, s.target);
+        d.body = translated(&map, s.body); d.otherwise = translated(&map, s.otherwise);
+        if s.name.length != 0 {
+            if !vector_reserve(&d.name, s.name.length + 1) { return false; }
+            copy(d.name.data, s.name.data, s.name.length);
+            d.name.data[s.name.length] = 0;
+            d.name.length = s.name.length;
+        }
+        if !translated_list(&map, &d.items, &s.items) || !translated_list(&map, &d.locals, &s.locals)
+            || !translated_list(&map, &d.parameters, &s.parameters) { return false; }
+    }
+    return true;
+}
+
+fn publish_leaf(unit: DiskUnit*, batch: void*, projection: BodyProjection*, image: SourceSnapshot): bool {
+    var program = frontend_units_program(unit.batch, 1);
+    var probe = frontend_units_program(batch, 1);
+    var ordinal = projection.ordinal;
+    if program.functions.length != probe.functions.length { return false; }
+    var env = frontend_units_environment(unit.batch, 1);
+    var penv = frontend_units_environment(batch, 1);
+    var count = frontend_modules_source_count(env);
+    if count == 0 || count != frontend_modules_source_count(penv)
+        || strcmp(frontend_modules_source_name(penv, count-1), unit.path) != 0 { return false; }
+    var base = frontend_modules_source_base(env, count-1);
+    if base != frontend_modules_source_base(penv, count-1) { return false; }
+    var target = program.functions.data[ordinal];
+    var source = probe.functions.data[ordinal];
+    var error: WorkBudgetError;
+    var owner = entity_create_related_result(target, &error);
+    if owner == null { return false; }
+    defer { if owner != null { entity_release(owner); } }
+    if !prepare_leaf(owner, target, source) { return false; }
+    var a: FormatResult = default;
+    var b: FormatResult = default;
+    defer format_dispose(&a);
+    defer format_dispose(&b);
+    unit.counts.repair_formats += 2;
+    if !function_text(owner, &a) || !function_text(source, &b) { return false; }
+    if a.text.length != b.text.length || memcmp(a.text.data, b.text.data, a.text.length) != 0
+        || a.spans.length != b.spans.length { return false; }
+    for (var i: usize = 0; i < a.spans.length; i++) {
+        if a.spans.data[i].source != b.spans.data[i].source { return false; }
+    }
+
+    var shift: vector(FoundationNode*) = default;
+    defer vector_dispose(&shift);
+    var nodes: vector(void*) = default;
+    defer vector_dispose(&nodes);
+    if image.size != projection.previous_size {
+        // Only following definitions move. Their complete closed graphs have
+        // disjoint storage (including parameters and locals). Never traverse
+        // an external binding, and move each reachable payload exactly once.
+        for (var i = ordinal + 1; i < program.functions.length; i++) {
+            if !leaf_graph(program.functions.data[i], &nodes) { return false; }
+            foreach (var item in &nodes) {
+                var n = sem_get(item);
+                if n.start < base + projection.suffix {
+                    if n.start == 0 && n.end == 0 { continue; }
+                    return false;
+                }
+                if n.end < n.start || n.end > base + projection.previous_size || !vector_push(&shift, n) { return false; }
+            }
+        }
+    }
+    while unit.body_owners.length < program.functions.length {
+        if !vector_push(&unit.body_owners, null) { return false; }
+    }
+    if !frontend_modules_replace_final_source(env, unit.path, projection.previous_size, image.data, image.size) { return false; }
+    // Exclusive joined coordinator. Every fallible operation precedes this
+    // point. The caller publishes its semantic revision before product lookup.
+    var next_suffix = image.size - (projection.previous_size - projection.suffix);
+    foreach (var n in &shift) {
+        n.start = n.start - projection.suffix + next_suffix;
+        n.end = n.end - projection.suffix + next_suffix;
+    }
+    var f = sem_get(target);
+    var prepared = sem_get(owner);
+    vector_move(&f.locals, &prepared.locals);
+    f.body = prepared.body;
+    f.frame_size = prepared.frame_size;
+    f.start = prepared.start;
+    f.end = prepared.end;
+    var previous = unit.body_owners.data[ordinal];
+    unit.body_owners.data[ordinal] = owner;
+    owner = null;
+    if previous != null { entity_release(previous); }
+    return true;
+}
+
+// Optional evidence on the same published program seen by the native emitter.
+// Compare the complete emitted span stream with an independent fresh owner.
+fn trace_locations(unit: DiskUnit*): void {
+    var env = frontend_units_environment(unit.batch, 1);
+    var program = frontend_units_program(unit.batch, 1);
+    var result: FormatResult = default;
+    defer format_dispose(&result);
+    assert(function_text(program.root, &result));
+    foreach (var &span in &result.spans) {
+        var local: usize = 0;
+        var line: usize = 0;
+        var column: usize = 0;
+        var path = frontend_modules_source_location(env, span.source, &local, &line, &column);
+        printf("span=%zu,%zu file=%s local=%zu line=%zu column=%zu\n", span.begin, span.end, bits(usize, path), local, line, column);
+    }
+    foreach (var entity in &program.functions) {
+        var f = sem_get(entity);
+        if f.exported && f.body != null && f.parameters.length == 1 {
+            printf("function=%s entity=%zu body=%zu parameter=%zu\n", bits(usize, f.name.data), entity_id(entity),
+                entity_id(f.body), entity_id(f.parameters.data[0]), 0, 0);
+        }
+    }
+}

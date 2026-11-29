@@ -17,6 +17,7 @@ struct UnitEdit {
     projected_siblings: usize;
     required_siblings: usize;
     eligible_body: bool;
+    probe_fallback: bool;
 }
 
 fn unit_edits(visit: function(void, UnitEdit)): void {

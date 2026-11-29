@@ -1,5 +1,6 @@
 import tower;
 import support;
+import ..library.vector;
 import file_inputs;
 import ..compiler.foundation_types;
 import ..compiler.foundation_tags;
@@ -98,10 +99,18 @@ fn changed_digit(file: TemporalFile*, next: SourceSnapshot): usize {
         || memcmp(file.history.bytes, next.data, next.size) == 0 { return next.size; }
     var at: usize = 0;
     while at < next.size && file.history.bytes[at] == next.data[at] { at++; }
-    return at < next.size && digit(file.history.bytes[at]) && digit(next.data[at]) ? at : next.size;
+    if at == next.size || !digit(file.history.bytes[at]) || !digit(next.data[at]) { return next.size; }
+    return memcmp(file.history.bytes+at+1, next.data+at+1, next.size-at-1) == 0 ? at : next.size;
 }
 
-struct BodyProjection { source: ByteBuffer; ordinal: usize; siblings: usize; }
+struct BodyProjection {
+    source: ByteBuffer;
+    ordinal: usize;
+    siblings: usize;
+    leaf: bool;
+    previous_size: usize;
+    suffix: usize;
+}
 
 // An ordinary i32 return expression with a parameter or a runtime call on
 // its left. The isolated checker supplies the result and literal type.
@@ -160,6 +169,90 @@ fn project_edit(program: SemanticProgram*, next: SourceSnapshot, change: usize, 
     return at == next.size && projection.ordinal != 0 && projection.siblings != 0;
 }
 
+// This filter bounds the source vocabulary. Parsing, binding, typing and
+// lowering the admitted line are exclusively the ordinary frontend's job.
+fn leaf_line(s: SourceSnapshot, at: usize*, param: u8*): bool {
+    var declared: vector(usize) = default;
+    defer vector_dispose(&declared);
+    var depth: usize = 1;
+    var declaration = false;
+    var group = false;
+    while *at < s.size {
+        var b = s.data[*at];
+        if letter(b) {
+            var start = *at;
+            while *at < s.size && (letter(s.data[*at]) || digit(s.data[*at])) { (*at)++; }
+            var name = s.data + start;
+            var n = *at - start;
+            if word_matches("comptime", name, n) { return false; }
+            group = word_matches("for", name, n) || word_matches("return", name, n);
+            var variable = word_matches("var", name, n);
+            var known = group || variable || word_matches("i32", name, n) || word_matches(param, name, n);
+            if declaration {
+                if known || !vector_push(&declared, start) { return false; }
+                known = true;
+            }
+            foreach (var offset in &declared) {
+                if n <= s.size - offset && offset + n < s.size && !letter(s.data[offset+n])
+                    && !digit(s.data[offset+n]) && memcmp(s.data+offset, name, n) == 0 { known = true; break; }
+            }
+            if !known { return false; }
+            declaration = variable;
+            continue;
+        }
+        (*at)++;
+        if b == *" " { continue; }
+        if declaration || (b == *"(" && !group) { return false; }
+        group = b == *"(" || b == *"=" || b == *"+" || b == *"-" || b == *"*" || b == *"<" || b == *">";
+        if b == *"{" { depth++; continue; }
+        if b == *"}" { depth--; if depth == 0 { return token_at(s, at, "\n"); } continue; }
+        if !group && b != *")" && b != *":" && b != *";" && !digit(b) { return false; }
+    }
+    return false;
+}
+
+// Compare both byte snapshots while the old TemporalFile identity is live.
+// Admission requires identical headers, complete other lines and declaration
+// order. Padded extern signatures preserve absolute probe source offsets.
+fn project_leaf(program: SemanticProgram*, old: SourceSnapshot, next: SourceSnapshot, projection: BodyProjection*): bool {
+    var a: usize = 0;
+    var b: usize = 0;
+    if !token_at(old, &a, "import tower;\n") || !token_at(next, &b, "import tower;\n") { return false; }
+    var out = &projection.source;
+    if !bytes_append(out, next.data, b) { return false; }
+    for (var i: usize = 1; i < program.functions.length; i++) {
+        var f = sem_get(program.functions.data[i]);
+        if !f.exported { continue; }
+        var start = b;
+        if f.parameters.length != 1 || !scalar_i32(&f.type) || !token_at(next, &b, "export fn ") { return false; }
+        var signature = b;
+        var param = sem_get(f.parameters.data[0]);
+        if !scalar_i32(&param.type) || !token_at(next, &b, f.name.data) || !token_at(next, &b, "(")
+            || !token_at(next, &b, param.name.data) || !token_at(next, &b, ":i32):i32") { return false; }
+        var end = b;
+        if !token_at(next, &b, " { ") || b-start > old.size-a || memcmp(next.data+start, old.data+a, b-start) != 0 { return false; }
+        a += b-start;
+        var old_body = a;
+        var body = b;
+        if !leaf_line(old, &a, param.name.data) || !leaf_line(next, &b, param.name.data) { return false; }
+        if a-old_body != b-body || memcmp(old.data+old_body, next.data+body, b-body) != 0 {
+            if projection.ordinal != 0 { return false; }
+            projection.ordinal = i;
+            projection.suffix = a;
+            if !bytes_append(out, next.data+start, b-start) { return false; }
+        } else {
+            append(out, "extern fn ");
+            if !bytes_append(out, next.data+signature, end-signature) || !bytes_push(out, *";") { return false; }
+            while out.length < b-1 { if !bytes_push(out, *" ") { return false; } }
+            if !bytes_push(out, 10) { return false; }
+            projection.siblings++;
+        }
+    }
+    projection.leaf = projection.ordinal != 0 && projection.siblings != 0 && a == old.size && b == next.size;
+    projection.previous_size = old.size;
+    return projection.leaf;
+}
+
 // The installed language defines the implicit operators. Verify the contents
 // at the read boundary before relying on the frozen grammar's vocabulary.
 fn exact_digest(data: u8*, size: usize, reference: u8*): bool {
@@ -201,9 +294,9 @@ fn stock_inputs(inputs: UnitFileInputs*, root: u8*, bedrock: ByteBuffer*, founda
         && exact_digest(foundation.data, foundation.length, hashes[2]);
 }
 
-fn function_text(subject: void*, out: FormatResult*): void {
+fn function_text(subject: void*, out: FormatResult*): bool {
     format_entity(out, subject, compiler_node_type(subject, CompilerSyntax), null, compiler_node_type(subject, CompilerParserMatch));
-    assert(!out.failed);
+    return !out.failed;
 }
 
 // Only copy the checked immediate. Every parameter, call target and nominal
@@ -240,9 +333,8 @@ fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize
     defer format_dispose(&a);
     defer format_dispose(&b);
     counts.repair_formats += 2;
-    function_text(target, &a);
-    function_text(source, &b);
-    if a.text.length == b.text.length && memcmp(a.text.data, b.text.data, a.text.length) == 0 { return true; }
+    if function_text(target, &a) && function_text(source, &b) && a.text.length == b.text.length
+        && memcmp(a.text.data, b.text.data, a.text.length) == 0 { return true; }
     dst.bits = previous;
     return false;
 }

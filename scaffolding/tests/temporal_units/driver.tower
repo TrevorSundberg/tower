@@ -5,24 +5,17 @@ import ..library.testing;
 import ..library.bytes_types;
 import ..library.bytes_interface;
 import ..library.vector;
+import ..compiler.format_types;
+import ..library.work_budget;
+import ..library.work_budget_types;
 import support;
 import file_inputs;
 import body_repair;
+import leaf_publication;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
 
-struct DiskUnit {
-    path: u8*;
-    batch: void*;
-    inputs: UnitFileInputs;
-    counts: Counts;
-    builds: usize;
-    content_revision: u64;
-    products: UnitProducts;
-    reused: usize;
-    rechecked: usize;
-}
 struct DiskSession {
     retained: bool;
     body: bool;
@@ -33,9 +26,23 @@ struct DiskSession {
     revision: u64;
 }
 
-fn release_unit(unit: DiskUnit*): void {
+fn close_batch(unit: DiskUnit*): void {
+    for (var i: usize = 0; i < unit.body_owners.length; i++) {
+        var owner = unit.body_owners.data[i];
+        if owner != null {
+            var f = sem_get(frontend_units_program(unit.batch, 1).functions.data[i]);
+            f.body = null;
+            f.locals.length = 0;
+            entity_release(owner);
+        }
+    }
+    vector_dispose(&unit.body_owners);
     frontend_units_close(unit.batch);
     unit.batch = null;
+}
+
+fn release_unit(unit: DiskUnit*): void {
+    close_batch(unit);
     finish_inputs(&unit.inputs, false);
 }
 
@@ -54,6 +61,19 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
         var projection: BodyProjection = default;
         defer bytes_dispose(&projection.source);
         var offset = session.body && library ? changed_digit(&unit.inputs.entry.history, image) : image.size;
+        var old = &unit.inputs.entry.history;
+        var leaf = false;
+        var literal = false;
+        if session.body && library && old.history != null
+            && (old.length != image.size || memcmp(old.history.bytes, image.data, image.size) != 0) {
+            var program = frontend_units_program(unit.batch, 1);
+            literal = offset < image.size && project_edit(program, image, offset, &projection);
+            if !literal {
+                bytes_dispose(&projection.source);
+                projection = default;
+                leaf = project_leaf(program, {data: old.history.bytes, size: old.length}, image, &projection);
+            }
+        }
         var change = update_image(&unit.inputs, &unit.inputs.entry, image);
         if change == InputChange.Same {
             if disk_matches(&unit.inputs) {
@@ -61,15 +81,28 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
                 return true;
             }
         } else {
-            if change == InputChange.SingleByte && offset < image.size && disk_matches(&unit.inputs) {
-                if project_edit(frontend_units_program(unit.batch, 1), image, offset, &projection)
-                    && repair_body(session, unit, &projection) {
+            if ((change == InputChange.SingleByte && literal) || leaf) && disk_matches(&unit.inputs) {
+                var audit = session.trace && unit.products.content_revision != 0 && getenv("TOWER_LEAF_LOCATIONS") != null;
+                var before: FormatResult = default;
+                defer format_dispose(&before);
+                var root = frontend_units_program(unit.batch, 1).root;
+                if audit { assert(function_text(root, &before)); }
+                if repair_body(session, unit, &projection, image) {
                     unit.content_revision = session.revision;
                     return true;
                 }
+                if audit {
+                    var after: FormatResult = default;
+                    defer format_dispose(&after);
+                    assert(function_text(root, &after) && before.text.length == after.text.length
+                        && before.spans.length == after.spans.length && memcmp(before.text.data, after.text.data, after.text.length) == 0
+                        && memcmp(bits(u8*, before.spans.data), bits(u8*, after.spans.data), before.spans.length*sizeof(FormatSpan)) == 0
+                        && unit.products.content_revision == unit.content_revision);
+                    printf("rollback_verified=1 retained_revision=%zu\n", convert(usize, unit.content_revision), 0, 0, 0, 0, 0);
+                }
             }
         }
-        frontend_units_close(unit.batch);
+        close_batch(unit);
     } else {
         if session.retained { update_image(&unit.inputs, &unit.inputs.entry, image); }
     }
@@ -157,6 +190,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             if ok {
                 var program = frontend_units_program(unit.batch, 1);
                 assert(program != null && compiler_node_world(program.root) == frontend_modules_world(frontend_units_environment(unit.batch, 1)));
+                if i != 0 && getenv("TOWER_LEAF_LOCATIONS") != null { trace_locations(unit); }
                 ok = emit_program(program, i != 0, argv[5], &unit.counts, products ? &unit.products : null, unit.content_revision);
                 if !ok { withdraw(argv[5]); }
             }
@@ -185,7 +219,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     return 0;
 }
 
-fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjection*): bool {
+fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjection*, image: SourceSnapshot): bool {
     if !stock_inputs(&unit.inputs, session.resources, &session.bedrock, &session.foundation) { return false; }
     var width = convert(u32, sizeof(usize));
     // Stay within the original logical limit while the joined owner is live.
@@ -214,7 +248,14 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
         return false;
     }
     var program = frontend_units_program(unit.batch, 1);
-    if !copy_checked_literal(program, probe, projection.ordinal, session.trace, &unit.counts) { return false; }
+    if projection.leaf {
+        var receipt: WorkReservation = default;
+        if !work_budget_reserve(budget, 0, 0, frontend_units_work_budget(batch).used_bytes, &receipt) { return false; }
+        defer { assert(work_budget_release(budget, &receipt)); }
+        if !publish_leaf(unit, batch, projection, image) { return false; }
+    } else {
+        if !copy_checked_literal(program, probe, projection.ordinal, session.trace, &unit.counts) { return false; }
+    }
     if session.trace {
         unit.reused = projection.siblings;
         unit.rechecked = local_bodies(batch, unit.path);
