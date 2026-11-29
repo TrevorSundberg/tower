@@ -1,0 +1,5 @@
+import tower;
+
+export fn vertex_count(enabled: u32): u32 {
+    return enabled * 3;
+}

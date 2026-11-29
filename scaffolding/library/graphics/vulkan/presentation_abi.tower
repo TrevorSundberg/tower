@@ -1,0 +1,37 @@
+import tower;
+import readback_abi;
+import presentation_types;
+
+// 64-bit Vulkan WSI declarations, from vulkan_core.h (see readback_abi_license.txt).
+struct VkSurfaceHandle {}
+var VkPresentTag: u32 = 1000001001;
+struct SurfaceFormat { format: u32; space: u32; }
+struct SurfaceCaps {
+    minimum: u32; maximum: u32; current: VkExtent2D; smallest: VkExtent2D; largest: VkExtent2D;
+    layers: u32; transforms: u32; transform: u32; alpha: u32; usage: u32;
+}
+struct SwapchainInfo {
+    tag: u32; next: void*; flags: u32; surface: VkSurfaceHandle*; count: u32; format: u32; space: u32;
+    extent: VkExtent2D; layers: u32; usage: u32; sharing: u32; families: u32; indices: u32*;
+    transform: u32; alpha: u32; mode: u32; clipped: u32; old: VkSwapchainHandle*;
+}
+struct PresentInfo {
+    tag: u32; next: void*; wait_count: u32; wait: VkSemaphoreHandle**; count: u32;
+    chains: VkSwapchainHandle**; indices: u32*; results: i32*;
+}
+struct ExtensionProperty { name: u8[256]; version: u32; }
+extern fn vkEnumerateDeviceExtensionProperties(physical: VkPhysicalDeviceHandle*, layer: u8*, count: u32*, props: ExtensionProperty*): i32;
+extern fn vkGetPhysicalDeviceSurfaceSupportKHR(physical: VkPhysicalDeviceHandle*, family: u32, surface: VkSurfaceHandle*, supported: u32*): i32;
+extern fn vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, caps: SurfaceCaps*): i32;
+extern fn vkGetPhysicalDeviceSurfaceFormatsKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, formats: SurfaceFormat*): i32;
+extern fn vkGetPhysicalDeviceSurfacePresentModesKHR(physical: VkPhysicalDeviceHandle*, surface: VkSurfaceHandle*, count: u32*, modes: u32*): i32;
+extern fn vkCreateSwapchainKHR(device: VkDeviceHandle*, info: SwapchainInfo*, allocator: VkAllocationCallbacks*, chain: VkSwapchainHandle**): i32;
+extern fn vkDestroySwapchainKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, allocator: VkAllocationCallbacks*): void;
+extern fn vkGetSwapchainImagesKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, count: u32*, images: VkImageHandle**): i32;
+extern fn vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32;
+extern fn vkQueuePresentKHR(queue: VkQueueHandle*, info: PresentInfo*): i32;
+extern fn vkResetFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**): i32;
+
+struct VkClearAttachment { aspectMask: u32; colorAttachment: u32; clearValue: VkClearValue; }
+struct VkClearRect { rect: VkRect2D; baseArrayLayer: u32; layerCount: u32; }
+extern fn vkCmdClearAttachments(cmd: VkCommandBufferHandle*, count: u32, attachments: VkClearAttachment*, rect_count: u32, rects: VkClearRect*): void;
