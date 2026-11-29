@@ -26,6 +26,21 @@ The presenter keeps a GPU texture copy of each pass so the original is
 visible at first presentation. Selecting Swapped copies its saved texture
 to the next canvas texture. Presentation adds no draw or CPU pixel upload.
 
+## View the two frames
+
+Download the [tested browser sample](../../../../docs/evidence/shader_vertex_color/webgpu.zip)
+and run these commands in the download directory.
+
+```sh
+unzip webgpu.zip -d vertex-colors
+python3 -m http.server 8000 --bind 127.0.0.1 --directory vertex-colors
+```
+
+Open `http://127.0.0.1:8000/` in a WebGPU-capable browser. Select **Original**
+or **Swapped** to show the two frames. The archive contains the HTML, browser
+modules, two vertex streams and two translated shaders from the hardware run.
+Its SHA-256 is `f83174e3c7b72d6e74107eb12f451efedfdf740b7cab77119e548350513c8701`.
+
 ## Replay on Linux x64
 
 Use an extracted and verified evidence packet from assignment
