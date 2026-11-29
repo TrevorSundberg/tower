@@ -105,9 +105,9 @@ the consumer. The sibling unit exercises the same spelling outside that scope.
 Use `products` with the same arguments as `retained`. Both modes use one
 compiler lane and the same file observations. In `products`, each of the
 two unit slots owns its most recent Foundation bytes, object bytes and raw
-LLVM module text. A successful join in that slot has a monotonic build
-number. Reusing the joined owner skips the formatter and the entire backend.
-A new join runs the shared formatter and lowers the program with the ordinary
+LLVM module text. Each slot records the request revision of its most recent successful semantic
+publication. An unchanged revision skips the output formatter and backend.
+A changed revision runs the shared formatter and lowers the program with the ordinary
 backend, including its current source bindings, reflected types and layout.
 If the complete verified raw LLVM text matches the previous text in that
 slot, the driver keeps its object and publishes the newly formatted text.
@@ -119,16 +119,26 @@ options and native LLVM library. Code generation uses the ordinary execution
 profile, x86_64-pc-linux-gnu, 8-byte pointers, generic CPU, default codegen,
 PIC, strict default numerics, O2 passes and object output. A new session
 starts empty. The existing resolver checks observed source and grammar
-inputs, including absent candidates, before the immutable-owner shortcut.
-Only byte buffers survive an owner's retirement. The body-repair mode can
-mutate retained program nodes and uses its existing fresh output path.
+inputs, including absent candidates, before the revision check.
+Only byte buffers survive an owner's retirement.
+
+Use `body-products` to enable the same output cache with fixed-shape library
+body repair. A successful full join or checked in-place repair records the
+current request revision in the unit. An unchanged unit keeps its revision.
+After a repair, the coordinator formats and lowers the full joined program.
+The old object is eligible for reuse only if the verified raw LLVM bytes
+match. The temporary projection uses the remaining frontend budget while
+the owner stays live. The separate `body` control still emits both units
+on each successful request.
 
 Every successful reply rewrites four files. On a write error the driver
 withdraws the partial publication and keeps any complete in-memory products.
 With tracing enabled, `formats`, `backend_lowers` and `emits` count calls,
 `equal_ir` counts verified module matches across generations, `writes`
 counts successful writes and `product_bytes` sums the three owned buffer
-capacities per slot. Charged frontend and input history bytes remain
+capacities per slot. `content_hits` counts shortcuts on the recorded revision.
+`repair_formats` counts the separate function comparisons during admission
+(two formatter calls per candidate literal transfer). Charged frontend and input history bytes remain
 separate.
 
 To run the extended test, build the client and Tower fixture as above. In
@@ -146,3 +156,14 @@ own client process and requires an unlimited hard file-size limit. For the
 large sibling repeat in a fresh directory with `TOWER_EDIT_LARGE=1`.
 For the four-request control where both units change code every time,
 use `TOWER_EDIT_ZERO=1` in a third directory.
+
+For the fixed-shape sequence, use a fresh directory with the same driver,
+runtime and resource variables. The entry prints both library results.
+
+```sh
+export TOWER_EDIT_BODY_PRODUCTS=1
+for mode in direct body products body-products; do TOWER_EDIT_MODE="$mode" ./test || exit 1; done
+```
+
+Repeat with `TOWER_EDIT_LARGE=1` for the 256 extra exports. The failed
+write occurs on a repaired revision. Its retry exercises both cached slots.

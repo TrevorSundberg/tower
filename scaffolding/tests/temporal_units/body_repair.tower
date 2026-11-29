@@ -212,7 +212,7 @@ fn function_text(subject: void*, out: FormatResult*): void {
 extern fn entity_id(entity: void*): usize;
 extern fn entity_component_get(owner: void*, kind: void*): void*;
 
-fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize, trace: bool): bool {
+fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize, trace: bool, counts: Counts*): bool {
     if old.functions.length != probe.functions.length { return false; }
     var target = old.functions.data[i];
     var source = probe.functions.data[i];
@@ -239,6 +239,7 @@ fn copy_checked_literal(old: SemanticProgram*, probe: SemanticProgram*, i: usize
     var b: FormatResult = default;
     defer format_dispose(&a);
     defer format_dispose(&b);
+    counts.repair_formats += 2;
     function_text(target, &a);
     function_text(source, &b);
     if a.text.length == b.text.length && memcmp(a.text.data, b.text.data, a.text.length) == 0 { return true; }
