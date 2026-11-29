@@ -1,0 +1,150 @@
+import tower;
+import library.temporal_history;
+import library.temporal_ranges;
+import entries;
+import harness;
+
+// One source allocation and publication per row. A row displays 'cells'
+// consecutive addresses, starting at the byte published by its owner.
+struct RangeRow {
+    value: u8*;
+    published: TemporalRangeValue;
+    calls: usize;
+}
+struct RangeCapture { calls: usize*; cells: usize; }
+struct RowHistory {
+    h: TemporalHistory*;
+    input: TemporalWrite;
+    read: TemporalRangeRead;
+    consumer: TemporalRangeConsumer;
+}
+var low_label: u64 = 76;
+fn range_entry(frame: TemporalFrame*, capture: u8*): usize {
+    var args = bits(RangeCapture*, capture);
+    *args.calls += 1;
+    var bytes = frame.history.bytes;
+    return convert(usize, tower_history_v1_byte_cells(bytes, low_label, bits(u64*, bytes + 1), args.cells, frame));
+}
+
+fn update_row(row: RangeRow*, history: RowHistory*, screen: u64*, cells: usize): void {
+    if history == null {
+        row.calls++;
+        var last = byte_cells(&row.published.bytes[0], low_label, screen, cells);
+        check(last == screen[cells - 1], "ordinary last cell");
+        return;
+    }
+    var c = &history.consumer;
+    if temporal_range_next(c, 1, 0, &row.published, 1) != 0 { return; }
+    var h = history.h;
+    var edit = temporal_edit(h);
+    if !c.observed {
+        history.input = temporal_store_at(edit, temporal_point(h), h.bytes, &row.published.bytes[0], sizeof(u8));
+        check(history.input.owner == h, "range input");
+    } else { check(temporal_replace(edit, history.input, &row.published.bytes[0]), "range replace"); }
+    check(temporal_repair(edit) == TemporalStatus.Ok, "range repair");
+    if !c.observed {
+        var args: RangeCapture = {calls: &row.calls, cells: cells};
+        temporal_run(h, range_entry, bits(u8*, &args), sizeof(RangeCapture));
+        check(h.status == TemporalStatus.Ok, "range record");
+        check(temporal_range_observe(h, history.input, &row.published, 1, c.reads, c.capacity, &c.used)
+            == TemporalRangeStatus.Ok && c.used == 1, "base subscription");
+        c.observed = true;
+    }
+    copy(bits(u8*, screen), h.bytes + 1, cells * sizeof(u64));
+    check(h.calls.data[0].result == convert(usize, screen[cells - 1]), "framed last cell");
+}
+
+fn flag(name: u8*, a: u8*, b: u8*): bool {
+    var mode = getenv(name);
+    check(mode != null && (strcmp(mode, a) == 0 || strcmp(mode, b) == 0), name);
+    return strcmp(mode, b) == 0;
+}
+fn set_base(row: RangeRow*, value: u8): void {
+    *row.value = value;
+    check(temporal_range_publish(&row.published, row.value, sizeof(u8)), "publish owner");
+}
+
+fn profile(): void {
+    var full = flag("INSPECTOR_MODE", "repair", "full");
+    var broad = flag("INSPECTOR_SPAN", "sparse", "broad");
+    var size = getenv("INSPECTOR_ROWS");
+    check(size != null, "INSPECTOR_ROWS");
+    var n: usize = strcmp(size, "4") == 0 ? 4 : (strcmp(size, "16") == 0 ? 16 : 64);
+    check(n != 64 || strcmp(size, "64") == 0, "expected 4, 16 or 64 rows");
+    var cells: usize = flag("INSPECTOR_CELLS", "1", "32") ? 32 : 1;
+    var rounds: usize = 16384;
+    var row_bytes = cells * sizeof(u64);
+    var rows = alloc(RangeRow, n);
+    var screen = alloc(u64, cells * n);
+    var oracle = alloc(u64, 2 * cells * n);
+    check(rows != null && screen != null && oracle != null, "allocate range display");
+    defer free(rows); defer free(screen); defer free(oracle);
+    for (var i: usize = 0; i < n; i++) {
+        rows[i] = {value: alloc(u8, 1), ..default};
+        check(rows[i].value != null, "component owner");
+        set_base(&rows[i], convert(u8, 17 + 2 * i));
+        for (var state: usize = 0; state < 2; state++) {
+            var value = 17 + 2 * i + ((broad || i == n / 2) ? state : 0);
+            var count: usize = 0;
+            for (var j: usize = 0; j < cells; j++) {
+                oracle[(state * n + i) * cells + j] = format_row(Field.Low, convert(u64, value + j), true, &count);
+            }
+            check(count == cells, "reference format count");
+        }
+    }
+    clock_ns(1); clock_ns(2);
+    var wall = clock_ns(1); var cpu = clock_ns(2);
+    var histories: RowHistory* = null;
+    if !full {
+        histories = alloc(RowHistory, n);
+        check(histories != null, "allocate row histories");
+    }
+    for (var i: usize = 0; i < n; i++) {
+        var history: RowHistory* = null;
+        if !full {
+            history = histories + i;
+            *history = {h: temporal_create(), ..default};
+            check(history.h != null && temporal_record_region(history.h, 1 + row_bytes) != null, "row region");
+            history.consumer = {parents: 1, mirror: history.h.bytes, reads: &history.read, capacity: 1, ..default};
+        }
+        update_row(&rows[i], history, screen + i * cells, cells);
+        check(rows[i].calls == 1, "initial entry");
+    }
+    var elapsed_cpu = clock_ns(2) - cpu; var elapsed_wall = clock_ns(1) - wall;
+    check(memcmp(bits(u8*, screen), bits(u8*, oracle), n * row_bytes) == 0, "initial range display");
+    printf("initial rows=%zu cells=%zu calls=%zu wall_ns=%zu cpu_ns=%zu\n", n, cells, n, elapsed_wall, elapsed_cpu);
+    for (var block: usize = 0; block < 2; block++) {
+        var calls: usize = 0;
+        wall = clock_ns(1); cpu = clock_ns(2);
+        for (var k: usize = 0; k < rounds; k++) {
+            var state = (k + 1) & 1;
+            var first: usize = broad ? 0 : n / 2;
+            var end = broad ? n : first + 1;
+            for (var i = first; i < end; i++) { set_base(&rows[i], convert(u8, 17 + 2 * i + state)); }
+            for (var i: usize = 0; i < n; i++) {
+                var before = rows[i].calls;
+                update_row(&rows[i], full ? null : histories + i, screen + i * cells, cells);
+                var delta = rows[i].calls - before;
+                check(delta == (full || broad || i == n / 2 ? 1 : 0), "range entry mask");
+                calls += delta;
+            }
+            check(memcmp(bits(u8*, screen), bits(u8*, oracle + state * n * cells), n * row_bytes) == 0, "range display");
+        }
+        elapsed_cpu = clock_ns(2) - cpu; elapsed_wall = clock_ns(1) - wall;
+        printf("block=%zu edits=%zu calls=%zu wall_ns=%zu cpu_ns=%zu\n", block, rounds, calls, elapsed_wall, elapsed_cpu);
+    }
+    var model = n * (sizeof(RangeRow) + sizeof(u8) + row_bytes);
+    var extra: usize = 0;
+    if !full {
+        extra = n * sizeof(RowHistory);
+        for (var i: usize = 0; i < n; i++) {
+            extra += retained(histories[i].h);
+            check(temporal_destroy(histories[i].h), "close row history");
+        }
+        free(histories);
+    }
+    for (var i: usize = 0; i < n; i++) { free(rows[i].value); }
+    printf("model_screen_B=%zu histories_B=%zu application_B=%zu oracle_B=%zu full=%zu\n",
+        model, extra, model + extra, 2 * n * row_bytes, convert(usize, full));
+}
+profile();

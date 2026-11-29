@@ -1,0 +1,38 @@
+import tower;
+
+// Pack one eight-byte display cell. Arithmetic hex conversion keeps the
+// result independent of string tables outside the registered allocation.
+fn cell(label: u64, value: u64, valid: bool): u64 {
+    var row: u64 = 10;
+    row = row * 256 + 59;
+    var bit: u64 = 1;
+    for (var i: usize = 0; i < 4; i++) {
+        var digit: u64 = 0;
+        for (var weight: u64 = 1; weight < 16; weight *= 2) {
+            if (value & bit) != 0 { digit += weight; }
+            bit *= 2;
+        }
+        var ch: u64 = valid ? (digit < 10 ? 48 + digit : 87 + digit) : 45;
+        row = row * 256 + ch;
+    }
+    return (row * 256 + 61) * 256 + label;
+}
+
+// Extended rows display a consecutive address range starting at *base.
+export fn byte_cells(base: u8*, label: u64, output: u64*, count: usize): u64 {
+    var start = convert(u64, *base);
+    var result: u64 = 0;
+    for (var i: usize = 0; i < count; i++) {
+        result = cell(label, start + bits(u64, i), true);
+        output[i] = result;
+    }
+    return result;
+}
+
+export fn word_cell(valid: u8*, source: u16*, output: u64*): u64 {
+    var show = *valid != 0;
+    var value = *source;
+    var result = cell(87, convert(u64, value), show);
+    *output = result;
+    return result;
+}
