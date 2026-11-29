@@ -6,6 +6,7 @@ import foundation_tags;
 import foundation_types;
 import semantic_context;
 import grammar_types;
+import grammar_observer;
 import semantic_definitions;
 import semantic_statements;
 import semantic_body_work;
@@ -188,6 +189,8 @@ export fn semantic_compile_budget(program: SemanticProgram*, roots: void**, base
         sem_observe(c, GrammarPhase.SemanticDispose, false, 0, 0);
     }
     if !sem_ok(c) { return; }
+    var world = compiler_node_world(program.root);
+    if world != null { c.read_observer = compiler_world_grammar(world).semantic_reads; }
     c.node_limit = component_bytes / sizeof(FoundationNode);
     c.source = source;
     var resource_error = WorkBudgetError.None;

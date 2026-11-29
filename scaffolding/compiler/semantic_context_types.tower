@@ -1,4 +1,5 @@
 import tower;
+import semantic_read_observer;
 import foundation_types;
 import semantic_program_types;
 import semantic_layout_kernel;
@@ -209,6 +210,7 @@ struct SemanticContext {
     // Readiness is distinct from the precise layout inputs of each query.
     layout_checked: usize;
     query_reads: vector(usize)*;
+    read_observer: SemanticReadObserver;
     evaluation_results: void*;
     evaluation_ready: void*;
     evaluation_jobs: vector(void*);

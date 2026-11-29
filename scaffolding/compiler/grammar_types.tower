@@ -1,4 +1,5 @@
 import tower;
+import semantic_read_observer;
 import .library.work_pool;
 
 // Borrowed component identities from one world, shared by every grammar reader.
@@ -41,6 +42,7 @@ struct CompilerGrammarCache {
     workers: WorkPool;
     workers_busy: bool;
     observer: GrammarObserver;
+    semantic_reads: SemanticReadObserver;
 }
 
 struct GrammarBuilder {

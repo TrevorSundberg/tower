@@ -1,0 +1,10 @@
+import tower;
+import .library.work_graph;
+import .library.vector;
+
+// A synchronous coordinator borrow. All reads in the batch have already
+// passed work_observe. Task and entity identities expire with this check.
+struct SemanticReadObserver {
+    context: void*;
+    joined: function(void, void*, WorkGraph*, WorkTicket*, vector(usize)*);
+}

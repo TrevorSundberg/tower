@@ -100,6 +100,9 @@ fn sem_query_observe_checked(c: SemanticContext*, ticket: WorkTicket*, reads: ve
     foreach(var query in reads) {
         if !work_observe(&c.queries, ticket, query) { return false; }
     }
+    if c.read_observer.joined != null && reads.length != 0 {
+        c.read_observer.joined(c.read_observer.context, &c.queries, ticket, reads);
+    }
     reads.length = 0;
     return true;
 }
