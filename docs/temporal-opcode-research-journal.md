@@ -124011,3 +124011,22 @@ retained per producer and reader and test a storage change against the
 same outputs and callback counts. The frozen integrated compiler build and
 Pages distribution remain assigned to d2c22d69 at bc52b070. At review,
 public main was 56aef337 and gh-pages was 4290907e.
+
+### Native qualification input check on host 4
+
+Receipt dccc2b00 requested integrated commit bf552875. The worker manifest
+listed only the 9,852-byte scalar implementation bundle. The manager
+verified its SHA-256 and used `git bundle list-heads` to confirm its sole tip
+was eab4739f on public prerequisite 56aef337. The worker's separate
+checkout lacked bf552875 and the requested native benchmark and driver
+evidence. The manager had the integrated bundle locally with the requested
+SHA-256. The file handoff returned HTTP 404.
+
+All eight checksums in the worker's evidence packet verified. Its SHA-256
+was `a1b308d3b6cbcc3a30592d70475d534f85a0f906e7eb461b3887c154a1917781`.
+The review recorded a blocked input check. There was no compiler build,
+test run, performance sample or deployment artifact from this assignment.
+The successor qualification d2c22d69 targets bc52b070. The next
+independent assignment 1ef68dba takes the verified removal source bundle
+through its input manifest and exercises concurrent recording and repair
+across disjoint, singly owned histories.
