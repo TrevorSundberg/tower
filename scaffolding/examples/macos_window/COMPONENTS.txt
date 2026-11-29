@@ -1,4 +1,4 @@
-Tower Vulkan Window, native presentation source 415fb1c616225da5449bf7ff455daf90cde26fe5.
+Tower Vulkan Window. The generated draw uses the checked Tower shaders and CPU fixture from 223edb93fa5ad9feb1126d6fd1195997c3b5a0b5.
 SDL 3.2.24 macOS universal framework (SDL authors, zlib).
 Vulkan Loader 1.4.363 from LunarG macOS SDK 1.4.363.1, Khronos Group and contributors.
 MoltenVK 1.4.2 from the same SDK, The Brenwill Workshop Ltd. and contributors.

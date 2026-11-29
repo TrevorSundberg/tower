@@ -18,7 +18,7 @@ var WindowFramePollMs: u32 = 4;
 struct WindowOptions {
     mode: WindowMode; timing: FullscreenDisplayMode;
     shader: WindowShaderFiles; colors: u32[2];
-    generated: bool; adapter: u32; present_mode: u32; frames: u32;
+    generated: bool; capture: void*; adapter: u32; present_mode: u32; frames: u32;
 }
 
 fn window_argument(text: u8*, number: u32*): bool {
@@ -192,7 +192,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var ctx: PresentDevice = default;
     defer present_close_device(&ctx);
     if !present_attach_modes(owner.instance, owner.surface, options.adapter, null, null, !options.generated, &ctx) { return false; }
-    if options.generated { return generated_frames(window, &ctx); }
+    if options.generated { return generated_frames(window, &ctx, options.capture); }
     var shader: WindowShader = default;
     defer { if options.shader.fragment.path != null { window_shader_close(ctx.device, &shader); } }
     if options.shader.fragment.path != null && !window_shader_open(ctx.device, &options.shader, &shader) { return false; }
@@ -328,7 +328,7 @@ fn run_window(options: WindowOptions*): bool {
     if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize SDL video"); }
     defer SDL_QuitSubSystem(SdlVideo);
     puts(SDL_GetCurrentVideoDriver());
-    var window = native_vulkan_window("Tower Vulkan Window", 720, 450);
+    var window = native_vulkan_window_density("Tower Vulkan Window", 720, 450, !options.generated);
     if window == null { return false; }
     defer SDL_DestroyWindow(window);
     var requested: RequestedWindowMode;

@@ -12,7 +12,9 @@ build_slice() (
     slice=$out/slices/$arch
     mkdir -p "$slice"
     cd "$slice"
-    runtime=$kit/bin/share/tower/runtime-macos-$cpu.ll
+    runtime=$runtime_dir/runtime-macos-$cpu.ll
+    compiler_inputs=$(ninja_path "$tc")
+    if [[ $driver != "$tc" ]]; then compiler_inputs+=" $(ninja_path "$driver")"; fi
     inputs=("$system_tbd" "$vulkan/lib/libvulkan.1.dylib" "$sdl/SDL3")
     {
         printf 'TowerVulkanWindow: sample.o runtime.o'
@@ -32,7 +34,7 @@ rule link
   command = ld64.lld-19 -arch $arch -platform_version macos 12.0 12.0 -e _bundle_main -rpath '@executable_path/../Frameworks' \$in -o \$out && cp link.inputs TowerVulkanWindow.d
   depfile = TowerVulkanWindow.d
   description = LINK $arch
-build sample.o: compile $(ninja_path "$entry") | $(ninja_path "$tc") $(ninja_path "$kit/bin/towerc")
+build sample.o: compile $(ninja_path "$entry") | $compiler_inputs
 build runtime.o: runtime $(ninja_path "$runtime")
 build TowerVulkanWindow: link sample.o runtime.o $(ninja_path "${inputs[0]}") $(ninja_path "${inputs[1]}") $(ninja_path "${inputs[2]}") | $(ninja_path "$runtime") link.inputs
 NINJA

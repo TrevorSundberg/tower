@@ -227,7 +227,13 @@ fn window_set_mode(window: NativeWindow*, target: WindowMode, w: i32, h: i32, n:
 }
 
 fn native_vulkan_window(title: u8*, width: i32, height: i32): NativeWindow* {
-    var window = SDL_CreateWindow(title, width, height, SdlResizable | SdlVulkan | SdlHighPixelDensity);
+    return native_vulkan_window_density(title, width, height, true);
+}
+
+fn native_vulkan_window_density(title: u8*, width: i32, height: i32, high_density: bool): NativeWindow* {
+    var flags = SdlResizable | SdlVulkan;
+    if high_density { flags |= SdlHighPixelDensity; }
+    var window = SDL_CreateWindow(title, width, height, flags);
     if window == null { window_error("create resizable Vulkan window"); }
     return window;
 }

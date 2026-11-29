@@ -17,7 +17,7 @@ if [[ -n ${KIT:-} ]]; then
     cp -r "$src/library/graphics" "$root/library/"
     cp "$src/examples/tower_vulkan_window.tower" "$root/examples/"
     cp "$src/examples/shader_fragment/window_pipeline.tower" "$root/examples/shader_fragment/"
-    cp "$src/examples/vulkan_generated_draw/"{window_draw,check_frames}.tower "$root/examples/vulkan_generated_draw/"
+    cp "$src/examples/vulkan_generated_draw/"{window_draw,frame_comparison,check_frames}.tower "$root/examples/vulkan_generated_draw/"
     cp "$sdl" "$out/lib/"
 fi
 if [[ ! -r $runtime ]]; then

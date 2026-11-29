@@ -1,22 +1,40 @@
 import tower;
 import .tower_vulkan_window;
+import .vulkan_generated_draw.frame_comparison;
 import .shader_fragment.window_pipeline;
 import library.graphics.native_window;
 import library.graphics.vulkan.swapchain;
 import library.graphics.vulkan.readback_device;
 
 extern fn SDL_GetBasePath(): u8*;
+extern fn fseek(file: void*, offset: i64, origin: i32): i32;
 extern fn chdir(path: u8*): i32;
 
 // SDL 3.2 on macOS resolves this to the containing app's Resources directory.
+fn enter_bundle_resources(): bool {
+    var resources = SDL_GetBasePath();
+    if resources == null { return window_error("locate application resources"); }
+    if chdir(resources) != 0 { puts(resources); return vk_failure("cannot enter application resources"); }
+    return true;
+}
+
 // Explicit --shaders/--fragment paths keep the terminal caller's working directory.
 fn run_bundle_window(argc: i32, argv: u8**, vertex: WindowModuleFile, fragment: WindowModuleFile, push_fragment: WindowModuleFile): i32 {
     var options: WindowOptions = { present_mode: VkFifoMode, ..default };
     if !window_options(argc, argv, &options, true) { return window_usage(); }
+    if options.generated {
+        // Keep the capture in the caller's directory across bundle resource lookup.
+        options.capture = fopen("frames.bin", "w+b");
+        if options.capture == null { puts("cannot create frames.bin in launch directory"); return 1; }
+        defer fclose(options.capture);
+        if !enter_bundle_resources() { return 1; }
+        if chdir("generated_draw") != 0 { puts("missing generated_draw resources"); return 1; }
+        if !run_window(&options) { return 1; }
+        if fseek(options.capture, 0, 0) != 0 { puts("cannot rewind frames.bin"); return 1; }
+        return check_capture(options.capture) ? 0 : 1;
+    }
     if options.shader.fragment.path == null {
-        var resources = SDL_GetBasePath();
-        if resources == null { window_error("locate application resources"); return 1; }
-        if chdir(resources) != 0 { puts(resources); puts("Cannot enter application resources"); return 1; }
+        if !enter_bundle_resources() { return 1; }
         options.shader.vertex = vertex;
         options.shader.fragment = fragment;
         if options.shader.push_color { options.shader.fragment = push_fragment; }

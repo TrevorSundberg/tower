@@ -177,13 +177,13 @@ fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
         && fwrite(&bytes[convert(usize, PixelsOffset)], pixels, 1, state.captures) == 1;
 }
 
-fn generated_frames(window: NativeWindow*, ctx: PresentDevice*): bool {
-    var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, ..default};
+fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*): bool {
+    var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, captures: capture, ..default};
     defer generated_close(ctx.device, &state);
     if !generated_open(ctx, &state) { return false; }
-    state.captures = fopen("frames.bin", "wb");
+    if capture == null { state.captures = fopen("frames.bin", "wb"); }
     if state.captures == null { return vk_failure("open frame capture"); }
-    defer fclose(state.captures);
+    defer { if capture == null { fclose(state.captures); } }
     var swap: WindowSwapchain = default;
     defer present_release(ctx, &swap);
     var selected = VkFifoMode;
