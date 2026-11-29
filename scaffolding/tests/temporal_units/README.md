@@ -276,3 +276,12 @@ but produced a different interpreter object. Building the test client's
 backend provider with the bootstrap manifest's `backend/lowering.tower`
 from `841e48e5` reproduced both objects. The compiler executable under test
 continued to link the ordinary CMake providers.
+
+With both `TOWER_LAYOUT_EDITS=1` and `TOWER_LOWER_INPUT_EDITS=1`, the
+controller appends nine saves after the full undo. A size-only consumer
+prints 12, 16 and 12 across an imported record edit. Moving an imported
+division nine bytes keeps the public Foundation identical and changes the
+caller object. The normal guest still prints 12 and 24. A paired ABI edit
+changes the caller and exported narrow argument and result from i8 to u8.
+Passing the same eight bits prints -1 and 255. The final save restores both
+units and the original import.

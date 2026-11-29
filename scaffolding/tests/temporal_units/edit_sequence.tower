@@ -15,6 +15,7 @@ struct UnitEdit {
     write_failure: bool;
     damage: bool;
     equal_entry: bool;
+    equal_foundation: bool;
     projected_siblings: usize;
     required_siblings: usize;
     eligible_body: bool;

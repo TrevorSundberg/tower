@@ -205,7 +205,7 @@ fn visit_edit(edit:UnitEdit):void {
     var previous_object:ByteBuffer = default;
     defer bytes_dispose(&previous_foundation);
     defer bytes_dispose(&previous_object);
-    if edit.equal_entry {
+    if edit.equal_entry || edit.equal_foundation {
         previous_foundation = load("out/entry.foundation");
         previous_object = load("out/entry.o");
     }
@@ -272,13 +272,13 @@ fn visit_edit(edit:UnitEdit):void {
             var bytes = load(path.data);
             defer bytes_dispose(&bytes);
             check_bytes(&edit, name, bytes.data, bytes.length);
-            if edit.equal_entry && strcmp(name, "entry.foundation") == 0 {
-                assert(bytes.length != previous_foundation.length || memcmp(bytes.data, previous_foundation.data, bytes.length) != 0,
-                    "edit must change Foundation");
+            if (edit.equal_entry || edit.equal_foundation) && strcmp(name, "entry.foundation") == 0 {
+                var equal = bytes.length == previous_foundation.length && memcmp(bytes.data, previous_foundation.data, bytes.length) == 0;
+                assert(equal == edit.equal_foundation, "unexpected Foundation after importer edit");
             }
-            if edit.equal_entry && strcmp(name, "entry.o") == 0 {
-                assert(bytes.length == previous_object.length && memcmp(bytes.data, previous_object.data, bytes.length) == 0,
-                    "edit must preserve the object");
+            if (edit.equal_entry || edit.equal_foundation) && strcmp(name, "entry.o") == 0 {
+                var equal = bytes.length == previous_object.length && memcmp(bytes.data, previous_object.data, bytes.length) == 0;
+                assert(equal == edit.equal_entry, "unexpected object after importer edit");
             }
         }
     }

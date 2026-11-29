@@ -150481,3 +150481,72 @@ verifier stopped on the first manifest comparison, expected `6d5d0529` and
 received `4fdd7963`. The live build receipt named `a580e70a`. The delivery
 workflow completed preparation and skipped publication for the application
 revision. [Jenkins delivery check](https://github.com/TrevorSundberg/tower/actions/runs/46283685181)
+
+### A native guard consumes source position after an imported layout publishes
+
+Host 2 used public a564eea2 for assignment ee44d8f4. The proposed early
+check compared the complete formatted Foundation and a size range read by
+the previous native lower, with one entry path, role and x64 GNU backend
+profile. At both widths that check would have reused a stale object. No
+early rule was installed. The opt-in nine-save extension is in the native
+two-unit layout fixture. The observer and stale control are in the
+coordinator evidence packet.
+
+All 7,170 indexed files in the supplied 6ea9a796 archive verified. The 144
+rows of work.tsv reproduced from the per-save traces. The identical
+88-byte provider transition changed 16 file lanes with zero registered
+source reads. update_image reduces this receipt to InputChange.Other.
+disk_matches returns false, refresh closes the joined owner, and the next
+world checks the importer again. The prior field hook saved zero lowers.
+Its archived missing-read guest still printed 23 where the tracked guest
+printed 34. The public compiler reproduced the original 18 states' products
+and guest output at one and four workers.
+
+For the size-only case the layout coordinator stores the joined size on
+the type entity before work_finish. The checked KSizeOf holds that entity
+through element.record. In a separate instrumented client its actual
+backend read registered eight bytes with temporal_record_load and
+temporal_range_observe. The receipt keeps an owned word and root ordinal.
+On the next checked root it read slot 15 before backend_lower, repaired
+12 to 16 once, and verified the actual binding and value at native use.
+Moving the imported guarded function nine spaces left the size at 12 and
+all formatted bytes equal. No range replay ran. backend_statement also
+takes FoundationNode.start. backend_guard passes the resulting offset to
+tower_trap. The new module passed 19989 instead of 19980. Both regular
+guests printed 12 and 24. Linking each caller to the same zero-divisor
+neighbor and a Tower trap observer exposed the missing input at execution.
+The retained and fresh callers reported 19989. Substituting the old caller
+reported 19980. Undo restored 19980.
+
+Across 27 saves at each width the public products arm formatted/lowered
+the entry 23 times and emitted 19 objects. The neighbor formatted/lowered
+and emitted four times. Direct performed all three operations 25 times per
+unit. Two rejected saves withdrew all four products. The size survey
+saved zero additional formats, lowers or emissions. The source bundle
+adds test coverage. Reproduction, build identities, both-unit CLI
+differentials, warm second-edit observations and partial sanitizer
+instrumentation are in the packet. A complete cross-world backend input
+receipt remains open.
+
+On the Ryzen 5 3600 with LLVM 19.1.7, CPUs 0–3, one driver at a time,
+three observer-off sessions after a warm-up averaged 10.270/9.813 s
+wall/CPU for direct and 6.127/5.677 s for retained products at width one.
+At width four they took 12.343/13.163 and 7.133/7.340 s. Maximum process
+RSS was 98,444/103,656 KiB at one and 126,096/125,736 KiB at four.
+The private size-on and size-off controls performed identical work. The
+history used 1,577 additional retained bytes. In the separate serial
+three-save sequence the second edit (undo after move) took 376.70 ms
+direct, 197.51 ms with public products, and 200.32/200.05 ms with private
+tracking off/on. Both units matched their direct products on every timed
+reply. ASan/LSan and TSan each completed the 27-save observer sequence at
+width four. The test controller, retained client, backend, allocator host
+and worker transport were instrumented. Most frontend code and LLVM were
+ordinary. There was no Tower source-level UBSan or browser run.
+
+### Receiver check of source positions across imported layout edits
+
+The coordinator packet for `ee44d8f4` hashes to `8ca96fd2ca96e037ed16666d752cfedaf1abbede387495c84f63e636795e9b7f`. The job fetch requested HEAD, which its bounded bundle does not advertise. The receiver fetched the bundle's explicit main ref and verified source `c306b24a1e4e93051b7e32e738db666cceeef5e7` over `a564eea2`. Its project changes extend the opt-in test sequence. The two experimental size observers are available in the packet.
+
+The receiver verified all 6,080 indexed files, reconstructed the format, lowering, emission and hit counts from 432 per-unit trace rows, and compared the retained products with the cold CLI artifacts for 50 successful width/save pairs and four rejected pairs. Linking and running the supplied objects again against fresh Tower control objects reproduced all 18 guard outcomes at one and four lanes. The moved function reported offset 19989. Substituting its predecessor object reported 19980. Four additional links reproduced the signed and unsigned results of -1 and 255.
+
+The merged controller retains the concurrent signature-edit coverage. Its first isolated build identified a missing import in the receiver's source copy. Including `compiler/host_text.tower` resolved it. Using the checked-in Linux seed, the merged controller and the existing retained-units driver completed all 27 direct and 27 products requests at width one. The worker timings above apply to the frozen two-unit inputs. The additional size observation avoided zero backend calls. Worker `d307c21a-1d64-4d6a-ab1d-341430f01594` will trace the source position at the consuming guard and compare its decisions with fresh native objects.
