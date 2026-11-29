@@ -22,14 +22,21 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   if(work_triple MATCHES "^x86_64-.*linux")
     tower_runtime_object(temporal-pool-fixture
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_history_pool.tower" "${work_triple}")
-    add_executable(tower-temporal-pool-tests "${temporal-pool-fixture_OBJECT}" "${work_runtime}"
-      "${host_work_linux_OBJECT}" "${host_work_dispatch_OBJECT}")
-    set_target_properties(tower-temporal-pool-tests PROPERTIES LINKER_LANGUAGE C)
-    target_link_libraries(tower-temporal-pool-tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
-    target_link_options(tower-temporal-pool-tests PRIVATE -Wl,--export-dynamic-symbol=work_thread_entry)
+    tower_runtime_object(temporal-handoff-fixture
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_handoff.tower" "${work_triple}")
+    foreach(fixture IN ITEMS pool handoff)
+      set(target tower-temporal-${fixture}-tests)
+      add_executable(${target} "${temporal-${fixture}-fixture_OBJECT}" "${work_runtime}"
+        "${host_work_linux_OBJECT}" "${host_work_dispatch_OBJECT}")
+      set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+      target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+      target_link_options(${target} PRIVATE -Wl,--export-dynamic-symbol=work_thread_entry)
+    endforeach()
     foreach(lanes IN ITEMS 1 2 4)
+      add_test(NAME tower-temporal-handoff-${lanes} COMMAND tower-temporal-handoff-tests ${lanes} overlap)
       add_test(NAME tower-temporal-pool-${lanes} COMMAND tower-temporal-pool-tests ${lanes} small overlap)
-      set_tests_properties(tower-temporal-pool-${lanes} PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "native;focused;temporal")
+      set_tests_properties(tower-temporal-pool-${lanes} tower-temporal-handoff-${lanes}
+        PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "native;focused;temporal")
     endforeach()
     add_test(NAME tower-temporal-pool-drain COMMAND tower-temporal-pool-tests 4 small drain)
     set_tests_properties(tower-temporal-pool-drain PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "native;focused;temporal")
