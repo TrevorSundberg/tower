@@ -38,13 +38,10 @@ var SmallHeight: u32 = 293;
 struct DrawArguments { vertices: u32; instances: u32; first_vertex: u32; first_instance: u32; }
 struct DrawPacket { prefix: u8[256]; draw: DrawArguments; suffix: u8[12]; }
 var FramesPerExtent: u32 = 6;
-enum StagingTrace: u32 { Off, Reused, Fresh, QuietTag, HostOnly, SplitQuietTag, SharedFence, SplitFence }
-fn quiet_tag(trace: StagingTrace): bool {
-    return trace == StagingTrace.QuietTag || trace == StagingTrace.SplitQuietTag;
-}
+enum StagingTrace: u32 { Off, Reused, Fresh, QuietTag, HostOnly, FenceCalls }
 fn log_staging(trace: StagingTrace): bool {
     return trace == StagingTrace.Reused || trace == StagingTrace.Fresh || trace == StagingTrace.HostOnly
-        || trace == StagingTrace.SharedFence || trace == StagingTrace.SplitFence;
+        || trace == StagingTrace.FenceCalls;
 }
 struct GeneratedDraw {
     device: VkDeviceHandle*;
@@ -207,7 +204,7 @@ fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
     var pixels = convert(usize, state.width * state.height) * sizeof(u32);
     readback_number("fenced_presented_frame", state.frame);
     readback_number("vertex_count", convert(u32, bytes[convert(usize, CountOffset)]));
-    if quiet_tag(state.trace) {
+    if state.trace == StagingTrace.QuietTag {
         // Keep the fenced observation, defer its diagnostics until all maps have closed.
         state.observed_tags[state.frame] = *bits(u32*, &bytes[sizeof(DrawPacket)]);
     }
@@ -226,15 +223,15 @@ fn capture_generated(state: GeneratedDraw*, bytes: u8*): bool {
         && fwrite(&bytes[convert(usize, PixelsOffset)], pixels, 1, state.captures) == 1;
 }
 
-fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, flat_draw: bool, trace: StagingTrace): bool {
+fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, flat_draw: bool, trace: StagingTrace, dedicated_submit: bool): bool {
     var state: GeneratedDraw = {width: LargeWidth, height: LargeHeight, captures: capture, flat_draw: flat_draw, trace: trace, ..default};
     defer generated_close(ctx.device, &state);
     if !generated_open(ctx, &state) { return false; }
     if capture == null { state.captures = fopen("frames.bin", "wb"); }
     if state.captures == null { return vk_failure("open frame capture"); }
     defer { if capture == null { fclose(state.captures); } }
-    var probe: PresentFenceProbe = {log_calls: trace == StagingTrace.SharedFence || trace == StagingTrace.SplitFence, ..default};
-    if trace == StagingTrace.SplitQuietTag || trace == StagingTrace.SplitFence {
+    var probe: PresentFenceProbe = {log_calls: trace == StagingTrace.FenceCalls, ..default};
+    if dedicated_submit {
         if !vk_create_unsignaled_fence(ctx.device, "create persistent graphics fence", &probe.submit) { return false; }
     }
     if probe.log_calls || probe.submit != null { ctx.fence_probe = &probe; }
@@ -275,7 +272,7 @@ fn generated_frames(window: NativeWindow*, ctx: PresentDevice*, capture: void*, 
             if !SDL_SetWindowSize(window, convert(i32, state.width), convert(i32, state.height)) || !SDL_SyncWindow(window) { return window_error("capture resize"); }
         }
     }
-    if quiet_tag(trace) {
+    if trace == StagingTrace.QuietTag {
         for (var i: u32 = 0; i < state.frame; i++) {
             var tag = state.observed_tags[i];
             readback_number("gpu_frame_tag", tag);
