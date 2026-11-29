@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# KIT is the extracted Linux shader kit. TOWERC is the ordinary shader driver
+# built after applying vulkan_target.patch to the pinned rendering compiler.
+: "${KIT:?}" "${TOWERC:?}" "${VULKAN_LOADER:?}"
+src=$(cd "$(dirname "$0")/../.." && pwd)
+out=$(mkdir -p "$1" && cd "$1" && pwd)
+export PATH="$KIT/bin:/usr/lib/llvm-19/bin:$PATH"
+mkdir -p "$out/source/examples/vulkan_generated_draw" "$out/source/examples/shader_fragment" "$out/source/library"
+cp "$KIT"/window_source/{bedrock,tower,foundation,foundation_syntax,types}.tower "$out/source/"
+cp "$KIT/window_source/library/sha256.tower" "$out/source/library/"
+cp -r "$src/library/graphics" "$out/source/library/"
+cp "$src/examples/tower_vulkan_window.tower" "$out/source/examples/"
+cp "$src/examples/shader_fragment/window_pipeline.tower" "$out/source/examples/shader_fragment/"
+cp "$src/examples/vulkan_generated_draw/window_draw.tower" "$out/source/examples/vulkan_generated_draw/"
+cd "$out"
+for spec in count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel; do
+    IFS=: read -r name stage entry <<<"$spec"
+    "$TOWERC" "$src/examples/shader_indirect/shaders/$name.tower" --target vulkan-spirv --entry "$entry" --shader-stage "$stage" -o "$name.spv" --depfile "$name.d"
+    spirv-val --target-env vulkan1.1 "$name.spv"
+    spirv-dis "$name.spv" -o "$name.dis"
+done
+api=tower_allocate,tower_deallocate,tower_reallocate,tower_trap,tower_print,tower_strict_float_binary,tower_strict_float_from_integer,tower_strict_float_to_integer
+opt -passes=internalize,globaldce -internalize-public-api-list="$api" "$KIT/window_source/runtime-host-linux-x64.ll" -o runtime.bc
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj runtime.bc -o runtime.o
+for unit in fixture shaders/draw_color; do
+    "$TOWERC" "$src/examples/shader_indirect/$unit.tower" --library -o "${unit##*/}.o"
+done
+cc -Wl,--gc-sections fixture.o draw_color.o runtime.o -o fixture
+for mode in initial inputs color zero three; do ./fixture "$mode" > "$mode.bin"; done
+"$TOWERC" source/examples/tower_vulkan_window.tower --library --jobs 1 --target x86_64-unknown-linux-gnu \
+    --bedrock "$out/source/bedrock.tower" --foundation "$out/source/foundation.tower" --emit llvm-optimized -o window.ll --depfile window.d
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj window.ll -o window.o
+cc -Wl,--gc-sections,-Map,window.map window.o runtime.o "$KIT/lib/libSDL3.so.0" "$VULKAN_LOADER" -latomic -o tower_vulkan_window
+cp "$src/examples/vulkan_generated_draw/check_frames.tower" source/examples/vulkan_generated_draw/
+"$TOWERC" source/examples/vulkan_generated_draw/check_frames.tower --bedrock "$out/source/bedrock.tower" --foundation "$out/source/foundation.tower" --library --emit llvm-optimized -o check.ll
+llc -relocation-model=pic -function-sections -data-sections -filetype=obj check.ll -o check.o
+cc -Wl,--gc-sections check.o runtime.o -lm -o check_frames
+mkdir -p lib
+cp "$KIT/lib/libSDL3.so.0" lib/
+cp "$src/examples/vulkan_generated_draw/"{run,check} .
