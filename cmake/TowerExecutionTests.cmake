@@ -74,6 +74,16 @@ function(tower_execution_tests)
       WORKING_DIRECTORY "${file_dir}")
     set_tests_properties(tower-temporal-file-pair-compile tower-temporal-file-pair PROPERTIES
       LABELS "native;focused;temporal" TIMEOUT 120)
+    add_test(NAME tower-temporal-property-inspector-compile COMMAND towerc
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_property_inspector.tower" --jobs 1
+      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${file_dir}/property-inspector")
+    set_tests_properties(tower-temporal-property-inspector-compile PROPERTIES FIXTURES_SETUP temporal_property_inspector)
+    add_test(NAME tower-temporal-property-inspector COMMAND "${CMAKE_COMMAND}" -E env
+      --unset=INSPECTOR_MODE "${file_dir}/property-inspector")
+    set_tests_properties(tower-temporal-property-inspector PROPERTIES FIXTURES_REQUIRED temporal_property_inspector)
+    set_tests_properties(tower-temporal-property-inspector-compile tower-temporal-property-inspector PROPERTIES
+      LABELS "native;focused;temporal" TIMEOUT 120)
     tower_guest_runtime(native-test-libc "${triple}" posix ON UNINSTRUMENTED)
     get_property(byte_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
     set(byte_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_byte_contract.tower")

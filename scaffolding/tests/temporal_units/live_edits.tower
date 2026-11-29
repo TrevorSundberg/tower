@@ -32,6 +32,8 @@ var replies:void*;
 var retained:bool;
 var products:bool;
 var zero_hits:bool;
+var body_sequence:bool;
+var semantic_revisions:usize[2];
 var product_generations:usize[2];
 var body_mode:bool;
 var revision:usize;
@@ -84,6 +86,8 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
     var checked = success || edit.write_failure;
     var formats:usize; var backend:usize; var equal:usize; var writes:usize; var capacity:usize;
     var product_row = false;
+    var content_row = false;
+    var content:usize; var hits:usize; var repair_formats:usize;
     var seen:usize = 0;
     var local_reused:usize; var local_checked:usize;
     var local_counts = false;
@@ -94,15 +98,20 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
         var length = strlen(text);
         assert(length != 0 && text[length-1] == *"\n" && fwrite(text, 1, length, trace) == length);
         var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
+        if sscanf(text, "unit=%zu content_revision=%zu content_hits=%zu repair_formats=%zu",
+            &unit, &content, &hits, &repair_formats, null, null) == 4 {
+            assert(unit == seen && !content_row);
+            content_row = true;
+        }
         if sscanf(text, "unit=%zu formats=%zu backend_lowers=%zu equal_ir=%zu writes=%zu product_bytes=%zu",
             &unit, &formats, &backend, &equal, &writes, &capacity) == 6 {
             assert(unit == seen && !product_row);
             product_row = true;
         }
-        if body_mode && sscanf(text, "unit=%zu local_reused=%zu local_rechecked=%zu", &unit, &local_reused, &local_checked, null, null, null) == 3 {
+        if sscanf(text, "unit=%zu local_reused=%zu local_rechecked=%zu", &unit, &local_reused, &local_checked, null, null, null) == 3 {
             assert(!local_counts && unit == seen, "missing or duplicate local counts");
             local_counts = true;
-            if unit == 0 { continue; }
+            if unit == 0 || !body_mode { continue; }
             if edit.projected_siblings != 0 && (local_reused != edit.projected_siblings || local_checked != 1) {
                 sibling_error = "digit repair lost its siblings";
             }
@@ -116,25 +125,35 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             assert(unit == seen && unit < 2, "missing or duplicate unit counters");
             var reached = unit == 0 || checked || edit.library_error;
             var edited = unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null;
-            var rebuild = reached && (!retained || !live[unit] || edited);
             assert(!body_mode || local_counts, "missing local body counts");
-            var projected = body_mode && unit == 1 && edited && local_reused != 0 && local_checked != 0;
+            var repaired = body_mode && unit == 1 && edited && local_reused != 0 && local_checked != 0;
+            if body_mode && body_sequence && unit == 1 { assert(repaired == edit.eligible_body, "unexpected body repair"); }
             local_counts = false;
-            builds[unit] += convert(usize, rebuild && !projected);
+            var rebuild = !repaired && reached && (!retained || !live[unit] || edited);
+            builds[unit] += convert(usize, rebuild);
             assert(total == builds[unit], "unexpected joined generation");
+            if (rebuild || repaired) && (checked || (unit == 0 && edit.library_error)) { semantic_revisions[unit] = revision; }
+            if repaired { assert(local_checked == 1 && checks == 1, "expected checked in-place repair"); }
+            if body_sequence && rebuild && checked && unit == 1 { assert(local_checked > 1, "expected whole library"); }
             if product_row || products {
                 assert(product_row);
-                var fresh = checked && (!products || total != product_generations[unit]);
+                var fresh = checked && (!products || semantic_revisions[unit] != product_generations[unit]);
                 assert(formats == convert(usize, fresh) && backend == formats, "unexpected format/lowering");
                 assert(equal <= formats && emits + equal == formats, "unexpected object emission");
                 if zero_hits || !products { assert(equal == 0); }
                 if products && edit.equal_entry && unit == 0 { assert(equal == 1, "missing cross-owner convergence"); }
                 assert(writes == (success || (edit.write_failure && unit == 0) ? 2 : 0), "publication count");
-                if checked { product_generations[unit] = total; }
+                if content_row || (body_mode && products) {
+                    assert(content_row && content == semantic_revisions[unit], "wrong semantic publication revision");
+                    assert(hits == convert(usize, checked && !fresh), "wrong content hit");
+                    assert(repair_formats == (repaired ? 2 : 0), "wrong repair formatter count");
+                    content_row = false;
+                }
+                if checked { product_generations[unit] = semantic_revisions[unit]; }
                 assert((capacity != 0) == (products && product_generations[unit] != 0));
                 product_row = false;
             } else { assert(emits == convert(usize, success)); }
-            if !rebuild { assert(checks == 0 && bodies == 0 && lowers == 0, "unexpected semantic work"); }
+            if !rebuild && !repaired { assert(checks == 0 && bodies == 0 && lowers == 0, "unexpected semantic work"); }
             if rebuild && checked { assert(checks == 1, "missing check of rebuilt owner"); }
             if reached { live[unit] = checked || (unit == 0 && edit.library_error); }
             seen++;
@@ -155,18 +174,29 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
 }
 
 fn visit_edit(edit:UnitEdit):void {
+    var previous_foundation:ByteBuffer = default;
+    var previous_object:ByteBuffer = default;
+    defer bytes_dispose(&previous_foundation);
+    defer bytes_dispose(&previous_object);
+    if edit.equal_entry {
+        previous_foundation = load("out/entry.foundation");
+        previous_object = load("out/entry.o");
+    }
     revision++;
     puts(edit.label); fflush(null);
     text_file("../entry.tower", edit.entry);
     text_file("../edit_rules.tower", edit.grammar);
     text_file("../neighbor.tower", edit.library);
-    if edit.library != null && (getenv("TOWER_EDIT_LARGE") != null || edit.write_failure) { extend_sibling(256); }
+    if edit.library != null {
+        if body_sequence { extend_sibling(getenv("TOWER_EDIT_LARGE") != null ? 256 : 12, true); }
+        else { if getenv("TOWER_EDIT_LARGE") != null || edit.write_failure { extend_sibling(256, false); } }
+    }
     if edit.damage {
         save_copy("../entry.tower", "../entry.tower");
         assert(unlink("out/entry.o") == 0);
         text_file("out/neighbor.foundation", "corrupted");
     }
-    if edit.write_failure { assert(system("prlimit --pid $(cat pid) --fsize=8192:unlimited") == 0); }
+    if edit.write_failure { assert(system(body_sequence ? "prlimit --pid $(cat pid) --fsize=2048:unlimited" : "prlimit --pid $(cat pid) --fsize=8192:unlimited") == 0); }
     assert(mkdir(edit.label, private_directory) == 0 && chdir(edit.label) == 0);
     defer { assert(chdir("..") == 0); }
     save_copy("../../entry.tower", "entry.tower");
@@ -197,6 +227,14 @@ fn visit_edit(edit:UnitEdit):void {
             var bytes = load(path.data);
             defer bytes_dispose(&bytes);
             check_bytes(&edit, name, bytes.data, bytes.length);
+            if edit.equal_entry && strcmp(name, "entry.foundation") == 0 {
+                assert(bytes.length != previous_foundation.length || memcmp(bytes.data, previous_foundation.data, bytes.length) != 0,
+                    "comment must change Foundation");
+            }
+            if edit.equal_entry && strcmp(name, "entry.o") == 0 {
+                assert(bytes.length == previous_object.length && memcmp(bytes.data, previous_object.data, bytes.length) == 0,
+                    "comment must preserve the object");
+            }
         }
     }
     if edit.output != null {
@@ -208,11 +246,20 @@ fn visit_edit(edit:UnitEdit):void {
     }
 }
 
+fn run_edits():void {
+    if zero_hits { different_products(visit_edit); return; }
+    if body_sequence { body_product_edits(visit_edit); return; }
+    if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); return; }
+    unit_edits(visit_edit);
+    if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
+}
+
 fn exercise():void {
     var mode = getenv("TOWER_EDIT_MODE");
     assert(mode != null);
-    products = strcmp(mode, "products") == 0;
-    body_mode = strcmp(mode, "body") == 0;
+    var combined = strcmp(mode, "body-products") == 0;
+    body_mode = combined || strcmp(mode, "body") == 0;
+    products = combined || strcmp(mode, "products") == 0;
     retained = body_mode || products || strcmp(mode, "retained") == 0;
     assert(retained || strcmp(mode, "direct") == 0);
     zero_hits = getenv("TOWER_EDIT_ZERO") != null;
@@ -222,14 +269,8 @@ fn exercise():void {
     assert(replies != null);
     commands = fopen("commands", "wb");
     assert(commands != null);
-    if zero_hits { different_products(visit_edit); }
-    else {
-        if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); }
-        else {
-            unit_edits(visit_edit);
-            if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
-        }
-    }
+    body_sequence = getenv("TOWER_EDIT_BODY_PRODUCTS") != null;
+    run_edits();
     close_driver();
     assert(unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");
 }

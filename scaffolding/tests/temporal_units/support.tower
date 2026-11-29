@@ -85,6 +85,7 @@ fn write_output(directory: u8*, name: u8*, data: u8*, length: usize): bool {
 struct Counts {
     checks: usize; bodies: usize; lower_jobs: usize;
     formats: usize; backend_lowers: usize; emits: usize; writes: usize; equal_ir: usize;
+    content_hits: usize; repair_formats: usize;
 }
 
 fn observe(context: void*, phase: GrammarPhase, entering: bool, ordinal: usize, kind: usize): void {
@@ -119,9 +120,9 @@ fn withdraw(directory: u8*): void {
 }
 
 // Private to a fixed path and role in one native session. Only owned bytes
-// survive replacement of a joined world. Zero is never a built generation.
+// survive replacement of a joined world. Zero denotes an empty slot.
 struct UnitProducts {
-    generation: usize;
+    content_revision: u64;
     foundation: vector(u8);
     raw: ByteBuffer;
     object: ByteBuffer;
@@ -131,7 +132,7 @@ fn dispose_products(products: UnitProducts*): void {
     vector_dispose(&products.foundation);
     bytes_dispose(&products.raw);
     bytes_dispose(&products.object);
-    products.generation = 0;
+    products.content_revision = 0;
 }
 
 fn publish_products(directory: u8*, library: bool, foundation: vector(u8)*,
@@ -144,9 +145,10 @@ fn publish_products(directory: u8*, library: bool, foundation: vector(u8)*,
 }
 
 fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts: Counts*,
-    products: UnitProducts*, generation: usize): bool {
-    if products != null && products.generation == generation {
-        assert(generation != 0);
+    products: UnitProducts*, content_revision: u64): bool {
+    if products != null && products.content_revision == content_revision {
+        assert(content_revision != 0);
+        counts.content_hits++;
         return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
     }
     var result: FormatResult = default;
@@ -173,7 +175,7 @@ fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts
     if products != null {
         if raw == null { driver_error("Missing verified LLVM text", ""); return false; }
         size = strlen(raw);
-        converged = products.generation != 0 && size == products.raw.length && memcmp(raw, products.raw.data, size) == 0;
+        converged = products.content_revision != 0 && size == products.raw.length && memcmp(raw, products.raw.data, size) == 0;
     }
     if converged { counts.equal_ir++; }
     else {
@@ -195,6 +197,6 @@ fn emit_program(program: SemanticProgram*, library: bool, directory: u8*, counts
     vector_dispose(&products.foundation);
     products.foundation = result.text;
     result.text = default;
-    products.generation = generation;
+    products.content_revision = content_revision;
     return publish_products(directory, library, &products.foundation, products.object.data, products.object.length, counts);
 }

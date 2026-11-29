@@ -145820,6 +145820,75 @@ fd3595c696acfb757a0529a6f8ca1a0da5d92d4145549ceee9896779e0b093ef.
 The local receiver verified HTTP and native execution. Desktop and
 emulated-mobile browser execution was performed on the worker candidates.
 
+
+### Headless property inspector on two component publications
+
+Host 4 assignment e3032ee8 started on public 87fd31d2 and reconciled to
+933e78bf with identical fixture inputs. The three required
+members and the qualification archive matched the manifest. Both public
+libraries match cf0eac05 byte for byte. SHA-256 for temporal_ranges.tower
+is 0331762e5b08d14e6a48a4c6266597d5edfdd7309bd4648b485e101c6d79f100
+and for temporal_history.tower is
+4bdad542bd080686c6634d09a45658d41f5be9fa0e29464105ee16b4643d572c.
+
+[The ordinary client](../scaffolding/tests/temporal_property_inspector.tower)
+allocates two distinct components and publishes their two-byte values by
+copy. Four histories retain stable display rows and private input mirrors.
+The word row observes a validity byte and one two-byte load with one lane in
+each publication. Only the coordinator publishes and selects consumers. The
+counter pointer in each copied capture addresses its display slot until the
+last callback completes. Every successful repair checks the library rerun
+count against entries into the formatter. The full draw uses the component
+fields directly. A fresh full draw on independently specified values supplies
+the 32 expected display bytes and four full-render counts for each update.
+
+The initial draw called each field once. In low, high, word, other order,
+the eleven repair deltas were 0000 for the same-byte setter, 1010 for a low
+edit, 0110 for high, 1110 for both and 0001 for the unrelated field.
+Invalidating the word and restoring its saved validity each gave 0010.
+A libc memccpy changed the low source byte from c3 to ee. A direct read of
+that owner saw ee immediately. Refresh after the foreign call and after
+publishing the right owner both gave 0000 and retained W=d4c3. Publishing
+the left owner copied ee while the display still held the previous bytes.
+The next refresh gave 1010 and W=d4ee. Restoring both components gave 1111.
+The totals after initialization were 16 row renders against 44. One
+negative control redrew the unrelated row with identical output and failed
+the entry count. A second published a wrong high byte with the expected
+callback set and failed the byte oracle. Both exited 1.
+
+Host 4 used one Linux x64 thread pinned to CPU 4 of a Ryzen 7 5800H,
+the installed 841e48e5 kit (compiler SHA-256 7430bdb3) with the verified
+cf0eac05 six-module supplement, default optimization and one compiler job.
+Build with `towerc scaffolding/tests/temporal_property_inspector.tower
+--jobs 1 -o inspector` using that installation. Run `./inspector` for the
+trace and `INSPECTOR_MODE=full ./inspector` or `INSPECTOR_MODE=repair
+./inspector` for the two measurement arms. Each process measured two blocks
+on the same live state. Each block checked 360,448 updates. The host timing
+lock serialized one warm-up pair and eight scored pairs with alternating
+order. Second-block median wall/process CPU ns per update were 17.26/17.24
+for full and 170.04/170.03 for repair. Both arms include explicit
+publication, rendering, byte comparison and count checks. No break-even
+appeared in this four-row fixed-format workload. Peak process RSS medians
+were 1,588/1,614 KiB in full/repair order. Both retained 60 bytes for model
+and components and 64 for display and counters. Repair added 704 bytes for
+the inspector and 7,604 for histories, measured from live allocation
+capacities. These sizes exclude allocator metadata and benchmark oracles.
+
+The supplied client again printed 42 twice in Graph, Fast and native modes.
+The rebuilt temporal_handoff harness reproduced the retained 150 scalar and
+27 range/diagnostic trace rows at each of widths one and two. Existing fixed
+range rejection tests passed. The inspector and hosted runtime passed
+address instrumentation with leak detection. Thread instrumentation completed
+the serial client on attempt five following four pre-main address-layout
+failures. The Tower IR tool supports address and thread modes. This workload
+uses explicit frame hooks and fixed rows on a little-endian x64 host. It
+does not measure a graphical frontend, dynamic field discovery, automatic
+foreign-write tracking or parallel UI speedup. Initial drafts used unsupported
+hex literal syntax and a reserved local name. An earlier timed draft embedded
+both component values in the model. The timings above use separate live
+allocations and the final fixture. Packet e3032ee8 includes the exact source,
+replay commands, raw samples, controls, link maps and sanitizer exits.
+
 ### Historical insertion targets on host 11
 
 The assignment names a27a53c3. Its history library, range profile and checked-in
@@ -146843,3 +146912,173 @@ identities. Production-driver sources, browser resources and todo.txt
 have no delta from the public base. The manager owns publication.
 
 The manager independently replayed the archived body client and cold oracles on Linux x86-64. All 45 body replies and the direct and retained 34-edit grammar sequences matched. This compatibility replay introduced no runtime change or new timing measurement.
+
+### Receiver checks for property rows and adjacent-range distribution
+
+The e3032ee8 fixture now runs in the focused Linux x64 execution suite.
+Selecting `ctest -R '^tower-temporal-property-inspector$'` also compiles
+the guest through its setup fixture. The registered run clears INSPECTOR_MODE
+so a profiling environment cannot change the eleven-edit correctness check.
+The receiver configured the native execution tests with LLVM 19, used the
+public 7430bdb3 bootstrap and matching library sources, and passed both
+registrations with INSPECTOR_MODE initially set to an invalid value.
+An independent rebuild reproduced the eleven callback masks and all row bytes.
+The 30,520 executable segment bytes matched the worker ELF exactly. Whole ELF
+digests differed. Substituting left publication for right publication in the
+foreign-write case failed the visibility assertion before refresh.
+
+The adjacent-range handoff archive from 2cb1f156 contains 9,068,805 bytes at
+SHA-256 0585aa6433067812968a9a01554b975f0d4b1371ee9d2159477e9a206e1b3817.
+The restored 7da7f84c Pages tree differs from public 405910fb only in its
+deployment manifest. The receiver checked all 125 HTTP asset records from
+49a84406 against their public Git blobs. Chromium on the worker ran Graph,
+Fast and LLVM-Wasm against that exact archive on desktop and emulated mobile.
+Replacing the range module with its parent changed both combined results
+from 42 to −6 on every backend. Removing the pair module returned HTTP 404
+and left all three guest outputs empty. The receiver's live HTTPS check still
+found build a580e70a and HTTP 404 for the range module. The native test and
+its CTest registration add no browser payload or compiler resource.
+
+## Fixed-shape library repair with retained native products
+
+Host 2 assignment e1152b73-faf4-4306-bf48-d2fcb7a2ccf8 starts at
+87fd31d226f5e2c7ee3abd31023bdec7e090d9b2. The host 12 archive and all
+seven named members matched the supplied SHA-256 values. The bundled
+client sources matched the checkout. The producer's zero-hit executable
+and checker replayed all four linked values, 2, 4, 2 and 4, on this host.
+The fresh client reproduced all 320 comparable direct and product unit
+rows across the producer's small, large and all-miss matrices, including
+product capacities. The successfully published products and guest stdout
+agreed byte for byte. Cross-host diagnostics used the same filename after
+stripping the checkout directory. Same-host comparisons used exact bytes.
+
+**Implementation.** In 23a94fd7dccaee6223c737ec1494ebcb1ee12605 the
+optional native coordinator stores a u64 content revision on each disk
+unit. A request freezes the files and takes one checked session revision.
+A full successful join or the successful transfer of a checked immediate
+publishes that revision into the affected unit. The build counter still
+records batch creations, including failed attempts. Matching content
+allows reuse of both products. On a miss the coordinator formats current
+Foundation, lowers the joined program, and compares the complete verified
+raw LLVM bytes in the same slot and target profile. A match reuses the
+object. Only the three owned output buffers outlive a retired batch.
+
+The temporary checker still gets the unused portion of that unit's 256 MiB
+frontend budget. Its formatter compares two functions while their owners
+are live. The separate repair counter includes those two calls. Publication
+to disk can fail after semantic publication and product preparation. A
+retry can use both complete in-memory products and still rewrites each
+destination. The existing fixed-shape admission, native compiler services
+and resolver are unchanged.
+
+**Correctness.** Direct, body-only, products-only and combined clients
+use the same source paths. The 13-reply sequence keeps two observable
+functions and adds 12 or 256 siblings. The first two repairs, undo, redo,
+an edit to the other function and the edit on the failed write all retain
+the same library batch. Each checks one local definition. The unchanged
+functions number 13 or 257. Changing the entry comment increases Foundation
+from 1,392 to 1,405 bytes and matches verified LLVM. A loop replacement
+and a one-digit change within the loop create new library batches. An
+invalid local withdraws every output. Restoring the source regenerates the
+cold object and stdout. An output limit of 2,048 bytes fails at the library
+Foundation write after two entry writes. On retry, both content revisions
+match and all four writes complete.
+
+The public bootstrap independently compiled both emission kinds at the
+live paths on all 30 snapshots, including both output faults and the two
+source rejections. The cold linker ran each valid pair. Removing just the
+revision update on successful in-place mutation made the checker exit 1
+on request two. Linking the mutant's stale library object printed 4 and 8.
+The cold build and candidate printed 4 and 12.
+
+Both configured Linux x64 sanitizer builds exercised the full 13-reply
+small sequence, including allocator teardown under leak detection. The
+maps locate runtime-allocate.o and tower_work_host.o in the compiler
+memory archive. Instrumented IR has checked accesses in refresh,
+repair_body, copy_checked_literal and emit_program. The first TSan IR
+inspection missed unaligned read/write hooks in copy_checked_literal.
+Counting those hooks completed the inspection. Both executions passed on
+their first attempt. The LLVM shared library and guest processes are
+outside these sanitizer builds. The configured Tower IR tool has address
+and thread modes. Source-level UBSan and multi-lane repair are open.
+
+**Matched performance.** Linux x86-64 Release, Ryzen 5 3600, six physical
+cores and twelve logical CPUs, LLVM 19.1.7, public bootstrap SHA-256
+7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896.
+The driver used one lane on CPU 2. One timed process group ran at a time
+under the host lock. The quota was 11.52 CPUs. Neither timing series added
+a throttled period. One warm-up block preceded six scored blocks covering
+all six orders. Body-only and products-only ran the base binary with the
+same checker as the candidate. The table gives independent medians for
+wall seconds, user plus system CPU seconds and GNU time peak RSS in KiB
+with driver tracing disabled. The timings include the checker, snapshots,
+linker and guest. All output comparisons remained active.
+
+| Workload | Body only, wall / CPU / RSS | Products only | Combined |
+| --- | ---: | ---: | ---: |
+| Small, 14 library functions | 2.765 / 2.740 / 105948 | 2.740 / 2.710 / 101580 | 2.755 / 2.730 / 106072 |
+| Large, 258 library functions | 3.940 / 3.860 / 114926 | 3.860 / 3.760 / 110360 | 3.820 / 3.725 / 115198 |
+| Four all-miss requests | 1.580 / 1.575 / 100964 | 1.585 / 1.580 / 100356 | 1.605 / 1.595 / 100696 |
+
+Large combined wall time fell in every matched block. Median paired changes
+were −3.30% against body-only and −1.04% against products-only. The small
+changes were −0.36% and +0.18%. On all misses the combined client cost
++1.58% and +1.27% at the paired medians, with individual pairs on either
+side of zero. These are serial native edit sessions on this host.
+
+At either size the combined client made 12 output formatter calls, 12
+separate repair formatter calls, 12 native lowers, 11 object emissions and
+46 successful writes. It had 12 content-revision hits and one equal-LLVM
+hit. The body-only client made 24 output and 12 repair formatter calls and
+24 emissions. The products-only client had the combined client's output
+counts and zero repair formats. Large body-kernel totals were 1,322 for
+body-only and combined, and 2,864 for products-only. Small totals were
+102 and 180 respectively. All-miss totals were eight output formats, eight
+emissions, sixteen writes and zero hits in all three clients.
+
+Peak combined retained product capacities were 21,305 / 197,759 / 6,567
+bytes for small / large / all-miss. The corresponding maximum per-reply
+joined frontend charges were 8,943,262 / 16,163,799 / 8,442,637 bytes and
+input/history bytes were 5,172,258 / 6,565,830 / 5,087,531. During repair,
+the retained library plus temporary checker's peak charge reached 23,769,660
+and 30,817,279 bytes at the two sizes. Buffer capacities and post-reply
+budget charges measure different storage from process peak RSS.
+
+**Handoff.** The rebuilt eight-phase fixed-input caller also produced
+identical direct and retained publication directories. The packet
+`e1152b73-faf4-4306-bf48-d2fcb7a2ccf8.tar.gz` includes the bounded
+source bundle, exact commands, verified producer inputs, 240 per-unit rows,
+both paired timing series, cold products, guest outputs, diagnostics,
+mutant, link maps and sanitizer logs. The trial is ready for manager review
+on the assigned base. Variable-length edits remain a separate assignment.
+
+### Receiver replay of retained LLVM products after an in-place body edit
+
+Integrated the optional Linux x86-64 two-unit client from worker e1152b73
+with the public function-edit controller and its strict sibling check. The
+receiver verified all 17,663 hashes in the evidence manifest and fetched
+the bounded source bundle at 5ab1b030. The driver, product code and body
+transfer match the worker source. The controller combines the two sets of
+assertions and drains its driver before returning the strict failure.
+
+Built live_edits.tower with the public Linux bootstrap and linked it against
+the supplied host runtime. With TOWER_EDIT_MODE=direct and then body-products
+at the same paths, the receiver ran 13 small, 13 large and four all-miss
+requests, the 15-request function corpus and the 38-request grammar and
+product corpus. All 83 requests in each mode gave the expected diagnostics,
+withdrawals or executable output. Compared the receiver sessions and four
+archived modes against the independent cold CLI products, including the
+failed-write sources on retry. All 840 Foundation, object and stdout byte
+comparisons and all 12 rejected-source diagnostic checks agreed. Relinking
+the negative control's objects printed 4 and 8. Relinking the receiver's
+second request printed the cold result, 4 and 12.
+
+On the 258-function literal edit the receiver observed one local function
+checked and 257 reused at content revision 2. The variable-length expression
+still checked all three local functions. Enabling TOWER_REQUIRE_FUNCTION_REPLAY
+produced the expected sibling diagnostic, reaped the driver and removed
+its FIFO. That edit remains the next implementation case. The optional
+single-lane client has no effect on the shipped compiler or browser inputs.
+The receiver recomputed the worker's nine serial wall-time medians from the
+raw scored blocks. Current evidence covers these edit sessions and leaves
+whole-compiler speed and parallel body transfer open.

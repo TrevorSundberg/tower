@@ -1,18 +1,21 @@
 import tower;
 import edit_sequence;
+import ..library.bytes;
 import ..library.testing;
 import ..host.driver_files;
 
+extern fn strlen(text:u8*):usize;
 extern fn fprintf(file:void*, format:u8*, ordinal:usize, value:usize):i32;
 extern fn system(command:u8*):i32;
 extern fn unlink(path:u8*):i32;
 
 // Append independent exported functions to the actual sibling source.
-fn extend_sibling(count:usize):void {
+fn extend_sibling(count:usize, body_sequence:bool):void {
     var file = fopen("../neighbor.tower", "ab");
     assert(file != null);
+    var line = body_sequence ? "export fn sibling_%zu(x:i32):i32 { return x + %zu; }\n" : "\nexport fn sibling_%zu(x:i32):i32 {return x+%zu;}";
     for (var i:usize = 0; i < count; i++) {
-        assert(fprintf(file, "\nexport fn sibling_%zu(x:i32):i32 {return x+%zu;}", i, i) > 0);
+        assert(fprintf(file, line, i, i) > 0);
     }
     assert(fclose(file) == 0);
 }
@@ -37,4 +40,40 @@ fn different_products(visit:function(void, UnitEdit)):void {
     visit({label:"change", entry:two, library:b, output:"4\n", ..default});
     visit({label:"revert", entry:one, library:a, output:"2\n", restore:"first", ..default});
     visit({label:"change_again", entry:two, library:b, output:"4\n", restore:"change", ..default});
+}
+
+// Freeze both definitions through the synchronous visit. Edits to either
+// function are observable separately in the linked guest's two output lines.
+fn visit_library(visit:function(void, UnitEdit), edit:UnitEdit, first:u8*, second:u8*):void {
+    var source:ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var parts:u8*[5] = {"import tower;\nexport fn first(x:i32):i32 { ", first,
+        " }\nexport fn neighbor(x:i32):i32 { ", second, " }\n"};
+    foreach (var part in &parts) { assert(bytes_append(&source, part, strlen(part))); }
+    assert(bytes_push(&source, 0));
+    edit.library = source.data;
+    visit(edit);
+}
+
+fn body_product_edits(visit:function(void, UnitEdit)):void {
+    var entry = "import tower; extern fn first(x:i32):i32; extern fn neighbor(x:i32):i32; print(first(3)); print(neighbor(4));";
+    var a = "return x + 1;";
+    var b = "return x * 2;";
+    var c = "return x * 3;";
+    var d = "return x * 4;";
+    visit_library(visit, {label:"base", entry:entry, grammar:"import tower;", output:"4\n8\n", ..default}, a, b);
+    visit_library(visit, {label:"edit", eligible_body:true, output:"4\n12\n", ..default}, a, c);
+    visit_library(visit, {label:"edit_again", eligible_body:true, output:"4\n16\n", ..default}, a, d);
+    visit_library(visit, {label:"undo", eligible_body:true, output:"4\n12\n", restore:"edit", ..default}, a, c);
+    visit_library(visit, {label:"redo", eligible_body:true, output:"4\n16\n", restore:"edit_again", ..default}, a, d);
+    var changed = "return x + 5;";
+    visit_library(visit, {label:"other_body", eligible_body:true, output:"8\n16\n", ..default}, changed, d);
+    visit({label:"comment", entry:"import tower; /* edited */ extern fn first(x:i32):i32; extern fn neighbor(x:i32):i32; print(first(3)); print(neighbor(4));",
+        equal_entry:true, output:"8\n16\n", ..default});
+    visit_library(visit, {label:"failed_write", eligible_body:true, write_failure:true, ..default}, changed, c);
+    visit({label:"retry", output:"8\n12\n", ..default});
+    visit_library(visit, {label:"loop", output:"8\n8\n", ..default}, changed, "var y=x; for(var i=0;i<4;i++){y+=1;} return y;");
+    visit_library(visit, {label:"loop_digit", output:"8\n9\n", ..default}, changed, "var y=x; for(var i=0;i<5;i++){y+=1;} return y;");
+    visit_library(visit, {label:"reject", library_error:true, ..default}, changed, "return missing;");
+    visit_library(visit, {label:"repair", output:"8\n12\n", restore:"retry", ..default}, changed, c);
 }
