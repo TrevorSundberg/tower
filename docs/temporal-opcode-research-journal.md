@@ -141210,3 +141210,9 @@ and the separate Jenkins check. At integration, canonical main was 56aef337
 and gh-pages was 4290907e. The live site's kinmen-build.json identified
 a580e70a. A worker must produce and verify the new editable compiler project
 and the deployment manifest before the rendering manager can publish them.
+
+Verification of both browser shader manifests found one stale checksum.
+The fragment sample README gained a Wayland qualification note at
+db05033d after its manifest was generated. Updating that entry makes the
+documented verification command pass for all ten fragment files. All nine
+compute files also pass. No executable, shader or runtime data changed.
