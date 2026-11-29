@@ -154249,3 +154249,15 @@ The first Node run passed 500 of 512 registrations with nine failures and three 
 The Pages candidate 3e9873d7b06c34e9f072a417f18aec844219206b has tree 326253f61164d648e826d8bcf651ff056983554a. It preserves the public b4621a9a history and both prior fare deployments. To meet the transfer bound the receiver reconstructs an archive-only parent from the three verified source revisions. All 173 assets passed SHA-256 verification after clean reconstruction and again over HTTP. The normalized content digest is 225a5326ad98f6c3f9b6098d612c5aee7b401ff5f5841f544d98c72feccf946a. The native driver and download hashes, release image hashes, editable row ledger, raw browser results and commands accompany the bundle. Public main advanced to 69a7e243 during the trial. A separate forward publication input preserves the new macOS display commits, both earlier fare journals and the exact f7dfc438 release ancestor. The prior resident two-unit and Linux x86-64 direct self-build evidence retains its original bounds. Publication remains with the manager.
 
 The remaining 240 desktop/mobile browser registrations passed in 10.8 minutes with two Playwright workers. Across the current-stock selections 248 passed, two desktop-only checks skipped on mobile, and zero failed. The four whole-trip browser registrations retain their earlier evidence on exact installed example bytes. The full ordinary site build, independent loopback deployment verification, targeted module imports, and clean distribution-byte checks completed separately.
+
+A further control changed P0 to p0. Both values produce 42 after masking the
+first byte, but the input repair entered the guest once. The next source-load
+request reused the generation and incorrectly printed the previous repair's
+count of one. The refusal line also printed a literal zero as its call count.
+The sample now reports the resolver's Recorded or Reused decision and generation
+for a source request, reserves reruns for the input repair just performed, and
+reads retained_callbacks from the surviving history after refusal. That field
+does not count speculative work during a refused attempt. The score and input
+format are unchanged. The three-command reproducer used the submitted Linux
+package. The corrected output requires a rebuilt example and a separate check
+of an initial rejection with no surviving history.
