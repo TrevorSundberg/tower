@@ -149793,3 +149793,58 @@ makes neither call. Disabling optimization reaches emission with zero pass
 calls in both units. The control-flow change prints 17 and paired changes
 print 20 then 6. The legacy extended products regression also passed its
 destination corruption, partial write failure and retry.
+
+Release measurements used the AMD EPYC 7282, 16 cores and 32 hardware
+threads, with a 15.36 CPU quota. One frontend lane used CPU 2. Four
+frontend lanes used CPUs 2–5, with a maximum two lanes for the two ready
+LLVM jobs. A host lock serialized the measurements. Each size and width
+had one unscored session per mode and three scored sessions, alternating
+the order of control and history. The cgroup throttled-period counter
+stayed at 23,457. Each session used fresh owners, warm filesystem inputs,
+identical source paths for its modes, the same Release compiler, strict
+Linux x64 PIC object policy and the same trace and output checks. The
+large library added 256 exports. The control shares the worker dispatch,
+raw comparison, formatter and IR outputs. It emits from the original
+optimized context. Construction, history and reconstruction are the
+additional work in the trial.
+
+| Provider / frontend lanes | Control / history request wall (s) | Control / history process CPU (s) | Control / history peak RSS (KiB) |
+| --- | ---: | ---: | ---: |
+| Small / 1 | 3.525 / 3.564 | 3.541 / 3.574 | 101,976 / 102,252 |
+| Small / 4 | 4.918 / 4.949 | 5.667 / 5.692 | 115,560 / 117,028 |
+| Large / 1 | 4.150 / 4.168 | 4.166 / 4.184 | 111,992 / 114,328 |
+| Large / 4 | 5.594 / 5.641 | 6.408 / 6.441 | 127,416 / 130,336 |
+
+These medians sum request wall intervals across all 14 edits and take
+cumulative driver CPU and RSS at the last reply. Each mode executed
+LLVMRunPasses 15 times. The history mode reduced actual emissions from
+17 to 15. Its median wall time rose 0.42–1.09% across the four comparisons.
+The larger process peaks and small sample counts favor keeping this path
+opt-in. Both modes are slower end to end at four frontend lanes here.
+
+| Provider / lanes | First publication (µs) | Rename (µs) | Warm paired rebind / undo (µs) | First retained history (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| Small / 1 | 253 | 88 | 180 / 177 | 214,620 |
+| Small / 4 | 267 | 84 | 254 / 251 | 214,620 |
+| Large / 1 | 2,006 | 85 | 1,340 / 1,335 | 1,750,716 |
+| Large / 4 | 2,264 | 85 | 1,722 / 1,727 | 1,750,716 |
+
+Construction sums each worker's bitcode-writing time and the coordinator's
+receipt time. Reconstruction is charged to emission. On the identical save,
+both materialization and repair cost zero in every sample. The 1,788-byte
+caller retains 107,228 history bytes. The 28,768-byte large provider retains
+1,643,488. Length-preserving symbol changes exercise the byte subscription;
+a new extent pays to construct the versions and read rows again. On the
+large four-lane paired undo, median optimizer intervals overlapped by
+1.120 ms and emitter intervals by 1.820 ms on distinct pthreads. The
+corresponding serial intervals had zero overlap. Small independent LLVM
+jobs cannot absorb the measured frontend and history costs on this corpus.
+
+An isolated loader test reporting LLVM 19.1.8 was refused with exit 2 and
+an empty output directory. This qualification covers the compiler's own
+lowered modules and pinned Linux ELF profile. Byte identity with a direct
+LLVM emission on other modules, releases and targets remains unqualified.
+The next cost experiment would store a single immutable image per opaque
+input and validate a revision change with a full byte comparison before
+publishing it to the generic consumer. The current per-byte receipt is the
+measured reference for that proposal.
