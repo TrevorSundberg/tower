@@ -149755,6 +149755,45 @@ release needs a clean build from the recovered pin with those public inputs
 and a distribution on the newer Pages parent. The frozen worker evidence
 archive is `5a3c2d6e6bad40aaba04222bb636b9d645f0d1064b31711358d3c406029c7887`.
 
+### Host 11 native qualification of e57254b6
+
+The acceptance check compared the integrated disk client with a cold CLI on each applicable multiline, trailing-comment, imported-layout and staged edit at one and four workers. The source under test was `e57254b6b65058a2ba50423ee4881370f5e3d04d`, tree `faf0873867e0e7ecda1cc3aefd3777248c146335`. The evidence packet for assignment `1756dc00-4680-42bb-8559-f1452005d53e` contains the individual sources, traces, outputs, checksums and commands.
+
+The three producer archives and all four manifest members matched size and SHA-256. In a fresh full private main with the 5,082 public commits through 3169e030, fetching b4fa8cd3, a6935c07 and 6f5f6b98 in order supplied the requested starting commit and side parents. The default journal union driver automatically produced the first requested tree. To exercise the specified conflict resolution, the receiver aborted that uncommitted merge, selected the text driver in the private repository's info/attributes, and repeated it. The prescribed resolutions, parent pairs, trees and timestamps reproduced e96c4cc2, 27f4338c, 3fa0193d and e57254b6. Production compiler inputs matched 27f4338c. A second repository fetched public history only, verified the resulting 119,156-byte source bundle, fast-forwarded to e57254b6 and checked its tree and connectivity. The seven Git boundary commits in the bundle are all available from public 3169e030. Source bundle SHA-256 is `3b8d72af1ed425d09334d862490527359cf306b495ff13e3a17faa4fe35ad755`.
+
+The checked-in Linux x64 bootstrap compiled live_edits, the retained driver, its generated Linux platform entry, frontend_units, semantics and interpreter. The other compiler and linker objects and allocator/worker archive came from the verified c99bea15 native link packet. Rebuilt semantic and frontend object hashes matched the staged producer's clean build. The runtime objects came from the bootstrap resources. This receiver used Debian LLVM 19.1.7 and ld.lld. Distribution qualification belongs to the separate compiler assignment.
+
+The 25-request multiline controller passed with 14 and 258 user definitions. The separate named observer recorded exactly one user Body and Lower on seven admitted edits in the large case. Six selected neighbor and the runtime callee edit selected first. The loop, grammar and staged-callee edits each checked all 258 definitions. After the forced output failure, retry checked zero user definitions. Product traces for both units matched the producer, including two comparison formats on a repaired digit, a cache hit for the unchanged entry and withdrawal of the partially published files. For the trailing-comment refusal, both widths verified the previous revision's full text and spans before rebuilding, then reused the rebuilt revision on the next save. The earlier variable-length leaf and late-refusal corpora also matched the b4fa8cd3 packet at both widths.
+
+All eleven layout requests matched across widths. Equal-size reorder reversed the two consumed offsets, insertion moved the first named field to byte 8, and rename and repeated save diagnosed the unchanged initializer. Undo restored the original bytes. The independent unit built once in retained mode. Staged verification and replay matched the 16-request producer sequence. With an independent edit the library executed nine Body and ten Lower kernels in both modes. Replaying hot and via_hot reduced Evaluate from 29 to 27. Changing the reached nested leaf restored 29. Cancellation discarded three pending scalar receipts and left zero live grants. The subsequent rebuild passed. The direct and retained controllers compared diagnostics, both Foundation files, both objects and actual linked guest outputs, including withdrawal, undo and retry. Separate negative controls produced a nonzero workload status on a missing guest-link input and on an injected client exit of 23 after its last good reply. An invalid protocol command returned 2.
+
+The main matrix comprised 352 replies. A further 68 leaf and rollback replies brought the total in the comparison log to 420. The cold CLI independently checked 158 disk snapshots across both widths, with a fresh process per unit and format. The two explicit cancellations used the live controller. Cold compilation of the four snapshots subject to file-size refusal was compared with the successful retry. The raw output includes the path-normalized diagnostic comparisons and each linked guest's stdout. Both widths also completed the staged sequence with optional receipt memory denied.
+
+Four-worker ASan with leak detection and TSan completed the short multiline, trailing-comment rollback, imported layout and staged sequences. All eight instrumented retained sessions finished on their first start. Instrumented Tower translation units were the disk client, frontend_units, semantics and interpreter. The hook lists include refresh and parser-range admission. The maps identify the Tower compiler allocator and native pthread transport in libtower-compiler-memory.a. The remaining compiler objects, CLI oracle, host LLVM and worker transport were uninstrumented. Tower's LLVM instrumentation tool has address and thread modes. Source-level UBSan was unavailable. During tool assembly the ordinary hosted runtime supplied a duplicate main, then an unused startup section required tower_main. A function-section host object with its entry renamed and dead sections collected resolved both. Linking the fixed-address TSan client also required libgcc_s for exception-unwind references. These were build errors before the test processes ran. The raw logs include the failures and corrected links.
+
+For the timing run, each driver first compiled the base and then the second-digit edit. The next six edits were undo, redo, a new call, a call-operand edit, a runtime-callee edit, and a staged return. Each reply's four files were checked outside the driver's measured request. The table gives the mean across three scored observations per configuration, in rotated mode order. Wall includes controller copies and byte comparisons. Driver time sums its six request intervals. CPU is the driver's user plus system time between the two boundaries at 100 ticks/s. Peak is the largest driver VmHWM through the last observed reply and includes priming. Body, Lower, object emissions and product hits are summed across both units in a separate traced replay. All timed processes ran one at a time under both host timing locks on CPUs 12–15 of a dual Xeon E5-2699 v4 host. Each width had the same affinity. The cgroup allowed 10.56 CPUs, shared with other host activity. The guest target was x86_64-pc-linux-gnu. File caches were warm.
+
+| User definitions | Workers | Mode | Wall s | Driver s | CPU s | Peak KiB | Body | Lower | Object emissions | Product hits |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 14 | 1 | direct | 4.397 | 4.308 | 4.307 | 95608 | 108 | 120 | 12 | 0 |
+| 14 | 1 | retained | 2.355 | 2.261 | 2.257 | 99904 | 96 | 102 | 12 | 0 |
+| 14 | 1 | body-products | 2.465 | 2.374 | 2.367 | 105836 | 44 | 50 | 6 | 6 |
+| 14 | 4 | direct | 5.529 | 5.436 | 5.967 | 111204 | 108 | 120 | 12 | 0 |
+| 14 | 4 | retained | 2.924 | 2.839 | 3.107 | 114656 | 96 | 102 | 12 | 0 |
+| 14 | 4 | body-products | 3.054 | 2.965 | 3.230 | 124360 | 44 | 50 | 6 | 6 |
+| 258 | 1 | direct | 5.318 | 5.229 | 5.230 | 100080 | 1572 | 1584 | 12 | 0 |
+| 258 | 1 | retained | 3.477 | 3.384 | 3.387 | 106012 | 1560 | 1566 | 12 | 0 |
+| 258 | 1 | body-products | 3.347 | 3.260 | 3.257 | 115268 | 532 | 538 | 6 | 6 |
+| 258 | 4 | direct | 5.875 | 5.782 | 6.407 | 111372 | 1572 | 1584 | 12 | 0 |
+| 258 | 4 | retained | 3.709 | 3.617 | 3.977 | 116568 | 1560 | 1566 | 12 | 0 |
+| 258 | 4 | body-products | 3.666 | 3.575 | 3.900 | 133496 | 532 | 538 | 6 | 6 |
+
+Retention reduced mean edit time and increased peak memory on both workloads. The body-products mode retained the entry's two output buffers on all six edits, halving object emissions. On the larger input it also avoided 1,028 Body and 1,028 Lower kernels relative to plain retained mode. Its mean wall advantage over plain retained mode on that input was 0.130 s at width one and 0.043 s at width four. On the smaller input plain retained mode was faster at both widths. Four workers increased wall time on these sequences. These samples cover the two native workloads, with shared-host scheduling and no per-worker contention attribution.
+
+The native acceptance check passed. The source bundle remains frozen at e57254b6, and the journal travels in a separate commit. The worker made no production change and left publication to the manager.
+
+The manager verified all 12,601 indexed files in the coordinator packet (SHA-256 `6ad418f81e241210379341bcc875545409fb025c24f4cbf47bf862710d75aefd`) and checked the journal delta against the frozen Git tree. Of the 158 cold disk snapshots, 136 produced matching Foundation text, objects and guest output, including the four snapshots compared on retry. The other 22 produced matching diagnostics after normalizing the input directory. Both explicit cancellations withdrew output and ended with zero live grants. At each width the named Body and Lower traces identify six single-function repairs of `neighbor` and one of `first`. One of those seven requests deliberately failed during output publication. Relinking the four-worker runtime-callee and staged-callee objects independently produced the expected lines (5, 9) and (4, 9). The 36 scored observations reproduce all twelve timing rows, including peak memory. These measurements cover six edits to two-unit programs. The time to rebuild `towerc` after a compiler source edit is a separate experiment.
+
 ### Packaging the qualified WebGPU sample for the playground
 
 Host 4, job `54a8ecfe-6946-4b4b-b50a-082be15ad877`. Source a265dde3
@@ -149782,3 +149821,80 @@ LLVM 19, spirv-tools 2023.1 and the pinned naga-wasi-cli 0.1.0 reproduced
 all five SPIR-V modules, five WGSL modules and eight data files. The first
 attempt had only spirv-val on PATH and failed to find spirv-as. Both now
 come from the same Debian package. See the [sample contract and recorder](../scaffolding/examples/shader_indirect/README.md).
+
+**Local candidate.** Implementation bf5eab732c7fb8ea84a07845d0201b22995d6dd5
+produced Pages candidate fe3460bc13bb5dcc78680ce638feb905961ad761,
+tree 4f38f595b3b6f0bda8d5fa60fee08045be6e0d48, sole parent 510097cc.
+The 20 files under shader_indirect total 15,909 bytes. Index and CSS changed.
+All other 129 parent asset digests agree, including examples.json, the
+editable project, reactors and every native download. The manifest adds
+the sample receipt and keeps the full prior provenance and build receipt.
+Its SHA-256 is 6d5d0529bdad78b1c4e7ab0fb24467cd8132535a889844542b3a9922f000eb7b.
+The normalized pre-receipt site hash is
+53ddf417b7a4d3cbe6b2896dadce99f363dce367d5db46082e2cb52c040a3008.
+The initial archive compression at gzip -1 differed from the assigned
+parent receipt. Sorted GNU tar with normalized mode, ownership, mtime zero
+and gzip -n -6 reproduced that receipt before candidate packaging.
+The 21,910-byte Pages bundle hashes to
+a0ae1484b929592a4dd625e28f548ce4b6d3f88b5f8a6187e1e4bfa340cb8505.
+
+A fresh parser-only npm build reproduced the page, CSS, editor examples
+and all 20 sample files. On the complete retained release,
+`npm --prefix playground run test:deployment` verified 151 HTTP responses,
+including the manifest. Desktop and emulated Pixel 7 returned 42 on the
+three execution paths with zero page errors. The run used 48.75 s wall,
+22.89 s CPU and 365,996 KiB peak process RSS. The stock verifier ran on a
+root mount. Separate headed runs opened the normal homepage under
+`/demos/tower/`, clicked **WebGPU indirect draw**, and observed
+`/demos/tower/shader_indirect/?flat`. The page, browser module, three
+WGSL responses and six binary inputs in that navigation matched their
+source files. Count, first-vertex and resize controls responded to UI
+input. The default browser returned no adapter, fetched only HTML and its
+module, displayed “Error: No WebGPU adapter available” and disabled all
+draw controls. The focused desktop and mobile Playwright tests also passed
+with navigator.gpu absent and followed the link to uniform mode.
+
+**Device and captures.** Xvfb :84 on host 4, Chromium 156.0.8078.108,
+Playwright 1.65.1, Node 24.22.3, Dawn/Vulkan. The selected nonfallback
+discrete device was NVIDIA GeForce RTX 3060 Laptop GPU (10de:2560, Ampere),
+driver 615.71.09. The existing check.mjs consumed the packaged flat and
+uniform URLs. Each mode passed eight complete mapped-image and compositor
+PNG comparisons against the native Tower fixture at 720×450 and 511×293.
+Flat mode covered both counts at both first vertices. Enabled interiors
+were f5 91 36 ff and c1 f6 c6 ff respectively. All disabled frames were
+11 22 33 ff. Every 284-byte packet, guard, queue completion, staging
+map and teardown matched the checked command order. The storage-only
+buffer was refused before submit, and the flat fragment rejected the
+position-only control vertex at location 0. Consumed GPU module strings
+matched all five WGSL references across modes. The site uses local
+offline-generated resources throughout. These checks cover composited
+pixels on a virtual desktop. Physical scanout and other GPUs are open.
+
+**Cost and validation.** Debian 12, Ryzen 7 5800H, 8 cores / 16 threads,
+15.36 CPU quota, native packager compiled by ebbb0270 at one worker.
+Three warm serial process pairs on identical 510097cc inputs gave median
+wall times 0.60/0.58 s (parent/candidate), CPU 0.59/0.58 s, peak RSS
+47,148/47,344 KiB. The candidate adds the sample files before hashing.
+The measurements characterize this packaging run only. The raw recorder
+timings include submission, completion and readback and follow the full
+image checks. No parallel packaging or rendering speedup was claimed.
+The canonical bootstrap also built the packager. LLVM 19 ASan/LSan on
+the Tower packager and guest runtime passed a normal examples build and
+matched the default build output. A missing flat_fragment.wgsl and a
+symlink destination each returned 1. The prior manifest survived the
+missing-input check and the symlink target stayed empty. The packager
+is serial. Source-level UBSan and browser/GPU sanitization were unavailable.
+
+**Handoff.** The packet for job 54a8ecfe contains source and bounded
+Pages bundles, package recipe, failure and success logs, source/asset
+digests, original maps, expected pixels, PNGs, ordered GPU traces and
+the stock verifier's report. Its sample-input checksum list hashes to
+20818dd2a5736059ac42abbebc8453d679b74a582a25a5d5b0064f6c870e9a8d.
+The captured flat device/module trace hashes to
+0c19ab404cf22d645c2c1b55a13b7493c296b3548ed0270e0ecc84b80e232d2e.
+Concurrent main through b55825a5 adds two journal entries after a265dde3.
+The handoff keeps both in full and preserves bf5eab73 as the build source.
+A plain pull/rebase tried to replay that commit and stopped for missing
+committer identity. Aborting restored the local merge before final
+reconciliation. Pages remained 510097cc. The manager owns acceptance,
+publication, Jenkins and subsequent verification of the public route.
