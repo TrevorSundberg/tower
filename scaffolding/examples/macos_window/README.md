@@ -320,6 +320,16 @@ two-color fragment. Each floating style has its own process. The observer
 follows one foreground WindowServer ID on one display throughout each run.
 [Workflow](../../../.github/workflows/macos_transitions.yml)
 
+The native Apple silicon run on macOS 15.8.2 restored the decorated
+720×450 client to its original position. The borderless client started
+at (152,140) with the same size and returned from 1024×768 fullscreen at
+(152,112) with a 720×478 drawable. Both game processes exited normally.
+The observer failed both runs. SDL logged no repeated Return key-down,
+and the observer compared sRGB-converted samples with unconverted shader
+values. The nine retained PNGs contain the expected raw shader colors at
+both sample points. The table below specifies what a passing run requires.
+[Native run and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46298115348)
+
 | Phase | Expected observation |
 | --- | --- |
 | Initial and plain Return | Mode 0 (decorated) or 1 (`--undecorated`). Both have the same client placement, drawable and frame before and after the key. |

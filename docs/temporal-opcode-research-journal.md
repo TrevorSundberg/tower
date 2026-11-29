@@ -151766,3 +151766,38 @@ Playground compiler download. They add no Playground build inputs. Their
 release reuses the public deployment at `4883fd51` with its original
 source and build identities. The archived bytes are the ones already
 measured under Chromium 156. Repackaging them adds no runtime change.
+
+### Native Apple silicon fullscreen restoration on the sealed game
+
+Run `46298115348` used observer revision `3068323a`, signed game source
+`0690ca24`, compiler `dcd640ac` and a 1024×768, 1× Apple Virtual display
+under macOS 15.8.2 (24H232). Screen capture and event-post permissions were
+available. The manager reproduced the arm64 observer object from the public
+bootstrap and verified every indexed file in the native artifact. The ZIP
+SHA-256 was `71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5`.
+[Native job](https://github.com/TrevorSundberg/tower/actions/runs/46298115348/job/141456626332)
+
+| WindowServer ID and floating style | Before fullscreen | After returning from 1024×768 fullscreen |
+| --- | --- | --- |
+| 23, decorated | Outer (152,112) 720×478, drawable 720×450 | Same ID, display, frame and drawable |
+| 45, borderless | Outer (152,140) 720×450, drawable 720×450 | Same ID and display, outer (152,112) 720×478, drawable 720×478 |
+
+Both games exited 0 and both observers exited 1. The 28 extra rows in the
+restored borderless drawable equal the decorated title inset. Each style
+delivered three nonrepeated Return key-downs to SDL. The posted repeated
+key produced no corresponding SDL repeat entry, so the run did not
+exercise the game's repeat filter through its ordinary input path.
+
+At mid-height the manager decoded the raw RGBA pixels one eighth and seven
+eighths across all nine retained PNGs. The left sample was (20,100,180)
+every time. The right sample was (225,84,40) or (24,170,90), and all alpha
+values were 255. All nine PNGs embed the same Apple Virtual ICC profile.
+The observer converted those pixels to sRGB, yielding (18,122,193),
+(233,106,52) and (7,181,109), then compared them with the original shader
+triples. The raw samples confirm both colors across captures. Proving both
+colors in each phase still requires a comparison in a common color space.
+
+The geometry repair must preserve the last resized floating client rectangle.
+The independent observer repair must verify color and SDL-delivered key
+repeat on the sealed binary. This entry records an observed failure. It
+changes no game, compiler or Playground bytes and adds no performance result.
