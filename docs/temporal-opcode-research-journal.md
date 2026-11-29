@@ -124401,3 +124401,78 @@ the build worker. Job 750e3dd8 covers a further case where a producer publishes
 to two independently owned consumers, with an unaffected fourth region and
 failure/retry. A whole-compiler incremental rename and a shared-write replay
 scheduler remain unverified.
+
+## File-backed property guest on the borrowed frame
+
+Assignment 79d0d893, host 2. Starting from 56aef337, the three old history
+files at 367b7b701 match 20142de50 byte for byte. The assembled input uses
+862352ee7, the removal delta 13d9f25bc and compiler deltas eab4739f3 then
+3281a1356. The test compares the same ordinary guest compiled twice, the
+explicit-hook sample and its separate direct calculation. Only the guest
+object selects the frame profile. The owner, file I/O and edit tickets stay
+in an ordinary native controller.
+
+A clean two-build-job, one-compiler-job Linux build used the public bootstrap
+7430bdb3 and produced driver 195ca6a3 on host 2 (Debian LLVM 19.1.7, Ryzen 5
+3600). The guest's initial checked u8-to-u32 widening generated a tower_trap
+call before optimization and the profile rejected it. The two-line reproducer,
+ordinary IR and diagnostic travel in the evidence. Writing the byte to a zeroed
+private u32 on this little-endian target retained a single guest byte read and
+a four-byte output store. The removal runtime matches blob 6fecf0f60 exactly.
+
+The framed and ordinary objects' five signatures matched their controller
+declarations. The framed ELF had six load and four store relocations including
+the rollback control. The ordinary object had no undefined symbols. The
+original explicit callback trace reproduced the earlier producer's order. The
+real-file check compared the six results, all 24 effect bytes, padded input
+and length against fresh ordinary execution. Two offsetting property changes
+ran callbacks 1, 2 and 5, preserved sum 89 and spared callback 6. A changed
+read address in a seventh callback rejected the edit after six staged outputs;
+the prior state and revision survived, and retry succeeded. A 255-filled file
+gave total 1608. Clearing the high input bit in just the framed object failed
+the callback result comparison.
+
+Five alternating warm rounds ran sequentially on CPU 2 with the host lock.
+Each process applied 512 cycles of eleven versions including both zero-byte
+EOF edits. Framed fresh recording ran 33,792 callbacks; retained repair ran
+16,896 plus six at setup. Median apply totals were 11.443 / 8.095 ms, read
+plus apply 146.163 / 143.040 ms, whole wall 1.74 / 1.76 s and peak RSS
+1,704 / 1,776 KiB. Fresh ordinary execution used 0.410 ms of apply time.
+The framed session retained 7,452 payload bytes and ten buffers. All six
+modes produced checksum 1,542,144. The separate serial provider counted
+95,744 / 43,008 apply allocations in fresh / retained recording and returned
+to baseline after close. An unchanged notification allocated nothing.
+
+The final ASan and leak run covered both objects, the actual controller and
+the hosted allocator. Two TSan clients on CPUs 2 and 4 each applied 2,048
+corrections to its own owner and file. The emitted-IR tool supports address
+and thread instrumentation; source-level UBSan coverage is open. Fixed-shape
+synchronous replay and this small real-file computation bound the result.
+Incremental compiler execution remains a separate acceptance check. The raw
+commands, per-event second calls, host counters and maps are in assignment
+79d0d893-9637-43ce-913b-df112d907eb9.
+
+### Integrated native file repair coverage
+
+The manager verified the archive SHA-256
+3d5f8283f471a3be2023a42d7507eab75b6ad34d963255ad45f3a65582ee958c
+and its 323 member checksums. The standard commit artifact was absent. The
+source.bundle in the evidence advertised 93e0a332 on public 56aef337.
+Only the new native fixture and its journal entered the integrated source.
+The integrated file profiler already used the actual access element type
+and accounted for compact initial producers. Its production runtime is the
+one qualified in 3f8c9fc0.
+
+Four focused CTests compile the guest twice, link both objects to the ordinary
+controller and apply the edits to a scratch file. All four passed against
+the current sources using the retained Linux x86-64 worker driver, Clang 19
+and one compiler job. The complete output matched fixture-final.log. The
+ordinary object had no undefined symbols. The framed object had six load
+and four store relocations and no other undefined symbols. Independently
+recomputing the medians from paired.tsv gave 8.095 ms for retained apply,
+11.443 ms for fresh framed apply and 0.410 ms for fresh ordinary apply.
+CPU, memory, sanitizer and full-process timings above are from the worker
+freeze. This integration changes only a native test, its registration and
+documentation. The worker's deployment build source remains 3f8c9fc0.
+Job 55b24247 has the minimal widening source, emitted IR and rejected
+profile diagnostic to test a lossless conversion without the byte workaround.
