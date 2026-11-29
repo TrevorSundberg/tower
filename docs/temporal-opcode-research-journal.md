@@ -124780,3 +124780,69 @@ producer links. Binding the process to one CPU and requesting four returned 77
 with the granted capacity. The two- and four-lane CTests require worker
 qualification on the integrated layout. This change adds native tests only.
 The pending 599d0c3b distribution supplies the compiler build for publication.
+
+## Lossless unsigned widening in the borrowed file guest
+
+Host 2, assignment 55b24247. The input bundle ends at 93e0a332 on
+56aef337. The retained driver reproduced the exact ordinary LLVM module for
+`convert(u32, *source)` and the line 2, column 1 frame rejection of
+`tower_trap`. Foundation KConvert evaluates the source once. In
+`backend_conversion` the old integer path extended the byte to i64, compared
+it with 4294967295 and emitted a conditional call through `backend_guard`.
+The temporal scalar verifier examines direct calls before optimization.
+
+The ordinary LLVM path now emits a zero extension when both checked operands
+are unsigned integer types and the source width is strictly smaller. The
+Foundation widths account for target-sized integers. Floating and boolean
+conversion dispatch precedes the proof. The file guest now uses ordinary
+conversion. Its controller exercises all byte values at unmasked offset 8,
+checks callbacks 2, 5 and 6, and compares all ordinary and recorded outputs.
+
+The unchanged two-line reproducer now has one i8-to-i32 zext and no trap
+edge. Graph, Fast, ordinary native and a real borrowed frame each checked
+every result and summed to 32640. The frame recorded exactly 256 one-byte
+reads at the expected addresses. Graph/Fast also ran the file guest's
+ordinary byte_property with a checked output store. The native file check
+matched the producer transcript exactly and passed its additional byte
+sweep. Setting only the framed result's high bit to zero failed the ordinary
+comparison. Dynamic u32(256) and i32(-1) to u8 trapped in all three ordinary
+engines and both functions were refused by the frame profile. A host puts
+call was also refused. Strict narrow integer and floating fixtures passed
+in Graph, Fast and native. LLVM verified the x86-64 and wasm32 width probes.
+
+The 51-step clean build used the checked-in 7430bdb3 bootstrap and produced
+418bd43b. On this Ryzen 5 3600, LLVM 19.1.7, five warm alternating pairs
+ran under the host timing lock. Median ordinary minimal IR emission took
+0.21 s wall and 0.20 s CPU in both drivers, with 88288 / 88212 KiB peak RSS.
+On identical file controller sources and link inputs, full compilation and
+linking took 1.22 / 1.22 s wall at one job and 1.29 / 1.30 s at four.
+Every executable ran the complete file check. For 5632 file notifications,
+fresh ordinary apply measured 0.386 / 0.409 ms, retained frame apply
+8.026 / 8.435 ms. The framed objects were byte-identical, and only the
+ordinary byte_property differed in the linked benchmark disassembly.
+Both runs produced checksum 1542144. Retained byte capacity (7452) and
+allocation counts matched the producer. These samples establish functional
+equivalence and do not establish a speedup.
+
+Compiler ASan with leak detection and TSan each built the actual framed
+guest at one and four jobs and reproduced the release IR and object.
+The instrumented conversion bodies and production allocator/pthread link
+maps are in the packet. Guest ASan passed the real-file sweep. Guest TSan
+passed two joined clients with 2048 updates apiece. All final sanitizer
+processes started on their first attempt. Tower has no source UBSan mode.
+The packet retains the early reserved-identifier diagnostic, failed
+mutation and warmup checks, final commands, IR, sites, maps and raw timed
+process data. The manager owns publication and integration beyond the
+supplied 56aef337-based history.
+
+Manager verification on the integrated main after 1c0bc264 used worker archive
+43cb4ccbca984e1aa77281bfb4d12b70c6c71c073b19c674a26249876db40adc.
+All 447 listed files matched their SHA-256 digests. The retained parent
+driver reproduced base.ll byte for byte and rejected tower_trap in frame mode.
+The candidate driver compiled the ordinary and borrowed-frame file guest from
+this checkout. LLVM 19 verified both modules and both objects matched the
+worker's. The integrated controller passed the 256-byte sweep and reproduced
+the complete expected transcript. The four range executions each returned
+32640. The separate narrowing, signed-negative and host-call controls
+retained their diagnostics. The checked bootstrap also compiled the changed
+lowering unit. Publication needs a fresh build from the combined source.

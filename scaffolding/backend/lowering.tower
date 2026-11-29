@@ -400,11 +400,15 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
         var nonzero = LLVMBuildICmp(b.builder, 33, value, LLVMConstNull(LLVMTypeOf(value)), "");
         return LLVMBuildZExt(b.builder, nonzero, b.i8, "");
     }
+    var width = semantic_width(&n.type);
+    var signed = semantic_signed(&n.type);
+    var from_signed = semantic_signed(from);
+    if !signed && !from_signed && semantic_integer(from) && semantic_integer(&n.type) && semantic_width(from) < width {
+        return LLVMBuildZExt(b.builder, value, backend_type(b, &n.type), "");
+    }
     // The foundation integer domain is at most 64 bits. Compare in that
     // domain with explicit signedness; no synthetic i128 VM type is needed.
     var wide = LLVMBuildIntCast2(b.builder, value, b.i64, backend_signed(from), "");
-    var width = semantic_width(&n.type);
-    var signed = semantic_signed(&n.type);
     var magnitude: u64 = 1;
     var bits: u32 = 0;
     var limit = width;
@@ -421,7 +425,6 @@ fn backend_conversion(b: Backend*, n: FoundationNode*, from: FoundationType*, va
     }
     var truth = LLVMConstInt(LLVMIntTypeInContext(b.context, 1), 1, 0);
     var low = truth;
-    var from_signed = semantic_signed(from);
     if from_signed {
         low = LLVMBuildICmp(b.builder, 39, wide, LLVMConstInt(b.i64, minimum_bits, 0), "");
     }
