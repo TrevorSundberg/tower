@@ -6,10 +6,10 @@
 <link rel="stylesheet" href="receipt.css">
 <main>
   <header><p>Tower / Temporal examples</p><h1>Fare meter</h1>
-  <p>One car seats four people. Change six passengers to seven and watch which calculations run again.</p></header>
+  <p>One car seats four people. Change the trip and watch which calculations run again.</p></header>
   <section aria-labelledby="inputs"><h2 id="inputs">Trip inputs</h2>
-    <fieldset disabled><label>Passengers<input id="passengers" type="text" inputmode="numeric" value="6" required pattern="[0-9]"></label>
-    <label>Price per car ($)<input id="price" type="text" inputmode="numeric" value="3" required pattern="[0-9]"></label>
+    <p id="trip-help">The first digit is the number of passengers. The second is the price in dollars per car. Try replacing 63 with 73, then replay the same input.</p>
+    <fieldset disabled><label>Trip input<input id="trip" type="text" inputmode="numeric" value="63" required pattern="[0-9]{2}" aria-describedby="trip-help"></label>
     <div class="actions"><button id="repeat">Replay same input</button><button id="fresh">Run from scratch</button></div></fieldset>
   </section>
   <section aria-labelledby="receipt"><h2 id="receipt">Execution receipt</h2>
