@@ -91,6 +91,18 @@ The constant-return `scaffolding/main.cpp` experiment and its old default CMake
 target have been removed. Real Tower compilation/linking/execution tests exercise
 LLVM. No project-owned native bootstrap reference remains.
 
+On Linux x64 the checked-in Tower compiler compiles the successor's Tower
+sources. The native build script currently asks CMake to select the host
+implementations and generate some import roots. For example, the driver root
+imports the target's path and stat bindings along with `host.driver_entry`.
+Ninja schedules the resulting compilation units. On the ordinary Linux build
+the bootstrap compiler also links the executable with `--link-executable`.
+System LLVM supplies the backend. A self-build from an ordinary Tower entry
+would move the remaining selection of Tower implementations into imports and
+keep the system link inputs explicit. The acceptance check is a clean native
+compiler that builds the next generation with CMake and Ninja absent.
+That check is pending.
+
 Compiler objects use the shared CMake object rule and compiler-generated depfiles.
 Single-module objects compile their Tower source directly; template orchestration
 uses `compiler/units/template_build.tower`. The generated host and parser profile

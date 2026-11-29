@@ -207,6 +207,14 @@ imports the same provider and uses only the independent function. Its
 provider edit exercises conservative invalidation. Real identical saves
 rewrite the provider on disk, including after a failed build and a full undo.
 
+The 18-save sequence also repeats the same three-field reorder with two
+different consumers. One reads `Alias.second` over initialized words 11, 22
+and 33. Its linked result moves from 23 to 34. The other reads no field and
+prints 20 both times. Run `products` after `direct` to check that this unused
+edit changes the public Foundation, preserves the entire entry object and
+reuses it after raw LLVM IR comparison. Restoring the alias consumer and
+undoing the entire sequence must reproduce their respective earlier products.
+
 
 ## Rebinding an external call
 

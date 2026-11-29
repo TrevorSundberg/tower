@@ -256,11 +256,11 @@ fn visit_edit(edit:UnitEdit):void {
             check_bytes(&edit, name, bytes.data, bytes.length);
             if edit.equal_entry && strcmp(name, "entry.foundation") == 0 {
                 assert(bytes.length != previous_foundation.length || memcmp(bytes.data, previous_foundation.data, bytes.length) != 0,
-                    "comment must change Foundation");
+                    "edit must change Foundation");
             }
             if edit.equal_entry && strcmp(name, "entry.o") == 0 {
                 assert(bytes.length == previous_object.length && memcmp(bytes.data, previous_object.data, bytes.length) == 0,
-                    "comment must preserve the object");
+                    "edit must preserve the object");
             }
         }
     }

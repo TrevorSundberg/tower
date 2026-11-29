@@ -43,4 +43,17 @@ fn layout_edits(visit: function(void, UnitEdit)): void {
     visit({label:"unused_reorder", grammar:reordered, output:"20\n", ..default});
     visit({label:"undo", entry:consumer.data, grammar:original, output:base, restore:"baseline", ..default});
     visit({label:"undo_save", resave_import:true, output:base, restore:"baseline", ..default});
+    // Identical provider transition twice: the second field moves 4 -> 8.
+    // The unchanged alias consumer addresses raw initialized words so that
+    // using the old field offset reads a different, defined guest value.
+    var abc = "import tower;\nstruct Pair { first:i32; second:i32; third:i32; }\nvar Alias: type = Pair;\n";
+    var acb = "import tower;\nstruct Pair { first:i32; third:i32; second:i32; }\nvar Alias: type = Pair;\n";
+    var alias = "import edit_rules;\nextern fn neighbor(x:i32):i32;\nfn show():void { var words:i32[3] = {11, 22, 33}; var view = bits(Alias*, &words); print(neighbor(view.second)); }\nshow();\n";
+    visit({label:"alias_read", entry:alias, grammar:abc, output:"23\n", ..default});
+    visit({label:"alias_reorder", grammar:acb, output:"34\n", ..default});
+    visit({label:"cease_read", entry:unused, output:"20\n", ..default});
+    visit({label:"unused_reset", grammar:abc, output:"20\n", ..default});
+    visit({label:"unused_same_reorder", grammar:acb, equal_entry:true, output:"20\n", ..default});
+    visit({label:"begin_read", entry:alias, output:"34\n", restore:"alias_reorder", ..default});
+    visit({label:"full_undo", entry:consumer.data, grammar:original, output:base, restore:"baseline", ..default});
 }

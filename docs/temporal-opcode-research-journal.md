@@ -149425,3 +149425,76 @@ assets retain build ebbb0270. The hosted receipt still returned a580e70a
 and the Jenkins delivery workflow skipped publication. This results-only entry
 changes no executable and requires no additional performance measurement.
 [Delivery workflow](https://github.com/TrevorSundberg/tower/actions/runs/46276127102).
+
+### Consumed field offsets across identical imported-layout edits
+
+Host 2 compared 18 consecutive saves in the retained two-unit driver on
+19df02f0 at frontend widths one and four. The entry read the second field
+through an alias over three initialized words. Reordering the same 16 bytes
+in the same 88-byte provider moved the offset from 4 to 8. The linked guest
+went from 23 to 34. Repeating the edit after removing the read preserved the
+complete entry object and guest output 20. Canonical Foundation changed
+in both cases. Omitting the executed offset dependency in the experimental
+backend produced fresh Foundation and stale output 23 at both widths.
+
+The source history reported the changed bytes. In the retained client
+`update_image` reduced the receipt to `InputChange.Other` and `disk_matches`
+invalidated the frontend owner. The layout query published size, alignment
+and all three offsets together. The probe at LLVM field-address lowering
+observed the actual offset read after the decision to lower. The retained and
+probe arms each lowered the importer 14 times per width across the full run.
+Exact raw IR equality already avoided four optimizations and emissions.
+The field probe avoided zero additional lowers or emissions. Size queries,
+initializers and ABI uses are separate inputs to lowering.
+
+On the worker's Ryzen 5 3600, LLVM 19.1.7, Linux x64, three checked runs
+after a warm-up gave mean wall times of 6.600 s with fresh frontend owners,
+3.550 s with retained products and 3.573 s with the field probe at width
+one. At width four the means were 8.147, 4.193 and 4.183 s. The one-worker
+retained and probe runs used 3.347 and 3.370 CPU seconds and peaked at
+103,016 and 102,244 KiB RSS. Source history capacity peaked at 5,133,786
+bytes and field tracking added 3,580 bytes of capacity. These times cover
+complete 18-save sessions for a two-unit guest. Compiler self-build timing
+is open.
+
+The bounded worker source is 82691e02. The public regression incorporates
+the seven new saves from 532237b1 and checks the unchanged entry object,
+changed Foundation and raw IR hit in the unused case. The private offset
+hook at 21a2c14f stays in the evidence bundle. The worker's ASan/LSan and
+TSan runs each completed the 18 saves at width four. They instrumented
+the retained client, backend, allocator and pthread transport. LLVM and the
+other frontend objects ran uninstrumented.
+
+Receiver evidence for 6ea9a796-b79c-469c-b4df-9e88a5b64217 has SHA-256
+`6698157ff07629fb034685234d43a0aa33ab3cafbcfe3a233a3a86df391e61c8`.
+All 7,170 indexed members verified. Comparisons covered cold Foundation and
+objects for both units, 64 Foundation-to-object round trips, 32 guest outputs
+and both rejected edits at each width. The receiver compiled the integrated
+controller with the packaged fafc398a driver, linked it with the fixture host
+object, and ran `TOWER_LAYOUT_EDITS=1` in direct, retained and products modes.
+All 54 width-one requests passed using the indexed multiline driver and guest
+runtime. This commit changes the tests and documentation.
+
+### Executed staged calls and the native self-build boundary
+
+The 6ec28899 experiment compared 22 edits at one and four workers. Changing a
+reached callee or a grammar rule that changes its argument must invalidate the
+receipt. Editing an untaken callee can preserve it. Omitting the nested
+dependency printed 14 where a cold run printed 16. A 1,024-iteration hit
+used 72 interpreter steps versus 47,155 on first execution. The measured
+three-request sessions took 0.97 s in both arms at one worker and 1.19/1.14 s
+at four. Evidence SHA-256
+`ddb117c6af0ecca68a33653035d61ff007ab8de3646f6ed4a9737c0cea8113a2`
+covers the standalone source 2125afb2. The receiver compiled the controller
+merged with the private multiline trial at 3f669725 and ran all 22 requests
+in direct, staged-check and staged modes with the worker's frozen driver.
+A newly linked combined driver still needs qualification.
+
+On public source c2c42a53 the receiver compiled
+`scaffolding/tests/imports/main.tower` directly with the packaged Tower CLI,
+`--jobs 1 -o app`. Running the linked x64 executable printed 41, 42 and true.
+The two imported modules reached the same shared declaration. The native
+compiler build still generates the production driver import root in
+`cmake/TowerDriver.cmake` and assembles several Tower objects and system LLVM
+in `CMakeLists.txt`. The import-driven compiler self-build and matched
+self-compilation timing have separate queued trials, dea6e911 and cb01cf26.
