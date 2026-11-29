@@ -1,7 +1,7 @@
 # Tower shader window on macOS
 
 This universal development app targets macOS 12 or later and draws a full-screen
-triangle with color bands in a resizable window. Native Mac execution is pending. It needs a
+triangle with color bands in a resizable window. It needs a
 Metal device on which MoltenVK exposes Vulkan 1.3 dynamic rendering and
 presentation to an eight-bit RGBA or BGRA swapchain. The archive includes SDL
 3.2.24, Vulkan Loader 1.4.363, MoltenVK 1.4.2 and their notices. Both slices
@@ -156,9 +156,10 @@ binaries, notices and SDL framework symlinks.
 
 ## Native smoke checklist
 
-Repeat the checks on Apple silicon and Intel. The build receipt covers Linux
-cross-compilation. Native presentation, Apple signature verification, Developer
-ID signing and notarization are open.
+Both macOS 15 guests verified the bundled signatures. The Apple silicon guest
+presented all 12 generated draws and failed four readbacks. The Intel guest
+exited 134 with an empty capture. Interactive checks on physical Macs, Developer
+ID signing and notarization remain open. [Native run 46263404802](https://github.com/TrevorSundberg/tower/actions/runs/46263404802)
 
 1. Record `sw_vers`, `uname -m`, GPU and display details from
    `system_profiler SPDisplaysDataType`, display scaling and refresh. Run
@@ -209,12 +210,10 @@ gh run watch "$RUN_ID" --exit-status
 gh run download "$RUN_ID" --dir macos-reports
 ```
 
-The workflow builds the app from public Tower
-`dcd640ac37b163d1839406129ef1766ec4d32d09` and sends the original tar to
-both runners. The Linux reference archive has 6,359,007 bytes and SHA-256
-`74ed2206547d1036cf99e232babcf1e81feccca6bd5e97723d7012987f80db77`.
-The transport artifact retains the actual checksum, app revision, compiler
-digest and tool versions for each dispatch. Each Mac verifies that checksum
+The workflow builds the application from the workflow revision using the
+compiler from `dcd640ac37b163d1839406129ef1766ec4d32d09`. Both runners
+receive the same sealed tar. The transport artifact retains its checksum,
+both source revisions, compiler digest and tool versions. Each Mac verifies that checksum
 before extraction. To repeat on a Mac with GNU coreutils, extract the archive
 as above and run the following from the repository, with a fresh report path.
 
@@ -231,3 +230,21 @@ device name, kind, driver, UUID, Cocoa surface, queue families, swapchain
 extents and frame comparisons in the same run. A hosted virtual adapter
 qualifies only that guest configuration. Physical monitor scanout, Developer
 ID signing and notarization require separate evidence.
+
+On arm64 the workflow also launches the same executable twice with
+`--trace-reused-staging` and `--trace-fresh-staging`. The first mode uses
+one readback buffer throughout. The second reserves one per frame and keeps
+all twelve allocations live. Each records a four-byte tag (frame index + 1)
+after the two copies in the same command buffer. The tag occupies staging
+offset 284 in the gap before the image at 512. The capture file layout and
+CPU reference rows are identical across the three runs. Compare the acquired
+image, slot, mapping flags, visibility operation and tag with the packet and
+pixels for that frame. The raw results are in `report/`, `report/reused/` and
+`report/fresh/`. Each launch must independently pass its checks.
+
+On an Intel exit 134 the script launches the same binary and arguments
+directly under Xcode LLDB in `report/debugger/`, with a 90-second deadline
+and a five-second kill grace period. The transcript includes the abort
+breakpoint or crash stop, all thread stacks and the loaded images. The
+script also collects any new TowerVulkanWindow system crash report. Read
+`app.exit` from the direct run and `debugger/lldb.exit` from the debugger.

@@ -146913,6 +146913,107 @@ capture from f064dc51. The reviewed example files match the integrated
 files on the concurrent main, and the shell syntax and argument checks
 passed. The Pages distribution has no inputs from this change.
 
+### Replacing one retained guest on host 2
+
+Assignment c233df8b starts from the four verified members of the cb863f04
+packet over 106fc02f. Its lookup was local to a fixture and compared live
+root or function addresses. The seven original CTests passed in a clean
+host-2 build. The main checkout's initial pull conflicted in the unrelated
+execution_core fixture. Aborting restored its 68 unpublished commits. This
+implementation uses a private main at the received commit.
+
+The single controller pins immutable code images and stages one new trace
+from the committed input versions. A revision ticket contains the catalog
+namespace, installation generation, root item, versioned profile, target word
+size and fuel. A synchronous visitor holds the publication through its last
+read. Checked images retain their Foundation root. The native loader transfers
+one module reference with a frame-v1 export and a release operation.
+
+**Acceptance.** The code freeze is `ad429891`. Commit `90cea093` registers
+the native owner run as its own CTest and reuses the lowered modules. All ten
+entry selections passed. Both the before and after runners reproduced the
+75 received rows byte-for-byte. The new visitor agreed with a fresh history
+on each ordered effect, its address, width and read or written values, and
+with a fresh ordinary entry on the return and all eight region bytes. All
+75 new corpus decisions, including four selective move refusals, matched
+the received source/shape/result/image evidence.
+
+On the 25 primary edit steps, Graph and Fast each committed 23 fresh calls,
+discarded 22 previous calls and reused 23 on identical-ticket requests.
+Native committed 25, discarded 24 and reused 25. Each failed move left the
+old publication and its input available. Counts exclude final teardown,
+the independent owner, fresh oracles, sibling transitions and failure/retry
+controls. Changed code had zero in-place history repairs. Input correction
+continues to use the ordinary fixed-shape repair. Installing two generations
+of the same resident native export produced the same function address and
+distinct tickets. The old ticket failed at the production visitor.
+
+Sibling functions in the same root initially agreed on return, ordered
+effects and bytes. One sibling then trapped after a store on corrected
+input. The previous publication survived, and retrying the same sibling
+ticket succeeded after correcting the input again. A loop reading beyond
+byte seven exercised the same failure and retry through all three engines.
+The independent first-generation sum still reran after the active owner
+closed. The installed-library consumer attempted teardown from inside an
+active callback during recording and repair, then closed, reopened the
+same storage and rejected its stale ticket. Removing the visitor's revision
+predicate caused all three negative controls to exit 1.
+
+**Measurements.** Host 2 was a Ryzen 5 3600, 6 cores/12 threads, affinity
+0–11, quota 11.52 CPUs, memory cap 32,222,740,480 bytes. Linux x86-64,
+Clang/LLVM 19.1.7, Release, checked-in bootstrap SHA-256
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The ordinary build used four Ninja jobs and one Tower job. The host timing
+lock admitted one process pinned to CPU 2. One warm-up preceded four scored
+rounds alternating the runners. The 512-edit loop checked checksum 9984 and
+640 traced or 1,024 ordinary calls each time.
+
+| Path | Before median wall / CPU ms | After median wall / CPU ms | Before / after peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Graph ordinary | 34.581 / 34.583 | 34.333 / 34.335 | 73966 / 74290 |
+| Fast ordinary | 35.258 / 35.259 | 35.262 / 35.264 | 74064 / 74022 |
+| Graph traced | 4.513 / 4.514 | 4.464 / 4.466 | 71630 / 71564 |
+| Fast traced | 5.659 / 5.661 | 5.686 / 5.688 | 71570 / 71546 |
+
+Those loops retained 24 bytes of ordinary outputs or 1,673 bytes of trace
+storage. Successful changed-code publications in the new corpus had median
+wall times of 13.936 µs Graph, 13.626 µs Fast and 1.985 µs native. The
+corresponding identical requests took 60, 60 and 30 ns including clock
+overhead. Per active owner, image descriptor, history and reserved vectors,
+the checked paths retained 1,793–2,017 bytes and native 1,769–1,993 bytes.
+These counts exclude the Foundation world, loader, allocator bookkeeping,
+independent owner and transient candidate. Complete corpus processes including
+compilation and fresh oracles took median 0.27 / 0.27 / 0.07 s respectively.
+There is no parallel speedup claim for this serial ownership boundary.
+
+**Instrumentation and reproduction.** Run the ordinary build with
+`-DTOWER_COMPILER_JOBS=1 -DTOWER_EXECUTION_TESTS=ON`, build
+`tower-temporal-execution-tests`, then run
+`ctest -V --no-tests=error -R '^tower-temporal-entry-'` in the build.
+Separate `TOWER_SANITIZER=address` and `thread` builds instrumented the
+runner, production compiler objects, allocator and worker transport.
+The link maps identify runtime-allocate.o and tower_work_host.o. Instructions
+in temporal_guest_publish and all 26 plain/framed guest IR modules were
+instrumented. ASan/LSan and TSan each completed all three owner replays with
+matching normalized output on their first process launches. The supported
+Tower instrumenter has no source-level UBSan mode. The controller requires
+serialized access. These checks do not exercise concurrent mutation.
+
+The first API build exposed unsupported chained else-if syntax. The initial
+fixture visitor needed an explicit opaque context cast. The first map
+extraction stopped on a closed pipe and was repeated with bounded matching.
+The external package consumer needed an explicit exit declaration and LLVM's
+bin directory in PATH. The packet retains those failed logs and the successful
+commands. The public bootstrap and todo.txt are unchanged. Publication belongs
+to the manager.
+
+A clean final build with the default bootstrap reproduced the ordinary
+compiler SHA-256 `9eaacd470e60e2215c521288855d63228295457ec04037cfe2c9e5f238ec8306`
+and runner `9413c4579d2425ab14f49c5325278a866c8fdd2468fa4b2ec9407ae83999754c`.
+Its ten selection tests passed. The host exposes memory.max but has no
+memory.peak cgroup file. Per-process peak RSS and counted retained capacity
+are recorded above.
+
 ### Public-history qualification of the opt-in body client
 
 Host 2, assignment b70a7ec3-0afe-4c35-8c7c-ff2faf81f948. The acceptance
@@ -147474,6 +147575,30 @@ omits its retained Fast distribution. This journal publication carries
 the qualification evidence only. Its deployment uses the existing Pages
 tree and build identity 317f03fa. Runtime timing and memory figures for
 the combined code require the worker's fixed build.
+### Receiving the guest revision guard and retained body results
+
+On public main at `495b697d`, the manager retained the newer two-unit client
+and replayed the optional body client from receipt `b70a7ec3` in a fresh
+directory using its packaged receiver. All 45 body replies matched the cold
+products or expected diagnostics. Both 34-request grammar sequences passed.
+The large one-digit edit rechecked one user body and reused 256. That count
+belongs to the opt-in client and its documented edit contract.
+
+For receipt `c233df8b`, the manager compared all 75 ordered decision rows
+with the earlier opcode corpus. Graph and Fast each refused two move steps.
+All 25 native steps were admitted. A clean extraction of the published
+`25e1da53` Linux compiler and `cf0eac05` resource supplement diagnosed the
+missing guest import. Installing the candidate Tower module made the same
+external consumer compile and exit successfully. Its depfile resolved the
+installed module. Both `--interpret` and `--interpret-fast` ran the consumer
+successfully. It attempted teardown during active calls, released both
+loader leases and rejected the retired ticket after reopening.
+
+These checks exercise serialized publication. Changing code starts a fresh
+trace from the last committed inputs. Editing data under the same code can
+use selective repair. The worker measured native, Graph and Fast operations
+on frozen inputs. The receiving host ran correctness checks only. Browser
+qualification of this added import is a distinct release check.
 
 ### Native macOS generated-draw results on the two macOS 15 runners
 
@@ -147507,6 +147632,130 @@ and produced an empty capture. No crash stack was in the original report
 Follow-up job 7342c647 owns both diagnostics. These native tests used the
 original generated draw with fragment push color. The flat vertex output
 was tested independently on Linux.
+
+### Native Mac capture reconciliation and staging probes (7342c647, host 4)
+
+Both original ZIPs matched the digests above. Their transport receipts name
+application `dcd640ac` and tar SHA-256 `7357d974…ca483` from workflow
+`e9919da8`. The captures matched their embedded checksums. The dyld
+records for each application's PID show its executable, SDL, loader and ICD
+inside the sealed bundle. The loader found the bundle-local manifest. Both
+guests passed the signature and slice checks.
+
+| Original observation | Apple silicon | Intel |
+| --- | --- | --- |
+| Host | macOS 15.8.2 (24H232), Darwin 24.6.0 arm64 | macOS 15.7.9 (24G830), Darwin 24.6.0 x86_64 |
+| Display profiler | Exit 0, no display rows | Apple Paravirtualized Graphics Device, vendor 0x106b, device 0xeeee, 64 MB, Metal 2, 1920×1080 at 30 Hz |
+| Vulkan application | Selected Apple Paravirtual device 0, integrated device type, UUID `0000106b0f0802050000000000000000`, API 1.3.357, MoltenVK 1.4.2 (driver ID 14) | Cocoa instance extensions printed, then abort. No selected device, feature, queue or swapchain receipt |
+| Capture | Exit 1, 11,372,952 bytes, SHA-256 `15228f76d1c2d7a6727636e7de368b1768a0238b26675109bd25964058696a26` | Exit 134, zero bytes, SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+
+On arm, graphics and present used family 0, queue flags 7. Storage alignment
+was 16. Both identity-transform chains used BGRA8 UNORM (44), FIFO (2),
+three images, supported usage 31 and requested usage 17. Reaching the draw
+required the dynamic rendering feature check. The OS and Vulkan records
+describe the guest. The physical GPU, scanout and staging memory flags are
+unknown. On Intel the app (PID 12015) also loaded AppleParavirtGPUMetal.
+The shell's abort message names the timeout parent (12011). Buffered stdout
+and the last manifest search cannot localize the abort. The report contains
+no crash stack. Metal 2 alone does not establish Vulkan 1.3 capability.
+
+The evidence's Tower checker read every arm header, compared all 284 packet
+bytes and every BGRA pixel to the clear and triangle CPU rows, and checked
+the oracle and capture EOFs. At 720×450, frames 1 and 5 contained exactly
+the clear image, frames 3 and 4 exactly the triangle image. Each differed
+from its intended result at packet offset 256 and 162,000 pixels. All other
+bytes matched, including both guards, frames 0 and 2, and all six 511×293
+frames. Both direct controls failed at the large extent even though their
+vertex counts are explicit draw arguments. An incorrect indirect count
+alone cannot explain their images. The header comes from the CPU after
+present. Identical clear and triangle payloads cannot identify a source
+submission. The checker returned 1 on arm, 2 for the empty Intel stream
+and 0 on the Linux control.
+
+**Diagnostic source.** Commit `e81ad7a7` was reconciled from assignment
+base `10784206` onto `948b5927` with identical rendering inputs.
+`present_submit_recorded` already resets the acquire fence, submits and
+waits on the submission fence before present. The GPU copies the packet and
+image to disjoint ranges of one staging buffer, then records a transfer-write
+to host-read buffer barrier. After presentation, `vk_read_mapped` maps the
+whole allocation, invalidates for noncoherent memory, consumes it and unmaps.
+Both extents share the buffer. MoltenVK's Metal buffer synchronization path
+depends on host access, coherency and unified memory. The original report
+does not identify that path. [MoltenVK 1.4.2 buffer barriers](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/MoltenVK/MoltenVK/GPUObjects/MVKBuffer.mm)
+
+The existing workflow packages the triggering application revision using the
+compiler from `dcd640ac` and records both identities. Arm runs the ordinary
+control and two tagged variants on the same guest and adapter, each in its
+own directory, including after a failed control. Both write frame + 1 in the
+unused staging gap at offset 284 after the packet and image copies in the
+same submission. They record acquired image index, allocation slot, mapped
+memory flags, visibility operation and the observed tag. Reused selects one
+allocation. Fresh selects twelve distinct live allocations of 1,296,512
+requested bytes each. The ordinary submit, wait, present and mapping order
+is shared. A wrong tag fails after all frames have been captured and the
+packet and pixel checker still runs. No queue or device wait was added.
+
+A wrong tag would show that the tag read by the CPU is inconsistent with
+this submission. If only the reused run has wrong tags or pixels, storage
+reuse or its timing warrants investigation. A current tag next to wrong
+packet bytes or pixels leaves their producers, copy ranges and partial
+visibility in question. If the ordinary control fails but both probes pass,
+the extra GPU command or timing may matter. None of these comparisons alone
+establishes a driver bug or justifies a production allocation change.
+
+On Intel exit 134, Xcode LLDB launches the executable itself with the same
+arguments and loader environment. An abort breakpoint and crash hooks collect
+all thread stacks and loaded image addresses. A 90-second deadline escalates
+after five seconds. The direct and debugger exits, streams, any captures and
+new app-named system crash reports have independent paths. LLDB 19.1.7 on
+Linux captured a caller stack at a real libc abort breakpoint and separately
+at a SIGABRT stop. Its zero exits illustrate why the workflow returns the
+direct app failure. [LLDB batch commands](https://lldb.llvm.org/man/lldb.html)
+
+**Linux control.** Host 4, Debian 12, Ryzen 7 5800H (8 cores, 16 logical),
+one application at a time, one in-flight frame, TigerVNC X11 :91, RTX 3060
+Laptop GPU, NVIDIA 615.71.09, UUID `ede38fa85d359c56d65f1daa39181f4c`.
+Compiled `bundle_entry.tower` with the checked-in `7430bdb3` compiler, one
+job, LLVM 19.1.7, first against `git archive dcd640ac scaffolding`, then
+against the candidate. Linked the same bundle entry as an ELF and ran from a
+directory outside its resources with the original five packet files, three
+pinned shaders and four CPU rows. Each command returned zero.
+
+```sh
+"$native/baseline" --generated-draw --adapter 0
+"$native/candidate" --generated-draw --adapter 0
+"$native/candidate" --trace-reused-staging --adapter 0
+"$native/candidate" --trace-fresh-staging --adapter 0
+```
+
+All streams matched the retained Linux reference
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+Both traced modes observed flags 6, coherent maps, tags 1–12 and 2,842,338
+matching pixels. The synchronization-validation runs loaded the Khronos
+layer and reported no VUID or synchronization hazard. A private negative
+control wrote the zero-based frame number. It retained the complete
+matching capture, checked frame 11 and returned 1 for the tag mismatch.
+
+One warm-up per mode and five scored processes alternated order. Median
+wall/CPU seconds and maximum RSS (KiB) were 0.52/0.44 and 103,048 (public),
+0.52/0.44 and 102,948 (candidate ordinary), 0.51/0.44 and 102,960 (reused),
+and 0.53/0.45 and 130,816 (fresh). These include startup, presentation,
+capture I/O, the CPU checker and teardown. Fresh deliberately retains eleven
+additional staging allocations. No native Mac performance result is claimed.
+
+Both tagged modes passed the address-instrumented ELF with leak detection
+disabled. LSan returned 1 for each, reporting 11,168 bytes in six allocations,
+the same totals as the [X11 swapchain investigation](#linux-x11-swapchain-destruction-under-leaksanitizer).
+Both final TSan processes failed at startup on restricted address randomization.
+An earlier reused run faulted inside TSan before a checked frame. The Tower
+application and host runtime were instrumented from LLVM IR. SDL, loader
+and driver were external. Source-level Tower UBSan and completed TSan coverage
+are unavailable here. LLVM confirmed both Mac target object architectures.
+Bash syntax and actionlint 1.7.12 passed. The older 1.7.7 catalog rejected
+the existing Intel runner label. Native tag measurements and an Intel
+application stack await manager publication through the existing workflow.
+No Linux cross-packaging qualification was rerun.
+
 ### Host 12 receiver qualification for the flat-u32 Pages distribution
 
 The supplied flat-u32.bundle was 12,906 bytes with SHA-256
@@ -147596,6 +147845,39 @@ main e9919da8 contains the source prerequisite. The manager must include
 fafc398a in published main alongside this Pages candidate. Hosted delivery,
 Jenkins and the independent live Mac task remain separate.
 
+### Checked revisions on the retained Fast interpreter
+
+Host 11 restored the verified 69b017ad source bundle before the 72893717 manager
+bundle. The merge retained the cold-replay profile from public e9919da8. Public
+Pages advanced to d34103e2 from 63e139e5. Private main incorporated its source
+history through 10784206, including the Vulkan changes.
+
+Compiling the merged temporal execution unit with the checked-in Linux x64
+bootstrap diagnosed a missing prepared field at execution_history.tower:136.
+Adding only the default initializer let two independent publications run, but
+the second publication of the same entry added 3,184 charged bytes. A low-fuel
+recording on an empty replacement image added 96 more. After both owners closed
+and both images unloaded, 9,648 bytes in 28 grants remained above baseline.
+
+The checked loader owns one descriptor, a root lease and an instruction vector
+per installed image. Ordinary histories and the checked adapter pass their own
+caches to the same recording function. A fresh invocation reserves growth
+privately and transfers the vector only on success. Captures borrow stable
+FMState allocations across vector growth and history replacement. Candidate
+and committed histories retire before image unload disposes the entries, root
+and descriptor. Fast invocation reads the frozen functions, constants,
+instructions and semantic nodes. Each call opens a private machine and
+activation. Descriptor, vector and instructions use the checked world's
+WorkBudget and compiler buffer allocator. Temporal history and guest bytes
+use the temporal library allocator and are outside this charge. The world
+must remain live through unload. Catalog mutation and callbacks here have
+one controller. Distinct-thread scheduling is a separate qualification.
+
+The bounded 64-bit check measured 3,568 charged bytes above the two retained
+roots after installing two images and recording one entry. The second owner,
+refused fresh candidate and final release each added zero bytes. Final live
+grants returned to baseline. Both checked widths and all ten registered
+Graph/Fast/native entry checks passed in the first fixed build.
 ### Reached nested callees across live edits and fresh compiler runs
 
 In a staged call through `via`, the predecessor executed an already-ready
@@ -147795,6 +148077,85 @@ The host-2 matched performance series is retained separately. No host-4
 performance comparison was made. Tower source UBSan, browser sanitizers,
 physical phones, hosted verification and cross-world function-body reuse
 have no new result here. The manager owns publication.
+
+### Host 11 qualification of checked Fast image ownership
+
+The code freeze is c589c440, tree 7156fa7607bf25a7316075afc26395a7a926d613.
+Private main also retains the subsequent public journal at 6812b09c. The
+52 retained Fast registrations and all ten guest revision registrations
+appear in the 57 passing temporal CTests. The three engines reproduced
+the same 75 edit rows, including the checked move refusals. All 146 owner
+and publication rows agreed on decisions, effects, results and bytes. Their
+timings varied. The history capacity estimate on successful rows fell by
+32 bytes with the public compact read slots. It excludes the separate
+checked-image allocations. Both region registrations, the six adjacent
+and crossing selections, storage, core, core-static and the full execution
+registration passed. The direct and retained unit clients finished their
+edit sequences. The retained resolver exercised fallback, sibling creation,
+invalid UTF-8, repair and deletion.
+
+A second bounded Tower fixture published nine entries from one installed
+root at each checked width. The first history stayed live while the second
+switched entries. On the ninth entry a low-fuel refusal left all eight
+original slots, the table address, both leases and the budget intact.
+Retry grew the table from eight to sixteen slots. At one, eight and nine
+entries the 64-bit world charged 3,248, 24,016 and 27,072 bytes above
+the compiled-session baseline. Closing the second owner left the first
+able to repair to 42. Unloading returned all image grants.
+
+LLVM 19.1.7 instrumented the native test link inputs, including the actual
+compiler buffer allocator, interpreter and pthread transport. Five ASan/LSan
+and five initialized TSan processes ran the ordinary fast check, check32 and
+Fast/Graph/native owner selections. Disassembly shows instrumented accesses
+in the checked loader, release, recording and invocation paths. TSan also
+had 44 pre-test personality failures, saved separately. The Tower IR tool
+supports address and thread instrumentation. Tower-level UBSan remains open.
+
+The host exposed two Xeon E5-2699 v4 sockets, 88 logical CPUs, a 10.56-CPU
+quota and 137,666,494,464 bytes of cgroup memory. With one controller on CPU 2,
+one warmup and six alternating pairs, baseline/fixed first-publication medians
+were 32.79/35.82 microseconds wall and 47.5/51 microseconds CPU. Publishing the
+same entry to a second history took 16.55/7.18 microseconds wall and 18/8.5
+microseconds CPU. Median cumulative process peak RSS was 82,476/82,442 KiB.
+The baseline includes the minimal initializer needed to run and fails the final
+budget assertion. CPU includes usage sampling. Both versions produced the same
+640 callbacks and checksum 9984 over the ordinary 512-edit repair loop. Its
+CPU 2 medians varied across sizes, 2.41/3.59 ms small and 11.65/9.05 ms large
+wall. A traced-only repeat on CPU 18 with twelve alternating pairs gave
+1.84/1.93 ms small and 6.83/6.63 ms large, with corresponding CPU medians
+1.84/1.93 and 6.82/6.63 ms. These serial samples do not establish a general
+speed change for ordinary repair.
+
+A clean Release native build used the pinned 7430bdb3 bootstrap. All 440
+scaffolding inputs in its 38 depfiles matched the shipped fafc398a source.
+Using the package's CMAKE_SKIP_RPATH option reproduced the installed driver
+after stripping symbols, SHA-256 bffd8c329e0340c0d8ac4159da7287cf5ee611e4b6eb1185475885733f49512b.
+Three unstripped generic symbol names include the checkout path. The checked
+adapter is exercised in the linked entry test. None of the 25 editable
+compiler units import it. The existing reactors, link recipes, Vulkan
+changes, Linux driver and build receipt keep their published identities.
+
+Pages candidate 40328040ac6ad2c7c7b6e4cb5830401c816122ae extends d34103e2.
+The Tower collector supplied the editable sources and the asset packager
+hashed the staged site. All 857 ordered rows matched their source or
+retained generated wrapper. The manifest covers 130 assets, 126 with
+unchanged bytes. Its SHA-256 is
+708333bbefd950169350524a2eb950bff16870680fa026f540636cfe6cd7b7b6.
+The seven-module supplement passed external guest, pair and adjacent imports
+through native, Graph and Fast on both the installed and freshly built drivers.
+The previous installed resources diagnosed the missing guest. Stock loopback
+verification passed on desktop and mobile, including the real Linux default.
+Each imported guest, adjacent and pair program passed Graph, Fast, LLVM and
+downloaded Wasm on both devices. Separate missing-module sites returned 404.
+Omitting the guest only from an execution worker produced the import diagnostic
+and zero steps on Graph and Fast on both devices.
+
+The pinned public Git HTTPS manifest, build receipt and fafc398a download
+matched the d34103e2 Git blobs. The apex served receipt a580e70a and returned
+404 for that Linux download. Candidate verification used loopback. The
+manager owns remote publication and subsequent verification at the apex.
+The 56be28ad evidence packet contains raw commands, comparisons, failed
+attempts, instrumented link maps, timing samples and incremental Git bundles.
 
 ### Host 12 framed property inspector
 
@@ -148338,3 +148699,37 @@ with --jobs 1 on the large expression, loop and invalid cases. Transfer,
 publication and timing ran at one lane only. Parallel repair, editor syntax
 replacement, general staged dependencies and whole-compiler speedup remain
 open. No deployment, packaging or external publication was attempted.
+### Receiver checks for Fast image lifetime and staged-call reuse
+
+Two histories sharing a checked Fast entry used one prepared instruction
+table. In the worker's six scored pairs, the median wall time for publishing
+the same entry to a second history fell from 16,550.5 ns to 7,176.5 ns.
+The first publication rose from 32,792.5 ns to 35,823 ns. The receiver
+recomputed these medians from the saved runs. All six fixed runs showed
+zero extra charge for the second history and the refused replacement,
+and zero remaining charge or grants at unload. The catalog serializes
+access to each image. This trial covers a surviving callback after a
+second owner closes. It does not measure concurrent entry into one image.
+
+Receipt 56be28ad contains 392 indexed files. The receiver verified them,
+all 130 Pages asset hashes and the 857 editable source rows for 40328040.
+The seven module bytes in the supplemental resource archive match the site
+and the checked source at c589c440. All 126 inherited assets have their
+parent Git object identity. The 23 source provenance references checked here
+are ancestors of the integrated source. The preceding release's rendering
+and Linux package records are present in the candidate manifest.
+
+In the independent 6f5f6b98 trial at 6906906d, the optional retained-unit
+client reused an effect-free i32 staged result after an independent edit.
+The library dispatched 27 evaluation kernels compared with 29 cold.
+Changing the nested leaf required all 29 again and changed via_hot from
+3 to 4. Without the leaf dependency the saved negative control returned
+3 and its guest printed 28 in place of 29.
+
+The receiver verified 6,938 indexed files. At each of one and four lanes,
+both objects and both Foundation texts matched the cold compiler on all
+14 successful requests. Direct, observing and reusing sessions agreed
+on guest stdout for those requests and on diagnostics for all 16,
+including failure and cancellation. No repeatable end-to-end speedup was
+measured. The staged client checks a restricted class of direct calls and
+a single forwarder. Its trial source is separate from this Fast release.

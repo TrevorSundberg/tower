@@ -15,6 +15,7 @@ import .host.driver_request;
 import .host.driver_types;
 import .host.driver_support;
 import .library.temporal_history;
+import .library.temporal_guest;
 
 var EntryFuel: usize = 2048;
 var EntryBytes: type = array_type(u8, 8);
@@ -127,6 +128,80 @@ fn owned_pick(owner: ExecutionHistory*, source: u8*, width: u32, modules: void*)
     return item_index(sem_get(owner.root), KFunction, "pick");
 }
 
+fn timed_guest_publish(owner: TemporalGuestOwner*, image: TemporalGuestImage*, ticket: TemporalGuestRevision,
+    seed: EntryBytes*, reused_entry: bool): void {
+    var before: i64[18];
+    var after: i64[18];
+    execution_check(getrusage(0, &before[0]) == 0, "publication usage");
+    var start = driver_clock();
+    var change = temporal_guest_publish(owner, image, ticket, &(*seed)[0], sizeof(EntryBytes));
+    var elapsed = driver_clock() - start;
+    execution_check(getrusage(0, &after[0]) == 0 && change == TemporalGuestChange.Recorded, "record timed entry");
+    var cpu = (after[0] - before[0] + after[2] - before[2]) * 1000000 + after[1] - before[1] + after[3] - before[3];
+    printf("image reused_entry=%zu wall_ns=%zu cpu_us=%zu peak_rss_kib=%zu\n", convert(usize, reused_entry),
+        convert(usize, elapsed), convert(usize, cpu), convert(usize, after[4]), 0);
+}
+
+fn checked_image_leases(a: ExecutionHistory*, first: usize, b: ExecutionHistory*, second: usize, budget: WorkBudget*): void {
+    var baseline = budget.used_bytes;
+    var live = budget.live;
+    var catalog: TemporalGuestCatalog = { namespace_id: 5, ..default };
+    var old: TemporalGuestImage = default;
+    var next: TemporalGuestImage = default;
+    var session: ExecutionSession = default;
+    session.program.root = a.root;
+    session.program.pointer_bytes = sem_get(a.root).type.pointer_bytes;
+    execution_check(execution_guest_install(&catalog, &old, &session), "install first checked image");
+    session.program.root = b.root;
+    execution_check(execution_guest_install(&catalog, &next, &session), "install replacement image");
+    var ticket = temporal_guest_revision(&old, first, TemporalGuestProfile.CheckedFastV1, EntryFuel);
+    var successor = temporal_guest_revision(&next, second, TemporalGuestProfile.CheckedFastV1, EntryFuel);
+    var owner: TemporalGuestOwner = default;
+    var peer: TemporalGuestOwner = default;
+    var seed: EntryBytes = default;
+    seed[0] = 1; seed[1] = 3;
+    timed_guest_publish(&owner, &old, ticket, &seed, false);
+    var first_bytes = budget.used_bytes;
+    timed_guest_publish(&peer, &old, ticket, &seed, true);
+    var peer_bytes = budget.used_bytes;
+    var old_code = bits(CheckedGuestImage*, old.resource);
+    var next_code = bits(CheckedGuestImage*, next.resource);
+    var captured = bits(HistoricalEntry*, owner.history.captures.data + owner.history.calls.data[0].argument_offset).prepared;
+    var shared = bits(HistoricalEntry*, peer.history.captures.data + peer.history.calls.data[0].argument_offset).prepared;
+    execution_check(old_code.prepared.length == 1 && captured == old_code.prepared.data[0]
+        && shared == captured, "two histories capture the same image-owned instructions");
+    var original = owner.history;
+    var exhausted = successor;
+    exhausted.fuel = 1;
+    execution_check(temporal_guest_publish(&owner, &next, exhausted, null, 0) == TemporalGuestChange.Refused
+        && next.users == 0 && owner.history == original, "failed fresh preparation publication");
+    var failed_bytes = budget.used_bytes;
+    execution_check(next_code.prepared.capacity == 0, "failed invocation retires pending capacity");
+    var generation = budget.generation;
+    budget.generation = ~convert(u64, 0) - 2;
+    var denied = temporal_guest_publish(&owner, &next, successor, null, 0);
+    budget.generation = generation;
+    execution_check(denied == TemporalGuestChange.Refused && owner.history == original && next.users == 0
+        && budget.used_bytes == failed_bytes, "partial preparation denial preserves both histories");
+    execution_check(temporal_guest_publish(&owner, &next, successor, null, 0) == TemporalGuestChange.Recorded
+        && next_code.prepared.length == 1 && next_code.prepared.data[0] != captured
+        && owner.history.calls.data[0].result == 22 && peer.history.calls.data[0].result == 14, "replace after denial");
+    var other = successor;
+    other.profile = TemporalGuestProfile.CheckedGraphV1;
+    seed[1] = 9;
+    execution_check(!temporal_guest_repair(&owner, ticket, &seed[0], sizeof(EntryBytes))
+        && !temporal_guest_repair(&owner, other, &seed[0], sizeof(EntryBytes))
+        && temporal_guest_repair(&owner, successor, &seed[0], sizeof(EntryBytes))
+        && owner.history.calls.data[0].result == 28, "only the replacement ticket can repair");
+    execution_check(!temporal_guest_unload(&old) && temporal_guest_close(&owner) && temporal_guest_unload(&next)
+        && temporal_guest_repair(&peer, ticket, &seed[0], sizeof(EntryBytes)) && peer.history.calls.data[0].result == 20
+        && temporal_guest_close(&peer) && temporal_guest_unload(&old), "last old capture survives replacement teardown");
+    printf("image first_bytes=%zu peer_extra=%zu failed_extra=%zu final_extra=%zu final_grants=%zu\n",
+        first_bytes - baseline, peer_bytes - first_bytes, failed_bytes - peer_bytes, budget.used_bytes - baseline, budget.live - live);
+    execution_check(peer_bytes == first_bytes && failed_bytes == peer_bytes && budget.used_bytes == baseline
+        && budget.live == live, "one preparation per image entry and all image allocations released");
+}
+
 fn owner_checks(request: DriverRequest*, width: u32): void {
     var budget: WorkBudget = default;
     var world: void* = null;
@@ -138,6 +213,7 @@ fn owner_checks(request: DriverRequest*, width: u32): void {
     var b: ExecutionHistory = default;
     var first = owned_pick(&a, "import tower; fn add(x:u8):usize{return convert(usize,x)+11;} fn pick(p:u8*):usize{return add(p[p[0]]);}", width, modules);
     var second = owned_pick(&b, "import tower; fn add(x:u8):usize{return convert(usize,x)+19;} fn pick(p:u8*):usize{return add(p[p[0]]);}", width, modules);
+    checked_image_leases(&a, first, &b, second, &budget);
     var original = initial_input(a.history, 0, 1);
     initial_input(a.history, 1, 3);
     initial_input(b.history, 0, 2);
@@ -181,13 +257,6 @@ extern fn fast_interpreter_stat(fast: void*, key: usize): usize;
 extern fn getrusage(who: i32, usage: i64*): i32;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
 extern fn driver_clock(): u64;
-
-fn history_capacity(h: TemporalHistory*): usize {
-    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (sizeof(u8) + sizeof(u32) + sizeof(TemporalLinks)) + h.versions.capacity * sizeof(TemporalVersion)
-        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
-        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
-        + h.captures.capacity + h.heap.capacity * sizeof(u32);
-}
 
 // Cold replay reconstructs both recordings from the live controller's checked root.
 fn cold_replay(f: EntryFixture*, value: u8, bytes: EntryBytes*, results: usize*): void {
@@ -280,8 +349,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer syntax_version_diagnostic_dispose(&diagnostic);
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverBedrockText].data, false, &diagnostic)
         && syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &diagnostic), "install grammar");
-    if strcmp(mode, "program") == 0 {
-        program_edits(argv[3], request.modules);
+    if strcmp(mode, "program") == 0 || strcmp(mode, "owner") == 0 {
+        program_edits(argv[3], request.modules, strcmp(mode, "owner") == 0);
         return 0;
     }
     var program: ExecutionSession = default;
