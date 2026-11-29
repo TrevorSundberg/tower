@@ -149544,3 +149544,18 @@ adds test coverage. Reproduction, build identities, both-unit CLI
 differentials, warm second-edit observations and partial sanitizer
 instrumentation are in the packet. A complete cross-world backend input
 receipt remains open.
+
+On the Ryzen 5 3600 with LLVM 19.1.7, CPUs 0–3, one driver at a time,
+three observer-off sessions after a warm-up averaged 10.270/9.813 s
+wall/CPU for direct and 6.127/5.677 s for retained products at width one.
+At width four they took 12.343/13.163 and 7.133/7.340 s. Maximum process
+RSS was 98,444/103,656 KiB at one and 126,096/125,736 KiB at four.
+The private size-on and size-off controls performed identical work. The
+history used 1,577 additional retained bytes. In the separate serial
+three-save sequence the second edit (undo after move) took 376.70 ms
+direct, 197.51 ms with public products, and 200.32/200.05 ms with private
+tracking off/on. Both units matched their direct products on every timed
+reply. ASan/LSan and TSan each completed the 27-save observer sequence at
+width four. The test controller, retained client, backend, allocator host
+and worker transport were instrumented. Most frontend code and LLVM were
+ordinary. There was no Tower source-level UBSan or browser run.
