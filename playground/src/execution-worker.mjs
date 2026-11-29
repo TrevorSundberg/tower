@@ -5,7 +5,7 @@ import {projectDiagnostic} from './projects.mjs';
 
 // Compilation is coalesced across edits. The UI grants execution explicitly,
 // after which edits/cancellation can terminate the worker and an infinite loop.
-let desired, executionPermit;
+let desired, executionPermit, wasmProduct;
 async function permitExecution(event) {
   if (desired !== event) return false;
   return new Promise(resolve => {
@@ -15,7 +15,7 @@ async function permitExecution(event) {
 }
 async function receive(event) {
   const {command, id, source, foundation, bedrock, backend, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
-  useCompiler(compiler);
+  if (useCompiler(compiler)) wasmProduct = undefined;
   if (command === 'warm') {
     try { await warmCompiler('./tower-llvm.wasm.gz'); postMessage({warm:true}); }
     catch (error) { postMessage({warm:true,error:error.message}); }
@@ -100,11 +100,23 @@ async function receive(event) {
       // editable input module gives those same semantic nodes different syntax.
       const loaded = await getCompiler('./tower-llvm.wasm.gz'), compiler = loaded.compiler;
       timings.llvmLoad = loaded.loadMs; timings.llvmLoadCached = loaded.cached;
-      send({ phase: 'Compiling LLVM…' });
-      const at = performance.now();
-      const compiled = compiler.compile(formatted.source,{inputs,optimize});
-      timings.llvm = performance.now() - at;
-      Object.assign(timings, compiled.timings);
+      // The backend consumes canonical Foundation in the bundled grammar.
+      // Linked objects are separate inputs. Keep only the last unlinked result.
+      const cacheable = Object.keys(inputs).length === 0;
+      const reused = cacheable && wasmProduct?.source === formatted.source && wasmProduct.optimize === optimize;
+      let compiled;
+      if (reused) {
+        compiled = wasmProduct.compiled;
+      } else {
+        wasmProduct = undefined;
+        send({ phase: 'Compiling LLVM…' });
+        const at = performance.now();
+        compiled = compiler.compile(formatted.source,{inputs,optimize});
+        timings.llvm = performance.now() - at;
+        Object.assign(timings, compiled.timings);
+        if (cacheable && compiled.status !== 'error') wasmProduct = {source:formatted.source,optimize,compiled};
+      }
+      timings.wasmBuild = reused ? 'Reused executable' : 'Invoked LLVM';
       const diagnostic = result => originalDiagnostic(result, formatted.spans, formatted.sourceMap);
       if (compiled.status === 'error') { send({ result: diagnostic(compiled), timings }); return; }
       send({ llvm: { before: compiled.before, after: compiled.after, disassembly: compiled.disassembly, wasm: compiled.wasm }, timings });

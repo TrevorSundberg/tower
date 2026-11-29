@@ -35,6 +35,8 @@ test('deployment bundles remove stale backends, require complete packs and check
       await put(`third_party/llvm-project/${name}/LICENSE.TXT`, `synthetic ${name} notice\n`);
     await put('build/browser-wasi/tower.wasm');
     await put('build/browser-wasi/byte_inspector.wasm');
+    await put('build/browser-wasi/fare.wasm');
+    await put('build/browser-wasi/script_watch.wasm');
     await put('build/browser-wasi-threads/tower.wasm');
     await put('build/browser-wasi-llvm/tower-llvm.wasm');
     await put('build/browser-wasi-llvm/tower-cross.wasm');

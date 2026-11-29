@@ -1,0 +1,41 @@
+import tower;
+import script_watch_vfs;
+import .library.script_watch;
+
+// One serialized editor request per worker. The checked descriptor paths own
+// stable keys for this project's watch lifetime. Edits publish as one batch.
+struct IdeScriptWatch { watch: ScriptWatch; files: usize; ranges: usize; }
+export fn ide_watch_open(): IdeScriptWatch* {
+    var owner = alloc(IdeScriptWatch, 1);
+    if owner != null { *owner = default; }
+    return owner;
+}
+export fn ide_watch_close(owner: IdeScriptWatch*): void {
+    script_release(&owner.watch);
+    free(owner);
+}
+export fn ide_watch_keys(owner: IdeScriptWatch*, epoch: u64, keys: u64*, count: usize): bool {
+    return script_dependencies(&owner.watch, epoch, keys, count) == ScriptWatchStatus.Ok;
+}
+fn ide_watch_submit(owner: IdeScriptWatch*, ticket: ScriptWatchTicket, edits: ScriptEdit*, count: usize): bool {
+    owner.files = count;
+    for (var i: usize = 0; i < count; i++) { owner.ranges += edits[i].diff.change_count; }
+    return true;
+}
+export fn ide_watch_push(owner: IdeScriptWatch*, epoch: u64, key: u64, revision: u64, present: bool, data: u8*, length: usize): bool {
+    var status = script_vfs_push(&owner.watch, epoch, key, revision, revision, present, data, length);
+    return status == ScriptWatchStatus.Ok || status == ScriptWatchStatus.Idle;
+}
+export fn ide_watch_flush(owner: IdeScriptWatch*, revision: u64): bool {
+    owner.files = 0;
+    owner.ranges = 0;
+    var status = script_flush(IdeScriptWatch, &owner.watch, script_ticket(&owner.watch), revision, 0,
+        ~convert(usize, 0), owner, ide_watch_submit);
+    return status == ScriptWatchStatus.Ok || status == ScriptWatchStatus.Idle;
+}
+export fn ide_watch_ranges(owner: IdeScriptWatch*): usize { return owner.ranges; }
+export fn ide_watch_files(owner: IdeScriptWatch*): usize { return owner.files; }
+// Temporary host upload. Both the key table and UTF-8 bytes are copied before
+// their respective calls return. The allocator supplies word alignment.
+export fn ide_watch_buffer(size: usize): u8* { return alloc(u8, size); }
+export fn ide_watch_free(buffer: u8*): void { free(buffer); }

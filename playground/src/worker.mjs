@@ -1,9 +1,15 @@
+import {scriptFiles, openScriptWatch} from './script-files.mjs';
 import { runToEnd } from './tower-host.mjs';
 import {getCanonicalSources, getCanonicalTower, useCompiler} from './compiler-runtime.mjs';
 let tower, handle = 0, moduleHandle = 0, bedrockHandle = 0, installed, installedBedrock;
-self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule, files=[], builtins={}, activePath='input.tower', entry, compiler, library='.tower' } }) => {
+let scriptWatch, watchProject;
+self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule, files=[], builtins={}, activePath='input.tower', entry, compiler, library='.tower', projectId } }) => {
   try {
-    if (useCompiler(compiler)) tower = undefined;
+    const switched = useCompiler(compiler);
+    if (switched) tower = undefined;
+    if (switched || watchProject !== projectId) {
+      scriptWatch?.close(); scriptWatch = undefined; watchProject = projectId;
+    }
     if (!tower) {
       // A broken project library must still open for editing.
       tower = (await getCanonicalTower()).tower;
@@ -54,13 +60,38 @@ self.onmessage = async ({ data: { id, source, foundation, bedrock, editingModule
     }
     let dependencies = tower.dependencies();
     const projectEntry = files.find(file => file.path === entry) ?? files.find(file => file.path.endsWith('.tower'));
-    if (projectEntry && projectEntry.path !== activePath) {
-      tower.configureModules({entry:projectEntry.path});
-      let graph = 0;
-      try { graph = tower.create(projectEntry.text); runToEnd(tower, graph); dependencies = tower.dependencies(); }
-      catch { dependencies = tower.dependencies(); }
-      finally { if (graph) tower.destroy(graph); tower.configureModules({entry:activePath}); }
+    const marked = new Set();
+    const descriptorModule = (library === '.' ? '' : library + '/') + 'library/script_import.tower';
+    let entryParse = {events, end};
+    function parseFile(file) {
+      tower.configureModules({entry:file.path});
+      const graph = tower.create(file.text);
+      try { return runToEnd(tower, graph); }
+      finally { tower.destroy(graph); }
     }
-    self.postMessage({ id, result: { events, end, snapshot, dependencies, ms: performance.now() - start } });
+    try {
+      if (projectEntry && projectEntry.path !== activePath) {
+        try { entryParse = parseFile(projectEntry); }
+        catch { entryParse = undefined; }
+        dependencies = tower.dependencies();
+      }
+      if (entryParse?.end.status === 'done' && dependencies.includes(descriptorModule)) {
+        for (const file of files) {
+          if (file.path === descriptorModule || (file !== projectEntry && !dependencies.includes(file.path))) continue;
+          tower.configureModules({entry:file.path});
+          const parsed = file === projectEntry ? entryParse : file.path === activePath ? {events,end} : parseFile(file);
+          for (const path of scriptFiles(tower, file, parsed, descriptorModule)) marked.add(path);
+        }
+      }
+    } finally { if (projectEntry?.path !== activePath || dependencies.includes(descriptorModule)) tower.configureModules({entry:activePath}); }
+    let scriptEdits;
+    if (marked.size) {
+      scriptWatch ??= await openScriptWatch();
+      try { scriptEdits = scriptWatch.submit(marked, files); }
+      catch (error) { scriptWatch.close(); scriptWatch = undefined; throw error; }
+    } else {
+      scriptWatch?.close(); scriptWatch = undefined;
+    }
+    self.postMessage({ id, result: { events, end, snapshot, dependencies, scriptFiles:[...marked], scriptEdits, ms: performance.now() - start } });
   } catch (error) { self.postMessage({ id, error: error.message || String(error) }); }
 };

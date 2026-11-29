@@ -150,14 +150,20 @@ if(TOWER_BROWSER)
   set_target_properties(tower-browser PROPERTIES OUTPUT_NAME tower SUFFIX .wasm)
   include(cmake/TowerIde.cmake)
   tower_ide_integrate(tower-browser)
-  set(inspector_source "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/byte_inspector/browser.tower")
-  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.wasm"
-    COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${inspector_source}" --jobs 1 --target wasm32-unknown-unknown
-      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.wasm"
-      --depfile "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.d"
-    DEPFILE "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.d"
-    DEPENDS "${inspector_source}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
-  add_custom_target(tower-byte-inspector ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.wasm")
+  if(NOT TOWER_BROWSER_THREADS AND NOT TOWER_BROWSER_LLVM)
+    function(tower_browser_module target source output)
+      set(entry "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/${source}")
+      set(product "${CMAKE_CURRENT_BINARY_DIR}/${output}.wasm")
+      add_custom_command(OUTPUT "${product}"
+        COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${entry}" --jobs 1 --target wasm32-unknown-unknown
+          --cc "${CMAKE_C_COMPILER}" --emit exe -o "${product}" --depfile "${product}.d"
+        DEPFILE "${product}.d" DEPENDS "${entry}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+      add_custom_target("${target}" ALL DEPENDS "${product}")
+    endfunction()
+    tower_browser_module(tower-byte-inspector examples/byte_inspector/browser.tower byte_inspector)
+    tower_browser_module(tower-fare-meter examples/temporal_receipt/web.tower fare)
+    tower_browser_module(tower-script-watch host/ide_script_watch.tower script_watch)
+  endif()
   include(cmake/TowerWorkTests.cmake)
   if(TOWER_BROWSER_LLVM)
     tower_compiler_evaluation()

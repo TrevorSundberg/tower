@@ -13,7 +13,10 @@ function release() {
 function apply(fresh) {
   try {
     const bytes = new TextEncoder().encode(input.value);
-    if (bytes.length > wasm.inspector_capacity()) throw new Error('Input exceeds the byte limit.');
+    if (bytes.length > wasm.inspector_capacity()) {
+      receipt.textContent = 'Input exceeds the byte limit. The last valid result is still displayed.';
+      return;
+    }
     if (fresh) release();
     owner ||= wasm.inspector_create();
     if (!owner) throw new Error('Tower could not allocate the inspector.');

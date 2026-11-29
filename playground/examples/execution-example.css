@@ -16,7 +16,3 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 caption { text-align: left; font-size: 1.2rem; font-weight: 650; margin: .5rem 0; }
 td, th { padding: .6rem .3rem; text-align: left; border-bottom: 1px solid #3b5056; }
 thead, small { color: #aec0bf; }
-@media (prefers-reduced-motion: no-preference) {
-  .execution-flash { animation: execution-flash .85s ease-out; }
-  @keyframes execution-flash { from { background: #365849; } to { background: transparent; } }
-}

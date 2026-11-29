@@ -20,4 +20,4 @@ fi
 "$linker" --no-entry --strip-debug --export=fare_open --export=fare_close --export=fare_edit \
     --export=fare_value --export=fare_entries "$scratch/fare.o" "$scratch/runtime.o" -o "$scratch/fare.wasm"
 mkdir -p "$1"
-cp "$example/site/index.html" "$example/site/receipt.css" "$example/site/receipt.mjs" "$scratch/fare.wasm" "$1/"
+cp "$example/site/index.html" "$example/site/execution-flash.css" "$example/site/receipt.css" "$example/site/receipt.mjs" "$scratch/fare.wasm" "$1/"

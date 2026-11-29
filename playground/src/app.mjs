@@ -110,7 +110,7 @@ class Engine {
       // Stop and active project switches dispose the worker; edits coalesce.
       // A large valid grammar must not fail because of a wall-clock deadline.
       this.pending = { id, resolve, reject };
-      this.worker.postMessage({ compiler:compilerSelection(), library:project.library ?? '.tower', id, method, source, foundation, bedrock, editingModule, files:project.files, builtins:project.builtins, activePath, entry:projectSources(project)[0]?.path });
+      this.worker.postMessage({ compiler:compilerSelection(), library:project.library ?? '.tower', id, method, source, foundation, bedrock, editingModule, projectId:project.id, files:project.files, builtins:project.builtins, activePath, entry:projectSources(project)[0]?.path });
     });
   }
 }
@@ -294,7 +294,7 @@ function clearCompiled() {
   clearWasm(); llvmViews={}; $('steps').textContent = '';
   for (const id of ['core-instructions', 'llvm-before', 'llvm-after']) showCode(id,'');
   runners = {}; showTimings();
-  $('compiler-inputs').textContent = $('guest-run').textContent = '';
+  $('compiler-inputs').textContent = $('wasm-build').textContent = $('guest-run').textContent = '';
   for (const backend of backendIds) {
     $(outputId(backend)).textContent = ''; reportProblem(errorId(backend),null);
     setPhase(backend);
@@ -305,10 +305,16 @@ function setExecutionStatus(text) {
   if ($('execution-status').textContent !== text) $('execution-status').textContent = text;
 }
 try { $('auto-execute').checked = localStorage.getItem('tower-auto-execute-v1') !== 'false'; } catch {}
+function standaloneScript(path) {
+  return markedScripts.has(path) && path !== projectSources(project)[0]?.path && !project.dependencies?.includes(path);
+}
 function scheduleAutoExecution() {
   clearTimeout(autoTimer); autoTimer = 0;
   if (project?.compilerProject) return;
   if (!$('auto-execute').checked || dirty || executedRevision === documentRevision) return;
+  if (standaloneScript(activePath)) {
+    setExecutionStatus('Script source updated · native resolver required for execution'); return;
+  }
   if (result?.end?.status !== 'done' && (editingModule || activePath === projectSources(project)[0]?.path)) {
     $('guest-run').textContent = 'Guest · waiting for valid source';
     setExecutionStatus('Waiting for valid source'); return;
@@ -460,7 +466,7 @@ function execute(testMode = false) {
   }
   stopExecution(undefined,true); runners = {};
   executedRevision = documentRevision; executionError = null;
-  $('compiler-inputs').textContent = '';
+  $('compiler-inputs').textContent = $('wasm-build').textContent = '';
   $('guest-run').textContent = '';
   setExecutionStatus('Updating…');
   $('execute').disabled = true; $('cancel-execution').disabled = false;
@@ -490,6 +496,7 @@ function execute(testMode = false) {
       runner.worker = null; showTimings(); updateComparison();
     };
     const fail = message => {
+      if (backend === frontendBackend) $('guest-run').textContent = runner.entered ? 'Guest · execution stopped' : 'Guest · compiler unavailable before entry';
       if (backend === 'fast') { outputPanes.get('fast-disassembly').clearDownload(); showCode('fast-disassembly',''); }
       $(outputId(backend)).textContent='';
       runner.failure = message; reportProblem(errorId(backend),message);
@@ -505,12 +512,16 @@ function execute(testMode = false) {
         return;
       }
       if (data.timings) { runner.timings = data.timings; showTimings(); }
-      if (data.error) { fail(data.error); return; }
       if (backend === frontendBackend && data.timings?.compilerInputs) {
         const {retained, uploads, bytes} = data.timings.compilerInputs;
-        $('compiler-inputs').textContent = `Compiler · ${retained ? 'retained' : 'new'} module environment · ${uploads} source uploads (${bytes} bytes)`;
+        $('compiler-inputs').textContent = `Compiler · ${retained ? 'retained' : 'new'} module environment · ${uploads} source upload${uploads === 1 ? '' : 's'} (${bytes} bytes)`;
       }
-      if (backend === frontendBackend && data.guestStarted) $('guest-run').textContent = 'Guest · running from entry';
+      if (data.error) { fail(data.error); return; }
+      if (data.guestStarted) {
+        runner.entered = true;
+        if (backend === frontendBackend) $('guest-run').textContent = 'Guest · running from entry';
+      }
+      if (data.timings?.wasmBuild) $('wasm-build').textContent = 'Wasm · ' + data.timings.wasmBuild;
       if (data.phase) setPhase(backend,data.phase);
       if (data.foundation !== undefined) {
         if (backend === frontendBackend) dispatchDependents(data.formatted);
@@ -738,11 +749,18 @@ async function perform(method) {
     const answer = await engine.request(method, source);
     if (ticket !== generation) return;
     result = answer; dirty = false;
-    project.dependencies = answer.dependencies ?? []; renderFiles();
+    project.dependencies = answer.dependencies ?? []; markedScripts = new Set(answer.scriptFiles);
+    const receipt = $('script-source-status');
+    receipt.hidden = !answer.scriptEdits;
+    if (answer.scriptEdits) {
+      const {files, ranges} = answer.scriptEdits;
+      receipt.textContent = `Script sources · ${files} file update${files === 1 ? '' : 's'} · ${ranges} changed range${ranges === 1 ? '' : 's'}. Running scripts requires the native resolver.`;
+    }
+    renderFiles();
     render(); scheduleAutoExecution();
   } catch (error) {
     if (ticket !== generation) return;
-    dirty = true; clearInspection(); showError(error.message);
+    dirty = true; markedScripts.clear(); $('script-source-status').hidden = true; renderFiles(); clearInspection(); showError(error.message);
     $('status').textContent = 'Unable to finish. Edit the source to retry.';
     $('runtime').classList.remove('ready'); $('runtime-text').textContent = 'WASM stopped';
   } finally {
@@ -810,6 +828,7 @@ function replaceSource(text) {
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
   schedule();
 }
+let markedScripts = new Set();
 function renderFiles() {
   $('project-kind').replaceChildren(...projects.map(p => new Option(p.name, p.id)));
   $('project-kind').value = project.id;
@@ -820,6 +839,10 @@ function renderFiles() {
     const button = node('button', 'file-entry', label); button.dataset.path = path;
     button.setAttribute('aria-current', String(path === activePath)); button.title = path;
     if (builtin) button.append(node('span', 'builtin-badge', 'library'));
+    if (!builtin && markedScripts.has(path)) {
+      button.append(node('span', 'builtin-badge', 'script'));
+      button.title = path + ' · ScriptModule imported by the project. Opening and replaying scripts requires the native resolver.';
+    }
     button.onclick = () => selectFile(path); parent.append(button);
   };
   for (const path of project.dependencies ?? []) {
@@ -863,7 +886,9 @@ function selectFile(path, fresh = false) {
   $('filename').textContent = editingModule ? editingModule + '.tower' : path;
   editor.setState(fileStates.get(path) ?? EditorState.create({doc:text, extensions:editorExtensions}));
   showPosition(editor.state);
-  stopExecution(); clearCompiled(); clearInspection(); renderFiles(); changed(false); schedule();
+  stopExecution();
+  if (!standaloneScript(path)) clearCompiled();
+  clearInspection(); renderFiles(); changed(false); schedule();
 }
 function showPosition(state) {
   const location=documentLocation(state.doc,state.selection.main.head,activePath);
@@ -876,7 +901,7 @@ function selectProject(id) {
   if (engine.pending) engine.stop();
   stopExecution(); editorLanguage.stop(); fileStates.clear();
   cancelCompilerBuild();
-  project = next; linkInputs = project.links; activePath = '';
+  markedScripts.clear(); $('script-source-status').hidden = true; project = next; linkInputs = project.links; activePath = '';
   $('test-suffix').value = project.testSuffix ?? '';
   try { localStorage.setItem('tower-project-selected-v1', id); } catch {}
   updateLinkFiles(); selectFile(project.active, true);

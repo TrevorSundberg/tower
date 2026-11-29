@@ -154126,3 +154126,50 @@ the callback across compilation, dependency discovery and publication.
 The browser VFS transport has been exercised in Chromium. End-to-end editor
 routing and a release with the two libraries still require qualification.
 Full compiler self-build timing is outside these receiver checks.
+
+### Browser execution, editable script descriptors and the fare meter
+
+Host 10 integrated f7dfc438 from the manager's bundle (SHA-256
+6e7d940782ade77f6976e4b4de7a8527a3339ab7c457196ee75c8bdfd6400b64).
+The browser uses the manager's fare meter. Changing 63 to 73 enters only the
+car-count callback and leaves its result at two. Repeating 73 enters none.
+Both example tables share a flash style and use text for the result when
+reduced motion is enabled. The byte inspector counts cumulative entries per
+owner, the fare table shows the current submission's delta. An invalid edit
+keeps the last valid result. Each browser executable is built by the pinned
+bootstrap using an executable depfile. The packaging step copies frozen Wasm
+products and preserves the portable, threaded and both LLVM compiler images.
+
+The IDE retains the frontend module environment. A new request passes the
+entry to the ordinary Tower checker. The unlinked LLVM backend keeps one
+successful product for identical canonical Foundation and optimization mode
+within a compiler generation. Linked objects bypass reuse. Executing that
+product instantiates a new guest. The Graph backend opens a new execution
+handle. The upload counter measures calls crossing the frontend Wasm ABI. It
+cannot count semantic body checks. The two-unit native driver's disk observer
+and checked-body projection have no ordinary browser execution-handle API.
+
+An opt-in script import expands to a declaration in the native grammar. The
+parser worker matches the captured path field to the declaration's expansion
+and the checked ScriptModule type defined in the script_import library. It
+uses the compiler-formatted literal, including for a descriptor in an imported
+host module. The worker registers only those exact paths with a separate Tower
+script_watch_vfs instance. One owner accepts a batch of counted editor bytes
+and its typed callback reports the number of files and source-diff ranges.
+Deleting a target delivers missing presence. The worker releases its owner
+when the project, compiler or subscription retires. The script receipt names
+the native resolver requirement. A script-only edit leaves the ordinary
+program output in place. Explicit Execute still starts the ordinary program.
+The Linux resolver's checked script_entry publication, generation retirement
+and historical script repair have no callable bridge in these browser
+compiler artifacts. A watcher receipt establishes source acceptance only.
+
+The first browser test seeded an example through an HTTP route which did not
+select that project. The replacement imports the same project through the IDE
+ZIP control. A mobile contenteditable fill added an unwanted editing artifact.
+The corrected fixture replaces the selected CodeMirror text with the keyboard.
+The focused desktop and mobile run then passed all 12 cases, including the
+portable and threaded module-input failure/retry controls. Shared production
+allocators and worker runtime objects came from the previous published site.
+The assignment packet records exact site and source revisions, matched
+measurements, extended suite results and sanitizer coverage.

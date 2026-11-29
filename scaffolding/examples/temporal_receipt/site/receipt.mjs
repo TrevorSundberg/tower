@@ -40,10 +40,10 @@ try {
       row.cells[1].textContent = (i ? '$' : '') + values[i];
       row.cells[2].textContent = entries[i] === 0 ? 'Reused · 0'
         : 'Ran · ' + entries[i] + (previous ? (changed ? ' · changed' : ' · same value') : '');
-      row.classList.toggle('ran', entries[i] > 0);
+      row.classList.toggle('execution-flash', entries[i] > 0);
       if (entries[i]) {
         for (const animation of row.getAnimations()) {
-          if (animation.animationName === 'temporal-ping') {
+          if (animation.animationName === 'execution-flash') {
             animation.currentTime = 0;
             animation.play();
           }

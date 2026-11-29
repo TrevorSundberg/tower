@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('a whole trip edit runs only the Tower callbacks that read changed bytes', async ({ page }) => {
+test('a whole trip edit runs only the Tower callbacks that read changed bytes', async ({ page }, info) => {
   await page.goto('/temporal_receipt/');
   const input = page.getByRole('textbox', { name: 'Trip input' });
   const entries = page.locator('tbody tr td:last-child');
@@ -10,6 +10,10 @@ test('a whole trip edit runs only the Tower callbacks that read changed bytes', 
   await expect(entries).toHaveText(['Ran · 1', 'Ran · 1', 'Ran · 1']);
   await input.fill('73');
   await expect(entries).toHaveText(['Ran · 1 · same value', 'Reused · 0', 'Reused · 0']);
+  await page.screenshot({path:info.outputPath('fare-cutoff.png')});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  expect(await entries.first().evaluate(cell => getComputedStyle(cell.parentElement).animationName)).toBe('none');
   await repeat.click();
   await expect(entries).toHaveText(['Reused · 0', 'Reused · 0', 'Reused · 0']);
 
