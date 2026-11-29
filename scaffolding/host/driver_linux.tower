@@ -1,11 +1,11 @@
 import tower;
+import driver_file_linux;
 import driver_posix;
 import driver_support;
 import .tools.tool_file_identity_linux;
 import .library.bytes_types;
 import .library.bytes_interface;
 
-extern fn __errno_location(): i32*;
 extern fn chmod(path: u8*, mode: u32): i32;
 export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool {
     return tool_output_distinct(source, output);
@@ -37,10 +37,6 @@ export fn driver_platform_executable(out: ByteBuffer*): bool {
         }
         capacity = capacity * 2;
     }
-}
-
-export fn driver_errno(): i32* {
-    return __errno_location();
 }
 
 export fn driver_monotonic_clock(): i32 {

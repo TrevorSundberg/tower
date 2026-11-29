@@ -1,0 +1,30 @@
+import tower;
+import .library.bytes;
+import .library.bytes_types;
+
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn ferror(file: void*): i32;
+extern fn feof(file: void*): i32;
+extern fn fclose(file: void*): i32;
+
+enum StreamReadStatus: u8 { Ok, Io, Limit, Memory }
+
+// Caller owns the stream and its current position. Bound collected bytes while
+// reading, and publish the complete bytes only on success.
+fn read_counted_stream(file: void*, limit: usize, out: ByteBuffer*): StreamReadStatus {
+    var next: ByteBuffer = default;
+    defer bytes_dispose(&next);
+    var chunk: u8[4096];
+    loop {
+        var count = fread(&chunk[0], 1, sizeof(decltype(chunk)), file);
+        if ferror(file) != 0 { return StreamReadStatus.Io; }
+        if count > limit - next.length { return StreamReadStatus.Limit; }
+        if !bytes_append(&next, &chunk[0], count) { return StreamReadStatus.Memory; }
+        if feof(file) != 0 { break; }
+        if count == 0 { return StreamReadStatus.Io; }
+    }
+    bytes_dispose(out);
+    *out = next;
+    next = default;
+    return StreamReadStatus.Ok;
+}

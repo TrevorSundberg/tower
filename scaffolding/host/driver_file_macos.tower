@@ -1,0 +1,9 @@
+import tower;
+
+extern fn __error(): i32*;
+export fn driver_errno(): i32* {
+    return __error();
+}
+
+// O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC for regular input.
+export fn driver_fixture_open_flags(): i32 { return 256 | 4 | 16777216; }

@@ -1,3 +1,4 @@
+import module_read_status;
 import syntax_view;
 import tower;
 import test_file_rule;
@@ -78,12 +79,6 @@ var ModuleMaximumDepth: usize = 128;
 var ModuleMaximumSourceBytes: usize = 8388608;
 var ModuleReadBlockBytes: usize = 16384;
 var ModuleCacheEntries: usize = 16;
-var ModuleMissing: u32 = 0;
-var ModuleReady: u32 = 1;
-var ModuleInvalidSource: u32 = 2;
-var ModuleReadFailure: u32 = 3;
-var ModuleSourceLimit: u32 = 4;
-var ModulePathCase: u32 = 5;
 
 struct ModuleAlias {
     name: vector(u8);

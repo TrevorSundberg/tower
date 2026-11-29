@@ -1,0 +1,8 @@
+import tower;
+
+var ModuleMissing: u32 = 0;
+var ModuleReady: u32 = 1;
+var ModuleInvalidSource: u32 = 2;
+var ModuleReadFailure: u32 = 3;
+var ModuleSourceLimit: u32 = 4;
+var ModulePathCase: u32 = 5;

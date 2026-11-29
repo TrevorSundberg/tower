@@ -1,0 +1,2 @@
+import tower;
+export fn invoice(cars: i32): i32 { return cars * 3; }

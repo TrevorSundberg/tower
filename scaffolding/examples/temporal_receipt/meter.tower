@@ -1,0 +1,80 @@
+import tower;
+import ..library.temporal_file;
+import ..library.temporal_history;
+import ..library.temporal_source_diff;
+
+enum FareRow: u8 { Cars, Price, Total }
+var fare_rows: usize = convert(usize, FareRow.Total) + 1;
+var input_digits: usize = 2;
+var digit_zero: u8 = 48;
+var seats_per_car: u64 = 4;
+
+struct FareMeter {
+    file: TemporalFile;
+    entries: usize[fare_rows];
+}
+struct FareReceipt {
+    entries: usize[fare_rows];
+    values: usize[fare_rows];
+}
+struct FareProbe { entries: usize*; row: FareRow; }
+
+fn fare_output(f: TemporalFrame*, row: FareRow): u8* {
+    return f.history.bytes + input_digits + sizeof(u32) + convert(usize, row);
+}
+
+// The probe counts entry at the callback boundary. It never feeds a fare
+// computation or a scheduler decision. The caller keeps the meter at a stable
+// address until close. Only the single controller runs these callbacks.
+fn fare_entry(f: TemporalFrame*, args: u8*): usize {
+    var probe = bits(FareProbe*, args);
+    *probe.entries += 1;
+    var result: u64 = 0;
+    if probe.row == FareRow.Cars {
+        var passengers = temporal_record_load(f, f.history.bytes, 1) - convert(u64, digit_zero);
+        result = (passengers + seats_per_car - 1) / seats_per_car;
+    } else { if probe.row == FareRow.Price {
+        result = temporal_record_load(f, f.history.bytes + 1, 1) - convert(u64, digit_zero);
+    } else {
+        var cars = temporal_record_load(f, fare_output(f, FareRow.Cars), 1);
+        var price = temporal_record_load(f, fare_output(f, FareRow.Price), 1);
+        result = cars * price;
+    } }
+    temporal_record_store(f, fare_output(f, probe.row), result, 1);
+    return convert(usize, result);
+}
+
+fn fare_valid(input: SourceSnapshot): bool {
+    if input.size != input_digits || input.data == null { return false; }
+    for (var i: usize = 0; i < input.size; i++) {
+        if input.data[i] < digit_zero || input.data[i] > digit_zero + 9 { return false; }
+    }
+    return true;
+}
+
+// Submit one complete input. An unopened meter records the three callbacks.
+// The returned entry counts cover this submission only.
+fn fare_submit(m: FareMeter*, input: SourceSnapshot, receipt: FareReceipt*): bool {
+    if !fare_valid(input) { return false; }
+    var before: FareReceipt = default;
+    for (var i: usize = 0; i < fare_rows; i++) { before.entries[i] = m.entries[i]; }
+    if m.file.history == null {
+        if !temporal_file_open(&m.file, 1, input_digits, fare_rows, input) { return false; }
+        for (var i: usize = 0; i < fare_rows; i++) {
+            var probe = init(FareProbe) { entries: &m.entries[i], row: convert(FareRow, i) };
+            temporal_run(m.file.history, fare_entry, bits(u8*, &probe), sizeof(FareProbe));
+            if m.file.history.status != TemporalStatus.Ok { temporal_file_close(&m.file); return false; }
+        }
+    } else {
+        var repair = temporal_file_update(&m.file, temporal_file_ticket(&m.file), input, ~convert(usize, 0));
+        if repair.status != FileRepairStatus.Ok { return false; }
+        var observed: usize = 0;
+        for (var i: usize = 0; i < fare_rows; i++) { observed += m.entries[i] - before.entries[i]; }
+        if observed != repair.repaired_regions { trap("fare callback counter disagrees with runtime", 0); }
+    }
+    for (var i: usize = 0; i < fare_rows; i++) {
+        receipt.entries[i] = m.entries[i] - before.entries[i];
+        receipt.values[i] = m.file.history.calls.data[i].result;
+    }
+    return true;
+}

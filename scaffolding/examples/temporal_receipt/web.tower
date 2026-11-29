@@ -1,0 +1,38 @@
+import tower;
+import meter;
+import ..library.temporal_file;
+import ..library.temporal_source_diff;
+
+struct FareSession { meter: FareMeter; latest: FareReceipt; }
+
+export fn fare_open(): FareSession* {
+    var session = alloc(FareSession, 1);
+    if session != null { *session = default; }
+    return session;
+}
+export fn fare_close(session: FareSession*): void {
+    if session != null {
+        if session.meter.file.history != null { temporal_file_close(&session.meter.file); }
+        free(session);
+    }
+}
+
+// A fresh run reports to the same display without modifying its retained input.
+export fn fare_edit(session: FareSession*, first: u32, second: u32, fresh: u32): u32 {
+    if session == null || first > 255 || second > 255 { return 0; }
+    var input: u8[input_digits];
+    input[0] = convert(u8, first); input[1] = convert(u8, second);
+    var image = init(SourceSnapshot) { data: &input[0], size: input_digits };
+    if fresh == 0 { return convert(u32, fare_submit(&session.meter, image, &session.latest)); }
+    var cold: FareMeter = default;
+    defer { if cold.file.history != null { temporal_file_close(&cold.file); } }
+    return convert(u32, fare_submit(&cold, image, &session.latest));
+}
+export fn fare_entries(session: FareSession*, row: usize): usize {
+    if row >= fare_rows { trap("unknown fare row", 0); }
+    return session.latest.entries[row];
+}
+export fn fare_value(session: FareSession*, row: usize): usize {
+    if row >= fare_rows { trap("unknown fare row", 0); }
+    return session.latest.values[row];
+}
