@@ -78,8 +78,8 @@ fn fast_storage_cache_owners(f: FMState*, budget: WorkBudget*, bytes: usize*, ow
     fast_storage_owner(&f.conversions, budget, bytes, owners);
     fast_storage_owner(&f.strings, budget, bytes, owners);
     fast_storage_owner(&f.sources, budget, bytes, owners);
-    fast_storage_owner(&f.registers, budget, bytes, owners);
-    fast_storage_owner(&f.frames, budget, bytes, owners);
+    fast_storage_owner(&f.activation.registers, budget, bytes, owners);
+    fast_storage_owner(&f.activation.frames, budget, bytes, owners);
     fast_storage_owner(&f.labels, budget, bytes, owners);
     fast_storage_owner(&f.jumps, budget, bytes, owners);
     fast_storage_owner(&f.locals, budget, bytes, owners);
@@ -89,12 +89,12 @@ fn fast_storage_cache_owners(f: FMState*, budget: WorkBudget*, bytes: usize*, ow
 fn fast_storage_until_call(session: ExecutionSession*, function: u8*): void {
     var f = bits(FMState*, session.fast);
     for(var step: usize = 0; step < FastStorageStepLimit && !session.machine.failed; step++) {
-        var word = f.words.data[f.pc];
+        var word = f.words.data[f.activation.pc];
         var op = convert(usize, word & 255);
         var target = convert(usize, (word >> 16) & 255);
         if op == FMWideInstruction {
-            op = convert(usize, f.words.data[f.pc + 1]);
-            target = convert(usize, f.words.data[f.pc + 3]);
+            op = convert(usize, f.words.data[f.activation.pc + 1]);
+            target = convert(usize, f.words.data[f.activation.pc + 3]);
         }
         if op == FMDirectCall {
             var name = &sem_get(f.functions.data[target].node).name;
@@ -232,29 +232,29 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
             f = bits(FMState*, trial.fast);
             fast_storage_until_call(&trial, "descend");
             execution_check(execution_text(&trial.output, "7\n6\n"), "Argument effects precede Fast call admission");
-            execution_check(f.frames.length == 0, "Argument returns to the root frame before pressure");
-            work_vector_dispose(&f.frames);
+            execution_check(f.activation.frames.length == 0, "Argument returns to the root frame before pressure");
+            work_vector_dispose(&f.activation.frames);
             if register_cases[which] {
-                execution_check(work_vector_reserve_result(&f.frames, &budget, f.frames.length + 1) == WorkBudgetError.None,
+                execution_check(work_vector_reserve_result(&f.activation.frames, &budget, f.activation.frames.length + 1) == WorkBudgetError.None,
                     "Pre-admit only frames to isolate register admission");
                 // Keep exactly the live caller registers. This uses the shared
                 // transactional owner primitive, with no fabricated capacity.
-                var live_bytes = f.registers.length * sizeof(u64);
-                var storage: WorkBuffer = { data: bits(u8*, f.registers.data),
-                    capacity: f.registers.capacity * sizeof(u64), reservation: f.registers.reservation };
+                var live_bytes = f.activation.registers.length * sizeof(u64);
+                var storage: WorkBuffer = { data: bits(u8*, f.activation.registers.data),
+                    capacity: f.activation.registers.capacity * sizeof(u64), reservation: f.activation.registers.reservation };
                 execution_check(work_buffer_resize(&storage, &budget, live_bytes, live_bytes) == WorkBudgetError.None,
                     "Retain exact caller register extent before growth denial");
-                f.registers.data = bits(u64*, storage.data);
-                f.registers.capacity = storage.capacity / sizeof(u64);
-                f.registers.reservation = storage.reservation;
+                f.activation.registers.data = bits(u64*, storage.data);
+                f.activation.registers.capacity = storage.capacity / sizeof(u64);
+                f.activation.registers.reservation = storage.reservation;
             }
             execution_check(work_vector_reserve(&trial.error, &budget, strlen("Cannot allocate Fast interpreter call frames") + 1),
                 "Pre-admit runtime failure presentation");
-            var frames = f.frames.length;
+            var frames = f.activation.frames.length;
             var stack = trial.machine.stack;
-            var base = f.register_base;
-            var count = f.register_count;
-            var registers = f.registers;
+            var base = f.activation.register_base;
+            var count = f.activation.register_count;
+            var registers = f.activation.registers;
             before = fast_storage_snapshot(&budget);
             var occupied: WorkReservation = default;
             execution_check(work_budget_reserve_result(&budget, 0, 0, before.bytes - before.used_bytes, &occupied)
@@ -264,9 +264,9 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
                 && trial.machine.storage_error == WorkBudgetError.Capacity
                 && execution_text(&trial.error, register_cases[which] ? "Cannot allocate Fast interpreter registers"
                     : "Cannot allocate Fast interpreter call frames")
-                && f.frames.length == frames && trial.machine.stack == stack && f.register_base == base
-                && f.register_count == count && f.registers.data == registers.data
-                && f.registers.length == registers.length && f.registers.capacity == registers.capacity
+                && f.activation.frames.length == frames && trial.machine.stack == stack && f.activation.register_base == base
+                && f.activation.register_count == count && f.activation.registers.data == registers.data
+                && f.activation.registers.length == registers.length && f.activation.registers.capacity == registers.capacity
                 && execution_text(&trial.output, "7\n6\n"), "Denied Fast call preserves caller storage and skips callee effects");
             execution_check(work_budget_release_result(&budget, &occupied) == WorkBudgetError.None,
                 "Release runtime allowance");

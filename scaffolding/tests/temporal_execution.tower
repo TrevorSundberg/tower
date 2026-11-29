@@ -1,5 +1,8 @@
 import tower;
 import execution_support;
+import execution_world;
+import .library.work_budget;
+import .library.work_budget_types;
 import .compiler.interpreter_types;
 import .compiler.execution_history;
 import .compiler.execution_session;
@@ -124,6 +127,65 @@ fn refused_record(f: EntryFixture*, value: u8, item: usize, fuel: usize): void {
     execution_check(temporal_remove(edit, input) && temporal_repair(edit) == TemporalStatus.Ok, "remove failed recording input");
 }
 
+fn owned_pick(owner: ExecutionHistory*, source: u8*, width: u32, modules: void*): usize {
+    var session: ExecutionSession = default;
+    execution_compile(&session, source, width, modules);
+    defer execution_session_close(&session);
+    execution_check(execution_history_open(owner, &session, sizeof(EntryBytes)), "retain independent checked entry");
+    return item_index(sem_get(owner.root), KFunction, "pick");
+}
+
+fn owner_checks(request: DriverRequest*, width: u32): void {
+    var budget: WorkBudget = default;
+    var world: void* = null;
+    execution_check(work_budget_init(&budget, 1, 268435456, 1)
+        && compiler_world_create_result(1, &budget, &world) == WorkBudgetError.None, "bounded entry world");
+    var modules = frontend_modules_create();
+    execution_world_prepare(world, modules, request);
+    var a: ExecutionHistory = default;
+    var b: ExecutionHistory = default;
+    var first = owned_pick(&a, "import tower; fn add(x:u8):usize{return convert(usize,x)+11;} fn pick(p:u8*):usize{return add(p[p[0]]);}", width, modules);
+    var second = owned_pick(&b, "import tower; fn add(x:u8):usize{return convert(usize,x)+19;} fn pick(p:u8*):usize{return add(p[p[0]]);}", width, modules);
+    var original = initial_input(a.history, 0, 1);
+    initial_input(a.history, 1, 3);
+    initial_input(b.history, 0, 2);
+    var value = initial_input(b.history, 2, 7);
+    var used = budget.used_bytes;
+    var live = budget.live;
+    var generation = budget.generation;
+    // Allow the descriptor and one table through before refusing the next grant.
+    budget.generation = ~convert(u64, 0) - 2;
+    execution_history_run(&a, first, true, EntryFuel);
+    execution_check(a.history.status == TemporalStatus.Trap && a.history.calls.length == 0 && a.prepared.length == 0
+        && budget.used_bytes == used && budget.live == live, "partial instruction build releases every admitted buffer");
+    budget.generation = generation;
+    execution_check(execution_history_run(&a, first, true, EntryFuel) == 14
+        && execution_history_run(&b, second, true, EntryFuel) == 26, "same entry spelling binds its own callee");
+    var cache = a.prepared.data[0];
+    initial_input(a.history, 0, 2);
+    initial_input(a.history, 2, 23);
+    execution_check(execution_history_run(&a, first, true, EntryFuel) == 34
+        && a.prepared.length == 1 && a.prepared.data[0] == cache && cache != b.prepared.data[0],
+        "new recording reads a different address through the same prepared entry");
+    replacement(original, 3, TemporalStatus.Trap, 1);
+    execution_check(a.history.calls.data[0].result == 14 && a.history.calls.data[1].result == 34, "address-shape rollback");
+    execution_check(execution_history_close(&a), "close one prepared owner");
+    generation = budget.generation;
+    used = budget.used_bytes; live = budget.live;
+    budget.generation = ~convert(u64, 0);
+    replacement(value, 9, TemporalStatus.Trap, 1);
+    budget.generation = generation;
+    execution_check(budget.used_bytes == used && budget.live == live && b.history.bytes[2] == 7
+        && b.history.calls.data[0].result == 26, "failed warm activation returns scratch and rolls back");
+    replacement(value, 9, TemporalStatus.Ok, 1);
+    execution_check(b.history.calls.data[0].result == 28 && b.history.bytes[2] == 9, "surviving owner retries with fresh observations");
+    execution_check(execution_history_close(&b), "close surviving prepared entry");
+    frontend_modules_destroy(modules);
+    execution_check(frontend_world_clear(world) && compiler_world_dispose(world) && budget.used_bytes == 0
+        && budget.live == 0 && work_budget_dispose(&budget), "all checked program and instruction owners retire");
+}
+
+extern fn fast_interpreter_stat(fast: void*, key: usize): usize;
 extern fn getrusage(who: i32, usage: i64*): i32;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
 extern fn driver_clock(): u64;
@@ -135,7 +197,22 @@ fn history_capacity(h: TemporalHistory*): usize {
         + h.captures.capacity + h.heap.capacity * sizeof(u32);
 }
 
-fn profile(f: EntryFixture*, traced: bool): void {
+// Cold replay reconstructs both recordings from the live controller's checked root.
+fn cold_replay(f: EntryFixture*, value: u8, bytes: EntryBytes*, results: usize*): void {
+    var borrowed: ExecutionSession = default;
+    borrowed.program.root = f.root;
+    var cold: ExecutionHistory = default;
+    execution_check(execution_history_open(&cold, &borrowed, sizeof(EntryBytes)), "open cold replay");
+    initial_input(cold.history, 0, value);
+    results[0] = execution_history_run(&cold, f.produce, f.fast, EntryFuel);
+    execution_check(cold.history.status == TemporalStatus.Ok, "cold producer");
+    results[1] = execution_history_run(&cold, f.consume, f.fast, EntryFuel);
+    execution_check(cold.history.status == TemporalStatus.Ok, "cold consumer");
+    copy(bytes, cold.history.bytes, sizeof(EntryBytes));
+    execution_check(execution_history_close(&cold), "close cold replay");
+}
+
+fn profile(f: EntryFixture*, traced: bool, cold: bool): void {
     var h = f.owner.history;
     var plain: EntryBytes;
     var result: usize[2];
@@ -145,12 +222,16 @@ fn profile(f: EntryFixture*, traced: bool): void {
     var rounds: usize = 512;
     var values: u8[4];
     values[0] = 6; values[1] = 10; values[2] = 10; values[3] = 5;
+    var first_entry: u64 = 0;
+    var second_call: u64 = 0;
     var start = driver_clock();
     if traced {
         input = initial_input(h, 0, 5);
-        execution_check(execution_history_run(&f.owner, f.produce, f.fast, EntryFuel) == 5 && h.status == TemporalStatus.Ok
-            && execution_history_run(&f.owner, f.consume, f.fast, EntryFuel) == 11 && h.status == TemporalStatus.Ok, "profile recording");
-    } else { clean_execution(f, 5, 0, &plain, &result[0]); }
+        var stamp = driver_clock();
+        execution_check(execution_history_run(&f.owner, f.produce, f.fast, EntryFuel) == 5 && h.status == TemporalStatus.Ok, "profile producer");
+        first_entry = driver_clock() - stamp;
+        execution_check(execution_history_run(&f.owner, f.consume, f.fast, EntryFuel) == 11 && h.status == TemporalStatus.Ok, "profile recording");
+    } else { if cold { cold_replay(f, 5, &plain, &result[0]); } else { clean_execution(f, 5, 0, &plain, &result[0]); } }
     var record = driver_clock() - start;
     var before: i64[18];
     var after: i64[18];
@@ -167,9 +248,10 @@ fn profile(f: EntryFixture*, traced: bool): void {
             result[1] = h.calls.data[1].result;
             bytes = h.bytes;
         } else {
-            clean_execution(f, value, 0, &plain, &result[0]);
+            if cold { cold_replay(f, value, &plain, &result[0]); } else { clean_execution(f, value, 0, &plain, &result[0]); }
             calls += 2;
         }
+        if i == 0 { second_call = driver_clock() - start; }
         var wanted: EntryBytes = default;
         wanted[0] = 42; wanted[1] = value & 3; wanted[2] = 10 + wanted[1];
         execution_check(memcmp(bytes, &wanted[0], sizeof(EntryBytes)) == 0 && result[0] == convert(usize, value)
@@ -180,6 +262,14 @@ fn profile(f: EntryFixture*, traced: bool): void {
     execution_check(getrusage(0, &after[0]) == 0, "final usage");
     var cpu = (after[0] - before[0] + after[2] - before[2]) * 1000000 + after[1] - before[1] + after[3] - before[3];
     var retained = traced ? history_capacity(h) : sizeof(EntryBytes) + sizeof(decltype(result));
+    var tables: usize = 0;
+    if traced {
+        tables = f.owner.prepared.capacity * sizeof(void*);
+        foreach(var cache in &f.owner.prepared) { tables += fast_interpreter_stat(bits(void*, cache), 4); }
+    }
+    if traced { retained += sizeof(ExecutionHistory) + tables; }
+    printf("first_entry_ns=%zu first_edit_ns=%zu prepared_capacity=%zu owner_bytes=%zu cold=%zu\n",
+        convert(usize, first_entry), convert(usize, second_call), tables, sizeof(ExecutionHistory), convert(usize, cold));
     execution_check(calls == (traced ? rounds / 4 * 5 : rounds * 2), "profile invocation count");
     printf("rounds=%zu calls=%zu checksum=%zu retained_bytes=%zu record_ns=%zu\n", rounds, calls, sum, retained, convert(usize, record));
     printf("loop_ns=%zu loop_cpu_us=%zu peak_rss_kib=%zu traced=%zu fast=%zu\n", convert(usize, elapsed), convert(usize, cpu),
@@ -204,8 +294,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     f.fast = strcmp(argv[3], "fast") == 0;
     execution_check(f.fast || strcmp(argv[3], "graph") == 0, "engine selection");
     f.root = program.program.root;
-    var traced = strcmp(mode, "plain") != 0;
-    if traced {
+    {
         execution_check(execution_history_open(&f.owner, &program, sizeof(EntryBytes)), "history owns checked program and allocation");
         execution_session_close(&program);
     }
@@ -223,12 +312,21 @@ export fn main(argc: i32, argv: u8**): i32 {
         refused_record(&f, 96, f.produce, EntryFuel);
         refused_record(&f, 8, f.produce, 1);
         directed(&f);
+        if f.fast { owner_checks(&request, sem_get(f.root).type.pointer_bytes); }
     } else {
-        execution_check(!traced || strcmp(mode, "traced") == 0, "profile selection");
-        profile(&f, traced);
+        var matched = strcmp(mode, "matched") == 0;
+        var plain = strcmp(mode, "plain") == 0;
+        var cold = strcmp(mode, "cold") == 0;
+        var traced = strcmp(mode, "traced") == 0;
+        execution_check(matched || plain || cold || traced, "profile selection");
+        if matched || plain { profile(&f, false, false); }
+        if matched || cold { profile(&f, false, true); }
+        if matched || traced { profile(&f, true, false); }
+
     }
-    if traced { execution_check(execution_history_close(&f.owner), "release retained root and history"); }
-    else { execution_session_close(&program); }
+    var closing = driver_clock();
+    execution_check(execution_history_close(&f.owner), "release retained root and history");
+    printf("close_ns=%zu\n", convert(usize, driver_clock() - closing), 0, 0, 0, 0);
     puts("temporal execution passed");
     return 0;
 }
