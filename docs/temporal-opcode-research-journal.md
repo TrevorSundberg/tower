@@ -153612,3 +153612,92 @@ higher and 28 pixels taller after leaving desktop fullscreen, with colors
 and key repeat passing. The repaired app at `303ea05e` already passed the
 native geometry check. The remaining work is to exercise that repaired
 artifact in the standing transitions workflow. [Borderless run](https://github.com/TrevorSundberg/tower/actions/runs/46320463415/job/141527132967)
+
+### Jenkins 129 and the default Linux bootstrap comparison
+
+Jenkins linux-1 checked out `69a7e2433caae51be5b2e29292ada4d7f5206380`.
+The console (SHA-256 `188f01f902eea9931c9ba3549b505f847a50b91b09a8b5f3403e265b2f7c79c3`)
+records two passing formatter checks, compiler host checks and the core checks.
+The default bootstrap comparison printed its first row,
+`utf8-x86_64-pc-linux-gnu`, and exited before printing another. Jenkins
+skipped archiving. Its native cache reported no work. The console alone
+does not identify which comparison failed.
+
+Host 11 started a clean Release build from the assigned tree with its
+checked-in `7430bdb3` compiler, the driver and format tests enabled, two
+Ninja lanes and one compiler worker. The earlier Jenkins 103 review commit
+`faecce62` contains a complete Ubuntu development pin built from `c44c62d0`.
+Both revisions use the same UTF-8 source, lossless widening lowering and
+strict comparison tool. The proposed recovery is to replay that package on
+the assigned source while keeping its original build provenance.
+
+The clean default verifier reproduced exit 1 on that row. Both objects
+measured 1,416 bytes and matched SHA-256
+`c9e6bfc7bf8ae70e8aa612bf6dbef2fb531eec61c57833327c4b0fc598354ea3`.
+Neither had undefined symbols. The predecessor's optimized text measured
+13,067 bytes and the successor's 13,092. LLVM 19.1.7 verified both raw
+and optimized modules. Each object linked separately to the repository's
+UTF-8 oracle and returned 1774967352. In `tower_utf8_decode` the old pin
+widens a byte to 64 bits for a range check before extending the byte to 32 bits.
+The successor uses the direct zero extension introduced in `a55a889a`.
+The two optimized modules retain different block order and labels. The
+[earlier investigation](#why-the-retained-compiler-bootstrap-differed-on-utf-8)
+records the same mechanism on an earlier source freeze.
+
+The local fix adopts the 68-member package and manifest from `faecce62`
+byte for byte. All 2,910 source checksums verified against its build
+revision `c44c62d0`. The executable SHA-256 is
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+That producer's Ubuntu LLVM 19.1.1 Gen2 and Gen3 product ledgers agree.
+The clean receiver uses Debian LLVM 19.1.7 on the assigned revision.
+
+With the override unset, a fresh Release build of `69a7e243` using this
+pin completed in 75.56 s wall and 139.25 s CPU, with 791,388 KiB peak RSS.
+The successor executable hashes to `a5ec9f826c433dd43e9530cc75098860a1b3efb22ef3889bace608e9b93d1c2c`.
+Its installed `temporal_history.tower` and `temporal_ranges.tower` match the
+assigned checkout. The corresponding frozen bootstrap resources match the
+earlier producer. Appending one byte to the guest library in a disposable
+package made the default resolver name the damaged file and exit 1.
+
+The same verifier executable (`f9ecd9dd`) accepted the default pin and new
+successor on all 29 unit/target combinations. Independent `cmp` calls
+matched each of the 29 optimized IR pairs and 29 object pairs. Symbol
+policy, the custom Foundation program printing 42, and the missing grammar
+rejection all passed. The complete comparison took 419.31 s wall,
+532.52 s CPU and 949,172 KiB peak RSS on CPUs 4–7. The original failure
+took 1.16 s on its single row. The full matrix and first-row failure cover
+different amounts of work.
+
+Both Jenkins formatter CTests passed on the receiver. During their initial
+two-lane build, Clang under PRoot stopped compiling `guest-native-test.ll`
+with a stack dump. The serial Ninja retry compiled the same input and
+completed both test executables. The relocated successor passed development
+host verification. Its restricted-PATH control confirmed the expected
+missing-Clang diagnostic. The candidate also built the UTF-8 decoder and
+oracle for separate address/leak and thread sanitizer runs. Both returned
+the expected result. TSan failed to initialize five times on the container's
+denied `personality` call before one process reached and passed the oracle.
+The link maps identify the ordinary guest host runtime. These executions
+cover the serial guest. The Tower IR instrumenter has no UBSan mode.
+
+Host 11 has two Xeon E5-2699 v4 sockets (44 cores, 88 hardware threads)
+and a 10.56-CPU quota. Matched object emissions used CPUs 4–7, Debian LLVM
+19.1.7, a warm filesystem and one process at a time. For each unit, compiler
+and requested width, one warm-up preceded three scored runs with alternating
+compiler order. The table gives medians. Each compiler repeated its object
+bytes at both widths. Each new object also matched its independent successor
+comparison. The interpreter objects differ between pins.
+
+| Linux x64 library | Jobs | Wall seconds, old → new | CPU seconds, old → new | Peak KiB, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| UTF-8 | 1 | 0.44 → 0.39 | 0.44 → 0.39 | 90,296 → 90,676 |
+| UTF-8 | 4 | 0.46 → 0.48 | 0.48 → 0.51 | 94,588 → 95,152 |
+| Interpreter | 1 | 3.74 → 3.71 | 3.74 → 3.70 | 258,696 → 257,672 |
+| Interpreter | 4 | 3.85 → 3.79 | 4.51 → 4.43 | 266,580 → 265,892 |
+
+The timing samples cover the complete old and new bootstrap packages. Peak
+RSS measures process memory. No per-allocation counters were enabled.
+Packet `c6de1279-5f0e-45cd-83a3-16838ea4ca21.tar.gz` contains the console,
+commands, original and repaired comparisons, oracle runs, sanitizer logs,
+measurements and the local review bundle. The full Jenkins rerun, later
+browser and deployment stages, and publication remain with the manager.
