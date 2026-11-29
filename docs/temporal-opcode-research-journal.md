@@ -152581,3 +152581,33 @@ A browser experiment retained 46 px with a 3.5 rem minimum and scrolled
 the second link fully into view. The shipped pane allows vertical
 scrolling when constrained and reserves 4 rem for the file list. This
 keeps the sample links in the same pane and preserves the verifier.
+
+#### Native Cocoa restoration after a corner drag
+
+[Run 46305463011](https://github.com/TrevorSundberg/tower/actions/runs/46305463011)
+built application `303ea05ed27aa15b53c500327b9dd43d7cf7d23e` with compiler
+`dcd640ac37b163d1839406129ef1766ec4d32d09`. The universal app tar hashes to
+`74f263fa71d23d33a1a3595ec113736016bd2de6aed0bbcda1da2104bd1e399f`.
+The native arm64 link used that build's application and runtime objects.
+Both signed executables ran on macOS 15.8.2 (24H232), VirtualMac2,1, with
+one 1024×768 display. The four geometry trials, observers and games exited 0.
+
+| Executable | WindowServer ID | Initial outer rectangle | After corner drag |
+| --- | --- | --- | --- |
+| Native arm64 decorated | 29 | (152,112) 720×478 | — |
+| Native arm64 borderless | 65 | (152,142) 720×450 | (233,199) 639×393 |
+| Universal decorated | 131 | (152,114) 720×478 | — |
+| Universal borderless | 167 | (152,141) 720×450 | (233,198) 639×393 |
+
+Each window returned to the same rectangle and drawable twice after visiting
+desktop fullscreen. Each borderless window then repeated the two cycles at
+its resized placement. Decorated clients measured 720×450 inside the titled
+frame. The manager checked all twelve returns against the initial or resized
+rectangle on the same window ID and display. Independent PNG decoding
+matched both sample points in all sixty captures. The arm64 report archive
+SHA-256 was `b631c00f6506ffef82e60fe9314707f0882954512a30b4f4a4e8e5a5875f9b7b`.
+The separate arm64 fence comparison failed its first staging-quiet-tag trial.
+Intel's default generated draw exited 134 and its comparison also failed.
+This run covers Apple silicon virtual-display geometry. Physical display
+changes and hardware keyboard repeat cadence remain unmeasured. The receipt
+and README edits add no executable code or Playground build inputs.
