@@ -152704,6 +152704,7 @@ and its geometry still require a real focus transfer. Follow-up
 `64d2168c-a271-44c6-af93-a846aaa7ec9b` exercises the normal task switcher
 with the helper established as the previous foreground window. These
 result entries change no runtime or Playground inputs.
+
 ### Packaging the bound vertex color page in the Playground
 
 Assignment `0f3de630-91f8-44de-b095-b50ee5c7eef1`, host 4. The
@@ -152819,3 +152820,27 @@ revision. The assignment packet contains the commands, hashes, screenshots,
 mapped data, failed harness runs, diffs and both review bundles. Atomic
 publication, hosted verification and the Jenkins observation belong to
 the rendering manager.
+
+During final delivery review main advanced again, to the Win32 focus
+change `d9903786`. Rebasing the local review branch rewrote the packaged
+source ID. The final merge preserves the original build commit and
+the public Win32 changes. The packaging inputs still match `fe196221`;
+the Pages parent remained `58153487`.
+
+Final reconciliation includes the Windows observation at `30d8c465`.
+Its two documentation changes preserve all frozen package inputs.
+
+During manager integration, an ordinary rebase replayed the source commits
+on current main and omitted the merge ancestry for the tested build. The
+reachability check stopped publication. Merging the verified worker head
+restored the original build commit and concurrent journal entries. The tree
+then matched the worker head exactly before this receipt was added.
+
+The manager verified all 314 packet members and all 161 Pages manifest
+assets. Each of the seven served sample files matched the existing qualified
+ZIP, including the translator's whitespace in the vertex shader. Independent
+decoding of the two Chromium viewport PNGs and two X11 desktop PNGs matched
+every RGBA byte to the corresponding CPU reference and GPU readback. The
+160 left and 192 right triangle pixels exchanged colors; all 1,696 background
+pixels stayed fixed in both frames. These checks used the archived headed
+browser run. The default-flags trial on that host reported no WebGPU adapter.
