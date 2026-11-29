@@ -144225,3 +144225,12 @@ commands, frozen inputs, per-case measurements and local commit are in
 assignment `bef9a102-ad26-466a-a1d5-44f16144e16d`. Manager review and the
 next ordinary run are pending. Hosted acceptance remains at the two recorded
 verifier failures.
+
+Manager review independently found zero command-output lines between the end
+of the displayed prepare script and runner finalization in job 141283967576.
+The manager replayed the two workflow scripts on Debian with jq 1.7 and
+PyYAML. For the malformed JSON input, this jq returns 5 and host 11's jq
+1.6 returned 4. Updating only the local fixture's expected jq status gave
+identical exit, request and output records in all 30 before/after pairs.
+The published site payload and its tested build identity are unaffected
+by these workflow diagnostics.
