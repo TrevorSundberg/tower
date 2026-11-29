@@ -117,6 +117,7 @@ struct FrontendUnit {
     mode: u32;
     success: bool;
     configured: bool;
+    staged_scalars: StagedScalarSession;
     execution: WorkReservation;
 }
 
@@ -238,6 +239,8 @@ fn frontend_unit_compile(job: FrontendUnit*): void {
         return;
     }
     semantic_initialize(&job.program, root, batch.width);
+    if job.staged_scalars.program == &job.program { job.program.staged_scalars = &job.staged_scalars; }
+    defer { job.program.staged_scalars = null; job.staged_scalars = default; }
     var source: FrontendSource;
     source.data = job.source.storage.data;
     source.length = job.source.length;
@@ -270,7 +273,10 @@ export fn frontend_units_cancel(batch: FrontendUnits*): void {
     if batch.settle != null { batch.settle(batch.continuation, false); }
     for(var ordinal: usize = 1; ordinal <= batch.count; ordinal++) {
         var job = frontend_units_job(batch, ordinal);
-        if job != null { frontend_units_release(batch, &job.execution); }
+        if job != null {
+            job.staged_scalars = default;
+            frontend_units_release(batch, &job.execution);
+        }
     }
     if batch.view is not null {
         entity_view_close(batch.view);
@@ -736,4 +742,18 @@ export fn frontend_units_error(batch: FrontendUnits*): u8* {
     }
     var error = syntax_version_diagnostic_text(&job.diagnostic);
     return error[0] == 0 ? "Unable to allocate compilation unit storage": error;
+}
+
+// The requesting owner keeps this binding live through completion or cancel.
+export fn frontend_units_staged_scalars(batch: FrontendUnits*, ordinal: usize, session: StagedScalarSession*): bool {
+    if batch.started || batch.finished { return false; }
+    var job = frontend_units_job(batch, ordinal);
+    if job == null { return false; }
+    if session != null && (session.context == null || session.lookup == null || session.publish == null) { return false; }
+    if session == null { job.staged_scalars = default; }
+    else {
+        job.staged_scalars = *session;
+        job.staged_scalars.program = &job.program;
+    }
+    return true;
 }

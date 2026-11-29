@@ -512,6 +512,95 @@ fn sem_evaluation_observe_calls(c: SemanticContext*, result: SemanticEvaluation*
     return true;
 }
 
+fn staged_scalar_supported(c: SemanticContext*, result: SemanticEvaluation*): bool {
+    if c.program.staged_scalars == null || c.program.staged_scalars.program != c.program
+        || !result.requested || result.owner == null || result.inferred
+        || result.aggregate || result.type_argument || result.literal != result.subject { return false; }
+    var t = &sem_get(result.subject).type;
+    return t.scalar == SI32 && t.record == null && t.pointers == 0;
+}
+
+fn sem_scalar_site(c: SemanticContext*, result: SemanticEvaluation*): StagedScalarSite {
+    return { program: c.program, owner: result.owner, subject: result.subject, evaluation_function: result.function,
+        executable_kind: c.executable_ready, dependency_kind: c.evaluation_ready };
+}
+
+// The invocation may already have suspended on a call. The retained consumer
+// only admits effect-free scalar computations. A missing executable runs
+// through the ordinary interpreter, including its normal suspend/resume path.
+fn sem_evaluation_replay(c: SemanticContext*, result: SemanticEvaluation*): bool {
+    if !staged_scalar_supported(c, result) || !result.started || result.invocation.state.failed
+        || result.invocation.state.storage_error != WorkBudgetError.None { return false; }
+    var site: StagedScalarSite = sem_scalar_site(c, result);
+    var inputs: vector(void*) = default;
+    defer vector_dispose(&inputs);
+    var value: u64 = 0;
+    var session = c.program.staged_scalars;
+    if !session.lookup(session.context, &site, &inputs, &value) { return false; }
+    foreach (var input in &inputs) {
+        var id = work_find(&c.queries, input, convert(u32, SemanticQuery.ExecutableFunction), 0);
+        if id == 0 || work_task(&c.queries, id).state != WorkState.Succeeded { return false; }
+    }
+    foreach (var input in &inputs) {
+        var id = work_find(&c.queries, input, convert(u32, SemanticQuery.ExecutableFunction), 0);
+        if !sem_query_check(c, result.subject, work_observe(&c.queries, &result.ticket, id)) {
+            return false;
+        }
+    }
+    result.invocation.context.result = value;
+    return true;
+}
+
+fn sem_scalar_publish(c: SemanticContext*, result: SemanticEvaluation*, reused: bool): void {
+    var graph = &c.queries;
+    var inputs: vector(void*) = default;
+    defer vector_dispose(&inputs);
+    var edge = work_task(graph, result.ticket.task).dependencies;
+    while edge != 0 {
+        var link = &graph.edges.data[edge - 1];
+        var producer = work_task(graph, link.dependency);
+        if producer.query == convert(u32, SemanticQuery.ExecutableFunction) {
+            if producer.state != WorkState.Succeeded || !vector_push(&inputs, producer.subject) {
+                return;
+            }
+        }
+        edge = link.next_dependency;
+    }
+    var site = sem_scalar_site(c, result);
+    var session = c.program.staged_scalars;
+    session.publish(session.context, &site, &inputs, result.invocation.context.result, reused);
+}
+
+fn sem_evaluation_complete(c: SemanticContext*, result: SemanticEvaluation*, reused: bool): void {
+    var invocation = &result.invocation;
+    if result.aggregate { sem_evaluation_aggregate_publish(c, result); }
+    else {
+        sem_evaluation_value(result.subject, invocation, invocation.context.result);
+        sem_evaluation_value(result.literal, invocation, invocation.context.result);
+    }
+    var success = true;
+    if invocation.state.failed || invocation.state.storage_error != WorkBudgetError.None {
+        success = sem_evaluation_failed(c, result);
+    }
+    foreach(var &alias in &result.aliases) {
+        if invocation.state.failed || !success { break; }
+        var original = sem_get(alias.original);
+        if original.constant || original.kind == KFunctionReference || original.kind == KTypeReference {
+            var target = sem_get(alias.clone);
+            target.bits = original.bits;
+            target.binding = original.binding;
+            target.element = original.element;
+            target.kind = original.kind;
+            target.constant = original.constant;
+        }
+    }
+    result.ready.failed = invocation.state.failed || !success || !sem_ok(c);
+    result.ready.ready = true;
+    if !result.ready.failed && staged_scalar_supported(c, result) { sem_scalar_publish(c, result, reused); }
+    sem_require(work_finish(&c.queries, &result.ticket, sem_ok(c) && success));
+    interpreter_invocation_dispose(invocation);
+}
+
 // One bounded interpreter frontier. Keep final cycle/error selection separate
 // so a pipeline coordinator can service a waiting type/body/lowering phase.
 export fn sem_evaluation_pump(c: SemanticContext*): SemanticPumpResult {
@@ -557,6 +646,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
         var view = entity_view_open(c.program.root);
         sem_require(view != null);
         var count: usize = 0;
+        var replayed: SemanticEvaluation* = null;
         var ticket: WorkTicket;
         while count < SemanticPreparationWindow && work_take_query(&c.queries, &ticket, EvaluationQuery) {
             var task = work_task(&c.queries, ticket.task);
@@ -566,6 +656,7 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
             result.ticket = ticket;
             if !sem_phase_evaluation_admit(c, result, &result.ticket) { continue; }
             batch.data[count++] = result;
+            if sem_evaluation_replay(c, result) { replayed = result; break; }
         }
         if !sem_ok(c) || !work_ok(&c.queries) {
             entity_view_close(view);
@@ -580,9 +671,12 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
         // No results become visible until all readers in this window join.
         for(var i: usize = 0; i < count; i++) { sem_require(batch.data[i].started); }
         var receipt: WorkReservation;
-        var extra = sem_workers_admit(c, count, &receipt);
+        // Preserve ticket order. The final cached ticket skips dispatch and
+        // publishes through the same join as the preceding interpreter jobs.
+        var running = replayed == null ? count : count - 1;
+        var extra = sem_workers_admit(c, running, &receipt);
         defer sem_workers_release(c, &receipt);
-        sem_require(compiler_kernel_dispatch_admitted(&c.workers, batch.data, count, extra));
+        sem_require(compiler_kernel_dispatch_admitted(&c.workers, batch.data, running, extra));
         entity_view_close(view);
         index = 0;
         while index < count {
@@ -601,32 +695,8 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
                 sem_require(work_finish(&c.queries, &result.ticket, optional));
                 interpreter_invocation_dispose(invocation);
             } else {
-                if invocation.state.done {
-                    if result.aggregate { sem_evaluation_aggregate_publish(c, result); }
-                    else {
-                        sem_evaluation_value(result.subject, invocation, invocation.context.result);
-                        sem_evaluation_value(result.literal, invocation, invocation.context.result);
-                    }
-                    var success = true;
-                    if invocation.state.failed || invocation.state.storage_error != WorkBudgetError.None {
-                        success = sem_evaluation_failed(c, result);
-                    }
-                    foreach(var &alias in &result.aliases) {
-                        if invocation.state.failed || !success { break; }
-                        var original = sem_get(alias.original);
-                        if original.constant || original.kind == KFunctionReference || original.kind == KTypeReference {
-                            var target = sem_get(alias.clone);
-                            target.bits = original.bits;
-                            target.binding = original.binding;
-                            target.element = original.element;
-                            target.kind = original.kind;
-                            target.constant = original.constant;
-                        }
-                    }
-                    result.ready.failed = invocation.state.failed || !success || !sem_ok(c);
-                    result.ready.ready = true;
-                    sem_require(work_finish(&c.queries, &result.ticket, sem_ok(c) && success));
-                    interpreter_invocation_dispose(invocation);
+                if invocation.state.done || result == replayed {
+                    sem_evaluation_complete(c, result, result == replayed);
                 } else {
                     var waiting = invocation.context.waiting;
                     if invocation.context.waiting_type {

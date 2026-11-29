@@ -2,6 +2,7 @@ import tower;
 import edit_sequence;
 import product_edits;
 import function_edits;
+import staged_edits;
 import ..host.driver_files;
 import ..library.bytes;
 import ..library.testing;
@@ -36,6 +37,7 @@ var body_sequence:bool;
 var semantic_revisions:usize[2];
 var product_generations:usize[2];
 var body_mode:bool;
+var scalar_replay:bool;
 var revision:usize;
 var diagnostic_offset:usize;
 var builds:usize[2];
@@ -88,6 +90,10 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
     var product_row = false;
     var content_row = false;
     var content:usize; var hits:usize; var repair_formats:usize;
+    var via_hit = false;
+    var via_leaf = false;
+    var cold_leaf = false;
+    var via_other = false;
     var seen:usize = 0;
     var local_reused:usize; var local_checked:usize;
     var local_counts = false;
@@ -97,6 +103,12 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
         assert(fgets(text, convert(i32, sizeof(decltype(line))), replies) != null, "driver closed before reply");
         var length = strlen(text);
         assert(length != 0 && text[length-1] == *"\n" && fwrite(text, 1, length, trace) == length);
+        if strncmp(text, "scalar=via_hot ", strlen("scalar=via_hot ")) == 0 {
+            via_hit ||= length >= strlen("reused=1\n") && strcmp(text + length - strlen("reused=1\n"), "reused=1\n") == 0;
+            via_leaf ||= strcmp(text, "scalar=via_hot input=leaf\n") == 0;
+            via_other ||= strcmp(text, "scalar=via_hot input=other\n") == 0;
+        }
+        cold_leaf ||= strcmp(text, "scalar=cold input=leaf\n") == 0;
         var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
         if sscanf(text, "unit=%zu content_revision=%zu content_hits=%zu repair_formats=%zu",
             &unit, &content, &hits, &repair_formats, null, null) == 4 {
@@ -124,7 +136,7 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
                   &unit, &checks, &bodies, &lowers, &emits, &total) == 6 {
             assert(unit == seen && unit < 2, "missing or duplicate unit counters");
             var reached = unit == 0 || checked || edit.library_error;
-            var edited = unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null;
+            var edited = (unit == 0 ? edit.entry != null || edit.grammar != null : edit.library != null) || edit.command != null && *edit.command == *"p";
             assert(!body_mode || local_counts, "missing local body counts");
             var repaired = body_mode && unit == 1 && edited && local_reused != 0 && local_checked != 0;
             if body_mode && body_sequence && unit == 1 { assert(repaired == edit.eligible_body, "unexpected body repair"); }
@@ -162,6 +174,14 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             var index:usize; var ok:usize;
             assert(sscanf(text, "reply=%zu ok=%zu", &index, &ok, null, null, null, null) == 2);
             assert(index == revision && ok == convert(usize, success) && seen == 2, edit.label);
+            if scalar_replay && getenv("TOWER_UNIT_NO_RECEIPT_MEMORY") == null && getenv("TOWER_SCALAR_EDITS") != null {
+                if strcmp(edit.label, "independent") == 0 { assert(via_hit && via_leaf, "nested result should be reused"); }
+                if strcmp(edit.label, "nested_leaf") == 0 { assert(!via_hit && via_leaf, "nested producer edit must miss"); }
+                assert(cold_leaf == (strcmp(edit.label, "taken") == 0), "branch acquired wrong executable");
+                if strcmp(edit.label, "shadow") == 0 || strcmp(edit.label, "alias_leaf") == 0 { assert(via_leaf && !via_other && !via_hit); }
+                if strcmp(edit.label, "alias_other") == 0 || strcmp(edit.label, "unshadow") == 0 { assert(via_other && !via_leaf && !via_hit); }
+                if edit.command != null && *edit.command == *"p" || strcmp(edit.label, "repair") == 0 || strcmp(edit.label, "after_cancel") == 0 { assert(!via_hit); }
+            }
             if sibling_error != null {
                 assert(fclose(trace) == 0);
                 close_driver();
@@ -203,7 +223,7 @@ fn visit_edit(edit:UnitEdit):void {
     save_copy("../../edit_rules.tower", "edit_rules.tower");
     save_copy("../../neighbor.tower", "neighbor.tower");
     var trace = fopen("trace", "wb");
-    assert(trace != null && fwrite("b", 1, 1, commands) == 1 && fflush(commands) == 0);
+    assert(trace != null && fwrite(edit.command ?? "b", 1, 1, commands) == 1 && fflush(commands) == 0);
     check_reply(&edit, trace);
     if edit.write_failure { assert(system("prlimit --pid $(cat ../pid) --fsize=unlimited:unlimited") == 0); }
     save_copy("../process.stat", "process.stat");
@@ -247,6 +267,7 @@ fn visit_edit(edit:UnitEdit):void {
 }
 
 fn run_edits():void {
+    if getenv("TOWER_SCALAR_EDITS") != null { scalar_edits(visit_edit); return; }
     if zero_hits { different_products(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
     if getenv("TOWER_FUNCTION_EDITS") != null { function_edits(visit_edit); return; }
@@ -260,7 +281,8 @@ fn exercise():void {
     var combined = strcmp(mode, "body-products") == 0;
     body_mode = combined || strcmp(mode, "body") == 0;
     products = combined || strcmp(mode, "products") == 0;
-    retained = body_mode || products || strcmp(mode, "retained") == 0;
+    scalar_replay = strcmp(mode, "staged") == 0;
+    retained = scalar_replay || strcmp(mode, "staged-check") == 0 || body_mode || products || strcmp(mode, "retained") == 0;
     assert(retained || strcmp(mode, "direct") == 0);
     zero_hits = getenv("TOWER_EDIT_ZERO") != null;
     assert(mkdir(mode, private_directory) == 0 && chdir(mode) == 0, "run direct then retained in a fresh directory");

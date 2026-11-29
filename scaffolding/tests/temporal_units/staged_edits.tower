@@ -1,0 +1,52 @@
+import tower;
+import edit_sequence;
+import ..library.bytes;
+import ..library.testing;
+
+extern fn strlen(text:u8*):usize;
+
+fn scalar_edit(visit:function(void, UnitEdit), edit:UnitEdit, leaf:u8*, branch:u8*, sample:u8*):void {
+    var source:ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var parts:u8*[7] = {"import tower;\nexport fn leaf(x:i32):i32 { return ", leaf,
+        "; }\nexport fn via(x:i32):i32 { return leaf(x); }\nexport fn hot(x:i32):i32 { return comptime(leaf(2)); }\nexport fn via_hot(x:i32):i32 { return comptime(via(2)); }\nexport fn cold(x:i32):i32 { return comptime(",
+        branch, " ? leaf(2) : 7); }\nexport fn neighbor(x:i32):i32 { return hot(x)+via_hot(x)+cold(x); }\nexport fn sample(x:i32):i32 { return ",
+        sample, "; }\n"};
+    foreach (var part in &parts) { assert(bytes_append(&source, part, strlen(part))); }
+    assert(bytes_push(&source, 0));
+    edit.library = source.data;
+    visit(edit);
+}
+
+fn alias_edit(visit:function(void, UnitEdit), edit:UnitEdit, alias:u8*, choice:u8*):void {
+    var source:ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var parts:u8*[5] = {"import tower;\nexport fn leaf(x:i32):i32 { return x + 1; }\nexport fn other(x:i32):i32 { return x * 4; }\nfn invoke(f:function(i32,i32), x:i32):i32 { ",
+        alias, " }\nexport fn via_hot(x:i32):i32 { return comptime(invoke(", choice,
+        " ? leaf : other, 2)); }\nexport fn cold(x:i32):i32 { return comptime(false ? invoke(other, 2) : 7); }\nexport fn neighbor(x:i32):i32 { return via_hot(x)+cold(x); }\nexport fn sample(x:i32):i32 { return x; }\n"};
+    foreach (var part in &parts) { assert(bytes_append(&source, part, strlen(part))); }
+    assert(bytes_push(&source, 0));
+    edit.library = source.data;
+    visit(edit);
+}
+
+fn scalar_edits(visit:function(void, UnitEdit)):void {
+    var entry = "import tower;\nextern fn sample(x:i32):i32;\nextern fn neighbor(x:i32):i32;\nprint(sample(13) + neighbor(13));\n";
+    scalar_edit(visit, {label:"original", entry:entry, grammar:"import tower;", output:"26\n", ..default}, "x + 1", "false", "x");
+    scalar_edit(visit, {label:"independent", output:"27\n", ..default}, "x + 1", "false", "x + 1");
+    scalar_edit(visit, {label:"nested_leaf", output:"29\n", ..default}, "x + 2", "false", "x + 1");
+    scalar_edit(visit, {label:"taken", output:"26\n", ..default}, "x + 2", "true", "x + 1");
+    scalar_edit(visit, {label:"undo", restore:"original", output:"26\n", ..default}, "x + 1", "false", "x");
+    var alias = "var alias=f; return alias(x) + alias(x);";
+    alias_edit(visit, {label:"alias_leaf", output:"26\n", ..default}, alias, "true");
+    alias_edit(visit, {label:"alias_other", output:"36\n", ..default}, alias, "false");
+    alias_edit(visit, {label:"shadow", output:"26\n", ..default}, "var alias=f; { var alias=leaf; return alias(x) + alias(x); }", "false");
+    alias_edit(visit, {label:"unshadow", restore:"alias_other", output:"36\n", ..default}, alias, "false");
+    scalar_edit(visit, {label:"failed", library_error:true, ..default}, "missing", "false", "x");
+    scalar_edit(visit, {label:"repair", restore:"original", output:"26\n", ..default}, "x + 1", "false", "x");
+    scalar_edit(visit, {label:"cancel", library_error:true, command:"c", ..default}, "x + 1", "false", "x + 1");
+    scalar_edit(visit, {label:"after_cancel", restore:"original", output:"26\n", ..default}, "x + 1", "false", "x");
+    visit({label:"profile", command:"p", restore:"original", output:"26\n", ..default});
+    visit({label:"profile_undo", command:"p", restore:"original", output:"26\n", ..default});
+    visit({label:"same", restore:"original", output:"26\n", ..default});
+}

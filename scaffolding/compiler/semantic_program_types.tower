@@ -29,4 +29,23 @@ struct SemanticProgram {
     resource: SemanticResourceFailure;
     test_mode: bool;
     test_count: usize;
+    staged_scalars: StagedScalarSession*;
+}
+
+// Synchronous coordinator callbacks for an optional session owner. All node
+// arguments and the declaration vector belong only to this compilation.
+// lookup may supply integer bits only after validating the current bindings.
+struct StagedScalarSite {
+    program: SemanticProgram*;
+    owner: void*;
+    subject: void*;
+    evaluation_function: void*;
+    executable_kind: void*;
+    dependency_kind: void*;
+}
+struct StagedScalarSession {
+    program: SemanticProgram*; // Bound by the unit. Worker snapshots cannot publish.
+    context: void*;
+    lookup: function(bool, void*, StagedScalarSite*, vector(void*)*, u64*);
+    publish: function(void, void*, StagedScalarSite*, vector(void*)*, u64, bool);
 }

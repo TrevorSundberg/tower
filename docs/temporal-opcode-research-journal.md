@@ -147282,3 +147282,69 @@ publication or rollback after validation. The literal repair still updates
 bits only. Source, overlay, negative controls and raw runs are in host-2
 assignment ce407a0d-4264-47c4-86c5-b5d8e4d9df28. Publication belongs
 to the manager.
+
+## Retaining reached scalar evaluation inputs across joined unit requests
+
+Host 2 assignment 6f5f6b98 starts at the checked 95f993e6 bundle over
+ff33a9a3. The previous live-world test found both the direct `via` and
+nested `leaf` executable queries at the Evaluation join. Running the
+supplied receiver in corpus mode reproduced its strict failing predecessor,
+all exact/taken/function-value read and kernel rows, 60 per-unit count
+rows, cold objects, Foundation, guest results and failure diagnostics.
+The older graph died with the semantic context. Reading the folded return
+literal in the retained program could not recover its producer identities.
+
+The opt-in native unit client now binds a unit-private scalar result
+consumer to the ordinary semantic compilation. Each running Evaluation
+ticket exposes its directly observed, succeeded ExecutableFunction inputs
+at the joined result publication. The coordinator sees the declaration
+subjects while their world and the executable clones are live. The
+consumer copies the result bits and the identity and source version of
+each reached executable into the retained disk unit's pending receipts before
+semantic teardown. The identity
+is scoped to the retained lexical module path and unique declared name.
+The version covers the existing source map's full declaration byte span.
+An explicit stage is distinguished by its offset within the owning
+declaration. Ambiguous names and other modules fall back. The outer
+semantic/target profile belongs to the receipt set. The current experiment
+fixes the compiler process, x86_64-pc-linux-gnu and eight-byte pointers.
+
+At the next ordinary request the direct-call consumer walks the currently
+bound evaluation function and ready executable mappings. Admission requires
+a literal i32 argument, optionally one directly bound forwarding frame,
+and one i32 arithmetic leaf. The operands must be the corresponding
+parameter, preceding local or immediate. The declarations, return and
+operand types, local binding identities, operation, argument and leaf
+immediate are checked. Unsupported control, function values, captures
+and effects run through the interpreter. No source evaluator runs here.
+The current preparation builds its usual clones. Missing producers run
+through the existing interpreter suspension. A hit attaches the current
+executable queries to the current ticket and skips its remaining kernel.
+Publication materializes the bits and updates the ordinary evaluation
+aliases after joining and closing the read view. World pointers, local
+indices and query ordinals never select a declaration across requests.
+
+An unchanged entry keeps its joined world, document and Foundation. On
+library edits its old world is closed before building a replacement.
+Only the disk histories and scalar records survive this boundary. The
+unit owns those records under a session byte ledger. Scratch pointers and
+the callback borrow last through the unit join or cancellation. Workers
+with program snapshots cannot publish into the scalar owner. A successful
+join moves the pending records to the disk unit. A failed/cancelled request
+withdraws products and retires receipts. Optional receipt allocation refusal
+drops the unavailable entry. The ordinary semantic result still publishes.
+No checked function body, local or control target moves between worlds.
+
+In the first paired edit the checked unit captured hot=3 and via_hot=3.
+Changing only sample preserved both receipts and skipped two Evaluation
+kernels (29 to 27), with nine Body and ten Lower kernels in either case.
+Changing the nested leaf then folded both callers to 4. Cold stayed 7
+with an empty executable set until its condition changed. Both the
+one-lane and four-lane sessions matched all cold products and failures.
+The outer cancellation trial discarded three pending receipts. The first
+controller incorrectly asserted that tentative work could never observe
+a hit before cancellation. The corrected assertion checks withdrawal and
+the next rebuild. In the broken consumer the forwarded leaf's changed
+version and arithmetic input were ignored. The checked guest printed 29,
+the broken one 28; its via_hot still returned 3. The body-transfer work
+owned by 57203440 and the prior milestone packaging are independent.

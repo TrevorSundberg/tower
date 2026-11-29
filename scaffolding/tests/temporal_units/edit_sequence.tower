@@ -5,6 +5,7 @@ import tower;
 // cross-unit call whose implementation can change with the entry held fixed.
 struct UnitEdit {
     label: u8*;
+    command: u8*;
     output: u8*;
     entry: u8*;
     grammar: u8*;
