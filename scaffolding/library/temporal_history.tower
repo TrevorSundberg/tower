@@ -167,7 +167,8 @@ fn temporal_source(h: TemporalHistory*, source: u8*, width: usize): bool {
     var base = bits(usize, h.bytes);
     var at = bits(usize, source);
     if source == null { return false; }
-    if at >= base && at - base < h.size { return width <= h.size - (at - base); }
+    // The reserved end byte belongs to this allocation and has no readable payload.
+    if at >= base && at - base <= h.size { return width <= h.size - (at - base); }
     return true;
 }
 
