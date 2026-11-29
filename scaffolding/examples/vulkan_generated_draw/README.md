@@ -35,6 +35,45 @@ Success exits zero with `checked_frame=11`, `packet_count=3` and
 `build/generated-draw/frames.bin`. On an RTX 3060 with NVIDIA 615.71.09, the
 checkout build matched all 2,842,338 pixels. [Checkout qualification](../../../docs/temporal-opcode-research-journal.md#public-checkout-build-of-the-vulkan-generated-draw-window)
 
+## Flat vertex-to-fragment draw
+
+On the same Linux build and device prerequisites, use the opt-in package.
+
+```sh
+scaffolding/examples/vulkan_generated_draw/build build/flat --flat-draw
+VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation build/flat/run --flat-draw --adapter 0
+```
+
+The build invokes the ordinary driver and disassembles its validated outputs.
+To repeat the shader steps directly from the checkout, run the following.
+
+```sh
+s=scaffolding/examples/shader_indirect/shaders
+build/native/towerc "$s/flat_vertex.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o build/flat/flat_vertex.spv
+build/native/towerc "$s/flat_fragment.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o build/flat/flat_fragment.spv
+for mod in build/flat/flat_{vertex,fragment}.spv; do
+    spirv-val --target-env vulkan1.1 "$mod" && spirv-dis "$mod" || exit 1
+done
+```
+
+On both extents, the enabled indirect draw uses indices 0, 1, 2. The
+enabled direct draw uses 4, 5, 6. Their low index bits produce the same
+triangle. Each vertex returns its signed 16-bit index minus one converted
+to u32. Flat interpolation selects the first vertex of each triangle.
+The fragment computes `word * 2365747 + 5942056` with u32 wraparound.
+The host supplies draw arguments and clear color. The graphics layout
+has zero descriptor sets and push ranges.
+
+The CPU fixture computes coverage at pixel centers and derives RGB from
+the expected provoking index. The checker accounts for attachment channel
+order and sRGB encoding. It verifies the full frame including uncovered
+pixels, the draw packet and guard bytes after each fence and presentation.
+On the RTX 3060 Laptop GPU, both extents gave triangle RGBA
+`f5 91 36 ff` (indirect) and `c1 f6 c6 ff` (direct).
+The captured format was BGRA8 UNORM. Across twelve frames, 2,842,338
+pixels matched. Keep `frames.bin` from each run separately.
+[Source signatures and SPIR-V locations](../shader_fragment/README.md#one-flat-unsigned-word-on-vulkan)
+
 ## Windows x64
 
 Extract the whole Win64 package and run this from Command Prompt.
