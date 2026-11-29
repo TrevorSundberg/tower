@@ -153514,3 +153514,74 @@ against the selected libc or Win32 input functions. Initial build logs include a
 missing system LLVM library, two incomplete ELF sysroots and a Tower syntax
 diagnostic. The final builds use the checked-in bootstrap, a local LLVM 19 DSO
 and the host's glibc with Debian development startup objects.
+
+### Runtime script watch qualification on host 10
+
+The watch implementation rebased onto public 19f80510770a89a29225d3f628df68d80e24c863
+as a0a27598. Its compiler, runtime, watch and fixture inputs matched the
+pre-rebase freeze. Commit 7ab97bf3 adds attachment to an already running
+service. Seeding the independent consumer with `axis` produced zero callbacks
+on the equal disk image and one changed byte on `axes`. The merged inputs,
+including this path, were exercised again with the public 7430bdb3 bootstrap
+and repository Foundation at one compiler job.
+
+The six focused CTest entries passed using the checked-in driver with an
+explicit local glibc sysroot. Each of 100 further processes per backend
+passed (VFS, inotify, counted polling). The existing full Linux fixture
+observed real kernel queue overflow, retired descriptors and joined its
+concurrent writer. The set fixture added an unresolved directory, discovered
+its file, moved the parent, rebound, removed a subscription and rejected
+a late ticket. The splice consumer checked ranges, counts, embedded NULs,
+missing versus empty, service rejection, diff-limit refusal and retry. An
+attach guard exercised cancellation inside the borrow. All tests used the
+synchronous owner-thread controller. The Linux, macOS and Windows production
+host-driver units also compiled as objects with their extracted file openers.
+
+A real Chromium 159.0.8154.6 worker invoked the Wasm push export, changed its
+loaned source bytes and verified the retained image. Late delivery returned
+Stale. The module imported only the Tower trap. The Windows x64 PE linked
+against kernel32, msvcrt and the project's kernelbase stack-probe ABI. An
+initial link lacked the probe import. The executable passed on Wine 8.0 with
+Win32 rename-over-existing and the regular-file reader. The separate wrong
+initial-state control exited 1. Wine's 32-bit setup warning accompanied the
+first 64-bit run. macOS arm64 and x86-64 polling fixtures produced Mach-O
+objects. Native macOS and Windows runs and connection of the companion
+runtime service to the callback remain downstream acceptance steps. The
+packet contains the arm64 runtime object and Windows executable.
+
+ASan with leak detection and TSan completed all three final Linux fixtures.
+The source-to-IR instrumentation tool ran LLVM 19.1.7 passes. Link maps identify
+the checked-in host runtime's libc heap and compiler-rt 19. The packet includes
+instrumented reads and writes in script_push and script_seed. The first
+GCC TSan runtime link lacked LLVM's memory interceptors. With matching
+compiler-rt, seven Linux/poll TSan process starts hit the container's denied
+personality syscall before entry. Retries reached both tests and exited zero.
+The VFS TSan case entered on its first final launch. Tower source-level UBSan
+coverage is open. The measured controller uses one lane. It dispatches no
+worker jobs itself.
+
+**Cost of delivery.** One AMD EPYC 7302 host, 32 logical CPUs, CPU 2 pinned,
+one owner and one timing process at a time. The kernel was 6.8.0-60-generic.
+Four counterbalanced scored pairs followed a warmup. Each direct or watched
+run delivered the same byte changes and checksum. The baseline called
+temporal_source_diff and the consumer directly. The candidate also copied
+the counted push, debounced, diffed and submitted one row.
+
+| Bytes / changes | Direct / watched ns per change | Second invocation ns | Process wall / CPU seconds, direct then watched | Median peak RSS KiB |
+| --- | ---: | ---: | --- | ---: |
+| 64 / 100,000 | 1,878 / 1,931 | 4,360 / 4,515 | 0.18 / 0.18, 0.19 / 0.19 | 1,284 / 1,284 |
+| 4,096 / 2,000 | 110,367 / 111,180 | 128,660 / 127,475 | 0.22 / 0.22, 0.22 / 0.22 | 1,282 / 1,156 |
+
+The controller retained 250 and 8,314 bytes of owner, row and buffer capacity
+respectively. Cumulative diff allocation requests matched at 128,899,343
+and 147,693,055 bytes. The legacy 16,000-event full writer/notification run
+returned 48,000 callbacks and checksum 4,416,000 on both builds. Median
+wall/CPU was 4.445/3.960 s before and 4.795/4.255 s after. The measured
+notification/repair interval increased from 24.488 to 25.018 microseconds.
+Across the four pairs process time ranged from 3.76 to 5.80 s. Isolating
+100,000 regular-file snapshots of the same five bytes gave median 13.322
+and 13.319 microseconds, 1.33 s wall and 1.32 s CPU on both. The full
+writer difference remains an observation on this overlay filesystem.
+End-to-end IDE compilation and wide dependency-set performance remain open.
+The [service integration contract](runtime_script_watch.md) gives the
+lifetime, target selection and retry rules.
