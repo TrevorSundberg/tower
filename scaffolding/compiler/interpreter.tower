@@ -267,10 +267,17 @@ fn ix_selective_access(m: IMExecution*, address: u64, size: usize, writing: bool
 // Explicit little-endian byte semantics, including unaligned guest addresses.
 // Fixed-width paths let LLVM combine loads without inheriting host endianness.
 fn ix_load_size(m: IMExecution*, address: u64, size: usize, offset: usize): u64 {
-    if m.state.selective != null {
-        var value: u64 = 0;
-        if ix_selective_access(m, address, size, false, &value, offset) { return value; }
-    }
+    if m.state.selective != null { return ix_historical_load(m, address, size, offset); }
+    return ix_load_bytes(m, address, size, offset);
+}
+
+fn ix_historical_load(m: IMExecution*, address: u64, size: usize, offset: usize): u64 {
+    var value: u64 = 0;
+    if ix_selective_access(m, address, size, false, &value, offset) { return value; }
+    return ix_load_bytes(m, address, size, offset);
+}
+
+fn ix_load_bytes(m: IMExecution*, address: u64, size: usize, offset: usize): u64 {
     var p = ix_bytes(m, address, size, offset);
     var missing = p == null;
     if missing {
@@ -317,7 +324,15 @@ export fn ix_write(m: IMExecution*, address: u64, value: u64, type: FoundationTy
 }
 
 fn ix_write_size(m: IMExecution*, address: u64, value: u64, size: usize, offset: usize): void {
-    if m.state.selective != null && ix_selective_access(m, address, size, true, &value, offset) { return; }
+    if m.state.selective != null { ix_historical_write(m, address, value, size, offset); return; }
+    ix_write_bytes(m, address, value, size, offset);
+}
+
+fn ix_historical_write(m: IMExecution*, address: u64, value: u64, size: usize, offset: usize): void {
+    if !ix_selective_access(m, address, size, true, &value, offset) { ix_write_bytes(m, address, value, size, offset); }
+}
+
+fn ix_write_bytes(m: IMExecution*, address: u64, value: u64, size: usize, offset: usize): void {
     var p = ix_bytes(m, address, size, offset);
     var missing = p == null;
     if missing {
@@ -1901,11 +1916,15 @@ export fn interpreter_load(m: IMState*, address: u64, type: FoundationType*, off
     return ix_load(&execution, address, type, offset);
 }
 
+// Keep the session-only byte path specialized for a null invocation context.
+// Routing through ix_load_size here forces Fast to construct a general view
+// for each untraced load and store.
 fn im_load_size(m: IMState*, address: u64, size: usize, offset: usize): u64 {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    return ix_load_size(&execution, address, size, offset);
+    if m.selective != null { return ix_historical_load(&execution, address, size, offset); }
+    return ix_load_bytes(&execution, address, size, offset);
 }
 
 export fn interpreter_write(m: IMState*, address: u64, value: u64, type: FoundationType*, offset: usize): void {
@@ -1919,7 +1938,8 @@ fn im_write_size(m: IMState*, address: u64, value: u64, size: usize, offset: usi
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    ix_write_size(&execution, address, value, size, offset);
+    if m.selective != null { ix_historical_write(&execution, address, value, size, offset); return; }
+    ix_write_bytes(&execution, address, value, size, offset);
 }
 
 export fn interpreter_allocate(m: IMState*, count: usize): u64 {
