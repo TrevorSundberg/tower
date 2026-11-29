@@ -149258,3 +149258,15 @@ for a later recording trial. The linked edit regression establishes the output
 oracle. It does not instrument LLVM's own host code.
 [Pinned assembler](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/MC/MCAssembler.cpp#L945-L962)
 and [x86 fixup implementation](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp#L648-L678).
+### Coordinated exported signature edits on the native disk client
+
+Host 4 assignment 5d7d12b9 starts from public be918f3941f0baf3909914f46b1a27f15b4075f1,
+a descendant of 3169e030. Compare each synchronized request on the retained
+two-unit client with separate ordinary native compiler processes on the same
+frozen files. Exercise one TemporalFilePair for the imported signature and
+caller, explicit intermediate commits in both orders, and an independent
+unit. The previous packet's nine native/browser edits preserve signatures.
+The modules contract supports qualified imports and callable values. Explicit
+re-exports are future work. An exploratory aggregate return on an exported
+function was rejected at 3:1 by the foreign ABI check. A scalar f64 result
+through the imported callable alias compiled and its guest returned 144.
