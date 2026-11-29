@@ -8,7 +8,7 @@ export function moduleInputs(exports, initial = {}, context = {}) {
   const allocate = exports.tw_alloc || exports.malloc, free = exports.tw_free || exports.free;
   const environment = exports.frontend_modules_create();
   let state = {entry:'input.tower', files:[], library:'.tower', ...context, builtins:initial};
-  let applied = false;
+  let applied = false, accepted, uploads = 0, uploadedBytes = 0;
   function text(value, action) {
     const bytes = new TextEncoder().encode(value), pointer = allocate(bytes.length + 1);
     if (!pointer) throw new Error('Unable to allocate module input');
@@ -28,13 +28,26 @@ export function moduleInputs(exports, initial = {}, context = {}) {
     // A complete project request replaces its source capabilities, including
     // removed library files. Partial baseline configuration can still merge.
     state = {...state, ...update, builtins:update.replaceBuiltins ? {...update.builtins} : {...state.builtins, ...update.builtins}};
-    exports.frontend_modules_clear(environment);
     const files = [...state.files.filter(file => typeof file.text === 'string'), ...Object.entries(state.builtins).filter(([,source]) => typeof source === 'string')
       .map(([name, source]) => ({path:'.tower/' + name + '.tower', text:source}))];
-    for (const file of files) text(file.path, name => text(file.text, (source, length) => {
-      if (!exports.frontend_modules_source(environment, name, source, length)) throw new Error('Invalid module input: ' + file.path);
-    }));
+    // Only these spellings are already distinct canonical byte paths. Leave
+    // aliases, duplicates and removals to Tower's ordered full replacement.
+    const next = new Map(files.map(file => [file.path, file.text]));
+    const distinct = next.size === files.length && files.every(({path}) =>
+      /^[a-zA-Z0-9_. /-]+$/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..'));
+    const retain = distinct && accepted && [...accepted.keys()].every(path => next.has(path));
+    const previous = retain ? accepted : undefined;
+    accepted = undefined;
+    if (!retain) exports.frontend_modules_clear(environment);
+    for (const file of files) {
+      if (previous?.get(file.path) === file.text) continue;
+      text(file.path, name => text(file.text, (source, length) => {
+        if (!exports.frontend_modules_source(environment, name, source, length)) throw new Error('Invalid module input: ' + file.path);
+        uploads++; uploadedBytes += length;
+      }));
+    }
     setEntry(state.entry);
+    accepted = distinct ? next : undefined;
     applied = true;
   }
   configure();
@@ -43,7 +56,7 @@ export function moduleInputs(exports, initial = {}, context = {}) {
     return decodeBytes(new TextDecoder(), memory.subarray(pointer, memory.indexOf(0, pointer)));
   }
   return {
-    environment, configure,
+    environment, configure, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
     createTests(suffix, width) {
       if (!exports.tw_exec_create_tests) throw new Error('This compiler has no playground test entry point');
       if (suffix?.includes('\0')) throw new Error('Invalid test suffix');

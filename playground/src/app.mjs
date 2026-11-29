@@ -294,6 +294,7 @@ function clearCompiled() {
   clearWasm(); llvmViews={}; $('steps').textContent = '';
   for (const id of ['core-instructions', 'llvm-before', 'llvm-after']) showCode(id,'');
   runners = {}; showTimings();
+  $('compiler-inputs').textContent = $('guest-run').textContent = '';
   for (const backend of backendIds) {
     $(outputId(backend)).textContent = ''; reportProblem(errorId(backend),null);
     setPhase(backend);
@@ -308,7 +309,10 @@ function scheduleAutoExecution() {
   clearTimeout(autoTimer); autoTimer = 0;
   if (project?.compilerProject) return;
   if (!$('auto-execute').checked || dirty || executedRevision === documentRevision) return;
-  if (result?.end?.status !== 'done' && (editingModule || activePath === projectSources(project)[0]?.path)) { setExecutionStatus('Waiting for valid source'); return; }
+  if (result?.end?.status !== 'done' && (editingModule || activePath === projectSources(project)[0]?.path)) {
+    $('guest-run').textContent = 'Guest · waiting for valid source';
+    setExecutionStatus('Waiting for valid source'); return;
+  }
   const entry = projectSources(project)[0]?.path;
   const importsProgram = !editingModule && (project.dependencies ?? []).some(path =>
     ![entry, '.tower/bedrock.tower', '.tower/foundation.tower', '.tower/tower.tower'].includes(path));
@@ -456,6 +460,8 @@ function execute(testMode = false) {
   }
   stopExecution(undefined,true); runners = {};
   executedRevision = documentRevision; executionError = null;
+  $('compiler-inputs').textContent = '';
+  $('guest-run').textContent = '';
   setExecutionStatus('Updating…');
   $('execute').disabled = true; $('cancel-execution').disabled = false;
   const id = executionId, text = editor.state.doc.toString();
@@ -500,6 +506,11 @@ function execute(testMode = false) {
       }
       if (data.timings) { runner.timings = data.timings; showTimings(); }
       if (data.error) { fail(data.error); return; }
+      if (backend === frontendBackend && data.timings?.compilerInputs) {
+        const {retained, uploads, bytes} = data.timings.compilerInputs;
+        $('compiler-inputs').textContent = `Compiler · ${retained ? 'retained' : 'new'} module environment · ${uploads} source uploads (${bytes} bytes)`;
+      }
+      if (backend === frontendBackend && data.guestStarted) $('guest-run').textContent = 'Guest · running from entry';
       if (data.phase) setPhase(backend,data.phase);
       if (data.foundation !== undefined) {
         if (backend === frontendBackend) dispatchDependents(data.formatted);
@@ -530,6 +541,10 @@ function execute(testMode = false) {
       if (answer.output) { runner.output += answer.output; $(outputId(backend)).append(document.createTextNode(answer.output)); }
       $(backend === 'interpreter' ? 'output-limit' : backend === 'fast' ? 'fast-limit' : 'llvm-output-limit').hidden = !answer.outputTruncated;
       if (answer.status === 'executing') return;
+      if (backend === frontendBackend) {
+        const ran = runner.timings.execute !== undefined;
+        $('guest-run').textContent = ran ? `Guest · ${answer.status === 'done' ? 'finished' : 'failed'}${answer.steps === undefined ? '' : ' · ' + answer.steps + ' steps'}` : 'Guest · compile failed before entry';
+      }
       runner.result = { ...answer, output: runner.output };
       setPhase(backend,answer.status === 'error' ? 'Failed' : '');
       if (answer.status === 'error') {

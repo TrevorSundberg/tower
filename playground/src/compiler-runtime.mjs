@@ -67,6 +67,7 @@ export async function getTower(foundation, bedrock, project) {
   let tower;
   try { tower = await pending; }
   catch (error) { if (towerReady === pending) towerReady = undefined; throw error; }
+  const before = cold ? {uploads:0, bytes:0} : tower.inputReceipt();
   if (!cold) {
     // Preserve the first upload diagnostic and retry an interrupted upload.
     // Unchanged warm inputs need only the complete project replacement below.
@@ -78,7 +79,10 @@ export async function getTower(foundation, bedrock, project) {
     }
     if (installedFoundation !== foundation) { tower.configure(foundation); installedFoundation = foundation; }
   }
-  return {tower, loadMs:performance.now() - start, cached};
+  const after = tower.inputReceipt();
+  return {tower, loadMs:performance.now() - start, cached, compilerInputs:{
+    retained:!cold, uploads:after.uploads - before.uploads, bytes:after.bytes - before.bytes,
+  }};
 }
 export async function getCompiler(url) {
   const start = performance.now();

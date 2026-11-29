@@ -36,6 +36,7 @@ async function receive(event) {
       }
       const frontend = await getTower(foundation, bedrock, {entry, files:drive, builtins, library});
       tower = frontend.tower;
+      timings.compilerInputs = frontend.compilerInputs;
       timings.load = frontend.loadMs; timings.loadCached = frontend.cached;
       let at = performance.now();
       tower.mountFiles(drive);
@@ -79,7 +80,7 @@ async function receive(event) {
         send({bytecode:prepared.bytecode,disassembly,cache:tower.fastStats(handle),timings});
       }
       if (!await permitExecution(event)) return;
-      send({ phase: 'Executing…' });
+      send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
       let pending = '', lastUpdate = execution;
       for (;;) {
@@ -108,7 +109,7 @@ async function receive(event) {
       if (compiled.status === 'error') { send({ result: diagnostic(compiled), timings }); return; }
       send({ llvm: { before: compiled.before, after: compiled.after, disassembly: compiled.disassembly, wasm: compiled.wasm }, timings });
       if (!await permitExecution(event)) return;
-      send({ phase: 'Executing…' });
+      send({ phase: 'Executing…', guestStarted:true });
       const execution = performance.now();
       await executeWasm(compiled, result => {
         timings.execute = performance.now() - execution;

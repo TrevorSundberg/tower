@@ -153493,3 +153493,40 @@ recording reproduced all 1,212 Vulkan calls in the submitted call log.
 All 60 presents used the acquired image index and the queue that submitted
 the draw. The shader modules and the three position/color uploads matched
 the corresponding byte ranges in the decompressed trace.
+
+### Browser source uploads and retained callback inspection on host 10
+
+Assignment 4ede20a1 started at public main 19f80510 and Pages b4621a9a.
+The native two-unit client described above only exposes its Foundation and
+native products to the formatter/backend. The browser's existing Tower
+frontend instead holds its module environment across calls to getTower.
+Each execution owner checks its entry and starts its own guest. A completed
+ordinary edit previously cleared the environment's entire registered-source
+list and uploaded every source again. The warm Execute error cases require
+the first invalid capability to be reported and a failed replacement to be
+retried before a later partial update.
+
+The browser transport now keeps the immutable strings accepted by the real
+Wasm environment. With distinct canonical paths it uploads only changed
+strings. Removals, alias spellings, duplicates and an interrupted update go
+through the complete ordered registration path. Import resolution, cache
+validation and guest execution remain in Tower. Compiler telemetry counts
+successful source uploads and their UTF-8 payload bytes at the Wasm call.
+Guest telemetry starts at the execution permit and uses the returned status
+and step count where available.
+
+The byte inspector uses temporal_file and temporal_history in a small Tower
+guest with one stable owner. First byte, low nibble, hexadecimal digit and
+UTF-8 byte count each enter a recorded callback. A counter outside the
+recorded region advances inside the callback. Replaying the first byte
+and low nibble can leave the hex callback untouched. The browser compares
+the actual counters and returned values to render its table. Fresh execution
+opens a new owner on the current bytes.
+
+Host setup used Debian 12, the checked-in bootstrap verified through
+build-bootstrap.sh, LLVM 19.1.7 and WASI SDK 34. A native bootstrap library
+was outside the system loader path. The initial Wasm probe attempted library
+mode, for which the ordinary executable linker reported missing tower_main.
+Executable mode retained the exported entry points and linked the guest
+runtime. The first CMake configure also lacked native clang and llvm-config.
+The build logs in the assignment archive identify local tool paths.

@@ -150,6 +150,14 @@ if(TOWER_BROWSER)
   set_target_properties(tower-browser PROPERTIES OUTPUT_NAME tower SUFFIX .wasm)
   include(cmake/TowerIde.cmake)
   tower_ide_integrate(tower-browser)
+  set(inspector_source "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/byte_inspector/browser.tower")
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.wasm"
+    COMMAND "${TOWER_BOOTSTRAP_COMPILER}" "${inspector_source}" --jobs 1 --target wasm32-unknown-unknown
+      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.wasm"
+      --depfile "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.d"
+    DEPFILE "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.d"
+    DEPENDS "${inspector_source}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
+  add_custom_target(tower-byte-inspector ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/byte_inspector.wasm")
   include(cmake/TowerWorkTests.cmake)
   if(TOWER_BROWSER_LLVM)
     tower_compiler_evaluation()
