@@ -1,0 +1,100 @@
+import tower;
+import ..library.vector;
+import ..library.temporal_source_diff;
+import ..library.temporal_file;
+import ..library.testing;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32;
+extern fn frontend_modules_observe_disk(environment: void*, context: void*,
+    observer: function(void, void*, u8*, u32, u8*, usize)): void;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(text: u8*): usize;
+
+// One paused controller owns these histories. The compiler borrows this
+// collector only from dispatch through join. Rows are individually owned
+// so growing the path index never moves a live TemporalFile.
+struct ObservedInput {
+    path: ByteBuffer;
+    status: u32;
+    observed: bool;
+    image: TemporalFile;
+}
+struct UnitFileInputs {
+    entry: TemporalFile;
+    disk: vector(ObservedInput*);
+    last_identity: u64;
+}
+
+// Existing byte lanes and the length word belong to one open identity. An
+// image which outgrows that allocation starts a fresh file lifetime.
+fn update_image(inputs: UnitFileInputs*, file: TemporalFile*, next: SourceSnapshot): bool {
+    if file.history != null {
+        var length = file.length;
+        var repair = temporal_file_update(file, temporal_file_ticket(file), next, ~convert(usize, 0));
+        if repair.status == FileRepairStatus.Ok { return length == next.size && repair.changed_bytes == 0; }
+        assert(repair.status == FileRepairStatus.TooLarge, "cannot repair compiler file snapshot");
+        assert(temporal_file_close(file));
+    }
+    assert(inputs.last_identity != ~convert(u64, 0), "file identity exhausted");
+    inputs.last_identity++;
+    assert(temporal_file_open(file, inputs.last_identity, next.size, 0, next), "cannot retain compiler file snapshot");
+    return false;
+}
+
+fn observe_input(context: void*, path: u8*, status: u32, data: u8*, size: usize): void {
+    var inputs = bits(UnitFileInputs*, context);
+    var row: ObservedInput* = null;
+    foreach (var candidate in &inputs.disk) {
+        if strcmp(candidate.path.data, path) == 0 { row = candidate; break; }
+    }
+    if row == null {
+        row = alloc(ObservedInput, 1);
+        assert(row != null);
+        *row = default;
+        assert(bytes_append(&row.path, path, strlen(path) + 1) && vector_push(&inputs.disk, row));
+    }
+    if row.observed { return; } // Request inputs are frozen through join.
+    row.observed = true;
+    row.status = status;
+    if data != null { update_image(inputs, &row.image, init(SourceSnapshot) { data: data, size: size }); }
+    else {
+        if row.image.history != null { assert(temporal_file_close(&row.image)); }
+    }
+}
+
+// A fresh compile observes its own path set. Only that set can invalidate
+// the resulting program. Dispose histories no longer read by this revision.
+fn finish_inputs(inputs: UnitFileInputs*, keep_observed: bool): void {
+    var kept: usize = 0;
+    for (var i: usize = 0; i < inputs.disk.length; i++) {
+        var row = inputs.disk.data[i];
+        if keep_observed && row.observed {
+            inputs.disk.data[kept++] = row;
+            row.observed = false;
+        } else {
+            if row.image.history != null { assert(temporal_file_close(&row.image)); }
+            bytes_dispose(&row.path);
+            free(row);
+        }
+    }
+    inputs.disk.length = kept;
+    if !keep_observed {
+        vector_dispose(&inputs.disk);
+        if inputs.entry.history != null { assert(temporal_file_close(&inputs.entry)); }
+    }
+}
+
+fn inputs_match(inputs: UnitFileInputs*, source: SourceSnapshot): bool {
+    if !update_image(inputs, &inputs.entry, source) { return false; }
+    foreach (var row in &inputs.disk) {
+        var text: vector(u8) = default;
+        defer vector_dispose(&text);
+        if frontend_module_read_disk(row.path.data, &text) != row.status { return false; }
+        if row.image.history != null && !update_image(inputs, &row.image, init(SourceSnapshot) { data: text.data, size: text.length }) {
+            return false;
+        }
+    }
+    return true;
+}
