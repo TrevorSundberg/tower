@@ -153849,3 +153849,133 @@ both observers and both style checks exited 0. The control replay accepted
 nine historical captures and rejected the wrong color, wrong profile, and
 missing repeat for each style. The repeat was posted to the game process.
 Physical keyboard repeat cadence and physical display scanout remain open.
+
+### Jenkins 129 and the default Linux bootstrap comparison
+
+Jenkins linux-1 checked out `69a7e2433caae51be5b2e29292ada4d7f5206380`.
+The console (SHA-256 `188f01f902eea9931c9ba3549b505f847a50b91b09a8b5f3403e265b2f7c79c3`)
+records two passing formatter checks, compiler host checks and the core checks.
+The default bootstrap comparison printed its first row,
+`utf8-x86_64-pc-linux-gnu`, and exited before printing another. Jenkins
+skipped archiving. Its native cache reported no work. The console alone
+does not identify which comparison failed.
+
+Host 11 started a clean Release build from the assigned tree with its
+checked-in `7430bdb3` compiler, the driver and format tests enabled, two
+Ninja lanes and one compiler worker. The earlier Jenkins 103 review commit
+`faecce62` contains a complete Ubuntu development pin built from `c44c62d0`.
+Both revisions use the same UTF-8 source, lossless widening lowering and
+strict comparison tool. The proposed recovery is to replay that package on
+the assigned source while keeping its original build provenance.
+
+The clean default verifier reproduced exit 1 on that row. Both objects
+measured 1,416 bytes and matched SHA-256
+`c9e6bfc7bf8ae70e8aa612bf6dbef2fb531eec61c57833327c4b0fc598354ea3`.
+Neither had undefined symbols. The predecessor's optimized text measured
+13,067 bytes and the successor's 13,092. LLVM 19.1.7 verified both raw
+and optimized modules. Each object linked separately to the repository's
+UTF-8 oracle and returned 1774967352. In `tower_utf8_decode` the old pin
+widens a byte to 64 bits for a range check before extending the byte to 32 bits.
+The successor uses the direct zero extension introduced in `a55a889a`.
+The two optimized modules retain different block order and labels. The
+[earlier investigation](#why-the-retained-compiler-bootstrap-differed-on-utf-8)
+records the same mechanism on an earlier source freeze.
+
+The local fix adopts the 68-member package and manifest from `faecce62`
+byte for byte. All 2,910 source checksums verified against its build
+revision `c44c62d0`. The executable SHA-256 is
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+That producer's Ubuntu LLVM 19.1.1 Gen2 and Gen3 product ledgers agree.
+The clean receiver uses Debian LLVM 19.1.7 on the assigned revision.
+
+With the override unset, a fresh Release build of `69a7e243` using this
+pin completed in 75.56 s wall and 139.25 s CPU, with 791,388 KiB peak RSS.
+The successor executable hashes to `a5ec9f826c433dd43e9530cc75098860a1b3efb22ef3889bace608e9b93d1c2c`.
+Its installed `temporal_history.tower` and `temporal_ranges.tower` match the
+assigned checkout. The corresponding frozen bootstrap resources match the
+earlier producer. Appending one byte to the guest library in a disposable
+package made the default resolver name the damaged file and exit 1.
+
+The same verifier executable (`f9ecd9dd`) accepted the default pin and new
+successor on all 29 unit/target combinations. Independent `cmp` calls
+matched each of the 29 optimized IR pairs and 29 object pairs. Symbol
+policy, the custom Foundation program printing 42, and the missing grammar
+rejection all passed. The complete comparison took 419.31 s wall,
+532.52 s CPU and 949,172 KiB peak RSS on CPUs 4–7. The original failure
+took 1.16 s on its single row. The full matrix and first-row failure cover
+different amounts of work.
+
+Both Jenkins formatter CTests passed on the receiver. During their initial
+two-lane build, Clang under PRoot stopped compiling `guest-native-test.ll`
+with a stack dump. The serial Ninja retry compiled the same input and
+completed both test executables. The relocated successor passed development
+host verification. Its restricted-PATH control confirmed the expected
+missing-Clang diagnostic. The candidate also built the UTF-8 decoder and
+oracle for separate address/leak and thread sanitizer runs. Both returned
+the expected result. TSan failed to initialize five times on the container's
+denied `personality` call before one process reached and passed the oracle.
+The link maps identify the ordinary guest host runtime. These executions
+cover the serial guest. The Tower IR instrumenter has no UBSan mode.
+
+Host 11 has two Xeon E5-2699 v4 sockets (44 cores, 88 hardware threads)
+and a 10.56-CPU quota. Matched object emissions used CPUs 4–7, Debian LLVM
+19.1.7, a warm filesystem and one process at a time. For each unit, compiler
+and requested width, one warm-up preceded three scored runs with alternating
+compiler order. The table gives medians. Each compiler repeated its object
+bytes at both widths. Each new object also matched its independent successor
+comparison. The interpreter objects differ between pins.
+
+| Linux x64 library | Jobs | Wall seconds, old → new | CPU seconds, old → new | Peak KiB, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| UTF-8 | 1 | 0.44 → 0.39 | 0.44 → 0.39 | 90,296 → 90,676 |
+| UTF-8 | 4 | 0.46 → 0.48 | 0.48 → 0.51 | 94,588 → 95,152 |
+| Interpreter | 1 | 3.74 → 3.71 | 3.74 → 3.70 | 258,696 → 257,672 |
+| Interpreter | 4 | 3.85 → 3.79 | 4.51 → 4.43 | 266,580 → 265,892 |
+
+The timing samples cover the complete old and new bootstrap packages. Peak
+RSS measures process memory. No per-allocation counters were enabled.
+Packet `c6de1279-5f0e-45cd-83a3-16838ea4ca21.tar.gz` contains the console,
+commands, original and repaired comparisons, oracle runs, sanitizer logs,
+measurements and the local review bundle. The full Jenkins rerun, later
+browser and deployment stages, and publication remain with the manager.
+
+### Host 12 qualification of the integrated Linux compiler and imported interpreter edits
+
+Host 12 reproduced the requested merges at `7a3c0a739` and `8ba93e10332ca615040553590c12474f53e0f025`. The final tree was `f099064435fdbfb3f7badd1539214afbaa5faee4`. Both worker archives and their source bundles matched the coordinator manifest. The fare bundle matched SHA-256 `45e2cdfebb5baec8d6021fab13516767fd03526385c25ce1f0dfde1d257a7807`. The checkout's journal union driver handled both merges automatically. The first integration guard expected a manual conflict and stopped. Before committing either merge, the receiver compared each base journal byte for byte with the prefix of the worker journal and appended only its suffix to the entire first-parent journal. No build ran before the commit and tree checks.
+
+**Clean Linux x64 builds.** Each generation started with an empty destination and ran `bash playground/scripts/build_linux_x64.sh` with four outer lanes and one worker per unit. Generation one used the checked-in pin, SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`. Each successor used the preceding complete distribution. Host 12 used an AMD EPYC 7282, affinity 0–31, a 15.36 CPU quota and Debian LLVM 19.1.7 from the extracted SDK. The filesystem was warm. Each clean-build row is one observation. CPU is user plus system time and RSS is peak individual child RSS. The binaries record the host's extracted LLVM runpath.
+
+| Generation | Wall seconds | CPU seconds | Peak KiB | ELF SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 31.52 | 89.84 | 790160 | `6bbd594513e26709651a5e113b2f305698071a118f05ff12ad5c7d2e07d5a701` |
+| 2 | 31.46 | 89.26 | 795256 | `8392556962234fa3d7f204183673714b7c14936ad61d01b0fda3a3916f36358b` |
+| 3 | 32.94 | 91.54 | 790540 | `8392556962234fa3d7f204183673714b7c14936ad61d01b0fda3a3916f36358b` |
+
+The second and third packages matched on all 67 files. In each package the exact resource membership matched the 57 checkout builtin paths and nine pinned runtime IR files. Every resource compared equal to its corresponding source. The ordinary CMake Release build used the public pin and produced the same ELF as direct generation one. The earlier host 4 matrix used a different source path and LLVM runpath. Its clean time and executable hashes remain separate observations.
+
+**Linked interpreter edits.** A separate frozen-source export used generation two as the producer, the matching checkout backend for the client, the normal Release graph and the real `compiler/interpreter.tower` member of the 50-input interpreter object. Each save ran on one Ninja lane with one compiler worker under the host timing lock. The measured graph changed the transport of that object only. All other inputs and the ordinary executable link used the same build rules. Two early PRoot starts stopped while preparing runtime IR. A native retry found a missing default SDK CRT in a helper link. The SDK-bound helper invocation supplied it. An initial fresh-client run stopped because the explicit client target had yet to link. The receiver built the target, restored and compared the baseline ELF, and resumed with complete rotated blocks. The packet includes these logs.
+
+The local name `division` became `is_integer_division` at four uses. This increased the import by 44 bytes. The next save changed `x ^ y` to `x | y` in the same function. Deleted-output cold controls rebuilt the object and linked ELF for each revision. Across 36 save-to-link comparisons the object, complete depfile, complete ELF, version, guest stdout and stderr, and invalid guest stdout and diagnostic matched the corresponding cold controls. The semantic change moved the guest result from 4 to 7 and undo restored 4. Each step ended in a real link. Each sequence ended with a clean no-op.
+
+| Save | Ordinary CLI wall s | Fresh probe wall s | Retained probe wall s | Ordinary / fresh peak child KiB | Retained daemon RSS / HWM KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Longer rename | 3.54 | 3.93 | 4.95 | 258520 / 310660 | 401520 / 408516 |
+| Semantic edit | 3.52 | 3.92 | 4.91 | 258388 / 310468 | 420208 / 420208 |
+| Undo semantic edit | 3.60 | 3.81 | 4.91 | 258540 / 310456 | 420720 / 420720 |
+| Undo rename | 3.56 | 3.94 | 4.88 | 258256 / 310324 | 422880 / 423136 |
+
+All timing columns are medians of three rotated blocks. Initial live history creation took 3.7313 s median before the timed edits. Deleted-output controls for rename and semantics took 3.60 and 3.59 s. For the rename, ordinary/fresh/retained median CPU seconds were 3.52/3.92/4.95. For the semantic edit they were 3.51/3.91/4.89. Live CPU includes the daemon's Linux process ticks. The median retained linker-family peak was 74128 and 74040 KiB respectively. It is measured separately from daemon RSS. The host 11 comparison used an equal-length rename and a different SDK configuration and CPU. Its rename medians were 5.26/5.79/8.05 s. Both hosts found that projection added work.
+
+Each retained save found `ix_binary_scalar`, ordinal 194, and 91 disjoint definitions. Its old frontend held 157435651 bytes. The projection used 110999798 of the remaining 110999805 bytes and failed in `library/float_text.tower` at 159:53. It entered 532 Body and 256 Lower kernels before the full fallback entered 643 Body and 454 Lower kernels. Both the rename and semantic revision ran one backend lowering, optimization and object emission. After either edit the frontend charge was 157435651 bytes and histories occupied 41566369 bytes. Retained product capacities were 4743244 and 4743227 bytes respectively. The fresh client entered 643 Body and 454 Lower kernels and emitted once. The original host 11 budget failure and its first dependency reproduced on the merged source. Selective checked-body reuse remains open.
+
+The invalid local returned exit 1 in all three arms with the cold diagnostic. With the old ELF removed, each failure left it absent and skipped the link. Both clients withdrew the object and depfile. On the same live connection the repair restored the cold baseline object, depfile, ELF and guest streams. It rechecked 643 bodies, ran 454 Lower kernels and one backend lowering, reused equal IR, optimized zero times, emitted zero objects and linked once. Single-sample ordinary/fresh/live rejection took 1.34/1.50/2.63 s and repair took 3.52/3.80/2.04 s. Existing host 4 and 11 sanitizer evidence retains its original source and host identities. This receiver changed no compiler code.
+
+Generation two compiled the fare oracle and CLI. On inputs 63, 73, 73, 74 and 48 the totals were 6, 6, 6, 8 and 8. Retained callback entries for cars, price and total were 111, 100, 000, 011 and 111. Every fresh step entered all three. The fare site's ordinary build used its documented public bootstrap and produced Wasm SHA-256 `746c1ab35a33afffcc0c7e7e7acad596831ea23cc01c45ef339683f6172d9361`.
+
+The unchanged `verify_bootstrap_symbols --compare` command from the playground checks rejected the public pin to ordinary generation one on its first target, Linux x64 UTF-8. The 1416-byte objects matched. The 13067- and 13092-byte optimized IR files differed, including block names `valid` and `if.end`. The verifier requires byte equality. The remaining default units and the grammar check did not run in this comparison. The direct-build fixed point has a separate receipt.
+
+With the same verifier, ordinary generation one as predecessor and direct generation two as successor passed all seven default units, all 29 target comparisons, symbol policy and the custom/missing grammar checks. This run took 378.47 seconds, with peak individual RSS 964384 KiB. The ordinary relocated `build/native` also passed the documented `verify_compiler --development-package` command, including 21 development checks and the expected missing-Clang case in the restricted environment. A portable restricted release remains unqualified.
+
+**Browser inputs and remaining handoff.** Headless Chromium checked each receipt in a desktop and an emulated Pixel 7 viewport on the locally built fare site. The replay, fresh evaluation, subsequent retained edit, invalid input and recovery all matched. The coordinator manifest supplied the self-build and import-probe packets only. Neither contained the qualified fare Pages candidate and its publication receipt. Public Pages `b4621a9a` has no fare directory and includes later unrelated shader and playground work. The release handoff still needs the manager's prior fare Pages ref, bundle and receipt to create and verify a child that preserves its asset identities.
+
+The normal merged `package_compiler_project` tool produced the new editable payload, SHA-256 `d6465d0ad37898a4340fab88cf9cb5ed4c4cf3c73e918c965605ec668dc3c9d2`, from retained browser build metadata and hash-checked reactor images. A first attempt diagnosed a missing absolute `/usr/bin/ninja` during its read-only graph query. The retry bound the SDK's Ninja at that path. All eleven compressed support/import files matched their published bytes. The 25-unit recipe and 26 generated sources match public pre-fare Pages `fe3460bc`. All 835 physical source members matched the frozen checkout byte for byte. The initial delta check expected three additions against this older public package and found four. The fourth, `compiler/units/driver_linux_x64.tower`, already existed at the fare source. The integration adds `backend_linux_registry.tower`, `trap_posix.tower` and `work_linux.tower` under `compiler/units`. The collector walks that directory even for Linux-only entries. No other member changed against the pre-fare package. The job packet includes the complete new project payload, fare assets, measurements, frozen integration bundle and generation-two distribution. Its Pages parent and qualified browser receipt must come from the manager. No publication was attempted.

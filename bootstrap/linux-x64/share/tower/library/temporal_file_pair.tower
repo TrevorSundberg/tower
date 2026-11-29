@@ -1,0 +1,124 @@
+import temporal_file;
+import temporal_history;
+import temporal_source_diff;
+
+// A paused controller owns one history and one handle array. Each binding
+// covers [offset, offset + capacity), followed by its four length lanes.
+// Only the subsequent workspace is writable by guest callbacks.
+var file_pair_count: usize = 2;
+struct FilePairBinding {
+    identity: u64; capacity: usize; offset: usize; length: usize;
+    lanes: TemporalWrite*; length_write: TemporalWrite;
+}
+struct TemporalFilePair {
+    history: TemporalHistory*; handles: TemporalWrite*; revision: u64;
+    bindings: FilePairBinding[file_pair_count];
+}
+struct FilePairImage { identity: u64; image: SourceSnapshot; }
+struct FilePairTicket { owner: TemporalFilePair*; revision: u64; left: u64; right: u64; }
+
+fn file_pair_ticket(p: TemporalFilePair*): FilePairTicket {
+    return { owner: p, revision: p.revision, left: p.bindings[0].identity, right: p.bindings[1].identity };
+}
+
+fn file_pair_seed(p: TemporalFilePair*, images: FilePairImage[file_pair_count]*): bool {
+    var point = temporal_point(p.history);
+    var edit = temporal_edit(p.history);
+    if edit.owner == null { return false; }
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var b = &p.bindings[i];
+        b.length_write = file_seed_lanes(edit, point, p.history.bytes + b.offset, b.capacity, b.lanes, (*images)[i].image);
+        if b.length_write.owner == null { return false; }
+    }
+    return temporal_repair(edit) == TemporalStatus.Ok;
+}
+
+// Default-initialize out. Supply distinct nonzero identities, fresh on reopen.
+// Images are immutable borrows until return. A live owner cannot be copied.
+fn file_pair_open(out: TemporalFilePair*, capacities: usize[file_pair_count]*,
+    images: FilePairImage[file_pair_count]*, workspace: usize): bool {
+    if out == null || out.history != null || images == null || capacities == null || workspace > temporal_row_limit
+        || (*images)[0].identity == (*images)[1].identity { return false; }
+    var p: TemporalFilePair = default;
+    var extent: usize = 0;
+    var total: usize = 0;
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var input = (*images)[i];
+        var cap = (*capacities)[i];
+        if input.identity == 0 || input.image.size > cap || (input.image.size != 0 && input.image.data == null)
+            || cap > temporal_row_limit - sizeof(u32) || extent > temporal_row_limit - cap - sizeof(u32) { return false; }
+        p.bindings[i] = { identity: input.identity, capacity: cap, offset: extent, length: input.image.size, ..default };
+        extent += cap + sizeof(u32);
+        total += cap;
+    }
+    if extent > (temporal_row_limit - workspace) / 2 || total > ~convert(usize, 0) / sizeof(TemporalWrite) { return false; }
+    p.history = temporal_create();
+    if p.history == null { return false; }
+    if temporal_record_region(p.history, extent + workspace) != null {
+        if total != 0 { p.handles = alloc(TemporalWrite, total); }
+        if total == 0 || p.handles != null {
+            p.bindings[0].lanes = p.handles;
+            if p.bindings[1].capacity != 0 { p.bindings[1].lanes = p.handles + p.bindings[0].capacity; }
+            if file_pair_seed(&p, images) {
+                p.revision = 1;
+                *out = p;
+                return true;
+            }
+        }
+    }
+    free(p.handles);
+    temporal_destroy(p.history);
+    return false;
+}
+
+fn file_pair_close(p: TemporalFilePair*): bool {
+    if p == null || !temporal_destroy(p.history) { return false; }
+    free(p.handles);
+    *p = default;
+    return true;
+}
+
+// Both snapshots and both diffs are complete before opening the edit. The
+// budget bounds cumulative diff grants across both. The controller publishes
+// the two lengths and revision only after the single repair succeeds.
+fn file_pair_update(p: TemporalFilePair*, ticket: FilePairTicket, images: FilePairImage[file_pair_count]*,
+    diff_limit: usize): FileRepair {
+    if p == null || p.history == null || p.history.running || p.history.editing || images == null {
+        return { status: FileRepairStatus.Invalid, ..default };
+    }
+    if ticket.owner != p || p.revision != ticket.revision || p.revision == ~convert(u64, 0)
+        || ticket.left != p.bindings[0].identity || ticket.right != p.bindings[1].identity {
+        return { status: FileRepairStatus.Stale, ..default };
+    }
+    var old: SourceSnapshot[file_pair_count];
+    var diffs: TemporalSourceDiff[file_pair_count] = default;
+    defer { for (var i: usize = 0; i < file_pair_count; i++) { temporal_source_diff_dispose(&diffs[i]); } }
+    var result = init(FileRepair) { status: FileRepairStatus.Ok, ..default };
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var b = &p.bindings[i];
+        var input = (*images)[i];
+        if input.identity != b.identity { return { status: FileRepairStatus.Stale, ..default }; }
+        if input.image.size > b.capacity { return { status: FileRepairStatus.TooLarge, ..default }; }
+        if input.image.size != 0 && input.image.data == null { return { status: FileRepairStatus.Invalid, ..default }; }
+        old[i] = { data: p.history.bytes + b.offset, size: b.length };
+        var status = file_prepare_diff(old[i], input.image, diff_limit - result.diff_bytes, &diffs[i]);
+        if status != FileRepairStatus.Ok { return { status: status, ..default }; }
+        result.diff_bytes += diffs[i].allocation_bytes;
+    }
+    var edit = temporal_edit(p.history);
+    if edit.owner == null { return { status: FileRepairStatus.Trap, ..default }; }
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var b = &p.bindings[i];
+        if !file_stage_diff(edit, b.lanes, b.length_write, old[i], (*images)[i].image, &diffs[i], &result) {
+            return { status: FileRepairStatus.Trap, ..default };
+        }
+    }
+    if temporal_repair(edit) != TemporalStatus.Ok { return { status: FileRepairStatus.Trap, ..default }; }
+    for (var i: usize = 0; i < file_pair_count; i++) { p.bindings[i].length = (*images)[i].image.size; }
+    p.revision++;
+    result.repaired_regions = p.history.reruns;
+    result.cutoff_regions = p.history.calls.length - p.history.reruns;
+    return result;
+}
