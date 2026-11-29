@@ -1,0 +1,223 @@
+import tower;
+import library.temporal_ranges;
+import library.temporal_history;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn memccpy(destination: u8*, source: u8*, byte: i32, size: usize): u8*;
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
+fn clock_ns(clock: i32): usize {
+    var t: usize[2];
+    check(clock_gettime(clock, &t[0]) == 0, "clock_gettime");
+    return t[0] * 1000000000 + t[1];
+}
+
+struct LeftComponent { valid: u8; low: u8; }
+struct RightComponent { high: u8; other: u8; }
+struct Model { left: LeftComponent*; right: RightComponent*; saved_valid: u8; parts: TemporalRangeValue[2]; }
+enum Field: u32 { Low, High, Word, Other }
+enum Edit: u32 { Same, Low, High, Both, Other, Invalidate, Undo, Foreign, PublishRight, PublishLeft, Restore }
+var field_count: usize = convert(usize, Field.Other) + 1;
+var edit_count: usize = convert(usize, Edit.Restore) + 1;
+struct Display { rows: u64[field_count]; calls: usize[field_count]; }
+struct Row { history: TemporalHistory*; input: TemporalWrite; reads: TemporalRangeRead[3]; }
+struct Inspector { rows: Row[field_count]; consumers: TemporalRangeConsumer[field_count]; }
+struct Capture { field: Field; entries: usize*; }
+var mirror_size: usize = sizeof(LeftComponent) + sizeof(RightComponent);
+
+fn publish_left(m: Model*): void {
+    check(temporal_range_publish(&m.parts[0], bits(u8*, m.left), sizeof(LeftComponent)), "publish left");
+}
+fn publish_right(m: Model*): void {
+    check(temporal_range_publish(&m.parts[1], bits(u8*, m.right), sizeof(RightComponent)), "publish right");
+}
+fn reset_model(m: Model*): void {
+    *m.left = {valid: 1, low: 17}; *m.right = {high: 34, other: 51};
+    publish_left(m); publish_right(m);
+}
+
+// The setter and the component storage are outside all recorded callbacks.
+fn set_low(m: Model*, value: u8): void { m.left.low = value; publish_left(m); }
+fn apply(m: Model*, edit: Edit): void {
+    if edit == Edit.Same { set_low(m, m.left.low); }
+    if edit == Edit.Low { set_low(m, 161); }
+    if edit == Edit.High { m.right.high = 178; publish_right(m); }
+    if edit == Edit.Both { set_low(m, 195); m.right.high = 212; publish_right(m); }
+    if edit == Edit.Other { m.right.other = 68; publish_right(m); }
+    if edit == Edit.Invalidate { m.saved_valid = m.left.valid; m.left.valid = 0; publish_left(m); }
+    if edit == Edit.Undo { m.left.valid = m.saved_valid; publish_left(m); }
+    if edit == Edit.Foreign {
+        var byte: u8 = 238;
+        check(memccpy(&m.left.low, &byte, 238, sizeof(u8)) != null, "foreign component write");
+    }
+    if edit == Edit.PublishRight { publish_right(m); }
+    if edit == Edit.PublishLeft { publish_left(m); }
+    if edit == Edit.Restore { reset_model(m); }
+}
+
+// Eight display bytes per stable field on the little-endian native target.
+fn format_row(field: Field, value: u64, valid: bool, entries: usize*): u64 {
+    *entries += 1;
+    var labels: u8* = "LHWO";
+    var hex: u8* = "0123456789abcdef";
+    var word: u64 = 0; var bytes = bits(u8*, &word);
+    copy(bytes, "L=0000;\n", sizeof(u64)); bytes[0] = labels[convert(usize, field)];
+    for(var digit: usize = 0; digit < 4; digit++) {
+        var ch = valid ? hex[convert(usize, (value >> ((3 - digit) * 4)) & 15)] : convert(u8, 45);
+        bytes[2 + digit] = ch;
+    }
+    return word;
+}
+
+fn draw_all(d: Display*, left: LeftComponent*, right: RightComponent*): void {
+    d.rows[0] = format_row(Field.Low, convert(u64, left.low), true, &d.calls[0]);
+    d.rows[1] = format_row(Field.High, convert(u64, right.high), true, &d.calls[1]);
+    d.rows[2] = format_row(Field.Word, convert(u64, left.low) + 256 * convert(u64, right.high), left.valid != 0, &d.calls[2]);
+    d.rows[3] = format_row(Field.Other, convert(u64, right.other), true, &d.calls[3]);
+}
+
+fn draw_field(frame: TemporalFrame*, args: u8*): usize {
+    var c = bits(Capture*, args);
+    var bytes = frame.history.bytes;
+    var valid = true;
+    var offset: usize = 1;
+    var width: usize = 1;
+    if c.field == Field.High { offset = sizeof(LeftComponent); }
+    if c.field == Field.Other { offset = mirror_size - 1; }
+    if c.field == Field.Word {
+        width = sizeof(u16);
+        valid = temporal_record_load(frame, bytes, 1) != 0;
+    }
+    var value = temporal_record_load(frame, bytes + offset, width);
+    var row = format_row(c.field, value, valid, c.entries);
+    temporal_record_store(frame, bytes + mirror_size, row, sizeof(u64));
+    return convert(usize, row);
+}
+
+fn refresh(g: Inspector*, m: Model*, d: Display*): void {
+    var count = sizeof(decltype(g.rows)) / sizeof(Row);
+    var parents = sizeof(decltype(m.parts)) / sizeof(TemporalRangeValue);
+    var start: usize = 0;
+    while start < count {
+        var i = temporal_range_next(&g.consumers[0], count, start, &m.parts[0], parents);
+        if i == count { break; }
+        start = i + 1;
+        var r = &g.rows[i]; var c = &g.consumers[i]; var h = r.history;
+        var mirror: u8[mirror_size];
+        check(temporal_range_copy(&m.parts[0], parents, &mirror[0], mirror_size), "copy publications");
+        var edit = temporal_edit(h);
+        if !c.observed {
+            r.input = temporal_store_at(edit, temporal_point(h), h.bytes, &mirror[0], mirror_size);
+            check(r.input.owner == h, "register mirror");
+        } else { check(temporal_replace(edit, r.input, &mirror[0]), "replace mirror"); }
+        var before = d.calls[i];
+        check(temporal_repair(edit) == TemporalStatus.Ok, "repair row");
+        check(d.calls[i] - before == h.reruns, "repair entry count");
+        if !c.observed {
+            var args: Capture = {field: convert(Field, i), entries: &d.calls[i]};
+            temporal_run(h, draw_field, bits(u8*, &args), sizeof(Capture));
+            check(h.status == TemporalStatus.Ok, "record row");
+            check(temporal_range_observe(h, r.input, &m.parts[0], parents, c.reads, c.capacity, &c.used)
+                == TemporalRangeStatus.Ok, "observe row");
+            check(c.used == (args.field == Field.Word ? 3 : 1), "fixed subscriptions");
+            c.observed = true;
+        }
+        copy(bits(u8*, &d.rows[i]), h.bytes + mirror_size, sizeof(u64));
+        check(d.rows[i] == convert(u64, h.calls.data[0].result), "stored row and result");
+    }
+}
+
+fn open_rows(g: Inspector*, m: Model*): void {
+    for(var i: usize = 0; i < sizeof(decltype(g.rows)) / sizeof(Row); i++) {
+        var r = &g.rows[i];
+        r.history = temporal_create();
+        check(r.history != null && temporal_record_region(r.history, mirror_size + sizeof(u64)) != null, "open row");
+        g.consumers[i] = { parents: sizeof(decltype(m.parts)) / sizeof(TemporalRangeValue),
+            mirror: r.history.bytes, reads: &r.reads[0], capacity: sizeof(decltype(r.reads)) / sizeof(TemporalRangeRead), ..default };
+    }
+}
+
+// Payload capacity accounting follows temporal_selected_byte/profile.tower.
+fn retained(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity
+        + h.selections.capacity * sizeof(TemporalSelection);
+}
+
+fn run(): void {
+    var mode = getenv("INSPECTOR_MODE");
+    var audit = mode == null;
+    var full = !audit && strcmp(mode, "full") == 0;
+    check(audit || full || strcmp(mode, "repair") == 0, "expected full or repair");
+    var rounds: usize = audit ? 1 : 32768;
+    // The crossing scalar is contiguous only in the private row mirror.
+    var m: Model = {left: alloc(LeftComponent, 1), right: alloc(RightComponent, 1), ..default};
+    check(m.left != null && m.right != null, "allocate component owners");
+    defer free(m.left); defer free(m.right); reset_model(&m);
+    var display: Display = default; var reference: Display = default;
+    var g: Inspector* = null;
+    if !full {
+        g = alloc(Inspector, 1); check(g != null, "open inspector"); *g = default; open_rows(g, &m);
+        refresh(g, &m, &display);
+    } else { draw_all(&display, bits(LeftComponent*, &m.parts[0].bytes[0]), bits(RightComponent*, &m.parts[1].bytes[0])); }
+    var size = sizeof(decltype(display.rows)); var n = size / sizeof(u64);
+    check(memcmp(bits(u8*, &display.rows[0]), "L=0011;\nH=0022;\nW=2211;\nO=0033;\n", size) == 0, "initial display");
+    for(var i: usize = 0; i < n; i++) { check(display.calls[i] == 1, "initial field entries"); }
+    var edits: Edit[edit_count] = {Edit.Same, Edit.Low, Edit.High, Edit.Both, Edit.Other, Edit.Invalidate,
+        Edit.Undo, Edit.Foreign, Edit.PublishRight, Edit.PublishLeft, Edit.Restore};
+    // Bits in display order, independently specified for each edit.
+    var masks: usize[edit_count] = {0, 5, 6, 7, 8, 4, 4, 0, 0, 5, 15};
+    // Keep full-draw oracles outside the measured blocks.
+    var low: u8[edit_count] = {17, 161, 161, 195, 195, 195, 195, 195, 195, 238, 17};
+    var high: u8[edit_count] = {34, 34, 178, 212, 212, 212, 212, 212, 212, 212, 34};
+    var other: u8[edit_count] = {51, 51, 51, 51, 68, 68, 68, 68, 68, 68, 51};
+    var oracles: Display[edit_count];
+    for(var j: usize = 0; j < edit_count; j++) {
+        var left: LeftComponent = {valid: convert(u8, edits[j] != Edit.Invalidate), low: low[j]};
+        var right: RightComponent = {high: high[j], other: other[j]};
+        oracles[j] = default; draw_all(&oracles[j], &left, &right);
+    }
+    for(var block: usize = 0; block < (audit ? 1 : 2); block++) {
+        var wall = clock_ns(1); var cpu = clock_ns(2);
+        for(var k: usize = 0; k < rounds; k++) {
+            for(var j: usize = 0; j < edit_count; j++) {
+                var edit = edits[j];
+                var before = display;
+                apply(&m, edit);
+                if audit && (edit == Edit.Foreign || edit == Edit.PublishRight || edit == Edit.PublishLeft) {
+                    draw_all(&reference, m.left, m.right);
+                    check(m.left.low == 238 && m.parts[0].bytes[1] == (edit == Edit.PublishLeft ? 238 : 195)
+                        && reference.rows[0] != display.rows[0] && reference.rows[2] != display.rows[2], "foreign visibility before refresh");
+                }
+                if full { draw_all(&display, bits(LeftComponent*, &m.parts[0].bytes[0]), bits(RightComponent*, &m.parts[1].bytes[0])); }
+                else { refresh(g, &m, &display); }
+                check(memcmp(bits(u8*, &display.rows[0]), bits(u8*, &oracles[j].rows[0]), size) == 0, "fresh display mismatch");
+                for(var i: usize = 0; i < n; i++) {
+                    var count = display.calls[i] - before.calls[i];
+                    check(count == (full ? 1 : ((masks[j] >> i) & 1)) && oracles[j].calls[i] == 1, "row entry mismatch");
+                }
+                if audit {
+                    printf("edit=%zu calls=%zu,%zu,%zu,%zu\n", j, display.calls[0]-before.calls[0],
+                        display.calls[1]-before.calls[1], display.calls[2]-before.calls[2], display.calls[3]-before.calls[3]);
+                    printf("%.*s", size, bits(usize, &display.rows[0]), 0, 0, 0);
+                }
+            }
+        }
+        cpu = clock_ns(2) - cpu; wall = clock_ns(1) - wall;
+        printf("block=%zu edits=%zu wall_ns=%zu cpu_ns=%zu full=%zu\n", block, rounds * edit_count, wall, cpu, convert(usize, full));
+    }
+    var history_bytes: usize = 0;
+    if g != null {
+        for(var i: usize = 0; i < n; i++) { history_bytes += retained(g.rows[i].history); check(temporal_destroy(g.rows[i].history), "close row"); }
+        free(g);
+    }
+    printf("history_B=%zu inspector_B=%zu model_B=%zu display_and_counters_B=%zu full=%zu\n",
+        history_bytes, full ? 0 : sizeof(Inspector), sizeof(Model) + sizeof(LeftComponent) + sizeof(RightComponent), sizeof(Display), convert(usize, full));
+}
+run();

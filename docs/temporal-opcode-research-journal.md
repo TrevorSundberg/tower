@@ -145774,6 +145774,75 @@ fd3595c696acfb757a0529a6f8ca1a0da5d92d4145549ceee9896779e0b093ef.
 The local receiver verified HTTP and native execution. Desktop and
 emulated-mobile browser execution was performed on the worker candidates.
 
+
+### Headless property inspector on two component publications
+
+Host 4 assignment e3032ee8 started on public 87fd31d2 and reconciled to
+933e78bf with identical fixture inputs. The three required
+members and the qualification archive matched the manifest. Both public
+libraries match cf0eac05 byte for byte. SHA-256 for temporal_ranges.tower
+is 0331762e5b08d14e6a48a4c6266597d5edfdd7309bd4648b485e101c6d79f100
+and for temporal_history.tower is
+4bdad542bd080686c6634d09a45658d41f5be9fa0e29464105ee16b4643d572c.
+
+[The ordinary client](../scaffolding/tests/temporal_property_inspector.tower)
+allocates two distinct components and publishes their two-byte values by
+copy. Four histories retain stable display rows and private input mirrors.
+The word row observes a validity byte and one two-byte load with one lane in
+each publication. Only the coordinator publishes and selects consumers. The
+counter pointer in each copied capture addresses its display slot until the
+last callback completes. Every successful repair checks the library rerun
+count against entries into the formatter. The full draw uses the component
+fields directly. A fresh full draw on independently specified values supplies
+the 32 expected display bytes and four full-render counts for each update.
+
+The initial draw called each field once. In low, high, word, other order,
+the eleven repair deltas were 0000 for the same-byte setter, 1010 for a low
+edit, 0110 for high, 1110 for both and 0001 for the unrelated field.
+Invalidating the word and restoring its saved validity each gave 0010.
+A libc memccpy changed the low source byte from c3 to ee. A direct read of
+that owner saw ee immediately. Refresh after the foreign call and after
+publishing the right owner both gave 0000 and retained W=d4c3. Publishing
+the left owner copied ee while the display still held the previous bytes.
+The next refresh gave 1010 and W=d4ee. Restoring both components gave 1111.
+The totals after initialization were 16 row renders against 44. One
+negative control redrew the unrelated row with identical output and failed
+the entry count. A second published a wrong high byte with the expected
+callback set and failed the byte oracle. Both exited 1.
+
+Host 4 used one Linux x64 thread pinned to CPU 4 of a Ryzen 7 5800H,
+the installed 841e48e5 kit (compiler SHA-256 7430bdb3) with the verified
+cf0eac05 six-module supplement, default optimization and one compiler job.
+Build with `towerc scaffolding/tests/temporal_property_inspector.tower
+--jobs 1 -o inspector` using that installation. Run `./inspector` for the
+trace and `INSPECTOR_MODE=full ./inspector` or `INSPECTOR_MODE=repair
+./inspector` for the two measurement arms. Each process measured two blocks
+on the same live state. Each block checked 360,448 updates. The host timing
+lock serialized one warm-up pair and eight scored pairs with alternating
+order. Second-block median wall/process CPU ns per update were 17.26/17.24
+for full and 170.04/170.03 for repair. Both arms include explicit
+publication, rendering, byte comparison and count checks. No break-even
+appeared in this four-row fixed-format workload. Peak process RSS medians
+were 1,588/1,614 KiB in full/repair order. Both retained 60 bytes for model
+and components and 64 for display and counters. Repair added 704 bytes for
+the inspector and 7,604 for histories, measured from live allocation
+capacities. These sizes exclude allocator metadata and benchmark oracles.
+
+The supplied client again printed 42 twice in Graph, Fast and native modes.
+The rebuilt temporal_handoff harness reproduced the retained 150 scalar and
+27 range/diagnostic trace rows at each of widths one and two. Existing fixed
+range rejection tests passed. The inspector and hosted runtime passed
+address instrumentation with leak detection. Thread instrumentation completed
+the serial client on attempt five following four pre-main address-layout
+failures. The Tower IR tool supports address and thread modes. This workload
+uses explicit frame hooks and fixed rows on a little-endian x64 host. It
+does not measure a graphical frontend, dynamic field discovery, automatic
+foreign-write tracking or parallel UI speedup. Initial drafts used unsupported
+hex literal syntax and a reserved local name. An earlier timed draft embedded
+both component values in the model. The timings above use separate live
+allocations and the final fixture. Packet e3032ee8 includes the exact source,
+replay commands, raw samples, controls, link maps and sanitizer exits.
+
 ### Historical insertion targets on host 11
 
 The assignment names a27a53c3. Its history library, range profile and checked-in
