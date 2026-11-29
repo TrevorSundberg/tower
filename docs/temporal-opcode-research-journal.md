@@ -123405,3 +123405,25 @@ refer to the earlier measured driver.
 Receipt b421e0f5 contains the package and full commands. The executable
 SHA-256 is `519df56afe98f8dadc47fdeb9a059cc22b00457fea461f97005d811d29204cb3`.
 The package SHA-256 is `021e26b235fc201e481a6c411aa204afa26c7d2164035932635d32476bccadec`.
+
+### Pages build for the scoped scalar float release
+
+Vast 4 built the four browser compiler images at 81dd9e5c for Pages
+receipt a555c1d0. The manager imported deployment commit 4290907e on
+8417c9ae, verified all 258 packet checksums and rehashed every file in
+its 117-file Git tree. All 818 checkout-backed entries in the editable
+compiler project matched the source commit. The project has 844 entries
+including generated files. The installer and six existing Linux archives
+retain their original blobs and receipts. The hosted installer in this
+distribution selects the 841e48e5 compiler.
+
+The worker verified 116 served files against the reconstructed distribution
+on loopback. Desktop Chromium and mobile emulation each returned 42 and a
+newline with zero page errors. All seven cross-target checks passed. Two
+edited compiler generations at two and four workers produced identical hashes
+for 25 objects and three reactors. The local deployment verifier took 44.25 s
+wall time and peaked at 324,808 KiB RSS. These measurements cover the verifier.
+The deployment manifest SHA-256 is
+`2240f2880f0231e5a72b7fc9c9802c2eb6eaf94d2b4252979a922f68dca711d7`.
+The prepublication HTTPS endpoint returned an older 109-asset manifest.
+Hosted verification uses the candidate digest to distinguish the rollout.
