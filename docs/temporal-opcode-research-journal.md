@@ -154057,3 +154057,36 @@ writer difference remains an observation on this overlay filesystem.
 End-to-end IDE compilation and wide dependency-set performance remain open.
 The [service integration contract](runtime_script_watch.md) gives the
 lifetime, target selection and retry rules.
+
+### Receiving the native script resolver and dependency watcher together
+
+On Linux x86-64 the receiver verified all 362 regular-file checksums in the
+native package and all 298 in the watcher packet. Both source bundles verified
+against 19f80510 and identified the same tips as the coordinator submissions,
+4c9f4f92 and 934a8eb2. The combined source at d3310154 preserves the earlier
+temporal examples and both new builtin module entries. The following checks
+used the submitted executables. A release build of the combined tree remains
+a separate check.
+
+Running the relocated host from /, two load requests returned 42 with one
+compilation. Changing the input from P0 to Pz left the guest callback count
+at zero. Changing Pz to Tz ran one callback and returned 50 without compiling.
+Atomically replacing the imported offset expression from +5 to +12 and
+requesting a source refresh returned 64 after the second compilation. Adding
+a reached print to the guest refused generation three before it wrote any
+guest output. In the same process an input edit to Uz still returned 66
+through generation two. Restoring the original dependency returned 52 after
+the fourth compilation. The static control returned 42 and its ELF dependency
+list contained only libc. The editable host linked LLVM 19.1 and used Checked
+Fast to execute the script. Fresh generation recording and historical input
+repair have distinct counters. The published owner and its two-byte input
+remain live across a refused replacement.
+
+The receiver also ran the Linux inotify, polling and virtual-file fixtures
+from a fresh directory. All three exited successfully. The native example
+currently needs an explicit source-refresh request. Connecting the watcher's
+accepted batch to the resolver must preserve the exact bytes supplied to
+the callback across compilation, dependency discovery and publication.
+The browser VFS transport has been exercised in Chromium. End-to-end editor
+routing and a release with the two libraries still require qualification.
+Full compiler self-build timing is outside these receiver checks.
