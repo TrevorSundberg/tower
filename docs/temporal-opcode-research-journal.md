@@ -150292,3 +150292,131 @@ failed trials, release hashes, sanitizer maps and the source bundle. Tag
 `d022b637` tree. The matching backend provider recipe and SHA-256 are in
 `pin-backend` and `pinned.sha256`. The review branch includes the intervening
 public journal entries. Publication belongs to the manager.
+
+### Linux x64 native self-build through ordinary import units
+
+Host 12 started assignment dea6e911 at b55825a5cc7ba75c2deb7445d9aa662f2ac3ee87.
+The proposed Linux x64 driver root in `scaffolding/compiler/units/driver_linux_x64.tower`
+selects the POSIX services, Linux stat layout and native C main. Its imports
+match the Release driver text selected in TowerDriver.cmake. The host services
+use `compiler.units.host_linux_driver` and the Linux work transport. The
+native backend uses `compiler.units.backend_core`, POSIX file I/O, a target
+registry generated from the installation's Targets.def, AsmPrinters.def and
+Disassemblers.def, and `compiler.units.backend_native_linux`. TowerBackend.cmake
+also selects the Wasm, Mach-O, native dispatcher and hosted ELF linker units.
+The runtime binder supplies reserved allocator and trap symbols, legacy storage
+and the backend registry's initialized once word. The regular multi-unit CLI
+compiles its first unit in executable mode and links a guest startup runtime.
+The compiler exports a libc main with argc and argv, so the experiment builds
+its units in library mode and uses the native hosted object-link entry.
+
+An all-imports probe using the bundled three-target profile failed at
+compiler/syntax_reader.tower:19. That declaration takes a pointer to
+vector(u8) where the driver and byte library declare a pointer to ByteBuffer
+for the same foreign symbol, bytes_assign_text. The separate units keep their
+own declarations. The fresh normal comparison used the checked-in bootstrap
+and the Release towerc target. The first parallel run under proot returned 1
+during runtime-trap generation without a subordinate diagnostic. After Ninja
+drained, the same command completed the 47 remaining steps. Only the normal
+comparison needed proot's three CRT bindings. Both paths used the Debian
+19.1.7 LLVM installation. The independent path gives the hosted linker the
+SDK explicitly and restricts PATH to a directory containing only cp and mkdir.
+
+The entry commit is `3468fedd5ebbd03b95c8488cac5b95708f983eca`. The seed
+SHA-256 was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+Every seed manifest member passed. The independent recipe starts in an empty
+directory, builds the binder and registry generator from source, and passes
+absolute compiler, source, SDK and Clang paths. It consumes no CMake output,
+Ninja command list or prebuilt project object. The native callback exports
+are work_thread_entry, backend_register_targets and backend_thread_entry.
+The final Tower hosted link takes the 26 fresh project objects, libLLVM.so.19.1
+and -ldl. Tower obtains the GNU startup objects and libc from the SDK.
+An additional library-mode CLI probe with `--unit` returned 1 and diagnosed
+its executable-output requirement before emitting an object.
+
+| Product | First generation from the pin | Second generation from the first |
+| --- | --- | --- |
+| Direct link, SHA-256 | `b20ee61a8b92d55c1589ad4f20091e323a3de3105ab597cbeedbed36d231245b` | `017b1bb7080e2125b43a0fadc0b67511b143b94af7b84e071abba4e3e1d5423c` |
+| Normal link layout, SHA-256 | `a813d117c7d4f5b028b5e1ba2dba9f21f385e3b96a69ff3626c25f3e7661eb91` | `1f9fe0435e7e769331b794398cb4ac1b10ecf69a43f2b4039f758809e0e29fd0` |
+
+For each column a separate normal build produced identical bytes for all 26
+compiler objects, the binder and foreign tool objects and the generated target
+registry. Packing four candidate objects in the normal host archive and
+including CMake's LLVM runpath reproduced each entire normal ELF. The first
+normal successor build reported a segmentation fault under proot after step
+48. Its launcher returned zero while towerc was missing. After checking that
+the process had drained, repeating the same build produced towerc and the ELF
+comparison passed. The untraced independent builds completed directly. Nine
+compiler objects differ between the seed-built and successor-built compilers.
+The second and third independent generations match across all 29 emitted
+objects (including tool support), all three executables and installed resources.
+
+The recipe installs the 57 builtin source files inventoried in scaffolding and
+the pin's nine guest IR files. These runtime files do not participate in linking
+towerc. An additional experiment regenerated all nine with the Tower source
+profiles and each generation's binder. Both sets matched their respective
+normal builds after excluding LLVM's first input-filename comment. The seed
+and successor emit different guest IR. Regeneration with the third compiler
+producer (the second-generation executable) reproduced all nine successor IR
+files byte for byte with relative binder input names. The second-generation
+compiler with regenerated resources and its normal counterpart produced the
+same imported guest executable and output.
+
+With one and four workers, the reference and first two independent compilers
+each built and ran the four-file import diamond. The original printed 41, 42
+and true. Editing the shared leaf from 40 to 47 printed 48, 49 and false.
+An unknown local in the leaf returned 1 at shared.tower line 6 column 12
+with no executable. Restoring the leaf reproduced the original ELF. Depfiles
+named all four source files. The first guest trial on the restricted PATH
+diagnosed missing Clang. Supplying its absolute path for runtime IR compilation
+completed the check. Each compiler and width also produced the same RISC-V
+ELF object, exercising a target outside the fixed three-target fallback.
+These are fresh CLI requests on edited disk files.
+
+The 513-file capsule includes the pin and its resources, the compiler's
+depfile source closure and the import fixture. Only 13 extra source files are
+needed to regenerate the nine guest runtimes. The extracted capsule built its
+own compiler with no CMake project present. Moving the source root changed
+three private generic names bearing the absolute path to entity_stage_types.
+Of 26 compiler objects only the entities object changed. Replacing that source
+directory in the independently emitted optimized IR reproduced the entire
+reference IR. The relocated executable produced the original guest ELF.
+
+On the AMD EPYC 7282 host, Linux x64, Debian LLVM 19.1.7 and the
+x86_64-pc-linux-gnu compiler target, direct builds ran one compiler process
+at a time with one requested worker. Caches were warm and output directories
+were new. The relocated seed run took 88.37 s wall, 82.53 s user, 5.82 s
+system and 790272 KiB maximum RSS. The second generation took 87.13 s wall,
+81.42 s user, 5.69 s system and 790032 KiB. The third took 89.12 s wall,
+83.51 s user, 5.60 s system and 795144 KiB. These are individual functional
+runs under the host 12 timing lock. The distinct cb01cf26 task owns matched
+performance measurements. The static source entry itself produced an object
+identical to the established entry, with the same allocation and dispatch code.
+
+The instrumentation tool marked 300 functions in the native driver unit.
+The maps identify the production allocation object and Linux worker transport.
+ASan with leak detection compiled and ran the four-worker imported guest.
+TSan completed that check on its third start. Two startup attempts failed in
+the sanitizer's address-randomization personality call. The other compiler
+units and LLVM were uninstrumented. Source-level UBSan is unavailable on
+this IR path. This qualification covers the stated Linux development profile.
+
+The evidence packet for dea6e911 contains the reproduction commands in
+README.md, build-generation.sh, guest-resources.sh and match-link.sh, both
+normal build logs, per-generation inputs and products, diagnostics and raw
+comparisons. The standalone compiler source capsule SHA-256 is
+`51d2ee11086ee90ac1ef061cca99637799b331ee88d571adedb4f6a9c70c7c8f`;
+its guest-source supplement hashes to
+`e9297a34d2889bbe5547be09072834e9938b3a7c9134d2a0e8b8dcf18e96b8f7`.
+The entry is available for manager review. Publication and adoption remain
+with the manager.
+
+### Receiver verification of linked compiler saves and the native import build
+
+The source revisions in the two experiments serve different purposes. Host 11 timed real edits to the linked compiler with frozen production inputs at `d022b637`. Host 12 built successive native compilers from the import units at `b55825a5`. The Linux import entry and the optional single-object test client can coexist. Neither changes the production interpreter, backend or published browser compiler.
+
+The receiver rehashed every indexed file in the two coordinator packets (1,199 for cb01cf26 and 1,211 for dea6e911) and verified all three supplied Git bundles. Recomputing medians from individual time records, including live daemon CPU from proc stat, reproduced the six edit rows. All 72 scored object, depfile, executable and diagnostic receipts matched the corresponding clean products. Each save ran the linker once. Running the four supplied compiler states on `print(combine(7, 3))` reproduced 4 at baseline, 4 after the version change, 4 after the rename and 7 after the operator change. Undo reproduced the original binary. In `library_edge`, `DiskSession` enables retention and leaves the optional body repair disabled. The native entry imports the edited implementation. On an import mismatch `refresh` closes the retained frontend batch. This explains why all 18 live saves rechecked the importing unit. Work already skipped by the ordinary build cannot count as a gain from temporal replay.
+
+Independent byte comparisons reproduced both 26-object reference sets and both reference-layout compiler ELFs, as well as the generation-two/generation-three compiler, tools, objects and resources. The receiver also ran the four-worker import guest before the leaf edit, after it, and after repair. Outputs were 41/42/true, 48/49/false and 41/42/true. Use these as correctness checks. The one-off direct builds on a different host cannot measure an incremental speedup against the host 11 timings.
+
+Next, retain the actual imported interpreter body across the same edits and count work avoided on the path to the linked compiler. Separately, expose the verified import-unit build as a supported Tower command with the target, toolchain and library inputs made explicit. Keep the frozen recipe and the ordinary Linux build available for comparison.

@@ -38,6 +38,14 @@ have been translated or retired, and historical C/C++ research is recoverable in
 Git history. Builds still need the initial bundled executable; this is not a
 source-only bootstrap. Portable release gates below remain explicit future work.
 
+## Building the native compiler through Tower imports
+
+On Linux x64 the checked-in Tower compiler can build its successor using Tower library units and the native hosted linker. The [driver entry](../scaffolding/compiler/units/driver_linux_x64.tower) selects the Linux services and imports the native main. Other units own the parser, interpreter, backend and runtime. The qualified recipe compiles 26 project objects from source, including the generated LLVM target registry and the runtime bindings. It uses the installed LLVM 19.1.7 library, Clang and GNU target SDK. The qualification used a Bash recipe with explicit tool paths. Its PATH contained only `cp` and `mkdir`.
+
+The resulting compiler built the next generation. The second and third executables matched byte for byte. The existing CMake/Ninja development build independently produced the same 26 objects at each of the first two generations. A single source file importing the entire compiler currently encounters incompatible declarations of `bytes_assign_text`. Separate library units preserve the interfaces used in the tested build.
+
+The frozen source capsule, complete invocation and reproduction recipe are in worker evidence `dea6e911-5003-4a39-accd-aa934031ec0e` (archive SHA-256 `82ff33767138e1f341d3fb25508fe40e06a0c90857e9396174d3744d0f3cf5d5`). The journal records the SDK, linkage, generation hashes, failure cases and import-edit results. [Native self-build qualification](temporal-opcode-research-journal.md#linux-x64-native-self-build-through-ordinary-import-units)
+
 ## Implemented host migration
 
 `scaffolding/host/driver_options.tower` parses options and supplies help/version.
