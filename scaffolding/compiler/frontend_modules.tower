@@ -122,6 +122,8 @@ struct ModuleEnvironment {
     fixture_input_failed: bool;
     observe_source: function(void, void*, u8*, u8*, usize);
     observe_context: void*;
+    disk_context: void*;
+    observe_disk: function(void, void*, u8*, u32, u8*, usize);
 }
 
 struct ModuleGraph {
@@ -399,6 +401,27 @@ fn module_read(environment: ModuleEnvironment*, path: u8*, text: vector(u8)*): u
         module_require(bytes_assign_text(text, input.text.data, input.text.length));
         return ModuleReady;
     }
+    var status = frontend_module_read_disk(path, text);
+    if environment.observe_disk != null {
+        var ready = status == ModuleReady;
+        environment.observe_disk(environment.disk_context, path, status,
+            ready ? text.data : null, ready ? text.length : 0);
+    }
+    return status;
+}
+
+// Install before dispatch and clear after join. Path and counted bytes are
+// borrows for this callback only. A failed candidate can precede a
+// successful fallback and is part of that compilation's input.
+export fn frontend_modules_observe_disk(environment: ModuleEnvironment*, context: void*,
+    observer: function(void, void*, u8*, u32, u8*, usize)): void {
+    environment.disk_context = context;
+    environment.observe_disk = observer;
+}
+
+// Revalidation uses the resolver's case, UTF-8, size and missing-file rules.
+// Supply an empty buffer. The caller owns any storage, including on failure.
+export fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32 {
     var file = fopen(path, "rb");
     if file == null { return ModuleMissing; }
     return module_read_stream(file, path, text);

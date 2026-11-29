@@ -1,0 +1,146 @@
+import tower;
+import ..library.temporal_file;
+import ..library.temporal_source_diff;
+import ..library.testing;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import ..library.vector;
+import support;
+import file_inputs;
+
+extern fn getchar(): i32;
+extern fn fflush(stream: void*): i32;
+
+struct DiskUnit {
+    path: u8*;
+    batch: void*;
+    inputs: UnitFileInputs;
+    counts: Counts;
+    builds: usize;
+}
+struct DiskSession {
+    retained: bool;
+    trace: bool;
+    resources: u8*;
+    bedrock: ByteBuffer;
+    foundation: ByteBuffer;
+    revision: u64;
+}
+
+fn release_unit(unit: DiskUnit*): void {
+    frontend_units_close(unit.batch);
+    unit.batch = null;
+    finish_inputs(&unit.inputs, false);
+}
+
+// Input files are frozen from the client's build byte to the reply. Standard
+// grammar texts, options, paths and target belong to this session's profile.
+fn refresh(session: DiskSession*, unit: DiskUnit*): bool {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    if !driver_read_file(unit.path, &source) {
+        release_unit(unit);
+        driver_error("Cannot read file: ", unit.path);
+        return false;
+    }
+    var image = init(SourceSnapshot) { data: source.data, size: source.length };
+    if unit.batch != null {
+        if inputs_match(&unit.inputs, image) { return true; }
+        frontend_units_close(unit.batch);
+    } else {
+        if session.retained { update_image(&unit.inputs, &unit.inputs.entry, image); }
+    }
+    var width = convert(u32, sizeof(usize));
+    unit.builds++;
+    unit.batch = frontend_units_create_bounded(1, 1, 268435456, width, session.revision, convert(u64, width),
+        session.bedrock.data, session.foundation.data, session.resources);
+    assert(unit.batch != null);
+    var env = frontend_units_environment(unit.batch, 1);
+    var world = frontend_modules_world(env);
+    if frontend_units_source(unit.batch, 1, unit.path, source.data, source.length) {
+        if session.retained {
+            frontend_modules_observe_disk(env, bits(void*, &unit.inputs), observe_input);
+        }
+        if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
+        while !frontend_units_step(unit.batch, true) {}
+        compiler_world_grammar(world).observer = default;
+        frontend_modules_observe_disk(env, null, null);
+        if frontend_units_program(unit.batch, 1) != null {
+            if session.retained { finish_inputs(&unit.inputs, true); }
+            return true;
+        }
+    }
+    driver_report(frontend_units_error(unit.batch), frontend_units_error_offset(unit.batch), source.data,
+        source.length, unit.path, env);
+    release_unit(unit);
+    return false;
+}
+
+fn image_bytes(file: TemporalFile*): usize {
+    return history_bytes(file.history) + file.capacity * sizeof(TemporalWrite);
+}
+
+fn live_inputs(inputs: UnitFileInputs*): usize {
+    var bytes = image_bytes(&inputs.entry) + inputs.disk.capacity * sizeof(ObservedInput*);
+    foreach (var row in &inputs.disk) { bytes += sizeof(ObservedInput) + row.path.capacity + image_bytes(&row.image); }
+    return bytes;
+}
+
+// Opt-in native two-unit frontend client. Read one 'b' per build. Complete
+// withdrawal/emission before replying. EOF closes both joined owners.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
+    var start = now();
+    var session: DiskSession = { retained: strcmp(argv[1], "retained") == 0, resources: argv[2],
+        trace: getenv("TOWER_UNIT_TRACE") != null, ..default };
+    if !session.retained && strcmp(argv[1], "direct") != 0 { return 2; }
+    session.bedrock = read(session.resources, "bedrock.tower");
+    session.foundation = read(session.resources, "foundation.tower");
+    var units: DiskUnit[2] = default;
+    var count = sizeof(decltype(units)) / sizeof(DiskUnit);
+    for (var i: usize = 0; i < count; i++) { units[i].path = argv[3 + i]; }
+    defer {
+        for (var i: usize = 0; i < count; i++) { release_unit(&units[i]); }
+        bytes_dispose(&session.foundation); bytes_dispose(&session.bedrock);
+    }
+    printf("setup_ns=%zu\n", now() - start, 0, 0, 0, 0, 0);
+    loop {
+        var command = getchar();
+        if command == -1 { break; }
+        if command != convert(i32, *"b") { driver_error("Invalid build command", ""); return 2; }
+        var began = now();
+        session.revision++;
+        withdraw(argv[5]);
+        var ok = true;
+        for (var i: usize = 0; i < count; i++) {
+            units[i].counts = default;
+            if ok { ok = refresh(&session, &units[i]); }
+        }
+        var charged: usize = 0;
+        var histories: usize = 0;
+        for (var i: usize = 0; i < count; i++) {
+            var unit = &units[i];
+            if ok {
+                var program = frontend_units_program(unit.batch, 1);
+                assert(program != null && compiler_node_world(program.root) == frontend_modules_world(frontend_units_environment(unit.batch, 1)));
+                ok = emit_program(program, i != 0, argv[5]);
+                if ok { unit.counts.emits++; } else { withdraw(argv[5]); }
+            }
+            if !session.retained { release_unit(unit); }
+            if unit.batch != null { charged += frontend_units_work_budget(unit.batch).used_bytes; }
+            histories += live_inputs(&unit.inputs);
+            if session.trace {
+                foreach (var row in &unit.inputs.disk) {
+                    printf("unit=%zu probe=%s status=%zu identity=%zu size=%zu\n", i, bits(usize, row.path.data),
+                        convert(usize, row.status), convert(usize, row.image.identity), row.image.length, 0);
+                }
+                printf("unit=%zu checks=%zu bodies=%zu lowers=%zu emits=%zu builds=%zu\n", i, unit.counts.checks,
+                    unit.counts.bodies, unit.counts.lower_jobs, unit.counts.emits, unit.builds);
+            }
+        }
+        printf("reply=%zu ok=%zu ns=%zu charged=%zu histories=%zu\n", convert(usize, session.revision),
+            convert(usize, ok), now() - began, charged, histories, 0);
+        assert(fflush(null) == 0);
+    }
+    return 0;
+}
