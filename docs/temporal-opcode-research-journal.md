@@ -144509,3 +144509,38 @@ The shared Tower project collector reproduced the previous editable project byte
 Pages 6caf8041b99f4a6883ab119778d5a0659df86330 has tree 27e41b6b9366e6c7e0c4d3ec2acd40caa64c3e48 and sole parent 66a1eb06d1e202b538d8ac092ab81b1b3c0bde73. Manifest SHA-256 is 77530babbd1b905916cb74054e638c5281d998ec5a9203d55d988b83a18f8bb9. The receiver fetched public prerequisites and restored the bounded bundles with no object alternates. It verified the complete installed path set and all 123 asset hashes. The stock verifier compared 123 HTTP responses and passed on desktop and emulated Pixel 7, at 55.75 seconds and 331,544 KiB peak RSS. Both browsers fetched the pair module and ran the two-input edit through Graph, Fast and LLVM/Wasm, each printing 42 with a trailing newline and zero page errors. The first additional UI assertion searched for an offscreen line in the virtualized editor. Checking the visible import and full saved source fixed the assertion. An early server-log read on retry also required truncating the old log before startup. Removing only the installed pair module from a second server caused the stock verifier to exit 1 on that module's 404.
 
 **Publication boundary.** The assigned candidate and the newly published Pages 1e30bead are siblings over 66a1eb06. The newer public source tip was aba5973a. Both Pages children edit the project and manifest. The manager must reconcile them and requalify the resulting bytes before publishing a fast-forward. The HTTPS marker still identified a580e70a and the manifest hashed to 4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256. The pair URL returned 404. GitHub runs 46239286381 and 46243055851 each completed preparation and skipped publication. This assignment made no public writes.
+
+### Selected-byte and paired-file release on public main
+
+The manager verified all 1,169 checksum entries in the evidence archive for
+job 7a462b1d. Its frozen source was 6f86e0b5. All 50 registered native cases
+ran. The eight selected-byte records and fourteen paired-file records matched
+their independent transcripts. Denying the 64-byte selection allocation kept
+the old revision and subscriptions usable. Retrying the same ticket committed
+the change. Four ASan/LSan processes and four TSan processes completed.
+Tower source-level UBSan coverage remains open. The repeated-observer timing
+rose from 10.59 to 11.37 ns per call in the worker's eight scored rounds.
+
+Source merge 09f285bf applies the tested library and fixture changes to
+aba5973a. The compiler, backend, host and bootstrap source trees match that
+public parent. The driver CMake change registers test fixtures. The manager
+reproduced the public parent's 855-row editable project with the Tower
+collector, then collected 856 rows from the merged tree. All four changed
+temporal modules match the worker's qualified texts. The eleven concurrent
+rendering edits match the public parent's texts.
+
+The resulting Pages candidate b0d0c40c extends 1e30bead. The manager hashed
+all 123 Git asset blobs against deployment-manifest.json, verified ancestry
+for 24 distinct source, build and package commits, and compared the asset
+inventory with the worker's tested Pages sibling 6caf8041. Only the editable
+compiler/project.json differs between those inventories. The new manifest
+hash is e9ca7fe0fb5d0f5b06b7f4bec2514a940509c4a4a522055ba9b14f2d6ca953e2.
+The public parent's runtime identities and prior service marker are preserved.
+
+A clean Linux client used the candidate's 841e48e5 compiler download and
+its 6f86e0b5 resource supplement from outside the checkout. Graph, Fast and
+the Clang 19 linked native executable each printed 42 and a newline after
+changing the selector and selected payload in one edit. The depfile named the
+installed imports. The warm host received the exact Pages bundle for the
+combined desktop, mobile and missing-module checks. Hosted verification
+requires the public service to serve the combined revision.
