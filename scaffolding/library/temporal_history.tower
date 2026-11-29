@@ -452,3 +452,54 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
     h.status = h.invalid ? TemporalStatus.Trap : TemporalStatus.Ok;
     return h.status;
 }
+
+// Interpreter integration contract (proposed)
+//
+// The interpreter reports ordered guest-root byte reads and XOR write deltas.
+// Those rows can check an original execution against a known initial image.
+// A future adapter supplies the following information at the recording boundary.
+//
+// Allocation identity. Bind the guest root to its owning history, allocation
+// occurrence, initial bytes and extent. Check offset and remaining length
+// before translating to the owned region. Aliases of one byte share its head
+// version. Reusing a guest address after free requires a fresh allocation
+// identity and an access-time lifetime check. This implementation admits one
+// fixed allocation. Every mutable input to an entry must be covered.
+//
+// Execution boundaries. Identify each rerunnable entry occurrence, its frozen
+// code and captured arguments, ordered operation occurrences, and return or
+// checked failure, even for entries with no root access. Match each bulk
+// destination lane to its source lane within the same copy occurrence.
+// Bind ALL source bytes to their pre-copy producers before creating any
+// destination versions, including for overlapping source and destination.
+// Emit the same scalar decomposition on rerun. Distinguish controller inputs
+// (with their write handles and gaps) from ordinary instruction stores.
+//
+// Producer identity. Given the initial byte versions and complete ordered
+// accesses, history can assign IDs locally. Each write occurrence defines a
+// fresh version per byte, including a zero delta. Each load lane records the
+// current version ID and its consuming entry. Those IDs survive a successful
+// fixed-shape repair. For example, a constant store of 7 over 7 has delta 0.
+// A following load depends on that store. Changing the earlier 7 cannot
+// change the constant. Reading old bytes to encode XOR adds no guest read
+// dependency. Starting from the original preimage, check each read payload
+// and recover the original written bytes with XOR. Rerun computes the
+// corrected store value. Notify subscribers only when the candidate byte
+// differs from the previously published byte of that same producer.
+//
+// Control and operands. A whole-entry rerun can reconstruct register values,
+// effective addresses and taken branches from captured arguments and tracked
+// loads. The current runtime checks access kind, offset, width, order and
+// count. Dependencies crossing entry boundaries must travel through tracked
+// memory or have explicit producer edges (including a consumed return value).
+// For instruction-level reuse, identify the static instruction and dynamic
+// call/loop occurrence, connect value and address operands to their definitions,
+// and record the predicate, iteration or call target governing execution.
+// A changed path can create or retire occurrences even at the same address.
+// Reusing individual operations then requires rebuilding the affected edges.
+//
+// First integration check. Feed corrected historical loads back into a live
+// interpreter entry. Stage its computed writes and result. A shape mismatch
+// or failed entry discards the batch. Compare against fresh execution for an
+// overlapping copy, an equal overwrite followed by a read, and a changed
+// branch. Check producer IDs, published bytes and actual callback counts.
