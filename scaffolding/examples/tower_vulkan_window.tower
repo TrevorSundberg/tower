@@ -220,6 +220,8 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     defer window_close_frames(&frames_ready);
     if !window_open_frames(window, &frames_ready) { return false; }
     var saved_display: u32 = 0;
+    var cocoa = SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") == 0;
+    var borderless: WindowState = default;
     var remap_restore = false;
     loop {
         var event: NativeEvent;
@@ -228,6 +230,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
             if swap.chain != null { window_vsync_key(&event, &selected); }
             if event.kind == SdlDisplayRemoved {
                 var removed = bits(NativeDisplayEvent*, &event);
+                if removed.display == borderless.display { borderless.display = 0; }
                 if frames_ready.surface != null && removed.display == saved_display { remap_restore = true; }
                 if SDL_GetDisplayForWindow(window) == removed.display { removed_display = removed.display; }
             }
@@ -239,21 +242,34 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 }
             }
             if !fullscreen_after_map && window_alt_enter(&event) {
-                // SDL remembers the windowed placement, including live resizes.
                 var flags = SDL_GetWindowFlags(window);
                 var target = windowed;
                 if (flags & SdlFullscreen) == 0 {
                     saved_display = SDL_GetDisplayForWindow(window);
                     remap_restore = false;
+                    borderless.display = 0;
                     windowed = WindowMode.Decorated;
                     if (flags & SdlBorderless) != 0 { windowed = WindowMode.Undecorated; }
                     if frames != 0 && (flags & (SdlMaximized | SdlMinimized)) == 0 {
                         windowed = window_observed_mode(window, windowed);
                     }
+                    // A Cocoa fullscreen Space temporarily gives even a borderless
+                    // NSWindow a title bar. Save the client in points before that.
+                    if cocoa && windowed == WindowMode.Undecorated && (flags & (SdlMaximized | SdlMinimized)) == 0 {
+                        if !window_read_state(window, &borderless, removed_display) { return false; }
+                    }
                     target = fullscreen;
                 }
                 if !window_apply_mode(window, target, requested.timing) { return false; }
                 if target == windowed {
+                    if borderless.display != 0 && SDL_GetDisplayForWindow(window) == borderless.display {
+                        // The synchronized exit has restored the style. Cocoa's
+                        // size setter builds a frame, so set the origin last.
+                        if !SDL_SetWindowSize(window, borderless.width, borderless.height)
+                            || !SDL_SetWindowPosition(window, borderless.x, borderless.y)
+                            || !SDL_SyncWindow(window) { return window_error("restore Cocoa borderless client"); }
+                    }
+                    borderless.display = 0;
                     if remap_restore {
                         // Re-map only the floating placement whose output disappeared.
                         // The compositor chooses a placement for this new mapping.

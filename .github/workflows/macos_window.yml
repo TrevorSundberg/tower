@@ -6,6 +6,9 @@ on:
     paths:
       - .github/workflows/macos_window.yml
       - scaffolding/examples/macos_window/check_native.sh
+      - scaffolding/examples/macos_window/check_geometry.sh
+      - scaffolding/examples/macos_window/geometry_observer.tower
+      - scaffolding/examples/macos_window/quartz_resize.m
   workflow_dispatch:
     inputs:
       intel_adapter:
@@ -64,6 +67,13 @@ jobs:
           git -C application rev-parse HEAD >transport/app-source.txt
           git rev-parse HEAD >transport/compiler-source.txt
           sha256sum build/native/towerc >transport/compiler.sha256
+          mkdir transport/geometry
+          slice="$RUNNER_TEMP/package/slices/arm64"
+          grep -F "$PWD/application/scaffolding/examples/tower_vulkan_window.tower" "$slice/sample.o.d"
+          cp "$slice"/{sample.o,runtime.o,sample.o.d} "$RUNNER_TEMP/package/bundle_entry.tower" transport/geometry/
+          "$TOWERC" "$example/geometry_observer.tower" --library --emit object --jobs 1 --target arm64-apple-macos11 \
+            --bedrock application/scaffolding/bedrock.tower --foundation application/scaffolding/foundation.tower -o transport/geometry/observer.o
+          (cd transport/geometry && sha256sum *.o *.d *.tower >SHA256SUMS)
           { clang-19 --version; ld64.lld-19 --version; spirv-val --version; "$sdk/bin/rcodesign" --version; } >transport/build-tools.txt
           cd transport
           wc -c Tower-Shader-Window-macOS-universal.tar.gz
@@ -109,6 +119,9 @@ jobs:
           ADAPTER: ${{ inputs[matrix.adapter] || '0' }}
         run: |
           scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" "$ARCH" "$ADAPTER" report 2>&1 | tee native-check.log
+      - name: Rebuild the Apple silicon app and check floating geometry
+        if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.direct.outcome != 'skipped' }}
+        run: scaffolding/examples/macos_window/check_geometry.sh transport geometry-report 2>&1 | tee geometry-build.log
       - name: Compare shared and separate submission fences on one guest
         if: ${{ !cancelled() && steps.direct.outcome != 'skipped' }}
         env:
@@ -147,7 +160,9 @@ jobs:
           name: macos-window-${{ matrix.arch }}-report
           path: |
             native-check.log
+            geometry-build.log
             report/
+            geometry-report/
             transport/archive.sha256
             transport/app-source.txt
             transport/compiler-source.txt
