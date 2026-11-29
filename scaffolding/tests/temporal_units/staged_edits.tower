@@ -50,3 +50,83 @@ fn scalar_edits(visit:function(void, UnitEdit)):void {
     visit({label:"profile_undo", command:"p", restore:"original", output:"26\n", ..default});
     visit({label:"same", restore:"original", output:"26\n", ..default});
 }
+
+struct CallEdit {
+    selected: u8*;
+    literal: u8*;
+    inner: u8*;
+    guard: u8*;
+    other: u8*;
+    choice: u8*;
+    count: u8*;
+    arg: u8*;
+    extra: u8*;
+}
+fn run_call_edit(visit: function(void, UnitEdit), edit: UnitEdit, change: CallEdit): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    var fragments: u8*[19] = {
+        "import tower;\nparse TowerExpression |= 'selected_leaf' => replace { ", change.selected ?? "leaf",
+        " };\nparse TowerExpression |= 'stage_arg' => replace { ", change.literal ?? "2", " };\nfn inner(x:i32):i32 { ", change.guard ?? "", "return ", change.inner ?? "x + 1",
+        "; }\nfn leaf(x:i32):i32 { return inner(x); }\nfn other(x:i32):i32 { return ", change.other ?? "x * 4",
+        "; }\nfn choose(x:i32):i32 { return ", change.choice ?? "0",
+        "; }\nfn count(x:i32):i32 { return ", change.count ?? "x",
+        "; }\nfn run(x:i32):i32 { var f = selected_leaf; if choose(x) > 0 { f = other; } var n = count(x); var total = 0; var i = 0; while i < n { total = total + f(i); i = i + 1; } return total; }\nexport fn neighbor(x:i32):i32 { return comptime(run(",
+        change.arg ?? "stage_arg", ")); }\nexport fn sample(x:i32):i32 { return ", change.extra ?? "x", "; }\n"
+    };
+    foreach (var part in &fragments) { assert(bytes_append(&source, part, strlen(part))); }
+    assert(bytes_push(&source, 0));
+    edit.library = source.data;
+    visit(edit);
+}
+
+fn call_edits(visit: function(void, UnitEdit)): void {
+    var change: CallEdit = default;
+    var entry = "import tower;\nextern fn sample(x:i32):i32;\nextern fn neighbor(x:i32):i32;\nprint(sample(10) + neighbor(0));\n";
+    run_call_edit(visit, {label:"original", entry:entry, grammar:"import tower;", output:"13\n", ..default}, change);
+    change.extra = "x + 1";
+    run_call_edit(visit, {label:"independent", output:"14\n", ..default}, change);
+    change.other = "x * 7";
+    run_call_edit(visit, {label:"untaken", output:"14\n", ..default}, change);
+    change.inner = "x + 2";
+    run_call_edit(visit, {label:"nested_leaf", output:"16\n", ..default}, change);
+    change.choice = "1";
+    run_call_edit(visit, {label:"rebind", output:"18\n", ..default}, change);
+    change.inner = "x + 5";
+    run_call_edit(visit, {label:"inactive_inner", output:"18\n", ..default}, change);
+    change.other = "x * 8";
+    run_call_edit(visit, {label:"taken", output:"19\n", ..default}, change);
+    change.count = "0";
+    run_call_edit(visit, {label:"zero", output:"11\n", ..default}, change);
+    change.other = "x * 9";
+    run_call_edit(visit, {label:"zero_inactive", output:"11\n", ..default}, change);
+    change.count = "x";
+    run_call_edit(visit, {label:"nonzero", output:"20\n", ..default}, change);
+    change.literal = "3";
+    run_call_edit(visit, {label:"argument", output:"38\n", ..default}, change);
+    change = default;
+    run_call_edit(visit, {label:"undo", restore:"original", output:"13\n", ..default}, change);
+    change.selected = "other";
+    run_call_edit(visit, {label:"binding_edit", output:"14\n", ..default}, change);
+    change = default;
+    change.arg = "inner(1)";
+    run_call_edit(visit, {label:"computed", output:"13\n", ..default}, change);
+    change.inner = "x + 2";
+    run_call_edit(visit, {label:"computed_edit", output:"19\n", ..default}, change);
+    change = default;
+    change.guard = "if x < 0 { print(x); } ";
+    run_call_edit(visit, {label:"guarded_effect", output:"13\n", ..default}, change);
+    change.extra = "x + 1";
+    run_call_edit(visit, {label:"effect_independent", output:"14\n", ..default}, change);
+    change.guard = "if x >= 0 { print(x); } ";
+    run_call_edit(visit, {label:"effect_failed", library_error:true, ..default}, change);
+    change = default;
+    change.inner = "missing";
+    run_call_edit(visit, {label:"failed", library_error:true, ..default}, change);
+    change = default;
+    run_call_edit(visit, {label:"repair", restore:"original", output:"13\n", ..default}, change);
+    change.extra = "x + 1";
+    run_call_edit(visit, {label:"cancel", library_error:true, command:"c", ..default}, change);
+    change = default;
+    run_call_edit(visit, {label:"after_cancel", restore:"original", output:"13\n", ..default}, change);
+}

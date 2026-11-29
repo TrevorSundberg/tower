@@ -193,12 +193,17 @@ uses `observer.patch` and `scripts/require_edge.sh` from worker evidence
 
 The `staged-check` mode recomputes explicit i32 evaluations and compares
 their reached declarations and values with the preceding successful
-library request. The `staged` mode can consume a matching result for a
-direct i32 literal call to a simple arithmetic leaf, including through
-one forwarding function. The validator follows the fresh executable's
-bindings. Other forms use the ordinary interpreter. A hit still needs the
-current prepared executable queries. It skips the remaining interpreter
-slice. Function-value selections are recorded after execution.
+library request. The `staged` mode can consume a checked i32 result for a
+direct internal call with one literal i32 argument. For each reached
+executable, it checks the unique unit-local declaration, source version,
+frame layout, ordered lowered instructions and their bindings. Calls
+through a local `function(i32, i32)` can run inside the staged call.
+The interpreter discovers which functions execute, including on loop
+iterations. The receipt checks the whole code of each reached function
+and the binding names of its function references. Changing the body of
+an uncalled function can preserve a hit. An unavailable executable or an
+unvalidated operation uses the ordinary interpreter. A hit skips the
+remaining Evaluation slice after the reached producers become ready.
 
 Using the same controller, runtime and fresh-directory setup above, run
 `TOWER_SCALAR_EDITS=1` with `TOWER_EDIT_MODE=direct`, then
@@ -211,3 +216,10 @@ boundary. Profile changes keep the native output target fixed.
 The trace reports Evaluation kernels, maximum dispatch lanes, live receipt
 charge and the selected declarations. EOF closes both worlds and checks
 that the receipt ledger has no live reservations.
+
+Set `TOWER_CALL_EDITS=1` in place of `TOWER_SCALAR_EDITS` for the
+branch, loop and indirect-call sequence. Use a fresh directory for each
+width and run the same three modes in order. The controller compares
+Foundation, objects, diagnostics and linked guest output. Two grammar
+replacement edits change the checked literal argument and the selected
+function while leaving the calling declarations' source bytes intact.

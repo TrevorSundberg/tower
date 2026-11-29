@@ -147390,3 +147390,14 @@ of clean default builds: stock/current wall .315/.320 s, CPU .355/.355 s.
 The packet contains all samples and individual section, program, source,
 journal and toolchain identities. General staged result reuse, in-flight
 worker interruption, and checked body transfer remain outside this slice.
+
+### Retained scalar call with control flow and a function value
+
+Host 2 started from private main 6906906d after checking the six input
+members, the 95f993e6 prerequisite and both bundle heads. Its
+predecessor admits up to two straight-line frames. The experiment keeps
+the single literal argument boundary and uses the existing interpreter's
+executed declaration edges. The proposed validator compares the bound
+Foundation of each reached executable. It does not interpret the branch
+or loop when choosing a result. A new, changed or unavailable dependency
+must go through ordinary evaluation.

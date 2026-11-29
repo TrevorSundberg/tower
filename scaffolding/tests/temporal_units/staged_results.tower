@@ -17,16 +17,12 @@ import ..library.sha256;
 // The unit owns the lexical module path. These values contain no world handles.
 // Version is the complete declaration source span. The site is relative to that declaration.
 struct ScalarDeclaration { name: Sha256Digest; version: Sha256Digest; }
-struct DirectScalarCall {
-    first: Sha256Digest;
-    argument: u64;
-    operand: u64;
-    operation: u32;
-}
+struct ScalarInput { declaration: ScalarDeclaration; code: Sha256Digest; ordinal: usize; }
+struct DirectScalarCall { first: Sha256Digest; argument: u64; }
 struct ScalarReceipt {
     caller: ScalarDeclaration;
     offset: usize;
-    inputs: work_vector(ScalarDeclaration);
+    inputs: work_vector(ScalarInput);
     value: u64;
     direct: DirectScalarCall;
     supported: bool;
@@ -70,7 +66,7 @@ fn same_declaration(a: ScalarDeclaration*, b: ScalarDeclaration*): bool {
 
 fn scalar_declaration(r: ScalarRequest*, program: SemanticProgram*, node: void*, out: ScalarDeclaration*): bool {
     var f = sem_get(node);
-    if f == null || f.kind != KFunction || f.external || f.name.length == 0 { return false; }
+    if f == null || f.kind != KFunction || f.external || f.name.length == 0 || f.index >= program.functions.length || program.functions.data[f.index] != node { return false; }
     var local: usize = 0;
     var line: usize;
     var column: usize;
@@ -108,22 +104,9 @@ fn previous_scalar(r: ScalarRequest*, row: ScalarReceipt*): ScalarReceipt* {
     return found;
 }
 
-fn same_inputs(a: work_vector(ScalarDeclaration)*, b: work_vector(ScalarDeclaration)*): bool {
-    if a.length != b.length { return false; }
-    foreach (var &input in a) {
-        var matches: usize = 0;
-        foreach (var &candidate in b) { if same_declaration(input, candidate) { matches++; } }
-        if matches != 1 { return false; }
-    }
-    return true;
-}
-
-// Check the small, closed lowered i32 forms in the actual executable clone.
-// A binding is compared with THIS frame's parameter or initializer. A pending
-// staged operand, indirect call, memory access or extra statement is a miss.
 fn frame_local(frame: FoundationNode*, node: void*): bool {
     var local = sem_get(node);
-    return !local.global && local.index < frame.locals.length && frame.locals.data[local.index] == node;
+    return local != null && !local.global && local.index < frame.locals.length && frame.locals.data[local.index] == node;
 }
 
 fn scalar_operand(site: StagedScalarSite*, entity: void*, binding: void*): bool {
@@ -153,58 +136,141 @@ fn scalar_call(n: FoundationNode*): bool {
         && scalar_i32(&n.type) && n.items.length == 1;
 }
 
-fn direct_scalar(r: ScalarRequest*, site: StagedScalarSite*, row: ScalarReceipt*, declarations: vector(void*)*): bool {
+// Only the entry stub has a prescribed shape. Its argument is read from this
+// request's checked literal. All callee control flow belongs to the interpreter.
+fn call_entry(r: ScalarRequest*, site: StagedScalarSite*, row: ScalarReceipt*): bool {
     var entry = sem_get(site.evaluation_function);
     if scalar_node(site, entry.body) == null || entry.parameters.length != 0 { return false; }
     var items = &sem_get(entry.body).items;
     if items.length != 2 || !frame_local(entry, items.data[0]) || !scalar_returns(site, items.data[1], items.data[0]) { return false; }
     var call = scalar_initializer(site, items.data[0]);
     if !scalar_call(call) || !scalar_operand(site, call.items.data[0], null) { return false; }
-    row.direct.argument = sem_get(call.items.data[0]).bits;
-    var subject = call.binding;
-    // One leaf, optionally through one forwarding frame.
-    for (var depth: usize = 0; depth < 2; depth++) {
-        var input = bits(IMFunctionInput*, entity_component_data(entity_component_get(subject, site.executable_kind)));
-        if input == null || !input.ready || input.failed || input.function == null { return false; }
-        var fn_node = sem_get(input.function);
-        if scalar_node(site, fn_node.body) == null || fn_node.parameters.length != 1 || !scalar_i32(&fn_node.type)
-            || !scalar_i32(&sem_get(fn_node.parameters.data[0]).type) { return false; }
-        var ops = &sem_get(fn_node.body).items;
-        if ops.length != 3 || !frame_local(fn_node, fn_node.parameters.data[0])
-            || !frame_local(fn_node, ops.data[0]) || !frame_local(fn_node, ops.data[1]) || scalar_initializer(site, ops.data[0]) == null
-            || !scalar_operand(site, sem_get(ops.data[0]).value, fn_node.parameters.data[0])
-            || !scalar_returns(site, ops.data[2], ops.data[1]) { return false; }
-        var expr = scalar_initializer(site, ops.data[1]);
-        if expr == null || !scalar_i32(&expr.type) { return false; }
-        var decl: ScalarDeclaration;
-        if !scalar_declaration(r, site.program, subject, &decl) || !vector_push(declarations, subject)
-            || !work_vector_push(&row.inputs, r.budget, decl) { return false; }
-        if depth == 0 { row.direct.first = decl.name; }
-        if expr.kind == KBinary {
-            if !(expr.op == OAdd || expr.op == OSub || expr.op == OMul)
-                || !scalar_operand(site, expr.left, ops.data[0]) || !scalar_operand(site, expr.right, null) { return false; }
-            row.direct.operation = expr.op;
-            row.direct.operand = sem_get(expr.right).bits;
-            return true;
+    var first: ScalarDeclaration;
+    if !scalar_declaration(r, site.program, call.binding, &first) { return false; }
+    row.direct = { first: first.name, argument: sem_get(call.items.data[0]).bits };
+    return true;
+}
+
+// Walk the lowered executable as data. Bound the optional work on deep or
+// shared graphs. References are encoded relative to this frame or unit.
+var ScalarNodeLimit: usize = 2048;
+var ScalarDepthLimit: usize = 96;
+struct ScalarCode {
+    hash: Sha256;
+    count: usize;
+    frame: FoundationNode*;
+    request: ScalarRequest*;
+    site: StagedScalarSite*;
+}
+
+fn code_word(c: ScalarCode*, value: u64): void {
+    assert(sha256_update(&c.hash, bits(u8*, &value), sizeof(u64)));
+}
+
+fn closed_type(t: FoundationType*): bool {
+    if t.pointers > 1 { return false; }
+    if t.record == null { return t.scalar == SI32 || t.scalar == SBool || t.scalar == SVoid; }
+    if t.scalar != SFunction { return false; }
+    var signature = sem_get(t.record);
+    return signature != null && scalar_i32(&signature.element) && signature.parameters.length == 1
+        && scalar_i32(&sem_get(signature.parameters.data[0]).type);
+}
+
+fn code_node(c: ScalarCode*, entity: void*, depth: usize): bool {
+    if entity == null { code_word(c, 0); return true; }
+    if depth >= ScalarDepthLimit || c.count >= ScalarNodeLimit { return false; }
+    c.count++;
+    var n = scalar_node(c.site, entity);
+    if n == null || n.global || !closed_type(&n.type) { return false; }
+    // The admitted instructions operate only on literals, frame storage and
+    // typed internal calls. In particular no integer/pointer representation
+    // conversion, global, foreign call, host effect or absolute address enters.
+    var k = n.kind;
+    var ok = k == KBlock || k == KIf || k == KLoop || k == KBreak || k == KContinue || k == KReturn
+        || k == KDeclare || k == KParameter || k == KAssign || k == KOperand || k == KBinary
+        || k == KAddress || k == KLoad || k == KCall || k == KFunctionReference;
+    if !ok || n.external { return false; }
+    if (k == KDeclare || k == KParameter) && !frame_local(c.frame, entity) { return false; }
+    if k == KBinary && (!scalar_i32(&sem_get(n.left).type) || !scalar_i32(&sem_get(n.right).type)) { return false; }
+    if k == KOperand && n.binding == null && (!n.constant || n.type.pointers != 0 || n.type.scalar == SFunction) { return false; }
+    if k == KCall && (n.type.pointers != 0 || n.type.scalar != SI32) { return false; }
+    var fields: u64[10] = { convert(u64, k + 1), convert(u64, n.type.scalar), convert(u64, n.type.pointers),
+        convert(u64, n.type.pointer_bytes), convert(u64, n.op), n.bits, convert(u64, n.byte_offset),
+        convert(u64, n.index), convert(u64, n.constant), convert(u64, n.indirect) };
+    assert(sha256_update(&c.hash, bits(u8*, &fields), sizeof(decltype(fields))));
+    if n.binding == null { code_word(c, 0); }
+    else {
+        if k == KCall || k == KFunctionReference {
+            var decl: ScalarDeclaration;
+            if !scalar_declaration(c.request, c.site.program, n.binding, &decl) { return false; }
+            code_word(c, 1);
+            assert(sha256_update(&c.hash, bits(u8*, &decl.name), sizeof(Sha256Digest)));
+        } else {
+            if k != KOperand || !frame_local(c.frame, n.binding) { return false; }
+            code_word(c, 2); code_word(c, convert(u64, sem_get(n.binding).index));
         }
-        if !scalar_call(expr) || !scalar_operand(site, expr.items.data[0], ops.data[0]) { return false; }
-        subject = expr.binding;
     }
-    return false;
+    var children: void*[6] = { n.left, n.right, n.value, n.target, n.body, n.otherwise };
+    foreach (var child in &children) { if !code_node(c, child, depth + 1) { return false; } }
+    code_word(c, convert(u64, n.items.length));
+    foreach (var child in &n.items) { if !code_node(c, child, depth + 1) { return false; } }
+    return true;
+}
+
+fn closed_input(r: ScalarRequest*, site: StagedScalarSite*, subject: void*, input: ScalarInput*): bool {
+    if !scalar_declaration(r, site.program, subject, &input.declaration) { return false; }
+    input.ordinal = sem_get(subject).index;
+    var ready = bits(IMFunctionInput*, entity_component_data(entity_component_get(subject, site.executable_kind)));
+    if ready == null || !ready.ready || ready.failed || ready.function == null { return false; }
+    var f = sem_get(ready.function);
+    if !scalar_i32(&f.type) || f.body == null { return false; }
+    var c: ScalarCode = { frame: f, request: r, site: site, ..default };
+    sha256_init(&c.hash);
+    code_word(&c, convert(u64, f.frame_size));
+    code_word(&c, convert(u64, f.locals.length));
+    code_word(&c, convert(u64, f.parameters.length));
+    foreach (var p in &f.parameters) {
+        if sem_get(p).type.pointers != 0 || !code_node(&c, p, 0) { return false; }
+    }
+    if !code_node(&c, f.body, 0) { return false; }
+    input.code = sha256_finish(&c.hash);
+    return true;
+}
+
+fn current_input(r: ScalarRequest*, site: StagedScalarSite*, prior: ScalarInput*): void* {
+    // A moved declaration can miss. Its ordinal is only a lookup hint;
+    // the lexical identity, full source version and checked code must agree.
+    if prior.ordinal >= site.program.functions.length { return null; }
+    var subject = site.program.functions.data[prior.ordinal];
+    var fresh: ScalarInput;
+    if !closed_input(r, site, subject, &fresh) || !same_declaration(&prior.declaration, &fresh.declaration)
+        || !same_digest(&prior.code, &fresh.code) { return null; }
+    return subject;
 }
 
 fn lookup_scalar(context: void*, site: StagedScalarSite*, inputs: vector(void*)*, value: u64*): bool {
     var r = bits(ScalarRequest*, context);
     if !r.replay || r.previous.receipts.length == 0 { return false; }
     var row: ScalarReceipt = default;
-    defer work_vector_dispose(&row.inputs);
     if !scalar_site(r, site, &row) { return false; }
     var old = previous_scalar(r, &row);
-    if old == null || !old.supported || !direct_scalar(r, site, &row, inputs)
-        || !same_inputs(&row.inputs, &old.inputs) || !same_digest(&row.direct.first, &old.direct.first)
-        || row.direct.operation != old.direct.operation || row.direct.operand != old.direct.operand
-        || row.direct.argument != old.direct.argument { return false; }
+    if old == null || !old.supported || !call_entry(r, site, &row)
+        || !same_digest(&row.direct.first, &old.direct.first) || row.direct.argument != old.direct.argument { return false; }
+    foreach (var &input in &old.inputs) {
+        var subject = current_input(r, site, input);
+        if subject == null || !vector_push(inputs, subject) { return false; }
+    }
     *value = old.value;
+    return true;
+}
+
+fn matched_reads(previous: ScalarReceipt*, current: ScalarReceipt*): bool {
+    if previous == null || previous.value != current.value || previous.inputs.length != current.inputs.length { return false; }
+    foreach (var &input in &current.inputs) {
+        var matches: usize = 0;
+        foreach (var &old in &previous.inputs) { if same_declaration(&input.declaration, &old.declaration) { matches++; } }
+        if matches != 1 { return false; }
+    }
     return true;
 }
 
@@ -214,23 +280,24 @@ fn publish_scalar(context: void*, site: StagedScalarSite*, inputs: vector(void*)
     defer work_vector_dispose(&row.inputs);
     if !scalar_site(r, site, &row) { return; }
     row.value = value;
-    foreach (var input in inputs) {
-        var decl: ScalarDeclaration;
-        if !scalar_declaration(r, site.program, input, &decl) || !work_vector_push(&row.inputs, r.budget, decl) { return; }
-        if r.trace { printf("scalar=%s input=%s\n", bits(usize, sem_get(site.owner).name.data), bits(usize, sem_get(input).name.data), 0, 0, 0, 0); }
+    row.supported = call_entry(r, site, &row);
+    var first = false;
+    foreach (var subject in inputs) {
+        var input: ScalarInput = default;
+        if !closed_input(r, site, subject, &input) { row.supported = false; }
+        first ||= same_digest(&row.direct.first, &input.declaration.name);
+        var error = work_vector_push_result(&row.inputs, r.budget, input);
+        if error != WorkBudgetError.None {
+            if r.trace { printf("receipt_refused=%zu\n", convert(usize, error), 0, 0, 0, 0, 0); }
+            return;
+        }
+        if r.trace { printf("scalar=%s input=%s\n", bits(usize, sem_get(site.owner).name.data), bits(usize, sem_get(subject).name.data), 0, 0, 0, 0); }
     }
-    var observed: ScalarReceipt = default;
-    var declarations: vector(void*) = default;
-    defer vector_dispose(&declarations);
-    defer work_vector_dispose(&observed.inputs);
-    row.supported = direct_scalar(r, site, &observed, &declarations) && same_inputs(&observed.inputs, &row.inputs);
-    row.direct = observed.direct;
-    var old = previous_scalar(r, &row);
-    var matches = old != null && same_inputs(&old.inputs, &row.inputs) && old.value == value;
+    row.supported &&= first;
     if r.trace {
         printf("scalar=%s inputs=%zu bits=%zu matched=%zu supported=%zu reused=%zu\n",
             bits(usize, sem_get(site.owner).name.data), row.inputs.length, convert(usize, value),
-            convert(usize, matches), convert(usize, row.supported), convert(usize, reused));
+            convert(usize, matched_reads(previous_scalar(r, &row), &row)), convert(usize, row.supported), convert(usize, reused));
     }
     var error = work_vector_push_result(&r.pending.receipts, r.budget, row);
     if error == WorkBudgetError.None { row.inputs = default; }

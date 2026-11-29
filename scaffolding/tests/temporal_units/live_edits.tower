@@ -90,6 +90,10 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
     var product_row = false;
     var content_row = false;
     var content:usize; var hits:usize; var repair_formats:usize;
+    var call_hit = false;
+    var call_published = false;
+    var inner_read = false;
+    var other_read = false;
     var via_hit = false;
     var via_leaf = false;
     var cold_leaf = false;
@@ -108,6 +112,12 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             via_leaf ||= strcmp(text, "scalar=via_hot input=leaf\n") == 0;
             via_other ||= strcmp(text, "scalar=via_hot input=other\n") == 0;
         }
+        if strncmp(text, "scalar=neighbor inputs=", strlen("scalar=neighbor inputs=")) == 0 {
+            call_published = true;
+            call_hit = strcmp(text + length - strlen("reused=1\n"), "reused=1\n") == 0;
+        }
+        inner_read ||= strcmp(text, "scalar=neighbor input=inner\n") == 0;
+        other_read ||= strcmp(text, "scalar=neighbor input=other\n") == 0;
         cold_leaf ||= strcmp(text, "scalar=cold input=leaf\n") == 0;
         var unit:usize; var checks:usize; var bodies:usize; var lowers:usize; var emits:usize; var total:usize;
         if sscanf(text, "unit=%zu content_revision=%zu content_hits=%zu repair_formats=%zu",
@@ -174,6 +184,15 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             var index:usize; var ok:usize;
             assert(sscanf(text, "reply=%zu ok=%zu", &index, &ok, null, null, null, null) == 2);
             assert(index == revision && ok == convert(usize, success) && seen == 2, edit.label);
+            if scalar_replay && getenv("TOWER_CALL_EDITS") != null && getenv("TOWER_UNIT_NO_RECEIPT_MEMORY") == null && success {
+                var hit = strcmp(edit.label, "independent") == 0 || strcmp(edit.label, "untaken") == 0
+                    || strcmp(edit.label, "inactive_inner") == 0 || strcmp(edit.label, "zero_inactive") == 0;
+                assert(call_published && call_hit == hit, "wrong retained call decision");
+                var other = strcmp(edit.label, "binding_edit") == 0 || strcmp(edit.label, "rebind") == 0 || strcmp(edit.label, "inactive_inner") == 0
+                    || strcmp(edit.label, "taken") == 0 || strcmp(edit.label, "nonzero") == 0 || strcmp(edit.label, "argument") == 0;
+                var zero = strcmp(edit.label, "zero") == 0 || strcmp(edit.label, "zero_inactive") == 0;
+                assert(other_read == other && inner_read == (!other && !zero), "wrong executed call inputs");
+            }
             if scalar_replay && getenv("TOWER_UNIT_NO_RECEIPT_MEMORY") == null && getenv("TOWER_SCALAR_EDITS") != null {
                 if strcmp(edit.label, "independent") == 0 { assert(via_hit && via_leaf, "nested result should be reused"); }
                 if strcmp(edit.label, "nested_leaf") == 0 { assert(!via_hit && via_leaf, "nested producer edit must miss"); }
@@ -267,6 +286,7 @@ fn visit_edit(edit:UnitEdit):void {
 }
 
 fn run_edits():void {
+    if getenv("TOWER_CALL_EDITS") != null { call_edits(visit_edit); return; }
     if getenv("TOWER_SCALAR_EDITS") != null { scalar_edits(visit_edit); return; }
     if zero_hits { different_products(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
