@@ -1,0 +1,93 @@
+import tower;
+import execution_session;
+import interpreter_types;
+import foundation_types;
+import foundation_tags;
+import .library.temporal_history;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn entity_retain(node: void*): usize;
+extern fn interpreter_write(machine: IMState*, address: u64, value: u64, type: FoundationType*, offset: usize): void;
+
+// Single controller. The retained checked root owns every entry and its
+// callees until all captured callbacks have retired. Its compiler world must
+// outlive the controller, as for an ordinary session. The history owns the one
+// stable guest allocation. The guest sees only its target address.
+struct ExecutionHistory { history: TemporalHistory*; root: void*; }
+struct HistoricalEntry { function: void*; stack_base: usize; fast: bool; fuel: usize; }
+struct HistoricalMemory { view: IMSelectiveMemory; frame: TemporalFrame*; }
+
+fn execution_history_open(owner: ExecutionHistory*, program: ExecutionSession*, size: usize): bool {
+    if owner.history != null || program.program.root == null || program.machine.failed
+        || size == 0 || size > convert(usize, ~convert(u32, 0)) - InterpreterStackBytes { return false; }
+    var h = temporal_create();
+    if h == null { return false; }
+    if temporal_record_region(h, size) == null { temporal_destroy(h); return false; }
+    entity_retain(program.program.root);
+    *owner = { history: h, root: program.program.root };
+    return true;
+}
+
+fn execution_history_close(owner: ExecutionHistory*): bool {
+    if !temporal_destroy(owner.history) { return false; }
+    entity_release(owner.root);
+    *owner = default;
+    return true;
+}
+
+fn historical_access(view: IMSelectiveMemory*, address: u64, width: usize, writing: bool, value: u64*): bool {
+    var frame = bits(HistoricalMemory*, view).frame;
+    var h = frame.history;
+    var base = convert(u64, InterpreterStackBytes);
+    if address < base || address - base >= convert(u64, h.size) { return false; }
+    var offset = convert(usize, address - base);
+    if width > h.size - offset { return false; }
+    if writing { temporal_record_store(frame, h.bytes + offset, *value, width); }
+    else { *value = temporal_record_load(frame, h.bytes + offset, width); }
+    return !frame.failed;
+}
+
+fn historical_invoke(frame: TemporalFrame*, capture: u8*): usize {
+    var entry = bits(HistoricalEntry*, capture);
+    var memory: HistoricalMemory = { view: { local_base: entry.stack_base, access: historical_access }, frame: frame };
+    var run: ExecutionSession = default;
+    // The captured root owns the function. This invocation borrows only its
+    // checked body. Retire all scratch before the callback returns.
+    defer { run.program.root = null; execution_session_close(&run); }
+    var function = sem_get(entry.function);
+    run.program.root = entry.function;
+    run.program.pointer_bytes = function.type.pointer_bytes;
+    run.machine.stack = entry.stack_base;
+    run.machine.heap = InterpreterStackBytes;
+    run.machine.selective = &memory.view;
+    if execution_session_start(&run) {
+        var parameter = sem_get(function.parameters.data[0]);
+        interpreter_write(&run.machine, convert(u64, entry.stack_base + parameter.byte_offset),
+            convert(u64, InterpreterStackBytes), &parameter.type, parameter.start);
+        if entry.fast && !execution_session_fast(&run) { temporal_record_fail(frame); return 0; }
+        execution_session_step(&run, entry.fuel);
+    }
+    if run.machine.failed || !run.machine.done { temporal_record_fail(frame); return 0; }
+    return convert(usize, run.machine.entry_result);
+}
+
+// Fixed entry contract: a checked top-level fn(u8*) returning usize.
+// Select by root item so callbacks cannot retain nodes from an unrelated owner.
+fn execution_history_run(owner: ExecutionHistory*, item: usize, fast: bool, fuel: usize): usize {
+    var h = owner.history;
+    if h == null { return 0; }
+    var root = sem_get(owner.root);
+    h.status = TemporalStatus.Trap;
+    if item >= root.items.length || root.frame_size > InterpreterStackBytes - InterpreterRootBase { return 0; }
+    var node = root.items.data[item];
+    var f = sem_get(node);
+    if convert(usize, f.type.pointer_bytes) > sizeof(usize) || f.kind != KFunction || f.external || f.body == null || f.parameters.length != 1
+        || f.type.scalar != SUSize || f.type.pointers != 0 { return 0; }
+    var parameter = sem_get(f.parameters.data[0]);
+    if parameter.type.scalar != SU8 || parameter.type.pointers != 1 { return 0; }
+    // Exclude the module's global storage from every private stack access.
+    var base = InterpreterRootBase + im_align(root.frame_size);
+    if f.frame_size > InterpreterStackBytes - base { return 0; }
+    var entry: HistoricalEntry = { function: node, stack_base: base, fast: fast, fuel: fuel };
+    return temporal_run(h, historical_invoke, bits(u8*, &entry), sizeof(HistoricalEntry));
+}

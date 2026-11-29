@@ -34,6 +34,21 @@ struct IMFrame {
     addresses: work_vector(IMEntry);
 }
 
+// Borrowed only while one historical entry runs. Offsets below the guest
+// allocation must belong to this invocation's live stack. The adapter owns the
+// stable mapping and validates the entire persistent range before servicing it.
+struct IMSelectiveMemory {
+    local_base: usize;
+    access: function(bool, IMSelectiveMemory*, u64, usize, bool, u64*);
+}
+
+var InterpreterAlignment: usize = 16;
+fn im_align(n: usize): usize {
+    return (n + InterpreterAlignment - 1) & ~(InterpreterAlignment - 1);
+}
+
+var InterpreterStackBytes: usize = 4194304;
+
 // Shared by Tower execution sessions and engines; Tower owns all arrays.
 struct IMState {
     stack: usize;
@@ -64,4 +79,6 @@ struct IMState {
     storage_error: WorkBudgetError;
     // Borrowed by an ordinary execution session for its live root-frame range.
     temporal: TemporalRegion*;
+    selective: IMSelectiveMemory*;
+    entry_result: u64;
 }

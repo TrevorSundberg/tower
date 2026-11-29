@@ -188,6 +188,21 @@ function(tower_execution_tests)
         endforeach()
       endforeach()
     endif()
+    set(temporal_input "${CMAKE_CURRENT_BINARY_DIR}/tower_temporal_execution.tower")
+    file(GENERATE OUTPUT "${temporal_input}" CONTENT "${source}import tests.temporal_execution;\n")
+    tower_runtime_object(temporal-execution "${temporal_input}" "${triple}")
+    add_executable(tower-temporal-execution-tests ${sources} "${temporal-execution_OBJECT}")
+    set_target_properties(tower-temporal-execution-tests PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(tower-temporal-execution-tests PRIVATE ${libraries})
+    foreach(engine IN ITEMS graph fast)
+      foreach(mode IN ITEMS check check32)
+        add_test(NAME tower-temporal-entry-${engine}-${mode} COMMAND tower-temporal-execution-tests
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding"
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_entry_guest.tower" "${engine}" "${mode}")
+        set_tests_properties(tower-temporal-entry-${engine}-${mode} PROPERTIES
+          LABELS "native;focused;temporal" TIMEOUT 90)
+      endforeach()
+    endforeach()
     # The measurement owns a Linux x64 getrusage ABI. Keep it outside the
     # portable execution runner and reuse this same production link closure.
     set(profile_input "${CMAKE_CURRENT_BINARY_DIR}/tower_type_reachability_profile.tower")

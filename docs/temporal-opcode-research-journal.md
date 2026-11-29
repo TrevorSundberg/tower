@@ -124686,3 +124686,52 @@ overlap oracle in both directions, including byte heads, subscriptions
 and exactly zero then one callback on successive edits. Current-layout
 timing, sanitizer checks and package qualification are separate from the
 worker's original measurements.
+
+### Selective execution of ordinary Graph and Fast entries
+
+An execution controller can import `compiler.execution_history`, open an
+`ExecutionHistory` against a checked program and invoke a top-level
+`fn(u8*): usize` by root item with either engine. Each invocation owns private
+stack and interpreter scratch. Both engines route persistent scalar accesses
+through the same history runtime. The controller retains the checked root
+until close, and its compiler world must outlive it. The existing root-frame
+event recorder retains its session entry and range checks. The two recording
+modes cannot attach to the same machine. Historical entries reject allocation,
+foreign calls and unsupported memory effects. Repair re-executes affected
+entries with the recorded access shape.
+
+The manager integrated the entry adapter from 606a003f and the two null-context
+guards from fb28ebeb on the compact-history and Linux file-watch sources.
+Context-bearing reads still check initialized storage. Ordinary scalar access
+keeps the bounds check and skips the call to the strict initialization helper
+when there is no invocation context. The Fast entry copies register-resident
+parameters from its live Graph frame before releasing it. The fixture includes
+the reserved endpoint byte and the initial producer links in its retained
+capacity estimate.
+
+On the Ryzen 5 3600 worker, the ordinary memory-loop guest returned
+2,839,207,360 in every sample. After dropping warmup, the manager recomputed
+whole-process medians from the 18 balanced rounds of ordinary-confirm.log.
+The three columns are the parent, selective adapter, and adapter with the guard.
+
+| Engine | Parent wall s | Adapter wall s | Guard wall s |
+| --- | ---: | ---: | ---: |
+| Graph | 1.720 | 1.790 | 1.680 |
+| Fast | 0.580 | 0.580 | 0.570 |
+
+Graph improved against the adapter in 17 pairs. An independent eight-pair series
+measured 1.740 to 1.730 s, so the magnitude depends on the run. The counted
+Graph build avoided 36,000,012 initialization-helper calls. The ordinary,
+strict and synchronous selective paths were exercised on the worker. Parallel
+ownership and compiler-stage convergence are separate trials.
+
+Report 167bec40 supplied 205 checksummed files in evidence archive
+`8a04405b04bd683c7a0cf48abc34b43f19521fb10ddc9c71baedf224fa7f47e6`.
+On the control host the worker binary passed the four engine/guest-width
+fixtures, and its strict negative case diagnosed the uninitialized local.
+Using the checked-in Linux bootstrap at one job, the integrated interpreter
+unit, execution history module and fixture each compiled to an object. Native
+CMake registration exposed the four entry checks. Configuration required the
+checked bootstrap path and the LLVM 19 tool directory on PATH. Integrated
+linked execution, rerunning timings with root recording present, and building
+the matching Pages distribution are worker qualification steps.
