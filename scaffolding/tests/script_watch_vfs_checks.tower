@@ -1,0 +1,79 @@
+import script_watch_consumer;
+import .host.script_watch_vfs;
+import .library.script_watch;
+import .library.temporal_source_diff;
+import .library.testing;
+
+fn check_script_vfs(): void {
+    var w: ScriptWatch = default;
+    var m: ScriptMirror = default;
+    defer script_mirror_close(&m);
+    var keys: u64[3] = {1, 2, 1};
+    var count = sizeof(decltype(keys)) / sizeof(u64);
+    assert(script_dependencies(&w, 1, &keys[0], count) == ScriptWatchStatus.Ok && w.count == 2);
+    var t = script_ticket(&w);
+    var text: u8[3] = {65, 0, 66};
+    var size = sizeof(decltype(text));
+    assert(script_vfs_push(&w, 1, 1, 3, 20, true, &text[0], size) == ScriptWatchStatus.Ok);
+    text[0] = 90;
+    assert(script_vfs_push(&w, 1, 1, 3, 21, true, &text[0], size) == ScriptWatchStatus.Invalid);
+    assert(script_vfs_push(&w, 1, 1, 2, 21, false, null, 0) == ScriptWatchStatus.Stale);
+    assert(script_vfs_push(&w, 1, 2, 1, 22, false, null, 0) == ScriptWatchStatus.Ok);
+    assert(script_flush(ScriptMirror, &w, t, 25, 4, script_unlimited, &m, script_consume) == ScriptWatchStatus.Waiting);
+    assert(script_flush(ScriptMirror, &w, t, 26, 4, 0, &m, script_consume) == ScriptWatchStatus.Limit);
+    m.reject = true;
+    assert(script_publish(&w, t, &m) == ScriptWatchStatus.Rejected && m.edits == 0);
+    m.reject = false;
+    assert(script_publish(&w, t, &m) == ScriptWatchStatus.Ok && m.edits == 2 && m.batches == 1);
+    assert(m.rows[1].bytes.data[0] == 65 && m.rows[1].bytes.data[1] == 0 && m.rows[1].bytes.data[2] == 66);
+    assert(m.rows[2].state == ScriptPresence.Missing);
+    assert(script_vfs_push(&w, 1, 1, 4, 30, true, &text[0], size) == ScriptWatchStatus.Ok);
+    text[0] = 65;
+    assert(script_vfs_push(&w, 1, 1, 5, 31, true, &text[0], size) == ScriptWatchStatus.Ok);
+    assert(script_publish(&w, t, &m) == ScriptWatchStatus.Idle);
+    text[2] = 67;
+    assert(script_vfs_push(&w, 1, 1, 6, 32, true, &text[0], size) == ScriptWatchStatus.Ok);
+    assert(script_vfs_push(&w, 1, 1, 7, 50, true, &text[0], size) == ScriptWatchStatus.Idle);
+    assert(script_flush(ScriptMirror, &w, t, 50, 18, script_unlimited, &m, script_consume) == ScriptWatchStatus.Ok);
+    assert(m.inserted == size + 1 && m.removed == 1);
+    assert(script_vfs_push(&w, 1, 2, 2, 51, true, null, 0) == ScriptWatchStatus.Ok);
+    assert(script_vfs_push(&w, 1, 1, 8, 52, false, null, 0) == ScriptWatchStatus.Ok);
+    keys[0] = 3;
+    assert(script_dependencies(&w, 2, &keys[0], 2) == ScriptWatchStatus.Ok);
+    assert(script_publish(&w, t, &m) == ScriptWatchStatus.Stale);
+    t = script_ticket(&w);
+    assert(script_vfs_push(&w, 2, 1, 9, 53, true, null, 0) == ScriptWatchStatus.Stale);
+    assert(script_vfs_push(&w, 2, 2, 1, 53, false, null, 0) == ScriptWatchStatus.Stale);
+    assert(script_vfs_push(&w, 2, 3, 1, 53, true, &text[0], size) == ScriptWatchStatus.Ok);
+    keys[0] = 0;
+    assert(script_dependencies(&w, 3, &keys[0], 2) == ScriptWatchStatus.Invalid);
+    assert(script_publish(&w, t, &m) == ScriptWatchStatus.Ok && m.edits == 5 && m.batches == 3);
+    assert(m.rows[2].state == ScriptPresence.Present && m.rows[2].bytes.length == 0);
+    assert(script_vfs_push(&w, 2, 3, 2, 54, false, null, 0) == ScriptWatchStatus.Ok);
+    assert(script_cancel(&w, t) == ScriptWatchStatus.Ok && w.bindings == null);
+    assert(script_vfs_push(&w, 2, 3, 3, 55, false, null, 0) == ScriptWatchStatus.Stale);
+    assert(script_dependencies(&w, 2, null, 0) == ScriptWatchStatus.Stale);
+    assert(script_dependencies(&w, 3, null, 0) == ScriptWatchStatus.Ok);
+    assert(script_cancel(&w, script_ticket(&w)) == ScriptWatchStatus.Ok);
+}
+check_script_vfs();
+
+// Wasm transport probe. The browser lends bytes in instance memory through
+// script_vfs_push before asking the Tower consumer to verify the batch.
+var browser_watch: ScriptWatch;
+var browser_text: u8[3] = {65, 0, 66};
+export fn script_fixture_open(): ScriptWatch* {
+    var key: u64 = 1;
+    assert(script_dependencies(&browser_watch, 1, &key, 1) == ScriptWatchStatus.Ok);
+    return &browser_watch;
+}
+export fn script_fixture_bytes(): u8* { return &browser_text[0]; }
+export fn script_fixture_finish(): bool {
+    var m: ScriptMirror = default;
+    defer script_mirror_close(&m);
+    var t = script_ticket(&browser_watch);
+    assert(script_publish(&browser_watch, t, &m) == ScriptWatchStatus.Ok && m.edits == 1);
+    assert(m.rows[1].bytes.length == sizeof(decltype(browser_text)) && m.rows[1].bytes.data[0] == 65
+        && m.rows[1].bytes.data[1] == 0 && m.rows[1].bytes.data[2] == 66);
+    return script_cancel(&browser_watch, t) == ScriptWatchStatus.Ok;
+}

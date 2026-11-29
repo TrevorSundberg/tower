@@ -25,6 +25,7 @@ library/graph_components_types.tower
 library/gzip.tower
 library/platform.tower
 library/queue.tower
+library/script_watch.tower
 library/sha256.tower
 library/stack.tower
 library/storage.tower

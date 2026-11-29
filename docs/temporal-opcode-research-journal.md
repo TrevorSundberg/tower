@@ -153493,3 +153493,24 @@ recording reproduced all 1,212 Vulkan calls in the submitted call log.
 All 60 presents used the acquired image index and the queue that submitted
 the draw. The shader modules and the three position/color uploads matched
 the corresponding byte ranges in the decompressed trace.
+
+### Runtime IDE script dependency observations on host 10
+
+Local assignment c723e108 started at ec56ac477c37969a5fdcd7d045d4fe1ab98e0994,
+a descendant of da8c4744. The earlier two-file trial records one synchronous
+owner and two fixed history regions. Runtime import discovery instead needs a
+variable set of lexical paths, including unresolved paths. The controller uses
+the retained service's interned keys and the existing counted source diff.
+Linux observes the basename through the existing parent descriptor. The portable
+reader uses the driver's regular-file opener and the existing bounded stream
+reader. The Windows watcher permits replacement while its read handle is live.
+
+The first native VFS test rejected the close/reopen generation check. Constructing
+a reset struct directly at the old owner cleared its epoch before the field read.
+Saving the epoch before resetting the owner restored stale-ticket rejection.
+The first polling link also pulled CLI diagnostics through the whole driver path
+module. Extracting its regular-file boundary let the standalone consumer link
+against the selected libc or Win32 input functions. Initial build logs include a
+missing system LLVM library, two incomplete ELF sysroots and a Tower syntax
+diagnostic. The final builds use the checked-in bootstrap, a local LLVM 19 DSO
+and the host's glibc with Debian development startup objects.

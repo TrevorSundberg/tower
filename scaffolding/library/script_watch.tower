@@ -1,0 +1,170 @@
+import tower;
+import bytes;
+import bytes_types;
+import temporal_source_diff;
+
+// Single-owner pump. Keys are interned lexical module paths from the service.
+// Each accepted dependency set has a fresh increasing epoch. Source revisions
+// are ordered across epochs while a key survives. No kernel or worker thread calls in.
+enum ScriptPresence: u8 { Unknown, Missing, Present }
+enum ScriptWatchStatus: u8 { Ok, Idle, Waiting, Stale, Invalid, Busy, Memory, Limit, Rejected, Io, Lost }
+struct ScriptObserved { state: ScriptPresence; bytes: ByteBuffer; }
+struct ScriptBinding {
+    key: u64; revision: u64; accepted: ScriptObserved; pending: ScriptObserved;
+}
+struct ScriptWatch {
+    bindings: ScriptBinding*; count: usize; epoch: u64; active: bool; submitting: bool;
+    last_change: u64;
+}
+struct ScriptWatchTicket { owner: ScriptWatch*; epoch: u64; }
+struct ScriptEdit {
+    key: u64; revision: u64; prior: ScriptPresence; current: ScriptPresence;
+    before: SourceSnapshot; after: SourceSnapshot; diff: TemporalSourceDiff;
+}
+
+fn script_ticket(w: ScriptWatch*): ScriptWatchTicket {
+    return { owner: w, epoch: w.epoch };
+}
+
+fn script_find(rows: ScriptBinding*, count: usize, key: u64): ScriptBinding* {
+    for (var i: usize = 0; i < count; i++) { if rows[i].key == key { return &rows[i]; } }
+    return null;
+}
+
+fn script_release(w: ScriptWatch*): void {
+    for (var i: usize = 0; i < w.count; i++) {
+        bytes_dispose(&w.bindings[i].accepted.bytes);
+        bytes_dispose(&w.bindings[i].pending.bytes);
+    }
+    free(w.bindings);
+    var epoch = w.epoch;
+    *w = { epoch: epoch, ..default };
+}
+
+// The coordinator already owns the new dependency set in the service. Keep
+// accepted and queued observations for surviving keys. Watch newly unresolved
+// imports too. Allocation/validation failure leaves the old generation usable.
+fn script_dependencies(w: ScriptWatch*, epoch: u64, keys: u64*, count: usize): ScriptWatchStatus {
+    if w.submitting { return ScriptWatchStatus.Busy; }
+    if epoch <= w.epoch { return ScriptWatchStatus.Stale; }
+    if count != 0 && keys == null { return ScriptWatchStatus.Invalid; }
+    if count > ~convert(usize, 0) / sizeof(ScriptBinding) { return ScriptWatchStatus.Limit; }
+    var next = init(ScriptWatch) { active: true, epoch: epoch, last_change: w.last_change, ..default };
+    if count != 0 {
+        next.bindings = alloc(ScriptBinding, count);
+        if next.bindings == null { return ScriptWatchStatus.Memory; }
+    }
+    for (var i: usize = 0; i < count; i++) {
+        if keys[i] == 0 { free(next.bindings); return ScriptWatchStatus.Invalid; }
+        if script_find(next.bindings, next.count, keys[i]) == null {
+            next.bindings[next.count++] = { key: keys[i], ..default };
+        }
+    }
+    for (var i: usize = 0; i < next.count; i++) {
+        var row = &next.bindings[i];
+        var old = script_find(w.bindings, w.count, row.key);
+        if old != null {
+            *row = *old;
+            *old = default;
+        }
+    }
+    script_release(w);
+    *w = next;
+    return ScriptWatchStatus.Ok;
+}
+
+fn script_check(w: ScriptWatch*, ticket: ScriptWatchTicket): ScriptWatchStatus {
+    if !w.active || ticket.owner != w || ticket.epoch != w.epoch { return ScriptWatchStatus.Stale; }
+    return w.submitting ? ScriptWatchStatus.Busy : ScriptWatchStatus.Ok;
+}
+
+fn script_cancel(w: ScriptWatch*, ticket: ScriptWatchTicket): ScriptWatchStatus {
+    var check = script_check(w, ticket);
+    if check == ScriptWatchStatus.Ok { script_release(w); }
+    return check;
+}
+
+fn script_equal(observed: ScriptObserved*, state: ScriptPresence, image: SourceSnapshot): bool {
+    if observed.state != state || observed.bytes.length != image.size { return false; }
+    for (var i: usize = 0; i < image.size; i++) {
+        if observed.bytes.data[i] != image.data[i] { return false; }
+    }
+    return true;
+}
+
+// Browser VFS pushes and native snapshot readers use the same counted input.
+// The input is borrowed for this call. A newer equal observation advances the
+// watermark without delaying publication. A->B->A cancels the pending edit.
+fn script_push(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, revision: u64,
+    now: u64, state: ScriptPresence, image: SourceSnapshot): ScriptWatchStatus {
+    var check = script_check(w, ticket);
+    if check != ScriptWatchStatus.Ok { return check; }
+    var row = script_find(w.bindings, w.count, key);
+    if row == null || revision < row.revision { return ScriptWatchStatus.Stale; }
+    if revision == 0 || (state != ScriptPresence.Present && state != ScriptPresence.Missing)
+        || (image.size != 0 && (image.data == null || state == ScriptPresence.Missing)) {
+        return ScriptWatchStatus.Invalid;
+    }
+    var has_pending = row.pending.state != ScriptPresence.Unknown;
+    var latest = has_pending ? &row.pending : &row.accepted;
+    if script_equal(latest, state, image) { row.revision = revision; return ScriptWatchStatus.Idle; }
+    if revision == row.revision { return ScriptWatchStatus.Invalid; }
+    if has_pending && script_equal(&row.accepted, state, image) {
+        row.pending.state = ScriptPresence.Unknown;
+        row.pending.bytes.length = 0;
+    } else {
+        if !bytes_assign_text(&row.pending.bytes, image.data, image.size) { return ScriptWatchStatus.Memory; }
+        row.pending.state = state;
+    }
+    row.revision = revision;
+    w.last_change = now;
+    return ScriptWatchStatus.Ok;
+}
+
+// submit consumes one immutable batch synchronously. False rejects all edits
+// and preserves pending bytes for retry. Service jobs must join before return.
+fn script_flush(T: type, w: ScriptWatch*, ticket: ScriptWatchTicket, now: u64, quiet: u64,
+    limit: usize, service: T*, submit: function(bool, T*, ScriptWatchTicket, ScriptEdit*, usize)): ScriptWatchStatus {
+    var check = script_check(w, ticket);
+    if check != ScriptWatchStatus.Ok { return check; }
+    var count: usize = 0;
+    for (var i: usize = 0; i < w.count; i++) {
+        if w.bindings[i].pending.state != ScriptPresence.Unknown { count++; }
+    }
+    if count == 0 { return ScriptWatchStatus.Idle; }
+    if now < w.last_change || now - w.last_change < quiet { return ScriptWatchStatus.Waiting; }
+    if count > ~convert(usize, 0) / sizeof(ScriptEdit) { return ScriptWatchStatus.Limit; }
+    var edits = alloc(ScriptEdit, count);
+    if edits == null { return ScriptWatchStatus.Memory; }
+    var used: usize = 0;
+    defer {
+        for (var i: usize = 0; i < used; i++) { temporal_source_diff_dispose(&edits[i].diff); }
+        free(edits);
+    }
+    for (var i: usize = 0; i < w.count; i++) {
+        var row = &w.bindings[i];
+        if row.pending.state == ScriptPresence.Unknown { continue; }
+        var edit = &edits[used++];
+        *edit = { key: row.key, revision: row.revision, prior: row.accepted.state, current: row.pending.state,
+            before: init(SourceSnapshot) { data: row.accepted.bytes.data, size: row.accepted.bytes.length },
+            after: init(SourceSnapshot) { data: row.pending.bytes.data, size: row.pending.bytes.length }, ..default };
+        var status = temporal_source_diff(edit.before, edit.after, true, limit, ~convert(u32, 0), &edit.diff);
+        if status == SourceDiffStatus.Limit { return ScriptWatchStatus.Limit; }
+        if status != SourceDiffStatus.Ok { return ScriptWatchStatus.Memory; }
+        limit -= edit.diff.allocation_bytes;
+    }
+    w.submitting = true;
+    var accepted = submit(service, ticket, edits, count);
+    w.submitting = false;
+    if !accepted { return ScriptWatchStatus.Rejected; }
+    for (var i: usize = 0; i < w.count; i++) {
+        var row = &w.bindings[i];
+        if row.pending.state != ScriptPresence.Unknown {
+            var spare = row.accepted.bytes;
+            row.accepted = row.pending;
+            row.pending = { bytes: spare, ..default };
+            row.pending.bytes.length = 0;
+        }
+    }
+    return ScriptWatchStatus.Ok;
+}
