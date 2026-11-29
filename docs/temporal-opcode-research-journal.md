@@ -150550,3 +150550,87 @@ The coordinator packet for `ee44d8f4` hashes to `8ca96fd2ca96e037ed16666d752cfed
 The receiver verified all 6,080 indexed files, reconstructed the format, lowering, emission and hit counts from 432 per-unit trace rows, and compared the retained products with the cold CLI artifacts for 50 successful width/save pairs and four rejected pairs. Linking and running the supplied objects again against fresh Tower control objects reproduced all 18 guard outcomes at one and four lanes. The moved function reported offset 19989. Substituting its predecessor object reported 19980. Four additional links reproduced the signed and unsigned results of -1 and 255.
 
 The merged controller retains the concurrent signature-edit coverage. Its first isolated build identified a missing import in the receiver's source copy. Including `compiler/host_text.tower` resolved it. Using the checked-in Linux seed, the merged controller and the existing retained-units driver completed all 27 direct and 27 products requests at width one. The worker timings above apply to the frozen two-unit inputs. The additional size observation avoided zero backend calls. Worker `d307c21a-1d64-4d6a-ab1d-341430f01594` will trace the source position at the consuming guard and compare its decisions with fresh native objects.
+
+### Checked bodies reading an imported callable
+
+Host 4 tested whether the checked body and its observed declaration
+dependency survive the next imported-file edit in the disk client. The
+starting revision af87119d already covers staggered saves, an uncalled
+body and an importing entry with no reference. The extended fixture adds
+a provider result-type alias, two sibling bodies with observable effects,
+a renamed binding and an invalid provider signature with no reader.
+
+The completed run used the existing disk client and normal module resolver.
+In the 30-request sequence, both widths gave 22 successes and eight errors.
+All public Foundation files, ELF objects, linked executables, guest stdout
+and diagnostics matched fresh CLI invocations. The error for the stale
+call in the uncalled function was at entry.tower 6:12. Renaming price to
+quote diagnosed the old reference at 5:38. An importing unit containing
+only the independent function still diagnosed MissingAmount in the provider
+at 2:24. Repeated failure withdrew all four outputs and failed a fresh link.
+Repair and complete undo restored their expected bytes. Each later identical
+save reused the current successful owner.
+
+A disposable Tower observer ran inside sem_function_reference after resolution
+and sem_indirect_call when the local alias was consumed. The reference and call
+used the same structural signature entity. On converted_change the result
+changed from i32 to f64 while the guest effects stayed 5, 6, 106. Joined
+work_observe publications connected body 117 (bill) to declaration 37
+(price), and 37 to 35 (Amount). From body 114 (independent), neither
+declaration was reachable. These are ordinals from the observed graph.
+The observer checked actual tickets and rejected changes to revision, profile
+and dispatch. It traversed the joined graph just before disposal.
+
+The limiting owner is the stack SemanticContext in semantic_compile_budget.
+Its deferred sem_context_dispose releases the body work and the query graph
+before frontend_units_program returns the joined Foundation result. Keeping
+the old batch alive across replacement kept its functions, bodies and world
+readable even after a rejected edit. On the successful converted_change
+the new world supplied different body entities for both functions.
+The unchanged entry source still rebuilt both local bodies. A provider
+signature error also requires checking the imported declarations independent
+of body reads. Later identical saves kept the same function and body addresses
+within the same live world. Cross-save body reuse would require an owner
+for the observed relations and durable binding resolution across revisions,
+including lookup failures, before retiring the prior world. The experiment
+retains the ordinary conservative behavior.
+
+Direct and retained clients performed 52/29 semantic checks, 186/115 body
+kernels, 200/106 lowering kernels and 44/44 emissions per width. There were
+no checker or emitter changes. The separate live-owner observer is supplied
+as a patch in the evidence packet. At four workers both ASan/LSan and TSan
+completed direct and retained runs with the observer, the semantics object,
+the client and the controller instrumented. The compiler allocator and native
+worker transport remained Release objects. TSan required ten direct and eight
+retained startup retries. Tower's IR tool supports address and thread passes.
+
+Host 4 used Linux x86-64, Ryzen 7 5800H, pinned CPUs 0–3, LLVM 19.1.7,
+Release objects and one and four requested workers. Each timed process ran
+alone under the host timing lock with the semantic observer disabled. After a
+warm-up, two scored samples reversed the order. At one worker direct,
+byte-buffer and temporal-history modes averaged 9.535, 5.690 and 5.785 s
+wall and 9.545, 5.700 and 5.795 s CPU for all 30 saves. At four they averaged
+11.160, 6.590 and 6.610 s wall and 12.115, 7.120 and 7.155 s CPU. Maximum
+RSS in those three modes was 98,604/98,484/103,972 KiB and
+115,716/111,808/114,788 KiB respectively. Peak reported client input
+storage was 43,822 bytes for byte buffers and 5,116,307 for file histories.
+All modes paid for committing the controller's file pair. The original
+17-save retained fixture ran in 3.420/3.355 s before/after at one worker
+and 3.865/3.860 at four. Individual samples and reply clocks are in the
+packet. The tiny corpus pays more for four workers and does not measure
+compiler self-build or a selective body implementation.
+
+The supplied predecessor evidence and all 17 original requests at both widths
+reproduced, including diagnostic bytes after normalizing the workspace prefix.
+The source rebase onto public 3f652114 left the compiler, bootstrap, client
+and original fixture inputs unchanged. The packet includes the bounded bundle,
+observer patch, raw outputs, measured inputs, checksums and reproduction
+commands in scripts/reproduce.sh. Manager publication is pending.
+
+### Receiver verification of the imported callable's checked-body dependencies
+
+On the converted caller's provider-only edit, the trace shows that `bill` read `price` and reached its `Amount` alias. The function-reference read and indirect call used the same signature within each compilation. The result changed from i32 to f64. The sibling `independent` had no path to either declaration. The importing unit rechecked both local bodies. In `semantic_compile_budget`, deferred `sem_context_dispose` frees the query graph after checking. Retaining access to the old Foundation program therefore leaves the next request without that graph for validating reuse.
+
+The receiver used the named main ref in the bounded bundle, which requires `3f652114`, and verified tip `6e39ddb3`. The coordinator evidence archive has SHA-256 `00ee4dbf922aa633293875216a4ea8f4792611acb4086c0626fd73f6ec790d2c`. All 6,281 indexed files matched. At each of widths one and four, the receiver compared 22 successful states and eight rejected states to cold compilations, including absence of stale outputs on failure. The retained and cold outputs also agreed in the separately instrumented sessions. Summing the work traces reproduced 115 body kernels across the 30 retained requests and 186 with fresh checking at each width. Neither figure demonstrates reuse of the independent body on the changed-import request.
+
+The merged controller, compiled with the checked-in Linux seed and linked to the host runtime, completed 90 requests against the existing native driver at width one across direct, retained-file-history and byte-buffer modes. No production compiler input changed. The checker observer stays in the evidence packet. Follow-up `e65cdeb3-4254-40f9-b09e-3890b978b3f1` will retain actual declaration reads across checker disposal and test whether the sibling can reuse its checked body while the caller and invalid provider still receive their required checks.

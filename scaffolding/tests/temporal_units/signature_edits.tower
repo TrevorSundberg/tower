@@ -8,6 +8,7 @@ import ..library.temporal_history;
 import ..library.temporal_source_diff;
 import ..library.testing;
 
+extern fn getenv(name:u8*):u8*;
 extern fn strlen(text:u8*):usize;
 extern fn memcmp(a:u8*, b:u8*, count:usize):i32;
 
@@ -36,6 +37,29 @@ fn signature_edits(visit:function(void, UnitEdit)):void {
     visit({label:"idle_repair", grammar:added, restore:"idle", output:"107\n", ..default});
     visit({label:"unused", entry:unused, output:"107\n", ..default});
     visit({label:"unused_remove", grammar:original, output:"107\n", ..default});
+    if getenv("TOWER_CALLABLE_EDITS") != null {
+        var provider = "import tower;\nvar Amount:type = i32;\nexport fn price(x:i32):Amount { print(x); return convert(Amount,x); }\n";
+        var changed = "import tower;\nvar Amount:type = f64;\nexport fn price(x:i32):Amount { print(x); return convert(Amount,x); }\n";
+        var renamed = "import tower;\nvar Amount:type = i32;\nexport fn quote(x:i32):Amount { print(x); return convert(Amount,x); }\n";
+        var invalid = "import tower;\nexport fn quote(x:i32):MissingAmount { print(x); return x; }\n";
+        var siblings = "import tower;\nimport edit_rules as rates;\nextern fn neighbor(x:i32):i32;\nfn independent(x:i32):i32 { print(x); return x+1; }\nfn bill(x:i32):i32 { var calculate = rates.price; return calculate(x); }\nprint(neighbor(bill(independent(5))));\n";
+        var converting = "import tower;\nimport edit_rules as rates;\nextern fn neighbor(x:i32):i32;\nfn independent(x:i32):i32 { print(x); return x+1; }\nfn bill(x:i32):i32 { var calculate = rates.price; return convert(i32,calculate(x)); }\nprint(neighbor(bill(independent(5))));\n";
+        var alone = "import tower;\nimport edit_rules as rates;\nextern fn neighbor(x:i32):i32;\nfn independent(x:i32):i32 { print(x); return x+1; }\nprint(neighbor(independent(7)));\n";
+        var rebound = "import tower;\nimport edit_rules as rates;\nextern fn neighbor(x:i32):i32;\nfn independent(x:i32):i32 { print(x); return x+1; }\nfn bill(x:i32):i32 { var calculate = rates.quote; return calculate(x); }\nprint(neighbor(bill(independent(5))));\n";
+        visit({label:"alias", entry:siblings, grammar:provider, output:"5\n6\n106\n", ..default});
+        visit({label:"alias_type", grammar:changed, ..default});
+        visit({label:"alias_repair", grammar:provider, restore:"alias", output:"5\n6\n106\n", ..default});
+        visit({label:"converted", entry:converting, output:"5\n6\n106\n", ..default});
+        visit({label:"converted_change", grammar:changed, output:"5\n6\n106\n", ..default});
+        visit({label:"rename_missing", grammar:renamed, ..default});
+        visit({label:"rename_repair", entry:rebound, output:"5\n6\n106\n", ..default});
+        visit({label:"no_reader", entry:alone, output:"7\n108\n", ..default});
+        visit({label:"provider_error", grammar:invalid, ..default});
+        visit({label:"provider_error_save", resave_import:true, ..default});
+        visit({label:"provider_repair", grammar:renamed, restore:"no_reader", output:"7\n108\n", ..default});
+        visit({label:"provider_repair_save", resave_import:true, restore:"no_reader", output:"7\n108\n", ..default});
+        visit({label:"restore_import", entry:unused, grammar:original, restore:"unused_remove", output:"107\n", ..default});
+    }
     visit({label:"undo", entry:single, restore:"baseline", output:"110\n", ..default});
     visit({label:"undo_save", resave_import:true, restore:"baseline", output:"110\n", ..default});
 }
