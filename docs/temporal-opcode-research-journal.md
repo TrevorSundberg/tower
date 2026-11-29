@@ -151168,3 +151168,28 @@ without a tag on that guest. If all four match, the failure did not
 reproduce in the control. The default Intel startup retains its own result.
 Host 4 has no native Mac. The manager's main push, native package verification
 on both Macs, new guest results and publication checks remain open.
+
+#### Receiver checks for the untagged submission fence
+
+The receiver verified the source bundle at `9b8fe824`, all 812 listed
+files, the universal app archive and both prior native report ZIPs. Each
+of the 32 Linux rehearsal streams matched all 12 records reconstructed
+from the repository's packet and image references. The nine failure
+traces retired every fence they successfully created. A refused fence
+creation on resize left exactly six completed frames. The split-fence
+observer used one graphics handle across both swapchains. These device
+traces were captured on the worker's RTX 3060 Laptop GPU.
+
+The Linux package launcher prepended the ordinary mode to an explicitly
+requested shared mode. The candidate executable rejected the resulting
+argument vector with exit 2. With the corrected launcher, all nine explicit
+modes and the default supplied exactly one mode to the candidate. Each
+passed argument and resource checks before reaching the deliberately
+unavailable SDL video driver. Actual native comparison jobs invoke the
+Mac executable directly. The launcher change affects argument forwarding
+before process start. It adds no work to rendering or fence retirement.
+
+This native sample and its CI changes share no paths with the 857 editable
+Playground source rows or the published assets. The receiver checked all
+151 hashes on Pages commit `fe3460bc` and its build-source ancestry. The
+bound-vertex shader compiler has its own pending distribution.
