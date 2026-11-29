@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tower indirect draw</title>
+<style>
+  body { margin: 24px; background: #20252a; color: white; font: 16px system-ui, sans-serif }
+  h1 { margin: 0 0 16px; font-size: 28px; line-height: 36px }
+  #status { margin: 12px 0; line-height: 22px }
+  canvas { display: block; margin-top: 16px }
+  button, select { font: inherit }
+</style>
+<h1>Tower indirect draw</h1>
+<button id="clear" disabled>Count 0</button>
+<button id="triangle" disabled>Count 3</button>
+<select id="size" disabled aria-label="Canvas size"><option>720x450</option><option>511x293</option></select>
+<button id="refuse" disabled>Test missing INDIRECT usage</button>
+<p id="status" role="status">Opening GPU device…</p>
+<canvas width="720" height="450" aria-label="Indirect draw output"></canvas>
+<script type="module" src="./page.mjs"></script>
