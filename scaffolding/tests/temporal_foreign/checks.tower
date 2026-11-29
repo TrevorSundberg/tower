@@ -1,0 +1,12 @@
+import tower;
+import history_client;
+import boundary;
+var mode = getenv("FOREIGN_OMISSION_PROBE");
+if mode == null {
+    check();
+    shape_boundary();
+    minimal_boundary();
+    identity_control();
+    byte_domain();
+    continuation_byte_domain();
+} else { omission_oracle(); }

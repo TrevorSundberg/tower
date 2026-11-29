@@ -1,0 +1,197 @@
+import tower;
+import identity;
+import ..library.temporal_history;
+import ..library.testing;
+
+extern fn _ZN4llvm19getUTF8SequenceSizeEPKhS1_(source: u8*, end: u8*): u32;
+extern fn foreign_utf8_frame_v1(source: u8*, end: u8*, scope: ForeignScope*): u32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn puts(text: u8*): i32;
+extern fn getenv(name: u8*): u8*;
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+
+struct Contract { module_id: u8*; version: u32; lead_site: ForeignSite; extent: usize; }
+struct ForeignScope { frame: TemporalFrame*; contract: Contract*; loaded_lead: bool; }
+struct Inputs { selector: u8; left: u8; left_tail: u8; right: u8; right_tail: u8; unrelated: u8; }
+struct Image { source: Inputs; result: u8; sink: u8; }
+struct Trial { h: TemporalHistory*; seed: TemporalWrite; }
+enum Call: u32 { Decode, Consume, Hide }
+var masked: u8 = 238;
+
+fn initial(): Inputs { return {selector: 0, left: 65, left_tail: 128, right: 66, right_tail: 128, unrelated: 9}; }
+fn selected(image: Image*, selector: u8): u8* { return selector == 0 ? &image.source.left : &image.source.right; }
+
+// Each recorded call owns a contract copy. The history owns the image and
+// both digest strings are static. The native call borrows this stack scope.
+export fn foreign_load_byte_v1(scope: ForeignScope*, digest: u8*, site: u32, addr: u8*): u8 {
+    if scope.contract.version != foreign_hook_version || strcmp(digest, scope.contract.module_id) != 0
+        || site != convert(u32, scope.loaded_lead ? ForeignSite.Second : scope.contract.lead_site)
+        || (scope.loaded_lead && scope.contract.extent != 2) {
+        temporal_record_fail(scope.frame); return 0;
+    }
+    scope.loaded_lead = true;
+    return convert(u8, temporal_record_load(scope.frame, addr, 1));
+}
+
+fn decode(frame: TemporalFrame*, capture: u8*): usize {
+    var image = bits(Image*, frame.history.bytes);
+    var contract = bits(Contract*, capture);
+    var scope: ForeignScope = {frame: frame, contract: contract, ..default};
+    var selector = convert(u8, temporal_record_load(frame, &image.source.selector, 1));
+    var source = selected(image, selector);
+    var n = foreign_utf8_frame_v1(source, source + contract.extent, &scope);
+    temporal_record_store(frame, &image.result, convert(u64, n), 1);
+    return convert(usize, n);
+}
+fn consume(frame: TemporalFrame*, capture: u8*): usize {
+    var image = bits(Image*, frame.history.bytes);
+    var n = temporal_record_load(frame, &image.result, 1) + 10;
+    temporal_record_store(frame, &image.sink, n, 1);
+    return convert(usize, n);
+}
+fn hide(frame: TemporalFrame*, capture: u8*): usize {
+    var image = bits(Image*, frame.history.bytes);
+    temporal_record_store(frame, &image.source.left, convert(u64, masked), 1);
+    temporal_record_store(frame, &image.source.right, convert(u64, masked), 1);
+    return 0;
+}
+
+fn fresh(input: Inputs, extent: usize, image: Image*): void {
+    image.source = input;
+    var source = selected(image, input.selector);
+    image.result = convert(u8, _ZN4llvm19getUTF8SequenceSizeEPKhS1_(source, source + extent));
+    image.sink = image.result + 10;
+    image.source.left = masked; image.source.right = masked;
+}
+
+fn record(input: Inputs, extent: usize, moving: bool): Trial {
+    assert(extent == 1 || extent == 2);
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, sizeof(Image)) != null);
+    var edit = temporal_edit(h);
+    var seed = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &input), sizeof(Inputs));
+    assert(seed.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    var contract: Contract = {module_id: foreign_digest(), version: foreign_hook_version, lead_site: ForeignSite.Lead, extent: extent};
+    temporal_run(h, decode, bits(u8*, &contract), sizeof(Contract));
+    assert(h.status == TemporalStatus.Ok);
+    if moving { assert(temporal_allow_selected_byte(h, convert(usize, Call.Decode))); }
+    temporal_run(h, consume, null, 0); assert(h.status == TemporalStatus.Ok);
+    temporal_run(h, hide, null, 0); assert(h.status == TemporalStatus.Ok);
+    return {h: h, seed: seed};
+}
+
+fn update(trial: Trial, input: Inputs): TemporalStatus {
+    var edit = temporal_edit(trial.h);
+    assert(temporal_replace(edit, trial.seed, bits(u8*, &input)));
+    return temporal_repair(edit);
+}
+fn agrees(h: TemporalHistory*, input: Inputs, extent: usize): bool {
+    var image: Image;
+    fresh(input, extent, &image);
+    return memcmp(h.bytes, bits(u8*, &image), sizeof(Image)) == 0
+        && h.calls.data[convert(usize, Call.Decode)].result == convert(usize, image.result)
+        && h.calls.data[convert(usize, Call.Consume)].result == convert(usize, image.sink)
+        && h.calls.data[convert(usize, Call.Hide)].result == 0;
+}
+fn step(t: Trial, next: Inputs, reruns: usize): void {
+    assert(update(t, next) == TemporalStatus.Ok && t.h.reruns == reruns);
+    assert(agrees(t.h, next, 1), "fresh image and callback results");
+    var image = bits(Image*, t.h.bytes);
+    var at = temporal_offset(t.h, selected(image, next.selector), 1);
+    var op = t.h.accesses.data[t.h.calls.data[0].first + 1];
+    var producer = t.h.inputs.data[t.seed.slot].first + convert(u32, at);
+    assert(op.kind == TemporalAccessKind.SelectedByte && op.address == convert(u32, at)
+        && t.h.reads.data[op.first].producer == producer && temporal_links(t.h, producer).readers == op.first + 1);
+    printf("selected_offset=%zu producer=%zu return=%zu reruns=%zu\n", at, convert(usize, producer), t.h.calls.data[0].result, reruns);
+}
+
+fn check(): void {
+    var input = initial();
+    var t = record(input, 1, true);
+    assert(agrees(t.h, input, 1));
+    input.left = 195; step(t, input, 2);
+    input.right = 200; step(t, input, 0);
+    input.selector = 1; step(t, input, 1); // Equal result, different historical producer.
+    input.left = 65; step(t, input, 0);
+    input.right = 66; step(t, input, 2);
+    input.right = 67; step(t, input, 1);
+    input.unrelated++; step(t, input, 0);
+    step(t, initial(), 1);
+    assert(temporal_destroy(t.h));
+}
+
+fn shape_boundary(): void {
+    var old = initial();
+    var t = record(old, 2, true);
+    var next = old; next.left = 195;
+    var cold: Image;
+    fresh(next, 2, &cold); assert(cold.result == 2);
+    assert(update(t, next) == TemporalStatus.Trap && t.h.reruns == 1);
+    assert(agrees(t.h, old, 2), "extra continuation byte must roll back");
+    assert(update(t, old) == TemporalStatus.Ok && agrees(t.h, old, 2));
+    assert(temporal_destroy(t.h));
+    var wider = record(next, 2, false);
+    assert(agrees(wider.h, next, 2) && wider.h.calls.data[0].end == 4
+        && !temporal_allow_selected_byte(wider.h, 0));
+    assert(temporal_destroy(wider.h));
+    puts("extent=2 ASCII to C3 80: fresh=2 repair=Trap, old image intact, fresh recording accepted four accesses");
+}
+
+fn omission_oracle(): void {
+    var input = initial();
+    var t = record(input, 1, false);
+    assert(agrees(t.h, input, 1));
+    input.left = 195;
+    assert(update(t, input) == TemporalStatus.Ok);
+    var image: Image; fresh(input, 1, &image);
+    printf("omission probe retained=%zu fresh=%zu reruns=%zu reads=%zu\n", t.h.calls.data[0].result,
+        convert(usize, image.result), t.h.reruns, t.h.reads.length);
+    var ok = agrees(t.h, input, 1);
+    assert(temporal_destroy(t.h));
+    assert(ok, "omitted historical lead byte broke fresh oracle");
+}
+
+fn identity_control(): void {
+    var t = record(initial(), 1, true);
+    var bad: Contract = {module_id: "other bitcode", version: foreign_hook_version, lead_site: ForeignSite.Lead, extent: 1};
+    var prior_calls = t.h.calls.length;
+    var prior_reads = t.h.reads.length;
+    for (var i: usize = 0; i < 3; i++) {
+        temporal_run(t.h, decode, bits(u8*, &bad), sizeof(Contract));
+        assert(t.h.status == TemporalStatus.Trap && t.h.calls.length == prior_calls && t.h.reads.length == prior_reads);
+        bad.module_id = foreign_digest();
+        bad.version = i == 0 ? 0 : foreign_hook_version;
+        bad.lead_site = i == 0 ? ForeignSite.Lead : ForeignSite.Second;
+    }
+    assert(agrees(t.h, initial(), 1) && temporal_destroy(t.h));
+}
+
+fn byte_domain(): void {
+    var input = initial();
+    var t = record(input, 1, true);
+    for (var side: usize = 0; side < 2; side++) {
+        input.selector = convert(u8, side);
+        for (var n: usize = 0; n < 256; n++) {
+            if side == 0 { input.left = convert(u8, n); } else { input.right = convert(u8, n); }
+            assert(update(t, input) == TemporalStatus.Ok && agrees(t.h, input, 1));
+            assert(t.h.calls.data[0].result == (n < 128 ? 1 : 0), "one-byte UTF-8 domain");
+        }
+    }
+    assert(temporal_destroy(t.h));
+}
+
+fn continuation_byte_domain(): void {
+    var input = initial();
+    input.left = 195;
+    var t = record(input, 2, false);
+    var previous_size: usize = 2;
+    for (var n: usize = 0; n < 256; n++) {
+        input.left_tail = convert(u8, n);
+        var size: usize = n >= 128 && n < 192 ? 2 : 0;
+        assert(update(t, input) == TemporalStatus.Ok && agrees(t.h, input, 2));
+        assert(t.h.calls.data[convert(usize, Call.Decode)].result == size);
+        assert(t.h.reruns == (size == previous_size ? 1 : 2), "continuation edit propagated past an equal result");
+        previous_size = size;
+    }
+    assert(temporal_destroy(t.h));
+}

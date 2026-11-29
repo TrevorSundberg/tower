@@ -1,0 +1,13 @@
+import tower;
+import ..library.testing;
+
+// Native definition of Clang's trace-pc callback. The bitcode consumer
+// sees only the declaration. Reexecuting the native function repeats writes.
+var hits: usize = 0;
+export fn __sanitizer_cov_trace_pc(): void { hits++; }
+extern fn _ZN4llvm19getUTF8SequenceSizeEPKhS1_(source: u8*, end: u8*): u32;
+var byte: u8 = 65;
+assert(hits == 0 && _ZN4llvm19getUTF8SequenceSizeEPKhS1_(&byte, &byte + 1) == 1);
+var first = hits;
+assert(first != 0 && _ZN4llvm19getUTF8SequenceSizeEPKhS1_(&byte, &byte + 1) == 1 && hits == first * 2);
+print(hits);

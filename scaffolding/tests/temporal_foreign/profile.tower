@@ -1,0 +1,67 @@
+import tower;
+import history_client;
+import identity;
+import ..library.temporal_history;
+import ..library.testing;
+
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+var monotonic_clock: i32 = 1;
+var process_clock: i32 = 2;
+fn now(clock: i32): usize {
+    var stamp: usize[2];
+    assert(clock_gettime(clock, &stamp[0]) == 0);
+    return stamp[0] * 1000000000 + stamp[1];
+}
+fn retained(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity
+        + h.selections.capacity * sizeof(TemporalSelection);
+}
+fn fold(image: Image*): usize {
+    var sum: usize = 0;
+    var p = bits(u8*, image);
+    for (var i: usize = 0; i < sizeof(Image); i++) { sum = sum * 31 + convert(usize, p[i]); }
+    return sum;
+}
+fn sample(keep: bool): void {
+    var input = initial();
+    var trial: Trial = default;
+    var plain: Image;
+    var published = &plain;
+    var cpu = now(process_clock); var wall = now(monotonic_clock);
+    if keep { trial = record(input, 1, true); published = bits(Image*, trial.h.bytes); } else { fresh(input, 1, &plain); }
+    wall = now(monotonic_clock) - wall; cpu = now(process_clock) - cpu;
+    printf("record %zu %zu %zu %zu\n", wall, cpu, keep ? retained(trial.h) : sizeof(Image), fold(published));
+    // An eight-edit cycle includes a changing result, newly selected equal
+    // producer, deselected and unrelated input, and restoration of the seed.
+    var cycle: Inputs[8];
+    input.left = 195; cycle[0] = input;
+    input.right = 200; cycle[1] = input;
+    input.selector = 1; cycle[2] = input;
+    input.left = 65; cycle[3] = input;
+    input.right = 66; cycle[4] = input;
+    input.right = 67; cycle[5] = input;
+    input.unrelated++; cycle[6] = input;
+    cycle[7] = initial();
+    var length = sizeof(decltype(cycle)) / sizeof(Inputs);
+    var checksum: usize = 0;
+    var at: usize = 0;
+    for (var phase: usize = 0; phase < 3; phase++) {
+        var count: usize = phase == 2 ? length * 8192 : 1;
+        cpu = now(process_clock); wall = now(monotonic_clock);
+        for (var i: usize = 0; i < count; i++) {
+            var revision = cycle[at % length]; at++;
+            if keep { assert(update(trial, revision) == TemporalStatus.Ok); } else { fresh(revision, 1, &plain); }
+            checksum += fold(published);
+        }
+        wall = now(monotonic_clock) - wall; cpu = now(process_clock) - cpu;
+        printf("repair %zu %zu %zu %zu\n", count, wall, cpu, checksum);
+    }
+    printf("final %zu %zu %zu %zu\n", keep ? retained(trial.h) : sizeof(Image), at, checksum, fold(published));
+    if keep { assert(temporal_destroy(trial.h)); }
+}
+var mode = getenv("FOREIGN_PROFILE");
+assert(mode != null && (strcmp(mode, "retained") == 0 || strcmp(mode, "fresh") == 0));
+sample(strcmp(mode, "retained") == 0);

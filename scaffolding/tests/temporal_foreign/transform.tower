@@ -1,0 +1,129 @@
+import tower;
+import identity;
+import ..backend.bindings;
+import ..backend.import_bindings;
+import ..library.sha256;
+
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMParseBitcodeInContext2(context: void*, buffer: void*, module: void**): i32;
+extern fn LLVMWriteBitcodeToFile(module: void*, path: u8*): i32;
+extern fn LLVMRemoveBasicBlockFromParent(block: void*): void;
+extern fn LLVMAppendExistingBasicBlock(func: void*, block: void*): void;
+extern fn LLVMDeleteFunction(func: void*): void;
+extern fn LLVMReplaceAllUsesWith(old: void*, replacement: void*): void;
+extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
+extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
+extern fn LLVMIsAGetElementPtrInst(instruction: void*): void*;
+extern fn LLVMGetNamedGlobal(module: void*, name: u8*): void*;
+extern fn LLVMIsGlobalConstant(value: void*): i32;
+extern fn puts(message: u8*): i32;
+
+enum Opcode: u32 { Load = 27, Call = 45 }
+var llvm_internal: u32 = 8;
+var verifier_return_status: u32 = 2;
+
+fn verify(module: void*): bool {
+    var error: u8* = null;
+    var ok = LLVMVerifyModule(module, verifier_return_status, &error) == 0;
+    if !ok { puts(error); }
+    if error != null { LLVMDisposeMessage(error); }
+    return ok;
+}
+
+// Even a well-formed, named native call has no implicit effect contract.
+fn call_free(func: void*): bool {
+    for (var b = LLVMGetFirstBasicBlock(func); b != null; b = LLVMGetNextBasicBlock(b)) {
+        for (var i = LLVMGetFirstInstruction(b); i != null; i = LLVMGetNextInstruction(i)) {
+            if LLVMGetInstructionOpcode(i) == convert(u32, Opcode.Call) {
+                var length: usize = 0;
+                var name = LLVMGetValueName2(LLVMGetCalledValue(i), &length);
+                puts("Foreign temporal call has no effect contract");
+                if length != 0 { puts(name); }
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+fn transform(context: void*, module: void*, buffer: void*, omit: bool): bool {
+    var original = LLVMGetNamedFunction(module, "_ZN4llvm19getUTF8SequenceSizeEPKhS1_");
+    if original == null || !call_free(original) { return false; }
+    var state: Sha256;
+    sha256_init(&state);
+    if !sha256_update(&state, LLVMGetBufferStart(buffer), LLVMGetBufferSize(buffer)) { return false; }
+    var digest = sha256_finish(&state);
+    var hex: u8[65];
+    sha256_hex(&digest, &hex[0]);
+    // This allowlist covers the exact audited SSA, globals and function ABI.
+    // Never infer admission of new bitcode from an unchanged symbol name.
+    if strcmp(&hex[0], foreign_digest()) != 0 { puts("Unreviewed bitcode digest"); return false; }
+    var table = LLVMGetNamedGlobal(module, "_ZN4llvmL20trailingBytesForUTF8E");
+    if table == null || LLVMGetInitializer(table) == null || LLVMIsGlobalConstant(table) == 0 { return false; }
+    LLVMSetLinkage(table, llvm_internal);
+    var ptr = LLVMPointerTypeInContext(context, 0);
+    var word = LLVMIntTypeInContext(context, 32);
+    var byte = LLVMIntTypeInContext(context, 8);
+    var params: void*[3] = {ptr, ptr, ptr};
+    // Use a new function, dropping Clang's readonly/nosync attributes.
+    // The ordinary symbol is supplied by the unmodified translation unit.
+    var func = LLVMAddFunction(module, "foreign_utf8_frame_v1", LLVMFunctionType(word, &params[0], 3, 0));
+    for (var p: u32 = 0; p < 2; p++) { LLVMReplaceAllUsesWith(LLVMGetParam(original, p), LLVMGetParam(func, p)); }
+    var b = LLVMGetFirstBasicBlock(original);
+    while b != null {
+        var next = LLVMGetNextBasicBlock(b);
+        LLVMRemoveBasicBlockFromParent(b);
+        LLVMAppendExistingBasicBlock(func, b);
+        b = next;
+    }
+    LLVMDeleteFunction(original);
+    var hook_params: void*[4] = {ptr, ptr, word, ptr};
+    var hook_type = LLVMFunctionType(byte, &hook_params[0], 4, 0);
+    var hook = LLVMAddFunction(module, "foreign_load_byte_v1", hook_type);
+    var builder = LLVMCreateBuilderInContext(context);
+    defer { LLVMDisposeBuilder(builder); }
+    LLVMPositionBuilderBefore(builder, LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(func)));
+    var module_id = LLVMBuildGlobalStringPtr(builder, &hex[0], "bitcode.sha256");
+    var site = convert(u32, ForeignSite.Table);
+    for (b = LLVMGetFirstBasicBlock(func); b != null; b = LLVMGetNextBasicBlock(b)) {
+        var i = LLVMGetFirstInstruction(b);
+        while i != null {
+            var next = LLVMGetNextInstruction(i);
+            if LLVMGetInstructionOpcode(i) == convert(u32, Opcode.Load) {
+                var addr = LLVMGetOperand(i, 0);
+                var immutable = LLVMIsAGetElementPtrInst(addr) != null && LLVMGetOperand(addr, 0) == table;
+                if LLVMGetVolatile(i) != 0 || LLVMGetOrdering(i) != 0 || LLVMTypeOf(i) != byte { return false; }
+                if !immutable {
+                    site++;
+                    if !omit || site != convert(u32, ForeignSite.Lead) {
+                        LLVMPositionBuilderBefore(builder, i);
+                        var args: void*[4] = {LLVMGetParam(func, 2), module_id, LLVMConstInt(word, convert(u64, site), 0), addr};
+                        var value = LLVMBuildCall2(builder, hook_type, hook, &args[0], 4, "historical");
+                        LLVMReplaceAllUsesWith(i, value);
+                        LLVMInstructionEraseFromParent(i);
+                    }
+                }
+            }
+            i = next;
+        }
+    }
+    return site == convert(u32, ForeignSite.Second) && verify(module);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var omit = argc == 4 && strcmp(argv[3], "--omit-lead") == 0;
+    if argc != 3 && !omit { puts("transform input.bc output.bc [--omit-lead]"); return 2; }
+    var buffer: void* = null;
+    var error: u8* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[1], &buffer, &error) != 0 {
+        puts(error); LLVMDisposeMessage(error); return 1;
+    }
+    defer { LLVMDisposeMemoryBuffer(buffer); }
+    var context = LLVMContextCreate();
+    defer { LLVMContextDispose(context); }
+    var module: void* = null;
+    if LLVMParseBitcodeInContext2(context, buffer, &module) != 0 { puts("Invalid LLVM bitcode"); return 1; }
+    defer { LLVMDisposeModule(module); }
+    if !verify(module) || !transform(context, module, buffer, omit) { puts("Foreign temporal admission refused"); return 1; }
+    return LLVMWriteBitcodeToFile(module, argv[2]);
+}

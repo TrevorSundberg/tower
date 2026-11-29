@@ -149662,3 +149662,58 @@ device. Physical Windows vendor-GPU execution and scanout remain open.
 Job 46d6e6c8 covers borderless and desktop fullscreen restoration in an
 interactive Win32 window. This results entry changes no executable or
 performance claim. The playground retains the tested ebbb0270 distribution.
+
+## One Clang-built ConvertUTF routine in a retained Tower history
+
+Assignment 9f1f0940 ran LLVM 1e57ee22's unchanged ConvertUTF.cpp on Linux x64.
+Clang 19.1.7 at -O2 with inline threshold 3000 exposed the validator inside
+getUTF8SequenceSize. The Tower fixture uses LLVM's C API to transform a copy
+of the extracted bitcode. Admission checks the exact module digest. Four
+input loads call a versioned hook with a static site number and the caller's
+borrowed history frame. The single lookup in a private immutable table stays
+native. An unmodified native entry with the original C++ calling convention
+supplies the reference result. The transform and client are test inputs.
+
+Eight successive edits matched fresh execution, including the historical
+producer read after both candidate locations had been overwritten. Switching
+the selector from the left input to an equal right result ran the LLVM
+callback once, rebound the read, and left the downstream Tower consumer idle.
+Editing the old location subsequently ran neither callback. The worker also
+checked all 256 possible lead bytes at each of two offsets. Omitting the lead
+hook left a stale 1 when the ordinary function returned 0. A coverage callback
+which demonstrably wrote native state was refused before output.
+
+The shortest control-flow limit is a two-byte buffer. Editing 41 80 to C3 80
+adds a continuation load. Fresh execution returned 2. Repair returned Trap,
+preserving the original bytes, result, access and reader rows. A fresh
+recording of the new input succeeded. At integration the receiver also kept
+the C3 lead fixed and tried all 256 second-byte values. Values 80 through BF
+(hex) produced size 2. All others produced 0. A changed byte reran the
+decoder; the consumer reran only when the size changed. All 256 revisions
+matched fresh native output.
+
+On a Ryzen 5 3600, serial execution pinned to CPU 2, worker medians over 11
+matched pairs for 65,536 edits were 323,154 ns wall and 323,710 ns process
+CPU fresh, versus 5,829,576 ns wall and 5,824,036 ns CPU retained. The edit
+loop checks the whole eight-byte image in both arms. Initial record/call wall
+medians were 7,200 ns retained and 100 ns fresh. Requested storage grew from
+1,825 to 1,889 bytes retained, compared with an eight-byte fresh image. Peak
+RSS medians were 1,476 and 1,516 KiB respectively, with overlapping ranges.
+These timings cover the worker's unchanged benchmark. The additional
+continuation checks run outside it. This workload favors fresh execution.
+
+Receiver checks covered all 178 indexed files in coordinator archive
+6939b50ae1e179c5d0e8947216c5f57c7dd0beb963bc8545296a0c28d8c719e9, bundle
+94cda39a over e21b2c0a. The C++ source matched the repository gitlink's file.
+Recompilation with the receiver's Debian Clang 19.1.7 (3+b1) produced the
+same ordinary machine-code text. Its bitcode differed in compiler identity
+metadata from the worker's 3~deb12u1 and the transformer refused that digest.
+Running the rebuilt transformer on the indexed input reproduced both the
+instrumented bitcode and the omitted-read control byte for byte. LLVM's
+verifier, the independent native oracle, opaque writer, identity refusals,
+and intentional failure were checked locally. The integrated serial client,
+including the additional 256 edits, passed ASan/LSan with the worker's
+instrumented runtime, framed function and Clang ASan/UBSan reference. The
+system LLVM library was uninstrumented. Variable-length repair, foreign
+stores, threaded foreign callbacks, object emission and compiler self-build
+performance remain open. [Reproduction](../scaffolding/tests/temporal_foreign/README.md)

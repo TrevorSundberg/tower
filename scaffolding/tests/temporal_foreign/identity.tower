@@ -1,0 +1,8 @@
+import tower;
+
+// Debian LLVM 19.1.7, x86_64-pc-linux-gnu. The bitcode includes the
+// inlined validator, its immutable table, target triple and data layout.
+fn foreign_digest(): u8* { return "606d4c2fc2118bbdb2f9923f2d57ab50e37b05af8926bc8b7b27f6b259e82c52"; }
+var foreign_hook_version: u32 = 1;
+enum ForeignSite: u32 { Table, Lead, Fourth, Third, Second }
+extern fn strcmp(a: u8*, b: u8*): i32;
