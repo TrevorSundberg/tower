@@ -1,0 +1,311 @@
+import tower;
+import .library.temporal_history;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
+
+fn input(h: TemporalHistory*, dst: u8*, src: u8*, n: usize): TemporalWrite {
+    var edit = temporal_edit(h);
+    var write = temporal_store_at(edit, temporal_point(h), dst, src, n);
+    check(write.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "capture input");
+    return write;
+}
+
+fn correction(h: TemporalHistory*, write: TemporalWrite, src: u8*): TemporalStatus {
+    var edit = temporal_edit(h);
+    check(temporal_replace(edit, write, src), "stage replacement");
+    return temporal_repair(edit);
+}
+
+fn overlapping(frame: TemporalFrame*, arguments: u8*): usize {
+    var bytes = frame.history.bytes;
+    var word = temporal_record_load(frame, bytes, 4);
+    temporal_record_store(frame, bytes + 2, word >> 8, 2);
+    var mixed = temporal_record_load(frame, bytes + 1, 4);
+    temporal_record_store(frame, bytes + 6, mixed, 4);
+    return convert(usize, mixed);
+}
+
+fn copy_byte(frame: TemporalFrame*, arguments: u8*): usize {
+    var bytes = frame.history.bytes;
+    var value = temporal_record_load(frame, bytes + convert(usize, arguments[0]), 1);
+    temporal_record_store(frame, bytes + convert(usize, arguments[1]), value & convert(u64, arguments[2]), 1);
+    return convert(usize, value);
+}
+
+fn fixed_shape(frame: TemporalFrame*, arguments: u8*): usize {
+    var bytes = frame.history.bytes;
+    var value = temporal_record_load(frame, bytes, 1);
+    temporal_record_store(frame, bytes + 3, value, 1);
+    if value != 7 { temporal_record_store(frame, bytes + 4, value, 1); }
+    return convert(usize, value);
+}
+
+fn invalid_span(frame: TemporalFrame*, arguments: u8*): usize {
+    temporal_record_store(frame, frame.history.bytes, 12, 2);
+    temporal_record_load(frame, frame.history.bytes + frame.history.size - 1, 2);
+    return 0;
+}
+
+fn changing_address(frame: TemporalFrame*, args: u8*): usize {
+    var bytes = frame.history.bytes;
+    var offset = temporal_record_load(frame, bytes, 1);
+    temporal_record_store(frame, bytes + convert(usize, offset), 157, 1);
+    if offset == 0 { temporal_record_fail(frame); }
+    return 0;
+}
+
+fn pair(h: TemporalHistory*, a: u8, b: u8, mask: u8): usize {
+    var args: u8[3]; args[0] = a; args[1] = b; args[2] = mask;
+    var result = temporal_run(h, copy_byte, &args[0], sizeof(decltype(args)));
+    check(h.status == TemporalStatus.Ok, "record copied arguments");
+    // Repair happens after this stack storage is gone.
+    fill(&args[0], 255, sizeof(decltype(args)));
+    return result;
+}
+
+fn overlap_test(): void {
+    var h = temporal_create();
+    check(h != null, "create");
+    defer temporal_destroy(h);
+    var bytes = temporal_record_region(h, 16);
+    check(bytes != null && temporal_record_region(h, 1) == null, "unique region");
+    var start = temporal_point(h);
+    var initial: u8[5];
+    for(var i: usize = 0; i < sizeof(decltype(initial)); i++) { initial[i] = convert(u8, i + 1); }
+    var a = input(h, bytes, &initial[0], sizeof(decltype(initial)));
+    var x: u8 = 99;
+    var b = input(h, bytes + 2, &x, 1);
+    check(temporal_run(h, overlapping, null, 0) == 90374658 && h.status == TemporalStatus.Ok, "overlapping little-endian load");
+    var va = h.inputs.data[a.slot].first;
+    var vb = h.inputs.data[b.slot].first;
+    var write = h.accesses.data[1].first;
+    var edges = h.reads.data;
+    check(edges[0].producer == va && edges[1].producer == va + 1 && edges[2].producer == vb
+        && edges[3].producer == va + 3, "first four byte producers");
+    check(edges[4].producer == va + 1 && edges[5].producer == write && edges[6].producer == write + 1
+        && edges[7].producer == va + 4, "self-read and overlapping producers");
+    initial[2] = 51;
+    check(correction(h, a, &initial[0]) == TemporalStatus.Ok && h.reruns == 0, "killed input has no readers");
+    var edit = temporal_edit(h);
+    initial[1] = 9;
+    check(temporal_replace(edit, a, &initial[0]), "capture prefix");
+    initial[1] = 100;
+    x = 17;
+    check(temporal_replace(edit, b, &x), "capture override");
+    x = 202;
+    check(temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1
+        && h.calls.data[0].result == 85002505 && bytes[7] == 9 && bytes[8] == 17, "captured batch and deduplication");
+    edit = temporal_edit(h);
+    check(temporal_replace(edit, b, bytes + 1), "capture from owned region");
+    check(temporal_cancel(edit) && temporal_repair(edit) == TemporalStatus.Trap && bytes[8] == 17, "cancel and reject consumed edit");
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, start, bytes, &x, 1).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap, "reject older point");
+    edit = temporal_edit(h);
+    var dead = temporal_store_at(edit, temporal_point(h), bytes, &x, 1);
+    check(dead.owner == h && temporal_cancel(edit), "cancel provisional");
+    var live = input(h, bytes, &x, 1);
+    edit = temporal_edit(h);
+    check(live.slot == dead.slot && !temporal_replace(edit, dead, &x) && temporal_repair(edit) == TemporalStatus.Trap, "slot reuse rejects canceled write");
+    edit = temporal_edit(h);
+    check(!temporal_remove(edit, live) && temporal_repair(edit) == TemporalStatus.Trap, "unsupported removal consumes edit");
+}
+
+fn propagation_test(): void {
+    var h = temporal_create();
+    check(h != null, "create scheduler");
+    defer temporal_destroy(h);
+    var bytes = temporal_record_region(h, 16);
+    var value: u8 = 3;
+    var src = input(h, bytes, &value, 1);
+    pair(h, 0, 1, 1);
+    pair(h, 1, 2, 255);
+    pair(h, 7, 8, 255);
+    var independent = h.calls.data[2].result;
+    value = 5;
+    check(correction(h, src, &value) == TemporalStatus.Ok && h.reruns == 1 && bytes[2] == 1, "equal output cutoff");
+    value = 6;
+    check(correction(h, src, &value) == TemporalStatus.Ok && h.reruns == 2 && bytes[2] == 0
+        && h.calls.data[2].result == independent, "changed output reaches subscriber");
+    check(temporal_run(h, fixed_shape, null, 0) == 6 && h.status == TemporalStatus.Ok, "fixed shape");
+    var before = h.versions.length;
+    var last = h.latest[0];
+    temporal_run(h, invalid_span, null, 0);
+    check(h.status == TemporalStatus.Trap && h.versions.length == before && h.latest[0] == last
+        && bytes[0] == 6 && h.calls.length == 4, "failed append rolls back");
+    value = 7;
+    var edit = temporal_edit(h);
+    check(temporal_replace(edit, src, &value), "stage shape error");
+    var provisional = temporal_store_at(edit, temporal_point(h), bytes + 8, &value, 1);
+    check(provisional.owner == h && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 3
+        && h.versions.length == before && bytes[0] == 6 && bytes[1] == 0 && bytes[2] == 0
+        && bytes[3] == 6 && bytes[4] == 6 && bytes[8] == 0 && h.calls.data[0].result == 6
+        && h.calls.data[3].result == 6, "atomic failure after multiple callbacks");
+    value = 9;
+    check(correction(h, src, &value) == TemporalStatus.Ok && h.reruns == 3 && bytes[2] == 1
+        && bytes[3] == 9 && bytes[4] == 9, "successful retry after failure");
+    var other = temporal_create();
+    check(other != null, "create other");
+    defer temporal_destroy(other);
+    check(temporal_record_region(other, 2) != null, "provision other");
+    edit = temporal_edit(other);
+    check(!temporal_replace(edit, src, &value) && temporal_repair(edit) == TemporalStatus.Trap, "cross-history handle");
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, temporal_point(h), bytes + 15, bytes, 2).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap, "destination extent");
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, temporal_point(h), bytes, bytes + 15, 2).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap, "source extent");
+}
+
+fn same_gap_test(): void {
+    var h = temporal_create();
+    check(h != null, "create gap");
+    defer temporal_destroy(h);
+    var bytes = temporal_record_region(h, 8);
+    var edit = temporal_edit(h);
+    var point = temporal_point(h);
+    var payload: u8[3];
+    payload[0] = 2; payload[1] = 4; payload[2] = 6;
+    var a = temporal_store_at(edit, point, bytes, &payload[0], 3);
+    var b = temporal_store_at(edit, point, bytes + 1, &payload[1], 1);
+    payload[1] = 7;
+    check(temporal_replace(edit, a, &payload[0]) && temporal_repair(edit) == TemporalStatus.Ok
+        && bytes[0] == 2 && bytes[1] == 4 && bytes[2] == 6, "same-gap insertion order");
+    check(temporal_run(h, changing_address, null, 0) == 0 && h.status == TemporalStatus.Ok && bytes[2] == 157, "zero result is success");
+    payload[0] = 3;
+    check(correction(h, a, &payload[0]) == TemporalStatus.Trap && bytes[0] == 2 && bytes[2] == 157 && bytes[3] == 0,
+        "equal count but changed address traps");
+    var end = temporal_point(h);
+    // A captured source may overlap its destination.
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, end, bytes + 1, bytes, 3).owner == h
+        && temporal_repair(edit) == TemporalStatus.Ok && bytes[1] == 2 && bytes[2] == 4 && bytes[3] == 157, "overlap capture");
+    var zero: u8 = 0;
+    input(h, bytes, &zero, 1);
+    var versions = h.versions.length;
+    temporal_run(h, changing_address, null, 0);
+    check(h.status == TemporalStatus.Trap && h.versions.length == versions && bytes[0] == 0, "generated checked failure");
+    check(correction(h, b, &zero) == TemporalStatus.Ok && bytes[1] == 2, "older replacement preserves newer producer");
+}
+
+// Independent straight-line byte machine. Each invocation has one eight-byte
+// unaligned load and one four-byte store. Some regions share inputs; others
+// overwrite them. Compare every retained byte version, callback result and
+// exact load producer after each correction. The oracle counts reruns by
+// comparing the observed old/new load, without following subscriber links.
+struct Span { src: usize; dst: usize; salt: u64; }
+fn scramble(word: u64, salt: u64): u64 {
+    return (word ^ (word >> 27)) * 2654435761 + salt;
+}
+fn span_callback(frame: TemporalFrame*, args: u8*): usize {
+    var span = bits(Span*, args);
+    var bytes = frame.history.bytes;
+    var word = temporal_record_load(frame, bytes + span.src, 8);
+    var value = scramble(word, span.salt);
+    temporal_record_store(frame, bytes + span.dst, value, 4);
+    return convert(usize, value & 4294967295);
+}
+fn differential_test(): void {
+    var h = temporal_create();
+    check(h != null, "differential create");
+    defer temporal_destroy(h);
+    var initial: u8[48];
+    var size = sizeof(decltype(initial));
+    var bytes = temporal_record_region(h, size);
+    var loads: u64[96] = default;
+    var spans: Span[96];
+    var count = sizeof(decltype(spans)) / sizeof(Span);
+    for(var i: usize = 0; i < size; i++) { initial[i] = convert(u8, (179 + i * 17) % 256); }
+    var seed = input(h, bytes, &initial[0], size);
+    var state: u32 = 2736;
+    for(var i: usize = 0; i < count; i++) {
+        state = state * 1664525 + 1013904223;
+        spans[i] = { src: convert(usize, state >> 8) % (size - 7), dst: convert(usize, state >> 16) % (size - 3), salt: convert(u64, i) };
+        temporal_run(h, span_callback, bits(u8*, &spans[i]), sizeof(Span));
+        check(h.status == TemporalStatus.Ok, "record differential callback");
+    }
+    for(var trial: usize = 0; trial < 257; trial++) {
+        if trial != 0 {
+            state = state * 1664525 + 1013904223;
+            var index = convert(usize, state >> 12) % size;
+            initial[index] = convert(u8, state & 255);
+            check(correction(h, seed, &initial[0]) == TemporalStatus.Ok, "differential correction");
+        }
+        var memory: u8[48];
+        copy(&memory[0], &initial[0], size);
+        var producers: u32[48];
+        for(var i: usize = 0; i < size; i++) {
+            producers[i] = h.inputs.data[seed.slot].first + convert(u32, i);
+            check(h.versions.data[producers[i]].value == initial[i], "retained historical input");
+        }
+        var dirty: usize = 0;
+        for(var i: usize = 0; i < count; i++) {
+            var span = &spans[i];
+            var op = &h.accesses.data[h.calls.data[i].first];
+            var word: u64 = 0;
+            for(var j: usize = 0; j < sizeof(u64); j++) {
+                // Assemble from high to low, independently of the record hook.
+                word = word * 256 + convert(u64, memory[span.src + sizeof(u64) - 1 - j]);
+                check(h.reads.data[convert(usize, op.first) + j].producer == producers[span.src + j], "historical load producer");
+            }
+            if word != loads[i] { dirty++; }
+            loads[i] = word;
+            var value = scramble(word, span.salt);
+            check(h.calls.data[i].result == convert(usize, value & 4294967295), "retained callback result");
+            var first = h.accesses.data[h.calls.data[i].first + 1].first;
+            for(var j: usize = 0; j < sizeof(u32); j++) {
+                var at = span.dst + j;
+                memory[at] = convert(u8, value % 256);
+                producers[at] = first + convert(u32, j);
+                check(h.versions.data[producers[at]].value == memory[at], "retained historical store");
+                value /= 256;
+            }
+        }
+        for(var i: usize = 0; i < size; i++) {
+            check(bytes[i] == memory[i] && h.latest[i] == producers[i], "published bytes and final producers");
+        }
+        if trial != 0 { check(h.reruns == dirty, "independent callback count"); }
+    }
+}
+
+fn allocation_test(): void {
+    // Run in a process with ulimit -v 81920. Admit the byte array, then
+    // refuse the larger producer index. The same history must remain usable.
+    var h = temporal_create();
+    check(h != null, "allocation test create");
+    defer temporal_destroy(h);
+    check(temporal_record_region(h, temporal_row_limit + 1) == null, "row bound");
+    check(temporal_record_region(h, 24 * 1024 * 1024) == null
+        && h.bytes == null && h.versions.length == 0, "physical allocation refusal");
+    check(temporal_record_region(h, 8) != null, "retry after allocation refusal");
+    var other = temporal_create();
+    check(other != null, "create capped history");
+    defer temporal_destroy(other);
+    var size: usize = 1024 * 1024;
+    var bytes = temporal_record_region(other, size);
+    check(bytes != null, "provision capped region");
+    var value: u8 = 97;
+    var earlier = input(other, bytes, &value, 1);
+    var edit = temporal_edit(other);
+    value = 112;
+    check(temporal_replace(edit, earlier, &value), "stage before refused growth");
+    var versions = other.versions.length;
+    check(temporal_store_at(edit, temporal_point(other), bytes, bytes, size).owner == null
+        && temporal_repair(edit) == TemporalStatus.Trap && bytes[0] == 97 && other.inputs.length == 1
+        && other.versions.length == versions, "failed trace growth preserves inputs and values");
+    check(correction(other, earlier, &value) == TemporalStatus.Ok && bytes[0] == 112, "retry after refused trace growth");
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 && strcmp(argv[1], "allocation") == 0 { allocation_test(); print(43); return 0; }
+    if argc != 1 { return 2; }
+    differential_test();
+    overlap_test();
+    propagation_test();
+    same_gap_test();
+    print(42);
+    return 0;
+}

@@ -1,0 +1,424 @@
+import tower;
+import .library.temporal_history;
+
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: i64*): i32;
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+fn check(ok: bool, message: u8*): void { if !ok { trap(message, 0); } }
+
+fn put(edit: TemporalEdit, at: usize, data: u8*, size: usize): TemporalWrite {
+    var h = edit.owner;
+    var w = temporal_store_at(edit, temporal_point(h), h.bytes + at, data, size);
+    check(w.owner == h, "insert captured write");
+    return w;
+}
+
+fn history(size: usize): TemporalHistory* {
+    var h = temporal_create();
+    check(h != null && temporal_record_region(h, size) != null, "allocate history");
+    return h;
+}
+
+fn shape(frame: TemporalFrame*, args: u8*): usize {
+    var bytes = frame.history.bytes;
+    var x = temporal_record_load(frame, bytes, 1);
+    temporal_record_store(frame, bytes + 3, x, 1);
+    if x == 0 { temporal_record_load(frame, bytes + 2, 1); }
+    return convert(usize, x);
+}
+
+fn transactions(): void {
+    var h = history(4);
+    defer temporal_destroy(h);
+    var zero: u8 = 0;
+    var one: u8 = 1;
+    var edit = temporal_edit(h);
+    var a = put(edit, 0, &one, 1);
+    var b = put(edit, 0, &one, 1);
+    check(temporal_repair(edit) == TemporalStatus.Ok, "two equal inputs");
+    check(temporal_run(h, shape, null, 0) == 1 && h.status == TemporalStatus.Ok, "shape recording");
+    var start = temporal_point(h);
+    var old = h.latest[0];
+    var before = h.versions.length;
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, b), "stage equal removal");
+    var p = put(edit, 2, &one, 1);
+    check(temporal_remove(edit, p) && temporal_cancel(edit), "cancel historical and provisional");
+    check(h.bytes[0] == 1 && h.latest[0] == old && h.reads.data[0].producer == old
+        && !h.versions.data[old].removed
+        && h.versions.length == before && h.gap == start.gap, "cancel preserves trace");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, b) && !temporal_remove(edit, b)
+        && temporal_repair(edit) == TemporalStatus.Trap, "duplicate removal poisons batch");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, b) && !temporal_replace(edit, b, &one)
+        && temporal_repair(edit) == TemporalStatus.Trap, "replace after remove poisons batch");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, b) && temporal_replace(edit, a, &zero), "stage shape change");
+    var abandoned = put(edit, 2, &one, 1);
+    check(temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 1, "changed shape rejects repair");
+    check(h.latest[0] == old && h.reads.data[0].producer == old && h.versions.data[old].readers == 1
+        && h.versions.data[old].prior == h.inputs.data[a.slot].first && h.bytes[2] == 0 && h.bytes[3] == 1
+        && h.calls.data[0].result == 1 && h.gap == start.gap && before == h.versions.length, "failed repair preserves graph");
+    edit = temporal_edit(h);
+    var gone = put(edit, 2, &one, 1);
+    check(gone.slot == abandoned.slot && !temporal_remove(edit, abandoned)
+        && temporal_repair(edit) == TemporalStatus.Trap, "failed provisional generation");
+    edit = temporal_edit(h);
+    gone = put(edit, 2, &one, 1);
+    check(gone.slot == p.slot && !temporal_remove(edit, p)
+        && temporal_repair(edit) == TemporalStatus.Trap, "canceled provisional generation");
+    edit = temporal_edit(h);
+    gone = put(edit, 2, &one, 1);
+    check(temporal_remove(edit, gone) && temporal_remove(edit, b) && temporal_repair(edit) == TemporalStatus.Ok
+        && h.reruns == 0 && h.gap == start.gap && h.bytes[2] == 0, "publish equal removal and skip provisional");
+    var survivor = h.inputs.data[a.slot].first;
+    check(h.reads.data[0].producer == survivor && h.versions.data[survivor].readers == 1
+        && h.versions.data[old].readers == 0, "move equal reader subscription");
+    edit = temporal_edit(h);
+    check(!temporal_remove(edit, gone) && temporal_repair(edit) == TemporalStatus.Trap, "removed provisional is dead");
+    edit = temporal_edit(h);
+    check(!temporal_remove(edit, b) && temporal_repair(edit) == TemporalStatus.Trap, "committed duplicate");
+    var two: u8 = 2;
+    edit = temporal_edit(h);
+    check(temporal_replace(edit, a, &two) && temporal_repair(edit) == TemporalStatus.Ok
+        && h.reruns == 1 && h.bytes[3] == 2, "replacement follows rebuilt subscription");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, a) && temporal_repair(edit) == TemporalStatus.Trap && h.bytes[3] == 2,
+        "retry shape rejection after producer rebind");
+}
+
+fn copy_first(frame: TemporalFrame*, args: u8*): usize {
+    var b = frame.history.bytes;
+    var x = temporal_record_load(frame, b, 1);
+    temporal_record_store(frame, b + 1, x, 1);
+    return convert(usize, x);
+}
+
+fn observe(frame: TemporalFrame*, args: u8*): usize {
+    var b = frame.history.bytes;
+    temporal_record_store(frame, b + 2, 9, 1);
+    var x = temporal_record_load(frame, b + 1, 2);
+    temporal_record_store(frame, b + 3, x, 2);
+    if (x & 255) == 0 { temporal_record_load(frame, b + 5, 1); }
+    return convert(usize, x);
+}
+
+fn convergence(): void {
+    var h = history(6);
+    defer temporal_destroy(h);
+    var zero: u8 = 0; var one: u8 = 1; var two: u8 = 2; var nine: u8 = 9;
+    var edit = temporal_edit(h);
+    var src = put(edit, 0, &one, 1);
+    var killed = put(edit, 2, &nine, 1);
+    check(temporal_repair(edit) == TemporalStatus.Ok && temporal_run(h, copy_first, null, 0) == 1, "record changing predecessor");
+    edit = temporal_edit(h);
+    var overlay = put(edit, 1, &two, 1);
+    check(temporal_repair(edit) == TemporalStatus.Ok && temporal_run(h, observe, null, 0) == 2306, "record overlay reader");
+    var reader = h.reads.data[1].producer;
+    var own = h.reads.data[2].producer;
+    var prior = h.versions.data[reader].prior;
+    var blind = h.inputs.data[killed.slot].first;
+    check(h.versions.data[blind].readers == 0 && h.versions.data[own].prior == blind, "blind overwrite has no guest read");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, killed) && temporal_remove(edit, overlay) && temporal_replace(edit, src, &zero), "stage failing repair");
+    check(temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 2 && h.calls.data[0].result == 1
+        && h.calls.data[1].result == 2306 && h.versions.data[prior].value == 1 && h.versions.data[prior].candidate == 1
+        && !h.versions.data[reader].removed && !h.versions.data[blind].removed
+        && h.reads.data[1].producer == reader && h.versions.data[reader].readers == 2
+        && h.versions.data[own].prior == blind && h.latest[1] == reader && h.bytes[3] == 2, "rollback earlier callback and failed subscriber");
+    edit = temporal_edit(h);
+    check(temporal_replace(edit, src, &two) && temporal_remove(edit, overlay) && temporal_remove(edit, killed)
+        && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1, "compare after predecessor settles");
+    check(h.reads.data[1].producer == prior && h.reads.data[2].producer == own && h.versions.data[own].prior == 2
+        && h.versions.data[prior].readers == 2 && h.versions.data[reader].readers == 0, "rebind without waking equal reader");
+    edit = temporal_edit(h);
+    check(temporal_replace(edit, src, &one) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 2
+        && h.calls.data[1].result == 2305 && h.bytes[3] == 1, "changed predecessor reaches rebound subscriber");
+}
+
+fn anchors(): void {
+    var h = history(4);
+    defer temporal_destroy(h);
+    var one: u8 = 1;
+    var start = temporal_point(h);
+    var edit = temporal_edit(h);
+    var a = put(edit, 0, &one, 1);
+    check(temporal_repair(edit) == TemporalStatus.Ok, "record anchor");
+    var at_a = temporal_point(h);
+    edit = temporal_edit(h);
+    var b = put(edit, 1, &one, 1);
+    check(temporal_repair(edit) == TemporalStatus.Ok, "record child");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, a) && temporal_repair(edit) == TemporalStatus.OrphanedPoint, "surviving orphan");
+    edit = temporal_edit(h);
+    check(temporal_remove(edit, b) && temporal_repair(edit) == TemporalStatus.Ok && h.gap == at_a.gap, "restore prior end");
+    edit = temporal_edit(h);
+    var c = put(edit, 1, &one, 1);
+    check(temporal_remove(edit, a) && temporal_repair(edit) == TemporalStatus.OrphanedPoint, "provisional orphan");
+    edit = temporal_edit(h);
+    c = put(edit, 1, &one, 1);
+    check(temporal_remove(edit, c) && temporal_remove(edit, a)
+        && temporal_repair(edit) == TemporalStatus.Ok && h.gap == start.gap, "remove anchor and provisional child");
+    edit = temporal_edit(h);
+    check(temporal_store_at(edit, at_a, h.bytes, &one, 1).owner == null && temporal_repair(edit) == TemporalStatus.Trap,
+        "retracted end point rejected");
+}
+
+// Every group records two overlapping inputs at a callback boundary. A load
+// after the store mixes self-written and external lanes. The reference walks
+// the original instruction order and constructs IDs from fixed write widths.
+struct Group {
+    at: usize; src: usize; dst: usize;
+    data: u8[4]; cover: u8[2];
+    base: TemporalWrite; overlay: TemporalWrite;
+    hide_base: bool; hide_overlay: bool;
+    previous_word: u64; previous_external: u8;
+}
+
+fn step(frame: TemporalFrame*, arguments: u8*): usize {
+    var g = bits(Group*, arguments);
+    var bytes = frame.history.bytes;
+    var word = temporal_record_load(frame, bytes + g.src, 4);
+    temporal_record_store(frame, bytes + g.dst, word ^ (word >> 8), 2);
+    return convert(usize, temporal_record_load(frame, bytes + g.dst + 1, 2));
+}
+
+fn version(h: TemporalHistory*, mem: u8*, ids: u32*, at: usize, id: u32, byte: u8): void {
+    var row = &h.versions.data[id];
+    check(!row.removed && row.address == convert(u32, at) && row.value == byte && row.prior == ids[at]
+        && h.versions.data[ids[at]].successor == id + 1, "clean surviving write chain");
+    ids[at] = id; mem[at] = byte;
+}
+
+fn clean(h: TemporalHistory*, groups: Group*, count: usize, initial: bool): void {
+    var mem: u8[16] = default;
+    var ids: u32[16];
+    var size = sizeof(decltype(mem));
+    for(var i: usize = 0; i < size; i++) { ids[i] = convert(u32, i); }
+    var id = convert(u32, size);
+    var read: usize = 0;
+    var reruns: usize = 0;
+    for(var i: usize = 0; i < count; i++) {
+        var g = &groups[i];
+        for(var j: usize = 0; j < sizeof(decltype(g.data)); j++) {
+            if !g.hide_base { version(h, &mem[0], &ids[0], g.at + j, id, g.data[j]); }
+            id++;
+        }
+        for(var j: usize = 0; j < sizeof(decltype(g.cover)); j++) {
+            if !g.hide_overlay { version(h, &mem[0], &ids[0], g.at + 1 + j, id, g.cover[j]); }
+            id++;
+        }
+        var word: u64 = 0;
+        for(var j: usize = 0; j < sizeof(u32); j++) {
+            var at = g.src + j;
+            word |= convert(u64, mem[at]) << convert(u64, j * 8);
+            check(h.reads.data[read].producer == ids[at], "clean first load producer");
+            read++;
+        }
+        var external = mem[g.dst + 2];
+        if word != g.previous_word || external != g.previous_external { reruns++; }
+        g.previous_word = word; g.previous_external = external;
+        var output = word ^ (word / 256);
+        for(var j: usize = 0; j < sizeof(u16); j++) {
+            version(h, &mem[0], &ids[0], g.dst + j, id, convert(u8, output % 256));
+            output /= 256; id++;
+        }
+        var result = convert(usize, mem[g.dst + 1]) + convert(usize, external) * 256;
+        check(h.calls.data[i].result == result, "clean result");
+        for(var j: usize = 0; j < sizeof(u16); j++) {
+            check(h.reads.data[read].producer == ids[g.dst + 1 + j], "clean read-your-writes producer");
+            read++;
+        }
+    }
+    for(var i: usize = 0; i < size; i++) {
+        check(h.bytes[i] == mem[i] && h.latest[i] == ids[i] && h.versions.data[ids[i]].successor == 0, "clean final state");
+    }
+    check(initial || h.reruns == reruns, "clean exact reruns");
+    // Each region's fifth lane reads its own store. Every other lane must
+    // occur exactly once on its clean producer's subscriber list.
+    var seen = alloc(u8, read);
+    check(seen != null, "allocate subscription check");
+    defer free(seen);
+    fill(seen, 0, read);
+    for(var i: usize = 0; i < h.versions.length; i++) {
+        var link = h.versions.data[i].readers;
+        while link != 0 {
+            var n = convert(usize, link - 1);
+            check(n < read && seen[n] == 0 && h.reads.data[n].producer == convert(u32, i)
+                && h.reads.data[n].region == convert(u32, n / 6), "unique exact subscription");
+            seen[n] = 1; link = h.reads.data[n].next;
+        }
+    }
+    for(var n: usize = 0; n < read; n++) { check((seen[n] != 0) == (n % 6 != 4), "external subscription coverage"); }
+}
+
+fn differential(): void {
+    var groups: Group[48] = default;
+    var count = sizeof(decltype(groups)) / sizeof(Group);
+    var h = history(16);
+    defer temporal_destroy(h);
+    for(var i: usize = 0; i < count; i++) {
+        var g = &groups[i];
+        g.at = (i * 7) % (h.size - 3);
+        g.src = i % 3 == 2 ? (i * 3) % (h.size - 3) : g.at;
+        g.dst = (i * 5 + 1) % (h.size - 2);
+        for(var j: usize = 0; j < sizeof(decltype(g.data)); j++) { g.data[j] = convert(u8, (i * 37 + j) % 256); }
+        g.cover[0] = g.data[1]; g.cover[1] = convert(u8, i ^ 77);
+        var edit = temporal_edit(h);
+        g.base = put(edit, g.at, &g.data[0], sizeof(decltype(g.data)));
+        g.overlay = put(edit, g.at + 1, &g.cover[0], sizeof(decltype(g.cover)));
+        check(temporal_repair(edit) == TemporalStatus.Ok, "record group inputs");
+        temporal_run(h, step, bits(u8*, g), sizeof(Group));
+        check(h.status == TemporalStatus.Ok, "record group callback");
+    }
+    clean(h, &groups[0], count, true);
+    for(var i: usize = 0; i < count; i++) {
+        var g = &groups[(i * 17) % count];
+        var edit = temporal_edit(h);
+        if i % 3 == 0 {
+            check(temporal_remove(edit, g.base) && temporal_remove(edit, g.overlay), "remove adjacent producers");
+            g.hide_base = true; g.hide_overlay = true;
+        } else {
+            check(temporal_remove(edit, g.overlay), "remove overlay");
+            g.hide_overlay = true;
+            g.data[1] = g.cover[0];
+            g.data[2] = g.cover[1];
+            check(temporal_replace(edit, g.base, &g.data[0]), "equal replacement beneath removed lanes");
+        }
+        check(temporal_repair(edit) == TemporalStatus.Ok, "repair group");
+        clean(h, &groups[0], count, false);
+        if !g.hide_base {
+            edit = temporal_edit(h); g.data[1]++;
+            check(temporal_replace(edit, g.base, &g.data[0]) && temporal_repair(edit) == TemporalStatus.Ok, "replace surviving base");
+            clean(h, &groups[0], count, false);
+        }
+    }
+}
+
+fn now(): usize {
+    var t: usize[2];
+    check(clock_gettime(1, bits(i64*, &t[0])) == 0, "read monotonic clock");
+    return t[0] * 1000000000 + t[1];
+}
+
+struct Lane { index: usize; width: usize; }
+fn calculate(x: u8, i: usize): u8 {
+    var word = convert(u32, x) + convert(u32, i);
+    for(var n: usize = 0; n < 16; n++) {
+        word = word * 1664525 + 1013904223;
+        word ^= word >> 13;
+    }
+    return convert(u8, word & 255);
+}
+
+fn lane_call(frame: TemporalFrame*, args: u8*): usize {
+    var lane = bits(Lane*, args);
+    var value = temporal_record_load(frame, frame.history.bytes + lane.index, 1);
+    var result = calculate(convert(u8, value), lane.index);
+    temporal_record_store(frame, frame.history.bytes + lane.width + lane.index, convert(u64, result), 1);
+    return convert(usize, result);
+}
+
+fn base_value(i: usize): u8 { return convert(u8, i % 251 + 1); }
+
+fn replay_all(bytes: u8*, removed: u8*, width: usize): void {
+    for(var i: usize = 0; i < width; i++) {
+        var base = base_value(i);
+        bytes[i] = removed[i] != 0 ? base : base ^ 1;
+        bytes[width + i] = calculate(bytes[i], i);
+    }
+}
+
+fn capacity(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccess)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+}
+
+// Both modes start with the same two writes per lane. Retract each overlay
+// once, in the same permutation. Full mode computes the entire new state.
+fn measure(partial: bool, width: usize): void {
+    var removed = alloc(u8, width);
+    check(removed != null, "allocate input log");
+    defer free(removed);
+    fill(removed, 0, width);
+    var h: TemporalHistory* = null;
+    var writes: TemporalWrite* = null;
+    var bytes: u8* = null;
+    var retained = width * 3;
+    var record = now();
+    if partial {
+        h = history(width * 2);
+        bytes = h.bytes;
+        writes = alloc(TemporalWrite, width);
+        check(writes != null, "allocate controller handles");
+        var edit = temporal_edit(h);
+        for(var i: usize = 0; i < width; i++) {
+            var base = base_value(i);
+            var overlay = base ^ 1;
+            put(edit, i, &base, 1);
+            writes[i] = put(edit, i, &overlay, 1);
+        }
+        check(temporal_repair(edit) == TemporalStatus.Ok, "profile capture");
+        for(var i: usize = 0; i < width; i++) {
+            var lane: Lane = { index: i, width: width };
+            temporal_run(h, lane_call, bits(u8*, &lane), sizeof(Lane));
+            check(h.status == TemporalStatus.Ok, "profile record");
+        }
+        retained = capacity(h);
+    } else {
+        bytes = alloc(u8, width * 2);
+        check(bytes != null, "allocate full state");
+        replay_all(bytes, removed, width);
+    }
+    record = now() - record;
+    var before: i64[18]; var after: i64[18];
+    check(getrusage(0, &before[0]) == 0, "start usage");
+    var start = now();
+    var calls: usize = 0; var checksum: usize = 0;
+    for(var n: usize = 0; n < width; n++) {
+        var i = (379 * n + 1) % width;
+        removed[i] = 1;
+        if partial {
+            var edit = temporal_edit(h);
+            check(temporal_remove(edit, writes[i]) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1, "sparse repair");
+            calls += h.reruns;
+        } else { replay_all(bytes, removed, width); calls += width; }
+        check(bytes[i] == base_value(i) && bytes[width + i] == calculate(base_value(i), i), "edited lane");
+        checksum += convert(usize, bytes[width + i]);
+    }
+    var elapsed = now() - start;
+    check(getrusage(0, &after[0]) == 0, "end usage");
+    var cpu = (after[0] - before[0] + after[2] - before[2]) * 1000000
+        + after[1] - before[1] + after[3] - before[3];
+    for(var i: usize = 0; i < width; i++) {
+        check(removed[i] == 1 && bytes[i] == base_value(i) && bytes[width + i] == calculate(base_value(i), i), "final lanes");
+        if partial {
+            var producer = convert(u32, width * 2 + 2 * i);
+            check(h.latest[i] == producer && h.reads.data[i].producer == producer
+                && h.calls.data[i].result == convert(usize, bytes[width + i]), "final lane identity");
+        }
+    }
+    if partial { check(temporal_destroy(h), "dispose profile"); free(writes); }
+    else { free(bytes); }
+    printf("lanes=%zu edits=%zu calls=%zu checksum=%zu retained_bytes=%zu\n", width, width, calls, checksum, retained);
+    printf("record_ns=%zu repair_ns=%zu repair_cpu_us=%zu process_peak_rss_kib=%zu partial=%zu\n",
+        record, elapsed, convert(usize, cpu), convert(usize, after[4]), convert(usize, partial));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 3 {
+        var partial = strcmp(argv[1], "partial") == 0;
+        if !partial && strcmp(argv[1], "full") != 0 { return 2; }
+        var large = strcmp(argv[2], "large") == 0;
+        if !large && strcmp(argv[2], "small") != 0 { return 2; }
+        measure(partial, large ? 4096 : 64); return 0;
+    }
+    if argc != 1 { return 2; }
+    transactions(); anchors(); convergence(); differential();
+    print(42); return 0;
+}
