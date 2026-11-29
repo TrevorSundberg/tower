@@ -92,3 +92,50 @@ Releasing V while Notepad held focus left the game on IMMEDIATE. The next
 fresh V selected FIFO once. Alt+Enter restored the 511×293 client and
 its reference image. Native Windows display behavior still needs a WDDM
 run. [Source, GPU traces and pixel checks](temporal-opcode-research-journal.md#win64-exclusive-fullscreen-focus-and-desktop-fullscreen)
+
+### Native Windows transition check
+
+Dispatch `windows_transitions.yml` on the reviewed main revision, or run
+the following in native x64 PowerShell 7.4+ on a visible desktop. Use a
+fresh report path and allow the game to keep keyboard focus.
+
+```powershell
+./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -Report windows-transitions
+```
+
+The job checks the sealed game archive and stages the existing process-local
+SwiftShader distribution. It starts the ordinary castle, resizes its client
+to 511×293, sends B twice and Alt+Enter twice, then requests WM_CLOSE.
+Each step must reach its native style and rectangle and show a newly
+presented castle background within ten seconds. A changed color beside a
+white tile at the expected physical coordinates distinguishes a fresh frame
+from one left on screen during a stalled resize. The observer has an
+80-second deadline. The game also has a frame cap.
+
+Read `windows-swiftshader-window-transitions` for both exits, raw streams,
+DLL paths and hashes, selected adapter, session metadata and the six
+client/swapchain pairs in `drawables.stdout`. In `probe.stdout` phases 0–5
+are initial, resized, borderless, decorated, desktop fullscreen and
+restored. Rectangles use exclusive right/bottom edges in physical screen
+coordinates. The foreground HWND must be the game. WTS client protocol
+2 means RDP and 0 means console. The pixel samples cover the Windows
+desktop available to the runner. Physical scanout and exclusive mode
+ownership need separate evidence.
+
+The small Win64 observer ships beside the sealed archive so the Windows
+job can run on one machine. Rebuild it on Linux x64 from the repository
+root using the checked-in bootstrap with LLVM/LLD 19 on PATH and the GNU
+Win64 target libraries from the [window build](../scaffolding/examples/build_vulkan_window_win64.sh).
+
+```bash
+(cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
+LINK=/timestamp:0 bootstrap/linux-x64/towerc \
+  scaffolding/examples/vulkan_generated_draw/window_probe.tower \
+  --foundation scaffolding/foundation.tower --target x86_64-w64-windows-gnu \
+  --emit exe --linker lld-link --sysroot "$MINGW_SYSROOT" --jobs 1 \
+  --link "$MINGW_SYSROOT/lib/libwtsapi32.a" --link "$MINGW_SYSROOT/lib/libuser32.a" \
+  --link "$MINGW_SYSROOT/lib/libgdi32.a" --link "$MINGW_SYSROOT/lib/libmsvcrt.a" \
+  --link "$MINGW_SYSROOT/lib/libkernel32.a" --link "$MINGW_GCC_LIB/libatomic.a" \
+  -o window_probe.exe
+cmp window_probe.exe docs/evidence/win64_window_probe.exe
+```
