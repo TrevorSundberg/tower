@@ -147636,3 +147636,162 @@ Public Pages subsequently gained a changed shader emitter in its editable
 compiler and a versioned Linux download at `d34103e2`. The combined
 compiler needs a matching package. This evidence entry uses the existing
 public runtime. It changes documentation only, so it has no runtime cost.
+### Executed executable reads at the evaluation join
+
+On host 2 the 0ea3c439 observer and its exact two-unit fixture reproduced
+the missing dependency on public integration 00d8346b's resources. The
+supplied audit ELF exited 134. Evaluation 144 (via_hot, dispatch 2)
+reached via (164) and leaf (163), but only via was reachable. Evaluation
+147 (cold) recorded zero calls. All eight required input members and the
+enclosing 23,818,250-byte packet verified against the assignment manifest.
+
+The staged interpreter now logs the source declaration selected at the
+successful executable lookup, after resolving any function value and before
+entering its clone. The evaluation owns its budgeted, dispatch-local list.
+The semantic coordinator observes each reached ExecutableFunction with the
+existing running ticket after the dispatch joins and before yield, suspension,
+failure or result publication. The program and its world own the declarations
+through that join. The ordinary runtime path has no executable map.
+
+The positive Tower staging-frontier fixture runs the ordinary evaluation
+pump. It starts a wrapper after its callee is ready, checks the direct
+executable edge while three frames are suspended, then calls the same
+callee again. The result is 84 with one edge. The independent arm has
+zero edges to that callee. Against the old compiler the new assertions
+failed at both worker widths (exit 1). On the repair both the staging
+frontier and query-smoke passed. The source-level 0ea3c439 trace now
+shows leaf reachable from via_hot before work_finish (232 graph edges,
+previously 231). Changing the cold condition recorded one leaf. A
+conditional self-call folded to 7 on the untaken arm and diagnosed a
+staging cycle when taken. An indirect caller invoked its local alias twice;
+switching the selected function switched both observed declarations.
+
+Fresh one- and four-lane CLI builds across 15 snapshots matched the two
+Foundation texts, objects, and 13 linked outputs, including repeated invalid
+input, repair and undo. Both failure diagnostics agreed with the retained
+client at identical paths. All 60 direct/body per-unit count rows and the
+seven functions' body and lower entries on the exact fixture matched the
+producer's evidence. The integrated dcd640ac retained client repeated these
+checks. A clean default native bootstrap build on the rebased source
+reproduced the qualified compiler ELF (SHA-256
+b6ba6833a63caac3d6ff1a111ddac4c4a94d95c8024acbd83d3442faaf095f9f).
+
+One failed receipt allocation reported a semantic budget error with zero
+retained charge in the rejected reply. In the diagnostic build a joined
+nonempty list with an altered revision, profile, dispatch or cancelled
+graph failed before publishing a value; all admitted peers drained and
+the two units emitted no products. The exact hot and via_hot logs each
+reserved 96 bytes on this x64 host. Cold made no log allocation. In
+4,096 staged via/leaf calls the enclosing evaluation visited 8,193
+executables, recorded them in 158 nonempty slices, and peaked at 544
+reserved log bytes. Consecutive equal entries coalesce within a slice;
+the graph deduplicates all repeats across slices.
+
+Host 2 used a Ryzen 5 3600, Linux x64, LLVM 19.1.7, six physical cores
+and twelve logical CPUs. The host timing lock serialized fresh processes.
+Each workload had a warm-up pair and six counterbalanced scored pairs at
+one and four lanes. The exact two-unit compile/link had median wall time
+0.710/0.705 s before/after at one lane and 0.805/0.815 s at four.
+Ordinary graph interpretation through 50,000 nested runtime calls took
+0.330/0.330 s and 0.350/0.360 s respectively, including frontend startup.
+No four-lane speedup on these inputs. The review packet contains every
+wall, user/system CPU and RSS sample, the large compile, and the repeated
+staged-call control. ASan/LSan and TSan ran the real staged evaluator,
+including one/four workers and the overlapping ready pair. Six additional
+runs of each sanitizer and forty release runs passed. The link maps and
+IR probes identify the worker/allocator providers and instrumented reads
+in ix_call and the publication helper. No Tower source UBSan profile exists.
+
+The live semantic context still destroys its graph. Retained compilation
+requires a per-function receipt owned by the joined result, explicit
+session/revision/profile identity, and reached inputs relocated to durable
+declaration and content identities before teardown. General checked-body
+transfer also needs a destination-owned locals/parameters/block/operation
+graph, remapped bindings and types, correct order and layout, and atomic
+publication or rollback after validation. The literal repair still updates
+bits only. Source, overlay, negative controls and raw runs are in host-2
+assignment ce407a0d-4264-47c4-86c5-b5d8e4d9df28. Publication belongs
+to the manager.
+
+### Host 4 distribution check of nested evaluation calls, 2026-11-29
+
+Host 4 restored the source bundle from job ce407a0d over ff33a9a3 on a
+private main. The freeze is 95f993e67e01791d3f420d2f1de6e9d67bb61421,
+tree 8fe4fb7d8e8f5d9c99e60903fe8a68f9cf24cd78. All six required members
+and their enclosing archive matched the input receipt. Public 2203871a
+changed none of the four Tower implementation/test paths since ff33a9a3.
+
+A clean Release build with the public 7430bdb3 Linux x64 bootstrap and
+LLVM 19.1.7 passed the registered staging-frontier and query-continuation
+tests. Enabling the test profiles also links additional test code into the
+CLI. A separate default Release build supplied the distribution driver.
+The default ELF and the producer ELF have identical llvm-objcopy binary
+images, SHA-256 a603025971e793a9a42cad8ee37c4eb01479082f82f0a1123d47b9d7ca5f641c.
+The relocated package verified its own inventory, and its installed
+compiler relinked the complete default ELF byte for byte from the saved
+objects and production memory archive.
+
+The supplied predecessor observer exited 134 on evaluation 144. It saw
+both via and leaf but could reach only via's executable. The supplied
+strict observer on the freeze saw executable 163 for leaf reachable on
+dispatch 2 with 232 graph edges. The cold evaluation saw no calls until
+the branch was taken. Exact, taken, both selected function values and
+the cold recursive control agreed with the prior traces after normalizing
+the work directory and elapsed nanoseconds. The producer's final native
+ASan/LSan and TSan frontier controls, instrumentation hooks, link maps,
+status files and binary hashes were checked against the archive.
+
+The installed CLI compiled both exact units at one and four jobs.
+Cold, taken, undo, two function selections, semantic edit, invalid edit
+and repair matched fresh compiles and the producer guest results. The
+invalid case diagnosed Unknown local 'total' in neighbor.tower at 2:47.
+The unchanged predecessor browser distribution also produced the expected
+guest results. Guest behavior alone cannot establish the graph property.
+
+Host 4 then rebuilt the strict observer itself on ff33a9a3 and 95f993e6.
+The two exits were 134 and 0. Every evaluation/read row matched its
+respective retained control. On the release source, all tracked scaffolding
+files matched the source accompanying the producer's native sanitizer runs.
+
+Private Pages candidate 39511f1cfadb04d49dcc7da0c42a165fcc0f614a extends
+63e139e58e364897192bedd700b9520d576be151. Its manifest SHA-256 is
+1d67074cec4052988e97ba0d784c3d7264597bc147bfece3b870961178772a6d.
+The four rebuilt reactor images changed. The collector reproduced the
+complete compiler project in a second output directory. Of its 856 rows,
+830 matched the frozen source and 26 generated rows matched the parent.
+Only interpreter.tower, interpreter_context_types.tower and semantic_evaluation.tower
+changed in the project. The interpreter/evaluation and semantic objects
+come from the editable units. All 89 portable, 1,452 LLVM and 1,666 cross
+support members and their compressed archives matched the retained release.
+122 of the 127 inherited assets stayed byte-identical. Adding the versioned
+Linux package brought the manifest to 128. The previous manifest, build
+receipt, resource overrides, UI, target pack and Linux package history
+travel with the distribution.
+
+Independent receivers restored both Git deltas and verified all asset
+bytes and the normalized site archive receipt. The unedited recipe rebuilt
+25 objects. A separate receiver relinked them with the delivered support,
+verified the three image hashes and checked all declared exports. Two edited
+generations reproduced every object and reactor, ran the edited diagnostic
+and drained their workers. Chromium 159 passed the ordinary desktop edited-
+compiler activation/reset trial. The static desktop and Pixel 7 emulation
+verified the served assets and returned 42 with zero page errors. On both
+form factors the exact two-unit LLVM guest returned 26 cold and 22 taken,
+26 or 36 for the selected function, 40 after a leaf edit and 26 on repair.
+Every reused-instance result matched an independently initialized compiler
+in guest output, object and linked Wasm bytes, or in its diagnostic.
+
+The Linux development archive SHA-256 is
+ac7bab06d400771fb9042aa044899d0f607e97284f0ce09ce30be64b714597c9.
+The receiver ELF SHA-256 is
+735f796e916760c15f9f5b1c6075c74a9e21ebdeaadb536f94aaf487f6f9a0c2.
+Compared with the previous Linux archive, 57 inventory entries were
+identical and nine LLVM texts differed only in their first line.
+The initial browser backend build encountered a noexec filesystem when
+launching runtime_bind. The successful retry used the same pinned LLVM
+source and SDK with native helpers on executable storage. The host exposed
+a Ryzen 7 5800H, eight cores, sixteen threads, and a 15.36-CPU quota.
+The host-2 matched performance series is retained separately. No host-4
+performance comparison was made. Tower source UBSan, browser sanitizers,
+physical phones, hosted verification and cross-world function-body reuse
+have no new result here. The manager owns publication.

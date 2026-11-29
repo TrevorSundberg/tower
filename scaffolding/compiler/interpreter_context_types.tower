@@ -57,6 +57,8 @@ struct IMContext {
     require_relocatable: bool;
     type_arguments: bool;
     executable_functions: void*;
+    // Source declarations borrowed from the frozen executable map for this dispatch.
+    executable_reads: work_vector(void*);
     waiting_function: bool;
     waiting_binding: bool;
     capture_order: bool;

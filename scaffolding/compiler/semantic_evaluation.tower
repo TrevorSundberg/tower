@@ -490,6 +490,28 @@ export fn sem_evaluations(c: SemanticContext*): void {
     sem_evaluation_finish(c);
 }
 
+// The workers have joined. The program still owns each declaration and its
+// executable mapping. Attach this slice before finishing, suspending or yielding.
+fn sem_evaluation_observe_calls(c: SemanticContext*, result: SemanticEvaluation*): bool {
+    var graph = &c.queries;
+    if !work_ticket_valid(graph, &result.ticket) { return false; }
+    var task = work_task(graph, result.ticket.task);
+    if task.subject != result.subject || task.query != EvaluationQuery { return false; }
+    var context = &result.invocation.context;
+    var reads = &context.executable_reads;
+    if reads.length == 0 { return true; }
+    if context.executable_functions != c.executable_ready { return false; }
+    var world = compiler_node_world(c.program.root);
+    for(var i: usize = 0; i < reads.length; i++) {
+        var callee = reads.data[i];
+        if compiler_node_world(callee) != world { return false; }
+        var id = work_find(graph, callee, convert(u32, SemanticQuery.ExecutableFunction), 0);
+        if !work_observe(graph, &result.ticket, id) { return false; }
+    }
+    reads.length = 0;
+    return true;
+}
+
 // One bounded interpreter frontier. Keep final cycle/error selection separate
 // so a pipeline coordinator can service a waiting type/body/lowering phase.
 export fn sem_evaluation_pump(c: SemanticContext*): SemanticPumpResult {
@@ -566,7 +588,8 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
         while index < count {
             var result = batch.data[index];
             var invocation = &result.invocation;
-            if !sem_ok(c) || !work_ok(&c.queries) {
+            if !sem_ok(c) || !work_ok(&c.queries)
+                || !sem_query_check(c, result.subject, sem_evaluation_observe_calls(c, result)) {
                 sem_evaluation_stop(c, result);
                 index++;
                 continue;

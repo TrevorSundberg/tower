@@ -200,6 +200,39 @@ fn staging_capture(c: SemanticContext*, owner: void*, known: void*, required: vo
     return read;
 }
 
+fn staging_edge_count(graph: WorkGraph*, consumer: usize, producer: usize): usize {
+    var count: usize = 0;
+    var next = work_task(graph, consumer).dependencies;
+    while next != 0 {
+        var edge = &graph.edges.data[next - 1];
+        if edge.dependency == producer { count++; }
+        next = edge.next_dependency;
+    }
+    return count;
+}
+
+// The wrapper initially waits. Both calls inside its executable clone select
+// an already-ready callee whose own frame can still suspend on a value.
+fn staging_repeat_call(c: SemanticContext*, owner: void*, callee: void*): SemanticEvaluation* {
+    var wrapper = staging_function(c, 53);
+    sem_get(wrapper).type.scalar = SI32;
+    var sum = staging_node(wrapper, KBinary, 53);
+    sem_get(sum).op = OAdd;
+    var first = staging_node(wrapper, KCall, 53);
+    var second = staging_node(wrapper, KCall, 53);
+    sem_get(first).binding = callee;
+    sem_get(second).binding = callee;
+    sem_get(sum).left = first;
+    sem_get(sum).right = second;
+    var returned = staging_node(wrapper, KReturn, 53);
+    sem_get(returned).value = sum;
+    sem_push(&sem_get(sem_get(wrapper).body).items, returned);
+    staging_complete(c, staging_gate(c, wrapper, SemanticQuery.Body));
+    var call = staging_node(c.program.root, KCall, 53);
+    sem_get(call).binding = wrapper;
+    return staging_value(c, owner, call, true, true, 0);
+}
+
 fn staging_trial(workers: usize, mode: StagingCase, optional: bool): u32 {
     var failures: u32 = 0;
     var world = compiler_world_create_workers(workers);
@@ -294,6 +327,15 @@ fn staging_trial(workers: usize, mode: StagingCase, optional: bool): u32 {
                 && !consumer.invocation.context.type_arguments && !consumer.invocation.context.construct_types,
                 "Inferred calls request executable inputs and suspend inside their own frame without required capabilities", &failures);
         }
+        var repeated: SemanticEvaluation* = null;
+        var executable = work_find(&c.queries, callee, convert(u32, SemanticQuery.ExecutableFunction), 0);
+        if optional && mode == StagingCase.Healthy {
+            repeated = staging_repeat_call(&c, owner, callee);
+            staging_check(staging_drain(&c) == SemanticPumpResult.Waiting && !repeated.ready.ready
+                && repeated.invocation.state.frame_count == 3
+                && staging_edge_count(&c.queries, repeated.ticket.task, executable) == 1,
+                "Nested ready call publishes its executable edge before resuming a waiting frame", &failures);
+        }
         var count = c.count;
         var steps = consumer.invocation.state.steps;
         var memory = consumer.invocation.state.memory.data;
@@ -318,6 +360,12 @@ fn staging_trial(workers: usize, mode: StagingCase, optional: bool): u32 {
         if optional {
             staging_check(module.ready.ready && !module.ready.failed && sem_get(module.subject).bits == 41,
                 "Module and foreign local captures use only optional known producers, including coincident local offsets", &failures);
+        }
+        if repeated != null {
+            staging_check(repeated.ready.ready && !repeated.ready.failed && sem_get(repeated.subject).bits == 84
+                && staging_edge_count(&c.queries, repeated.ticket.task, executable) == 1
+                && staging_edge_count(&c.queries, independent.ticket.task, executable) == 0,
+                "Two nested calls keep one reached executable edge and skip the independent arm", &failures);
         }
         var unused_query = work_find(&c.queries, unused.subject, convert(u32, SemanticQuery.Evaluation), 0);
         staging_check(!work_task(&c.queries, unused_query).demanded && unused.function == null && !unused.started,
