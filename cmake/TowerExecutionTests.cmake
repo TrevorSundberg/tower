@@ -54,6 +54,15 @@ function(tower_execution_tests)
       ENVIRONMENT "TEMPORAL_FILE=${file_dir}/input.bin")
     set_tests_properties(tower-temporal-file-compile tower-temporal-file-repair PROPERTIES
       LABELS "native;focused;temporal" TIMEOUT 120)
+    add_test(NAME tower-temporal-fare-compile COMMAND towerc
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/temporal_receipt/checks.tower" --jobs 1
+      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${file_dir}/fare-checks")
+    set_tests_properties(tower-temporal-fare-compile PROPERTIES FIXTURES_SETUP temporal_fare)
+    add_test(NAME tower-temporal-fare-receipts COMMAND "${file_dir}/fare-checks")
+    set_tests_properties(tower-temporal-fare-receipts PROPERTIES FIXTURES_REQUIRED temporal_fare)
+    set_tests_properties(tower-temporal-fare-compile tower-temporal-fare-receipts PROPERTIES
+      LABELS "native;focused;temporal" TIMEOUT 120)
     add_test(NAME tower-temporal-file-watch-compile COMMAND towerc
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_watch_checks.tower" --jobs 1
       --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"

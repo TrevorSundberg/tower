@@ -1,0 +1,63 @@
+import tower;
+import meter;
+import ..library.temporal_file;
+import ..library.temporal_source_diff;
+
+extern fn getchar(): i32;
+extern fn putchar(c: i32): i32;
+extern fn puts(s: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn runtime_write_all(fd: i32, data: u8*, length: usize): bool;
+
+fn show_number(value: usize): void {
+    if value >= 10 { show_number(value / 10); }
+    putchar(convert(i32, value % 10) + convert(i32, digit_zero));
+}
+fn show_row(label: u8*, value: usize, entries: usize): void {
+    for (var i: usize = 0; label[i] != 0; i++) { putchar(convert(i32, label[i])); }
+    show_number(value); putchar(9); show_number(entries); putchar(10);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var fresh = argc == 2 && strcmp(argv[1], "--fresh") == 0;
+    if argc > 1 && !fresh { puts("usage: fare [--fresh] < snapshots"); return 2; }
+    var meter: FareMeter = default;
+    defer { if meter.file.history != null { temporal_file_close(&meter.file); } }
+    var input: u8[input_digits];
+    var size: usize = 0;
+    var cr = false;
+    var rejected = false;
+    while true {
+        var ch = getchar();
+        if ch == 10 || ch < 0 {
+            if ch < 0 && size == 0 && !cr { break; }
+            var image = init(SourceSnapshot) { data: &input[0], size: size };
+            if (ch < 0 && cr) || !fare_valid(image) {
+                var message: u8* = "Expected two digits: passengers then price per car.\n";
+                var length: usize = 0;
+                while message[length] != 0 { length++; }
+                runtime_write_all(2, message, length);
+                rejected = true;
+            } else {
+                if fresh && meter.file.history != null { temporal_file_close(&meter.file); }
+                var receipt: FareReceipt = default;
+                if !fare_submit(&meter, image, &receipt) { trap("fare history rejected a valid snapshot", 0); }
+                putchar(convert(i32, input[0])); putchar(convert(i32, input[1]));
+                puts("    value\tcallback entries");
+                show_row("cars    ", receipt.values[0], receipt.entries[0]);
+                show_row("price   ", receipt.values[1], receipt.entries[1]);
+                show_row("total   ", receipt.values[2], receipt.entries[2]);
+            }
+            size = 0; cr = false;
+            if ch < 0 { break; }
+        } else {
+            if cr { size = input_digits + 1; }
+            cr = ch == 13;
+            if !cr {
+                if size < input_digits { input[size] = convert(u8, ch); }
+                if size <= input_digits { size++; }
+            }
+        }
+    }
+    return rejected ? 2 : 0;
+}
