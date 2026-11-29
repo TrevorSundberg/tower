@@ -22,6 +22,7 @@ var ClipComponents: usize = 4;
 
 struct ComputeEmission {
     stage: WordShaderStage;
+    profile: ShaderProfile;
     flat_word: bool;
     output_record: FoundationNode*;
     places: vector(ComputeBinding); // Output pointer aliases. ClipComponents denotes the whole record.
@@ -82,7 +83,19 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         && shader_scalar(n, SU32) && shader_scalar(sem_get(n.value), SI16) {
         var source = compute_expression(out, n.value);
         // Widen the signed low half after all wrapping i16 arithmetic.
-        if source != 0 && compute_id(&out.body, id) && driver_text(&out.body, " = OpBitFieldSExtract %u32 ")
+        if source == 0 { return 0; }
+        if out.profile == ShaderProfile.WebGPU {
+            // WGSL extractBits selects sign extension from its operand type.
+            var signed_bits = out.next++;
+            var extended = out.next++;
+            var body = &out.body;
+            if compute_id(body, signed_bits) && driver_text(body, " = OpBitcast %i32 ") && compute_id(body, source)
+                && bytes_push(body, 10) && compute_id(body, extended) && driver_text(body, " = OpBitFieldSExtract %i32 ")
+                && compute_id(body, signed_bits) && driver_text(body, " %zero %width\n") && compute_id(body, id)
+                && driver_text(body, " = OpBitcast %u32 ") && compute_id(body, extended) && bytes_push(body, 10) { return id; }
+            return 0;
+        }
+        if compute_id(&out.body, id) && driver_text(&out.body, " = OpBitFieldSExtract %u32 ")
             && compute_id(&out.body, source) && driver_text(&out.body, " %zero %width\n") { return id; }
         return 0;
     }
@@ -290,7 +303,7 @@ fn vertex_interface(out: ComputeEmission*, selected: FoundationNode*): u8* {
     return vector_push(&out.places, output) ? null : out.error;
 }
 
-fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile): u8* {
+fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile, entry_start: usize*): u8* {
     var selected: FoundationNode* = null;
     foreach (var entity in &program.functions) {
         var fn_node = sem_get(entity);
@@ -300,10 +313,11 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
         }
     }
     if selected == null { return "exported function not found"; }
-    var out: ComputeEmission = {stage: stage, next: 2, error: "shader emission allocation failed", ..default};
+    if entry_start != null { *entry_start = selected.start; }
+    var out: ComputeEmission = {stage: stage, profile: profile, next: 2, error: "shader emission allocation failed", ..default};
     defer vector_dispose(&out.places);
     if stage == WordShaderStage.Vertex {
-        out.flat_word = profile == ShaderProfile.Vulkan && shader_scalar(selected, SU32);
+        out.flat_word = shader_scalar(selected, SU32);
         var error = vertex_interface(&out, selected);
         if error != null { return error; }
     }
@@ -314,7 +328,7 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
     }
     var param = selected.parameters.data[0];
     var first = sem_get(param);
-    if stage == WordShaderStage.Fragment && profile == ShaderProfile.Vulkan && !xy && first.type.pointers != 0 {
+    if stage == WordShaderStage.Fragment && !xy && first.type.pointers != 0 {
         if first.type.scalar != SU32 || first.type.pointers != 1 || first.type.record != null {
             return "expected a flat input pointer to one u32";
         }
@@ -361,7 +375,7 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
 }
 
 fn compute_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*): u8* {
-    return word_shader(program, name, result, WordShaderStage.Compute, ShaderProfile.Vulkan);
+    return word_shader(program, name, result, WordShaderStage.Compute, ShaderProfile.Vulkan, null);
 }
 
 // Both fragment signatures return the low three packed color bytes with opaque alpha.

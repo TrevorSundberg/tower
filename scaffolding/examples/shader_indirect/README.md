@@ -14,10 +14,15 @@ checks the four indirect words and both guards. **Test missing INDIRECT usage**
 displays the browser's validation error. Either count button runs a fresh valid
 encoder afterward.
 
+**Flat vertex color** opens `?flat`. Select first vertex 0 or 4 with **Count
+3** to draw the same triangle in two different colors. **Count 0** clears
+the canvas at either first vertex.
+
 ## Rendering contract v1
 
 The browser owns one device, queue, canvas context, compute pipeline, render
-pipeline, input buffer, color uniform and persistent draw buffer. Each frame
+pipeline, input buffer and persistent draw buffer. The original color mode
+also owns a fragment uniform. Each frame
 borrows them through completion. The draw buffer uses STORAGE, INDIRECT,
 COPY_SRC and COPY_DST. Its 284 little-endian bytes have this layout.
 
@@ -26,12 +31,14 @@ COPY_SRC and COPY_DST. Its 284 little-endian bytes have this layout.
 | 0–255 | Prefix guard, every byte a5 |
 | 256 | u32 vertexCount, seeded from immutable inputs and written by compute |
 | 260 | u32 instanceCount = 1 |
-| 264 | u32 firstVertex = 0 |
+| 264 | u32 firstVertex = 0, or 4 in flat mode |
 | 268 | u32 firstInstance = 0 |
 | 272–283 | Suffix guard, every byte 5a |
 
-Tower generates the initial packet, both expected packets, the 0/1 input
-words and the color uniform. At startup the browser checks the storage
+Tower generates the initial packet, expected packets and seed words. The
+default mode also loads its Tower-generated color uniform. Flat mode
+copies one additional seed word to byte 264 before compute. Its render pass
+sets the pipeline and calls `drawIndirect` with zero graphics bind groups. At startup the browser checks the storage
 alignment and uploads the initial data. For each frame one command encoder
 copies a four-byte seed to byte 256. Compute group 0 binding 0 exposes
 exactly those four bytes. A single 1×1×1 workgroup runs `vertex_count`.
@@ -44,8 +51,7 @@ queue completion. There are no host writes or maps between the two passes.
 The staging map covers `[0, 512 + stride * height)`. The packet starts at
 zero and pixels at 512, with `stride = ceil(width * 4 / 256) * 256`.
 Active texels are four bytes each in R,G,B,A order. The caller copies mapped
-bytes before unmapping and destroying staging. Canvas resize keeps the two
-pipelines, both bind groups and all three persistent buffers. Closing drains
+bytes before unmapping and destroying staging. Canvas resize keeps the pipelines, bind groups and persistent buffers. Closing drains
 the active frame and queue, unconfigures the canvas, destroys the buffers
 and destroys the device. The refusal uses a separate STORAGE-only buffer and
 finishes its encoder under a validation scope. Its command buffer never
@@ -58,27 +64,34 @@ and three have independent literal packet references. The browser harness
 compares every active RGBA byte, separately, in the mapped texture copy and
 in a decoded, unscaled compositor PNG.
 
+In flat mode the checked vertex writes Position and returns its signed i16
+index minus one converted to u32. Its scalar output and the fragment's
+scalar input are both `@location(0) @interpolate(flat)`. The independent
+Tower fixture uses the first triangle-list vertex, computes the fragment
+word with u32 arithmetic and applies the same coverage rule. The expected
+covered RGBA bytes are `f5 91 36 ff` at firstVertex 0 and `c1 f6 c6 ff` at
+4. Both disabled packets retain their firstVertex and clear every pixel.
+
 ## Rebuild and check
 
-This example uses the ordinary Linux development driver from Tower rendering
-implementation `ff00d042dfb3a68de124e4fa89c0275183725d17`, retained at
-`7852defc1f425e8879a0d4549e9eda081fe7be2c`. Its driver SHA-256 is
-`348a2de67629e104f56461421dd07b4d6310c6aaa8f48cd11123892763d728f1`.
-Keep its complete adjacent share/tower directory. Use LLVM 19, SPIRV-Tools
+From the checkout root build the ordinary Linux x64 driver with its adjacent
+resources, using the checked-in bootstrap. LLVM 19 and SPIRV-Tools are
+required. Host 11 used Ninja, LLVM 19.1.7, SPIRV-Tools
 2023.1 and the supplied naga-wasi-cli 0.1.0 archive with SHA-256
 `ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c`.
 
-From this directory, with absolute paths to the retained driver and extracted
-Naga package, use the following commands. The rebuild script shows the full
+Build in the repo root, then enter the sample directory for the remaining commands. The rebuild script shows the full
 commands for each stage and native fixture. If the Linux startup objects are in
 an extracted SDK, set `TOWER_SYSROOT` to its root before running the script. SPIR-V validation and WGSL
 translation run offline. The page only fetches local generated WGSL and data.
 
 ```sh
-export TOWERC=/absolute/path/to/driver/towerc
+bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1 -DCMAKE_SKIP_RPATH=ON
+export TOWERC="$PWD/build/native/towerc"
+cd scaffolding/examples/shader_indirect
 export NAGA=/absolute/path/to/package/bin/naga.mjs
 bash rebuild /tmp/tower-indirect-check
-for f in shaders/*.spv shaders/*.wgsl data/*.bin; do cmp "$f" "/tmp/tower-indirect-check/$f"; done
+for f in shaders/*.spv shaders/*.wgsl data/*.bin; do cmp "$f" "/tmp/tower-indirect-check/$f" || exit 1; done
 ```
 
 For the recorder, use the source checkout and install its pinned dependencies
@@ -90,13 +103,18 @@ Run the server above in the example directory and use fresh output directories.
 export CHROMIUM=/absolute/path/to/chromium
 env -u VK_DRIVER_FILES -u VK_ICD_FILENAMES node check.mjs http://127.0.0.1:8080/ defaults /tmp/tower-indirect-check/fixture defaults
 VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json node check.mjs http://127.0.0.1:8080/ hardware /tmp/tower-indirect-check/fixture hardware
+VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json node check.mjs 'http://127.0.0.1:8080/?flat' flat-hardware /tmp/tower-indirect-check/fixture hardware
 ```
 
 The default probe returns nonzero when the browser supplies no adapter.
 The hardware run requires a discrete Vulkan adapter. It records the actual
 shader strings passed to module creation, device/driver, raw map ranges,
 frame command order, guard and pixel comparisons, screenshots and cleanup.
-It checks 0,3 then 3,0 at both 720×450 and 511×293. After validating the
+It checks counts 0,3 then 3,0 at both 720×450 and 511×293. In flat mode
+the second pair uses firstVertex 4. The recorder saves the actual WGSL,
+matches module and pipeline identities, requires a validation rejection
+when the position-only vertex is paired with the flat fragment, and checks
+every GPU packet and compositor screenshot against the native Tower oracle. After validating the
 hardware output it times a direct-draw control on the same device. The
 control substitutes a known direct count for the indirect call and retains
 the compute, transfers, map and checks. The native fixture is single-threaded.
@@ -115,5 +133,5 @@ four-byte destination offset and guards. Its CPU row-copy and short-span/
 short-pitch controls are recoverable at `3dd5f11fabb4b08cce2a12f2ef8109a277b35380`.
 The supplied Tower evidence identifies Draw's C oracle at
 `36f61b4b312e41846742985bab4884f99f2c62ed`. This example exercises the
-browser WebGPU contract. Native Vulkan indirect execution, other backends,
-device loss and physical monitor scanout remain open.
+browser WebGPU contract. The native Vulkan sibling has its own [flat draw qualification](../vulkan_generated_draw/README.md#flat-vertex-to-fragment-draw).
+Other WebGPU implementations, device loss and physical monitor scanout remain open.

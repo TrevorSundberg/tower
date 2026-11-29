@@ -148337,3 +148337,13 @@ pixel to the verified reference. The second arm/Intel ZIP digests are
 `1cf03ccf37c4e796802541ab87b12920d0c0840cb65b2c1b256ebf0857dcd2dc`.
 This documentation update reuses the published Pages assets and their build
 source. It changes no runtime so no further timing run applies.
+### Flat u32 inter-stage values in the WebGPU indirect sample
+
+Host 11 started from public 10784206 and the published fafc398a Linux
+distribution. Translating its existing Vulkan vertex SPIR-V with the
+pinned naga-wasi-cli 0.1.0 produced unsigned WGSL
+`extractBits((_e14 - 1u), 0u, 16u)`. At index zero that yields 65535.
+The WebGPU lowering now expresses the i16-to-u32 conversion by extracting
+from signed i32 bits before reinterpreting the extended word as unsigned.
+The coordinator still borrows the checked program for one synchronous
+emission. The public Vulkan encoding is the byte-for-byte control.
