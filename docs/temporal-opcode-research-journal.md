@@ -124494,3 +124494,52 @@ ASan with leak detection and TSan passed the pool selectors and the graph/fast c
 Five alternating process pairs on CPU 2 compared public and candidate portable reactors with the same untraced integer workloads. Each process scored 15 samples after three warmups and checked output against a live public graph interpreter. Median memory execution was 9.566/9.805 ms on the parent/candidate graph and 3.834/3.930 ms on fast. Both fast caches reserved 2320 bytes. With the extra baseline image the whole-process peak RSS medians were 155524/167052 KiB. Three single-image pairs gave 136584/132808 KiB. Raw samples and remaining workload results are in host 4 packet `694d6ad3-5ac3-4aed-95c5-86416b4ddac6`.
 
 The manager subsequently supplied native-test-only commit `289ae013882d99d3107fb449bf77fb662bd7bef8`, tree `56f6f4dfad3c26ca69512e533d156775da1ccdf1`. The bounded source bundle had SHA-256 `8a1ec719daa82af8be5c2c4b48bf4500e76cdc0d4277b78cb8d4740df2525323`. A separate configuration selected exactly four tower-temporal-file-frame tests. It used the existing 3f8c9fc0 native driver and matching resource directory, both compared byte for byte before execution. The ordinary guest object, framed guest object, link and file-repair checks all passed in 1.71 seconds total without skips. Revision 13 recorded calls 123567, sum 536 and total 1608. The sealed 7d2fedd5 Pages tree and its manifest still identify the 3f8c9fc0 runtimes.
+### Finding preceding byte writes in shuffled insertion batches
+
+In receipt 38f14073, inserting 6,144 byte writes into a 4,096-callback
+history took 5,230,698 backward steps when every search began at the
+latest write. The change keeps a recently inserted write in each of 64
+time intervals and four address buckets during an unanchored splice of
+32 or more inputs. Each hit checks the full byte address. Following
+successors through the target phase preserves staging order when two
+writes occupy the same gap. The history owner alone links the writes.
+The table expires before subscriptions change or any callback runs.
+
+On the worker's EPYC 7282, eight alternating scored pairs on one CPU
+gave median repair wall times of 30.079 ms before and 1.886 ms after
+(CPU 30.036 and 1.889 ms). The new search walked 33,316 backward and
+26,329 forward links. Both versions reran 4,096 callbacks and returned
+520331. Fresh chronological execution took 0.164 ms for this all-dirty
+batch. For overlapping inputs in separate edits, median wall went from
+35.565 to 36.439 ms. The original row layout retained 1,217,010 bytes on
+both revisions. The table uses 1,028 bytes of temporary storage with no
+heap allocation. Dense peak RSS ranged from 2,052 to 2,308 KiB before,
+and 2,048 to 2,308 KiB after. These measurements apply to the worker's
+insertion baseline eaa9622a. They establish neither the timing on compact
+rows nor a compiler rebuild speedup.
+
+The evidence archive SHA-256 is
+`2e7cc8aa46dc8cd1b70d25eb3460f3b18cdd0bf3f634f724216d29448c0b014a`.
+All 59 member checksums verified. The source bundle at 3b90d0a3 verified
+against its prerequisite. Recalculating the medians from paired.tsv
+reproduced the dense result. The worker ran the chronological oracle
+against both revisions, eight deliberately incorrect variants, capped
+allocation refusal/retry and ASan with leak detection. The Tower IR
+pipeline used here has no source-level UBSan pass.
+
+On integration with 289ae013, an initial byte has a logical ID but no
+written row. The lookup checks that the latest ID denotes a written byte
+before accessing its phase. Hints and successors always refer to linked
+written rows. The expanded Tower oracle checks individual producer IDs,
+readers, links and results at five and 160 callbacks, including equal
+phases, address collisions, cancellation, failed repair and retry.
+
+Using the checked-in Linux x64 bootstrap, Clang 19 and one compiler job,
+the history, removal, insertion and capped allocation CTests passed.
+The four native file-frame CTests passed with the retained worker driver.
+A compact-row adaptation of the worker's refusal case used a 3 MiB region
+under an 80 MiB address-space cap. It refused growth after 64 staged
+inputs, preserved the prior reads, and returned 43 after retry. Compiling
+the range controller as a library initially failed because it has a
+top-level entry. Its ordinary executable linked separately with the raw
+and optimized native move objects and returned 42 in both cases.
