@@ -149498,3 +149498,49 @@ compiler build still generates the production driver import root in
 `cmake/TowerDriver.cmake` and assembles several Tower objects and system LLVM
 in `CMakeLists.txt`. The import-driven compiler self-build and matched
 self-compilation timing have separate queued trials, dea6e911 and cb01cf26.
+
+### Paired and staggered saves of an imported function signature
+
+The native disk client served 17 revisions in one process. The controller
+closes the edited files, reads both paths, commits their bytes to one
+TemporalFilePair, checks the resulting images and then asks the compiler to
+build. The ordinary resolver discovers the qualified import. The compiler's
+unit histories consume the frozen files separately. The pair owns no compiler
+callbacks. The build reply is the observation boundary for these measurements.
+
+Adding a parameter and updating its caller together changed the linked output
+from 110 to 122. Saving either file first rejected the intermediate revision
+at entry.tower 6:22. Finishing the edit in either order produced the same four
+products and executable as the paired save. Changing the result from i32 to
+f64 required a consumer edit and then printed 144. A stale call in an uncalled
+function also failed the type check. Each of the four rejected saves withdrew
+both units' Foundation and object files, and a fresh link failed. Undo restored
+the original bytes. Rewriting both identical files reused both checked units.
+
+At each of one and four workers, 13 successes and four diagnostics matched
+the cold CLI. The retained independent unit built once. The importer still
+rechecked after a signature edit even with no reference to the changed
+function. Across 17 requests direct and retained execution performed 30 and
+17 semantic checks, 105 and 65 body kernels, 115 and 62 lowering kernels, and
+26 object emissions each. Import-level invalidation accounts for the remaining
+work. These trials cover synchronous requests on frozen files.
+
+Worker 5d7d12b9 used Linux x64 on a Ryzen 7 5800H with LLVM 19.1.7. Each
+untraced mean covers two sessions in counterbalanced order after warm-up.
+At one worker the direct/retained wall times were 5.585/3.390 s, CPU times
+5.585/3.395 s, and maximum RSS 98,936/103,872 KiB. At four workers these
+were 6.500/4.010 s wall, 7.035/4.320 s CPU and 115,304/116,072 KiB. The
+timed fixture includes saving, compiling, linking, executing and checking
+two units. Compiler self-build timings require a separate measurement.
+ASan/LSan and TSan completed both modes at width four for the controller and
+disk client. Other compiler objects used Release settings. TSan had 27 startup
+failures before the two completed runs. The new corpus has native Linux coverage.
+
+The receiver verified all 6,016 indexed files in the coordinator archive
+(SHA-256 79f4fa55c2169cd4e6d8700eb1db42a1a352af1075fbde728283115856785477).
+Source bundle 7b4941a4 includes the original journal and reproduction procedure.
+The receiver compiled the merged live_edits.tower with packaged towerc fafc398a,
+linked the fixture host object and ran direct then retained at width one with
+TOWER_SIGNATURE_EDITS=1. Both 17-request runs reproduced the cold Foundation,
+objects, guests and stdout. Diagnostics matched after removing the two workspace
+prefixes. The installed compiler and browser runtime have no changed inputs here.

@@ -178,6 +178,8 @@ export fn main(argc: i32, argv: u8**): i32 {
             if unit.batch != null { charged += frontend_units_work_budget(unit.batch).used_bytes; }
             histories += live_inputs(&unit.inputs);
             if session.trace {
+                printf("unit=%zu path=%s source_identity=%zu live=%zu\n", i, bits(usize, unit.path),
+                    convert(usize, unit.inputs.entry.history.identity), convert(usize, unit.batch != null), 0, 0);
                 printf("unit=%zu content_revision=%zu content_hits=%zu repair_formats=%zu\n", i, convert(usize, unit.content_revision),
                     unit.counts.content_hits, unit.counts.repair_formats, 0, 0);
                 printf("unit=%zu formats=%zu backend_lowers=%zu equal_ir=%zu writes=%zu product_bytes=%zu\n", i, unit.counts.formats,

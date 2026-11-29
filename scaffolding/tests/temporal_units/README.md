@@ -227,3 +227,20 @@ instructions remain identical across the rebind. The caller object changes,
 the provider object stays identical, and the linked output changes from 6 to 15.
 The argument edit prints 21. The controller checks all four compiler products
 and the diagnostic against the direct run and compares both restorations.
+
+## Coordinated exported signature edits
+
+Use the live-edits build above with `TOWER_SIGNATURE_EDITS=1`. In a fresh
+working directory run direct then retained at each of `TOWER_UNIT_JOBS=1`
+and `4`. Each client serves 17 committed pairs. The producer and entry
+files have distinct identities in one TemporalFilePair. The fixture reads
+both frozen paths after the saves, commits both images with one repair
+and checks them against the disk reads before sending one build byte. The neighbor keeps its
+own compiler unit. The result-type edit changes i32 to f64 and updates the
+consumer through its callable alias. An uncalled function still has to
+type-check. Failed replies must withdraw all four products and a fresh link
+against those paths must fail. Executables in labeled request directories
+are historical evidence. For equivalent-input timing, repeat in a fresh
+directory with `TOWER_EDIT_UNTRACED=1` to disable the native kernel and
+resolver trace output. The fixture still checks snapshots, diagnostics,
+published files and guest results.
