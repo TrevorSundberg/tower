@@ -148269,3 +148269,37 @@ on guest stdout for those requests and on diagnostics for all 16,
 including failure and cancellation. No repeatable end-to-end speedup was
 measured. The staged client checks a restricted class of direct calls and
 a single forwarder. Its trial source is separate from this Fast release.
+### Reused and fresh staging on native Apple silicon, and the Intel instance abort
+
+Actions run [46267739397](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)
+packaged application f2ea108a with the compiler from dcd640ac. On the Apple
+silicon macOS 15 guest, the ordinary 12-frame stream had SHA-256
+`61abe524f79f602d0dc36c939dc3e19bbdfa26a22da02746f529cfb5ccf3ee04`.
+Frames 1, 3 and 5 at 720 by 450 each differed from the CPU reference in one
+packet byte at offset 256 and exactly 162,000 triangle pixels. Every other
+frame, including all six at 511 by 293, matched. The two tagged launches on
+the same adapter returned 0. Both produced the full reference stream
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+Tags 1 through 12 and the expected slots matched. Both reported memory flags
+15 and coherent mappings. One reused the same staging allocation throughout.
+The comparison changes both command recording and host observation. A
+subsequent cold process using the ordinary path after the two probes tests
+whether launch order alone can yield the same clean result.
+
+The Intel guest again returned 134 with zero capture bytes. LLDB stopped in
+abort on the main thread. Its direct caller was Metal's
+`newIndirectArgumentEncoderWithLayout:`, reached via MoltenVK 1.4.2
+`MVKPhysicalDevice::initMetalFeatures`, the instance constructor and
+`vkCreateInstance`. The stack returns to Tower's ordinary instance creation
+wrapper, before application adapter selection. MoltenVK's argument-buffer
+size query creates this encoder when its argument-buffer mode is enabled.
+The next Intel comparison disables that documented setting for one separate
+process and retains the original abort. [MoltenVK implementation](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm#L2723-L2729)
+and [configuration](https://github.com/KhronosGroup/MoltenVK/blob/v1.4.2/Docs/MoltenVK_Configuration_Parameters.md#mvk_config_use_metal_argument_buffers).
+
+The two native report ZIPs have SHA-256
+`fcb7d16b799cbe9eb50c57f675e3717001fd39dcb66fd6b888ab0da0e61a3703` and
+`a6ae11006ed12a3b5426481352cb6ab400f22ca773683aac80da8a9a9e43d532`.
+The extra CI launches use the same application, shader inputs, packet checker
+and time limits. They measure functional outcomes. Timing and peak-memory
+measurements for these diagnostic modes are recorded in the Linux worker entry.

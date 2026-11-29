@@ -248,3 +248,14 @@ and a five-second kill grace period. The transcript includes the abort
 breakpoint or crash stop, all thread stacks and the loaded images. The
 script also collects any new TowerVulkanWindow system crash report. Read
 `app.exit` from the direct run and `debugger/lldb.exit` from the debugger.
+
+After both tagged launches, the Apple silicon runner repeats the ordinary
+capture in `report/repeat/`. This tests whether a later launch of the
+ordinary app also produces the expected stream.
+
+On Intel, LLDB located the original abort in Metal's argument encoder during
+MoltenVK physical-device initialization inside `vkCreateInstance`. If the
+ordinary Intel check fails, the workflow launches the same executable with
+`MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` and saves its independent result in
+`report/direct-bindings/`. The ordinary launch keeps the bundled driver's
+default settings. [Native diagnostic run](https://github.com/TrevorSundberg/tower/actions/runs/46267739397)

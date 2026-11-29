@@ -124,6 +124,21 @@ jobs:
             if (( result != 0 )); then failed=1; fi
           done
           exit "$failed"
+      - name: Repeat the ordinary Apple silicon capture after the tagged launches
+        if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.direct.outcome != 'skipped' }}
+        env:
+          ADAPTER: ${{ inputs.arm_adapter || '0' }}
+        run: |
+          scaffolding/examples/macos_window/check_native.sh "transport/Tower Vulkan Window.app" arm64 "$ADAPTER" report/repeat
+      - name: Compare Intel with MoltenVK argument buffers disabled
+        if: ${{ !cancelled() && matrix.arch == 'x86_64' && steps.direct.outcome == 'failure' }}
+        env:
+          ADAPTER: ${{ inputs.intel_adapter || '0' }}
+          MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS: '0'
+        run: |
+          echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=$MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS" >report/direct-bindings.env
+          scaffolding/examples/macos_window/check_native.sh \
+            "transport/Tower Vulkan Window.app" x86_64 "$ADAPTER" report/direct-bindings
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
