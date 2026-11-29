@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# KIT is the extracted Linux shader kit. TOWERC is the ordinary shader driver
-# built after applying vulkan_target.patch to the pinned rendering compiler.
-: "${KIT:?}" "${TOWERC:?}" "${VULKAN_LOADER:?}"
+# KIT is the extracted Linux shader kit. Its launcher selects the bundled compiler and resources.
+: "${KIT:?}" "${VULKAN_LOADER:?}"
+: "${TOWERC:=$KIT/towerc}"
 src=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(mkdir -p "$1" && cd "$1" && pwd)
 export PATH="$KIT/bin:/usr/lib/llvm-19/bin:$PATH"
@@ -16,7 +16,7 @@ cp "$src/examples/vulkan_generated_draw/window_draw.tower" "$out/source/examples
 cd "$out"
 for spec in count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel; do
     IFS=: read -r name stage entry <<<"$spec"
-    "$TOWERC" "$src/examples/shader_indirect/shaders/$name.tower" --target vulkan-spirv --entry "$entry" --shader-stage "$stage" -o "$name.spv" --depfile "$name.d"
+    "$TOWERC" "$src/examples/shader_indirect/shaders/$name.tower" --target vulkan1.1 --shader-stage "$stage" --entry "$entry" -o "$name.spv" --depfile "$name.d"
     spirv-val --target-env vulkan1.1 "$name.spv"
     spirv-dis "$name.spv" -o "$name.dis"
 done

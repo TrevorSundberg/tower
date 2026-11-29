@@ -123538,3 +123538,31 @@ TSan faulted reading 0x1048 before a confirmed frame in the generated and
 default modes. The packet retains the instrumented function accesses, link
 maps and exit codes. Source-level UBSan and instrumentation of GPU shader
 execution are outside these checks. Publication belongs to the manager.
+
+### Host 2 replay with the documented Vulkan target
+
+The rendering manager corrected the target spelling after review of
+5aad878a. The build now defaults to the original Linux shader kit launcher
+from 8b288e80 and passes `--target vulkan1.1`, `--shader-stage` and
+`--entry` for each native module. The earlier driver patch was removed.
+The kit's full SHA256SUMS verified, including driver SHA-256
+9de6c3853aba129927d9cb594e610bf7562d624f2f40fbc6994ba6273e3da2f3
+at upstream review a7d3db5d. The driver help and producer RUN.md both give
+the Vulkan 1.1 invocation.
+
+On the same host and display, one- and four-worker builds reproduced the
+three previous SPIR-V files byte-for-byte. A fresh kit build also reproduced
+the window, CPU fixture and checker executables. The rebuilt window passed
+Khronos synchronization validation. All 12 frames passed the packet and
+pixel oracle, and all eight retained WebGPU maps passed the same comparison.
+GFXReconstruct extracted the exact three newly generated modules. The trace
+matched the preceding accepted call indices, API arguments and results after
+normalizing host pointer addresses. The 11,372,952-byte capture matched
+SHA-256 6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e.
+
+The corrected run including CPU generation and verification took 0.57 s
+wall, 0.09 s user, 0.39 s system and 127,092 KiB peak RSS. This single
+sample includes startup. The preceding sanitizer findings retain their
+original run identity and remain open. The evidence packet preserves the
+original archive under its SHA-256 along with the stock compiler inputs,
+corrected build commands, validator output and new hardware trace.

@@ -13,7 +13,7 @@ remain available through `tower_vulkan_window`. The qualification entry accepts
 The checked sources and CPU fixture are identical to rendering review
 `35bc1162` (106781c1). The window and shared Vulkan helpers come from
 `b2c2fb43`, on Tower base `56aef337` for this integration. Rendering owns the
-example and the pinned shader-driver change. The older draw-tower-rgba8/v1
+example and the window integration. The older draw-tower-rgba8/v1
 control names Tower base `a580e70a`, Tower fixture `3dd5f11f` and Draw C oracle
 `36f61b4b312e41846742985bab4884f99f2c62ed`. Its checksummed Tower rows and
 oracle passed the guarded 2×2 CPU test, including short pitch and span rejection.
@@ -65,20 +65,25 @@ the independent browser captures. The build uses LLVM 19, a C linker, the
 Linux CRT and the Vulkan loader.
 
 ```sh
-export KIT="$P/kit" TOWERC="$P/toolchain/driver/towerc"
-export VULKAN_LOADER=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
+export KIT="$P/kit" VULKAN_LOADER="$P/linux/lib/libvulkan.so.1"
+export LD_LIBRARY_PATH="$P/linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 scaffolding/examples/vulkan_generated_draw/build build/generated-draw
 build/generated-draw/run
 (cd build/generated-draw && ./check "$P/inputs/webgpu")
 ```
 
-The shader commands use `--target vulkan-spirv`, stages compute/vertex/fragment
-and entries vertex_count/vertex/pixel. The supplied compiler at `7852defc`
-accepted only `vulkan1.1` for Vulkan. Apply `vulkan_target.patch` to **that
-rendering compiler revision** and run its normal
-`bash playground/scripts/build-native.sh` to regenerate the driver. Both target
-spellings produced identical Vulkan modules at jobs 1 and 4. The patch changes
-the option parser and help text.
+The build uses the Linux shader kit’s original `towerc` launcher. Its driver
+is from rendering revision `a7d3db5d` (8b288e80), SHA-256
+`9de6c3853aba129927d9cb594e610bf7562d624f2f40fbc6994ba6273e3da2f3`.
+The kit documents these native stage and entry selections. Each module passed
+`spirv-val --target-env vulkan1.1` and reproduced at jobs 1 and 4.
+
+```sh
+s=scaffolding/examples/shader_indirect/shaders
+"$KIT/towerc" "$s/count.tower" --target vulkan1.1 --shader-stage compute --entry vertex_count -o count.spv
+"$KIT/towerc" "$s/triangle.tower" --target vulkan1.1 --shader-stage vertex --entry vertex -o triangle.spv
+"$KIT/towerc" "$s/draw_color.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o draw_color.spv
+```
 
 The evidence packet includes the live traces, extracted modules, raw readback,
 validation logs, sanitizer results and exact source closure. A validation run
