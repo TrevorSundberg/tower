@@ -304,3 +304,35 @@ allocation capacities, process CPU and peak RSS. Optimizer and emitter
 intervals include worker identity. History bytes exclude LLVM arenas,
 allocator overhead and the separate formatted, raw, optimized and object
 buffers. The process peak includes those costs.
+
+### Measuring one immutable emission image
+
+On the frozen Linux ELF trial, add `emission-owned` to the modes above.
+Use the same working directory as the `direct` reference and the same
+14 relocation edits. Select `emission-control` for the retained driver
+which emits directly from the optimizer's backend. All three test modes
+accept the independent `TOWER_EDIT_CLI` comparison. The owned mode also
+serializes unoptimized modules and reconstructs their no-codegen-optimization
+machine. This allows the pass policy and machine change to cross the same
+publication boundary used by O2.
+
+The coordinator freezes a unit's complete module bytes, target and pinned
+machine policy after optimizer drain. A pure temporal callback reads a
+word-sized revision. The emission job borrows the image and carries the
+callback's result as its ticket. The trace records input, actual emitter
+and cached-object revisions. `receipt_capacity` includes the history
+capacity, embedded publication descriptor and cached ticket word.
+`image_bytes` counts the owned allocation separately. An identical save
+can skip the optimizer, while the parameter rename reaches it and checks
+the whole serialization. Compare `serialize_ns + receipt_ns` for each
+unit when measuring construction and comparison.
+
+For the additional ownership checks set `TOWER_EMISSION_FAULTS=1` on the
+owned run. After the pair undo the controller edits both units, commands a
+second-unit payload allocation refusal, retries, then cancels a second
+paired edit after emission drain and retries again. It checks the two
+actual LLVM counters, both revision slots, all eight public paths, each
+new diagnostic and the relinked retry results. These four requests are
+outside the measured 14-edit sequence. The standalone
+`emission_policy_test.tower` also exercises changed policy on identical
+bytes and a length change on an identical prefix.
