@@ -151193,3 +151193,58 @@ This native sample and its CI changes share no paths with the 857 editable
 Playground source rows or the published assets. The receiver checked all
 151 hashes on Pages commit `fe3460bc` and its build-source ancestry. The
 bound-vertex shader compiler has its own pending distribution.
+
+### Ordinary untagged Mac draw on a dedicated submission fence
+
+Native run 46290105970 built the application at
+`0690ca24c49cde7b5c4d7337914a1a231cd2ba9f` with compiler `dcd640ac`.
+Both guests verified the same signed archive, SHA-256
+`f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33`.
+The receiver compared the Mach-O text from each CI slice to the Linux
+worker's cross-build. All 83,512 Intel bytes and 62,340 ARM bytes matched,
+as did the SDL, Vulkan and MoltenVK libraries, ICD manifest and all fifteen
+generated-draw resources. [Build and both guest jobs](https://github.com/TrevorSundberg/tower/actions/runs/46290105970)
+
+Each passing process produced twelve matching guarded command packets and
+2,842,338 pixels, covering six 720×450 frames and six 511×293 frames. The
+receiver compared the raw captures to the repository's three/zero packets
+and both clear and triangle images after accounting for BGRA channel order.
+All direct and comparison jobs on each guest used its Apple Paravirtual
+device and MoltenVK 1.4.2. Counts below give passing launches over attempts.
+
+| Launch | Apple silicon, macOS 15.8.2 | Intel, macOS 15.7.9 |
+| --- | --- | --- |
+| Default driver, ordinary dedicated fence | 1/1 | 0/1, abort during instance creation |
+| Ordinary dedicated fence, both orders | 2/2 | 2/2 |
+| Untagged shared fence, both orders | 2/2 | 0/2 |
+| Quiet-tag and logged dedicated-fence diagnostics | 4/4 | 4/4 |
+
+The sixteen comparison processes used default driver settings on Apple
+silicon. Intel used `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` for those
+comparisons. On Intel, the two untagged shared controls had three and six
+wrong frames respectively. Seven of those nine frames exactly matched the
+opposite draw state, including its packet. The other two contained mixed
+results. On Apple silicon, the first logged shared-fence process and the
+reverse reused-staging process reproduced stale frames. Across all
+sixteen comparisons, ARM produced 187 matching records and five opposite
+records. Intel produced 154 matching, 33 opposite and five mixed records.
+Both native jobs reported failure. The regular dedicated path had no
+capture mismatch in any process that reached rendering.
+
+Intel's default launch exited 134 with zero capture bytes. The separate
+LLDB replay reached abort in Metal's indirect argument encoder during
+MoltenVK physical-device initialization in vkCreateInstance, ahead of
+fence acquisition. The Intel and ARM report ZIP SHA-256 values are
+`cc641d9c060385176d0b954f7e90a6bc25487de3da30cb1199378f7571d66fb6` and
+`47a61fa3cf2c5f1128c52ab62dfe0425dc6bb283c5afddb38775fc2581b79803`.
+The separate Apple silicon borderless/fullscreen qualification is queued
+as `7680b576`. These observations use the same binary already measured in
+the worker journal and introduce no further runtime change.
+
+The atomic publication of the application retained Pages `fe3460bc`.
+GitHub's delivery job received HTTP 200 from the Jenkins candidate endpoint
+and reported “Already live at a580e70af42e67d5309c4121737fa9e21652a9dd”.
+It skipped upload and publication. The hosted verifier failed the first
+manifest check, served `4fdd7963`, expected `6d5d0529`. This delivery run
+did not establish a Jenkins build result for the application revision.
+[Delivery run](https://github.com/TrevorSundberg/tower/actions/runs/46290105962)

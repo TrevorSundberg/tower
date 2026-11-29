@@ -298,5 +298,14 @@ In the native comparison at `fdfee6f2`, Apple silicon passed all 15 launches.
 On the Intel guest with argument buffers disabled, all four tagged launches
 using a dedicated submission fence matched the reference before and after
 resize. All four paired shared-fence launches failed. The default Intel
-launch aborted during instance creation. An ordinary untagged launch using a
-dedicated submission fence still needs qualification. [Native fence comparison](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
+launch aborted during instance creation. [Native fence comparison](https://github.com/TrevorSundberg/tower/actions/runs/46283685078)
+
+At `0690ca24`, the ordinary untagged draw passed on Apple silicon with
+default driver settings. On the Intel guest it passed in both launch
+orders with `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`. Each of those
+processes presented and captured twelve reference frames across a resize.
+On Intel the untagged shared-fence control produced incorrect frames in
+both orders. With the bundled driver's default setting, Intel still
+aborted in Metal argument encoder creation during `vkCreateInstance`.
+Two instrumented shared-fence processes also produced stale frames on
+Apple silicon. Both complete diagnostic jobs reported failure. [Native untagged results](https://github.com/TrevorSundberg/tower/actions/runs/46290105970)
