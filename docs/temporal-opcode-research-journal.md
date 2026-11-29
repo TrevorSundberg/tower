@@ -125181,3 +125181,162 @@ producer links. Binding the process to one CPU and requesting four returned 77
 with the granted capacity. The two- and four-lane CTests require worker
 qualification on the integrated layout. This change adds native tests only.
 The pending 599d0c3b distribution supplies the compiler build for publication.
+
+### Discovering inter-history subscriptions from joined loads (host 12)
+
+The input archive and its four required members matched the assignment manifest.
+Manager commit 1c0bc264 was absent. On the requested a27a53c3 checkout the
+three imported bundle tips ended at c677b7fd. Restoring the two public
+42af35a8 paths and applying the supplied patch to those and the bundled
+handoff fixture reproduced all three manager hashes. The isolated fixture
+commit is c9440396, tree b6c7b7b40ef81595857e57a47a0e565982388665.
+
+Before editing, the integrated native handoff CTests passed at 1/2/4.
+The 150-line serial transcript from the supplied host 4 packet matched each
+width byte for byte (SHA-256 f2708dd7968957572625f0ebd393351fb0a6a4b449effb5de3171cde5c3bdd4b).
+The first native link failed to locate Scrt1.o. Exposing the SDK's three
+startup objects during the build resolved this. Test processes ran directly
+on Linux. The proposal uses the executed loads already stored by temporal_run
+to translate a consumer's private input bytes into producer-relative handles.
+The stage order and the immutable byte layout are explicit fixture inputs.
+
+Implemented in scaffolding/library/temporal_ranges.tower and exercised by
+scaffolding/tests/temporal_handoff.tower. The importable coordinator enumerates
+eligible consumers in registration order. A registration borrows one stable
+private history mirror and caller-owned handle storage. After the first join,
+observation walks executed access rows. For every subscribed lane the read
+version and current head must match the original input write. A handle retains
+the producer ordinal, offset, length and corresponding local offset. The
+coordinator compares just those lanes with the last successful private mirror.
+The graph scans its subscribers once per scheduling wave. It has no reverse
+index and allocates no per-edit subscription storage.
+
+The producer publishes copied bytes into the request-local snapshot. A selected
+worker receives a complete copy of its stage's input prefix. During execution
+it owns that single region descriptor, its wanted bytes and its entire history.
+It cannot reach another history through its copied scalar capture. The owner
+drains all submitted slots before reading their histories, preparing another
+wave or destroying the graph. A singleton executes on the caller, and width
+one uses the pool's inline transport for multiple receipts. The sole snapshot
+reader receives the completed generation by value after every wave succeeds.
+
+The diamond's two siblings observed producer 0 ranges [0,2) and [1,3).
+The join observed one byte each from producers 1 and 2. In role order
+1=root, 2=left, 3=right, 4=join, the executed receipts were as follows.
+
+| Edit | Visible generation | Callbacks |
+| --- | ---: | --- |
+| Record 0 | 1 | 1234 |
+| 1, equal split output | 2 | 1 |
+| 33, only the left range changes | 3 | 124 |
+| 35, only the right range changes | 4 | 134 |
+| 43, shared lane changes | 5 | 1234 |
+| 51, right rejects | 5 | 123 |
+| 35 supersedes the rejection | 6 | 1234 |
+| 43, cancel after a downstream receipt | 6 | 123 |
+| 35 supersedes cancellation | 7 | 123 |
+| 43, both parents change again | 8 | 1234 |
+
+Each step checked an independent cold calculation of every row, full result,
+output byte, generation, receipt count and individual invocation count. A
+separate join read a valid byte then attempted one load spanning two producers.
+All four jobs returned. The coordinator diagnosed CrossProducer for role 4,
+exposed zero join handles, retained generation zero and had zero running jobs.
+The original fixture's rejection/retry and cancellation/retry transcripts also
+matched the incoming packet exactly. Three disposable Tower controls exited 6.
+Omitting nonzero-offset reads lost the right and join at step 4. Comparing a
+whole producer dispatched four jobs for the three-receipt step 3, even though
+the callbacks and bytes still matched. Advancing the cancelled generation
+failed snapshot equality at step 8 with the correct three callbacks.
+
+Measured on host 12, EPYC 7282, 16 cores/32 threads, Linux 6.8.0-52,
+15.36-CPU quota. Warm processes used logical CPUs 0,2,4,6 on distinct cores.
+The x86_64-pc-linux-gnu CMake target used the pinned 7430bdb3 Tower compiler
+with one build job, LLVM/Clang 19.1.7, and the production Linux WorkPool.
+The matched driver held the host timing lock, alternated before/after order
+and reversed lane order on even repeats. Each cell is the median of five
+processes, second trial and separately timed second block on that live pool.
+Short and compute each contain one edit pair. Stream contains 128 identical
+pairs. Compute adds the same 2,097,152 dependent divisions per sibling
+callback on all widths. The comparison copy of c9440396 gained only this
+benchmark selection and size reporting. Its retained transcript also matched.
+
+| Work and lanes | Baseline wall µs | Range wall µs | Range CPU µs | Range peak KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Short 1 | 1.61 | 2.45 | 4 | 1544 |
+| Short 2 | 69.79 | 40.73 | 68 | 1552 |
+| Short 4 | 69.39 | 40.79 | 68 | 1552 |
+| Stream 1 | 196.82 | 225.07 | 226 | 1552 |
+| Stream 2 | 10641 | 5140 | 8074 | 1552 |
+| Stream 4 | 10614 | 4403 | 7094 | 1552 |
+| Compute 1 | 48744 | 48720 | 48721 | 1552 |
+| Compute 2 | 25097 | 25056 | 48782 | 1548 |
+| Compute 4 | 25102 | 25061 | 48782 | 1552 |
+
+At width one the checked stream cost 28.25 µs more for 256 edits, about
+110 ns/edit. These timings include candidate copying, receipt checks and
+the cold oracle. The intermediate discovered fixture still dispatched
+singletons to workers. In its third paired-width-two stream sample reuse
+took 11.02 ms. Running singletons inline removed those transport round trips.
+For byte-sized work the single lane still had the lowest wall and CPU times.
+The compute pair took 1.94 times as long on one lane as on two or four.
+Only two siblings are ready concurrently. In the second final four-lane
+probe the siblings used 11.855 and 12.521 ms of thread CPU inside a
+12.526 ms wall envelope. Thread IDs exchanged slots across recording and
+repair. Across 16 additional two/four-lane processes all 48 paced trials
+passed the interval, CPU, distinct-thread, transcript and final drain checks.
+
+Four live histories retained 6144 bytes at baseline and 6208 bytes after
+the change. The larger copied capture describes the fixture program and
+input/output extents. The graph descriptor including its published snapshot,
+registrations and inline read tables grew from 840 to 1304 bytes. These totals
+exclude pool slots, OS handles, transient stack frames and allocator overhead.
+The two timed passes checked the history total before and after. RSS in the
+table is the process peak through the second pass. Raw first and reuse
+measurements, CPU and RSS for both freezes are in the evidence packet.
+
+Ordinary integrated CTests passed 3/3 before and after the change. Touching
+each of the four individual link objects rebuilt the executable once. Ninja
+also regenerated individual primary objects whose timestamps had changed.
+Every following build was clean, the fixture object stayed clean on the runtime
+touch and all five ELF/object hashes matched. All final ASan/LSan and TSan
+selections (overlap, stream, compute at each width) completed with the same
+checked outputs and no finding. TSan had 39 additional pre-main exit-139
+refusals of personality(ADDR_NO_RANDOMIZE). An earlier instrumented freeze
+had 47 such refusals. The link maps and instrumented IR identify the ordinary
+buffer allocator, guest malloc/realloc/free and pthread/semaphore dispatch.
+The observer contained 103 ASan and 77 TSan access/memory sites, the selector
+14 and 12, and the linked pool entry two and one. Tower has no source-level
+UBSan pass for this target. Development diagnostics included a missing direct
+history import, a reserved identifier and a checked narrowing conversion in
+the oracle. The final oracle masks the low output byte explicitly.
+
+Scope is a fixed acyclic namespace for each stage, immutable scalar-load
+shape, positive producer outputs up to eight bytes and a coordinator-owned
+reader. The fixture supplies four regions, an eight-byte private input buffer
+and space for two observed reads per region. Wider graphs, dynamic layouts,
+reverse indexes, asynchronous readers and compiler lowering remain open.
+
+### Importing the observed range coordinator from a packaged program
+
+The host 12 worker bundle 2f94ef07 omitted the module from
+scaffolding/builtin_modules.txt. Its regression imports a sibling source
+tree, which bypasses installation. The integration adds temporal_ranges to
+the same inventory as temporal_history. The underlying interpreter, LLVM
+reactors and bootstrap executable have no changes in this release.
+
+The manager checked all 486 evidence hashes and all 31 native target inputs
+against the merged source and generated guest unit. The three ordinary
+readbacks and both sanitizer traces at widths 1, 2 and 4 match the retained
+serial transcript. Each of the 48 stress intervals has more total sibling
+CPU time than elapsed time. The omitted-range, over-wide-range and leaked
+publication controls all exited 6. On the failing and cancelled diamond
+edits both sibling receipts drained and the published generation stayed at
+5 and 6 respectively. The subsequent retry matched cold execution.
+
+The library discovers offsets from executed loads in fixed scalar mirrors.
+The fixture supplies the dependency stages, worker dispatch, and the join.
+Loads spanning producers are diagnosed. Parent identities and ranges remain
+valid only under the registered layout. This trial measures independent
+siblings and their join. The real compiler decoder trial above remains the
+compiler-level measurement.
