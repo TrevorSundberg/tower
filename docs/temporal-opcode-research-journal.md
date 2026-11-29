@@ -151954,3 +151954,18 @@ Chromium 156 on an RTX 3060 with NVIDIA 615.71.09. Manager review matched
 all 227 packet entries, both shader modules and the captured bytes. The
 worker timing and sanitizer limits above apply to the measured paths. This
 integration and evidence review add no compiler or browser runtime changes.
+### Replaying the qualified WebGPU vertex-buffer draw from the public checkout
+
+The seven runtime files served in the reconciled RTX 3060 run are in
+`docs/evidence/shader_vertex_color/webgpu.zip`. The relative link and
+local-server command are in the [sample guide](../scaffolding/examples/shader_vertex_color/webgpu/README.md#view-the-two-frames).
+The manager compared both WGSL files against the runtime shader captures,
+the HTML and browser modules against `bfc5440b`, and the entire archive
+against the indexed worker files. The original and swapped frames each
+covered 2,048 pixels. The GPU texture, Chromium surface and X11 desktop
+matched both native frames. Omitting the second four-byte copy reproduced
+the 192 expected differences. The test and sample are independent of the
+Playground compiler download. They add no Playground build inputs. Their
+release reuses the public deployment at `4883fd51` with its original
+source and build identities. The archived bytes are the ones already
+measured under Chromium 156. Repackaging them adds no runtime change.
