@@ -124289,3 +124289,48 @@ The exact sample ZIP
 matches the sample directory at worker 48c5485b and manager f6967b9e
 and 897115bf. The sample required no source or shader changes. This
 documentation update carries no runtime performance or sanitizer claim.
+
+### A checked compute shader supplies a visible WebGPU draw
+
+In receipt 106781c1, ordinary Tower source supplies the compute, vertex and
+fragment shaders of scaffolding/examples/shader_indirect. The checked u32
+compute function multiplies its input by three. A GPU copy seeds byte 256
+in a persistent 284-byte draw buffer. The compute pass writes one u32 at
+that offset and the next render pass calls drawIndirect on it, in one
+submitted command buffer. The render path borrows the two pipelines and
+two bind groups across resizes. The browser owns its canvas and queue.
+
+The implementation was 0015064d on 8dc7929c, and the worker qualification
+was 35bc1162. The compiler came from the previously accepted 53957b55
+packet and the raster comparison from 11d4c2fc. The manager checked all
+354 manifest files in evidence 5381a35a17b8d5133b409ab850d216a907f2587632ff0f8b4f3f3688b94accf9.
+The 20 files in the runnable ZIP match the original source tree. Its SHA-256
+is d5d588cfb2447ac8cd5768e3e1d51c0087c0e659252adb293c71a329f56db3cb.
+
+On Chromium 156 with the explicit WebGPU/Vulkan options, the RTX 3060
+Laptop GPU (driver 615.71.09) produced counts 0, 3, 3, 0 at 720×450 and
+again at 511×293. The manager replayed the eight event streams, verified
+the draw buffer and its guards, decoded every mapped row and canvas PNG,
+and compared all 1,894,892 active pixels with the rebuilt native Tower
+oracle. The two larger X11 root crops also matched. The command trace
+placed the map after the render and the queue wait. A storage-only buffer
+raised GPUValidationError before submission; the next valid frame passed.
+The default browser probe had no WebGPU adapter. These X11 desktop
+captures were made on a virtual output.
+
+Both compiler widths (one and four jobs) regenerated all three SPIR-V
+modules, Naga WGSL modules and five data files byte for byte. The WGSL
+matched the exact strings Chromium consumed. The control host initially
+lacked Scrt1.o at the script's assumed system root. The integrated
+script accepts TOWER_SYSROOT for the fixture link and defaults to /.
+The tested site and GPU code are byte-identical. The native fixture
+linked using the manager's extracted Linux SDK and produced the same
+bytes as the worker reference. Its executable hash depends on that SDK.
+
+The worker compared direct and indirect calls on a warm device, including
+readback. At 720×450 the direct/indirect medians were 8.2/8.2 ms for
+clear and 7.9/7.8 ms for the triangle. At 511×293 they were 5.5/6.3 ms
+and 5.3/5.2 ms. Each cell has three timed pairs. Whole harness peak RSS
+was 262,148 KiB. The worker's address/leak checks cover the native fixture.
+Browser and GPU sanitization, physical scanout and real device loss are
+unverified. The native Vulkan counterpart is assigned to 49add9d8.
