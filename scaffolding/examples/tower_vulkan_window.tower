@@ -104,12 +104,57 @@ fn paint_tower(cmd: VkCommandBufferHandle*, extent: VkExtent2D, unused: u32): vo
     }
 }
 
-fn window_vsync_key(event: NativeEvent*, selected: u32*): void {
-    if event.kind != SdlKeyDown { return; }
+fn window_fresh_key(event: NativeEvent*, symbol: u8): bool {
+    if event.kind != SdlKeyDown { return false; }
     var key = bits(NativeKeyboardEvent*, event);
-    if !key.down || key.repeat || key.key != convert(u32, *"v") { return; }
+    return key.down && !key.repeat && key.key == convert(u32, symbol);
+}
+
+fn window_vsync_key(event: NativeEvent*, selected: u32*): void {
+    if !window_fresh_key(event, *"v") { return; }
     if *selected == VkFifoMode { *selected = convert(u32, QueuePresentMode.Immediate); }
     else { *selected = VkFifoMode; }
+}
+
+// On a mapped X11 window the WM's frame can differ from SDL's border hint.
+fn window_observed_mode(window: NativeWindow*, mode: WindowMode): WindowMode {
+    if mode != WindowMode.Decorated && mode != WindowMode.Undecorated { return mode; }
+    var top: i32; var left: i32; var bottom: i32; var right: i32;
+    if SDL_strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0
+        && SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right) {
+        if top != 0 || left != 0 || bottom != 0 || right != 0 { return WindowMode.Decorated; }
+        return WindowMode.Undecorated;
+    }
+    return mode;
+}
+
+fn window_toggle_border(window: NativeWindow*, removed_display: u32): bool {
+    var before: WindowState;
+    if !window_read_state(window, &before, removed_display) { return false; }
+    if before.display == 0 {
+        puts("window decoration change unavailable until the window has a display");
+        return true;
+    }
+    var target = WindowMode.Undecorated;
+    if window_observed_mode(window, before.mode) == WindowMode.Undecorated { target = WindowMode.Decorated; }
+    var applied = window_apply_mode(window, target, default);
+    SDL_PumpEvents();
+    var after: WindowState;
+    if !window_read_state(window, &after, removed_display) { return false; }
+    if window_observed_mode(window, after.mode) != target {
+        readback_number("ungranted_window_mode", convert(u32, target));
+    } else { if !applied {
+        readback_number("unconfirmed_window_mode", convert(u32, target));
+    } }
+    if after.mode == WindowMode.Decorated || after.mode == WindowMode.Undecorated {
+        if after.width != before.width || after.height != before.height {
+            if !SDL_SetWindowSize(window, before.width, before.height) { window_error("restore client size"); }
+        }
+        if after.x != before.x || after.y != before.y {
+            if !SDL_SetWindowPosition(window, before.x, before.y) { window_error("restore client position"); }
+        }
+    }
+    return true;
 }
 
 fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: RequestedWindowMode): bool {
@@ -150,6 +195,13 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 if frames_ready.surface != null && removed.display == saved_display { remap_restore = true; }
                 if SDL_GetDisplayForWindow(window) == removed.display { removed_display = removed.display; }
             }
+            if !fullscreen_after_map && window_fresh_key(&event, *"b") {
+                var flags = SDL_GetWindowFlags(window);
+                if (flags & (SdlFullscreen | SdlMaximized | SdlMinimized | SdlInputFocus)) == SdlInputFocus {
+                    if !window_toggle_border(window, removed_display) { return false; }
+                    report_mode = true;
+                }
+            }
             if !fullscreen_after_map && window_alt_enter(&event) {
                 // SDL remembers the windowed placement, including live resizes.
                 var flags = SDL_GetWindowFlags(window);
@@ -159,6 +211,9 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                     remap_restore = false;
                     windowed = WindowMode.Decorated;
                     if (flags & SdlBorderless) != 0 { windowed = WindowMode.Undecorated; }
+                    if frames != 0 && (flags & (SdlMaximized | SdlMinimized)) == 0 {
+                        windowed = window_observed_mode(window, windowed);
+                    }
                     target = fullscreen;
                 }
                 if !window_apply_mode(window, target, requested.timing) { return false; }
@@ -180,7 +235,11 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
         if !window_read_state(window, &state, removed_display) { return false; }
         if !fullscreen_after_map && (report_mode || state.display != swap.display) {
             report_mode = false;
-            readback_number("effective_window_mode", convert(u32, state.mode));
+            var effective = window_observed_mode(window, state.mode);
+            readback_number("effective_window_mode", convert(u32, effective));
+            if state.mode == WindowMode.Undecorated {
+                puts("SDL reports borderless. The window manager controls the visible frame.");
+            }
             if state.display == 0 { puts("waiting for window display association"); } else {
                 readback_number("display_width", convert(u32, state.current.width));
                 readback_number("display_height", convert(u32, state.current.height));
