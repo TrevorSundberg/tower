@@ -56,6 +56,35 @@ spanning three producers is rejected.
 [Range library](../../scaffolding/library/temporal_ranges.tower) and
 [threaded diamond example](../../scaffolding/tests/temporal_handoff.tower)
 
+### Replacing a retained entry
+
+Import `library.temporal_guest` to own one recorded call. A controller gives
+its `TemporalGuestCatalog` a unique nonzero namespace and preserves its
+generation counter across unloads. Keep each installed image at a stable
+address. Serialize operations on the catalog, images and owners.
+
+For a checked session, import `compiler.execution_history` and call
+`execution_guest_install`. The image retains the root, so the session may
+close. Keep the world live and the installed graph immutable until unload.
+Install an edited graph as a new image. Select the root item, graph or fast
+profile and fuel with `temporal_guest_revision`. For native code, transfer
+one loader reference, the selected frame-v1 export and its release callback
+with `temporal_guest_native`. Select item zero, `NativeFrameV1` and zero
+fuel. Every installation receives a new generation, including reloading the
+same native export.
+
+Call `temporal_guest_publish` with the initial byte span on first use. Pass
+`null, 0` for a code edit. `Reused` keeps the call and its region.
+`Recorded` publishes a fresh region built from the committed pre-call input.
+`Refused` preserves the previous publication. Use `temporal_guest_repair`
+to correct the input for a specific revision. Use `temporal_guest_visit`
+with that revision to read the return, effects and region bytes. The visitor
+borrows these values until it returns. Close the owner with
+`temporal_guest_close`. Once all owners have closed or replaced the code,
+`temporal_guest_unload` can release its root or module.
+[Owner API](../../scaffolding/library/temporal_guest.tower) ·
+[Checked-session adapter](../../scaffolding/compiler/execution_history.tower)
+
 ## Compiler responsibilities
 
 The compiler emits ordinary arithmetic, load/store, branch, loop, call and return

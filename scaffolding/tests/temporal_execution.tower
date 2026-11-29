@@ -120,13 +120,6 @@ extern fn getrusage(who: i32, usage: i64*): i32;
 extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
 extern fn driver_clock(): u64;
 
-fn history_capacity(h: TemporalHistory*): usize {
-    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (sizeof(u8) + sizeof(u32) + sizeof(TemporalLinks)) + h.versions.capacity * sizeof(TemporalVersion)
-        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccessRow)
-        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
-        + h.captures.capacity + h.heap.capacity * sizeof(u32);
-}
-
 fn profile(f: EntryFixture*, traced: bool): void {
     var h = f.owner.history;
     var plain: EntryBytes;
@@ -190,8 +183,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     defer syntax_version_diagnostic_dispose(&diagnostic);
     execution_check(syntax_host_install(compiler_host_world(), request.text[DriverBedrockText].data, false, &diagnostic)
         && syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &diagnostic), "install grammar");
-    if strcmp(mode, "program") == 0 {
-        program_edits(argv[3], request.modules);
+    if strcmp(mode, "program") == 0 || strcmp(mode, "owner") == 0 {
+        program_edits(argv[3], request.modules, strcmp(mode, "owner") == 0);
         return 0;
     }
     var program: ExecutionSession = default;
