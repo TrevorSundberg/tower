@@ -1,5 +1,6 @@
 import tower;
 import .library.temporal_history;
+import .library.temporal_ranges;
 import .library.temporal_region;
 import temporal_oracles.image;
 import temporal_oracles.replay;
@@ -415,6 +416,45 @@ fn allocation_test(): void {
     check(correction(other, earlier, &value) == TemporalStatus.Ok && bytes[0] == 112, "retry after refused trace growth");
 }
 
+fn select_from_mirror(frame: TemporalFrame*, arguments: u8*): usize {
+    var bytes = frame.history.bytes;
+    var index = temporal_record_load(frame, bytes, 1);
+    var value = temporal_record_load(frame, bytes + convert(usize, index), 1);
+    temporal_record_store(frame, bytes + 2, value, 1);
+    return convert(usize, value);
+}
+
+fn selected_range_contract(select_first: bool): void {
+    var h = temporal_create();
+    check(h != null, "range history");
+    defer temporal_destroy(h);
+    var bytes = temporal_record_region(h, 3);
+    check(bytes != null, "range storage");
+    var selector: u8 = 1;
+    var binding = input(h, bytes, &selector, 1);
+    temporal_run(h, select_from_mirror, null, 0);
+    check(h.status == TemporalStatus.Ok, "initial scratch read");
+    var published: TemporalRangeValue = default;
+    check(temporal_range_publish(&published, &selector, 1), "publish selector");
+    var read: TemporalRangeRead = default;
+    var used: usize = 0;
+    if select_first { check(temporal_allow_selected_byte(h, 0), "enable selection"); }
+    var observed = temporal_range_observe(h, binding, &published, 1, &read, 1, &used);
+    if select_first {
+        check(observed == TemporalRangeStatus.UnsupportedAccess && used == 0, "future mirror read cannot be cached");
+    } else {
+        check(observed == TemporalRangeStatus.Ok && used == 1, "record fixed mirror read");
+        check(!temporal_allow_selected_byte(h, 0), "cached mirror stays fixed");
+    }
+    selector = 0;
+    var status = correction(h, binding, &selector);
+    if select_first {
+        check(status == TemporalStatus.Ok && bytes[0] == 0 && h.reruns == 1, "selected load enters mirror");
+    } else {
+        check(status == TemporalStatus.Trap && bytes[0] == 1, "fixed read change rolls back");
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     if argc == 2 && strcmp(argv[1], "allocation") == 0 { allocation_test(); print(43); return 0; }
     if argc != 1 { return 2; }
@@ -427,6 +467,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     overlap_test();
     propagation_test();
     same_gap_test();
+    selected_range_contract(true);
+    selected_range_contract(false);
     print(42);
     return 0;
 }

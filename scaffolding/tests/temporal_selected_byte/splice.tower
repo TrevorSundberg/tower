@@ -1,0 +1,132 @@
+import tower;
+import ..library.temporal_history;
+import ..library.testing;
+
+extern fn tower_history_v1_choose(selector: u8*, cells: u8*, out: u8*, frame: TemporalFrame*): u8;
+extern fn tower_history_v1_consume(source: u8*, out: u8*, frame: TemporalFrame*): u8;
+
+fn splice_entry(frame: TemporalFrame*, unused: u8*): usize {
+    var p = frame.history.bytes;
+    if frame.region == 0 { return convert(usize, tower_history_v1_choose(p, p + 1, p + 3, frame)); }
+    return convert(usize, tower_history_v1_consume(p + 3, p + 4, frame));
+}
+fn selected_source(h: TemporalHistory*, id: u32, address: u32, byte: u8): void {
+    assert(h.reads.data[1].producer == id && h.accesses.data[1].address == address);
+    assert(temporal_links(h, id).readers == 2 && h.reads.data[1].next == 0);
+    assert(h.bytes[3] == byte && h.bytes[4] == byte);
+}
+
+// Insert at both addresses while moving the reader. Fail once in the later
+// consumer. Remove the target's early write on the return trip to initial zero.
+fn splice_check(): void {
+    var h = temporal_create();
+    assert(h != null);
+    defer temporal_destroy(h);
+    var p = temporal_record_region(h, 6);
+    assert(p != null);
+    var start = temporal_point(h);
+    temporal_run(h, splice_entry, null, 0);
+    assert(h.status == TemporalStatus.Ok && temporal_allow_selected_byte(h, 0));
+    temporal_run(h, splice_entry, null, 0);
+    assert(h.status == TemporalStatus.Ok);
+    var values: u8[3] = {1, 9, 255};
+    var edit = temporal_edit(h);
+    var writes = temporal_store_at(edit, start, p, &values[0], sizeof(decltype(values)));
+    assert(writes.owner == h && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 2);
+    selected_source(h, 1, 1, 0);
+    assert(h.inputs.length == 0 && h.versions.length == 2 && temporal_links(h, 2).readers == 0);
+    values[2] = 8;
+    edit = temporal_edit(h);
+    var sel = temporal_store_at(edit, start, p, &values[0], 1);
+    var a = temporal_store_at(edit, start, p + 1, &values[1], 1);
+    var b = temporal_store_at(edit, start, p + 2, &values[2], 1);
+    assert(sel.owner == h && a.owner == h && b.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    var a_id = h.inputs.data[a.slot].first;
+    var b_id = h.inputs.data[b.slot].first;
+    selected_source(h, b_id, 2, 8);
+    assert(temporal_links(h, 1).readers == 0 && temporal_links(h, a_id).readers == 0);
+    values[0] = 0;
+    edit = temporal_edit(h);
+    assert(temporal_replace(edit, sel, &values[0]) && temporal_remove(edit, a));
+    assert(temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 2);
+    selected_source(h, 1, 1, 0);
+    assert(temporal_links(h, b_id).readers == 0 && h.latest[1] == 1);
+}
+
+// Negative controls at the selected site and its following store.
+enum Fault: u8 { None, Width, Kind, Owner, StoreAddress, Short, Extra }
+fn shape_entry(frame: TemporalFrame*, capture: u8*): usize {
+    var p = frame.history.bytes;
+    var fault = convert(Fault, convert(u8, temporal_record_load(frame, p, 1)));
+    if fault == Fault.Kind { temporal_record_store(frame, p + 2, 5, 1); }
+    var source = fault == Fault.Owner ? capture : p + 1;
+    var value = temporal_record_load(frame, source, fault == Fault.Width ? 2 : 1);
+    if fault != Fault.Short { temporal_record_store(frame, p + (fault == Fault.StoreAddress ? 3 : 2), value, 1); }
+    if fault == Fault.Extra { temporal_record_load(frame, p, 1); }
+    return convert(usize, value);
+}
+fn shape_checks(): void {
+    var h = temporal_create();
+    assert(h != null);
+    defer temporal_destroy(h);
+    var p = temporal_record_region(h, 4);
+    assert(p != null);
+    var fault: u8 = 0;
+    var start = temporal_point(h);
+    var edit = temporal_edit(h);
+    var selector = temporal_store_at(edit, start, p, &fault, 1);
+    assert(selector.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    temporal_run(h, shape_entry, &fault, 1);
+    assert(h.status == TemporalStatus.Ok && temporal_allow_selected_byte(h, 0));
+    for (fault = 1; fault <= convert(u8, Fault.Extra); fault++) {
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, selector, &fault) && temporal_repair(edit) == TemporalStatus.Trap);
+        assert(h.reruns == 1 && p[0] == 0 && h.reads.data[1].producer == 1 && temporal_links(h, 1).readers == 2);
+    }
+}
+
+fn choose_entry(frame: TemporalFrame*, unused: u8*): usize {
+    var p = frame.history.bytes;
+    return convert(usize, tower_history_v1_choose(p, p + 1, p + 3, frame));
+}
+fn fanout_check(): void {
+    var h = temporal_create();
+    assert(h != null);
+    defer temporal_destroy(h);
+    var p = temporal_record_region(h, 6);
+    assert(p != null);
+    var values: u8[3] = {0, 7, 8};
+    var edit = temporal_edit(h);
+    var input = temporal_store_at(edit, temporal_point(h), p, &values[0], sizeof(decltype(values)));
+    assert(input.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    var calls: usize = 12;
+    for (var i: usize = 0; i < calls; i++) {
+        assert(temporal_run(h, choose_entry, null, 0) == 7 && h.status == TemporalStatus.Ok);
+        assert(temporal_allow_selected_byte(h, i));
+    }
+    assert(temporal_run(h, splice_entry, null, 0) == 7 && h.status == TemporalStatus.Ok);
+    values[0] = 1;
+    values[2] = 255;
+    edit = temporal_edit(h);
+    assert(temporal_replace(edit, input, &values[0]) && temporal_repair(edit) == TemporalStatus.Trap);
+    assert(h.reruns == calls + 1 && p[3] == 7 && p[4] == 7);
+    values[2] = 8;
+    var base = h.inputs.data[input.slot].first;
+    for (var round: usize = 0; round < 4; round++) {
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, input, &values[0]) && temporal_repair(edit) == TemporalStatus.Ok);
+        assert(h.reruns == calls + 1 && p[4] == values[1 + values[0]]);
+        var target = base + 1 + convert(u32, values[0]);
+        assert(temporal_links(h, base + 2 - convert(u32, values[0])).readers == 0);
+        var link = temporal_links(h, target).readers;
+        var count: usize = 0;
+        while link != 0 {
+            assert(count++ < calls && link % 2 == 0 && convert(usize, link) <= calls * 2);
+            var row = &h.reads.data[link - 1];
+            assert(row.producer == target && h.calls.data[row.region].result == convert(usize, p[4]));
+            link = row.next;
+        }
+        assert(count == calls);
+        values[0] ^= 1;
+    }
+}

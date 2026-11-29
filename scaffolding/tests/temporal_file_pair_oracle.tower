@@ -1,0 +1,45 @@
+import temporal_file_pair_sample;
+import .host.file_watch_linux;
+import .library.temporal_history;
+import .library.temporal_file_pair;
+import .library.temporal_source_diff;
+import .library.testing;
+
+struct PairValues { words: u32[pair_effects]; }
+
+fn pair_reference(left: SourceSnapshot, right: SourceSnapshot, rounds: usize): PairValues {
+    var v: PairValues;
+    v.words[0] = pair_mix(left.size == 0 ? 0 : convert(u32, left.data[0]), convert(u32, left.size), rounds);
+    v.words[1] = pair_mix(right.size == 0 ? 0 : convert(u32, right.data[0]), convert(u32, right.size), rounds);
+    v.words[2] = 3 * v.words[0] + v.words[1];
+    return v;
+}
+
+// Construct the expected byte region independently from the two source
+// images, including every padding byte and little-endian output/length word.
+fn pair_check_values(files: TemporalFilePair*, revision: u64, left: SourceSnapshot, right: SourceSnapshot, v: PairValues): void {
+    var h = files.history;
+    assert(files.revision == revision && h.calls.length == pair_effects);
+    var at: usize = 0;
+    for (var i: usize = 0; i < file_pair_count; i++) {
+        var s = i == 0 ? left : right;
+        var capacity = i == 0 ? pair_left_bound : pair_right_bound;
+        assert(files.bindings[i].offset == at && files.bindings[i].length == s.size && files.bindings[i].capacity == capacity);
+        for (var j: usize = 0; j < capacity; j++) { assert(h.bytes[at + j] == (j < s.size ? s.data[j] : 0)); }
+        at += capacity;
+        for (var j: usize = 0; j < sizeof(u32); j++) { assert(h.bytes[at++] == convert(u8, (s.size >> (8 * j)) & 255)); }
+    }
+    for (var i: usize = 0; i < pair_effects; i++) {
+        assert(h.calls.data[i].result == convert(usize, v.words[i]));
+        for (var j: usize = 0; j < sizeof(u32); j++) {
+            assert(h.bytes[at++] == convert(u8, (v.words[i] >> convert(u32, 8 * j)) & 255));
+        }
+    }
+    assert(at == h.size);
+}
+
+fn pair_text(text: u8*): SourceSnapshot { return { data: text, size: strlen(text) }; }
+
+fn pair_check(files: TemporalFilePair*, revision: u64, left: SourceSnapshot, right: SourceSnapshot, rounds: usize): void {
+    pair_check_values(files, revision, left, right, pair_reference(left, right, rounds));
+}

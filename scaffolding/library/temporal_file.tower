@@ -42,16 +42,21 @@ fn file_seed(file: TemporalFile*, image: SourceSnapshot): bool {
     var edit = temporal_edit(h);
     if edit.owner == null { return false; }
     defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    file.length_write = file_seed_lanes(edit, point, h.bytes, file.capacity, file.lanes, image);
+    return file.length_write.owner != null && temporal_repair(edit) == TemporalStatus.Ok;
+}
+
+fn file_seed_lanes(edit: TemporalEdit, point: TemporalPoint, base: u8*, capacity: usize,
+    lanes: TemporalWrite*, image: SourceSnapshot): TemporalWrite {
     var zero: u8 = 0;
-    for (var i: usize = 0; i < file.capacity; i++) {
-        file.lanes[i] = temporal_store_at(edit, point, h.bytes + i,
+    for (var i: usize = 0; i < capacity; i++) {
+        lanes[i] = temporal_store_at(edit, point, base + i,
             i < image.size ? image.data + i : &zero, 1);
-        if file.lanes[i].owner == null { return false; }
+        if lanes[i].owner == null { return default; }
     }
     var encoded: u8[sizeof(u32)];
     file_length_bytes(image.size, &encoded[0]);
-    file.length_write = temporal_store_at(edit, point, h.bytes + file.capacity, &encoded[0], sizeof(u32));
-    return file.length_write.owner != null && temporal_repair(edit) == TemporalStatus.Ok;
+    return temporal_store_at(edit, point, base + capacity, &encoded[0], sizeof(u32));
 }
 
 // Default-initialize out. Success owns a copy of the input and a history.
@@ -99,24 +104,46 @@ fn temporal_file_update(file: TemporalFile*, ticket: TemporalFileTicket, next: S
     if next.size > file.capacity { return { status: FileRepairStatus.TooLarge, ..default }; }
     var h = file.history;
     var old = init(SourceSnapshot) { data: h.bytes, size: file.length };
-    if next.size == old.size {
-        var i: usize = 0;
-        while i < old.size && old.data[i] == next.data[i] { i++; }
-        if i == old.size {
-            file.revision++;
-            return { status: FileRepairStatus.Ok, cutoff_regions: h.calls.length, ..default };
-        }
-    }
     var diff: TemporalSourceDiff = default;
-    var status = temporal_source_diff(old, next, true, diff_limit, ~convert(u32, 0), &diff);
-    if status == SourceDiffStatus.Memory { return { status: FileRepairStatus.Memory, ..default }; }
-    if status == SourceDiffStatus.Limit { return { status: FileRepairStatus.Limit, ..default }; }
-    if status != SourceDiffStatus.Ok { return { status: FileRepairStatus.Invalid, ..default }; }
+    var status = file_prepare_diff(old, next, diff_limit, &diff);
+    if status != FileRepairStatus.Ok { return { status: status, ..default }; }
     defer temporal_source_diff_dispose(&diff);
+    if diff.span_count == 0 && old.size == next.size {
+        file.revision++;
+        return { status: FileRepairStatus.Ok, cutoff_regions: h.calls.length, ..default };
+    }
     var edit = temporal_edit(h);
     if edit.owner == null { return { status: FileRepairStatus.Trap, ..default }; }
     defer { if temporal_open(edit) { temporal_cancel(edit); } }
     var result = init(FileRepair) { status: FileRepairStatus.Ok, diff_bytes: diff.allocation_bytes, ..default };
+    if !file_stage_diff(edit, file.lanes, file.length_write, old, next, &diff, &result) {
+        return { status: FileRepairStatus.Trap, ..default };
+    }
+    if temporal_repair(edit) != TemporalStatus.Ok { return { status: FileRepairStatus.Trap, ..default }; }
+    file.length = next.size;
+    file.revision++;
+    result.repaired_regions = h.reruns;
+    result.cutoff_regions = h.calls.length - h.reruns;
+    return result;
+}
+
+// Equal images need no diff allocation. Shrinking to empty can also have zero spans.
+fn file_prepare_diff(old: SourceSnapshot, next: SourceSnapshot, diff_limit: usize, diff: TemporalSourceDiff*): FileRepairStatus {
+    if next.size == old.size {
+        var i: usize = 0;
+        while i < old.size && old.data[i] == next.data[i] { i++; }
+        if i == old.size { return FileRepairStatus.Ok; }
+    }
+    var status = temporal_source_diff(old, next, true, diff_limit, ~convert(u32, 0), diff);
+    if status == SourceDiffStatus.Memory { return FileRepairStatus.Memory; }
+    if status == SourceDiffStatus.Limit { return FileRepairStatus.Limit; }
+    if status != SourceDiffStatus.Ok { return FileRepairStatus.Invalid; }
+    return FileRepairStatus.Ok;
+}
+
+fn file_stage_diff(edit: TemporalEdit, lanes: TemporalWrite*, length_write: TemporalWrite,
+    old: SourceSnapshot, next: SourceSnapshot, diff: TemporalSourceDiff*, result: FileRepair*): bool {
+    if diff.span_count == 0 && old.size == next.size { return true; }
     var at: usize = 0;
     for (var span: usize = 0; span < diff.span_count; span++) {
         var s = diff.spans[span];
@@ -126,8 +153,8 @@ fn temporal_file_update(file: TemporalFile*, ticket: TemporalFileTicket, next: S
             var source = s.kind == SourceSpanKind.Inserted ? diff.literals : old.data;
             for (var j: usize = 0; j < s.size; j++) {
                 var value = source + s.source + j;
-                if h.bytes[at + j] != *value {
-                    if !temporal_replace(edit, file.lanes[at + j], value) { return { status: FileRepairStatus.Trap, ..default }; }
+                if old.data[at + j] != *value {
+                    if !temporal_replace(edit, lanes[at + j], value) { return false; }
                     result.changed_bytes++;
                 }
             }
@@ -137,19 +164,14 @@ fn temporal_file_update(file: TemporalFile*, ticket: TemporalFileTicket, next: S
     var zero: u8 = 0;
     for (var j = at; j < old.size; j++) {
         if old.data[j] != 0 {
-            if !temporal_replace(edit, file.lanes[j], &zero) { return { status: FileRepairStatus.Trap, ..default }; }
+            if !temporal_replace(edit, lanes[j], &zero) { return false; }
             result.changed_bytes++;
         }
     }
     if old.size != next.size {
         var encoded: u8[sizeof(u32)];
         file_length_bytes(next.size, &encoded[0]);
-        if !temporal_replace(edit, file.length_write, &encoded[0]) { return { status: FileRepairStatus.Trap, ..default }; }
+        if !temporal_replace(edit, length_write, &encoded[0]) { return false; }
     }
-    if temporal_repair(edit) != TemporalStatus.Ok { return { status: FileRepairStatus.Trap, ..default }; }
-    file.length = next.size;
-    file.revision++;
-    result.repaired_regions = h.reruns;
-    result.cutoff_regions = h.calls.length - h.reruns;
-    return result;
+    return true;
 }

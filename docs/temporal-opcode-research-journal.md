@@ -144171,3 +144171,341 @@ source at `440108e5` adds a journal entry series and a standalone
 temporal-unit test outside the editable project and release inputs. The
 source merge preserves those commits and the build identity `f94cae7b`.
 The desktop and mobile results above are from the restored site on loopback.
+### Recording cost and replay across small edits on the compact milestone
+
+Host 2 measured df3b285dcfcb5c27443223ecbbfa72917aaa8bf9 with the
+[seeded edit-sequence fixture](../scaffolding/tests/temporal_edit_sequence.tower)
+at da6cfa29. The acceptance check compares initial recording, staging, publication
+and a subsequent reusable-state edit across repair, plain fresh execution and
+fresh recording. Each strategy passed a cold chronological oracle at every
+revision for both sizes, both callback costs and nine edit widths. The oracle
+reconstructs the revision's input for each lane independently using the inverse
+of the seeded permutation. It checks every byte, callback return and actual
+invocation count. Rebuilt histories accepted the final singleton correction.
+
+The retained d23a381b packet and seven required members matched their size and
+SHA-256 receipts. Its shuffled shared batch yielded the same profile and
+whole-loop binaries when rebuilt on the checked bootstrap. Both returned
+520331 with 4,096 callbacks and 1,249,571 history bytes. The retained host-4
+rows reproduce 0.695 ms split repair and 0.090 ms whole plain execution.
+On the Ryzen 5 3600 the initial eight scored pairs gave 1.457 and 0.139 ms,
+with retained whole-edit wall at 1.711 ms.
+
+The new experiment replaces two-byte inputs to 64 or 4,096 independent
+readers. Their one-byte outputs feed a shared reader. Alternating edits
+toggle an ignored bit and a value bit, exercising both equal-output cutoffs
+and fan-in. All arms ran the same 16-round mixer or the compiler emission
+hash loop over a 256-byte slice. At 4,096 readers the ordinary publication
+took 49.2 µs for the mixer and 1,228.8 µs for the hash at width one.
+Six scored orders followed a warmup for each case on Linux native x64,
+Clang 19, with one runnable thread pinned to CPU 2 and a shared host timing
+lock. Wall and process CPU were measured separately. A second, eight-pair
+cheap-work series measured endpoints without intervening checks of the clock.
+
+| Readers and callback | Observed repair fraction still winning against plain at edit 64 | Next observed fraction, plain faster |
+| --- | ---: | ---: |
+| 64 cheap | 2.28% | 3.85% |
+| 4,096 cheap | 3.14% | 6.26% |
+| 64 hash | 74.62% | 99.23% |
+| 4,096 hash | 50.00% | 74.99% |
+
+Fractions count actual invocations, including the shared reader, across the
+64 edits. All six pairs agreed at each table boundary. For one cheap changed
+reader, the direct endpoint series split 4/8 at 60 edits small and 28 edits
+large. Repair won 8/8 at 64 edits small and 32 large. With two and four
+changes on the small case it first led at sampled edits 72 and 128, both
+7/8. Eight changes stayed behind plain through 256 edits. At 4,096 readers,
+changing 128 paid by edit 56 (6/8) and changing 256 had yet to pay at 256.
+Hashing with one changed reader paid by edit two small and edit one large.
+
+Against fresh recording, repair won through the densest small case and through
+3,072 independent changes on the large case. At 4,096 changes, repair / plain /
+rebuild took 40.795 / 4.305 / 35.955 ms cheap and 117.428 / 80.921 / 112.163
+ms hashing, including initial setup. On the dense cheap trace the next edit
+took 28.09 / 49.57 / 31.51 µs with 2 / 4,097 / 2 calls. At width one, the
+large retained arm recorded in 1.034 ms, then ran 96 callbacks across 64
+edits. Equal-output publication took 0.140 µs median. A changed output
+included a 4,096-byte shared scan and took 26.590 µs median. Initial recording
+made 8,192 predecessor lookups. Rebuilding after each edit made 532,480 total.
+A separate counted library verified this and every heap dequeue.
+
+The large history occupied 1,962,353 bytes. Inputs and handles brought the
+retained strategy to 2,068,849 bytes, against 53,264 bytes plain. Large
+median process peak RSS ranged from 1,398–1,514 KiB plain, 2,828–2,972 KiB
+repair and 6,194–6,344 KiB rebuilding with both owners live at handover.
+This is serial fixed-shape work with one shared scan and an unlocked CPU.
+The cost of a future editable state, callback work and session length each
+changed the decision. No production selection rule was changed.
+
+Public-default build-native.sh used three outer jobs and the 7430bdb3 Linux
+x64 pin. Direct compilation with that pin and compilation with the rebuilt
+driver produced identical benchmark executables. All 34 temporal CTests
+passed. ASan/LSan and TSan each passed 36 serial audit processes against
+instrumented guest and hosted runtime IR. Tower IR has no UBSan mode.
+The initial shared pull conflicted with pre-existing unpublished commits.
+Aborting restored the clean checkout. An isolated main at the milestone
+supplied the source and evidence. An early fixture compile, an IR site-name
+filter and premature final counter aggregation were corrected before acceptance.
+
+Packet ff7f7762-aeec-472c-8c72-c975b8e5493f contains the build commands,
+input identities, phase, whole and endpoint samples, pair counts, output
+and counter checks, maps, sanitizer logs and source/journal bundle. Both
+public checks served manifest 4fdd7963 and HTTP 404 for the library. The
+public build receipt named a580e70a. Exact hosted desktop/mobile verification
+of 5a773ca2 requires manifest 28bc9d32 and library 503b349a to be served together.
+## Two bounded file inputs in one paused history
+
+Host 4 started this API trial at published Linux watcher milestone
+`cd6fb115dbed33840a4ec5911fe69c93c00c3900`. Assignment
+`59fa3cb6-5f04-46bf-83f9-811ee13b36f8` supplied the verified source bundle
+and qualification report for `813c536b` over `42af35a8`. The milestone differs
+from the qualified source only in this journal. The public build marker on
+admission was `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+
+The trial binds two caller-assigned lifetime IDs to byte offsets in one
+history-owned region. The left and right regions each contain bounded,
+zero-padded bytes followed by a little-endian u32 length. The paused
+controller owns both watches, the history and one packed write-handle array.
+The sample uses bounds 8 and 12, then three u32 workspace words. Each
+independent callback records loads of its file's first byte and length and
+stores its result. The last callback loads both outputs. The history owns
+their argument copies, read edges, versions, replay queue and published bytes.
+Callbacks have no filesystem access in the application.
+
+Both parent watches open before the initial reads. On a notification the
+controller drains ready queues and opens the same basename relative to each
+directory descriptor. Both counted snapshots stay in separate call-local
+buffers while both diffs are prepared under one cumulative grant limit.
+One history edit stages the unequal lanes and both lengths. Its single
+repair publishes candidate results, then the paused owner advances its
+revision. Subsequent notifications can select newer images. Each observation
+describes the two actual reads to EOF. Linux gives these independent opens
+no cross-file snapshot guarantee, and a concurrent in-place writer can also
+race a read. Replacing the target with a rename leaves the binding intact.
+Reopening an owner requires fresh IDs. The original single-file API shares
+lane seeding, source diff preparation and staging with the pair.
+
+The same-basename fixture compared every file byte, padding byte, encoded
+length, result word and recorded result with an untracked calculation. It
+logged actual callback IDs on entry, checked the prior published region and
+revision during replay, and compared the final common callback return to the
+observable result. A second rename inside the common callback affected the
+following revision. The native transcript includes an absent second file, an
+oversized replacement, a diff limit consumed by the first file and a trap
+after both independent readers and the common reader ran. The successful
+retry consumed the pending snapshots with no intervening write. The packet
+also retains the initial compiler grammar/link diagnostics and the out-of-range
+narrowing caught by the first native oracle run.
+
+### Native result and measured scope
+
+Commits `87ed969f` and `e5b8ccbc` implement the trial and its executable.
+The independent receiver restored the bounded bundle over the public milestone,
+built both committed entry points and ran them. In the standalone follower a
+paused double replacement advanced revision 1 to 2 with exactly three reruns
+and result 2857. Deletion retained revision 2. Recreation ran the right and
+common readers and published 3629 at revision 3. The native build with the
+public bootstrap passed all eight selected CTests (pair and original file and
+watch compile/run selections, Graph and Fast oracles). The installed driver
+also compiled an external ordinary import of the packaged pair library.
+One hundred successive pair fixture processes passed. Both final fixtures
+passed with address/leak and thread instrumentation on their first launches.
+The pair has one synchronous controller. The original full watcher fixture
+also exercises queue overflow and a forked editor. Nine earlier TSan startup
+failures reached the blocked personality syscall before test entry.
+Source-level UBSan remains open.
+
+The host was a Ryzen 7 5800H with LLVM 19.1.7. Each uninstrumented process
+used one pinned caller on CPU 2 under the host timing lock. Six order-balanced
+scored rounds followed warmups. Each process used the same 1,200 post-initial
+edits and compared every result. The table gives median microseconds per
+acquired pair. Each inner interval includes both file reads. CPU includes
+the surrounding clock instrumentation. RSS is the median process peak in KiB.
+
+| Mode | Small wall / CPU / RSS | 32,768 mixing rounds per reader, wall / CPU / RSS |
+| --- | --- | --- |
+| Fresh untracked computation | 45.863 / 47.191 / 1584 | 126.133 / 127.414 / 1588 |
+| Fresh recorded history | 49.515 / 50.901 / 1584 | 129.241 / 130.541 / 1584 |
+| Retained history | 47.973 / 49.333 / 1590 | 97.745 / 99.063 / 1576 |
+
+The retained owner executed 2,400 of 3,600 consumer evaluations. Its median
+paired cost against a fresh untracked computation was +1.939 µs per small
+edit and −28.821 µs per expensive edit. A separate libc allocation run for
+each cost reported whole-process heap total/peak of 10,976,432/8,664 bytes
+fresh untracked, 17,530,289/14,121 bytes fresh recorded and
+11,155,289/14,121 bytes retained. Retained diffs requested 173,400 cumulative
+payload bytes. The original single-file benchmark agreed with the release's
+48,000 callbacks and checksum 4,416,000. Its median before/after event
+times were 23.649/23.854 µs, with unchanged capacity and grant counters.
+On overlayfs the milestone executable alone varied between 2.91 and 4.18 s
+whole-process wall time in the A/A controls. The paired tmpfs before/after
+medians were 0.340/0.345 s.
+
+The packet contains raw per-case and process timings, allocation and RSS
+records, before/after and A/A controls, instrumented functions, link maps,
+failure logs, executable outputs, independent commands and Git bundle.
+The completion marker still reported `a580e70a`. The served manifest
+SHA-256 was `4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256`.
+Pages `37457411` expects `4ae161c92f14308d98b04e673572c202d9548c96875cbe8b185fbc43e2a35cea`.
+The conditional public browser verification remains open. This local trial
+changes file inputs and consumer code only. Real compiler rename performance
+and inter-worker execution require their own evidence.
+### Host 12 selected historical byte experiment
+
+Base `183f194a` includes the requested public milestone `42af35a8`.
+The original file/frame fixture ran first and returned 42 through the
+strict mismatch, rollback and retry. The core contract and the interpreter
+oracles use fresh forward execution to resolve each occurrence. For one
+owned allocation with two byte loads before a fixed byte store, the version
+chain and entry gap supply the selected load's historical producer.
+Publication must wait until every later callback succeeds.
+
+**Implementation.** A paused controller explicitly marks the second row of an
+existing three-access callback. All three original widths must be one. Both
+loads precede the callback's only store. The history owns the staged pairs of
+access index and candidate producer ID. Rerunning the actual entry regenerates
+the address from the selector. The runtime checks the owned extent, finds the
+last surviving write at or before the entry gap and returns its candidate byte.
+Insertion first settles subscriptions at the old address. After all callbacks
+succeed the history unlinks each moving reader, attaches it to the selected
+version and updates its access address. Failure drops the staged pairs. The
+sparse version changes, store identity, scheduling heap and default frame hooks
+continue through the existing repair path. Published generation in the file
+fixture is `TemporalFile.revision`. The history's edit nonce advances on a
+failed attempt too.
+
+**Evidence.** The same ordinary Tower guest compiled to a plain object and a
+`tower.temporal.frame.v1` object. Two earlier callbacks derived the input
+cells and a final callback hid both with 201 and 202. Each file revision
+checked all 12 bytes, five results, every written version and its predecessor,
+every head and successor, every read and both sides of its subscription.
+Switching between equal 11s ran only callback 3. Editing its retired producer
+ran 1. Editing its active producer ran 234. An edit that selected a freshly
+computed 255 reran 234 before the consumer changed its store address. The
+ordinary candidate confirmed that different destination. Published revision
+5, result 19 and the old reader lists survived rejection. Retry ran 134 at
+revision 6. The final equal-output switch ran 13. A separate fixture staged
+input insertions at both addresses, rejected one batch, retried and returned
+to the initial zero producer during removal. Twelve simultaneous reader moves
+exercised reverse links and vector growth. Wrong width, kind, owner, store
+address and short/long traces trapped. The opt-in trusts the controller's
+frozen callback and identifies an access by its ordinal. Dynamic instruction
+identity, pre-load same-entry stores, shared memory, general allocation and
+changing trace lengths need a wider contract.
+
+**Measurements.** Host 12 ran Debian 12 on an AMD EPYC 7282, 16 cores/32 SMT
+threads, 15.36 CPU quota. LLVM 19.1.7 targeted x86-64 Linux with ordinary
+optimization, one Tower compiler job, four build jobs. The checked bootstrap
+digest was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The native driver digest was `117e63dec06db8e4da3d0c8a432eddf2fd522ee9816ff2b40559d1f337215431`.
+A single process on CPU 2 held the host timing lock for each series. One
+unscored process round preceded twelve balanced rounds. Each selected-byte
+process also ran and destroyed one full sample before the measured recording.
+Cold execution here means reconstructing the program state from the inputs
+on each edit. Wall and process CPU medians below are in microseconds.
+Separate clock reads add overhead, especially for a single edit. Core
+frequency and the SMT sibling were uncontrolled.
+
+| Later hide calls / mode | Record wall / CPU | First edit wall / CPU | Second edit wall / CPU | 256 edits wall / CPU | Calls in 256 | Final payload capacity B / peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 / retained | 1.50 / 3.25 | 0.51 / 2.40 | 0.38 / 2.10 | 67.31 / 69.03 | 512 | 1,634 / 1,536 |
+| 1 / ordinary cold | 0.06 / 1.77 | 0.07 / 2.00 | 0.07 / 1.79 | 4.39 / 6.11 | 768 | 5 / 1,536 |
+| 2,048 / retained | 484.04 / 485.73 | 0.58 / 2.03 | 0.30 / 1.61 | 52.27 / 53.56 | 512 | 607,010 / 1,768 |
+| 2,048 / ordinary cold | 5.17 / 6.47 | 5.17 / 6.63 | 5.16 / 6.45 | 1,321.70 / 1,323.04 | 524,800 | 5 / 1,536 |
+
+All four modes returned checksum 5,418. The ordinary counts follow from
+unconditional guest dispatches in the cold loop. The history counted actual
+reruns. The sparse selection vector first allocated 64 bytes and reused them
+on the second edit. Histories retained 12 or 4,106 versions. Capacity counts
+include the history and vector capacities, excluding allocator headers.
+Small cold execution was faster. At depth 2,048 the upfront cost and
+retention bought cheaper repeated edits. The first implementation walked back
+from the latest write. Its 256-edit large trial took 2,184 microseconds
+versus 1,339 for ordinary execution. Searching from both ends of the same
+ordered chain brought the comparable process-cold retained trial to 53
+microseconds. Search still depends on the nearer chain end and consecutive
+removals. Unlinking may scan the old producer's reader list.
+
+On the original fixed-shape profile, 60 alternating pairs after warmup ran
+4,096 replacements over 8 or 2,048 lanes. Parent/candidate median record
+times were 7.18/7.11 and 1,137/1,115 microseconds. Repair wall times were
+1,062/1,129 and 792/804 microseconds. Median within-pair repair changes
+were +2.56% and −0.65%, with interquartile ranges [−8.07%, +22.19%] and
+[−2.36%, +3.16%]. Counts stayed at 4,096 and checksums at 520,750 and
+524,456. The empty vector descriptor cost 24 bytes per history. No selection
+buffer was allocated on the strict path. The native scalar load's disassembly
+grew with the inlined mismatch handler. This run establishes neither zero
+overhead nor a fixed-shape throughput gain.
+
+**Validation and reproduction.** The original narrow history, allocation
+refusal, insertion, removal, framed guest, checked move, file/frame and all
+four Graph/Fast entry selections passed (20 CTests including two interpreter
+oracles). Both worked-example interpreters reproduced the published 335-byte
+digest `91a494b97f0bac6c97cc7d5909f15dcf3b447c15ab996ad91c2f16ff22efc96d`.
+All four existing pool selections passed, including partial drain, followed
+by four processes of three 4-lane, 256-cell trials with checksum 68,868,972.
+
+The project LLVM instrumenter covered the plain and framed guest, controller
+and hosted runtime. ASan with leak detection and TSan passed the selected-byte
+checks. In a second executable, two Linux pthread clients created 2,048
+independent histories apiece and exercised the splice failure, retry and
+removal. Their elapsed intervals overlapped for 33.7 ms under ASan and
+56.3 ms under TSan. Link maps and instrumented lookup/publication IR are
+in the packet. The final main TSan executable had nine startup failures
+before completing, and the two-client executable had two. The host denied
+TSan's personality change on those starts. Source-level Tower UBSan and
+forced allocation failure of the new selection vector remain untested.
+The fixture makes no claim about concurrent access to one history.
+
+Build setup first failed on missing CRT objects and unsupported SDK argument
+spelling. A manual CMake configuration omitted the backend and failed to link
+`backend_units_close`. The repository's native build script with a checked
+public bootstrap, relocated Debian LLVM sysroot and three CRT bindings
+succeeded. The explicit-main profile needed library mode and a separate
+host-runtime link. Proot also interrupted two incremental builds. The
+completed retries and original diagnostics are separate in the packet.
+The local assignment bundle contains the precise parent delta, scripts,
+matched raw samples, hashes, maps and sanitizer startup logs. Publication
+belongs to the manager. [Guest and reproduction](../scaffolding/tests/temporal_selected_byte/README.md)
+
+## Cached range subscriptions across selected byte loads
+
+The selected-load worker and the cross-history range worker started from different revisions. Their contracts intersect when a callback first selects a byte in private scratch and later selects a byte in the input mirror. The range observer formerly skipped any operation whose initial address was outside the mirror. Its caller retains the resulting list after its first successful observation. Accepting a dynamic load here could omit later updates to the newly selected producer. The range observer now rejects a selected byte even when the initial address is outside the mirror. Successful fixed-range observation freezes that access policy for the lifetime of the history. Failed observation leaves the policy available for a retry.
+
+The manager rebuilt the history fixture on Linux x64 with the packaged Tower driver, one job and the Foundation from the integrated checkout. The fixture attempted both orders, changed the selector in a subsequent edit and returned 42. This executable exports main and uses library mode plus guest-host-library.o. Linking it to the executable-startup runtime first produced a duplicate main. The selected-byte controller has top-level statements and uses executable mode plus both worker-verified guest objects. The eight edits matched the receipt, including rejection and retry of revision 5. The two-file controller independently reproduced revisions 2 through 11, including both readers changing together, the unchanged revision after a refusal and a rename during replay. The merged CTest registration runs the ordinary and framed guest, link and replay for both file-frame and selected-byte. Matched performance, the complete test registration and the distribution are delegated on the frozen integration.
+
+The successive-edit benchmark found a payback after 32 edits for one changed cheap reader out of 4096 on its measured host, including initial recording. For 4096 cheap dirty readers, plain execution won the 64-edit trial. Actual compiler work and its retained memory need their own measurements. The preceding published main 8dc02c4b and Pages 66a1eb06 were independently read back from the remote. Hosted verification still served a580e70a. GitHub Actions run 46239286381 completed preparation and skipped publication.
+
+## Host 2 qualification of the integrated temporal observation guard
+
+On 2026-11-29 host 2 restored assignment 7a462b1d-a67f-4bf6-b822-79ffc17ae7b6 in a disposable repository on private main. The acceptance check required the exact frozen source, matched retained and fresh results across edits and refusals, and an independently usable Pages child of 66a1eb06. All three receipt sizes and SHA-256 values, the three required bundle members, and 964 producer checksum entries passed. Git reproduced the three merge trees, the patched index tree 75ef43d35e5ea8eddd670ebb0c2ddc2f5523ea64, and all four raw commit identities through 6f86e0b5e403916f433448c27802f22235e6eebe. The first host-checkout pull conflicted while replaying an unrelated local commit. Aborting restored main at 3a2f6ef5. Reconstruction and packaging used a separate main. The receiver fetched the producer prerequisites explicitly because a depth-one fetch of the public base alone did not include their objects.
+
+**Behavior.** The documented Linux x64 build used the repository bootstrap 7430bdb3, Clang/LLVM 19, one Tower job and five outer jobs. The resulting qualification driver hashes to b1d8ef00454ed29427f8315c34b1f27c89716e432b928ec4a9e4f10f7c6e3cab. The combined CTest run selected all 50 temporal cases. All ran and passed in 25.37 seconds. Selections include file-frame, selected byte, two watched files, Graph and Fast, allocation, fixed-range observation in both orders, and the handoff diamond at one, two and four lanes. Two earlier runs identified missing native test-runtime objects. Building both CMake targets resolved those prerequisites. The eight selected-edit and fourteen pair-event records matched the producers' transcripts, including retries and the write queued during the common reader. The earlier pair-checks.log ended at revision 9. The final producer's address-control transcript covers the two following events.
+
+A Tower boundary fixture passed stale generations, a slot at the end of the input table, short and long mirror extents, and zero read capacity to the ordinary observer. Each returned its expected error with zero usable reads. A valid retry returned the one expected subscription and detected a change to its second byte. A separate native Tower client opened a pair with a one-byte selector and two payload bytes, enabled selection and switched to the second payload. A GNU link wrapper denied only the production realloc reached inside the selected load. It observed exactly one request for eight TemporalSelection rows, 64 bytes, with a null previous allocation. The refused edit preserved the revision, published selector, result, read address and old producer subscription. The same ticket then succeeded. Every byte, callback result and selected producer matched a freshly opened history. The isolated executable and both interpreter runs returned 42 on the two-input update. The initial library-mode fault fixture could not initialize mutable top-level state. Executable mode linked to the ordinary entry runtime exercised the wrapper successfully.
+
+**Measurements.** The comparison isolates the guard by building the same fixtures at 80d0a544 and 6f86e0b5 with the same driver, runtime objects, target and flags. The Ryzen 5 3600 had six cores, twelve threads and a quota of 11.52 CPUs. Each sample started a process, with warm file pages. The host timing lock admitted one benchmark process at a time. Serial cases used CPU 2 and the four-lane case used CPUs 2–5. Round zero warmed each condition. Eight scored rounds alternated revision order. Each of 24 combinations of edit-sequence sizes, widths, callbacks and strategies also ran the per-revision audit on the retained 57ac27b2 executable and both comparison builds. The final checksum and all 66 invocation counts matched in each triple.
+
+A Tower timing probe repeated the observer on the same twelve recorded handoff inputs, 65,536 times per site, after the ordinary first observation and before publication. It checked the status each time and consumed the last range offset and count. This includes the rejected cross-producer join. Checksums matched at every site. Median wall / thread CPU per repeated observation went from 10.59 / 10.58 ns to 11.37 / 11.35 ns. Median process peak RSS went from 1,702 to 1,710 KiB. These figures describe a hot repeated observer. The ordinary coordinator observes a subscription once.
+
+| Frozen workload and timed interval | Before wall / CPU µs | Integrated wall / CPU µs | Process peak KiB before / integrated |
+| --- | ---: | ---: | ---: |
+| 2,048 fixed lanes, 4,096 repairs | 580.75 / 582.00 | 577.79 / 579.50 | 1,702 / 1,710 |
+| 2,048 later writes, 256 selected edits | 24.66 / 25.23 | 24.59 / 25.16 | 1,860 / 1,836 |
+| 4,096 cheap readers, one changed, recording through edit 64 | 1,845.48 / 1,847.93 | 1,830.98 / 1,833.70 | 3,124 / 3,146 |
+| 4,096 cheap readers, all changed, same interval | 39,967.64 / 39,957.83 | 39,879.71 / 39,864.11 | 3,094 / 3,156 |
+| 128 handoff pairs, third trial's second pass, one lane | 103.42 / 104.00 | 101.68 / 102.50 | 1,580 / 1,530 |
+| Same handoff, four lanes | 2,784.48 / 4,495.00 | 2,710.24 / 4,159.00 | 1,704 / 1,752 |
+| 1,200 expensive paired file events, sum of inner intervals | 106,204.89 / 96,572.83 | 106,157.50 / 96,609.73 | 1,568 / 1,572 |
+
+Both builds returned selected checksum 5,418, fixed large checksum 524,456 and the producer's expensive file checksum 1,124,285,161,200. The four-lane short-work stream cost more than the serial stream. The separate overlap checks recorded intersecting worker intervals. The archive stores process wall/user/system/RSS for every sample, all twelve workload medians, first and second live edits, allocation capacities, callback counts and the per-site observer streams. Frequency and SMT sibling activity were uncontrolled. Small end-to-end differences here do not establish a throughput gain.
+
+**Instrumentation.** The project LLVM instrumenter covered the history/range test, paired file fixture, allocation-refusal client, and the four-lane diamond through its normal executable entry. Four ASan/LSan and four TSan processes completed on their first launches. The map and per-function hooks cover the observer, admission, lookup and publication. The threaded map identifies the instrumented guest-work-tests runtime, Linux pthread transport and dispatch object. The refusal map identifies its single-process allocation wrapper. Source-level Tower UBSan was unavailable.
+
+**Distribution.** The only direct compiler-tree importer of temporal_history is execution_history. Its sole project caller is the temporal execution fixture. The qualification native driver link inputs, the 26 packaged Wasm unit sources including the runtime wrapper, and the separate threaded WASI host entry have compiler-generated dependency records. None includes the changed temporal modules. The temporal execution test object's depfile supplies the positive control. The release keeps all four reactors, raw and stored SHA-256 values, support archives, runtime build identities and prior deployment provenance. The native qualification build served tests only.
+
+The shared Tower project collector reproduced the previous editable project byte for byte before packaging the integrated source. The first tool build lacked host sources in its staging copy. The final package contains 854 editable rows, including all 828 repository-backed rows independently compared with the restored source. The generated units and reactor recipes match the parent. Standalone modules, builtin registry, and installed native imports agree. Historical compiler downloads remain pinned. A separate deterministic archive under downloads/6f86e0b5-temporal-resources.tar.gz installs all six temporal modules under share/tower/library. Its SHA-256 is 5086ecc167ca746c6c492791bb9594d023b4223814bbc94529533bbd1fdb1783. The independent receiver checked the original 841e48e5 package's own SHA256SUMS, overlaid this resource archive, and compiled and ran the client from outside the checkout. Its depfile names the relocated package.
+
+Pages 6caf8041b99f4a6883ab119778d5a0659df86330 has tree 27e41b6b9366e6c7e0c4d3ec2acd40caa64c3e48 and sole parent 66a1eb06d1e202b538d8ac092ab81b1b3c0bde73. Manifest SHA-256 is 77530babbd1b905916cb74054e638c5281d998ec5a9203d55d988b83a18f8bb9. The receiver fetched public prerequisites and restored the bounded bundles with no object alternates. It verified the complete installed path set and all 123 asset hashes. The stock verifier compared 123 HTTP responses and passed on desktop and emulated Pixel 7, at 55.75 seconds and 331,544 KiB peak RSS. Both browsers fetched the pair module and ran the two-input edit through Graph, Fast and LLVM/Wasm, each printing 42 with a trailing newline and zero page errors. The first additional UI assertion searched for an offscreen line in the virtualized editor. Checking the visible import and full saved source fixed the assertion. An early server-log read on retry also required truncating the old log before startup. Removing only the installed pair module from a second server caused the stock verifier to exit 1 on that module's 404.
+
+**Publication boundary.** The assigned candidate and the newly published Pages 1e30bead are siblings over 66a1eb06. The newer public source tip was aba5973a. Both Pages children edit the project and manifest. The manager must reconcile them and requalify the resulting bytes before publishing a fast-forward. The HTTPS marker still identified a580e70a and the manifest hashed to 4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256. The pair URL returned 404. GitHub runs 46239286381 and 46243055851 each completed preparation and skipped publication. This assignment made no public writes.

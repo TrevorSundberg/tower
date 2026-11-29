@@ -1,0 +1,160 @@
+import temporal_file_pair_oracle;
+import temporal_file_pair_sample;
+import temporal_file_watch_fixture;
+import .host.driver_files;
+import .library.bytes;
+import .host.file_watch_linux;
+import .library.temporal_file_pair;
+import .library.temporal_file;
+import .library.temporal_history;
+import .library.temporal_source_diff;
+import .library.testing;
+
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn rename(old: u8*, next: u8*): i32;
+extern fn printf(format: u8*, label: u8*, rev: u64, state: usize, trace: u8*): i32;
+
+var pair_all: usize = ~convert(usize, 0);
+var traced_pair: PairSample*;
+var expected_revision: u64;
+var prior_bytes: u8[pair_left_bound + pair_right_bound + (file_pair_count + pair_effects) * sizeof(u32)];
+var entry_ids: u8[pair_effects + 1];
+var entry_count: usize;
+var fail_common = false;
+var rename_during_common = false;
+var common_result: usize;
+
+fn observed_reader(f: TemporalFrame*, args: u8*): usize {
+    // While a candidate is being computed the paused published byte image,
+    // revision and previous call results remain observable.
+    assert(f.replay && traced_pair.files.revision == expected_revision && f.history == traced_pair.files.history);
+    assert(f.history.size == sizeof(decltype(prior_bytes)) && memcmp(&prior_bytes[0], f.history.bytes, f.history.size) == 0);
+    assert(entry_count < pair_effects && convert(usize, f.region) < pair_effects);
+    entry_ids[entry_count++] = convert(u8, f.region + 48);
+    if f.region < convert(u32, file_pair_count) { return pair_reader(f, args); }
+    if rename_during_common {
+        rename_during_common = false;
+        assert(rename("right/next", "right/input") == 0);
+    }
+    common_result = pair_common(f, args);
+    if fail_common { f.failed = true; }
+    return common_result;
+}
+
+fn pair_event(s: PairSample*, label: u8*, wanted: WatchStatus, ids: u8*, revision: u64,
+    left: SourceSnapshot, right: SourceSnapshot, limit: usize, status: FileRepairStatus): void {
+    var generation = s.files.history.generation;
+    copy(&prior_bytes[0], s.files.history.bytes, s.files.history.size);
+    expected_revision = s.files.revision;
+    entry_count = 0;
+    var repair: FileRepair = default;
+    var result = pair_watch_step(s, 500, 0, limit, &repair);
+    entry_ids[entry_count] = 0;
+    printf("%s revision=%llu status=%zu entries=[%s]\n", label, s.files.revision, convert(usize, result), &entry_ids[0]);
+    fflush(null);
+    assert(result == wanted && repair.status == status && entry_count == strlen(ids) && memcmp(&entry_ids[0], ids, entry_count) == 0);
+    if result == WatchStatus.Ready {
+        assert(repair.repaired_regions == entry_count && repair.cutoff_regions == pair_effects - entry_count);
+        assert(expected_revision + 1 == revision && s.files.history.generation == generation + 1);
+        if entry_count != 0 { assert(common_result == s.files.history.calls.data[2].result); }
+    } else {
+        assert(expected_revision == revision && repair.changed_bytes == 0 && repair.repaired_regions == 0);
+        assert(s.files.history.generation == generation + convert(u64, fail_common));
+    }
+    pair_check(&s.files, revision, left, right, 0);
+}
+
+fn pair_write(path: u8*, image: SourceSnapshot): void { assert(driver_write_file(path, image.data, image.size)); }
+
+fn batch_checks(): void {
+    assert(mkdir("left", 448) == 0 && mkdir("right", 448) == 0);
+    var a = pair_text("A1"); var b = pair_text("Z765");
+    var x = pair_text("Bxx"); var y = pair_text("Y");
+    var unread = pair_text("Bpq");
+    var empty = pair_text("");
+    var l = "left/input"; var r = "right/input";
+    pair_write(l, a); pair_write(r, b);
+    var s: PairSample = default;
+    assert(pair_watch_open(&s, "left", "input", 101, "right", "input", 202));
+    var report: FileRepair = default;
+    assert(pair_watch_step(&s, 500, 0, pair_all, &report) == WatchStatus.Ready);
+    pair_check(&s.files, 1, a, b, 0);
+    traced_pair = &s;
+    for (var i: usize = 0; i < pair_effects; i++) { s.files.history.calls.data[i].entry = observed_reader; }
+    var stale = file_pair_ticket(&s.files);
+    pair_write(l, x);
+    pair_event(&s, "left only", WatchStatus.Ready, "02", 2, x, b, pair_all, FileRepairStatus.Ok);
+    pair_write(r, y);
+    pair_event(&s, "right only", WatchStatus.Ready, "12", 3, x, y, pair_all, FileRepairStatus.Ok);
+    pair_write(l, unread);
+    pair_event(&s, "unread", WatchStatus.Ready, "", 4, unread, y, pair_all, FileRepairStatus.Ok);
+    pair_write("left/temp", a); pair_write("right/temp", b);
+    assert(rename("left/temp", l) == 0 && rename("right/temp", r) == 0);
+    pair_event(&s, "both renamed", WatchStatus.Ready, "012", 5, a, b, pair_all, FileRepairStatus.Ok);
+    assert(pair_watch_wait(&s, 0) == WatchStatus.Idle);
+
+    pair_write(l, x); assert(unlink(r) == 0);
+    pair_event(&s, "right absent after left read", WatchStatus.Unavailable, "", 5, a, b, pair_all, FileRepairStatus.Ok);
+    pair_write(r, pair_text("1234567890123"));
+    pair_event(&s, "right oversize", WatchStatus.TooLarge, "", 5, a, b, pair_all, FileRepairStatus.Ok);
+    pair_write(r, y);
+    var diff: TemporalSourceDiff = default;
+    assert(file_prepare_diff(a, x, pair_all, &diff) == FileRepairStatus.Ok && diff.allocation_bytes != 0);
+    var first_cost = diff.allocation_bytes;
+    temporal_source_diff_dispose(&diff);
+    pair_event(&s, "budget exhausted by left", WatchStatus.Error, "", 5, a, b, first_cost, FileRepairStatus.Limit);
+    fail_common = true;
+    pair_event(&s, "last callback traps", WatchStatus.Error, "012", 5, a, b, pair_all, FileRepairStatus.Trap);
+    fail_common = false;
+    pair_event(&s, "retry without new writes", WatchStatus.Ready, "012", 6, x, y, pair_all, FileRepairStatus.Ok);
+    var images: FilePairImage[file_pair_count];
+    images[0] = { identity: 101, image: empty };
+    images[1] = { identity: 202, image: empty };
+    assert(file_pair_update(&s.files, stale, &images, pair_all).status == FileRepairStatus.Stale);
+    images[1].identity = images[0].identity;
+    assert(file_pair_update(&s.files, file_pair_ticket(&s.files), &images, pair_all).status == FileRepairStatus.Stale);
+    pair_check(&s.files, 6, x, y, 0);
+
+    pair_write(l, empty); pair_write(r, empty);
+    pair_event(&s, "both empty", WatchStatus.Ready, "012", 7, empty, empty, pair_all, FileRepairStatus.Ok);
+    var binary: u8[pair_right_bound] = default;
+    binary[pair_right_bound - 1] = 255;
+    var full = init(SourceSnapshot) { data: &binary[0], size: pair_right_bound };
+    pair_write(r, full);
+    pair_event(&s, "full binary", WatchStatus.Ready, "12", 8, empty, full, pair_all, FileRepairStatus.Ok);
+    pair_write(r, full);
+    pair_event(&s, "unchanged", WatchStatus.Ready, "", 9, empty, full, 0, FileRepairStatus.Ok);
+    pair_write("right/next", y);
+    pair_write(l, x); pair_write(r, b);
+    rename_during_common = true;
+    pair_event(&s, "new rename during common", WatchStatus.Ready, "012", 10, x, b, pair_all, FileRepairStatus.Ok);
+    pair_event(&s, "queued followup", WatchStatus.Ready, "12", 11, x, y, pair_all, FileRepairStatus.Ok);
+    assert(pair_watch_wait(&s, 0) == WatchStatus.Idle && pair_watch_close(&s));
+    traced_pair = null;
+    assert(unlink(l) == 0 && unlink(r) == 0 && rmdir("left") == 0 && rmdir("right") == 0);
+}
+fn pair_bounds(): void {
+    var files: TemporalFilePair = default;
+    var caps: usize[file_pair_count] = default;
+    var images: FilePairImage[file_pair_count] = default;
+    images[0].identity = 7;
+    images[1].identity = 7;
+    assert(!file_pair_open(&files, &caps, &images, 0));
+    images[1].identity = 8;
+    caps[1] = ~convert(usize, 0);
+    assert(!file_pair_open(&files, &caps, &images, 0));
+    caps[1] = 0;
+    assert(!file_pair_open(&files, &caps, &images, temporal_row_limit));
+    assert(file_pair_open(&files, &caps, &images, 0));
+    var old = file_pair_ticket(&files);
+    var edit = temporal_edit(files.history);
+    assert(!file_pair_close(&files) && file_pair_update(&files, old, &images, 0).status == FileRepairStatus.Invalid);
+    assert(temporal_cancel(edit) && file_pair_close(&files));
+    images[0].identity = 9; images[1].identity = 10;
+    assert(file_pair_open(&files, &caps, &images, 0));
+    assert(file_pair_update(&files, old, &images, 0).status == FileRepairStatus.Stale);
+    assert(file_pair_update(&files, file_pair_ticket(&files), &images, 0).status == FileRepairStatus.Ok);
+    assert(files.revision == 2 && file_pair_close(&files));
+}
+pair_bounds();
+watch_fixture(batch_checks);
