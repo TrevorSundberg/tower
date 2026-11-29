@@ -53,3 +53,11 @@ done
 
 For Vulkan, select vulkan1.1 with the same entry and Tower source. The
 third parameter then uses a four-byte fragment push constant at offset zero.
+
+On native Wayland with Chromium 156, an RTX 3090 and Sway's virtual
+outputs, the window moved from 1× to 1.5×, entered fullscreen and
+returned. Both colors matched in all ten GPU readbacks. At each of
+the five checkpoints the browser screenshot and compositor output
+showed black or page background in place of the pattern. Visible
+presentation on this configuration remains open. The recorded geometry
+and pixel counts are in the [project journal](../../../../docs/temporal-opcode-research-journal.md#native-wayland-webgpu-canvas-failed-after-a-correct-texture-submission).

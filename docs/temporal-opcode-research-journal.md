@@ -124334,3 +124334,33 @@ and 5.3/5.2 ms. Each cell has three timed pairs. Whole harness peak RSS
 was 262,148 KiB. The worker's address/leak checks cover the native fixture.
 Browser and GPU sanitization, physical scanout and real device loss are
 unverified. The native Vulkan counterpart is assigned to 49add9d8.
+
+### Native Wayland WebGPU canvas failed after a correct texture submission
+
+Receipt 129460a6 ran the existing 48c5485b three-region example on
+Chromium 156, Ozone Wayland, an RTX 3090 with NVIDIA 565.57.01, and two
+virtual Sway 1.10.1 outputs using Pixman. The window remained one native
+xdg_shell client. Its surface requested fullscreen, restored, and moved
+back to the original output. Fractional-scale events on object 36 reported
+120, 180, then 120. The 511×293 CSS canvas had a 511×293 texture at 1×
+and a 767×440 texture at 1.5×. Its fullscreen texture was 2160×1356.
+
+The manager checked all 347 manifest files in archive
+1d53fff1d885ff4f41db56b7c42c18bceb0712c8c2e43367f0960a1121c9678a
+and the eleven files of the original site against Git. Offline replay of
+verify.sh reproduced the raw pixel table using the Tower reference and
+comparator. Both colors matched all ten diagnostic hardware readbacks
+(7,806,732 texels, alpha 255). All twenty stock browser and Sway canvas
+crops failed exact comparison; the visibility gate returned 1. Adding
+COPY_SRC for the separate diagnostic left all twenty PNGs byte-identical
+to the stock ones. On the fractional display each 337,480-pixel browser
+crop contained 223,520 transparent black and 113,960 opaque background
+pixels. Sway showed opaque black and the same background. Moving the
+crop one row up or down still missed every expected pixel. Failure also
+occurred at the original integer scale. The data do not identify the
+failing step between texture submission and desktop composition.
+
+The site and shader remain at the tested revision. No new browser
+performance or sanitizer result is attributable to this evidence-only
+run. Task c12f58fe will compare X11 and native Wayland on the same host
+and trace the loss of visible pixels, starting at 1×.
