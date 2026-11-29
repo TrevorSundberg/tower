@@ -124646,3 +124646,43 @@ a580e70a and returned 404 for library/temporal_history.tower at this check.
 Live verification is assigned under 540ebe3a. The real compiler-stage proof
 has separate work under 13c0efc4 after the prior job returned a journal-only
 checkpoint without the example sources or measured results.
+
+## Scalar recording on the compact byte-history runtime
+
+On host 4 (Ryzen 7 5800H, Debian 12, LLVM 19.1.7), worker f3208162
+reproduced a 2.59% and 2.27% scalar recording slowdown after checked moves
+on the original executable pair. Both measurements used one pinned thread.
+Selecting the typed read or version vector at the hook let the compiler
+inline the common recording path. The raw ordinary-placement logs contain
+40 scored pairs per size. Their paired median time reductions against the
+checked-move scalar runtime were 5.89% for 4 bytes × 32,768 calls and 6.39%
+for 4,096 bytes × 64 calls. Median record wall/CPU time changed from
+8.353/8.354 to 7.852/7.856 ms and from 13.343/13.346 to 12.517/12.514 ms.
+Median process peaks were 12,834 to 12,850 and 19,270 to 19,236 KiB.
+Retained bytes matched in each pair. Range recording medians moved by
+less than 1% across the tested placements. These are synchronous guest
+microbenchmarks on worker revision 4c79a5e5 over ffe05239. Host 11 saw
+a larger original slowdown. Attribution of that entire difference remains open.
+
+The manager verified the coordinator archive (SHA-256
+1e6117e6f4a5ba27aacd11551eb4b81cd99ccb79bd1165542762c5abd43f4a24),
+its 164 listed files, the product hashes, and the two paired percentages
+from the raw logs. The packet includes the worker's ASan/LSan and TSan
+runs and the 32 TSan startup refusals. Source UBSan was unavailable.
+
+The compact runtime on parent 813c536b reserves IDs below the region
+size for initial zeroes. The original patch uses physical vector offsets
+as version IDs and does not apply to this layout. The load hook now passes
+the read vector with base zero. The store hook passes the written-version
+vector with base equal to the region size. Both use the same row-growth
+bound, including the base when admitting a new row. Replay still matches
+the saved access before touching its rows. Duplicate main was diagnosed
+on the first fixture link. Compiling fixtures with the checked-in Linux
+bootstrap in library mode and linking the verified host runtime object
+ran the history, removal and insertion suites (42 each) and the 80 MiB
+refusal case (43). The ordinary Linux watcher checks passed. Linking both
+worker guest objects to the adapted runtime passed the 4- and 4,096-byte
+overlap oracle in both directions, including byte heads, subscriptions
+and exactly zero then one callback on successive edits. Current-layout
+timing, sanitizer checks and package qualification are separate from the
+worker's original measurements.
