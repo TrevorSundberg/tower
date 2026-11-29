@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/macos_transitions.yml
       - scaffolding/examples/macos_window/check_transitions.sh
+      - scaffolding/examples/macos_window/check_observer_controls.sh
       - scaffolding/examples/macos_window/quartz_window.m
       - scaffolding/examples/macos_window/transition_observer.tower
       - docs/evidence/macos_transition_arm64.o
@@ -32,7 +33,7 @@ jobs:
           mkdir report
           git rev-parse HEAD >report/observer-revision.txt
           git archive -o report/observer-source.tar HEAD .github/workflows/macos_transitions.yml \
-            scaffolding/examples/macos_window/{check_transitions.sh,quartz_window.m,transition_observer.tower} \
+            scaffolding/examples/macos_window/{check_transitions.sh,check_observer_controls.sh,quartz_window.m,transition_observer.tower} \
             docs/evidence/macos_transition_arm64.o
           { uname -sm; sw_vers; sysctl hw.model hw.logicalcpu; xcrun clang --version; system_profiler SPDisplaysDataType; } >report/guest.txt 2>&1
           cat report/guest.txt
@@ -55,10 +56,11 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee ../report/seal.log
           lipo "$app/Contents/MacOS/TowerVulkanWindow" -verify_arch arm64 x86_64
       - name: Link the Tower observer to the Quartz bridge
+        id: link
         run: |
           shasum -a 256 -c - <<'SUMS'
-          407ccae8ee6cb32be33cb9a7bb0856e84e0b43ddae6e6a77fc774cac17bb8c6e  scaffolding/examples/macos_window/transition_observer.tower
-          697dcb95436b6caf1c930bb2d0dd337296421931f4f947796c16d52a84c057f0  docs/evidence/macos_transition_arm64.o
+          1468b6bb97cb46d743e83c8a7951927e97d8513cf4c5135d926aa63fb9b1311e  scaffolding/examples/macos_window/transition_observer.tower
+          668fd72902988c8226ebc7a749881550d93517060ba5615bd7e30d3ca60e9a70  docs/evidence/macos_transition_arm64.o
           SUMS
           xcrun clang -arch arm64 -fobjc-arc scaffolding/examples/macos_window/quartz_window.m \
             docs/evidence/macos_transition_arm64.o -framework AppKit -framework CoreGraphics \
@@ -77,6 +79,16 @@ jobs:
             if (( status != 0 )); then result=1; fi
           done
           exit "$result"
+      - name: Replay the prior captures and rejection controls
+        if: ${{ !cancelled() && steps.link.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15325315236/zip" > "$RUNNER_TEMP/prior.zip"
+          (cd "$RUNNER_TEMP" && echo "71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5  prior.zip" | shasum -a 256 -c -)
+          unzip -q "$RUNNER_TEMP/prior.zip" -d "$RUNNER_TEMP/prior"
+          (cd "$RUNNER_TEMP/prior" && shasum -a 256 -c SHA256SUMS) > report/prior-checksums.log
+          scaffolding/examples/macos_window/check_observer_controls.sh "$RUNNER_TEMP/observe" "$RUNNER_TEMP/prior" 2>&1 | tee report/controls.log
       - name: Hash observations including partial reports
         if: ${{ !cancelled() }}
         working-directory: report

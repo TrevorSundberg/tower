@@ -55,10 +55,14 @@ trap - EXIT
 cat observer.log
 codesign --verify --deep --strict "$app"
 test "$(cat app.exit)" = 0
-test "$result" = 0
 grep -Fx cocoa app.stdout
 grep -Ex 'VK_(EXT_metal|MVK_macos)_surface' app.stdout
 grep -Fx 'physical_device_index=0' app.stdout
 grep -Fx 'driver_id=14' app.stdout
 grep -Ex 'device_uuid=[[:xdigit:]]{32}' app.stdout
 while read -r digest path; do grep -Fx "$digest" app.stdout; done <modules.sha256
+receipt=0
+"$observer" --returns app.stderr >returns-after-exit.log 2>&1 || receipt=$?
+cat returns-after-exit.log
+test "$receipt" = 0
+test "$result" = 0

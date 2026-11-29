@@ -345,9 +345,31 @@ conversion. The borderless window must have zero inset. At each phase the
 observer saves two shadow-free compositor PNGs of the foreground game
 window. At mid-height, the left sample must be blue (20,100,180), while the
 right sample must show both orange (225,84,40) and green (24,170,90).
-The tolerance is 12 per sRGB channel. The report retains measured colors
-and capture dimensions. SDL's event log supplies the received window ID,
-key, modifier and repeat bit. [SDL event logging](https://wiki.libsdl.org/SDL3/SDL_HINT_EVENT_LOGGING)
+Each capture must carry the ICC profile of its observed screen. The observer
+reads the RGB bytes and requires an exact match to the shader swatches. It
+also converts actual and independent expected RGB values from the embedded
+profile to sRGB with a tolerance of 12 per channel. The capture log records
+the display ID, both profile digests, raw and converted pairs in packed
+BBGGRR order. The game must log the same presented push color immediately
+before and after the capture. A capture spanning a color change is retried.
+Both right-hand colors must pass separately at each of the five window phases.
+
+During the hold the observer posts another ordinary Return down to the same
+PID with Option still down. SDL classifies a second down for a held scancode
+from the same source as a repeat. The observer reads the game’s own stderr
+before release and again after the fresh press. It requires the same SDL
+window, input device and Return scancode, three fresh presses, their three
+releases, and an Option-modified repeat inside the second press. The check
+script rereads the complete event sequence after process exit.
+[SDL keyboard classification](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/events/SDL_keyboard.c)
+
+Each style’s `observer.log` reports geometry and colors by phase and the
+three overall results. A displaced restored frame can fail geometry while
+its captured pixels and the earlier held repeat pass. The job still fails
+if any required observation fails. `controls.log` records the replay of the
+nine prior PNGs, the wrong phase color and wrong ICC controls, and rejection
+of both original SDL logs with zero repeats.
+[Archive controls](check_observer_controls.sh)
 
 The job reads the existing screen recording and event-posting permissions.
 A missing grant, missing foreground window, unreceived key or mismatching
@@ -368,15 +390,45 @@ bootstrap/linux-x64/towerc scaffolding/examples/macos_window/transition_observer
 cmp /tmp/macos_transition_arm64.o docs/evidence/macos_transition_arm64.o
 ```
 
-On a logged-in ARM Mac, extract the verified app, install the same GNU
-timeout used by the native check, and run from the repository root with a
-fresh report directory for each style.
+For the native qualification, publish the observer and workflow to Tower
+main through the usual project publisher. The path-filtered push starts
+`macos_transitions.yml`. Download `arm64-interactive-window-restoration`
+from that push even if borderless geometry fails. Inspect both style exits,
+the independent verdicts, saved PNGs and the control log.
+
+To reproduce in a logged-in Darwin arm64 session with GNU `gtimeout`, Xcode
+CLI tools and existing artifact read access, use a fresh directory outside
+the checkout. From the repository root run the following in Bash.
 
 ```bash
-example=scaffolding/examples/macos_window
-xcrun clang -arch arm64 -fobjc-arc "$example/quartz_window.m" docs/evidence/macos_transition_arm64.o \
-  -framework AppKit -framework CoreGraphics -framework CoreFoundation -framework Foundation -o /tmp/observe
+set -euo pipefail
+repo=$PWD
+example=$repo/scaffolding/examples/macos_window
+work=$(mktemp -d)
+cd "$work"
+api=repos/TrevorSundberg/tower/actions/artifacts
+gh api "$api/15321333264/zip" >app.zip
+gh api "$api/15325315236/zip" >prior.zip
+shasum -a 256 -c - <<'SUMS'
+878faf455f150ddfa951ada03925b992274820a2c86e05525e24651203308caa  app.zip
+71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5  prior.zip
+SUMS
+unzip -q app.zip
+unzip -q prior.zip -d prior
+(cd prior && shasum -a 256 -c SHA256SUMS)
+echo 'f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33  Tower-Shader-Window-macOS-universal.tar.gz' | shasum -a 256 -c -
+tar xzf Tower-Shader-Window-macOS-universal.tar.gz
+app="$work/Tower Vulkan Window.app"
+codesign --verify --deep --strict --verbose=2 "$app"
+lipo "$app/Contents/MacOS/TowerVulkanWindow" -verify_arch arm64 x86_64
+xcrun clang -arch arm64 -fobjc-arc "$example/quartz_window.m" \
+  "$repo/docs/evidence/macos_transition_arm64.o" -framework AppKit \
+  -framework CoreGraphics -framework CoreFoundation -framework Foundation -o observe
 export PATH="$(brew --prefix coreutils)/bin:$PATH"
-"$example/check_transitions.sh" "$PWD/Tower Vulkan Window.app" /tmp/observe decorated report-decorated
-"$example/check_transitions.sh" "$PWD/Tower Vulkan Window.app" /tmp/observe borderless report-borderless
+result=0
+for style in decorated borderless; do
+    "$example/check_transitions.sh" "$app" "$work/observe" "$style" "$work/$style" || result=1
+done
+"$example/check_observer_controls.sh" "$work/observe" "$work/prior" 2>&1 | tee controls.log || result=1
+exit "$result"
 ```
