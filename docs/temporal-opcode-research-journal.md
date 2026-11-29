@@ -144730,3 +144730,12 @@ inputs. Reuse of compiler work inside an edited unit still needs an oracle.
 The integration combines this resolver with the pending paired-file release
 at 26f8936a. The source change reaches the ordinary parser provider.
 Publication needs a distribution qualified against this combined source.
+
+On the control host, the checked-in Linux x64 bootstrap independently
+compiled the four small same-module reference inputs at one fixed filename.
+The original and renamed objects both hashed to
+a9eef9ea03acd869a3aba96d4a2c55473b86783efe6a79907901974f37dc4ed7.
+The semantic edit produced f96c137d0f2e74dde2c22f23d00cc284d93d0401663a4d8c79c7dffa32dc109c.
+Fast printed 42, 42 and 75 respectively. The stale use failed at 6:12
+with an unknown-local diagnostic and produced no object. This replay checks
+the cold reference independently of the worker's retained driver.
