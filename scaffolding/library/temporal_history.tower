@@ -8,7 +8,9 @@ import vector;
 // record hooks. Its frame is borrowed for that invocation only. All persistent
 // reads/writes go through the hooks, including aliases and read-after-write.
 // No ambient root, nested entry, external effects, concurrent access, dynamic
-// allocation, within-callback points or changing memory-access shape in this ABI.
+// allocation or within-callback points. The default ABI requires fixed access
+// shapes. A paused controller can opt one recorded load into address selection
+// with temporal_allow_selected_byte (see its exact admission contract below).
 //
 // The ten temporal_* operations use Tower handles. A null owner / false
 // signals rejection. Run returns the entry word and sets history.status.
@@ -23,7 +25,7 @@ import vector;
 // parameter is the Tower lowering ABI for an instrumented entry.
 enum TemporalStatus: u32 { Ok, OrphanedPoint, Trap }
 enum TemporalSubscriptionStep: u32 { Prepare, Publish, Discard }
-enum TemporalAccessKind: u32 { Load, Store, MoveSource, MoveDestination }
+enum TemporalAccessKind: u32 { Load, Store, MoveSource, MoveDestination, SelectedByte }
 
 // All packed row indices are zero based. Linked lists use index + 1, zero
 // terminating. The row bound leaves room for that encoding on 32-bit hosts.
@@ -50,6 +52,7 @@ struct TemporalVersion {
     removed: bool;
 }
 struct TemporalRead { producer: u32; region: u32; next: u32; insertion: u32; }
+struct TemporalSelection { access: u32; producer: u32; }
 struct TemporalAccessRow { address: u32; first: u32; width: u32; kind: TemporalAccessKind; }
 struct TemporalInput {
     generation: u64;
@@ -107,6 +110,7 @@ struct TemporalHistory {
     // Last repair's actual callback invocations, including a failing one.
     reruns: usize;
     status: TemporalStatus;
+    selections: vector(TemporalSelection); // Candidate links for address changes in this repair.
 }
 struct TemporalPoint { owner: TemporalHistory*; gap: u64; }
 struct TemporalEdit { owner: TemporalHistory*; generation: u64; }
@@ -132,6 +136,7 @@ fn temporal_create(): TemporalHistory* {
 
 fn temporal_destroy(h: TemporalHistory*): bool {
     if h == null || h.running || h.editing { return false; }
+    vector_dispose(&h.selections);
     vector_dispose(&h.captures);
     vector_dispose(&h.heap);
     vector_dispose(&h.calls);
@@ -438,8 +443,61 @@ fn temporal_matches(op: TemporalAccessRow*, offset: usize, width: usize, kind: T
     return op.address == convert(u32, offset) && op.width == convert(u32, width) && op.kind == kind;
 }
 
+// The controller opts a recorded occurrence into one narrow shape. The selector
+// is a fixed byte load. Only the following byte load may move. Both precede
+// the sole, fixed byte store, so the entry gap identifies the exact read time.
+fn temporal_allow_selected_byte(h: TemporalHistory*, region: usize): bool {
+    if h == null || h.running || h.editing || region >= h.calls.length { return false; }
+    var call = &h.calls.data[region];
+    if call.end - call.first != 3 { return false; }
+    var ops = h.accesses.data + call.first;
+    if ops[0].kind != TemporalAccessKind.Load || ops[0].width != 1
+        || ops[1].kind != TemporalAccessKind.Load || ops[1].width != 1
+        || ops[2].kind != TemporalAccessKind.Store || ops[2].width != 1 { return false; }
+    ops[1].kind = TemporalAccessKind.SelectedByte;
+    return true;
+}
+
+fn temporal_select_byte(frame: TemporalFrame*, op: TemporalAccessRow*, offset: usize): u64 {
+    var h = frame.history;
+    if offset == convert(usize, op.address) { return convert(u64, temporal_read_byte(frame, &h.reads.data[op.first])); }
+    // Approach the gap from both ends. Many later stores can hide an early
+    // producer, and a late reader may have a long prefix of earlier stores.
+    var id = h.latest[offset];
+    var early = convert(u32, offset);
+    var gap = frame.region * 2;
+    while convert(usize, id) >= h.size && temporal_written(h, id).phase > gap {
+        var next = temporal_links(h, early).successor - 1;
+        if temporal_written(h, next).phase > gap { id = early; break; }
+        early = next;
+        id = temporal_written(h, id).prior;
+    }
+    id = temporal_survivor(h, id);
+    var selection: TemporalSelection = { access: convert(u32, frame.cursor - 1), producer: id };
+    if !vector_push(&h.selections, selection) { frame.failed = true; return 0; }
+    return convert(u64, temporal_candidate(h, id));
+}
+
+// All callbacks have returned. Insertion has settled the old-address link.
+// Both reads precede the callback's store, hence each is an external subscriber.
+fn temporal_publish_selections(h: TemporalHistory*): void {
+    for (var i = h.selections.length; i != 0; i--) {
+        var change = h.selections.data[i - 1];
+        var op = &h.accesses.data[change.access];
+        var read = &h.reads.data[op.first];
+        var link = &temporal_links(h, read.producer).readers;
+        while *link != op.first + 1 { link = &h.reads.data[*link - 1].next; }
+        *link = read.next;
+        var target = temporal_links(h, change.producer);
+        read.next = target.readers;
+        target.readers = op.first + 1;
+        read.producer = change.producer;
+        op.address = convert(usize, change.producer) < h.size ? change.producer : temporal_written(h, change.producer).address;
+    }
+}
+
 fn temporal_access(T: type, frame: TemporalFrame*, rows: vector(T)*, first_id: usize,
-        address: u8*, width: usize, kind: TemporalAccessKind): TemporalAccessRow* {
+        address: u8*, width: usize, kind: TemporalAccessKind, selected: u64*): TemporalAccessRow* {
     var h = frame.history;
     var offset = temporal_offset(h, address, width);
     if offset > h.size || (width != 1 && width != 2 && width != 4 && width != 8) {
@@ -450,7 +508,10 @@ fn temporal_access(T: type, frame: TemporalFrame*, rows: vector(T)*, first_id: u
         var op = &h.accesses.data[frame.cursor];
         frame.cursor++;
         if !temporal_matches(op, offset, width, kind) {
-            frame.failed = true; return null;
+            if selected != null && op.kind == TemporalAccessKind.SelectedByte && width == 1 {
+                *selected = temporal_select_byte(frame, op, offset);
+            } else { frame.failed = true; }
+            return null;
         }
         return op;
     }
@@ -474,9 +535,9 @@ fn temporal_read_byte(frame: TemporalFrame*, read: TemporalRead*): u8 {
 export fn temporal_record_load(frame: TemporalFrame*, address: u8*, width: usize): u64 {
     if frame == null || frame.failed { return 0; }
     var h = frame.history;
-    var op = temporal_access(frame, &h.reads, 0, address, width, TemporalAccessKind.Load);
-    if op == null { return 0; }
     var value: u64 = 0;
+    var op = temporal_access(frame, &h.reads, 0, address, width, TemporalAccessKind.Load, &value);
+    if op == null { return value; }
     for(var i: u32 = 0; i < op.width; i++) {
         var read = &h.reads.data[op.first + i];
         if !frame.replay { *read = { producer: h.latest[op.address + i], region: frame.region, ..default }; }
@@ -493,7 +554,7 @@ fn temporal_append_byte(h: TemporalHistory*, region: u32, id: u32, at: u32, byte
 export fn temporal_record_store(frame: TemporalFrame*, address: u8*, value: u64, width: usize): void {
     if frame == null || frame.failed { return; }
     var h = frame.history;
-    var op = temporal_access(frame, &h.versions, h.size, address, width, TemporalAccessKind.Store);
+    var op = temporal_access(frame, &h.versions, h.size, address, width, TemporalAccessKind.Store, null);
     if op == null { return; }
     for(var i: u32 = 0; i < op.width; i++) {
         var id = op.first + i;
@@ -721,7 +782,7 @@ fn temporal_insert_readers(h: TemporalHistory*, step: TemporalSubscriptionStep):
 fn temporal_reads_changed(h: TemporalHistory*, call: TemporalCall*): bool {
     for(var i = call.first; i < call.end; i++) {
         var op = &h.accesses.data[i];
-        if op.kind == TemporalAccessKind.Load || op.kind == TemporalAccessKind.MoveSource {
+        if op.kind == TemporalAccessKind.Load || op.kind == TemporalAccessKind.SelectedByte || op.kind == TemporalAccessKind.MoveSource {
             for(var j: u32 = 0; j < op.width; j++) {
                 var read = &h.reads.data[op.first + j];
                 if temporal_value(h, read.producer) != temporal_candidate(h, temporal_read_source(h, read)) { return true; }
@@ -797,6 +858,10 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
                 else { if v.links.successor == 0 { h.bytes[v.address] = v.value; } }
             }
         }
+    }
+    if h.selections.length != 0 {
+        if !h.invalid { temporal_publish_selections(h); }
+        h.selections.length = 0;
     }
     temporal_finish_edit(h, !h.invalid);
     h.status = h.invalid ? TemporalStatus.Trap : TemporalStatus.Ok;

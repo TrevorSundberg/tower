@@ -125806,3 +125806,120 @@ Pages `37457411` expects `4ae161c92f14308d98b04e673572c202d9548c96875cbe8b185fbc
 The conditional public browser verification remains open. This local trial
 changes file inputs and consumer code only. Real compiler rename performance
 and inter-worker execution require their own evidence.
+### Host 12 selected historical byte experiment
+
+Base `183f194a` includes the requested public milestone `42af35a8`.
+The original file/frame fixture ran first and returned 42 through the
+strict mismatch, rollback and retry. The core contract and the interpreter
+oracles use fresh forward execution to resolve each occurrence. For one
+owned allocation with two byte loads before a fixed byte store, the version
+chain and entry gap supply the selected load's historical producer.
+Publication must wait until every later callback succeeds.
+
+**Implementation.** A paused controller explicitly marks the second row of an
+existing three-access callback. All three original widths must be one. Both
+loads precede the callback's only store. The history owns the staged pairs of
+access index and candidate producer ID. Rerunning the actual entry regenerates
+the address from the selector. The runtime checks the owned extent, finds the
+last surviving write at or before the entry gap and returns its candidate byte.
+Insertion first settles subscriptions at the old address. After all callbacks
+succeed the history unlinks each moving reader, attaches it to the selected
+version and updates its access address. Failure drops the staged pairs. The
+sparse version changes, store identity, scheduling heap and default frame hooks
+continue through the existing repair path. Published generation in the file
+fixture is `TemporalFile.revision`. The history's edit nonce advances on a
+failed attempt too.
+
+**Evidence.** The same ordinary Tower guest compiled to a plain object and a
+`tower.temporal.frame.v1` object. Two earlier callbacks derived the input
+cells and a final callback hid both with 201 and 202. Each file revision
+checked all 12 bytes, five results, every written version and its predecessor,
+every head and successor, every read and both sides of its subscription.
+Switching between equal 11s ran only callback 3. Editing its retired producer
+ran 1. Editing its active producer ran 234. An edit that selected a freshly
+computed 255 reran 234 before the consumer changed its store address. The
+ordinary candidate confirmed that different destination. Published revision
+5, result 19 and the old reader lists survived rejection. Retry ran 134 at
+revision 6. The final equal-output switch ran 13. A separate fixture staged
+input insertions at both addresses, rejected one batch, retried and returned
+to the initial zero producer during removal. Twelve simultaneous reader moves
+exercised reverse links and vector growth. Wrong width, kind, owner, store
+address and short/long traces trapped. The opt-in trusts the controller's
+frozen callback and identifies an access by its ordinal. Dynamic instruction
+identity, pre-load same-entry stores, shared memory, general allocation and
+changing trace lengths need a wider contract.
+
+**Measurements.** Host 12 ran Debian 12 on an AMD EPYC 7282, 16 cores/32 SMT
+threads, 15.36 CPU quota. LLVM 19.1.7 targeted x86-64 Linux with ordinary
+optimization, one Tower compiler job, four build jobs. The checked bootstrap
+digest was `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`.
+The native driver digest was `117e63dec06db8e4da3d0c8a432eddf2fd522ee9816ff2b40559d1f337215431`.
+A single process on CPU 2 held the host timing lock for each series. One
+unscored process round preceded twelve balanced rounds. Each selected-byte
+process also ran and destroyed one full sample before the measured recording.
+Cold execution here means reconstructing the program state from the inputs
+on each edit. Wall and process CPU medians below are in microseconds.
+Separate clock reads add overhead, especially for a single edit. Core
+frequency and the SMT sibling were uncontrolled.
+
+| Later hide calls / mode | Record wall / CPU | First edit wall / CPU | Second edit wall / CPU | 256 edits wall / CPU | Calls in 256 | Final payload capacity B / peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 / retained | 1.50 / 3.25 | 0.51 / 2.40 | 0.38 / 2.10 | 67.31 / 69.03 | 512 | 1,634 / 1,536 |
+| 1 / ordinary cold | 0.06 / 1.77 | 0.07 / 2.00 | 0.07 / 1.79 | 4.39 / 6.11 | 768 | 5 / 1,536 |
+| 2,048 / retained | 484.04 / 485.73 | 0.58 / 2.03 | 0.30 / 1.61 | 52.27 / 53.56 | 512 | 607,010 / 1,768 |
+| 2,048 / ordinary cold | 5.17 / 6.47 | 5.17 / 6.63 | 5.16 / 6.45 | 1,321.70 / 1,323.04 | 524,800 | 5 / 1,536 |
+
+All four modes returned checksum 5,418. The ordinary counts follow from
+unconditional guest dispatches in the cold loop. The history counted actual
+reruns. The sparse selection vector first allocated 64 bytes and reused them
+on the second edit. Histories retained 12 or 4,106 versions. Capacity counts
+include the history and vector capacities, excluding allocator headers.
+Small cold execution was faster. At depth 2,048 the upfront cost and
+retention bought cheaper repeated edits. The first implementation walked back
+from the latest write. Its 256-edit large trial took 2,184 microseconds
+versus 1,339 for ordinary execution. Searching from both ends of the same
+ordered chain brought the comparable process-cold retained trial to 53
+microseconds. Search still depends on the nearer chain end and consecutive
+removals. Unlinking may scan the old producer's reader list.
+
+On the original fixed-shape profile, 60 alternating pairs after warmup ran
+4,096 replacements over 8 or 2,048 lanes. Parent/candidate median record
+times were 7.18/7.11 and 1,137/1,115 microseconds. Repair wall times were
+1,062/1,129 and 792/804 microseconds. Median within-pair repair changes
+were +2.56% and −0.65%, with interquartile ranges [−8.07%, +22.19%] and
+[−2.36%, +3.16%]. Counts stayed at 4,096 and checksums at 520,750 and
+524,456. The empty vector descriptor cost 24 bytes per history. No selection
+buffer was allocated on the strict path. The native scalar load's disassembly
+grew with the inlined mismatch handler. This run establishes neither zero
+overhead nor a fixed-shape throughput gain.
+
+**Validation and reproduction.** The original narrow history, allocation
+refusal, insertion, removal, framed guest, checked move, file/frame and all
+four Graph/Fast entry selections passed (20 CTests including two interpreter
+oracles). Both worked-example interpreters reproduced the published 335-byte
+digest `91a494b97f0bac6c97cc7d5909f15dcf3b447c15ab996ad91c2f16ff22efc96d`.
+All four existing pool selections passed, including partial drain, followed
+by four processes of three 4-lane, 256-cell trials with checksum 68,868,972.
+
+The project LLVM instrumenter covered the plain and framed guest, controller
+and hosted runtime. ASan with leak detection and TSan passed the selected-byte
+checks. In a second executable, two Linux pthread clients created 2,048
+independent histories apiece and exercised the splice failure, retry and
+removal. Their elapsed intervals overlapped for 33.7 ms under ASan and
+56.3 ms under TSan. Link maps and instrumented lookup/publication IR are
+in the packet. The final main TSan executable had nine startup failures
+before completing, and the two-client executable had two. The host denied
+TSan's personality change on those starts. Source-level Tower UBSan and
+forced allocation failure of the new selection vector remain untested.
+The fixture makes no claim about concurrent access to one history.
+
+Build setup first failed on missing CRT objects and unsupported SDK argument
+spelling. A manual CMake configuration omitted the backend and failed to link
+`backend_units_close`. The repository's native build script with a checked
+public bootstrap, relocated Debian LLVM sysroot and three CRT bindings
+succeeded. The explicit-main profile needed library mode and a separate
+host-runtime link. Proot also interrupted two incremental builds. The
+completed retries and original diagnostics are separate in the packet.
+The local assignment bundle contains the precise parent delta, scripts,
+matched raw samples, hashes, maps and sanitizer startup logs. Publication
+belongs to the manager. [Guest and reproduction](../scaffolding/tests/temporal_selected_byte/README.md)
