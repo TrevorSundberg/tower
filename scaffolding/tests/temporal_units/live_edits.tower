@@ -213,7 +213,13 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
             assert(index == revision && ok == convert(usize, success) && seen == (timing_without_trace ? 0 : 2), edit.label);
             if sibling_error != null {
                 assert(fclose(trace) == 0);
-                close_driver();
+                if owned_emission && getenv("TOWER_EMISSION_FAULTS") != null {
+        check_emission_boundary("refused.trace", "f", "pair_rebind", "Cannot allocate or publish emission image\n");
+        check_emission_boundary("refusal_retry.trace", "b", "pair_rebind", null);
+        check_emission_boundary("cancelled.trace", "c", "pair_undo", "Emission cancelled after worker drain\n");
+        check_emission_boundary("cancel_retry.trace", "b", "pair_undo", null);
+    }
+    close_driver();
                 assert(unlink("../commands") == 0 && unlink("../process.stat") == 0);
                 assert(false, sibling_error);
             }
@@ -409,6 +415,75 @@ fn run_edits():void {
     if getenv("TOWER_EDIT_PRODUCTS") != null { product_edits(visit_edit); }
 }
 
+// Run after the verified pair undo. Each successor changes both units and
+// exercises a warmed two-job batch. Retries reuse the same source paths.
+fn check_emission_boundary(label: u8*, change: u8*, reference: u8*, diagnostic: u8*): void {
+    var success = diagnostic == null;
+    var edits: u8*[2] = {"entry.tower", "neighbor.tower"};
+    foreach (var name in &edits) {
+        var source: ByteBuffer = default;
+        defer bytes_dispose(&source);
+        assert(bytes_append(&source, reference, strlen(reference)) && bytes_push(&source, *"/")
+            && bytes_append(&source, name, strlen(name) + 1));
+        var dest: ByteBuffer = default;
+        defer bytes_dispose(&dest);
+        assert(bytes_append(&dest, "../", 3) && bytes_append(&dest, name, strlen(name) + 1));
+        if !success { save_copy(source.data, dest.data); }
+    }
+    revision++;
+    var trace = fopen(label, "wb");
+    assert(trace != null);
+    defer { assert(fclose(trace) == 0); }
+    assert(fwrite(change, 1, 1, commands) == 1 && fflush(commands) == 0);
+    var units: usize = 0;
+    var held: usize = 0;
+    var buffer: u8[8192];
+    var line = &buffer[0];
+    loop {
+        assert(fgets(line, convert(i32, sizeof(decltype(buffer))), replies) != null);
+        assert(fwrite(line, 1, strlen(line), trace) == strlen(line));
+        var unit: usize; var capacity: usize; var size: usize; var input: usize; var emitted: usize; var object: usize;
+        if sscanf(line, "unit=%zu receipt_capacity=%zu image_bytes=%zu input_revision=%zu emitter_revision=%zu object_revision=%zu",
+            &unit, &capacity, &size, &input, &emitted, &object) == 6 {
+            assert(unit == held && ((size != 0) == success) && ((input != 0) == success) && input == object);
+            assert((emitted != 0) == (*change != *"f"));
+            held++;
+        }
+        if sscanf(line, "unit=%zu passes=%zu llvm_emits=%zu", &unit, &input, &emitted, null, null, null) == 3 {
+            assert(unit == units && input == 1 && emitted == convert(usize, *change != *"f"));
+            units++;
+        }
+        if sscanf(line, "reply=%zu ok=%zu", &unit, &input, null, null, null, null) == 2 {
+            assert(unit == revision && input == convert(usize, success) && held == 2 && units == 2);
+            break;
+        }
+    }
+    var errors = load("stderr");
+    defer bytes_dispose(&errors);
+    assert(errors.length >= diagnostic_offset);
+    var delta = errors.length - diagnostic_offset;
+    if success { assert(delta == 0); }
+    else { assert(delta == strlen(diagnostic) && memcmp(errors.data + diagnostic_offset, diagnostic, delta) == 0); }
+    diagnostic_offset = errors.length;
+    var outputs: u8*[8] = {"entry.o","neighbor.o","entry.foundation","neighbor.foundation","entry.raw.ll","neighbor.raw.ll","entry.opt.ll","neighbor.opt.ll"};
+    foreach (var name in &outputs) {
+        var dest: ByteBuffer = default;
+        defer bytes_dispose(&dest);
+        assert(bytes_append(&dest, "out/", 4) && bytes_append(&dest, name, strlen(name) + 1));
+        if success {
+            var bytes = load(dest.data);
+            defer bytes_dispose(&bytes);
+            compare_snapshot("", reference, name, bytes.data, bytes.length);
+        } else { assert(access(dest.data, 0) == -1 && *__errno_location() == missing_file); }
+    }
+    if success {
+        assert(system("ld.lld -static -e tower_start out/entry.o out/neighbor.o \"$TOWER_EDIT_RUNTIME\" -o retry.guest && ./retry.guest >retry.stdout") == 0);
+        var output = load("retry.stdout");
+        defer bytes_dispose(&output);
+        compare_snapshot("", reference, "stdout", output.data, output.length);
+    }
+}
+
 fn exercise():void {
     var mode = getenv("TOWER_EDIT_MODE");
     assert(mode != null);
@@ -434,6 +509,12 @@ fn exercise():void {
     layout_sequence = getenv("TOWER_LAYOUT_EDITS") != null;
     signature_sequence = getenv("TOWER_SIGNATURE_EDITS") != null;
     run_edits();
+    if owned_emission && getenv("TOWER_EMISSION_FAULTS") != null {
+        check_emission_boundary("refused.trace", "f", "pair_rebind", "Cannot allocate or publish emission image\n");
+        check_emission_boundary("refusal_retry.trace", "b", "pair_rebind", null);
+        check_emission_boundary("cancelled.trace", "c", "pair_undo", "Emission cancelled after worker drain\n");
+        check_emission_boundary("cancel_retry.trace", "b", "pair_undo", null);
+    }
     close_driver();
     assert(unlink("commands") == 0 && unlink("process.stat") == 0, "driver teardown");
 }
