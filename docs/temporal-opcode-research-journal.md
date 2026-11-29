@@ -125270,3 +125270,57 @@ verified the 120 assets of gh-pages 893c509d against manifest
 ec2dc4604f068d095a0a4a595b76f5cfd1b538869f622ecd6ea5f44b56e2d6a8.
 This fixture needs no change to the deployed distribution. At review time
 the public site served the older a580e70a build.
+
+### Independent qualification of selective Graph and Fast entries
+
+The release combines build source `599d0c3b` with the previously published
+compiler identifier trial at `b6bd0634`. Worker 6b221ca1 built both the
+candidate and its direct parent `7e7c78a1` from empty native build directories.
+The manager checked the 312 evidence digests, restored the Pages bundle and
+ran the delivered native entry fixture against its packaged resources. Graph
+and Fast each passed both guest pointer widths. The directed cases compare
+the two results and all eight region bytes against fresh execution after
+replacement, removal and retry, and check rejection and rollback.
+
+Across the worker's 512 edits each engine reran 640 callbacks. Full execution
+ran 1,024. Both returned checksum 9,984. This eight-byte fixture retained
+1,649 bytes of capacity with history and 24 bytes with fresh execution.
+The entry accepts a checked top-level function taking one byte pointer and
+returning a machine word. The controller owns one stable region. Changed
+access shapes and unsupported effects fail explicitly. Each Fast callback
+currently prepares its instructions again. A reuse experiment should charge
+for preparation, retained storage and teardown as well as warm repair.
+
+The manager counted 42 distinct passing CTests across the native, pool and
+allocation transcripts. Address/leak and thread sanitizer builds completed
+the four entry selections and core-static. The thread sanitizer also had 16
+process-start failures. Source-level Tower UBSan coverage remains open.
+These synchronous entry tests establish no shared-history thread guarantee.
+
+On the untraced two-million-iteration memory workload the manager checked
+all 76 process exits and outputs and recalculated the 18 scored pairs per
+engine. On one pinned Ryzen 7 5800H logical CPU, parent and candidate median
+wall times were 1.415 and 1.370 s for Graph, and 0.520 and 0.515 s for Fast.
+The timer resolution was 0.01 s. Median peak RSS grew by 660 KiB and 92 KiB
+respectively. This measures ordinary execution with recording disabled.
+
+Pages candidate `700feb54` descends directly from `893c509d`. Its manifest
+SHA-256 is `1890a942d82f13a05edd61c8f7e347ed2c14adca6e4fe8b423d36ef08ec40f3e`.
+All 120 Git assets matched the manifest. Only the four browser compiler
+images and editable project changed. The previous deployment receipt matched
+its parent manifest. All 826 checkout-backed project rows matched the build
+tree. The other 26 rows are generated units. Two worker-count configurations
+rebuilt 25 identical objects and three identical reactors. Both desktop and
+mobile loopback browser checks returned 42, reported zero page errors and
+shared a verified 120-response asset inventory. The prior Linux download
+keeps its recorded build identity. Public HTTPS requires its own rollout
+check after the atomic ref update.
+
+The atomic push published main `183f194ab450177b7d2a614afe75502b8195cc7c`
+and gh-pages `700feb5448f3e3f49cc68b55a87dc29676973929`. Both remote refs
+were read back. The public HTTPS build receipt still named `a580e70a`. Its
+manifest listed 109 assets, and the temporal history module returned 404.
+[Workflow 46236438005](https://github.com/TrevorSundberg/tower/actions/runs/46236438005)
+skipped the publish job. Hosted acceptance remains open. The queue accepted
+assignment 2eb0bac8 to measure repeated Fast instruction preparation against
+the published source and test reuse if the result justifies the retained cost.
