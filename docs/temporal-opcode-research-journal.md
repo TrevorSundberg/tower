@@ -147266,3 +147266,147 @@ omits its retained Fast distribution. This journal publication carries
 the qualification evidence only. Its deployment uses the existing Pages
 tree and build identity 317f03fa. Runtime timing and memory figures for
 the combined code require the worker's fixed build.
+
+### Retained Fast recording and repair on independent worker-owned worlds (host 11)
+
+The acceptance check was a live ordinary Fast callback on each of two or four
+pthreads during both initial recording and repair, followed by a checked join.
+The input was public ff33a9a3, with two additional journal commits through
+2203871a. The 317f03fa compiler package evidence archive and its six required
+members matched their manifest sizes and SHA-256. Its 512-edit comparison
+counted two preparations on one lane. Its range-handoff test recorded native
+Tower callbacks. Neither measurement included concurrent interpreted Fast
+entries. The new native fixture binds observers at two external call sites of
+the test object and delegates to the regular preparation and invocation
+functions in the production interpreter object.
+
+**Ownership boundary.** Each concurrently eligible job has its own checked
+root, compiler world, entity store and one-lane WorkBudget. This last condition
+matters even when the same entry is already prepared. Session startup derives
+the budget from the entry node's world. Byte grants for graph-machine memory
+and Fast frames/registers change the reservation table, generation, free list,
+live count and byte totals. A one-lane budget has no cross-thread gate.
+A caller sharing such a world must serialize its uses. This experiment makes
+no claim for overlapping distinct histories borrowing that world.
+
+| Allocation or view | Owner, access and ordering in this fixture |
+| --- | --- |
+| Grammar, module environments and checked entities | The coordinator loads the guest and grammar and compiles sequentially in a separate bounded world per job. Each world owns its store, component kinds, grammar cache and checked nodes. The history retains the root and the compiling session closes. The fixture checks that exactly one root reference survives this transfer. The cold oracle borrows that root only between drained waves. The coordinator reacquires a reference before history close for the next trial, then releases it before clearing and disposing the world. |
+| World budget and prepared entries | Each job embeds a stable, exclusive 256 MiB byte ledger with one compiler lane. Its world borrows that ledger until disposal. The history owns the cache pointer vector and each FMState with its instructions, functions, constants, type and source tables. The historical capture copies a function and a prepared pointer. Both pointees outlive every capture. The invoking worker has the exclusive owner until receipt. It reads the frozen program and tables. Preparation, invocation scratch and disposal use the bound ledger. The unsynchronized generation refusal is local to one exclusively held ledger. |
+| Activation and interpreter scratch | historical_invoke constructs the session, frame adapter and selective view on the invoking thread. fast_interpreter_invoke uses a fresh FMActivation. Its register and frame allocations retire on return, and session close disposes the graph-machine buffers. Private guest-stack offsets are interpreted in this invocation's memory. Only persistent addresses in the history's region pass through historical_access. The test observer temporarily installs a stack-local view that delegates the exact load or store to that original view and restores it before returning. |
+| History, captures and guest bytes | One history owns its stable eight-byte region, head/link allocation, versions, subscriptions, calls, capture bytes and queues. The lease is the coordinator's exclusive transfer of the entire job from submit through receive. There is no shared mutable guest array. The producer reads offset 0 and writes 7. The join reads offsets 0 and 3 in its four-byte mirror and writes 7. A cold Graph recording and fresh ordinary Graph and Fast runs compare the whole image, full return and access shape. The retained reads must identify the original input version at each byte. |
+| Publications and range observations | The coordinator copies a drained producer's one-byte output into a TemporalRangeValue. It copies values into each independently owned input write. Fixed observations identify producer, offset, length and mirror offset. In the fan-out trial four workers consume separate copies of the same ordinary guest publication, then the join consumes the first and last sibling publications. The input and read descriptors stay at stable addresses through the final receipt. Only the coordinator enumerates subscriptions and publishes a new generation of inputs. |
+| Pool, transport and measurements | The coordinator owns the fixed stack array of jobs, pool descriptor, slots, receipt set, frozen pointer order and publication buffers. Each worker writes only its job, its world and its probe. The Linux transport posts the slot's start semaphore, the worker posts finished and completion, and the coordinator acquires completion and finished before reuse. A timed-out load rendezvous releases all admitted gates and drains every receipt. Pool close retires the pthreads. Temporal storage uses the ordinary Tower realloc/free runtime. Compiler buffers add their allocation header and use the production null-instrumentation allocator backed by libc. No process-wide fault injector participates. The observer finds its job from the first-member world budget. All historical Fast call sites rebound in this fixture have that budget layout. |
+
+Widths one, two and four run the same four histories and join. A probe stops
+each worker after its first successful **ordinary guest load**, inside Fast
+execution, until the coordinator observes every participant. Each worker then
+executes to its guest store. The measured intersection is an activation
+lifetime and includes the rendezvous. Ungated timing uses the ordinary memory
+view. Rotating submissions after receipt moves each paused sibling to another
+identified pthread. The first two trials use disjoint inputs. A third trial
+adds an upstream guest with explicit range publication to all four siblings.
+Both an edit and its undo rerun the affected join once. Another wave cancels an
+edit, refuses a sibling's warm startup, and drains the successful peers while
+preserving the prior join. The refused owner retries its value after restoring
+its budget. Omitting the last subscription in the negative control admits a
+stale join whose bytes and result are checked against clean forward execution.
+
+The implementation changes the test registration and adds a Tower guest,
+observer and controller. The production history source adds its world-budget
+contract as a comment. The serial controller gains no admission check, lock or
+observer. A dedicated branch carries the worker result for manager integration.
+
+**Release evidence at c3b284a0.** The public compiler inputs for the history,
+execution session, Fast interpreter, history/range libraries and WorkPool
+compared equal between 317f03fa and the worker base. The build used the
+checked-in x86-64 bootstrap, LLVM/Clang 19.1.7 and production Linux pthread
+transport. These nine registered CTests passed on the frozen test sources:
+retained-fast-pool at 1/2/4 and temporal-entry Graph/Fast at
+check/check32/program. Each four-producer recording built five entries
+including the join. The common-source run built six. Counts stayed fixed
+through edit and undo, with 15 and 18 actual Fast invocations respectively.
+World teardown returned all byte grants and live reservations to zero.
+Eight additional launches at each threaded width completed 144 gated cohort
+intersections. At width two the minimum common intervals were 28,416 ns
+recording and 29,624 ns repairing. At four they were 35,489 and 38,698 ns.
+The dropped-range control exited 1 at the cold image/result check.
+
+ASan with leak detection and TSan each completed the full large overlap
+selection at widths two and four, including migration, rollback, retry and
+the common-source pass. TSan first refused startup seven times at width two
+and six at width four with the Linux personality check. All 13 exits were
+139 before fixture output. The completed processes had no sanitizer finding.
+The two link maps identify runtime-allocate.o and tower_work_host.o in the
+actual executables. The packet includes IR hooks and executable disassemblies
+for historical_invoke, fast_interpreter_prepare, fast_interpreter_invoke and
+the observer. These Linux x86-64 checks do not establish race freedom for
+other schedules or qualify shared compiler worlds, browsers or UBSan.
+
+**Ungated measurement.** Dual Xeon E5-2699 v4, 88 logical CPUs, affinity
+4–7 on four physical cores of one socket, cgroup quota 10.56 CPUs. Release
+build, one bootstrap lane. The host timing lock covered all samples. One
+warmup process preceded six measured processes per selection. Each retained
+the same pool and checked worlds for two identical invocations with fresh
+histories. Each invocation records once, edits and undoes, with five callbacks
+per step. The table gives medians of the sum of the three dispatch intervals
+in microseconds. CPU is process CPU over the same intervals. RSS includes
+world construction and serial comparisons. The packet has separate record,
+edit and undo times. Normal measurements exclude gates and oracle time.
+
+| Guest iterations | Lanes | First wall / CPU µs | Second wall / CPU µs | Median peak KiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 1 | 293.9 / 313.9 | 126.6 / 129.4 | 116,364 |
+| 0 | 2 | 856.5 / 1,105.1 | 665.8 / 756.5 | 116,324 |
+| 0 | 4 | 751.7 / 1,442.8 | 508.2 / 782.5 | 116,554 |
+| 32 | 1 | 625.5 / 640.8 | 495.4 / 498.8 | 116,440 |
+| 32 | 2 | 1,117.5 / 1,569.8 | 1,150.8 / 1,511.9 | 116,340 |
+| 32 | 4 | 983.8 / 1,882.7 | 904.4 / 1,416.0 | 116,174 |
+
+The serial pool was fastest at both short lengths. Both sizes compile the
+loop and choose it by an ordinary guest argument. The five checked worlds
+retained about 45.9 MB of baseline charges. The five retained entries added
+20,400 charged bytes. The histories occupied 8,045 bytes of logical capacity
+excluding compiler allocator overhead. With the sixth owner the latter two
+values became 24,480 and 9,654. They answer different questions from RSS.
+
+The separate 512-edit comparison reproduced checksum 9984, 640 retained
+callbacks and 8,937/25,193 retained bytes on the producer's small/large inputs.
+Host 11 measured 2.006/6.492 ms retained and 12.436/63.253 ms cold over six
+samples. Host 12 previously reported 2.058/7.808 and 11.479/49.345 ms on its
+EPYC 7282. In an additional alternating **same-host** comparison the unchanged
+serial runner rebuilt from 2203871a measured 1.765/7.075 ms and the final
+runner 1.812/6.546 ms. Both returned the same outputs and capacities. The
+change introduces no executable observer or dispatch logic in that path.
+
+**Removing the load wait.** A second observer binary timestamps the same
+load and store and proceeds directly after notifying the coordinator. With
+32 iterations, 3/12 launches at width two and 0/12 at width four satisfied
+every intersection assertion in all three trials. One four-lane recording
+overlapped by 3,792 ns. These short guests can finish before the last worker
+enters. On a private copy of c3b284a0, extending just the guest loop to 4,096
+and the test fuel to 524,288 allowed 4/4 two-lane and 3/4 four-lane launches
+to complete every recording, repair, migration, fan-out and join check without
+waiting at the load. The fourth four-lane launch missed an intersection. In
+the first successful four-lane common-source trial, all four guest intervals
+intersected for 1.158 ms on recording and 3.958 ms on repair.
+
+The long guest also ran both identical ungated invocations at each width with
+the same warmup, six samples, process CPU, timing lock and byte census as the
+short guests. First and second medians in ms (wall / CPU) were 37.47 / 37.48
+and 40.14 / 40.14 at width one, 60.76 / 93.41 and 67.22 / 109.04 at width
+two, and 39.48 / 76.78 and 48.50 / 99.46 at width four. Median RSS was
+116,388, 116,192 and 116,270 KiB. Counts and retained entry/history capacity
+matched the 32-iteration case. The added CPU cost outweighed the observed
+overlap on this host. These intervals do not isolate allocator contention,
+cache effects or the scheduler's individual contributions.
+
+The host lacked system development CRTs. The clean Release build used the
+checked-in bootstrap in a local Debian SDK. A PRoot multi-job compile and
+a Release map-flag link failed. A serial retry with a larger stack and
+the ordinary Release link succeeded. PRoot also failed on LLVM sanitizer
+instrumentation. Running the CMake-generated operations with native SDK
+tools, retaining the CRT bindings for bootstrap ELF links, completed both
+builds. The packet contains the commands, raw logs, negative and startup
+exits, maps, emitted hooks, source bundle and reproduction notes. The
+manager owns integration and publication.
