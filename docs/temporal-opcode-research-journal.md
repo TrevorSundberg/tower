@@ -153203,3 +153203,30 @@ bootstrap/linux-x64/towerc scaffolding/examples/macos_window/minimize_observer.t
   --target arm64-apple-macos11 --jobs 1 -o /tmp/macos_minimize.o
 cmp /tmp/macos_minimize.o docs/evidence/macos_minimize_arm64.o
 ```
+
+#### Native Apple silicon minimize and restore on the sealed game
+
+At observer revision `f3917ab3`, macOS job 141500398880 ran the signed
+game from `0690ca24` on macOS 15.8.2 (24H232), VirtualMac2,1, with the
+Apple Paravirtual Vulkan device and MoltenVK 1.4.2. The manager checked
+all 149 worker evidence hashes and reproduced the distributed arm64 observer
+object byte for byte. The native artifact 15330471814 was 93,285 bytes,
+SHA-256 `0369d0453122408e79a7400a9eec3bdba96954a366f5fd52feeb3e11d4644621`.
+All 25 indexed files matched.
+[Native job and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46312044507/job/141500398880)
+
+Command-M minimized SDL window 2. WindowServer window 23 was off screen
+at all 16 observations across 2,153 ms. The manager independently counted
+105 entries each for vkAcquireNextImageKHR, vkQueueSubmit and
+vkQueuePresentKHR at both SDL's minimized and restored events. Activating
+Finder and then the game brought back window 23 on display 1, with its
+original outer origin (152,112) and 720×450 drawable. By SDL quit the three
+counters had each reached 283. The observer and game exited 0.
+
+Independent decoding of the four 720×478 PNGs found RGB 1464b4 at one-eighth
+width and the expected e15428 or 18aa5a at seven-eighths width, at mid-height,
+in both phases. All four embedded Apple Virtual profiles matched. The native
+replays rejected the wrong color and wrong ICC profile. The hidden-interval
+count measures entries to these Vulkan calls. CPU utilization, kernel GPU
+activity and physical scanout were outside the measurement. This result
+entry changes no executable or site asset.

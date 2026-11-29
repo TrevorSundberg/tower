@@ -450,3 +450,19 @@ done
 "$example/check_observer_controls.sh" "$work/observe" "$work/prior" 2>&1 | tee controls.log || result=1
 exit "$result"
 ```
+
+### Minimize and restore on Apple silicon
+
+Command-M minimized the focused, decorated game window on the macOS 15.8.2
+arm64 guest. WindowServer reported the window off screen for 16 samples
+over 2.153 seconds. MoltenVK recorded no new acquire, submit or present
+calls during that interval. Activating Finder and then the game restored
+the same 720×450 drawable at its original position. Fresh compositor
+captures showed both expected shader colors. The run used the Apple
+Paravirtual device and MoltenVK 1.4.2.
+[Native minimize run](https://github.com/TrevorSundberg/tower/actions/runs/46312044507/job/141500398880)
+
+The `macos_minimize.yml` workflow runs this check against the signed sample.
+Its `arm64-sealed-minimize` artifact contains the SDL events and Vulkan
+trace in `decorated/app.stderr`, WindowServer observations in
+`decorated/observer.log`, and four PNGs from before and after minimization.
