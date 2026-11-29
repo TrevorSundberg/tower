@@ -144234,3 +144234,59 @@ PyYAML. For the malformed JSON input, this jq returns 5 and host 11's jq
 identical exit, request and output records in all 30 before/after pairs.
 The published site payload and its tested build identity are unaffected
 by these workflow diagnostics.
+
+### Live edits to language constructs and native guest instructions
+
+The retained import experiment focused on unit ownership and resolver probes.
+The Linux x86-64 fixtures under `scaffolding/tests/temporal_live_edits` exercise
+25 consecutive program snapshots through one owned TemporalFile. Each recorded
+reader copies its eight-byte source word into a disjoint output word. At every
+revision the test compares the entire mirror and its zero padding to the input
+and counts the exact changed lanes and rerun readers independently. The compiler
+receives the bytes produced by those stored outputs. This tests repair of a
+retained source image. Each CLI compiler invocation still builds from scratch.
+
+The sequence changes expression precedence, extracts and edits callees, breaks
+and repairs a signature, takes loops through zero, one and several iterations,
+rewrites a for loop with break and continue as a while loop, reverses a branch
+predicate, retargets an array store, reorders struct fields and changes a parse
+rule while keeping its use fixed. Removing the used rule and breaking an
+expression test rejection, restoration and whole-program undo. Across 25
+revisions the mirror performed 172 word callbacks. Five edits needed just one
+callback. Repeating the final save needed zero.
+
+On the control host the small standalone tests ran serially. The public Linux
+x64 bootstrap 7430bdb3 and qualification driver b1d8ef00 each reproduced the
+22 successful numeric oracles through Graph, Fast, linked native execution
+and Fast execution of the saved bytecode. Graph, Fast and the Foundation,
+object and bytecode emitters agreed on all three failure diagnostics and
+returned status 1. The emitted Foundation, objects and bytecode matched byte
+for byte after rule restoration, full undo and the repeated save. The revision
+transcript SHA-256 is c99d6038500402242bc42c8667c9da4c60d1a90ee150e94bf046c9b72f42dcb2.
+
+A second Linux process loaded ten native guest generations, including return
+to the original. Both copies of each guest were compiled from the same file,
+one ordinary and one with the borrowed LLVM frame profile. The test checks the
+arithmetic opcode, changed load and store addresses, inserting and deleting
+stores, a conditional and loop trip counts. It opens a new history per code
+generation and changes and restores each of four input words. All 80 repairs
+matched the ordinary guest's return, output words, inputs and the fixture's
+expected rerun count. A separate branch edit changed a second read address
+after a provisional store. Replay reported Trap, restored the original input,
+outputs and callback result, then accepted a valid retry.
+
+Substituting an old library with the same return and read mask originally
+escaped the comparison because the ordinary and framed copies in that library
+both wrote the wrong word. Adding independent expected initial output words
+made the same substitution fail with status 1. The correct libraries then
+passed again. The guest-source transcript SHA-256 is
+6191118b32781ce6ec6d6f380fe5337ab2c0c12c0704db1c5a78544946de7ab9.
+
+The fixture README records the compiler, LLVM 19 linking and replay commands.
+The last run used the history, file, source diff and testing modules from
+public source f85be9de. No runtime implementation changed. Callback counts
+measure selectivity only. Worker e0c8675e owns the same-process retained
+compiler edit survey including imported grammar changes. Worker 5d06a254
+owns changed guest bindings across Graph, Fast and LLVM. These local results
+do not establish automatic migration of a live recording across a changed
+function body, or faster compilation within an invalidated unit.

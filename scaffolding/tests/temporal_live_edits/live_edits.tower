@@ -1,0 +1,91 @@
+import tower;
+import library.temporal_file;
+import library.temporal_history;
+import library.temporal_source_diff;
+import library.testing;
+
+extern fn strlen(text: u8*): usize;
+extern fn printf(format: u8*, label: u8*, wanted: u8*, changed: usize, replayed: usize, source: u8*): i32;
+
+struct MirrorWord { input: usize; output: usize; }
+struct Revision { name: u8*; wanted: u8*; source: u8*; }
+
+// One reader per word. Each writes to its own disjoint word in the mirror.
+// The compiler receives only the bytes produced by those recorded stores.
+fn mirror_word(frame: TemporalFrame*, captured: u8*): usize {
+    var h = frame.history;
+    var word = bits(MirrorWord*, captured);
+    var value = temporal_record_load(frame, h.bytes + word.input, sizeof(u64));
+    temporal_record_store(frame, h.bytes + word.output, value, sizeof(u64));
+    return convert(usize, value);
+}
+
+fn check_edits(): void {
+    var original = "import tower; print(2 + 3 * 4);";
+    var twice = "import tower; parse TowerExpression |= 'twice' $v:TowerExpression @ 140 right => replace { $v + $v }; print(twice 3 * 4 + 1);";
+    var revisions: Revision[25] = {
+        {"original", "14", original},
+        {"parentheses", "20", "import tower; print((2 + 3) * 4);"},
+        {"extract", "20", "import tower; fn calc(x:i32):i32 { return (2 + x) * 4; } print(calc(3));"},
+        {"callee_only", "4", "import tower; fn calc(x:i32):i32 { return (x - 2) * 4; } print(calc(3));"},
+        {"stale_call", "error", "import tower; fn calc(x:i32, k:i32):i32 { return (x - 2) * k; } print(calc(3));"},
+        {"repair_call", "5", "import tower; fn calc(x:i32, k:i32):i32 { return (x - 2) * k; } print(calc(3, 5));"},
+        {"loop_empty", "0", "import tower; fn sum(n:i32):i32 { var s:i32=0; for(var i:i32=0;i<n;i++){s+=i+1;} return s; } print(sum(0));"},
+        {"loop_one", "1", "import tower; fn sum(n:i32):i32 { var s:i32=0; for(var i:i32=0;i<n;i++){s+=i+1;} return s; } print(sum(1));"},
+        {"loop_many", "15", "import tower; fn sum(n:i32):i32 { var s:i32=0; for(var i:i32=0;i<n;i++){s+=i+1;} return s; } print(sum(5));"},
+        {"early_exit", "7", "import tower; fn sum(n:i32):i32 { var s:i32=0; for(var i:i32=0;i<n;i++){if i==1 {continue;} if i==4 {break;} s+=i;} return s+2; } print(sum(8));"},
+        {"while", "7", "import tower; fn sum(n:i32):i32 { var s:i32=0; var i:i32=0; while i<n {i++; if i==2 {continue;} if i==5 {break;} s+=i-1;} return s+2; } print(sum(8));"},
+        {"branch", "19", "import tower; fn pick(x:i32):i32 { if x>0 {return 19;} return 23; } print(pick(1));"},
+        {"flip_predicate", "23", "import tower; fn pick(x:i32):i32 { if x<0 {return 19;} return 23; } print(pick(1));"},
+        {"array_read", "5", "import tower; var a:i32[3]={3,5,8}; print(a[1]);"},
+        {"store_then_read", "13", "import tower; var a:i32[3]={3,5,8}; a[1]+=a[2]; print(a[1]);"},
+        {"retarget_store", "5", "import tower; var a:i32[3]={3,5,8}; a[0]+=a[2]; print(a[1]);"},
+        {"field", "8", "import tower; struct Pair { a:i32; b:i32; } var p:Pair={3,8}; print(p.b);"},
+        {"reorder_fields", "3", "import tower; struct Pair { b:i32; a:i32; } var p:Pair={3,8}; print(p.b);"},
+        {"add_rule", "25", twice},
+        {"edit_rule", "17", "import tower; parse TowerExpression |= 'twice' $v:TowerExpression @ 140 right => replace { $v + 1 }; print(twice 3 * 4 + 1);"},
+        {"remove_used_rule", "error", "import tower; print(twice 3 * 4 + 1);"},
+        {"restore_rule", "25", twice},
+        {"broken_expression", "error", "import tower; print((2 + ) * 4);"},
+        {"undo", "14", original},
+        {"unchanged", "14", original}
+    };
+    var capacity: usize = 0;
+    foreach (var &rev in &revisions) {
+        var n = strlen(rev.source);
+        if n > capacity { capacity = n; }
+    }
+    var width = sizeof(u64);
+    capacity = ((capacity + width - 1) / width) * width;
+    var file: TemporalFile = default;
+    assert(temporal_file_open(&file, 1, capacity, capacity + 1, default));
+    defer temporal_file_close(&file);
+    for (var offset: usize = 0; offset < capacity; offset += width) {
+        var word = init(MirrorWord) { input: offset, output: capacity + sizeof(u32) + offset };
+        temporal_run(file.history, mirror_word, bits(u8*, &word), sizeof(MirrorWord));
+        assert(file.history.status == TemporalStatus.Ok);
+    }
+    var mirror = file.history.bytes + capacity + sizeof(u32);
+    foreach (var &rev in &revisions) {
+        var n = strlen(rev.source);
+        var changes: usize = 0;
+        var dirty_words: usize = 0;
+        for (var start: usize = 0; start < capacity; start += width) {
+            var before = changes;
+            for (var i = start; i < start + width; i++) {
+                if mirror[i] != (i < n ? rev.source[i] : 0) { changes++; }
+            }
+            if changes != before { dirty_words++; }
+        }
+        var result = temporal_file_update(&file, temporal_file_ticket(&file),
+            init(SourceSnapshot) { data: rev.source, size: n }, ~convert(usize, 0));
+        assert(result.status == FileRepairStatus.Ok && file.length == n);
+        assert(result.changed_bytes == changes && result.repaired_regions == dirty_words);
+        assert(result.repaired_regions + result.cutoff_regions == capacity / width);
+        for (var i: usize = 0; i <= capacity; i++) {
+            assert(mirror[i] == (i < n ? rev.source[i] : 0));
+        }
+        assert(printf("%s\t%s\t%zu\t%zu\t%s\n", rev.name, rev.wanted, changes, dirty_words, mirror) >= 0);
+    }
+}
+check_edits();

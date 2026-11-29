@@ -1,0 +1,113 @@
+import tower;
+import library.temporal_history;
+import library.testing;
+
+extern fn puts(text: u8*): i32;
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlclose(handle: void*): i32;
+extern fn dlsym(handle: void*, symbol: u8*): void*;
+extern fn getenv(name: u8*): u8*;
+extern fn printf(format: u8*, first: u8*, second: u8*): i32;
+
+struct GuestEdit { path: u8*; body: u8*; result: u32; first_output: u32; second_output: u32; read_mask: u32; changes_read_address: bool; }
+struct NativeBinding { guest: function(u32, u32*, u32*, TemporalFrame*); }
+struct GuestWords { inputs: u32[4]; outputs: u32[2]; }
+
+fn invoke_guest(frame: TemporalFrame*, capture: u8*): usize {
+    var binding = bits(NativeBinding*, capture);
+    var words = bits(GuestWords*, frame.history.bytes);
+    return convert(usize, binding.guest(&words.inputs[0], &words.outputs[0], frame));
+}
+
+// Enter each generation with the same inputs. Close its history while its
+// code is still resident, then release the library. Mutable callbacks cannot
+// outlive the code pointers they captured.
+fn check_generation(rev: GuestEdit*): void {
+    var resolve_now: i32 = 2;
+    var lib = dlopen(rev.path, resolve_now);
+    assert(lib != null, "cannot load native edit library");
+    defer { assert(dlclose(lib) == 0); }
+    var raw = dlsym(lib, "calc");
+    var framed = dlsym(lib, "tower_history_v1_calc");
+    assert(raw != null && framed != null);
+    var ordinary = bits(function(u32, u32*, u32*), raw);
+    var binding = init(NativeBinding) { guest: bits(function(u32, u32*, u32*, TemporalFrame*), framed) };
+    var h = temporal_create();
+    assert(h != null);
+    defer { assert(temporal_destroy(h)); }
+    var words = bits(GuestWords*, temporal_record_region(h, sizeof(GuestWords)));
+    assert(words != null);
+    var input: u32[4] = {2, 3, 5, 7};
+    var count = sizeof(decltype(input)) / sizeof(u32);
+    var edit = temporal_edit(h);
+    var write = temporal_store_at(edit, temporal_point(h), &h.bytes[0], bits(u8*, &input[0]), sizeof(decltype(input)));
+    assert(write.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+
+    // First record, then change and restore each individual input word.
+    for (var step: usize = 0; step <= 2 * count; step++) {
+        if step == 0 {
+            assert(temporal_run(h, invoke_guest, bits(u8*, &binding), sizeof(NativeBinding)) == convert(usize, rev.result));
+            assert(h.status == TemporalStatus.Ok);
+            assert(words.outputs[0] == rev.first_output && words.outputs[1] == rev.second_output, "wrong initial store destination or value");
+        } else {
+            var lane = (step - 1) / 2;
+            input[lane] ^= 8;
+            edit = temporal_edit(h);
+            assert(temporal_replace(edit, write, bits(u8*, &input[0])));
+            assert(temporal_repair(edit) == TemporalStatus.Ok);
+            assert(h.reruns == convert(usize, (rev.read_mask >> convert(u32, lane)) & 1));
+        }
+        var outputs: u32[2] = default;
+        var result = ordinary(&input[0], &outputs[0]);
+        assert(h.calls.data[0].result == convert(usize, result));
+        for (var i: usize = 0; i < count; i++) { assert(words.inputs[i] == input[i]); }
+        assert(words.outputs[0] == outputs[0] && words.outputs[1] == outputs[1]);
+    }
+    if rev.changes_read_address {
+        // The store to out[0] precedes the newly selected read of p[3].
+        // Refusal must restore both that store and the changed input.
+        input[0] = 18;
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, write, bits(u8*, &input[0])));
+        assert(temporal_repair(edit) == TemporalStatus.Trap);
+        assert(words.inputs[0] == 2 && words.outputs[0] == 2 && words.outputs[1] == rev.result);
+        assert(h.calls.data[0].result == convert(usize, rev.result));
+        input[0] = 4;
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, write, bits(u8*, &input[0])));
+        assert(temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1);
+        var outputs: u32[2] = default;
+        var result = ordinary(&input[0], &outputs[0]);
+        assert(words.inputs[0] == input[0] && words.outputs[0] == outputs[0] && words.outputs[1] == outputs[1]);
+        assert(h.calls.data[0].result == convert(usize, result));
+    }
+}
+
+fn reload_edits(): void {
+    var original = init(GuestEdit) { path: "./sum.so", body: "var v=p[0]+p[1]; out[0]=v; return v;", result: 5, first_output: 5, second_output: 0, read_mask: 3, changes_read_address: false };
+    var branch = init(GuestEdit) { path: "./branch.so",
+        body: "var v=p[0]; out[0]=v; if v<16 {v+=p[2];} else {v+=p[3];} out[1]=v; return v;",
+        result: 7, first_output: 2, second_output: 7, read_mask: 5, changes_read_address: true };
+    var cases: GuestEdit[10] = {
+        original,
+        {"./product.so", "var v=p[0]*p[1]; out[0]=v; return v;", 6, 6, 0, 3, false},
+        {"./load.so", "var v=p[0]*p[2]; out[0]=v; return v;", 10, 10, 0, 5, false},
+        {"./store.so", "var v=p[0]*p[2]; out[1]=v; return v;", 10, 0, 10, 5, false},
+        {"./extra_store.so", "var v=p[0]*p[2]; out[0]=p[1]; out[1]=v; return v;", 10, 3, 10, 7, false},
+        {"./no_store.so", "return p[0]*p[2];", 10, 0, 0, 5, false},
+        branch,
+        {"./loop.so", "var v:u32=0; for(var i:usize=0;i<3;i++){v+=p[i];} out[1]=v; return v;", 10, 0, 10, 7, false},
+        {"./short_loop.so", "var v:u32=0; for(var i:usize=0;i<2;i++){v+=p[i];} out[1]=v; return v;", 5, 0, 5, 3, false},
+        original
+    };
+    var sources = getenv("TOWER_EDIT_SOURCES") != null;
+    foreach (var &rev in &cases) {
+        if sources {
+            assert(printf("%s\timport tower; export fn calc(p:u32*, out:u32*):u32 { %s }\n", rev.path, rev.body) >= 0);
+        } else {
+            check_generation(rev);
+            assert(puts(rev.path) >= 0);
+        }
+    }
+}
+reload_edits();
