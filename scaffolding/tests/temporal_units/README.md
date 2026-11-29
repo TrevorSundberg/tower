@@ -41,3 +41,28 @@ unit-local TemporalFile identity. Growing beyond a history's storage opens
 a new identity. Recompilation drops paths that the compiler stopped reading.
 The host must serialize edits with requests and wait for the reply before
 reading output. The earlier fixed-input admission remains in `checks.tower`.
+
+The `bytes` mode uses the same resolver and compares immutable byte copies
+on each request. The `body` mode uses the temporal file histories. It can
+repair a one-digit edit in a library of single-line exported i32 functions.
+The selected function returns its parameter, or a sibling call on that
+parameter, combined with a decimal literal by addition, subtraction or
+multiplication. Unchanged functions must pass the closed-body admission
+check. The experiment checks the five installed grammar/type inputs against
+the b7524317 profile. Other input shapes go through whole-unit compilation.
+
+On admission, one temporary frontend receives the changed definition and
+the sibling signatures in declaration order. After the join, the coordinator
+compares the selected function's canonical Foundation with the retained
+function carrying the newly checked integer. It restores the old bits if
+the comparison fails. Only the formatter and native backend can consume
+the retained program. Its source document and retired semantic context
+are unsuitable for further editor or semantic queries. All diagnostics for
+a full retry use a fresh batch and the actual source.
+
+The trace gives distinct definitions from the entry path in each successful
+program, including reuse on whole-unit hits. Kernel counts include imported
+definitions, the type prelude and work attempted on failed builds. The
+`body_controls` fixtures exercise a staged call, an untaken division by
+zero, a local rename and stale use, and two successive edits in the middle
+of a library.

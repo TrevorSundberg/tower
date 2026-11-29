@@ -125966,3 +125966,71 @@ independent oracle, the pinned public compiler 7430bdb3 ran both sizes at
 the same source paths and reproduced the fresh CLI artifacts, diagnostics
 and guests, including all same-module reference controls. These final
 comparisons and the later journal entry introduce no runtime code change.
+
+## Repairing one checked native function in its joined world
+
+Host 2, assignment b0f14cf7. The starting point was the verified b7524317
+packet, SHA-256 `b217ac8368d1d56ff7828ca2b5743e8fc88e0ffe9717d723c98c0e12511bb4d3`.
+Its bundle restored `1df761cabfbc3f1a44950f4ba501145d18c71d8e`,
+tree `c7bdcdfaefc4f772633107edb5521fcd93d61765`, into a private local
+main. A rebase of the host's unrelated 68 unpublished commits stopped at
+48f7f66f in execution_core.tower. Aborting restored the original clean
+3a2f6ef5 checkout. This experiment uses the supplied source freeze.
+
+**Ownership and the reuse boundary.** frontend_compile_sources attaches
+module declarations in source order to the unit's root. sem_bodies_pump
+demands a Body query on each eligible function entity. semantic_body_kernel
+checks the declaration's syntax using its lexical scope, parameter bindings,
+types, staged queries, and private result stage. sem_body_publish observes
+the worker's query reads and publishes evaluation aliases and type
+observations after the join. sem_lower_register_first requests Lowering on
+the same subject after Body, KnownSnapshot and aggregate preparation where
+present. semantic_lowering_kernel uses the declaration ordinal to name new
+locals and writes the lowered block in its stage. sem_lower_completed checks
+the subject, query, revision, profile, dispatch and succeeded state.
+
+semantic_compile_budget disposes the SemanticContext, including those
+queries, before the frontend returns. The joined SemanticProgram holds a
+root and an ordered borrowed function index. Its block, parameter, local,
+callee binding and nominal record pointers belong to its unit world.
+frontend_units_close releases the root, destroys the module environment
+and disposes the world. On the 256-sibling edit, the retained function had
+store ID 136558 and the isolated checker returned function 117102. Both
+Foundation kinds had numeric ID 46013. While both worlds were live,
+entity_component_get found the retained function's own component and
+returned null for its lookup with the other world's kind.
+
+**Implemented experiment.** Only the opt-in native two-unit client changes.
+The temporal file repair receipt must report one changed fixed byte at
+unchanged length. The driver checks the old and new digit and all positive
+and negative resolver probes. A small admission predicate checks the
+stock language inputs and the source interval against the joined exported
+declarations. A candidate has a scalar i32 parameter and result, no nominal
+record and no pointers. Each unchanged body is restricted to runtime
+operations on parameter/local names and literal values. The edited expression
+can use an ordinary named sibling call. The driver gives the edited function
+and extern signatures for all its siblings, in their original order, to
+the ordinary frontend. The implementation stores no additional semantic
+graph or persistent per-function dependency list.
+
+The old batch remains joined throughout. The probe has one lane and its
+byte ceiling is the old unit limit less its live charge. After that worker
+joins, the coordinator copies only the checked i32 literal bits onto the
+unique matching Foundation operand, compares the entire formatted function
+and rolls back on mismatch. The callee, parameter and local binding edges
+stay in the old world. The probe closes before backend emission. Source
+offsets retain their width. Only formatting and native emission consume
+this private reused graph. Source syntax and staged analysis results have
+no incremental update contract. Changes outside the admitted subset
+rebuild the unit with the actual source and resolver.
+
+**Oracle admission.** The checked-in Linux bootstrap and LLVM 19 built the
+native driver and opt-in client. The two original 15-request sequences
+reproduced the prior direct and whole-unit work counts. For each size, 65
+Foundation, object and guest files matched the producer bytes. Four captured
+diagnostic streams per size matched after substituting the absolute source
+directory across hosts. Comparisons between modes and fresh cold processes
+on host 2 use the same paths and exact diagnostics. The first compile of
+the extension used the reserved identifier token. A second compile needed
+an explicit import for Foundation tags. Later compilation also caught the
+reserved identifier expected. The packet retains these failed attempts.

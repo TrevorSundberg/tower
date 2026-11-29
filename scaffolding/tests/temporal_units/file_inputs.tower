@@ -15,32 +15,58 @@ extern fn strlen(text: u8*): usize;
 // One paused controller owns these histories. The compiler borrows this
 // collector only from dispatch through join. Rows are individually owned
 // so growing the path index never moves a live TemporalFile.
+struct InputImage { history: TemporalFile; bytes: ByteBuffer; present: bool; }
+
 struct ObservedInput {
     path: ByteBuffer;
     status: u32;
     observed: bool;
-    image: TemporalFile;
+    image: InputImage;
 }
 struct UnitFileInputs {
-    entry: TemporalFile;
+    plain: bool;
+    entry: InputImage;
     disk: vector(ObservedInput*);
     last_identity: u64;
 }
 
 // Existing byte lanes and the length word belong to one open identity. An
 // image which outgrows that allocation starts a fresh file lifetime.
-fn update_image(inputs: UnitFileInputs*, file: TemporalFile*, next: SourceSnapshot): bool {
+extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
+fn clear_image(image: InputImage*): void {
+    if image.history.history != null { assert(temporal_file_close(&image.history)); }
+    bytes_dispose(&image.bytes);
+    image.present = false;
+}
+enum InputChange: u8 { Same, SingleByte, Other }
+
+fn update_image(inputs: UnitFileInputs*, image: InputImage*, next: SourceSnapshot): InputChange {
+    if inputs.plain {
+        if image.present && image.bytes.length == next.size && (next.size == 0 || memcmp(image.bytes.data, next.data, next.size) == 0) { return InputChange.Same; }
+        image.bytes.length = 0;
+        assert(bytes_append(&image.bytes, next.data, next.size));
+        image.present = true;
+        return InputChange.Other;
+    }
+    image.present = true;
+    var file = &image.history;
     if file.history != null {
         var length = file.length;
         var repair = temporal_file_update(file, temporal_file_ticket(file), next, ~convert(usize, 0));
-        if repair.status == FileRepairStatus.Ok { return length == next.size && repair.changed_bytes == 0; }
+        if repair.status == FileRepairStatus.Ok {
+            if length == next.size {
+                if repair.changed_bytes == 0 { return InputChange.Same; }
+                if repair.changed_bytes == 1 { return InputChange.SingleByte; }
+            }
+            return InputChange.Other;
+        }
         assert(repair.status == FileRepairStatus.TooLarge, "cannot repair compiler file snapshot");
         assert(temporal_file_close(file));
     }
     assert(inputs.last_identity != ~convert(u64, 0), "file identity exhausted");
     inputs.last_identity++;
     assert(temporal_file_open(file, inputs.last_identity, next.size, 0, next), "cannot retain compiler file snapshot");
-    return false;
+    return InputChange.Other;
 }
 
 fn observe_input(context: void*, path: u8*, status: u32, data: u8*, size: usize): void {
@@ -60,7 +86,7 @@ fn observe_input(context: void*, path: u8*, status: u32, data: u8*, size: usize)
     row.status = status;
     if data != null { update_image(inputs, &row.image, init(SourceSnapshot) { data: data, size: size }); }
     else {
-        if row.image.history != null { assert(temporal_file_close(&row.image)); }
+        clear_image(&row.image);
     }
 }
 
@@ -74,7 +100,7 @@ fn finish_inputs(inputs: UnitFileInputs*, keep_observed: bool): void {
             inputs.disk.data[kept++] = row;
             row.observed = false;
         } else {
-            if row.image.history != null { assert(temporal_file_close(&row.image)); }
+            clear_image(&row.image);
             bytes_dispose(&row.path);
             free(row);
         }
@@ -82,17 +108,16 @@ fn finish_inputs(inputs: UnitFileInputs*, keep_observed: bool): void {
     inputs.disk.length = kept;
     if !keep_observed {
         vector_dispose(&inputs.disk);
-        if inputs.entry.history != null { assert(temporal_file_close(&inputs.entry)); }
+        clear_image(&inputs.entry);
     }
 }
 
-fn inputs_match(inputs: UnitFileInputs*, source: SourceSnapshot): bool {
-    if !update_image(inputs, &inputs.entry, source) { return false; }
+fn disk_matches(inputs: UnitFileInputs*): bool {
     foreach (var row in &inputs.disk) {
         var text: vector(u8) = default;
         defer vector_dispose(&text);
         if frontend_module_read_disk(row.path.data, &text) != row.status { return false; }
-        if row.image.history != null && !update_image(inputs, &row.image, init(SourceSnapshot) { data: text.data, size: text.length }) {
+        if row.image.present && update_image(inputs, &row.image, init(SourceSnapshot) { data: text.data, size: text.length }) != InputChange.Same {
             return false;
         }
     }
