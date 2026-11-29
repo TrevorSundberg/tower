@@ -206,3 +206,16 @@ the unchanged initializer until the entry is repaired. Another entry
 imports the same provider and uses only the independent function. Its
 provider edit exercises conservative invalidation. Real identical saves
 rewrite the provider on disk, including after a failed build and a full undo.
+
+
+## Rebinding an external call
+
+Set `TOWER_RELOCATION_EDITS=1` when running the controller above, first with
+`TOWER_EDIT_MODE=direct` and then with `TOWER_EDIT_MODE=products` in the same
+fresh output directory. Keep the LLVM tools directory on PATH for `llvm-objcopy`.
+The seven requests rebind a call between two exports, rename a parameter, change
+the argument, introduce an unknown callee, recover and undo. On x64 the call
+instructions remain identical across the rebind. The caller object changes,
+the provider object stays identical, and the linked output changes from 6 to 15.
+The argument edit prints 21. The controller checks all four compiler products
+and the diagnostic against the direct run and compares both restorations.

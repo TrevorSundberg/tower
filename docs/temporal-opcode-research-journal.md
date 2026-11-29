@@ -148969,3 +148969,292 @@ The imported invalid fragment still diagnosed its provider at line 3 and
 preserved the previous module and depfile. The recorded Chromium desktop
 and Pixel 7 emulation checks each produced 42 with zero page errors.
 Those two checks used the candidate site on loopback.
+
+### Host 2 multiline retained edits at 7a269016
+
+The admission trial uses the optional single-lane two-unit client. The
+acceptance gate compares each reply and all published products with a fresh
+compiler and checks sibling generations. A parser probe found CoreExport
+on the checked function entity itself and a local CoreBlock match on its
+body capture. In a 233-byte example the two export ranges began at 14 and
+63, and the blocks began at 41 and 93. The nested return and duplicate digit
+in the other function had distinct match ranges. The module reader itself
+is destroyed after joining. Its match components and the retained checked
+declaration have a common owner. A previously relocated body can leave an
+older parser tree behind, so that path needs separate admission.
+
+The first probe counted seven children on a block with three parse children.
+Body checking had attached Foundation children there. Admission now selects
+children carrying the ordinary ParserMatch component. The test client uses
+the export, block and decimal token matches, and the checked parameter,
+immediate, and direct callee ordinal. Between exports it requires whitespace,
+and in the current source it verifies the stock import and unary i32
+signatures. This rules out an intervening grammar declaration. It inspects
+all returns because a staged caller can depend on the edited function even
+after the interpreter has replaced the call in Foundation.
+
+For a single changed digit in a supported return, the coordinator checks a
+projection with same-width extern declarations. Both checked operands must
+match the absolute range from the parser. The declaration, parameter and
+body remain in the joined store. Only the immediate value and final module
+source snapshot change. Canonical comparison and source-map replacement
+precede revision publication. A failed comparison restores the old bits.
+The eligibility scan runs on edit and adds no persistent per-function index.
+
+Two 25-request sessions with 14 and 258 exports include comments, duplicate
+text, a direct and forward call, a changed callee, staging, reordering,
+nested for/if and early return, a grammar rule introducing an expression
+in the following export, unclosed syntax, repeated semantic errors, undo,
+and a failed write. The installed CLI at one worker independently compiled
+both units to Foundation and LLVM objects for every revision. A fresh link
+and execution checked each valid snapshot. Four large cold cases repeated
+at four workers. Each error withdrew all four destinations. A forced disk
+write failure and retry verified the retained product revisions. The
+seven eligible edits checked one definition per request and kept 13 or 257
+siblings. The staged callee edit updated both guest results via fallback.
+The complex nested control edit also rebuilt its library. A separate
+comparison matched 17 original leaf and refusal revisions to the host 4
+packet, normalizing the checkout prefix for diagnostics.
+
+On host 2 (Ryzen 5 3600, six cores/twelve threads, Linux x64, LLVM 19.1.7,
+one compiler lane pinned with the controller to CPU 2), four warm-cache
+balanced pairs gave median predecessor/candidate session wall times of
+5.195/5.145 s and 7.260/7.155 s. Server CPU was 4.850/4.805 s and
+6.745/6.710 s. Opening the first revision cost 394.317/394.122 ms and
+498.662/498.603 ms. GNU time process peak RSS increased from 103652 to
+107982 KiB and from 109376 to 117264 KiB. The final resident samples were
+101734/105838 KiB and 109376/115256 KiB. The two-unit frontend charge before
+the first edit stayed at 8828641 and 15868052 bytes. Product capacity
+peaked at 22088 and 198542 bytes for both executables. The short call-digit
+edit regressed from 191.878 to 196.829 ms even though only one body was
+checked. The large equivalent took 301.490/299.226 ms. Table rows for
+all revisions, including slower fallbacks, are in the worker packet. With
+unchanged numbers of 18 library object emissions, Body/Lower entries
+decreased from 368/340 to 277/249 and from 5980/5220 to 4181/3421.
+The shorter semantic path still builds an isolated frontend and re-emits
+the whole changed library. Timings are for this optional client.
+
+A counterexample to using the block range alone places a trailing comment
+inside the previous block after its last return. The parser range is valid,
+but the normal comment attachment selects the following declaration. The
+projected extern drops that text. The two canonical function strings
+differed after the trial literal copy. The rollback audit verified the old
+bytes, every formatter span and revision 1 before the rebuild. Its repeat
+reused the new revision. Three fresh process comparisons verified these
+replies. A named kernel observer separately confirmed the changed function
+was the sole user Body and Lower entry on each of the seven admitted edits
+in the 258-definition session. For the loop, grammar and staged-callee
+edits all 258 entered both kernels.
+
+A separate open/edit/undo process pair on the 14-export input took
+0.840/0.850 s median (four scored pairs), a short-session regression.
+Its first build took 395.571/395.077 ms and peak RSS rose from 100312 to
+105672 KiB. ASan with leak detection and fixed-address TSan each passed
+the 25-request multiline suite, the producer's late relocation refusal,
+and the trailing-comment counterexample on the first launch. The linked
+driver and parser-nodes objects were instrumented. Maps identify
+runtime-allocate.o and tower_work_host.o. LLVM, the rest of the semantic
+pipeline and the guest were outside these passes. Source-level UBSan and
+parallel repair are outside the implemented instrumentation and client.
+The host lacks cgroup memory.peak: the final host telemetry command failed
+after all 28 main comparison runs. GNU time and sampled process RSS were
+collected for each run. Raw traces, receipts, sources, commands and build
+inputs are in worker packet a6935c07-bc42-4d32-bc2c-d4df7d719143.
+
+### Worker qualification of c99bea15 on the public property-row source
+
+Assignment b4fa8cd3-c3c3-4307-945e-c0e5e828f388 ran on host 4. The checked-in Linux x64 compiler and resource checksums at c99bea15 were the initial build inputs. A private main started at 6812b09c. The worker imported the supplied source and journal bundles and reproduced bbf9f84c, aa324046, edf6c948 and c99bea15 in order. Git's union driver selected different journal bytes on an integration step. Checking the second parent's complete merge-base prefix and appending the raw suffix to the first parent gave the requested index tree. The final source tree was bdb7e5e61a359af1932ef62700bd429ea8a88c1a. The evidence includes both parent IDs at every step.
+
+The native inspector emitted an align-one i16 load in the ordinary guest and a two-byte history load in its framed entry. Its masks were 0,5,6,7,8,4,4,0,0,5,15. All eleven edits and their display values passed. The real Fast pool completed the common-source join, owner refusal and cancellation, migration and drain at widths two and four. Sixteen additional overlap trials passed. Dropping a join range produced the expected cold Graph/Fast mismatch. All 67 retained sibling snapshots across seven sequences matched the producer's body counts and available Foundation, object and stdout bytes. Seventy fresh width/snapshot checks passed. The large expression edit reused 257 of 258 bodies. The staged-call observer also matched the producer's recorded evaluation and read rows on the integrated source.
+
+The seed reproduced all 37 inventoried first-generation products across two clean build directories. The second and third generations matched each other on the same 37 products and complete resources. A separate comparison across the seed-built and successor-built generations found ten different products. Holding the build path fixed did not remove them. In a representative Mach-O compiler unit, the compiler built from bbf9f84c and both c99bea15 successors emitted identical LLVM text. That text differs from the checked-in seed's output. The package contains the independently reproduced seed-built Release driver.
+
+The worker ran the address/leak and thread instrumentation on the retained sibling edit and late refusal. The pool address/leak and thread binaries also completed at widths two and four. Three width-four TSan starts failed the personality check before entry. Their statuses, the successful retries, access hooks and actual link maps are in the evidence. The sibling instrumentation covered the retained driver and parser-nodes unit. Tower source UBSan, browser sanitizers, and physical handset execution have no result in this packet. No comparative speedup is inferred from qualification durations.
+
+The installed compiler emitted the same flat-u32 vertex and fragment SPIR-V and disassembly as the public fafc398a Linux package at jobs one and four. Debian spirv-tools 2023.1-2 validated both modules. The signed flat fragment failed with its expected diagnostic. Forty-four native package differential cases ran. The bytecode package suite passed six checks in its test reactor. The release reactor passed five and skipped its omitted test export. The public parent and candidate produced identical four- and eight-byte-pointer packages. The candidate Linux driver and checked-in bootstrap executed each through Graph and Fast and matched the expected output.
+
+The direct Pages parent is 40328040ac6ad2c7c7b6e4cb5830401c816122ae. Its complete receipt and provenance are embedded in the candidate manifest. All 14 existing download entries, the served guest revision module and its declared source remain intact. The release candidate adds the c99bea15 Linux package and replaces five existing assets (four compiler images and the editable recipe). The compiler collector matched 830 independent source rows to c99bea15 and 26 generated rows to the parent. The flat shader emitter also matched public 948b5927. The LLVM/cross rebuild permuted the upstream members and their chunk boundaries. All 89 portable, 1,452 LLVM and 1,666 cross member digests matched the retained and public sets, including multiplicity. The handoff keeps the public support files and uses their exact aggregate byte counts. The frozen and fresh chunk layouts produce different LLVM/cross successor hashes. The unedited receiver reproduced its own three reactor hashes using the delivered chunks. Two edited generations converged on all 25 objects and three reactors and ran the changed diagnostic.
+
+The restored Pages candidate 1ec1fece1275eca924b4aef2ffa50ba987e49154 has manifest SHA-256 94a5f7d018a26710d617d659397542254da0821b17f38feae91b36a9e74cd444. The loopback verifier checked 131 assets and returned 42 without a page error on desktop and Pixel 7 emulation. Both also passed fresh and reused LLVM instances across nine two-unit edits, including rejection and undo. The worker separately tested the parent and all 130 of its assets. HTTPS from this worker still returned the older a580e70a receipt for plain and cache-busted requests.
+
+Publication compatibility needs a manager decision. The live c589c440 editable execution_history integrates revision-owned guest release, record and install. Its separate library/temporal_guest.tower project row and these functions are absent from the assigned c99bea15 tree. The exact new recipe reflects that difference. The existing served module, its download and its provenance are preserved, but promoting this candidate at the root would roll back the live editable lifetime fix. Public journal commit 3169e030 independently identifies this boundary. Private loopback qualification does not validate a subsequent source merge or a hosted deployment.
+
+On the same Ryzen 7 5800H worker the isolated one-lane retained client and direct client each ran a warmup and three scored sessions at each size. The controller pinned each to CPU 2 and verified every output against cold snapshots. For the 14-body edit sequence, median wall/CPU seconds and process peak KiB were 2.86/2.58/108300 retained and 5.36/4.96/98508 direct. At 258 bodies they were 3.80/3.50/118168 retained and 6.51/6.11/102184 direct. The retained host-4 producer's candidate medians were 2.885 and 3.780 seconds at those sizes. Its six scored runs belong to the preceding implementation. Eight additional desktop/mobile isolation, portable fallback and module-input-error Playwright cases passed on the restored candidate. The Linux package has a system LLVM RUNPATH of /usr/lib/llvm-19/lib.
+
+### Host 12 qualification of the combined staged and leaf compiler
+
+Assignment b8258f5e-0777-49ed-85b5-8bc1e41c777e used public history through
+21319a74 and the four producer archives in the assigned input manifest.
+All four archive digests and all ten required member digests and sizes
+matched. The worker fetched the staged result's source/source.bundle and
+the leaf result's evidence/source.bundle. A private main recreated all six
+pairs of merge commit and tree. For the journal conflict the private clone
+selected the text merge driver after the repository's union driver produced
+an unexpected third tree. Replaying the prescribed byte merge produced
+27f4338cc95d05cac68e7ca575227099993e7a31, tree
+099f697df36bdf4fc4470a8d8cb8e5a9206bf868. The source bundle restored that
+tree in a receiver with its own object database and full public source
+ancestry. No compiler implementation edits were needed.
+
+The checked-in bootstrap compiled the disk client's library object in
+2.783 s wall and the live controller object in 0.929 s at one job. The
+disk object matched the ordinary native build. The clean, serial, default
+Release build with LLVM 19.1.7 and no bootstrap override reproduced the
+packaged compiler executable. Initial parallel builds inside the worker's
+SDK mount failed on generated helpers. Unmounted builds found no system
+Scrt1.o when linking. The successful clean build made the SDK's three CRT
+objects visible at the standard locations for the entire build.
+
+The direct, staged-check and staged sessions completed all 16 requests at
+widths one and four. Fresh CLI processes produced both units' Foundation
+and objects at each width. The linked cold guests and normalized semantic
+errors agreed. All 96 work-count rows matched worker 6f5f6b98. On the
+independent edit the library performed 27 Evaluation kernels versus 29
+cold, with nine Body and ten Lower in both. The nested leaf required 29
+again. Ignoring the nested source version and immediate made the wrong
+guest print 28 instead of 29 at both widths. The join cancellation probe
+observed two pending receipts, followed by zero running workers, tickets
+and charged receipt bytes on drain. The next edit succeeded. A zero-byte
+optional receipt budget denied the grant and preserved the cold results.
+
+All seven leaf and control workloads completed on the integrated driver.
+The 67 requests included malformed inputs and native write faults. The
+controller compared each successful Foundation, both objects and guest
+stdout with direct. The independent CLI repeated the products, guest
+execution and semantic diagnostics, including three additional comparisons
+at width four. The narrower and larger leaf corpora and the late relocation
+refusal retained the prior producer's results. The explicit location and
+identity assertions ran in the joined owner; the late refusal then rebuilt
+and the repeated request succeeded.
+
+The private Pages candidate has the published Fast package at 40328040 as
+its immediate parent. Four reactor assets and seven source-backed project
+rows changed, and three editable link plans each gained the two frontend
+exports for final source replacement and staged scalar admission. The
+link support and published guest resources matched the parent. The worker
+used the original build identities for inherited files and included the
+previous manifest provenance and receipt in the candidate manifest. Local
+receipt verification, the 131-asset inventory and desktop and mobile
+Chromium deployment checks ran against a restored copy.
+
+The Pages receiver restored commit 8d599d904e7207d600f81cd93278a04c01111afa
+over 40328040. The combined source bundle's SHA-256 reproduced the supplied
+manager digest 2bbc0ee229d334a7d2f3dc30f1c505c46634d40514190face90f6e4fd463e762.
+On host 12 the clean default Release build took 144.66 seconds wall,
+143.33 seconds user plus system and 798,788 KiB peak RSS. The packaged
+ELF SHA-256 was e70432f014ade3fcf7b9e392112d27893002558898ea2af7eb54501c71ce33c0.
+The relocated development package passed. Windows PE execution needed WSL
+interop or Wine and was skipped. Linux x64 and QEMU ARM64 executed the
+browser-exported guests and linked libraries.
+
+One strict freeze gate remained red. The checked-in seed's Linux x64
+optimized UTF-8 IR differed in block names and order, although its object
+matched the successor's bytes. The published compiler extracted from the
+40328040 parent reproduced the candidate IR and object on that source.
+Using that published compiler as the predecessor, the unchanged strict
+comparator passed all 29 unit/target pairs and its explicit grammar
+controls. The two predecessor results are recorded separately. The source
+freeze and seed remain at their supplied identities.
+
+Ninety native core registrations, both WASI core runners, fifteen focused
+native registrations, nine property/oracle registrations, sixteen repeated
+Fast pool runs and its range-drop control completed. The property guest's
+byte and word results agreed in Graph, Fast and ordinary LLVM execution.
+ASan with leaks and TSan exercised both staged widths, the leaf and refusal
+sequences, the same/old image owners and the cross-lane Fast pool. Eleven
+TSan startup attempts failed before entry, followed by completed runs.
+The disk-client link maps locate the allocator and pthread transport in
+libtower-compiler-memory.a. The tests exercised instrumented lookup,
+evaluation and leaf publication. Foreign LLVM, browser sanitization and
+Tower-source UBSan have no coverage from these runs.
+
+Both edited browser compiler generations reproduced all 25 objects and
+three reactor hashes. The full worker-local Playwright suite passed 246
+tests, with two generation cases restricted to desktop. The Node suite
+reported 509 passes, two optional export skips and one LR determinism
+failure when given the release image for the test-only function. Supplying
+the separate threaded LR fixture made all four registrations in that file
+pass. Both desktop and mobile dedicated worker probes compared the 15
+noncancelled staged snapshots against fresh browser compiler instances
+and the Linux guest values. Host 12 made no public ref changes.
+
+Matched trials ran one at a time under the host timing lock after the
+browser and Node suites finished. Host 12 has an AMD EPYC 7282 with 16
+cores, 32 hardware threads and a 15.36 CPU quota. Each mode received one
+unscored warm-up and three scored sessions. Jobs one and four used CPU 2
+and CPUs 2–5 respectively. The throttled-period counter did not advance.
+On the independent scalar edit, median retained/staged times in ms were
+264.733/265.601 for the small input and 392.236/394.173 for the larger
+input at one worker. At four they were 358.683/362.371 and 500.371/499.470.
+The two saved Evaluation kernels did not produce a consistent wall-time
+benefit. At one worker the larger leaf sequence took 5.31 s wall, 4.93 s
+CPU and 116,440 KiB peak RSS in integrated body-products mode, versus
+9.05 s, 8.57 s and 101,604 KiB for direct. The leaf producer binary on
+the same host took 5.33 s, 4.94 s and 116,516 KiB. On the smaller
+sequence both integrated and producer body-products medians were 4.00 s.
+The per-request files, samples, failure logs, SHA-256 inventory, bundles,
+sanitizer maps and receiver checks are in the b8258f5e evidence packet.
+
+### Receiver checks for the retained compiler and LLVM object relocation edits
+
+The host 2 multiline packet (a6935c07, SHA-256
+`2a28e76b24fb8aa9f05f447e89bea6bb2b9104d800f1f6b11750b8192b316dda`)
+contains 5,400 indexed files. The 53 saved revisions include successful
+multiline return edits, whole-unit fallback and comment-attachment refusal.
+The host 4 integrated packet (b4fa8cd3,
+`d5b81d9407fd1d4b5c16f720c9d8f29ba4e956e054d5f89f786312f96223147b`)
+contains 3,940 indexed files. The candidate at 1ec1fece passes its asset
+manifest, but its editable compiler omits the revision-owned Fast instruction
+lifetime change and its project omits the later guest module. Use that freeze
+for its qualified source and measurements only.
+
+Host 12 delivered 8,898 indexed files for 27f4338c (b8258f5e,
+`09787866cc4ba320d5de89f1cece46942646d6981db058abf06c6627e6edf072`).
+Receiver checks covered every file digest, the three bounded Git bundles, the
+Pages tree and its parent, and the strict UTF-8 comparison. All three object
+digests agree. The published predecessor and candidate agree on the optimized
+IR. The checked-in seed differs in the loop block order and names. Its default
+comparison in the playground checks stops there, even though the comparison
+against the published predecessor succeeds on all 29 pairs. Keep the runtime
+candidate 8d599d90 pending the default comparison. The previous deployment
+40328040 owns its own runtime provenance. Job 1a2590e4 has the original
+failure artifacts and the matching source to trace the first divergence.
+
+The new regression runs seven Linux x64 requests through the existing native
+two-unit driver. The control host compiled the Tower controller with the
+hash-verified fafc398a development package from Pages 40328040 and LLVM
+19.1.7. The retained driver and guest runtime came from the indexed multiline
+packet above. Set `TOWER_RELOCATION_EDITS=1` and run the direct, retained and
+products modes as documented in the temporal_units README. All 21 requests
+passed. On every successful revision a separate invocation of the packaged
+CLI reproduced each unit's Foundation and ELF object. All three modes withdrew
+products for the unknown callee, and the fresh CLI reported the same diagnostic.
+The test changes fixtures only. Timing the controller would measure file copies,
+links and guest launches rather than a change in compiler performance.
+
+Rebinding rose to mint preserves the x64 instruction bytes (SHA-256
+`c9dc07528d06be7d0140229da468d4ea8310c9f6bbf7579bdc0e948c0e43ae15`)
+and the provider object. llvm-readobj reports the PLT32 relocation at offset
+7 with addend -4 in both objects, now referring to mint. The linked guest
+prints 15. Deliberately linking the old caller against the current provider
+prints 6. The local parameter rename preserves the complete object. The
+argument edit prints 21, recovery prints 15 and undo restores the original
+object and prints 6.
+
+The rename gives a precise convergence point. In products mode unit 0 reports
+one backend lowering, zero raw-IR matches and one emission. The ordinary
+CLI's raw IR names the local alloca differently. Its optimized IR matches
+byte-for-byte (`356c16b1d2f8da4c25a712fc53c7ad493a8f1d08e0bb48b06b20675329f2bee1`).
+Thus this edit still pays for emission today. A shared temporal backend trial
+should preserve the observable raw IR while demonstrating which downstream
+work the changed name reaches. A symbol rebind must invalidate the complete
+object even if its instruction bytes converge.
+
+The LLVM gitlink is 1e57ee22ca274b663eeb279fd86e7010a8441c99. Its MCAssembler
+calls the target backend after resolving a fixup. The x86 implementation
+writes little-endian bytes into the fragment and can report a range error.
+The ELF writer also consumes relocation metadata. Both are candidate boundaries
+for a later recording trial. The linked edit regression establishes the output
+oracle. It does not instrument LLVM's own host code.
+[Pinned assembler](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/MC/MCAssembler.cpp#L945-L962)
+and [x86 fixup implementation](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp#L648-L678).

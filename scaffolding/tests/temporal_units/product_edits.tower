@@ -77,3 +77,21 @@ fn body_product_edits(visit:function(void, UnitEdit)):void {
     visit_library(visit, {label:"reject", library_error:true, ..default}, changed, "return missing;");
     visit_library(visit, {label:"repair", output:"8\n12\n", restore:"retry", ..default}, changed, c);
 }
+
+// Both providers use the same calling convention. Switching the target can
+// change the link result even when every instruction byte stays the same.
+fn relocation_edits(visit:function(void, UnitEdit)):void {
+    var base = "import tower; extern fn rose(x:i32):i32; extern fn mint(x:i32):i32; fn choose(x:i32):i32 { return rose(x); } print(choose(5));";
+    var rebound = "import tower; extern fn rose(x:i32):i32; extern fn mint(x:i32):i32; fn choose(x:i32):i32 { return mint(x); } print(choose(5));";
+    var renamed = "import tower; extern fn rose(x:i32):i32; extern fn mint(x:i32):i32; fn choose(value:i32):i32 { return mint(value); } print(choose(5));";
+    var argument = "import tower; extern fn rose(x:i32):i32; extern fn mint(x:i32):i32; fn choose(value:i32):i32 { return mint(value + 2); } print(choose(5));";
+    var invalid = "import tower; extern fn rose(x:i32):i32; extern fn mint(x:i32):i32; fn choose(x:i32):i32 { return gone(x); } print(choose(5));";
+    var providers = "import tower; export fn rose(x:i32):i32 { return x + 1; } export fn mint(x:i32):i32 { return x * 3; }";
+    visit({label:"base", entry:base, library:providers, grammar:"import tower;", output:"6\n", ..default});
+    visit({label:"rebind", entry:rebound, output:"15\n", ..default});
+    visit({label:"local_rename", entry:renamed, output:"15\n", ..default});
+    visit({label:"argument", entry:argument, output:"21\n", ..default});
+    visit({label:"invalid", entry:invalid, ..default});
+    visit({label:"recover", entry:rebound, restore:"rebind", output:"15\n", ..default});
+    visit({label:"undo", entry:base, restore:"base", output:"6\n", ..default});
+}

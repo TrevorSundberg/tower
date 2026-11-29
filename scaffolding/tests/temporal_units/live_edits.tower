@@ -273,7 +273,27 @@ fn visit_edit(edit:UnitEdit):void {
     }
 }
 
+fn check_relocation_edits():void {
+    relocation_edits(visit_edit);
+    assert(system("llvm-objcopy --only-section=.text -O binary base/entry.o base/text.bin") == 0);
+    assert(system("llvm-objcopy --only-section=.text -O binary rebind/entry.o rebind/text.bin") == 0);
+    var code = load("rebind/text.bin");
+    defer bytes_dispose(&code);
+    assert(code.length != 0, "empty x64 instruction section");
+    compare_snapshot("", "base", "text.bin", code.data, code.length);
+    var provider = load("rebind/neighbor.o");
+    defer bytes_dispose(&provider);
+    compare_snapshot("", "base", "neighbor.o", provider.data, provider.length);
+    var before = load("base/entry.o");
+    var after = load("rebind/entry.o");
+    defer bytes_dispose(&before); defer bytes_dispose(&after);
+    assert(before.length != after.length || memcmp(before.data, after.data, after.length) != 0,
+        "rebinding an external call must change the object");
+    compare_snapshot("", "local_rename", "entry.o", after.data, after.length);
+}
+
 fn run_edits():void {
+    if getenv("TOWER_RELOCATION_EDITS") != null { check_relocation_edits(); return; }
     if layout_sequence { layout_edits(visit_edit); return; }
     if zero_hits { different_products(visit_edit); return; }
     if body_sequence { body_product_edits(visit_edit); return; }
