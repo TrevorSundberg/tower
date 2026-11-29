@@ -124735,3 +124735,48 @@ CMake registration exposed the four entry checks. Configuration required the
 checked bootstrap path and the LLVM 19 tool directory on PATH. Integrated
 linked execution, rerunning timings with root recording present, and building
 the matching Pages distribution are worker qualification steps.
+
+### Dependent repair across worker threads
+
+One producer supplies a byte to two consumers. A fourth history takes an
+independent input. Each job borrows one region until its receipt. After the
+producer joins, the coordinator copies its output by value and wakes consumers
+whose private inputs differ. It publishes a generation after all required jobs
+succeed. A trap or cancellation can leave completed work in private histories.
+Retry and superseding edits compare against those private inputs. Readers keep
+the previous complete snapshot until publication. The fixture registers the
+two dependencies explicitly and has a single coordinator reading the snapshot.
+
+Worker 750e3dd8 used the production pthread transport on a Ryzen 7 5800H
+with four physical cores selected. Changing the source from 10 to 11 left the
+handed-off byte at 5 and replayed only the producer. Changing it to 14
+replayed the producer and both consumers. A trap after a candidate store and a
+cancellation at a receipt each preserved the prior published generation. The
+two consumers exchanged recording threads for repair. Across 72 paced trials
+the sum of their thread CPU times exceeded the enclosing wall interval by
+5.25–5.81 ms. A cold serial evaluator checked each row and the ordered callback
+trace. Removing one edge, reversing trace order or exposing a cancelled result
+each made the test fail.
+
+The manager checked all 463 member digests of evidence archive
+`6dcc98f183d85555cc3ed985191f6ed1d9dae4443d0fea9536bfdd3fa518aff0`,
+compared the nine serial/threaded/sanitized transcripts and recalculated the
+72 CPU overlaps. On that worker source, medians of nine warm second invocations
+for one pair of one-byte edits were 0.751 µs inline, 31.979 µs with two lanes
+and 32.440 µs with four. These samples include repair, publication and the cold
+checks. The completed ASan/LSan and TSan selections covered each width.
+There were 32 additional TSan startup failures before main. This experiment
+covers exclusive histories and copied handoffs. Replay of shared mutable
+memory and speedup on a compiler workload remain open.
+
+The integrated fixture uses the compact history layout on 599d0c3b. Build
+`tower-temporal-handoff-tests` with native work tests enabled and select
+`^tower-temporal-handoff-(1|2|4)$` in CTest. On the control host, the checked
+Linux bootstrap and Clang 19 built both the handoff and existing pool fixtures
+with one compiler job. Both one-lane CTests passed. All 150 integrated handoff
+trace rows matched the worker transcript. Retained capacity was 6,144 bytes
+across four histories, including allocated vectors, region storage and initial
+producer links. Binding the process to one CPU and requesting four returned 77
+with the granted capacity. The two- and four-lane CTests require worker
+qualification on the integrated layout. This change adds native tests only.
+The pending 599d0c3b distribution supplies the compiler build for publication.
