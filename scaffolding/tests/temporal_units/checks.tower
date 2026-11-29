@@ -1,0 +1,320 @@
+import tower;
+import ..library.testing;
+import ..library.temporal_history;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import ..compiler.semantic_program_types;
+import ..compiler.format_types;
+import ..compiler.component_kinds;
+import ..compiler.compiler_kernel;
+import ..compiler.grammar_types;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+extern fn driver_report(message: u8*, offset: usize, text: u8*, length: usize, path: u8*, modules: void*): void;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+extern fn host_json_unsigned(out: ByteBuffer*, number: u64): bool;
+extern fn unlink(path: u8*): i32;
+extern fn __errno_location(): i32*;
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+extern fn frontend_units_create_bounded(count: usize, workers: usize, bytes: usize, width: u32, revision: u64,
+    profile: u64, bedrock: u8*, foundation: u8*, library: u8*): void*;
+extern fn frontend_units_source(batch: void*, ordinal: usize, path: u8*, source: u8*, length: usize): bool;
+extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
+extern fn frontend_modules_world(environment: void*): void*;
+extern fn frontend_modules_source(environment: void*, path: u8*, source: u8*, length: usize): bool;
+extern fn frontend_units_step(batch: void*, wait: bool): bool;
+extern fn frontend_units_program(batch: void*, ordinal: usize): SemanticProgram*;
+extern fn frontend_units_failed(batch: void*): usize;
+extern fn frontend_units_error(batch: void*): u8*;
+extern fn frontend_units_error_offset(batch: void*): usize;
+extern fn frontend_units_work_budget(batch: void*): WorkBudget*;
+extern fn frontend_units_close(batch: void*): void;
+extern fn compiler_node_world(node: void*): void*;
+extern fn compiler_node_type(node: void*, kind: u32): void*;
+extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
+extern fn format_entity(out: FormatResult*, root: void*, syntax: void*, foundation: void*, matches: void*): void;
+extern fn format_dispose(out: FormatResult*): void;
+extern fn backend_open(target: u8*): void*;
+extern fn backend_close(backend: void*): void;
+extern fn backend_retain_ir(backend: void*, retain: bool): bool;
+extern fn backend_lower(backend: void*, root: void*, functions: void**, count: usize, width: u32, library: bool): bool;
+extern fn backend_optimize(backend: void*, optimize: bool): bool;
+extern fn backend_emit(backend: void*): bool;
+extern fn backend_bytes(backend: void*): u8*;
+extern fn backend_size(backend: void*): usize;
+
+fn now(): usize {
+    var stamp: usize[2];
+    assert(clock_gettime(1, &stamp[0]) == 0);
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+fn append(buffer: ByteBuffer*, text: u8*): void { assert(bytes_append(buffer, text, strlen(text))); }
+fn path(directory: u8*, name: u8*): ByteBuffer {
+    var out: ByteBuffer = default;
+    append(&out, directory); append(&out, "/"); append(&out, name);
+    assert(host_text_terminate(&out));
+    return out;
+}
+fn read(directory: u8*, name: u8*): ByteBuffer {
+    var file = path(directory, name);
+    defer bytes_dispose(&file);
+    var out: ByteBuffer = default;
+    assert(driver_read_file(file.data, &out), "read fixture input");
+    return out;
+}
+fn save(directory: u8*, name: u8*, data: u8*, length: usize): void {
+    var file = path(directory, name);
+    defer bytes_dispose(&file);
+    assert(driver_write_file(file.data, data, length), "write fixture artifact");
+}
+
+enum Revision: usize { Base, Rename, Arithmetic, Dependency, Invalid, InvalidAgain, Repair, Repeat, Count }
+fn generate(directory: u8*, phase: Revision, bodies: usize): void {
+    var entry: ByteBuffer = default;
+    defer bytes_dispose(&entry);
+    append(&entry, "import tower;\nimport leaf;\nextern fn neighbor(x:i32):i32;\nfn area(x:i32):i32 {\n    var ");
+    var name = phase == Revision.Base ? "width" : "depth";
+    append(&entry, name); append(&entry, " = x + ");
+    append(&entry, convert(usize, phase) < convert(usize, Revision.Arithmetic) ? "1" : "2");
+    append(&entry, ";\n    return ");
+    append(&entry, phase == Revision.Invalid || phase == Revision.InvalidAgain ? "ghost" : name);
+    append(&entry, " * factor();\n}\nprint(neighbor(area(13)));\n");
+    save(directory, "entry.tower", entry.data, entry.length);
+    var leaf = convert(usize, phase) < convert(usize, Revision.Dependency) ? "import tower; fn factor():i32{return 3;}\n" : "import tower; fn factor():i32{return 4;}\n";
+    save(directory, "leaf.tower", leaf, strlen(leaf));
+    var neighbor: ByteBuffer = default;
+    defer bytes_dispose(&neighbor);
+    append(&neighbor, "import tower;\n");
+    for (var i: usize = 0; i < bodies; i++) {
+        append(&neighbor, "export fn part_"); assert(host_json_unsigned(&neighbor, convert(u64, i)));
+        append(&neighbor, "(x:i32):i32 { var v=x; for(var j:i32=0; j<4; j++){v+=j;} return v; }\n");
+    }
+    append(&neighbor, "export fn neighbor(x:i32):i32 { return part_0(x) - 6; }\n");
+    save(directory, "neighbor.tower", neighbor.data, neighbor.length);
+}
+
+struct Counts { checks: usize; bodies: usize; lower_jobs: usize; emits: usize; }
+struct Slot {
+    input: TemporalWrite;
+    owner: void*;
+    program: SemanticProgram*;
+    root: void*;
+    world: void*;
+    counts: Counts;
+}
+struct Run {
+    resources: u8*;
+    logical: u8*;
+    bedrock: ByteBuffer;
+    foundation: ByteBuffer;
+    retained: bool;
+    trace: bool;
+    slots: Slot[2];
+}
+
+fn retire(slot: Slot*): void {
+    if slot.owner != null { frontend_units_close(slot.owner); }
+    slot.owner = null; slot.program = null; slot.root = null; slot.world = null;
+}
+
+fn observe(context: void*, phase: GrammarPhase, entering: bool, ordinal: usize, kind: usize): void {
+    if !entering { return; }
+    var counts = bits(Counts*, context);
+    if phase == GrammarPhase.SemanticRun { counts.checks++; }
+    if phase == GrammarPhase.SemanticKernel {
+        if kind == convert(usize, CompilerKernelKind.Body) { counts.bodies++; }
+        if kind == convert(usize, CompilerKernelKind.Lower) { counts.lower_jobs++; }
+    }
+}
+
+// The callback publishes the byte span the unit service will actually read.
+// Allocating worlds or running the compiler inside a replay would introduce
+// untracked effects. The coordinator owns those results after repair commits.
+fn snapshot(frame: TemporalFrame*, arguments: u8*): usize {
+    var extent = frame.history.size / 2;
+    temporal_record_move(frame, frame.history.bytes + extent, frame.history.bytes, extent);
+    return extent;
+}
+fn submit(slot: Slot*, input: ByteBuffer*): bool {
+    var h = slot.input.owner;
+    if h == null {
+        h = temporal_create();
+        assert(h != null && input.length <= temporal_row_limit / 4);
+        var region = temporal_record_region(h, input.length * 2);
+        assert(region != null);
+        var edit = temporal_edit(h);
+        slot.input = temporal_store_at(edit, temporal_point(h), region, input.data, input.length);
+        assert(slot.input.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+        assert(temporal_run(h, snapshot, null, 0) == input.length && h.status == TemporalStatus.Ok);
+        return true;
+    }
+    assert(input.length == h.size / 2, "fixture requires fixed framed extents");
+    var edit = temporal_edit(h);
+    assert(temporal_replace(edit, slot.input, input.data) && temporal_repair(edit) == TemporalStatus.Ok);
+    assert(h.reruns <= 1);
+    return h.reruns != 0;
+}
+
+fn history_bytes(h: TemporalHistory*): usize {
+    if h == null { return 0; }
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+}
+fn compile_unit(run: Run*, unit_index: usize, phase: usize, file: u8*, blob: u8*, extent: usize): bool {
+    var slot = &run.slots[unit_index];
+    assert(slot.owner == null);
+    var width = convert(u32, sizeof(usize));
+    slot.owner = frontend_units_create_bounded(1, 1, 268435456, width, convert(u64, phase + 1), convert(u64, width),
+        run.bedrock.data, run.foundation.data, run.resources);
+    assert(slot.owner != null);
+    var name = path(run.logical, file);
+    defer bytes_dispose(&name);
+    // Both source boundaries are part of the submitted input. Embedded NULs
+    // cannot be silently truncated by parsing a different span.
+    var length = strlen(blob);
+    assert(length < extent && blob[extent - 1] == 0);
+    assert(frontend_units_source(slot.owner, 1, name.data, blob, length));
+    var env = frontend_units_environment(slot.owner, 1);
+    var world = frontend_modules_world(env);
+    if unit_index == 0 {
+        var leaf = path(run.logical, "leaf.tower");
+        defer bytes_dispose(&leaf);
+        assert(frontend_modules_source(env, leaf.data, blob + length + 1, extent - length - 2));
+    } else { assert(extent == length + 1); }
+    if run.trace { compiler_world_grammar(world).observer = { context: bits(void*, &slot.counts), event: observe }; }
+    while !frontend_units_step(slot.owner, true) {}
+    compiler_world_grammar(world).observer = default;
+    slot.program = frontend_units_program(slot.owner, 1);
+    if slot.program == null {
+        assert(frontend_units_failed(slot.owner) == 1);
+        driver_report(frontend_units_error(slot.owner), frontend_units_error_offset(slot.owner), blob, length,
+            name.data, frontend_units_environment(slot.owner, 1));
+        retire(slot);
+        return false;
+    }
+    slot.root = slot.program.root;
+    slot.world = compiler_node_world(slot.root);
+    assert(slot.world == world);
+    return true;
+}
+
+fn request_unit(run: Run*, directory: u8*, index: usize, phase: usize): bool {
+    var slot = &run.slots[index];
+    var name = index == 0 ? "entry.tower" : "neighbor.tower";
+    var input = read(directory, name);
+    defer bytes_dispose(&input);
+    assert(strlen(input.data) == input.length && bytes_push(&input, 0));
+    if index == 0 {
+        var leaf = read(directory, "leaf.tower");
+        defer bytes_dispose(&leaf);
+        assert(strlen(leaf.data) == leaf.length && bytes_append(&input, leaf.data, leaf.length + 1));
+    }
+    var changed = true;
+    var data = input.data;
+    if run.retained {
+        changed = submit(slot, &input);
+        data = slot.input.owner.bytes + input.length;
+    }
+    var invalidated = changed && slot.owner != null;
+    if changed { retire(slot); }
+    var hit = slot.owner != null;
+    var started = now();
+    var success = hit || compile_unit(run, index, phase, name, data, input.length);
+    printf("phase=%zu unit=%zu compile_ns=%zu new_batch=%zu\n", phase, index, now() - started, convert(usize, !hit), 0, 0);
+    if success {
+        assert(frontend_units_program(slot.owner, 1) == slot.program && slot.program.root == slot.root
+            && compiler_node_world(slot.root) == slot.world);
+    } else { assert(slot.owner == null && slot.program == null); }
+    printf("phase=%zu unit=%zu hit=%zu invalidated=%zu reruns=%zu ok=%zu\n", phase, index, convert(usize, hit),
+        convert(usize, invalidated), run.retained ? slot.input.owner.reruns : 0, convert(usize, success));
+    return success;
+}
+
+// Withdraw prior artifacts even when a client retries in the same directory.
+fn withdraw(directory: u8*): void {
+    var names: u8*[4];
+    names[0] = "entry.foundation"; names[1] = "neighbor.foundation";
+    names[2] = "entry.o"; names[3] = "neighbor.o";
+    var missing: i32 = 2; // Linux ENOENT.
+    for (var i: usize = 0; i < sizeof(decltype(names)) / sizeof(u8*); i++) {
+        var file = path(directory, names[i]);
+        defer bytes_dispose(&file);
+        assert(unlink(file.data) == 0 || *__errno_location() == missing, "withdraw previous output");
+    }
+}
+
+fn emit_unit(slot: Slot*, library: bool, directory: u8*): void {
+    var program = frontend_units_program(slot.owner, 1);
+    assert(program != null && program == slot.program && program.root == slot.root);
+    var result: FormatResult = default;
+    defer format_dispose(&result);
+    format_entity(&result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
+        compiler_node_type(program.root, CompilerParserMatch));
+    assert(!result.failed);
+    save(directory, library ? "neighbor.foundation" : "entry.foundation", result.text.data, result.text.length);
+    var backend = backend_open("x86_64-pc-linux-gnu");
+    assert(backend != null);
+    defer backend_close(backend);
+    slot.counts.emits++;
+    assert(backend_retain_ir(backend, false)
+        && backend_lower(backend, program.root, program.functions.data, program.functions.length, program.pointer_bytes, library)
+        && backend_optimize(backend, true) && backend_emit(backend));
+    save(directory, library ? "neighbor.o" : "entry.o", backend_bytes(backend), backend_size(backend));
+}
+
+// Arguments: direct|retained resource-root logical-source-directory (input-dir output-dir)*.
+// Each output directory is a new publication for one revision.
+export fn main(argc: i32, argv: u8**): i32 {
+    var phases = convert(usize, Revision.Count);
+    if argc == convert(i32, phases + 3) && strcmp(argv[1], "generate") == 0 {
+        var large = strcmp(argv[2], "large") == 0;
+        assert(large || strcmp(argv[2], "small") == 0);
+        for (var i: usize = 0; i < phases; i++) { generate(argv[3 + i], convert(Revision, i), large ? 256 : 1); }
+        return 0;
+    }
+    if argc != convert(i32, 4 + 2 * phases) { return 2; }
+    var start = now();
+    var run: Run = { resources: argv[2], logical: argv[3], retained: strcmp(argv[1], "retained") == 0, ..default };
+    assert(run.retained || strcmp(argv[1], "direct") == 0);
+    run.trace = getenv("TOWER_UNIT_TRACE") != null;
+    run.bedrock = read(run.resources, "bedrock.tower");
+    run.foundation = read(run.resources, "foundation.tower");
+    var count = sizeof(decltype(run.slots)) / sizeof(Slot);
+    for (var phase: usize = 0; phase < phases; phase++) {
+        var began = now();
+        withdraw(argv[5 + phase * 2]);
+        var success = true;
+        for (var i: usize = 0; i < count; i++) {
+            run.slots[i].counts = default;
+            if success { success = request_unit(&run, argv[4 + phase * 2], i, phase); }
+        }
+        assert(success == (phase != convert(usize, Revision.Invalid) && phase != convert(usize, Revision.InvalidAgain)));
+        var charged: usize = 0; var history: usize = 0;
+        for (var i: usize = 0; i < count; i++) {
+            var slot = &run.slots[i];
+            if success { emit_unit(slot, i != 0, argv[5 + phase * 2]); }
+            if !run.retained { retire(slot); }
+            if slot.owner != null { charged += frontend_units_work_budget(slot.owner).used_bytes; }
+            history += history_bytes(slot.input.owner);
+            printf("phase=%zu unit=%zu checks=%zu body_jobs=%zu lower_jobs=%zu backend_lower=%zu\n",
+                phase, i, slot.counts.checks, slot.counts.bodies, slot.counts.lower_jobs, slot.counts.emits);
+        }
+        printf("phase=%zu ns=%zu charged=%zu history=%zu ok=%zu units=%zu\n", phase, now() - began, charged, history, convert(usize, success), count);
+    }
+    for (var i: usize = 0; i < count; i++) {
+        retire(&run.slots[i]);
+        if run.retained { assert(temporal_destroy(run.slots[i].input.owner)); }
+    }
+    bytes_dispose(&run.foundation); bytes_dispose(&run.bedrock);
+    printf("total_ns=%zu\n", now() - start, 0, 0, 0, 0, 0);
+    return 0;
+}
