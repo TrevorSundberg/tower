@@ -1,0 +1,220 @@
+import tower;
+import history_client;
+import ..library.temporal_history;
+import ..library.temporal_ranges;
+import ..library.testing;
+
+// Deterministic checked failure after a new read. An earlier decoder has
+// already reserved its new row and the consumer has staged its fixed write.
+fn checked_reader(frame: TemporalFrame*, capture: u8*): usize {
+    var image = bits(Image*, frame.history.bytes);
+    var guard = temporal_record_load(frame, &image.source.unrelated, 1);
+    if guard == 0 {
+        temporal_record_load(frame, &image.sink, 1);
+        temporal_record_fail(frame);
+    }
+    return convert(usize, guard);
+}
+
+fn variable_transaction(): void {
+    var input = initial();
+    var t = record(input, 2, false);
+    var h = t.h;
+    assert(temporal_allow_variable_reads(h, 0) && !temporal_allow_selected_byte(h, 0));
+    assert(temporal_run(h, checked_reader, null, 0) == convert(usize, input.unrelated));
+    assert(temporal_allow_variable_reads(h, h.calls.length - 1));
+    var used: usize = 0;
+    var published: TemporalRangeValue = default;
+    assert(temporal_range_publish(&published, bits(u8*, &input), sizeof(Inputs)));
+    assert(temporal_range_observe(h, t.seed, &published, 1, null, 0, &used) == TemporalRangeStatus.UnsupportedAccess && used == 0);
+    var versions = temporal_version_count(h);
+    var links = alloc(TemporalLinks, versions);
+    var rows = alloc(TemporalRead, h.reads.length);
+    assert(links != null && rows != null);
+    defer free(links);
+    defer free(rows);
+    var old_count = h.reads.length;
+    for (var i: usize = 0; i < versions; i++) { links[i] = *temporal_links(h, convert(u32, i)); }
+    copy(bits(u8*, rows), bits(u8*, h.reads.data), old_count * sizeof(TemporalRead));
+    var next = input; next.left = 195; next.unrelated = 0;
+    var edit = temporal_edit(h);
+    assert(temporal_replace(edit, t.seed, bits(u8*, &next)));
+    // Splicing this new producer also temporarily redirects the selector read.
+    var start: TemporalPoint = {owner: h, gap: 0};
+    var inserted = temporal_store_at(edit, start, h.bytes, &next.selector, 1);
+    assert(inserted.owner == h && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 3);
+    assert(agrees(h, input, 2) && h.calls.data[3].result == convert(usize, input.unrelated)
+        && h.reads.length == old_count && temporal_version_count(h) == versions
+        && memcmp(bits(u8*, rows), bits(u8*, h.reads.data), old_count * sizeof(TemporalRead)) == 0);
+    for (var i: usize = 0; i < versions; i++) {
+        var current = temporal_links(h, convert(u32, i));
+        assert(current.readers == links[i].readers && current.successor == links[i].successor);
+    }
+    next.unrelated = input.unrelated;
+    assert(update(t, next) == TemporalStatus.Ok && h.reruns == 2 && agrees(h, next, 2));
+    var trace = &h.byte_traces.data[0];
+    var first = h.inputs.data[t.seed.slot].first;
+    var row = trace.slots.data[2];
+    assert(trace.active == 3 && temporal_links(h, first + 2).readers == row + 1
+        && h.reads.data[row].producer == first + 2);
+    next.left_tail = 129;
+    assert(update(t, next) == TemporalStatus.Ok && h.reruns == 1 && agrees(h, next, 2));
+    // Address and count change together. The published lead bytes are masked.
+    next.selector = 1;
+    assert(update(t, next) == TemporalStatus.Ok && h.reruns == 2 && agrees(h, next, 2));
+    assert(trace.active == 2 && temporal_links(h, first + 2).readers == 0
+        && temporal_links(h, first + 1).readers == 0
+        && h.reads.data[trace.slots.data[1]].producer == first + 3);
+    next.left_tail++; next.left++;
+    assert(update(t, next) == TemporalStatus.Ok && h.reruns == 0 && agrees(h, next, 2));
+    // Successful historical splice and removal while the masked right lead moves.
+    var lead: u8 = 195;
+    edit = temporal_edit(h);
+    var image = bits(Image*, h.bytes);
+    inserted = temporal_store_at(edit, start, &image.source.right, &lead, 1);
+    assert(inserted.owner == h && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 2);
+    var spliced = next; spliced.right = lead;
+    assert(agrees(h, spliced, 2) && trace.active == 3
+        && h.reads.data[trace.slots.data[1]].producer == h.inputs.data[inserted.slot].first);
+    edit = temporal_edit(h);
+    assert(temporal_remove(edit, inserted) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 2);
+    assert(agrees(h, next, 2) && trace.active == 2
+        && h.reads.data[trace.slots.data[1]].producer == first + 3);
+    assert(temporal_destroy(h));
+}
+
+fn variable_domain(): void {
+    var input = initial();
+    var t = record(input, 2, false);
+    assert(temporal_allow_variable_reads(t.h, 0));
+    for (var lead: usize = 0; lead < 256; lead++) {
+        for (var tail: usize = 0; tail < 256; tail++) {
+            var prev = input;
+            var old_size = t.h.calls.data[0].result;
+            input.left = convert(u8, lead); input.left_tail = convert(u8, tail);
+            var watched_tail = prev.left >= 192 && prev.left < 224;
+            var decoder = prev.left != input.left || (watched_tail && prev.left_tail != input.left_tail);
+            assert(update(t, input) == TemporalStatus.Ok && agrees(t.h, input, 2));
+            var size = t.h.calls.data[0].result;
+            var oracle: usize = decoder ? 1 : 0;
+            if old_size != size { oracle++; }
+            assert(t.h.reruns == oracle);
+        }
+    }
+    assert(temporal_destroy(t.h));
+}
+
+// Each command changes a different part of the admitted read/store contract.
+enum Shape: u8 { Valid, WideRead, Outside, ExtraStore, MovedStore, WideStore, MissingStore, Move }
+fn change_shape(frame: TemporalFrame*, args: u8*): usize {
+    var p = frame.history.bytes;
+    var command = convert(u8, temporal_record_load(frame, p, 1));
+    if command == convert(u8, Shape.WideRead) { temporal_record_load(frame, p, 2); }
+    if command == convert(u8, Shape.Outside) { temporal_record_load(frame, p + frame.history.size, 1); }
+    if command == convert(u8, Shape.Move) { temporal_record_move(frame, p + 1, p, 1); }
+    if command != convert(u8, Shape.MissingStore) {
+        var dest = p + (command == convert(u8, Shape.MovedStore) ? 2 : 1);
+        temporal_record_store(frame, dest, convert(u64, command), command == convert(u8, Shape.WideStore) ? 2 : 1);
+    }
+    if command == convert(u8, Shape.ExtraStore) { temporal_record_store(frame, p + 1, convert(u64, command), 1); }
+    return convert(usize, command);
+}
+fn shape_refusals(): void {
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, 3) != null);
+    var value: u8 = 0;
+    var edit = temporal_edit(h);
+    var seed = temporal_store_at(edit, temporal_point(h), h.bytes, &value, 1);
+    assert(seed.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    assert(temporal_run(h, change_shape, null, 0) == 0 && h.status == TemporalStatus.Ok);
+    assert(temporal_allow_variable_reads(h, 0) && !temporal_allow_variable_reads(h, 0));
+    for (var n: usize = 1; n <= convert(usize, Shape.Move); n++) {
+        edit = temporal_edit(h);
+        value = convert(u8, n);
+        assert(temporal_replace(edit, seed, &value) && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 1);
+        assert(h.bytes[0] == 0 && h.bytes[1] == 0 && h.bytes[2] == 0
+            && h.calls.data[0].result == 0 && h.byte_traces.data[0].active == 1
+            && h.reads.length == 1 && h.reads.data[0].next == 0
+            && temporal_links(h, h.inputs.data[seed.slot].first).readers == 1);
+    }
+    edit = temporal_edit(h);
+    value = 255;
+    assert(temporal_replace(edit, seed, &value) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1);
+    assert(h.bytes[0] == value && h.bytes[1] == value && h.calls.data[0].result == 255);
+    assert(temporal_destroy(h));
+}
+
+// Controller fallback for this wholly owned image. All native calls complete
+// against the new input before the one publication. No borrowed reader handles
+// or effects escape. The checked consumer can reject the complete candidate.
+fn coarse_update(visible: Image*, input: Inputs): bool {
+    var candidate: Image;
+    fresh(input, 2, &candidate);
+    if candidate.source.unrelated == 0 { return false; }
+    *visible = candidate;
+    return true;
+}
+fn coarse_recovery(): void {
+    var input = initial();
+    var t = record(input, 2, false);
+    assert(temporal_allow_variable_reads(t.h, 0));
+    temporal_run(t.h, checked_reader, null, 0);
+    assert(t.h.status == TemporalStatus.Ok && temporal_allow_variable_reads(t.h, t.h.calls.length - 1));
+    var visible: Image;
+    assert(coarse_update(&visible, input));
+    var old = visible;
+    input.left = 195; input.unrelated = 0;
+    assert(!coarse_update(&visible, input) && update(t, input) == TemporalStatus.Trap);
+    assert(memcmp(bits(u8*, &visible), bits(u8*, &old), sizeof(Image)) == 0
+        && memcmp(t.h.bytes, bits(u8*, &old), sizeof(Image)) == 0);
+    input.unrelated = initial().unrelated;
+    assert(coarse_update(&visible, input) && update(t, input) == TemporalStatus.Ok);
+    assert(visible.result == 2 && memcmp(t.h.bytes, bits(u8*, &visible), sizeof(Image)) == 0);
+    assert(temporal_destroy(t.h));
+}
+
+// The low bit chooses a read before or after the first store. The high bit
+// introduces an additional read after an overlapping store. Neither published
+// write is allowed to move. All dependency changes share the ordinary rows.
+fn interleaved(frame: TemporalFrame*, args: u8*): usize {
+    var p = frame.history.bytes;
+    var flags = temporal_record_load(frame, p, 1);
+    var n: u64 = 0;
+    if (flags & 1) == 0 { n = temporal_record_load(frame, p + 2, 1); }
+    temporal_record_store(frame, p + 1, 513 + (flags << 8), 2);
+    if (flags & 1) != 0 { n = temporal_record_load(frame, p + 2, 1); }
+    temporal_record_store(frame, p + 2, n + 7, 1);
+    if (flags & 2) != 0 { n += temporal_record_load(frame, p + 2, 1); }
+    return convert(usize, n);
+}
+fn internal_reads(): void {
+    var input: u8[3] = {3, 0, 19};
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, sizeof(decltype(input))) != null);
+    var edit = temporal_edit(h);
+    var seed = temporal_store_at(edit, temporal_point(h), h.bytes, &input[0], sizeof(decltype(input)));
+    assert(seed.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    assert(temporal_run(h, interleaved, null, 0) == 17 && temporal_allow_variable_reads(h, 0));
+    var call = &h.calls.data[0];
+    var first_store = h.accesses.data[call.first].first;
+    var last_store = h.accesses.data[call.first + 1].first;
+    var source = h.inputs.data[seed.slot].first + 2;
+    var trace = &h.byte_traces.data[0];
+    for (var i: usize = 0; i < 9; i++) {
+        input[0] = convert(u8, i % 4);
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, seed, &input[0]) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 1);
+        var same_call = (input[0] & 1) != 0;
+        var extra = (input[0] & 2) != 0;
+        var value: u8 = same_call ? input[0] + 2 : input[2];
+        var output = value + 7;
+        assert(h.bytes[0] == input[0] && h.bytes[1] == 1 && h.bytes[2] == output
+            && call.result == convert(usize, extra ? value + output : value));
+        var slot = trace.slots.data[1];
+        assert(trace.active == (extra ? 3 : 2) && h.reads.data[slot].producer == (same_call ? first_store + 1 : source));
+        assert(temporal_links(h, source).readers == (same_call ? 0 : slot + 1)
+            && temporal_links(h, first_store + 1).readers == 0 && temporal_links(h, last_store).readers == 0);
+        if extra { assert(h.reads.data[trace.slots.data[2]].producer == last_store); }
+    }
+    assert(temporal_destroy(h));
+}

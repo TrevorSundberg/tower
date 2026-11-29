@@ -1,0 +1,84 @@
+import tower;
+import identity;
+import history_client;
+import profile_support;
+import ..library.temporal_history;
+import ..library.testing;
+
+// Repeat the same native call at one observation point. Duplicate subscriptions
+// belong to distinct executed loads. All calls contribute to the stored sum.
+struct Window { lead: u8; tail: u8; }
+struct SampleImage { window: Window; sum: u8; unrelated: u8; }
+struct Batch { contract: Contract; repeats: usize; }
+
+fn decode_batch(frame: TemporalFrame*, capture: u8*): usize {
+    var batch = bits(Batch*, capture);
+    var sum: usize = 0;
+    var p = frame.history.bytes;
+    for (var i: usize = 0; i < batch.repeats; i++) {
+        var scope: ForeignScope = {frame: frame, contract: &batch.contract, ..default};
+        sum += convert(usize, foreign_utf8_frame_v1(p, p + batch.contract.extent, &scope));
+    }
+    temporal_record_store(frame, &bits(SampleImage*, p).sum, convert(u64, sum), 1);
+    return sum;
+}
+
+// Complete rerun over caller-owned bytes, with a single publication at return.
+fn cold(window: Window, repeats: usize): SampleImage {
+    var sum: usize = 0;
+    for (var i: usize = 0; i < repeats; i++) {
+        sum += convert(usize, _ZN4llvm19getUTF8SequenceSizeEPKhS1_(&window.lead, &window.lead + sizeof(Window)));
+    }
+    return {window: window, sum: convert(u8, sum), ..default};
+}
+fn image_word(image: SampleImage*): usize {
+    return convert(usize, image.window.lead) | (convert(usize, image.window.tail) << 8)
+        | (convert(usize, image.sum) << 16) | (convert(usize, image.unrelated) << 24);
+}
+fn measure_variable(keep: bool, repeats: usize): void {
+    var window: Window = {lead: 65, tail: 128};
+    var plain: SampleImage;
+    var visible = &plain;
+    var h: TemporalHistory* = null;
+    var seed: TemporalWrite = default;
+    var cpu = now(process_clock); var wall = now(monotonic_clock);
+    if keep {
+        h = temporal_create();
+        assert(h != null && temporal_record_region(h, sizeof(SampleImage)) != null);
+        var edit = temporal_edit(h);
+        seed = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &window), sizeof(Window));
+        assert(seed.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+        var batch: Batch = {repeats: repeats, contract: {module_id: foreign_digest(), version: foreign_hook_version,
+            lead_site: ForeignSite.Lead, extent: sizeof(Window)}};
+        assert(temporal_run(h, decode_batch, bits(u8*, &batch), sizeof(Batch)) == repeats && h.status == TemporalStatus.Ok);
+        assert(temporal_allow_variable_reads(h, 0));
+        visible = bits(SampleImage*, h.bytes);
+    } else { plain = cold(window, repeats); }
+    wall = now(monotonic_clock) - wall; cpu = now(process_clock) - cpu;
+    printf("record %zu %zu %zu %zu\n", wall, cpu, keep ? retained(h) : sizeof(SampleImage), image_word(visible));
+    var cycle: Window[4] = {{lead: 195, tail: 128}, {lead: 195, tail: 127},
+        {lead: 65, tail: 127}, {lead: 65, tail: 128}};
+    var length = sizeof(decltype(cycle)) / sizeof(Window);
+    var index: usize = 0; var checksum: usize = 0; var calls: usize = 0;
+    for (var phase: usize = 0; phase < 3; phase++) {
+        var count: usize = phase == 2 ? 16384 : 1;
+        cpu = now(process_clock); wall = now(monotonic_clock);
+        for (var i: usize = 0; i < count; i++) {
+            var revision = &cycle[index % length]; index++;
+            if keep {
+                var edit = temporal_edit(h);
+                assert(temporal_replace(edit, seed, bits(u8*, revision)) && temporal_repair(edit) == TemporalStatus.Ok);
+                calls += h.reruns;
+            } else { plain = cold(*revision, repeats); calls++; }
+            checksum += image_word(visible);
+        }
+        wall = now(monotonic_clock) - wall; cpu = now(process_clock) - cpu;
+        printf("repair %zu %zu %zu %zu\n", count, wall, cpu, checksum);
+    }
+    printf("final %zu %zu %zu %zu\n", keep ? retained(h) : sizeof(SampleImage), calls, checksum, image_word(visible));
+    assert(calls == (keep ? index - index / length : index));
+    if keep { assert(temporal_destroy(h)); }
+}
+var mode = getenv("FOREIGN_PROFILE");
+assert(mode != null && (strcmp(mode, "retained") == 0 || strcmp(mode, "fresh") == 0));
+measure_variable(strcmp(mode, "retained") == 0, getenv("LONG_CALLBACK") == null ? 1 : 32);

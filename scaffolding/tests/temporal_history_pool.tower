@@ -107,7 +107,7 @@ fn snapshot(job: HistoryJob*, visible: u8, recorded: usize): bool {
             var wanted = 257 + 257 * i + 3 * convert(usize, value);
             var call = &h.calls.data[i];
             if call.entry != (i == 0 && job.entered != null ? paced_cell : cell_entry) || call.result != wanted || !call.has_arguments
-                || call.argument_offset != i * sizeof(usize) || bits(usize*, h.captures.data)[i] != i { return false; }
+                || convert(usize, call.argument_offset) != i * sizeof(usize) || bits(usize*, h.captures.data)[i] != i { return false; }
             output = convert(u8, wanted & 255);
         }
         if h.bytes[job.width + i] != output { return false; }

@@ -61,5 +61,37 @@ rerun count after every edit. `boundary.tower`
 isolates the two-byte case with one callback, one recorded load and no
 stores. Editing ASCII to C3 80 adds a continuation load. The callback
 runtime traps before publishing and retains the old image. A fresh recording
-can execute both reads. This limits reuse of routines with varying access
+can execute both reads. This limits strict replay of routines with varying access
 counts. Runtime, link and performance evidence is in the [project journal](../../../docs/temporal-opcode-research-journal.md#one-clang-built-convertutf-routine-in-a-retained-tower-history).
+
+## Opt-in repair of a variable byte-read trace
+
+After a successful recording, the paused owner can call
+`temporal_allow_variable_reads(history, call_index)`. It admits owned one-byte loads and fixed
+scalar stores in execution order. Each replay must issue the same stores in the same order,
+at the same address and width. The callback must remain deterministic with
+frozen captures and code. The ordinary, selected-byte and fixed-range
+observation contracts still apply to their respective callers. A range
+observer and a variable trace cannot share a history.
+
+Repair first checks the fixed stores already executed by the callback, most
+recent first. A read supplied by one of those stores needs no scheduling
+subscription. Otherwise the producer comes from the callback's historical
+entry gap, including staged inserts and removals. The active slot IDs and
+their global reader rows give the current ordered read trace. The call's
+access span names its fixed stores in their original order. A repair reserves additional reader rows as needed and
+retains spare, unlinked rows for reuse. On a checked or allocation failure
+the owner can retry with the previously published bytes and subscriptions.
+Scratch capacity can grow during a failed attempt.
+
+The ordinary `checks` command above includes both strict and opted-in bare
+callbacks, a two-byte native oracle over all 65,536 pairs, changing historical
+producers, write-footprint refusals, rollback and retry. The coarse control
+runs the full native calculation in a private owned image and publishes it
+by value after its final checked consumer succeeds. The allocation fixture
+uses the native linker's `--wrap=tower_reallocate` and denies each actual
+growth request in a separate history. The evidence packet for 7e1fc70f
+includes its link command and matched before/after, sanitizer and replay
+commands. Build `variable_profile.tower` with the same objects and flags as
+`profile.tower`. Select `FOREIGN_PROFILE=fresh` or `retained` and set
+`LONG_CALLBACK=1` to repeat the native call 32 times in each invocation.

@@ -45,6 +45,8 @@ fn temporal_range_observe(h: TemporalHistory*, input: TemporalWrite, values: Tem
         extent += n;
     }
     if extent != size { return TemporalRangeStatus.InvalidMirror; }
+    // A callback can acquire a mirror read on a later repair.
+    if h.byte_traces.length != 0 { return TemporalRangeStatus.UnsupportedAccess; }
     var found: usize = 0;
     foreach(var &op in &h.accesses) {
         // A selected load in scratch can enter the mirror on a later edit.

@@ -32,3 +32,38 @@ fn minimal_boundary(): void {
         && h.accesses.length == 1 && h.reads.length == 1);
     assert(temporal_destroy(h));
 }
+
+// Same unmodified entry and contract as the strict minimal boundary.
+fn variable_boundary(): void {
+    var bytes: u8[2] = {65, 128};
+    var size = sizeof(decltype(bytes));
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, size) != null);
+    var edit = temporal_edit(h);
+    var seed = temporal_store_at(edit, temporal_point(h), h.bytes, &bytes[0], size);
+    assert(seed.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+    var contract: Contract = {module_id: foreign_digest(), version: foreign_hook_version, lead_site: ForeignSite.Lead, extent: size};
+    assert(temporal_run(h, bare_decode, bits(u8*, &contract), sizeof(Contract)) == 1 && h.status == TemporalStatus.Ok);
+    assert(temporal_allow_variable_reads(h, 0));
+    for (var i: usize = 0; i < 4; i++) {
+        if i == 0 { bytes[0] = 195; }
+        if i == 1 { bytes[1] = 127; }
+        if i == 2 { bytes[0] = 65; }
+        if i == 3 { bytes[1] = 128; }
+        edit = temporal_edit(h);
+        assert(temporal_replace(edit, seed, &bytes[0]));
+        assert(temporal_repair(edit) == TemporalStatus.Ok && h.reruns == (i == 3 ? 0 : 1));
+        var oracle = _ZN4llvm19getUTF8SequenceSizeEPKhS1_(&bytes[0], &bytes[0] + size);
+        assert(h.calls.data[0].result == convert(usize, oracle) && memcmp(h.bytes, &bytes[0], size) == 0);
+        var trace = &h.byte_traces.data[0];
+        var lead = h.inputs.data[seed.slot].first;
+        assert(trace.active == (i < 2 ? 2 : 1) && h.reads.length == 2);
+        for (var j: usize = 0; j < trace.active; j++) {
+            var row = trace.slots.data[j];
+            assert(temporal_links(h, lead + convert(u32, j)).readers == row + 1
+                && h.reads.data[row].producer == lead + convert(u32, j) && h.reads.data[row].next == 0);
+        }
+        if i >= 2 { assert(temporal_links(h, lead + 1).readers == 0); }
+    }
+    assert(temporal_destroy(h));
+}
