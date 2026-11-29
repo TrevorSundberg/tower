@@ -126141,3 +126141,14 @@ did not change. The portable packet includes the source snapshot, bounded
 Git bundle, input receipt, original and extra cold oracles, paired samples,
 kernel and charge traces, instrumented IR excerpts, link maps, controls and
 replay commands. Publication is reserved for the manager.
+
+**Source transport control.** A fresh receiver restored the producer bundle
+and the local delta. A second empty-cache build from the standalone tracked
+source archive in a different absolute directory reproduced the experimental
+driver object byte-for-byte. The first comparison of the unstripped
+executables failed. Three local generic symbol names in each ELF contain
+the absolute path to entity_stage_types.tower. After llvm-objcopy --strip-all,
+the compiler pairs and client pairs were identical. The relocated
+unstripped client then passed the full large oracle including the
+256-sibling edit. The archive and bundle carry source, with no claim of
+path-independent unstripped executable provenance.
