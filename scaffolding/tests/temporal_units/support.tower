@@ -1,0 +1,132 @@
+import tower;
+import ..library.temporal_history;
+import ..library.testing;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+import ..compiler.semantic_program_types;
+import ..compiler.format_types;
+import ..compiler.component_kinds;
+import ..compiler.compiler_kernel;
+import ..compiler.grammar_types;
+
+extern fn driver_error(prefix: u8*, detail: u8*): void;
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, count: usize): bool;
+extern fn driver_report(message: u8*, offset: usize, text: u8*, length: usize, path: u8*, modules: void*): void;
+extern fn host_text_terminate(out: ByteBuffer*): bool;
+extern fn host_json_unsigned(out: ByteBuffer*, number: u64): bool;
+extern fn unlink(path: u8*): i32;
+extern fn __errno_location(): i32*;
+extern fn getenv(name: u8*): u8*;
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize, f: usize): i32;
+
+extern fn frontend_units_create_bounded(count: usize, workers: usize, bytes: usize, width: u32, revision: u64,
+    profile: u64, bedrock: u8*, foundation: u8*, library: u8*): void*;
+extern fn frontend_units_source(batch: void*, ordinal: usize, path: u8*, source: u8*, length: usize): bool;
+extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
+extern fn frontend_modules_world(environment: void*): void*;
+extern fn frontend_units_step(batch: void*, wait: bool): bool;
+extern fn frontend_units_program(batch: void*, ordinal: usize): SemanticProgram*;
+extern fn frontend_units_failed(batch: void*): usize;
+extern fn frontend_units_error(batch: void*): u8*;
+extern fn frontend_units_error_offset(batch: void*): usize;
+extern fn frontend_units_work_budget(batch: void*): WorkBudget*;
+extern fn frontend_units_close(batch: void*): void;
+extern fn compiler_node_world(node: void*): void*;
+extern fn compiler_node_type(node: void*, kind: u32): void*;
+extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
+extern fn format_entity(out: FormatResult*, root: void*, syntax: void*, foundation: void*, matches: void*): void;
+extern fn format_dispose(out: FormatResult*): void;
+extern fn backend_open(target: u8*): void*;
+extern fn backend_error(backend: void*): u8*;
+extern fn backend_close(backend: void*): void;
+extern fn backend_retain_ir(backend: void*, retain: bool): bool;
+extern fn backend_lower(backend: void*, root: void*, functions: void**, count: usize, width: u32, library: bool): bool;
+extern fn backend_optimize(backend: void*, optimize: bool): bool;
+extern fn backend_emit(backend: void*): bool;
+extern fn backend_bytes(backend: void*): u8*;
+extern fn backend_size(backend: void*): usize;
+
+fn now(): usize {
+    var stamp: usize[2];
+    assert(clock_gettime(1, &stamp[0]) == 0);
+    return stamp[0] * 1000000000 + stamp[1];
+}
+
+fn append(buffer: ByteBuffer*, text: u8*): void { assert(bytes_append(buffer, text, strlen(text))); }
+fn path(directory: u8*, name: u8*): ByteBuffer {
+    var out: ByteBuffer = default;
+    append(&out, directory); append(&out, "/"); append(&out, name);
+    assert(host_text_terminate(&out));
+    return out;
+}
+fn read(directory: u8*, name: u8*): ByteBuffer {
+    var file = path(directory, name);
+    defer bytes_dispose(&file);
+    var out: ByteBuffer = default;
+    assert(driver_read_file(file.data, &out), "read fixture input");
+    return out;
+}
+fn write_output(directory: u8*, name: u8*, data: u8*, length: usize): bool {
+    var file = path(directory, name);
+    defer bytes_dispose(&file);
+    if driver_write_file(file.data, data, length) { return true; }
+    driver_error("Cannot write output: ", file.data);
+    return false;
+}
+
+
+struct Counts { checks: usize; bodies: usize; lower_jobs: usize; emits: usize; }
+
+fn observe(context: void*, phase: GrammarPhase, entering: bool, ordinal: usize, kind: usize): void {
+    if !entering { return; }
+    var counts = bits(Counts*, context);
+    if phase == GrammarPhase.SemanticRun { counts.checks++; }
+    if phase == GrammarPhase.SemanticKernel {
+        if kind == convert(usize, CompilerKernelKind.Body) { counts.bodies++; }
+        if kind == convert(usize, CompilerKernelKind.Lower) { counts.lower_jobs++; }
+    }
+}
+
+fn history_bytes(h: TemporalHistory*): usize {
+    if h == null { return 0; }
+    return sizeof(TemporalHistory) + temporal_end_bytes + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+        + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+        + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+        + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+}
+
+// Withdraw prior artifacts even when a client retries in the same directory.
+fn withdraw(directory: u8*): void {
+    var names: u8*[4];
+    names[0] = "entry.foundation"; names[1] = "neighbor.foundation";
+    names[2] = "entry.o"; names[3] = "neighbor.o";
+    var missing: i32 = 2; // Linux ENOENT.
+    for (var i: usize = 0; i < sizeof(decltype(names)) / sizeof(u8*); i++) {
+        var file = path(directory, names[i]);
+        defer bytes_dispose(&file);
+        assert(unlink(file.data) == 0 || *__errno_location() == missing, "withdraw previous output");
+    }
+}
+
+fn emit_program(program: SemanticProgram*, library: bool, directory: u8*): bool {
+    var result: FormatResult = default;
+    defer format_dispose(&result);
+    format_entity(&result, program.root, compiler_node_type(program.root, CompilerSyntax), null,
+        compiler_node_type(program.root, CompilerParserMatch));
+    if result.failed { driver_error("Cannot format checked Foundation", ""); return false; }
+    if !write_output(directory, library ? "neighbor.foundation" : "entry.foundation", result.text.data, result.text.length) { return false; }
+    var backend = backend_open("x86_64-pc-linux-gnu");
+    if backend == null { driver_error("Cannot allocate native backend", ""); return false; }
+    defer backend_close(backend);
+    if !(backend_retain_ir(backend, false)
+        && backend_lower(backend, program.root, program.functions.data, program.functions.length, program.pointer_bytes, library)
+        && backend_optimize(backend, true) && backend_emit(backend)) {
+        driver_error("Cannot emit object: ", backend_error(backend));
+        return false;
+    }
+    return write_output(directory, library ? "neighbor.o" : "entry.o", backend_bytes(backend), backend_size(backend));
+}
