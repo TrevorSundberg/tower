@@ -149258,6 +149258,7 @@ for a later recording trial. The linked edit regression establishes the output
 oracle. It does not instrument LLVM's own host code.
 [Pinned assembler](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/MC/MCAssembler.cpp#L945-L962)
 and [x86 fixup implementation](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp#L648-L678).
+
 ### Separating the GPU frame tag from host logging on the Mac staging probe
 
 Assignment 8a289fb4, host 4, on e21b2c0a. The checked window, shader
@@ -149375,3 +149376,52 @@ and commands. No native Mac launch ran on this Linux worker. The published
 observations and NVIDIA comparisons do not choose a production readback
 change. Qualification requires the new two-guest run with its per-process
 captures on the ordinary publication route in `.github/workflows/macos_window.yml`.
+
+### Apple silicon and Intel results for independent staging tags and host logging
+
+The published app source was ce7ac5be, built with compiler source dcd640ac.
+The manager verified all 511 checksums in worker archive 0322e5ef and the
+source bundle at b564906f. Reconstructing the headers, 284-byte packets and
+BGRA pixels from the CPU fixtures reproduced all sixteen Linux streams.
+The native CI package and worker package had identical generated draw
+resources. Both Mac jobs received the same native CI tar, SHA-256
+`28cd56d51bb01a450195247ccf182e4c21aa40d7ef7a96dbb8d8cd172073eff7`.
+The following are independent comparisons of all complete streams with the
+CPU fixtures. Each contains 12 frames and 2,842,338 pixels.
+[Native workflow and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46276127132).
+
+| Mac guest | Direct launch | Ordinary in comparison | Quiet GPU tag | Host logging only | GPU tag and host logging |
+| --- | --- | --- | --- | --- | --- |
+| Apple silicon, default MoltenVK settings | 1/1 passed | 2/2 | 2/2 | 2/2 | 2/2 |
+| Intel, direct launch with defaults and eight comparisons with argument buffers disabled | Exit 134 in instance creation | 0/2 | 1/2 | 0/2 | 0/2 |
+
+All nine Apple silicon captures matched the full CPU reference, SHA-256
+`6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+The earlier ordinary failures did not reproduce in this run on macOS 15.8.2,
+build 24H232, with the same reported adapter UUID. The earlier Mac captures
+were checked against both possible full images and their results stand.
+
+Intel's default launch produced zero bytes. LLDB again recorded the Metal
+argument encoder in MoltenVK physical-device initialization inside
+vkCreateInstance. With argument buffers disabled for the comparison processes,
+all eight produced complete captures. Seven failed. In each, frames 9 and
+11 contained the opposite packet count and exactly the other full image.
+One host-logging run also differed at frames 1 and 3. The first quiet-tag
+run and both fully logged tag runs returned tags 1 through 8 followed by
+8, 9, 10 and 11. In those three runs the last four observations were one
+submission behind. The reverse-order quiet-tag run matched all tags and
+pixels. Logged mappings reported coherent memory flags 14 and slot zero.
+Neither adding the GPU write nor adding host logging reliably corrected the
+readback. The measurement identifies stale submitted data in those mapped
+observations. It does not locate the cause in fence reuse, mapping or the
+driver. Job 7dacf24d compares a dedicated submission fence with the existing
+fence used for both acquisition and submission.
+
+The receiver verified both GitHub ZIP digests, Apple silicon
+`da998fc7d6dafebccea260d5e8a7361cefe185098eb2177376a19eaa49f7c7a6`
+and Intel `3b550b9da890669101e1f65a6ca69b26cea5d6b0c388a74ac2499241dcf9af5e`.
+The sample and CI changes have no playground distribution inputs. The Pages
+assets retain build ebbb0270. The hosted receipt still returned a580e70a
+and the Jenkins delivery workflow skipped publication. This results-only entry
+changes no executable and requires no additional performance measurement.
+[Delivery workflow](https://github.com/TrevorSundberg/tower/actions/runs/46276127102).
