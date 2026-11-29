@@ -59,3 +59,18 @@ against the packaged evidence oracle. See the
 ### Minimize and restore under Wine
 
 The Win64 shader window kept its IMMEDIATE swapchain after a minimize and restore on Wine 8 with an RTX 3060. Five frames finished during each minimize transition. Once the window was hidden, the Vulkan trace showed no acquire, submit, present or fence wait across two intervals of about 2.09 seconds. Restoring the window returned the same 511×293 client to (126, 100). Its pixels matched the frame captured before minimize. Closing the minimized window released the swapchain and exited successfully without restoring it. Native Windows and WDDM still need a run. [Trace and replay details](temporal-opcode-research-journal.md#fractional-wayland-buffers-and-win64-minimize-and-restore)
+
+### Alt+Tab in Win64 fullscreen modes
+
+With Wine 8 on an RTX 3060 Laptop GPU, Alt+Tab moved focus to Notepad.
+In SDL exclusive mode at 800×600 and 60 Hz, the game minimized, the
+virtual desktop returned to 1280×800, and the Vulkan trace showed no
+acquire, submit, present or fence wait for 1.667 seconds. In desktop
+fullscreen at 1280×800, the game stayed visible and issued 44 successful
+presents during the 1.665-second background sample.
+
+Alt+Tab back resumed on the same window and swapchain in each case.
+Releasing V while Notepad held focus left the game on IMMEDIATE. The next
+fresh V selected FIFO once. Alt+Enter restored the 511×293 client and
+its reference image. Native Windows display behavior still needs a WDDM
+run. [Source, GPU traces and pixel checks](temporal-opcode-research-journal.md#win64-exclusive-fullscreen-focus-and-desktop-fullscreen)
