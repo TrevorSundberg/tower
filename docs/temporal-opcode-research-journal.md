@@ -148748,3 +148748,102 @@ ASan and four completed TSan runs produced the same modules. The separate
 37 TSan startup failures remain recorded. The hardware receipt used
 Chromium's explicit Vulkan adapter on the Quadro. The manager replayed
 the saved captures and compiled the shader fixtures locally.
+
+## Foreign LLVM bitcode as a temporal backend input
+
+The [backend instrumentation plan](temporal-opcode.md#plan-for-recording-a-backend-built-from-clang-bitcode) extends the owned-region model to a Clang-built library inside the host compiler. Tower currently inserts its temporal hooks while it owns the functions, source entities and frame convention. In `scaffolding/backend/pipeline.tower` optimization and object emission call the native LLVM library. Tracing target-program accesses leaves the implementation of those two calls opaque.
+
+The Fast cross-worker trial (receipt `6399ef8f`) observed overlapping loads during recording and repair at widths two and four. A paused history resumed on another pthread with its world exclusively owned. The range diamond reran only the affected sibling and join on one-sided edits. The short Fast guests favored one lane. These results motivate starting the foreign trial with per-operation ownership and measuring scheduling overhead separately.
+
+A format and pass check used upstream `llvm/lib/Support/ConvertUTF.cpp` from submodule commit `1e57ee22ca274b663eeb279fd86e7010a8441c99`, file SHA-256 `d425e131c4c1e59ad19139ba7bdbebb2cb78cd5253b568b0359001bf08a8a25e`. On Linux x86-64, Debian Clang 19.1.7 with its installed LLVM 19 headers produced a 12,496-byte module with 55 load and 35 store instructions. Verification passed and the object was 8,776 bytes. A separately marked build contained zero ASan report calls before the pass. Applying ASan to that bitcode yielded 62 load and 36 store report call sites and an ELF64 x86-64 object. These static counts come from two different optimization pipelines. The trial exercised foreign IR transformation and object generation. Temporal replay and backend speed remain unmeasured. [Pinned upstream source](https://github.com/llvm/llvm-project/blob/1e57ee22ca274b663eeb279fd86e7010a8441c99/llvm/lib/Support/ConvertUTF.cpp)
+
+```sh
+clang++-19 -I /usr/lib/llvm-19/include -std=c++17 -O1 -emit-llvm -c ConvertUTF.cpp -o ordinary.bc
+opt-19 -passes=verify ordinary.bc -o verified.bc
+llc-19 -filetype=obj verified.bc -o ordinary.o
+clang++-19 -I /usr/lib/llvm-19/include -std=c++17 -O1 -fsanitize=address -Xclang -disable-llvm-passes -emit-llvm -c ConvertUTF.cpp -o marked.bc
+opt-19 -passes='asan,verify' marked.bc -o instrumented.bc
+llc-19 -filetype=obj instrumented.bc -o instrumented.o
+```
+
+The first runtime proof needs a changed input that alters a read range, a subsequent edit to that range, and a cold comparison after each. An omitted read must make the test fail. An uninstrumented writer with unknown effects must trigger the enclosing fallback or an explicit diagnostic. This planning change has no runtime performance delta.
+
+### Native Windows route for the sealed 06213fec generated draw (host 4)
+
+Assignment efa21b7f starts at 3169e0308376ad95368b65da28032c8aa0d74a9d.
+The requested native run must present and fence twelve frames on the explicit
+Win32 adapter and pass the packaged Tower CPU checker, including the six frames
+after resize. Compare the selected Vulkan device and driver with the Windows
+display inventory before attributing the pixels to a physical WDDM adapter.
+
+The 1,373,267-byte producer archive matched SHA-256
+`702197107d3e5b5122f363d6c2016da9f56a03bdcd412d1e667e67dd901e933a`.
+Its 1,222,816-byte ZIP matched the supplied separate member and all 17 entries
+matched package-files.sha256. The public package source is 9a370c5a546fd163319a29d7677a70f8e557eb00
+over 223edb93. The retained Wine 8 explicit-index run selected RTX 3090
+cd3d9791fe794e0b3ec29fc16b74d31c, NVIDIA 565.57.01, graphics/present family
+0, BGRA8 UNORM and FIFO on a virtual X11 desktop. Its 11,372,952-byte capture
+hashes to 6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e.
+The retained 2×2 pitch-12 CPU control matched its guarded 17/34/51/255 clear
+and rejected short pitch and span. The rows and oracle from 3dd5f11f matched
+the source hashes recorded in that packet.
+
+Host 4 runs Debian 12 x86-64. No native Windows desktop or authorized remote
+Windows endpoint was supplied. The existing windows-2022 tooling job completed
+on [run 45894648924](https://github.com/TrevorSundberg/tower/actions/runs/45894648924);
+its MSVC test did not launch the Vulkan window. The published linker workflow
+also names a Windows runner. Neither accepts this package as an input. The Mac
+workflow provides the precedent for a bounded native job with retained failures.
+
+The proposed Windows job uses that same windows-2022 label with read-only
+repository permissions. It takes the ZIP directly from Git, checks its digest,
+extracts into a fresh directory and starts the two packaged executables once
+each. DxDiag has 45 seconds, the application 120, the checker 60 and the job
+eight minutes. The checker can diagnose a partial capture even when the
+application fails. The report keeps separate child exits, timeout/start errors,
+streams and capture. Original application failure takes precedence. The job
+samples the loaded SDL and Vulkan DLL paths and hashes, records the selected
+ICD's properties and correlates hardware GPU type and vendor driver ID with
+the WDDM display's PCI IDs. It installs no ICD. Other device and driver types
+retain their observed pixel results. Physical attribution still requires the
+runner's hardware inventory. See the [Windows command and report fields](../scaffolding/examples/vulkan_generated_draw/README.md#native-windows-check).
+
+For the host-4 replay, `git archive 9a370c5a` supplied the original
+check_frames.tower, grammar and libraries. The checked-in Linux bootstrap
+emitted optimized LLVM for that checker. LLVM 19 and the original host runtime
+were linked with the example's section-GC and math-library flags. From the
+extracted package, `check_frames /absolute/path/to/wine/frames.bin` exited 0.
+All printed frame, count and pixel lines agreed with the retained Win64
+checker on Wine. Changing the first guard at byte 7,777,816 failed at frame 6;
+changing byte 11,372,951 failed at frame 11, pixel (510, 292). Both exited 1.
+An initial archive command from an ignored build directory failed before
+extraction. Rerunning from the repository root supplied the pinned sources.
+
+Actionlint 1.7.7 accepted the workflow. PowerShell 7.4.19 parsed the checker
+and rejected the Linux host with exit 1. A Linux transport control replayed
+the retained stdout with synthetic Windows process/display/module observations.
+The first positive control exposed a PowerShell comparison parsed as a
+Get-Content parameter. After correction it passed. Wrong UUID, software device,
+other driver, wrong display model, duplicated presentation and wrong ZIP each
+failed. Paired process statuses 7/9 returned 7; paired 0/9 returned 9.
+A real Linux sleep child hit the one-second test deadline, returned 137 after
+termination and the wrapper returned 124. These controls exercise report and
+failure handling. No Win32 process, DxDiag probe or native GPU ran on host 4.
+The runtime, shader binaries, CPU checker and allocation behavior are identical
+to the sealed inputs. This adds test transport and has no renderer performance
+or sanitizer delta. Native process observation and the device run remain open.
+
+The rendering manager can publish the scoped commit to trigger the path-filtered
+job, or run the same checker on an existing x64 Windows desktop with a vendor
+Vulkan 1.3 ICD and presentation support. Retain the Windows report and run URL
+on failure as well as success. At worker handoff there is no Windows exit,
+adapter identity, physical WDDM result or Windows timing to report.
+
+The receiver checked the 34 evidence entries, all 17 ZIP members against
+the earlier package manifest, and the retained Wine capture against the
+original packet. Parsing the 11,372,952 bytes directly reproduced all 12
+frame headers, guarded indirect commands, BGRA8-to-RGBA8 reference images,
+and EOF. These 2,842,338 pixels are the RTX 3090 Wine baseline. The new
+workflow records a separate native Windows result. This integration adds
+the checker, CI job and earlier evidence package. Its inputs do not
+change a deployed playground or compiler asset.
