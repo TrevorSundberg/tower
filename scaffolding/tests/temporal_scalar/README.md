@@ -18,13 +18,18 @@ separate object path and run the same caller with `TOWER_EXPECT_TEMPORAL_TRACE`
 unset. Compiling `bulk.tower` with the recording profile must diagnose the
 unsupported memory move.
 
+In a native x86-64 GNU/Linux build with `TOWER_DRIVER_TESTS=ON`, run
+`ctest -R '^tower-temporal-scalar-' --output-on-failure` from the build
+directory. The ordinary and tracked callers each link their own guest object
+against the same recorder.
+
 The profile file contains `tower.temporal.scalar.v1` followed by LF. Use the
 guest depfile and include the compiler, invocation and all dependency contents
 in build cache keys. Each tracked object carries the name in `.tower.execution`.
 The LLVM module carries an error-on-conflict profile flag and a module-local
 `!tower.temporal.site` identity on each generated recording call.
 
-Each scalar access calls the archived `builtin_temporal_load(ptr, size_t)` or
+Each supported scalar access to caller-owned storage calls the archived `builtin_temporal_load(ptr, size_t)` or
 `builtin_temporal_store(ptr, uint64_t, size_t)`. The runtime performs the access.
 The recording fixture uses byte copies at the caller's actual addresses and logs
 each address, width, value and direction. It supports one synchronous caller.

@@ -123691,3 +123691,54 @@ address, value and width; the shared repair runtime additionally needs an
 invocation frame to find historical values. Worker cc7b8b6c has both source
 packets for that integration. General threaded replay and an incremental
 compiler rebuild have not been qualified by these fixture runs.
+
+### Native LLVM recording for isolated scalar guests
+
+Worker cac2c1f0 built eab4739f from public compiler source 56aef337. Local
+main b8589b8b brings the same pass into the interpreter and byte-history work.
+The recovered C interface supplies an address and width for loads and an
+additional 64-bit value for stores. The CLI selects it with a versioned
+execution profile file. The backend coordinator promotes private scalar stack
+slots, checks the remaining instructions, replaces guest accesses, and then
+runs the normal optimizer. The module flag and ELF section identify the
+profile. Private in-module calls are allowed. Bulk moves and foreign calls
+currently require an explicit diagnostic. The generated callbacks have no
+frame argument. Historical load replay and selective repair through these
+native calls are the subject of job cc7b8b6c.
+
+The worker returned a source bundle (SHA-256
+e6cc7db3aeef1fb88d30546538c4878ff96b88290cede0d0447c247436a1705c)
+and a separate evidence packet (SHA-256
+fa3f12ed3116b03aac3da55292edd08e5fc7e572ac9945e78283f4c8932e0fa2).
+Its clean Linux x64 build used the public bootstrap and LLVM 19.1.7.
+Worker Ninja checks touched the descriptor, tracked object, recorder, and link
+runtime independently and checked the immediately following no-op build.
+ASan with leak detection and TSan completed the covered cases. TSan also had
+63 compiler and 14 guest process startup failures before completed trials.
+
+On the worker's EPYC 7282, 40 million short calls with three recorded accesses
+per call took 0.88 s wall / 0.87 s CPU / 3,128 KiB peak RSS against 0.12 s /
+0.11 s / 3,108 KiB for ordinary calls. The benchmark reused its fixed event
+buffer. It measures callback cost, with no retained history growth. The
+300-function compilation at one job took 0.50 s ordinary and 0.58 s tracked;
+four jobs took 0.54 s and 0.60 s. These timings do not establish a speedup
+for incremental compilation.
+
+The manager registered nine native CTests and ran them with the worker driver
+03efe182fcee38d8e2c5ad025b4d3491b050e09492edcbf6938382d657256c03 against
+the merged fixture sources. Initial CMake configuration lacked unversioned
+clang on PATH; using the LLVM 19 bindir as in build-native.sh succeeded.
+All nine passed with TOWER_EXPECT_TEMPORAL_TRACE already set in the parent.
+The ordinary and tracked objects independently reproduced the worker hashes
+5d4bd6b4…dea66dd09 and a5df59c6…9cbe7dbdd. nm showed the two recorder imports
+only in the tracked object. readelf found tower.temporal.scalar.v1 in that
+object. A separate run compiled bulk.tower ordinarily, then verified exit 1,
+the llvm.memmove diagnostic, and absence of a tracked output. The four graph
+and fast selective examples use explicit history hooks; the native guest above
+uses automatically inserted scalar callbacks.
+
+The public Pages compiler/project.json includes backend/lowering.tower,
+backend/context.tower and host/driver_compile.tower. Its source inventory must
+include the new backend/temporal_scalar.tower import. The clean merged native
+driver and the rebuilt Pages distribution require worker verification before
+atomic publication.
