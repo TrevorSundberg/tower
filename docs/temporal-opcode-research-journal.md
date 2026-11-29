@@ -125709,3 +125709,100 @@ and counter checks, maps, sanitizer logs and source/journal bundle. Both
 public checks served manifest 4fdd7963 and HTTP 404 for the library. The
 public build receipt named a580e70a. Exact hosted desktop/mobile verification
 of 5a773ca2 requires manifest 28bc9d32 and library 503b349a to be served together.
+## Two bounded file inputs in one paused history
+
+Host 4 started this API trial at published Linux watcher milestone
+`cd6fb115dbed33840a4ec5911fe69c93c00c3900`. Assignment
+`59fa3cb6-5f04-46bf-83f9-811ee13b36f8` supplied the verified source bundle
+and qualification report for `813c536b` over `42af35a8`. The milestone differs
+from the qualified source only in this journal. The public build marker on
+admission was `a580e70af42e67d5309c4121737fa9e21652a9dd`.
+
+The trial binds two caller-assigned lifetime IDs to byte offsets in one
+history-owned region. The left and right regions each contain bounded,
+zero-padded bytes followed by a little-endian u32 length. The paused
+controller owns both watches, the history and one packed write-handle array.
+The sample uses bounds 8 and 12, then three u32 workspace words. Each
+independent callback records loads of its file's first byte and length and
+stores its result. The last callback loads both outputs. The history owns
+their argument copies, read edges, versions, replay queue and published bytes.
+Callbacks have no filesystem access in the application.
+
+Both parent watches open before the initial reads. On a notification the
+controller drains ready queues and opens the same basename relative to each
+directory descriptor. Both counted snapshots stay in separate call-local
+buffers while both diffs are prepared under one cumulative grant limit.
+One history edit stages the unequal lanes and both lengths. Its single
+repair publishes candidate results, then the paused owner advances its
+revision. Subsequent notifications can select newer images. Each observation
+describes the two actual reads to EOF. Linux gives these independent opens
+no cross-file snapshot guarantee, and a concurrent in-place writer can also
+race a read. Replacing the target with a rename leaves the binding intact.
+Reopening an owner requires fresh IDs. The original single-file API shares
+lane seeding, source diff preparation and staging with the pair.
+
+The same-basename fixture compared every file byte, padding byte, encoded
+length, result word and recorded result with an untracked calculation. It
+logged actual callback IDs on entry, checked the prior published region and
+revision during replay, and compared the final common callback return to the
+observable result. A second rename inside the common callback affected the
+following revision. The native transcript includes an absent second file, an
+oversized replacement, a diff limit consumed by the first file and a trap
+after both independent readers and the common reader ran. The successful
+retry consumed the pending snapshots with no intervening write. The packet
+also retains the initial compiler grammar/link diagnostics and the out-of-range
+narrowing caught by the first native oracle run.
+
+### Native result and measured scope
+
+Commits `87ed969f` and `e5b8ccbc` implement the trial and its executable.
+The independent receiver restored the bounded bundle over the public milestone,
+built both committed entry points and ran them. In the standalone follower a
+paused double replacement advanced revision 1 to 2 with exactly three reruns
+and result 2857. Deletion retained revision 2. Recreation ran the right and
+common readers and published 3629 at revision 3. The native build with the
+public bootstrap passed all eight selected CTests (pair and original file and
+watch compile/run selections, Graph and Fast oracles). The installed driver
+also compiled an external ordinary import of the packaged pair library.
+One hundred successive pair fixture processes passed. Both final fixtures
+passed with address/leak and thread instrumentation on their first launches.
+The pair has one synchronous controller. The original full watcher fixture
+also exercises queue overflow and a forked editor. Nine earlier TSan startup
+failures reached the blocked personality syscall before test entry.
+Source-level UBSan remains open.
+
+The host was a Ryzen 7 5800H with LLVM 19.1.7. Each uninstrumented process
+used one pinned caller on CPU 2 under the host timing lock. Six order-balanced
+scored rounds followed warmups. Each process used the same 1,200 post-initial
+edits and compared every result. The table gives median microseconds per
+acquired pair. Each inner interval includes both file reads. CPU includes
+the surrounding clock instrumentation. RSS is the median process peak in KiB.
+
+| Mode | Small wall / CPU / RSS | 32,768 mixing rounds per reader, wall / CPU / RSS |
+| --- | --- | --- |
+| Fresh untracked computation | 45.863 / 47.191 / 1584 | 126.133 / 127.414 / 1588 |
+| Fresh recorded history | 49.515 / 50.901 / 1584 | 129.241 / 130.541 / 1584 |
+| Retained history | 47.973 / 49.333 / 1590 | 97.745 / 99.063 / 1576 |
+
+The retained owner executed 2,400 of 3,600 consumer evaluations. Its median
+paired cost against a fresh untracked computation was +1.939 µs per small
+edit and −28.821 µs per expensive edit. A separate libc allocation run for
+each cost reported whole-process heap total/peak of 10,976,432/8,664 bytes
+fresh untracked, 17,530,289/14,121 bytes fresh recorded and
+11,155,289/14,121 bytes retained. Retained diffs requested 173,400 cumulative
+payload bytes. The original single-file benchmark agreed with the release's
+48,000 callbacks and checksum 4,416,000. Its median before/after event
+times were 23.649/23.854 µs, with unchanged capacity and grant counters.
+On overlayfs the milestone executable alone varied between 2.91 and 4.18 s
+whole-process wall time in the A/A controls. The paired tmpfs before/after
+medians were 0.340/0.345 s.
+
+The packet contains raw per-case and process timings, allocation and RSS
+records, before/after and A/A controls, instrumented functions, link maps,
+failure logs, executable outputs, independent commands and Git bundle.
+The completion marker still reported `a580e70a`. The served manifest
+SHA-256 was `4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256`.
+Pages `37457411` expects `4ae161c92f14308d98b04e673572c202d9548c96875cbe8b185fbc43e2a35cea`.
+The conditional public browser verification remains open. This local trial
+changes file inputs and consumer code only. Real compiler rename performance
+and inter-worker execution require their own evidence.

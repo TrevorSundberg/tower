@@ -29,6 +29,7 @@ library/sha256.tower
 library/stack.tower
 library/storage.tower
 library/temporal_file.tower
+library/temporal_file_pair.tower
 library/temporal_history.tower
 library/temporal_ranges.tower
 library/temporal_region.tower

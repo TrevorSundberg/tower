@@ -1,0 +1,37 @@
+import temporal_file_pair_sample;
+import .library.temporal_file;
+import .library.temporal_file_pair;
+import .library.temporal_history;
+import .host.file_watch_linux;
+import .library.testing;
+
+extern fn getenv(name: u8*): u8*;
+extern fn printf(format: u8*, revision: u64, callbacks: usize, value: usize): i32;
+extern fn fflush(stream: void*): i32;
+
+fn follow_pair(): void {
+    var s: PairSample = default;
+    assert(pair_watch_open(&s, getenv("LEFT_DIR"), getenv("LEFT_NAME"), 1,
+        getenv("RIGHT_DIR"), getenv("RIGHT_NAME"), 2), "Cannot bind both parent directories and basenames");
+    defer { assert(pair_watch_close(&s)); }
+    loop {
+        var report: FileRepair = default;
+        var status = pair_watch_step(&s, 1000, 0, ~convert(usize, 0), &report);
+        if status == WatchStatus.Idle || status == WatchStatus.Again { continue; }
+        if status == WatchStatus.Ready {
+            printf("revision=%llu reruns=%zu result=%zu\n", s.files.revision, report.repaired_regions,
+                s.files.history.calls.data[pair_effects - 1].result);
+        }
+        if status == WatchStatus.Unavailable || status == WatchStatus.TooLarge {
+            printf("retained revision=%llu snapshot_status=%zu\n", s.files.revision, convert(usize, status), 0);
+        }
+        if status == WatchStatus.Lost { trap("Watched parent moved, was removed, or lost its watch", source_offset()); }
+        if status == WatchStatus.Error {
+            printf("failed at revision=%llu watch_status=%zu repair_status=%zu\n", s.files.revision,
+                convert(usize, status), convert(usize, report.status)); fflush(null);
+            trap("Pair notification, snapshot or history repair failed", source_offset());
+        }
+        fflush(null);
+    }
+}
+follow_pair();
