@@ -148459,3 +148459,97 @@ work. The current disk client tracks that dependency at file granularity.
 The measured one- and four-worker results and sanitizer scope are recorded
 above. The fixture lives in the native test client, outside the distributed
 compiler inputs. The existing deployment retains its build-source identity.
+### Host 12 combined staged-call and flat-varying compiler qualification
+
+The public source prerequisite was 6812b09c. Receipt 24362f69 supplied the
+nested evaluation implementation on ff33a9a3 and its journal at bc046bdb.
+All four declared members and the 38,729,616-byte archive passed their SHA-256
+checks. In a private main, the repository's union merge driver combined the
+journal automatically. Independently checking the complete ff33a9a3 byte
+prefix, appending its successor's suffix to the entire public journal and
+restaging gave tree 96c536ae8c2643f0088dccb8b6b61693468d379b.
+The prescribed author, committer, dates and message reproduced build commit
+bbf9f84c178233cc1cf23fa27a644e34a3b9619e.
+
+The assigned Pages parent d34103e2 holds the flat-u32 emitter and its Linux
+download. The staging producer's candidate 39511f1c holds the nested-call
+package and its separate build receipt. The combined release requires the
+editable source from both sets of inputs, freshly linked compiler images,
+an installed two-unit switch, rejection and repair, an emitted shader pair,
+and desktop/mobile comparison to a fresh compiler for each edit. The public
+remote advertised 40328040 for Pages when this assignment started.
+
+The checked-in Linux x64 bootstrap (7430bdb3) built the default Release CLI
+with LLVM 19.1.7 and no ELF RPATH. The normalized combined Linux download
+has SHA-256 3d34266055155a6644e931e50499977c9d8b692587de3b64a996d8728b43ca22.
+The installed ELF is 1066c781e84cd185bddeecdcddc5d5e1aa021a46b3b86adad92b9078d9f8e9f8.
+All four shipping reactors were built from the frozen source. The LLVM and
+cross links reused 63 upstream LLVM archives at gitlink 1e57ee22. The
+resulting four raw images and their served representations matched 39511f1c.
+Native tower-driver.o depends on spirv_compute.tower. The three browser
+build directories had no dependency on that emitter. Both semantic and
+evaluation providers were present in their applicable links.
+
+The editable collector matched all 830 source-backed rows to the frozen
+checkout. Its 26 generated rows, 25 units, three link plans and compressed
+support matched both predecessor recipes. The only row differing from
+39511f1c was backend/spirv_compute.tower. The three differences from
+d34103e2 were interpreter.tower, interpreter_context_types.tower and
+semantic_evaluation.tower under compiler/. On the restored distribution,
+four Node workers built all 25 objects and relinked three editable reactors
+to their producer hashes in 41.49 s wall, 166.65 s CPU, peak process RSS
+1,929,516 KiB. A fresh process relinked the saved objects to the same
+hashes in 4.83 s wall, 9.07 s CPU, peak 1,140,436 KiB. These are distinct
+workloads. The strict red/green semantic edge traces and native address
+and thread sanitizer results are retained producer evidence for unchanged
+compiler and staging fixture sources. The two registered continuation and
+frontier tests ran again on bbf9f84c and passed in 10.79 s.
+
+On host 12 (Debian 12, EPYC 7282, 16 cores/32 threads, affinity 0–31,
+CPU quota 15.36), the installed compiler ran each two-unit request at jobs
+1 and 4 in separate processes. Fresh directories and a reused active pair
+both gave 26, 22, 26, 26, 36, 26, 40, rejection, 26. The diagnostic named
+neighbor.tower line 2 column 47. Returning to the original compiled and
+ran cleanly. Across nine requests per width, fresh/active elapsed totals
+were 8.35/8.32 s at one and 11.26/11.10 s at four. The fresh path here
+opens a new input directory. All CLI calls start a new compiler process.
+
+Desktop Chromium 159 and Pixel 7 emulation exercised fresh and reused
+LLVM instances inside dedicated browser workers. Each successful library
+object, linked Wasm and stdout matched; the invalid request matched file,
+byte offset 60 and message, then undo withdrew the error. All 18 paired
+rows agreed with the retained host-4 results. At the second request,
+reused/fresh elapsed milliseconds were 35.3/323.3 desktop and 27.6/316.4
+mobile. Fresh includes instance creation, within a shared compiled Wasm
+module. These single, ordered samples do not establish cross-request
+dependency reuse. Both installed shader stages matched the signed-off
+public SPIR-V and disassemblies at jobs 1 and 4. Signed flat input was
+rejected on both profiles, preserving output and depfile.
+
+Pages candidate f0441bec29e3e914b12258e57692f449a5b282be is a direct
+child of d34103e2. Its manifest SHA-256 is
+163b7f34f8df4aeaca6db38871147c7682b6be191f00b903345cd035ae602345.
+It preserves both prior receipts and named downloads, adds the combined
+download, and retains 123 of 128 public asset hashes. A receiver with
+complete public prerequisite snapshots and no alternates ran strict
+Git fsck, checked all 130 asset hashes and reproduced the normalized site
+receipt. The stock loopback verifier passed in 77.45 s wall, 44.24 s CPU,
+peak process RSS 247,468 KiB. Both UI profiles returned 42 with empty
+page errors. All eight isolation, fallback and module error worker checks
+passed, with 76 of 76 observed dedicated workers retired.
+
+The partial upstream clone, broad proot wrapper, missing distro Ninja path,
+missing sparse libc++ license, one test linker rule without the SDK root,
+and an HTTP log readiness race interrupted first attempts. The packet
+preserves the failed commands and their successful retries. Copying the
+verified sparse checkout, mounting CRT files just for host helpers, setting
+the test link sysroot, reading the pinned license blob and waiting for
+the actual listener line let the same product checks finish.
+
+Assignment 7b69b068 retains the bundles, manifest, replay commands and raw
+checks. The frozen source bundle has public prerequisites ff33a9a3 and
+6812b09c. Public Pages 40328040 is a sibling of this candidate and adds
+temporal guest assets and a project row beyond the assigned parent.
+Publication requires manager reconciliation with that deployment followed
+by hosted verification. Mobile coverage was emulation. The build used
+about 3 GiB of additional local space before cleanup.
