@@ -1,0 +1,11 @@
+import tower;
+import ..library.temporal_history;
+
+extern fn tower_history_v1_lane(source: u16*, destination: u16*, step: u16, frame: TemporalFrame*): u16;
+
+struct Lane { source: u16*; destination: u16*; step: u16; }
+
+fn callback(frame: TemporalFrame*, capture: u8*): usize {
+    var lane = bits(Lane*, capture);
+    return convert(usize, tower_history_v1_lane(lane.source, lane.destination, lane.step, frame));
+}

@@ -123853,3 +123853,69 @@ Assignment 6af88933 extends insertion to an older, still-live callback
 boundary using the checksum-verified removal source as its input. The Pages
 preflight on host 4 (9fc76af0) verified the public baseline but lacked the
 candidate source and produced no deployment commit.
+### Native fixed-shape history callbacks on host 12, 2026-11-29
+
+The native scalar recorder at `eab4739f` uses the archived load/store ABI.
+Receipt `133ebb7e` supplies a separate selective-history runtime whose hooks
+also require a borrowed frame. The runtime patch SHA-256 is
+`71ed76ade126721fa22525db55f4edda9c3fa8185f5ad117d8edaab750b4007f`.
+Both inputs descend from public `56aef337`. The local integration adds
+`tower.temporal.frame.v1` to the ordinary native library driver. The runtime
+patch is an external test input.
+
+The backend coordinator reads checked functions and bindings from the live
+driver program and writes function types, direct calls and scalar accesses
+in its own LLVM module. A trailing LLVM argument carries the same frame
+through private calls while preserving narrow parameter and return attributes.
+The coordinator verifies the module before emitting outputs. The
+`tower_history_v1_` export prefix, module flag, ELF marker and explicit depfile
+input identify this ABI. At execution the ordinary caller unpacks captures.
+The history owns the captures, registered bytes, and versions. Each synchronous
+append or replay owns its callback frame until the guest returns.
+
+The native fixture checked two live histories against fresh public-API runs.
+A later input masked a replacement completely. Replacing the visible input
+from 300 to 511 changed its result from 307 to 518 in one rerun and left the
+independent result at 7. Each callback recorded two unaligned 16-bit loads
+and one store, including the exact byte producers of its read after the store.
+Both optimized and unoptimized guests passed. The latter retained a native
+call to the private function. The only undefined guest symbols were
+`temporal_record_load` and `temporal_record_store`. A foreign destination
+failed append. A changed final load address failed repair after a staged
+store. Cold comparison and retry passed. Eight rejected guest modules
+preserved preexisting object, LLVM and depfile outputs. Both archived scalar
+objects and the original ordinary guest reproduced their prior hashes.
+Individual touches of the profile, guest object and hosted runtime each
+rebuilt the expected products once.
+
+Host 12 has an AMD EPYC 7282, 16 cores, 32 hardware threads and a 15.36-CPU
+quota. The Linux x64 Release build used the public bootstrap and LLVM 19.1.7.
+On warm inputs under the host timing lock, median one-worker ordinary object
+times before/after were 0.29/0.29 s for the small guest and 0.51/0.51 s for
+300 functions. The large frame build took 0.58 s wall, 0.58 s CPU and at most
+105160 KiB RSS at one worker, and 0.61 s wall, 0.66 s CPU and 108672 KiB at
+four. All compared object bytes matched across widths. Each group had one
+warmup and three alternating measured samples on CPUs 0–3.
+
+Five alternating single-controller samples on CPU 2 after warmup measured
+131072 invocations. Predecessor and candidate ordinary guest executables
+were byte-identical, with sub-millisecond medians of 0.474 and 0.628 ms.
+The archived scalar recorder took 7.435 ms wall and 7.420 ms CPU. Recording
+and retaining the same 393216 events through the public history API took
+29.217 ms wall and 29.203 ms CPU. Peak process RSS was 1552 and 29204 KiB
+respectively. The latter includes captures, versions, reads and callback
+results. Replacing the visible word with its existing value and repairing
+131072 times took 2.653 ms with zero reruns. All recording checksums were
+40239104. These are fixed-shape microbenchmark results.
+
+The 51-step clean build and all 61 bootstrap hashes passed. The runtime's
+own differential and allocation-refusal fixtures returned 42 and 43.
+ASan with leak detection and TSan each compiled the frame guest at one and
+four jobs and ran the instrumented caller, history, guest and hosted runtime.
+The compiler maps select the production allocator and pthread transport.
+TSan had 23 personality/ASLR startup refusals before the completed runs.
+System LLVM was outside instrumentation. Tower provides no source UBSan pass.
+The initial fixture's checked widening conversion introduced an unsupported
+trap call, so the final guest uses a consistent 16-bit type. The packet
+retains this diagnostic, early SDK setup failures, commands, maps, IR, raw
+timings and checksums. Native x86-64 GNU/Linux is the qualified target.

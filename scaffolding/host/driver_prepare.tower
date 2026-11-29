@@ -75,13 +75,20 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
             driver_error("Cannot read execution profile: ", options.execution_profile);
             return 1;
         }
-        var name = backend_execution_profile_name(BackendExecutionProfile.TemporalScalarV1);
-        if profile.length != strlen(name) + 1 || profile.data[profile.length - 1] != *"\n" {
-            driver_error("Expected tower.temporal.scalar.v1 followed by LF in ", options.execution_profile);
+        if profile.length == 0 || profile.data[profile.length - 1] != *"\n" {
+            driver_error("Expected LF after the execution profile in ", options.execution_profile);
             return 1;
         }
         profile.data[profile.length - 1] = 0;
-        if !driver_same(profile.data, name) {
+        if profile.length == strlen(profile.data) + 1 {
+            if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalScalarV1)) {
+                options.profile = BackendExecutionProfile.TemporalScalarV1;
+            }
+            if driver_same(profile.data, backend_execution_profile_name(BackendExecutionProfile.TemporalFrameV1)) {
+                options.profile = BackendExecutionProfile.TemporalFrameV1;
+            }
+        }
+        if options.profile == BackendExecutionProfile.Ordinary {
             driver_error("Unknown execution profile in ", options.execution_profile);
             return 1;
         }

@@ -4,9 +4,10 @@ import text;
 // LLVM19 C ABI values. Independent of the IR pass pipeline; fixed at creation.
 enum BackendCodegen: u32 { None = 0, Default = 2 }
 
-enum BackendExecutionProfile: u8 { Ordinary, TemporalScalarV1 }
+enum BackendExecutionProfile: u8 { Ordinary, TemporalScalarV1, TemporalFrameV1 }
 
 fn backend_execution_profile_name(profile: BackendExecutionProfile): u8* {
+    if profile == BackendExecutionProfile.TemporalFrameV1 { return "tower.temporal.frame.v1"; }
     return profile == BackendExecutionProfile.TemporalScalarV1 ? "tower.temporal.scalar.v1" : "ordinary";
 }
 

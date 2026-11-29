@@ -1,0 +1,15 @@
+import tower;
+
+// Keep both loaded and stored data in the controller's registered region.
+// The caller supplies unaligned pointers. In the frame ABI, the backend
+// supplies the same trailing frame to this private callee as to its caller.
+fn increment(source: u16*, destination: u16*, step: u16): u16 {
+    var value = *source + step;
+    *destination = value;
+    var selected = value == 0 ? source : destination;
+    return *selected;
+}
+
+export fn lane(source: u16*, destination: u16*, step: u16): u16 {
+    return increment(source, destination, step);
+}
