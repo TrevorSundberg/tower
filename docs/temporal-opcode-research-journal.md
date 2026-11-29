@@ -124093,3 +124093,43 @@ exercise the same workload using ordinary LLVM-instrumented guest loads
 and stores. Automatic OS notifications and incremental compilation of Tower
 itself remain open. The Pages qualification at bc52b070 predates the file
 adapter and cannot certify its distribution.
+
+### Graph and fast interpreter timing before root recording
+
+Worker 9613f917 built the public Linux x64 source at 56aef337 using its
+checked-in bootstrap. Its shared checkout reported 3a2f6ef5. The build log
+and isolated checkout identify 56aef337 as the revision actually exercised.
+The manager verified all 154 entries in the evidence archive, SHA-256
+`dd38a498251a32df92a3874b3dfe98820efc52be105ab3b81ca9488e1d5dde29`.
+The ordinary core-static suite, four native CTests and eight CLI runs
+(two engines, two guest sizes, build jobs 1 and 4) passed. The core-static
+address/leak and thread sanitizer processes exited zero on this baseline.
+Source-level UBSan coverage was unavailable.
+
+The guest writes each index to a heap array and reads it back into a sum.
+The manager checked the CLI outputs and recomputed these medians from the
+20 scored stdout and time files. After one warm-up, each configuration ran
+in five fresh processes pinned to one logical CPU on an AMD Ryzen 5 3600.
+The timer surrounds guest stepping. RSS covers the entire process.
+
+| Engine | Iterations | Sum | Wall ms | CPU ms | Peak RSS KiB (median) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Graph | 128 | 8128 | 2.115 | 2.113 | 67364 |
+| Fast | 128 | 8128 | 2.013 | 2.010 | 67408 |
+| Graph | 1024 | 523776 | 2.797 | 2.795 | 67168 |
+| Fast | 1024 | 523776 | 2.317 | 2.315 | 67256 |
+
+The baseline harness accepts only recording-off mode. The worker lacked
+071fb638, so graph/fast trace equivalence, recording overhead and retained
+event bytes are still open. The manager verified the bounded Git bundle
+(`946f60d88ec4392c0a80828347572751672837665eb36163ac3c5ef183163868`)
+and reproduced the exact candidate tree 91f5bbf2 from its plain-text diff.
+Two attempts to enqueue that source in a single review brief returned HTTP
+400. The report review records the missing candidate. For the paired run,
+trace an address-taken root value and check actual read/write rows and both
+seek directions. The heap array in the baseline workload falls outside this
+recorder's root region.
+
+Assignment eaf5cc80 takes the verified file adapter 862352ee from the
+coordinator's artifact manifest. It covers real Linux notifications,
+atomic replacement, deletion/recreation and comparison with a cold snapshot.
