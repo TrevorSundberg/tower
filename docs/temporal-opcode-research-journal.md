@@ -147222,3 +147222,63 @@ The semantic coordinator observes each reached ExecutableFunction with the
 existing running ticket after the dispatch joins and before yield, suspension,
 failure or result publication. The program and its world own the declarations
 through that join. The ordinary runtime path has no executable map.
+
+The positive Tower staging-frontier fixture runs the ordinary evaluation
+pump. It starts a wrapper after its callee is ready, checks the direct
+executable edge while three frames are suspended, then calls the same
+callee again. The result is 84 with one edge. The independent arm has
+zero edges to that callee. Against the old compiler the new assertions
+failed at both worker widths (exit 1). On the repair both the staging
+frontier and query-smoke passed. The source-level 0ea3c439 trace now
+shows leaf reachable from via_hot before work_finish (232 graph edges,
+previously 231). Changing the cold condition recorded one leaf. A
+conditional self-call folded to 7 on the untaken arm and diagnosed a
+staging cycle when taken. An indirect caller invoked its local alias twice;
+switching the selected function switched both observed declarations.
+
+Fresh one- and four-lane CLI builds across 15 snapshots matched the two
+Foundation texts, objects, and 13 linked outputs, including repeated invalid
+input, repair and undo. Both failure diagnostics agreed with the retained
+client at identical paths. All 60 direct/body per-unit count rows and the
+seven functions' body and lower entries on the exact fixture matched the
+producer's evidence. The integrated dcd640ac retained client repeated these
+checks. A clean default native bootstrap build on the rebased source
+reproduced the qualified compiler ELF (SHA-256
+b6ba6833a63caac3d6ff1a111ddac4c4a94d95c8024acbd83d3442faaf095f9f).
+
+One failed receipt allocation reported a semantic budget error with zero
+retained charge in the rejected reply. In the diagnostic build a joined
+nonempty list with an altered revision, profile, dispatch or cancelled
+graph failed before publishing a value; all admitted peers drained and
+the two units emitted no products. The exact hot and via_hot logs each
+reserved 96 bytes on this x64 host. Cold made no log allocation. In
+4,096 staged via/leaf calls the enclosing evaluation visited 8,193
+executables, recorded them in 158 nonempty slices, and peaked at 544
+reserved log bytes. Consecutive equal entries coalesce within a slice;
+the graph deduplicates all repeats across slices.
+
+Host 2 used a Ryzen 5 3600, Linux x64, LLVM 19.1.7, six physical cores
+and twelve logical CPUs. The host timing lock serialized fresh processes.
+Each workload had a warm-up pair and six counterbalanced scored pairs at
+one and four lanes. The exact two-unit compile/link had median wall time
+0.710/0.705 s before/after at one lane and 0.805/0.815 s at four.
+Ordinary graph interpretation through 50,000 nested runtime calls took
+0.330/0.330 s and 0.350/0.360 s respectively, including frontend startup.
+No four-lane speedup on these inputs. The review packet contains every
+wall, user/system CPU and RSS sample, the large compile, and the repeated
+staged-call control. ASan/LSan and TSan ran the real staged evaluator,
+including one/four workers and the overlapping ready pair. Six additional
+runs of each sanitizer and forty release runs passed. The link maps and
+IR probes identify the worker/allocator providers and instrumented reads
+in ix_call and the publication helper. No Tower source UBSan profile exists.
+
+The live semantic context still destroys its graph. Retained compilation
+requires a per-function receipt owned by the joined result, explicit
+session/revision/profile identity, and reached inputs relocated to durable
+declaration and content identities before teardown. General checked-body
+transfer also needs a destination-owned locals/parameters/block/operation
+graph, remapped bindings and types, correct order and layout, and atomic
+publication or rollback after validation. The literal repair still updates
+bits only. Source, overlay, negative controls and raw runs are in host-2
+assignment ce407a0d-4264-47c4-86c5-b5d8e4d9df28. Publication belongs
+to the manager.
