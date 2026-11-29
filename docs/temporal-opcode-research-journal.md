@@ -150420,3 +150420,139 @@ The receiver rehashed every indexed file in the two coordinator packets (1,199 f
 Independent byte comparisons reproduced both 26-object reference sets and both reference-layout compiler ELFs, as well as the generation-two/generation-three compiler, tools, objects and resources. The receiver also ran the four-worker import guest before the leaf edit, after it, and after repair. Outputs were 41/42/true, 48/49/false and 41/42/true. Use these as correctness checks. The one-off direct builds on a different host cannot measure an incremental speedup against the host 11 timings.
 
 Next, retain the actual imported interpreter body across the same edits and count work avoided on the path to the linked compiler. Separately, expose the verified import-unit build as a supported Tower command with the target, toolchain and library inputs made explicit. Keep the frozen recipe and the ordinary Linux build available for comparison.
+
+### Linux x64 checkout self-build at ce9386c7
+
+Assignment 4d544a52-eddb-4ca6-aad8-f98c5dcaa594 on host 4 used public
+ce9386c768f8fc41b1641decc82e433dfd735d4f and the dea6e911 capsule. The
+receipt, entry.bundle and native-source.tar.gz matched all manifest sizes
+and SHA-256 values. Every regular file in the extracted capsule matched the
+same path in the qualification checkout. The starting shared main carried
+21 unpublished commits. Its required pull hit a browser test conflict while
+replaying 993dfb80. Aborting that rebase restored 75cdc04e. A local sparse
+checkout on main at ce9386c7 supplied the frozen source root for both builds.
+A preliminary shallow fetch of the entire tree failed on a missing promisor
+blob. The local checkout used the available Git objects for the build paths.
+
+The earlier dea6e911 experiment qualified a shell recipe. The regular CLI's
+first unit uses guest executable semantics, while the compiler owns its libc
+main. build_tools builds standalone tool objects against a supplied runtime.
+Neither entry schedules these library-only units, the LLVM bindings and
+registry producer, and the final host archive. Implementation 3dde0c5a uses
+ordinary imports, tool_process for synchronous commands, a bounded Linux
+fork/exec/wait loop for library units and tool_publish_directory for atomic
+publication. The normal native Release configuration uses the same driver,
+trap, work and registry roots. Other target profiles retain their selections.
+Every build starts from scratch and produces no persistent link depfile.
+
+The first candidate needed an explicit vector import. A refactor needed
+positional initializers and an explicit borrow for aggregate iteration. Each
+was diagnosed by the published seed. The final builder compiled as an ordinary
+hosted executable. The pre-change CMake reference and the first direct build
+agreed on all 2,333,088 bytes of the first-generation compiler. The measurements
+below use the frozen implementation and fresh build directories.
+
+The existing ar32 writer consumes a caller-supplied symbol index. The direct
+command uses the selected installation's llvm-ar for the four host objects,
+as in the qualified normal-layout link. Clang lowers the hosted builder runtime
+and four bound IR modules. These two external LLVM tools, libLLVM and its target
+definition files, GNU startup objects, dynamic libraries and loader are host
+inputs. The repository supplies the compiler main, bindings, object selection
+and final ELF link.
+
+#### Frozen native build measurements
+
+Host 4 ran Debian 12, LLVM/Clang 19.1.7, CMake 3.25.1 and Ninja 1.11.1
+on an AMD Ryzen 7 5800H, eight cores with SMT, affinity 0–15, quota 15.36
+CPUs and a 64,061,702,144-byte cgroup memory limit. The target was
+x86_64-pc-linux-gnu, LLVM root /usr/lib/llvm-19, SDK /. Each row is one run,
+with a warm filesystem, a fresh output/cache directory and one inner worker.
+The matrix held the host 4 timing lock throughout. Generation one used the
+verified public pin 7430bdb3. Both second-generation paths used exactly the
+same predecessor executable and resources from direct generation one. The
+CMake rows include Release configure, Ninja build, guest IR regeneration and
+installation. The direct rows include seed verification, building the Tower
+driver and installation of the pinned guest IR. GNU time reports cumulative
+child CPU and maximum individual RSS. The last column sums RSS across the
+build session every 200 ms, including shared mappings in each process.
+Neither measure is a private allocation ledger.
+
+| Generation | Command | Outer lanes | Wall s | CPU s | Max process KiB | Peak sampled session KiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Direct | 1 | 62.48 | 62.46 | 791184 | 797644 |
+| 1 | CMake | 1 | 70.73 | 70.61 | 791528 | 818916 |
+| 1 | Direct | 4 | 24.14 | 70.46 | 790252 | 2077908 |
+| 1 | CMake | 4 | 22.73 | 79.59 | 790536 | 2067040 |
+| 2 | Direct | 1 | 61.88 | 61.87 | 791296 | 797828 |
+| 2 | CMake | 1 | 68.55 | 68.45 | 795088 | 822104 |
+| 2 | Direct | 4 | 24.00 | 69.89 | 791296 | 2078932 |
+| 2 | CMake | 4 | 22.27 | 78.40 | 792812 | 2066716 |
+| 3 | Direct | 4 | 24.11 | 70.20 | 793160 | 2079692 |
+
+Four lanes reduced direct wall time by about 61% in both generations.
+CMake finished 1.41 and 1.73 seconds earlier at width four. The retained
+build-generation.sh replay on host 4 took 60.83 s wall, 60.81 s CPU and
+791484 KiB maximum RSS at width one. It links the host objects directly.
+All 26 of its compiler objects, the binder and foreign tool objects and the
+generated registry matched the fresh normal first generation. The earlier
+host 12 observations used a different absolute source and SDK root.
+
+#### Checkout and distribution checks
+
+The no-argument command started with zero project objects/archives in the
+checkout, a new default destination, the pin's 61 checksums and a PATH
+containing only the recorded shell, coreutils and llvm-config links. Across
+both lane counts the entire 2,333,088-byte compiler matched CMake. The
+first-generation SHA-256 was
+`23ada9b00b7a2e4ec49b4f92ec7fd33afc73a286b646109e68e50f8f07c1f896`.
+The second and third generations matched at
+`1a734bd2beb11765331712e876a44f6caa213af28dcb3cc16fb83190ceb7cc09`.
+Each installed tree contained exactly 57 checkout builtin sources and nine
+pinned runtime IR files, all compared by content. The generated registry
+compiled RISC-V through each tested compiler at one and four workers.
+
+The retained diamond import corpus printed 41, 42, true. Editing only the
+shared import changed this to 48, 49, false. An unresolved local produced
+exit 1 with the same file, line, column and identifier through both builds
+and both generations. Repair restored the exact original executable and
+stdout. Each successful guest's depfile named all four sources.
+
+Among the 26 compiler objects compared with host 12's retained inputs, 25
+matched in each generation. Only tower-compiler-entities.o differed. The
+earlier relocation trial traced three private generic names to the source
+path. Both tool objects, the LLVM target registry and the nine pinned IR
+files also matched the producer. This host used /tmp/tower-4d544a52/src and
+the system LLVM runpath /usr/lib/llvm-19/lib. The retained normal ELF used
+its extracted SDK path. The ELF oracle was an independent link on this host.
+Separately, guest-resources.sh rebuilt all nine runtime IR files for each
+of the first two generations. All 18 bodies matched their CMake-generated
+files after excluding just the first LLVM input-filename comment.
+
+In a private export, an unknown local added to host/driver_stat_linux_x64.tower
+failed the driver library job after the binder and registry generator had
+completed. The diagnostic identified the imported file at line 18, column 45
+and its owning unit. The command returned 1. All admitted children retired,
+the private staging directory was removed, and the requested output was
+absent. Restoring the single imported file and retrying the identical
+destination built a compiler that passed the original guest. A further call
+on the existing destination returned 1 and preserved its checksum.
+
+The project's instrument_llvm applied ASan and TSan separately to the emitted
+builder IR. Both compile_units function bodies contained instrumentation
+calls. The maps identify the pinned hosted guest runtime and sanitizer
+interceptors. Outer parallelism uses separate compiler processes. Each
+instrumented builder ran the complete four-lane build and produced the same
+ELF and resource tree as the standard first generation. ASan completed with
+leak detection. TSan's first process exited 139 at startup because the container
+refused its ADDR_NO_RANDOMIZE personality change. One unmodified retry passed.
+Instrumentation covers the Tower builder. Its exec'd seed children used the
+verified ordinary executable. The project instrumentation tool supports address
+and thread passes. Source-level UBSan and detailed allocator charge accounting
+for this command were unavailable. The timings are single samples for clean
+builds. Linked-edit performance is a separate experiment.
+
+The raw packet is 4d544a52-eddb-4ca6-aad8-f98c5dcaa594.tar.gz. Its index
+covers the restricted-PATH run, source bundle, references, matched time/RSS
+logs, object and registry comparisons, guest edits, failure process trace,
+sanitizer runs and complete second-generation distribution. Review uses the
+bundle against ce9386c7. Publication belongs to the manager.
