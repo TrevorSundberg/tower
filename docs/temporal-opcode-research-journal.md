@@ -147341,6 +147341,19 @@ this Linux qualification. The Win64 entries and both macOS target triples
 received LLVM compile coverage. Local source and sealed evidence go to the
 rendering manager for integration.
 
+The rendering manager verified the 301 evidence hashes and revalidated both
+emitted modules at job counts one and four with SPIRV-Tools. An independent
+decoder recomputed the strict triangle edge at each pixel center and decoded
+BGRA8 from the twelve raw attachments. Both first-vertex settings covered
+162,000 pixels at 720 by 450 and 74,861 at 511 by 293. Their RGB values were
+f59136 and c1f6c6. All packet guard bytes and all 2,842,338 pixels matched.
+The API trace linked the two created modules to the graphics pipeline and
+recorded eight indirect draws, four direct draws, twelve successful presents
+and zero push-constant commands. The validated mismatch identified the
+missing vertex output at location 0 during graphics pipeline creation.
+The previous generated-draw capture and all twelve legacy target/job-count
+module outputs remained byte-identical in the controls.
+
 ### Host 12 qualification of the public guest revision library
 
 Host 12 accepted frozen source `72893717a1ed2b9f769bd7ff91f45d72d113b356`, tree `09c78b24b360a0d4f2717d84aebbffacfab578e0`, on public cb8d9a5d and producer 69b017ad. The producer archive and all four required members matched their sizes and SHA-256 digests. The 7,174-byte merge bundle verified against both parents. An ordinary private main checkout held the frozen source while the assigned worktree retained its original history.
