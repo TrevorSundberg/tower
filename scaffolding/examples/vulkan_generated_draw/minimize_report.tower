@@ -1,0 +1,195 @@
+// Out-of-process observations of the sealed game on the SwiftShader console.
+import tower;
+import vsync_report;
+import transition_report;
+
+enum MinimizePhase: u32 { Decorated, Iconic, Restored, Closing, Quit, Destroyed }
+struct MinimizeEvents { window: u32; focused: bool; phase: MinimizePhase; }
+
+fn minimize_event(s: MinimizeEvents*, line: u8*): bool {
+    var p = strstr(line, "SDL EVENT: SDL_EVENT_");
+    if p == null { return true; }
+    p += strlen("SDL EVENT: SDL_EVENT_");
+    if starts(p, "QUIT ") {
+        if s.phase != MinimizePhase.Closing { return false; }
+        s.phase = MinimizePhase.Quit; return true;
+    }
+    if starts(p, "WINDOW_ENTER_FULLSCREEN ") || starts(p, "WINDOW_MAXIMIZED ") || starts(p, "KEY_DOWN ") { return false; }
+    var gained = starts(p, "WINDOW_FOCUS_GAINED ");
+    var lost = starts(p, "WINDOW_FOCUS_LOST ");
+    var minimized = starts(p, "WINDOW_MINIMIZED ");
+    var restored = starts(p, "WINDOW_RESTORED ");
+    var close = starts(p, "WINDOW_CLOSE_REQUESTED ");
+    var destroyed = starts(p, "WINDOW_DESTROYED ");
+    if !gained && !lost && !minimized && !restored && !close && !destroyed { return true; }
+    var id: u32; var next: u8 = 0;
+    var field = strstr(p, " windowid=");
+    if field == null || sscanf(field, " windowid=%u%c", &id, bits(u32*, &next)) != 2 || (next != 32 && next != 41) || id == 0 { return false; }
+    // SDL can destroy a bootstrap/helper window before the game gets focus.
+    if s.window == 0 && destroyed { return true; }
+    if gained && s.window == 0 { s.window = id; }
+    if id != s.window { return false; }
+    if gained || lost { s.focused = gained; return true; }
+    if minimized && s.phase == MinimizePhase.Decorated { s.phase = MinimizePhase.Iconic; return true; }
+    if restored && s.phase == MinimizePhase.Iconic { s.phase = MinimizePhase.Restored; return true; }
+    if close && s.phase == MinimizePhase.Restored && s.focused { s.phase = MinimizePhase.Closing; return true; }
+    if destroyed && s.phase == MinimizePhase.Quit { s.phase = MinimizePhase.Destroyed; return true; }
+    return false;
+}
+
+fn minimize_events(s: MinimizeEvents*, final: bool): bool {
+    var file = fopen("app.stderr", "rb");
+    if file == null { puts("missing game SDL log"); return false; }
+    defer fclose(file);
+    *s = default;
+    var line: u8[2048];
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        if strstr(&line[0], "\n") == null {
+            if !final && feof(file) != 0 { break; }
+            puts("incomplete SDL record"); return false;
+        }
+        if !minimize_event(s, &line[0]) { puts("unexpected SDL transition"); puts(&line[0]); return false; }
+    }
+    return feof(file) != 0;
+}
+
+struct FrameCalls { acquire: u32; submit: u32; present: u32; }
+fn frame_calls_advance(before: FrameCalls, after: FrameCalls): bool {
+    return after.acquire > before.acquire && after.submit > before.submit && after.present > before.present;
+}
+fn frame_calls_hold(before: FrameCalls, after: FrameCalls): bool {
+    return before.acquire == after.acquire && before.submit == after.submit && before.present == after.present;
+}
+fn count_frame_call(s: FrameCalls*, line: u8*): bool {
+    var counter: u32* = null;
+    if starts(line, "vkAcquireNextImageKHR(") { counter = &s.acquire; }
+    if starts(line, "vkQueueSubmit(") { counter = &s.submit; }
+    if starts(line, "vkQueuePresentKHR(") { counter = &s.present; }
+    if counter == null { return true; }
+    if strstr(line, ") returns VkResult ") == null { puts("invalid API dump result record"); return false; }
+    *counter += 1; return true;
+}
+
+// Freeze the file length at each checkpoint. Record the complete-line byte
+// prefix so reports can be independently replayed from the drained trace.
+extern fn ftell(file: ReportFile*): i32;
+extern fn fseek(file: ReportFile*, offset: i32, origin: i32): i32;
+var SeekEnd: i32 = 2;
+var HiddenDwellMs: u64 = 2500;
+fn trace_prefix(limit: i32, counts: FrameCalls*): i32 {
+    var file = fopen("vulkan.txt", "rb");
+    if file == null { puts("missing flushed API dump vulkan.txt"); return -1; }
+    defer fclose(file);
+    if fseek(file, 0, SeekEnd) != 0 { return -1; }
+    var size = ftell(file);
+    if limit < 0 { limit = size; }
+    if limit <= 0 || limit > size || fseek(file, 0, 0) != 0 { puts("invalid Vulkan trace length"); return -1; }
+    var line: u8[2048]; var prefix: i32 = 0;
+    *counts = default;
+    while prefix < limit {
+        if fgets(&line[0], convert(i32, sizeof(decltype(line))), file) == null { puts("short trace read"); return -1; }
+        var length = convert(i32, strlen(&line[0]));
+        if length > limit - prefix { break; }
+        if strstr(&line[0], "\n") == null {
+            if prefix + length == limit { break; }
+            puts("overlong Vulkan trace record"); return -1;
+        }
+        if !count_frame_call(counts, &line[0]) { return -1; }
+        prefix += length;
+    }
+    return prefix;
+}
+fn call_checkpoint(label: u8*, counts: FrameCalls*): bool {
+    var prefix = trace_prefix(-1, counts);
+    if prefix <= 0 { return false; }
+    printf("checkpoint=%s bytes=%u tick=%llu ", bits(usize, label), convert(usize, prefix), convert(usize, GetTickCount64()), 0);
+    printf("acquire=%u submit=%u present=%u\n", convert(usize, counts.acquire), convert(usize, counts.submit), convert(usize, counts.present), 0);
+    return frame_calls_advance(default, *counts);
+}
+extern fn GetTickCount64(): u64;
+
+struct ShaderFrames { pulses: u32; color: u32; first: bool; }
+fn shader_frames(frames: ShaderFrames*, final: bool): bool {
+    var file = fopen("app.stdout", "rb");
+    if file == null { puts("missing game stdout"); return false; }
+    defer fclose(file);
+    *frames = default;
+    var driver = expected_swiftshader();
+    // Exact surface, queue, shader and driver records from run 46313528582.
+    var required: u8*[14] = {"driver_version=20971520", "graphics_family=0", "present_family=0",
+        "5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1",
+        "419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70",
+        "effective_window_mode=0", "available_present_mode=1", "available_present_mode=2",
+        "swapchain_width=720", "swapchain_height=450", "format=44", "present_mode=2", "images=2", "VK_KHR_surface"};
+    var line: u8[1024];
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var p = &line[0];
+        if strstr(p, "\n") == null {
+            if !final && feof(file) != 0 { break; }
+            puts("incomplete game stdout"); return false;
+        }
+        line[strcspn(p, "\r\n")] = 0;
+        if starts(p, "presented_push_color=") {
+            var color: u32;
+            if !decimal_field(p, "presented_push_color=", &color) || color != (frames.color == PushOrange ? PushGreen : PushOrange) {
+                puts("unexpected presented shader color"); return false;
+            }
+            frames.color = color; frames.pulses++;
+        }
+        if strcmp(p, "first frame presented") == 0 { frames.first = true; }
+        if starts(p, "VkResult=") || starts(p, "presented_frames=") { puts(p); return false; }
+        if final {
+            record_driver(&driver, p);
+            for (var i: usize = 0; i < sizeof(decltype(required)) / sizeof(u8*); i++) {
+                if required[i] != null && strcmp(p, required[i]) == 0 { required[i] = null; }
+            }
+            if (starts(p, "effective_window_mode=") && strcmp(p, "effective_window_mode=0") != 0)
+                || (starts(p, "present_mode=") && strcmp(p, "present_mode=2") != 0)
+                || (starts(p, "available_present_mode=") && strcmp(p, "available_present_mode=2") != 0 && strcmp(p, "available_present_mode=1") != 0)
+                || (starts(p, "format=") && strcmp(p, "format=44") != 0)
+                || (starts(p, "swapchain_width=") && strcmp(p, "swapchain_width=720") != 0)
+                || (starts(p, "swapchain_height=") && strcmp(p, "swapchain_height=450") != 0) { puts(p); return false; }
+        }
+    }
+    if final {
+        foreach (var entry in &required) { if entry != null { puts("missing baseline game record"); puts(entry); return false; } }
+        if !swiftshader_confirmed(&driver) { return false; }
+    }
+    return feof(file) != 0;
+}
+
+// Recount the immutable raw prefixes after close. A moving hidden counter
+// is a qualification failure even when restoration and shutdown succeeded.
+fn minimize_prefix_report(): bool {
+    var file = fopen("probe.stdout", "rb"); if file == null { puts("missing probe.stdout"); return false; }
+    defer fclose(file);
+    var labels: u8*[4] = {"checkpoint=before_click bytes=", "checkpoint=hidden_begin bytes=",
+        "checkpoint=hidden_end bytes=", "checkpoint=restored bytes="};
+    var times: u64[4]; var counts: FrameCalls[4]; var index: usize = 0; var previous: u32 = 0; var line: u8[512];
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var p = &line[0]; if !starts(p, "checkpoint=") { continue; }
+        if index >= sizeof(decltype(labels)) / sizeof(u8*) || !starts(p, labels[index]) { puts("unexpected checkpoint order"); return false; }
+        var bytes: u32;
+        if sscanf(p + strlen(labels[index]), "%u tick=%llu", &bytes, bits(u32*, &times[index])) != 2 || bytes == 0 || bytes > 2147483647 || bytes < previous
+            || trace_prefix(convert(i32, bytes), &counts[index]) != convert(i32, bytes) { puts("invalid trace prefix"); return false; }
+        var raw: FrameCalls; var unused: u32;
+        var fields = strstr(p, " acquire="); var present = strstr(p, " present=");
+        if fields == null || present == null || sscanf(fields, " acquire=%u submit=%u", &raw.acquire, &raw.submit) != 2
+            || sscanf(present, " present=%u", &raw.present, &unused) != 1 || !frame_calls_hold(raw, counts[index])
+            || (index > 0 && times[index] < times[index-1]) { puts("trace prefix disagrees with live checkpoint"); return false; }
+        previous = bytes; index++;
+    }
+    if feof(file) == 0 || index != sizeof(decltype(counts)) / sizeof(FrameCalls) { puts("missing trace checkpoints"); return false; }
+    if times[2]-times[1] < HiddenDwellMs { puts("short iconic dwell"); return false; }
+    if !frame_calls_advance(default, counts[0]) || !frame_calls_hold(counts[1], counts[2]) || !frame_calls_advance(counts[2], counts[3]) {
+        puts("expected live calls before minimize, stationary hidden counts and progress after restore"); return false;
+    }
+    return true;
+}
+
+fn minimize_closed(): bool {
+    var events: MinimizeEvents; var frames: ShaderFrames; var counts: FrameCalls;
+    if !minimize_events(&events, true) || events.phase != MinimizePhase.Destroyed
+        || !shader_frames(&frames, true) || !frames.first || frames.pulses < 4 { puts("incomplete decorated minimize, restore or close"); return false; }
+    return call_checkpoint("drained", &counts) && minimize_prefix_report();
+}

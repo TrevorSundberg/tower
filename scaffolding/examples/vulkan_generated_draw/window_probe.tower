@@ -3,6 +3,7 @@ import tower;
 import transition_report;
 import exclusive_display;
 import vsync_report;
+import minimize_report;
 
 struct Window {}
 struct Dc {}
@@ -30,7 +31,6 @@ extern fn GetPixel(dc: Dc*, x: i32, y: i32): u32;
 extern fn GetSystemMetrics(index: i32): i32;
 extern fn WTSQuerySessionInformationW(server: void*, session: u32, field: u32, data: u16**, bytes: u32*): i32;
 extern fn WTSFreeMemory(data: void*): void;
-extern fn GetTickCount64(): u64;
 extern fn Sleep(ms: u32): void;
 extern fn GetLastError(): u32;
 extern fn __getmainargs(argc: i32*, argv: u8***, env: u8***, expand: i32, startup: i32*): i32;
@@ -393,6 +393,17 @@ fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*
 }
 // The packaged triangle covers the upper left of the positive-height viewport.
 // The fragment samples x<y, x=y and x>y produce two fixed colors and the push color.
+struct ShaderPixels { blue: u32; diagonal: u32; color: u32; }
+fn shader_pixels(r: Rect, pixels: ShaderPixels*): bool {
+    var dc = GetDC(null); if dc == null { puts("desktop DC unavailable"); return false; }
+    defer ReleaseDC(null, dc);
+    *pixels = {blue: GetPixel(dc, r.left+2, r.top+8), diagonal: GetPixel(dc, r.left+8, r.top+8), color: GetPixel(dc, r.left+8, r.top+2)};
+    return true;
+}
+fn shader_matches(pixels: ShaderPixels, wanted: u32): bool {
+    return pixels.blue == ShaderBlue && pixels.diagonal == ShaderDiagonal && pixels.color == wanted;
+}
+
 fn observe_vsync(hwnd: Window*, pid: u32, initial: State): bool {
     for (var press: u32 = 0; press <= VPresses; press++) {
         if press != 0 {
@@ -416,15 +427,13 @@ fn observe_vsync(hwnd: Window*, pid: u32, initial: State): bool {
                 var r = state.client;
                 if game.extent.w != convert(u32, r.right - r.left) || game.extent.h != convert(u32, r.bottom - r.top)
                     || game.extent.w < 64 || game.extent.h < 64 { puts("V client and shader drawable disagree"); return false; }
-                var dc = GetDC(null); if dc == null { puts("desktop DC unavailable"); return false; }
-                var blue = GetPixel(dc, r.left + 2, r.top + 8);
-                var diagonal = GetPixel(dc, r.left + 8, r.top + 8);
-                var color = GetPixel(dc, r.left + 8, r.top + 2);
-                ReleaseDC(null, dc);
-                if blue == ShaderBlue && diagonal == ShaderDiagonal && color == game.color && color != first {
+                var pixels: ShaderPixels;
+                if !shader_pixels(r, &pixels) { return false; }
+                var color = pixels.color;
+                if shader_matches(pixels, game.color) && color != first {
                     printf("press=%u effective=%u frame_status=Presented presented_color=%u desktop_color=%u\n", convert(usize, press),
                         convert(usize, game.effective), convert(usize, game.color), convert(usize, color));
-                    printf("blue=%u diagonal=%u tick=%llu\n", convert(usize, blue), convert(usize, diagonal), convert(usize, GetTickCount64()), 0);
+                    printf("blue=%u diagonal=%u tick=%llu\n", convert(usize, pixels.blue), convert(usize, pixels.diagonal), convert(usize, GetTickCount64()), 0);
                     if first != 0 { report(hwnd, &state, Phase.Decorated); complete = true; break; }
                     first = color;
                 }
@@ -435,8 +444,118 @@ fn observe_vsync(hwnd: Window*, pid: u32, initial: State): bool {
     }
     return close_game(hwnd, pid);
 }
+// TITLEBARINFOEX contains six rectangles in screen coordinates (index 2 is minimize).
+struct TitleBar { size: u32; bar: Rect; states: u32[6]; buttons: Rect[6]; }
+var GetTitleBarInfoEx: u32 = 831;
+var MinimizeButton: u32 = 2;
+var UnusableButton: u32 = 1 | 8 | 32768 | 65536;
+extern fn SendMessageTimeoutA(hwnd: Window*, message: u32, wparam: usize, lparam: i64,
+    flags: u32, timeout: u32, result: usize*): i64;
+
+fn click_minimize(hwnd: Window*, pid: u32): bool {
+    var title: TitleBar = {size: convert(u32, sizeof(TitleBar)), ..default}; var reply: usize;
+    if SendMessageTimeoutA(hwnd, GetTitleBarInfoEx, 0, bits(i64, &title), 2, 1000, &reply) == 0
+        || (title.states[MinimizeButton] & UnusableButton) != 0 { puts("native minimize button unavailable"); return false; }
+    var r = title.buttons[MinimizeButton];
+    rect_line("minimize_button_ltrb=%d,%d,%d,%d\n", r);
+    var point: Point = {x: r.left + (r.right-r.left)/2, y: r.top + (r.bottom-r.top)/2}; var saved: Point;
+    if r.right <= r.left || r.bottom <= r.top || hit(point) != hwnd || GetCursorPos(&saved) == 0
+        || !owned(hwnd, pid) || GetForegroundWindow() != hwnd || !usable_queue(hwnd, true)
+        || GetAsyncKeyState(LeftButton) < 0 || SetCursorPos(point.x, point.y) == 0 { puts("minimize button cannot receive click"); return false; }
+    var actual: Point; var sent: u32 = 0;
+    var click: MouseInput[2] = {{flags: LeftDown, ..default}, {flags: LeftUp, ..default}};
+    var count = convert(u32, sizeof(decltype(click)) / sizeof(MouseInput));
+    if GetCursorPos(&actual) != 0 && actual.x == point.x && actual.y == point.y && hit(actual) == hwnd
+        && GetForegroundWindow() == hwnd && owned(hwnd, pid) && usable_queue(hwnd, true) && GetAsyncKeyState(LeftButton) >= 0 {
+        sent = SendInput(count, bits(Input*, &click[0]), convert(i32, sizeof(MouseInput)));
+        if sent == 1 && SendInput(1, bits(Input*, &click[1]), convert(i32, sizeof(MouseInput))) != 1 { puts("failed to release partial minimize click"); }
+    }
+    printf("minimize_click_inserted=%u hwnd=%p\n", convert(usize, sent), bits(usize, hwnd), 0, 0);
+    // Keep the pointer on the caption button until its native tracking loop
+    // consumes the release. Restore the saved cursor on partial input too.
+    var start = GetTickCount64();
+    while sent == count && owned(hwnd, pid) && IsIconic(hwnd) == 0 && GetTickCount64()-start < PhaseMs { Sleep(20); }
+    var iconic = owned(hwnd, pid) && IsIconic(hwnd) != 0;
+    if !iconic { puts("minimize click did not produce an iconic game HWND"); }
+    return SetCursorPos(saved.x, saved.y) != 0 && sent == count && iconic;
+}
+
+fn visible_shader_pair(hwnd: Window*, pid: u32, initial: State, events: MinimizeEvents*, phase: MinimizePhase): bool {
+    var start = GetTickCount64(); var first: u32 = 0;
+    var s: State; var frames: ShaderFrames; var pixels: ShaderPixels = default;
+    var wait_for_restore = phase == MinimizePhase.Restored; var watermark: u32 = 0;
+    while GetTickCount64() - start < ShaderPhaseMs {
+        if !owned(hwnd, pid) || !minimize_events(events, false) || !shader_frames(&frames, false) { return false; }
+        if events.phase == phase && events.window != 0 && events.focused && frames.first
+            && GetForegroundWindow() == hwnd && IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 && sample(hwnd, &s)
+            && s.style == initial.style && s.monitor == initial.monitor && same(s.screen, initial.screen) && same(s.outer, initial.outer)
+            && matches(&s, Phase.Decorated, initial.client) {
+            if wait_for_restore {
+                watermark = frames.pulses; wait_for_restore = false;
+                printf("restored_pulse_watermark=%u hwnd=%p sdl_window=%u\n", convert(usize, watermark), bits(usize, hwnd), convert(usize, events.window), 0);
+            }
+            if frames.pulses <= watermark { Sleep(40); continue; }
+            if !shader_pixels(s.client, &pixels) { return false; }
+            var color = pixels.color;
+            if shader_matches(pixels, frames.color) && color != first {
+                printf("pulse=%u presented=%u desktop=%u sdl_window=%u\n", convert(usize, frames.pulses), convert(usize, frames.color), convert(usize, color), convert(usize, events.window));
+                printf("blue=%u diagonal=%u tick=%llu\n", convert(usize, pixels.blue), convert(usize, pixels.diagonal), convert(usize, GetTickCount64()), 0);
+                if first != 0 { report(hwnd, &s, phase == MinimizePhase.Restored ? Phase.Restored : Phase.Decorated); return true; }
+                first = color;
+            }
+        }
+        Sleep(40);
+    }
+    printf("wanted_phase=%u observed_phase=%u sdl_window=%u focused=%u\n", convert(usize, phase), convert(usize, events.phase), convert(usize, events.window), convert(usize, events.focused));
+    printf("last_pulse=%u shader_color=%u last_sampled_pixel=%u first_matched=%u\n", convert(usize, frames.pulses), convert(usize, frames.color), convert(usize, pixels.color), convert(usize, first));
+    if owned(hwnd, pid) && sample(hwnd, &s) { report(hwnd, &s, phase == MinimizePhase.Restored ? Phase.Restored : Phase.Decorated); }
+    puts("timeout waiting for two focused shader pulses at the saved decorated client"); return false;
+}
+
+fn observe_minimize(hwnd: Window*, pid: u32, initial: State): bool {
+    var plan: DisplayPlan;
+    var info: MonitorInfo = {size: convert(u32, sizeof(MonitorInfo)), ..default};
+    if !load_plan(&plan) || GetMonitorInfoA(initial.monitor, &info) == 0 || strcmp(&info.device[0], &plan.info.device[0]) != 0
+        || initial.client.right-initial.client.left != 720 || initial.client.bottom-initial.client.top != 450 {
+        puts("initial monitor or extent differs from qualification surface"); return false;
+    }
+    var events: MinimizeEvents;
+    var before: FrameCalls; var begin: FrameCalls; var end: FrameCalls; var after: FrameCalls;
+    if !visible_shader_pair(hwnd, pid, initial, &events, MinimizePhase.Decorated)
+        || !call_checkpoint("before_click", &before) || !click_minimize(hwnd, pid) { return false; }
+    var window = events.window;
+    var start = GetTickCount64();
+    loop {
+        if !owned(hwnd, pid) || !minimize_events(&events, false) || events.window != window { puts("lost game identity during minimize"); return false; }
+        if IsIconic(hwnd) != 0 && GetForegroundWindow() != hwnd && events.phase == MinimizePhase.Iconic && !events.focused { break; }
+        if GetTickCount64()-start >= PhaseMs { puts("missing iconic HWND and SDL minimize acknowledgement"); return false; }
+        Sleep(20);
+    }
+    printf("iconic_hwnd=%p game_pid=%u sdl_window=%u tick=%llu\n", bits(usize, hwnd), convert(usize, pid), convert(usize, window), convert(usize, GetTickCount64()));
+    if !call_checkpoint("hidden_begin", &begin) { return false; }
+    start = GetTickCount64();
+    var samples: u32 = 0;
+    loop {
+        if !owned(hwnd, pid) || IsIconic(hwnd) == 0 || GetForegroundWindow() == hwnd || !minimize_events(&events, false)
+            || events.window != window || events.phase != MinimizePhase.Iconic || events.focused { puts("lost minimized state during dwell"); return false; }
+        samples++;
+        if GetTickCount64()-start >= HiddenDwellMs { break; }
+        Sleep(50);
+    }
+    printf("hidden_samples=%u elapsed_ms=%llu\n", convert(usize, samples), convert(usize, GetTickCount64()-start), 0, 0);
+    if !call_checkpoint("hidden_end", &end) { return false; }
+    if !frame_calls_hold(begin, end) { puts("Vulkan calls progressed during acknowledged minimize"); }
+    if !owned(hwnd, pid) || IsIconic(hwnd) == 0 || PostMessageA(hwnd, SystemCommand, SystemRestore, 0) == 0 {
+        puts("cannot request SC_RESTORE on original iconic game"); return false;
+    }
+    puts("posted SC_RESTORE");
+    if !visible_shader_pair(hwnd, pid, initial, &events, MinimizePhase.Restored) || events.window != window
+        || !call_checkpoint("restored", &after) || !frame_calls_advance(end, after) { puts("missing restored frame progress"); return false; }
+    // Close normally even when the hidden counts advanced, preserving restoration evidence.
+    return close_game(hwnd, pid);
+}
 fn session_ready(kind: ProbeCase): bool {
-    var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync;
+    var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync || kind == ProbeCase.Minimize;
     if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
     printf("SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0, 0);
     var protocol: u16* = null; var bytes: u32 = 0;
@@ -452,7 +571,7 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
     printf("game_pid=%u\n", convert(usize, pid), 0, 0, 0);
     var hwnd: Window* = null;
     var start = GetTickCount64();
-    var need_visible = helper != null || kind == ProbeCase.VSync;
+    var need_visible = helper != null || kind == ProbeCase.VSync || kind == ProbeCase.Minimize;
     while GetTickCount64() - start < PhaseMs {
         if helper != null {
             pump_helper();
@@ -475,6 +594,7 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
     var s: State;
     if !sample(hwnd, &s) { puts("cannot sample initial monitor"); return false; }
     var monitor = s.monitor;
+    if kind == ProbeCase.Minimize { return observe_minimize(hwnd, pid, s); }
     if kind == ProbeCase.VSync { return observe_vsync(hwnd, pid, s); }
     if kind != ProbeCase.Window { return observe_exclusive(hwnd, pid, monitor, executable, helper); }
     var target: Rect = default;
@@ -582,7 +702,8 @@ fn run_probe(argc: i32, argv: u8**): bool {
     if argc == 2 {
         var command = argv[1];
         if strcmp(command, "--focus") == 0 { return focus_launch(argv[0]); }
-        if strcmp(command, "--plan") == 0 { return make_plan(); }
+        if strcmp(command, "--save-desktop") == 0 { return make_plan(true); }
+        if strcmp(command, "--plan") == 0 { return make_plan(false); }
         if strcmp(command, "--after") == 0 { return restored_mode(false); }
         if strcmp(command, "--cleanup") == 0 { return restored_mode(true); }
         var away = strcmp(command, "--away") == 0;
@@ -596,6 +717,7 @@ fn run_probe(argc: i32, argv: u8**): bool {
             }
             return native_timing(&mode, plan.request);
         }
+        if strcmp(command, "--check-minimize") == 0 { return minimize_closed(); }
         if strcmp(command, "--check-vsync") == 0 { return v_closed_report(); }
         if strcmp(command, "--check-report") == 0 { return transition_report(ProbeCase.Window, default, default); }
         var kind = ProbeCase.Exclusive;
@@ -606,6 +728,7 @@ fn run_probe(argc: i32, argv: u8**): bool {
         }
     }
     var kind = ProbeCase.Window;
+    if argc == 3 && strcmp(argv[1], "--minimize") == 0 { kind = ProbeCase.Minimize; }
     if argc == 3 && strcmp(argv[1], "--vsync") == 0 { kind = ProbeCase.VSync; }
     if argc == 3 && strcmp(argv[1], "--exclusive") == 0 { kind = ProbeCase.Exclusive; }
     if argc != 2 && kind == ProbeCase.Window { puts("expected a game PID or observer command"); return false; }

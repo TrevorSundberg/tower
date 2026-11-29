@@ -7,6 +7,8 @@ on:
       - .github/workflows/windows_transitions.yml
       - scaffolding/examples/vulkan_generated_draw/check_transitions.ps1
       - scaffolding/examples/vulkan_generated_draw/stage_swiftshader.ps1
+      - scaffolding/examples/vulkan_generated_draw/minimize_report.tower
+      - scaffolding/examples/vulkan_generated_draw/stage_api_dump.ps1
       - scaffolding/examples/vulkan_generated_draw/vsync_report.tower
       - scaffolding/examples/vulkan_generated_draw/transition_report.tower
       - scaffolding/examples/vulkan_generated_draw/exclusive_display.tower
@@ -15,6 +17,10 @@ on:
       - docs/evidence/generated-draw-win64.zip
   workflow_dispatch:
     inputs:
+      minimize_only:
+        description: Run only the focused decorated minimize and restore qualification
+        type: boolean
+        default: false
       vsync_only:
         description: Run only the focused V qualification
         type: boolean
@@ -34,8 +40,9 @@ jobs:
       - name: Exercise the sealed interactive game on SwiftShader
         shell: pwsh
         env:
+          MINIMIZE_ONLY: ${{ inputs.minimize_only }}
           VSYNC_ONLY: ${{ inputs.vsync_only }}
-        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true')
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true')
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
