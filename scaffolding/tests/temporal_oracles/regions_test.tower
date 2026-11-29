@@ -1,0 +1,28 @@
+import tower;
+import library.testing;
+import regions;
+import image;
+
+test() {
+    var old = original(Example.Loads);
+    var base = execute(Example.Loads, &old, null);
+    var same = execute(Example.Loads, &old, &base);
+    assert(same.calls == 0 && load_word(&same.image, 8) == 72, "reuse replays caller store");
+    // Same entry values, new internal write. Dropping this write or reusing
+    // this effectful call on the way back both lose historical effects.
+    var inside = old;
+    append(&inside, Gap.AfterSum, 2, 7);
+    var patch = execute(Example.Loads, &inside, &base);
+    assert(patch.calls == 1 && load_word(&patch.image, 8) == 56, "internal mutation forces execution");
+    var removed = execute(Example.Loads, &old, &patch);
+    assert(removed.calls == 1 && load_word(&removed.image, 8) == 72, "removed internal mutation forces execution");
+}
+
+test() {
+    var empty: History = default;
+    var base = execute(Example.Loads, &empty, null);
+    var equal_bytes = original(Example.Loads);
+    var next = execute(Example.Loads, &equal_bytes, &base);
+    assert(base.first.terms.source_d == Writer.Initial && next.first.terms.source_d == Writer.FirstEdit
+        && next.calls == 1 && next.first.terms.result == base.first.terms.result, "equal bytes, changed producer");
+}

@@ -1,0 +1,16 @@
+import tower;
+import library.testing;
+import image;
+
+test() {
+    var region: Image = default;
+    store_word(&region, 1, 2557891634, Writer.FirstEdit);
+    assert(region.bytes[4] == 50 && region.bytes[5] == 84
+        && region.bytes[6] == 118 && region.bytes[7] == 152, "little-endian image");
+    assert(region.bytes[3] == 0 && region.bytes[8] == 0
+        && region.writers[3] == Writer.Initial && region.writers[8] == Writer.Initial, "neighbors");
+    for(var i: usize = 4; i < 8; i++) {
+        assert(region.writers[i] == Writer.FirstEdit, "one producer per byte");
+    }
+    assert(load_word(&region, 1) == 2557891634, "unsigned wide load");
+}

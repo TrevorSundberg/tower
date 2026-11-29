@@ -1,0 +1,30 @@
+import tower;
+
+// Same 64-byte little-endian arena as the seven worked examples.
+enum Example: u32 { Loads = 1, Mask, Rewind, Independent, Swap, Late, Identity }
+enum Gap: u32 { Start, AfterSum, AfterLoad, BeforeSecond }
+enum Writer: u8 { Initial, FirstEdit, SecondEdit, Mask, FirstResult, SecondResult }
+
+struct Image {
+    bytes: u8[64];
+    writers: Writer[64];
+}
+
+fn store_word(image: Image*, word: usize, value: u32, writer: Writer): void {
+    if word >= sizeof(decltype(image.bytes)) / sizeof(u32) { trap("invalid store word", 0); }
+    for(var i: usize = 0; i < sizeof(u32); i++) {
+        var offset = word * sizeof(u32) + i;
+        image.bytes[offset] = convert(u8, value & 255);
+        image.writers[offset] = writer;
+        value >>= 8;
+    }
+}
+
+fn load_word(image: Image*, word: usize): u32 {
+    var value: u32 = 0;
+    if word >= sizeof(decltype(image.bytes)) / sizeof(u32) { trap("invalid load word", 0); }
+    for(var i: usize = 0; i < sizeof(u32); i++) {
+        value |= convert(u32, image.bytes[word * sizeof(u32) + i]) << convert(u32, 8 * i);
+    }
+    return value;
+}
