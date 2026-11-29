@@ -1,0 +1,336 @@
+import tower;
+import .execution_support;
+import ..compiler.execution_session;
+import ..compiler.foundation_tags;
+import ..compiler.foundation_types;
+import ..compiler.interpreter_types;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..host.driver_support;
+import ..compiler.execution_history;
+import ..library.temporal_history;
+
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn dlclose(handle: void*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+
+enum ProgramEngine: u32 { Graph, Fast, Native }
+var ProgramImage: type = array_type(u8, 8);
+var ProgramFuel: usize = 2048;
+var FramedGuest: type = function(usize, u8*, TemporalFrame*);
+var PlainGuest: type = function(usize, u8*);
+
+// Each triplet names the event kind, byte offset and width, in execution order.
+struct ProgramEdit { name: u8*; helper: u8*; body: u8*; shape: u8*; result: usize; }
+struct GuestCode {
+    engine: ProgramEngine;
+    program: ExecutionSession;
+    item: usize;
+    region: usize;
+    answer: usize;
+    module: void*;
+    plain: PlainGuest;
+    framed: FramedGuest;
+}
+struct ProgramRecord { owner: ExecutionHistory; input: TemporalWrite; }
+
+fn item_index(root: FoundationNode*, kind: u32, name: u8*): usize {
+    for(var i: usize = 0; i < root.items.length; i++) {
+        var node = sem_get(root.items.data[i]);
+        if node.kind == kind && execution_bytes_equal(node.name.data, node.name.length, name, strlen(name)) { return i; }
+    }
+    execution_check(false, name);
+    return 0;
+}
+
+fn program_source(edit: ProgramEdit*, text: ByteBuffer*): void {
+    execution_check(execution_append_text(text, "import tower; ") && execution_append_text(text, edit.helper)
+        && execution_append_text(text, " export fn calc(p:u8*):usize { ") && execution_append_text(text, edit.body)
+        && execution_append_text(text, " }"), "assemble guest source");
+}
+
+fn open_code(code: GuestCode*, engine: ProgramEngine, edit: ProgramEdit*, modules: void*): void {
+    code.engine = engine;
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    if engine == ProgramEngine.Native {
+        execution_check(execution_append_text(&text, "./") && execution_append_text(&text, edit.name)
+            && execution_append_text(&text, ".so") && host_text_terminate(&text), "module path");
+        var resolve_now: i32 = 2;
+        code.module = dlopen(text.data, resolve_now);
+        execution_check(code.module != null, text.data);
+        code.plain = bits(PlainGuest, dlsym(code.module, "calc"));
+        code.framed = bits(FramedGuest, dlsym(code.module, "tower_history_v1_calc"));
+        execution_check(code.plain != null && code.framed != null, "both native guest ABIs");
+    } else {
+        program_source(edit, &text);
+        execution_check(execution_append_text(&text, " var region:u8[8]; var answer=calc(&region[0]);")
+            && host_text_terminate(&text), "plain entry");
+        execution_compile(&code.program, text.data, 8, modules);
+        var root = sem_get(code.program.program.root);
+        code.item = item_index(root, KFunction, "calc");
+        code.region = InterpreterRootBase + sem_get(root.items.data[item_index(root, KDeclare, "region")]).byte_offset;
+        code.answer = InterpreterRootBase + sem_get(root.items.data[item_index(root, KDeclare, "answer")]).byte_offset;
+    }
+}
+
+fn plain_program(code: GuestCode*, image: ProgramImage*): usize {
+    if code.engine == ProgramEngine.Native { return code.plain(&(*image)[0]); }
+    var run: ExecutionSession = default;
+    run.program.root = code.program.program.root;
+    run.program.pointer_bytes = code.program.program.pointer_bytes;
+    run.machine.stack = InterpreterRootBase;
+    run.machine.heap = InterpreterStackBytes;
+    defer { run.program.root = null; execution_session_close(&run); }
+    execution_check(execution_session_start(&run), "ordinary entry starts");
+    if code.engine == ProgramEngine.Fast { execution_check(execution_session_fast(&run), "ordinary Fast preparation"); }
+    copy(run.machine.memory.data + code.region, image, sizeof(ProgramImage));
+    execution_session_step(&run, ProgramFuel);
+    execution_check(run.machine.done && !run.machine.failed && run.output.length == 0, "ordinary entry finishes without host effects");
+    copy(image, run.machine.memory.data + code.region, sizeof(ProgramImage));
+    var word: FoundationType = { scalar: SUSize, pointer_bytes: run.program.pointer_bytes, ..default };
+    return convert(usize, interpreter_load(&run.machine, convert(u64, code.answer), &word, 0));
+}
+
+fn native_program(frame: TemporalFrame*, argument: u8*): usize {
+    var guest = *bits(FramedGuest*, argument);
+    return guest(frame.history.bytes, frame);
+}
+
+fn record_program(record: ProgramRecord*, code: GuestCode*, input: ProgramImage*): void {
+    if code.engine == ProgramEngine.Native {
+        record.owner.history = temporal_create();
+        execution_check(record.owner.history != null && temporal_record_region(record.owner.history, sizeof(ProgramImage)) != null, "native region");
+    } else {
+        execution_check(execution_history_open(&record.owner, &code.program, sizeof(ProgramImage)), "retain compiled root");
+    }
+    var h = record.owner.history;
+    var edit = temporal_edit(h);
+    record.input = temporal_store_at(edit, temporal_point(h), h.bytes, &(*input)[0], sizeof(ProgramImage));
+    execution_check(record.input.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "seed identical input bytes");
+    if code.engine == ProgramEngine.Native {
+        temporal_run(h, native_program, bits(u8*, &code.framed), sizeof(FramedGuest));
+    } else {
+        execution_history_run(&record.owner, code.item, code.engine == ProgramEngine.Fast, ProgramFuel);
+    }
+}
+
+fn close_record(record: ProgramRecord*): void {
+    if record.owner.root == null { execution_check(temporal_destroy(record.owner.history), "close native history"); }
+    else { execution_check(execution_history_close(&record.owner), "release checked root"); }
+    *record = default;
+}
+
+fn retire(record: ProgramRecord*, code: GuestCode*): usize {
+    var count = record.owner.history.calls.length;
+    close_record(record);
+    if code.module != null { execution_check(dlclose(code.module) == 0, "release native code after callbacks"); }
+    else { execution_session_close(&code.program); }
+    *code = default;
+    return count;
+}
+
+fn event_kind(code: u8): TemporalAccessKind {
+    if code == *"r" { return TemporalAccessKind.Load; }
+    if code == *"w" { return TemporalAccessKind.Store; }
+    if code == *"s" { return TemporalAccessKind.MoveSource; }
+    execution_check(code == *"d", "move destination");
+    return TemporalAccessKind.MoveDestination;
+}
+
+fn check_shape(h: TemporalHistory*, shape: u8*): void {
+    execution_check(h.accesses.length * 3 == strlen(shape), "event count");
+    for(var i: usize = 0; i < h.accesses.length; i++) {
+        var op = &h.accesses.data[i];
+        execution_check(op.kind == event_kind(shape[3*i]) && op.address == convert(u32, shape[3*i+1] - *"0")
+            && op.width == convert(u32, shape[3*i+2] - *"0"), "event order, address and width");
+    }
+}
+
+fn check_fresh(record: ProgramRecord*, code: GuestCode*, input: ProgramImage*, shape: u8*, refused: bool): usize {
+    var fresh: ProgramRecord = default;
+    record_program(&fresh, code, input);
+    defer close_record(&fresh);
+    var reference = fresh.owner.history;
+    var h = record.owner.history;
+    var image: ProgramImage;
+    copy(&image, input, sizeof(ProgramImage));
+    var result = plain_program(code, &image);
+    if *shape == *"s" {
+        for(var i: usize = 0; i < sizeof(ProgramImage); i++) {
+            var source = i >= 1 && i <= 3 ? i - 1 : i;
+            execution_check(image[i] == (*input)[source], "ordinary overlap uses the pre-move bytes");
+        }
+    }
+    if refused {
+        execution_check(reference.status == TemporalStatus.Trap && h.status == TemporalStatus.Trap, "bulk selective instruction refused");
+        execution_check(reference.calls.length == 0 && h.calls.length == 0 && reference.accesses.length == 0 && h.accesses.length == 0
+            && memcmp(reference.bytes, &(*input)[0], sizeof(ProgramImage)) == 0
+            && memcmp(h.bytes, reference.bytes, sizeof(ProgramImage)) == 0, "failed recording rolls back all effects");
+        return result;
+    }
+    var current = published_call(record, code);
+    execution_check(reference.status == TemporalStatus.Ok && h.status == TemporalStatus.Ok
+        && reference.calls.length == 1 && h.calls.length == 1 && current != null && current.result == result
+        && reference.calls.data[0].result == result && memcmp(h.bytes, reference.bytes, sizeof(ProgramImage)) == 0
+        && memcmp(h.bytes, &image[0], sizeof(ProgramImage)) == 0, "checked return and complete image against fresh and ordinary entries");
+    check_shape(h, shape);
+    check_shape(reference, shape);
+    for(var i: usize = 0; i < h.accesses.length; i++) {
+        var op = &h.accesses.data[i];
+        var other = &reference.accesses.data[i];
+        var read = op.kind == TemporalAccessKind.Load || op.kind == TemporalAccessKind.MoveSource;
+        for(var j: u32 = 0; j < op.width; j++) {
+            var a = op.first + j;
+            var b = other.first + j;
+            if read { a = h.reads.data[a].producer; b = reference.reads.data[b].producer; }
+            execution_check(temporal_value(h, a) == temporal_value(reference, b), "all intermediate read and write bytes");
+        }
+    }
+    return result;
+}
+
+fn repair_program(record: ProgramRecord*, input: ProgramImage*): TemporalStatus {
+    var edit = temporal_edit(record.owner.history);
+    execution_check(temporal_replace(edit, record.input, &(*input)[0]), "replace input image");
+    return temporal_repair(edit);
+}
+
+// Look up a recording only for the live code that owns the entry. An empty
+// edit cannot discover a change of code through byte subscriptions.
+fn published_call(record: ProgramRecord*, code: GuestCode*): TemporalCall* {
+    var h = record.owner.history;
+    if h.calls.length != 1 { return null; }
+    var call = &h.calls.data[0];
+    if code.engine != ProgramEngine.Native { return record.owner.root == code.program.program.root ? call : null; }
+    if call.entry != native_program || *bits(FramedGuest*, h.captures.data + call.argument_offset) != code.framed { return null; }
+    return call;
+}
+
+fn retire_previous(old: ProgramRecord*, old_code: GuestCode*, previous: ProgramEdit*, record: ProgramRecord*, code: GuestCode*, input: ProgramImage*): usize {
+    if code.engine != ProgramEngine.Native {
+        execution_check(!execution_history_open(&old.owner, &code.program, sizeof(ProgramImage))
+            && old.owner.root == old_code.program.program.root, "active owner refuses a new root");
+    }
+    if old.owner.history.calls.length != 0 {
+        execution_check(published_call(old, old_code) != null && published_call(old, code) == null, "reject previous live code binding");
+        execution_check(repair_program(old, input) == TemporalStatus.Ok && old.owner.history.reruns == 0
+            && old.owner.history.calls.data[0].result == previous.result, "same bytes still answer for previous code");
+    }
+    if strcmp(previous.name, "sum") == 0 {
+        (*input)[1] = 11;
+        execution_check(repair_program(old, input) == TemporalStatus.Ok && old.owner.history.reruns == 1
+            && check_fresh(old, old_code, input, previous.shape, false) == 13, "old code runs while product is resident");
+        (*input)[1] = 3;
+        execution_check(repair_program(old, input) == TemporalStatus.Ok
+            && check_fresh(old, old_code, input, previous.shape, false) == 5, "undo old-code input");
+    }
+    var edit = temporal_edit(record.owner.history);
+    execution_check(!temporal_replace(edit, old.input, &(*input)[0]) && temporal_repair(edit) == TemporalStatus.Trap, "old write rejected across owners");
+    return retire(old, old_code);
+}
+
+fn check_program_repairs(record: ProgramRecord*, code: GuestCode*, revision: ProgramEdit*, input: ProgramImage*, refused: bool): usize {
+    var h = record.owner.history;
+    var result: usize = 0;
+    if refused {
+        // No callback survived the initial trap. Repair can change
+        // the input alone. Re-entering still refuses the same opcode.
+        for(var retry: usize = 0; retry < 2; retry++) {
+            (*input)[1] = retry == 0 ? 11 : 3;
+            execution_check(repair_program(record, input) == TemporalStatus.Ok && h.reruns == 0, "repair empty history");
+            execution_history_run(&record.owner, code.item, code.engine == ProgramEngine.Fast, ProgramFuel);
+            var value = check_fresh(record, code, input, revision.shape, true);
+            if retry == 0 { result = value; }
+        }
+    } else {
+        execution_check(published_call(record, code) != null, "accepted current code identity");
+        if strcmp(revision.name, "branch") == 0 || strcmp(revision.name, "loop") == 0 {
+            // Fresh entry accepts the new path. Fixed-shape repair traps
+            // and preserves the earlier bytes and return until a valid retry.
+            (*input)[0] = 1;
+            var fresh: ProgramRecord = default;
+            record_program(&fresh, code, input);
+            var new_shape = strcmp(revision.name, "branch") == 0 ? "r01w41r31w51" : "r01r11w41";
+            check_fresh(&fresh, code, input, new_shape, false);
+            close_record(&fresh);
+            execution_check(repair_program(record, input) == TemporalStatus.Trap && h.reruns == 1, "shape-changing repair traps");
+            (*input)[0] = 2;
+            var image: ProgramImage;
+            copy(&image, input, sizeof(ProgramImage));
+            execution_check(plain_program(code, &image) == h.calls.data[0].result
+                && memcmp(&image[0], h.bytes, sizeof(ProgramImage)) == 0, "trap is atomic");
+        }
+        (*input)[1] = 11;
+        execution_check(repair_program(record, input) == TemporalStatus.Ok, "valid repair");
+        result = check_fresh(record, code, input, revision.shape, false);
+        (*input)[1] = 3;
+        execution_check(repair_program(record, input) == TemporalStatus.Ok, "undo repair");
+        check_fresh(record, code, input, revision.shape, false);
+    }
+    return result;
+}
+
+fn program_edits(mode: u8*, modules: void*): void {
+    var sum = init(ProgramEdit) { "sum", "", "var v=p[0]+p[1]; p[4]=v; return convert(usize,v);", "r01r11w41", 5 };
+    var branch = "var v=p[0]; p[4]=v; if v==2 {v+=p[1];} else {v+=p[3];} p[5]=v; return convert(usize,v);";
+    var invoke = "var v=f(p); p[4]=v; return convert(usize,v);";
+    var edits: ProgramEdit[13] = {sum,
+        {"product", "", "var v=p[0]*p[1]; p[4]=v; return convert(usize,v);", "r01r11w41", 6},
+        {"address", "", "var v=p[0]*p[2]; p[4]=v; return convert(usize,v);", "r01r21w41", 10},
+        {"width", "", "var v=*bits(u16*,p+2); *bits(u16*,p+4)=v; return convert(usize,v);", "r22w42", 1797},
+        {"store", "", "var v=*bits(u16*,p+2); *bits(u16*,p+6)=v; return convert(usize,v);", "r22w62", 1797},
+        {"insert", "", "var v=p[2]; p[6]=p[1]; p[6]=v; return convert(usize,v);", "r21r11w61w61", 5},
+        {"remove", "", "return convert(usize,p[2]);", "r21", 5},
+        {"move", "", "copy(p+1,p,3); return convert(usize,p[3]);", "s03d13r31", 5},
+        {"branch", "", branch, "r01w41r11w51", 5},
+        {"loop", "", "var n=p[0]; var v:u8=0; for(var i:u8=0;i<n;i++){v+=p[1+i];} p[4]=v; return convert(usize,v);", "r01r11r21w41", 8},
+        {"short_loop", "", "var n=p[0]-1; var v:u8=0; for(var i:u8=0;i<n;i++){v+=p[1+i];} p[4]=v; return convert(usize,v);", "r01r11w41", 3},
+        {"callee", "fn f(p:u8*):u8{return p[0]+p[2];}", invoke, "r01r21w41", 7},
+        {"callee_edit", "fn f(p:u8*):u8{return p[0]-p[2];}", invoke, "r01r21w41", 253}};
+    var engine = ProgramEngine.Graph;
+    if strcmp(mode, "fast") == 0 { engine = ProgramEngine.Fast; }
+    if strcmp(mode, "native") == 0 { engine = ProgramEngine.Native; }
+    var records: ProgramRecord[2] = default;
+    var codes: GuestCode[2] = default;
+    var count = sizeof(decltype(edits)) / sizeof(ProgramEdit);
+    var sources = strcmp(mode, "sources") == 0;
+    execution_check(sources || engine != ProgramEngine.Graph || strcmp(mode, "graph") == 0, "program engine");
+    var steps = sources ? count : count * 2 - 1;
+    var previous: ProgramEdit* = null;
+    for(var step: usize = 0; step < steps; step++) {
+        var revision = &edits[step < count ? step : steps - 1 - step];
+        if sources {
+            var text: ByteBuffer = default;
+            defer bytes_dispose(&text);
+            program_source(revision, &text);
+            execution_check(host_text_terminate(&text), "terminate source");
+            printf("%s\t%s\n", bits(usize, revision.name), bits(usize, text.data), 0, 0, 0);
+        } else {
+            var code = &codes[step % 2];
+            var record = &records[step % 2];
+            var input: ProgramImage = {2,3,5,7,0,0,0,0};
+            open_code(code, engine, revision, modules);
+            record_program(record, code, &input);
+            var h = record.owner.history;
+            var move = strcmp(revision.name, "move") == 0;
+            var refused = move && engine != ProgramEngine.Native;
+            execution_check(check_fresh(record, code, &input, revision.shape, refused) == revision.result, revision.name);
+            var discarded: usize = 0;
+            if step != 0 {
+                var old = &records[(step-1) % 2];
+                var old_code = &codes[(step-1) % 2];
+                discarded = retire_previous(old, old_code, previous, record, code, &input);
+            }
+            var repaired = check_program_repairs(record, code, revision, &input, refused);
+            var image: u64;
+            copy(&image, h.bytes, sizeof(ProgramImage));
+            printf("%s\t%s\tplain=%zu\tdiscarded=%zu\trecorded=%zu", bits(usize, revision.name),
+                bits(usize, refused ? "selective-trap" : revision.shape), revision.result, discarded, h.calls.length);
+            printf("\trepaired_plain=%zu\tundo_bytes_le=%016lx\n", repaired, convert(usize, image), 0, 0, 0);
+        }
+        previous = revision;
+    }
+    if !sources { retire(&records[(steps-1)%2], &codes[(steps-1)%2]); }
+}

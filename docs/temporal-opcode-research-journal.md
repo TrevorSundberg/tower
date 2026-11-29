@@ -144699,3 +144699,112 @@ The manager verified the 961 indexed evidence entries from 0297f37e, both
 inventories from 26e553d0 (197 and 90 entries), and 175 entries from de5ee4c6.
 The browser results above came from loopback receivers. Live-site verification
 compares the served manifest and module to the selected Git tree.
+
+### Changed guest instructions with both code bindings live
+
+Host 12 tested assignment `5d06a254` on Linux x86-64 from `106fc02f`.
+Acceptance required a fresh-record comparison on identical byte inputs after
+each program edit, reverse edit, input repair and undo, with an explicit
+outcome for an old binding. The archive supplied by `7a462b1d` matched SHA-256
+`4296ef0504d12e2df7b69e8e477a339d3a9f09bd4fa75a53ec4e47095b95f561`.
+Its source and Pages bundles matched their manifest sizes and hashes. The prior
+CTest receipt had 50 completed cases, including four fixed-program entry
+checks. Its execution history, history library and frame lowering files match
+the assignment base. The separate native reload corpus at `b28b3f05` retired
+each library before testing the next generation.
+
+**Ownership and decision.** `execution_history_open` retains the checked root.
+`execution_history_run` resolves an item within that root and copies its
+function handle, stack base, engine and fuel into the call capture. Graph
+executes that checked body. On this base Fast creates and disposes its derived
+instructions in the callback's private session. Native frame lowering threads
+a trailing frame pointer through direct private calls. The history copies the
+adapter's captured code pointer. The loader owns the module through callback
+retirement. All three replay the original binding when an input changes.
+There is no request to replace the executable code of an existing region.
+The test controller checks the requested root or loaded frame entry before
+reading a cached return, records into a new history and closes the old history
+before releasing its code. This guard belongs to the test controller. These
+fixtures introduce no compiler or history-runtime API.
+
+**Observed edits.** The eight-byte image started at `02 03 05 07 00 00 00 00`
+at every program boundary. Each of three engines ran 13 sources forward and
+12 edits backward. The fixtures compared returns, all eight bytes, each event
+kind, offset and width, and the intermediate bytes of every read and write
+against fresh recordings. Ordinary entries supplied a second byte and return
+oracle. Changing a two-byte store from offset 4 to 6 preserved return 1797.
+Inserting two writes to offset 6 exercised an intermediate value hidden in
+the final image. The overlapping move copied three bytes from 0 to 1.
+The ordinary result was `02 02 03 05 00 00 00 00`. The LLVM frame recorded
+source, destination and final scalar read. Both selective interpreter entries
+trapped with zero published calls or events, also after changing and restoring
+the input. Changing the private callee from addition to subtraction changed
+7 to 253 with the same access shape. Each branch/loop revision also changed
+byte 0 from 2 to 1. The new address or trip count succeeded during first
+recording, trapped on fixed-shape repair and preserved the previous committed
+bytes and return. The following input repair and undo succeeded.
+
+| Engine | Program steps | New call regions | Prior call regions discarded on edits | In-place replacements |
+| --- | ---: | ---: | ---: | ---: |
+| Graph | 25 | 23 | 22 | 0 |
+| Fast | 25 | 23 | 22 | 0 |
+| LLVM frame | 25 | 25 | 24 | 0 |
+
+The table counts the active candidate at each step. Each run also closed its
+last live region at teardown. Each transition tried the old write in the new
+owner and received Trap. The old sum with unchanged bytes returned 5 with
+zero reruns while the new product returned 6. With byte 1 changed to 11 the
+old live sum reran and returned 13 and the new product returned 22. Bypassing
+the fixture's code check failed at the first transition in all three engines.
+A copy of the width library substituted for the store library also failed on
+the expected event address. That pair had identical read sets and results.
+
+**Commands and evidence.** A clean native build used the checked-in
+`7430bdb3` bootstrap, LLVM/Clang 19.1.7, one Tower job and up to eight build
+jobs. Initial linking could not find the SDK's CRT objects. The retry bound
+the Debian sysroot CRT files with proot. Initial fixture builds diagnosed
+reserved syntax, missing imports, byte literal types, array copying and a
+borrowed iterator argument. The Tower link driver rejected CMake's
+`-Xlinker` spelling. The final link uses its supported export flags for the
+three frame hooks. The seven entry CTests passed. The three new checks and
+replay format are described in the [fixture README](../scaffolding/tests/temporal_live_edits/README.md#retained-bindings-across-guest-edits).
+Separate ordinary CLI interpretation, Fast interpretation and linked native
+programs agreed on all 13 returns and eight-byte images. All 26 unoptimized
+plain/framed LLVM modules passed LLVM verification. The ordinary modules
+carried no frame calls. The two-byte frame callback, overlapping move and
+private-callee frame forwarding were visible in IR. Scalar-v1 refused the
+move and frame-v1 refused a stack-only move at compilation.
+
+**Instrumentation.** The Tower LLVM instrumenter covered the new runner,
+its linked-in history code and all 26 guest modules under ASan/LSan and
+TSan. All three engine transcripts matched ordinary execution in each mode.
+TSan failed its host personality check on 19 launches before the three
+completed runs. The link maps identify the existing native allocator and
+worker transport in `libtower-compiler-memory.a`. Those objects and the
+separately linked compiler services retained their ordinary instrumentation
+settings. The first instrumenter link omitted the host-library runtime and
+failed with unresolved Tower allocation and print symbols. Linking the
+documented runtime resolved them. The controller is synchronous. These runs
+do not measure concurrent mutation, compiler scaling or source-level UBSan.
+
+**Matched control.** The existing 512-edit workload ran on an EPYC 7282
+(16 cores, 32 logical CPUs, container quota 15.36 CPUs). A host timing lock
+admitted one benchmark process at a time on CPU 2. Four scored rounds after
+one warmup alternated the base and candidate runners with the same production
+objects, resources, guest and flags. Medians below are wall/process CPU ms
+for the edit loop and process peak RSS KiB. Both runners produced checksum
+9984, with 640 traced or 1,024 ordinary calls. The fixture reported 1,673
+retained bytes for traced history and 24 bytes for ordinary output storage.
+
+| Engine and path | Base wall / CPU / RSS | Candidate wall / CPU / RSS |
+| --- | ---: | ---: |
+| Graph traced | 5.892 / 5.894 / 71368 | 5.845 / 5.846 / 71612 |
+| Fast traced | 7.370 / 7.373 / 71342 | 7.505 / 7.508 / 71644 |
+| Graph ordinary | 46.567 / 46.563 / 73742 | 46.725 / 46.727 / 73768 |
+| Fast ordinary | 47.641 / 47.644 / 73676 | 47.903 / 47.905 / 73642 |
+
+The timing control exercises unchanged guest execution. The packet contains
+the complete edit transcripts, lowerings, wrong-binding controls, sanitizer
+logs, link maps and a Git bundle over the assignment base. Transparent live
+code replacement and retaining unaffected regions across a program edit
+remain unimplemented.

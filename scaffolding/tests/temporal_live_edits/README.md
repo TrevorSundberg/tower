@@ -93,3 +93,43 @@ cp load.so wrong/store.so
 if (cd wrong && ../native_reload); then exit 1; fi
 ./native_reload
 ```
+
+## Retained bindings across guest edits
+
+On Linux x86-64, configure the native build with `-DTOWER_EXECUTION_TESTS=ON`.
+Build the driver and the temporal entry fixture, then run the three program checks.
+
+```bash
+cmake --build build/native --target towerc tower-temporal-execution-tests
+ctest --test-dir build/native -V --no-tests=error -R '^tower-temporal-entry-(graph|fast|native)-program$'
+```
+
+The Tower fixture visits 13 guest sources and undoes the 12 edits in reverse.
+Each starts with the same eight input bytes, `02 03 05 07 00 00 00 00`.
+The transcript shows the scalar return, previous call regions retired, new
+call regions recorded, the plain return after changing input byte 1 to 11,
+and the final eight bytes as a little-endian word after restoring it to 3.
+Each three-character event gives its kind, offset and width. For example,
+`r22w62` reads two bytes at offset 2 and writes two bytes at offset 6.
+An overlapping native move emits a source event `s03` and destination
+event `d13`. Selective Graph and Fast refuse this operation. Their ordinary
+entries execute it and check the complete moved image.
+
+Two code owners remain live across each transition. Graph and Fast keep a
+reference to the checked root. Each callback borrows the function it contains.
+At this revision Fast prepares its instruction sequence for each invocation.
+The native test builds ordinary and frame-profile objects from one file and
+keeps their shared library loaded until its history closes. The fixture's
+lookup checks the requested root or captured frame entry at this boundary.
+A byte edit against the old owner with identical inputs schedules zero calls
+and still returns the previous result. A write handle from that owner is
+rejected by the new history.
+
+Every accepted record, repair and undo is compared with both a fresh recording
+and an ordinary entry. The checks cover all eight visible bytes and the ordered
+read and write bytes, including overwritten values. Branch and loop input
+edits also exercise fixed-shape refusal. A fresh recording can take the new
+path. Repair of the earlier path traps, keeps its committed return and image,
+and accepts a subsequent shape-preserving input edit. Code edits create a new
+history. The per-row discard count excludes final teardown and auxiliary
+oracle histories.
