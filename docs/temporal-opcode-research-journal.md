@@ -123919,3 +123919,47 @@ The initial fixture's checked widening conversion introduced an unsupported
 trap call, so the final guest uses a consistent 16-bit type. The packet
 retains this diagnostic, early SDK setup failures, commands, maps, IR, raw
 timings and checksums. Native x86-64 GNU/Linux is the qualified target.
+
+### Replaying native scalar loads after a historical input is removed
+
+Worker cc7b8b6c returned 3281a135 over eab4739f. The manager verified all
+613 SHA-256 entries in the evidence archive and integrated the compiler
+delta as 523514d5. The worker built its caller against the first history
+runtime. The manager repeated the ordinary caller build against the
+removal-capable runtime in this checkout and checked that path in its
+depfile. The native guest borrows its frame through direct private calls.
+Its machine code calls the history runtime for each guest load or store.
+The runtime owns the producer versions and the subscriptions of each
+dynamic callback. The uninstrumented adapter owns the argument mapping.
+
+The registered object, link and replay CTests now exercise removal through
+the instrumented guest. Removing a visible two-byte input reveals 999
+under the overlay and reexecutes one callback. Editing those earlier
+bytes to 1000 reexecutes that callback again. Both reads bind the expected
+producer lanes. Every published byte and both results match a fresh
+history created with the overlay omitted. The second history remains
+independent. These checks follow a failed shape change and successful retry.
+
+On Linux x86-64, the worker's clean-built compiler, LLVM 19 and the merged
+fixture passed all 12 scalar and frame CTests. Standalone optimized and
+unoptimized builds reproduced the worker object digests 8604e29e and
+b7d2c617 and printed 42. The ordinary and archived-recorder guest objects
+and raw IR matched their respective predecessor bytes. Both wrong-ABI
+links failed on the required tower_history_v1_lane symbol. The first
+CMake configure needed LLVM 19's bin directory on PATH to resolve clang.
+The initial negative-link log search expected system-linker wording.
+The driver identified the missing ELF symbol in both logs.
+
+The worker's EPYC 7282 recorded 131072 scalar callbacks in 29.217 ms
+median wall, 29.203 ms CPU and 29204 KiB peak RSS. Reusing the archived
+trace buffer took 7.435 ms wall, 7.420 ms CPU and 1552 KiB peak RSS.
+Retaining byte versions lets same-value edits finish in 20.24 ns on this
+fixture with zero callbacks. These are serial isolated-region measurements.
+ASan and TSan completed on the worker, with 23 TSan startup failures
+recorded separately. Compiler-wide incremental rebuild, dynamic control-flow
+repair and concurrent mutation of one history remain open.
+
+Assignment 17464366 takes the verified compiler bundle and removal runtime
+as inputs to implement overlap-aware guest memory moves. The earlier
+bf1696f2 release qualification covers its own frozen source. This frame
+revision needs its own integrated build and Pages evidence.

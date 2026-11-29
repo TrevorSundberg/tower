@@ -141,7 +141,17 @@ function(tower_driver_integrate)
         set_tests_properties(${test} PROPERTIES FIXTURES_REQUIRED ${test}-link)
         list(APPEND scalar_tests ${test}-object ${test}-link ${test})
       endforeach()
-      set_tests_properties(${scalar_tests} PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
+      set(frame_fixture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_frame")
+      add_test(NAME tower-temporal-frame-object COMMAND towerc "${frame_fixture}/guest.tower"
+        --library --jobs 1 --execution-profile "${frame_fixture}/execution.profile" -o "${work}/frame.o")
+      set_tests_properties(tower-temporal-frame-object PROPERTIES FIXTURES_SETUP temporal_frame_object)
+      add_test(NAME tower-temporal-frame-link COMMAND towerc "${frame_fixture}/caller.tower" --jobs 1
+        --cc "${CMAKE_C_COMPILER}" --link "${work}/frame.o" -o "${work}/frame-caller")
+      set_tests_properties(tower-temporal-frame-link PROPERTIES FIXTURES_REQUIRED temporal_frame_object FIXTURES_SETUP temporal_frame_caller)
+      add_test(NAME tower-temporal-frame-replay COMMAND "${work}/frame-caller")
+      set_tests_properties(tower-temporal-frame-replay PROPERTIES FIXTURES_REQUIRED temporal_frame_caller)
+      set_tests_properties(${scalar_tests} tower-temporal-frame-object tower-temporal-frame-link tower-temporal-frame-replay
+        PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
     endif()
     # Keep fixtures out of the production object and use the Tower guest runtime.
     set(source "${production_source}")

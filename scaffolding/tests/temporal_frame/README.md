@@ -20,9 +20,8 @@ except accesses to verified private stack slots. The runtime checks addresses
 and access shape. Loader and adapter code must keep the history and guest code
 live through the last replay, and keep host effects out of the callback.
 
-Apply the separate `evidence/source.patch` from receipt `133ebb7e` to the
-checkout to supply `scaffolding/library/temporal_history.tower` for the caller.
-From the checkout root, with the rebuilt driver on PATH, run
+From the checkout root, use the rebuilt driver and the history runtime in
+`scaffolding/library/temporal_history.tower` to build and run the fixture.
 
 ```sh
 g=scaffolding/tests/temporal_frame
@@ -35,11 +34,12 @@ towerc "$g/caller.tower" --link guest.o --depfile caller.d -o caller
 On a host with a separate target SDK, pass its path to the caller build using
 `--sysroot`. The executable prints 42 after checking two independent histories,
 the byte producers of each load, replacement under a later write, selective
-replay, cold results and rollback. Build the guest with `--no-optimize` to
-exercise the direct private call in the native executable. Optimized LLVM
-can inline the private callee. Both builds carry the frame profile module flag
-and site metadata in LLVM IR, and the ELF
-marker in the object.
+replay, rollback and removal of a visible write. Editing the revealed producer
+checks that the replayed loads subscribed to its bytes. Build the guest with
+`--no-optimize` to exercise the direct private call in the native executable.
+Optimized LLVM can inline the private callee. Both builds carry the frame
+profile module flag and site metadata in LLVM IR and the ELF marker in the
+object.
 
 The archived scalar profile retains its original entry names and
 `builtin_temporal_load/store` imports. The frame profile supports the history
