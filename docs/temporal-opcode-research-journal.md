@@ -124030,3 +124030,66 @@ The successor qualification d2c22d69 targets bc52b070. The next
 independent assignment 1ef68dba takes the verified removal source bundle
 through its input manifest and exercises concurrent recording and repair
 across disjoint, singly owned histories.
+
+### Applying file edits to a retained six-callback program
+
+Worker 4d9f6133 connected immutable file snapshots to a single owned history
+in commit 862352ee on 367b7b70. Its ordinary Git artifact returned HTTP 404.
+The evidence archive contained the bounded source bundle (SHA-256
+`4d674145bd226c2a37e94c1f021b251f41bb09ced7c2d07ed8fbc8c2d4e68b69`).
+The manager verified all 199 checksums, the Git prerequisite 56aef337, the
+five-file change and the expected and observed callback-entry traces. Only
+the adapter commit was cherry-picked, as ae70ef92. The integrated history
+retains its newer removal implementation.
+
+The controller owns a fixed-capacity input, its length word and the guest
+workspace. It reads a new image from the same pathname and submits it with
+the current owner, lifetime identity and revision. Moved spans read their
+original bytes. The controller stages unequal bytes at their final offsets,
+zeros the vacated tail and commits the new length and bytes together.
+Identical input advances the revision without allocating or rerunning a
+callback. Guest callbacks explicitly record their persistent loads and stores.
+
+| Edit | Changed file bytes | Callbacks rerun out of six |
+| --- | ---: | ---: |
+| Insert a leading byte | 10 | 6 |
+| Delete the leading byte | 10 | 6 |
+| Move the last block to the front | 24 | 4 |
+| Repeat the image | 0 | 0 |
+| Change an unread byte | 1 | 0 |
+| Change one reader's input, preserving parity | 1 | 1 |
+| Change that input's parity | 1 | 3 |
+| Change two properties, preserving their sum | 2 | 3 |
+
+In the final case only the two readers and the sum ran. After each edit a
+fresh disk read, fresh history and independent plain calculation agreed on
+the observed values. The fixture also checks 4,096 seeded edits, length-only
+changes and rollback after a callback traps. A separate serial allocator
+test rejected each of eight diff allocations and ten setup allocations.
+The worker's ASan/leak check passed. Two independent file owners completed
+2,048 edits each under TSan. Tower source-level UBSan was unavailable.
+
+On a Ryzen 7 5800H, five single-core warm pairs of 16,000 events each
+gave median apply times of 1.953 µs for repair, 3.018 µs for fresh recording
+and 0.066 µs for plain calculation. Retained work fell from 96,000 callback
+invocations to 48,000. Median whole-process wall times including I/O and
+verification were 4.12, 4.06 and 4.09 seconds respectively, CPU times were
+3.85, 3.79 and 3.79 seconds, and peak RSS was 1,576, 1,628 and 1,560 KiB.
+Retained payload was 6,068 bytes on the worker's predecessor runtime.
+
+The public Linux x64 bootstrap reproduced the eight edit counts against the
+integrated sources. The benchmark initially failed to compile because it
+named the old access-row type. Deriving the size from the actual access
+vector fixed compilation. The adapter is in the built-in module inventory.
+A focused CMake configuration with execution and allocator tests enabled
+used the pinned bootstrap for the count tool and allocator objects. The
+initial direct CMake invocation required the explicit pinned bootstrap path.
+With LLVM 19 and the retained native compiler from cc7b8b6c, all five
+selected CTests passed, covering file compilation, repair, allocation
+failures and the existing source-diff and historical-byte contracts.
+
+Worker 79d0d893 has the adapter, removal-runtime and compiler bundles to
+exercise the same workload using ordinary LLVM-instrumented guest loads
+and stores. Automatic OS notifications and incremental compilation of Tower
+itself remain open. The Pages qualification at bc52b070 predates the file
+adapter and cannot certify its distribution.

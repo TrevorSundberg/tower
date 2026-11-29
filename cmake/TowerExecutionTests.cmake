@@ -42,6 +42,18 @@ function(tower_execution_tests)
       "9 tests passed for ${diff_suite}" "$<TARGET_FILE:towerc>" --test "${diff_suite}"
       --jobs 1 --test-details --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
     set_tests_properties(tower-temporal-source-diff PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
+    set(file_dir "${CMAKE_CURRENT_BINARY_DIR}/temporal-file")
+    file(MAKE_DIRECTORY "${file_dir}")
+    add_test(NAME tower-temporal-file-compile COMMAND towerc
+      "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_checks.tower" --jobs 1
+      --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+      --cc "${CMAKE_C_COMPILER}" --emit exe -o "${file_dir}/checks")
+    set_tests_properties(tower-temporal-file-compile PROPERTIES FIXTURES_SETUP temporal_file)
+    add_test(NAME tower-temporal-file-repair COMMAND "${file_dir}/checks")
+    set_tests_properties(tower-temporal-file-repair PROPERTIES FIXTURES_REQUIRED temporal_file
+      ENVIRONMENT "TEMPORAL_FILE=${file_dir}/input.bin")
+    set_tests_properties(tower-temporal-file-compile tower-temporal-file-repair PROPERTIES
+      LABELS "native;focused;temporal" TIMEOUT 120)
     tower_guest_runtime(native-test-libc "${triple}" posix ON UNINSTRUMENTED)
     get_property(byte_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
     set(byte_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_byte_contract.tower")

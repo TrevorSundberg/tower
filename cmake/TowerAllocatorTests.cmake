@@ -56,6 +56,12 @@ if(TOWER_ALLOCATOR_TESTS)
       --test-oracle "${CMAKE_CURRENT_BINARY_DIR}/guest-abi.expected")
     tower_native_test_selections(guest-main guest_runtime_main "2 tests" "1 test" ${guest_selection}
       --test-oracle "${CMAKE_CURRENT_BINARY_DIR}/guest-main.expected")
+    set(file_suite "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/temporal_file_sample_test.tower")
+    add_test(NAME tower-temporal-file-allocation COMMAND tower-selected-test-count
+      "2 tests passed for ${file_suite}" "${TOWER_BOOTSTRAP_COMPILER}" --test "${file_suite}"
+      --jobs 1 --test-details --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
+      --test-native-runtime "${test_runtime}" --link "${runtime_instrumented}" --link "${tower-allocator-policy_OBJECT}")
+    set_tests_properties(tower-temporal-file-allocation PROPERTIES LABELS "native;focused;temporal" TIMEOUT 120)
     foreach(suite IN ITEMS allocator runtime-abi)
       if(suite STREQUAL "allocator")
         set(owner allocator_glue)
