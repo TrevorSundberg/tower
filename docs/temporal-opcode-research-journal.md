@@ -125136,3 +125136,106 @@ mobile loopback browser checks returned 42, reported zero page errors and
 shared a verified 120-response asset inventory. The prior Linux download
 keeps its recorded build identity. Public HTTPS requires its own rollout
 check after the atomic ref update.
+
+### Fast instruction preparation across historical callbacks
+
+Host 2 started from public `183f194a`, whose second parent `599d0c3b`
+built the qualified selective entry. The supplied bundle, output transcript
+and report matched their input manifest. On this host the unchanged entry
+passed Graph and Fast at both widths. Its 512-edit Fast profile reproduced
+640 selective callbacks, checksum 9984 and 1649 bytes of history capacity.
+The experiment measures first recording and the first repair separately,
+and requires equivalent results and a repeatable latency benefit before
+retaining any instructions. The controller is synchronous.
+
+Implementation `f839718d` retains an independently allocated Fast descriptor
+per successfully recorded function in the controller's checked root. Each
+capture borrows that stable descriptor directly, including its callee tables.
+The owner index can grow without moving any captured descriptor. Preparation
+finishes before the initial callback. Publication follows a successful
+recording, and a trap disposes a provisional descriptor. Close retires the
+captures, tables and checked root in that order. A Fast callback creates a
+fresh Graph entry frame, writes its current argument, and binds fresh
+`FMActivation` registers and call frames. The ordinary stepper uses its
+session's embedded activation. The memory-access hooks have no cache lookup.
+
+The host was a Ryzen 5 3600 (6 cores, 12 threads), Linux x64, LLVM 19.1.7,
+Release/Ninja and the pinned bootstrap `7430bdb3`. The build used four outer
+jobs and one compiler lane per unit. Timings held the host timing lock on
+logical CPU 2. Process pairs alternated order after a discarded warmup.
+Boost and CPU 8, the SMT sibling, were uncontrolled. The small producer
+prepared 226 instructions including callees. The larger one included 48
+straight-line byte arithmetic updates and prepared 1166. Both used the same
+76-instruction consumer, returned both expected words, and matched all eight
+published bytes after every edit.
+
+| Median across processes | Small baseline | Small retained | Larger baseline | Larger retained |
+| --- | ---: | ---: | ---: | ---: |
+| First producer recording, µs (16 pairs) | 47.01 | 47.12 | 107.49 | 104.82 |
+| First repair of that producer alone, µs (16 pairs) | 13.93 | 4.10 | 71.78 | 15.15 |
+| First two-entry repair, µs (10 pairs) | 18.36 | 5.60 | 75.11 | 16.98 |
+| 512 selective edits, wall ms | 5.607 | 1.539 | 27.112 | 5.857 |
+| 512 selective edits, process CPU ms | 5.608 | 1.541 | 27.113 | 5.858 |
+| Process peak RSS, KiB | 71286 | 71216 | 71306 | 71336 |
+| Close including last root release, µs | 138.32 | 138.03 | 291.27 | 298.31 |
+| Controller and history capacity, bytes | 1665 | 8945 | 1665 | 25201 |
+
+Each of ten scored pairs favored reuse for both repeated-edit workloads.
+The 1649 bytes quoted in the earlier qualification exclude the original
+16-byte controller. The new controller occupies 96 bytes, including an
+80-byte vector descriptor even on Graph. The retained Fast tables and index
+use 7200 or 23456 payload bytes across two entries. Each adds 17 live
+compiler allocations, charging 7744 or 24000 bytes with physical headers.
+The remaining history vectors use the history allocator. RSS includes the
+frontend and host allocator and is a process high-water mark.
+
+A separate one-lane budgeted run sampled the generation counter and monotonic
+clock around table construction, register binding and guest stepping. For
+the unchanged small/large producer, the first preparation took 19.54/60.86 µs,
+the second 9.27/53.17 µs, and the median across all 384 later repairs was
+8.26/51.77 µs. Each preparation needed 16/23 compiler allocations. The
+consumer needed 12. The retained variant prepared the two entries once each.
+Across two recordings and 640 callbacks, preparation allocations fell from
+9244 to 28 (small) and 11939 to 35 (larger). Binding used 642 allocations
+in each arm. Guest stepping used 1155 or 1540 in each arm. Total compiler
+grants including private machine setup fell from 14636 to 5421 and from
+17716 to 5813. Raw history allocations are outside these grant counts.
+Private guest work remained measurable. Later producer guest stepping took a
+median 1.95/1.79 µs baseline/retained for the small body and 13.75/13.39 µs
+for the larger body. The observer-off timing table excludes the probe.
+
+On one live checked controller, the matched selector first ran the ordinary
+module with recording disabled, then rebuilt a cold history for every input,
+then edited one persistent history. All modes returned checksum 9984. Full
+runs invoked 1024 guests across the 512 edits, selective repair invoked 640.
+Median wall ms for baseline/retained on the small body were 35.21/35.24
+ordinary, 8.54/8.74 cold replay and 5.59/1.54 selective. On the larger body
+they were 62.72/62.38, 37.47/37.25 and 27.10/5.93. Graph selective took
+4.41/4.44 and 54.90/54.74 ms. The producer packet's Ryzen 7 5800H small
+Fast trial had the same results and counts at 4.40 ms selective. Its timing
+belongs to that host. In ten pairs of the unchanged two-million-store/load
+CLI guest, all programs printed 2839207360. Graph median whole-process wall
+time was 1.710/1.735 s and Fast was 0.615/0.560 s.
+
+Graph and Fast each passed the directed fixtures at four and eight guest
+pointer bytes for both body sizes. The new bounded-world checks exercised
+two roots with different callee bodies, a new address on a second recording,
+access-shape rollback, partial preparation refusal, warm scratch refusal,
+retry and destruction of one live owner before the other. The budget returned
+to zero on world disposal. The ordinary core suite exercised register/frame
+refusal, cancellation and package matching. Both oracle stdout hashes and the
+strict uninitialized-local diagnostic matched the qualification. ASan/LSan
+and TSan each completed the four entry selections and core-static on the
+first attempt. Link maps and instrumented functions are in the evidence.
+Source UBSan is unavailable. These are synchronous controller measurements.
+
+An earlier larger guest exhausted the unchanged 2048-instruction fuel in
+both Fast binaries. It is retained in the packet as a rejected input. The
+straight-line fixture completed at the original fuel in all selections.
+The release link rejected a Clang map flag on the Tower linker; only the
+sanitizer links use that flag. The evidence includes the corrected fixture
+builds and strict-negative path. The local decision is to keep reuse for
+these historical Fast entries. Browser qualification and public integration
+belong to the manager. No cross-workload amortization threshold was inferred.
+Packet 2eb0bac8 includes the bounded bundle, Tower probe patches, original
+transcripts, raw repetitions, link maps, reproduction commands and checksums.
