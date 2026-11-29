@@ -143985,3 +143985,189 @@ The deploy.bundle digest is
 The last public refs check found Pages at the assigned parent and main at
 `440108e5`, which adds the retained two-unit test and journal changes after
 `8dc02c4b`. Publication and hosted verification remain with the manager.
+### Retaining joined compilation units for ordinary native emission
+
+Host 4 assignment 77a07589 used public main `b6bd06347cd4ca8f6248dae30e882fae8c68018c`.
+The accepted question was whether a subsequent compilation could pass an
+earlier checker's result to ordinary emission across edits, reproduce cold
+behavior, and finish the sequence faster with the costs of retention included.
+The executable fixture is [temporal_units/checks.tower](../scaffolding/tests/temporal_units/checks.tower).
+Its source freeze is `ea508233`. All production compiler inputs come from
+the assigned commit. The workspace's pre-existing local main had 20 later
+commits, so the build used an exact export of the assigned tree. The worker
+used the manifest's SHA-256 receipts for the archive and four required files.
+
+**Admission.** The clean checked-in Linux bootstrap built the ordinary driver
+with LLVM 19.1.7, four build lanes and one compiler job per invocation. The
+seven-request identifier fixture linked against this driver and the assigned
+history library (SHA-256 `57c3ebe372fb4f8f5bef3c240690cb62f240b0dbb102afea3556f24c908c5b87`).
+It made 44 eligible decoder calls in 86 visits versus 86 direct. Seven worlds
+opened and closed. Both modes matched the fresh driver on six successful
+Foundation/ELF pairs and the unbound-name diagnostic. The twelve successful
+retained artifacts also matched the producer packet byte for byte. Both
+Foundation interpretation and linked guests reproduced the expected output.
+The earlier host 11 timings, 2.27 s direct versus 2.35 s retained for seven
+requests, belong to the identifier experiment.
+
+**Owner and replay boundary.** One serial fixture coordinator holds two
+one-unit `FrontendUnits` batches. The unit job installs the grammar, allocates
+a root in its own world and calls `frontend_compile_sources`. On the body
+path, `sem_body_request` binds the function subject to body work. The body
+kernel checks the function, and the Lower kernel publishes Foundation through
+the semantic coordinator. After the unit joins, `frontend_units_program`
+returns the job's embedded `SemanticProgram`. Its root and function index
+remain live because the batch retains its world. On every successful request
+the fixture reacquires the program, checks the owner, root and world, formats
+that root and passes its functions to `backend_lower` in a fresh LLVM backend.
+It optimizes, emits and writes both units. ELF linking and guest execution are
+independent output checks. Closing a batch releases the program, modules,
+world, resources and budget. Borrowing a single body's nodes across a batch
+close would violate that ownership.
+
+The fixed fixture profile freezes paths, grammar and standard resources, target,
+options and worker count. For the entry the byte argument is NUL-terminated
+source followed by its NUL-terminated imported leaf. The neighbor takes its
+own terminated source. The controller submits every reached span to the history,
+including unchanged bytes. The one recorded move per unit publishes the whole
+input snapshot. The compiler receives those bytes, including the registered
+virtual import. When repair reruns the move, the coordinator retires the old
+batch and builds from the committed snapshot. A failed check leaves no result
+owner. An identical invalid retry checks again even when the move stays clean.
+The pure callback cannot perform a fallible compiler allocation or publish an
+external object transactionally. Compilation takes place immediately after its
+repair. History is the sole change detector for these spans. This tests
+fixed-size, explicitly supplied module inputs. Other imports, resource edits,
+option changes, variable extent and concurrent reuse require a wider contract.
+
+**Correctness and work.** Both units emit Foundation and an ELF object on every
+successful revision. The 160-byte entry imports a 41-byte leaf and calls an
+external function defined in the other unit. The small neighbor is 155 bytes
+with one generated loop function, the large neighbor 22,232 bytes with 256
+exported loop functions plus the called entry. Six successful revisions gave
+24 byte comparisons per size and mode per run against independently launched
+`towerc` processes. Every corresponding linked pair of objects ran. On the
+invalid revisions the test seeded all four output paths with the preceding
+success, required both cold diagnostics at the identical path/line/column,
+and checked that all four files were absent. Both modes stopped at the first
+failing unit. Repair and repeat again matched the cold bytes.
+
+| Request | Changed input | Temporal reruns | Old results consumed by emission | Guest stdout |
+| --- | --- | ---: | ---: | --- |
+| Initial | Both units | 0 (two recordings) | 0 | 42 |
+| Rename | Entry local and its use | 1 | 1 | 42 |
+| Arithmetic | Entry adds 2 | 1 | 1 | 45 |
+| Dependency | Imported factor changes from 3 to 4 | 1 | 1 | 60 |
+| Invalid | Entry refers to ghost | 1 | 0 | diagnostic at 6:12 |
+| Identical invalid retry | None | 0 | 0 | same diagnostic |
+| Repair | Restore valid local | 1 | 1 | 60 |
+| Identical valid repeat | None | 0 | 2 | 60 |
+
+The large direct/retained traces counted 14/8 actual semantic runs,
+1,586/287 body kernels, 1,590/285 Foundation lowering kernels and 12/12
+LLVM lowerings. Small counts in the same order were 14/8, 56/32, 60/30
+and 12/12. The observer counted kernel entry, including additional work for
+language bindings. Six reuse events consumed two distinct successful owners
+(the neighbor and the repaired entry) in the main sequence. Each hit preserved the same
+batch, program, root and world. Four committed changes invalidated live
+results. The fifth replay repaired a failed entry with no live result.
+The two initial recordings, five replays and the invalid retry led to eight
+actual new batches, including the two failed ones. Every success was freshly
+formatted and lowered, including the final two hits.
+
+A separate large-neighbor control changed only the called neighbor's arithmetic
+on revision two. The entry retained its checked program. The neighbor reran
+259 body kernels and 260 Foundation lowering kernels and both backends consumed
+their programs. Guest stdout changed from 42 to 43. The entire control sequence
+(42, 43, 46, 61, error twice, 61, 61) matched its own fresh driver oracle. In
+the initial large direct trace the neighbor frontend alone took 247.1 ms.
+The cold operation includes baseline installation, parsing/import processing,
+checking, lowering and joined publication.
+
+**Paired measurements.** Host 4 had a Ryzen 7 5800H (8 cores, 16 logical),
+15.36-CPU cgroup quota, 64,061,702,144-byte memory cap, zero swap. One Linux
+x64 process at a time on logical CPU 2 under the host timing lock, LLVM 19.1.7,
+one worker, optimized object output and warm filesystem. Each size had one
+traced correctness pair and one unscored warm-up pair, followed by six pairs
+alternating order. The scored runs disabled the grammar/kernel observer.
+Both modes used the ordinary unit frontend, formatter and LLVM backend behind
+the same fixture entry. The direct control opened fresh owners for every
+reached unit. Independently launched stock CLI processes supplied the byte and
+diagnostic oracles. Publication included four filesystem writes per success.
+The process totals cover setup, snapshots, copying, dirty discovery, replay,
+retirement, diagnostics, backend emission and final teardown. Generating the
+editor snapshots and verifying/linking/running the artifacts were outside
+the clock for both modes.
+
+| Median measure | Small direct | Small retained | Large direct | Large retained |
+| --- | ---: | ---: | ---: | ---: |
+| First request (ms) | 379.0 | 371.0 | 620.4 | 600.1 |
+| First edit, local rename (ms) | 353.1 | 180.2 | 581.9 | 350.2 |
+| Last request, identical repeat (ms) | 355.1 | 4.04 | 582.7 | 172.1 |
+| Eight requests, process wall (s) | 2.510 | 1.460 | 3.880 | 2.545 |
+| Wall per request including setup/teardown (ms) | 313.8 | 182.5 | 485.0 | 318.1 |
+| Process user + system CPU (s) | 2.505 | 1.455 | 3.870 | 2.540 |
+| Maximum RSS (KiB) | 99,058 | 98,496 | 122,328 | 125,800 |
+
+Request times end at publication. The direct first request also retires its
+owners there, while the retained mode charges their eventual disposal to
+the sequence. The large sequence saved a median paired 1.335 s (1.52×),
+the small sequence 1.04 s (1.71×). All twelve scored pairs favored retention.
+On successful returns the two large batches held 34,307,479 charged bytes,
+plus 2,200,986 bytes of history capacity. Small batches held 9,430,197
+charged bytes plus 37,440 history bytes. After rejection only the neighbor
+survived (29,246,103 or 4,368,821 charged bytes respectively). Direct mode
+held zero across requests. The charge excludes unmetered allocator and LLVM
+storage. RSS measures the whole process and includes transient work.
+The data establish a serial rebuild speedup for this two-unit fixture.
+Function-level reuse inside an edited unit, general import discovery, a
+comparison against cheaper equality checks, parallel scaling and production
+CLI/editor integration remain open.
+
+**Validation and handoff.** Early fixture compiles rejected enum ordering and
+implicit integer width conversion. The final fixture uses explicit conversions.
+The first neighbor-control wrapper attempted to use a missing patch utility.
+Editing the same single source line with sed completed the control. LLVM
+instrumentation covered 85 definitions in the fixture/history and 64 in the
+frontend unit provider. AddressSanitizer with leak detection passed the large
+sequence and its cold comparisons. ThreadSanitizer twice failed to start at
+the container personality restriction. The third launch of the same binary
+completed the sequence and artifact checks. The link maps identify the
+runtime-allocate.o allocator and the ordinary Linux transport. The one-worker
+controller has no concurrent reader or writer. Other production objects
+were ordinary native objects. The project's IR instrumenter has no Tower
+UBSan mode. The packet includes source and journal, native link commands and
+maps, frozen inputs, invocations, startup failures, sanitizer IR excerpts,
+raw timings and all oracle comparisons. The manager owns publication.
+
+### Independent publication of the retained compiler-unit trial
+
+The manager reviewed the two commits from worker 77a07589 and compared
+the saved Foundation, object files and guest results with the cold oracles.
+The rename preserved the native objects. The dependency edit changed the
+guest result, and both invalid requests removed the preceding artifacts.
+At both measured sizes all six process pairs favored retaining checked
+units across the eight requests. In the larger fixture the median was
+3.880 s cold and 2.545 s retained, with median peak RSS of 122,328 and
+125,800 KiB respectively. Both modes performed fresh LLVM emission.
+
+The merged source differs from 8dc02c4b only in this journal and the native
+test entry at scaffolding/tests/temporal_units/checks.tower. That fixture
+is outside the editable browser project inventory. The manager verified
+all 121 assets of Pages 66a1eb06 against its existing manifest
+dc3e680954d2eaafb6f51a96fa51852f966d6905a4de4f7da0d71c94b7d07127
+and checked that the compiler and resource build commits are ancestors of
+the source publication. The earlier browser runs retain their original
+build identity. Follow-up b7524317 owns discovery of actual imports and
+edits that change the lengths of the recorded file inputs.
+
+The rendering manager verified all 248 hashes in the host 12 evidence packet
+and fetched the deployment from its advertised bundle ref. Starting from
+the Git tree at `1e30bead`, all 123 files and the sorted archive SHA-256
+`40774d820b9d64ae853083c0ce2853c6c66feb65905bd8d1a96919f0d0b1e173`
+matched the worker's receiver. Of 855 editable project paths, 829 matched
+tracked source and 26 matched the generated rows in the previous release.
+Only the editable project changed among the 121 hashed assets. The later
+source at `440108e5` adds a journal entry series and a standalone
+temporal-unit test outside the editable project and release inputs. The
+source merge preserves those commits and the build identity `f94cae7b`.
+The desktop and mobile results above are from the restored site on loopback.
