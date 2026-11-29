@@ -13,6 +13,7 @@ import driver_request;
 import driver_timing;
 import driver_link;
 import driver_depfile;
+import driver_spirv;
 import driver_paths;
 import driver_types;
 import driver_units;
@@ -528,6 +529,8 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
     state.text = state.request.text[DriverSourceText].data;
     state.length = state.request.text[DriverSourceText].length;
     state.packaged = driver_same(options.source + driver_extension(options.source), ".towerbc");
+    var shader = driver_same(options.emit, "spirv");
+    if shader && state.packaged { driver_error(options.target, " requires Tower source"); return 1; }
     if state.packaged {
         if options.hardware_float {
             driver_error("Hardware float lowering requires Tower source input", "");
@@ -544,6 +547,12 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
                 return 1;
             }
             ++i;
+        }
+        if shader {
+            // Check each selected Tower shader entry using the same 64-bit frontend address profile.
+            state.width = 8;
+            if !driver_compile_program(state) { return 1; }
+            return driver_spirv_output(state.request, &state.execution.program);
         }
         if !driver_compile_backend(state, options.target, options.optimize ? BackendCodegen.Default : BackendCodegen.None) {
             return 1;

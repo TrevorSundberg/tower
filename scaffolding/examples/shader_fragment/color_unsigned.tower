@@ -1,0 +1,13 @@
+import tower;
+
+// When x < y the subtraction wraps and sets the high bit at window extents.
+export fn pixel(x: u32, y: u32): u32 {
+    var delta = x - y;
+    if delta < 2147483648 {
+        var shade = 2121888 + delta * 256;
+        return shade;
+    } else {
+        var shade = 11542560 - delta;
+        return shade;
+    }
+}

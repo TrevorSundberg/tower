@@ -1,0 +1,10 @@
+import tower;
+
+export fn no_coordinates(): u32 { return 0; }
+export fn extra_word(x: u32, y: u32, color: u32, extra: u32): u32 { return color; }
+export fn pointer_color(x: u32, y: u32, color: u32*): u32 { return x; }
+export fn signed_color(x: u32, y: u32, color: i32): u32 { return x; }
+export fn wide_color(x: u32, y: u32, color: u64): u32 { return x; }
+export fn signed_column(x: i32, y: u32): u32 { return y; }
+export fn pointer_row(x: u32, y: u32*): u32 { return x; }
+export fn signed_result(x: u32, y: u32): i32 { return 0; }

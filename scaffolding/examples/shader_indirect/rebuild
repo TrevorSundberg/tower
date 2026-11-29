@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# TOWERC is the retained Linux compiler, with its adjacent share/tower resources.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+: "${TOWERC:?set TOWERC to the checked shader driver}" "${NAGA:?set NAGA to package/bin/naga.mjs}"
+out=${1:?usage: rebuild OUTPUT_DIRECTORY}
+mkdir -p "$out"/{shaders,data}
+out=$(cd "$out" && pwd)
+cd "$out"
+for spec in count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel; do
+    IFS=: read -r file stage entry <<< "$spec"
+    "$TOWERC" "$here/shaders/$file.tower" --target webgpu-spirv --shader-stage "$stage" \
+        --entry "$entry" --jobs "${JOBS:-1}" -o "shaders/$file.spv" --depfile "$file.d"
+    spirv-val --target-env vulkan1.1 "shaders/$file.spv"
+    node "$NAGA" "shaders/$file.spv" "shaders/$file.wgsl"
+done
+for unit in fixture shaders/draw_color; do
+    "$TOWERC" "$here/$unit.tower" --library --jobs "${JOBS:-1}" -o "${unit##*/}.o"
+done
+runtime=$(dirname "$TOWERC")/share/tower/runtime-host-linux-x64.ll
+opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_allocate,tower_deallocate,tower_trap \
+    "$runtime" -o runtime.bc
+llc-19 -relocation-model=pic -filetype=obj runtime.bc -o runtime.o
+"$TOWERC" --link-executable fixture.o draw_color.o runtime.o --sysroot "${TOWER_SYSROOT:-/}" -o fixture
+for mode in initial inputs color zero three; do
+    ./fixture "$mode" > "data/$mode.bin"
+done

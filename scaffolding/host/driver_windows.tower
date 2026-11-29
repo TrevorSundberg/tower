@@ -12,6 +12,8 @@ extern fn _write(fd: i32, data: u8*, length: u32): i32;
 extern fn _spawnvp(mode: i32, executable: u8*, argv: u8**): i64;
 
 extern fn _errno(): i32*;
+// The shader driver currently admits Linux hosts only.
+export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool { return false; }
 
 extern fn QueryPerformanceCounter(value: i64*): i32;
 
@@ -163,3 +165,7 @@ export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
     driver_error("Native test linkage requires a Linux GNU host", "");
     return 1;
 }
+
+// The Vulkan command is admitted only on Linux.
+export fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool { return false; }
+export fn driver_platform_run_status(argv: u8**): i32 { return driver_platform_run(argv); }

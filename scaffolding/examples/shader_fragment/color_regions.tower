@@ -1,0 +1,16 @@
+import tower;
+
+// Packed R, G, B in ascending byte order.
+export fn pixel(x: u32, y: u32): u32 {
+    if x < y {
+        var shade: u32 = 11822100;
+        return shade;
+    } else {
+        if x > y {
+            var shade: u32 = 2643169;
+            return shade;
+        }
+        var shade: u32 = 14745599;
+        return shade;
+    }
+}
