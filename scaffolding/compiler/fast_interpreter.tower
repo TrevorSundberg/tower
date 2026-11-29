@@ -31,7 +31,6 @@ var FMCheckFunction: usize = 26;
 var FMTypeConstruction: usize = 27;
 var FMStackLimitBytes: usize = 4194304;
 var FMFrameLimit: usize = 127;
-var FMEntryStackBase: usize = 16;
 
 // Private, disposable execution cache of checked foundation nodes. This is not
 // an interchange format or a second semantic IR. No graph pointers or compiler
@@ -770,7 +769,7 @@ export fn fast_interpreter_create(m: IMState*): FMState* {
         f.pinned = 0;
         f.locals.length = 0;
         if !n.external {
-            var body = i == 0 ? node : n.body;
+            var body = n.kind == KFunction ? n.body : node;
             fm_pin_locals(f, i, body);
             if fm_build_ok(f) { fm_statement(f, body, null, 0); }
             f.next_register = f.pinned;
@@ -796,10 +795,21 @@ export fn fast_interpreter_create(m: IMState*): FMState* {
     work_vector_dispose(&f.jumps);
     work_vector_dispose(&f.locals);
     work_vector_dispose(&f.escaped);
-    f.base = FMEntryStackBase;
+    f.base = im_base(m);
     f.register_count = f.functions.data[0].registers;
     if !fm_reserve(f, &f.registers, f.register_count) { fm_fail(m, f); return null; }
     f.registers.length = f.register_count;
+    // A function entry already has its arguments in the graph frame. Move
+    // register-resident parameters before retiring that frame.
+    var entry = &f.functions.data[0];
+    for(var i: usize = 0; i < entry.parameter_count; i++) {
+        var parameter = &f.parameters.data[entry.parameters + i];
+        if parameter.register_slot != 0 {
+            f.registers.data[parameter.register_slot - 1] = im_load_size(m,
+                convert(u64, f.base + parameter.offset), parameter.size, 0);
+        }
+    }
+    if m.failed { return null; }
     // Keep bounded geometric capacity instead of allocating nine replacement
     // buffers solely to shrink this private cache. Scratch owners retire above.
     // Release graph scheduling storage only after the complete cache is ready.
@@ -1008,6 +1018,7 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
 
                                         selected = im_or(fm_condition_29, fm_condition_30);
                                         if selected {
+                                            if m.selective != null { im_fail(m, "Unsupported historical allocation", fm_offset(f, pc)); return; }
                                             var size = convert(u64, c);
                                             var limit = convert(u64, im_host_max());
                                             if im_pointer_bytes(m) == 4 {
@@ -1066,6 +1077,7 @@ export fn fast_interpreter_step(m: IMState*, f: FMState*, budget: usize): void {
                                                                     var value = r[a];
                                                                     m.stack = f.base;
                                                                     if f.frames.length == 0 {
+                                                                        m.entry_result = value;
                                                                         m.done = true;
                                                                     }
                                                                     else {
@@ -1140,6 +1152,7 @@ fn fm_call(m: IMState*, f: FMState*, dest: usize, index: usize, first: usize, of
     var function = &f.functions.data[index];
     var arg_index = f.register_base + first;
     if function.external {
+        if m.selective != null { im_fail(m, "Unsupported historical external call", offset); return; }
         if im_has_foreign(m) == false {
             im_missing_foreign(m, function.node, offset);
             return;

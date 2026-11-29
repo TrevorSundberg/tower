@@ -1,0 +1,234 @@
+import tower;
+import execution_support;
+import .compiler.interpreter_types;
+import .compiler.execution_history;
+import .compiler.execution_session;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.syntax_version_types;
+import .host.syntax_baseline_api;
+import .host.driver_request;
+import .host.driver_types;
+import .host.driver_support;
+import .library.temporal_history;
+
+var EntryFuel: usize = 2048;
+var EntryBytes: type = array_type(u8, 8);
+
+struct EntryFixture {
+    owner: ExecutionHistory;
+    root: void*;
+    fast: bool;
+    produce: usize;
+    consume: usize;
+    region: usize;
+    first: usize;
+    second: usize;
+}
+
+fn item_index(root: FoundationNode*, kind: u32, name: u8*): usize {
+    for(var i: usize = 0; i < root.items.length; i++) {
+        var n = sem_get(root.items.data[i]);
+        if n.kind == kind && execution_bytes_equal(n.name.data, n.name.length, name, strlen(name)) { return i; }
+    }
+    execution_check(false, name);
+    return 0;
+}
+
+fn initial_input(h: TemporalHistory*, position: usize, value: u8): TemporalWrite {
+    var edit = temporal_edit(h);
+    var write = temporal_store_at(edit, temporal_point(h), h.bytes + position, &value, 1);
+    execution_check(write.owner == h && temporal_repair(edit) == TemporalStatus.Ok, "capture input");
+    return write;
+}
+
+fn replacement(write: TemporalWrite, value: u8, status: TemporalStatus, count: usize): void {
+    var edit = temporal_edit(write.owner);
+    execution_check(temporal_replace(edit, write, &value), "replace captured input");
+    execution_check(temporal_repair(edit) == status, "repair status");
+    execution_check(write.owner.reruns == count, "actual invoked entry count");
+}
+
+fn clean_execution(f: EntryFixture*, input: u8, unrelated: u8, bytes: EntryBytes*, results: usize*): void {
+    var run: ExecutionSession = default;
+    run.program.root = f.root;
+    run.program.pointer_bytes = sem_get(f.root).type.pointer_bytes;
+    run.machine.stack = InterpreterStackBase;
+    run.machine.heap = InterpreterStackBytes;
+    defer { run.program.root = null; execution_session_close(&run); }
+    execution_check(execution_session_start(&run), "clean graph starts");
+    if f.fast { execution_check(execution_session_fast(&run), "clean fast starts"); }
+    var guest = run.machine.memory.data + f.region;
+    guest[0] = input;
+    guest[7] = unrelated;
+    execution_session_step(&run, EntryFuel);
+    execution_check(run.machine.done && !run.machine.failed, "clean execution finishes");
+    copy(bytes, guest, sizeof(EntryBytes));
+    var word: FoundationType = { scalar: SUSize, pointer_bytes: run.program.pointer_bytes, ..default };
+    results[0] = convert(usize, interpreter_load(&run.machine, convert(u64, f.first), &word, 0));
+    results[1] = convert(usize, interpreter_load(&run.machine, convert(u64, f.second), &word, 0));
+}
+
+fn compare(f: EntryFixture*, input: u8, unrelated: u8): void {
+    var reference: EntryBytes;
+    var results: usize[2];
+    clean_execution(f, input, unrelated, &reference, &results[0]);
+    var h = f.owner.history;
+    execution_check(reference[0] == 42 && reference[1] == (input & 3) && reference[2] == 10 + (input & 3)
+        && reference[7] == unrelated && results[0] == convert(usize, input) && results[1] == convert(usize, reference[2]),
+        "clean oracle inputs and results");
+    execution_check(memcmp(h.bytes, &reference[0], sizeof(EntryBytes)) == 0, "all published bytes match clean execution");
+    execution_check(h.calls.length == 2 && h.calls.data[0].result == results[0] && h.calls.data[1].result == results[1],
+        "both published entry results match clean execution");
+}
+
+fn directed(f: EntryFixture*): void {
+    var h = f.owner.history;
+    var unrelated = initial_input(h, 7, 13);
+    var base = initial_input(h, 0, 5);
+    var overlay = initial_input(h, 0, 6);
+    execution_check(execution_history_run(&f.owner, f.produce, f.fast, EntryFuel) == 6 && h.status == TemporalStatus.Ok,
+        "first ordinary historical entry");
+    execution_check(execution_history_run(&f.owner, f.consume, f.fast, EntryFuel) == 12 && h.status == TemporalStatus.Ok,
+        "second ordinary historical entry");
+    execution_check(h.accesses.length == 6, "only persistent accesses recorded");
+    compare(f, 6, 13);
+    replacement(overlay, 8, TemporalStatus.Ok, 2); compare(f, 8, 13);
+    replacement(overlay, 12, TemporalStatus.Ok, 1); compare(f, 12, 13);
+    replacement(unrelated, 29, TemporalStatus.Ok, 0); compare(f, 12, 29);
+    var edit = temporal_edit(h);
+    execution_check(temporal_remove(edit, overlay) && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 2,
+        "remove overlay and reconnect both entries");
+    compare(f, 5, 29);
+    replacement(base, 6, TemporalStatus.Ok, 2); compare(f, 6, 29);
+    replacement(base, 90, TemporalStatus.Trap, 1); compare(f, 6, 29);
+    replacement(base, 92, TemporalStatus.Trap, 1); compare(f, 6, 29);
+    replacement(base, 93, TemporalStatus.Trap, 1); compare(f, 6, 29);
+    replacement(base, 7, TemporalStatus.Trap, 2); compare(f, 6, 29);
+    replacement(base, 9, TemporalStatus.Ok, 2); compare(f, 9, 29);
+}
+
+// First recordings have no committed access shape to reject an extra write.
+// These controls exercise range, effect and fuel admission on their own.
+fn refused_record(f: EntryFixture*, value: u8, item: usize, fuel: usize): void {
+    var h = f.owner.history;
+    var input = initial_input(h, 0, value);
+    var snapshot: EntryBytes;
+    copy(&snapshot, h.bytes, sizeof(EntryBytes));
+    var calls = h.calls.length;
+    var accesses = h.accesses.length;
+    execution_history_run(&f.owner, item, f.fast, fuel);
+    execution_check(h.status == TemporalStatus.Trap && h.calls.length == calls && h.accesses.length == accesses
+        && memcmp(h.bytes, &snapshot[0], sizeof(EntryBytes)) == 0, "rejected recording preserves publication");
+    var edit = temporal_edit(h);
+    execution_check(temporal_remove(edit, input) && temporal_repair(edit) == TemporalStatus.Ok, "remove failed recording input");
+}
+
+extern fn getrusage(who: i32, usage: i64*): i32;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize, e: usize): i32;
+extern fn driver_clock(): u64;
+
+fn history_capacity(h: TemporalHistory*): usize {
+    return sizeof(TemporalHistory) + h.size * (1 + sizeof(u32)) + h.versions.capacity * sizeof(TemporalVersion)
+        + h.reads.capacity * sizeof(TemporalRead) + h.accesses.capacity * sizeof(TemporalAccess)
+        + h.inputs.capacity * sizeof(TemporalInput) + h.calls.capacity * sizeof(TemporalCall)
+        + h.captures.capacity + h.heap.capacity * sizeof(u32);
+}
+
+fn profile(f: EntryFixture*, traced: bool): void {
+    var h = f.owner.history;
+    var plain: EntryBytes;
+    var result: usize[2];
+    var input: TemporalWrite = default;
+    var calls: usize = 0;
+    var sum: usize = 0;
+    var rounds: usize = 512;
+    var values: u8[4];
+    values[0] = 6; values[1] = 10; values[2] = 10; values[3] = 5;
+    var start = driver_clock();
+    if traced {
+        input = initial_input(h, 0, 5);
+        execution_check(execution_history_run(&f.owner, f.produce, f.fast, EntryFuel) == 5 && h.status == TemporalStatus.Ok
+            && execution_history_run(&f.owner, f.consume, f.fast, EntryFuel) == 11 && h.status == TemporalStatus.Ok, "profile recording");
+    } else { clean_execution(f, 5, 0, &plain, &result[0]); }
+    var record = driver_clock() - start;
+    var before: i64[18];
+    var after: i64[18];
+    execution_check(getrusage(0, &before[0]) == 0, "initial usage");
+    start = driver_clock();
+    for(var i: usize = 0; i < rounds; i++) {
+        var value = values[i % sizeof(decltype(values))];
+        var bytes = &plain[0];
+        if traced {
+            var edit = temporal_edit(h);
+            execution_check(temporal_replace(edit, input, &value) && temporal_repair(edit) == TemporalStatus.Ok, "profile repair");
+            calls += h.reruns;
+            result[0] = h.calls.data[0].result;
+            result[1] = h.calls.data[1].result;
+            bytes = h.bytes;
+        } else {
+            clean_execution(f, value, 0, &plain, &result[0]);
+            calls += 2;
+        }
+        var wanted: EntryBytes = default;
+        wanted[0] = 42; wanted[1] = value & 3; wanted[2] = 10 + wanted[1];
+        execution_check(memcmp(bytes, &wanted[0], sizeof(EntryBytes)) == 0 && result[0] == convert(usize, value)
+            && result[1] == convert(usize, wanted[2]), "profile output and bytes");
+        sum += result[0] + result[1];
+    }
+    var elapsed = driver_clock() - start;
+    execution_check(getrusage(0, &after[0]) == 0, "final usage");
+    var cpu = (after[0] - before[0] + after[2] - before[2]) * 1000000 + after[1] - before[1] + after[3] - before[3];
+    var retained = traced ? history_capacity(h) : sizeof(EntryBytes) + sizeof(decltype(result));
+    execution_check(calls == (traced ? rounds / 4 * 5 : rounds * 2), "profile invocation count");
+    printf("rounds=%zu calls=%zu checksum=%zu retained_bytes=%zu record_ns=%zu\n", rounds, calls, sum, retained, convert(usize, record));
+    printf("loop_ns=%zu loop_cpu_us=%zu peak_rss_kib=%zu traced=%zu fast=%zu\n", convert(usize, elapsed), convert(usize, cpu),
+        convert(usize, after[4]), convert(usize, traced), convert(usize, f.fast));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 && argc != 5 { return 2; }
+    var mode = argc == 4 ? "check" : argv[4];
+    var options: DriverOptions = { source: argv[2], bedrock: "", foundation: "", ..default };
+    var request: DriverRequest;
+    execution_check(driver_request_open(&request, &options, argv[1]), "open guest and resources");
+    defer driver_request_close(&request);
+    driver_request_bind(&request, syntax_host_environment(compiler_host_world()));
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    execution_check(syntax_host_install(compiler_host_world(), request.text[DriverBedrockText].data, false, &diagnostic)
+        && syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &diagnostic), "install grammar");
+    var program: ExecutionSession = default;
+    execution_compile(&program, request.text[DriverSourceText].data, strcmp(mode, "check32") == 0 ? 4 : 8, request.modules);
+    var f: EntryFixture = default;
+    f.fast = strcmp(argv[3], "fast") == 0;
+    execution_check(f.fast || strcmp(argv[3], "graph") == 0, "engine selection");
+    f.root = program.program.root;
+    var traced = strcmp(mode, "plain") != 0;
+    if traced {
+        execution_check(execution_history_open(&f.owner, &program, sizeof(EntryBytes)), "history owns checked program and allocation");
+        execution_session_close(&program);
+    }
+    var root = sem_get(f.root);
+    f.produce = item_index(root, KFunction, "produce");
+    f.consume = item_index(root, KFunction, "consume");
+    f.region = InterpreterStackBase + sem_get(root.items.data[item_index(root, KDeclare, "region")]).byte_offset;
+    f.first = InterpreterStackBase + sem_get(root.items.data[item_index(root, KDeclare, "first")]).byte_offset;
+    f.second = InterpreterStackBase + sem_get(root.items.data[item_index(root, KDeclare, "second")]).byte_offset;
+    if strcmp(mode, "check") == 0 || strcmp(mode, "check32") == 0 {
+        refused_record(&f, 92, f.produce, EntryFuel);
+        refused_record(&f, 93, f.produce, EntryFuel);
+        refused_record(&f, 94, f.produce, EntryFuel);
+        refused_record(&f, 95, f.produce, EntryFuel);
+        refused_record(&f, 96, f.produce, EntryFuel);
+        refused_record(&f, 8, f.produce, 1);
+        directed(&f);
+    } else {
+        execution_check(!traced || strcmp(mode, "traced") == 0, "profile selection");
+        profile(&f, traced);
+    }
+    if traced { execution_check(execution_history_close(&f.owner), "release retained root and history"); }
+    else { execution_session_close(&program); }
+    puts("temporal execution passed");
+    return 0;
+}

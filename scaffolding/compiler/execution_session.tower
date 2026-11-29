@@ -184,8 +184,8 @@ fn execution_session_compile_mode(execution: ExecutionSession*, world: void*, so
     }
     frontend_compile_sources(&execution.program, inputs, count, modules);
     if execution_session_program_failed(execution) { return false; }
-    execution.machine.stack = 16;
-    execution.machine.heap = 4194304;
+    execution.machine.stack = InterpreterStackBase;
+    execution.machine.heap = InterpreterStackBytes;
     return !execution.machine.failed;
 }
 

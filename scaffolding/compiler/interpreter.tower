@@ -20,7 +20,6 @@ extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 
 var InterpreterFinishValuePhase: usize = 4;
 var InterpreterFinishAddressPhase: usize = 5;
-var InterpreterStackBytes: usize = 4194304;
 var InterpreterHeapBytes: usize = 268435456;
 var InterpreterCallDepth: usize = 128;
 
@@ -186,12 +185,6 @@ fn im_host_max(): usize {
     return result;
 }
 
-fn im_align_mask(): usize {
-    var result: usize = 0;
-    result = result - 16;
-    return result;
-}
-
 fn im_byte(value: u64): u8 {
     value = value & 255;
     return convert(u8, value);
@@ -201,11 +194,6 @@ fn im_byte(value: u64): u8 {
 // per-statement results and scheduling indexes, never a second program model.
 fn im_key(node: void*): u64 {
     return convert(u64, bits(usize, node));
-}
-
-fn im_align(n: usize): usize {
-    var v = n + 15;
-    return v &im_align_mask();
 }
 
 fn im_power(n: usize): u64 {
@@ -253,9 +241,36 @@ export fn ix_load(m: IMExecution*, address: u64, type: FoundationType*, offset: 
     return ix_load_size(m, address, im_type_size(type), offset);
 }
 
+// Returns true for a serviced historical access or a rejected access. Only
+// complete local accesses fall through to the normal byte implementation.
+fn ix_selective_access(m: IMExecution*, address: u64, size: usize, writing: bool, value: u64*, offset: usize): bool {
+    if size != 1 && size != 2 && size != 4 && size != 8 {
+        ix_fail(m, "Unsupported historical scalar width", offset);
+        return true;
+    }
+    var view = m.state.selective;
+    var end = convert(u64, m.state.stack);
+    if address >= convert(u64, view.local_base) && address <= end && convert(u64, size) <= end - address {
+        var needed = convert(usize, address) + size;
+        if needed > im_memory_size(m.state) && !im_memory_resize(m.state, needed) {
+            ix_fail(m, "Cannot grow historical invocation storage", offset);
+            return true;
+        }
+        return false;
+    }
+    if !view.access(view, address, size, writing, value) {
+        ix_fail(m, "Historical access outside allocation or different from recording", offset);
+    }
+    return true;
+}
+
 // Explicit little-endian byte semantics, including unaligned guest addresses.
 // Fixed-width paths let LLVM combine loads without inheriting host endianness.
 fn ix_load_size(m: IMExecution*, address: u64, size: usize, offset: usize): u64 {
+    if m.state.selective != null {
+        var value: u64 = 0;
+        if ix_selective_access(m, address, size, false, &value, offset) { return value; }
+    }
     var p = ix_bytes(m, address, size, offset);
     var missing = p == null;
     if missing {
@@ -302,6 +317,7 @@ export fn ix_write(m: IMExecution*, address: u64, value: u64, type: FoundationTy
 }
 
 fn ix_write_size(m: IMExecution*, address: u64, value: u64, size: usize, offset: usize): void {
+    if m.state.selective != null && ix_selective_access(m, address, size, true, &value, offset) { return; }
     var p = ix_bytes(m, address, size, offset);
     var missing = p == null;
     if missing {
@@ -388,6 +404,7 @@ export fn ix_deallocate(m: IMExecution*, at: u64): void {
 }
 
 fn ix_deallocate_at(m: IMExecution*, at: u64, offset: usize): void {
+    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", offset); return; }
     if !ix_ok(m) || at == 0 {
         return;
     }
@@ -489,6 +506,7 @@ fn ix_read_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset: us
         return ix_evaluate(m, node, offset);
     }
     if n.kind == KString {
+        if m.state.selective != null { ix_fail(m, "Unsupported historical string storage", offset); return 0; }
         cached = im_strings_get(m.state, im_key(node), &found);
         if found {
             return cached;
@@ -737,6 +755,7 @@ fn ix_evaluate_uncached(m: IMExecution*, node: void*, n: FoundationNode*, offset
     test = n.kind == KReallocate;
     allocation = im_or(allocation, test);
     if allocation {
+        if m.state.selective != null { ix_fail(m, "Unsupported historical allocation", offset); return 0; }
         var p: u64 = 0;
         if n.left != null {
             p = ix_read(m, n.left, offset);
@@ -1076,6 +1095,7 @@ fn ix_returned(m: IMExecution*, value: u64): void {
         if ix_strict(m) { m.context.initialized.length = m.state.stack; }
     }
     im_frame_pop(m.state);
+    if m.state.frame_count == 0 { m.state.entry_result = value; }
     if m.state.frame_count == 0 && m.context != null {
         m.context.result = value;
         m.context.returned = true;
@@ -1143,6 +1163,7 @@ fn ix_call(m: IMExecution*, node: void*, offset: usize): void {
             return;
         }
         if function.external {
+            if m.state.selective != null { ix_fail(m, "Unsupported historical external call", offset); return; }
             if ix_has_foreign(m) == false {
                 ix_missing_foreign(m, binding, offset);
                 return;
@@ -1235,8 +1256,8 @@ export fn ix_init(m: IMExecution*): void {
     var base = m.state.stack;
     var size = im_align(n.frame_size);
     var end = base + size;
-    var memory_size: usize = 4194304;
-    if ix_strict(m) { memory_size = end; }
+    var memory_size = InterpreterStackBytes;
+    if ix_strict(m) || m.state.selective != null { memory_size = end; }
     var allocated = im_memory_resize(m.state, memory_size);
     if !allocated {
         ix_fail(m, "Cannot allocate interpreter memory", 0);
@@ -1244,7 +1265,7 @@ export fn ix_init(m: IMExecution*): void {
         return;
     }
     m.state.stack = end;
-    if end > 4194304 {
+    if end > InterpreterStackBytes {
         ix_fail(m, "Tower interpreter stack exhausted", 0);
         m.state.done = true;
         return;
@@ -1275,6 +1296,7 @@ fn ix_print(m: IMExecution*, node: void*, offset: usize): void {
 }
 
 fn ix_print_value(m: IMExecution*, value: u64, type: FoundationType*): void {
+    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", 0); return; }
     var text: u8[80];
     var length: usize = 0;
     if type.pointers != 0 {
@@ -1703,6 +1725,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
 }
 
 fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
+    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", convert(usize, offset)); return; }
     var at = convert(usize, offset);
     var bytes = ix_bytes(m, message, 1, at);
     var failed = bytes == null;
@@ -1732,6 +1755,7 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
 }
 
 fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: bool, offset: usize): void {
+    if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", offset); return; }
     var limit = convert(u64, im_host_max());
     if size > limit {
         ix_fail(m, "Memory operation exceeds interpreter address space", offset);
