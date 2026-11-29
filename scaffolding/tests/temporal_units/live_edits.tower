@@ -40,6 +40,7 @@ var retained:bool;
 var products:bool;
 var joined_emission:bool;
 var recorded_emission:bool;
+var owned_emission:bool;
 var no_optimize:bool[2];
 var zero_hits:bool;
 var body_sequence:bool;
@@ -178,7 +179,7 @@ fn check_reply(edit:UnitEdit*, trace:void*):void {
                 assert(formats == convert(usize, fresh) && backend == formats, "unexpected format/lowering");
                 if calls_row {
                     assert(passes == (edit.no_optimize ? 0 : formats - equal) && object_calls == emits, "wrong LLVM call counts");
-                    assert((bitcode != 0) == (recorded_emission && passes != 0), "missing optimized publication");
+                    assert((bitcode != 0) == ((recorded_emission && passes != 0) || (owned_emission && edit.no_optimize && formats != equal)), "missing optimized publication");
                     if recorded_emission && unit == 0 && getenv("TOWER_RELOCATION_EDITS") != null {
                         var renamed = strcmp(edit.label, "local_rename") == 0 || strcmp(edit.label, "rename_undo") == 0;
                         assert(clean == convert(usize, renamed), "unexpected clean emission consumer");
@@ -413,7 +414,8 @@ fn exercise():void {
     assert(mode != null);
     var combined = strcmp(mode, "body-products") == 0;
     body_mode = combined || strcmp(mode, "body") == 0;
-    recorded_emission = strcmp(mode, "emission") == 0;
+    owned_emission = strcmp(mode, "emission-owned") == 0;
+    recorded_emission = owned_emission || strcmp(mode, "emission") == 0;
     joined_emission = recorded_emission || strcmp(mode, "emission-control") == 0;
     products = joined_emission || combined || strcmp(mode, "products") == 0;
     retained = body_mode || products || strcmp(mode, "retained") == 0;

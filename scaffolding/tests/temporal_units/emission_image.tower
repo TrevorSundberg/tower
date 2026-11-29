@@ -1,0 +1,77 @@
+import tower;
+import emission_history;
+import ..backend.codegen_types;
+import ..host.memory_types;
+import ..library.temporal_history;
+import ..library.testing;
+
+extern fn compiler_memory_reallocate(state: CompilerMemoryState*, pointer: void*, count: usize, size: usize): void*;
+extern fn compiler_memory_deallocate(state: CompilerMemoryState*, pointer: void*): void;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// Both strings borrow process-lifetime literals. The target-machine defaults,
+// numeric contract and LLVM version are pinned at driver admission.
+struct EmissionPolicy { target: u8*; options: u8*; codegen: BackendCodegen; }
+fn emission_policy(optimize: bool): EmissionPolicy {
+    return {target: "x86_64-pc-linux-gnu", options: "LLVM19.1.7/p64/generic/features=/PIC/default-model/strict/ELF-object",
+        codegen: optimize ? BackendCodegen.Default : BackendCodegen.None};
+}
+
+struct EmissionImage { data: u8*; size: usize; policy: EmissionPolicy; revision: usize; }
+struct EmissionPublication { image: EmissionImage; history: TemporalHistory*; revision_write: TemporalWrite; }
+
+fn same_emission(image: EmissionImage*, policy: EmissionPolicy, data: u8*, size: usize): bool {
+    return image.data != null && image.size == size && image.policy.codegen == policy.codegen
+        && strcmp(image.policy.target, policy.target) == 0 && strcmp(image.policy.options, policy.options) == 0
+        && memcmp(image.data, data, size) == 0;
+}
+
+fn observe_revision(frame: TemporalFrame*, capture: u8*): usize {
+    return convert(usize, temporal_record_load(frame, frame.history.bytes, sizeof(usize)));
+}
+
+fn close_publication(slot: EmissionPublication*): void {
+    if slot.history != null { assert(temporal_destroy(slot.history)); }
+    compiler_memory_deallocate(null, bits(void*, slot.image.data));
+    *slot = default;
+}
+
+// Only the joined coordinator mutates this slot. A failed request revokes
+// both unit products. No history callback performs LLVM or filesystem effects.
+fn publish_emission(slot: EmissionPublication*, policy: EmissionPolicy, data: u8*, size: usize,
+    allocation: CompilerMemoryState*): EmissionDemand {
+    if size == 0 || data == null { return EmissionDemand.Failed; }
+    if same_emission(&slot.image, policy, data, size) { return EmissionDemand.Clean; }
+    var revision = slot.image.revision + 1;
+    if revision == 0 { return EmissionDemand.Failed; }
+    var next = bits(u8*, compiler_memory_reallocate(allocation, null, size, sizeof(u8)));
+    if next == null { return EmissionDemand.Failed; }
+    defer { if next != null { compiler_memory_deallocate(allocation, bits(void*, next)); } }
+    copy(next, data, size);
+    var fresh = slot.history == null;
+    if fresh {
+        slot.history = temporal_create();
+        if slot.history == null || temporal_record_region(slot.history, sizeof(usize)) == null { return EmissionDemand.Failed; }
+    }
+    var h = slot.history;
+    var edit = temporal_edit(h);
+    if edit.owner == null { return EmissionDemand.Failed; }
+    defer { if temporal_open(edit) { temporal_cancel(edit); } }
+    if fresh {
+        slot.revision_write = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &revision), sizeof(usize));
+        if slot.revision_write.owner == null { return EmissionDemand.Failed; }
+    } else {
+        if !temporal_replace(edit, slot.revision_write, bits(u8*, &revision)) { return EmissionDemand.Failed; }
+    }
+    if temporal_repair(edit) != TemporalStatus.Ok { return EmissionDemand.Failed; }
+    if fresh {
+        temporal_run(h, observe_revision, null, 0);
+        if h.status != TemporalStatus.Ok { return EmissionDemand.Failed; }
+    } else { assert(h.reruns == 1); }
+    assert(h.calls.data[0].result == revision);
+    compiler_memory_deallocate(null, bits(void*, slot.image.data));
+    slot.image = {data: next, size: size, policy: policy, revision: revision};
+    next = null;
+    return EmissionDemand.Ready;
+}

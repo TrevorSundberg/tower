@@ -11,6 +11,8 @@ import file_inputs;
 import body_repair;
 import emission_jobs;
 import emission_history;
+import emission_image;
+import ..host.memory_types;
 import ..library.work_pool;
 
 extern fn getchar(): i32;
@@ -122,11 +124,12 @@ fn live_inputs(inputs: UnitFileInputs*): usize {
 // Opt-in native two-unit frontend client. Read one 'b' per build. Complete
 // withdrawal/emission before replying. EOF closes both joined owners.
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products|emission|emission-control RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
+    if argc != 6 { driver_error("usage: ", "unit-driver direct|retained|products|bytes|body|body-products|emission|emission-control|emission-owned RESOURCE_ROOT ENTRY LIBRARY OUT_DIR"); return 2; }
     var start = now();
     var combined = strcmp(argv[1], "body-products") == 0;
     var record = strcmp(argv[1], "emission") == 0;
-    var joined = record || strcmp(argv[1], "emission-control") == 0;
+    var owned = strcmp(argv[1], "emission-owned") == 0;
+    var joined = owned || record || strcmp(argv[1], "emission-control") == 0;
     if (joined && !qualified_emitter()) { driver_error("Emission trial requires LLVM 19.1.7", ""); return 2; }
     var products = joined || combined || strcmp(argv[1], "products") == 0;
     var body = combined || strcmp(argv[1], "body") == 0;
@@ -168,7 +171,9 @@ export fn main(argc: i32, argv: u8**): i32 {
     loop {
         var command = getchar();
         if command == -1 { break; }
-        var optimize = command == convert(i32, *"b");
+        var refuse = owned && command == convert(i32, *"f");
+        var cancel = owned && command == convert(i32, *"c");
+        var optimize = refuse || cancel || command == convert(i32, *"b");
         if !optimize && command != convert(i32, *"n") { driver_error("Invalid build command", ""); return 2; }
         var began = now();
         assert(session.revision != ~convert(u64, 0), "session revision exhausted");
@@ -183,7 +188,7 @@ export fn main(argc: i32, argv: u8**): i32 {
             if ok { ok = refresh(&session, &units[i], i != 0); }
         }
         if ok && joined {
-            ok = emit_joined(&pool, &units[0], count, argv[5], optimize, record, warmed_llvm);
+            ok = emit_joined(&pool, &units[0], count, argv[5], optimize, record, owned, warmed_llvm, refuse, cancel);
             if ok && optimize { warmed_llvm = true; }
             if !ok { withdraw(argv[5]); withdraw_ir(argv[5]); }
         }
@@ -213,6 +218,12 @@ export fn main(argc: i32, argv: u8**): i32 {
                 printf("unit=%zu serialize_ns=%zu receipt_ns=%zu history_bytes=%zu optimized_capacity=%zu\n", i,
                     unit.counts.serialization_ns, unit.counts.history_ns, history_bytes(unit.products.history.history),
                     unit.products.optimized.capacity, 0);
+                if owned {
+                    var slot = &unit.products.publication;
+                    printf("unit=%zu receipt_capacity=%zu image_bytes=%zu input_revision=%zu emitter_revision=%zu object_revision=%zu\n",
+                        i, history_bytes(slot.history) + sizeof(EmissionPublication) + sizeof(usize), slot.image.size,
+                        slot.image.revision, unit.counts.emitted_revision, unit.products.object_revision);
+                }
                 if joined {
                     printf("unit=%zu optimizer_thread=%zu start_ns=%zu end_ns=%zu\n", i, unit.counts.optimize_thread,
                         unit.counts.optimize_start, unit.counts.optimize_end, 0, 0);
@@ -281,7 +292,7 @@ fn repair_body(session: DiskSession*, unit: DiskUnit*, projection: BodyProjectio
     return true;
 }
 
-fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, optimize: bool, record: bool, warmed: bool): bool {
+fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, optimize: bool, record: bool, owned: bool, warmed: bool, refuse: bool, cancel: bool): bool {
     var prepared: PreparedProduct[2] = default;
     assert(count == sizeof(decltype(prepared)) / sizeof(PreparedProduct));
     var complete = false;
@@ -296,17 +307,33 @@ fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, 
     for (var i: usize = 0; i < count; i++) {
         var unit = &units[i];
         var p = &prepared[i];
-        if !optimize { dispose_products(&unit.products); }
+        if !optimize && !owned { dispose_products(&unit.products); }
         p.prior = &unit.products;
         p.revision = unit.content_revision;
-        p.llvm = {counts: &unit.counts, optimize: optimize, serialize: record && optimize, measure: true, ..default};
+        p.llvm = {counts: &unit.counts, optimize: optimize, serialize: owned || (record && optimize), measure: true, ..default};
         if !prepare_product(p, frontend_units_program(unit.batch, 1), i != 0) { return false; }
     }
     if !dispatch_products(pool, &prepared[0], count, false, warmed && optimize) { return false; }
     for (var i: usize = 0; i < count; i++) {
         var p = &prepared[i];
         var bitcode = p.llvm.bitcode;
-        if bitcode != null {
+        if owned && bitcode != null {
+            var began = now();
+            var slot = &p.prior.publication;
+            var fault: CompilerMemoryState = default;
+            var demand = publish_emission(slot, emission_policy(optimize), LLVMGetBufferStart(bitcode),
+                LLVMGetBufferSize(bitcode), refuse && i + 1 == count ? &fault : null);
+            p.llvm.counts.history_ns = now() - began;
+            if demand == EmissionDemand.Failed { driver_error("Cannot allocate or publish emission image", ""); return false; }
+            p.llvm.ticket = slot.history.calls.data[0].result;
+            p.emit_object = p.llvm.ticket != p.prior.object_revision;
+            assert(p.emit_object == (demand == EmissionDemand.Ready));
+            if p.emit_object { p.llvm.image = &slot.image; }
+            else { assert(p.prior.object.length != 0); p.llvm.counts.clean++; }
+            LLVMDisposeMemoryBuffer(bitcode);
+            p.llvm.bitcode = null;
+        }
+        if !owned && bitcode != null {
             var start = now();
             var emission_options = "llvm19.1.7/x86_64-pc-linux-gnu/p64/generic/features=/PIC/default-model/default-codegen/strict/O2/object";
             var demand = emission_demand(&p.prior.history, emission_options, strlen(emission_options),
@@ -321,6 +348,7 @@ fn emit_joined(pool: WorkPool*, units: DiskUnit*, count: usize, directory: u8*, 
         }
     }
     if !dispatch_products(pool, &prepared[0], count, true, warmed && optimize) { return false; }
+    if cancel { driver_error("Emission cancelled after worker drain", ""); return false; }
     for (var i: usize = 0; i < count; i++) {
         if !finish_product(&prepared[i], directory, i != 0, true) { return false; }
     }

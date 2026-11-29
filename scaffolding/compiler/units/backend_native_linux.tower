@@ -4,6 +4,7 @@ import backend.units;
 import backend.context;
 import backend.bindings;
 import backend.target;
+import backend.codegen_types;
 
 extern fn LLVMWriteBitcodeToMemoryBuffer(module: void*): void*;
 
@@ -19,7 +20,11 @@ extern fn LLVMParseBitcodeInContext2(context: void*, bitcode: void*, module: voi
 // Reconstruct in a fresh context and machine. Only the bitcode and the
 // fixed native target policy below can reach the opaque object emitter.
 export fn backend_open_emission_bitcode(bitcode: void*): Backend* {
-    var b = backend_open("x86_64-pc-linux-gnu");
+    return backend_open_emission_profile(bitcode, "x86_64-pc-linux-gnu", BackendCodegen.Default);
+}
+
+export fn backend_open_emission_profile(bitcode: void*, target: u8*, codegen: BackendCodegen): Backend* {
+    var b = backend_open_codegen(target, codegen);
     if b == null || backend_failed(b) { return b; }
     var module: void* = null;
     if LLVMParseBitcodeInContext2(b.context, bitcode, &module) != 0 {

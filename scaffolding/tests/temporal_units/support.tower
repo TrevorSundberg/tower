@@ -2,6 +2,7 @@ import tower;
 import ..library.vector;
 import ..backend.codegen_types;
 import emission_history;
+import emission_image;
 import ..library.work_gate;
 import ..library.temporal_history;
 import ..library.testing;
@@ -47,6 +48,8 @@ extern fn format_entity(out: FormatResult*, root: void*, syntax: void*, foundati
 extern fn format_dispose(out: FormatResult*): void;
 extern fn backend_open_codegen(target: u8*, codegen: BackendCodegen): void*;
 extern fn backend_open_emission_bitcode(bitcode: void*): void*;
+extern fn backend_open_emission_profile(buffer: void*, target: u8*, codegen: BackendCodegen): void*;
+extern fn LLVMCreateMemoryBufferWithMemoryRange(data: u8*, length: usize, name: u8*, terminate: i32): void*;
 extern fn backend_optimized_bitcode(backend: void*): void*;
 extern fn backend_optimized(backend: void*): u8*;
 extern fn LLVMGetBufferStart(buffer: void*): u8*;
@@ -99,6 +102,7 @@ struct Counts {
     content_hits: usize; repair_formats: usize;
     optimize_start: usize; optimize_end: usize; optimize_thread: usize;
     emit_start: usize; emit_end: usize; emit_thread: usize;
+    emitted_revision: usize;
     passes: usize; clean: usize; serialization_ns: usize; history_ns: usize; bitcode_bytes: usize;
 }
 
@@ -141,6 +145,8 @@ struct UnitProducts {
     content_revision: u64;
     optimize: bool;
     history: EmissionHistory;
+    publication: EmissionPublication;
+    object_revision: usize;
     optimized: ByteBuffer;
     foundation: vector(u8);
     raw: ByteBuffer;
@@ -148,6 +154,8 @@ struct UnitProducts {
 }
 
 fn dispose_products(products: UnitProducts*): void {
+    close_publication(&products.publication);
+    products.object_revision = 0;
     forget_emission(&products.history);
     bytes_dispose(&products.optimized);
     vector_dispose(&products.foundation);
@@ -177,6 +185,8 @@ struct LLVMProductJob {
     success: bool;
     bitcode: void*;
     emitter: void*;
+    image: EmissionImage*;
+    ticket: usize;
 }
 
 fn run_llvm_product(payload: void*): void {
@@ -185,7 +195,17 @@ fn run_llvm_product(payload: void*): void {
         if job.measure { job.counts.emit_thread = pthread_self(); job.counts.emit_start = now(); }
         defer { if job.measure { job.counts.emit_end = now(); } }
         var backend = job.backend;
-        if job.bitcode != null {
+        if job.image != null {
+            var image = job.image;
+            assert(job.ticket != 0 && image.revision == job.ticket, "stale emission publication");
+            var buffer = LLVMCreateMemoryBufferWithMemoryRange(image.data, image.size, "owned", 0);
+            if buffer == null { job.success = false; return; }
+            defer LLVMDisposeMemoryBuffer(buffer);
+            job.emitter = backend_open_emission_profile(buffer, image.policy.target, image.policy.codegen);
+            backend = job.emitter;
+            job.counts.emitted_revision = job.ticket;
+        }
+        if job.image == null && job.bitcode != null {
             job.emitter = backend_open_emission_bitcode(job.bitcode);
             backend = job.emitter;
         }
@@ -277,6 +297,7 @@ fn finish_product(p: PreparedProduct*, directory: u8*, library: bool, keep_ir: b
         bytes_dispose(&prior.optimized); prior.optimized = next_optimized;
         if p.emit_object { bytes_dispose(&prior.object); prior.object = next_object; }
     }
+    if p.llvm.image != null && p.emit_object { prior.object_revision = counts.emitted_revision; }
     if p.lower {
         vector_dispose(&prior.foundation);
         prior.foundation = p.result.text;
