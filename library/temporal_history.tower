@@ -615,11 +615,19 @@ fn temporal_run(h: TemporalHistory*, entry: function(usize, TemporalFrame*, u8*)
     return result;
 }
 
+var temporal_phase_bins: u32 = 64;
+var temporal_address_bins: u32 = 4;
+var temporal_hint_batch: usize = 32;
+struct TemporalSpliceHints {
+    slots: u32[temporal_phase_bins * temporal_address_bins];
+    phase_width: u32;
+}
+
 // Link only provisional lanes during repair. Committed reader lists and
 // visible bytes remain frozen through the last fallible callback. In a mixed
 // batch the children of the old tail precede new siblings at its enclosing
 // callback boundary. Within either group slot order is staging order.
-fn temporal_splice_inputs(h: TemporalHistory*, anchored: bool, tail: u32): u32 {
+fn temporal_splice_inputs(h: TemporalHistory*, anchored: bool, tail: u32, hints: TemporalSpliceHints*): u32 {
     for(var slot = h.saved_inputs; slot < h.inputs.length; slot++) {
         var input = &h.inputs.data[slot];
         var first = temporal_written(h, input.first);
@@ -632,6 +640,19 @@ fn temporal_splice_inputs(h: TemporalHistory*, anchored: bool, tail: u32): u32 {
             var id = input.first + i;
             var v = temporal_written(h, id);
             var prior = h.latest[v.address];
+            if hints != null && convert(usize, prior) >= h.size && temporal_written(h, prior).phase > v.phase {
+                var bin = v.phase / hints.phase_width * temporal_address_bins + v.address % temporal_address_bins;
+                var hint = hints.slots[bin];
+                if hint != 0 && temporal_written(h, hint).address == v.address {
+                    prior = hint;
+                    var next = temporal_written(h, prior).links.successor;
+                    while next != 0 && temporal_written(h, next - 1).phase <= v.phase {
+                        prior = next - 1;
+                        next = temporal_written(h, prior).links.successor;
+                    }
+                }
+                hints.slots[bin] = id;
+            }
             while convert(usize, prior) >= h.size && temporal_written(h, prior).phase > v.phase { prior = temporal_written(h, prior).prior; }
             var before = temporal_links(h, prior);
             v.prior = prior;
@@ -642,6 +663,14 @@ fn temporal_splice_inputs(h: TemporalHistory*, anchored: bool, tail: u32): u32 {
         }
     }
     return tail;
+}
+
+// These cursors live only while splicing one batch. Every saved ID is on
+// its byte's chain until splicing finishes. Following successors through
+// equal phases keeps later staged lanes after earlier ones at the same gap.
+fn temporal_splice_batch(h: TemporalHistory*, tail: u32): u32 {
+    var hints: TemporalSpliceHints = { phase_width: convert(u32, h.calls.length) * 2 / temporal_phase_bins + 1, ..default };
+    return temporal_splice_inputs(h, false, tail, &hints);
 }
 
 fn temporal_read_source(h: TemporalHistory*, read: TemporalRead*): u32 {
@@ -735,8 +764,9 @@ fn temporal_repair(edit: TemporalEdit): TemporalStatus {
         var inserting = h.inputs.length != h.saved_inputs;
         var tail = h.tail_input;
         if inserting {
-            if tail != 0 { tail = temporal_splice_inputs(h, true, tail); }
-            tail = temporal_splice_inputs(h, false, tail);
+            if tail != 0 { tail = temporal_splice_inputs(h, true, tail, null); }
+            tail = h.inputs.length - h.saved_inputs >= temporal_hint_batch ? temporal_splice_batch(h, tail)
+                : temporal_splice_inputs(h, false, tail, null);
             temporal_insert_readers(h, TemporalSubscriptionStep.Prepare);
         }
         var link = h.changes;
