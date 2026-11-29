@@ -1,12 +1,39 @@
 # Native Vulkan generated draw
 
-Run `linux/run` from the host 2 evidence packet on an x86-64 Linux desktop with
-SDL's host libraries, a Vulkan 1.3 loader and a presentable graphics+compute
-queue. It opens the game window, presents six frames at each extent, writes
-`linux/frames.bin`, executes the Tower CPU fixture and checks every frame. A
-nonzero exit preserves the failing stage. The original game and shader options
-remain available through `tower_vulkan_window`. The qualification entry accepts
-`--adapter INDEX` and controls its own resize sequence.
+## Build and run from the checkout
+
+On x86-64 Linux, install the Tower native build prerequisites (CMake, Ninja,
+Clang and LLVM 19 development files), GNU binutils, a C toolchain with glibc
+development files and libatomic, and SPIRV-Tools on `PATH`. Install SDL 3.2+
+(`libSDL3.so.0`) with support for your desktop and the Vulkan loader
+(`libvulkan.so.1`). Running the window needs a Vulkan 1.3 driver with dynamic
+rendering, a graphics queue with compute support, and a display surface that
+supports presentation and transfer-source readback. [Native compiler build](../../../bootstrap/README.md)
+
+Run these commands from the repository root on that desktop.
+
+```sh
+bash playground/scripts/build-native.sh
+scaffolding/examples/vulkan_generated_draw/build build/generated-draw
+build/generated-draw/run
+```
+
+The build uses `build/native/towerc` and its adjacent
+`share/tower/runtime-host-linux-x64.ll`. It compiles the compute, vertex and
+fragment shaders for `vulkan1.1`, validates each module, and links the window
+and CPU checks. For a separately built native compiler, set `TOWERC` to its
+executable and keep its resources beside it. For libraries installed outside
+the system search paths, add their directories to `LIBRARY_PATH` for the build
+and `LD_LIBRARY_PATH` for the run.
+
+The window prints its selected device and driver. To select a specific device,
+use `build/generated-draw/run --adapter INDEX`. It presents six frames at
+720×450, resizes to 511×293, and presents six more. The checker reads back all
+12 guarded draw packets and compares each pixel against the Tower CPU fixture.
+Success exits zero with `checked_frame=11`, `packet_count=3` and
+`matching_pixels=149723` on the last frame. The capture is
+`build/generated-draw/frames.bin`. On an RTX 3060 with NVIDIA 615.71.09, the
+checkout build matched all 2,842,338 pixels. [Checkout qualification](../../../docs/temporal-opcode-research-journal.md#public-checkout-build-of-the-vulkan-generated-draw-window)
 
 ## Rendering contract and observed results
 
@@ -57,7 +84,7 @@ The Tower CPU rows also matched the eight accepted Dawn/Vulkan readbacks from
 the sibling RTX 3060 Laptop GPU. Each packet retained instanceCount 1, both
 zero start fields and both guards.
 
-## Build and replay
+## Optional archive replay
 
 Set `P` to the extracted evidence directory and run from this source checkout.
 The packet contains the rendering compiler, SPIRV-Tools, the kit inputs and
@@ -67,12 +94,19 @@ Linux CRT and the Vulkan loader.
 ```sh
 export KIT="$P/kit" VULKAN_LOADER="$P/linux/lib/libvulkan.so.1"
 export LD_LIBRARY_PATH="$P/linux/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-scaffolding/examples/vulkan_generated_draw/build build/generated-draw
-build/generated-draw/run
+scaffolding/examples/vulkan_generated_draw/build build/archive-draw
+build/archive-draw/run
+```
+
+With an absolute path to the retained browser captures, either build can also
+compare the eight padded WebGPU maps with the CPU oracle. Run this after
+the checkout example.
+
+```sh
 (cd build/generated-draw && ./check "$P/inputs/webgpu")
 ```
 
-The build uses the Linux shader kit’s original `towerc` launcher. Its driver
+The archived build uses the Linux shader kit’s original `towerc` launcher. Its driver
 is from rendering revision `a7d3db5d` (8b288e80), SHA-256
 `9de6c3853aba129927d9cb594e610bf7562d624f2f40fbc6994ba6273e3da2f3`.
 The kit documents these native stage and entry selections. Each module passed

@@ -1,0 +1,17 @@
+# Sourced by build and check_usage before changing into the output directory.
+src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+if [[ -n ${KIT:-} ]]; then
+    KIT=$(cd "$KIT" && pwd)
+    : "${TOWERC:=$KIT/towerc}"
+    export PATH="$KIT/bin:/usr/lib/llvm-19/bin:$PATH"
+else
+    : "${TOWERC:=$src/../build/native/towerc}"
+    llvm_bin=$("${LLVM_CONFIG:-llvm-config-19}" --bindir)
+    export PATH="$llvm_bin:$PATH"
+fi
+if ! tc=$(command -v -- "$TOWERC") || [[ ! -x $tc ]]; then
+    echo "Missing Tower compiler $TOWERC. Run bash playground/scripts/build-native.sh or set TOWERC." >&2
+    exit 1
+fi
+tc=$(realpath "$tc")
+vulkan=${VULKAN_LOADER:--l:libvulkan.so.1}

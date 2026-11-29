@@ -141601,6 +141601,132 @@ ended before swapchain creation with exit 1. Hardware X11 evidence remains
 at its original source. This Wayland capture establishes the software path.
 The separate X11 client-position repair and the ordinary Pages release
 still have their own pending checks.
+
+### Public checkout build of the Vulkan generated-draw window
+
+Rendering assignment f064dc51 on host 2 used published source
+`a8ad7de0608421ae3f1d671dbdd524cadef95468`, which includes the requested
+`f85be9de70e8f758026794d2674bb0ba752fee65`. The previous example required
+`KIT/window_source` for the language prelude and host runtime and linked the
+kit's SDL. The native build already installs the target-specific runtime next
+to its compiler. Pointing the window and checker at the checkout's Bedrock
+and Foundation files resolved the graphics imports directly. The build and
+acquisition recorder now share compiler and loader selection. The archive
+launcher retains its original resources. The checked Tower window, shader
+sources, guarded packet and integer CPU oracle have identical Git blobs
+across both base revisions.
+
+From an empty native build directory, with the checked-in Linux bootstrap
+(SHA-256 `7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`),
+the following commands built and exercised the public entry on Debian 12.
+The two library search paths and the SPIRV-Tools path selected a worktree-local
+installation of publicly available dependencies. X11 used the worker desktop
+on display 91.
+
+```sh
+TOWER_NATIVE_BUILD="$PWD/build/cmake-native" TOWER_BUILD_JOBS=4 bash playground/scripts/build-native.sh
+scaffolding/examples/vulkan_generated_draw/build build/generated-draw
+build/generated-draw/run --adapter 0
+scaffolding/examples/vulkan_generated_draw/check_usage build/generated-draw
+```
+
+The new compiler SHA-256 was
+`556ad78346970d2a0233aa1d3e74e944acad86fa34a27099f637f45bd5d6f4f2`.
+Its `runtime-host-linux-x64.ll` identified `x86_64-unknown-linux-gnu` and
+hashed to `54b269145204fef1a9fd6f83446b462384a5536a73f2580d887cebe2275567a3`
+including its build-directory ModuleID. Debian supplied LLVM 19.1.7,
+SPIRV-Tools 2023.1-2 and Vulkan loader 1.3.239.0-1. The X11 SDL library
+was built from SDL's 3.2.24 release tarball, SHA-256
+`81cc0fc17e5bf2c1754eeca9af9c47a76789ac5efdd165b3b91cbbe4b90bfb76`.
+A first SDL build lacked the Xrender development header. Installing the
+indexed Debian package into the same prefix allowed that build to finish.
+A preliminary shader command without SPIRV-Tools failed on missing
+`spirv-as`. With the public tools on PATH, all three modules validated
+and the window verified the following bytes before creating its pipelines.
+
+| Module | Entry | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| count | compute vertex_count | 516 | `4183cf7286a62dcdebe29cc7d556d99d657b82c782806f1db306212c15a2ebf7` |
+| triangle | vertex vertex | 820 | `5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1` |
+| draw_color | fragment pixel | 876 | `419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70` |
+
+Adapter 0 was a discrete NVIDIA GeForce RTX 3060 on driver 615.71.09,
+UUID `4c27900576da6475d3ee6f88f8a0699a`, graphics and present family 0.
+Both FIFO swapchains used format 44 and three images. Six fenced presents
+at 720×450 and six at 511×293 each produced counts 0,3,3,0,0,3. The Tower
+checker matched every guard and all 2,842,338 pixels. The 11,372,952-byte
+capture SHA-256 was `6f961402d78eb145e792a8b36f4232cd782b9b7d4c750c056e4340e341dbfd3e`.
+The display-independent usage recorder passed with two queries, two creates
+and one acquisition at the usage switch. A separate run with the archived
+compiler and kit reproduced the capture. Comparing the public CPU fixtures
+with all eight retained WebGPU maps also passed. Physical monitor scanout,
+hardware Wayland and sRGB surfaces were outside this checkout run.
+
+For a same-input build comparison the old script used a kit-shaped directory
+of links to the **same public** compiler, runtime, grammar, tools and SDL.
+The new script used the checkout directly. The machine was a Ryzen 5 3600
+(6 cores/12 threads, container quota 11.52 CPUs), NVIDIA RTX 3060
+UUID `4c27900576da6475d3ee6f88f8a0699a`, graphics/present family 0,
+FIFO BGRA8 UNORM on TigerVNC/Openbox. The clean native compiler build at
+four Ninja jobs took 24.58 s wall, 77.91 s CPU, 793,588 KiB peak RSS.
+After one warm pair at each affinity, three before/after pairs rebuilt the
+example and ran the pixel check. Every module and full capture compared
+byte-for-byte. Wall and process CPU are medians in seconds, RSS the maximum
+KiB reported by GNU time. The run includes window creation, presentation,
+CPU oracle and comparison.
+
+| CPU affinity | Operation | Old wall / CPU / RSS | Checkout wall / CPU / RSS |
+| --- | --- | --- | --- |
+| 0 | build | 3.34 / 3.31 / 181884 | 3.28 / 3.27 / 181784 |
+| 0 | run | 0.50 / 0.43 / 103220 | 0.51 / 0.43 / 103000 |
+| 0–3 | build | 3.73 / 3.83 / 182112 | 3.70 / 3.80 / 181964 |
+| 0–3 | run | 0.52 / 0.44 / 102840 | 0.52 / 0.45 / 102800 |
+
+The change selects inputs and compiler tools in Bash. It adds no Tower
+allocations or worker dispatch. Each link uses the existing runtime object.
+The optional layer run loaded Debian Khronos validation 1.3.239 with
+synchronization validation enabled and reproduced the capture with zero
+validation diagnostics. The LLVM instrumenter applied address and thread
+passes to the window and its reduced target runtime. With leak detection off,
+ASan completed the ordinary run and matched every capture byte. With leak
+detection enabled it reported 11,168 bytes in six allocations after frame 11
+(exit 1). TSan failed reading 0x1048 before the first confirmed frame
+(exit 66). These match the previously recorded symptoms. Leak attribution,
+thread coverage and source-level UBSan remain open. The acquisition recorder
+also passed with an explicit `TOWERC`; a missing compiler or adjacent runtime
+gave a diagnostic and exited 1.
+
+Implementation `47b59fb80f68274b5874b8277b1d397a6b26f75a` also passed
+against frozen exports of assignment base `f85be9de` and public main
+`4cf76750ea6c1d1cc8a5d2ea47153cb5c0849663`. Each used its own clean native
+compiler build and adjacent runtime. The compilers hashed to
+`2e8cb1a3f3493a01229b2a987dce0f0bc96ccfecf08173191c231a8e419d45d7`
+and `0dc589f777c4cfad7d759659b997fafeee737a40112a10ba1ad260d3bfc2ee56`
+respectively. All module and capture hashes matched the table and capture
+above. Both recorders passed. The first export of current main built its
+compiler successfully, but a nested `git apply --no-index` had skipped the
+example patch and the old script demanded KIT. The replay used a checked
+Git archive overlay and compared the new helper before running the example.
+
+The separate 2×2 Vulkan control used the public `3dd5f11f` row and oracle
+sources. The oracle matched its documented SHA-256
+`eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`.
+Its marker, pitch-7, span-19 and source-263 checks passed, followed by both
+RGBA8 rows on the RTX 3060, active-byte SHA-256
+`f02bfdb41309299de61af6a7613ead6e48ee54f0a5bcdab58078f87cf5baeb88`.
+Assignment evidence f064dc51 includes the raw captures, module bytes,
+dependency identities, compiler invocations, timing samples and sanitizer
+logs. The rendering manager owns upstream integration and publication.
+
+Manager review on the concurrent public parent 4cf76750 verified all 130
+packet hashes and matched the 40 window source inputs to checkout files.
+Reading the capture independently reproduced both extents, the 12 complete
+indirect packets and all 2,842,338 attachment pixels after BGRA conversion.
+All four example files matched the reviewed revision. Shell syntax checks
+and the missing-compiler and missing-runtime diagnostics passed. The five
+changed paths fall outside the 124 Pages assets and the 856 editable
+compiler files. The existing distribution retains its tested build revision.
+
 ## X11 client position across live frame changes
 
 On the frozen `7f421589` sample, Openbox removed a frame with left/right/top/bottom insets of 1/1/20/5 around a 511×293 client. After one SDL event pump the first B handler still saw the saved origin (121,110) and skipped the move. The settled root-relative client and SDL position were both (120,90). Repeating B/B and fullscreen return kept that displaced origin. The same failure occurred without the SDL logging wrappers. Issuing an immediate move on every toggle worked with prompt grants but added (1,20) per frame addition when Openbox was paused for 60 ms. SDL 3.2.24 subtracts its cached frame extents when submitting the X11 move. [SDL X11 window implementation](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/x11/SDL_x11window.c#L1154-L1171)
