@@ -3,6 +3,7 @@ import driver_types;
 import .backend.codegen_types;
 import .compiler.test_file_rule;
 import driver_support;
+import .library.bytes_interface;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
@@ -49,7 +50,7 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         return 2;
     }
     if options.hardware_float {
-        if !backend_hardware_float_target(options.target) {
+        if !backend_x64_gnu_target(options.target) {
             driver_error("Hardware float lowering requires an x86-64 Linux GNU target: ", options.target);
             return 1;
         }
@@ -58,6 +59,30 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
         if !native_output || options.interpret || options.link_executable
             || (options.test_mode != DriverTestMode.None && options.test_runtime == null) {
             driver_error("Hardware float lowering requires native code generation or --test-native-runtime", "");
+            return 1;
+        }
+    }
+    if options.execution_profile != null {
+        if !backend_x64_gnu_target(options.target) || !options.library || options.unit_count != 0
+            || options.link_count != 0 || options.interpret || options.link_executable || options.test_mode != DriverTestMode.None
+            || !(driver_same(options.emit, "object") || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized")) {
+            driver_error("--execution-profile requires one isolated x86-64 GNU/Linux --library with object or LLVM output", "");
+            return 1;
+        }
+        var profile: ByteBuffer = default;
+        defer bytes_dispose(&profile);
+        if !driver_read_file(options.execution_profile, &profile) {
+            driver_error("Cannot read execution profile: ", options.execution_profile);
+            return 1;
+        }
+        var name = backend_execution_profile_name(BackendExecutionProfile.TemporalScalarV1);
+        if profile.length != strlen(name) + 1 || profile.data[profile.length - 1] != *"\n" {
+            driver_error("Expected tower.temporal.scalar.v1 followed by LF in ", options.execution_profile);
+            return 1;
+        }
+        profile.data[profile.length - 1] = 0;
+        if !driver_same(profile.data, name) {
+            driver_error("Unknown execution profile in ", options.execution_profile);
             return 1;
         }
     }

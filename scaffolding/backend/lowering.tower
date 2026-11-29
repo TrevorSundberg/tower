@@ -6,6 +6,8 @@ import foreign_api;
 import foreign_reader;
 import foreign_symbol;
 import pipeline;
+import temporal_scalar;
+import codegen_types;
 import observation_types;
 import text;
 import .compiler.foundation_tags;
@@ -910,6 +912,10 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
         backend_fail(b, "Foundation target layout does not match LLVM target");
         return false;
     }
+    if b.execution_profile == BackendExecutionProfile.TemporalScalarV1 && !library {
+        backend_fail(b, "Temporal scalar lowering requires an isolated library");
+        return false;
+    }
     if library {
         var program = sem_get(root);
         foreach(var & item in &program.items) {
@@ -1135,6 +1141,7 @@ export fn backend_lower(b: Backend*, root: void*, functions: void**, count: usiz
     phase = BackendPhase.Verification;
     backend_observe(b, phase, true);
     var valid = backend_verify(b);
+    if valid && b.execution_profile == BackendExecutionProfile.TemporalScalarV1 { valid = temporal_scalar_lower(b) && backend_verify(b); }
     backend_observe(b, phase, false);
     phase = BackendPhase.RawText;
     backend_observe(b, phase, true);

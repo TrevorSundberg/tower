@@ -1,0 +1,30 @@
+import tower;
+
+struct TemporalPair { left: u16; right: i16; }
+
+fn copy_half(pair: TemporalPair*, destination: i16*): void {
+    *destination = pair.right;
+}
+
+// No recording calls. The caller chooses each address and may overlap the ranges.
+export fn temporal_scalar_guest(source: u8*, destination: u8*, pointers: u8**): u64 {
+    var local = source[0];
+    destination[0] = local;
+    copy_half(bits(TemporalPair*, source), bits(i16*, destination + 1));
+    *bits(f32*, destination + 3) = *bits(f32*, source + 4);
+    *bits(f64*, destination + 7) = *bits(f64*, source + 8);
+    var saved = *pointers;
+    *pointers = destination;
+    return bits(u64, saved);
+}
+
+export fn temporal_scalar_repeat(address: u32*, index: usize): u32 {
+    var slots: u32[2];
+    slots[0] = 31;
+    slots[1] = 47;
+    var value = slots[index & 1];
+    var unused = *address;
+    *address = value;
+    *address = value;
+    return value;
+}
