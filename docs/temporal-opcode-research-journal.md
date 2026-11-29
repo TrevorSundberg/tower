@@ -124960,3 +124960,44 @@ skipped upload and publication, and recorded zero artifacts. The public
 browser check remains pending. Worker ff7f7762 will compare repair against
 both ordinary fresh execution and reconstruction of reusable history over
 successive edits. The new trial will record cold setup and warm edit costs.
+
+### Linux watcher qualification on host 2, November 29
+
+The receiver verified the three producer receipts and all required members, imported the two advertised source refs on public 42af35a8, and applied the 9,485-byte thin pack with SHA-256 3aff2d199753c69f29d5898a0e50c772d337d4e41b35f58da18c6b96985540ff. The integrated source is 813c536b1b47052f32e0e3065db6cbdc78d43ba3, tree 6f2bb2150a8b8d281dabbc737cc731c5398c8def. The shared main's initial pull conflicted in unrelated local history. The receiver aborted its rebase, verified the original clean tip and performed the qualification in a private main checkout.
+
+The first configuration enabled driver tests alone and selected zero watcher CTests. With execution tests enabled, both registered cases passed twice. The second run used Linux x64 driver 8ceea61db90fd58cfda5c5f7e8820c3f16ab2f8ddc0443ecf43908de12267bb8 after it passed the development-package verifier and two interpreter oracle cases. The separate sample returned 228, 225 and 228 after recreation, retaining revision 2 across deletion. Moving the parent produced the expected exit 1. The standalone fixture saturated the host's 16,384-event queue, required an actual overflow and checked the repaired snapshot, callbacks, descriptor retirement and concurrent writer. ASan with leak detection and TSan passed the same scoped fixture on their first launch. Tower source-level UBSan remains uncovered.
+
+On an AMD Ryzen 5 3600 with LLVM 19.1.7, one controller on CPU 2 compared identical profile source compiled by the checked-in bootstrap at e00e17d2 and 813c536b. Four warm-up processes preceded five alternating-order scored rounds under the host 2 timing lock. Each run produced 48,000 callbacks and checksum 4,416,000 on 16,000 events. Median mean direct/notification times were 23.342/26.671 microseconds per event on the producer and 23.501/26.749 on the release. Median within-round notification increments were 3.345 and 3.241 microseconds respectively. Release process median peak RSS was 1,564 KiB in both modes. Watcher storage remained 48 bytes and two descriptors. History capacity estimates were 6,068 and 7,101 bytes with their respective layouts and accounting. These timings measure a ready event on the caller thread.
+
+The Pages tree 90251b140867eaf3c1aaecdadeefe035c0227169 in commit 48ddaacce6af55d925ef7bc2a8e3ca8a5936147e directly extends 7d2fedd5. Compared with compiler build 3f8c9fc0, all 346 portable, 347 threaded and 423 LLVM/cross recorded source inputs were unchanged. The two CMake diffs register native tests. Raw and installed hashes of all four reactors match their prior receipts. The package uses the project's ordinary Tower row encoder for the added host source and compact-history replacement and retains the parent's build provenance. The encoder helper's first two invocations exposed a missing string-length declaration and a duplicate guest main. Its final ordinary entry uses explicit environment arguments.
+
+An independent receiver restored the source and Pages bundles over their public parents, verified Git connectivity, all 120 manifest assets and all 825 checkout-backed project sources. Desktop and Pixel 7 Chromium each returned 42 with LF and no page errors. Hiding library/temporal_history.tower produced HTTP 404 and exit 1 naming the missing file. Deployment manifest SHA-256 is f618af04e2d76bb39dfd248f84839ca133043298e0b902b931baa3c9a715ca8b. Commands, maps, raw trials, driver checks, link inputs and browser reports accompany host 2 packet 51b3d231-392b-47f1-951e-c0bfeebba9df. This is local qualification. The manager owns publication and subsequent public verification.
+
+Manager review of worker 51b3d231 verified 393 evidence checksums and the
+source, journal and Pages bundles. The sample retained revision 2 across
+deletion. Its changed read byte ran callbacks 0, 4 and 5, and its unread-byte
+edit ran none. A fresh snapshot agreed after the native event queue overflowed.
+The paired release cost of consuming an already queued event was 3.241
+microseconds, recomputed from the five scored rounds.
+
+Pages commit 374574113eb5d5e4b22c41464ebf640c9df3931f joins the worker
+candidate to published 5a773ca2. The two served project files differ by one
+embedded source row, host/file_watch_linux.tower. The manager compared all
+825 checkout-backed rows with the qualified Git tree and all 120 asset hashes
+with their blobs. The final manifest retains the prior compact-history receipt,
+records the previous deployment and corrects the installed-input checksum to
+include the new project bytes. All served payloads match the tested worker
+candidate. Final manifest SHA-256 is
+4ae161c92f14308d98b04e673572c202d9548c96875cbe8b185fbc43e2a35cea.
+The browser checks used the worker's loopback deployment. The Linux fixture
+covers one watched basename and a retained sample execution. Measuring a
+compiler rebuild after an edit still requires a real compiler-stage workload.
+
+For the watcher publication the atomic Git push reached cd6fb115 and
+37457411. GitHub Actions run 46234369549 completed its preparation step
+and skipped both the artifact upload and publish job. The hosted revision
+was a580e70a. The served deployment manifest hashed to
+4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256
+and the public temporal history module returned HTTP 404. The Linux watcher
+qualification and loopback browser receipts apply to the published Git
+payloads. They do not establish hosted availability.
