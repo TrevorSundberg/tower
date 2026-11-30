@@ -32,6 +32,10 @@ In the download, run `./open --list-display-modes` on its own. Copy a timing off
 
 The last two numbers give the refresh rate as a fraction in Hz. Omit `--frames 120` to play until you close the window. On Wayland the compositor can scale the drawable to its output. On TigerVNC, choose the current desktop timing because switching to another cannot reliably restore that desktop.
 
+On an NVIDIA-backed Sway virtual output, the game listed one timing,
+640×400 at 60 Hz. The exclusive window covered that output, and the desktop
+returned after the game exited. [Capture and timing checks](../../../docs/temporal-opcode-research-journal.md#exclusive-timing-of-the-packaged-castle-on-nvidia-wayland)
+
 ### Reproduce the Linux game archive
 
 Use the Linux x64 game built from `b111f81d2c38e57f621a60f6930fabac9701998e`. Follow the linked build commands with the checked-in bootstrap, Debian LLVM 19.1.7, glibc development files and the bundled SDL from the `5824adeb` archive. Set `SDL3_LIBRARY` to the absolute path of its extracted `lib/libSDL3.so.0`. [Source and build commands at b111f81d](https://github.com/TrevorSundberg/tower/blob/b111f81d2c38e57f621a60f6930fabac9701998e/scaffolding/examples/tower_vulkan_window.md#build-and-open)

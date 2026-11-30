@@ -159875,6 +159875,41 @@ peak RSS. These measurements cover archive construction. Game and compiler
 source are unchanged by this packaging work. Main/Pages integration, hosted
 download hash and Jenkins revision are for the rendering manager to verify.
 
+#### Exclusive timing of the packaged castle on NVIDIA Wayland
+
+Rendering job `5a68eddc-2fb9-4581-83a7-34fef958cd25` ran the same
+`b111f81d` download on Sway with NVIDIA GBM and GLES2. The game used
+native Wayland Vulkan on the RTX 3060 Laptop GPU, driver 615.71.09, queue
+family 0. The manager compared all 16 installed files with the archive in
+`2da1b593`, checked the running ELF and mapped SDL against those hashes,
+and verified all 57 files indexed by evidence archive
+`cbd907b647b4c7a13f7e0221f15e3d524fb57861b21444b90ff64aa615e9840d`.
+
+`./open --list-display-modes` offered one tuple on virtual output
+`HEADLESS-1`. Running `./open --exclusive 640 400 60000 1000 --frames 240`
+created an initial 720×450 swapchain. In exclusive mode the focused
+xdg-shell client covered the output at (0,0) and the FIFO swapchain
+contained three 640×400 RGBA8 UNORM images. The game counted 240 presented
+frames and exited 0. Sway reported 640×400 at 60 Hz before, during and
+after the run. Requesting 1×1 at 60 Hz exited 1 with
+`requested exclusive resolution and refresh unavailable`.
+
+The manager decoded the compositor PNG and evaluated every pixel using
+the tile mask and background in the published Tower source. At (229,83)
+the 26-pixel tiles produced 25,688 white castle pixels. All 230,312
+background pixels were RGB (32,159,191). The same calculation reproduced
+the original 1280×800 X11 capture using 53-pixel tiles. The desktop PNG
+and output state matched their prelaunch copies after exit. The initial
+observer failed its raw tree comparison. The only difference was the empty
+workspace description changing from null to `H[]`. Its windows, focus and
+geometry matched. Sway logged headless DRM FD errors during the run.
+
+This qualifies hardware rendering and compositor presentation at the
+current virtual timing. A noncurrent advertised timing and a physical
+display mode change require separate evidence. The frame count comes from
+the game. This run made no frame-time measurement. It used the released
+binary and changed only documentation.
+
 #### Linux window download and independent package review
 
 The manager verified all 147 evidence hashes in packet
