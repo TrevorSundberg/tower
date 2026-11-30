@@ -163077,3 +163077,76 @@ The integration retains the immediate collection turn after directory
 replacement in the poll function shared by single and paired watchers.
 The installed Linux SDK still needs to exercise that merged path with both
 owners before the paired declarations can ship with the native archive.
+
+### Linux watch baselines after a refused script edit
+
+Host 12 reproduced the installed failure at `87b5bab9`. The supplied archive
+and nine required members matched their manifest. Rebuilding only
+`script-native-session.o` from the integration with `b63a32f8`, using the
+Linux x64 bootstrap and one compiler job, reproduced the original archive
+member byte for byte. The repaired installation uses the same SDK compiler,
+backend, history, plain and framed calculation objects.
+
+In the strict executable, one rename changed key 15 (bonus.tower). Its
+accepted and pending byte lengths were 46 and 71. The refused compiler read
+both scripts/nested/more.tower and share/tower/nested/more.tower as missing.
+Rearm assigned keys 16 and 17. At pump revision 5 the reference compared
+Missing against Unknown on both. At revision 6 both were pending alongside
+key 15 and the callback received three edits. Left compilations rose from
+2 to 3 without a second save. With one owner the diagnostic cache reused
+the rejection. The application still reported a second refusal at the same
+compile count.
+
+Repair `f548b487` seeds undecided rows from the exact ready or missing reads
+held through rearm. In the pair this includes reads transferred from a
+successful private image when its sibling refuses. The controller copies the
+observation before the armed Linux sample. No new timer, counter or route
+is involved. At revision 5 the two new rows now had Missing baselines,
+zero pending bytes and 16 bytes of baseline buffer capacity apiece.
+Key 15 retained its pending source. A subsequent equal sample returned idle.
+Read failures without a complete presence/byte observation are outside
+this seeding rule.
+
+On each of three fresh installations the original strict executable exited
+zero after one refusal at 2/1 compilations, generations 1/1 and values
+18/25. The reference exited one here and on the preceding three retained
+runs. A separate equal rename reproduced the old failure and passed after
+repair on both the single and paired paths. Creating the missing directory
+and then exchanging it with a replacement gave 21/25 and 23/25. A fresh
+process agreed. Breakpoints counted four guest entries and three joins
+including startup, and none on rejection. All 39 ordered guest, report
+and host records of the original edit replay matched the retained baseline.
+
+The [installed regression](../scaffolding/tests/script_watch_join/refused_reads.tower)
+hands control back to the test after the failed read and before the first
+collection. Changing the successful sibling's new file there triggered one
+retry. Creating the missing right file at that boundary committed 24/30,
+which matched the cold process. Restoring both accepted sources preserved
+1/1 generations and ran zero guests. The single-owner case distinguished
+present-empty from missing. The checked and native resolver bridge also
+passed explicit retry after allocation refusal, cancellation at a blocked
+read, retained callbacks and retirement. Its first two manual links collided
+with the runtime main or referenced tower_main. Removing the two runtime
+entry wrappers for this test-owned main resolved the link.
+
+On the EPYC 7282, Linux x86-64, LLVM 19.1.7, one coordinator, jobs=1 and
+CPU 4, the reference and repair each ran one warmup and three scored fresh
+processes serially. Each measured save used the already-live left owner
+and checked the cold result. Median rename-to-receipt times were 283.194
+and 284.618 ms for the single-byte edit, and 282.922 and 284.374 ms for
+two separated changes in the same source. Whole-trial median wall times
+were 3.02 and 3.02 s, median user/system CPU 2.43/0.50 and 2.44/0.51 s,
+and median peak RSS 91,756 and 91,932 KiB. These trials include initial
+load, cold oracles and the application's 10 ms quiet period.
+
+The changed native session unit ran under LLVM 19 ASan with leak detection
+and TSan through the strict application and the controlled-boundary fixture.
+The link maps identify the libc-backed host runtime and the native work
+thread transport. The seed helper contains instrumented reads and writes.
+Six strict and three final regression TSan launches failed the container's
+personality check before entry. Subsequent starts completed. Other archive
+members, guest DSOs and Tower source-level undefined behavior lack this
+instrumentation. The packet includes raw unsuccessful starts, traces,
+link maps, timings, executable identities, restore commands and the
+incremental source bundle. Qualification applies to the installed reference
+with the repaired unit. The optimized SDK and publication belong to the manager.
