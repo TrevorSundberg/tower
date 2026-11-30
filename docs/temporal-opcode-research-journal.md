@@ -157966,3 +157966,53 @@ completed its preparation and skipped upload and publication. The public
 domain still served the preceding HTML at the time of review. Job
 ddf037aa-04bd-48ae-b407-634fab4f7052 checks the three corrected assets
 before testing the public frames. These release checks changed no executable.
+### Chromium Rebuild of the imported interpreter on host 10
+
+Assignment 921f01ec starts at 1d4a1cba with the browser candidate on Pages
+342b75b6. Both archives and all four manifest members verified. The public
+unit and reactor ledger method follows a9892fc9 and c08476e2. The host 12
+native report at 8ba93e10 found ordinal 194 in the interpreter object. On a
+valid edit its projected frontend exhausted its budget and its fallback
+entered 643 Body and 454 Lower kernels. Its repair reused equal raw LLVM IR
+after a full recheck. Browser Rebuild calls backend_source_compile through
+tw_llvm_compile_options. Each call disposes its SemanticProgram and each
+completed Build closes the unit pool. No native world or node survives in a
+new Chromium worker. The existing browser cache transfers complete objects
+after the generator converges.
+
+On four pinned CPUs in Chromium 159, the candidate's unmodified Rebuild took
+45.615 s from the stock generator, 42.946 s to converge and 5.289 s for the
+subsequent 25-object hit. A same-length local rename and an XOR-to-OR edit in
+compiler/interpreter.tower both dispatched 25 units (39.715 and 39.699 s).
+The latter changed all three reactors. Rejection preserved generation five,
+and undo restored the portable reactor. The generator-sensitive linker
+object is accounted for below. This trial uses the existing worker
+candidate as a sealed site. A source merge with main encountered conflicts in
+unrelated script and release work and was aborted.
+
+The implementation trial retains packaged-generator products under the
+worker and recipe stamp. A single existing imported file may differ. The
+ordinary frontend publishes its completed module names including cached
+clones. A Tower check validates those names against the changed path. The
+affected unit still checks its complete frontend, then compares the verified
+raw LLVM text before optimization or emission. Source edits that change the
+resolver namespace or generator require a new build.
+
+The browser resolver returned two actual consumers. The generated interpreter
+entry imports `compiler.units.interpreter_browser` and the evaluation entry
+imports `compiler.units.evaluation`. Both import `compiler.interpreter`.
+The interpreter defines `ix_binary_scalar` and calls it through
+`ix_binary_values` and `im_binary_scalar`. The same-width comment replacement
+spared the raw IR of both consumers. A local-variable rename in the pilot
+preserved the objects but missed the raw IR comparison. The XOR-to-OR edit
+changed precisely the interpreter and evaluation objects and all three reactors.
+The independent fresh-compile arm matched all 25 named objects and three
+reactors at full, convergence, no-op, ignored, used and undo. Guest output
+was 4, 7 and 4 at ignored, used and undo. Both arms rejected the same missing
+local in the compiler import and retained the active generation.
+
+Undo compiled the restored sources with the edited generator. Against the
+initial generation, only `backend-linker.o` differed. Both cold and retained
+arms produced that same object. Its consumers are the LLVM and cross reactors.
+The portable reactor matched the initial bytes. The object cache is tied to
+the generator as well as the inputs.
