@@ -1,0 +1,91 @@
+import tower;
+import ..backend.temporal_scalar;
+import ..backend.context;
+import ..backend.text;
+import ..backend.bindings;
+import ..backend.import_bindings;
+import ..library.sha256;
+
+extern fn LLVMCreateMemoryBufferWithContentsOfFile(path:u8*, buffer:void**, error:void**):i32;
+extern fn LLVMParseBitcodeInContext2(context:void*, buffer:void*, module:void**):i32;
+extern fn LLVMWriteBitcodeToFile(module:void*, path:u8*):i32;
+extern fn LLVMRemoveBasicBlockFromParent(block:void*):void;
+extern fn LLVMAppendExistingBasicBlock(func:void*, block:void*):void;
+extern fn LLVMDeleteFunction(func:void*):void;
+extern fn LLVMGetModuleDataLayout(module:void*):void*;
+extern fn strcmp(a:u8*, b:u8*):i32;
+extern fn puts(message:u8*):i32;
+
+// Both reviewed Clang leaves end in a borrowed frame parameter. Drop Clang's
+// memory/parameter attributes before replacing memory operations with calls.
+fn frame_leaf(b:Backend*, name:u8*, framed:u8*, load:u8*, store:u8*):bool {
+    var original = LLVMGetNamedFunction(b.module, name);
+    if original == null || LLVMGetFirstFunction(b.module) != original || LLVMGetNextFunction(original) != null
+        || LLVMGetFirstGlobal(b.module) != null { return false; }
+    var func = LLVMAddFunction(b.module, framed, LLVMGlobalGetValueType(original));
+    for (var p:u32 = 0; p < LLVMCountParams(original); p++) {
+        LLVMReplaceAllUsesWith(LLVMGetParam(original,p), LLVMGetParam(func,p));
+    }
+    for (var block = LLVMGetFirstBasicBlock(original); block != null; ) {
+        var next = LLVMGetNextBasicBlock(block);
+        LLVMRemoveBasicBlockFromParent(block);
+        LLVMAppendExistingBasicBlock(func,block);
+        block = next;
+    }
+    LLVMDeleteFunction(original);
+    var ptr = LLVMPointerTypeInContext(b.context,0);
+    var params:void*[4] = {ptr, ptr, b.i64, b.i64};
+    var load_type = LLVMFunctionType(b.i64, &params[0], 3, 0);
+    var store_type = LLVMFunctionType(LLVMVoidTypeInContext(b.context), &params[0], 4, 0);
+    var key = "tower.temporal.site";
+    var t:TemporalLowering = {backend:b, frame:temporal_frame_parameter(func),
+        load:LLVMAddFunction(b.module, load, load_type), store:LLVMAddFunction(b.module, store, store_type),
+        site_kind:LLVMGetMDKindIDInContext(b.context,key,convert(u32,backend_length(key))), ..default};
+    for (var block = LLVMGetFirstBasicBlock(func); block != null; block = LLVMGetNextBasicBlock(block)) {
+        for (var i = LLVMGetFirstInstruction(block); i != null; ) {
+            var next = LLVMGetNextInstruction(i);
+            temporal_instruction(&t,i);
+            if backend_failed(b) { puts(backend_error(b)); return false; }
+            i = next;
+        }
+    }
+    return true;
+}
+
+export fn main(argc:i32, argv:u8**):i32 {
+    if argc != 3 { puts("frame_leaf input.bc output.bc"); return 2; }
+    var b:Backend = default;
+    b.context = LLVMContextCreate();
+    defer LLVMContextDispose(b.context);
+    var buffer:void* = null;
+    var error:void* = null;
+    if LLVMCreateMemoryBufferWithContentsOfFile(argv[1], &buffer, &error) != 0 {
+        puts(bits(u8*,error)); LLVMDisposeMessage(bits(u8*,error)); return 1;
+    }
+    defer LLVMDisposeMemoryBuffer(buffer);
+    var hash:Sha256;
+    sha256_init(&hash);
+    if !sha256_update(&hash, LLVMGetBufferStart(buffer), LLVMGetBufferSize(buffer)) { return 1; }
+    var digest = sha256_finish(&hash);
+    var hex:u8[65]; sha256_hex(&digest,&hex[0]);
+    var width = strcmp(&hex[0],"5e451a1b2d2b3f0c2aefd2c119cd54c228b780c2056a6a702a57106719bfe120") == 0;
+    if !width && strcmp(&hex[0],"6cc99618a57a8ce3204f0f29eca11dc7b4bf0b2441f6fb39a54fa83574e41261") != 0 {
+        puts("Unsupported Clang leaf digest"); return 1;
+    }
+    if LLVMParseBitcodeInContext2(b.context,buffer,&b.module) != 0 { return 1; }
+    defer LLVMDisposeModule(b.module);
+    b.builder = LLVMCreateBuilderInContext(b.context);
+    defer LLVMDisposeBuilder(b.builder);
+    b.layout = LLVMGetModuleDataLayout(b.module);
+    b.i64 = LLVMIntTypeInContext(b.context,64);
+    b.size_type = b.i64;
+    var ok = width ? frame_leaf(&b, "apint_width","framed_width","lease_load","lease_store")
+        : frame_leaf(&b, "apint_construct","framed_construct","temporal_record_load","temporal_record_store");
+    if !ok { puts("Unable to instrument foreign leaf"); return 1; }
+    var message:u8* = null;
+    var status = LLVMVerifyModule(b.module,2,&message);
+    if status != 0 { puts(message); }
+    if message != null { LLVMDisposeMessage(message); }
+    if status != 0 { return 1; }
+    return LLVMWriteBitcodeToFile(b.module,argv[2]);
+}
