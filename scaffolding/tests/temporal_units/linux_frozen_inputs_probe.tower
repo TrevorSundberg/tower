@@ -1,0 +1,103 @@
+import tower;
+import ..library.vector;
+import ..library.testing;
+import ..tools.tool_process_linux;
+import ..tools.linux_edit_archives as files;
+import ..tools.tool_file_identity_linux as identity;
+
+extern fn memfd_create(name:u8*, flags:u32):i32;
+extern fn fcntl(fd:i32, command:i32, argument:i32):i32;
+extern fn printf(format:u8*, a:usize, b:usize, c:usize, d:usize, e:usize, f:usize):i32;
+extern fn getchar():i32;
+extern fn getpid():i32;
+extern fn fflush(stream:void*):i32;
+extern fn perror(label:u8*):void;
+
+struct StudyTime { seconds:i64; nanos:i64; }
+extern fn clock_gettime(id:i32, out:StudyTime*):i32;
+fn process_ns():usize {
+    var stamp:StudyTime;
+    var process_cpu:i32 = 2;
+    assert(clock_gettime(process_cpu, &stamp) == 0);
+    return convert(usize,stamp.seconds) * 1000000000 + convert(usize,stamp.nanos);
+}
+
+var CloseOnExecAndAllowSeals:u32 = 3;
+var AddSeals:i32 = 1033;
+var GetSeals:i32 = 1034;
+var ImmutableSeals:i32 = 15; // SEAL, SHRINK, GROW, WRITE.
+var CopyChunk:usize = 1048576;
+var EmptyPath:i32 = 4096;
+var InodeMask:u32 = 256;
+var InodeWord:usize = 4;
+var DeviceWord:usize = 17;
+
+struct FrozenInput { path:u8*; descriptor:i32; bytes:usize; }
+
+fn capture(path:u8*, index:usize, out:FrozenInput*):bool {
+    var input = files.fopen(path, "rbe");
+    if input == null { perror(path); return false; }
+    defer files.fclose(input);
+    var fd = memfd_create("tower-provider", CloseOnExecAndAllowSeals);
+    if fd < 0 { perror("memfd_create"); return false; }
+    var size:usize = 0;
+    loop {
+        var count = files.sendfile(fd, files.fileno(input), null, CopyChunk);
+        if count < 0 { perror(path); close(fd); return false; }
+        if count == 0 { break; }
+        size += convert(usize, count);
+    }
+    if fcntl(fd, AddSeals, ImmutableSeals) != 0 { perror("F_ADD_SEALS"); close(fd); return false; }
+    *out = {path:path, descriptor:fd, bytes:size};
+    printf("input=%zu fd=%zu bytes=%zu path=%s\n", index, convert(usize,fd), size, bits(usize,path), 0, 0);
+    return true;
+}
+
+// The owner pins each sealed inode through the last query. Compare two
+// live descriptors after opening the current name. Any missing capability
+// or syscall failure leaves this input ineligible.
+fn current(input:FrozenInput*):bool {
+    var file = files.fopen(input.path, "rbe");
+    if file == null { return false; }
+    defer files.fclose(file);
+    var fd = files.fileno(file);
+    if fcntl(fd, GetSeals, 0) != ImmutableSeals { return false; }
+    var held:u64[32]; var actual:u64[32];
+    if identity.statx(input.descriptor, "", EmptyPath, InodeMask, bits(void*, &held[0])) != 0
+        || identity.statx(fd, "", EmptyPath, InodeMask, bits(void*, &actual[0])) != 0 { return false; }
+    return (held[0] & convert(u64,InodeMask)) != 0 && (actual[0] & convert(u64,InodeMask)) != 0
+        && held[InodeWord] == actual[InodeWord] && held[DeviceWord] == actual[DeviceWord];
+}
+
+export fn main(argc:i32, argv:u8**):i32 {
+    var start = process_ns();
+    var inputs:vector(FrozenInput) = default;
+    defer {
+        foreach (var &input in &inputs) { close(input.descriptor); }
+        vector_dispose(&inputs);
+    }
+    var bytes:usize = 0;
+    for (var i:i32 = 1; i < argc; i++) {
+        var input:FrozenInput = default;
+        if !capture(argv[i], inputs.length, &input) { return 1; }
+        if !vector_push(&inputs, input) { close(input.descriptor); return 1; }
+        bytes += input.bytes;
+    }
+    printf("ready pid=%zu inputs=%zu retained=%zu read=%zu cpu_ns=%zu\n", convert(usize,getpid()), inputs.length, bytes, bytes, process_ns() - start, 0);
+    assert(fflush(null) == 0);
+    loop {
+        var cmd = getchar();
+        if cmd == -1 { return 0; }
+        var verbose = cmd == convert(i32,*"b");
+        if !verbose && cmd != convert(i32,*"q") { return 2; }
+        start = process_ns();
+        var hits:usize = 0;
+        foreach (var &input in &inputs) {
+            var same = current(input);
+            if verbose { printf("same=%zu path=%s\n", convert(usize,same), bits(usize,input.path), 0, 0, 0, 0); }
+            if same { hits++; }
+        }
+        printf("checked=%zu bound=%zu payload_read=0 cpu_ns=%zu\n", inputs.length, hits, process_ns() - start, 0, 0, 0);
+        assert(fflush(null) == 0);
+    }
+}
