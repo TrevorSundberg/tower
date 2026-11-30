@@ -154540,3 +154540,58 @@ to one synchronous link. For watch integration the caller can open the
 resolver with script_native_install once, then begin and finish accepted
 source requests on its existing coordinator. Publishing the local bundle
 and integrating the watch bridge are manager-owned follow-up work.
+
+### Receiver check of native script read selection and revision lifetime
+
+The Linux worker supplied the opt-in LLVM provider and two editable Tower
+modules in assignment `c356ac59-4240-4775-b177-7d8439a19f47`. The receiver
+verified all 540 indexed evidence files against the worker packet, SHA-256
+`623da84c0e7fcffe64b02a1dc64bb3c387078222f90e28d1294deed0966466cd`.
+The relocated x86-64 host had SHA-256
+`4491c7256b9853fe91fe7286c03db1b503af5606019aeb7f3c2d0f7c43ff85e5`.
+
+In one host process, `--native` recorded an input of `Pp`. Changing the
+entry from `bytes[0]` to `bytes[1]` compiled a second generation and kept
+the score at 42. Changing the first byte to `Q` then kept 42. Changing the
+second byte to `q` produced 44. A source edit with an unresolved name
+failed. Changing the second byte to `r` after that failure still produced
+46 from the surviving revision. The worker's debugger stopped in emitted
+machine code three times from recording and twice from repair. Each stop
+reached a one-byte load hook. The sample's consumer count measures its own
+equality check on the guest's returned scalar. The breakpoint stacks and
+change of read address are the separate evidence of guest execution.
+
+On the submitted default Checked Fast host, a change from `P0` to `p0`
+produced one input rerun and the same score. Asking for the unchanged source
+then repeated that previous rerun count. Both providers printed a constant
+zero in their rejection replies. The integrated sample reports the source
+request outcome, reads the input repair count only for the corresponding
+Checked Fast request, and reports the surviving callback count on refusal.
+The local Tower driver diagnosed a missing opening brace in the first edit
+at `host.tower:87`. The corrected source at `f6229d1e` passed
+`towerc host.tower --emit source` twice with byte-identical formatted output
+using the frozen language and imported resources. Repackaging and executing
+that exact host is worker assignment `07b8712b-a43b-42db-9d6a-25916422be0d`.
+Queued package `c4bafc95` targets the invalid intermediate `095107b3`;
+use the later source for release. The timing table above covers the provider
+worker's executable. The receiver measured correctness only.
+
+The separate Linux inotify worker `ed9347bd` ran Checked Fast through real
+file notifications and submitted snapshots. Its 306 indexed files verified
+against packet SHA-256 `49d459b7fe2bb5ffdee94c8ea89bb52630442a24a7139c39d099253f452cd4bf`.
+The watched guest returned 48 from the observed +8 source even after the file
+changed again, then 50 from the queued +9. The automatic watcher with the
+native provider still requires a joined run. The queued integration
+`9b2abee8` should use the corrected public host when joining these sources.
+Browser compiler self-edits have a separate assignment, `921f01ec`.
+
+The [source excerpts and native execution trace](https://raw.githubusercontent.com/TrevorSundberg/tower/91a2eaef0d233ae8d57b0cf702c9ea73073c66a9/downloads/f6229d1e-native-script-example.tar.gz)
+contain the debugger commands, stack frames, three editable expressions,
+disassemblies and fresh outputs. The 21,631-byte archive has SHA-256
+`2856b362ca8a154b5b3821b9d5429cd68781acf629259a07d6716adb342e18dc`.
+Its README identifies the traced host and the subsequent example source.
+Verification against the parent Pages manifest covered all 167 assets,
+including the prior compiler and fare meter. The public domain returned
+the Jenkins revision `31fcb5c0` during review. The fare meter page and
+Wasm URL returned HTTP 404. Downloading the standalone meter from the
+previous Pages commit reproduced its recorded SHA-256.
