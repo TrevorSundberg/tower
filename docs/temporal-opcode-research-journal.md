@@ -154595,3 +154595,247 @@ including the prior compiler and fare meter. The public domain returned
 the Jenkins revision `31fcb5c0` during review. The fare meter page and
 Wasm URL returned HTTP 404. Downloading the standalone meter from the
 previous Pages commit reproduced its recorded SHA-256.
+
+### Runtime IDE script dependency observations on host 10
+
+Local assignment c723e108 started at ec56ac477c37969a5fdcd7d045d4fe1ab98e0994,
+a descendant of da8c4744. The earlier two-file trial records one synchronous
+owner and two fixed history regions. Runtime import discovery instead needs a
+variable set of lexical paths, including unresolved paths. The controller uses
+the retained service's interned keys and the existing counted source diff.
+Linux observes the basename through the existing parent descriptor. The portable
+reader uses the driver's regular-file opener and the existing bounded stream
+reader. The Windows watcher permits replacement while its read handle is live.
+
+The first native VFS test rejected the close/reopen generation check. Constructing
+a reset struct directly at the old owner cleared its epoch before the field read.
+Saving the epoch before resetting the owner restored stale-ticket rejection.
+The first polling link also pulled CLI diagnostics through the whole driver path
+module. Extracting its regular-file boundary let the standalone consumer link
+against the selected libc or Win32 input functions. Initial build logs include a
+missing system LLVM library, two incomplete ELF sysroots and a Tower syntax
+diagnostic. The final builds use the checked-in bootstrap, a local LLVM 19 DSO
+and the host's glibc with Debian development startup objects.
+
+### Runtime script watch qualification on host 10
+
+The watch implementation rebased onto public 19f80510770a89a29225d3f628df68d80e24c863
+as a0a27598. Its compiler, runtime, watch and fixture inputs matched the
+pre-rebase freeze. Commit 7ab97bf3 adds attachment to an already running
+service. Seeding the independent consumer with `axis` produced zero callbacks
+on the equal disk image and one changed byte on `axes`. The merged inputs,
+including this path, were exercised again with the public 7430bdb3 bootstrap
+and repository Foundation at one compiler job.
+
+The six focused CTest entries passed using the checked-in driver with an
+explicit local glibc sysroot. Each of 100 further processes per backend
+passed (VFS, inotify, counted polling). The existing full Linux fixture
+observed real kernel queue overflow, retired descriptors and joined its
+concurrent writer. The set fixture added an unresolved directory, discovered
+its file, moved the parent, rebound, removed a subscription and rejected
+a late ticket. The splice consumer checked ranges, counts, embedded NULs,
+missing versus empty, service rejection, diff-limit refusal and retry. An
+attach guard exercised cancellation inside the borrow. All tests used the
+synchronous owner-thread controller. The Linux, macOS and Windows production
+host-driver units also compiled as objects with their extracted file openers.
+
+A real Chromium 159.0.8154.6 worker invoked the Wasm push export, changed its
+loaned source bytes and verified the retained image. Late delivery returned
+Stale. The module imported only the Tower trap. The Windows x64 PE linked
+against kernel32, msvcrt and the project's kernelbase stack-probe ABI. An
+initial link lacked the probe import. The executable passed on Wine 8.0 with
+Win32 rename-over-existing and the regular-file reader. The separate wrong
+initial-state control exited 1. Wine's 32-bit setup warning accompanied the
+first 64-bit run. macOS arm64 and x86-64 polling fixtures produced Mach-O
+objects. Native macOS and Windows runs and connection of the companion
+runtime service to the callback remain downstream acceptance steps. The
+packet contains the arm64 runtime object and Windows executable.
+
+ASan with leak detection and TSan completed all three final Linux fixtures.
+The source-to-IR instrumentation tool ran LLVM 19.1.7 passes. Link maps identify
+the checked-in host runtime's libc heap and compiler-rt 19. The packet includes
+instrumented reads and writes in script_push and script_seed. The first
+GCC TSan runtime link lacked LLVM's memory interceptors. With matching
+compiler-rt, seven Linux/poll TSan process starts hit the container's denied
+personality syscall before entry. Retries reached both tests and exited zero.
+The VFS TSan case entered on its first final launch. Tower source-level UBSan
+coverage is open. The measured controller uses one lane. It dispatches no
+worker jobs itself.
+
+**Cost of delivery.** One AMD EPYC 7302 host, 32 logical CPUs, CPU 2 pinned,
+one owner and one timing process at a time. The kernel was 6.8.0-60-generic.
+Four counterbalanced scored pairs followed a warmup. Each direct or watched
+run delivered the same byte changes and checksum. The baseline called
+temporal_source_diff and the consumer directly. The candidate also copied
+the counted push, debounced, diffed and submitted one row.
+
+| Bytes / changes | Direct / watched ns per change | Second invocation ns | Process wall / CPU seconds, direct then watched | Median peak RSS KiB |
+| --- | ---: | ---: | --- | ---: |
+| 64 / 100,000 | 1,878 / 1,931 | 4,360 / 4,515 | 0.18 / 0.18, 0.19 / 0.19 | 1,284 / 1,284 |
+| 4,096 / 2,000 | 110,367 / 111,180 | 128,660 / 127,475 | 0.22 / 0.22, 0.22 / 0.22 | 1,282 / 1,156 |
+
+The controller retained 250 and 8,314 bytes of owner, row and buffer capacity
+respectively. Cumulative diff allocation requests matched at 128,899,343
+and 147,693,055 bytes. The legacy 16,000-event full writer/notification run
+returned 48,000 callbacks and checksum 4,416,000 on both builds. Median
+wall/CPU was 4.445/3.960 s before and 4.795/4.255 s after. The measured
+notification/repair interval increased from 24.488 to 25.018 microseconds.
+Across the four pairs process time ranged from 3.76 to 5.80 s. Isolating
+100,000 regular-file snapshots of the same five bytes gave median 13.322
+and 13.319 microseconds, 1.33 s wall and 1.32 s CPU on both. The full
+writer difference remains an observation on this overlay filesystem.
+End-to-end IDE compilation and wide dependency-set performance remain open.
+The [service integration contract](runtime_script_watch.md) gives the
+lifetime, target selection and retry rules.
+
+### Linux script-import submissions from inotify on host 12
+
+Assignment ed9347bd used public checkout `341f4f23` and the manifest's two
+verified Git bundles, native `4c9f4f92` (SHA-256 `694eba5d450b396cb9b4c05c8b672d118daa665d887cb6cc3a8ffaf150c041cf`)
+and watcher `934a8eb2` (`ec36a34591c5156d6f02cd94e6d1cd21e7b887fea0f7cbde72c2939f33147f98`).
+Both require `19f80510`. Local source merge `b88e41d9` retains both builtin
+entries and both preceding journal records. The manager identified its own
+integration as `f7dfc438`. This host built the supplied members on its
+assigned checkout. The verified public bootstrap was `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+
+The prior native fixture manually requested disk reads and the watch fixture
+submitted to a splice oracle. Neither exercised a resolver receiving a stale
+disk path and a newer owned observation. The native host now polls stdin
+and its inotify descriptors. An owner-only flush snapshots all offered paths
+and accepted observations for a source request. The worker owns one
+compiler world and builds a candidate using a scoped input provider for
+direct files, cache comparisons and transitive reads. Disk remains the
+provider for newly discovered probes. The owner joins before disposing of
+input bytes or installing the candidate. Input-only changes to an active
+history retain its executed read set. For a mixed edit the candidate
+history records with the submitted bytes before either source or input is
+published. Failed candidates supply observed paths for the next watch set.
+Accepted subscriptions stay live through failure and the next success prunes
+obsolete paths. The checked image counts actual invocation at callback entry,
+including failed recordings.
+
+The focused Tower fixture drives real rename, deletion and creation events.
+A one-shot refusal of the entry path allocation in the submission kept the
+previous score of 42. Reflushing without pumping read the offered +8 while
+disk already held +9. The two successive scores were 48 and 50. An
+equal-revision conflicting push was invalid. Equal saves and the unused
+input byte ran zero callbacks. The used byte ran one. A new unresolved
+import refused with the old generation callable. Creating it published
+the changed entry and input with a single callback and score 102. A queued
+entry with a reached print compiled, entered one guest callback, refused
+and preserved both published bytes. An independent disk-based Graph
+interpretation printed 102. The FIFO shutdown case confirms the worker
+opened an unoffered import while borrowing its owned entry snapshot. Close
+joins that worker after a delayed writer releases the read.
+
+The first bridge link exposed duplicate byte-buffer implementations from
+the standalone watch and compiler utility object. The script clients now
+import the same byte and UTF-8 implementations once in their entry unit.
+Initial build logs also retain a mistaken borrowed-row pointer, an invalid
+fixture parameter name and one hosted link outside the startup-object
+mount. Building the real target with the SDK mount and running the previous
+on-demand checks verified the corrected path. The watch implementation,
+test commands and memory/performance measurements belong to this Linux
+native service. Browser editor routing and release publication are separate
+manager work.
+
+Public `main` advanced to `0b2c12bc`. Rebased integration `a52bac6c`
+retained both reviewed parents and the complete journal. A rebase during
+the first TSan build interrupted fixture compilation. Its log and the
+CTest setup error from that intermediate checkout are retained. After
+the rebase a clean default-pin native build produced an identical host and
+compiler. One traced bootstrap object build received signal 11 under
+proot. Direct object compilation followed by the SDK-mounted link passed.
+The ordinary driver-request suite then caught a regression in the spelling
+of an explicit missing-grammar path. The shared request setup now checks
+disk clients in their original order, before normalization. The failure
+fixture also calls the old revision with a changed byte after a reached
+print refuses, and calls it again to restore the committed value.
+
+### Native watch bridge qualification and handoff
+
+The final implementation commits are `d64492d0` and `2212c0a3` on the
+reviewed-input merge `e2c1afd4`. The final public update `ecf751c0`
+appended a journal entry. Every other file matched the tested code tree
+`870682a7` byte for byte across that rebase. The public journal is a byte
+prefix of the merged journal. The focused executable passed again on the
+final checkout. No publication was attempted.
+
+With the checked-in bootstrap and Debian LLVM 19.1.7, a second empty
+native build ran `playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1
+-DTOWER_DRIVER_TESTS=ON` in the host 12 SDK. The five final products from
+this clean build matched the incremental build byte for byte, including
+the host (`068bd53d93b88f206f641e573e651554033a5bee1699a73ebe6b48805504dc21`)
+and bridge fixture (`c0c957a10fa877c18d8cc588b93ed821c0bcd4712c25cda0463fc31bada11944`).
+`check-script-import` passed the existing on-demand, native static and
+formatter/interpreter controls and the new bridge. The two focused CTest
+entries and the ordinary driver-request test passed, followed by six
+additional bridge processes. A driver test helper initially linked without
+the SDK startup-object mount. The mounted invocation built the helper.
+
+The checked publication survived the refused print. Two subsequent repairs
+using its saved revision invoked the old entry and produced 52 then 51
+before host doubling. The fresh Graph oracle consumed a wrapper constructed
+from the actual disk input and returned 102 after host doubling. Through
+the final repair the watched fixture compiled eight times, including two
+missing-import failures and the effectful source. The refused print entered
+one callback and emitted no guest line. The independent executable replay
+of the receiver's earlier `Pp/Qp/Qq/Qr/Rr` experiment obtained the same
+scores and moved read dependencies through notifications without reload
+commands. A duplicate save remained silent. Three source recordings and
+two input replays entered the guest in that sequence.
+
+The final fixture passed LLVM address instrumentation with leak detection
+on its first launch. Thread instrumentation passed on launch 18. Each of
+the first 17 launches stopped at the container's denied `personality`
+syscall before test entry. The link maps identify `runtime-allocate.o`,
+the production compiler heap in `tower-compiler-host.o` and the pthread
+transport in `tower_work_host.o`. The retained IR shows instrumentation at
+the watch submit, source read, worker, publication and close boundaries.
+Only the fixture client's reallocation reference is wrapped for the
+one-shot snapshot refusal. Source-level UBSan is unsupported by this
+sanitizer recipe. These checks cover one coordinator with one request
+worker on Linux x86-64. Wider compiler dispatch and other watcher hosts
+have separate qualifications.
+
+**Matched example runs.** Host 12 had an AMD EPYC 7282, 32 logical CPUs,
+a 15.36 CPU quota and Linux 6.8.0-52. The controller and its child shared
+affinity 0–3. Each child used one coordinator and one single-lane resolver
+worker for source requests. A host timing lock admitted one trial at a
+time. One warmup per arm preceded four scored rounds per workload, with
+the arm order reversed on alternating rounds. Each process loaded the
+same example, received two source renames, then received an unread-byte
+and a read-byte change. Every reply was checked and the final score was
+52 with three compilations. The larger module had 128 identity functions
+and 16 on the reached path. The baseline was the watcher's and native
+resolver's merged source before the bridge. Times are medians. CPU is the
+child's user plus system time, and RSS is the largest child peak.
+
+| Guest / delivery | First reply ms | Second / third source reply ms | Unread / read input µs | Process wall / CPU s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Example / baseline on demand | 315.3 | 253.2 / 249.8 | 448 / 292 | 0.839 / 0.817 | 81,896 |
+| Example / final on demand | 300.0 | 251.7 / 241.8 | 414 / 283 | 0.815 / 0.797 | 81,788 |
+| Example / final watch | 307.2 | 247.3 / 243.3 | 471 / 306 | 0.825 / 0.795 | 82,344 |
+| Larger / baseline on demand | 329.7 | 271.7 / 260.2 | 436 / 299 | 0.885 / 0.863 | 85,460 |
+| Larger / final on demand | 320.2 | 269.3 / 263.5 | 479 / 274 | 0.876 / 0.855 | 86,024 |
+| Larger / final watch | 322.3 | 268.9 / 258.5 | 464 / 303 | 0.878 / 0.850 | 85,904 |
+
+Reply intervals include the writer and pipe transport. Each source change
+with different code compiled the candidate module graph and recorded one
+callback. Each unread-byte change compiled zero times and entered zero
+callbacks. Each read-byte change compiled zero times and entered once.
+A separate sample after first publication showed 11 parent watches and
+11 directory descriptors. The watch reserves one 8,388,609-byte scratch
+buffer for collection. Demand/watch virtual sizes were 267,524/275,720
+KiB, rollup RSS 70,016/70,084 KiB and private dirty pages 26,124/26,208
+KiB. Both processes had one live thread at that idle point. The samples
+do not measure multi-core speedup or characterize large dependency sets.
+
+Ninja queries and independent touches covered 23 distinct direct project
+link inputs across the host and both fixtures, the bridge's unwrapped
+input object and a private byte-identical bind of the SDK's LLVM DSO.
+Every affected executable linked once and the next invocation was clean.
+The runtime archive touch kept the three client objects clean. The raw
+handoff for assignment `ed9347bd-bb37-431d-b352-a14a1aeeb097` contains
+the bounded Git bundle, input identities, build and failure logs, per-run
+measurements, sanitizer starts, link maps and replay sources.

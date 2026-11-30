@@ -114,18 +114,30 @@ function(tower_driver_integrate)
     target_link_libraries(tower-retained-units PRIVATE ${client_libraries})
     set(script_root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/examples/script_import")
     set(script_package "${CMAKE_CURRENT_BINARY_DIR}/script_import")
-    foreach(client IN ITEMS host checks)
+    # ScriptWatch imports the byte implementation. Supply both utility modules
+    # in the client unit so the link has exactly one provider of each symbol.
+    set(script_libraries ${client_libraries})
+    list(REMOVE_ITEM script_libraries tower-compiler-utilities)
+    foreach(client IN ITEMS host checks bridge)
       if(client STREQUAL "host")
         set(module examples.script_import.host)
+      elseif(client STREQUAL "bridge")
+        set(module tests.script_watch_resolver_checks)
       else()
         set(module tests.script_import_checks)
       endif()
       set(script_entry "${CMAKE_CURRENT_BINARY_DIR}/script_${client}.tower")
-      file(GENERATE OUTPUT "${script_entry}" CONTENT "${production_source}import host.driver_execution;\nimport ${module};\n")
+      file(GENERATE OUTPUT "${script_entry}" CONTENT "${production_source}import host.driver_execution;\nimport library.bytes;\nimport compiler.utf8;\nimport ${module};\n")
       tower_runtime_object(script-${client} "${script_entry}" "${triple}")
-      add_executable(tower-script-${client} EXCLUDE_FROM_ALL "${script-${client}_OBJECT}")
+      set(client_object "${script-${client}_OBJECT}")
+      if(client STREQUAL "bridge")
+        set(client_object "${CMAKE_CURRENT_BINARY_DIR}/script-bridge-fault.o")
+        add_custom_command(OUTPUT "${client_object}" COMMAND "${CMAKE_LINKER}" -r --wrap=tower_reallocate
+          "${script-bridge_OBJECT}" -o "${client_object}" DEPENDS "${script-bridge_OBJECT}" VERBATIM)
+      endif()
+      add_executable(tower-script-${client} EXCLUDE_FROM_ALL "${client_object}")
       set_target_properties(tower-script-${client} PROPERTIES LINKER_LANGUAGE CXX)
-      target_link_libraries(tower-script-${client} PRIVATE ${client_libraries})
+      target_link_libraries(tower-script-${client} PRIVATE ${script_libraries})
       target_link_options(tower-script-${client} PRIVATE "-Wl,--export-dynamic-symbol=script_resolve_worker")
     endforeach()
     foreach(hook IN ITEMS load store move)
@@ -133,6 +145,14 @@ function(tower_driver_integrate)
         target_link_options(tower-script-${client} PRIVATE "-Wl,--export-dynamic-symbol=temporal_record_${hook}")
       endforeach()
     endforeach()
+    if(TOWER_DRIVER_TESTS OR TOWER_EXECUTION_TESTS)
+      add_test(NAME tower-script-import-watch-build COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target tower-script-bridge towerc)
+      add_test(NAME tower-script-import-watch COMMAND tower-script-bridge)
+      set_tests_properties(tower-script-import-watch-build PROPERTIES FIXTURES_SETUP script-import-watch)
+      set_tests_properties(tower-script-import-watch PROPERTIES FIXTURES_REQUIRED script-import-watch
+        TIMEOUT 120 FAIL_REGULAR_EXPRESSION "(^|\n)999(\n|$)")
+      set_tests_properties(tower-script-import-watch-build tower-script-import-watch PROPERTIES LABELS "native;focused;script-watch")
+    endif()
     set_target_properties(tower-script-host PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${script_package}")
     # Runtime inputs stay editable next to the executable. Each source has
     # its own build edge so a change to a dependency refreshes the package.
@@ -164,11 +184,12 @@ function(tower_driver_integrate)
     add_custom_target(check-script-import
       COMMAND "$<TARGET_FILE:tower-script-checks>"
       COMMAND "$<TARGET_FILE:tower-script-static>"
+      COMMAND "$<TARGET_FILE:tower-script-bridge>"
       COMMAND "$<TARGET_FILE:towerc>" "${syntax_example}" --jobs 1 --emit source -o script_roundtrip.tower
       COMMAND "$<TARGET_FILE:towerc>" script_roundtrip.tower --jobs 1 --interpret
       COMMAND "$<TARGET_FILE:towerc>" "${syntax_example}" --jobs 1 --emit foundation -o script_foundation.tower
       COMMAND "$<TARGET_FILE:towerc>" script_foundation.tower --jobs 1 --interpret-fast
-      DEPENDS towerc tower-script-checks tower-script-host tower-script-static VERBATIM)
+      DEPENDS towerc tower-script-checks tower-script-host tower-script-static tower-script-bridge VERBATIM)
   endif()
   set(narrow_abi_tests OFF)
   if(TOWER_NATIVE AND triple MATCHES "^x86_64-.*linux")

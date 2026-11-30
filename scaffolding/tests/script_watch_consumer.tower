@@ -1,0 +1,52 @@
+import .library.script_watch;
+import .library.temporal_source_diff;
+import .library.bytes;
+import .library.bytes_types;
+import .library.testing;
+
+// Retained oracle applies only the replacement ranges to independently owned
+// bytes. The full after-image checks the result after all splices.
+struct ScriptMirror {
+    rows: ScriptObserved[4]; batches: usize; edits: usize; reject: bool;
+    inserted: usize; removed: usize;
+}
+fn script_consume(m: ScriptMirror*, ticket: ScriptWatchTicket, edits: ScriptEdit*, count: usize): bool {
+    assert(script_cancel(ticket.owner, ticket) == ScriptWatchStatus.Busy);
+    if m.reject { return false; }
+    for (var i: usize = 0; i < count; i++) {
+        var e = &edits[i];
+        assert(e.key < convert(u64, sizeof(decltype(m.rows)) / sizeof(ScriptObserved)));
+        var row = &m.rows[convert(usize, e.key)];
+        assert(script_equal(row, e.prior, e.before));
+        var replacement: ByteBuffer = default;
+        var at: usize = 0;
+        for (var j: usize = 0; j < e.diff.change_count; j++) {
+            var change = e.diff.changes[j];
+            assert(at <= change.before.start && change.before.start <= e.before.size
+                && change.before.size <= e.before.size - change.before.start);
+            assert(bytes_append(&replacement, row.bytes.data + at, change.before.start - at));
+            assert(replacement.length == change.after.start && change.after.start <= e.after.size
+                && change.after.size <= e.after.size - change.after.start);
+            assert(bytes_append(&replacement, e.after.data + change.after.start, change.after.size));
+            at = change.before.start + change.before.size;
+            m.inserted += change.after.size;
+            m.removed += change.before.size;
+        }
+        assert(bytes_append(&replacement, row.bytes.data + at, row.bytes.length - at));
+        bytes_dispose(&row.bytes);
+        *row = { state: e.current, bytes: replacement };
+        assert(script_equal(row, e.current, e.after));
+        m.edits++;
+    }
+    m.batches++;
+    return true;
+}
+fn script_mirror_close(m: ScriptMirror*): void {
+    for (var i: usize = 0; i < sizeof(decltype(m.rows)) / sizeof(ScriptObserved); i++) {
+        bytes_dispose(&m.rows[i].bytes);
+    }
+}
+var script_unlimited: usize = ~convert(usize, 0);
+fn script_publish(w: ScriptWatch*, t: ScriptWatchTicket, m: ScriptMirror*): ScriptWatchStatus {
+    return script_flush(ScriptMirror, w, t, w.last_change, 0, script_unlimited, m, script_consume);
+}

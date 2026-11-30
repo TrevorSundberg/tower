@@ -1,0 +1,13 @@
+import .library.script_watch;
+import .library.temporal_source_diff;
+
+// The embedding service supplies a live controller pointer in this instance.
+// A virtual remove carries present=false and length=0. No filesystem imports.
+export fn script_vfs_push(w: ScriptWatch*, epoch: u64, key: u64, revision: u64,
+    now: u64, present: bool, data: u8*, length: usize): ScriptWatchStatus {
+    if w == null { return ScriptWatchStatus.Invalid; }
+    var ticket = init(ScriptWatchTicket) { owner: w, epoch: epoch };
+    var image = init(SourceSnapshot) { data: data, size: length };
+    return script_push(w, ticket, key, revision, now,
+        present ? ScriptPresence.Present : ScriptPresence.Missing, image);
+}

@@ -1,0 +1,7 @@
+import script_watch_poll_checks;
+import .host.driver_input_posix;
+
+extern fn rename(from: u8*, to: u8*): i32;
+export fn script_fixture_replace(from: u8*, to: u8*): bool {
+    return rename(from, to) == 0;
+}

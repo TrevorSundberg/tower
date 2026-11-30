@@ -1,0 +1,194 @@
+import tower;
+import script_watch_linux;
+import script_resolver;
+import script_inputs;
+import driver_support;
+import .compiler.module_read_status;
+import .library.script_watch;
+import .library.script_import;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.temporal_source_diff;
+import .library.temporal_guest;
+import .library.vector;
+
+struct ScriptWatchFile { path: ByteBuffer; parent: ByteBuffer; binding: ScriptLinuxPath; }
+struct ScriptWatchResolver {
+    resolver: ScriptResolver;
+    linux: ScriptLinuxSet;
+    files: vector(ScriptWatchFile);
+    input: ByteBuffer;
+    scratch: ByteBuffer;
+    next_key: u64;
+    revision: u64;
+    dirty: bool;
+    refused: bool;
+    calls: usize;
+}
+
+fn script_watch_files_close(files: vector(ScriptWatchFile)*): void {
+    foreach (var &file in files) { bytes_dispose(&file.path); bytes_dispose(&file.parent); }
+    vector_dispose(files);
+}
+
+fn script_watch_file(files: vector(ScriptWatchFile)*, path: u8*): ScriptWatchFile* {
+    foreach (var &file in files) { if driver_same(file.path.data, path) { return file; } }
+    return null;
+}
+
+fn script_watch_add(b: ScriptWatchResolver*, files: vector(ScriptWatchFile)*, path: u8*): bool {
+    if script_watch_file(files, path) != null { return true; }
+    var old = script_watch_file(&b.files, path);
+    var at = strlen(path);
+    while at > 0 && path[at - 1] != 47 { at--; }
+    if at == 0 || path[at] == 0 { return false; }
+    var row: ScriptWatchFile = default;
+    if old != null { row.binding.key = old.binding.key; }
+    else {
+        if b.next_key == ~convert(u64, 0) { return false; }
+        row.binding.key = ++b.next_key;
+    }
+    if driver_text(&row.path, path) && host_text_terminate(&row.path)
+        && bytes_append(&row.parent, path, at) && host_text_terminate(&row.parent) {
+        row.binding.parent = row.parent.data;
+        row.binding.name = row.path.data + at;
+        if vector_push(files, row) { return true; }
+    }
+    bytes_dispose(&row.path); bytes_dispose(&row.parent);
+    return false;
+}
+
+// Reconcile outside script_flush. On refusal retain every prior subscription
+// (and its queued version) and extend it with the failed lookup candidates.
+fn script_watch_rearm(b: ScriptWatchResolver*): ScriptWatchStatus {
+    var r = &b.resolver;
+    var next: vector(ScriptWatchFile) = default;
+    defer script_watch_files_close(&next);
+    if !script_watch_add(b, &next, b.input.data) || !script_watch_add(b, &next, r.source.data) { return ScriptWatchStatus.Memory; }
+    var probes: ScriptInputs* = null;
+    if b.refused {
+        foreach (var &file in &b.files) {
+            if !script_watch_add(b, &next, file.path.data) { return ScriptWatchStatus.Memory; }
+        }
+        probes = r.failed_reads.files.length != 0 ? &r.failed_reads : &r.rejected.inputs;
+    } else { if r.active != null { probes = &r.active.inputs; } }
+    if probes != null {
+        foreach (var &probe in &probes.files) {
+            if !script_watch_add(b, &next, probe.path.data) { return ScriptWatchStatus.Memory; }
+        }
+    }
+    var same = next.length == b.files.length;
+    for (var i: usize = 0; same && i < next.length; i++) { same = next.data[i].binding.key == b.files.data[i].binding.key; }
+    if !same {
+        var paths: vector(ScriptLinuxPath) = default;
+        defer vector_dispose(&paths);
+        foreach (var &file in &next) { if !vector_push(&paths, file.binding) { return ScriptWatchStatus.Memory; } }
+        var w = &b.linux.controller;
+        var epoch = w.epoch + 1;
+        var status = script_linux_dependencies(&b.linux, epoch, paths.data, paths.length);
+        if w.epoch == epoch {
+            var old = b.files;
+            b.files = next;
+            next = old;
+        }
+        if status != ScriptWatchStatus.Ok { return status; }
+    }
+    // Seed only bytes known to belong to a successful publication. The next
+    // pump arms before sampling so a rename during compilation is observed.
+    if !b.refused && probes != null {
+        var w = &b.linux.controller;
+        for (var i: usize = 0; i < w.count; i++) {
+            var row = &w.bindings[i];
+            if row.accepted.state != ScriptPresence.Unknown || row.pending.state != ScriptPresence.Unknown { continue; }
+            var probe = script_probe(probes, b.files.data[i].path.data);
+            if probe == null || (probe.status != ModuleReady && probe.status != ModuleMissing) { continue; }
+            var state = probe.status == ModuleReady ? ScriptPresence.Present : ScriptPresence.Missing;
+            var image: SourceSnapshot = { data: probe.bytes.data, size: probe.bytes.length };
+            var status = script_seed(w, script_ticket(w), row.key, b.revision, state, image);
+            if status != ScriptWatchStatus.Ok { return status; }
+        }
+    }
+    b.dirty = false;
+    return ScriptWatchStatus.Ok;
+}
+
+fn script_watch_close(b: ScriptWatchResolver*): bool {
+    if b.linux.controller.submitting || !script_close(&b.resolver) { return false; }
+    var ok = true;
+    if b.linux.controller.active { ok = script_linux_cancel(&b.linux, script_ticket(&b.linux.controller)) == ScriptWatchStatus.Ok; }
+    script_watch_files_close(&b.files);
+    bytes_dispose(&b.input); bytes_dispose(&b.scratch);
+    var epoch = b.linux.controller.epoch;
+    *b = default;
+    b.linux.controller.epoch = epoch;
+    return ok;
+}
+
+fn script_watch_open(b: ScriptWatchResolver*, module: ScriptModule, namespace_id: u64): bool {
+    if !script_open(&b.resolver, module, namespace_id) { return false; }
+    b.dirty = true;
+    if driver_text(&b.input, b.resolver.source.data) && driver_text(&b.input, ".input")
+        && host_text_terminate(&b.input) && bytes_reserve(&b.scratch, ModuleMaximumSourceBytes + 1)
+        && script_watch_rearm(b) == ScriptWatchStatus.Ok { return true; }
+    script_watch_close(b);
+    return false;
+}
+
+fn script_watch_collect(b: ScriptWatchResolver*, now: u64): ScriptWatchStatus {
+    if b.dirty {
+        var status = script_watch_rearm(b);
+        if status != ScriptWatchStatus.Ok { return status; }
+    }
+    if b.revision == ~convert(u64, 0) { return ScriptWatchStatus.Limit; }
+    return script_linux_pump(&b.linux, script_ticket(&b.linux.controller), ++b.revision, now, b.scratch.data, b.scratch.capacity);
+}
+
+fn script_watch_submit(b: ScriptWatchResolver*, ticket: ScriptWatchTicket, edits: ScriptEdit*, count: usize): bool {
+    var w = ticket.owner;
+    var r = &b.resolver;
+    var first = &w.bindings[0];
+    var input: SourceSnapshot = { data: first.accepted.bytes.data, size: first.accepted.bytes.length };
+    if edits[0].key == first.key { input = edits[0].after; }
+    if input.size != sizeof(array_type(u8, 2)) {
+        driver_error("Expected two input bytes in ", b.input.data); return false;
+    }
+    if count == 1 && edits[0].key == first.key && r.active != null && script_probe(&r.active.inputs, b.input.data) == null {
+        var ok = temporal_guest_repair(&r.owner, r.owner.revision, input.data, input.size);
+        b.calls = r.owner.history.reruns;
+        if !ok { driver_error("Script input repair refused for ", b.input.data); }
+        return ok;
+    }
+    var offered: ScriptInputs = default;
+    defer script_inputs_close(&offered);
+    var at: usize = 0;
+    for (var i: usize = 0; i < w.count; i++) {
+        var row = &w.bindings[i];
+        var state = row.accepted.state;
+        var bytes: SourceSnapshot = { data: row.accepted.bytes.data, size: row.accepted.bytes.length };
+        if at < count && edits[at].key == row.key { state = edits[at].current; bytes = edits[at++].after; }
+        if state == ScriptPresence.Unknown { continue; }
+        script_observe(bits(void*, &offered), b.files.data[i].path.data,
+            state == ScriptPresence.Present ? ModuleReady : ModuleMissing, bytes.data, bytes.size);
+    }
+    if offered.failed { driver_error("Cannot retain watched script batch: ", r.source.data); return false; }
+    // Payload allocations stay stable when ownership of the vector moves.
+    var seed = script_probe(&offered, b.input.data);
+    if seed == null || !script_begin_owned(r, &offered) { return false; }
+    var result = script_finish_input(r, seed.bytes.data, seed.bytes.length, true);
+    b.calls = r.load.calls;
+    b.dirty = true;
+    return result != TemporalGuestChange.Refused;
+}
+
+fn script_watch_flush(b: ScriptWatchResolver*, now: u64, quiet: u64, limit: usize): ScriptWatchStatus {
+    if b.resolver.worker != null || b.resolver.owner.busy { return ScriptWatchStatus.Busy; }
+    b.calls = 0;
+    var w = &b.linux.controller;
+    var status = script_flush(ScriptWatchResolver, w, script_ticket(w), now, quiet, limit, b, script_watch_submit);
+    if status == ScriptWatchStatus.Rejected { b.refused = true; }
+    if status == ScriptWatchStatus.Ok || status == ScriptWatchStatus.Idle {
+        if b.refused { b.dirty = true; }
+        b.refused = false;
+    }
+    return status;
+}

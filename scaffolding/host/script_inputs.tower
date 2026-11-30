@@ -40,12 +40,40 @@ fn script_observe(context: void*, path: u8*, status: u32, data: u8*, size: usize
     }
 }
 
+extern fn frontend_modules_read_with(modules: void*, context: void*,
+    reader: function(u32, void*, u8*, vector(u8)*)): void;
+extern fn tower_utf8_validate(source: u8*, size: usize, reject_nul: u32): u32;
+
+fn script_probe(inputs: ScriptInputs*, path: u8*): ScriptProbe* {
+    foreach (var &file in &inputs.files) {
+        if strcmp(file.path.data, path) == 0 { return file; }
+    }
+    return null;
+}
+
+// Offered missing files also shadow disk. Only a new candidate consults disk.
+fn script_read(context: void*, path: u8*, text: vector(u8)*): u32 {
+    var offered = bits(ScriptInputs*, context);
+    var file = script_probe(offered, path);
+    if file == null { return frontend_module_read_disk(path, text); }
+    if file.status != ModuleReady { return file.status; }
+    if file.bytes.length > ModuleMaximumSourceBytes { return ModuleSourceLimit; }
+    if tower_utf8_validate(file.bytes.data, file.bytes.length, 1) == 0 { return ModuleInvalidSource; }
+    if !vector_reserve(text, file.bytes.length + 1) { offered.failed = true; return ModuleReadFailure; }
+    if file.bytes.length != 0 { copy(text.data, file.bytes.data, file.bytes.length); }
+    text.data[file.bytes.length] = 0;
+    text.length = file.bytes.length;
+    return ModuleReady;
+}
+
 enum ScriptInputState: u8 { Same, Changed, Failed }
-fn script_input_state(inputs: ScriptInputs*, ranges: usize*): ScriptInputState {
+fn script_input_state(inputs: ScriptInputs*, offered: ScriptInputs*, ranges: usize*): ScriptInputState {
     foreach (var &file in &inputs.files) {
         var text: vector(u8) = default;
         defer vector_dispose(&text);
-        if frontend_module_read_disk(file.path.data, &text) != file.status { return ScriptInputState.Changed; }
+        var status = script_read(bits(void*, offered), file.path.data, &text);
+        if status == ModuleReadFailure { return ScriptInputState.Failed; }
+        if status != file.status { return ScriptInputState.Changed; }
         if file.status != ModuleReady { continue; }
         if text.length == file.bytes.length && (text.length == 0 || memcmp(text.data, file.bytes.data, text.length) == 0) { continue; }
         var diff: TemporalSourceDiff = default;
