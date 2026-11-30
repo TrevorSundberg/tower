@@ -158204,3 +158204,96 @@ Linux supplement match their Tower sources. Replacing the single guest
 module row with its previous text reproduces the complete previous
 editable compiler recipe. The browser packaging worker can use these
 checks to preserve the revised public library on its next release.
+
+### A fatal Wayland quit in the normal Vulkan game
+
+Assignment 191ce3a0-08fa-4f20-adc5-8d8142bcf152 compared public main
+`431cff2b` with local implementation `ba61532e` on host 2. The supplied
+d5c589c8 packet verified at SHA-256
+`3bccb60e8f5794d8f6a1b65b2e94292f5bdcb9d8b3b974abc85e8a4c280a333e`
+and all 295 indexed members passed. Its decorated return from fullscreen
+produced Weston error 4, followed by SDL quit and process status 0 before
+the requested 700 frames. Host 2's checked-in bootstrap reproduced the
+receipt's application object byte for byte. The candidate executable was
+`8cd580dd776e2795d74f4693ce4555bea25133b7da9e1d2ff1b375f242a3571e`.
+
+SDL sends quit for both the close button and a fatal display error. The
+normal loop immediately returned the result of retiring its swapchain.
+Retirement could succeed with a dead compositor. The generated capture path
+already treats an interrupted capture as failure. A FIFO feedback wait with
+a null SDL event pointer returns control to the normal poll loop.
+
+The frame owner now borrows the window's `wl_display` from SDL alongside
+its surface. It resolves `wl_display_get_error` on its existing client
+library. A nonzero result is sticky and fatal. The loop checks it after
+polling, before the quit return or another acquire. The owner reads it once
+more on exit while the window and library are live, reports the numeric
+error and tells the caller to skip fullscreen restoration on a lost display.
+The existing defers cancel pending feedback and retire all owned resources.
+A healthy quit still propagates an idle failure. X11 takes the existing
+non-Wayland open path. [SDL window properties](https://wiki.libsdl.org/SDL3/SDL_GetWindowProperties)
+and [Wayland client API](https://wayland.freedesktop.org/docs/html/apb.html).
+
+On a private 1280×800 TigerVNC display, Weston 10.0.1 used its native
+Wayland desktop shell, X11 backend and Pixman. Tower used SDL 3.2.24 and
+Vulkan adapter 0, Mesa 22.3.6 llvmpipe (LLVM 15.0.6, 256 bits), FIFO,
+graphics and present family 0. The Debian libdecor 0.1.1 and Cairo plugin
+hashes matched d5c589c8. On both builds the shell maximize shortcut and two
+game Alt+Enter presses committed 1280×792 against the same 1280×768 grant.
+The live title-bar control clicked the Cairo close button on the healthy window.
+
+| Normal game, 14-second guard | Base exit | Candidate exit | Candidate observation |
+| --- | ---: | ---: | --- |
+| Decorated return, 700 requested | 0 | 1 | Protocol error 4, display errno 71 (EPROTO), exit in 1.14 s |
+| Wayland close, 700 requested | 0 | 0 | Close-requested, quit and window destruction in 0.14 s |
+| Wayland bound | 0 | 0 | 30 presented |
+| X11 bound | 0 | 0 | 30 presented |
+| X11 WM close, 700 requested | 0 | 0 | Openbox Alt+F4, close-requested, quit and destruction |
+
+Terminating Weston during a separate fullscreen candidate run gave errno
+32 (EPIPE), retired a pending callback and exited 1 in 0.59 s under GDB.
+The application PLT trace after the protocol diagnostic showed device idle,
+fence, five image views, swapchain, command pool, device, surface and
+instance destruction, then window destruction and video shutdown. There
+was no subsequent acquire, submit or present. The close trace also reached
+these destructors. The bounded trace observed disposal of a pending frame
+callback. No live game toplevel remained after the close or protocol error.
+
+A Tower linker probe left an unrelated SDL “Invalid window” error at actual
+quit. Healthy close still returned 0. With a real successful idle followed
+by an injected device-lost result, healthy close returned 1. With both
+failures, errno 71 was reported before VkResult −4 and exit was 1.
+Withholding the SDL quit event after the protocol error still produced
+errno 71 and exit 1. The existing window usage and VSync recording tests
+also passed. In separate 120-frame runs the entire 720×450 Wayland client
+crop and the X11 drawable matched the receipt's castle PPM at SHA-256
+`a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410`.
+The X11 check decoded the recorded XWD pitch, channel masks and byte order.
+The first Netpbm conversion gave different channels for that DirectColor dump.
+
+Both versions were built with one Tower job for x86_64-linux-gnu and the
+public host runtime. Interleaved software FIFO trials used a Ryzen 5 3600
+(6 cores, 12 threads), LP_NUM_THREADS=2, one warm-up pair and three measured
+pairs per affinity. All 30-frame stdout pairs matched. Median wall/CPU
+seconds and maximum RSS KiB on CPU 0 were 0.64/0.07/74520 before and
+0.64/0.07/74468 after. On CPUs 0–3 they were 0.66/0.10/74416 before and
+0.67/0.11/74392 after. These are process and frame-pacing measurements
+with software Vulkan. The new display borrow and function pointer share
+the existing stack owner and the game allocates no per-frame storage for them.
+
+LLVM 19 instrumented the game and linked host runtime. Address-only checks
+exercised the decorated disconnect and healthy close. Leak checking after
+bounded completion reported 21,725 bytes in 673 allocations on the base
+and 19,192 in 618 on the candidate, with fontconfig, D-Bus and unresolved
+frames. Decorated TSan runs on both builds stopped at a fontconfig race.
+The candidate completed 30 frames under TSan with SDL direct xdg-shell.
+The first instrumentation attempt used an incompatible shadow mapping
+from a three-field target triple. The recorded rerun normalized the triple
+before the pass. Tower source-level UBSan and hardware scanout were outside
+these checks. One debugger close observer clicked the Weston panel and
+timed out. The corrected observer moves an obscured title bar into view
+and requires SDL's close-requested event. Raw failure logs are retained.
+
+The worker packet contains the two-commit source bundle, original receipt,
+exact build/observer commands, compiler input hashes, test records and
+raster captures. The rendering manager owns integration and publication.
