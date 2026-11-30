@@ -2056,6 +2056,41 @@ export fn frontend_modules_used_name(environment: ModuleEnvironment*, index: usi
     return environment.used.data[index];
 }
 
+// The optimized library-object request has one root, registered imports and
+// no test discovery. Copy its completed names before this environment is reused.
+// A zero result declines retention. The caller freezes the entire namespace,
+// grammar, target and generator across validation of a changed existing path.
+export fn frontend_object_reads(environment: ModuleEnvironment*, output: u8*, capacity: usize): usize {
+    if environment == null || environment.used.length == 0 || environment.test_discovery != null { return 0; }
+    var size: usize = 0;
+    var root = false;
+    foreach (var name in &environment.used) {
+        var length = syntax_text_length(name) + 1;
+        if length > ~convert(usize, 0) - size { return 0; }
+        if output != null {
+            if length > capacity - size { return 0; }
+            copy(output + size, name, length);
+        }
+        size += length;
+        root ||= module_equal(name, environment.entry.data);
+    }
+    return root ? size : 0;
+}
+
+// Both spans are owned by this synchronous host request. Reject malformed
+// receipts as well as an observed path. Paths come from the frozen recipe.
+export fn frontend_object_spares(reads: u8*, size: usize, changed: u8*): bool {
+    if reads == null || size == 0 || changed == null || changed[0] == 0 { return false; }
+    var start: usize = 0;
+    for (var i: usize = 0; i < size; i++) {
+        if reads[i] == 0 {
+            if i == start || module_equal(reads + start, changed) { return false; }
+            start = i + 1;
+        }
+    }
+    return start == size;
+}
+
 export fn frontend_modules_implicit(environment: ModuleEnvironment*): bool {
     // Retain the host ABI; ordinary files no longer acquire implicit imports.
     return false;
