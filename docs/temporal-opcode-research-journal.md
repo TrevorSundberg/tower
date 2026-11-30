@@ -161495,3 +161495,150 @@ reviewed source beside the newer generated Linux runtimes. The published review
 changes documentation only. Repair `c9a16fb3` owns the redundant compilation.
 Independent shared-pool assignment `c9b17c61` will capture guest and host
 stdout/stderr across two-script acceptance, refusal and recovery.
+
+### Byte inspector and fare snapshots in the common editor, host 11
+
+**Acceptance passed on the supplied reference.** Each accepted byte image produced
+the four fresh-owner values, the expected entries at the Tower callback boundary
+and the exact guest stdout. The original byte project failed on a real positive
+short read. Apply source commit `8c7a0d06b81be2ed2dc56465d5aab0e75a5a706d`
+at release review. Its parent restores the original common-editor entry, which
+was absent from the assigned base `694d414666e033ec24efc89134b4d2d9f9d75da3`.
+The source commit changes one hunk. The fare control is the manager's supplied
+fix. Qualification used a private copy of the two example rows.
+
+#### Source and native receipts
+
+The two producer archives and all eight required members matched the assignment
+manifest. The ten coordinator artifacts, 76 installed SDK files and 167 browser
+assets passed their hash inventories. The original examples came from
+`95a18afaac5b734308b766822c99013d39444413`. The retained platform matrix in
+`59837ce3` covers native reads on two other targets. The retained browser
+selection in `c0032029` records both original dropdown tests passing on both
+profiles. This worker exercised the repaired source with their input sequences
+and independently checked the native stream.
+
+The SDK's `platform_read` contract permits any positive count up to the requested
+length. On the first call for the three bytes C3 A9 00, the original read C3 and
+trapped. With the fix, the Linux read requests had lengths 3, 2, 1 and received
+one byte each. The writer waited for each byte to leave the pipe. The inspector
+saves its staging address once and advances it by the returned count. The
+capacity guard precedes the loop, and counter capture and publication follow
+the last byte. Empty images require no read. The published project rows contain
+separate entry and companion modules for each example. The qualification patch
+fits entirely in the inspector entry.
+
+One retained owner saw the following sequence. Each digit in the entries column
+is the observed delta for first byte, low nibble, hex digit and byte count,
+in that order. The fixture checked every staged byte and every numeric value.
+
+| Input (hex where indicated) | Bytes | Entries |
+| --- | ---: | --- |
+| C3 A9 00 | 3 | 1111 |
+| A | 1 | 1111 |
+| Q | 1 | 1100 |
+| Q again | 1 | 0000 |
+| Empty | 0 | 1111 |
+| 00 78 | 2 | 0001 |
+| 0123456789ABCDEF twice | 32 | 1101 |
+| Request exceeding capacity | 33 | Refused before reading. All four cumulative counters held. |
+| Same 32 bytes after refusal | 32 | 0000 |
+| Qé | 3 | 1111 |
+
+The native oversize entry supplied a rejected length with the next valid image
+already in the pipe. The browser supplied an actual 33-byte string and replaced
+it after rejection. In the native run the 75 adjacent bytes produced 351 stdout
+bytes on the retained owner and 568 on independent fresh owners. The original
+contiguous, fixed contiguous and fixed split retained receipts and stdout
+matched. Both contiguous versions passed the fresh-owner checks. Native
+`project_entries` and `project_value` supplied the numerics independently of
+stdout. Partial EOF, a write-only fd, and a prefix followed by EAGAIN each
+returned process status 1, empty stdout and exactly `Incomplete byte image`
+plus LF.
+
+#### Common editor
+
+The compact receiver reconstructed Pages `23587f4a69e583529e6b45b835cc2182da68e9ac`.
+The test served a loopback source overlay with the two fixed files. The packaged
+companions matched Git byte for byte. Chromium 156.0.8078.108, Node 24.22.3
+and Playwright 1.65.1 ran the desktop 1440×1000 and emulated Pixel 7 393×851
+cases, one worker at a time. The unmodified worker passed 4/4. The independent
+one-byte import cap also passed 4/4 and logged actual positive short counts.
+Every run selected the project, filled the standard Input pane, and checked
+the displayed Tower counters and exact stdout. Editing the inspector capacity
+from 32 to 2 rejected the existing three-byte image and accepted é with four
+fresh entries. Editing fare seats from 4 to 2 recomputed trip 48 to cars 2,
+price 8 and total 16 with three fresh entries.
+
+| SHA-256 identity | Byte inspector | Fare |
+| --- | --- | --- |
+| Original entry | `230aed95220b5bd0e07b2f8ccd739a5f2eca9719bf271bad857e98f670ad1f8c` | `930fb7129c7f4bfebc99b52d90ca688a80b3c3719c1e0c100edb03d3d38433c1` |
+| Fixed entry | `91cd09af9b83f3d4a0e9c23679dff40c22d3b2048b00517b3bb4d8ae50fff423` | `711917a46aa579b044775b6a06dcbe474f621179fbd088b8515625fefee80b06` |
+| Fixed project row (UTF-8 JSON.stringify of received row) | `0de100f19974d2b07eda65b9ee8081c753fdee8e543584b3a3baaff9bf35d2cc` | `6bc8ba9a74e79ac10b1ea308bcbc696c03886e80a0caaa48ebe79834fcaf6488` |
+| Browser guest Wasm | `19c1486d46fc0a70d1f3c3423eacc3245bf51d95b273f2f62a7c1e1b2a738f20` | `3ca5dc2d0ccc2eb5dc3f4f646599d92e4171a23efbc023a4e1380ff77009c0a9` |
+| Guest Wasm after editing the constant | `af3d50f45def5d2983658dc972a0f363e969af369c7a79463b516ce19b190675` | `21ca93eec4c8881d4edc7c6fa33a7a27b2357add75b68613414d4abab586d62b` |
+
+The native SDK executable was `97e80951a6dbf75a57c235b5a14b4cf09b9199159f5e8f5c91f11c079d2c802e`
+from source `6ba3ac8d981d924c3a9ca070cdcac824e6a3b971`. The Linux host runtime IR
+was `80f8b843ef6469b6ab43e34311ac7244d0610539f7ba726cd3c3224f4e9e1ee9`.
+The browser LLVM reactor was `9a6b2a1413ac3a3bb935431b97c58dce85cbe8d8cf9823931c3a21b02c3ba591`
+compressed and `1282eb4e209e152ce1e49c8ac99e9849cbacd737351b91934cbe991a1727cd5d`
+at WebAssembly.compile. The default temporal worker was
+`d157490b57ed79b4c55137f9f52150abff9b2fd90399140b7a3c32c7ec644644`.
+The served examples.json was `0010e4e1d1f6cb2931a119535ea6084c5782690fb117dff513559e6420a7194f`.
+
+#### Native cost on contiguous input
+
+Linux x86-64, Xeon E5-2699 v4, 88 logical CPUs visible, cgroup quota 10.56
+cores, timed guests pinned to CPU 11. One compiler job, LLVM 19.1.7,
+SDK default object optimization and Clang -O2 for the SDK host runtime.
+Each process read a frozen regular file on a warm filesystem, wrote stdout
+to a regular file and checked each row inside the measurement. The driver
+compared all stdout bytes against an independent Tower fixture after exit.
+Original and fixed order alternated by pair. Startup spans process launch
+through close and exit after one image (20 samples per version/case).
+First spans owner open through the first checked receipt. Warm samples
+cover 50,000 further applications on that owner (eight runs per version/case).
+Numbers below are medians. No other qualification jobs ran during the timing.
+
+| Case | Version | Startup wall/CPU µs | First wall/CPU µs | Warm wall/CPU ns per image | Process peak KiB, startup/warm |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Same 3-byte image | Original | 1035/886 | 77.5/77.0 | 1023/1022 | 1572/1504 |
+| Same 3-byte image | Fixed | 1037/883 | 76.9/76.4 | 1023/1023 | 1596/1504 |
+| Alternating first byte, 32 bytes | Original | 818/693 | 56.9/55.8 | 11048/11045 | 1504/1600 |
+| Alternating first byte, 32 bytes | Fixed | 829/714 | 54.9/54.5 | 10922/10920 | 1556/1560 |
+| Fare alternating 63 and 73 | Original | 833/700 | 47.6/47.3 | 5828/5826 | 1572/1596 |
+| Fare alternating 63 and 73 | Fixed | 824/698 | 47.2/46.8 | 5719/5718 | 1524/1592 |
+
+Warm wall ranges overlapped for each pair. The largest difference between warm
+medians was 1.9%. The change adds a loop around the read. Contiguous input
+satisfies it in one call. Separate process-status sampling supplied the median
+of three Linux VmHWM observations per cell. The wait4 high-water figure in the
+raw launch rows includes launcher memory. Separate link-wrapped allocator runs
+counted successful malloc/realloc calls and glibc usable bytes for allocations
+made through the executable. Both versions had identical totals. The 3-byte
+case stayed at 22 grants and 6,680 live bytes. The changing 32-byte case reached
+450,022 cumulative grants, 6,680 retained bytes and a 7,264-byte peak. Fare
+reached 300,015 grants, 2,192 retained bytes and a 2,384-byte peak. Every owner
+closed with zero live bytes. These are single-owner guest measurements.
+
+#### Instrumentation and handoff
+
+The repository's Tower instrument_llvm tool instrumented both the guest and
+the hosted Linux runtime IR. Link maps and hooks cover project_apply,
+system read/write transport and the runtime using libc allocation. ASan/LSan
+passed retained, fresh, fragmented and fare controls, plus the expected EOF
+and EBADF exits. TSan passed all four positive controls with the non-PIE
+link. The initial PIE runs failed during TSan startup at the container's
+personality(ADDR_NO_RANDOMIZE) restriction. Five non-PIE attempts also
+failed there before successful runs. Each failed log is retained. The
+project owns one synchronous history. These checks cover the tested guest
+accesses. Source-level UBSan instrumentation for Tower and browser sanitizers
+are unavailable in this pipeline.
+
+Assignment `73cf067c-e534-4d8b-9611-df789b53a262` carries the source bundle
+and one-hunk patch, build and replay commands, frozen inputs, native output,
+syscalls, raw medians' samples, link maps, browser rows, screenshots and
+hash inventories. Use the patch or its single repair commit against the
+matching editor source. Public package selection and publication remain
+with the manager.
