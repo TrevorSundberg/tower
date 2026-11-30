@@ -177,9 +177,11 @@ native x64 Windows console, use PowerShell 7.4 and the separately pinned ZIP.
 The **Native Windows live window transitions** workflow accepts
 `bound_vertex_only=true` for this case. The observer copies the visible
 client from the desktop DC. The three raw files contain top-down B,G,R,X
-bytes, with X reserved. It checks each RGB triplet at 64×32, sends C to
-the foreground game, checks the swapped frame and resizes the same HWND
-to a 192×96 client. The oracle evaluates new pixel centers at that extent.
+bytes, with X reserved. The game requests 64×32. The observer checks every
+RGB triplet at the client size Windows grants, sends C to the foreground
+game, then checks the swapped frame. It enlarges the same client by 128
+pixels horizontally and 64 vertically and checks the resulting image.
+The report compares both observed extents with the actual swapchains.
 The report includes client rectangles, mapped loader/ICD hashes, presenter
 and observer exits and a detailed Vulkan API dump. API dump is a trace layer.
 

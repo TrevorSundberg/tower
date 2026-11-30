@@ -155068,3 +155068,15 @@ same sealed executable with its existing --undecorated setting for the 64×32
 test. The three expected images, C input, resize and trace checks are identical.
 The separate exclusive-focus control in that run regained focus and then
 failed its native geometry check.
+
+Native Windows 46335492592 returned a 136×39 borderless client and matching
+swapchain. Both native modes therefore require an extent-aware observer.
+The repaired Tower observer uses the same arbitrary-extent pixel-center rule
+as macOS. It holds the initial rectangle through the C input, enlarges the
+client by 128×64 and compares every captured RGB value again. The console
+script checks both extents against the game’s swapchain log. Two bootstrap
+builds of the new PE from 3b62db74 gave SHA-256
+e5449051e0d91d6bfff05d5996772f2c0db1bab3501d2e9e5b1b113b38c8a5d8.
+All five other members matched the previous package byte for byte. The
+earlier decorated, exclusive, focus, VSync and minimize suite passed on this
+runner. The prior bound-vertex refusal remains in artifact 15339742901.

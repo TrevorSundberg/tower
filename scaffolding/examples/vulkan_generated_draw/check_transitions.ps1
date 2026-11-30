@@ -162,13 +162,13 @@ try {
         if ($VSyncOnly -or $MinimizeOnly) { throw 'Select a single focused case' }
         $archive = "$evidence/vertex-window-win64.zip"
         $archiveHash = (Get-FileHash $archive).Hash
-        if ($archiveHash -ne 'bc6a4e1b05e9127c8cdb1d852a70dc5dc57de06a24a9502f7f48244685c56b62') { throw 'Unexpected bound-vertex archive' }
+        if ($archiveHash -ne '6b5c32b05b4b53b9ccdbbecf3148911fe47851d14d43db46b6527fdfd9a3960e') { throw 'Unexpected bound-vertex archive' }
         Expand-Archive -LiteralPath $archive -DestinationPath $package
         $observer = Join-Path $package vertex_window_probe.exe
         @(
             "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
             "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
-            "game_source=f745e88359a37c1ff526e9cf85ca8fe4f01623c3 observer_source=22cb040a19124dcd082053429c032ed2693b0dfb"
+            "game_source=f745e88359a37c1ff526e9cf85ca8fe4f01623c3 observer_source=3b62db74125ca1ba270f750dc53f6b2dd9469eec"
             "$archiveHash  vertex-window-win64.zip"
             Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Out-String
             Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
@@ -215,9 +215,17 @@ try {
         Invoke-Game $dir '--bound-vertex --undecorated --adapter 0 --frames 12000'
         $lines = Get-Content "$dir/app.stdout"
         foreach ($receipt in 'windows','VK_KHR_win32_surface','SwiftShader Device (Subzero)','CPU (software)','driver_id=10',
-            'physical_device_index=0','swapchain_width=64','swapchain_height=32','swapchain_width=192','swapchain_height=96',
+            'physical_device_index=0',
             'presented_swapped_colors=0','presented_swapped_colors=1') {
             if ($lines -cnotcontains $receipt) { throw "Missing game receipt $receipt" }
+        }
+        $observed = @(Select-String -LiteralPath "$dir/probe.stdout" -Pattern '^observed_drawable=(\d+x\d+)$' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value })
+        $created = @([regex]::Matches(($lines -join "`n"), '(?m)^swapchain_width=(\d+)\nswapchain_height=(\d+)$') |
+            ForEach-Object { "$($_.Groups[1].Value)x$($_.Groups[2].Value)" })
+        if ($observed.Count -ne 3 -or $observed[0] -ne $observed[1] -or $observed[1] -eq $observed[2] -or
+            $created -notcontains $observed[0] -or $created[-1] -ne $observed[2]) {
+            throw "Desktop captures ($observed) did not match the created swapchains ($created)"
         }
         foreach ($call in 'vkCmdBindVertexBuffers','vkCmdDraw','vkAcquireNextImageKHR','vkQueueSubmit','vkQueuePresentKHR') {
             $pattern = if ($call.StartsWith('vkCmd')) { "^$call\(.* returns void:" } else { "^$call\(.* returns VkResult VK_SUCCESS" }
