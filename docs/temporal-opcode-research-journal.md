@@ -165079,3 +165079,29 @@ the prior per-pair validation-layer finding. Device TSan aborted at
 0x1048 (exit 66). Device race/leak coverage remains open, and Tower lacks
 source-level UBSan. The new factors have offline WebGPU validation only.
 The existing half-scale hardware WebGPU receipt remains the browser evidence.
+
+### Linux development compiler for checked binary32 fragment factors
+
+Rendering review of job `5fb59952-ac83-472a-94d1-d2d5baff0b27` verified the
+766 indexed files of archive `00e530b3fb60f9cc252a754c80ab046f9f884e842d572c54284cd2d00c382f32`.
+The quarter and three-quarter SPIR-V fragments differ from the half-scale module
+only in the binary32 word in the constant consumed by the single multiply.
+An independent calculation from the two native 64×32 readbacks agreed with
+the rational perspective reference. Each frame had 1,888 exact clear pixels.
+Among 160 covered pixels per frame, 156 red channels rounded to the nearest
+UNORM code and four were one code lower. All covered green, blue and alpha
+bytes were exact. The largest red errors before and after the vertex edit
+were 357/656 and 319/608 of a code, both inside the 5/8-code bound.
+
+The development archive `bb8ff1d4-linux-x64.tar.gz` contains the worker-tested
+Linux x86-64 driver and its resources from `bb8ff1d4`. Its 3,052,420 bytes
+hash to `1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07`.
+After extraction all 74 internal checksums passed, including the executable
+`19878dc2e406d6f1e963df400f7163c77280d3a6acc421116c3667391f0f0dbb`.
+The installed driver needs the LLVM 19 runtime and its libxml2 dependency.
+With those available, the manager replayed nine valid entries and eleven
+refusals on both profiles at jobs 1 and 4. Output and depfile survived each
+refusal. The browser project update carries the one edited backend source
+over its existing resource set. The preceding entry records timings and
+device sanitizer limits. Live WebGPU coverage for the additional factors
+is assigned to `b1ab7616-a5b2-43ba-91ba-ad1f688beb84`.

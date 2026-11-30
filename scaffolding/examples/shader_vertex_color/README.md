@@ -109,7 +109,7 @@ Both SPIR-V variables point to `OpTypeFloat 32` in their respective Output
 and Input storage classes. Vulkan applies default perspective interpolation.
 The f32 subset admits binding copies and reads of the fragment input,
 including through a copy of its pointer. A straight-line fragment can also
-return that input multiplied by the binary32 literal `0.5`.
+multiply that input by a checked binary32 constant, for example `*value * 0.75`.
 Each module uses its existing stage selector and validates independently.
 The fixture pins the producer and consumer together before pipeline creation.
 [Vertex](smooth_vertex.tower) · [Fragment](smooth_fragment.tower)
@@ -221,11 +221,11 @@ validation warnings or errors. [Qualification journal](../../../docs/temporal-op
 
 ## Halve the interpolated red in the fragment
 
-The Linux x86-64 development driver from `f55396ed` requires LLVM 19 and
+The Linux x86-64 development driver from `bb8ff1d4` requires LLVM 19 and
 SPIRV-Tools. The archive includes the matching runtime resources. Extract it,
 run `sha256sum -c SHA256SUMS` there, and set `TOWERC` to the extracted
 `towerc` when running the sample check.
-[Download the checked Linux compiler](../../../playground/examples/downloads/f55396ed-linux-x64.tar.gz)
+[Download the checked Linux compiler](../../../playground/examples/downloads/bb8ff1d4-linux-x64.tar.gz?raw=1)
 
 The example keeps the unequal-w vertex shader, vertex streams and second
 draw’s vertex edit from the preceding check. The additional pipeline binds this fragment.
@@ -240,9 +240,8 @@ export fn attenuate(value: f32*): f32 {
 
 The `vulkan1.1` and `webgpu-spirv` fragment profiles accept one smooth scalar
 f32 at location 0. Its pointer and loaded value may pass through local copies.
-The published `f55396ed` driver accepts the checked f32 constant 0.5 on
-the right of the multiply. The current source also accepts other normal
-binary32 constants and positive zero in that operand. The left operand must resolve to the original input load.
+The right operand accepts a checked normal binary32 constant or positive
+zero. The left operand must resolve to the original input load.
 The result becomes `(red, 0, 0, 1)` at location 0. Addition, a dynamic
 factor, a second multiply of the product, and compute-stage f32
 entries produce diagnostics.
@@ -301,16 +300,21 @@ offline-translated fragment. The canvas and X11 desktop captures matched the
 queue readback before and after the vertex edit. All 320 covered red values
 were within 5/8 code of the rational prediction. [WebGPU qualification](../../../docs/temporal-opcode-research-journal.md#half-scale-perspective-fragment-on-a-visible-webgpu-canvas)
 
-With the current source build, run the additional literal and native pixel checks:
+To check other constant factors, set `TOWERC` to the extracted driver or
+the current source build and run
 
 ```sh
-TOWERC="$PWD/build/native/towerc" scaffolding/examples/shader_vertex_color/check build/factor-check --factors
+scaffolding/examples/shader_vertex_color/check build/factor-check --factors
 ```
 
 The quarter and three-quarter fragments use the same input and result layout.
 The fifth capture, `three_quarter.rgba`, contains the original and edited
 frames. The CPU check multiplies the rational numerator by three and the
 denominator by four before applying the same 5/8-code red tolerance.
+On a Quadro RTX 6000, each three-quarter frame had 156 covered red values
+at the nearest code and four one code lower. All clear pixels and covered
+green, blue and alpha bytes matched. Both new factors passed offline
+WebGPU-profile validation. [Tower fragment entries](literal_factors.tower)
 
 ## Display the two configurations on Linux
 
