@@ -22,7 +22,7 @@
   </ul>
   <h2>Run the macOS shader window</h2>
   <p>This universal app draws color bands on Apple silicon and Intel Macs running macOS 12 or later. It requires a Metal device that supports Vulkan 1.3 dynamic rendering through the bundled MoltenVK.</p>
-  <p>In Terminal, start in the download directory. Verify the archive with <code>shasum -a 256</code> against <code>b561ce0cebdbda65f76bc2762782b185afc8523d5d0abf5a08536c9b73dcf837</code>, then extract the app and check its ad-hoc development signature. Gatekeeper may ask for local approval.</p>
+  <p>In Terminal, start in the download directory. Verify the archive with <code>shasum -a 256</code> against <code>4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007</code>, then extract the app and check its ad-hoc development signature. Gatekeeper may ask for local approval.</p>
   <pre><code>tar -xzf Tower-Shader-Window-macOS-universal.tar.gz
 app="$PWD/Tower Vulkan Window.app"
 codesign --verify --deep --strict "$app"

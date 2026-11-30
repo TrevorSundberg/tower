@@ -162676,3 +162676,27 @@ wall / user / system seconds were 1.32 / 1.15 / 0.17 before and
 These measurements cover site hashing. The app and runtime were reused as
 data. The return packet contains the Git bundle, tested site delta and
 raw browser evidence for manager publication and hosted verification.
+
+For publication the manager selected the exact app archive exercised by the
+Apple silicon job in [run 46405385634](https://github.com/TrevorSundberg/tower/actions/runs/46405385634/job/141803249693).
+GitHub's artifact 15371284022 ZIP matched its published SHA-256
+`562c44be2248066553f5e5869b96b25013f37ef34af76fe48fcb7a2d77541b61`.
+Its inner archive is 6,373,625 bytes, SHA-256
+`4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007`.
+Comparing all 154 tar entries against the original browser fixture found
+one differing file, the universal executable. The published executable
+matches the native report, including its SHA-256
+`ae1a23481be3b5b7bb02e23402e4f01889285442479da76ced279fd6629d3784`,
+and contains arm64 and x86_64 slices. The framework, signature resources,
+shader modules, symlinks and license notices matched the worker archive.
+The native Apple silicon run listed 11 timings, selected 1024×576 at 60 Hz
+on an Apple Virtual display and restored 1024×768 at 60 Hz. Intel execution
+and physical monitor scanout are outside that run.
+
+All 99 indexed files from the browser worker passed SHA-256 verification.
+The worker exercised the download links on desktop and emulated mobile
+Chromium with the source-built archive. The release keeps those URLs and
+uses the native-tested archive for the Mac download. The checksum on the
+downloads page, in the source README and in the browser test tracks those
+bytes. There are no new runtime or performance measurements for the
+archive substitution.
