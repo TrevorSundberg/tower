@@ -163088,6 +163088,17 @@ A first packager-tool link missed `tower_reallocate` when pruning runtime IR.
 Retaining the allocator entry completed the check. Main/Pages publication,
 the hosted archive digest and the Jenkins revision await manager integration.
 
+The rendering manager checked all 85 evidence hashes and rebuilt the
+1,297,271-byte archive from the retained executable and SDL package. The
+rebuilt SHA-256 matched `354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174`.
+All 2,372,000 RGB pixels across the three X11 captures matched the castle
+mask and colors in the published Tower source. This packaged run enumerated
+one virtual display on the RTX 3090. The earlier Sway run exercised selection
+between two virtual outputs with the same executable. The manager checked
+all 188 assets against the Pages manifest. The only changed paths from the
+previous deployment were the Linux archive, its download page and the
+manifest. The archive retained the producer's executable and SDL bytes.
+
 ### Opening the checked unequal-w triangle from the Playground
 
 Rendering assignment `69515bd6-4448-4bd8-9265-ae4dcab77f2a`, host 11.

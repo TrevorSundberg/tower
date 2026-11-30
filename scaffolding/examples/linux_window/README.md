@@ -31,7 +31,7 @@ Run `./open --list-display-modes` on its own. Find the output you want and copy 
 
 The last two numbers give the refresh rate as a fraction in Hz. Omit `--frames 120` to play until you close the window. On Wayland the compositor can scale the drawable to its output. On TigerVNC, choose the current desktop timing because switching to another cannot reliably restore that desktop.
 
-On an NVIDIA-backed Sway virtual output, the game listed one timing,
+On an NVIDIA-backed Sway virtual output, the earlier `b111f81d` package listed one timing,
 640×400 at 60 Hz. The exclusive window covered that output, and the desktop
 returned after the game exited. [Capture and timing checks](../../../docs/temporal-opcode-research-journal.md#exclusive-timing-of-the-packaged-castle-on-nvidia-wayland)
 
