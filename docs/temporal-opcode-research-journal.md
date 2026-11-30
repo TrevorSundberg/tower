@@ -163616,6 +163616,15 @@ completed 480 frames each at 1440x900 desktop, 1360x768 exclusive and
 The absent ID failed and the complete display listing matched after each
 case. These are Wine results on one enumerated display.
 
+The first native Windows run (46426210810, source `d28e9666`) passed the
+existing listing check and failed during the selected-desktop launch. In
+`placement-report/desktop.stderr` the Vulkan loader found the JSON but
+looked for its relative SwiftShader DLL in the report directory above the
+package. The runner mixed slash styles when setting the manifest path.
+The placement check now builds both Vulkan paths with PowerShell
+`Join-Path`, as the successful listing check does. The binary, driver,
+manifest and expected pixels are identical for the retry.
+
 Review caught a reversed exit status in the Apple monitor observer. The
 Tower function returns a success boolean, while its caller returns a process
 status. The adapter now maps true to 0 and false to 1, as the existing

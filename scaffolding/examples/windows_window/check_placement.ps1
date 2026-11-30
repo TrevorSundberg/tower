@@ -24,9 +24,10 @@ $oracle = "$pkg/player/mode_oracle.exe"
 Copy-Item "$pkg/base/windows/SDL3.dll","$pkg/base/windows/mode_oracle.exe" "$pkg/player"
 $opts = @{ SDL_VIDEO_DRIVER='windows'; VK_LOADER_DEBUG='driver' }
 if ($Renderer -eq 'swiftshader') {
-    $swift = & "$pkg/base/recipe/stage_swiftshader.ps1" -Package "$pkg/player" -Report $dir
-    $opts.VK_DRIVER_FILES = "$pkg/player/vk_swiftshader_icd.json"
-    $opts.SDL_VULKAN_LIBRARY = "$pkg/player/vulkan-1.dll"
+    $driverDir = Join-Path $pkg 'player'
+    $swift = & "$pkg/base/recipe/stage_swiftshader.ps1" -Package $driverDir -Report $dir
+    $opts.VK_DRIVER_FILES = Join-Path $driverDir 'vk_swiftshader_icd.json'
+    $opts.SDL_VULKAN_LIBRARY = Join-Path $driverDir 'vulkan-1.dll'
     $opts.VK_ICD_FILENAMES = $null
 }
 Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | Export-Csv "$dir/os.csv"
