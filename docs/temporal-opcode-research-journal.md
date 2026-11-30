@@ -161603,3 +161603,35 @@ output records before, during and after launch agreed on both desktops.
 These observations cover a virtual X11 output and a software-rendered Weston
 output. Physical display timing changes and hardware Wayland presentation
 of this package remain open.
+
+### Selecting the SDL game’s startup display
+
+Rendering host 2 started at `2da1b593d4ed5d143135afca957589753b2c3250`.
+The acceptance check was an ordinary desktop and exclusive launch on a
+specific listed secondary output, independent adapter selection, refusal of
+a missing ID or another output’s offer, and desktop restoration. Packet
+`2c6687aa` matched SHA-256
+`fbfdd6bcc0b653c22f17fcf32ac7f5e19dbb831d70904f1b72cc87070a27fb63`
+and all 152 member hashes. Its Weston pair listed IDs 3 and 4 with identical
+names and timings. Its grants used default placement. A list entry alone
+could not establish where a subsequent window appeared.
+
+The game accepts one unsigned SDL display ID on fullscreen starts. It checks
+the current SDL list before creating the window, releases that array, and
+passes the ID into the existing exact rational mode selection. The prepared
+request holds values across the Wayland mapping frame. The existing fullscreen
+exit and teardown own rejection cleanup. A player's adapter index still goes
+directly to Vulkan device selection. [Source and launch commands](../scaffolding/examples/tower_vulkan_window.md#build-and-open)
+
+Two initial implementation trials informed the Wayland path. Immediately
+checking after SDL_SyncWindow rejected a move before the surface entered the
+target. Entering desktop fullscreen and then moving it could retain the old
+800×500 logical size on a 1280×800 output. Sway's tree and the captured
+castle center exposed that failure. The game now requests the target center
+immediately before entering desktop fullscreen. SDL 3.2.24 keeps the pending
+position on its window, including when Wayland refuses the floating move.
+The game prints that refusal and verifies the subsequent fullscreen grant.
+On explicit Wayland launches it commits a fullscreen buffer and checks frame
+feedback, the latest SDL display-change event, the SDL window state and the
+timing before counting player frames. SDL's fullscreen getter alone can echo
+an exclusive mode's requested ID. [SDL 3.2.24 fullscreen display selection](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/SDL_video.c#L1703-L1736)

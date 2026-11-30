@@ -59,17 +59,25 @@ For a bounded run, use `--frames 120`. Select an enumerated physical device with
 | Default | Decorated, resizable window |
 | `--undecorated` | Resizable window with decorations removed |
 | `--desktop` | Borderless fullscreen at the desktop timing |
+| `--display ID` | Start `--desktop` or `--exclusive` on this listed SDL display |
 | `--exclusive W H NUM DEN` | Fullscreen at an enumerated resolution and rational refresh in Hz, e.g. `--exclusive 1920 1080 60000 1001` on a display advertising that timing |
 
-To find a timing, run the source-built executable with `--list-display-modes` as its sole argument. It prints the SDL driver and each display's ID, name, current and desktop timings, and fullscreen offers in SDL order. Copy an entire `--exclusive` line for the display where the window will open. For example, if the listing includes `--exclusive 800 600 60000 1000`, run:
+To find a timing, run the source-built executable with `--list-display-modes` as its sole argument. It prints the SDL driver and each display's ID, name, current and desktop timings, and fullscreen offers in SDL order. Choose a `display_id` and copy an entire `--exclusive` line from that display’s offers. For example, if display 2 lists the timing below, either command targets that output:
 
 ```sh
-"$out/tower_vulkan_window" --exclusive 800 600 60000 1000 --frames 120
+"$out/tower_vulkan_window" --display 2 --desktop --frames 120
+"$out/tower_vulkan_window" --display 2 --exclusive 800 600 60000 1000 --frames 120
 ```
 
-Dimensions are pixels. The last two integers preserve SDL's refresh fraction in Hz. An unspecified refresh prints as `0 0`. A display with no fullscreen offers reports `mode_count=0`. Listing opens no window and exits before setting a mode or starting Vulkan. On Windows use `tower_vulkan_window.exe --list-display-modes`. From a rebuilt macOS bundle run `"./Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --list-display-modes` in Terminal.
+Omit `--display` to let SDL choose the startup display. Supply it once, with a nonzero decimal ID. Windowed starts use normal window-manager placement. SDL assigns IDs during video initialization. After a display or session change, list again and check the name and offers. The game checks whether the ID exists at launch. Vulkan adapter indices are independent, so either command can also take `--adapter INDEX`.
 
-Use `--exclusive 1920 1080 0 0` to take the first 1920×1080 timing in SDL's preferred order on the window's current display. A specified refresh must match exactly as a fraction. Either both rate fields are zero or both are positive. The selector retains the chosen display ID and timing and checks them after SDL synchronizes the window. SDL or window-manager refusal exits 1. [Display-mode matching policy](../library/graphics/display_mode.tower)
+Exclusive offer dimensions are pixels. The last two integers preserve SDL's refresh fraction in Hz. An unspecified refresh prints as `0 0`. A display with no fullscreen offers reports `mode_count=0`. Listing opens no window and exits before setting a mode or starting Vulkan. On Windows use `tower_vulkan_window.exe --list-display-modes`. From a rebuilt macOS bundle run `"./Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --list-display-modes` in Terminal.
+
+Use `--exclusive 1920 1080 0 0` to take the first 1920×1080 timing in SDL's preferred order on the selected display, or on the window's current display with no explicit ID. A specified refresh must match exactly as a fraction. Either both rate fields are zero or both are positive. The selector retains the chosen display ID and timing and checks them after SDL synchronizes the window. SDL or window-manager refusal exits 1. [Display-mode matching policy](../library/graphics/display_mode.tower)
+
+An explicit launch reports `requested_display_id`, the granted `display_id`, effective mode, logical window size, drawable pixels and SDL's current output mode and refresh. The compositor controls placement. On Wayland the initial floating buffer can map on another output. SDL uses the requested position for desktop fullscreen even when the compositor refuses floating placement. The game allows two seconds after the fullscreen request for frame feedback and output association before accepting a selected Wayland display. An unavailable ID or timing, a rejected mode or a different granted display exits 1. Alt+Enter continues to use the window's current output after startup.
+
+At scale 2 a 1600×1000 compositor output can give an 800×500 logical desktop and a 1600×1000 drawable. An 800×600 exclusive drawable can be scaled to that same output. The SDL and compositor observations describe software-visible state. Physical scanout timing requires separate measurement.
 
 `window_state` returns the current display ID, logical geometry, drawable pixel size, minimized flag, decorations through the effective mode, and current and desktop timing. `window_set_mode` checks the effective state after SDL synchronizes with the window manager. The caller can save the floating window mode and request it again when leaving fullscreen. SDL restores the floating geometry. On X11 outputs named `VNC-*`, Tower refuses a different exclusive timing before requesting the transition. This backend lost the SDL display identity and original desktop timing on TigerVNC with SDL 3.2.24 and 3.4.20. Exclusive mode at the current timing works. [Native window operations](../library/graphics/native_window.tower)
 

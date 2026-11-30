@@ -1,0 +1,29 @@
+import tower;
+import library.graphics.native_window;
+
+// Link the ordinary game with --wrap=SDL_SetWindowFullscreenMode. Grant the
+// same resolution and refresh on a different live display to test refusal.
+extern fn __real_SDL_SetWindowFullscreenMode(window: NativeWindow*, mode: NativeDisplayMode*): bool;
+
+export fn __wrap_SDL_SetWindowFullscreenMode(window: NativeWindow*, requested: NativeDisplayMode*): bool {
+    if requested == null { return __real_SDL_SetWindowFullscreenMode(window, null); }
+    var count: i32;
+    var displays = SDL_GetDisplays(&count);
+    if displays == null { return window_error("test enumerate displays"); }
+    defer SDL_free(bits(void*, displays));
+    for (var i: i32 = 0; i < count; i++) {
+        if displays[i] == requested.display { continue; }
+        var offers: i32;
+        var modes = SDL_GetFullscreenDisplayModes(displays[i], &offers);
+        if modes == null { return window_error("test enumerate modes"); }
+        defer SDL_free(bits(void*, modes));
+        for (var j: i32 = 0; j < offers; j++) {
+            var other = modes[j];
+            if window_matches(other, requested.width, requested.height, requested.numerator, requested.denominator) {
+                puts("test redirecting exclusive request to another display");
+                return __real_SDL_SetWindowFullscreenMode(window, other);
+            }
+        }
+    }
+    puts("test needs two displays offering the same timing"); return false;
+}
