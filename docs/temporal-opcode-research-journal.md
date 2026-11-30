@@ -159670,3 +159670,101 @@ The manager packet carries the source bundle, normal install, replay,
 raw comparisons, maps, measurements and build commands. Reproduction is
 in [the packaged fixture](../scaffolding/tests/script_watch_join/README.md).
 Publication remains with the manager.
+
+## Two unread input edits in one native watch submission
+
+Host 2 verified the dc8aa23c archive (SHA-256
+`e999b3729092fea6d114a8cddbb85880028040857510d6a518e837d993d1dd8a`),
+the six required members and the source bundle on published `7146fd904`.
+The installed ELF and a fresh c04b594e SDK build of worker tip `f32dd6444`
+had identical bytes. That packet's final unread-byte test changed only the
+right input. In a new process, left read byte 0 and right read byte 1.
+The next two rename saves changed left from [10,20] to [10,31] and right
+from [10,20] to [41,20]. One two-key submission hit both native guest
+entry breakpoints, returned 18/25 at generations 1/1 and entered no host
+callback. This reproduces the manager's missing case.
+
+Implementation `2c364bf29` stages the replacements on the incumbent
+histories. It compares each touched producer's committed and candidate byte
+and checks the producer's live reader list, using the predicate that
+schedules repair. A changed subscribed producer still takes the private
+recording path. An unobserved replacement keeps the edit open. The
+synchronous coordinator owns both resolvers through the decision. It repairs
+those open edits after all owners accept, or cancels them on refusal. The
+unchanged topology and empty notification set make these repairs infallible
+under the single-controller contract. The candidate's owned history closes
+before releasing its image. A sole input edit still takes the existing
+repair path. The core history check also changes a producer hidden by an
+equal overwrite, cancels, retries and reads back the committed version.
+
+| Submission | Generations | Published values | Guest entries before → after | Host join/score/independent after |
+| --- | --- | --- | --- | --- |
+| Two unread bytes | 1/1 | 18/25 | 1/1 → 0/0 | 0/0/0 |
+| Change both roots to read the saved bytes | 2/2 | 39/46 | 1/1 → 1/1 | 1/1/0 |
+| Changed left read, right unread | 2/2 | 40/46 | 1/1 → 1/0 | 1/1/0 |
+| Both changed reads | 2/2 | 41/47 | 1/1 → 1/1 | 1/1/0 |
+| Recorded left candidate, malformed right input | 2/2 | 41/47 | 1/0 → 1/0 | 0/0/0 |
+| Retry the pending pair | 2/2 | 42/48 | 1/1 → 1/1 | 1/1/0 |
+| Staged unread left byte, malformed right input | 2/2 | 42/48 | 1/0 → 0/0 | 0/0/0 |
+| Restore both files | 2/2 | 42/48 | 0/0 → 0/0 | 0/0/0 |
+
+GDB stopped at the installed guest entries and the framed host functions.
+At the second report, both original history and image addresses survived,
+and their live regions already contained [10,31] and [41,20]. Both images
+held one lease. The recorded refusal kept [10,33] and [42,21]. The
+unobserved refusal and its undo kept [10,34] and [43,21]. Each report had
+two closed edits. A subsequent equal rename of both files produced no
+submission or stdout. A fresh ordinary-native process compiled the guests
+from disk at every comparison. All seven accepted rows matched all five
+cold result fields. Both rejected cold processes exited 1 with empty stdout.
+A separate empty build directory reproduced the changed executable and
+three linker inputs byte for byte and provided the cold oracle again.
+
+On the two-unread submission GDB recorded ten fresh allocations per private
+history. Their requested sizes were 312, 3, 24, 224, 256, 8, 32, 448, 128
+and 96 bytes. Together the two candidates required 3,062 bytes across 20
+calls. The changed submission made zero history allocations. File snapshot
+allocation still occurred on both arms. These counts identify Tower allocator
+call sites and exclude allocator metadata.
+
+Both builds used the published c04b594e Linux x64 SDK, LLVM 19 and one
+compiler job. The AMD Ryzen 5 3600 host had six cores, twelve hardware
+threads and an 11.52-CPU quota. Matched runs held the host timing locks and
+pinned the process family to CPU 2. Owners ran in sequence with one resolver
+worker at a time. Each arm used one excluded warmup and five alternating,
+fresh-process runs with warm filesystem caches, the 10 ms production quiet
+period and process-cold guest controls.
+
+| Median | Worker tip | Changed |
+| --- | ---: | ---: |
+| Open, wall / CPU (ms) | 0.891 / 0.274 | 1.032 / 0.276 |
+| First publication, wall / CPU (ms) | 438.098 / 424.053 | 441.262 / 427.096 |
+| Transitive rearm, wall / CPU (ms) | 29.684 / 0.556 | 24.916 / 0.559 |
+| Both unread, rename to receipt (ms) | 10.431 | 10.430 |
+| Both unread, forced fresh (ms) | 444.524 | 444.807 |
+| Both unread, submission alone (µs) | 25.740 | 20.211 |
+| One changed read, submission alone (µs) | 28.131 | 26.390 |
+| Two changed reads, submission alone (µs) | 23.411 | 25.290 |
+| Complete replay with cold controls, wall / CPU (s) | 5.15 / 4.45 | 5.15 / 4.45 |
+| Complete replay peak RSS (KiB) | 91,856 | 92,316 |
+
+The separate submission measurement placed two monotonic clock reads around
+the same coordinator on each arm. It includes freezing inputs, routing,
+validation, commit or disposal and excludes debounce and stdout. Only the
+separate probe builds wrote these samples. On this fixture eliminating both
+recordings saved work inside submission. End-to-end latency was dominated
+by the quiet interval. Both-read batches still pay the read check and private
+recording cost. The measurements cover two serial owners on Linux.
+
+The packaged replay, the history/insert/remove fixtures and the 80 MiB
+history allocation-refusal check passed. The first capped control mistakenly
+linked LLVM into the process and failed in the loader. Linking the same
+fixture and section-collected host runtime without unused LLVM restored
+the intended cap. ASan with leak detection and TSan each completed the new
+replay on the first launch. Link maps and instrumented IR cover the
+coordinator's reader check, Tower allocation, host code and Linux pthread
+transport. SDK archives, LLVM and generated guest DSOs remain outside that
+instrumentation. Tower source-level UBSan and concurrent owner publication
+are outside this check. The packet carries commands, before/after GDB traces,
+setup and replay samples, sanitized run output and the source delta. Build
+and replay commands are in the [fixture README](../scaffolding/tests/script_watch_join/README.md).
