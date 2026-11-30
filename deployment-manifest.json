@@ -191,7 +191,8 @@
     "tower.wasm": "6460e9c5d648cd03603c1a3d5a1edea8686658b0fab968aab09fdd02d6eca574",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
     "worker.js": "1faf052b27fdf9bd2be4e5599194a9ddda87860b712635a7bd3d65e9c2ae8898",
-    "worker.js.map": "5c1248071b04d607d03bd07e51806ba3216c267c05975279eb7a74cbfada0618"
+    "worker.js.map": "5c1248071b04d607d03bd07e51806ba3216c267c05975279eb7a74cbfada0618",
+    "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11"
   },
   "provenance": {
     "linuxCompilerSource": "841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415",
@@ -10836,6 +10837,16 @@
       "assets": {
         "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
         "temporal_receipt/index.html": "11901baa54b9930955243a08249563a7f6e4922d2f3ac01b4f388efe7ddabbfb"
+      }
+    },
+    "llvmIntegerReplay": {
+      "publicationSourceCommit": "e4abf000eb12ba0f326ec321259965667722dce4",
+      "fixtureSourceCommit": "90232fed7f4f830b9ec960b8ff509833544d8230",
+      "measuredCompilerSourceCommit": "ec653efb4a0f2ef8ab322579a43e296cc46b1be9",
+      "framedClientSha256": "dc7113cc6c6ff4edef9687b792e2c754e6fc945a2aa1e84b34d76f01237a2959",
+      "workerEvidenceSha256": "33cd0a0025884ecd2cf7d93cf8b54350a9f9e57aa7bddf4bd6ccc055f1e9d85d",
+      "assets": {
+        "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11"
       }
     }
   }
