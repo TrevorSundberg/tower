@@ -50,7 +50,7 @@ recorded sequence during repair.
 ## Checked byte moves
 
 In a frame guest, Foundation `copy(destination, source, count)` invokes
-`temporal_record_move(frame, destination, source, count)`. Both spans must
+`temporal_record_move(frame, destination, source, count)`. For a registered-to-registered move both spans must
 belong to the callback's registered region. An empty span can start anywhere
 through the logical end, which has its own reserved address. A move records
 a source and destination event even when their widths are zero. A self-move
@@ -63,3 +63,11 @@ ordinary `range_test.tower` using the driver commands above. The test checks
 the complete byte state, version heads, source producers, subscriptions and
 callback invocations against forward replay. The stack-only and mixed-range
 fixtures exercise the compilation diagnostic.
+
+A frame guest can also copy a registered source into a complete nonescaping
+stack object when the count is its constant nonzero size. Each source load
+uses the existing history hook. Its widest exact stride is 1, 2, 4 or 8
+bytes. The private destination lasts for that invocation. See
+[the body worker snapshot regression](../temporal_body_snapshot/checks.tower)
+and its four `tower-temporal-body-snapshot` CTests. The regression redirects
+the context's program pointer to another allocation and checks rollback.

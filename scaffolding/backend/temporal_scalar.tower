@@ -8,6 +8,7 @@ import import_bindings;
 
 // LLVM 19 C ABI. This pass consumes only the native backend's own verified IR.
 extern fn LLVMIsAInstruction(value: void*): void*;
+extern fn LLVMIsAConstantInt(value: void*): void*;
 extern fn LLVMIsAFunction(value: void*): void*;
 extern fn LLVMGetLinkage(global: void*): u32;
 extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
@@ -70,6 +71,18 @@ fn temporal_stack_address(value: void*): bool {
     return false;
 }
 
+// Admit only a whole static alloca as the private destination. A derived
+// address or runtime count would also need a proof of the remaining extent.
+fn temporal_private_snapshot(t: TemporalLowering*, call: void*): bool {
+    var destination = LLVMGetOperand(call, 0);
+    var count = LLVMGetOperand(call, 2);
+    if LLVMIsAInstruction(destination) == null || LLVMGetInstructionOpcode(destination) != TemporalAlloca
+        || LLVMIsAConstantInt(count) == null || temporal_stack_address(LLVMGetOperand(call, 1)) { return false; }
+    var elements = LLVMGetOperand(destination, 0);
+    return LLVMConstIntGetZExtValue(count) != 0 && LLVMIsAConstantInt(elements) != null && LLVMConstIntGetZExtValue(elements) == 1
+        && LLVMConstIntGetZExtValue(count) == LLVMABISizeOfType(t.backend.layout, LLVMGetAllocatedType(destination));
+}
+
 fn temporal_stack_uses(t: TemporalLowering*, address: void*): void {
     var b = t.backend;
     for (var use = LLVMGetFirstUse(address); use != null; use = LLVMGetNextUse(use)) {
@@ -78,7 +91,8 @@ fn temporal_stack_uses(t: TemporalLowering*, address: void*): void {
         if (op == TemporalGEP || op == TemporalLoad) && LLVMGetOperand(user, 0) == address { continue; }
         if op == TemporalStore && LLVMGetOperand(user, 1) == address && LLVMGetOperand(user, 0) != address { continue; }
         if op == TemporalCall && t.memmove != null && LLVMGetCalledValue(user) == t.memmove {
-            backend_fail(b, "Temporal frame copy requires two registered ranges; stack ranges are unsupported");
+            if temporal_private_snapshot(t, user) { continue; }
+            backend_fail(b, "Temporal frame copy requires two registered ranges or a whole fixed-size private stack destination");
             return;
         }
         backend_fail(b, "Temporal scalar profile cannot trace an escaping or merged address of stack storage");
@@ -90,6 +104,46 @@ fn temporal_finish_hook(t: TemporalLowering*, call: void*, instruction: void*): 
     var site = LLVMValueAsMetadata(LLVMConstInt(t.backend.i64, t.next_site++, 0));
     LLVMSetMetadata(call, t.site_kind, LLVMMetadataAsValue(t.backend.context, LLVMMDNodeInContext2(t.backend.context, &site, 1)));
     LLVMInstructionEraseFromParent(instruction);
+}
+
+// Read each byte through the existing history ABI, even if the consumer
+// only uses one field. The fixed extent selects the widest exact stride.
+// Keep emitted code bounded for large compiler context snapshots.
+fn temporal_lower_snapshot(t: TemporalLowering*, instruction: void*, args: void**): void {
+    var b = t.backend;
+    var extent = LLVMConstIntGetZExtValue(args[3]);
+    var stride = convert(u64, sizeof(u64));
+    while extent % stride != 0 { stride /= 2; }
+    var width = LLVMConstInt(b.size_type, stride, 0);
+    var ty = LLVMIntTypeInContext(b.context, convert(u32, stride * 8));
+    var params: void*[3] = { b.pointer_type, b.pointer_type, b.pointer_type };
+    var signature = LLVMFunctionType(LLVMVoidTypeInContext(b.context), &params[0], 3, 0);
+    var helper = LLVMAddFunction(b.module, "tower.private.snapshot", signature);
+    LLVMSetLinkage(helper, TemporalInternalLinkage);
+    var entry = LLVMAppendBasicBlockInContext(b.context, helper, "entry");
+    var loop_block = LLVMAppendBasicBlockInContext(b.context, helper, "copy");
+    var done = LLVMAppendBasicBlockInContext(b.context, helper, "done");
+    LLVMPositionBuilderAtEnd(b.builder, entry);
+    var index = LLVMBuildAlloca(b.builder, b.size_type, "index");
+    LLVMBuildStore(b.builder, LLVMConstNull(b.size_type), index);
+    LLVMBuildBr(b.builder, loop_block);
+    LLVMPositionBuilderAtEnd(b.builder, loop_block);
+    var at = LLVMBuildLoad2(b.builder, b.size_type, index, "");
+    var source = LLVMBuildGEP2(b.builder, b.i8, LLVMGetParam(helper, 2), &at, 1, "");
+    var load_args: void*[3] = { LLVMGetParam(helper, 0), source, width };
+    var word = LLVMBuildCall2(b.builder, LLVMGlobalGetValueType(t.load), t.load, &load_args[0], 3, "");
+    var destination = LLVMBuildGEP2(b.builder, b.i8, LLVMGetParam(helper, 1), &at, 1, "");
+    var store = LLVMBuildStore(b.builder, LLVMBuildIntCast2(b.builder, word, ty, 0, ""), destination);
+    LLVMSetAlignment(store, 1);
+    var next = LLVMBuildAdd(b.builder, at, width, "");
+    LLVMBuildStore(b.builder, next, index);
+    var equal: u32 = 32; // LLVMIntEQ
+    LLVMBuildCondBr(b.builder, LLVMBuildICmp(b.builder, equal, next, args[3], ""), done, loop_block);
+    LLVMPositionBuilderAtEnd(b.builder, done);
+    LLVMBuildRetVoid(b.builder);
+    LLVMPositionBuilderBefore(b.builder, instruction);
+    LLVMBuildCall2(b.builder, signature, helper, args, 3, "");
+    temporal_finish_hook(t, word, instruction);
 }
 
 fn temporal_access(t: TemporalLowering*, instruction: void*, store: bool): void {
@@ -160,8 +214,12 @@ fn temporal_instruction(t: TemporalLowering*, instruction: void*): void {
             args[1] = LLVMGetOperand(instruction, 0);
             args[2] = LLVMGetOperand(instruction, 1);
             args[3] = LLVMGetOperand(instruction, 2);
+            if temporal_private_snapshot(t, instruction) {
+                temporal_lower_snapshot(t, instruction, &args[0]);
+                return;
+            }
             if temporal_stack_address(args[1]) || temporal_stack_address(args[2]) {
-                backend_fail(b, "Temporal frame copy requires two registered ranges; stack ranges are unsupported");
+                backend_fail(b, "Temporal frame copy requires two registered ranges or a whole fixed-size private stack destination");
                 return;
             }
             LLVMPositionBuilderBefore(b.builder, instruction);

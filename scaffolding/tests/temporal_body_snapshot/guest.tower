@@ -1,0 +1,11 @@
+import tower;
+import snapshot_types;
+
+// The body worker copies the borrowed dispatch context and then its program.
+export fn body_snapshot(job: Job*): usize {
+    var context: Context;
+    var program: Program;
+    copy(&context, job.context, sizeof(Context));
+    copy(&program, context.program, sizeof(Program));
+    return program.position + context.limit;
+}
