@@ -156206,3 +156206,132 @@ The qualification compiler from ee698e3e stays in worker evidence.
 The merged-source reactor needs its own worker run. Website rollout also
 needs a hosted receipt because a Pages branch push and Jenkins delivery
 are separate. These trials did not time a retained browser self-build.
+
+### Host 2 import-driven resident Linux build edits
+
+Assignment 2e4be5be uses the original 8ba93e10 integration bundle and its
+f0990644 tree. Host 12 timed a Ninja-mediated interpreter object and found the
+ix_binary_scalar projection exhausted its second-frontend budget. This trial
+keeps that implementation and instead selects the host_linux_driver import
+unit and driver_options.tower. The version expression has observable output
+and independent function definitions in the same import. The normal Tower
+builder owns the link order and the host archive. A session freezes all other
+units and the toolchain. Its fresh service starts a new executable on every
+request. Its resident service owns the same DiskUnit until EOF. The ordinary
+arm invokes the CLI directly. All three issue the same archive and ELF link.
+
+Implementation 55cd4269 passed 84 request comparisons across the traced
+sessions and three untraced rotated blocks. The cold controls used deleted
+outputs for each object and a complete new one-shot package for each valid
+revision. Changing the version string changed both object and ELF, the
+comment preserved both, rejection withdrew the executable, object and
+depfile, and undo restored the baseline. The valid guest printed 7 and the
+invalid guest reported missing_guest_value at 2:7 in every runnable revision.
+The original import-probe client also matched at one and four workers.
+
+The ordinary CLI observer and fresh client entered 156 Body and 129 Lower
+kernels and emitted once on each valid request. Each valid save linked once.
+In one resident process the first build and undo had the same counts.
+The changed expression and comment entered 307/253 and emitted once each.
+Of those, 151/124 belonged to the projection. It omitted five sibling
+definitions and used 56362410 of the 228314605 remaining bytes for the
+expression. It then reported executed-consumer-reads-unavailable. The
+outside-closure and identical saves entered 0/0 and emitted zero. Invalid
+source entered 297/0 (146 projected) and skipped both emit and link.
+The separate ordinary rejection entered 151/0. The ordinary world has no
+charge ledger. Successful service frontends charged 40120851 bytes.
+Rejection dropped the live frontend and histories and kept 514398 bytes
+of product capacity.
+
+On the Ryzen 5 3600 (affinity 0–11, quota 11.52 CPUs), LLVM 19.1.7 and the
+original generation-two producer, median expression save-to-link wall time
+was 751.9/783.4/1198.0 ms for ordinary/fresh/retained. CPU was
+720.9/779.8/1165.9 ms. The retained process held 185920 KiB after this
+save. Ordinary and fresh largest waited-for child peaks through the same
+point were 139752 and 149848 KiB. The outside-closure save took
+721.8/788.5/110.2 ms wall. These numbers use four setup lanes, one worker
+per compile and the shared host timing lock. Launcher-to-ready medians
+were 27.728/27.717/27.695 s. Stock and candidate matched on all 67
+one-shot package files, at 24.53 and 24.95 s with the matched producer.
+The public pin also completed a fresh default build and reproduced its
+cold object, depfile and executable in the resident entry.
+
+The changed builder and edit driver passed the seven-request sequence
+under separate LLVM address and thread instrumentation. Other compiler
+providers were uninstrumented. General source UBSan remains unsupported.
+Development failures included duplicate byte providers in an early client
+link, a CLI observer dereferencing an absent world budget, and an incomplete
+runtime for the instrumentation tool. The bounded packet includes the
+observer correction, original source bundle, cold controls, all timing
+samples and link maps. Host 12's larger projection failed its byte budget.
+This smaller projection finished, but transferring its result still needs
+executed-consumer evidence. Job 11777dc3 retains the interpreter memory work.
+
+### Linux edit entry on the public compiler and fare receipt review
+
+Two worker packets were reviewed against public main bf11151b. The archive for
+2e4be5be has SHA-256 034f312b7208e3169df13cb7472923672ecb67224e478f3c432b1094df4db871.
+The archive for 8f2d8548 has SHA-256 86705b65696aaa0f08f8a78e519a71cfca4e4d6fe33d0413c03edf81116a2cac.
+The job artifact endpoint returned 404 for both source downloads. The evidence
+archives contained the Git bundles. Git verified their prerequisites, and all
+1263 and 128 listed member digests respectively matched the archived bytes.
+
+The Linux build recipe now shares its unit compiler and linker commands with
+the optional edit process. The disk session owns one joined frontend and its
+observed files and products. The request supplies the build byte after saving
+its inputs. Compilation, archive update and link finish before the next byte.
+A private change to the selected unit or its imports is within this trial.
+Other unit objects and installed resources stay frozen. On a rebuild failure
+the session removes the public object, depfile and executable before replying.
+
+The integration keeps the public disk comparison from 5205d5b2 in the extracted
+disk_session.tower. Both import clients use its compact file snapshots. They
+can reuse the checked unit when the observed files match. A changed observed
+import goes directly to the full unit check. The older worker also constructed
+a speculative frontend before that check. Its timings below apply to that
+worker revision. No spelling-based test for a comment participates in reuse.
+
+The coordinator checked the 84 traced and timed replies against the cold
+fixtures, including product digests, version, diagnostics and guest streams.
+For the expression save, ordinary and retained medians were 751.9 and 1198.0 ms.
+For its subsequent comment edit they were 737.8 and 1161.4 ms. The object and
+ELF matched across the comment even though the retained worker entered 307
+body checks and emitted an object. For an unrelated save the medians were
+721.8 and 110.2 ms. The retained worker entered zero body checks, lowerings
+and emits, then updated the archive and linked once. The matched clean build
+using the default public bootstrap took 25.11 s. Each edit median uses three
+warm-filesystem samples. The revised compact-snapshot path needs new samples.
+
+On the merged tree the public Linux x64 bootstrap lowered the edit oracle,
+builder, shared commands, platform adapter and both disk clients. opt-19
+verified their LLVM IR. The builder has executable top-level statements and
+uses executable mode. The platform adapter requires the backend imports in
+the review checkout. The newly linked oracle accepted the archived comment
+streams and failed-source withdrawal fixture and rejected a mismatched object.
+The launcher passed bash -n and rejected an unknown edit mode with status 2.
+Full self-build, sanitizer and timing results above belong to the worker.
+
+Fare source 143a398f is already reachable from public main. Its older Pages
+candidate 7bb46743 retained all 151 parent assets and added four. Public Pages
+6bcb0002 already packages newer guest and editor assets. The frozen fare
+measurements recomputed from review/measure.json gave 149.4 ms retained and
+602.6 ms fresh for 100,000 warm Wasm submissions. The forced-full control
+tripped the price entry assertion. At review time the custom domain reported
+build 08645479. The served fare.wasm SHA-256 matched its served manifest at
+d33933823f93c44d468be0a0d4216077389e551afa82a180f8436cb2b84054c3.
+Executing that module gave row entry counts (1,0,0) on 63 to 73, (0,0,0) on
+repeat and (1,1,1) on forced fresh execution. On 74 to 48 all three entered
+and the total stayed at eight. The fare timings apply to the frozen worker
+module. The live check executed the served module through Node.
+
+The build-entry change affects development tools and test clients. The Pages
+compiler project and runtime assets keep their qualified build identities.
+The next Linux run will exercise the merged entry and check whether verified
+link inputs and an intact published product suffice to reuse the linked ELF.
+
+During integration review, two fatal paths in the edit process returned
+before withdrawing the object and depfile. Failed child launch and failed
+archive update now use the same withdrawal as a refused link and then exit
+with status 2. The merged edit driver compiled in library mode and passed
+LLVM verification after this change. Fault injection in the linked process
+belongs with the merged Linux worker trial.

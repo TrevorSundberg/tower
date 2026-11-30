@@ -354,3 +354,46 @@ TOWER_EDIT_MODE=products ./test
 Each mode records the trap output in `dual/trap.stdout`,
 `dual_move/trap.stdout` and `dual_undo/trap.stdout`. Absolute offsets
 include the installed language sources. The test checks the relative move.
+
+## Linked edits in the Linux x64 build
+
+From a frozen checkout with Debian LLVM 19, open the normal self-build entry
+in a new session directory. Use the same producer and backend revision when
+comparing object bytes. The executable in the linked trial's second-generation
+distribution is one such producer for its source tree.
+
+```sh
+bash playground/scripts/build_linux_x64.sh --edit retained \
+  compiler/units/host_linux_driver.tower "$PWD/build/host_edits"
+```
+
+Wait for `ready`. Save an input private to this unit, send one byte `b`
+on stdin, and read stdout through the flushed `reply=` line. The caller
+keeps every input frozen from the byte to the reply. `ok=1` exposes the
+unit object and its Make depfile in the session directory, and the compiler
+in `package/towerc`. A bad source gives `ok=0 links=0` and withdraws all
+three paths. A subsequent byte can repair the build. EOF returns the last
+request's status and closes the frontend. Session files remain available
+for comparison. The ordinary one-shot invocation still installs a new
+distribution atomically.
+
+The session owns one checkout library unit from the recipe. Other objects,
+the generated registry, runtime, toolchain, installed resources and link
+options are frozen at setup. Edits to shared imports, grammar resources or
+other units require a new build. Each request uses one compiler worker.
+`ordinary` invokes the one-shot object compiler. `fresh` executes a new
+instance of the disk service. `retained` keeps its checked frontend, resolver
+observations and verified products. All three use the builder's link arguments
+and update a selected archive member before linking. `TOWER_UNIT_TRACE=1`
+reports service kernel and backend counts. A changed imported snapshot triggers
+a full unit check while the executed consumer set is incomplete. An identical
+snapshot can reuse the object. Every successful request still links the ELF.
+The Linux usage counters cover the edit process and its waited-for children.
+RSS fields are separate lifetime high-water marks.
+
+For the host-unit fixture, `linux_edit_oracle.tower` checks the listed object,
+depfile, executable, diagnostic, version and guest streams against a direct
+compile and an independent full one-shot build at the same revision. Its
+four arguments are the valid/invalid expectation, cold directory, live
+session directory and captured stream directory. The assignment packet
+includes the edit inputs, transport, timings and independent CLI observer.

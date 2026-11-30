@@ -44,6 +44,7 @@ the successor. This command requires Bash, GNU coreutils and the native GNU SDK.
 It runs independently of CMake and Ninja. The output directory must be new.
 For the toolchain layout, worker settings and second-generation command, see
 [the development bootstrap instructions](bootstrap/README.md#linux-x64-self-build).
+For repeated saves to one compiler unit, see [linked Linux edits](scaffolding/tests/temporal_units/README.md#linked-edits-in-the-linux-x64-build).
 
 ## Install the Linux x64 development compiler
 
