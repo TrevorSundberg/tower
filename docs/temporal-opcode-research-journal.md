@@ -159396,3 +159396,63 @@ sample and an RTX 3060 Laptop GPU. Job `9cf931e2` requests the two-triangle
 test on a working GPU-backed compositor. This review changes documentation
 only. The source, shader and runtime binaries have no performance change
 to measure.
+
+### Hosted X11 presentation after the fractional-scale WebGPU repair
+
+Vast 12 receipt `f1c22b73-050d-4264-a0af-7907467fcf4b` tested the
+public Playground link in five fresh Chromium 159.0.8154.6 sessions under
+X11. Each root completed its eight grammar revisions. All 35 sample
+responses returned HTTP 200. The manager checked their hashes against the
+seven qualified Pages files and the hosted manifest. During the runs, the
+site served build `55e9a6850b59c6403511b6d7483471366e9815ab`, Jenkins
+archive `3f78b9d41d3ca690d3167c62454b709f58970c18a5e8e0ef74d40e57e8982748`.
+The build receipt and manifest were byte-identical before and after.
+[Hosted two-triangle sample](https://tower-lang.org/shader_vertex_color/)
+
+The discrete RTX 3090 used NVIDIA Vulkan 565.57.01. Each 16,384-byte
+mapped buffer matched both independent 64×32 Tower RGBA rasters. The
+manager decoded all 22 device PNGs, 12 matching-density Chromium compositor
+PNGs and 12 X11 desktop PNGs. The heading located each desktop crop
+independently of the triangle colors. Every selected image and its white
+one-pixel border matched, including after resize. At 2.625× the resized
+desktop canvas began at (118,587), and at 1.375× it began at (62,308).
+The same resized Pixel 7 emulation switched between those densities,
+retained its document time origin and displayed both frames correctly.
+These X11 desktop and emulated-density results complement the separate
+native Wayland result recorded above.
+
+An initial screenshot-height assertion used the rounded layout height of
+852 CSS pixels. The requested viewport was 851 CSS pixels, and the actual
+capture was 1,170 device pixels high at 1.375×. The corrected harness
+used the requested screenshot viewport and the fresh run passed. The
+manager verified all 204 indexed files in archive
+`7573a47568891df62c558bc6699d3105339be04756350e4bb181a42902417316`.
+Job `a0c63bda` starts the next shader task, a checked interpolated scalar
+between vertex and fragment stages.
+
+### Floating Cairo border and fullscreen restoration on the published Linux game
+
+Vast 11 receipt `23fcb465-4b70-4cc5-a58c-c0e57ed644f0` used the same
+executable (`8cd580dd`), launcher and dual-backend SDL as the published
+Linux archive. Its private Weston 10.0.1 desktop loaded the Jammy libdecor
+core and Cairo plugin 0.1.0-3build1. The game selected native Wayland WSI
+and Mesa llvmpipe 22.3.6. After resize, the same toplevel kept a 511×293
+floating client at (183,246). B removed, restored and removed the title
+and shadow. Those toggles retained swapchain 20. Alt+Enter entered
+1280×800 fullscreen. On exit, Weston's 0×0 configure let the client
+restore its own size. It returned borderless at the same position. B then
+restored the title on swapchain 44.
+
+The manager decoded all eight compositor screenshots and compared the
+2,246,338 client pixels with the two animation phases and the 7×9 castle
+in the published Tower source. The 511×24 title strips were byte-identical
+across the decorated floating states. In the borderless states those same
+12,264 output pixels showed the desktop background. Replaying GFXReconstruct
+and the Wayland trace confirmed 500 successful submissions, 500 successful
+presents and 500 client buffer attachments. The game exited 0. The manager
+verified all 119 indexed files in archive
+`2d071423df2698af7c6f80670913f1f3a9ccb7351347eccfa2a157ac4b53a4cd`.
+Job `2c6687aa` covers discovering the exclusive timings available to a
+native window user. Both receipts prompted documentation changes only.
+No executable or shader changed, so no new runtime performance or
+sanitizer measurement applies.
