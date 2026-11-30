@@ -1,0 +1,26 @@
+import tower;
+struct Window {}
+struct Rect { left:i32; top:i32; right:i32; bottom:i32; }
+struct Point { x:i32; y:i32; }
+extern fn FindWindowA(cls:u8*, title:u8*): Window*;
+extern fn GetForegroundWindow(): Window*;
+extern fn GetWindowThreadProcessId(window:Window*, pid:u32*): u32;
+extern fn GetClientRect(window:Window*, rect:Rect*): i32;
+extern fn ClientToScreen(window:Window*, origin:Point*): i32;
+extern fn IsIconic(window:Window*): i32;
+extern fn GetWindowLongA(window:Window*, index:i32): i32;
+extern fn GetAsyncKeyState(key:i32): i16;
+extern fn printf(format:u8*, game:usize, pid:u32, tid:u32, fg:usize, fgpid:u32, fgtid:u32, iconic:i32, style:i32, exstyle:i32, x:i32, y:i32, w:i32, h:i32, alt:i32, tab:i32, enter:i32, v:i32):i32;
+extern fn exit(code:i32):void;
+var game = FindWindowA(null, "Tower Vulkan Window");
+var fg = GetForegroundWindow();
+var pid:u32 = 0;
+var fgpid:u32 = 0;
+var tid = GetWindowThreadProcessId(game, &pid);
+var fgtid = GetWindowThreadProcessId(fg, &fgpid);
+var r:Rect = default;
+var p:Point = default;
+if tid == 0 || fgtid == 0 || GetClientRect(game, &r) == 0 || ClientToScreen(game, &p) == 0 { exit(3); }
+printf("game=%llu pid=%u tid=%u foreground=%llu fgpid=%u fgtid=%u iconic=%d style=%08x exstyle=%08x x=%d y=%d w=%d h=%d alt=%d tab=%d enter=%d v=%d\n",
+    bits(usize,game), pid, tid, bits(usize,fg), fgpid, fgtid, IsIconic(game), GetWindowLongA(game,-16), GetWindowLongA(game,-20), p.x,p.y,r.right-r.left,r.bottom-r.top,
+    convert(i32,GetAsyncKeyState(18)),convert(i32,GetAsyncKeyState(9)),convert(i32,GetAsyncKeyState(13)),convert(i32,GetAsyncKeyState(86)));

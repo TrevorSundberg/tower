@@ -1,0 +1,32 @@
+import tower;
+struct Mode {
+    display:u32; format:u32; width:i32; height:i32; density:f32; hz:f32;
+    numerator:i32; denominator:i32; internal:void*;
+}
+extern fn SDL_InitSubSystem(flags:u32):bool;
+extern fn SDL_QuitSubSystem(flags:u32):void;
+extern fn SDL_GetPrimaryDisplay():u32;
+extern fn SDL_GetCurrentDisplayMode(display:u32): Mode*;
+extern fn SDL_GetFullscreenDisplayModes(display:u32, count:i32*): Mode**;
+extern fn SDL_free(ptr:void*):void;
+extern fn printf(format:u8*, kind:u8*, id:u32, w:i32, h:i32, n:i32, d:i32):i32;
+extern fn exit(code:i32):void;
+var Video:u32 = 32;
+fn show(kind:u8*, m:Mode*):void {
+    printf("%s display=%u %d %d %d %d\n",kind,m.display,m.width,m.height,m.numerator,m.denominator);
+}
+fn enumerate():bool {
+    if !SDL_InitSubSystem(Video) {return false;}
+    defer SDL_QuitSubSystem(Video);
+    var id=SDL_GetPrimaryDisplay();
+    var current=SDL_GetCurrentDisplayMode(id);
+    if current==null {return false;}
+    show("current",current);
+    var count:i32=0;
+    var modes=SDL_GetFullscreenDisplayModes(id,&count);
+    if modes==null {return false;}
+    defer SDL_free(bits(void*,modes));
+    for (var i:i32=0; i<count; i++) {show("offered",modes[i]);}
+    return count>0;
+}
+if !enumerate() {exit(1);}
