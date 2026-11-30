@@ -161138,3 +161138,23 @@ the pinned SwiftShader CPU driver. It retains display listings, the Win32
 timing and pixel observations, actual modules and restoration evidence.
 The guard DLLs run in private control directories. No game, compiler or
 Playground runtime changed in this qualification.
+
+The native job ran on Windows Server 2022 Datacenter build 20348 with
+Microsoft Hyper-V Video. SDL and Win32 agreed on all 13 offered resolutions
+and on the 1024×768 desktop at 64/1 Hz. The selected row,
+`--exclusive 800 600 64 1`, produced an 800×600 foreground HWND, client
+and swapchain. The observer sampled the two expected castle background
+colors on the console and confirmed the active Win32 timing. SwiftShader
+on CPU presented 480 frames and the game exited 0. The post-exit Win32
+settings and the complete SDL list matched their baselines. A separate
+unavailable 1×1 request exited 1 and preserved the desktop. The guarded
+listing and the two compiler-stage listings also matched the ordinary one.
+
+The manager checked all 21 process exit receipts and matched both
+independent mode enumerations, the selected row and the post-exit results
+against the raw reports in artifact `15370768258` (11,606 bytes, SHA-256
+`ae6a547caee2633a1fe122129fcff5b42cf979b1d5e5d0e69bfa129db8ff25ab`).
+The mapped SDL, Vulkan loader and SwiftShader DLL hashes are in modules.csv.
+Native execution used software Vulkan; testing a vendor Windows GPU driver,
+switching between two different refresh rates, and physical display scanout
+remain open. [Windows console job](https://github.com/TrevorSundberg/tower/actions/runs/46404290429/job/141798472428)

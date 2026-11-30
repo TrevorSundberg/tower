@@ -179,6 +179,18 @@ virtual outputs and software Vulkan. [Reproduction and frame checks](../../docs/
 
 ## Windows x64
 
+The [Win64 display-mode package](https://raw.githubusercontent.com/TrevorSundberg/tower/cdc38cf95cbd091a9b3c2896ed1f82a00af8594c/docs/evidence/windows-display-modes.zip)
+includes the castle game built from `a4586805`. From its extracted
+`windows` directory, run `tower_vulkan_window.exe --list-display-modes`.
+Copy one complete `--exclusive W H NUM DEN` line after the executable name
+to launch at that timing.
+
+On the Windows Server 2022 Hyper-V console, the game listed all 13 Win32
+resolutions at 64 Hz. Using SwiftShader, it presented 480 frames at the
+listed 800×600 timing and restored the 1024×768 desktop on exit. The
+console observer verified the foreground client size and both castle colors.
+[Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46404290429)
+
 Extract the Win64 package and open `tower_vulkan_window.exe`. Keep the accompanying SDL3.dll beside it. The display driver must supply the 64-bit Windows Vulkan loader, a Vulkan 1.3 device with dynamic rendering and a present-capable queue. The sample uses the same Tower castle and SDL3 window owner as the Linux executable. Press Alt+Enter to toggle fullscreen. Close the window or press Alt+F4 to exit.
 
 Run these commands in Command Prompt from the extracted directory to save diagnostics. Each bounded run prints the adapter, driver, graphics and present queue families, surface modes, drawable dimensions, image count and completed frame count.
