@@ -164741,3 +164741,32 @@ Linux archives. The CI graphics repair and live delivery remain separately
 observable. The coordinator retains the exact commands, toolchain identity,
 WASI depfiles, browser traces and archive with SHA-256
 5ba70d68f19b33acb610ea13aac96593f9792116e05bd0117ae9b41867f67854.
+### Windows castle download while the public Playground serves an earlier build
+
+On November 30 at 15:25 UTC, the public home page returned HTTP 200.
+The downloads page and Windows x64 castle ZIP each returned HTTP 404 with
+the same 9,379-byte HTML body. The live build receipt named
+`e4e7bcb77b4383548c32d2c591e1b630b31ef531`. Its 173-entry manifest
+omitted the downloads page and the Windows archive. That source revision
+precedes the Windows integration at `421c19a2`. Pages run 46449437614
+obtained a Jenkins candidate, found that revision already live and skipped
+upload. The manager reproduced the HTTP results and checked the selection
+against the prepare job log. [Pages delivery run](https://github.com/TrevorSundberg/tower/actions/runs/46449437614)
+
+The commit-pinned GitHub ZIP returned 200. Its 1,247,379 bytes have SHA-256
+`725b291c22177bb4c9a10403ba3079392a7c548171da6de41e2e0bebf8b0fcb8`.
+The download matched both the original reviewed distribution at `1af110c6`
+and its successor at `5fc3ac5c`. The manager checked all thirteen ZIP
+members for integrity and matched the executable and SDL3.dll to the prior
+native qualification. The Windows guide now links directly to this archive.
+[Windows download and launch instructions](../scaffolding/examples/tower_vulkan_window.md#windows-x64)
+
+Worker receipt `cf7bc700-0a20-4652-87e8-96058cda41d6` contains the HTTP
+responses and Git evidence (1,519,536 bytes, SHA-256
+`e8a9aa3d6a8e2b06dca238d6be990c838c2187fbbd593a9b295834ecab2531fe`).
+All fifteen recorded body and artifact hashes verified. A public manifest
+containing the Windows ZIP and a working downloads page are the prerequisites
+for clicking through on desktop and emulated mobile, checking the suggested
+filename, saved bytes, driver instructions and adjacent links. Those public
+browser checks remain open. The source guide update reuses the qualified
+package and has no runtime or performance change.
