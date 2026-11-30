@@ -154249,3 +154249,50 @@ above covers the two worker builds. Keep the exact worker-tested guest in
 the reviewed Pages snapshot and qualify the current bootstrap build through
 the normal site pipeline. These are correctness checks. They measure no
 compiler or application speedup.
+
+### Ubuntu bootstrap comparison against the Jenkins 103 outputs
+
+Host 11 ran the unchanged bootstrap comparison on
+`3023d8ec059936862665109b9e30cd6ca4c0e86a` with Ubuntu 24.04.5,
+LLVM 19.1.1, empty native and tools caches, and the bootstrap override unset.
+The worker used the repository build scripts and ran
+`verify_bootstrap_symbols --compare` on the checked-in and newly built drivers.
+The symbol checks, all 29 object comparisons, all 29 optimized LLVM text
+comparisons, and the explicit and missing Foundation controls passed.
+One serial build took 136.80 s wall and 783,992 KiB peak RSS. The comparison
+took 536.25 s wall and 949,332 KiB peak RSS. These runs measured bootstrap
+validation. Measuring a temporal edit requires retaining a compiler between saves.
+
+The receiver verified the worker archive
+`071973b416f113acb3794ba40ddc511a6268a486e689d6a872a8f3ff3eca6e31`
+from assignment `3023d8ec-21b8-4604-8b72-10eb32c04103`, including all
+189 indexed files. Hashing the candidate files and both original Jenkins 103
+reference sets independently reproduced the same 118 names and digests.
+The sorted inventory has SHA-256
+`425edc9c3eafbc6ae6168ec52a910aad9f561177e2f179a1a61bdd0790ecab97`.
+The receiver also verified all 67 files of the development install and all
+68 checksums of the published bootstrap. Public main already contains the
+same bootstrap package tree, `9e54b4fb3d19254373e1140b72876201c949446f`,
+built from `c44c62d01dbe17081a477517020d8cfd17a5fe1e`.
+
+The development install selected newer versions of `temporal_history.tower`
+and `temporal_ranges.tower`. Its client passed nine variable-read repairs
+and then printed one line, `42`. The print follows the repairs. Callback
+counts in the fare meter provide the execution evidence for individual edits.
+Worker assignment `f4638cd6-50c0-4532-9ad9-b38759e4c88f` follows an
+installed library edit through a retained compiler with the user entry fixed.
+
+The public site reported revision `31fcb5c057b0b1351784cf2283286062c61e63ad`
+and archive SHA-256 `a326339d26781f9175d1f3deae24718c1b40992333329142b82d5bfd69f62b90`.
+The preparation and publication jobs succeeded. The deploy workflow checks
+the Jenkins archive against its receipt before writing the hosted revision.
+This supplies the repaired-head deployment evidence outstanding in the Jenkins
+129 entry. The Jenkins 104 console remains unavailable to this review.
+[Deployment run](https://github.com/TrevorSundberg/tower/actions/runs/46331112399) ·
+[Hosted build receipt](https://tower-lang.org/kinmen-build.json)
+
+At review time the public homepage returned HTTP 200 and the fare meter page,
+guest and download routes on tower-lang.org returned HTTP 404. The standalone
+HTML in the newer Pages Git snapshot was downloadable and matched the asset
+manifest's SHA-256 `3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1`.
+[Standalone fare meter](https://raw.githubusercontent.com/TrevorSundberg/tower/24e21614e60a783d3bef2815cdaadc6853f30786/downloads/temporal_fare_meter.html)
