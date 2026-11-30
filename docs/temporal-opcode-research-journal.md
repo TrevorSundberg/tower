@@ -164098,3 +164098,57 @@ with the manager.
 The receiver verified the coordinator archive `ade5c05a32e9520f374cad765349d1edcbbb8b23ad8a6478e432db557842eaf9` and all 1,484 indexed files. Counting actual frame, compiler, object emission, module load, join, score and observer breakpoints reproduced the worker's event tables across all 21 observations including open. The original and candidate pipes matched across plain, debugger and syscall captures. The two comment-edited scripts each changed Foundation text and preserved raw and optimized IR and object bytes. Four raw pinned samples reproduced the 569.03 and 570.13 ms medians. These are application edit service times including debounce. A full compiler self-build was outside this measurement.
 
 The Linux SDK trial and the public research record have separate source histories. The combined qualification source is `5c6dbb2edb0736ebe1dc3fe1f97d05e745126369`, tree `691241325b5223358161ee6ac3fc3e70e8a28e42`. Its four production changes match the guest-retention trial on repaired watcher source `2ea7baa9d`, including the independent seeding of reads after an import refusal. The installed combined package still needs verification. This journal publication reuses existing browser assets. The next experiment takes the identical module seen before object emission and measures how much native build work it can safely retain while preserving dependency changes, effects and refusal recovery.
+
+### Optimized Linux SDK and two-script application pass the installed refusal check
+
+Host 4 built integrated main 2ea7baa9d9fc8be80aafcdeb4cca7a7d16e1f193,
+tree 913ba3b39516ffe046a3f822898e48d79b869057, from public 9ad1d03f and the
+verified 167da7e3 and 9ac431f7 packets. The installed control ELF from f6bfa08a
+advanced to 3/1 compilations on an idle turn after the first refusal. On three
+fresh extractions of the new SDK and app, the original refusal_quiet ELF
+stopped at 2/1 with values 18/25, generations 1/1 and zero guest or host
+entries on refusal. All three passed. Equal saves also stayed silent in three
+fresh app installations. Creating and replacing the missing parent recovered
+21/25 and 23/25. A controlled test changed a discarded sibling's dependency,
+rolled back the refused pair, then created a missing dependency before rearm.
+It finished at the same 24/30 and score 108 as the colocated cold process.
+The checked and native resolver fixtures passed explicit retry and live-worker
+disposal at score 102.
+
+The ordinary four-lane build used playground/scripts/build_linux_x64.sh,
+the checked-in 45cf8ad4 bootstrap, Clang 19.1.7 and the Linux x64 system
+sysroot. It took 36.31 s wall, 84.98 s CPU and 796,568 KiB peak process RSS.
+Each zero-object installed entry ran, including the direct temporal_history
+import. The app with its own joined, framed and plain objects rebuilt
+byte-identically from the extracted packages. All eleven individual touches
+triggered one relink with the entry object and next invocation clean.
+The debugger matched 30 ordered records for simultaneous inputs and 39 for
+the source replay. The cold process rejected malformed input with empty
+stdout. The package driver returned its input diagnostic on stderr.
+
+The Ryzen 7 5800H comparison used CPUs 4 and 5 with one compilation job, one
+coordinator, the same input and cold executables, warm pages, one warmup and
+three scored samples per arm. Previous/fixed whole replay medians were
+4.94/4.83 s wall, 4.31/4.21 s CPU, and 93,576/93,116 KiB peak process RSS.
+Both-unread medians were 10.439/10.467 ms and both-read medians were
+10.466/10.462 ms including the 10 ms quiet interval. No scaling or new
+allocation-count measurement was made. ASan with leaks and TSan completed
+strict, controlled and two-input cases. The changed rearm and seed helpers
+contained sanitizer calls. Nine TSan launches failed before entry on the
+host personality operation. External libraries and generated guest DSOs
+were outside the checks, and Tower source UBSan was unavailable.
+
+Assignment 3657ca62-d9b0-4cff-a512-7fec5373404c retains receipts, source
+bundles, the old failing installation, maps, raw stdout/stderr, measurements
+and both archives. The initial dependency recipe missed the rebuilt objects.
+The first cold invocation read unedited scripts beside its own executable.
+The corrected commands checked each input and the edited installation.
+The SDK archive SHA-256 is
+c0e542c0436bda3c81be2fc3e694bf46e43d8cde0aa7bb28b83fead982fec522
+and the paired app archive SHA-256 is
+e7bf1d9231d8891df6baf5e36a58b1023e6500983328a7743efd013fcdd1b2da.
+Manager review, publication and hosted verification are pending.
+
+The publisher verified the 218 indexed evidence files and all 77 SDK and 21 application files against their package inventories. Running the original refusal check from a separate extraction reproduced the single missing-import diagnostic, the retained 18/25 values and 2/1 compile counts. The debugger logs reproduced all 30 input-replay records and all 39 source-replay records. Eleven independent linker-input touches each rebuilt the executable once, with the entry object and following build clean.
+
+The [Linux SDK](../playground/examples/downloads/tower-linux-x64-2ea7baa9.tar.gz) and [editable paired application](../playground/examples/downloads/tower-paired-watch-2ea7baa9.tar.gz) carry their tested build identity, `2ea7baa9d`. This package contains input-dependent guest repair and the missing-import watcher fix. The later trial retaining native guest calls across identical compiled images is recorded separately under `e57886aa`.
