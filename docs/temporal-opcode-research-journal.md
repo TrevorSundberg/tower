@@ -160111,3 +160111,33 @@ integrated emitter and driver byte for byte. The existing CPU reactor
 binaries and their build identities were retained. The downloadable
 Linux compiler and all 72 installed file hashes matched the qualification
 packet. [Versioned development compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/058f8c347e2dabd5501f9738e0c24a0311c290aa/downloads/f623ce4d-linux-x64.tar.gz)
+
+### Cross-target stdin execution on Linux arm64 and Windows x64
+
+Worker 59837ce3 rebuilt the header-free stdin example and its platform API
+probe using the installed SDK from `6ba3ac8d981d924c3a9ca070cdcac824e6a3b971`.
+On an AMD Ryzen 7 5800H Linux x64 host, QEMU user-mode 7.2.22 ran the arm64
+ELFs and Wine 8.0 ran the Windows x64 PEs. All 14 processes per target
+produced the expected stdout, stderr and exit status.
+
+File and pipe input both preserved the 25-byte echo, including a UTF-8
+character split by the eight-byte read buffer, an embedded NUL and 0xff.
+Empty input produced empty output. With fd 0 opened write-only, the echo
+exited 1 with empty stdout and exactly `Could not read stdin` followed by LF
+on stderr. The API probe recorded -1 for each positive-length read, zero
+for a zero-length read, preserved the surrounding bytes and exited 0.
+
+I verified the 184 indexed evidence files, the embedded producer archive and
+its six required members. I matched both programs and the platform import
+to the frozen Git source, checked the four executable headers and SDK
+depfiles, and recomputed all 28 expected exit codes and byte streams. The
+successful probe and echo outputs also matched the earlier native Linux x64,
+Graph and Fast runs. The packet SHA-256 is
+`4accd2367bff2ed6e6c96f84ef9456a76f4a67aaf4c2b486c14c39d0f660b1a8`.
+
+This qualification used compatibility runtimes. Actual Windows and physical
+arm64 runs remain open. The echo example handles positive short reads in a
+loop. The shared fare project requests its two-byte snapshot in one read.
+Worker 13d462b6 will exercise a valid snapshot arriving in two writes and
+observe actual callback entries and published output across successive
+edits. This evidence-only change has no runtime performance impact.
