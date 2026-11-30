@@ -154564,3 +154564,91 @@ of an explicit missing-grammar path. The shared request setup now checks
 disk clients in their original order, before normalization. The failure
 fixture also calls the old revision with a changed byte after a reached
 print refuses, and calls it again to restore the committed value.
+
+### Native watch bridge qualification and handoff
+
+The final implementation commits are `d64492d0` and `2212c0a3` on the
+reviewed-input merge `e2c1afd4`. The final public update `ecf751c0`
+appended a journal entry. Every other file matched the tested code tree
+`870682a7` byte for byte across that rebase. The public journal is a byte
+prefix of the merged journal. The focused executable passed again on the
+final checkout. No publication was attempted.
+
+With the checked-in bootstrap and Debian LLVM 19.1.7, a second empty
+native build ran `playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1
+-DTOWER_DRIVER_TESTS=ON` in the host 12 SDK. The five final products from
+this clean build matched the incremental build byte for byte, including
+the host (`068bd53d93b88f206f641e573e651554033a5bee1699a73ebe6b48805504dc21`)
+and bridge fixture (`c0c957a10fa877c18d8cc588b93ed821c0bcd4712c25cda0463fc31bada11944`).
+`check-script-import` passed the existing on-demand, native static and
+formatter/interpreter controls and the new bridge. The two focused CTest
+entries and the ordinary driver-request test passed, followed by six
+additional bridge processes. A driver test helper initially linked without
+the SDK startup-object mount. The mounted invocation built the helper.
+
+The checked publication survived the refused print. Two subsequent repairs
+using its saved revision invoked the old entry and produced 52 then 51
+before host doubling. The fresh Graph oracle consumed a wrapper constructed
+from the actual disk input and returned 102 after host doubling. Through
+the final repair the watched fixture compiled eight times, including two
+missing-import failures and the effectful source. The refused print entered
+one callback and emitted no guest line. The independent executable replay
+of the receiver's earlier `Pp/Qp/Qq/Qr/Rr` experiment obtained the same
+scores and moved read dependencies through notifications without reload
+commands. A duplicate save remained silent. Three source recordings and
+two input replays entered the guest in that sequence.
+
+The final fixture passed LLVM address instrumentation with leak detection
+on its first launch. Thread instrumentation passed on launch 18. Each of
+the first 17 launches stopped at the container's denied `personality`
+syscall before test entry. The link maps identify `runtime-allocate.o`,
+the production compiler heap in `tower-compiler-host.o` and the pthread
+transport in `tower_work_host.o`. The retained IR shows instrumentation at
+the watch submit, source read, worker, publication and close boundaries.
+Only the fixture client's reallocation reference is wrapped for the
+one-shot snapshot refusal. Source-level UBSan is unsupported by this
+sanitizer recipe. These checks cover one coordinator with one request
+worker on Linux x86-64. Wider compiler dispatch and other watcher hosts
+have separate qualifications.
+
+**Matched example runs.** Host 12 had an AMD EPYC 7282, 32 logical CPUs,
+a 15.36 CPU quota and Linux 6.8.0-52. The controller and its child shared
+affinity 0–3. Each child used one coordinator and one single-lane resolver
+worker for source requests. A host timing lock admitted one trial at a
+time. One warmup per arm preceded four scored rounds per workload, with
+the arm order reversed on alternating rounds. Each process loaded the
+same example, received two source renames, then received an unread-byte
+and a read-byte change. Every reply was checked and the final score was
+52 with three compilations. The larger module had 128 identity functions
+and 16 on the reached path. The baseline was the watcher's and native
+resolver's merged source before the bridge. Times are medians. CPU is the
+child's user plus system time, and RSS is the largest child peak.
+
+| Guest / delivery | First reply ms | Second / third source reply ms | Unread / read input µs | Process wall / CPU s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Example / baseline on demand | 315.3 | 253.2 / 249.8 | 448 / 292 | 0.839 / 0.817 | 81,896 |
+| Example / final on demand | 300.0 | 251.7 / 241.8 | 414 / 283 | 0.815 / 0.797 | 81,788 |
+| Example / final watch | 307.2 | 247.3 / 243.3 | 471 / 306 | 0.825 / 0.795 | 82,344 |
+| Larger / baseline on demand | 329.7 | 271.7 / 260.2 | 436 / 299 | 0.885 / 0.863 | 85,460 |
+| Larger / final on demand | 320.2 | 269.3 / 263.5 | 479 / 274 | 0.876 / 0.855 | 86,024 |
+| Larger / final watch | 322.3 | 268.9 / 258.5 | 464 / 303 | 0.878 / 0.850 | 85,904 |
+
+Reply intervals include the writer and pipe transport. Each source change
+with different code compiled the candidate module graph and recorded one
+callback. Each unread-byte change compiled zero times and entered zero
+callbacks. Each read-byte change compiled zero times and entered once.
+A separate sample after first publication showed 11 parent watches and
+11 directory descriptors. The watch reserves one 8,388,609-byte scratch
+buffer for collection. Demand/watch virtual sizes were 267,524/275,720
+KiB, rollup RSS 70,016/70,084 KiB and private dirty pages 26,124/26,208
+KiB. Both processes had one live thread at that idle point. The samples
+do not measure multi-core speedup or characterize large dependency sets.
+
+Ninja queries and independent touches covered 23 distinct direct project
+link inputs across the host and both fixtures, the bridge's unwrapped
+input object and a private byte-identical bind of the SDK's LLVM DSO.
+Every affected executable linked once and the next invocation was clean.
+The runtime archive touch kept the three client objects clean. The raw
+handoff for assignment `ed9347bd-bb37-431d-b352-a14a1aeeb097` contains
+the bounded Git bundle, input identities, build and failure logs, per-run
+measurements, sanitizer starts, link maps and replay sources.
