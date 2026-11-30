@@ -1,0 +1,17 @@
+import tower;
+import library.graphics.vulkan.readback_rows;
+import library.graphics.vulkan.readback_oracle;
+
+export fn main(): i32 {
+    if !readback_controls() { return 1; }
+    var source: u8[16];
+    var pixel: u8[4] = {17, 34, 51, 255};
+    for (var offset: usize = 0; offset < sizeof(decltype(source)); offset += sizeof(decltype(pixel))) {
+        copy(&source[offset], &pixel[0], sizeof(decltype(pixel)));
+    }
+    var buffer: u8[32];
+    fill(&buffer[0], ReadbackGuard, sizeof(decltype(buffer)));
+    var dst: ReadbackDestination = {data: &buffer[0], capacity: sizeof(decltype(buffer)), offset: 4, span: 20, pitch: 12};
+    return readback_two_rows(&dst, &source[0], sizeof(decltype(source)), ReadbackRowBytes)
+        && readback_compare("CPU guarded clear", dst.data, dst.capacity, readback_gpu_hex()) ? 0 : 1;
+}

@@ -1,0 +1,195 @@
+# Tower shader window on macOS
+
+This universal development app targets macOS 12 or later and draws a full-screen
+triangle with color bands in a resizable window. Native Mac execution is pending. It needs a
+Metal device on which MoltenVK exposes Vulkan 1.3 dynamic rendering and
+presentation to an eight-bit RGBA or BGRA swapchain. The archive includes SDL
+3.2.24, Vulkan Loader 1.4.363, MoltenVK 1.4.2 and their notices. Both slices
+search `@executable_path/../Frameworks`. The app-local ICD manifest under
+`Contents/Resources/vulkan/icd.d` selects the bundled MoltenVK library.
+
+## Launch
+
+Extract `Tower-Shader-Window-macOS-universal.tar.gz` and double-click
+**Tower Vulkan Window** in Finder. Close the window to quit. Option+Return
+(Alt+Enter) toggles fullscreen and restores the previous window size. For a
+bounded run from Terminal, start in the archive's directory and run
+
+```sh
+tar -xzf Tower-Shader-Window-macOS-universal.tar.gz
+app="$PWD/Tower Vulkan Window.app"
+bin="$app/Contents/MacOS/TowerVulkanWindow"
+cd /
+VK_LOADER_SEARCH_ONLY_IN_BUNDLE=1 "$bin" --frames 120
+```
+
+To use the bundled per-draw color shader from the same directory outside the
+app, run
+
+```sh
+"$bin" --push-colors 2643169 5941784
+```
+
+The region to the right of the diagonal alternates between orange and green
+every 90 presented frames. The two decimal values encode R, G and B in the
+low three bytes of a four-byte fragment push constant. The other two regions
+keep their shader-defined colors. Press V to toggle the existing VSync
+selection or Option+Return to toggle fullscreen. Use `--frames 180` to bound
+a two-color run. Explicit `--shaders` and `--fragment` paths resolve from the
+caller's working directory. With explicit stages, use `--push-colors` only for
+a fragment expecting this four-byte range at offset zero.
+
+The 120-frame command prints both SPIR-V hashes, `first frame presented` and
+`presented_frames=120`. The executable finds the stages through SDL's bundle
+Resources path. The usual `--undecorated`, `--desktop`, `--adapter`,
+`--present-mode` and `--exclusive W H HZ_NUM HZ_DEN` options are available.
+The development signature is ad hoc. Gatekeeper may request local approval.
+[Apple's guidance for downloaded apps](https://support.apple.com/en-us/102445)
+
+## Check the GPU-generated indirect draw
+
+From Terminal, use the absolute `bin` path from Launch. Start in a new
+writable directory outside the app. The program writes `frames.bin` there
+and loads shaders, guarded packets and CPU reference rows from the signed
+`Contents/Resources/generated_draw` directory. Select another device by
+changing the adapter index. The chosen graphics queue must support compute,
+and the surface must allow transfer-source readback and an identity transform.
+
+```sh
+capture=$(mktemp -d)
+cd "$capture"
+(
+  set -e
+  status=0
+  VK_LOADER_SEARCH_ONLY_IN_BUNDLE=1 VK_LOADER_DEBUG=driver DYLD_PRINT_LIBRARIES=1 \
+    "$bin" --generated-draw --adapter 0 >run.log 2>&1 || status=$?
+  cat run.log
+  echo "app exit $status"
+  test "$status" = 0
+  test "$(wc -c <frames.bin | tr -d ' ')" = 11372952
+  shasum -a 256 frames.bin
+)
+```
+
+The compute stage writes the vertex count at byte 256 of the guarded draw
+packet. Each extent uses four indirect draws with counts 0, 3, 3, 0 and two
+direct controls with counts 0, 3. The app requests a single-density drawable
+for this fixed-pixel test and checks the actual swapchain dimensions. The
+interactive Finder window still requests a high-density drawable.
+[SDL pixel density](https://wiki.libsdl.org/SDL3/README-highdpi)
+
+A successful run exits zero after comparing the entire 284-byte packet and
+every pixel of each fenced frame. Expect six frames at 720×450 and six at
+511×293, totaling 2,842,338 pixels. The last three result lines should read
+
+```text
+checked_frame=11
+packet_count=3
+matching_pixels=149723
+```
+
+The file contains device capture records in attachment channel order. Keep
+the capture, process exit and log including device, driver, queue, selected
+modules, format, swapchain dimensions and each frame check. A compositor
+screenshot is a separate observation. [GPU commands and CPU oracle](../vulkan_generated_draw/README.md#rendering-contract-and-observed-results)
+
+## Edit and rebuild
+
+The app includes the Finder shaders `triangle.tower`, `color.tower` and
+`color_regions_push.tower` beside their binaries in `Contents/Resources`. Make a working copy outside the
+sealed app. Set `TOWERC` to the absolute path of `build/native/towerc` built below on
+x86-64 Linux. Compile and validate the edits, then copy the vertex and selected
+fragment to the Mac.
+
+```sh
+"$TOWERC" triangle.tower --target vulkan1.1 --shader-stage vertex --entry vertex -o triangle.spv
+"$TOWERC" color.tower --target vulkan1.1 --shader-stage fragment --entry pixel -o color.spv
+"$TOWERC" color_regions_push.tower --target vulkan1.1 --shader-stage fragment --entry pixel -o color_regions_push.spv
+spirv-val --target-env vulkan1.1 color_regions_push.spv
+spirv-val --target-env vulkan1.1 triangle.spv
+spirv-val --target-env vulkan1.1 color.spv
+```
+
+In the Mac directory containing the rebuilt stages, run
+
+```sh
+"$bin" --shaders triangle.spv "$(stat -f %z triangle.spv)" "$(shasum -a 256 <triangle.spv | cut -d' ' -f1)" \
+                  color.spv "$(stat -f %z color.spv)" "$(shasum -a 256 <color.spv | cut -d' ' -f1)" --frames 120
+```
+
+For a double-clickable build of an edit, put the edited Tower files in the
+source checkout's `scaffolding/examples/shader_fragment/`, then run the Linux
+packager below. It regenerates all three modules, embeds their new byte counts
+and SHA-256 identities in the native entry, and seals the app.
+
+## Cross-build
+
+Use the public checkout on x86-64 Linux with the native Tower build
+prerequisites, SPIRV-Tools (tested with 2023.1), LLVM/Clang and LLD 19.1.7
+including `ld64.lld-19`, `llvm-lipo-19` and `llvm-otool-19`, a glibc C
+toolchain, Ninja, curl, 7zz 26, flock and GNU coreutils/tar. The input
+fetcher checks the SDL disk image, LunarG SDK, Zig libSystem text stub and
+rcodesign tool by SHA-256 before extraction. Allow about 1.2 GiB of scratch
+for SDK extraction. Run from the repository root.
+[Native compiler build](../../../bootstrap/README.md)
+
+```sh
+bash playground/scripts/build-native.sh
+example=scaffolding/examples/macos_window
+sdk="$PWD/build/mac-inputs"
+"$example/fetch_inputs.sh" "$sdk"
+PATH="$sdk/bin:$PATH" "$example/package.sh" "$PWD/build/mac-window" \
+  "$sdk/SDL3.framework" "$sdk/macOS" "$sdk/libSystem.tbd" "$sdk/notices"
+sha256sum build/mac-window/Tower-Shader-Window-macOS-universal.tar.gz
+```
+
+The packager runs offline once the inputs are present. It uses the checkout's
+native compiler and adjacent Linux and Darwin runtimes. Set `TOWERC` for a
+separately built native compiler, or pass an archived shader kit as the sixth
+argument for a legacy build. The same Tower CPU fixture used by the Linux
+example generates the five packet/input files and four reference images.
+All six shader modules pass `spirv-val --target-env vulkan1.1`. The three
+generated-draw modules must match the identities checked by the shared
+renderer. Each slice retains its Ninja commands and linker depfile in
+`build/mac-window/slices`. The universal app retains the original vendor
+binaries, notices and SDL framework symlinks.
+
+## Native smoke checklist
+
+Repeat the checks on Apple silicon and Intel. The build receipt covers Linux
+cross-compilation. Native presentation, Apple signature verification, Developer
+ID signing and notarization are open.
+
+1. Record `sw_vers`, `uname -m`, GPU and display details from
+   `system_profiler SPDisplaysDataType`, display scaling and refresh. Run
+   `codesign --verify --deep --strict --verbose=2 "$app"`, `lipo -archs "$bin"`
+   and `otool -L "$bin"`. Keep the commands, exits and diagnostics.
+2. Double-click from Finder and confirm the bands fill the client. Run the
+   terminal command from `/`. Record selected Vulkan device, driver, UUID,
+   format, physical swapchain extent, mode and 120 presentations. Capture
+   the presented client area at native pixel resolution. Compare its
+   unscaled RGB crop to the Finder shader for that physical extent. Record display color
+   transforms if the compositor capture differs.
+   Launch the bundled push mode for at least 180 frames. Check the printed
+   fragment digest against `419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70`.
+   Sample both phases. For x > y expect RGB (225,84,40) then (24,170,90),
+   for x < y (20,100,180), and on the diagonal (255,255,224).
+3. Drag a corner to resize the window. On Retina compare logical points and
+   drawable pixels, including a move between displays of differing scale if
+   available. Record extents and check the color bands after each transition.
+4. Record floating geometry and monitor. Plain Return should preserve them.
+   Hold Option+Return past key repeat, release, and press again. Verify one
+   transition per press and restoration of geometry, monitor and decoration.
+   Repeat from `--undecorated` and `--desktop`.
+5. Minimize, restore, resize and quit. Check that presentation resumes without
+   a stale or blank frame. With a supported exclusive timing verify the actual
+   display and refresh on entry and restoration on exit. Try
+   `--exclusive 1 1 60000 1001 --frames 1` and retain exit 1 plus the
+   unavailable-timing diagnostic. Check the desktop timing afterwards.
+
+6. Run the generated draw command on each Mac. Check the loader and dyld
+   logs for the app-local SDL framework, Vulkan loader and MoltenVK ICD.
+   Retain all 12 frame comparisons, the capture SHA-256 and a second
+   `codesign --verify --deep --strict "$app"` result after the run.
+
+[Window and presentation contract](../tower_vulkan_window.md)
