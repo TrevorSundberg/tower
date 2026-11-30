@@ -1,0 +1,39 @@
+import tower;
+import raster_oracle;
+import smooth_oracle;
+import library.graphics.vulkan.readback_device;
+
+struct PerspectiveDesktopCounts {
+    centers: u32[VertexReferenceWidth * VertexReferenceHeight];
+    nearest: u32; adjacent: u32; clear: u32;
+}
+
+// An odd scale preserves the four exact sample centers inside each block.
+fn check_desktop_rgb(counts: PerspectiveDesktopCounts*, scale: u32, edited: bool,
+        x: u32, y: u32, r: i32, g: i32, blue: i32): bool {
+    var dx = convert(i32, 2*x + 1) - convert(i32, 16*scale);
+    var dy = convert(i32, 2*y + 1) - convert(i32, 8*scale);
+    var sum = 160*scale;
+    var ok = r == 17 && g == 34 && blue == 51;
+    if dx >= 0 && dy >= 0 && 5*dx + 4*dy < convert(i32, sum) {
+        var red = convert(i32, perspective_red(convert(u32, 5*dx), convert(u32, 4*dy), sum, edited ? 3 : 2));
+        ok = g == 0 && blue == 0 && r >= red-1 && r <= red+1;
+        if r == red { counts.nearest++; } else { counts.adjacent++; }
+    } else { counts.clear++; }
+    if !ok {
+        readback_number("mismatch_x", x); readback_number("mismatch_y", y);
+        readback_number("red", convert(u32,r)); readback_number("green", convert(u32,g));
+        readback_number("blue", convert(u32,blue)); return false;
+    }
+    if x % scale == scale/2 && y % scale == scale/2 {
+        // Outside coverage the RGB triplet has already been checked.
+        counts.centers[(y/scale)*VertexReferenceWidth + x/scale] = 4278190080 | convert(u32, r);
+    }
+    return true;
+}
+
+fn finish_desktop_rgb(counts: PerspectiveDesktopCounts*, edited: bool): bool {
+    readback_number("clear_pixels", counts.clear); readback_number("nearest_red", counts.nearest);
+    readback_number("adjacent_red", counts.adjacent);
+    return check_perspective_samples(&counts.centers[0], VertexReferenceWidth, edited);
+}
