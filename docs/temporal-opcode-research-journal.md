@@ -163069,3 +163069,43 @@ The existing missing-directory SDK release check remains open. Follow-up
 `e57886aa-ccb0-483b-bfc8-2ab739ed793f` investigates whether a converged
 compiled guest can keep its execution history after a source edit, including
 an equal-result edit that changes which input bytes the guest reads.
+
+### One refusal for a missing watched import in the installed Linux script app
+
+The compiler observed two missing paths while processing an edit. The watcher
+subscribed to them after the refusal. Their initial state was unknown, so its
+first filesystem sample counted the two missing paths as changes and submitted
+the original edit again. The paired app's left/right compilation counts went
+from 2/1 to 3/1 with no further save. The single-script app also reported a
+second refusal, although its diagnostic cache kept the compilation count at two.
+
+Worker repair `f548b487ae22c806dbf2b078e3fdc6417352d2dd` initializes each new
+subscription with the presence and bytes that compilation observed. On a
+rejected pair this includes the discarded successful sibling's reads. Existing
+pending edits survive rearming. An equal first sample stays idle. A file created
+or replaced between the read and that sample still triggers a retry.
+
+On the repaired `87b5bab9` Linux x86-64 installation the original strict
+harness passed on three fresh copies. The manager verified the 295 indexed
+evidence files and ran the unchanged harness on another fresh copy. It observed
+one rejection at 2/1 compilations, with the accepted generations at 1/1,
+values at 18/25, and zero guest or host entries on refusal. Creating the
+missing parent then produced 21/25. Replacing it produced 23/25. Both matched
+independent cold executions. The manager also ran the installed regression
+that changes a sibling dependency between compiler observation and first
+collection. It passed, and the cold executable returned 24/30 and score 108.
+
+All 39 ordered guest, publication and host records in the wider worker replay
+matched the baseline. On the worker's EPYC 7282, with one compiler job and a
+10 ms quiet interval, three-sample median wall time for the edit sequence was
+3.02 s in both builds. Peak RSS was 91,756 KiB before and 91,932 KiB after.
+ASan with leak detection and TSan completed on the changed native session
+unit. The packet records TSan startup failures separately. Coverage excludes
+other SDK members, guest shared objects and source-level Tower UBSan.
+
+Worker evidence `c9a16fb3-67d7-4786-a6a2-f73b828a4f8a` has SHA-256
+`6875a72da6fe90507d0db6eb6813bf52f5ab0ceb6436c83c7f7cdf07b3655cd1`.
+The installed reference application has SHA-256
+`04f7b898009e39265344c63474b24d97c68b22d3b11f1f5b954535383428f4bd`.
+The optimized SDK and paired-app downloads require the same check on their
+own rebuilt artifacts. Their previous package still exhibits the second refusal.
