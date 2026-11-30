@@ -70,7 +70,9 @@
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
     "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
+    "downloads/tower-linux-x64-2ea7baa9.tar.gz": "c0e542c0436bda3c81be2fc3e694bf46e43d8cde0aa7bb28b83fead982fec522",
     "downloads/tower-linux-x64-c04b594e.tar.gz": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
+    "downloads/tower-paired-watch-2ea7baa9.tar.gz": "e7bf1d9231d8891df6baf5e36a58b1023e6500983328a7743efd013fcdd1b2da",
     "downloads/tower-shader-window-a4586805-macos-universal.tar.gz": "4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007",
     "downloads/tower-vertex-color-19f80510-linux-x64.tar.gz": "abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72",
     "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
@@ -597,6 +599,26 @@
         "evidenceSha256": "f9def66a4cfe35cd758761e55057f7b3adaa2de3d6ac9155a9dd88ede377899c",
         "archiveSha256": "75cbd5e7c82d71640ee0823d98c3494de4c9bd9ce0a1f78da230d6cde6483ca3",
         "executableSha256": "519ecbb1543681c467ac87f324de7715dfb8feaad9472018a4338d36960f20df"
+      },
+      "downloads/tower-linux-x64-2ea7baa9.tar.gz": {
+        "sourceCommit": "2ea7baa9d9fc8be80aafcdeb4cca7a7d16e1f193",
+        "sourceTree": "913ba3b39516ffe046a3f822898e48d79b869057",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "3657ca62-d9b0-4cff-a512-7fec5373404c",
+        "evidenceSha256": "9a1001342e60b2fd1535671955addabc1075fbce52d01af41561ca6900a6cb67",
+        "archiveSha256": "c0e542c0436bda3c81be2fc3e694bf46e43d8cde0aa7bb28b83fead982fec522",
+        "compilerSha256": "0477ccd8c8e73590ef1ee0e46a6f4b870f955d55eb1cbe6e7d43301eb0d60755"
+      },
+      "downloads/tower-paired-watch-2ea7baa9.tar.gz": {
+        "sourceCommit": "2ea7baa9d9fc8be80aafcdeb4cca7a7d16e1f193",
+        "sourceTree": "913ba3b39516ffe046a3f822898e48d79b869057",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "3657ca62-d9b0-4cff-a512-7fec5373404c",
+        "evidenceSha256": "9a1001342e60b2fd1535671955addabc1075fbce52d01af41561ca6900a6cb67",
+        "archiveSha256": "e7bf1d9231d8891df6baf5e36a58b1023e6500983328a7743efd013fcdd1b2da",
+        "executableSha256": "52e0513e201eb48556e93453e184a4be1c0d1cb4aea8aa46a74f94e0015dcfcd"
       }
     },
     "linuxCompilerSource": "841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415",
