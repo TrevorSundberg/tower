@@ -1,0 +1,34 @@
+import tower;
+import library.graphics.native_window;
+import library.graphics.vulkan.readback_abi;
+
+extern fn __real_SDL_PollEvent(event: NativeEvent*): bool;
+extern fn __real_vkDeviceWaitIdle(device: VkDeviceHandle*): i32;
+extern fn SDL_GetGlobalProperties(): u32;
+extern fn SDL_SetBooleanProperty(properties: u32, name: u8*, value: bool): bool;
+extern fn SDL_GetBooleanProperty(properties: u32, name: u8*, fallback: bool): bool;
+extern fn getenv(name: u8*): u8*;
+extern fn abort(): void;
+
+export fn __wrap_SDL_PollEvent(event: NativeEvent*): bool {
+    var found = __real_SDL_PollEvent(event);
+    if found && event.kind == SdlQuitEvent {
+        if !SDL_SetBooleanProperty(SDL_GetGlobalProperties(), "test.saw_quit", true) { abort(); }
+        // Leave a real, unrelated SDL parameter error on the window thread.
+        if SDL_SetWindowSize(null, 1, 1) { abort(); }
+        puts("unrelated SDL error at quit");
+        puts(SDL_GetError());
+        if getenv("WITHHOLD_QUIT") != null { return false; }
+    }
+    return found;
+}
+
+export fn __wrap_vkDeviceWaitIdle(device: VkDeviceHandle*): i32 {
+    var status = __real_vkDeviceWaitIdle(device);
+    if status == 0 && getenv("FAIL_RETIREMENT") != null
+        && SDL_GetBooleanProperty(SDL_GetGlobalProperties(), "test.saw_quit", false) {
+        puts("injected device lost after successful idle");
+        return -4;
+    }
+    return status;
+}
