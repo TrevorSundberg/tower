@@ -1,0 +1,14 @@
+set -eu
+source build/winq/env
+for cores in 0 0-3; do
+ for n in 0 1 2 3; do
+  for b in base2 perspective scaled; do
+   mode=perspective; if [[ $b == scaled ]]; then mode=three-quarter; fi
+   taskset -c "$cores" bash "$D/run-perf" "$b" "$mode" "perf/$cores-$n-$b"
+   for state in original edited resized; do
+    expected=wine-unscaled; if [[ $b == scaled ]]; then expected=wine-nvidia-final; fi
+    cmp "$D/evidence/perf/$cores-$n-$b/$state.bgrx" "$D/evidence/$expected/$state.bgrx"
+   done
+  done
+ done
+done

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source build/winq/env
+build=$1 mode=$2 report=$3
+device=${4:-nvidia}
+checker=${5:-$mode}
+mkdir "$D/evidence/$report"
+out=$D/evidence/$report
+if [[ $device == lvp ]]; then export VK_ICD_FILENAMES="$D/lvp.json"; fi
+flags=(--bound-vertex)
+if [[ $mode != bound-vertex ]]; then flags+=("--$mode"); fi
+touch "$out/game.err"
+cd "$D/$build"
+WINEDEBUG=+pid,+loaddll /usr/bin/time -v -o "$out/game.time" timeout 48 "$wine" tower_vulkan_window.exe "${flags[@]}" --undecorated --adapter 0 --frames 12000 >"$out/game.log" 2>"$out/game.err" &
+job=$!
+trap 'wait "$job" || true' EXIT
+cd "$out"
+for n in {1..80}; do
+    pid=$(sed -nE '/trace:loaddll:build_module Loaded .*tower_vulkan_window.exe"/{s/^([[:xdigit:]]+):.*/\1/p;q;}' game.err)
+    if [[ -n $pid ]] && grep -q 'first frame presented' game.log; then break; fi
+    if ! kill -0 "$job" 2>/dev/null; then cat game.log; exit 1; fi
+    sleep .1
+done
+[[ -n $pid ]]
+/usr/bin/time -v -o probe.time timeout 28 "$wine" "$D/$build/vertex_window_probe.exe" "--$checker" "$((16#$pid))" >probe.log 2>probe.err
+wait "$job"; trap - EXIT

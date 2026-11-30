@@ -1,0 +1,21 @@
+set -eu
+source build/winq/env
+out=$D/evidence/$1
+mkdir "$out"
+cd "$D/swift"
+WINEDLLOVERRIDES="vulkan-1=n" WINEDEBUG=+pid,+loaddll timeout 37 "$wine" cmd /c run.cmd > "$out/game.log" 2>"$out/game.err" &
+job=$!; trap 'wait "$job" || true' EXIT
+cd "$out"; for t in {1..100}; do
+  pid=$(sed -nE '/trace:loaddll:build_module Loaded .*tower_vulkan_window.exe"/{s/^([[:xdigit:]]+):.*/\1/p;q;}' game.err)
+  if [[ -n $pid ]] && grep -q 'first frame presented' game.log; then break; fi
+  if ! kill -0 "$job" 2>/dev/null; then cat game.log; exit 1; fi
+  sleep .1
+done
+[[ -n $pid ]]
+if [[ $# == 3 ]]; then
+    xid=$(xdotool getactivewindow); xdotool getwindowname "$xid" >window.txt
+    xdotool windowsize --sync "$xid" "$2" "$3"; sleep .25
+fi
+timeout 23 "$wine" "$D/swift/vertex_window_probe.exe" --three-quarter "$((16#$pid))" >probe.log 2>probe.err
+wait "$job"; trap - EXIT
+mv "$D/swift/vulkan.txt" .

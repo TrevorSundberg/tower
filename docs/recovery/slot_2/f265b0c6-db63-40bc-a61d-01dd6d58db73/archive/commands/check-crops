@@ -1,0 +1,29 @@
+set -euo pipefail
+source build/winq/env
+cmp "$D/scaled/perspective_vertex.spv" "$D/input/prior/qualified-shaders/sh21"
+cmp "$D/scaled/three_quarter_fragment.spv" "$D/input/prior/qualified-shaders/sh22"
+for mode in three-quarter perspective flat; do
+ scenes=(original edited resized)
+ case "$mode" in
+ three-quarter) run=wine-nvidia-final ;;
+ perspective) run=wine-unscaled ;;
+ flat) run=wine-flat; scenes=(original swapped) ;;
+ esac
+ for state in "${scenes[@]}"; do
+  size='64 32'; if [[ $state == resized ]]; then size='192 96'; fi
+  d=$D/evidence/compare; raw=$D/evidence/$run/$state.bgrx
+  perl -0777 -pe 's/(.)(.)(.)./$3$2$1/sg' "$raw" > "$d/$mode-$state.rgb"
+  { printf 'P6\n%s\n255\n' "$size"; cat "$d/$mode-$state.rgb"; } > "$d/$mode-$state.ppm"
+  cmp "$d/$mode-$state.ppm" "$D/input/final-$mode/$state.ppm"
+  sha256sum "$d/$mode-$state.ppm"
+ done
+done
+cd "$D/evidence/compare"
+for state in original edited resized; do
+ r=0; cmp -l "three-quarter-$state.rgb" "perspective-$state.rgb" >"$state.diff" || r=$?
+ [[ $r == 1 ]]
+ wc -l "$state.diff"
+ "$D/input/final-three-quarter/fixture" "$state" --three-quarter < "three-quarter-$state.rgb"
+ r=0; "$D/input/final-three-quarter/fixture" "$state" --three-quarter < "perspective-$state.rgb" >"reject-$state.log" || r=$?
+ [[ $r == 1 ]]; cat "reject-$state.log"
+done

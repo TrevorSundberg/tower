@@ -1,0 +1,9 @@
+set -eu
+source build/winq/env
+Xtigervnc "$DISPLAY" -geometry 800x600 -depth 24 -auth "$XAUTHORITY" -rfbport -1 -nolisten tcp >"$D/evidence/xserver-current.log" 2>&1 &
+xpid=$!; trap 'kill "$xpid" || true' EXIT
+for t in {1..50}; do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep 0.1; done
+openbox > "$D/evidence/wm-current.log" 2>&1 &
+wm=$!; trap 'kill "$wm" "$xpid" || true' EXIT
+echo "$xpid" > "$D/xpid"
+wait "$xpid"
