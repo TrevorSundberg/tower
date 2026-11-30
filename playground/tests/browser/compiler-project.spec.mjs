@@ -188,7 +188,8 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     const cold = await build({});
     if (cold.error) throw new Error(cold.error);
     const stockLLVM = cold.packagedGeneratorHash;
-    const successor = (result,revision) => ({compiler:{...result.modules,revision},stockLLVM});
+    const successor = (result,revision) => ({compiler:{...result.modules,revision},stockLLVM,
+      previousLinks:{revision,generator:result.hashes.llvm,reactors:result.links}});
     let result = await build(successor(cold,1));
     if (result.error) throw new Error(result.error);
     const misses = result.stats.timings.length;
@@ -197,7 +198,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
       if (!result.retained) throw new Error('Missing converged compiler objects');
       result = await build({...successor(result,revision),buildWorkers},result.retained);
       if (result.error) throw new Error(result.error);
-      warm.push({workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
+      warm.push({links:result.linkStats.calls,workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
     }
     const files = recipe.files.map(file => {
       if (file.path !== 'compiler/interpreter.tower') return file;
@@ -208,7 +209,7 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
     const supportsReads = WebAssembly.Module.exports(result.modules.llvm).some(({name}) => name === 'frontend_object_reads');
     result = await build({...successor(result,4),files},result.retained);
     if (result.error) throw new Error(result.error);
-    const comment = {hashes:result.hashes, hits:result.stats.objectHits,
+    const comment = {links:result.linkStats.calls,hashes:result.hashes, hits:result.stats.objectHits,
       compiled:result.stats.timings.map(unit => unit.entry),
       equalIR:result.stats.timings.filter(unit => unit.irHit).map(unit => unit.entry)};
     const shadow = {path:'units/tower.tower',text:'import missing_shadow_dependency;'};
@@ -219,8 +220,9 @@ test('editable compiler reuses a converged object set and rejects a new shadowin
   expect(receipt.stockLLVM).toBe(receipt.hashes.llvm);
   expect(receipt.misses).toBe(receipt.units);
   for (const generation of receipt.warm) {
-    expect(generation).toEqual({workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
+    expect(generation).toEqual({links:[],workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
   }
+  expect(receipt.comment.links).toEqual([]);
   expect(receipt.comment.hashes).toEqual(receipt.hashes);
   if (receipt.supportsReads) {
     const readers = ['units/compiler_interpreter.tower','units/compiler_evaluation.tower'];

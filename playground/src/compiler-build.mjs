@@ -1,6 +1,7 @@
 import {loadLLVM, executeWasm} from './llvm-host.mjs';
 import {loadTower, runToEnd} from './tower-host.mjs';
 import {compilerPool} from './compiler-pool.mjs';
+import {sha256} from './fetch-bytes.mjs';
 
 let nextRevision = 0n;
 
@@ -79,26 +80,69 @@ export async function buildCompiler(options) {
   const {units, reactors} = options.recipe;
   // The editor supplies the sources. Only the unit and link plans come from the recipe.
   options = {...options, files:structuredClone(options.files), recipe:structuredClone({units, reactors})};
+  const unitStart = performance.now();
   const {inputs,stats} = await compileUnits(options);
+  stats.unitMs = performance.now()-unitStart;
   if (options.signal?.aborted) throw new Error('Compiler build cancelled');
   const result = await linkCompiler({...options,inputs});
   return {...result,stats};
 }
 
-export async function linkCompiler({compiler, recipe, files, inputs, support, progress = () => {}, onReactor = () => {}}) {
+// The selected generation already owns its compiled modules. Retain only their
+// digests and sizes, with a ceiling on the encoded module bytes eligible for reuse.
+const maxLinkedBytes = 96 * 1024 * 1024;
+
+async function reactorKey(reactor, inputs, objectHashes, linkInputs) {
+  const objects = [];
+  for (const unit of reactor.units) {
+    const name = unit+'.o', bytes = inputs[name];
+    if (!bytes) throw new Error('Missing reactor object: '+name);
+    if (!objectHashes.has(bytes)) objectHashes.set(bytes, await sha256(bytes));
+    objects.push([name,objectHashes.get(bytes)]);
+  }
+  const support = reactor.support.map(file => {
+    const digest = linkInputs.assets['compiler/'+file];
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('Missing compiler support digest: '+file);
+    return [file,digest];
+  });
+  const plan = [linkInputs.host,linkInputs.generator,'wasm32-unknown-unknown',objects,support,reactor.arguments];
+  return sha256(new TextEncoder().encode(JSON.stringify(plan)));
+}
+
+export async function linkCompiler({compiler, recipe, files, inputs, support, linkInputs, progress = () => {}, onReactor}) {
   const grammar = Object.fromEntries(files.filter(file => /^(?:[^/]+|types\/[^/]+)\.tower$/.test(file.path)).map(file => [file.path.slice(0,-6),file.text]));
-  const modules = {}, bytes = {};
+  const modules = {}, hashes = {}, sizes = {}, links = {}, objectHashes = new WeakMap();
+  const linkStart = performance.now(), calls = [];
+  let retainedBytes = 0;
   for (const [name, reactor] of Object.entries(recipe.reactors)) {
-    progress('Linking '+name+'.wasm');
-    const selected = Object.fromEntries(reactor.units.map(key => [key+'.o',inputs[key+'.o']]));
-    for (const file of reactor.support) selected[file.slice(0,-3)] = await support(file);
-    bytes[name] = compiler.linkReactor(selected, reactor.arguments);
-    await onReactor(name, bytes[name]); // Optional retained candidate evidence, before validation/publication.
-    modules[name] = await WebAssembly.compile(bytes[name]);
+    const key = linkInputs && await reactorKey(reactor,inputs,objectHashes,linkInputs);
+    const prior = linkInputs?.reactors?.[name];
+    if (key && prior?.key === key && linkInputs.selected[name] && !onReactor) {
+      modules[name] = linkInputs.selected[name];
+      hashes[name] = prior.hash;
+      sizes[name] = prior.size;
+    } else {
+      const selected = Object.fromEntries(reactor.units.map(unit => [unit+'.o',inputs[unit+'.o']]));
+      for (const file of reactor.support) selected[file.slice(0,-3)] = await support(file,linkInputs?.assets['compiler/'+file]);
+      progress('Linking '+name+'.wasm');
+      calls.push(name);
+      const bytes = compiler.linkReactor(selected, reactor.arguments);
+      await onReactor?.(name,bytes);
+      modules[name] = await WebAssembly.compile(bytes);
+      hashes[name] = await sha256(bytes);
+      sizes[name] = bytes.byteLength;
+    }
+    if (key && retainedBytes + sizes[name] <= maxLinkedBytes) {
+      links[name] = {key, hash:hashes[name], size:sizes[name]};
+      retainedBytes += sizes[name];
+    }
+  }
+  const verifyStart = performance.now();
+  progress('Checking new compiler');
+  for (const [name, reactor] of Object.entries(recipe.reactors)) {
     const exported = new Set(WebAssembly.Module.exports(modules[name]).map(item => item.name));
     for (const symbol of reactor.exports) if (!exported.has(symbol)) throw new Error(name+' reactor is missing export '+symbol);
   }
-  progress('Checking new compiler');
   // Instantiate every candidate before publishing any of them. A failed build
   // leaves the previous generation active; reset never depends on candidate code.
   const tower = await loadTower(modules.tower, undefined, grammar.foundation, undefined, grammar.bedrock, {tower:grammar.tower,builtins:grammar});
@@ -176,7 +220,6 @@ export async function linkCompiler({compiler, recipe, files, inputs, support, pr
   const cross = await loadLLVM(modules.cross, undefined, grammar.foundation, undefined, grammar.bedrock, {tower:grammar.tower,builtins:grammar});
   const native = cross.compile(foundation,{emit:'object',target:'x86_64-unknown-linux-gnu'});
   if (native.status === 'error' || !native.object?.length) throw new Error('Candidate native target check failed: '+native.error);
-  const hashes = Object.fromEntries(await Promise.all(Object.entries(bytes).map(async ([key,data]) =>
-    [key, Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)), b => b.toString(16).padStart(2,'0')).join('')])));
-  return {modules, hashes, sizes:Object.fromEntries(Object.entries(bytes).map(([key,data]) => [key,data.length]))};
+  return {modules, hashes, sizes, links, linkStats:{calls,retainedBytes,
+    prepareAndLinkMs:verifyStart-linkStart, verifyMs:performance.now()-verifyStart}};
 }

@@ -159789,3 +159789,40 @@ records the client digest beginning 3aa32d95. The public history now retains
 that compiler snapshot as a parent for reproducibility. The current compiler
 sources, the public fixture, the client binary and its manifest keep their
 previous bytes. This history-only integration has no runtime cost.
+### Browser reactor link inputs on the ordinary compiler Rebuild path
+
+Host 2 restored the a7e28050 Pages bundle at fc1d1f70 against 6c6b5e80 and
+verified the 198 assets. The four required input members and 65,890,725-byte
+archive passed their assigned SHA-256 values. The published self-build source
+is 6d515fe5 and its compiler build is 69a63b2e. In each of the retained and
+forced-cold JSONL files, five accepted requests have three reactor ledgers
+(20, 21 and 22 ordered object entries, 25 distinct objects). The sixth request
+fails with missing_operand before linking. The retained no-op hits all 25,
+the comment hits 23 directly and two through equal IR, and the operation edit
+hits 23 directly with two changed objects. The retained convergence, no-op
+and comment each carry 25 read receipts (29,970 bytes) and 21 raw IR buffers
+(32,568,543 bytes). The comment guest prints 4 and the operation guest prints 7.
+
+The browser owns the selected WebAssembly modules, link argument lists and
+fetched support. The packaged Tower asset index supplies the support hashes.
+On a miss the host verifies the fetched compressed bytes before loading them
+into Tower's reactor linker. With a matching live selection, the worker hashes
+each distinct object buffer once during the link phase. The per-reactor key
+includes ordered object names and hashes, ordered support names and hashes,
+arguments, target, the bundled worker stamp and the selected LLVM digest.
+Selection replaces the receipts and modules together. A generation ticket
+guards their use. Only digest and size records for up to 96 MiB of encoded
+modules are eligible. The page already owns those modules for execution.
+Every candidate still undergoes export checks and independent instantiation,
+parser, interpreter, LLVM/guest and native object admission checks. The unit
+receipt key covers the object recipe independently of the reactor plan.
+
+The host's initial shared-main rebase stopped on unrelated execution fixtures
+at 48f7f66f. Aborting that rebase preserved main at 3a2f6ef5 and its 68
+unpublished commits. This trial used a private main from 8bf7c13f. Restoring
+the qualified site and rebundling the browser transport avoids a native LLVM
+build. The initially selected esbuild installation lacked CodeMirror.
+The complete installed package set under /tmp/848f6034/main matched the
+locked esbuild and Playwright versions. Assignment 7fd113ce owns the replay
+scripts, browser observations and local source bundle. Publication belongs
+to the manager.

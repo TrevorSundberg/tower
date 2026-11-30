@@ -15,7 +15,7 @@ import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mj
 import { OutputPane } from './output-pane.mjs';
 import {filePath, newProject, projectStore, validateProject, projectSources, refreshCompilerSources} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
-import {compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
+import {compilerLinkReceipts, compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
 import { towerCompletion } from './completion.mjs';
 import { paint, highlighting, towerDecorations } from './tower-highlights.mjs';
@@ -71,7 +71,7 @@ function rebuildCompiler() {
       retainedCompilerObjects = data.retained;
       if (data.packagedGeneratorHash) packagedGeneratorHash = data.packagedGeneratorHash;
       selectedPackagedGenerator = data.hashes.llvm === packagedGeneratorHash ? packagedGeneratorHash : undefined;
-      selectCompiler(data.modules);
+      selectCompiler(data.modules, {generator:data.hashes.llvm, reactors:data.links});
       const reused = (data.stats.objectHits ?? 0) + data.stats.timings.filter(unit => unit.irHit).length;
       const buildWork = reused
         ? reused+' objects reused'
@@ -82,7 +82,7 @@ function rebuildCompiler() {
   const retained = retainedCompilerObjects;
   retainedCompilerObjects = undefined;
   worker.postMessage({id,files:project.files,compiler:compilerSelection(),
-    buildWorkers:$('compiler-build-workers').value,stockLLVM:selectedPackagedGenerator,retained},
+    buildWorkers:$('compiler-build-workers').value,stockLLVM:selectedPackagedGenerator,previousLinks:compilerLinkReceipts(),retained},
     compilerObjectTransfers(retained));
 }
 

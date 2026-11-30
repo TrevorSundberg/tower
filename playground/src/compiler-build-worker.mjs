@@ -34,16 +34,31 @@ self.onmessage = async ({data}) => {
       recipe.units.length <= maxObjectCount;
     let key;
     if (reusable) {
-      const bytes = new TextEncoder().encode(JSON.stringify([objectHost,stockLLVM,recipe]));
+      const bytes = new TextEncoder().encode(JSON.stringify([objectHost,stockLLVM,recipe.version,recipe.files,recipe.entry,recipe.units]));
       const digest = await crypto.subtle.digest('SHA-256',bytes);
       key = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
     }
-    const options = {compiler:loaded.compiler, recipe, files, workers,
+    // The selected modules and their receipts arrive together from the live page.
+    // Only the admitted LLVM module supplies this generation's linker.
+    let linkInputs;
+    if (compiler?.llvm && data.previousLinks?.generator && compiler.revision === data.previousLinks.revision && objectHost) {
+      const response = await fetch('./deployment-manifest.json', {cache:'no-cache'});
+      if (response.ok) {
+        const {assets} = await response.json();
+        if (!assets) throw new Error('Compiler support manifest is missing its asset index');
+        linkInputs = {assets, host:objectHost, selected:compiler, generator:data.previousLinks.generator,
+          reactors:data.previousLinks.reactors};
+      } else if (response.status !== 404) {
+        throw new Error('Unable to load compiler support manifest: HTTP ' + response.status);
+      }
+    }
+    const options = {compiler:loaded.compiler, recipe, files, workers, linkInputs,
       createWorker:() => new Worker(new URL('./compiler-build-worker.js',import.meta.url),{type:'module'}),
-      support:name => fetchBytes('./compiler/'+name), progress:phase => postMessage({id,phase})};
+      support:(name,hash) => fetchBytes('./compiler/'+name,hash), progress:phase => postMessage({id,phase})};
     let objects = [], receipts = [], totalBytes = 0, receiptBytes = 0, result;
     if (key && data.retained?.key === key) {
       ({objects,receipts = []} = data.retained);
+      const unitStart = performance.now();
       const inputs = Object.fromEntries(recipe.units.map(({object},i) => [object,objects[i]]));
       let stats = {workers:0,peak:0,timings:[]};
       let hits = objects.length;
@@ -63,6 +78,7 @@ self.onmessage = async ({data}) => {
           stats = compiled.stats;
         }
       }
+      stats.unitMs = performance.now()-unitStart;
       result = await linkCompiler({...options,inputs});
       result.stats = {...stats,objectHits:hits};
     } else {

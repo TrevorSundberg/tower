@@ -1,10 +1,13 @@
 // Session-only compiler generations. Reload and Reset always recover the shipped
 // compiler; source edits remain in the normal project store/ZIP.
 let selection = {revision:0};
+let linkReceipts;
+export const compilerLinkReceipts = () => linkReceipts;
 const listeners = new Set();
 export const compilerSelection = () => selection;
-export function selectCompiler(modules = {}) {
+export function selectCompiler(modules = {}, receipts) {
   selection = {...modules, revision:selection.revision + 1};
+  linkReceipts = receipts && {...receipts, revision:selection.revision};
   for (const notify of listeners) notify(selection);
 }
 export function onCompilerSelection(notify) { listeners.add(notify); return () => listeners.delete(notify); }
