@@ -70,6 +70,7 @@
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
     "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
     "downloads/tower-linux-x64-c04b594e.tar.gz": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
+    "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
     "examples.json": "24a22d9fde2d40e6d4d871129f80efe62b8eb4931fe53dc926d11432a404bb15",
     "execution-example.css": "47cbdafbbf6d6831290d072eab57b132d61c4c176667da79a25b85f27c4773f6",
     "execution-rows.mjs": "037a5725175072fedca9d4d358df03f84596aef670b73750a0cb6889177b6bd9",
@@ -11399,6 +11400,17 @@
         "evidenceSha256": "f319eec2c2bc517724036902696596165724aef865fac7396fa87498b3002627",
         "archiveSha256": "af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6",
         "compilerSha256": "dc919bddd3184c402cd947620d4b82c211aac503fc67919624ebe0cd3139c27e"
+      },
+      "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": {
+        "sourceCommit": "5824adebae29e6a03c692e71f21feee9bfba92d5",
+        "sourceTree": "1ee802bb248abe75ba3c4cfbe35cc3ea7bc3d8d3",
+        "packagingCommit": "dad54b3b211fd1c5f2d4da3cdcd78de5995572e8",
+        "target": "x86_64-pc-linux-gnu",
+        "qualification": "f96ac55c-431d-4984-8cdb-cf732da172cd",
+        "evidenceSha256": "d4a4420a4aa09b5d1aa7f67215bc9295476f1075b6013f3749788a6592785f32",
+        "archiveSha256": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
+        "executableSha256": "8cd580dd776e2795d74f4693ce4555bea25133b7da9e1d2ff1b375f242a3571e",
+        "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
       }
     },
     "nativeDriverDelivery": {
