@@ -8,6 +8,7 @@ import .tests.temporal_units.support as service;
 import .library.testing;
 import .library.work_budget_types;
 import linux_build_commands;
+import linux_edit_archives as publication;
 import .tests.temporal_units.disk_session;
 
 extern fn getpid(): i32;
@@ -68,6 +69,13 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     printf("ready pid=%zu\n", convert(usize, getpid()), 0, 0, 0, 0, 0);
     assert(fflush(null) == 0);
+    var host = strcmp(argv[4], "host") == 0;
+    var archives: publication.EditArchive[3] = {
+        {"host.a", ".edit-saved-host.a", host},
+        {"package/share/tower/script-linux-x64.a", ".edit-saved-script.a", host || strcmp(argv[4], "frontend") == 0},
+        {"package/share/tower/script-native-linux-x64.a", ".edit-saved-native.a", false}
+    };
+    var visible = true; // The builder installed the seed archives before ready.
     var ok = true;
     loop {
         var command = getchar();
@@ -86,21 +94,31 @@ export fn main(argc: i32, argv: u8**): i32 {
             if service_failed { driver_error("Fresh edit service failed", ""); }
             ok = !service_failed && result.exit_code == 0;
         } else { ok = resident_save(&session, &unit, object, depfile.data); } }
-        var links: usize = 0;
-        if ok && strcmp(argv[4], "host") == 0 {
-            var ar: u8*[5] = {getenv("ARCHIVER"), "rcs", "host.a", object, null};
-            ok = tool_process_status(tool_process(ar[0], &ar[0])) == 0;
-            if !ok { driver_error("Cannot update host.a", ""); service_failed = true; }
+        // Park even the initially installed archives on a rejected first save.
+        if visible {
+            foreach (var &archive in &archives) {
+                if publication.rename(archive.path, archive.saved) != 0 {
+                    perror(archive.path); ok = false; service_failed = true;
+                }
+            }
         }
-        if ok && (strcmp(argv[4], "host") == 0 || strcmp(argv[4], "frontend") == 0) {
-            var ar: u8*[5] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-linux-x64.a", object, null};
-            ok = tool_process_status(tool_process(ar[0], &ar[0])) == 0;
-            if !ok { driver_error("Cannot update script service archive", ""); service_failed = true; }
+        var links: usize = 0;
+        if ok {
+            foreach (var &archive in &archives) {
+                if !publication.materialize(archive, object) {
+                    driver_error("Cannot publish edit archive: ", archive.path);
+                    ok = false; service_failed = true; break;
+                }
+            }
         }
         if ok {
             links++;
             ok = link(&b, argv + 5);
         }
+        // Readers resume at the reply. Repeated rejections leave the same
+        // backups in place. Only a complete link retires them.
+        foreach (var &archive in &archives) { withdraw_file(ok ? archive.saved : archive.path); }
+        visible = ok;
         if !ok { withdraw_file(object); withdraw_file(depfile.data); withdraw_file("package/towerc"); }
         if service_failed { return 2; }
         var end_self = measure(0); var end_children = measure(-1);
