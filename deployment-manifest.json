@@ -167,7 +167,8 @@
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
     "worker.js": "4b87b990e6abba9451f9c9922da124b78b77ffd19b9d3887c6006ea264aca30d",
     "worker.js.map": "9cde2cadb5203df64071345447542c3216148e2b3190bd0c286c8b9d9dc94aba",
-    "downloads/17f6ef1a-linux-x64-script-watch.tar.gz": "ba43027a0a6ee933e282a0139549a91484b9c125b7229fa92a1f6153331b97bf"
+    "downloads/17f6ef1a-linux-x64-script-watch.tar.gz": "ba43027a0a6ee933e282a0139549a91484b9c125b7229fa92a1f6153331b97bf",
+    "downloads/conversion-trap-locations.tsv": "dedbc9eb9eaa679ebce9ce5f911e0b78f9a6dd1e2397b1155f1d758d0981288f"
   },
   "provenance": {
     "linuxCompilerSource": "841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415",
@@ -9921,6 +9922,15 @@
       "executableSha256": "068bd53d93b88f206f641e573e651554033a5bee1699a73ebe6b48805504dc21",
       "assets": {
         "downloads/17f6ef1a-linux-x64-script-watch.tar.gz": "ba43027a0a6ee933e282a0139549a91484b9c125b7229fa92a1f6153331b97bf"
+      }
+    },
+    "conversionTrapReceipts": {
+      "testSourceCommit": "ec653efb4a0f2ef8ab322579a43e296cc46b1be9",
+      "compilerExecutableSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
+      "retainedDriverSha256": "3aa32d95c0e943573bf5cb9ebb84dffdbe101e93efacd2b5941bcad3f3c00ffe",
+      "independentWorkerEvidenceSha256": "b1a6d3427fd3c65602d02a8d3cba98bb9198ec0e77ffce50a20c8381256c6bfa",
+      "assets": {
+        "downloads/conversion-trap-locations.tsv": "dedbc9eb9eaa679ebce9ce5f911e0b78f9a6dd1e2397b1155f1d758d0981288f"
       }
     }
   }
