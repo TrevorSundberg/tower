@@ -31,6 +31,7 @@
     "compiler/support-llvm-2.a.gz": "86ac98961d4c0620fc02c0db72a8f9d0af1742f1da0860af00ced3ac4d01e092",
     "compiler/support-llvm-3.a.gz": "c35d149a7f88e7689784add830ba133474c8e85b0947d21ca7599ef73d744e73",
     "compiler/support-tower-0.a.gz": "22d353ae4d2149b15e7ed8b15fd3e1a8b7d031b0bc9a0274f51c60f36f1b9980",
+    "downloads/01b6555f-lexer-replay-linux-x64.tar.gz": "52b32c031a42f982c2d4a7dc9879f818109d2b74053664000ccbe6723381c6d7",
     "downloads/0823b028-linux-x64.tar.gz": "7d3c14c95485c0df7a262c9b057598f520eea2933540ac75ce5441d1d6a51e3c",
     "downloads/174f09b8-linux-x64.tar.gz": "8d3246f6f8431f09096d4bd8224a7e3df6db2e2930a2e46bcd4cccc3b7f7997d",
     "downloads/174f09b8-temporal-resources.tar.gz": "3c21aa2444b7c16729253d029b351634a312ac607b396a2aff1745a521425d72",
@@ -10407,6 +10408,17 @@
         "sourceOfMeterAndStaticBinaries": "722cb137034e82aa60b396a09c315a107c75ec28",
         "sessionHostSha256": "8d4866de9a7eae7413184b278fc3b54a8a7a10ddd080cc089cfed36b5402096d",
         "archiveSha256": "80579b40c0502886d4cdd776646d3ae95d71c490f674b8cd13ea38e108a2955e"
+      },
+      "downloads/01b6555f-lexer-replay-linux-x64.tar.gz": {
+        "sourceCommit": "01b6555f884a19a26b7d9a9c698a378b0ce2afde",
+        "sourceTree": "aab8112f1019e39e5380802dccff62199d77f765",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "LLVM 19.1.7",
+        "compilerSha256": "c4344987bb9a816a0a40e70e405242b0e1cee182a625f754bd448d2b2d8c2b9d",
+        "probeSha256": "a7c1e8ce37ab81365455f7310edc496b0862fe6b8a2c7734b90cd00c6ce55433",
+        "archiveSha256": "52b32c031a42f982c2d4a7dc9879f818109d2b74053664000ccbe6723381c6d7",
+        "qualification": "b5e05bb9-f719-474d-8e27-4b35be270a1d",
+        "evidenceSha256": "85b93c6d6cd93a893fbcba8c36de3c87f38fbcea9b1b8de66c6707df9325385b"
       }
     },
     "nativeDriverDelivery": {
