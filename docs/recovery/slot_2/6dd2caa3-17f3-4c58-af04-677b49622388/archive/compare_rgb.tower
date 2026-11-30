@@ -1,0 +1,46 @@
+import tower;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, stream: void*): usize;
+extern fn ferror(stream: void*): i32;
+extern fn fclose(stream: void*): i32;
+extern fn printf(format: u8*, pixels: usize, changed: usize, first: i64, greatest: i32): i32;
+
+// Compare complete RGB triplets. A length or read error is distinct from a pixel difference.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var reference = fopen(argv[1], "rb");
+    if reference == null { return 2; }
+    defer fclose(reference);
+    var observed = fopen(argv[2], "rb");
+    if observed == null { return 2; }
+    defer fclose(observed);
+    var a: u8[24576];
+    var b: u8[24576];
+    var pixels: usize = 0;
+    var changed: usize = 0;
+    var first: i64 = -1;
+    var greatest: i32 = 0;
+    while true {
+        var count = fread(&a[0], 1, sizeof(decltype(a)), reference);
+        if fread(&b[0], 1, sizeof(decltype(b)), observed) != count || count % 3 != 0 { return 2; }
+        if count == 0 { break; }
+        for (var i: usize = 0; i < count; i += 3) {
+            var differs = false;
+            for (var j: usize = i; j < i + 3; j++) {
+                var delta = convert(i32, a[j]) - convert(i32, b[j]);
+                if delta < 0 { delta = -delta; }
+                if delta > greatest { greatest = delta; }
+                if delta != 0 { differs = true; }
+            }
+            if differs {
+                if first < 0 { first = convert(i64, pixels); }
+                changed++;
+            }
+            pixels++;
+        }
+    }
+    if pixels == 0 || ferror(reference) != 0 || ferror(observed) != 0 { return 2; }
+    printf("%zu %zu %lld %d\n", pixels, changed, first, greatest);
+    return changed == 0 ? 0 : 1;
+}
