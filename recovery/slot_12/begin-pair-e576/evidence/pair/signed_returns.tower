@@ -1,0 +1,22 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_output;
+
+extern fn __real_begin_raw(cmd: VkCommandBufferHandle*): i32;
+extern fn __real_begin_from_c(cmd: VkCommandBufferHandle*): i32;
+
+fn observe(label: u8*, result: i32): i32 {
+    readback_label(label);
+    var magnitude = convert(i64, result);
+    if magnitude < 0 { putchar(convert(i32, *"-")); magnitude = -magnitude; }
+    readback_decimal(convert(u64, magnitude));
+    return result;
+}
+
+export fn __wrap_begin_raw(cmd: VkCommandBufferHandle*): i32 {
+    return observe("raw_result", __real_begin_raw(cmd));
+}
+
+export fn __wrap_begin_from_c(cmd: VkCommandBufferHandle*): i32 {
+    return observe("linked_result", __real_begin_from_c(cmd));
+}
