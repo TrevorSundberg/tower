@@ -102,17 +102,17 @@ fn playground_static_file(source: u8*, destination: u8*, name: u8*): bool {
     return playground_copy_asset(source, name, destination, name);
 }
 
-fn playground_vertex_color_example(root: u8*, examples: u8*): bool {
+fn playground_vertex_example(root: u8*, examples: u8*, directory: u8*, assets: u8*, fragment: u8*): bool {
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var page: ByteBuffer = default; defer bytes_dispose(&page);
-    return tool_join(&source, examples, "shader_vertex_color/webgpu")
-        && playground_asset_directory(root, "shader_vertex_color", &page)
+    return tool_join(&source, examples, assets)
+        && playground_asset_directory(root, directory, &page)
         && playground_static_file(source.data, page.data, "index.html")
-        && playground_static_file(source.data, page.data, "page.mjs")
         && playground_static_file(source.data, page.data, "positions.bin")
         && playground_static_file(source.data, page.data, "colors.bin")
         && playground_static_file(source.data, page.data, "vertex.wgsl")
-        && playground_copy_asset(examples, "shader_indirect/shaders/flat_fragment.wgsl", page.data, "fragment.wgsl")
+        && playground_copy_asset(examples, fragment, page.data, "fragment.wgsl")
+        && playground_copy_asset(examples, "shader_vertex_color/webgpu/page.mjs", page.data, "page.mjs")
         && playground_copy_asset(examples, "shader_fragment/webgpu/presentation.mjs", page.data, "presentation.mjs");
 }
 
@@ -213,7 +213,10 @@ export fn main(argc: i32, argv: u8**): i32 {
     var root = realpath(argv[1], null); defer free(root);
     if root == null || !tool_directory(root)
         || (argc == with_examples && (!playground_examples(root, argv[2]) || !playground_shader_example(root, argv[2])
-            || !playground_vertex_color_example(root, argv[2])))
+            || !playground_vertex_example(root, argv[2], "shader_vertex_color", "shader_vertex_color/webgpu",
+                "shader_indirect/shaders/flat_fragment.wgsl")
+            || !playground_vertex_example(root, argv[2], "shader_perspective", "shader_vertex_color/webgpu/perspective",
+                "shader_vertex_color/webgpu/perspective/fragment.wgsl")))
         // Browser consumers load gzip; discard the redundant raw staging copy
         // only after its complete compressed replacement has been written.
         || !playground_asset_compress(root, "tower-llvm.wasm", true)

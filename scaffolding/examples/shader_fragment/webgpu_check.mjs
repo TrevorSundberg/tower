@@ -43,9 +43,9 @@ async function run() {
   let page = browser.contexts()[0].pages()[0];
   if (checker === '--bound-vertex' || checker === '--perspective') {
     const replay = checker === '--perspective' ? process.argv[6] : undefined;
-    if (checker === '--perspective' && !replay) throw Error('Expected the perspective Tower replay executable');
+    if (checker === '--perspective' && (!replay || replay.startsWith('--'))) throw Error('Expected the perspective Tower replay executable');
     const {checkVertexFrames} = await import('../shader_vertex_color/webgpu/check.mjs');
-    return checkVertexFrames(page, cdp, url, out, inputs, replay);
+    return checkVertexFrames(page, cdp, url, out, inputs, replay, process.argv.at(-1) === '--from-playground');
   }
   await page.addInitScript(() => {
     const trace = window.trace = {modules:{}, submissions:0, errors:[], events:[], retire:[], moduleCount:0, pipelines:0, groups:0};
