@@ -1,0 +1,25 @@
+import tower;
+extern fn printf(format: u8*, x: u32, y: u32): i32;
+
+fn away(n: u32, d: u32): bool {
+    var r = 10 * (n % d);
+    return r <= 3 * d || r >= 7 * d;
+}
+export fn main(): i32 {
+    for (var y: u32 = 6; y < 23; y++) {
+        for (var x: u32 = 10; x < 23; x++) {
+            var b = 5 * (2 * x - 15);
+            var c = 4 * (2 * y - 7);
+            if b + c > 140 { continue; }
+            var d = 4 * (480 - 2 * b);
+            var keep = true;
+            for (var v: u32 = 2; v <= 3; v++) {
+                var p = 255 * (v*b + 3*c);
+                var a = 255 * (v*b + c);
+                if !away(p,d) || !away(a,640) || (a+320)/640 < (p+d/2)/d + 8 { keep = false; }
+            }
+            if keep { printf("%u %u\n", x, y); }
+        }
+    }
+    return 0;
+}
