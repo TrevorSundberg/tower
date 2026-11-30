@@ -1,0 +1,35 @@
+import tower;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.readback_abi;
+extern fn getenv(name: u8*): u8*;
+extern fn unsetenv(name: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn puts(message: u8*): i32;
+extern fn abort(): void;
+extern fn dlsym(owner: void*, name: u8*): void*;
+var AcquireCall: type = function(i32, VkDeviceHandle*, VkSwapchainHandle*, u64, VkSemaphoreHandle*, VkFenceHandle*, u32*);
+var PresentCall: type = function(i32, VkQueueHandle*, PresentInfo*);
+fn once(mode: u8*): bool {
+    var input = getenv("TOWER_WSI_CONTROL");
+    if input == null || strcmp(input, mode) != 0 { return false; }
+    if unsetenv("TOWER_WSI_CONTROL") != 0 { abort(); }
+    puts(mode); return true;
+}
+export fn vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32 {
+    if once("acquire-out-of-date") { return -1000001004; }
+    var call = bits(AcquireCall, dlsym(bits(void*, ~convert(usize, 0)), "vkAcquireNextImageKHR"));
+    var result = call(device, chain, timeout, ready, fence, index);
+    if result == 0 && once("acquire-suboptimal") { return 1000001003; }
+    if result == 1000001003 { puts("driver acquire suboptimal"); }
+    if result == -1000001004 { puts("driver acquire out of date"); }
+    return result;
+}
+export fn vkQueuePresentKHR(queue: VkQueueHandle*, info: PresentInfo*): i32 {
+    var call = bits(PresentCall, dlsym(bits(void*, ~convert(usize, 0)), "vkQueuePresentKHR"));
+    var result = call(queue, info);
+    if result == 0 && once("present-out-of-date") { return -1000001004; }
+    if result == 0 && once("present-suboptimal") { return 1000001003; }
+    if result == 1000001003 { puts("driver present suboptimal"); }
+    if result == -1000001004 { puts("driver present out of date"); }
+    return result;
+}

@@ -1,0 +1,16 @@
+import tower;
+import library.graphics.native_window;
+import library.graphics.display_mode;
+extern fn exit(code: i32): void;
+var mode: NativeDisplayMode = { width: -1, height: 720, numerator: 60, denominator: 1, ..default };
+var request: FullscreenDisplayMode = { width: 4294967295, height: 720, ..default };
+if fullscreen_mode_matches(request, window_display_timing(&mode)) { exit(1); }
+mode.width = 1280; mode.height = -1;
+request.width = 1280; request.height = 4294967295;
+if fullscreen_mode_matches(request, window_display_timing(&mode)) { exit(1); }
+mode.height = 720; mode.numerator = -1;
+request.height = 720; request.refresh_numerator = 4294967295; request.refresh_denominator = 1;
+if fullscreen_mode_matches(request, window_display_timing(&mode)) { exit(1); }
+request.refresh_numerator = 0; request.refresh_denominator = 0;
+if !fullscreen_mode_matches(request, window_display_timing(&mode)) { exit(1); }
+puts("signed SDL dimensions rejected before conversion; unknown refresh preserved");
