@@ -1,0 +1,16 @@
+import tower;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_rows;
+extern fn exit(code: i32): void;
+
+if !readback_controls() { exit(1); }
+var tight: u8[16];
+for (var i: usize = 0; i < sizeof(decltype(tight)); i += 4) {
+    tight[i] = 17; tight[i+1] = 34; tight[i+2] = 51; tight[i+3] = 255;
+}
+var guarded: u8[32];
+var capacity = sizeof(decltype(guarded));
+fill(&guarded[0], ReadbackGuard, capacity);
+var destination: ReadbackDestination = { data: &guarded[0], capacity: capacity, offset: 4, span: 24, pitch: 12 };
+if !readback_two_rows(&destination, &tight[0], sizeof(decltype(tight)), ReadbackRowBytes) { exit(1); }
+if !readback_compare("CPU RGBA8 with guards", &guarded[0], capacity, readback_gpu_hex()) { exit(1); }
