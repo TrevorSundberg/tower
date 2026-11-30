@@ -67,7 +67,7 @@
     "downloads/f7dfc438-script-import-linux-x64.tar.gz": "5675ac9ef770e361ca857b2302c5e6d7410a98e519de3c445af02511f0f2e0a6",
     "downloads/f7dfc438-source.tar.gz": "ecc2a976e0dce472d7344ceb4471e45728568c983dac97326717087f7d132884",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
-    "downloads/index.html": "bdaffd0062c4ecfc7a57b0aa719ad2c4c6f7c91845685f217df990dbf9f3de95",
+    "downloads/index.html": "23d306bc3568752962a1bdc2b5136c60668f7edbc42f7ff1925551b9b2a6f4bb",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
@@ -204,7 +204,8 @@
     "tower.wasm": "3d0301d6a1ecc3ce7d2d01bbcf40042dc241d6d94f11704f912e94194125dd5a",
     "types.tower": "7683478fa002ecec079f1ddf2d7232bacdda249307ba6951b60a831f68e9acc9",
     "worker.js": "d2ae0c4817397f7a31cfaa93c24395421f9d814aa29fa7352f1e96ae1ef271cb",
-    "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd"
+    "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd",
+    "downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz": "e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -261,8 +262,8 @@
       }
     },
     "crossCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "distributionSourceCommit": "4d0bca3b72d0ab4fa0d8621eb540e1bfa0fa1fa8",
-    "distributionSourceTree": "066ab5c01630dfcd905b796467984d0f7b0f5040",
+    "distributionSourceCommit": "9d93371fbb0bc88d9762bd5d3d4c1af3ff053e5e",
+    "distributionSourceTree": "b8c4fca04f9b5923270f31a275c97453e58190f0",
     "downloads": {
       "downloads/be41c755-linux-x64.tar.gz": {
         "compilerSourceCommit": "be41c7556554acdb9eed63f2075a643b64f6e0b9",
@@ -723,6 +724,21 @@
         "evidenceSha256": "12db689f8859dd6893cb81567aa82983a90253c06aba2b49e87d9cdd33e49ea3",
         "archiveSha256": "c2bcc012bc0128cf85693ea231b3fb64a10c6258aff1d46c5370d942404385ba",
         "executableSha256": "9bdd14cf4f5982172c0f6801c4bfa4ca9c78c193a50deb3084faaa5ae961a34c"
+      },
+      "downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz": {
+        "sourceCommit": "f1b0892a07d806876cc478d816f89ec5e6181fa5",
+        "sourceTree": "b7fed6a5cd8d79fc92457c66aa66a88479eeef94",
+        "packagingCommit": "9d93371fbb0bc88d9762bd5d3d4c1af3ff053e5e",
+        "packagingTree": "b8c4fca04f9b5923270f31a275c97453e58190f0",
+        "baseDeployment": "516c43358e47c1e2d14cad8054bfa032ea175066",
+        "target": "x86_64-linux-gnu",
+        "qualification": "45ea5de6-c2f6-42b6-a1d2-ac5617485f0b",
+        "sourceQualification": "747b14c9-c6fd-4b3c-9f04-85df8d069f2a",
+        "sourceEvidenceSha256": "9ea3df7ed22fc3ab22386d0ef561cf21b1f1218f7dbb9bb182a4663d3a2e128c",
+        "archiveBytes": 1297978,
+        "archiveSha256": "e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4",
+        "executableSha256": "9f3e1f2b5034ad8539f98a23d593b2bae79b3e0f13db30e0b917c93ddad1816c",
+        "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
       }
     },
     "exampleDelivery": {
