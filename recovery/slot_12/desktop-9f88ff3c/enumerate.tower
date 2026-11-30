@@ -1,0 +1,27 @@
+import tower;
+import library.graphics.native_window;
+import library.graphics.vulkan.readback_device;
+
+export fn main(): i32 {
+    if !SDL_InitSubSystem(SdlVideo) { puts(SDL_GetError()); return 1; }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var window = native_vulkan_window("Tower display enumeration", 720, 450);
+    if window == null { return 1; }
+    defer SDL_DestroyWindow(window);
+    puts(SDL_GetCurrentVideoDriver());
+    var display = SDL_GetDisplayForWindow(window);
+    if display == 0 { puts(SDL_GetError()); return 1; }
+    var count: i32;
+    var modes = SDL_GetFullscreenDisplayModes(display, &count);
+    if modes == null { puts(SDL_GetError()); return 1; }
+    defer SDL_free(bits(void*, modes));
+    for (var i: i32 = 0; i < count; i++) {
+        var mode = modes[i];
+        readback_number("display", mode.display);
+        readback_number("width", convert(u32, mode.width));
+        readback_number("height", convert(u32, mode.height));
+        readback_number("numerator", convert(u32, mode.numerator));
+        readback_number("denominator", convert(u32, mode.denominator));
+    }
+    return 0;
+}
