@@ -159107,3 +159107,36 @@ Release packaging jobs c0032029 and 2e9b6fcf cover web and native artifacts.
 The exact source bundle is 103,488 bytes with SHA-256
 `25d1f375e8a8bcc45fe801f04a35d9e940966254bbc03f64bf75df23edf3e2e1`.
 The manager's direct hosted marker check still returned `2b20c284`.
+
+### November 30 — project picker repair and the hosted editable script
+
+Jenkins #142 built `d380abca`. Its desktop and mobile picker checks both
+expected 14 entries and counted 15. The suite recorded 256 passes and two
+skips. Vast 10 reproduced both failures and reran those two checks after
+the existing fix `431cff2b`. Both passed in 14.7 seconds. The manager
+verified all 21 indexed files in receipt `0ba0a4fa` and accepted it against
+that published fix. The fleet reported 258 passes and two skips for #143
+at `141f329f` on linux-1.
+
+At 06:54 UTC the custom domain served `141f329f`. Both Linux script-watch
+and temporal resource downloads returned the qualified bytes. The domain
+advanced to `10c76410` during a second check. We restarted resource collection
+and compared the revision before and after downloading the example catalog,
+both script Wasm modules and the language inputs. All 64 files matched that
+release's manifest. Its picker included **Editable script**. The fare and
+graphics projects in the shared editor still awaited the integrated release.
+
+The Node driver from receipt `d65de86c` ran the release's script service
+against those downloaded files. On initial input `P0` the script entered
+once and returned 21. Inserting `print(7)` into its recorded entry produced
+a recording refusal. Three identical submissions of the rejected source
+reported zero changed files and ranges, and the compilation count stayed at
+two. A fresh call to the accepted generation with `Q1` entered once and
+returned 22. A retained edit from its recorded input `P0` to `P1` entered
+zero times and returned 21. The script reads only its first input byte.
+The seven-row transcript SHA-256 was
+`3c2afec178ef72c4f6743e3af55d4e7d815a5caa8d702d9406e4ffbff15a2e8a`.
+Job `8adc44d8` covers desktop and mobile interaction on the hosted site.
+Job `c0032029` received the frozen integrated editor source `95a18afa` and
+its release instructions on slot 2. These correctness checks reused existing
+artifacts and add no performance measurement.
