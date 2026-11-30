@@ -160379,3 +160379,105 @@ Wayland outputs. Physical scanout was untested. Separate job `c05b6977`
 covers the downloadable SDL/Vulkan executable on the GPU-backed compositor.
 This receipt updates documentation only. It changes no runtime or shader
 and introduces no performance or sanitizer measurement.
+
+### Unequal clip w in the bound Vulkan scalar fixture
+
+Host 2 proposal on `6451b90728636a7026067c3b49d0aaaa8d4f1416`.
+The registered evidence from host 12 verified at SHA-256
+`491355b68d04eddccbdf20935d1b10e71c4bce8c5fdbe11fd483308463f0949d`.
+Its bundle contains `268c722a` and requires `1793810e`. The accepted
+`f623ce4d` SPIR-V emitter is identical at the worker base. All entries
+of the extracted Linux development distribution verified, including towerc
+`1d688955f5974508c276060e823ab6402343c05b761579a55d990646d1400e89`.
+On this RTX 3060 the unmodified runner initially returned VkResult −9
+during instance creation. Loader tracing showed the NVIDIA ICD searched for
+libEGL.so.1. Adding Debian EGL/GLVND libraries to the private tool directory
+allowed the same binary to complete with zero validation messages. Both
+flat and constant-w captures matched the host 12 inputs byte for byte.
+
+Keep the 64×32 viewport, projected triangle and f32 value edit. Supply
+signed (w,y) pairs in the existing two-lane input. Write a constant clip x
+and take clip w directly from the first lane. Use integer pixel-center
+weights in Tower to distinguish the two interpolation predictions.
+
+**Implementation and validation.** The ordinary checked vertex entry writes
+(−3,y,0,w). Its SPIR-V sign-extracts 16 bits from each clip component before
+conversion to float. The existing fragment module loads the smooth f32.
+Only the fixture and its host check changed. The driver, grammar, worker
+transport, synchronization and resource ownership followed the accepted path.
+Host 2 ran the packaged compiler against this checkout with LLVM 19.1.7
+and Debian SPIRV-Tools 2023.1. At one and four jobs all five module byte
+comparisons passed Vulkan 1.1 validation. The four flat and constant-w
+modules matched the registered inputs. All four malformed entries failed
+with the expected diagnostics and preserved accepted outputs. The executable
+depfile independently relinked once after touching the host object, selected
+runtime object and loader in a private directory. The subsequent executable
+and object queries were clean.
+
+The [sample instructions and rational predictions](../scaffolding/examples/shader_vertex_color/README.md#perspective-interpolation-with-unequal-clip-w)
+give the exact command and eight observations. An integer-only Tower search
+chose the four centers before the new device run, using both frames and both
+formulas, minimum eight codes of separation and 0.20 code from the nearest
+half-integer. Every selected red equaled rounded perspective red. The
+affine alternatives differed by 10–44 codes. A separate Tower edge-function
+replay of every pixel found 310/320 nearest perspective reds, ten one code
+lower, and zero affine matches for unequal w. On the constant-w images it
+reproduced the earlier 10/6 one-code differences across the two frames,
+all within 3/64 of a half-code. These are finite observations on the recorded
+devices. The replay rejected substituting affine red at a selected center
+and separate mutations to clear, green, blue and alpha.
+
+GPU 0 was the discrete NVIDIA GeForce RTX 3060 (10de:2504, UUID
+4c27900576da6475d3ee6f88f8a0699a, API 1.4.351, driver 615.71.09),
+graphics family 0, queue 0. The check retained three pairs of complete
+tight 64×32 RGBA8 frames on host-coherent memory. For each pair, command
+recording uploads the vertex streams, draws, copies, edits one stream,
+draws again and copies into offset 8192. The trace records six draws of
+6,6,3,3,3,3 vertices and three successful queue submits and fence waits.
+All GBA and clear controls passed. Explicit Khronos 1.3.239 synchronization
+validation reported zero warning/error callbacks. Loading GFXReconstruct
+through VK_INSTANCE_LAYERS caused two loader environment notices, which
+the fixture counted and failed. A private implicit capture-layer manifest
+recorded the same pixels and commands with zero callbacks. Both runs and
+the raw Vulkan trace are in the evidence. CPU guard, short-pitch/span/source
+and row-marker controls passed. The oracle and rows blobs matched public
+3dd5f11f and the hashes in the preceding smooth release record. The
+[Draw/Tower contract](draw_tower_rgba8_v1.md) identifies the original
+reference pair.
+
+**Host process measurements.** Ryzen 5 3600, 6 cores / 12 threads, Linux
+x86-64, LLVM 19.1.7. GNU time, warm files, one warm-up and three measured
+fresh processes, byte comparisons after each launch. Medians below are
+wall and user+system seconds with maximum RSS in KiB. The framebuffer
+runs use CPUs 0–3, one client and one graphics queue. The shader compiler
+used CPU 0 for jobs 1 and CPUs 0–3 for jobs 4.
+
+| Path | Wall s | CPU s | Peak KiB |
+| --- | ---: | ---: | ---: |
+| Original flat + smooth framebuffer | 0.24 | 0.23 | 117648 |
+| Updated flat + smooth framebuffer | 0.23 | 0.22 | 117960 |
+| Updated flat + smooth + unequal w | 0.24 | 0.23 | 117728 |
+| Unequal-w vertex, jobs 1 | 0.21 | 0.21 | 72632 |
+| Unequal-w vertex, jobs 4 | 0.27 | 0.28 | 79764 |
+
+The framebuffer elapsed times include instance creation and teardown.
+The commands used no GPU timestamps. Process RSS includes the loader and
+validation layer. Per-allocation profiles and worker idle time for these
+short compiler launches were unavailable.
+
+**Instrumentation.** The Tower instrumentation tool added ASan/TSan
+accesses to the optimized host framebuffer IR, including capture_frames
+and check_frames. The host executable links runtime.o built from the
+package's runtime-host-linux-x64.ll and calls the Vulkan loader on the
+caller thread. The production GPU run and the address-only run passed
+the pixel checks. Unfiltered LSan reported 11,685 bytes in 27 allocations
+for three captures and 7,790 bytes in 18 allocations for the original
+two-capture binary. Slow-unwind stacks include vkAllocateCommandBuffers.
+Caller PCs such as 0x7faa7025e289 fall within the validation layer's mapped
+range beginning at 0x7faa6f714000. The trace shows each command pool destroyed
+after its fence. Layer allocation retention remains open. Both the original
+and changed device runners faulted under TSan on a read of 0x1048. Separate
+ASan/LSan and TSan CPU replay processes passed the unequal-w capture. Device
+TSan, source-level UBSan and shader-side instrumentation remain unverified.
+The registered compiler was reused throughout. Publication, hosted verification
+and Jenkins belong to the rendering manager for this worker handoff.

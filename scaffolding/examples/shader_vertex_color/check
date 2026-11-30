@@ -3,9 +3,9 @@ set -euo pipefail
 src=$(cd "$(dirname "$0")/../.." && pwd)
 tc=$(realpath "${TOWERC:-$src/../build/native/towerc}")
 export PATH="$("${LLVM_CONFIG:-llvm-config-19}" --bindir):$PATH"
-out=${1:?usage: check OUTPUT_DIRECTORY [--smooth]}
-if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth) ]]; then
-    echo 'usage: check OUTPUT_DIRECTORY [--smooth]' >&2; exit 2
+out=${1:?usage: check OUTPUT_DIRECTORY [--smooth|--perspective]}
+if [[ $# -gt 2 || ($# -eq 2 && $2 != --smooth && $2 != --perspective) ]]; then
+    echo 'usage: check OUTPUT_DIRECTORY [--smooth|--perspective]' >&2; exit 2
 fi
 mkdir -p "$out"
 cd "$out"
@@ -33,7 +33,7 @@ grep -Fq 'expected vertex attributes (x: i16, y: i16, color: u32, position*): u3
 sha256sum -c accepted.sha256
 
 captures=(capture.rgba)
-if [[ ${2:-} == --smooth ]]; then
+if [[ $# == 2 ]]; then
     compile_stage "$sample/smooth_vertex.tower" vertex vertex smooth_vertex
     compile_stage "$sample/smooth_fragment.tower" fragment pixel smooth_fragment
     sha256sum smooth_{vertex,fragment}.{spv,d} > smooth.sha256
@@ -50,6 +50,10 @@ if [[ ${2:-} == --smooth ]]; then
         sha256sum -c smooth.sha256
     done
     captures+=(smooth.rgba)
+    if [[ $2 == --perspective ]]; then
+        compile_stage "$sample/smooth_vertex.tower" vertex perspective perspective_vertex
+        captures+=(perspective.rgba)
+    fi
 fi
 
 runtime=$(dirname "$tc")/share/tower/runtime-host-linux-x64.ll
