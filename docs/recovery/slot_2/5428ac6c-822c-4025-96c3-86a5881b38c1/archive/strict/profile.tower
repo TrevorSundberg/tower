@@ -1,0 +1,19 @@
+import tower;
+import examples.shader_vertex_color.scaled_fragment;
+
+fn half_word(word: u32): u32 {
+    var value = bits(f32, word);
+    return bits(u32, attenuate(&value));
+}
+fn check_results(): u32 {
+    // Half the least subnormal ties to even zero. Three units round to two.
+    if comptime(half_word(1)) != 0 || half_word(1) != 0 { return 1; }
+    if comptime(half_word(3)) != 2 || half_word(3) != 2 { return 2; }
+    if half_word(2147483648) != 2147483648 { return 3; }
+    if half_word(2143294004) != 2143289344 { return 4; }
+    if half_word(1061158912) != 1052770304 { return 5; }
+    return 0;
+}
+var result = check_results();
+print(result);
+if result != 0 { trap("strict f32 half", result); }
