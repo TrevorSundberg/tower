@@ -165565,3 +165565,61 @@ It includes x86-64 and arm64 executable slices and the 880-byte vertex
 and 348-byte fragment modules identified above. This run qualifies the
 arm64 path on the virtual display. Intel perspective presentation,
 physical-panel scanout and performance remain unmeasured by this run.
+
+### Rebuilding the 894-file browser compiler after a two-file edit
+
+The common editor on Pages commit `330e869b` rebuilt the compiler from
+its own sources on a single Rebuild click after changes to two documents.
+Host 12 used Linux Chromium on four pinned cores of an AMD EPYC 7282 with
+four requested build workers. Desktop and Pixel 7 emulation ran the
+retained cases. A fresh desktop browser ran the same edits with prior
+objects and link receipts withheld. The guest used the selected compiler
+to evaluate `comptime(mask(7,3))`, then ran its emitted Wasm.
+
+| One submission | Desktop retained | Emulated mobile retained | Desktop forced cold | Retained unit entries / links | Guest stdout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rename the function and caller and change XOR to OR | 10.304 s | 10.531 s | 37.167 s | 2 / 3 | 7 |
+| Edit two comments | 3.760 s | 3.758 s | 36.038 s | 3 / 0 | 4 |
+| Reject a required reactor export after linking | 9.702 s | 9.768 s | 39.241 s | 2 / 3 | 4 |
+| Restore the admitted sources after rejection | 1.518 s | 1.501 s | 36.590 s | 0 / 0 | 4 |
+
+Each timing is one observed click. The desktop initial build entered all
+25 units and linked all three reactors in 43.080 s. Each forced-cold table
+row also entered 25 units and linked three reactors. The semantic edit
+changed exactly the interpreter and evaluation objects. The comments
+reached the interpreter, evaluation and UTF-8 unit checks. All three
+produced unchanged IR. The complete object digests, ordered link inputs,
+reactor images and executed guest matched the corresponding cold results.
+The refusal row injected an unavailable export into the link contract and
+kept the previously admitted compiler active. A separate ordinary edit
+submitted an embedded NUL in one file and a comment in another. Both arms
+diagnosed the same file before any object export or linker entry. The
+desktop editor also compiled a separate guest printing 42 and produced
+its C download through the target worker.
+
+The published LLVM generator from `862a66f1` exports its compile and
+link operations and lacks the optional read-receipt and object-check
+exports. A desktop transport fixture gave this same generator its own 25
+objects back. Unchanged sources used zero object calls. A two-comment
+edit ran all 25 real compile exports and matched its cold products.
+That fixture supplied no prior link receipts and made three links for
+each request. It exercises compatibility at the worker boundary.
+
+Qualification receipt `692a6c53-d954-4953-b10b-93c0efa6b404` has archive
+SHA-256 `b9ea220520f1a4330631f9726534af59094ec32cf638c484afe16af7ba4337ed`.
+It contains raw JSONL, named object and reactor digests, CPU/RSS samples,
+the stock deployment verifier, cold and retained controls, and replay
+commands. Receiver checks reproduced all 18 comparisons, verified all
+138 indexed evidence members, 197 Git tree blobs, the 894 recipe rows
+and the historical generator's export table. The deployment verifier's
+195 HTTP comparisons included the manifest. Browser and Wasm behavior
+was exercised on the frozen package served locally. This review adds
+measurements to the journal and changes no compiler or browser code.
+
+The later Pages commit `0b448140` carries the same build worker and LLVM
+generator, with one different recipe row, `backend/spirv_compute.tower`.
+The times and hashes above identify the earlier recipe. At review the
+custom domain served revision `e4e7bcb7`, an 889-file recipe, and a
+different build worker. Namespace edits such as import additions and
+deletions still need evidence for which failed and successful lookups
+a retained unit observed.
