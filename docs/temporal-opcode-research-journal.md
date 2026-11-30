@@ -165530,3 +165530,36 @@ own transport from that integration commit.
 PATH="$(brew --prefix coreutils)/bin:$PATH" \
   scaffolding/examples/macos_window/check_bound_vertex.sh "$PACKET/transport" "$PWD/report" --perspective
 ```
+
+### Retaining the paired Linux resolver's grammar environment on host 12
+
+Assignment e90ff65c starts at published 7f8d3bbb, including 1b8caf7b.
+All twelve named members and the 39,528,140-byte producer packet matched
+the input manifest. On host 12 the installed 013adc5c application and SDK
+passed their internal inventories. Its existing stock replay and the cold
+ordinary guest established the control. The producer's 95 ms grammar and
+259–268 ms frontend measurements were made on a different CPU.
+
+The initial implementation retains one compiler world and module environment
+per paired resolver. The resolver's absolute entry and resource directory
+do not change during its life. Both explicit grammar spans and every disk
+candidate consulted during installation (including misses) enter the grammar
+read set. The entry source belongs to the ordinary compile. A candidate
+compares the saved statuses and bytes to its offered snapshot through
+script_input_state. A match contributes those reads back to the candidate's
+watch dependencies. A change builds and validates a separate world. This
+avoids the same-world syntax_world_matches fast path, whose key alone does
+not cover Foundation's imports.
+
+The first ordinary consumer creates a fresh execution root in this world.
+Its module cache checks ordered dependency resolution and source, then
+module_clone shares immutable grammar declarations and clones ordinary and
+import trees before semantic attachment. The world-local parser templates,
+source maps and revisions carry entity pointers. Neither sibling can use
+the other's pointers. A generation and its candidate can share the same
+owner across the synchronous worker join. The pair transfers the accepted
+frontend even when its native artifact converges. The losing generation
+drops one reference. The last release closes modules, clears and disposes
+the world, frees grammar probes and frees the owner. A refusal can warm the
+incumbent's derived parser cache. It cannot change its installed grammar
+proof, subscribed published sources, loaded guest, history or observer.

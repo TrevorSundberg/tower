@@ -154,8 +154,8 @@ fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
         g.frontend = cached;
         request.world = cached.world;
         request.modules = cached.modules;
-    } else { if !driver_request_prepare(request) {
-        driver_error("Cannot prepare script compiler world: ", load.path); return false; }
+    } else {
+        if !driver_request_prepare(request) { driver_error("Cannot prepare script compiler world: ", load.path); return false; }
     }
     frontend_modules_read_with(request.modules, bits(void*, &load.offered), script_read);
     defer frontend_modules_read_with(request.modules, null, null);

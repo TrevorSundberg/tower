@@ -1,0 +1,36 @@
+import replay_client;
+
+extern fn unlink(path: u8*): i32;
+
+var app = launch();
+var start = now_us();
+record(&app, "initial", start, "pair=1/1 values=18/25 sum=43 score=86 independent=14 compiles=1/1 guests=1/1 host=1/1/1 last_join=1/1\n", false);
+
+var shared = "scripts/shared.tower";
+var shadow = "scripts/foundation_syntax.tower";
+start = now_us();
+save("share/tower/foundation.tower",
+    "import foundation_syntax;\nimport types;\nparse CoreReturn |= 'deliver' $value:CoreOperand? ';';\n");
+save(shared, "import tower;\nfn offset(): usize { deliver 8; }\n");
+record(&app, "grammar", start, "pair=2/2 values=21/28 sum=49 score=98 independent=14 compiles=2/2 guests=1/1 host=1/1/0 last_join=2/2\n", false);
+
+// First install of Foundation resolves this spelling from the entry directory.
+// An invalid higher-priority file must refuse even with identical root texts.
+start = now_us();
+save(shadow, "parse Broken = 'open\n");
+record(&app, "shadow", start, "rejected pair=2/2 values=21/28 sum=49 score=98 independent=14 compiles=2/2 guests=0/0 host=0/0/0 last_join=2/2\n", true);
+start = now_us();
+assert(unlink(shadow) == 0);
+record(&app, "restore", start, "pair=2/2 values=21/28 sum=49 score=98 independent=14 compiles=2/2 guests=0/0 host=0/0/0 last_join=2/2\n", false);
+start = now_us();
+save(shared, "import tower;\nfn offset(): usize { deliver 9; }\n");
+record(&app, "repair", start, "pair=3/3 values=22/29 sum=51 score=102 independent=14 compiles=3/3 guests=1/1 host=1/1/0 last_join=3/3\n", false);
+start = now_us();
+save(shared, "import tower;\n\nfn offset(): usize {\n    return missing;\n}\n");
+record(&app, "import-error", start, "rejected pair=3/3 values=22/29 sum=51 score=102 independent=14 compiles=4/4 guests=0/0 host=0/0/0 last_join=3/3\n", true);
+start = now_us();
+save(shared, "import tower;\nfn offset(): usize { deliver 9; }\n");
+record(&app, "undo", start, "pair=3/3 values=22/29 sum=51 score=102 independent=14 compiles=4/4 guests=0/0 host=0/0/0 last_join=3/3\n", false);
+save(shared, "import tower;\nfn offset(): usize { deliver 9; }\n");
+assert(!readable(&app, 500), "Equal shared source published again");
+finish(&app);
