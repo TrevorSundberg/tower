@@ -44,13 +44,15 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         const reads = memory.slice(p,p+size);
         const end = memory.indexOf(0,raw);
         if (!raw || end < raw) throw new Error('Missing verified LLVM IR');
-        return {reads,raw:end > raw && end-raw < 8*1024*1024 ? memory.slice(raw,end+1) : undefined};
+        return {reads,readSize:size,raw:end > raw && end-raw < 8*1024*1024 ? memory.slice(raw,end+1) : undefined};
       } finally { e.free(p); }
     },
-    sparesObject(receipt,path) {
-      if (!receipt?.reads || !e.frontend_object_spares) return false;
-      const name = new TextEncoder().encode(path+'\0');
-      return withBytes(name,n => withBytes(receipt.reads,p => !!e.frontend_object_spares(p,receipt.reads.length,n)));
+    sparesObject(receipt,paths) {
+      // A prefix ending at a name boundary is still a syntactically valid list.
+      if (!receipt?.reads || receipt.reads.byteLength !== receipt.readSize || !e.frontend_object_spares) return false;
+      const encoder = new TextEncoder();
+      return withBytes(receipt.reads,p => paths.every(path =>
+        withBytes(encoder.encode(path+'\0'),n => !!e.frontend_object_spares(p,receipt.readSize,n))));
     },
     // The coordinator and ticket validation are Tower code. This object owns
     // only its host handle; artifacts stay in the transport until acceptance.
