@@ -1,12 +1,12 @@
 # Tower Vulkan Window for Linux x86-64
 
-[Download the Linux x86-64 game (1.3 MB)](https://tower-lang.org/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz)
+[Download the Linux x86-64 castle with display-mode listing (1.3 MB)](../../../playground/examples/downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz?raw=1)
 
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
 
 Press **Alt+Enter** to toggle fullscreen. In a focused floating window,
 press **B** to toggle its border. The download requires glibc 2.34 or
-later and GBM. The packaged launcher returned exit status 1 when Weston
+later, GBM and libatomic. The packaged launcher returned exit status 1 when Weston
 disconnected after presentation.
 
 The package includes SDL 3.2.24 with native Wayland and X11 support. It uses the desktop's Vulkan loader, installed graphics driver and display libraries. The device must support Vulkan 1.3, dynamic rendering and presentation on the active display. See `DEPENDENCIES.txt` for the Linux ABI and libraries. Run `sha256sum -c SHA256SUMS` to check the extracted files.
@@ -16,15 +16,40 @@ On a Wayland desktop the launcher asks SDL to try Wayland first and then X11. On
 | Command | Effect |
 | --- | --- |
 | `./open --desktop` | Fullscreen at the current desktop timing |
-| `./open --exclusive 1280 800 60 1` | Request an enumerated 1280×800 timing at 60 Hz. On Wayland the compositor can scale the drawable to its output. |
+| `./open --list-display-modes` | Print each display's current timing, desktop timing and available exclusive timings, then exit. |
 | `./open --adapter 1` | Select the second enumerated Vulkan adapter |
 | `./open --present-mode 2` | Request FIFO explicitly |
 
 An unavailable exclusive timing exits with a diagnostic. An unsupported presentation mode also fails. Third-party notices are in `licenses/`.
 
-To discover this desktop's choices, build the current window executable and run `tower_vulkan_window --list-display-modes`. Copy the four numbers from an `--exclusive` line into the launch command. The linked `5824adeb` download predates the listing command. [Build and list display modes](../tower_vulkan_window.md#build-and-open)
+Run `./open --list-display-modes` on its own. Copy an entire `--exclusive` line for the display where the game will open and put `./open` before it. For example, **if your listing includes this timing**, run:
+
+```sh
+./open --exclusive 800 600 60000 1000 --frames 120
+```
+
+The last two numbers give the refresh rate as a fraction in Hz. Omit `--frames 120` to play until you close the window. On Wayland the compositor can scale the drawable to its output. On TigerVNC, choose the current desktop timing because switching to another cannot reliably restore that desktop.
 
 ### Reproduce the Linux game archive
+
+Use the Linux x64 game built from `b111f81d2c38e57f621a60f6930fabac9701998e`. Follow the linked build commands with the checked-in bootstrap, Debian LLVM 19.1.7, glibc development files and the bundled SDL from the `5824adeb` archive. Set `SDL3_LIBRARY` to the absolute path of its extracted `lib/libSDL3.so.0`. [Source and build commands at b111f81d](https://github.com/TrevorSundberg/tower/blob/b111f81d2c38e57f621a60f6930fabac9701998e/scaffolding/examples/tower_vulkan_window.md#build-and-open)
+
+From the checkout containing the packaging recipe, run the following with the rebuilt executable and a fresh output path.
+
+```sh
+scaffolding/examples/linux_window/package_display_modes.sh \
+    /path/to/build/native_window/tower_vulkan_window \
+    playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz \
+    ./tower-vulkan-window-b111f81d-linux-x64.tar.gz
+```
+
+| File | SHA-256 |
+| --- | --- |
+| `tower-vulkan-window-b111f81d-linux-x64.tar.gz` (1,295,842 bytes) | `811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d` |
+| `tower_vulkan_window` | `260958436e72cd134dfe1b92147870cab855ea1d6a375d270286f2f548dbe664` |
+| `lib/libSDL3.so.0` | `a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf` |
+
+### Reproduce the earlier 5824adeb archive
 
 Use the rendering evidence packets from jobs `191ce3a0-08fa-4f20-adc5-8d8142bcf152`
 and `9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2`, in that order. From the Tower
