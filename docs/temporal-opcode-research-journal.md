@@ -163257,6 +163257,41 @@ prior compiler and download identities. Jenkins writes its delivery receipt
 after packaging, so the release inventory covers the example files and index
 while preserving the existing ownership of that receipt.
 
+### Public flat triangle and compiler download at Jenkins revision e4e7bcb7
+
+Rendering assignment `51de27e8-80bf-4667-a816-2292718618ca` checked the
+public site on November 30. The manager verified all 179 hashes in evidence
+archive `f0d6ab7bf8e2fa31c518635bef630882386114f2462531f0b2bdc46d7c13265e`.
+The stock deployment verifier checked 173 served assets. Its desktop and
+mobile reports both recorded output 42 and zero page errors. The first
+attempt stopped because Chromium could not find libnspr4.so. Supplying the
+worker's retained browser libraries let the ordinary verifier finish.
+
+The hosted Linux compiler archive contained 3,042,131 bytes, SHA-256
+`138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895`.
+A fresh download matched the frozen archive byte for byte. The editable
+`backend/spirv_compute.tower` file and flat sample script also matched;
+other entries changed in the enclosing compiler project. The recorded WebGPU
+pipeline bound the expected WGSL and two 24-byte vertex streams. Chromium
+used the discrete RTX 3060 Laptop GPU with NVIDIA driver 615.71.09. The
+manager cropped the original and swapped 64 by 32 frames from the desktop
+browser and X11 screenshots and both mobile browser captures. Every crop and
+the mapped GPU frames matched the retained Tower CPU images. The mobile
+viewports used Chromium emulation on the same GPU at DPR 2.625 and 1.375.
+[Live WebGPU sample](https://tower-lang.org/shader_vertex_color/)
+
+Pages run 312 deployed Jenkins revision `e4e7bcb7`. The live receipt and
+manifest still identified that distribution at manager review. The public
+homepage contained no perspective-sample link, its URL returned HTTP 404,
+and its seven files in tested Pages commit `27996e7b` were absent from the
+live manifest. Run 320 received HTTP 200 from the Jenkins candidate lookup
+and skipped publication because the candidate was already live. Hosted
+perspective frame, shader-binding and vertex-stream checks await a Jenkins
+distribution containing that route. This is a delivery receipt with no
+change to shader execution or performance.
+[Deployment](https://github.com/TrevorSundberg/tower/actions/runs/46420549390/job/141854449419)
+and [candidate decision](https://github.com/TrevorSundberg/tower/actions/runs/46427413288/job/141877850910).
+
 ### Delivery check for the Linux display-mode download
 
 Worker receipt `c532905a-a9d4-4733-9ab8-b8fcca22f941` contains 60 verified
