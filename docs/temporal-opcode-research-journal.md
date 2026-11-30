@@ -158643,3 +158643,16 @@ A final caller audit found the legacy byte-inspector page and its presentation
 helpers referenced only one another. They have been removed from the source
 tree. The editable-script walkthrough now follows the automatic load and
 shared Input pane. This source cleanup changes no runtime asset inputs.
+
+The isolated project suite passed 10 of 10 checks. The packaged stdin echo
+matched 12 of 12 byte streams in Graph, Fast and LLVM/Wasm, including EOF
+and multibyte UTF-8 split across reads. Three further checks exercised
+per-execution stdin and the two retained guests. These Node runs used
+checksummed published reactors. The cross compiler linked the example for
+five targets against the new runtime objects. Linux x64 executed the
+25-byte Unicode and NUL case and the empty EOF case. The other four
+outputs passed architecture and file-format inspection. The seven linked
+runtime and import files were transferred to worker 2 in a 37,338-byte
+archive with SHA-256
+`a6efd9d2732851d795a23bdd2f659a5d2c55862eefa36b416b702733f3786517`.
+Its manager upload receipt and the frozen editor source receipt both matched.
