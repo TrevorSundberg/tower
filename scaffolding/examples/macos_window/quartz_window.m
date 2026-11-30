@@ -25,6 +25,7 @@ static CGWindowID gameWindow;
 static CGFloat backingScale;
 static int32_t additionalWindowLayer; // Normal by default. Exclusive Cocoa windows can be above the menu.
 static NSScreen *gameScreen;
+static bool captureDisplay;
 
 bool mac_frame(MacFrame *out) {
     @autoreleasepool {
@@ -160,7 +161,14 @@ bool mac_capture(const char *phase, uint32_t blue, uint32_t wanted, Samples *out
         if (!mac_frame(&f)) { fputs("game window lost foreground or display association during capture\n", stderr); return false; }
         NSTask *task = [NSTask new];
         task.executableURL = [NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
-        task.arguments = @[@"-x", @"-o", @"-l", [@(gameWindow) stringValue], path];
+        if (captureDisplay) {
+            NSUInteger index = [NSScreen.screens indexOfObject:gameScreen];
+            if (index == NSNotFound) { fputs("capture screen disappeared\n", stderr); return false; }
+            printf("screencapture display_index=%lu cg=%u\n", (unsigned long)index + 1, f.display);
+            task.arguments = @[@"-x", @"-D", [@(index + 1) stringValue], path];
+        } else {
+            task.arguments = @[@"-x", @"-o", @"-l", [@(gameWindow) stringValue], path];
+        }
         NSError *error = nil;
         if (![task launchAndReturnError:&error]) {
             fprintf(stderr, "screencapture launch: %s\n", error.localizedDescription.UTF8String); return false;

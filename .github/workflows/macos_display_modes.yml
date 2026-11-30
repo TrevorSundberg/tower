@@ -9,6 +9,7 @@ on:
       - .github/workflows/macos_window.yml
       - scaffolding/examples/macos_window/exclusive_observer.tower
       - scaffolding/examples/macos_window/quartz_window.m
+      - scaffolding/examples/macos_window/check_monitor_selection.sh
       - scaffolding/examples/macos_window/check_display_modes.sh
       - scaffolding/examples/macos_window/display_inventory.tower
       - scaffolding/examples/macos_window/exclusive_quartz.m
@@ -22,4 +23,5 @@ jobs:
     uses: ./.github/workflows/macos_window.yml
     with:
       bound_vertex: false
-      display_modes_revision: a4586805f2574d8410c9ad5fda48f6c2287c2f05
+      monitor_selection: true
+      display_modes_revision: b63a32f896a3dd8b9c00e6bf05b3751554fb891a

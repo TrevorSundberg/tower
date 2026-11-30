@@ -641,3 +641,49 @@ transitions workflow after publishing the reviewed source.
 ```bash
 gh workflow run macos_window.yml --repo TrevorSundberg/tower --ref main -f bound_vertex=true
 ```
+
+### Explicit monitor selection on Apple silicon
+
+The dedicated `macos_display_modes.yml` job pins the ordinary app at
+`b63a32f896a3dd8b9c00e6bf05b3751554fb891a`. Its Linux package job uses
+the existing workflow compiler and SDK. The Apple silicon job links the
+observer against the app's SDL framework. After merging the checks, the
+rendering publisher can replay the dedicated dispatch with no inputs or
+dispatch the reusable build directly.
+
+```bash
+gh workflow run macos_display_modes.yml --repo TrevorSundberg/tower --ref main
+# Equivalent inputs to the underlying build
+gh workflow run macos_window.yml --repo TrevorSundberg/tower --ref main \
+  -f display_modes_revision=b63a32f896a3dd8b9c00e6bf05b3751554fb891a \
+  -f monitor_selection=true -f bound_vertex=false -f arm_adapter=0 -f intel_adapter=0
+```
+
+For direct replay on a logged-in arm64 Mac, extract the matching transport
+as above and append `--monitor-selection` to `check_display_modes.sh transport
+display-report`. Allow screen recording for the observing process. The
+`display-report/monitors` directory records the SDL and CG IDs and bounds,
+screen name and backing scale. SDL 3.2.24's Cocoa backend implements
+`SDL_GetDisplayBounds` with `CGDisplayBounds`. The observer matches the
+entire rectangle to a single NSScreen and reads its NSScreenNumber. Mirrored
+or ambiguous bounds fail identification. [SDL Cocoa implementation](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/cocoa/SDL_cocoamodes.m)
+
+The planner chooses the first nonprimary SDL display when available. It
+takes the exclusive offer from that ID's listing. Each launch saves its
+arguments, stdout, stderr, exit and desktop check. An absent ID must exit
+1 before a frame. The default launch omits all placement flags. The two
+selected fullscreen launches must fill the requested screen. All three
+positive cases require 600 presented frames, the actual adapter and driver
+receipt, and two phase-matched PNGs. Fullscreen captures use the display
+capture option of macOS screencapture. The decorated control captures the
+window. Compare the selected screen's CG mode and backing dimensions to the
+game's logical and drawable receipts. Compare every screen's UUID, display
+number, bounds and mode to `original.plist` after each exit. A repair fails
+the case. The existing primary-display exclusive controls follow a successful
+monitor matrix.
+
+A single virtual screen covers explicit selection of the primary. Independent
+secondary placement requires a second extended screen. The capture measures
+WindowServer output. Physical scanout, panel refresh and refresh-rate
+changes require separate evidence. Keep the partial report and its
+`SHA256SUMS` for OS refusals or unavailable capture permissions.
