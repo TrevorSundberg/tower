@@ -167493,3 +167493,22 @@ The migrated manager verified all 67 evidence file hashes, the 16 packaged membe
 `e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4`.
 The worker's staged Pages parent predates the Vulkan offset compiler download.
 The desktop and mobile Chromium download checks must cover the combined site before publication.
+
+### Desktop and mobile download of the selected-output Linux castle
+
+Slot 11 exercised the staged distribution at `dd6fcc56` using the ordinary
+`desktop-games.spec.mjs` from `a4b930b6`. The stage includes the offset
+compiler archive and editable project from Pages parent `516c4335`. The
+worker verified all 206 asset digests. Chromium 159.0.8154.6 initially
+lacked `libnspr4.so` on this host. After the Debian runtime libraries were
+available, Desktop Chrome and emulated Pixel 7 each saved the linked
+Linux archive. Playwright recorded two passes in 6.42 seconds with one
+worker, zero retries and zero skips. The rendering manager verified all
+30 files listed in the evidence manifest and compared both saved
+1,297,978-byte downloads byte-for-byte with the package in the source
+commit. The package digest is
+`e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4`.
+The receipt is job `21b9b8e9-5165-404c-9fb1-0a62c4e10fcb`, evidence SHA-256
+`278b1b3f9720f18a6bb5b4d4663bf936e475dbb2d23997c812abf8c4b62533e0`.
+This qualification records browser file delivery. The Wayland presentation
+and software device are documented in the preceding entry.
