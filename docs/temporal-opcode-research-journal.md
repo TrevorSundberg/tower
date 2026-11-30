@@ -161456,3 +161456,42 @@ captured modules. Only the shared page script changed among the seven
 assets of the published flat scene. Its two draws, controls and mobile
 viewports were exercised in the worker's browser. The independent
 perspective scene in this run used a local HTTP site and DPR 1.
+
+### Installed frame linkage and a duplicate compile after a rejected paired script edit
+
+On Linux x86-64, two ordinary applications built with the installed SDK from
+`f6bfa08a2c575d18ac01dab913d9724fb0852ed3`. Both used two script imports.
+One also imported `library.temporal_history` directly. On an independent host
+the manager rebuilt both with the SDK's `towerc`, one job, a depfile, and no
+explicit link objects. Each process opened the pair at 18/25 and observed zero
+guest entries on the next poll. Each ELF defined the five frame hooks and three
+pair service functions exactly once. The common SDK archive now contains a
+separate frame object. This allows an application to supply the hooks itself.
+
+The manager verified all 234 indexed files in worker packet `6dcbd5b5`
+(SHA-256 `4d6f25cef591d77c3011fc77d84f9b96a2a1d303bde32ac8b494a2d06bbe7c94`)
+and both distribution archives, including 75 SDK and 21 app inventory entries.
+The 19 output rows matched the original optimized trial after excluding elapsed
+microseconds. All 30 ordered debugger records matched, including ten native guest
+entries and five host join reads. Editing bytes neither guest had read ran zero
+guests. Edits affecting one and both guests ran 1/0 and 1/1 respectively. The
+worker's three-sample median for the full edit sequence was 4.89 s for both the
+private and installed builds. This measures packaging overhead on the same
+optimized code. Eleven individual dependency touches relinked only the
+executable, once each. The worker recorded four TSan startup failures separately
+from completed runs. The guest DSOs, LLVM and libc were outside sanitizer coverage.
+
+**Both downloads remain held.** The manager ran the original `refusal_quiet`
+control from `28029e1f` against the actual packaged app (ELF SHA-256
+`82130e0c9947686c6514886918a51bbfa2f6dbacc9fd8332208e8760018980a0`).
+One save introduced an import beneath an absent directory. Left/right compilation
+counts went from 1/1 to 2/1 on refusal, then to 3/1 before another edit. Both
+refusals preserved 18/25 and ran zero guests and zero host callbacks. The strict
+control exited 1. Passing equal-save and directory-replacement trials do not
+cover first observation of a missing dependency after a refusal.
+
+Private integration `73b0c32af0434c5477553f446c103d864d89bd31` retains the
+reviewed source beside the newer generated Linux runtimes. The published review
+changes documentation only. Repair `c9a16fb3` owns the redundant compilation.
+Independent shared-pool assignment `c9b17c61` will capture guest and host
+stdout/stderr across two-script acceptance, refusal and recovery.
