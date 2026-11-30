@@ -1,0 +1,53 @@
+import tower;
+import vertex_input;
+import smooth_oracle;
+import library.graphics.vulkan.readback_device;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn getchar(): i32;
+
+// Tight desktop RGB at 1x or 3x. An odd scale preserves the normalized
+// locations of the original sample centers in the middle of each block.
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var resized = strcmp(argv[1], "resized") == 0;
+    var edited = resized || strcmp(argv[1], "edited") == 0;
+    if !edited && strcmp(argv[1], "original") != 0 { return 2; }
+    var scale: u32 = resized ? 3 : 1;
+    var width = VertexColorWidth * scale;
+    var height = VertexColorHeight * scale;
+    var centers: u32[VertexColorWidth * VertexColorHeight];
+    var rounded: u32 = 0;
+    var adjacent: u32 = 0;
+    var clear: u32 = 0;
+    for (var y: u32 = 0; y < height; y++) {
+        for (var x: u32 = 0; x < width; x++) {
+            var r = getchar();
+            var g = getchar();
+            var blue = getchar();
+            if blue < 0 { puts("short RGB capture"); return 1; }
+            var dx = convert(i32, 2*x + 1) - convert(i32, 16*scale);
+            var dy = convert(i32, 2*y + 1) - convert(i32, 8*scale);
+            var sum = 160*scale;
+            var ok = r == 17 && g == 34 && blue == 51;
+            if dx >= 0 && dy >= 0 && 5*dx + 4*dy < convert(i32, sum) {
+                var red = convert(i32, perspective_red(convert(u32, 5*dx), convert(u32, 4*dy), sum, edited ? 3 : 2));
+                ok = g == 0 && blue == 0 && r >= red-1 && r <= red+1;
+                if r == red { rounded++; } else { adjacent++; }
+            } else { clear++; }
+            if !ok {
+                readback_number("mismatch_x", x); readback_number("mismatch_y", y);
+                readback_number("red", convert(u32,r)); readback_number("green", convert(u32,g));
+                readback_number("blue", convert(u32,blue)); return 1;
+            }
+            if x % scale == scale/2 && y % scale == scale/2 {
+                // Outside coverage the RGB triplet has already been checked.
+                centers[(y/scale)*VertexColorWidth + x/scale] = 4278190080 | convert(u32, r);
+            }
+        }
+    }
+    readback_number("clear_pixels", clear); readback_number("nearest_red", rounded);
+    readback_number("adjacent_red", adjacent);
+    if getchar() >= 0 { puts("trailing RGB capture"); return 1; }
+    return check_perspective_samples(&centers[0], VertexColorWidth, edited) ? 0 : 1;
+}

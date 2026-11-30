@@ -16,22 +16,23 @@ extern fn vkCmdSetScissor(cmd: VkCommandBufferHandle*, first: u32, count: u32, s
 struct VertexColorScene {
     device: VkDeviceHandle*;
     layout: VkPipelineLayoutHandle*; pipeline: VkPipelineHandle*;
-    format: u32;
+    format: u32; mode: VertexColorMode; vertices: u32;
     positions: BoundBuffer; colors: BoundBuffer; data: VertexColorData;
     uploaded: bool; swapped: bool; uploaded_swap: bool;
 }
 
 fn vertex_color_open(ctx: PresentDevice*, scene: VertexColorScene*): bool {
     scene.device = ctx.device;
-    scene.data = original_vertex_colors();
+    scene.data = vertex_color_data(scene.mode);
+    scene.vertices = scene.mode == VertexColorMode.Flat ? ColorVertexCount : convert(u32, sizeof(decltype(scene.data.values)) / sizeof(f32));
     var allocation: ReadbackDevice = { device: ctx.device, ..default };
     vkGetPhysicalDeviceMemoryProperties(ctx.physical, &allocation.memory);
     var usage = VkTransferDstUsage | VkVertexUsage;
     var info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
     return vk_ok("create vertex color layout", vkCreatePipelineLayout(ctx.device, &info, null, &scene.layout))
-        && vk_create_bound_buffer(&allocation, &scene.positions, convert(u64, sizeof(decltype(scene.data.points))), usage, 0,
+        && vk_create_bound_buffer(&allocation, &scene.positions, convert(u64, convert(usize, scene.vertices) * sizeof(Point)), usage, 0,
             {create: "create window positions", bind: "bind window position memory"})
-        && vk_create_bound_buffer(&allocation, &scene.colors, convert(u64, sizeof(decltype(scene.data.colors))), usage, 0,
+        && vk_create_bound_buffer(&allocation, &scene.colors, convert(u64, convert(usize, scene.vertices) * sizeof(u32)), usage, 0,
             {create: "create window colors", bind: "bind window color memory"});
 }
 
@@ -46,13 +47,22 @@ fn vertex_color_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, inde
     if scene.format != swap.format {
         vkDestroyPipeline(scene.device, scene.pipeline, null);
         scene.pipeline = null;
-        if !color_pipeline(scene.device, scene.layout, swap.extent, swap.format, true, &scene.pipeline) { return false; }
+        if !vertex_value_pipeline(scene.device, scene.layout, swap.extent, swap.format, true, scene.mode, &scene.pipeline) { return false; }
         scene.format = swap.format;
     }
-    if !scene.uploaded { upload_positions(cmd, scene.positions.handle, &scene.data); }
+    if !scene.uploaded {
+        upload_vertex_values(cmd, scene.positions.handle, bits(void*, &scene.data.points[0]),
+            convert(u64, convert(usize, scene.vertices) * sizeof(Point)), false);
+    }
     if !scene.uploaded || scene.swapped != scene.uploaded_swap {
-        if scene.swapped != scene.uploaded_swap { swap_provoking_colors(&scene.data); }
-        upload_vertex_colors(cmd, scene.colors.handle, &scene.data, scene.uploaded);
+        if scene.mode == VertexColorMode.Perspective {
+            scene.data.values[1] = scene.swapped ? 0.75 : 0.5;
+            upload_vertex_values(cmd, scene.colors.handle, bits(void*, &scene.data.values[0]),
+                convert(u64, sizeof(decltype(scene.data.values))), scene.uploaded);
+        } else {
+            if scene.swapped != scene.uploaded_swap { swap_provoking_colors(&scene.data); }
+            upload_vertex_colors(cmd, scene.colors.handle, &scene.data, scene.uploaded);
+        }
         scene.uploaded_swap = scene.swapped; scene.uploaded = true;
     }
     var clear: VkClearValue = default;
@@ -63,7 +73,7 @@ fn vertex_color_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, inde
     var rect: VkRect2D = {extent: swap.extent, ..default};
     vkCmdSetViewport(cmd, 0, 1, &view); vkCmdSetScissor(cmd, 0, 1, &rect);
     bind_vertex_colors(cmd, scene.pipeline, scene.positions.handle, scene.colors.handle);
-    vkCmdDraw(cmd, ColorVertexCount, 1, 0, 0);
+    vkCmdDraw(cmd, scene.vertices, 1, 0, 0);
     vkCmdEndRendering(cmd);
     present_finish_image(cmd, swap.images[index], VkColorLayout, VkColorWrite, VkStageColor);
     return true;
@@ -84,7 +94,11 @@ fn vertex_stream_receipt(label: u8*, values: u8*, bytes: usize): bool {
 fn vertex_color_receipt(scene: VertexColorScene*): bool {
     trace_handle("positions_buffer", bits(usize, scene.positions.handle));
     trace_handle("colors_buffer", bits(usize, scene.colors.handle));
-    readback_number("bound_vertex_count", ColorVertexCount);
+    readback_number("bound_vertex_count", scene.vertices);
+    if scene.mode == VertexColorMode.Perspective {
+        return vertex_stream_receipt("positions_sha256", bits(u8*, &scene.data.points[0]), convert(usize, scene.vertices) * sizeof(Point))
+            && vertex_stream_receipt("values_sha256", bits(u8*, &scene.data.values[0]), sizeof(decltype(scene.data.values)));
+    }
     return vertex_stream_receipt("positions_sha256", bits(u8*, &scene.data.points[0]), sizeof(decltype(scene.data.points)))
         && vertex_stream_receipt("colors_sha256", bits(u8*, &scene.data.colors[0]), sizeof(decltype(scene.data.colors)));
 }

@@ -85,17 +85,10 @@ fn capture_frames(ctx: ReadbackDevice*, request: CaptureRequest*): bool {
     if !vertex_value_pipeline(device, layout, extent, VkRgba8Unorm, false, request.mode, &pipeline) { return false; }
     defer vkDestroyPipeline(device, pipeline, null);
 
-    var data = original_vertex_colors();
+    var data = vertex_color_data(request.mode);
     var smooth = request.mode != VertexColorMode.Flat;
-    if request.mode == VertexColorMode.Perspective {
-        // The two signed input lanes hold clip w and y. Clip x is fixed at -3.
-        data.points[0] = {x: 4, y: -3};
-        data.points[1] = {x: 12, y: -9};
-        data.points[2] = {x: 4, y: 2};
-    }
-    var values: f32[3] = {0.0, 0.5, 0.25};
-    var value_bytes = smooth ? sizeof(decltype(values)) : sizeof(decltype(data.colors));
-    var vertices = smooth ? sizeof(decltype(values)) / sizeof(f32) : sizeof(decltype(data.points)) / sizeof(Point);
+    var value_bytes = smooth ? sizeof(decltype(data.values)) : sizeof(decltype(data.colors));
+    var vertices = smooth ? sizeof(decltype(data.values)) / sizeof(f32) : sizeof(decltype(data.points)) / sizeof(Point);
     var ops: BufferOperations = {create: "create fixture buffer", bind: "bind fixture memory"};
     var usage = VkVertexUsage | VkTransferDstUsage;
     var xy: BoundBuffer = default;
@@ -120,10 +113,10 @@ fn capture_frames(ctx: ReadbackDevice*, request: CaptureRequest*): bool {
         var prior = ReadbackColorUse.FirstUse;
         if frame != 0 {
             prior = ReadbackColorUse.TransferRead;
-            if smooth { values[1] = 0.75; } else { swap_provoking_colors(&data); }
+            if smooth { data.values[1] = 0.75; } else { swap_provoking_colors(&data); }
         }
         if smooth {
-            upload_vertex_values(cmd, words.handle, bits(void*, &values[0]), convert(u64, value_bytes), frame != 0);
+            upload_vertex_values(cmd, words.handle, bits(void*, &data.values[0]), convert(u64, value_bytes), frame != 0);
         } else { upload_vertex_colors(cmd, words.handle, &data, frame != 0); }
         vk_begin_readback_extent(cmd, target.image, target.view, target.range, prior, extent);
         vkCmdDraw(cmd, convert(u32, vertices), 1, 0, 0);

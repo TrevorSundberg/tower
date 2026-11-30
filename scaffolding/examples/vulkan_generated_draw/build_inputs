@@ -1,7 +1,11 @@
 # Build the selected checked stages, Linux CPU fixture and packet files in the current directory.
 stages=(count:compute:vertex_count triangle:vertex:vertex draw_color:fragment:pixel)
 if [[ ${1:-} == --flat-draw ]]; then stages+=(flat_vertex:vertex:vertex flat_fragment:fragment:pixel); fi
-if [[ ${1:-} == --bound-vertex ]]; then
+if [[ ${1:-} == --perspective ]]; then
+    stages+=(perspective_vertex:vertex:perspective:"$src/examples/shader_vertex_color/smooth_vertex.tower"
+             smooth_fragment:fragment:pixel:"$src/examples/shader_vertex_color/smooth_fragment.tower")
+fi
+if [[ ${1:-} == --bound-vertex || ${1:-} == --perspective ]]; then
     stages+=(vertex:vertex:vertex:"$src/examples/shader_vertex_color/vertex.tower"
              fragment:fragment:pixel:"$src/examples/shader_indirect/shaders/flat_fragment.tower")
 fi

@@ -270,6 +270,29 @@ scaffolding/examples/vulkan_generated_draw/build build/vertex-window --bound-ver
 build/vertex-window/run --bound-vertex --adapter 0
 ```
 
+With the f623ce4d Linux compiler, the following build includes both the
+flat and unequal-w shader pairs. Select the unequal-w triangle with
+`--bound-vertex --perspective`. **C** changes the middle vertex from 0.5
+to 0.75. Press **C** again to restore 0.5. Resize the window to change the
+viewport while keeping the edited stream.
+
+```sh
+scaffolding/examples/vulkan_generated_draw/build build/vertex-window-w --perspective
+build/vertex-window-w/run --bound-vertex --perspective --adapter 0
+scaffolding/examples/shader_vertex_color/check_window build/vertex-window-w build/display-w --perspective
+scaffolding/examples/shader_vertex_color/check_window build/vertex-window-w build/display-flat
+```
+
+The perspective check uses the X11 desktop setup below. It verifies RGB at
+all 22,528 pixel centers across two 64×32 captures and an edited 192×96
+capture. Clear pixels and the green and blue channels must match exactly.
+Inside the triangle it accepts red within one code of nearest perspective
+rounding and requires exact red at the four centers in the table above.
+At 3× scale the corresponding centers are at (3x+1, 3y+1). On the RTX
+5060 Ti both 64×32 captures matched the retained RTX 3060 readbacks after
+dropping alpha. All four resized reds matched the edited column. [Hardware
+trace and rounding counts](../../../docs/temporal-opcode-research-journal.md#unequal-w-presentation-on-the-linux-vulkan-desktop)
+
 The window and offscreen draw share the Tower stream definitions, module
 hash checks, input descriptions, upload barriers and binding code. The scene
 borrows the existing device, graphics command buffer and acquired image. It
