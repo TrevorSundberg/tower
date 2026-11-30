@@ -149,6 +149,17 @@ try {
   await page.waitForFunction(() => demo.latest.state === 'device-lost');
   record('destroy-loss', await latest());
   assert.equal(await page.evaluate(() => document.querySelector('canvas').getContext('webgpu').getConfiguration()), null);
+  const late = await page.evaluate(async () => {
+    const {presentCanvas} = await import('./presentation.mjs');
+    const states = [];
+    const presenter = presentCanvas(document.querySelector('canvas'), demo.session.device,
+      () => { throw Error('Unexpected frame on a lost device'); }, event => states.push(event.state));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await presenter.close();
+    return states;
+  });
+  assert.deepEqual(late, ['device-lost']);
+  record('previously-lost-device', late);
   await page.locator('#retry').click();
   await page.waitForFunction(() => demo.latest.state === 'submitted');
   await page.locator('#play').click();

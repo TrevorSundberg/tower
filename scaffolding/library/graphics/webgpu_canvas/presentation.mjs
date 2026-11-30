@@ -3,15 +3,20 @@
 const owners = new WeakSet();
 
 const lostHandlers = new WeakMap();
-function handlersFor(device) {
+function subscribeToLoss(device, handler) {
   if (!lostHandlers.has(device)) {
-    const handlers = new Set();
-    lostHandlers.set(device, handlers);
+    const state = {handlers: new Set(), loss: null};
+    lostHandlers.set(device, state);
     device.lost.then(info => {
-      for (const handler of handlers) handler(info);
+      state.loss = info;
+      for (const notify of state.handlers) notify(info);
+      state.handlers.clear();
     });
   }
-  return lostHandlers.get(device);
+  const state = lostHandlers.get(device);
+  if (state.loss) queueMicrotask(() => handler(state.loss));
+  else state.handlers.add(handler);
+  return () => state.handlers.delete(handler);
 }
 
 export function presentCanvas(canvas, device, render, onStatus = () => {}, {
@@ -27,7 +32,7 @@ export function presentCanvas(canvas, device, render, onStatus = () => {}, {
     if (closing) return closed;
     closing = true;
     cancelAnimationFrame(raf);
-    handlers.delete(onLost);
+    unsubscribeLoss();
     device.removeEventListener('uncapturederror', onError);
     closed = (async () => {
       try {
@@ -48,8 +53,7 @@ export function presentCanvas(canvas, device, render, onStatus = () => {}, {
   function onError(event) { terminate('gpu-error', event.error.message); }
   device.addEventListener('uncapturederror', onError);
   function onLost(info) { terminate('device-lost', info.reason + ' ' + info.message); }
-  const handlers = handlersFor(device);
-  handlers.add(onLost);
+  const unsubscribeLoss = subscribeToLoss(device, onLost);
 
   function tick(time) {
     if (closing) return;
