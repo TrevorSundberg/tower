@@ -22,6 +22,10 @@ on:
         description: Check bound vertex buffers, C and resize on the Windows console
         type: boolean
         default: false
+      perspective_only:
+        description: Check unequal-w shader bytes, C and resize on the Windows console
+        type: boolean
+        default: false
       minimize_only:
         description: Run only the focused decorated minimize and restore qualification
         type: boolean
@@ -46,9 +50,10 @@ jobs:
         shell: pwsh
         env:
           BOUND_VERTEX_ONLY: ${{ inputs.bound_vertex_only }}
+          PERSPECTIVE_ONLY: ${{ inputs.perspective_only }}
           MINIMIZE_ONLY: ${{ inputs.minimize_only }}
           VSYNC_ONLY: ${{ inputs.vsync_only }}
-        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true')
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true') -PerspectiveOnly:($env:PERSPECTIVE_ONLY -eq 'true')
       - name: Compare both bound-vertex triangles on the Windows desktop
         if: ${{ !cancelled() && github.event_name == 'push' }}
         shell: pwsh
