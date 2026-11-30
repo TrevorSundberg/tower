@@ -1,0 +1,8 @@
+// Rehearse the planner's SDL calls. Cocoa screen identity requires a Mac.
+import tower;
+import library.graphics.native_window;
+export fn mac_screen_for_display(id: u32): u32 {
+    var bounds: NativeDisplayBounds;
+    if !SDL_GetDisplayBounds(id, &bounds) || bounds.w <= 0 || bounds.h <= 0 { return 0; }
+    return id;
+}

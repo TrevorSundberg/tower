@@ -1,0 +1,7 @@
+import tower;
+import examples.macos_window.display_inventory;
+import library.graphics.native_window;
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 2 { return exclusive_inventory() ? 0 : 1; }
+    return monitor_plan() ? 0 : 1;
+}
