@@ -158738,3 +158738,11 @@ unavailable in this tool. The reply-boundary tests exercise one owner on a
 writable filesystem. Concurrent inspection during a save and power-loss
 recovery are outside this protocol. The local source and evidence bundle
 are for coordinator review and publication.
+
+## Host 2 Linux edit publisher and sealed linker input study
+
+Assignment 693baa75-2fb2-4693-8e10-761893e23572, based on the supplied 734bcec7 packet (repair 1880629d on 6e08ecfb). The acceptance test includes both the cost of opening the owner and the seven saves. Every accepted SDK must equal an independently rebuilt cold SDK and install two independently runnable consumers. Invalid source, terminal archiver error and link rejection must withdraw all six public paths.
+
+The normal retained entry passed the supplied seven-save, two-consumer, link failure/retry and terminal second-archive controls on the Ryzen 5 3600 host. Both additional fresh/ordinary role controls passed. New cold products were necessary because the lexical source path, LLVM runpath and sysroot differ from the issuing host. Inspection of build_linux_x64, linux_build_commands, driver_link_objects and real process/file traces found Tower's hosted ELF implementation inside the stock compiler. The selected host object reaches the ELF through host.a. The target startup and finalization objects and target libc/libdl come from ordered sysroot lookup. The linker accepts the LLVM DSO itself as an explicit input in addition to loading it into its process.
+
+The research probe holds sealed memfd copies and compares the actual newly opened descriptor with the owner's held descriptor. Only F_SEAL_WRITE together with the size and seal locks and matching device/inode on two live descriptors qualifies. The tests substitute these sealed inodes only for the private builder's 22 explicit objects and five private sysroot files. The 21 fixed provider images copied from the actual host cannot confer that identity on the stock compiler, llvm-ar, dynamic interpreter, libLLVM and other process providers at their ordinary names. The loader's negative probes have no producer revision either. The selected object's frontend receipt has a different owner. The experimental harness therefore continues through both ordinary archive entries and the Tower ELF process. No edit or release code consumes this probe.
