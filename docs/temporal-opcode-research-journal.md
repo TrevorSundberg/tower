@@ -159140,3 +159140,45 @@ Job `8adc44d8` covers desktop and mobile interaction on the hosted site.
 Job `c0032029` received the frozen integrated editor source `95a18afa` and
 its release instructions on slot 2. These correctness checks reused existing
 artifacts and add no performance measurement.
+
+### Weston fullscreen restoration with the distributed Linux window package
+
+Vast 11 receipt `60aa6996-3a64-41e8-87f9-ab8d7cb4783a` supplied
+252 indexed files. The manager verified every hash in the evidence archive
+(`e0cf1e423fed75ee4206284b9a3e95519873aa75f432d72e521c87f0118351d9`).
+Its original Linux archive matched the retained distribution byte for byte
+(`aa2721beeec392478223d8fb9fd0b080bfc0365a6598e8c3bda208df36e0c052`).
+All 16 packaged files passed verification. The first run used its
+`2ae5fe08` game. The second used the later `d55aa7e9` game from receipt
+`f262d328` in a separate extraction. In both processes the executable
+mappings identified the packaged X11/Wayland SDL 3.2.24 (`a7bbfbb3`)
+and the privately extracted Jammy libdecor core and Cairo plugin,
+both version 0.1.0-3build1. The launcher was identical in both runs.
+
+The worker launched `./open --adapter 0 --frames 500` on Weston 10.0.1
+desktop shell, nested over a private Xvnc display. The game used the native
+Wayland Vulkan surface and Mesa 22.3.6 llvmpipe. Each process presented
+500 frames, kept a single toplevel through six observations and exited 0.
+The original game's event loop handles quit. Weston handled Super+Shift+F
+twice and the protocol trace has zero client fullscreen requests. The
+later game handled Alt+Enter and issued one set and one unset request.
+
+Both clients went from 720×450 to a floating 511×293, then maximized to
+1280×744. Fullscreen used 1280×800. Leaving fullscreen restored the
+1280×744 client and its 24-pixel title under the 32-pixel panel.
+Unmaximizing restored 511×293 at a compositor-selected position. The
+manager cropped all 12 compositor screenshots at the recorded client
+bounds and compared their complete RGB against the castle in the archived
+Tower source. All 7,104,172 pixels matched. Both initial images also
+matched the archived 720×450 reference.
+
+Three preliminary attempts explain the final capture procedure. The
+pointer covered 73 pixels in one restored image. A missed resize in
+another left the floating size at 720×450. In a third, the compositor
+terminated and the older game exited 0 before its frame count. The
+accepted runs used a confirmed resize and kept the pointer on desktop
+background for capture. Receipt `191ce3a0` covers the later disconnect
+exit repair. These software-rendered runs establish window behavior on
+this Weston configuration. This documentation update changes no executable
+and introduces no new performance or sanitizer result. The independent
+floating borderless and Cairo title-bar test is queued as `23fcb465`.
