@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "2b4e6546400c855b78d0eb817cc40732ac67764c246a11bda282d560c9af3b36",
-    "app.js.map": "cc645a24ca3b1ecf066da24088518b4aeca38b6eee9a9f916c354a1c2bc40388",
+    "app.js": "9176e95de1a68370dc3f3806d883fb5600f22d562fda51bc2f6a576e9d8470bd",
+    "app.js.map": "c36eb80f65e9720b10f948e335fae878635890f59bb858e9de18acdc9f24190b",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259",
     "builtins.json": "a1c3ad22afff157992ce0fb417db4aae332a42a23944439f75d4d1aca606578d",
@@ -14597,6 +14597,13 @@
       "editableBackendSha256": "38a1bd90aa520e17da6c7fbf35d0494dd8569b49378d1fb7f6765d5154f37969",
       "offsetSpirvSha256": "881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5",
       "zeroOffsetSpirvSha256": "ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729"
+    },
+    "graphicsFailureDiagnostics": {
+      "sourceCommit": "e1fd613bfb26ba780f7914b157e82332b4fb7fe2",
+      "previousDeployment": "64768a73d6a95344ac19cf980b6e0b950f5c5c37",
+      "qualification": "9f5ae56c-ca15-5148-947a-d5af46ebee79",
+      "evidenceSha256": "47b92276dc3ed8019e5e1dced1a646c6d6c135fbe464fcbaf83c5a7414ad3524",
+      "appSha256": "9176e95de1a68370dc3f3806d883fb5600f22d562fda51bc2f6a576e9d8470bd"
     }
   }
 }
