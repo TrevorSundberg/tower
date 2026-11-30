@@ -26,6 +26,7 @@ var watch_parent_events: u32 = 3072;
 var watch_lost: u32 = 44032;
 var watch_onlydir: u32 = 16777216;
 var watch_overflow: u32 = 16384;
+var watch_no_entry: i32 = 2;
 var watch_eagain: i32 = 11;
 var watch_eintr: i32 = 4;
 
@@ -33,23 +34,27 @@ struct FileWatch {
     fd: i32; directory: i32; wd: i32; name: u8*; name_size: usize;
     pending: bool; overflows: usize;
 }
-enum WatchStatus: u8 { Idle, Ready, Unavailable, TooLarge, Lost, Error, Again }
+enum WatchStatus: u8 { Idle, Ready, Unavailable, TooLarge, Lost, Error, Again, Missing }
 struct WatchEvent { wd: i32; mask: u32; cookie: u32; length: u32; }
 
-fn watch_open(w: FileWatch*, parent: u8*, name: u8*): bool {
-    if w.name != null || parent == null || name == null { return false; }
+fn watch_open_presence(w: FileWatch*, parent: u8*, name: u8*): WatchStatus {
+    if w.name != null || parent == null || name == null { return WatchStatus.Error; }
     var n = strlen(name);
     var max_name: usize = 255;
-    if n == 0 || n > max_name || (name[0] == 46 && (n == 1 || (n == 2 && name[1] == 46))) { return false; }
-    for (var i: usize = 0; i < n; i++) { if name[i] == 47 { return false; } }
+    if n == 0 || n > max_name || (name[0] == 46 && (n == 1 || (n == 2 && name[1] == 46))) { return WatchStatus.Error; }
+    for (var i: usize = 0; i < n; i++) { if name[i] == 47 { return WatchStatus.Error; } }
     var dir = open(parent, watch_directory | watch_cloexec);
-    if dir < 0 { return false; }
+    if dir < 0 { return *__errno_location() == watch_no_entry ? WatchStatus.Missing : WatchStatus.Error; }
     var fd = inotify_init1(watch_nonblock | watch_cloexec);
-    if fd < 0 { close(dir); return false; }
+    if fd < 0 { close(dir); return WatchStatus.Error; }
     var wd = inotify_add_watch(fd, parent, watch_onlydir | watch_child_events | watch_parent_events);
-    if wd < 0 { close(fd); close(dir); return false; }
+    if wd < 0 { close(fd); close(dir); return WatchStatus.Error; }
     *w = { fd: fd, directory: dir, wd: wd, name: name, name_size: n, pending: true, ..default };
-    return true;
+    return WatchStatus.Ready;
+}
+
+fn watch_open(w: FileWatch*, parent: u8*, name: u8*): bool {
+    return watch_open_presence(w, parent, name) == WatchStatus.Ready;
 }
 
 // Close discards queued notifications. All sampling and callbacks are
@@ -126,10 +131,12 @@ fn watch_source_error(): WatchStatus {
 
 // Read to EOF through one open descriptor. Room includes one overflow byte.
 // A failed read or non-regular object cannot replace an accepted snapshot.
-fn watch_snapshot(directory: i32, name: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
+fn watch_snapshot_presence(directory: i32, name: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
     if name == null || room == 0 { return WatchStatus.Error; }
     var fd = openat(directory, name, driver_fixture_open_flags());
-    if fd < 0 { return watch_source_error(); }
+    if fd < 0 {
+        return *__errno_location() == watch_no_entry ? WatchStatus.Missing : watch_source_error();
+    }
     defer close(fd);
     var stat: u64[32];
     if driver_fstat(fd, bits(void*, &stat[0])) != 0 { return watch_source_error(); }
@@ -143,4 +150,9 @@ fn watch_snapshot(directory: i32, name: u8*, data: u8*, room: usize, size: usize
         n += convert(usize, count);
     }
     return WatchStatus.TooLarge;
+}
+
+fn watch_snapshot(directory: i32, name: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
+    var status = watch_snapshot_presence(directory, name, data, room, size);
+    return status == WatchStatus.Missing ? WatchStatus.Unavailable : status;
 }
