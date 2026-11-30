@@ -79,6 +79,8 @@ fn script_watch_install_paths(b: ScriptWatchResolver*, next: vector(ScriptWatchF
 }
 
 fn script_watch_seed_probes(b: ScriptWatchResolver*, probes: ScriptInputs*): ScriptWatchStatus {
+    // An untracked path starts at the compiler's observed presence and bytes.
+    // The first armed sample can then detect an edit made since that read.
     var w = &b.linux.controller;
     for (var i: usize = 0; i < w.count; i++) {
         var row = &w.bindings[i];
@@ -114,9 +116,7 @@ fn script_watch_rearm(b: ScriptWatchResolver*): ScriptWatchStatus {
     }
     var installed = script_watch_install_paths(b, &next);
     if installed != ScriptWatchStatus.Ok { return installed; }
-    // Seed only bytes known to belong to a successful publication. The next
-    // pump arms before sampling so a rename during compilation is observed.
-    if !b.refused && probes != null {
+    if probes != null {
         var seeded = script_watch_seed_probes(b, probes);
         if seeded != ScriptWatchStatus.Ok { return seeded; }
     }

@@ -52,6 +52,7 @@ fn pair_rearm(c: NativePairClient*): bool {
     if script_watch_install_paths(b, &next) != ScriptWatchStatus.Ok { return false; }
     foreach (var r in &owners) {
         if r.active != null && script_watch_seed_probes(b, &r.active.inputs) != ScriptWatchStatus.Ok { return false; }
+        if b.refused && script_watch_seed_probes(b, &r.failed_reads) != ScriptWatchStatus.Ok { return false; }
     }
     b.dirty = false;
     return true;

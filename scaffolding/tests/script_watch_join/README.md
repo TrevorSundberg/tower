@@ -63,3 +63,18 @@ checks each complete stdout line, the cold process exit, silence after
 the duplicate rename, and EOF after quit. It writes into the disposable
 copy. Setup mode checks the initial fixture, including the first
 post-publication service turn which arms the discovered paths.
+
+With an installed SDK containing the repaired native watch service, run the
+refused-read regression in a fresh fixture installation:
+
+```bash
+mkdir "$out/refused"
+"$c" "$t/refused_reads.tower" --jobs 1 -o "$out/refused/check"
+(cd "$out/refused" && ./check)
+```
+
+The fixture saves files between synchronous service calls. It checks both
+owners after a refused batch, including a successful candidate's private
+dependency, a missing file created before rearm, and restoration of the
+accepted sources. The single-owner case also changes a missing file to
+an empty file and repeats the empty save.

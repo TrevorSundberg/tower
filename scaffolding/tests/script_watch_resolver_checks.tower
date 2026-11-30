@@ -197,7 +197,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     save(entry.data, changed); save(input.data, "R2"); observed(&b);
     assert(submit(&b) == ScriptWatchStatus.Rejected);
     callable(&b, good, 25); result(&b, "missing import", 50, 6, 0);
-    observed(&b);
+    assert(collect(&b) == ScriptWatchStatus.Idle, "Rearming repeated the missing import");
     assert(script_watch_file(&b.files, next.data) != null);
     save(next.data, "import tower; fn extra(n:u8):usize {return convert(usize,n)+1;}");
     defer { assert(unlink(next.data) == 0); }
