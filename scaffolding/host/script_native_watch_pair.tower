@@ -12,6 +12,7 @@ import .library.script_import;
 import .library.script_native_watch;
 import .library.script_watch;
 import .library.temporal_guest;
+import .library.temporal_history;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.vector;
@@ -64,11 +65,12 @@ fn pair_copy_probes(destination: ScriptInputs*, source: ScriptInputs*): bool {
     return !destination.failed;
 }
 
-// New images and their histories remain private until every participant is
-// ready. A data-only edit borrows the live image and records a private history.
-struct PairCandidate { image: ScriptGeneration*; owner: TemporalGuestOwner; }
+// The synchronous coordinator keeps each incumbent owner and image live
+// through publication. A staged replacement borrows that owner's history.
+struct PairCandidate { image: ScriptGeneration*; owner: TemporalGuestOwner; replacement: TemporalEdit; }
 
 fn pair_drop(candidate: PairCandidate*): void {
+    if candidate.replacement.owner != null && !temporal_cancel(candidate.replacement) { trap("Lost pair edit", 0); }
     if candidate.owner.history != null && !temporal_guest_close(&candidate.owner) { trap("Leased pair history", 0); }
     script_dispose_generation(candidate.image);
     *candidate = default;
@@ -92,6 +94,11 @@ fn pair_record(r: ScriptResolver*, input_path: u8*, status: ScriptNativeResult*,
             if ok { status.value = r.owner.history.calls.data[0].result; }
             return ok;
         }
+        candidate.replacement = temporal_edit(r.owner.history);
+        if !temporal_replace(candidate.replacement, r.owner.input, input.bytes.data) { return false; }
+        if temporal_unobserved_replacements(candidate.replacement) { return true; }
+        if !temporal_cancel(candidate.replacement) { trap("Lost pair edit", 0); }
+        candidate.replacement = default;
         var image = &r.active.image;
         var before = image.native_invocations;
         var result = temporal_guest_publish(&candidate.owner, image, r.owner.revision, input.bytes.data, input.bytes.length);
@@ -171,6 +178,10 @@ fn pair_submit(c: NativePairClient*, ticket: ScriptWatchTicket, edits: ScriptEdi
     }
     for (var i: usize = 0; i < sizeof(decltype(candidates)) / sizeof(PairCandidate); i++) {
         var candidate = &candidates[i];
+        if candidate.replacement.owner != null {
+            if temporal_repair(candidate.replacement) != TemporalStatus.Ok { trap("Invalid unobserved pair edit", 0); }
+            candidate.replacement = default;
+        }
         if candidate.owner.history == null { continue; }
         var r = owners[i];
         if r.active != null && !temporal_guest_close(&r.owner) { trap("Pair owner still leased", 0); }

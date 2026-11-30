@@ -148,7 +148,12 @@ fn equal_overwrite_test(): void {
     var overwrite = h.accesses.data[0].first;
     check(overwrite != original && h.reads.data[0].producer == overwrite, "zero delta has a new producer");
     value = 9;
-    check(correction(h, seed, &value) == TemporalStatus.Ok && h.reruns == 0
+    var edit = temporal_edit(h);
+    check(temporal_replace(edit, seed, &value) && temporal_unobserved_replacements(edit)
+        && temporal_cancel(edit) && temporal_value(h, original) == 7, "discard hidden producer replacement");
+    edit = temporal_edit(h);
+    check(temporal_replace(edit, seed, &value) && temporal_unobserved_replacements(edit)
+        && temporal_repair(edit) == TemporalStatus.Ok && h.reruns == 0
         && bytes[0] == 7 && bytes[1] == 7 && temporal_value(h, original) == 9,
         "edit to overwritten byte cannot reach the later reader");
 }
@@ -177,7 +182,7 @@ fn propagation_test(): void {
         && bytes[0] == 6 && h.calls.length == 4, "failed append rolls back");
     value = 7;
     var edit = temporal_edit(h);
-    check(temporal_replace(edit, src, &value), "stage shape error");
+    check(temporal_replace(edit, src, &value) && !temporal_unobserved_replacements(edit), "observed replacement requires replay");
     var provisional = temporal_store_at(edit, temporal_point(h), bytes + 8, &value, 1);
     check(provisional.owner == h && temporal_repair(edit) == TemporalStatus.Trap && h.reruns == 3
         && temporal_version_count(h) == before && bytes[0] == 6 && bytes[1] == 0 && bytes[2] == 0

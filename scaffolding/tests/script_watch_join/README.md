@@ -19,9 +19,12 @@ pair is valid until the next service call or close. Entries count actual
 native guest calls in this submission. Compilations are cumulative per
 owner. A refused submission retains the last published values and generations.
 An image that recorded successfully before its sibling refused consumes a
-generation number. A sole data edit repairs the live history. For a data
-edit in a batch affecting both owners, the coordinator records a private
-history against the live image so it can discard that work on refusal.
+generation number. A sole data edit repairs the live history. When a batch
+affects both owners, the coordinator stages each input replacement on its
+incumbent history. If a changed producer has a recorded reader, it cancels
+the edit and records a private history against the live image. Otherwise
+it holds the edit open. Once both owners accept, ordinary repair commits
+the staged bytes. A refusal cancels the open edits and drops private histories.
 Only the caller thread publishes. The application runs its host history
 and writes stdout after service returns.
 
@@ -51,9 +54,12 @@ c=$SDK/towerc
   --link "$out/provider.o" --link "$out/plain.o" --link "$out/frame.o" \
   --depfile "$out/app.d" -o "$out/install/app"
 "$c" "$t/replay.tower" --jobs 1 -o "$out/replay"
+"$c" "$t/input_replay.tower" --jobs 1 -o "$out/input_replay"
 TOWER_PAIR_SETUP=1 "$out/install/app"
 cp -a "$out/install" "$out/edits"
 (cd "$out/edits" && timeout 90 "$out/replay")
+cp -a "$out/install" "$out/inputs"
+(cd "$out/inputs" && timeout 90 "$out/input_replay")
 ```
 
 Run `./app` with stdin open to watch manual saves. Enter `q` to close.
