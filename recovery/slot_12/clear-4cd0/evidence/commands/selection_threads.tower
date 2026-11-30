@@ -1,0 +1,36 @@
+import tower;
+
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn selection_cases(argc: i32, argv: u8**): i32;
+extern fn puts(text: u8*): i32;
+
+var Repetitions: u32 = 8;
+
+fn exercise(completed: void*): void* {
+    var count = bits(u32*, completed);
+    for (var i: u32 = 0; i < Repetitions; i++) {
+        if selection_cases(1, null) != 0 { return completed; }
+        *count += 1;
+    }
+    return null;
+}
+
+export fn main(): i32 {
+    var threads: usize[4];
+    var completed: u32[4] = default;
+    var count = sizeof(decltype(threads)) / sizeof(usize);
+    var opened: usize = 0;
+    while opened < count {
+        if pthread_create(&threads[opened], null, exercise, bits(void*, &completed[opened])) != 0 { break; }
+        opened++;
+    }
+    var ok = opened == count;
+    for (var i: usize = 0; i < opened; i++) {
+        var result: void*;
+        if pthread_join(threads[i], &result) != 0 || result != null || completed[i] != Repetitions { ok = false; }
+    }
+    if !ok { return 1; }
+    puts("four selection threads completed eight recorder runs each");
+    return 0;
+}
