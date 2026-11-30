@@ -160271,3 +160271,33 @@ keeps its state in SDL properties. Packet
 `2c6687aa-f188-445e-85ba-cd7fb76d8687.tar.gz` contains the local Git
 bundle, commands, raw output, failure controls, screenshots, timings and
 link maps for manager review.
+
+### Linux display-mode enumeration and two-triangle binary distribution
+
+The display-mode source and the runnable sample have separate build histories.
+The former adds a sole-argument `--list-display-modes` path before window or
+Vulkan initialization. The latter packages the earlier two-triangle executable
+and its checked shaders. Running the two-triangle `open` launcher therefore
+does not expose the new listing switch.
+
+For job `2c6687aa-f188-445e-85ba-cd7fb76d8687`, the manager verified all 152
+files in the sealed packet and reviewed the list and cleanup code against the
+captured output. The evidence includes the exact 60000000/1001000 timing on
+X11, the distinct refusals for that timing and 60/1, and release of both
+acquired arrays when a second display query failed. A Wayland exclusive
+selection returned an 800×600 drawable and restored the original desktop.
+Live macOS and Windows mode enumeration remain unverified.
+
+For job `32d65ea0-32e7-4918-9467-e29735b4a171`, the manager verified all 107
+evidence files and rebuilt the distributed archive from the original inputs.
+The 1,295,630-byte output matched the worker archive byte-for-byte. The 18
+internal hashes passed from an extraction path containing spaces. All 22,528
+pixels in the three frames matched the CPU reference on hardware X11 and on
+software X11 and Wayland. Hardware Wayland failed during Vulkan surface
+creation on the worker's compositor. No physical scanout is claimed.
+
+The Pages tree adds the archive and its manifest entry to the preceding
+`058f8c34` deployment. All 200 listed assets (228,365,129 bytes) matched
+their Git blobs. The ordinary Pages workflow selects its Jenkins build
+independently. The download instructions link to immutable Git content
+so the binary is also available while hosted deployment progresses.
