@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+vert=$here/triangle.spv
+frag=$here/color.spv
+for arg do
+    if [ "$arg" = --push-colors ]; then frag=$here/color_regions_push.spv; fi
+done
+vert_bytes=$(wc -c < "$vert")
+frag_bytes=$(wc -c < "$frag")
+vert_digest=$(sha256sum < "$vert")
+frag_digest=$(sha256sum < "$frag")
+exec "$here/open" --shaders "$vert" "$vert_bytes" "${vert_digest%% *}" "$frag" "$frag_bytes" "${frag_digest%% *}" "$@"

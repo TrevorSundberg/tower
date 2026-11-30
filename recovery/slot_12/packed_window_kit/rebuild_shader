@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+stage=${1-}
+case $stage in
+    vertex) file=triangle; entry=vertex;;
+    fragment) file=color; entry=pixel;;
+    push-fragment) file=color_regions_push; entry=pixel; stage=fragment;;
+    *) echo "usage: rebuild_shader vertex|fragment|push-fragment" >&2; exit 2;;
+esac
+exec "${TOWERC:-$here/towerc}" "$here/$file.tower" --target vulkan1.1 --entry "$entry" \
+    --shader-stage "$stage" -o "$here/$file.spv" --depfile "$here/$file.d"
