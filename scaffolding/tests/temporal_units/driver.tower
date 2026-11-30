@@ -9,6 +9,7 @@ import ..library.work_gate;
 import support;
 import file_inputs;
 import body_repair;
+import parameter_transfer;
 
 extern fn getchar(): i32;
 extern fn fflush(stream: void*): i32;
@@ -17,6 +18,7 @@ struct DiskUnit {
     path: u8*;
     batch: void*;
     inputs: UnitFileInputs;
+    transfer: ParameterTransfer*;
     counts: Counts;
     builds: usize;
     content_revision: u64;
@@ -40,6 +42,7 @@ fn release_unit(unit: DiskUnit*): void {
     frontend_units_close(unit.batch);
     unit.batch = null;
     finish_inputs(&unit.inputs, false);
+    free(unit.transfer); unit.transfer = null;
 }
 
 // Input files are frozen from the client's build byte to the reply. Standard
@@ -53,6 +56,7 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
         return false;
     }
     var image = init(SourceSnapshot) { data: source.data, size: source.length };
+    if unit.transfer != null { unit.transfer.enabled = false; }
     if unit.batch != null {
         var projection: BodyProjection = default;
         defer bytes_dispose(&projection.source);
@@ -63,12 +67,15 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
                 if session.trace { unit.reused = local_bodies(unit.batch, unit.path); }
                 return true;
             }
-            // Reached calls to already-ready staged functions need no wait.
-            // The joined unit has no complete consumer read set to validate
-            // a transfer, even for definitions outside the changed interval.
-            if session.import_probe && session.trace {
-                printf("fallback=unverified-import-consumers old_charge=%zu\n",
-                    frontend_units_work_budget(unit.batch).used_bytes, 0, 0, 0, 0, 0);
+            if session.import_probe {
+                if unit.transfer != null {
+                    unit.transfer.enabled = transfer_inputs(unit.transfer,&unit.inputs,unit.batch,session.resources,
+                        &session.bedrock,&session.foundation);
+                }
+                if !(unit.transfer?.enabled ?? false) && session.trace {
+                    printf("fallback=unverified-import-consumers old_charge=%zu\n",
+                        frontend_units_work_budget(unit.batch).used_bytes, 0, 0, 0, 0, 0);
+                }
             }
         } else {
             if change == InputChange.SingleByte && offset < image.size && disk_matches(&unit.inputs) {
@@ -97,7 +104,23 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
             frontend_modules_observe_disk(env, bits(void*, &unit.inputs), observe_input);
         }
         if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
+        var wrapper = session.import_probe && transfer_wrapper(image);
+        if !wrapper && unit.transfer != null { free(unit.transfer); unit.transfer = null; }
+        if wrapper && unit.transfer == null {
+            unit.transfer = alloc(ParameterTransfer,1);
+            if unit.transfer != null { *unit.transfer = default; }
+            else { if session.trace { printf("fallback=receipt-storage\n",0,0,0,0,0,0); } }
+        }
+        if unit.transfer != null {
+            unit.transfer.previous = unit.transfer.next;
+            unit.transfer.next = default;
+            unit.transfer.generation = unit.builds;
+            unit.transfer.trace = session.trace;
+            *compiler_world_body_hooks(world) = {context:bits(void*,unit.transfer),capture:capture_parameter,
+                candidate:parameter_candidate,restore:restore_parameter};
+        }
         while !frontend_units_step(unit.batch, true) {}
+        if unit.transfer != null { *compiler_world_body_hooks(world) = default; unit.transfer.source = default; }
         compiler_world_grammar(world).observer = default;
         frontend_modules_observe_disk(env, null, null);
         if session.import_probe && session.trace {

@@ -173,6 +173,11 @@ fn exact_digest(data: u8*, size: usize, reference: u8*): bool {
 }
 
 fn stock_inputs(inputs: UnitFileInputs*, root: u8*, bedrock: ByteBuffer*, foundation: ByteBuffer*): bool {
+    return stock_inputs_except(inputs,root,bedrock,foundation,null);
+}
+
+fn stock_inputs_except(inputs: UnitFileInputs*, root: u8*, bedrock: ByteBuffer*, foundation: ByteBuffer*,
+    provider: ObservedInput*): bool {
     var names: u8*[5] = {"tower.tower", "types.tower", "foundation.tower", "foundation_syntax.tower", "bedrock.tower"};
     var hashes: u8*[5] = {
         "7f856537d641e1e1c78b9781c98b18727bfc1210ff60381927dc7f4500fb66e9",
@@ -182,13 +187,13 @@ fn stock_inputs(inputs: UnitFileInputs*, root: u8*, bedrock: ByteBuffer*, founda
         "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259" };
     var seen: usize = 0;
     foreach (var row in &inputs.disk) {
-        if !row.image.present { continue; }
+        if !row.image.present || row == provider { continue; }
         var file = &row.image.history;
         var matched = false;
         for (var i: usize = 0; i < sizeof(decltype(names)) / sizeof(u8*); i++) {
             var reference = path(root, names[i]);
             defer bytes_dispose(&reference);
-            if strcmp(row.path.data, reference.data) == 0 && exact_digest(file.history.bytes, file.length, hashes[i]) {
+            if strcmp(row.path.data, reference.data) == 0 && exact_digest(inputs.plain ? row.image.bytes.data : file.history.bytes, inputs.plain ? row.image.bytes.length : file.length, hashes[i]) {
                 seen |= convert(usize, 1) << i;
                 matched = true;
                 break;

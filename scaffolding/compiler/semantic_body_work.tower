@@ -2,6 +2,7 @@ import tower;
 import .library.work_budget_types;
 import semantic_declaration_types;
 import semantic_context_types;
+import semantic_body_hooks;
 import semantic_evaluation_types;
 import compiler_kernel;
 import semantic_context;
@@ -34,6 +35,8 @@ import .library.work_vector_types;
 import .library.stack;
 import .library.work_graph;
 import .library.work_pool;
+
+extern fn compiler_world_body_hooks(world: void*): SemanticBodyHooks*;
 
 var BodyQuery: u32 = convert(u32, SemanticQuery.Body);
 var BodyPrepareQuery: u32 = convert(u32, SemanticQuery.BodyPrepare);
@@ -1973,6 +1976,7 @@ fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_
 // a worker must never copy c while the coordinator changes c.workers counters.
 fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, failed: usize): usize {
     if !sem_ok(c) { return 0; }
+    var hooks = compiler_world_body_hooks(compiler_node_world(c.program.root));
     var running: work_vector(SemanticBodyWork*) = default;
     var lease_nodes: work_vector(void*) = default;
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
@@ -1992,9 +1996,22 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
     for(var i: usize = 0; i < count && i <= failed && running.length < BodyPreparationWindow; i++) {
         var result = batch[i];
         if result.done { continue; }
+        var transfer = hooks != null && hooks.restore != null && hooks.candidate != null && !result.resumed
+            && hooks.candidate(hooks.context, c, result.subject);
+        if transfer && running.length != 0 { break; }
         if !work_take_task(&c.queries, &result.ticket, work_find(&c.queries, result.subject, BodyQuery, 0)) {
             if !sem_work_query(c, result.subject, work_ok(&c.queries)) { return 0; }
             continue;
+        }
+        // With all workers joined, the ticket grants exclusive access to
+        // this body. Leave prefix and completion publication to its coordinator.
+        if transfer && hooks.restore(hooks.context, c, result.subject) {
+            if !sem_ok(c) { return 0; }
+            result.done = true;
+            if !sem_completion_reserve(c, &result, 1, false) { return 0; }
+            sem_body_publish(c, result);
+            if !sem_ok(c) || !sem_work_finish(c, result.subject, &result.ticket, true) { return 0; }
+            return 1;
         }
         if !sem_work_resource(c, result.subject, work_vector_push_result(&running, budget, result)) { return 0; }
         result.stop = sem_body_stop(result);
@@ -2049,6 +2066,9 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize, f
     for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index]; failing ||= result.error.length != 0; }
     if !sem_completion_reserve(c, running.data, active, failing) { return 0; }
     for(var job_index: usize = 0; job_index < running.length; job_index++) { var result = running.data[job_index];
+        if hooks != null && hooks.capture != null && result.done && result.error.length == 0 {
+            hooks.capture(hooks.context, c, result.subject);
+        }
         if result.done && !sem_work_finish(c, result.subject, &result.ticket, result.error.length == 0) { return 0; }
     }
     return active;

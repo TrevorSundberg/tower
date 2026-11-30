@@ -21,7 +21,6 @@ var SurfaceModify: u32 = 104;
 var SurfaceComma: u32 = 105;
 var SurfaceShift: u32 = 106;
 var SurfaceCompare: u32 = 107;
-var SurfaceDiscard: u32 = 108;
 var SurfaceCoalesce: u32 = 109;
 var SurfaceNullField: u32 = 110;
 var SurfaceNullIndex: u32 = 111;

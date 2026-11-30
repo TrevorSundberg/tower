@@ -309,11 +309,32 @@ withdraws the object and depfile and accepts a repair on the same connection.
 EOF returns the status of the last request.
 
 The client holds the successful unit and its resolver inputs as byte
-snapshots. An exact content and resolver-status hit reuses the unit. A changed
-import rebuilds once. The unit lacks a complete record of which siblings
-executed the old callee during staging, so the client declines sibling transfer
-before opening a projected frontend. `TOWER_UNIT_TRACE=1` reports the fallback,
-the full build's peak frontend charge and the actual kernel and backend counts.
+snapshots. An exact content and resolver-status hit reuses the unit. An
+import edit opens one new frontend after closing the old one.
+
+The opt-in one-import trial recognizes a decimal leaf edit among explicit
+exported i32 functions using the stock language. For an unchanged
+`{ print(x); return x+1; }` body it reattaches the checked operations to
+the new syntax and binds both reads to the new parameter. It can also
+restore a checked constant return whose only staged call is in the untaken
+arm of a literal-false conditional. A reached callee and its caller receive
+ordinary checking. `TOWER_UNIT_TRACE=1` prints each restored name, build
+generation and parameter-read count, the actual Body/Lower totals and
+frontend peak. Unsupported modules retain the early
+`fallback=unverified-import-consumers` path. The client keeps one bounded
+receipt of each shape.
+
+`parameter_transfer_checks.tower` generates the price/spare provider and its
+expected guest output in a scratch directory. Use `import tower; import prices;`
+followed by LF in the object entry. Send one build byte each after running the
+generator with `base`, `stable`, `long` and `untaken`. The guest prints
+`independent(5)`, `reached(0)` and `cold(0)` in that order. The first call
+also prints its argument. Pass `--check-work BASELINE_REPLY RETAINED_REPLY`
+to the generator to check the two missing Body entries and equal Lower counts
+on an eligible save. The baseline reply comes from the full check at the
+same width. Additional revisions cover reorder, shadow, escape, invalid,
+overflow and repair. The `shared1`/`shared2` pair changes a leaf referenced
+by both the reached and untaken arms.
 
 `input_snapshot_checks.tower` exercises the disk reader with both input
 representations. Link its object in place of the native client's driver

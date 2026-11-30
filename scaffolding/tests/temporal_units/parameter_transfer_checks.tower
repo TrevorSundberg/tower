@@ -1,0 +1,77 @@
+import tower;
+import ..host.driver_files;
+import ..library.bytes;
+import ..library.testing;
+
+extern fn strcmp(a:u8*, b:u8*):i32;
+extern fn strstr(text:u8*, part:u8*):u8*;
+extern fn sscanf(text:u8*, format:u8*, bodies:usize*, lowers:usize*):i32;
+extern fn strlen(text:u8*):usize;
+
+// Emit one frozen revision and its independent linked-output oracle for a
+// request on the same live import-probe connection.
+struct TransferEdit {
+    label:u8*; price:u8*; spare:u8*; answer:u8*;
+    reordered:bool; body:u8*; caller:u8*;
+}
+
+fn check_work(reference:u8*, candidate:u8*):void {
+    var paths:u8*[2] = {reference,candidate};
+    var bodies:usize[2]; var lowers:usize[2];
+    for (var i:usize = 0; i < sizeof(decltype(paths))/sizeof(u8*); i++) {
+        var data:ByteBuffer = default;
+        defer bytes_dispose(&data);
+        assert(driver_read_file(paths[i], &data) && bytes_push(&data, 0));
+        var row = strstr(data.data, " bodies=");
+        assert(row != null && sscanf(row, " bodies=%zu lowers=%zu", &bodies[i], &lowers[i]) == 2);
+        if i == 1 {
+            assert(strstr(data.data, "restored=independent parameter_reads=2 ") != null);
+            assert(strstr(data.data, "restored=cold parameter_reads=0 ") != null);
+        }
+    }
+    assert(bodies[0] == bodies[1]+2 && lowers[0] == lowers[1], "two skipped Body entries, identical Lower work");
+}
+
+export fn main(argc:i32, argv:u8**):i32 {
+    if argc == 4 && strcmp(argv[1], "--check-work") == 0 { check_work(argv[2],argv[3]); return 0; }
+    if argc != 2 { return 2; }
+    var edits:TransferEdit[12] = {
+        {label:"shared1",price:"1",spare:"9",answer:"3",..default},
+        {label:"shared2",price:"2",spare:"9",answer:"4",..default},
+        {label:"base",price:"1",spare:"9",answer:"3",..default},
+        {label:"stable",price:"2",spare:"9",answer:"4",..default},
+        {label:"long",price:"240",spare:"9",answer:"242",..default},
+        {label:"untaken",price:"240",spare:"18",answer:"242",..default},
+        {label:"reorder",price:"240",spare:"18",answer:"242",reordered:true,..default},
+        {label:"shadow",price:"240",spare:"18",answer:"20",reordered:true,
+            caller:"export fn reached(x:i32):i32 { var price=spare; return price(2); }\n",..default},
+        {label:"escape",price:"240",spare:"18",answer:"242",reordered:true,
+            body:"export fn independent(x:i32):i32 { var p=&x; print(*p); return *p+1; }\n",..default},
+        {label:"invalid",price:"missing",spare:"18",reordered:true,..default},
+        {label:"overflow",price:"99999999999999999999999999999999",spare:"18",reordered:true,..default},
+        {label:"repair",price:"240",spare:"18",answer:"242",reordered:true,..default}
+    };
+    var edit:TransferEdit* = null;
+    foreach (var &row in &edits) { if strcmp(row.label,argv[1]) == 0 { edit = row; break; } }
+    if edit == null { return 2; }
+    var a = "export fn price(x:i32):i32 { return x + ";
+    var b = "export fn spare(x:i32):i32 { return x + ";
+    var independent = edit.body ?? "export fn independent(x:i32):i32 { print(x); return x+1; }\n";
+    var reached = edit.caller ?? "export fn reached(x:i32):i32 { return comptime(price(2)); }\n";
+    var cold = "export fn cold(x:i32):i32 { return comptime(false ? spare(2) : 7); }\n";
+    if strcmp(argv[1],"shared1") == 0 || strcmp(argv[1],"shared2") == 0 {
+        cold = "export fn cold(x:i32):i32 { return comptime(false ? price(2) : 7); }\n";
+    }
+    var input:ByteBuffer = default; defer bytes_dispose(&input);
+    var parts:u8*[10] = {"import tower;\n",edit.reordered ? b : a,edit.reordered ? edit.spare : edit.price,"; }\n",independent,
+        edit.reordered ? a : b,edit.reordered ? edit.price : edit.spare,"; }\n",reached,cold};
+    foreach (var part in &parts) { assert(bytes_append(&input,part,strlen(part))); }
+    assert(driver_write_file("prices.tower",input.data,input.length));
+    if edit.answer != null {
+        var oracle:ByteBuffer = default; defer bytes_dispose(&oracle);
+        var front = "5\n6\n"; var tail = "\n7\n";
+        assert(bytes_append(&oracle,front,strlen(front)) && bytes_append(&oracle,edit.answer,strlen(edit.answer))
+            && bytes_append(&oracle,tail,strlen(tail)) && driver_write_file("expected",oracle.data,oracle.length));
+    }
+    return 0;
+}

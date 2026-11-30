@@ -6,6 +6,7 @@ import parser_types;
 import syntax_types;
 import foundation_types;
 import grammar_types;
+import semantic_body_hooks;
 import .library.work_pool;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -32,6 +33,7 @@ struct CompilerWorld {
     worker_limit: usize;
     work_budget: WorkBudget*; // Borrowed immutable binding; owner outlives this world.
     grammar: CompilerGrammarCache;
+    body_hooks: SemanticBodyHooks;
 }
 
 // Set once, before any nodes, pools or requests exist. This is an execution
@@ -333,4 +335,8 @@ export fn compiler_world_dispose(world: CompilerWorld*): bool {
     var allocation = world.allocation;
     work_buffer_dispose(&allocation);
     return true;
+}
+
+export fn compiler_world_body_hooks(world: CompilerWorld*): SemanticBodyHooks* {
+    return world == null ? null : &world.body_hooks;
 }

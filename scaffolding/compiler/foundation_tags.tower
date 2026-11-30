@@ -78,3 +78,6 @@ var IntegerByteWidth: u32 = 8;
 var IntegerShortWidth: u32 = 16;
 var IntegerWordWidth: u32 = 32;
 var IntegerLongWidth: u32 = 64;
+
+// Transient checked expression statement, consumed by expression lowering.
+var SurfaceDiscard: u32 = 108;

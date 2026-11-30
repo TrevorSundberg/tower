@@ -155179,3 +155179,70 @@ shader_vertex_color matched gh-pages at 5c9525e2; the root HTML and full
 manifest differed. The public build receipt identified 5e74e407. Worker
 b675248a owns the subsequent hosted desktop/mobile browser verification.
 The native results measure functional presentation and pixel correctness.
+
+### Rebinding a skipped Body in an edited import on host 12
+
+Assignment `f79e7173-34ca-49d9-b1c2-405376aff8da` used local base
+`2b20c284`, which includes the published import fallback `5e74e407`.
+Both input archives and their four required members matched the manager's
+SHA-256 manifest. In e65cdeb3 the saved checker reads survived disposal,
+but the new function had no body. Two operands in the successful old
+`independent(x:i32)` referred to the old parameter. In 11777dc3 an already
+ready `price` executed during staging with no wait edge. Rejecting the
+interpreter projection saved its failed probe and still ran 643 Body and
+454 Lower kernels for the valid interpreter edit. Those counts describe
+the predecessor's real compiler workload.
+
+The local experiment put the e65cdeb3 print/return function beside the
+11777dc3 imported callables. A joined Body inspection, before Lower, found
+the first read under the discarded print expression and the second on the
+left of the returned addition. Both were CoreLocation operands. Their
+Foundation bindings pointed to the function's sole parameter. The first
+admission test incorrectly expected an empty locals list. The checker
+already includes that parameter in locals. Requiring the single element to
+be the current parameter made the control eligible.
+
+The old frontend owns syntax entities, Foundation components and their
+bindings. Its joined coordinator captures short child paths, primitive
+operation fields, the declaration bytes, ordinal, unit build generation and
+pointer width in client-owned storage. The old owner closes before the next
+frontend opens. The replacement's Body ticket must be ready after declaration,
+layout inputs and discovery. Between joined waves the coordinator follows
+each path under the replacement block, checks all destinations, attaches the
+Foundation components there, and binds both operands to its own parameter.
+The ordinary Body-prefix publication, Lower jobs, optimizer and link then
+consume that program. A failed component allocation fails the current build.
+A successful identical rewrite can still use the existing whole-unit hit.
+
+The proof is deliberately narrow. The session fixes the native target and
+optimization profile, compares resolver statuses and bytes, and verifies the
+stock grammar/type resources. The imported document has to be covered by
+explicit single-i32-parameter declarations with supported bodies. The edit
+can change the decimal operand of one checked leaf, including its length.
+After full compilation the old program supplies the final literal for a
+`comptime(false ? callee(integer) : integer)` return. The sealed signatures,
+unchanged declaration text and literal-false control flow leave no reached
+call to replay. A reached staged call has no transfer receipt. It goes through
+the checker and interpreter again even when its callee was already ready.
+The traced interpreter recorded `price` under `reached`. Reorder, shadow,
+address use, missing locals and other unsupported changes take the full path.
+
+On the five-function provider, both widths entered seven Body and eight
+Lower kernels in the baseline. The candidate entered five and eight on
+stable-length, longer and untaken-callee edits. The missing Body entries
+were `independent` and `cold`. Their Lower entries remained. The changed
+leaf and `reached` entered Body. Fourteen consecutive requests per width
+matched same-path cold Foundation, diagnostics, object, depfile, linked
+ELF and executed guest output on the applicable success/failure paths.
+The missing-local and overflowing-literal edits withdrew products and repair
+succeeded. Forcing stale receipt generations returned to seven Body entries.
+Reserving all remaining frontend bytes after the first restored slot failed
+the next allocation at the 268,435,456-byte ceiling and withdrew the object
+and depfile. The next request used a fresh owner and passed.
+
+The real interpreter entry imports multiple compiler modules. Its bodies
+include addressable locals, indirect bindings, nominal types and reached
+staged reads outside this receipt. In particular the session cannot rebind
+an arbitrary such operand or validate its transitive executed-call inputs
+after the old world closes. The existing early rejection remains in effect.
+The small-fixture result gives no real-interpreter speedup measurement.

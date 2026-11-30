@@ -1,0 +1,320 @@
+import tower;
+import support;
+import file_inputs;
+import body_repair;
+import ..library.vector;
+import ..compiler.semantic_program_types;
+import ..library.temporal_source_diff;
+import ..library.bytes_types;
+import ..compiler.semantic_body_hooks;
+import ..compiler.semantic_context_types;
+import ..compiler.foundation_types;
+import ..compiler.foundation_tags;
+
+extern fn compiler_world_body_hooks(world: void*): SemanticBodyHooks*;
+extern fn sem_child_count(node: void*): usize;
+extern fn sem_child(node: void*, i: usize): void*;
+extern fn sem_parent(node: void*): void*;
+extern fn sem_member(node: void*, role: u8*): void*;
+extern fn sem_node_result(c: SemanticContext*, node: void*, kind: u32): FoundationNode*;
+extern fn sem_push_checked(c: SemanticContext*, list: vector(void*)*, node: void*): bool;
+
+// Paths select existing syntax in the replacement document. None of the
+// saved fields points into either frontend. This trial keeps one receipt of
+// each shape, with an explicit miss when a path exceeds its bounded storage.
+enum Slot: usize { Block, First, Value, PrintRead, Return, Sum, Left, Right, Count }
+struct CheckedSlot {
+    depth: usize;
+    path: u8[16];
+    kind: u32;
+    scalar: u32;
+    width: u32;
+    op: u32;
+    constant: bool;
+    bits: u64;
+}
+struct BodyReceipt {
+    ordinal: usize;
+    generation: usize;
+    width: u32;
+    text: u8[256];
+    length: usize;
+    callee: usize;
+    callee_name: usize;
+    callee_length: usize;
+    slots: CheckedSlot[convert(usize, Slot.Count)];
+}
+struct TransferSet { parameter: BodyReceipt; untaken: BodyReceipt; }
+struct ParameterTransfer {
+    // Borrowed only during this joined frontend request.
+    source: FrontendSource;
+    previous: TransferSet;
+    next: TransferSet;
+    generation: usize;
+    enabled: bool;
+    trace: bool;
+}
+
+fn signature(f: FoundationNode*): bool {
+    return f.parameters.length == 1 && !f.external && scalar_i32(&f.type)
+        && scalar_i32(&sem_get(f.parameters.data[0]).type);
+}
+
+fn identifier(s: SourceSnapshot, at: usize*): usize {
+    var begin = *at;
+    if begin < s.size && letter(s.data[begin]) {
+        (*at)++;
+        while *at < s.size && (letter(s.data[*at]) || digit(s.data[*at])) { (*at)++; }
+    }
+    return *at - begin;
+}
+fn decimal(s: SourceSnapshot, at: usize*): bool {
+    var begin = *at;
+    while *at < s.size && digit(s.data[*at]) { (*at)++; }
+    return *at != begin;
+}
+
+fn source_span(t: ParameterTransfer*, c: SemanticContext*, start: usize, end: usize): bool {
+    if c.source == null { return false; }
+    if t.source.data != c.source { t.source = { data: c.source, length: strlen(c.source) }; }
+    return start <= end && end <= t.source.length;
+}
+
+// The proof covers ordinary stock i32 addition and print, or one literal
+// conditional with a scalar direct call in its untaken arm. A folded result
+// alone cannot distinguish that arm from an already-ready reached call.
+fn receipt_shape(c: SemanticContext*, subject: void*, cold: bool, r: BodyReceipt*): bool {
+    var f = sem_get(subject);
+    if !signature(f) || (f.locals.length != 1 || f.locals.data[0] != f.parameters.data[0]) { return false; }
+    var p = sem_get(f.parameters.data[0]).name.data;
+    var b = sem_get(f.body);
+    if b == null || b.start < f.start || b.end > f.end || b.end < b.start { return false; }
+    var s = init(SourceSnapshot){data:c.source+b.start, size:b.end-b.start};
+    var at: usize = 0;
+    if !cold {
+        return token_at(s,&at,"{ print(") && token_at(s,&at,p) && token_at(s,&at,"); return ")
+            && token_at(s,&at,p) && token_at(s,&at,"+") && decimal(s,&at) && token_at(s,&at,"; }") && at == s.size;
+    }
+    if !token_at(s,&at,"{ return comptime(false ? ") { return false; }
+    r.callee_name = b.start-f.start+at;
+    r.callee_length = identifier(s,&at);
+    return r.callee_length != 0 && token_at(s,&at,"(")
+        && decimal(s,&at) && token_at(s,&at,") : ") && decimal(s,&at) && token_at(s,&at,"); }") && at == s.size;
+}
+
+fn save_slot(dst: CheckedSlot*, block: void*, node: void*, kind: u32, binding: void*): bool {
+    var v = sem_get(node);
+    if v == null || v.kind != kind || v.binding != binding || v.type.record != null || v.type.pointers != 0 { return false; }
+    *dst = {kind:kind, scalar:v.type.scalar, width:v.type.pointer_bytes, op:v.op, constant:v.constant, bits:v.bits, ..default};
+    var current = node;
+    while current != block {
+        var parent = sem_parent(current);
+        if parent == null || dst.depth == sizeof(decltype(dst.path)) { return false; }
+        var n = sem_child_count(parent);
+        var i: usize = 0;
+        while i < n && sem_child(parent,i) != current { i++; }
+        if i == n || i > convert(usize,~convert(u8,0)) { return false; }
+        dst.path[dst.depth++] = convert(u8,i);
+        current = parent;
+    }
+    return true;
+}
+
+fn capture_parameter(context: void*, c: SemanticContext*, subject: void*): void {
+    var transfer = bits(ParameterTransfer*,context);
+    var f = sem_get(subject);
+    var b = sem_get(f.body);
+    if b == null || (b.items.length != 1 && b.items.length != 2) { return; }
+    var cold = b.items.length == 1;
+    if !source_span(transfer,c,f.start,f.end) { return; }
+    var receipt: BodyReceipt = {ordinal:f.index, generation:transfer.generation, width:c.program.pointer_bytes, ..default};
+    receipt.length = f.end - f.start;
+    if receipt.length > sizeof(decltype(receipt.text)) || !receipt_shape(c,subject,cold,&receipt) { return; }
+    copy(&receipt.text[0], c.source + f.start, receipt.length);
+    var s = &receipt.slots[0];
+    var ret = b.items.data[b.items.length-1];
+    if !save_slot(&s[convert(usize,Slot.Block)],f.body,f.body,KBlock,null) || !save_slot(&s[convert(usize,Slot.Return)],f.body,ret,KReturn,null) { return; }
+    var expression = sem_get(ret).value;
+    if cold {
+        if !save_slot(&s[convert(usize,Slot.Value)],f.body,expression,KOperand,null) { return; }
+        transfer.next.untaken = receipt;
+    } else {
+        var discard = b.items.data[0];
+        // SurfaceDiscard is the expression-statement wrapper from the checker.
+        if !save_slot(&s[convert(usize,Slot.First)],f.body,discard,SurfaceDiscard,null) { return; }
+        var print_node = sem_get(discard).value;
+        var parameter = f.parameters.data[0];
+        if !save_slot(&s[convert(usize,Slot.Value)],f.body,print_node,KPrint,null)
+            || !save_slot(&s[convert(usize,Slot.PrintRead)],f.body,sem_get(print_node).value,KOperand,parameter)
+            || !save_slot(&s[convert(usize,Slot.Sum)],f.body,expression,KBinary,null) || sem_get(expression).op != OAdd
+            || !save_slot(&s[convert(usize,Slot.Left)],f.body,sem_get(expression).left,KOperand,parameter)
+            || !save_slot(&s[convert(usize,Slot.Right)],f.body,sem_get(expression).right,KOperand,null) || !s[convert(usize,Slot.Right)].constant { return; }
+        transfer.next.parameter = receipt;
+    }
+}
+
+fn selected(t: ParameterTransfer*, c: SemanticContext*, subject: void*): BodyReceipt* {
+    var f = sem_get(subject);
+    if !t.enabled || !signature(f) || f.body != null || (f.locals.length != 1 || f.locals.data[0] != f.parameters.data[0]) { return null; }
+    var r = f.index == t.previous.parameter.ordinal ? &t.previous.parameter : &t.previous.untaken;
+    if r.callee_length != 0 {
+        if r.callee == 0 || r.callee >= c.program.functions.length { return null; }
+        var callee = sem_get(c.program.functions.data[r.callee]);
+        if callee == null || !signature(callee) || !word_matches(callee.name.data,&r.text[r.callee_name],r.callee_length) { return null; }
+    }
+    return r.ordinal == f.index && r.generation == t.generation-1 && r.width == c.program.pointer_bytes
+        && c.queries.profile == convert(u64,r.width) && source_span(t,c,f.start,f.end) && f.end-f.start == r.length
+        && memcmp(&r.text[0],c.source+f.start,r.length) == 0 ? r : null;
+}
+fn parameter_candidate(context: void*, c: SemanticContext*, subject: void*): bool {
+    return selected(bits(ParameterTransfer*,context),c,subject) != null;
+}
+
+fn restore_parameter(context: void*, c: SemanticContext*, subject: void*): bool {
+    var t = bits(ParameterTransfer*,context);
+    var r = selected(t,c,subject);
+    if r == null { return false; }
+    var cold = r == &t.previous.untaken;
+    var f = sem_get(subject);
+    var block = sem_member(subject,"body");
+    var nodes: void*[convert(usize, Slot.Count)] = default;
+    // Validate all destination paths before the first component write.
+    for (var i: usize = 0; i < convert(usize,Slot.Count); i++) {
+        var s = &r.slots[i];
+        if s.kind == 0 { continue; }
+        var n = block;
+        for (var depth = s.depth; depth != 0; depth--) { n = sem_child(n,convert(usize,s.path[depth-1])); }
+        if n == null || sem_get(n) != null { return false; }
+        nodes[i] = n;
+    }
+    for (var i: usize = 0; i < convert(usize,Slot.Count); i++) {
+        if nodes[i] == null { continue; }
+        var s = &r.slots[i];
+        var v = sem_node_result(c,nodes[i],s.kind);
+        if v == null { return true; } // resource failure belongs to this query
+        v.type = {scalar:s.scalar,pointer_bytes:s.width,..default};
+        v.constant = s.constant; v.bits = s.bits; v.op = s.op;
+    }
+    var b = sem_get(block);
+    if !cold {
+        sem_get(nodes[convert(usize,Slot.First)]).value = nodes[convert(usize,Slot.Value)];
+        sem_get(nodes[convert(usize,Slot.Value)]).value = nodes[convert(usize,Slot.PrintRead)];
+        sem_get(nodes[convert(usize,Slot.PrintRead)]).binding = f.parameters.data[0];
+        sem_get(nodes[convert(usize,Slot.Left)]).binding = f.parameters.data[0];
+        sem_get(nodes[convert(usize,Slot.Sum)]).left = nodes[convert(usize,Slot.Left)]; sem_get(nodes[convert(usize,Slot.Sum)]).right = nodes[convert(usize,Slot.Right)];
+        if !sem_push_checked(c,&b.items,nodes[convert(usize,Slot.First)]) { return true; }
+    }
+    sem_get(nodes[convert(usize,Slot.Return)]).value = cold ? nodes[convert(usize,Slot.Value)] : nodes[convert(usize,Slot.Sum)];
+    if !sem_push_checked(c,&b.items,nodes[convert(usize,Slot.Return)]) { return true; }
+    f.body = block;
+    c.surface_expressions = true;
+    var next = cold ? &t.next.untaken : &t.next.parameter;
+    *next = *r; next.generation = t.generation;
+    if t.trace { printf("restored=%s parameter_reads=%zu generation=%zu\n",bits(usize,f.name.data),cold ? 0 : 2,t.generation,0,0,0); }
+    return true;
+}
+
+// Limit the module namespace to ordinary definitions with explicit i32
+// signatures. Every source interval must agree with its checked declaration.
+// The resolver validates misses and all other files, including the stock
+// operator/type definitions. Only one decimal token in a leaf can change.
+fn leaf_edit(batch: void*, provider: ObservedInput*, next: SourceSnapshot): bool {
+    var env = frontend_units_environment(batch,1);
+    var program = frontend_units_program(batch,1);
+    var s = init(SourceSnapshot){data:provider.image.bytes.data,size:provider.image.bytes.length};
+    var at: usize = 0;
+    if !token_at(s,&at,"import tower;\n") { return false; }
+    var found = false;
+    foreach(var subject in &program.functions) {
+        var f = sem_get(subject);
+        if f == null || f.kind != KFunction { continue; }
+        var local: usize; var line: usize; var column: usize;
+        var file = frontend_modules_source_location(env,f.start,&local,&line,&column);
+        if strcmp(file,provider.path.data) != 0 { continue; }
+        if !signature(f) || f.body == null || !f.exported || local != at || !token_at(s,&at,"export fn ")
+            || !token_at(s,&at,f.name.data) || !token_at(s,&at,"(") { return false; }
+        var parameter = sem_get(f.parameters.data[0]).name.data;
+        if !token_at(s,&at,parameter) || !token_at(s,&at,":i32):i32 { ") { return false; }
+        var body = at;
+        if token_at(s,&at,"return ") && token_at(s,&at,parameter) && token_at(s,&at," + ") {
+            var first = at;
+            if !decimal(s,&at) { return false; }
+            var end = first;
+            if next.size >= first && memcmp(s.data,next.data,first) == 0 && decimal(next,&end)
+                && next.size-end == s.size-at && memcmp(s.data+at,next.data+end,s.size-at) == 0 { found = true; }
+        } else {
+            at = body;
+            if token_at(s,&at,"print(") {
+                if !token_at(s,&at,parameter) || !token_at(s,&at,"); return ") || !token_at(s,&at,parameter)
+                    || !token_at(s,&at,"+") || !decimal(s,&at) { return false; }
+            } else {
+                if !token_at(s,&at,"return comptime(") { return false; }
+                var untaken = token_at(s,&at,"false ? ");
+                if identifier(s,&at) == 0 || !token_at(s,&at,"(") || !decimal(s,&at) || !token_at(s,&at,")") { return false; }
+                if untaken && (!token_at(s,&at," : ") || !decimal(s,&at)) { return false; }
+                if !token_at(s,&at,")") { return false; }
+            }
+        }
+        if !token_at(s,&at,"; }") || at-local != f.end-f.start || !token_at(s,&at,"\n") { return false; }
+    }
+    return found && at == s.size;
+}
+
+fn transfer_wrapper(entry: SourceSnapshot): bool {
+    var at: usize = 0;
+    return token_at(entry,&at,"import tower; import ") && identifier(entry,&at) != 0 && token_at(entry,&at,";\n") && at == entry.size;
+}
+
+fn published_receipt(r: BodyReceipt*, program: SemanticProgram*, env: void*, provider: ObservedInput*, generation: usize): bool {
+    if r.ordinal == 0 { return true; }
+    if r.ordinal >= program.functions.length || r.generation != generation || r.width != program.pointer_bytes { return false; }
+    var f = sem_get(program.functions.data[r.ordinal]);
+    var local: usize; var line: usize; var column: usize;
+    var path = frontend_modules_source_location(env,f.start,&local,&line,&column);
+    var file = &provider.image.bytes;
+    return strcmp(path,provider.path.data) == 0 && local <= file.length && r.length <= file.length-local
+        && f.end >= f.start && f.end-f.start == r.length && memcmp(&r.text[0],file.data+local,r.length) == 0;
+}
+
+fn transfer_inputs(t: ParameterTransfer*, inputs: UnitFileInputs*, batch: void*, resources: u8*, bedrock: ByteBuffer*, foundation: ByteBuffer*): bool {
+    if t.next.parameter.ordinal == 0 && t.next.untaken.ordinal == 0 { return false; }
+    var entry = init(SourceSnapshot){data:inputs.entry.bytes.data,size:inputs.entry.bytes.length};
+    if !transfer_wrapper(entry) { return false; }
+    var provider: ObservedInput* = null;
+    foreach (var row in &inputs.disk) {
+        var text: vector(u8) = default;
+        defer vector_dispose(&text);
+        if frontend_module_read_disk(row.path.data,&text) != row.status { return false; }
+        if !row.image.present || text.length == row.image.bytes.length && memcmp(text.data,row.image.bytes.data,text.length) == 0 { continue; }
+        if provider != null || !leaf_edit(batch,row,init(SourceSnapshot){data:text.data,size:text.length}) { return false; }
+        provider = row;
+    }
+    if provider == null || !stock_inputs_except(inputs,resources,bedrock,foundation,provider) { return false; }
+    // Body completion precedes staged publication. Take the literal only
+    // from the successfully joined, lowered old program, before closing it.
+    var program = frontend_units_program(batch,1);
+    var env = frontend_units_environment(batch,1);
+    if !published_receipt(&t.next.parameter,program,env,provider,t.generation)
+        || !published_receipt(&t.next.untaken,program,env,provider,t.generation) { return false; }
+    var r = &t.next.untaken;
+    if r.ordinal != 0 {
+        // The untaken branch still type-checks its named callee. Preserve
+        // the selected provider and validate its new signature at admission.
+        r.callee = 0;
+        for (var i: usize = 1; i < program.functions.length; i++) {
+            var f = sem_get(program.functions.data[i]);
+            if !signature(f) || !word_matches(f.name.data,&r.text[r.callee_name],r.callee_length) { continue; }
+            var local: usize; var line: usize; var column: usize;
+            if strcmp(frontend_modules_source_location(env,f.start,&local,&line,&column),provider.path.data) != 0 { continue; }
+            if r.callee != 0 { return false; }
+            r.callee = i;
+        }
+        if r.callee == 0 { return false; }
+        var items = &sem_get(sem_get(program.functions.data[r.ordinal]).body).items;
+        var ret = items.length == 1 ? sem_get(items.data[0]) : null;
+        var literal = ret != null && ret.kind == KReturn ? sem_get(ret.value) : null;
+        if literal == null || literal.kind != KOperand || !literal.constant || !scalar_i32(&literal.type) || literal.binding != null { return false; }
+        r.slots[convert(usize,Slot.Value)].constant = true; r.slots[convert(usize,Slot.Value)].bits = literal.bits;
+    }
+    return true;
+}

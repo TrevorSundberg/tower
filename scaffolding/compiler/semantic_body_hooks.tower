@@ -1,0 +1,11 @@
+import tower;
+import semantic_context_types;
+
+// Optional, coordinator-only. The unit client owns context until the pump
+// drains. A miss has no effects. Storage refusal after a hit fails the query.
+struct SemanticBodyHooks {
+    context: void*;
+    capture: function(void, void*, SemanticContext*, void*);
+    candidate: function(bool, void*, SemanticContext*, void*);
+    restore: function(bool, void*, SemanticContext*, void*);
+}
