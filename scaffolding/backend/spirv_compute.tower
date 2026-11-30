@@ -336,7 +336,7 @@ fn word_shader(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage:
     var out: ComputeEmission = {stage: stage, profile: profile, next: 1, error: "shader emission allocation failed", ..default};
     defer vector_dispose(&out.places);
     if shader_scalar(selected, SF32) {
-        if profile != ShaderProfile.Vulkan || stage == WordShaderStage.Compute { return "smooth f32 requires a Vulkan graphics stage"; }
+        if stage == WordShaderStage.Compute { return "smooth f32 requires a graphics stage"; }
         out.varying = ShaderVarying.SmoothF32;
     }
     if stage == WordShaderStage.Vertex {
