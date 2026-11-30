@@ -1,0 +1,6 @@
+import tower;
+
+export fn mutate(flat: u32*): u32 { *flat = 1; return *flat; }
+export fn offset(flat: u32*): u32 { return flat[1]; }
+export fn unrelated(flat: u32*): u32 { var word: u32 = 7; var p = &word; return *p; }
+export fn copied(flat: u32*): u32 { var p = flat; return *p; }
