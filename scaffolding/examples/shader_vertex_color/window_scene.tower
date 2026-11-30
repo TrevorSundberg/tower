@@ -1,5 +1,6 @@
 import tower;
 import vertex_input;
+import library.sha256;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.counted_abi;
 import library.graphics.vulkan.counted_pipeline;
@@ -66,4 +67,24 @@ fn vertex_color_record(cmd: VkCommandBufferHandle*, swap: WindowSwapchain*, inde
     vkCmdEndRendering(cmd);
     present_finish_image(cmd, swap.images[index], VkColorLayout, VkColorWrite, VkStageColor);
     return true;
+}
+
+// Sample only after the first presentation of an extent or color state.
+fn vertex_stream_receipt(label: u8*, values: u8*, bytes: usize): bool {
+    var hash: Sha256;
+    sha256_init(&hash);
+    if !sha256_update(&hash, values, bytes) { return vk_failure("hash bound vertex stream"); }
+    var digest = sha256_finish(&hash);
+    var hex: u8[65];
+    sha256_hex(&digest, &hex[0]);
+    readback_label(label); puts(&hex[0]);
+    return true;
+}
+
+fn vertex_color_receipt(scene: VertexColorScene*): bool {
+    trace_handle("positions_buffer", bits(usize, scene.positions.handle));
+    trace_handle("colors_buffer", bits(usize, scene.colors.handle));
+    readback_number("bound_vertex_count", ColorVertexCount);
+    return vertex_stream_receipt("positions_sha256", bits(u8*, &scene.data.points[0]), sizeof(decltype(scene.data.points)))
+        && vertex_stream_receipt("colors_sha256", bits(u8*, &scene.data.colors[0]), sizeof(decltype(scene.data.colors)));
 }

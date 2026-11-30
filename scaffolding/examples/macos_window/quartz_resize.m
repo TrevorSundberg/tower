@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <unistd.h>
 
-bool mac_drag_corner(CGWindowID window) {
+bool mac_drag_corner_by(CGWindowID window, int dx, int dy) {
     NSArray *rows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, window));
     CGRect frame;
     if (rows.count != 1 || !CGRectMakeWithDictionaryRepresentation(
@@ -12,8 +12,8 @@ bool mac_drag_corner(CGWindowID window) {
     CGPoint start = CGPointMake(CGRectGetMinX(frame) + 1, CGRectGetMinY(frame) + 1);
     struct { CGEventType type; CGFloat dx, dy; } drag[] = {
         { kCGEventMouseMoved, 0, 0 }, { kCGEventLeftMouseDown, 0, 0 },
-        { kCGEventLeftMouseDragged, 8, 6 }, { kCGEventLeftMouseDragged, 81, 57 },
-        { kCGEventLeftMouseUp, 81, 57 }
+        { kCGEventLeftMouseDragged, dx / 10, dy / 10 }, { kCGEventLeftMouseDragged, dx, dy },
+        { kCGEventLeftMouseUp, dx, dy }
     };
     CGEventRef events[sizeof(drag)/sizeof(drag[0])];
     size_t count = sizeof(events)/sizeof(events[0]);
@@ -31,4 +31,8 @@ bool mac_drag_corner(CGWindowID window) {
         usleep(100000);
     }
     return true;
+}
+
+bool mac_drag_corner(CGWindowID window) {
+    return mac_drag_corner_by(window, 81, 57);
 }

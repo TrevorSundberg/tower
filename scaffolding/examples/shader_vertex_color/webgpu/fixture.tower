@@ -1,4 +1,5 @@
 import tower;
+import .raster_oracle;
 
 extern fn fopen(path: u8*, mode: u8*): void*;
 extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
@@ -10,24 +11,6 @@ fn save(path: u8*, data: u8*, size: usize): bool {
     if file == null { return false; }
     var wrote = fwrite(data, 1, size, file);
     return fclose(file) == 0 && wrote == size;
-}
-
-// Top-left framebuffer coordinates, evaluated at pixel centers. Expected colors
-// are literals, independent of the shader arithmetic and vertex fetch.
-fn reference_pixel(x: i32, y: i32, swapped: bool): u32 {
-    var left = 2 * (x - 8) + 1;
-    var top = 2 * (y - 4) + 1;
-    var red: u32 = 4281928645;
-    var blue: u32 = 4294286097;
-    if left > 0 && top > 0 && left * 20 + top * 16 < 2 * 16 * 20 {
-        return swapped ? blue : red;
-    }
-    var right = 2 * (56 - x) - 1;
-    var bottom = 2 * (28 - y) - 1;
-    if right > 0 && bottom > 0 && right * 16 + bottom * 24 < 2 * 24 * 16 {
-        return swapped ? red : blue;
-    }
-    return 4281541137;
 }
 
 var FrameWidth: i32 = 64;
@@ -42,7 +25,7 @@ export fn main(): i32 {
     for (var frame = 0; frame < 2; frame++) {
         for (var y = 0; y < FrameHeight; y++) {
             for (var x = 0; x < FrameWidth; x++) {
-                rgba[y * FrameWidth + x] = reference_pixel(x, y, frame != 0);
+                rgba[y * FrameWidth + x] = vertex_reference_pixel(x, y, FrameWidth, FrameHeight, frame != 0);
             }
         }
         if !save(frame == 0 ? "original.rgba" : "swapped.rgba", bits(u8*, &rgba[0]), sizeof(decltype(rgba))) { return 1; }
