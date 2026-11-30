@@ -69,7 +69,7 @@ export async function openScriptService() {
           // Keep the accepted generation's paths across a refused replacement.
           dependencies = new Set(result.error ? [...dependencies,...found] : found);
           rejected = !!result.error;
-          report('Recorded',result);
+          report(receipt && receipt.generation === result.generation ? 'Reused' : 'Recorded',result);
         } else if (command?.action === 'load') {
           report('Reused',owner.reuse());
         }

@@ -157412,3 +157412,81 @@ assets. Its downloaded Wasm ran 3, 1, 0 and 3 callbacks for initial 63,
 edit 73, replay 73 and fresh 73. Changing 74 to 48 entered all three while
 preserving the total of eight dollars. A hosted editable-script pass still
 requires the newer Jenkins archive and a browser interaction on the domain.
+
+### Checked Fast consumption of browser script source edits on host 2
+
+Assignment d65de86c-7191-4f31-897e-9ec953c0c7e0 starts from published
+79511609. The required producer archive (19a14b1c) and its four members
+verified. The producer's qualified bf11151b reactor (ed7a89e8) and actual
+image counters distinguish a byte-identical resubmission from a compile.
+On the production script watcher and service, fixed and variable comment
+edits before the function in the observed scripts/offset.tower compiled,
+prepared, installed and invoked two new images. Submitting the identical
+snapshot kept the previous receipt. Its one entry described the preceding
+submission. The live counter and debugger showed zero new invocations.
+
+The ordinary compiler still checks the current source, source-qualified entry
+and ABI on each relevant batch. For this consumer, a temporary preparation
+borrows the new checked root. A typed predicate under the temporal owner's
+busy guard compares it with the selected installed entry's prepared code.
+It compares packed words, constants, parameter placement, frame and register
+layout, direct callee entries, scalar conversion operands, target, fuel and
+profile. The accepted instructions have single-word encodings and only scalar
+arithmetic, tracked loads/stores, direct calls and frame/register operations.
+All other encodings, foreign calls and unobserved tables fall back to recording.
+The editor's location consumer keeps its current frontend products. The script
+observer exposes an integer result or a generic execution refusal. Its
+comparison has no authority to reuse location-sensitive debug or reflection
+data. Preparing a changed entry transfers the cache to the candidate before
+recording. A refused candidate retires with its private preparation.
+
+Each supported comment edit produced one frontend call, one Fast preparation,
+zero new images and zero guest entries. Repeating the snapshot produced zero
+of all four. Replacing addition with XOR recorded once at the same value of
+21 on P0. On Q0 the addition gave 22 and XOR gave 20. Independent cold
+services checked the results. A bad name left the active counter alone. A
+reached print entered a candidate once and left the accepted counter alone.
+Undo reused the accepted image, including its corrected input. An untaken
+print in a conditional took the conservative recording path on both first
+compile and a subsequent comment change. A later input reaching the print
+was refused. Actual frontend, preparation, region record, invocation and byte
+read counts came from entry breakpoints on the exact reactor in a separate
+Node worker run. Timed workers run without the debugger.
+
+The first comparison omitted the Fast store used for compiler-generated
+frame temporaries. Inspection of the emitted table showed identical stores
+on both sides. Admission now includes stores under the selective history
+memory policy. Native testing with two leased histories initially compiled
+a third input inside the measured lifetime and counted 8,064 bytes of world
+storage. Compiling that input before the ownership baseline isolates the
+preparation. The two old leases and callback counter survive the comparison,
+and the checked image test returns to its original byte and grant counts.
+
+Local Chromium 159 on desktop and Pixel 7 emulation held the same single
+host output Text node across both comment shapes, duplicate load, operator
+change, later input, failure and repair on the qualified and candidate
+reactors. The candidate editor also moved a syntax error from line 2 to 3
+when the invalid token moved. Its host reran when its own dependency changed.
+The previously retained 13 direct observations and 4,000 entries in 8,000
+additional requests reproduced on the qualified reactor. The retained VFS
+refusal transcript matched both reactors.
+
+Six rotated blocks on Ryzen 5 3600, CPU 4, Node 24.22.3, used one Node worker
+and one serial Checked Fast controller. Each fresh process timed 100 alternating
+comment saves after the same functional sequence. Qualified baseline, clean
+79511609 stock and candidate median wall times were 431.16, 431.78 and
+426.81 ms. Worker CPU medians were 265.83, 264.91 and 261.32 ms. Whole-process
+peak RSS medians were 127582, 127166 and 128226 KiB. Each reactor reached
+17039360 bytes of linear memory. The two controls installed and entered 100
+images. The candidate installed and entered zero. These timings include the
+VFS, frontend, preparation and JS submission for a small script on one host.
+There is no parser or parallel compilation speedup measurement here.
+
+Six native graph/Fast CTest selections, the script resolver and watcher passed.
+ASan with leak detection and TSan exercised the two-history comparison through
+the native Fast check. The maps identify the production allocator and worker
+transport. Browser sanitizer and source-level UBSan coverage remain open.
+The host 2 evidence packet contains the entry breakpoint counts, raw timings,
+checksums, source bundle, build commands, failed attempts and link maps.
+The public marker still identified 2b20c284 and both script Wasm URLs returned
+404. Local qualification is complete; publication belongs to the manager.
