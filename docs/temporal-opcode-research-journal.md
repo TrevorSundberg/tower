@@ -164679,3 +164679,65 @@ screenshots are assigned to the original host as
 indexed files in the 400,421-byte packet, SHA-256
 `7a28c263521da1af2691145363c10ceae6ab8cb490fe5ba4c51c22f18ae31b69`,
 and the original sealed trace. It changes documentation only.
+
+### A comment and an operator edit while the browser compiles Tower
+
+Host 11 opened the shared project's ordinary Rebuild action on the
+e240587f compiler sources. Its 894 editable files included 868 source
+rows and 26 generated rows. The 25 self-build units read 439 of these
+files. One warm browser page retained its compiler across the sequence.
+A second page rebuilt each edit with retained object and linker inputs
+withheld. Both pages used Chromium 159 on a Xeon E5-2699 v4 with four
+available build workers. The interpreter edit changed the behavior of
+a separate guest evaluating a mask on 7 and 3.
+
+| Edit | Retained / forced-cold wall time | Retained compiler entries | Emitted objects | Reactor links | Guest output |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First build | 52.293 / 53.202 s | 25 | 25 | 3 | 4 |
+| Change a comment in interpreter.tower | 5.278 / 45.999 s | 2 | 0 | 0 | 4 |
+| Change XOR to OR | 12.928 / 47.193 s | 2 | 2 | 3 | 7 |
+| Introduce an unknown operand | 6.273 / 6.128 s | 4 | 2 before refusal | 0 | 7 |
+| Restore the original source | 46.317 / 46.076 s | 25 | 25 | 3 | 4 |
+
+The comment entered the interpreter and evaluation units. Both returned
+an object hit after a raw LLVM IR check. The operator edit re-emitted
+those two objects. Each accepted request matched the cold compiler on
+all 25 objects and three reactor images. The refused edit reported the
+unknown operand and kept the last working compiler. The restored source
+was first compiled by the XOR-to-OR generation. Its backend-linker.o
+differed from the pristine generation, along with the LLVM and cross
+reactors. A further unchanged rebuild by the repaired compiler took
+47.172 s and restored all pristine bytes.
+
+These timings are single observations per arm. The transfer list for
+the comment contained 36,103,277 bytes in 71 buffers, including
+3,501,013 bytes of objects. The worker sampled 15.56 CPU seconds and
+1,946,880 KiB summed Chrome process RSS on that request. Short-lived
+processes can escape CPU samples, and RSS can count shared pages more
+than once. The trace measures work per compiler unit. It gives no
+per-body timing or instruction-level replay count. Worker
+f206f2e5-7b7c-4149-ab98-a0eecd2a9473 will measure ownership, transfer
+cost and useful work across repeated single edits.
+
+The receiver fetched the Pages bundle from worker
+5a5b40a1-babe-40d0-9e73-909e3fc529c5, verified its a367211e base and
+all 380 indexed evidence members, and compared the source rows to Git.
+It recounted compiler entries, emitted bytes and linker invocations
+from the three browser traces. It also checked the 27 individual
+relink-and-clean controls, 191 served asset digests, and the independently
+reconstructed site archive. The worker's first observer misattributed
+four returns and was excluded. The final traces identify the dispatched
+unit for each returned result. Desktop and emulated mobile passed the
+deployment verifier with output 42. The producer identified the changed
+script service image by substituting temporal_history.tower with all
+other link inputs fixed. The portable compiler and watch images
+reproduced their released digests.
+
+The tested Pages commit is b04077a9338f7c4c6f86772c9351b6473d1f1439.
+The release merges the five tested asset changes with the later Windows,
+macOS and Linux downloads and their build provenance. At qualification
+the custom domain served e4e7bcb7 and returned 404 for the two 2ea7baa9
+Linux archives. The CI graphics repair and live delivery remain separately
+observable. The coordinator retains the exact commands, toolchain identity,
+WASI depfiles, browser traces and archive with SHA-256
+5ba70d68f19b33acb610ea13aac96593f9792116e05bd0117ae9b41867f67854.
