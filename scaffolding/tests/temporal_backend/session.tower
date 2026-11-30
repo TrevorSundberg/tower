@@ -1,0 +1,189 @@
+import tower;
+import ..library.vector;
+import ..library.testing;
+import ..library.temporal_history;
+
+extern fn apint_type_bytes():usize;
+extern fn apint_open():void*;
+extern fn apint_close(value:void*):void;
+extern fn apint_intern(type:void*, value:void*):void*;
+extern fn framed_construct(out:u8*, width:u32*, word:u64*, frame:TemporalFrame*):u32;
+extern fn LLVMConstInt(type:void*, word:u64, signed:i32):void*;
+extern fn LLVMGetTypeKind(type:void*):u32;
+extern fn backend_lower(b:void*, root:void*, functions:void**, count:usize, width:u32, library:bool):bool;
+extern fn units_main(argc:i32, argv:u8**):i32;
+extern fn getenv(name:u8*):u8*;
+extern fn printf(format:u8*, a:usize, b:usize, c:usize, d:usize, e:usize, f:usize):i32;
+
+struct ReadLease { base:u8*; size:usize; }
+struct WriteLease { base:u8*; size:usize; }
+struct WidthFrame { source:ReadLease; result:WriteLease; reads:usize; writes:usize; offset:usize; width:usize; }
+extern fn framed_width(type:void*, out:u32*, frame:WidthFrame*):void;
+
+fn in_range(base:u8*, size:usize, address:u8*, width:usize):bool {
+    var offset = bits(usize,address) - bits(usize,base);
+    return offset <= size && width <= size - offset && width <= sizeof(u64);
+}
+
+// Only the live type is readable. Only the caller's scalar result is writable.
+// The compiled leaf has no calls and cannot save either address.
+export fn lease_load(f:WidthFrame*, addr:u8*, width:usize):u64 {
+    assert(in_range(f.source.base, f.source.size, addr, width), "foreign read outside type lease");
+    f.reads++;
+    f.offset = bits(usize,addr) - bits(usize,f.source.base);
+    f.width = width;
+    var word:u64 = 0;
+    copy(bits(u8*,&word),addr,width);
+    return word;
+}
+
+export fn lease_store(f:WidthFrame*, addr:u8*, word:u64, width:usize):void {
+    assert(in_range(f.result.base, f.result.size, addr, width), "foreign store outside result lease");
+    f.writes++;
+    copy(addr,bits(u8*,&word),width);
+}
+
+// No foreign pointers or uninitialized ABI padding enter a retained input.
+struct Input { word:u64; width:u32; reserved:u32; }
+struct Image { input:Input; output:u64[2]; }
+struct Slot { history:TemporalHistory*; seed:TemporalWrite; value:void*; }
+struct Unit {
+    slots:vector(Slot);
+    cursor:usize; ctors:usize; foreign:usize; reads:usize; writes:usize;
+}
+struct Session { owners:Unit[2]; active:Unit*; detail:bool; type_extent:usize; }
+extern fn apint_session():Session*;
+extern fn apint_bind(session:Session*):void;
+var integer_type_kind:u32 = 8;
+
+fn construct(frame:TemporalFrame*, capture:u8*):usize {
+    var image = bits(Image*,frame.history.bytes);
+    return convert(usize,framed_construct(bits(u8*,&image.output), &image.input.width, &image.input.word, frame));
+}
+
+fn update_slot(slot:Slot*, input:Input):usize {
+    var first = slot.history == null;
+    if first {
+        slot.history = temporal_create();
+        assert(slot.history != null && temporal_record_region(slot.history,sizeof(Image)) != null,"history allocation");
+        slot.value = apint_open();
+        assert(slot.value != null,"APInt allocation");
+    }
+    var h = slot.history;
+    var edit = temporal_edit(h);
+    if first {
+        slot.seed = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*,&input), sizeof(Input));
+        assert(slot.seed.owner == h,"input allocation");
+    } else { assert(temporal_replace(edit,slot.seed,bits(u8*,&input)),"replace backend arguments"); }
+    assert(temporal_repair(edit) == TemporalStatus.Ok,"repair backend arguments");
+    var calls = h.reruns;
+    if first {
+        assert(temporal_run(h, construct, null, 0) == 1 && h.status == TemporalStatus.Ok,"record APInt constructor");
+        calls++;
+    }
+    assert(h.calls.data[0].result == 1,"unsupported APInt construction");
+    // Publish only after a successful repair. Apply the actual constructor's
+    // stores to the live single-word C++ object, including its inline width.
+    if calls != 0 {
+        var image = bits(Image*,h.bytes);
+        var output = bits(u8*,&image.output);
+        foreach (var &row in &h.accesses) {
+            if row.kind == TemporalAccessKind.Store {
+                var addr = h.bytes + row.address;
+                assert(in_range(output,sizeof(decltype(image.output)),addr,convert(usize,row.width)),"APInt store bounds");
+                var offset = bits(usize,addr) - bits(usize,output);
+                copy(bits(u8*,slot.value) + offset, addr, convert(usize,row.width));
+            }
+        }
+    }
+    return calls;
+}
+
+export fn unit_const_int(type:void*, word:u64, signed:i32):void* {
+    var session = apint_session();
+    var active = session?.active;
+    if active == null { return LLVMConstInt(type,word,signed); }
+    assert(LLVMGetTypeKind(type) == integer_type_kind,"LLVMConstInt integer argument");
+    var input:Input = {word:word, ..default};
+    var frame:WidthFrame = {source:{base:bits(u8*,type),size:session.type_extent},
+        result:{base:bits(u8*,&input.width),size:sizeof(u32)}, ..default};
+    framed_width(type,&input.width,&frame);
+    assert(frame.reads == 1 && frame.writes == 1,"width leaf access shape");
+    active.reads += frame.reads;
+    active.writes += frame.writes;
+    var ordinal = active.cursor++;
+    if input.width == 0 || convert(usize,input.width) > sizeof(u64) * 8 {
+        active.foreign++;
+        return LLVMConstInt(type,word,signed);
+    }
+    if ordinal >= active.slots.length {
+        assert(vector_reserve(&active.slots, ordinal + 1),"reserve constant sites");
+        while active.slots.length <= ordinal { active.slots.data[active.slots.length++] = default; }
+    }
+    var slot = &active.slots.data[ordinal];
+    var calls = update_slot(slot,input);
+    active.ctors += calls;
+    if session.detail {
+        printf("constant=%zu input_word=%zu bits=%zu constructors=%zu region=%zu type_read_at=%zu\n",
+            ordinal,convert(usize,word),convert(usize,input.width),calls,bits(usize,slot.history.bytes),frame.offset);
+        if calls != 0 {
+            foreach (var &row in &slot.history.accesses) {
+                printf("constant_access=%zu kind=%zu offset=%zu bytes=%zu\n",ordinal,convert(usize,row.kind),
+                    convert(usize,row.address),convert(usize,row.width),0,0);
+            }
+        }
+    }
+    // Re-enter the real current LLVM context even when the constructor slept.
+    // No LLVM type, constant, use-list or module pointer survives this return.
+    return apint_intern(type,slot.value);
+}
+
+fn retained_bytes(unit:Unit*):usize {
+    var bytes = unit.slots.capacity * sizeof(Slot);
+    foreach (var &slot in &unit.slots) {
+        var h = slot.history;
+        if h == null { continue; }
+        bytes += sizeof(TemporalHistory) + temporal_end_bytes + sizeof(u64[2])
+            + h.size * (1 + sizeof(u32) + sizeof(TemporalLinks))
+            + h.versions.capacity * sizeof(TemporalVersion) + h.reads.capacity * sizeof(TemporalRead)
+            + h.accesses.capacity * sizeof(TemporalAccessRow) + h.inputs.capacity * sizeof(TemporalInput)
+            + h.calls.capacity * sizeof(TemporalCall) + h.heap.capacity * sizeof(u32) + h.captures.capacity;
+    }
+    return bytes;
+}
+
+// The test driver's coordinator calls backend_lower synchronously for each
+// joined unit. Its backend object alone has its LLVMConstInt import rebound.
+export fn unit_lower(b:void*,root:void*,functions:void**,count:usize,width:u32,library:bool):bool {
+    var session = apint_session();
+    assert(session != null && session.active == null,"nested constant session");
+    var active = &session.owners[convert(usize,library)];
+    session.active = active;
+    defer { session.active = null; }
+    active.cursor = 0; active.ctors = 0; active.foreign = 0; active.reads = 0; active.writes = 0;
+    var ok = backend_lower(b,root,functions,count,width,library);
+    if session.detail {
+        printf("unit_constants=%zu width_reads=%zu width_writes=%zu constructors=%zu foreign=%zu retained=%zu\n",
+            convert(usize,library),active.reads,active.writes,active.ctors,active.foreign,retained_bytes(active));
+    }
+    return ok;
+}
+
+export fn main(argc:i32,argv:u8**):i32 {
+    var session:Session = {detail:getenv("TOWER_CONSTANT_TRACE") != null, type_extent:apint_type_bytes(), ..default};
+    assert(apint_session() == null);
+    apint_bind(&session);
+    defer apint_bind(null);
+    var result = units_main(argc,argv);
+    assert(session.active == null);
+    foreach (var &unit in &session.owners) {
+        foreach (var &slot in &unit.slots) {
+            if slot.history != null {
+                apint_close(slot.value);
+                assert(temporal_destroy(slot.history),"retire constructor history");
+            }
+        }
+        vector_dispose(&unit.slots);
+    }
+    return result;
+}

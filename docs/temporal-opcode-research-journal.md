@@ -157190,3 +157190,121 @@ The packaging fixture verified 153 full and 141 reduced asset hashes and
 its missing-input checks. The deployed browser compiler retains its prior
 build identity. The experiment's full-series worker timing and memory costs
 are reported above. Ordinary watched lexer-to-parser repair remains open.
+
+### Replaying single-word integer construction after the frontend join
+
+Host 11 used a clean build of public `ec653efb` and the ten published
+`TOWER_CONVERSION_EDITS` requests. All 5,507 entries in the supplied
+970e5844 index verified. Replaying its 18 packed links reproduced both
+moved trap positions and the stale helper result. The earlier reader and
+public product path each performed 11 lowerings and 10 emissions per width.
+
+In the ordinary backend, `backend_statement` copies the checked node start
+to `Backend.source_offset`. `backend_guard` passes that word to
+`backend_size_value`, which reads the current LLVM integer type and calls
+`LLVMConstInt`. The frame pass cannot execute that foreign call. LLVM 19's
+scalar entry constructs an `APInt` and asks the live context for a
+`ConstantInt`. That second operation accesses mutable uniquing tables and
+can allocate. Caching its returned pointer across backend teardown would
+lose its owner.
+
+The opt-in [native experiment](../scaffolding/tests/temporal_backend/)
+rebinds all integer-constant calls from the native backend object during a
+joined unit's synchronous lowering. The existing temporal pass instruments
+the two Clang-lowered LLVM header routines. A thread-local borrow grants
+the width accessor read access to this invocation's IntegerType and write
+access to a stack result. Its recorded 4-byte load at +8 and 4-byte store
+produce the width submitted with the actual value argument. Each dynamic
+ordinal in each unit owns a fixed history region and an inline C++ APInt.
+Every reached call submits all scalar inputs, even when slot order or the
+current context changes. The scheduler runs the constructor on demand. Its
+stores update the owned APInt only after repair succeeds. The real context
+interns that published value on every call. No source correspondence,
+opcode test, LLVM pointer or module snapshot participates in repair.
+
+At both widths the fresh per-request controls executed 208 constructors.
+The product path reached 159 constant calls and executed 43 constructors
+in those calls. Entry slot 8 changed from 20017 to 20024 and back on the
+first move and undo. Changing the trailing space to a tab submitted 21
+values and invoked zero constructors. On the later move, slot 7 changed
+from 20023 to 20030. Editing the helper left that slot idle and replayed
+the 32-bit literal at slot 8 from 0 to 1. The linked normal result was
+12, 4, 6. Using the preceding object gave 12, 3, 6. The two trap controls
+gave 20024 and 20030 with the repaired objects, 20017 and 20023 with the
+stale objects. All 80 fresh CLI Foundation/object outputs matched the
+direct client, retained client and supplied cold evidence. The ordinary
+product counters stayed at 11 formats, 11 lowers and 10 emissions.
+
+Dynamic capacity peaked at 57,917 bytes for 21 entry slots and 3,017
+bytes for one sibling slot. This includes the APInt payloads, slot vector
+and temporal images/indexes, excluding allocator metadata, fixed controller
+fields, frontend worlds and LLVM. In three paired whole-corpus runs after
+warm-up on CPUs 0–3 of a Xeon E5-2699 v4, ordinary/retained product mean
+wall times were 4.227/4.187 s at one lane and 5.230/5.127 s at four.
+Mean CPU was 4.073/4.037 and 5.590/5.480 s. Peak RSS was 101,728/101,968
+and 114,180/113,520 KiB. The fresh-owner means were 7.180/9.027 s wall at
+one/four lanes. Frontend lanes vary. Integer construction runs on the joined
+coordinator in both arms.
+
+Separate clocked calls in the actual compiler showed a local regression.
+Over 159 calls per corpus, ordinary/retained totals averaged 36.3/212.2 µs
+at one lane and 37.2/287.1 µs at four. At one lane the 22 first-request
+calls took 7.6/48.7 µs. The subsequent 21 calls on the whitespace edit
+took 3.8/23.6 µs. Those intervals include the clock read and exclude
+printing. The aggregate end-to-end differences are larger than the measured
+change at the leaf and do not establish a compilation speedup. The extra
+repair and publication work outweighs constructing this small value.
+
+The normal frame compiler rejected the isolated production routine at
+`LLVMConstInt`. The Clang transformer refused unreviewed bitcode. Separate
+zero-extent read and write leases failed at the corresponding compiled
+hook. Eight fresh LLVM contexts exercised narrow, 64-bit and wider integer
+types and both sign-extension flags. All 64 lookups returned the
+ordinary constant in the same live context. Scoped ASan/LSan and TSan
+completed the four-lane corpus. An initial ASan executable localized the
+sanitizer's ELF common registration symbol and failed before main.
+Localizing only the three colliding Tower exports preserved sanitizer
+registration. TSan refused three launches at the host personality call
+before completing the fourth. UBSan covered the C++ owner and interning
+bridge at both widths. Tower source-level UBSan, LLVM internals, temporally
+managed wide integers and overlapping backend emission remain open. The
+pinned toolchain, exact command scripts, bitcode, maps, samples, failed
+runs and linked controls are indexed in assignment 9a39550b's packet.
+
+### Receiving the LLVM integer-construction experiment
+
+The reviewed backend experiment is 90232fed. Its Linux x86-64 compiler
+objects came from ec653efb. The receiver verified the source bundle against
+its 26bea5b3 prerequisite, compared all five fixture files with Git and
+checked the 1,711 indexed files in worker evidence
+33cd0a0025884ecd2cf7d93cf8b54350a9f9e57aa7bddf4bd6ccc055f1e9d85d.
+The Clang constructor's transformed IR contains the loads and stores. The
+history scheduler increments its replay count immediately before invoking
+the callback. The host repeats LLVM interning after each admitted call.
+
+On the control host, the received Tower edit controller drove the ordinary
+and framed Linux clients through all ten revisions at one frontend lane.
+The installed Tower sources matched the worker's resource hashes. The
+object-only trial linked the supplied runtime object. All 40 Foundation and
+object files and every constructor and access row matched the worker, after
+excluding process-specific addresses from the trace comparison. The live
+four-lane controller was refused by the local frontend width limit. On the
+worker its four-lane run completed. For both widths the receiver independently
+checked the raw traces against the published table, compared all 80 files
+against the fresh compiler artifacts, linked and executed 120 cold/retained
+guest controls and six intentionally stale controls using LLVM 19 lld.
+
+The public bootstrap compiled both Tower research units against the merged
+sources. The [per-edit download](../playground/examples/downloads/llvm_integer_replay.tsv)
+preserves the worker's exact table. The packaging regression checked 154
+full and 142 reduced assets and rejected incomplete packages. An initial
+manual packager link collided with the host runtime's main symbol. The
+final link used the tool's own argc/argv main and checked its usage exit
+code before running the packaging regression.
+
+The retained constructor avoided 116 of 159 invocations in each run. Its
+measured local cost increased and both product paths still performed 11
+lowerings and 10 emissions. The fixture remains opt-in. A next backend
+trial can use profiling to find a costlier immutable computation and measure
+whether skipping it repays the cost of recording, comparing and publishing
+its inputs. Mutable LLVM contexts continue to own their interned objects.

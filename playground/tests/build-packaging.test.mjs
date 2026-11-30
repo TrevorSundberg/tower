@@ -89,6 +89,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       '50863cd6-script-watch-linux-x64.tar.gz',
       '3eb2381f-script-apps-linux-x64.tar.gz',
       '01b6555f-lexer-replay-linux-x64.tar.gz',
+      'llvm_integer_replay.tsv',
       '722cb137-script-sdk-linux-x64.tar.gz',
     ]) {
       assert.deepEqual(await readFile(path.join(dist, 'downloads', download)),
