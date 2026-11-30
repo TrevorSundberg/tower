@@ -1,0 +1,8 @@
+import tower;
+import foundation_types;
+import foundation_tags;
+
+// Ordinary call-position test, also built with the framed execution profile.
+fn call_function_value(type: FoundationType*): bool {
+    return type.scalar == SFunction && type.pointers == 0;
+}

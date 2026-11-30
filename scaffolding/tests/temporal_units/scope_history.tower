@@ -1,0 +1,214 @@
+import tower;
+import ..compiler.foundation_types;
+import ..compiler.scope_limits;
+import support;
+import scope_image;
+import ..compiler.semantic_context_types;
+import ..library.temporal_history;
+import ..library.work_gate;
+import ..library.testing;
+
+extern fn tower_history_v1_scope_entry(image: u8*, frame: TemporalFrame*): usize;
+
+// The existing variable-read policy takes single bytes. This read-only framed
+// unit runs on little-endian x64. Decompose each generated load at that ABI.
+export fn scope_byte_load(frame: TemporalFrame*, address: u8*, width: usize): u64 {
+    assert(width <= sizeof(u64));
+    var value: u64 = 0;
+    for (var i: usize = 0; i < width; i++) {
+        value |= temporal_record_load(frame, address + i, 1) << convert(u64, i * 8);
+    }
+    return value;
+}
+fn recorded_scope(frame: TemporalFrame*, capture: u8*): usize {
+    return tower_history_v1_scope_entry(frame.history.bytes, frame);
+}
+
+struct ScopeSite { history: TemporalHistory*; input: TemporalWrite; }
+struct ScopeSession {
+    locals: LocalSite[CallFixtureSlots];
+    revision: u64;
+    publish: bool;
+    sites: ScopeSite[ScopeModuleBase * 2];
+    subject: u8*;
+    enabled: bool;
+    verbose: bool;
+}
+
+fn close_scopes(store: ScopeSession*): void {
+    foreach(var &site in &store.locals) {
+        if site.input.history != null { assert(temporal_destroy(site.input.history)); }
+        site = default;
+    }
+    for (var i: usize = 0; i < sizeof(decltype(store.sites)) / sizeof(ScopeSite); i++) {
+        if store.sites[i].history != null { assert(temporal_destroy(store.sites[i].history)); }
+        store.sites[i] = default;
+    }
+}
+
+fn scope_bytes(store: ScopeSession*): usize {
+    var bytes: usize = sizeof(ScopeSession);
+    foreach(var &site in &store.locals) {
+        var h = site.input.history;
+        if h != null {
+            bytes += history_bytes(h) + h.byte_traces.capacity * sizeof(TemporalByteTrace) + h.selections.capacity * sizeof(TemporalSelection);
+            foreach(var &trace in &h.byte_traces) { bytes += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32); }
+        }
+    }
+    for (var i: usize = 0; i < sizeof(decltype(store.sites)) / sizeof(ScopeSite); i++) {
+        var h = store.sites[i].history;
+        if h == null { continue; }
+        bytes += history_bytes(h) + h.byte_traces.capacity * sizeof(TemporalByteTrace);
+        foreach (var &trace in &h.byte_traces) {
+            bytes += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32);
+        }
+    }
+    return bytes;
+}
+
+fn project_scope(image: ScopeImage*, stable: ScopeImage*, table: SemanticTable*, name: u8*, module: void*, keyed: bool): void {
+    var length = strlen(name);
+    assert(length < ScopeSpelling && (table.capacity == 0 || table.capacity == ScopeSlots) && table.count <= ScopeNames, "outside bounded scope experiment");
+    copy(&image.query[0], name, length + 1);
+    image.table.capacity = table.capacity;
+    image.table.count = table.count;
+    if keyed { image.key = bits(void*, ScopeSlots + (bits(usize,module) & (ScopeSlots - 1))); }
+    image.table.entries = &stable.slots[0];
+    var row: usize = 0;
+    for (var i: usize = 0; i < table.capacity; i++) {
+        var entry = table.entries[i];
+        if entry == null { continue; }
+        assert(entry.text != null && (keyed || entry.entity == null) && row < ScopeNames);
+        length = strlen(entry.text);
+        assert(length < ScopeSpelling);
+        var dst = &image.rows[row];
+        copy(&dst.spelling[0], entry.text, length + 1);
+        dst.entry.text = &stable.rows[row].spelling[0];
+        if keyed { dst.entry.entity = entry.entity == module ? image.key : bits(void*, ScopeSlots * 2); }
+        if entry.value != null { dst.entry.value = bits(void*, i + 1); }
+        image.slots[i] = &stable.rows[row].entry;
+        row++;
+    }
+    assert(row == table.count);
+}
+
+export fn scope_consume(owner: void*, subject: u8*, depth: usize, table: SemanticTable*, name: u8*, module: void*, result: void**): bool {
+    if owner == null || subject == null { return false; }
+    var counts = bits(Counts*, owner);
+    var store = bits(ScopeSession*, counts.scope_session);
+    if store == null || store.subject == null || strcmp(store.subject, subject) != 0 { return false; }
+    if !store.enabled { return false; }
+    if counts.gate != null { work_gate_enter(counts.gate); }
+    defer { if counts.gate != null { work_gate_leave(counts.gate); } }
+    assert(depth < sizeof(decltype(store.sites)) / sizeof(ScopeSite));
+    var site = &store.sites[depth];
+    var first = site.history == null;
+    if first {
+        site.history = temporal_create();
+        assert(site.history != null && temporal_record_region(site.history, sizeof(ScopeImage)) != null);
+    }
+    var h = site.history;
+    var image: ScopeImage = default;
+    project_scope(&image, bits(ScopeImage*, h.bytes), table, name, module, depth >= ScopeModuleBase);
+    var edit = temporal_edit(h);
+    if first {
+        site.input = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &image), sizeof(ScopeImage));
+        assert(site.input.owner == h);
+    } else {
+        assert(temporal_replace(edit, site.input, bits(u8*, &image)));
+    }
+    assert(temporal_repair(edit) == TemporalStatus.Ok);
+    if first {
+        temporal_run(h, recorded_scope, null, 0);
+        assert(h.status == TemporalStatus.Ok && temporal_allow_variable_reads(h, 0));
+    }
+    var handle = h.calls.data[0].result;
+    if handle != 0 {
+        assert(handle <= table.capacity && table.entries[handle - 1] != null);
+        *result = table.entries[handle - 1].value;
+        assert(*result != null);
+    } else { *result = null; }
+    if store.verbose {
+        printf("scope=%s depth=%zu capacity=%zu handle=%zu entries=%zu byte_reads=%zu\n",bits(usize,name),depth,table.capacity,handle,first ? 1 : h.reruns,h.byte_traces.data[0].active);
+        var trace = &h.byte_traces.data[0];
+        for (var i: usize = 0; i < trace.active; i++) {
+            var producer = h.reads.data[trace.slots.data[i]].producer;
+            var offset = convert(usize,producer) < h.size ? convert(usize,producer) : convert(usize,temporal_written(h,producer).address);
+            printf("read=%zu offset=%zu version=%zu byte=%zu\n",i,offset,convert(usize,producer),convert(usize,h.bytes[offset]),0,0);
+        }
+    }
+    return true;
+}
+
+// The selected disk fixture has one function with this name in one unit.
+// Only immutable scalar fields cross requests. The actual callee and every
+// signature/operand/location remain the responsibility of the live checker.
+var CallFixtureSlots: usize = 4;
+struct LocalSite {
+    input: ScopeSite;
+    revision: u64;
+}
+extern fn tower_history_v1_local_callable_entry(image: u8*, frame: TemporalFrame*): usize;
+fn observed_callable(frame: TemporalFrame*, capture: u8*): usize {
+    return tower_history_v1_local_callable_entry(frame.history.bytes, frame);
+}
+
+export fn call_trace(owner: void*, subject: u8*, detail: bool): bool {
+    if owner == null { return false; }
+    var store = bits(ScopeSession*,bits(Counts*,owner).scope_session);
+    if store == null { return false; }
+    if detail { return store.verbose; }
+    return subject != null && store.subject != null && strcmp(subject, store.subject) == 0;
+}
+
+export fn call_local_publish(owner: void*, subject: u8*, index: usize, type: FoundationType*): void {
+    if !call_trace(owner, subject, false) { return; }
+    var counts = bits(Counts*, owner);
+    var store = bits(ScopeSession*, counts.scope_session);
+    if !store.publish { return; }
+    if counts.gate != null { work_gate_enter(counts.gate); }
+    defer { if counts.gate != null { work_gate_leave(counts.gate); } }
+    assert(index < CallFixtureSlots, "local outside publication fixture");
+    var site = &store.locals[index];
+    var h = site.input.history;
+    var first = h == null;
+    // The frame reads the scalar and pointer depth from their ordinary offsets.
+    // Keep the record and all padding out of the submitted input.
+    var image = init(FoundationType) { scalar: type.scalar, pointers: type.pointers, ..default };
+    var width = sizeof(decltype(image.scalar)) + sizeof(decltype(image.pointers));
+    if first {
+        h = temporal_create();
+        site.input.history = h;
+        assert(h != null && temporal_record_region(h, width) != null);
+    }
+    var edit = temporal_edit(h);
+    if first {
+        site.input.input = temporal_store_at(edit, temporal_point(h), h.bytes, bits(u8*, &image), width);
+        assert(site.input.input.owner == h);
+    } else { assert(temporal_replace(edit, site.input.input, bits(u8*, &image))); }
+    assert(temporal_repair(edit) == TemporalStatus.Ok);
+    if first {
+        temporal_run(h, observed_callable, null, 0);
+        assert(h.status == TemporalStatus.Ok && temporal_allow_variable_reads(h, 0));
+    }
+    site.revision = store.revision;
+    if store.verbose {
+        printf("published_local=%zu revision=%zu scalar=%zu pointers=%zu entries=%zu reads=%zu\n",index,convert(usize,store.revision),convert(usize,type.scalar),convert(usize,type.pointers),first ? 1 : h.reruns,h.byte_traces.data[0].active);
+    }
+}
+
+export fn call_local_observe(owner: void*, subject: u8*, index: usize, type: FoundationType*, callable: bool): void {
+    if !call_trace(owner, subject, false) { return; }
+    var counts = bits(Counts*, owner);
+    var store = bits(ScopeSession*, counts.scope_session);
+    if !store.publish { return; }
+    if counts.gate != null { work_gate_enter(counts.gate); }
+    defer { if counts.gate != null { work_gate_leave(counts.gate); } }
+    assert(index < CallFixtureSlots);
+    var site = &store.locals[index];
+    assert(site.revision == store.revision, "missing current-world publication");
+    var h = site.input.history;
+    assert(h != null && h.calls.data[0].result == convert(usize, callable));
+    assert(memcmp(h.bytes, bits(u8*, type), h.size) == 0);
+    if store.verbose { printf("observed_local=%zu revision=%zu callable=%zu\n",index,convert(usize,site.revision),convert(usize,callable),0,0,0); }
+}

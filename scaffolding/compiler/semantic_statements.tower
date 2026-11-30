@@ -1,4 +1,7 @@
 import tower;
+import grammar_observer;
+import component_kinds;
+import named_kernels;
 import semantic_context_types;
 import semantic_declaration_types;
 import semantic_attributes;
@@ -506,6 +509,9 @@ fn sem_declaration_storage(c: SemanticContext*, n: void*): void {
     if state.storage_ready { return; }
     if !value.global { sem_add_local(c, n); }
     state.storage_ready = sem_ok(c);
+    if state.storage_ready && !value.global {
+        call_local_publish(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context, sem_get(c.current).name.data, value.index, &value.type);
+    }
 }
 
 fn sem_declaration_finish(c: SemanticContext*, n: void*): void {
@@ -799,6 +805,7 @@ fn sem_function_begin(c: SemanticContext*, n: void*, cursor: SemanticBlockCursor
     c.flow_dependencies.length = 0;
     foreach(var parameter in &function_node.parameters) {
         sem_put(c, c.scope.names, sem_name(sem_get(parameter)), parameter);
+        if sem_ok(c) { call_local_publish(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context, function_node.name.data, sem_get(parameter).index, &sem_get(parameter).type); }
     }
     function_node.body = sem_member(n, "body");
     sem_labels(c, function_node.body);

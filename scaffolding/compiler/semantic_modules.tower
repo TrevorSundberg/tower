@@ -1,4 +1,8 @@
 import tower;
+import scope_limits;
+import grammar_observer;
+import component_kinds;
+import named_kernels;
 import .library.work_budget_types;
 import semantic_context_types;
 import .library.vector;
@@ -278,7 +282,11 @@ fn sem_alias(c: SemanticContext*, owner: void*, name: u8*): void* {
 }
 
 fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: void*, name: u8*): void* {
-    var found = sem_owned(table, owner, name);
+    return sem_visible_mode(c,table,node,owner,name,false);
+}
+
+fn sem_visible_mode(c:SemanticContext*,table:SemanticTable*,node:void*,owner:void*,name:u8*,call:bool):void* {
+    var found = sem_probe_owned(c,table,owner,name,0,call);
     if found != null {
         return found;
     }
@@ -290,7 +298,7 @@ fn sem_visible(c: SemanticContext*, table: SemanticTable*, node: void*, owner: v
         var alias = sem_import_alias(owner, i);
         if alias[0] == 0 {
             var target = sem_import_target(c, sem_child(owner, i));
-            var candidate = sem_owned(table, target, name);
+            var candidate = sem_probe_owned(c,table,target,name,i+1,call);
             if candidate != null {
                 var different = found != null;
                 different &&= found != candidate;
@@ -426,6 +434,10 @@ fn sem_resolve(c: SemanticContext*, table: SemanticTable*, node: void*, spelling
 }
 
 fn sem_resolve_from(c: SemanticContext*, table: SemanticTable*, node: void*, spelling: u8*, owner: void*): void* {
+    return sem_resolve_mode(c, table, node, spelling, owner, false);
+}
+
+fn sem_resolve_mode(c:SemanticContext*,table:SemanticTable*,node:void*,spelling:u8*,owner:void*,call:bool):void* {
     var name = sem_name_node(node);
     if sem_member(name, "index") != null {
         return null;
@@ -447,7 +459,7 @@ fn sem_resolve_from(c: SemanticContext*, table: SemanticTable*, node: void*, spe
     if callable {
         return sem_callable_visible(c, table, node, owner, spelling);
     }
-    return sem_visible(c, table, node, owner, spelling);
+    return sem_visible_mode(c,table,node,owner,spelling,call);
 }
 
 fn sem_namespace(c: SemanticContext*, node: void*): void* {
@@ -729,4 +741,15 @@ fn sem_link_functions(c: SemanticContext*): void {
         var child: usize = 0;
         while child < sem_child_count(node) { sem_push_checked(c, pending, sem_child(node, child)); child++; }
     }
+}
+
+extern fn scope_consume(owner:void*,subject:u8*,depth:usize,table:SemanticTable*,name:u8*,module:void*,result:void**):bool;
+fn sem_probe_owned(c:SemanticContext*, table:SemanticTable*, module:void*, name:u8*, ordinal:usize, call:bool):void* {
+    if call && c.scope != null && c.current != null && sem_get(c.current) != null {
+        var binding:void* = null;
+        if scope_consume(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context,sem_get(c.current).name.data, ScopeModuleBase + ordinal,table,name,module,&binding) {
+            return binding;
+        }
+    }
+    return sem_owned(table,module,name);
 }

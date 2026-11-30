@@ -1,4 +1,8 @@
 import tower;
+import callable_type;
+import grammar_observer;
+import component_kinds;
+import named_kernels;
 import semantic_context_types;
 import semantic_attributes;
 import semantic_work_ids;
@@ -97,6 +101,13 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         value.binding = step24;
         if value.binding != null {
             var step26 = sem_get(value.binding);
+            if call_selected(c) && !step26.global {
+                var f = sem_get(c.current);
+                if step26.index < f.locals.length && f.locals.data[step26.index] == value.binding {
+                    call_local_observe(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context, f.name.data, step26.index, &step26.type, call_function_value(&step26.type));
+                    if call_detail(c) { printf("operand_type_read=%zu offset=%zu scalar=%zu pointers=%zu has_record=%zu\n",step26.index,value.start,convert(usize,step26.type.scalar),convert(usize,step26.type.pointers),convert(usize,step26.type.record != null),0); }
+                }
+            }
             sem_set_type(&value.type, &step26.type);
         }
         return n;
@@ -675,6 +686,9 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
     if kind == KPrint {
         var step14 = sem_operand(c, args.data[0], null);
         value.value = step14;
+        if sem_ok(c) && call_selected(c) && call_detail(c) {
+            printf("builtin_offset=%zu operand_offset=%zu scalar=%zu pointers=%zu\n",value.start,sem_get(step14).start,convert(usize,sem_get(step14).type.scalar),convert(usize,sem_get(step14).type.pointers),0,0);
+        }
         if sem_ok(c) && semantic_aggregate(&sem_get(step14).type) {
             sem_fail(c, step14, "print requires a scalar or pointer value");
         }
@@ -939,6 +953,15 @@ fn sem_prepare_call(c: SemanticContext*, use: void*, arguments: vector(void*)*):
 }
 
 fn sem_call(c: SemanticContext*, n: void*): void* {
+    if !call_selected(c) { return sem_call_check(c, n); }
+    var begin = call_clock();
+    var result = sem_call_check(c, n);
+    var elapsed = call_clock() - begin;
+    printf("call_ns=%zu ok=%zu\n", elapsed, convert(usize, sem_ok(c)),0,0,0,0);
+    return result;
+}
+
+fn sem_call_check(c: SemanticContext*, n: void*): void* {
     if sem_is(n, "TowerInvoke") {
         return sem_indirect_call(c, n, sem_member(n, "callee"), sem_collect(c, sem_member(n, "args"), "CoreCallArgument"));
     }
@@ -1053,6 +1076,9 @@ fn sem_indirect_call(c: SemanticContext*, n: void*, callee: void*, args: vector(
         return n;
     }
     var signature = sem_get(type.record);
+    if call_selected(c) && call_detail(c) {
+        printf("signature_offset=%zu scalar=%zu pointers=%zu result_scalar=%zu arity=%zu arguments=%zu\n", sem_node_offset(c,n),convert(usize,type.scalar),convert(usize,type.pointers),convert(usize,signature.element.scalar),signature.parameters.length,args.length);
+    }
     var call = sem_node_result(c, n, KCall);
     if call == null { return default; }
     call.value = target;

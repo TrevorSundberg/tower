@@ -1,4 +1,8 @@
 import tower;
+import callable_type;
+import grammar_observer;
+import component_kinds;
+import named_kernels;
 import semantic_context_types;
 import semantic_declaration_types;
 import type_primitives;
@@ -971,6 +975,11 @@ fn sem_add_local(c: SemanticContext*, n: void*): void {
 }
 
 fn sem_value_binding(c: SemanticContext*, n: void*): void* {
+    return sem_value_probe(c,n,false);
+}
+extern fn scope_consume(owner:void*,subject:u8*,depth:usize,table:SemanticTable*,name:u8*,module:void*,result:void**):bool;
+
+fn sem_value_probe(c: SemanticContext*, n: void*, call: bool): void* {
     n = sem_surface_unwrap(n);
     var name = sem_identifier(c, n);
     if !sem_ok(c) { return default; }
@@ -978,12 +987,16 @@ fn sem_value_binding(c: SemanticContext*, n: void*): void* {
     if module != null { return sem_owned(c.globals, module, sem_identifier(c, sem_member(n, "field"))); }
     if sem_member(n, "base") != null { return null; }
     var scope = c.scope;
+    var depth: usize = 0;
+    var f = sem_get(c.current);
     while scope != null {
-        var found = sem_lookup_table(scope.names, name);
+        var found: void* = null;
+        if !call || f == null || !scope_consume(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context, f.name.data, depth, scope.names,name,null,&found) { found = sem_lookup_table(scope.names,name); }
+        depth++;
         if found != null { return found; }
         scope = scope.parent;
     }
-    return sem_resolve(c, c.globals, n, name);
+    return sem_resolve_mode(c, c.globals, n, name, sem_owner(c,n),call);
 }
 
 fn sem_named_type_value(c: SemanticContext*, node: void*): bool {
@@ -1005,10 +1018,20 @@ fn sem_named_type_value(c: SemanticContext*, node: void*): bool {
 // variable named like a function does not hide that function in call position.
 // An already typed callable binding does take precedence for indirect calls.
 fn sem_call_uses_value(c: SemanticContext*, name: void*): bool {
-    var binding = sem_value_binding(c, name);
+    var binding = sem_value_probe(c, name,true);
+    if call_detail(c) && c.current != null && sem_get(c.current) != null && sem_get(c.current).name.data != null {
+        var b: FoundationNode* = null; if binding != null { b = sem_get(binding); }
+        printf("call_owner=%s name=%s binding=%s kind=%zu scalar=%zu index=%zu\n",bits(usize,sem_get(c.current).name.data),bits(usize,sem_identifier(c,name)),bits(usize,b == null ? "(absent)" : b.name.data),b == null ? 0 : convert(usize,b.kind),b == null ? 0 : convert(usize,b.type.scalar),b == null ? 0 : b.index);
+    }
     if binding != null {
         var type = &sem_get(binding).type;
-        if type.scalar == SFunction && type.pointers == 0 { return true; }
+        var callable = call_function_value(type);
+        var function = sem_get(c.current);
+        var b = sem_get(binding);
+        if c.scope != null && function != null && b.kind == KDeclare && !b.global && b.index < function.locals.length && function.locals.data[b.index] == binding {
+            call_local_observe(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context, function.name.data, b.index, type, callable);
+        }
+        if callable { return true; }
         return sem_resolve(c, c.functions, name, sem_identifier(c, name)) == null;
     }
     return sem_member(name, "base") != null && sem_namespace(c, name) == null;
@@ -1197,4 +1220,24 @@ fn sem_declaration_type(c: SemanticContext*, n: void*): bool {
     }
     state.number = 2;
     return true;
+}
+
+extern fn call_local_publish(owner: void*, subject: u8*, index: usize, type: FoundationType*): void;
+extern fn call_local_observe(owner: void*, subject: u8*, index: usize, type: FoundationType*, callable: bool): void;
+extern fn call_trace(owner: void*, subject: u8*, detail: bool): bool;
+
+fn call_detail(c: SemanticContext*): bool {
+    return call_trace(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context, null, true);
+}
+
+fn call_selected(c: SemanticContext*): bool {
+    return c.scope != null && c.current != null && sem_get(c.current) != null &&
+        call_trace(compiler_world_grammar(compiler_node_world(c.program.root)).observer.context, sem_get(c.current).name.data, false);
+}
+
+extern fn clock_gettime(clock: i32, stamp: usize*): i32;
+fn call_clock(): usize {
+    var stamp: usize[2];
+    if clock_gettime(1, &stamp[0]) != 0 { trap("clock_gettime failed",0); }
+    return stamp[0] * 1000000000 + stamp[1];
 }

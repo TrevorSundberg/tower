@@ -1,0 +1,77 @@
+import tower;
+import ..compiler.callable_type;
+import scope_image;
+import compiler.semantic_context_types;
+fn sem_equal(a: u8*, b: u8*): bool {
+    if a == null || b == null { return false; }
+    for(var i: usize = 0; a[i] == b[i]; i++) {
+        if a[i] == 0 {
+            return true;
+        }
+    }
+    return false;
+}
+fn sem_hash(key: u8*): usize {
+    var h: usize = 2166136261;
+    for(var i: usize = 0; key[i] != 0; i++) {
+        var step3 = convert(usize, key[i]);
+        h = h ^ step3;
+        h = h * 16777619;
+    }
+    return h;
+}
+fn sem_find(t: SemanticTable*, text: u8*, entity: void*): SemanticEntry* {
+    if t == null || t.capacity == 0 {
+        return null;
+    }
+    var h: usize = bits(usize, entity);
+    if text != null {
+        h = sem_hash(text) ^ h;
+    } else {
+        h = 0;
+    }
+    var i: usize = h & (t.capacity - 1);
+    loop {
+        if t.entries[i] == null {
+            break;
+        }
+        var entry: SemanticEntry* = t.entries[i];
+        if text != null {
+            var step11 = entry.text != null;
+            if step11 {
+                step11 = sem_equal(entry.text, text);
+                step11 &&= entry.entity == entity;
+            }
+            if step11 {
+                return entry;
+            }
+        } else {
+            if entry.text == null && entry.entity == entity {
+                return entry;
+            }
+        }
+        i =(i + 1) & (t.capacity - 1);
+    }
+    return null;
+}
+fn sem_lookup_table(t: SemanticTable*, text: u8*): void* {
+    var found: SemanticEntry* = sem_find(t, text, null);
+    if found == null {
+        return null;
+    }
+    return found.value;
+}
+fn sem_owned(table: SemanticTable*, module: void*, name: u8*): void* {
+    var entry = sem_find(table, name, module);
+    if entry != null {
+        return entry.value;
+    }
+    return null;
+}
+export fn scope_entry(image: ScopeImage*): usize {
+    return bits(usize, sem_owned(&image.table, image.key, &image.query[0]));
+}
+
+export fn local_callable_entry(type: FoundationType*): usize {
+    return call_function_value(type) ? 1 : 0;
+}

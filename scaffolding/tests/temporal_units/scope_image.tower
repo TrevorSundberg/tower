@@ -1,0 +1,17 @@
+import tower;
+import compiler.semantic_context_types;
+
+// The fixture admits ordinary lexical tables up to the initial capacity.
+// Every pointer in the published image points inside its history region.
+// Entry values encode current hash slots (one based), never entity addresses.
+var ScopeSlots: usize = 16;
+var ScopeNames: usize = 4;
+var ScopeSpelling: usize = 32;
+struct ScopeRow { entry: SemanticEntry; spelling: u8[ScopeSpelling]; }
+struct ScopeImage {
+    table: SemanticTable;
+    key: void*;
+    query: u8[ScopeSpelling];
+    slots: SemanticEntry*[ScopeSlots];
+    rows: ScopeRow[ScopeNames];
+}

@@ -84,6 +84,7 @@ fn write_output(directory: u8*, name: u8*, data: u8*, length: usize): bool {
 
 
 struct Counts {
+    scope_session: void*;
     gate: void*;
     checks: usize; bodies: usize; lower_jobs: usize;
     formats: usize; backend_lowers: usize; emits: usize; writes: usize; equal_ir: usize;

@@ -1,4 +1,5 @@
 import tower;
+import scope_history;
 import ..library.temporal_file;
 import ..library.temporal_source_diff;
 import ..library.testing;
@@ -25,6 +26,7 @@ struct DiskUnit {
     rechecked: usize;
 }
 struct DiskSession {
+    scope_history: ScopeSession;
     workers: usize;
     retained: bool;
     body: bool;
@@ -80,6 +82,7 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
             }
         }
         frontend_units_close(unit.batch);
+        if session.trace { printf("closed_generation=%zu\n",unit.builds,0,0,0,0,0); }
     } else {
         if session.retained { update_image(&unit.inputs, &unit.inputs.entry, image); }
     }
@@ -146,11 +149,21 @@ fn counter_gate(session: DiskSession*): void* {
 
 fn write_library_edge(session: DiskSession*, unit: DiskUnit*, object: u8*, depfile: u8*, gate: void*): bool {
     unit.counts = { gate:gate, ..default };
+    unit.counts.scope_session = bits(void*, &session.scope_history);
     var ok = refresh(session, unit, true);
     if ok {
         ok = emit_program(frontend_units_program(unit.batch, 1), true, null, &unit.counts,
             &unit.products, unit.content_revision);
     }
+        if ok {
+            var output = getenv("TRIAL_FOUNDATION");
+            if output != null {
+                var formatted: FormatResult = default;
+                defer format_dispose(&formatted);
+                function_text(frontend_units_program(unit.batch, 1).root, &formatted);
+                assert(driver_write_file(output, formatted.text.data, formatted.text.length));
+            }
+        }
     if ok && !frontend_modules_depfile(frontend_units_environment(unit.batch, 1), object, depfile) {
         driver_error("Cannot write dependency file: ", depfile); ok = false;
     }
@@ -187,6 +200,11 @@ fn library_edge(resources: u8*, source: u8*, object: u8*, probe: bool): i32 {
         trace:getenv("TOWER_UNIT_TRACE") != null, bedrock:read(resources, "bedrock.tower"),
         foundation:read(resources, "foundation.tower"), ..default };
     defer { bytes_dispose(&session.bedrock); bytes_dispose(&session.foundation); }
+    session.scope_history.subject = getenv("TRIAL_SUBJECT");
+    session.scope_history.publish = getenv("TRIAL_PUBLISH") != null;
+    session.scope_history.enabled = getenv("TRIAL_RETAIN") != null;
+    session.scope_history.verbose = getenv("TRIAL_READS") != null;
+    defer close_scopes(&session.scope_history);
     if probe && !session_width(&session) { return 2; }
     var gate = counter_gate(&session);
     defer { if gate != null { work_gate_close(gate); } }
@@ -201,7 +219,9 @@ fn library_edge(resources: u8*, source: u8*, object: u8*, probe: bool): i32 {
         var start = now();
         assert(session.revision != ~convert(u64, 0));
         session.revision++;
+        session.scope_history.revision = session.revision;
         var ok = write_library_edge(&session, &unit, object, depfile.data, gate);
+        printf("scope_bytes=%zu\n",scope_bytes(&session.scope_history),0,0,0,0,0);
         printf("reply=%zu ok=%zu ns=%zu charged=%zu histories=%zu products=%zu\n",
             convert(usize, session.revision), convert(usize, ok), now() - start,
             unit.batch != null ? frontend_units_work_budget(unit.batch).used_bytes : 0,

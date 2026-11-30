@@ -1,0 +1,9 @@
+import tower;
+import foundation_types;
+import foundation_tags;
+extern fn sem_get(node:void*):FoundationNode*;
+extern fn printf(format:u8*,a:usize,b:usize,c:usize,d:usize,e:usize,f:usize):i32;
+fn report_entry(kind:u8*,subject:void*):void {
+    var f=sem_get(subject);
+    printf("entered=%s function=%s ordinal=%zu\n",bits(usize,kind),bits(usize,f.name.data ?? "(root)"),f.index,0,0,0);
+}
