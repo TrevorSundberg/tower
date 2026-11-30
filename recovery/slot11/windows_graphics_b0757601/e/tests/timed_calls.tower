@@ -1,0 +1,36 @@
+import tower;
+import readback_abi;
+import shader_module;
+import readback_device;
+extern fn QueryPerformanceCounter(out: i64*): i32;
+extern fn QueryPerformanceFrequency(out: i64*): i32;
+extern fn exit(status: i32): void;
+extern fn consumer_create(device: VkDeviceHandle*, words: u32*, count: usize, out: VkShaderModuleHandle**, status: i32*): u32;
+extern fn frame_submit_from_c(queue: VkQueueHandle*, info: VkSubmitInfo*, fence: VkFenceHandle*): i32;
+fn ticks(): i64 {
+    var value: i64;
+    if QueryPerformanceCounter(&value) == 0 { puts("QPC failed"); exit(2); }
+    return value;
+}
+fn elapsed(label: u8*, start: i64, stop: i64): void {
+    var frequency: i64;
+    if QueryPerformanceFrequency(&frequency) == 0 || frequency <= 0 || frequency > 4294967295
+        || stop < start || stop - start > 4294967295 { puts("QPC range error"); exit(2); }
+    readback_number("qpc_hz", convert(u32, frequency));
+    readback_number(label, convert(u32, stop - start));
+}
+fn timed_create(device: VkDeviceHandle*, words: u32*, count: usize, out: VkShaderModuleHandle**, status: i32*): u32 {
+    var start = ticks();
+    var called: u32 = 0;
+    // CREATE
+    var stop = ticks();
+    elapsed("qpc_shader", start, stop);
+    return called;
+}
+fn timed_submit(queue: VkQueueHandle*, info: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    var start = ticks();
+    // SUBMIT
+    var stop = ticks();
+    elapsed("qpc_submit", start, stop);
+    return result;
+}
