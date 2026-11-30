@@ -161010,3 +161010,16 @@ The GitHub download returned the qualified bytes with SHA-256
 This delivery check changes no executable and includes no new performance
 measurements. [Pages prepare job](https://github.com/TrevorSundberg/tower/actions/runs/46401375067/job/141788425704)
 · [Linux compiler download](https://raw.githubusercontent.com/TrevorSundberg/tower/7e7264a788eeb10bdb4d22c51c4b987eb02676f5/playground/examples/downloads/f623ce4d-linux-x64.tar.gz)
+
+At 10:37 UTC the Pages preparation for `b111f81d` selected Jenkins build
+`9b6114a74e0d2a1fb1a045ee1fa0151f37e3463d`. The publish job succeeded.
+The live receipt advanced to that revision and recorded archive SHA-256
+`2130d3bcae471ecce80d62eb8e9c834e2f0666f978869ab5d01c319be1faa4eb`.
+A fresh GET from the previously missing URL returned the qualified Linux
+compiler archive byte for byte. The live manifest listed the archive and
+the downloaded project JSON at their measured digests. The live emitter
+and driver rows now matched the two qualified source blobs. The concurrent
+Pages change at `42407d2f` preserved the versioned compiler download.
+Assignment `77a3f8b1` has the matching published Pages artifact and the
+hosted Chromium checks. [Successful publication](https://github.com/TrevorSundberg/tower/actions/runs/46401757092)
+· [Live compiler download](https://tower-lang.org/downloads/f623ce4d-linux-x64.tar.gz)
