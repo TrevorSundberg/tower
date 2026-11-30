@@ -1,0 +1,58 @@
+import tower;
+import library.graphics.vulkan.queue_presentation;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.presentation_types;
+import library.graphics.vulkan.readback_device;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn exit(code: i32): void;
+struct Record { chain: VkSwapchainHandle*; ready: VkSemaphoreHandle*; index: u32; result: i32; calls: u32; }
+export fn vkQueuePresentKHR(queue: VkQueueHandle*, info: PresentInfo*): i32 {
+    var r = bits(Record*, queue);
+    if info.tag != VkPresentTag || info.next != null || info.results != null || info.wait_count != 1 || info.count != 1
+        || *info.wait != r.ready || *info.chains != r.chain || *info.indices != r.index {
+        puts("recorded present mismatch"); exit(1);
+    }
+    r.calls++;
+    return r.result;
+}
+extern fn raw_choose(modes: u32*, count: u32, vsync: u32, chosen: u32*): u32;
+extern fn raw_present(queue: VkQueueHandle*, chain: VkSwapchainHandle*, index: u32, ready: VkSemaphoreHandle*): i32;
+
+struct Stamp { seconds: i64; nanos: i64; }
+extern fn clock_gettime(clock_id: i32, value: Stamp*): i32;
+fn measure(raw: bool): bool {
+    var modes: u32[4]; modes[0] = 1; modes[1] = 3; modes[2] = 2; modes[3] = 0;
+    var tokens: u64[3];
+    var r: Record = { chain: bits(VkSwapchainHandle*, &tokens[0]), ..default };
+    var start: Stamp; var end: Stamp;
+    var monotonic: i32 = 1;
+    if clock_gettime(monotonic, &start) != 0 { return false; }
+    var iterations: u32 = 5000000;
+    for (var i: u32 = 0; i < iterations; i++) {
+        var vsync = i & 1;
+        var chosen: u32 = 99; var ok: u32; var result: i32;
+        r.index = vsync; r.ready = bits(VkSemaphoreHandle*, &tokens[1 + vsync]);
+        r.result = vsync == 0 ? -1000001004 : 1000001003;
+        if raw {
+            ok = raw_choose(&modes[0], 4, vsync, &chosen);
+            result = raw_present(bits(VkQueueHandle*, &r), r.chain, r.index, r.ready);
+        } else {
+            ok = tower_vk_choose_present_mode_v1(&modes[0], 4, vsync, &chosen);
+            result = tower_vk_present_wait_one_v1(bits(VkQueueHandle*, &r), r.chain, r.index, r.ready);
+        }
+        if ok != 1 || chosen != 2 * vsync || result != r.result { return false; }
+    }
+    if clock_gettime(monotonic, &end) != 0 || r.calls != iterations { return false; }
+    var ns = (end.seconds - start.seconds) * 1000000000 + end.nanos - start.nanos;
+    if ns <= 0 || ns > 4294967295 { return false; }
+    readback_number("calls", r.calls);
+    readback_number("elapsed_ns", convert(u32, ns)); return true;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var raw = strcmp(argv[1], "raw") == 0;
+    if !raw && strcmp(argv[1], "sdk") != 0 { return 2; }
+    if !measure(raw) || !measure(raw) { puts("benchmark check failed"); return 1; }
+    return 0;
+}

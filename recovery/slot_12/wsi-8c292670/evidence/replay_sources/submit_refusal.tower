@@ -1,0 +1,7 @@
+import tower;
+import library.graphics.vulkan.command_submission_types;
+extern fn puts(text: u8*): i32;
+export fn vkQueueSubmit(queue: VkQueueHandle*, count: u32, submits: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    puts("recorder refused submit before driver");
+    return -1;
+}

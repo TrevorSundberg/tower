@@ -1,0 +1,14 @@
+import tower;
+import library.graphics.vulkan.presentation_abi;
+import library.graphics.vulkan.presentation_types;
+export fn raw_choose(modes: u32*, count: u32, vsync: u32, chosen: u32*): u32 {
+    if modes == null || chosen == null { return 0; }
+    var mode = convert(u32, vsync != 0 ? QueuePresentMode.Fifo : QueuePresentMode.Immediate);
+    for (var i: u32 = 0; i < count; i++) { if modes[i] == mode { *chosen = mode; return 1; } }
+    return 0;
+}
+export fn raw_present(queue: VkQueueHandle*, chain: VkSwapchainHandle*, index: u32, ready: VkSemaphoreHandle*): i32 {
+    var info: PresentInfo = { tag: VkPresentTag, wait_count: 1, wait: &ready, count: 1, chains: &chain,
+        indices: &index, ..default };
+    return vkQueuePresentKHR(queue, &info);
+}

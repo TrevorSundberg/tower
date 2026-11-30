@@ -1,0 +1,89 @@
+import tower;
+struct File {}
+extern fn fopen(path: u8*, mode: u8*): File*;
+extern fn fclose(file: File*): i32;
+extern fn fgets(buffer: u8*, count: i32, file: File*): u8*;
+extern fn ferror(file: File*): i32;
+extern fn strncmp(a: u8*, b: u8*, length: usize): i32;
+extern fn strlen(text: u8*): usize;
+extern fn strtoull(text: u8*, end: u8**, base: i32): u64;
+extern fn puts(text: u8*): i32;
+
+fn field(line: u8*, label: u8*, base: i32, value: u64*): bool {
+    var size = strlen(label);
+    if strncmp(line, label, size) != 0 { return false; }
+    var end: u8*;
+    var number = strtoull(line + size, &end, base);
+    if end == line + size || *end != 10 { return false; }
+    *value = number; return true;
+}
+
+fn check_trace(file: File*): bool {
+    var line: u8[4096]; var value: u64; var device: u64 = 0; var queue: u64 = 0;
+    // Host-12 acceptance for the observed three-image, four-generation run.
+    var slots: u64[3]; var live: bool[3]; var made: usize = 0;
+    var generations: u64 = 0; var index: usize = 0; var step: u32 = 0;
+    var frames: u32 = 0; var drains: usize = 0; var fenced = false;
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        if field(&line[0], "phase=", 10, &value) {
+            if value != generations || step != 0 || fenced { return false; }
+            if generations != 0 && (frames != 12 || drains != made) { return false; }
+            for (var i: usize = 0; i < made; i++) { if live[i] { return false; } }
+            generations++; frames = 0; drains = 0; made = 0; continue;
+        }
+        if field(&line[0], "device=", 16, &value) {
+            if value == 0 || (device != 0 && value != device) { return false; }
+            device = value; continue;
+        }
+        if field(&line[0], "queue=", 16, &value) {
+            if value == 0 || (queue != 0 && value != queue) { return false; }
+            queue = value; continue;
+        }
+        if field(&line[0], "image_semaphore=", 16, &value) {
+            if value == 0 || made >= sizeof(decltype(slots)) / sizeof(u64) { return false; }
+            for (var i: usize = 0; i < made; i++) { if slots[i] == value { return false; } }
+            slots[made] = value; live[made++] = false; continue;
+        }
+        if field(&line[0], "pending_before_fenced_frame=", 10, &value) {
+            var pending: usize = 0;
+            for (var i: usize = 0; i < made; i++) { if live[i] { pending++; } }
+            if value != convert(u64, pending) || value == 0 || step != 0 || fenced { return false; }
+            fenced = true; continue;
+        }
+        if field(&line[0], "driver_acquire=", 10, &value) {
+            if step != 0 || value != 0 { return false; } step++; continue;
+        }
+        if field(&line[0], "image_index=", 10, &value) {
+            if step != 1 || value >= convert(u64, made) { return false; }
+            index = convert(usize, value); live[index] = false; step++; continue;
+        }
+        if field(&line[0], "signal_and_wait=", 16, &value) {
+            if step != 2 || value != slots[index] { return false; } step++; continue;
+        }
+        if field(&line[0], "driver_submit=", 10, &value) {
+            if step != 3 || value != 0 { return false; } step++; continue;
+        }
+        if field(&line[0], "driver_present=", 10, &value) {
+            if step != 4 || value != 0 { return false; }
+            live[index] = true;
+            if fenced { step++; } else { step = 0; frames++; }
+            continue;
+        }
+        if field(&line[0], "driver_present_fence=", 10, &value) {
+            if step != 5 || value != 0 || !fenced { return false; }
+            live[index] = false; drains++; fenced = false; step = 0;
+        }
+    }
+    for (var i: usize = 0; i < made; i++) { if live[i] { return false; } }
+    return ferror(file) == 0 && device != 0 && queue != 0 && generations == 4
+        && made == sizeof(decltype(slots)) / sizeof(u64) && frames == 12 && drains == made && step == 0 && !fenced;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var file = fopen(argv[1], "r");
+    if file == null { puts("cannot open trace"); return 1; }
+    defer fclose(file);
+    if !check_trace(file) { puts("invalid image ownership or present sequence"); return 1; }
+    puts("checked one device/queue, four generations, 48 sample frames and 12 fenced retirement frames");
+    return 0;
+}
