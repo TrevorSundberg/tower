@@ -163027,3 +163027,45 @@ Hosted verification of the listing-enabled game awaits a Jenkins artifact
 that contains it. This receipt adds delivery evidence only. The game and
 its performance measurements remain those of the original qualification.
 [Pages decision](https://github.com/TrevorSundberg/tower/actions/runs/46417815830/job/141844899111)
+
+### Stdout across two native script publications on Linux x86-64
+
+A comment edit to both live scripts produced a second `90\n` in the paired
+application built with the diagnostic SDK at `f6bfa08a`. Both framed guests
+entered. The retained host join and score callbacks each ran zero times.
+The application called its ordinary printing observer once on every accepted
+publication, including this one. Saving identical bytes entered neither guest
+and produced no output.
+
+| Save | Left/right guest entries | Host join/score entries | Observer calls | Stdout |
+| --- | --- | --- | --- | --- |
+| Initial pair | 1/1 | 1/1 | 1 | `86\n` |
+| Left succeeds, right requests external write | 1/0 | 0/0 | 0 | empty |
+| Correct right | 1/1 | 1/1 | 1 | `90\n` |
+| Save identical bytes | 0/0 | 0/0 | 0 | empty |
+| Add a comment to both scripts | 1/1 | 0/0 | 1 | `90\n` |
+| Left requests print, right succeeds | 0/1 | 0/0 | 0 | empty |
+| Correct left | 1/1 | 1/1 | 1 | `94\n` |
+| Right refuses during execution | 1/1 | 0/0 | 0 | empty |
+| Left refuses during execution | 1/1 | 0/0 | 0 | empty |
+| Correct the pair | 1/1 | 1/1 | 1 | `98\n` |
+
+The framed compiler refused `write` and `tower_print` during admission.
+On each refusal the driver reported the error on stderr and the previously
+published pair, generations and score survived. In ordinary lazy native use,
+one guest entry wrote ten bytes to each of stdout and stderr. A second
+`script_native_once` on the same resolver returned its fresh-resolver error.
+Two loads through the reusable checked session succeeded with one guest entry.
+
+Worker `c9b17c61-59f4-4664-a322-ac8a34da7139` used the installed CLI, Linux
+pipes, GDB and strace on x86-64. Its evidence archive has SHA-256
+`2d368722b09498e3d9650c923ff2d8255c474a6a7ba75fdf2f4da36a1f3c0900`.
+The receiver verified all 414 indexed files, the application and observer
+source, 36 per-event stdout/stderr pairs across three runs and all 15 accepted
+scores against fresh processes. GDB recorded 16 guest entries and five
+observer entries. The application made five three-byte writes to its stdout
+pipe. Timing and memory comparisons do not apply to this evidence-only change.
+The existing missing-directory SDK release check remains open. Follow-up
+`e57886aa-ccb0-483b-bfc8-2ab739ed793f` investigates whether a converged
+compiled guest can keep its execution history after a source edit, including
+an equal-result edit that changes which input bytes the guest reads.
