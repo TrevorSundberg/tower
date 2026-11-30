@@ -37,6 +37,7 @@ struct ScriptGeneration {
 
 struct ScriptRejection { inputs: ScriptInputs; diagnostic: ByteBuffer; }
 struct ScriptLoad {
+    offered: ScriptInputs; cached_rejection: bool; calls: usize;
     path: u8*; resources: u8*; previous: ScriptInputs*;
     rejected: ScriptRejection*; diagnostic: ByteBuffer;
     candidate: ScriptGeneration*; unchanged: bool; ready: bool; compiled: bool; changed_ranges: usize;
@@ -48,7 +49,7 @@ struct ScriptLoad {
 struct ScriptResolver {
     source: ByteBuffer; resources: ByteBuffer; catalog: TemporalGuestCatalog;
     active: ScriptGeneration*; owner: TemporalGuestOwner; worker: void*; load: ScriptLoad;
-    compilations: usize;
+    compilations: usize; failed_reads: ScriptInputs;
     rejected: ScriptRejection;
 }
 
@@ -106,23 +107,26 @@ fn script_find_entry(g: ScriptGeneration*): u8* {
 fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
     g.options = { source: load.path, bedrock: "", foundation: "", jobs: 1, ..default };
     var request = &g.request;
-    if !driver_request_open(request, &g.options, load.resources) {
+    if !driver_request_paths(request, &g.options, load.resources) {
         driver_error("Script import: ", driver_request_error(request)); return false;
     }
-    if !driver_request_prepare(request) { driver_error("Cannot prepare script compiler world: ", load.path); return false; }
-    // The request owns the three direct snapshots. Read them with the same
-    // policy as transitive probes and require exact agreement before compile.
     var paths: u8*[3] = { request.bedrock_path.data, request.foundation_path.data, request.source_path.data };
     for (var i: usize = 0; i < sizeof(decltype(paths)) / sizeof(u8*); i++) {
         var text: vector(u8) = default;
         defer vector_dispose(&text);
-        var status = frontend_module_read_disk(paths[i], &text);
-        var direct = &request.text[i];
-        if status != ModuleReady || direct.length != text.length || (text.length != 0 && memcmp(direct.data, text.data, text.length) != 0) {
-            driver_error("Invalid or changing script input: ", paths[i]); return false;
-        }
+        var status = script_read(bits(void*, &load.offered), paths[i], &text);
         script_observe(bits(void*, &g.inputs), paths[i], status, text.data, text.length);
+        if status != ModuleReady || g.inputs.failed {
+            driver_error("Cannot read script input: ", paths[i]); return false;
+        }
+        // Both containers own the same byte allocator. Transfer the terminated
+        // buffer from the provider into the request until this generation retires.
+        request.text[i] = { data: text.data, length: text.length, capacity: text.capacity };
+        text = default;
     }
+    if !driver_request_prepare(request) { driver_error("Cannot prepare script compiler world: ", load.path); return false; }
+    frontend_modules_read_with(request.modules, bits(void*, &load.offered), script_read);
+    defer frontend_modules_read_with(request.modules, null, null);
     frontend_modules_observe_disk(request.modules, bits(void*, &g.inputs), script_observe);
     defer frontend_modules_observe_disk(request.modules, null, null);
     var grammar: SyntaxVersionDiagnostic = default;
@@ -135,7 +139,7 @@ fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
     load.compiled = true;
     if !execution_session_compile(&g.program, source.data, source.length, convert(u32, sizeof(usize)), request.modules) {
         var reason = g.program.error.data ?? "Cannot compile script";
-        if g.inputs.failed || g.program.program.resource.error != WorkBudgetError.None
+        if load.offered.failed || g.inputs.failed || g.program.program.resource.error != WorkBudgetError.None
             || g.program.machine.storage_error != WorkBudgetError.None
             || !driver_format_diagnostic(&load.diagnostic, reason, g.program.machine.error_offset, source.data, source.length, load.path, request.modules) {
             bytes_dispose(&load.diagnostic);
@@ -158,15 +162,16 @@ fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
 export fn script_resolve_worker(context: void*): void* {
     var load = bits(ScriptLoad*, context);
     if load.rejected != null {
-        var state = script_input_state(&load.rejected.inputs, &load.changed_ranges);
+        var state = script_input_state(&load.rejected.inputs, &load.offered, &load.changed_ranges);
         if state == ScriptInputState.Same {
+            load.cached_rejection = true;
             driver_platform_write(2, load.rejected.diagnostic.data, load.rejected.diagnostic.length);
             return null;
         }
         if state == ScriptInputState.Failed { driver_error("Cannot compare rejected script inputs: ", load.path); return null; }
     }
     if load.previous != null {
-        var state = script_input_state(load.previous, &load.changed_ranges);
+        var state = script_input_state(load.previous, &load.offered, &load.changed_ranges);
         if state == ScriptInputState.Same { load.unchanged = true; load.ready = true; return null; }
         if state == ScriptInputState.Failed { driver_error("Cannot compare script snapshots: ", load.path); return null; }
     }
@@ -179,12 +184,21 @@ export fn script_resolve_worker(context: void*): void* {
 }
 
 fn script_begin(r: ScriptResolver*): bool {
-    if r.catalog.namespace_id == 0 || r.worker != null { return false; }
-    r.load = { path: r.source.data, resources: r.resources.data, ..default };
+    var offered: ScriptInputs = default;
+    return script_begin_owned(r, &offered);
+}
+
+// Move the complete request into the worker loan. The coordinator can collect
+// later revisions independently. Join before retiring any part of this load.
+fn script_begin_owned(r: ScriptResolver*, offered: ScriptInputs*): bool {
+    if r.catalog.namespace_id == 0 || r.worker != null || offered.failed { return false; }
+    script_inputs_close(&r.failed_reads);
+    r.load = { offered: *offered, path: r.source.data, resources: r.resources.data, ..default };
+    *offered = default;
     if r.active != null { r.load.previous = &r.active.inputs; }
     if r.rejected.diagnostic.length != 0 { r.load.rejected = &r.rejected; }
     r.worker = work_thread_open_named(bits(void*, &r.load), "script_resolve_worker", null);
-    if r.worker == null { driver_error("Cannot start script resolver: ", r.source.data); }
+    if r.worker == null { script_inputs_close(&r.load.offered); driver_error("Cannot start script resolver: ", r.source.data); }
     return r.worker != null;
 }
 
@@ -198,11 +212,23 @@ fn script_join(r: ScriptResolver*): void {
 // the committed pre-call input. A visitor may defer publication by calling
 // finish while it holds the old owner. Its coordinator retries after return.
 fn script_finish(r: ScriptResolver*, seed: u8*, size: usize): TemporalGuestChange {
+    return script_finish_input(r, seed, size, false);
+}
+
+fn script_finish_input(r: ScriptResolver*, seed: u8*, size: usize, replace_input: bool): TemporalGuestChange {
     if r.worker == null || r.owner.busy { return TemporalGuestChange.Refused; }
     script_join(r);
+    defer script_inputs_close(&r.load.offered);
     var g = r.load.candidate;
+    var attempted = g;
     r.load.candidate = null;
-    defer script_dispose_generation(g);
+    defer {
+        if g != null && g == attempted && g.inputs.files.length != 0 {
+            r.failed_reads = g.inputs;
+            g.inputs = default;
+        }
+        script_dispose_generation(g);
+    }
     if !r.load.ready {
         if r.load.diagnostic.length != 0 {
             script_clear_rejection(&r.rejected);
@@ -215,6 +241,11 @@ fn script_finish(r: ScriptResolver*, seed: u8*, size: usize): TemporalGuestChang
     }
     script_clear_rejection(&r.rejected);
     if r.load.unchanged {
+        if replace_input {
+            var ok = temporal_guest_repair(&r.owner, r.owner.revision, seed, size);
+            r.load.calls = r.owner.history.reruns;
+            return ok ? TemporalGuestChange.Reused : TemporalGuestChange.Refused;
+        }
         return seed == null && size == 0 ? TemporalGuestChange.Reused : TemporalGuestChange.Refused;
     }
     if !execution_guest_install(&r.catalog, &g.image, &g.program) {
@@ -222,8 +253,17 @@ fn script_finish(r: ScriptResolver*, seed: u8*, size: usize): TemporalGuestChang
     }
     execution_session_close(&g.program);
     var revision = temporal_guest_revision(&g.image, g.entry, TemporalGuestProfile.CheckedFastV1, ScriptFuel);
-    var result = temporal_guest_publish(&r.owner, &g.image, revision, seed, size);
+    // A mixed edit gets one private recording with the offered input. Mutating
+    // the old owner first would expose half the batch if recording refused.
+    var replacement: TemporalGuestOwner = default;
+    var target = replace_input ? &replacement : &r.owner;
+    var result = temporal_guest_publish(target, &g.image, revision, seed, size);
+    r.load.calls = bits(CheckedGuestImage*, g.image.resource).invocations;
     if result == TemporalGuestChange.Recorded {
+        if replace_input {
+            if r.active != null && !temporal_guest_close(&r.owner) { trap("Script owner still leased", 0); }
+            r.owner = replacement;
+        }
         var old = r.active;
         r.active = g;
         g = old;
@@ -234,7 +274,9 @@ fn script_finish(r: ScriptResolver*, seed: u8*, size: usize): TemporalGuestChang
 fn script_close(r: ScriptResolver*): bool {
     if r.owner.busy { return false; }
     if r.worker != null { script_join(r); script_dispose_generation(r.load.candidate); r.load.candidate = null; }
+    script_inputs_close(&r.load.offered);
     bytes_dispose(&r.load.diagnostic);
+    script_inputs_close(&r.failed_reads);
     script_clear_rejection(&r.rejected);
     if r.active != null && !temporal_guest_close(&r.owner) { return false; }
     script_dispose_generation(r.active);

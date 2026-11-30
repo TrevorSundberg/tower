@@ -1,6 +1,11 @@
 import tower;
 import library.script_import;
 import host.script_resolver;
+import host.script_watch_resolver;
+import host.driver_platform;
+import host.file_watch_linux;
+import library.script_watch;
+import library.vector;
 import host.driver_support;
 import library.bytes_types;
 import library.bytes_interface;
@@ -12,8 +17,78 @@ extern fn fflush(file: void*): i32;
 
 export fn host_score(value: usize): usize { return value * 2; }
 
+// stdin stays available for a manual retry after a refusal. EOF or q closes
+// the service. A short tick also checks missing parents with no descriptor.
+fn watch_score(module: ScriptModule): i32 {
+    var b: ScriptWatchResolver = default;
+    if !script_watch_open(&b, module, 1) { driver_error("Cannot open script watch: ", module.path); return 1; }
+    defer { if !script_watch_close(&b) { trap("Cannot retire script watch", 0); } }
+    var fds: vector(WatchPoll) = default;
+    defer vector_dispose(&fds);
+    var retry = true;
+    var previous_status = ScriptWatchStatus.Idle;
+    loop {
+        var now = driver_clock();
+        var status = script_watch_collect(&b, now);
+        if status == ScriptWatchStatus.Ok || status == ScriptWatchStatus.Idle {
+            if !b.refused || status == ScriptWatchStatus.Ok || retry {
+                var refused = b.refused;
+                status = script_watch_flush(&b, now, 0, ~convert(usize, 0));
+                if status == ScriptWatchStatus.Ok || (refused && status == ScriptWatchStatus.Idle) {
+                    if b.resolver.active != null {
+                        printf("score=%zu compiles=%zu callbacks=%zu\n", host_score(b.resolver.owner.history.calls.data[0].result),
+                            b.resolver.compilations, b.calls);
+                    }
+                } else { if status == ScriptWatchStatus.Rejected {
+                    printf("rejected compiles=%zu generation=%zu callbacks=%zu\n", b.resolver.compilations,
+                        convert(usize, b.resolver.owner.revision.generation), b.calls);
+                } }
+                if fflush(null) != 0 { return 1; }
+            }
+        }
+        var shortage = status == ScriptWatchStatus.Memory || status == ScriptWatchStatus.Limit;
+        if shortage && status != previous_status {
+            printf("watch input pending status=%zu compiles=%zu callbacks=%zu\n", convert(usize, status), b.resolver.compilations, 0);
+            if fflush(null) != 0 { return 1; }
+        }
+        if !shortage && status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle && status != ScriptWatchStatus.Waiting
+            && status != ScriptWatchStatus.Rejected {
+            printf("watch failed status=%zu compiles=%zu callbacks=%zu\n", convert(usize, status), b.resolver.compilations, b.calls);
+            return 1;
+        }
+        previous_status = status;
+        retry = shortage || status == ScriptWatchStatus.Waiting;
+        fds.length = 0;
+        if !vector_push(&fds, init(WatchPoll) { fd: 0, events: 1, ..default }) { driver_error("Cannot poll stdin", ""); return 1; }
+        var wait: i32 = -1;
+        for (var i: usize = 0; i < b.linux.count; i++) {
+            var source = &b.linux.sources[i].watch;
+            if source.name == null { wait = 100; continue; }
+            if !vector_push(&fds, init(WatchPoll) { fd: source.fd, events: 1, ..default }) {
+                driver_error("Cannot poll watched path: ", source.name); return 1;
+            }
+        }
+        if b.dirty || status == ScriptWatchStatus.Waiting { wait = 0; }
+        if shortage { wait = 250; }
+        var n = poll(fds.data, fds.length, wait);
+        if n < 0 {
+            if *__errno_location() == watch_eintr { continue; }
+            driver_error("Cannot poll script watch descriptors", ""); return 1;
+        }
+        if fds.data[0].returned != 0 {
+            var c: u8;
+            var size = read(0, &c, 1);
+            if size < 0 { driver_error("Cannot read script watch command", ""); return 1; }
+            if size == 0 || c == *"q" { return b.refused || shortage ? 1 : 0; }
+            retry = true;
+        }
+    }
+    return 0;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     script import "scripts/score.tower" as score;
+    if argc == 2 && driver_same(argv[1], "--watch") { return watch_score(score); }
     var service: ScriptResolver = default;
     if !script_open(&service, score, 1) { return 1; }
     defer { if !script_close(&service) { trap("Cannot close script resolver", 0); } }

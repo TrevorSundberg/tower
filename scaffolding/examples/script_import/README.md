@@ -87,3 +87,34 @@ The package enumerates this example's runtime files in the native build
 target. An application that adds a new transitive source must ship that
 source at its resolver path. This target uses the Linux thread transport and
 the native compiler libraries. The guest uses interpreted Fast instructions.
+
+## Follow edits on Linux x86-64
+
+Run the same executable with `--watch` and leave stdin open. It loads the
+example immediately. A parent-directory inotify event for a subscribed
+basename wakes the host. Save or rename over the entry, a transitive module,
+or the two-byte input to see the next result. An equal save is silent. Enter
+retries a refused batch. Type `q` or close stdin to join and exit.
+
+Each reply gives the cumulative number of source compilations and the number
+of checked guest callbacks entered for that submission. A source replacement
+records one fresh call. Input alone repairs the accepted history and can
+enter zero calls when the guest did not read the changed byte. A reached
+`print` can enter a callback and refuse the recording. The previous result
+and revision stay available.
+
+The controller copies the batch images and continuing observations into the
+worker request. An offered deletion shadows the filesystem just like offered
+bytes. Newly discovered imports use the ordinary disk reader. The coordinator
+reconciles the resulting paths, including unsuccessful lookup candidates,
+after submission. A refused batch retains queued changes and keeps their
+subscriptions through retry. A successful source and input batch records
+once with the submitted input before replacing the old owner. Collection
+observes each path independently. Atomic replacement gives one opened file
+image per observation.
+
+The focused CTest selection is `ctest -R tower-script-import-watch
+--output-on-failure` in a native driver-test build. The Tower fixture checks
+a rename between observation and resolution, refusal of a snapshot allocation,
+dependency repair, callback counts, a fresh Graph interpreter result and
+close with the worker blocked inside an import read.

@@ -154500,3 +154500,54 @@ writer difference remains an observation on this overlay filesystem.
 End-to-end IDE compilation and wide dependency-set performance remain open.
 The [service integration contract](runtime_script_watch.md) gives the
 lifetime, target selection and retry rules.
+
+### Linux script-import submissions from inotify on host 12
+
+Assignment ed9347bd used public checkout `341f4f23` and the manifest's two
+verified Git bundles, native `4c9f4f92` (SHA-256 `694eba5d450b396cb9b4c05c8b672d118daa665d887cb6cc3a8ffaf150c041cf`)
+and watcher `934a8eb2` (`ec36a34591c5156d6f02cd94e6d1cd21e7b887fea0f7cbde72c2939f33147f98`).
+Both require `19f80510`. Local source merge `b88e41d9` retains both builtin
+entries and both preceding journal records. The manager identified its own
+integration as `f7dfc438`. This host built the supplied members on its
+assigned checkout. The verified public bootstrap was `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`.
+
+The prior native fixture manually requested disk reads and the watch fixture
+submitted to a splice oracle. Neither exercised a resolver receiving a stale
+disk path and a newer owned observation. The native host now polls stdin
+and its inotify descriptors. An owner-only flush snapshots all offered paths
+and accepted observations for a source request. The worker owns one
+compiler world and builds a candidate using a scoped input provider for
+direct files, cache comparisons and transitive reads. Disk remains the
+provider for newly discovered probes. The owner joins before disposing of
+input bytes or installing the candidate. Input-only changes to an active
+history retain its executed read set. For a mixed edit the candidate
+history records with the submitted bytes before either source or input is
+published. Failed candidates supply observed paths for the next watch set.
+Accepted subscriptions stay live through failure and the next success prunes
+obsolete paths. The checked image counts actual invocation at callback entry,
+including failed recordings.
+
+The focused Tower fixture drives real rename, deletion and creation events.
+A one-shot refusal of the entry path allocation in the submission kept the
+previous score of 42. Reflushing without pumping read the offered +8 while
+disk already held +9. The two successive scores were 48 and 50. An
+equal-revision conflicting push was invalid. Equal saves and the unused
+input byte ran zero callbacks. The used byte ran one. A new unresolved
+import refused with the old generation callable. Creating it published
+the changed entry and input with a single callback and score 102. A queued
+entry with a reached print compiled, entered one guest callback, refused
+and preserved both published bytes. An independent disk-based Graph
+interpretation printed 102. The FIFO shutdown case confirms the worker
+opened an unoffered import while borrowing its owned entry snapshot. Close
+joins that worker after a delayed writer releases the read.
+
+The first bridge link exposed duplicate byte-buffer implementations from
+the standalone watch and compiler utility object. The script clients now
+import the same byte and UTF-8 implementations once in their entry unit.
+Initial build logs also retain a mistaken borrowed-row pointer, an invalid
+fixture parameter name and one hosted link outside the startup-object
+mount. Building the real target with the SDK mount and running the previous
+on-demand checks verified the corrected path. The watch implementation,
+test commands and memory/performance measurements belong to this Linux
+native service. Browser editor routing and release publication are separate
+manager work.
