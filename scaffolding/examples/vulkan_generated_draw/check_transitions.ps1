@@ -6,21 +6,29 @@ $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
 $package = Join-Path $dir package
 
-function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [string]$Directory = $dir) {
-    $probe = Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput "$Directory/$Name.stdout" -RedirectStandardError "$Directory/$Name.stderr"
-    try {
-        if (!$probe.WaitForExit(1000 * $Seconds)) { throw "$Name exceeded $Seconds seconds" }
-        $probe.WaitForExit()
-        "$($Name)_exit=$($probe.ExitCode)" | Add-Content "$Directory/status.txt"
-        if ($probe.ExitCode -ne 0) { throw "$Name exited $($probe.ExitCode). See $Name.stdout" }
-    } finally {
-        if (!$probe.HasExited) {
-            $probe.Kill($true)
-            if (!$probe.WaitForExit(5000)) { throw "Unable to reap $Name after termination" }
-            $probe.WaitForExit()
-        }
-        $probe.Dispose()
+function Start-WindowProbe([string]$Argument, [string]$Name, [string]$Directory) {
+    Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput "$Directory/$Name.stdout" -RedirectStandardError "$Directory/$Name.stderr"
+}
+
+function Wait-WindowProbe($probe, [string]$Name, [int]$Seconds, [string]$Directory) {
+    if (!$probe.WaitForExit(1000 * $Seconds)) { throw "$Name exceeded $Seconds seconds" }
+    $probe.WaitForExit()
+    "$($Name)_exit=$($probe.ExitCode)" | Add-Content "$Directory/status.txt"
+    if ($probe.ExitCode -ne 0) { throw "$Name exited $($probe.ExitCode). See $Name.stdout" }
+}
+
+function Stop-WindowProbe($probe) {
+    if (!$probe.HasExited) {
+        $probe.Kill($true)
+        if (!$probe.WaitForExit(5000)) { throw 'Unable to reap observer after termination' }
     }
+    $probe.WaitForExit()
+}
+
+function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [string]$Directory = $dir) {
+    $probe = Start-WindowProbe $Argument $Name $Directory
+    try { Wait-WindowProbe $probe $Name $Seconds $Directory }
+    finally { Stop-WindowProbe $probe; $probe.Dispose() }
 }
 
 function Confirm-Runtime($app) {
@@ -47,21 +55,26 @@ function Confirm-Runtime($app) {
     }
 }
 
-function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [switch]$Focus, [switch]$Negative) {
+function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diagnostics.Process]$FocusProbe, [switch]$Negative) {
     "tower_vulkan_window.exe $Arguments" | Set-Content "$dir/command.txt"
     $app = Start-Process "$package/tower_vulkan_window.exe" -ArgumentList $Arguments -NoNewWindow -PassThru -WorkingDirectory $package -Environment $environment -RedirectStandardOutput "$dir/app.stdout" -RedirectStandardError "$dir/app.stderr"
     try {
         if ($Negative) {
             if (!$app.WaitForExit(15000)) { throw 'Unsupported timing request exceeded 15 seconds' }
         } else {
+            if ($FocusProbe) {
+                [IO.File]::WriteAllText("$dir/game.pid.tmp", [string]$app.Id)
+                [IO.File]::Move("$dir/game.pid.tmp", "$dir/game.pid")
+            }
             Confirm-Runtime $app
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
-            if ($Focus) { $arg = "--focus $arg" }
-            Invoke-WindowProbe $arg probe 80
+            if ($FocusProbe) { Wait-WindowProbe $FocusProbe probe 80 $dir }
+            else { Invoke-WindowProbe $arg probe 80 }
             if (!$app.WaitForExit(8000)) { throw 'WM_CLOSE did not retire the game in 8 seconds' }
         }
     } finally {
+        if ($FocusProbe) { Stop-WindowProbe $FocusProbe }
         if (!$app.HasExited) {
             "failure_cleanup close_requested=$($app.CloseMainWindow())" | Add-Content "$dir/status.txt"
             if (!$app.WaitForExit(3000)) {
@@ -102,7 +115,7 @@ try {
         Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
     ) | Set-Content "$dir/host.txt"
     if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne 'c0f847a1ac6eb44b0b79665a75fe2ffe601e307e77894e8c8d6e788ecc6aa680') { throw 'Unexpected game archive or window probe digest' }
+        $probeHash -ne '2794c8e8bb87bc3efb79ef66a9540604f984c9d407590ebb2ad3cc11d96e114d') { throw 'Unexpected game archive or window probe digest' }
     Expand-Archive -LiteralPath $archive -DestinationPath $package
     Copy-Item -LiteralPath $observer -Destination $package
     $observer = Join-Path $package win64_window_probe.exe
@@ -138,7 +151,16 @@ try {
         $focus = (New-Item -ItemType Directory -Path "$dir/focus").FullName
         Copy-Item -LiteralPath "$dir/display-plan.bin" -Destination $focus
         $environment['SDL_EVENT_LOGGING'] = '1'
-        Invoke-Game $focus "--adapter 0 --frames 12000 --exclusive $timing" -Focus
+        $focusProbe = Start-WindowProbe '--focus' probe $focus
+        try {
+            $startup = [Diagnostics.Stopwatch]::StartNew()
+            while (!(Test-Path -LiteralPath "$focus/focus.ready")) {
+                if ($focusProbe.HasExited) { Wait-WindowProbe $focusProbe probe 0 $focus; throw 'Observer exited before helper was ready' }
+                if ($startup.Elapsed.TotalSeconds -ge 15) { throw 'Timed out waiting for foreground helper before game launch' }
+                Start-Sleep -Milliseconds 20
+            }
+            Invoke-Game $focus "--adapter 0 --frames 12000 --exclusive $timing" -FocusProbe $focusProbe
+        } finally { Stop-WindowProbe $focusProbe; $focusProbe.Dispose() }
         # The authoritative snapshot and the fail-on-repair finalizer stay in $dir.
         Invoke-WindowProbe '--after' after-focus-close 5
         Invoke-WindowProbe '--check-focus' drawables 5 -Directory $focus

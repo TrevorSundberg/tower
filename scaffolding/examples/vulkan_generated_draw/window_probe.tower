@@ -47,6 +47,11 @@ var KeyUp: u32 = 2;
 var KeyB: u16 = 66;
 var KeyAlt: u16 = 18;
 var KeyEnter: u16 = 13;
+var KeyTab: u16 = 9;
+var KeyShift: u16 = 16;
+var KeyControl: u16 = 17;
+var KeyLeftWindows: u16 = 91;
+var KeyRightWindows: u16 = 92;
 var CloseMessage: u32 = 16;
 var RemoteSessionMetric: i32 = 4096;
 var CurrentSession: u32 = 4294967295;
@@ -61,6 +66,12 @@ enum Phase: u32 { Initial, Resized, Borderless, Decorated, Fullscreen, Restored,
 fn owned(hwnd: Window*, pid: u32): bool {
     var owner: u32 = 0;
     return hwnd != null && GetWindowThreadProcessId(hwnd, &owner) != 0 && owner == pid;
+}
+fn close_game(hwnd: Window*, pid: u32): bool {
+    if !owned(hwnd, pid) || GetForegroundWindow() != hwnd || PostMessageA(hwnd, CloseMessage, 0, 0) == 0 {
+        puts("cannot close foreground game"); return false;
+    }
+    puts("posted WM_CLOSE"); return true;
 }
 fn geometry(hwnd: Window*, s: State*): bool {
     var origin: Point = default;
@@ -122,6 +133,7 @@ fn observe(hwnd: Window*, pid: u32, monitor: Monitor*, phase: Phase, target: Rec
     var start = GetTickCount64();
     var first: u32 = 0;
     while GetTickCount64() - start < PhaseMs {
+        pump_helper();
         if !owned(hwnd, pid) || !sample(hwnd, s) { puts("lost window identity or native geometry"); return false; }
         if GetForegroundWindow() != hwnd { puts("game lost foreground"); report(hwnd, s, phase); return false; }
         if s.monitor == monitor && matches(s, phase, target) {
@@ -143,16 +155,27 @@ fn observe(hwnd: Window*, pid: u32, monitor: Monitor*, phase: Phase, target: Rec
     printf("geometry_or_fresh_castle_timeout first_color=%06x\n", convert(usize, first), 0, 0, 0);
     return false;
 }
-fn keyboard(hwnd: Window*, pid: u32, alt: bool): bool {
-    if !owned(hwnd, pid) || GetForegroundWindow() != hwnd { puts("input requires foreground game"); return false; }
+fn send_keys(key: u16, alt: bool): bool {
     var keys: Input[4] = default;
-    var key = KeyB;
     var count: u32 = 0;
-    if alt { key = KeyEnter; keys[count++] = {kind: Keyboard, key: KeyAlt, ..default}; }
+    if alt { keys[count++] = {kind: Keyboard, key: KeyAlt, ..default}; }
     keys[count++] = {kind: Keyboard, key: key, ..default};
     keys[count++] = {kind: Keyboard, key: key, flags: KeyUp, ..default};
     if alt { keys[count++] = {kind: Keyboard, key: KeyAlt, flags: KeyUp, ..default}; }
-    return SendInput(count, &keys[0], convert(i32, sizeof(Input))) == count;
+    var sent = SendInput(count, &keys[0], convert(i32, sizeof(Input)));
+    if sent == count { return true; }
+    printf("short keyboard input inserted=%u expected=%u error=%u\n", convert(usize, sent), convert(usize, count), convert(usize, GetLastError()), 0);
+    // Release only keys pressed by the accepted prefix. Attempt Alt even if
+    // releasing the other key fails. Never retry the shortcut.
+    var downs: u32 = 1 + convert(u32, alt);
+    if sent == downs && SendInput(1, &keys[downs], convert(i32, sizeof(Input))) != 1 { puts("failed to release shortcut key"); }
+    if alt && sent != 0 && SendInput(1, &keys[count-1], convert(i32, sizeof(Input))) != 1 { puts("failed to release Alt"); }
+    return false;
+}
+fn keyboard(hwnd: Window*, pid: u32, alt: bool): bool {
+    if !owned(hwnd, pid) || GetForegroundWindow() != hwnd { puts("input requires foreground game"); return false; }
+    if alt { return send_keys(KeyEnter, true); }
+    return send_keys(KeyB, false);
 }
 extern fn _spawnv(wait_mode: i32, path: u8*, args: u8**): i64;
 struct Message { window: Window*; message: u32; wparam: usize; lparam: i64; time: u32; point: Point; private_value: u32; }
@@ -185,8 +208,7 @@ extern fn GetCursorPos(point: Point*): i32;
 extern fn SetCursorPos(x: i32, y: i32): i32;
 extern fn WindowFromPoint(point: u64): Window*;
 
-var Topmost: usize = ~convert(usize, 0);
-var ShowNoMoveSizeActivate: u32 = 64 | 1 | 2 | 16;
+var ShowNoMoveSize: u32 = 64 | 1 | 2;
 var LeftDown: u32 = 2;
 var LeftUp: u32 = 4;
 var RemoveMessage: u32 = 1;
@@ -215,31 +237,25 @@ fn hit(point: Point): Window* {
     return WindowFromPoint(convert(u64, bits(u32, point.x)) | (convert(u64, bits(u32, point.y)) << 32));
 }
 
-fn inspect_helper(label: u8*, helper: Window*, target: Point): bool {
-    var actual: Point; var rect: Rect;
-    printf("helper_stage=%s tick=%llu visible=%d\n", bits(usize, label), convert(usize, GetTickCount64()), convert(usize, IsWindowVisible(helper)), 0);
-    if GetWindowRect(helper, &rect) == 0 || GetCursorPos(&actual) == 0 { puts("helper rect or cursor unavailable"); return false; }
-    rect_line("helper_ltrb=%d,%d,%d,%d\n", rect);
-    window_identity("helper_window", helper);
-    printf("requested=%d,%d actual=%d,%d\n", convert(usize, target.x), convert(usize, target.y), convert(usize, actual.x), convert(usize, actual.y));
-    window_identity("requested_hit", hit(target)); window_identity("actual_hit", hit(actual));
-    window_identity("foreground", GetForegroundWindow());
-    fflush(null); return true;
+fn pump_helper(): void {
+    var msg: Message;
+    while PeekMessageA(&msg, null, 0, 0, RemoveMessage) != 0 { DispatchMessageA(&msg); }
 }
-
+fn trace_foreground(label: u8*, hwnd: Window*): void {
+    printf("tick=%llu ", convert(usize, GetTickCount64()), 0, 0, 0);
+    window_identity(label, hwnd);
+    fflush(null);
+}
 fn wait_foreground(game: Window*, pid: u32, helper: Window*, wanted: Window*, hold_ms: u64): bool {
     var start = GetTickCount64();
-    var since: u64 = 0;
+    var since: u64 = 0; var previous: Window* = null;
     while GetTickCount64() - start < PhaseMs {
-        var msg: Message;
-        if PeekMessageA(&msg, null, 0, 0, RemoveMessage) != 0 { DispatchMessageA(&msg); }
+        pump_helper();
         if !owned(game, pid) || !owned(helper, GetCurrentProcessId()) || IsWindowVisible(helper) == 0 {
             puts("game or visible focus helper lost identity"); return false;
         }
         var foreground = GetForegroundWindow();
-        if foreground != null && foreground != helper && foreground != game {
-            window_identity("unexpected_foreground", foreground); return false;
-        }
+        if foreground != previous { trace_foreground("switch_foreground", foreground); previous = foreground; }
         if foreground == wanted {
             if since == 0 { since = GetTickCount64(); }
             if GetTickCount64() - since >= hold_ms { return true; }
@@ -257,77 +273,31 @@ fn mode_sample(executable: u8*, command: u8*): bool {
     return true;
 }
 
-fn click_queue(game: Window*, gui: GuiThreadInfo*): bool {
-    if GetGUIThreadInfo(0, gui) == 0 || gui.active != game || gui.capture != null || gui.menu != null || gui.move_size != null {
+fn usable_queue(source: Window*): bool {
+    var gui: GuiThreadInfo = {size: convert(u32, sizeof(GuiThreadInfo)), ..default};
+    if GetGUIThreadInfo(0, &gui) == 0 || gui.active != source || gui.capture != null || gui.menu != null || gui.move_size != null {
         window_identity("input_active", gui.active); window_identity("input_capture", gui.capture);
         puts("foreground input queue unavailable or busy"); return false;
     }
-    if GetAsyncKeyState(LeftButton) < 0 { puts("left button already held"); return false; }
     return true;
 }
-fn activate_helper(game: Window*, pid: u32, helper: Window*, target: Point, moved: bool*): bool {
-    if !owned(game, pid) { window_identity("game_owner_changed", game); return false; }
-    if !owned(helper, GetCurrentProcessId()) || GetAncestor(helper, RootWindow) != helper { window_identity("invalid_helper", helper); return false; }
-    if IsWindowVisible(helper) == 0 { puts("helper still hidden after show"); return false; }
-    var foreground = GetForegroundWindow();
-    if foreground == helper { puts("helper became foreground during setup; checking new SDL loss"); return true; }
-    if foreground != game { window_identity("unexpected_before_activation", foreground); return false; }
-    // Request activation of our own top-level HWND. Windows may deny it.
-    var granted = SetForegroundWindow(helper);
-    printf("SetForegroundWindow(helper)=%d tick=%llu\n", convert(usize, granted), convert(usize, GetTickCount64()), 0, 0);
-    if !inspect_helper("activation_request", helper, target) { return false; }
-    if granted != 0 || GetForegroundWindow() == helper { return true; }
-
-    // A denied request can still be followed by a real client click when the
-    // foreground game has no mouse capture and the helper is the hit target.
-    var wait = GetTickCount64();
-    var target_hit = hit(target);
-    while target_hit == game && GetTickCount64() - wait < 500 {
-        if GetForegroundWindow() != game { break; }
-        Sleep(20); target_hit = hit(target);
+fn task_switch(game: Window*, pid: u32, helper: Window*, source: Window*, destination: Window*): bool {
+    var keys: u16[6] = {KeyTab, KeyAlt, KeyShift, KeyControl, KeyLeftWindows, KeyRightWindows};
+    foreach (var key in &keys) {
+        if GetAsyncKeyState(convert(i32, key)) < 0 {
+            printf("switch blocked by held key=%u\n", convert(usize, key), 0, 0, 0); return false;
+        }
     }
-    if GetForegroundWindow() == helper { puts("helper became foreground while waiting for z-order"); return true; }
-    if target_hit != helper { inspect_helper("target_obscured", helper, target); return false; }
-    if GetForegroundWindow() != game || !owned(game, pid) { puts("game lost foreground before cursor placement"); return false; }
-    var gui: GuiThreadInfo = {size: convert(u32, sizeof(GuiThreadInfo)), ..default};
-    if !click_queue(game, &gui) { return false; }
-    if SetCursorPos(target.x, target.y) == 0 { puts("cannot position cursor on helper"); return false; }
-    *moved = true;
-    if !inspect_helper("cursor_placed", helper, target) { return false; }
-    if GetForegroundWindow() == helper { puts("cursor placement activated helper; no click sent"); return true; }
-    var actual: Point;
-    if !click_queue(game, &gui) { return false; }
-    if GetCursorPos(&actual) == 0 { puts("cannot read cursor before click"); return false; }
-    if actual.x != target.x || actual.y != target.y {
-        printf("click cursor mismatch requested=%d,%d actual=%d,%d\n", convert(usize, target.x), convert(usize, target.y), convert(usize, actual.x), convert(usize, actual.y));
-        window_identity("unexpected_cursor_hit", hit(actual)); return false;
-    }
-    var recipient = hit(actual);
-    if recipient != helper { window_identity("unexpected_click_hit", recipient); return false; }
-    foreground = GetForegroundWindow();
-    if foreground == helper { puts("helper already active at click gate"); return true; }
-    if foreground != game { window_identity("unexpected_click_foreground", foreground); return false; }
-    if !owned(game, pid) { window_identity("changed_click_game", game); return false; }
-    if !owned(helper, GetCurrentProcessId()) { window_identity("changed_click_helper", helper); return false; }
-    var click: MouseInput[2] = {{flags: LeftDown, ..default}, {flags: LeftUp, ..default}};
-    var count = convert(u32, sizeof(decltype(click)) / sizeof(MouseInput));
-    var sent = SendInput(count, bits(Input*, &click[0]), convert(i32, sizeof(MouseInput)));
-    if sent != count {
-        if sent == 1 && SendInput(1, bits(Input*, &click[1]), convert(i32, sizeof(MouseInput))) != 1 { puts("could not release left button"); }
-        puts("focus click failed"); return false;
-    }
-    var start = GetTickCount64(); var down = false;
-    while GetTickCount64() - start < PhaseMs {
-        var msg: Message;
-        if PeekMessageA(&msg, null, 0, 0, RemoveMessage) != 0 {
-            DispatchMessageA(&msg);
-            if msg.window == helper && msg.message == MouseLeftDown { down = true; }
-            if down && msg.window == helper && msg.message == MouseLeftUp { puts("helper received left down and up"); return true; }
-        } else { Sleep(10); }
-    }
-    puts("helper did not receive both click messages"); return false;
+    trace_foreground("before_alt_tab", GetForegroundWindow());
+    if !owned(game, pid) || !owned(helper, GetCurrentProcessId()) || GetAncestor(game, RootWindow) != game
+        || GetAncestor(helper, RootWindow) != helper || IsWindowVisible(helper) == 0 || IsWindowVisible(game) == 0
+        || !usable_queue(source) || GetForegroundWindow() != source { puts("Alt+Tab source or peer unavailable"); return false; }
+    if !send_keys(KeyTab, true) { return false; }
+    printf("alt_tab_inserted expected_foreground=%p tick=%llu\n", bits(usize, destination), convert(usize, GetTickCount64()), 0, 0);
+    if !wait_foreground(game, pid, helper, destination, 0) { return false; }
+    trace_foreground("after_alt_tab", destination);
+    return true;
 }
-
 fn focus_away(game: Window*, pid: u32, monitor: Monitor*, helper: Window*, executable: u8*, baseline: FocusEvents): bool {
     for (var i: u32 = 0; i < 2; i++) {
         var hold_ms: u64 = 0; if i != 0 { hold_ms = 1200; }
@@ -355,10 +325,7 @@ fn focus_away(game: Window*, pid: u32, monitor: Monitor*, helper: Window*, execu
     }
     printf("held_sdl_window=%u losses=%u regains=%u\n", convert(usize, events.window), convert(usize, events.losses), convert(usize, events.regains), 0);
     puts("focus_away_verified");
-    if !owned(game, pid) || !owned(helper, GetCurrentProcessId()) || GetForegroundWindow() != helper || SetForegroundWindow(game) == 0 {
-        puts("foreground helper could not activate the game"); return false;
-    }
-    if !wait_foreground(game, pid, helper, game, 0) { return false; }
+    if !task_switch(game, pid, helper, helper, game) { return false; }
     if IsIconic(game) != 0 {
         puts("requested SC_RESTORE for foreground iconic game");
         if PostMessageA(game, SystemCommand, SystemRestore, 0) == 0 { puts("cannot post restore"); return false; }
@@ -372,42 +339,17 @@ fn focus_away(game: Window*, pid: u32, monitor: Monitor*, helper: Window*, execu
     return true;
 }
 
-fn observe_focus(game: Window*, pid: u32, monitor: Monitor*, executable: u8*): bool {
+fn observe_focus(game: Window*, pid: u32, monitor: Monitor*, helper: Window*, executable: u8*): bool {
     var state: State;
     if !observe(game, pid, monitor, Phase.Fullscreen, default, &state) || !mode_sample(executable, "--during") || !flushed_swapchain() { return false; }
-    var saved: Point;
-    if GetCursorPos(&saved) == 0 { puts("cannot save cursor"); return false; }
-    var description: WindowClass = {procedure: DefWindowProcA, module: GetModuleHandleA(null), name: "TowerFocusProbe", ..default};
-    if RegisterClassA(&description) == 0 { puts("cannot register helper class"); return false; }
-    defer UnregisterClassA(description.name, description.module);
     var baseline: FocusEvents;
     if !read_focus_events(&baseline) || baseline.away || baseline.closed || !baseline.fullscreen {
         puts("missing live SDL fullscreen baseline"); return false;
     }
-    window_identity("baseline_game", game);
-    window_identity("before_create_foreground", GetForegroundWindow());
-    printf("before_create tick=%llu sdl_window=%u losses=%u regains=%u\n", convert(usize, GetTickCount64()),
+    printf("baseline tick=%llu sdl_window=%u losses=%u regains=%u\n", convert(usize, GetTickCount64()),
         convert(usize, baseline.window), convert(usize, baseline.losses), convert(usize, baseline.regains));
-    if !owned(game, pid) || GetForegroundWindow() != game { puts("game not foreground immediately before helper setup"); return false; }
-    var helper = CreateWindowExA(0, description.name, "Tower focus observer", OverlappedWindow,
-        state.screen.left + 30, state.screen.top + 30, 220, 100, null, null, description.module, null);
-    if helper == null { puts("cannot create focus helper"); return false; }
     printf("helper=%p helper_pid=%u game=%p game_pid=%u\n", bits(usize, helper), convert(usize, GetCurrentProcessId()), bits(usize, game), convert(usize, pid));
-    var target: Point = {x: 20, y: 16};
-    var away = false; var moved = false;
-    if ClientToScreen(helper, &target) != 0 && inspect_helper("before_z_order", helper, target) {
-        var begin = GetTickCount64();
-        var shown = SetWindowPos(helper, bits(Window*, Topmost), 0, 0, 0, 0, ShowNoMoveSizeActivate);
-        printf("SetWindowPos=%d start_tick=%llu end_tick=%llu\n", convert(usize, shown), convert(usize, begin), convert(usize, GetTickCount64()), 0);
-        away = inspect_helper("after_z_order", helper, target) && shown != 0
-            && activate_helper(game, pid, helper, target, &moved) && focus_away(game, pid, monitor, helper, executable, baseline);
-    } else {
-        puts("could not measure helper before z-order change");
-    }
-    var destroyed = DestroyWindow(helper);
-    var cursor_restored = !moved || SetCursorPos(saved.x, saved.y) != 0;
-    if destroyed == 0 || !cursor_restored { puts("cannot destroy helper or restore cursor"); return false; }
-    if !away { puts("focus transfer failed"); return false; }
+    if !task_switch(game, pid, helper, game, helper) || !focus_away(game, pid, monitor, helper, executable, baseline) { return false; }
     puts("focus_regain_verified");
     // Sample inside the actual client even if restoration misplaced it.
     // The post-close report rejects that geometry after preserving the pixels.
@@ -418,16 +360,16 @@ fn observe_focus(game: Window*, pid: u32, monitor: Monitor*, executable: u8*): b
     }
     printf("regained_sdl_window=%u losses=%u regains=%u\n", convert(usize, events.window), convert(usize, events.losses), convert(usize, events.regains), 0);
     printf("regained_covers_output=%u\n", convert(usize, same(state.outer, state.screen) && same(state.client, state.screen)), 0, 0, 0);
-    return owned(game, pid) && GetForegroundWindow() == game && PostMessageA(game, CloseMessage, 0, 0) != 0;
+    return close_game(game, pid);
 }
 
-fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*, kind: ProbeCase): bool {
+fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*, helper: Window*): bool {
     var plan: DisplayPlan;
     var info: MonitorInfo = {size: convert(u32, sizeof(MonitorInfo)), ..default};
     if !load_plan(&plan) || GetMonitorInfoA(monitor, &info) == 0 || strcmp(&info.device[0], &plan.info.device[0]) != 0 {
         puts("game monitor differs from original display snapshot"); return false;
     }
-    if kind == ProbeCase.Focus { return observe_focus(hwnd, pid, monitor, executable); }
+    if helper != null { return observe_focus(hwnd, pid, monitor, helper, executable); }
     var phases: Phase[3] = {Phase.Fullscreen, Phase.Initial, Phase.Fullscreen};
     for (var i: usize = 0; i < sizeof(decltype(phases)) / sizeof(Phase); i++) {
         if i != 0 && !keyboard(hwnd, pid, true) { puts("exclusive Alt+Enter failed"); return false; }
@@ -444,11 +386,11 @@ fn observe_exclusive(hwnd: Window*, pid: u32, monitor: Monitor*, executable: u8*
         }
         if !mode_sample(executable, command) { return false; }
     }
-    return owned(hwnd, pid) && PostMessageA(hwnd, CloseMessage, 0, 0) != 0;
+    return close_game(hwnd, pid);
 }
-fn probe(pid: u32, kind: ProbeCase, executable: u8*): bool {
+fn session_ready(kind: ProbeCase): bool {
     if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
-    printf("pid=%u SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, pid), convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0);
+    printf("SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0, 0);
     var protocol: u16* = null; var bytes: u32 = 0;
     if WTSQuerySessionInformationW(null, CurrentSession, ClientProtocolType, &protocol, &bytes) != 0 {
         defer WTSFreeMemory(bits(void*, protocol));
@@ -456,19 +398,35 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*): bool {
         printf("WTSClientProtocolType=%u (0 console, 2 RDP)\n", convert(usize, *protocol), 0, 0, 0);
         if kind == ProbeCase.Focus && (*protocol != 0 || GetSystemMetrics(RemoteSessionMetric) != 0) { puts("focus check requires the local console"); return false; }
     } else { printf("WTS session protocol unavailable error=%u\n", convert(usize, GetLastError()), 0, 0, 0); if kind == ProbeCase.Focus { return false; } }
+    return true;
+}
+fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
+    printf("game_pid=%u\n", convert(usize, pid), 0, 0, 0);
     var hwnd: Window* = null;
     var start = GetTickCount64();
     while GetTickCount64() - start < PhaseMs {
+        if helper != null {
+            pump_helper();
+            var active = GetForegroundWindow();
+            if active != null && active != helper && !owned(active, pid) { trace_foreground("unexpected_startup_window", active); return false; }
+        }
         hwnd = FindWindowExA(null, hwnd, null, "Tower Vulkan Window");
-        if owned(hwnd, pid) { break; }
+        if owned(hwnd, pid) && (helper == null || IsWindowVisible(hwnd) != 0) { break; }
         if hwnd == null { Sleep(50); }
     }
-    if !owned(hwnd, pid) { puts("could not find game title owned by supplied PID"); return false; }
-    if GetForegroundWindow() != hwnd { SetForegroundWindow(hwnd); Sleep(150); }
+    if !owned(hwnd, pid) || (helper != null && IsWindowVisible(hwnd) == 0) { puts("could not find game window owned by supplied PID"); return false; }
+    if helper != null {
+        if GetForegroundWindow() == helper && owned(helper, GetCurrentProcessId()) && owned(hwnd, pid) {
+            // The foreground helper can hand the launch to the supervised game.
+            printf("launch_game_activation=%d\n", convert(usize, SetForegroundWindow(hwnd)), 0, 0, 0);
+        }
+        if !wait_foreground(hwnd, pid, helper, hwnd, 0) { return false; }
+        trace_foreground("launched_game_foreground", hwnd);
+    } else { if GetForegroundWindow() != hwnd { SetForegroundWindow(hwnd); Sleep(150); } }
     var s: State;
     if !sample(hwnd, &s) { puts("cannot sample initial monitor"); return false; }
     var monitor = s.monitor;
-    if kind != ProbeCase.Window { return observe_exclusive(hwnd, pid, monitor, executable, kind); }
+    if kind != ProbeCase.Window { return observe_exclusive(hwnd, pid, monitor, executable, helper); }
     var target: Rect = default;
     if !observe(hwnd, pid, monitor, Phase.Initial, target, &s) { return false; }
     var x = s.screen.left + 80; var y = s.screen.top + 90;
@@ -489,11 +447,88 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*): bool {
         if (phase == Phase.Decorated || phase == Phase.Restored)
             && (!same(s.outer, resized.outer) || s.style != resized.style) { puts("decorated frame did not return"); return false; }
     }
-    return owned(hwnd, pid) && PostMessageA(hwnd, CloseMessage, 0, 0) != 0;
+    return close_game(hwnd, pid);
+}
+// The supervisor starts the game only after this top-level window has held
+// the foreground. It publishes the launched PID by renaming a complete file.
+fn seed_foreground(helper: Window*): bool {
+    if SetWindowPos(helper, null, 0, 0, 0, 0, ShowNoMoveSize) == 0 { puts("could not show task window"); return false; }
+    pump_helper();
+    if !owned(helper, GetCurrentProcessId()) || IsWindowVisible(helper) == 0 || GetAncestor(helper, RootWindow) != helper { return false; }
+    if GetForegroundWindow() == helper { return true; }
+    // Before the game exists, a real click can select our unobscured client.
+    // Refuse a covered point, a captured mouse or a held left button.
+    var target: Point = {x: 20, y: 16}; var saved: Point;
+    if ClientToScreen(helper, &target) == 0 || hit(target) != helper || GetCursorPos(&saved) == 0 { puts("seed helper client unavailable"); return false; }
+    if SetCursorPos(target.x, target.y) == 0 { puts("cannot reach seed helper"); return false; }
+    var actual: Point; var clicked = false;
+    if GetCursorPos(&actual) != 0 && actual.x == target.x && actual.y == target.y && usable_queue(GetForegroundWindow())
+        && GetAsyncKeyState(LeftButton) >= 0 && owned(helper, GetCurrentProcessId()) && hit(actual) == helper {
+        var click: MouseInput[2] = {{flags: LeftDown, ..default}, {flags: LeftUp, ..default}};
+        var count = convert(u32, sizeof(decltype(click)) / sizeof(MouseInput));
+        var sent = SendInput(count, bits(Input*, &click[0]), convert(i32, sizeof(MouseInput)));
+        printf("prelaunch_click_inserted=%u\n", convert(usize, sent), 0, 0, 0);
+        if sent == 1 && SendInput(1, bits(Input*, &click[1]), convert(i32, sizeof(MouseInput))) != 1 { puts("could not release seed click"); }
+        if sent == count {
+            var start = GetTickCount64(); var down = false;
+            while GetTickCount64() - start < PhaseMs && !clicked {
+                var msg: Message;
+                if PeekMessageA(&msg, null, 0, 0, RemoveMessage) != 0 {
+                    DispatchMessageA(&msg);
+                    if msg.window == helper && msg.message == MouseLeftDown { down = true; }
+                    if down && msg.window == helper && msg.message == MouseLeftUp { clicked = true; }
+                } else { Sleep(10); }
+            }
+        }
+    }
+    return SetCursorPos(saved.x, saved.y) != 0 && clicked && GetForegroundWindow() == helper;
+}
+fn focus_launch(executable: u8*): bool {
+    if !session_ready(ProbeCase.Focus) { return false; }
+    var plan: DisplayPlan;
+    if !load_plan(&plan) { return false; }
+    var description: WindowClass = {procedure: DefWindowProcA, module: GetModuleHandleA(null), name: "TowerFocusProbe", ..default};
+    if RegisterClassA(&description) == 0 { puts("cannot register helper class"); return false; }
+    defer UnregisterClassA(description.name, description.module);
+    var helper = CreateWindowExA(0, description.name, "Tower focus observer", OverlappedWindow,
+        plan.info.screen.left + 30, plan.info.screen.top + 30, 220, 100, null, null, description.module, null);
+    if helper == null { puts("cannot create task window"); return false; }
+    defer DestroyWindow(helper);
+    if !seed_foreground(helper) { trace_foreground("seed_failed_foreground", GetForegroundWindow()); return false; }
+    trace_foreground("prelaunch_helper_foreground", helper);
+    var ready = fopen("focus.ready", "wb");
+    if ready == null || fclose(ready) != 0 { puts("cannot signal foreground helper"); return false; }
+    var start = GetTickCount64();
+    var first_after_helper: Window* = null;
+    while GetTickCount64() - start < PhaseMs {
+        pump_helper();
+        var active = GetForegroundWindow();
+        if active != null && active != helper && active != first_after_helper {
+            trace_foreground("foreground_while_waiting_for_pid", active);
+            if first_after_helper != null { puts("task order changed before PID handoff"); return false; }
+            first_after_helper = active;
+        }
+        var file = fopen("game.pid", "r");
+        if file != null {
+            var line: u8[32]; var pid: u32 = 0; var end: u8*;
+            var valid = fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null;
+            if valid {
+                line[strcspn(&line[0], "\r\n")] = 0;
+                pid = strtoul(&line[0], &end, 10);
+                valid = pid != 0 && *end == 0;
+            }
+            fclose(file);
+            if !valid || (first_after_helper != null && !owned(first_after_helper, pid)) { puts("invalid game PID or intervening foreground owner"); return false; }
+            return probe(pid, ProbeCase.Focus, executable, helper);
+        }
+        Sleep(10);
+    }
+    puts("timed out waiting for supervised game PID"); return false;
 }
 fn run_probe(argc: i32, argv: u8**): bool {
     if argc == 2 {
         var command = argv[1];
+        if strcmp(command, "--focus") == 0 { return focus_launch(argv[0]); }
         if strcmp(command, "--plan") == 0 { return make_plan(); }
         if strcmp(command, "--after") == 0 { return restored_mode(false); }
         if strcmp(command, "--cleanup") == 0 { return restored_mode(true); }
@@ -518,12 +553,10 @@ fn run_probe(argc: i32, argv: u8**): bool {
     }
     var kind = ProbeCase.Window;
     if argc == 3 && strcmp(argv[1], "--exclusive") == 0 { kind = ProbeCase.Exclusive; }
-    if argc == 3 && strcmp(argv[1], "--focus") == 0 { kind = ProbeCase.Focus; }
     if argc != 2 && kind == ProbeCase.Window { puts("expected a game PID or observer command"); return false; }
     var end: u8*;
     var pid = strtoul(argv[argc-1], &end, 10);
-    if pid == 0 || *end != 0 || !probe(pid, kind, argv[0]) { return false; }
-    puts("posted WM_CLOSE"); return true;
+    return pid != 0 && *end == 0 && session_ready(kind) && probe(pid, kind, argv[0], null);
 }
 fn window_probe(): void {
     var argc: i32; var argv: u8**; var env: u8**; var startup: i32 = 0;
