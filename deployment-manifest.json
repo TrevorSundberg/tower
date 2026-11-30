@@ -137,7 +137,7 @@
     "match.tower": "e2764d547a971fd9d106106a4df8fb7c7540a8ec2d0db9e2ea9b99094e3e8cbb",
     "memory.tower": "8e5bbffd33b8cb0dabc48fcb7e49d251f4021677c5d3de24abe3a174e4f889f2",
     "replacements.tower": "0ba5f28f09f8158cc9dec49ecfa1f1a8fa2597cb31c7d43ad3fbb3cb92c09aba",
-    "script_runtime.wasm": "db6f1b95e616778ff068b09875e80c60f2da08b3002537552da143c7ce314108",
+    "script_runtime.wasm": "ed7a89e89b376b9133b4257865fb506034550b6d1ccac5f2f85cff2d0b29467e",
     "script_watch.wasm": "b454854aaf6cbf4a8c827e7199e26aa745e33498b71361fc7fdfc17f85e899f1",
     "shader_indirect/data/color.bin": "3674e66662bccdaee2b008a76fb2116bbf8261e8349b02908ba94e564420f0ed",
     "shader_indirect/data/flat_inputs.bin": "e9df879ac2410b03261a92cd22d1f967bc107f8a4cdfa343f43027fa5e654156",
@@ -10847,6 +10847,21 @@
       "workerEvidenceSha256": "33cd0a0025884ecd2cf7d93cf8b54350a9f9e57aa7bddf4bd6ccc055f1e9d85d",
       "assets": {
         "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11"
+      }
+    },
+    "checkedScriptRuntimeQualification": {
+      "publicationSourceCommit": "795116093c8d4e45c0a4be95dfaa1a8a97ad8461",
+      "sourceCommit": "bf11151b91c1cb80b0a32387980dee918193c4d6",
+      "sourceTree": "72b54c3aef8b6578336932e2e38bd4fe58bb6fad",
+      "qualification": "984a3e0d-faa0-4a6c-af37-1a66cd35fbbb",
+      "workerEvidenceSha256": "19a14b1c0c4cbddf3a22662e5d4b896e69a14c2c79057491cba1d8102b658b45",
+      "compilerInputsSha256": "ad7d26f3957391592d748ff87e691a2e5a81aa587f665146f128468f4a510825",
+      "linkInputsSha256": "b8030de47e248a613db3620433950b53df4fdea841408778c6af9f2d5906db0d",
+      "previousAssetSha256": "db6f1b95e616778ff068b09875e80c60f2da08b3002537552da143c7ce314108",
+      "runtime": "CheckedFastV1",
+      "wasmSdk": "WASI SDK 34",
+      "assets": {
+        "script_runtime.wasm": "ed7a89e89b376b9133b4257865fb506034550b6d1ccac5f2f85cff2d0b29467e"
       }
     }
   }
