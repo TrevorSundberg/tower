@@ -163823,3 +163823,37 @@ modules and depfiles. Diagnostics matched after normalizing checkout paths.
 Compiler sanitizer checks, device sanitizer findings and timings above apply
 to this build. Browser execution of the scaled shader is assigned to shared
 pool job `274cf953-f193-4093-aa4c-78ddf3801f65`.
+
+### Returning to a floating window after a selected-display fullscreen launch
+
+On rendering host 2, job `09439842-5cc9-40e7-bc27-8cab9b66d7a6`
+started the ordinary game fullscreen on the 2× secondary display while
+the primary had focus. Each run used the executable from `85204df4`
+and SDL 3.2.24. The manager matched both binaries to the published
+`b63a32f8` Linux archive. The checkout was `9134c2f8`. Sway 1.7
+used Pixman on two virtual outputs, and Vulkan used Mesa 22.3.6 llvmpipe.
+
+| Action | Floating client or fullscreen output | Desktop fullscreen drawable | Exclusive drawable |
+| --- | --- | --- | --- |
+| Launch on SDL display 1 | Secondary, 800×500 logical | 1600×1000 | 800×600 |
+| Leave fullscreen | Secondary, 720×450 client | 1440×900 | 1440×900 |
+| Move and resize | Primary, 507×266 client at (386, 278) | 507×266 | 507×266 |
+| Re-enter fullscreen | Primary, 1280×800 logical | 1280×800 | 800×600 |
+| Leave fullscreen again | Primary, 507×266 client at (386, 278) | 507×266 | 507×266 |
+
+Both displays offered the 800×600 timing at 60 Hz. The manager followed
+the keyboard events and fullscreen requests on the same Wayland toplevel.
+At all six observations per run, including the move before resize, the
+last buffer committed to its surface matched the Vulkan swapchain extent.
+The Sway tree confirmed the decorated client returned to its previous
+rectangle. The four fullscreen PNGs matched the archived startup controls
+byte for byte. Decoding all eight floating captures reproduced the castle
+and its background across 3,779,448 client pixels. After each clean exit
+both outputs matched their pre-launch screenshots.
+
+The manager verified all 119 indexed files in the 584,307-byte archive,
+SHA-256 `92dc6aeca75942d7568e756424eede4d586caaa6bfc07c6d77370c9fbeee5102`.
+This documents the existing binary. No runtime or performance change was
+measured. Physical scanout and hardware Vulkan were outside these runs.
+Job `73005796-6265-4156-8060-f6576999e584` covers re-entry on a display
+that lacks the chosen timing.
