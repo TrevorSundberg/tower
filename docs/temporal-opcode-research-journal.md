@@ -154296,3 +154296,11 @@ guest and download routes on tower-lang.org returned HTTP 404. The standalone
 HTML in the newer Pages Git snapshot was downloadable and matched the asset
 manifest's SHA-256 `3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1`.
 [Standalone fare meter](https://raw.githubusercontent.com/TrevorSundberg/tower/24e21614e60a783d3bef2815cdaadc6853f30786/downloads/temporal_fare_meter.html)
+
+### Win64 bound-vertex desktop qualification on host 11
+
+Assignment f764fe75 starts at public f745e883. The Win64 entry imports the
+ordinary SDL window, including the Linux bound-vertex recorder and C key.
+The sealed generated-draw ZIP predates those inputs. Build a separate
+package and measure desktop RGB from the same foreground HWND across a
+fresh C press and resize. Submit the source and package for manager review.
