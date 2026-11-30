@@ -131,6 +131,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       'index.html',
       'tower-shader-window-a4586805-macos-universal.tar.gz',
       'tower-vulkan-window-b111f81d-linux-x64.tar.gz',
+      'tower-vulkan-window-b63a32f8-linux-x64.tar.gz',
       'temporal_fare_meter.html',
       'f6229d1e-script-import-linux-x64.tar.gz',
       '50863cd6-script-watch-linux-x64.tar.gz',

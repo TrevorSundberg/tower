@@ -1,6 +1,6 @@
 # Tower Vulkan Window for Linux x86-64
 
-[Download the Linux x86-64 castle with display-mode listing (1.3 MB)](../../../playground/examples/downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz?raw=1)
+[Download the Linux x86-64 castle with startup display selection (1.3 MB)](../../../playground/examples/downloads/tower-vulkan-window-b63a32f8-linux-x64.tar.gz?raw=1)
 
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
 
@@ -22,12 +22,11 @@ On a Wayland desktop the launcher asks SDL to try Wayland first and then X11. On
 
 An unavailable exclusive timing exits with a diagnostic. An unsupported presentation mode also fails. Third-party notices are in `licenses/`.
 
-The linked `b111f81d` download uses SDL's default display placement. To select an output by ID, build the current game and use `--display ID` with `--desktop` or `--exclusive`. [Build and display-selection commands](../tower_vulkan_window.md#build-and-open)
-
-In the download, run `./open --list-display-modes` on its own. Copy a timing offered on the default output and put `./open` before it. For example, **if your listing includes this timing**, run:
+Run `./open --list-display-modes` on its own. Find the output you want and copy its `display_id`. For example, if ID 2 offers the timing below, either command starts the game on that display. Omit `--display ID` for automatic placement. List again after changing displays.
 
 ```sh
-./open --exclusive 800 600 60000 1000 --frames 120
+./open --display 2 --desktop --frames 120
+./open --display 2 --exclusive 800 600 60000 1000 --frames 120
 ```
 
 The last two numbers give the refresh rate as a fraction in Hz. Omit `--frames 120` to play until you close the window. On Wayland the compositor can scale the drawable to its output. On TigerVNC, choose the current desktop timing because switching to another cannot reliably restore that desktop.
@@ -38,22 +37,24 @@ returned after the game exited. [Capture and timing checks](../../../docs/tempor
 
 ### Reproduce the Linux game archive
 
-Use the Linux x64 game built from `b111f81d2c38e57f621a60f6930fabac9701998e`. Follow the linked build commands with the checked-in bootstrap, Debian LLVM 19.1.7, glibc development files and the bundled SDL from the `5824adeb` archive. Set `SDL3_LIBRARY` to the absolute path of its extracted `lib/libSDL3.so.0`. [Source and build commands at b111f81d](https://github.com/TrevorSundberg/tower/blob/b111f81d2c38e57f621a60f6930fabac9701998e/scaffolding/examples/tower_vulkan_window.md#build-and-open)
+Use the qualified Linux x64 ELF from the startup-display producer packet (`5cf8148a-0d56-4410-9fdb-32880480fe39`, member `./bin/game`). The integrated game at `b63a32f8` reproduced the producer object. [Linux build and link commands](https://github.com/TrevorSundberg/tower/blob/b63a32f896a3dd8b9c00e6bf05b3751554fb891a/scaffolding/examples/tower_vulkan_window.md#build-and-open)
 
-From the checkout containing the packaging recipe, run the following with the rebuilt executable and a fresh output path.
+From the checkout containing the packaging recipe, run the following with that executable and a fresh output path.
 
 ```sh
 scaffolding/examples/linux_window/package_display_modes.sh \
-    /path/to/build/native_window/tower_vulkan_window \
-    playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz \
-    ./tower-vulkan-window-b111f81d-linux-x64.tar.gz
+    /path/to/bin/game \
+    playground/examples/downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz \
+    ./tower-vulkan-window-b63a32f8-linux-x64.tar.gz
 ```
 
 | File | SHA-256 |
 | --- | --- |
-| `tower-vulkan-window-b111f81d-linux-x64.tar.gz` (1,295,842 bytes) | `811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d` |
-| `tower_vulkan_window` | `260958436e72cd134dfe1b92147870cab855ea1d6a375d270286f2f548dbe664` |
+| `tower-vulkan-window-b63a32f8-linux-x64.tar.gz` (1,297,271 bytes) | `354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174` |
+| `tower_vulkan_window` | `2c52011b3b58b6be344b7d706440dfb3a4eb7119ca48da462971ee046bfd99fe` |
 | `lib/libSDL3.so.0` | `a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf` |
+
+The previous release includes the recipe and hashes for the listing-only game. [Reproduce the b111f81d download](https://github.com/TrevorSundberg/tower/blob/df30469df648b8fd31b07dd3dd26a7fe3ab0f8b3/scaffolding/examples/linux_window/README.md#reproduce-the-linux-game-archive)
 
 ### Reproduce the earlier 5824adeb archive
 
