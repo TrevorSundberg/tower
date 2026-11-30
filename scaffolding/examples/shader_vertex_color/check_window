@@ -1,18 +1,33 @@
 #!/usr/bin/env bash
 # Run on an unobscured 1x X11 test desktop with a WM that closes on Alt+F4.
 set -euo pipefail
-if (( $# != 2 )); then echo 'usage: check_window WINDOW_PACKAGE NEW_CAPTURE_DIRECTORY' >&2; exit 2; fi
+if [[ $# != 2 && ! ( $# == 3 && $3 == --perspective ) ]]; then
+    echo 'usage: check_window WINDOW_PACKAGE NEW_CAPTURE_DIRECTORY [--perspective]' >&2; exit 2
+fi
+mode=${3:-}
+scene=(--bound-vertex)
+states=(original swapped)
+receipt=presented_swapped_colors
+source_file=webgpu/fixture
+if [[ $mode == --perspective ]]; then
+    scene+=(--perspective)
+    states=(original edited resized)
+    receipt=presented_edited_value
+    source_file=window_pixels
+fi
 package=$(realpath "$1")
 out=$(realpath -m "$2")
 source "$(dirname "$0")/../vulkan_generated_draw/build_env"
 mkdir "$out"
 cd "$out"
-"$tc" "$src/examples/shader_vertex_color/webgpu/fixture.tower" --library --jobs 1 \
+"$tc" "$src/examples/shader_vertex_color/$source_file.tower" --foundation "$src/foundation.tower" --library --jobs 1 \
     --emit llvm-optimized -o fixture.ll --depfile fixture-ir.d
 llc -relocation-model=pic -function-sections -data-sections -filetype=obj fixture.ll -o fixture.o
 cc -Wl,--gc-sections,--dependency-file=fixture.d fixture.o "$package/runtime.o" -o fixture
-./fixture
-for stream in positions colors; do cmp "$stream.bin" "$src/examples/shader_vertex_color/webgpu/$stream.bin"; done
+if [[ -z $mode ]]; then
+    ./fixture
+    for stream in positions colors; do cmp "$stream.bin" "$src/examples/shader_vertex_color/webgpu/$stream.bin"; done
+fi
 
 cat > vk_layer_settings.txt <<'SETTINGS'
 khronos_validation.enables = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
@@ -21,35 +36,45 @@ khronos_validation.debug_action = VK_DBG_LAYER_ACTION_LOG_MSG
 SETTINGS
 (cd "$package" && export SDL_VIDEO_DRIVER=x11 VK_LOADER_DEBUG=layer VK_LAYER_SETTINGS_PATH="$out"
     export VK_INSTANCE_LAYERS="VK_LAYER_KHRONOS_validation${VK_INSTANCE_LAYERS:+:$VK_INSTANCE_LAYERS}"
-    exec ./run --bound-vertex --adapter "${ADAPTER:-0}") >window.log 2>loader.log &
+    exec ./run "${scene[@]}" --adapter "${ADAPTER:-0}") >window.log 2>loader.log &
 pid=$!
 trap 'if kill -0 "$pid" 2>/dev/null; then kill "$pid"; wait "$pid" || :; fi' EXIT
-wait_for_color() {
+wait_for_receipt() {
     for ((tick=0; tick<200; tick++)); do
-        if grep -qx "presented_swapped_colors=$1" window.log; then return; fi
+        if grep -qx "$1" window.log; then return; fi
         if ! kill -0 "$pid" 2>/dev/null; then cat window.log loader.log >&2; return 1; fi
         sleep .05
     done
-    echo "Timed out waiting for presented_swapped_colors=$1. See $out/window.log." >&2
+    echo "Timed out waiting for $1. See $out/window.log." >&2
     return 1
 }
-wait_for_color 0
+wait_for_receipt "$receipt=0"
 id=$(xdotool search --onlyvisible --all --pid "$pid" --name '^Tower Vulkan Window$')
 timeout 5 xdotool windowactivate --sync "$id"
-for state in original swapped; do
-    if [[ $state == swapped ]]; then xdotool key c; wait_for_color 1; fi
+width=64 height=32
+for state in "${states[@]}"; do
+    case $state in
+        swapped|edited) xdotool key c; wait_for_receipt "$receipt=1" ;;
+        resized) width=192 height=96
+            xdotool windowsize "$id" "$width" "$height"
+            wait_for_receipt "presented_vertex_width=$width" ;;
+    esac
     sleep .1
     xwininfo -id "$id" > "$state.geometry"
     x=$(awk '/Absolute upper-left X:/ {print $NF}' "$state.geometry")
     y=$(awk '/Absolute upper-left Y:/ {print $NF}' "$state.geometry")
-    grep -Eq '^  Width: 64$' "$state.geometry" && grep -Eq '^  Height: 32$' "$state.geometry" || {
-        echo "The displayed $state client must be 64x32. See $out/$state.geometry." >&2; exit 1;
+    grep -Eq "^  Width: $width$" "$state.geometry" && grep -Eq "^  Height: $height$" "$state.geometry" || {
+        echo "The displayed $state client must be ${width}x${height}. See $out/$state.geometry." >&2; exit 1;
     }
     xwd -silent -root -out "$state-root.xwd"
-    xwdtopnm "$state-root.xwd" | pamdepth 255 | pamcut -left "$x" -top "$y" -width 64 -height 32 > "$state.ppm"
-    { printf 'P7\nWIDTH 64\nHEIGHT 32\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n'; cat "$state.rgba"; } \
-        | pamchannel 0 1 2 | pamtopnm -assume > "$state-reference.ppm"
-    cmp "$state-reference.ppm" "$state.ppm"
+    xwdtopnm "$state-root.xwd" | pamdepth 255 | pamcut -left "$x" -top "$y" -width "$width" -height "$height" > "$state.ppm"
+    if [[ $mode == --perspective ]]; then
+        pamtopnm "$state.ppm" | tail -c "$((width*height*3))" | ./fixture "$state"
+    else
+        { printf 'P7\nWIDTH 64\nHEIGHT 32\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n'; cat "$state.rgba"; } \
+            | pamchannel 0 1 2 | pamtopnm -assume > "$state-reference.ppm"
+        cmp "$state-reference.ppm" "$state.ppm"
+    fi
     pnmtopng "$state.ppm" > "$state.png"
 done
 xdotool key alt+F4
@@ -63,4 +88,4 @@ trap - EXIT
 grep -Fq 'Inserted device layer "VK_LAYER_KHRONOS_validation"' loader.log || { echo 'Validation layer missing' >&2; exit 1; }
 grep -Eq 'Current Enables:.*SYNCHRONIZATION_VALIDATION' window.log || { echo 'Synchronization validation unconfirmed' >&2; exit 1; }
 if grep -Ei 'Validation (Error|Warning)|VUID-|SYNC-HAZARD|(WARNING|ERROR|PERFORMANCE WARNING) /' window.log loader.log; then exit 1; fi
-sha256sum original.ppm swapped.ppm
+for state in "${states[@]}"; do sha256sum "$state.ppm"; done

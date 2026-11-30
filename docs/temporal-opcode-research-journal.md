@@ -161876,6 +161876,97 @@ The raw trace contained six draws and three successful submits and waits.
 These native test sources are outside the Playground asset manifest. The
 existing deployment and its compiler build provenance apply to this change.
 
+### Unequal-w presentation on the Linux Vulkan desktop
+
+Host 10 assignment `93740ad6` began on `b63a32f8`, a descendant of the
+requested public shader revision `e4e7bcb7`. The acceptance check was to
+capture the visible Vulkan window at 64×32, press C, then resize the same
+window to 192×96. Each state had to distinguish unequal-w perspective
+interpolation from affine. The flat scene had to pass its existing check.
+
+The prerequisite archive from `f61b8701` matched
+`65cf646730fd1e87953085bbf12fd2672164670385b3cdc8fc260d669cf8492a`.
+Its receipt specified zero member selectors. All 108 internal hashes and
+all 72 entries of its compiler distribution manifest verified. The published
+f623ce4d Linux archive SHA-256 was
+`0e8073097e1736c36c250d783c8c88f4ac6d5b0528638ba905d6d2320821fdf5`.
+Both flat modules, the 880-byte perspective vertex and 348-byte smooth
+fragment compared byte-for-byte with the prerequisite and passed
+`spirv-val --target-env vulkan1.1`. The 2×2 clear contract names Tower
+a580e70a and Draw 7be8d020. Tower's oracle and row-copy sources matched
+3dd5f11f (`eafff14f` and `18284e64`). [Reference contract](draw_tower_rgba8_v1.md)
+
+The window and offscreen fixture share the typed inputs and pipeline
+selector. C rewrites the three-f32 stream with a transfer barrier on
+each side. Only the second f32 changes. The first upload supplies the
+three signed (w,y) pairs. Dynamic viewport and scissor track the acquired
+extent. The desktop checker evaluates the integer perspective reference
+at the resized pixel centers. The same four normalized locations require
+exact agreement. [Build and check commands](../scaffolding/examples/shader_vertex_color/README.md#build-the-window-from-editable-tower-sources)
+
+**Device evidence.** Debian 12, SDL X11 on the host's 1440×900 TigerVNC /
+Openbox desktop, adapter 0, discrete RTX 5060 Ti (10de:2d04, UUID
+062a2b33f7a538ecb3373c28e610449d), NVIDIA 570.169, Vulkan 1.4.303.
+GFXReconstruct 0.9.18 recorded Xlib window 0x60000e, surface 2, family 0
+queue 5, FIFO, three images, opaque BGRA8 UNORM and sRGB nonlinear color
+space at both extents. Pipeline 23 served every draw. Each frame acquired,
+waited, bound the same two buffers and pipeline, drew three vertices in
+one instance, submitted, waited on its fence and presented.
+
+| Scalar | Swapchain / extent | Successful presents | Selected red | Rounded affine |
+| --- | --- | ---: | --- | --- |
+| 0.5 | 13 / 64×32 | 38 | 29, 60, 34, 58 | 52, 87, 44, 74 |
+| 0.75 | 13 / 64×32 | 31 | 39, 81, 38, 68 | 74, 125, 54, 96 |
+| 0.75 | 24 / 192×96 | 31 | 39, 81, 38, 68 | 74, 125, 54, 96 |
+
+All 100 submits, 200 fence waits and 100 presents returned VK_SUCCESS.
+There were two 16-byte memory grants for the two 12-byte buffers.
+The trace records one position update and two scalar updates. The
+independent XWD desktop crops agreed across traced and ordinary runs.
+At 64×32 both complete RGB images were byte-identical to the corresponding
+offscreen references with alpha removed. At 192×96 all 16,992 clear pixels
+matched and 1,404 of 1,440 interior reds matched nearest perspective
+rounding. The other 36 differed by one code. At base size the corresponding
+counts were 154/160 and 156/160. All covered green and blue were zero. No
+additional desktop color transform was observed. Physical scanout, alpha
+at the desktop and sRGB-only surfaces are outside this observation. Both
+flat displayed frames matched their pinned PPM hashes. The ordinary
+offscreen `check OUTPUT --perspective` reproduced all three capture pairs
+with zero validation warnings/errors. The desktop runs loaded Khronos
+1.3.239 synchronization validation and reported no validation warning/error.
+
+**Host measurements.** AMD EPYC 7302, 32 visible CPUs, LLVM 19.1.7, one
+window compiler job, one client, one queue. After the pixel checks, three
+fresh processes per case presented 30 FIFO frames at 64×32 with warm caches
+and no instrumentation. Median wall / user+system seconds and maximum RSS
+in KiB were 0.60 / 0.31 / 81420 (original flat), 0.60 / 0.32 / 81624
+(updated flat), and 0.60 / 0.31 / 81624 (perspective). These timings
+include startup, FIFO pacing and teardown. The change adds no worker
+dispatch. GPU execution duration was not measured.
+
+**Diagnostics and limits.** The host required private LLVM, GNU link inputs,
+the packaged SDL3, GBM, X11 capture tools and the validation layer.
+Baseline setup initially lacked libjansson, dependent GBM symbols and
+libxkbcommon. The staged Debian packages and native DSO link search path
+resolved these failures. A standalone vulkaninfo surface probe hit X
+BadMatch. The application trace records the successful surface and presents.
+The first candidate compile rejected an implicit usize/u64 conversion.
+The observer needed the checkout's Foundation import root and a strcmp
+declaration.
+
+The instrument_llvm tool inserted 97 address and 75 thread instrumentation
+references in vertex_color_record. The executable maps identify the host
+runtime allocator, SDL3 and Vulkan loader. All three desktop comparisons
+passed with ASan access checking and, separately, LLVM bounds-checking.
+Unfiltered LSan passed the pixel checks then reported 15,223 bytes in
+18 allocations on exit after resize. At fixed extent the original flat
+and new perspective programs each reported 9,703 bytes in 15 allocations.
+The direct caller PCs in the slow-unwind run map to libnvidia-glcore and
+libGLX_nvidia. Leak checking remains open. TSan stopped at its denied
+ADDR_NO_RANDOMIZE personality request before the first frame. Source-level
+UBSan, driver and shader instrumentation remain unverified. The worker
+supplies local Git and sealed evidence for rendering-manager publication.
+
 ### Desktop and mobile delivery check for the smooth Vulkan compiler
 
 Rendering job `642afdf6` ran the ordinary deployment verifier against the
