@@ -1,0 +1,34 @@
+import tower;
+
+struct Window {}
+struct Event {}
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn SDL_GetKeyboardFocus(): Window*;
+extern fn SDL_GetWindowSize(window: Window*, width: i32*, height: i32*): bool;
+extern fn SDL_GetWindowSizeInPixels(window: Window*, width: i32*, height: i32*): bool;
+extern fn SDL_GetWindowDisplayScale(window: Window*): f32;
+extern fn SDL_GetWindowPixelDensity(window: Window*): f32;
+extern fn SDL_GetDisplayForWindow(window: Window*): u32;
+extern fn printf(format: u8*, display: u32, width: i32, height: i32, pixels_w: i32,
+    pixels_h: i32, scale_bits: u32, density_bits: u32): i32;
+extern fn abort(): void;
+
+// Linux ELF observer. Forward the application's poll first and sample the
+// focused window on the same thread only when SDL actually delivered an event.
+export fn SDL_PollEvent(event: Event*): bool {
+    var poll = bits(function(bool, Event*), dlsym(bits(void*, ~convert(usize, 0)), "SDL_PollEvent"));
+    if poll == null { abort(); return false; }
+    var result = poll(event);
+    if result {
+        var w = SDL_GetKeyboardFocus();
+        if w != null {
+            var width = 0; var height = 0; var pw = 0; var ph = 0;
+            if !SDL_GetWindowSize(w, &width, &height) || !SDL_GetWindowSizeInPixels(w, &pw, &ph) { abort(); return false; }
+            printf("SDL_OBS display=%u logical=%dx%d drawable=%dx%d scale_f32=%08x density_f32=%08x\n",
+                SDL_GetDisplayForWindow(w), width, height, pw, ph,
+                bits(u32, SDL_GetWindowDisplayScale(w)),
+                bits(u32, SDL_GetWindowPixelDensity(w)));
+        }
+    }
+    return result;
+}

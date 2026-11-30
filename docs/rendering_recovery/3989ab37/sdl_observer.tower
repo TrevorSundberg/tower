@@ -1,0 +1,27 @@
+import tower;
+
+struct Window {}
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn SDL_GetWindowSize(window: Window*, width: i32*, height: i32*): bool;
+extern fn SDL_GetWindowDisplayScale(window: Window*): f32;
+extern fn SDL_GetWindowPixelDensity(window: Window*): f32;
+extern fn SDL_GetDisplayForWindow(window: Window*): u32;
+extern fn printf(format: u8*, display: u32, width: i32, height: i32, pixels_w: i32,
+    pixels_h: i32, scale_bits: u32, density_bits: u32): i32;
+extern fn abort(): void;
+
+// Observe the app's existing geometry query, using the actual window argument.
+export fn SDL_GetWindowSizeInPixels(w: Window*, pw: i32*, ph: i32*): bool {
+    var query = bits(function(bool, Window*, i32*, i32*),
+        dlsym(bits(void*, ~convert(usize, 0)), "SDL_GetWindowSizeInPixels"));
+    if query == null { abort(); return false; }
+    var result = query(w, pw, ph);
+    if result && pw != null && ph != null {
+        var width = 0; var height = 0;
+        if !SDL_GetWindowSize(w, &width, &height) { abort(); return false; }
+        printf("SDL_OBS display=%u logical=%dx%d drawable=%dx%d scale_f32=%08x density_f32=%08x\n",
+            SDL_GetDisplayForWindow(w), width, height, *pw, *ph,
+            bits(u32, SDL_GetWindowDisplayScale(w)), bits(u32, SDL_GetWindowPixelDensity(w)));
+    }
+    return result;
+}
