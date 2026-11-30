@@ -1,0 +1,8 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+
+// Private calibration only. This exercises a DSO relocation and three real handles.
+export fn calibration_copy(cmd: VkCommandBufferHandle*, src: VkBufferHandle*, dst: VkBufferHandle*, region: VkBufferCopy*): void {
+    vkCmdCopyBuffer(cmd, src, dst, 1, region);
+}

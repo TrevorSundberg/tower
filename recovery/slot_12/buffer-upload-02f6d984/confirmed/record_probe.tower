@@ -1,0 +1,78 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.buffer_upload_record;
+import library.graphics.vulkan.readback_output;
+
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn exit(status: i32): void;
+
+fn vulkan_entry(name: u8*): void* {
+    var fnptr = dlsym(bits(void*, ~convert(usize, 0)), name);
+    if fnptr == null { puts(name); exit(3); }
+    return fnptr;
+}
+
+export fn vkCmdCopyBuffer(cmd: VkCommandBufferHandle*, src: VkBufferHandle*, dst: VkBufferHandle*,
+                          count: u32, regions: VkBufferCopy*): void {
+    puts("vkCmdCopyBuffer");
+    readback_size("cmd", bits(usize, cmd));
+    readback_size("src", bits(usize, src));
+    readback_size("dst", bits(usize, dst));
+    readback_number("region_count", count);
+    readback_size("regions", bits(usize, regions));
+    if count == 1 && regions != null {
+        readback_label("src_offset"); readback_decimal(regions.srcOffset);
+        readback_label("dst_offset"); readback_decimal(regions.dstOffset);
+        readback_label("copy_size"); readback_decimal(regions.size);
+    }
+    var call = bits(function(void, VkCommandBufferHandle*, VkBufferHandle*, VkBufferHandle*, u32, VkBufferCopy*),
+        vulkan_entry("vkCmdCopyBuffer"));
+    call(cmd, src, dst, count, regions);
+}
+
+export fn vkCmdPipelineBarrier(cmd: VkCommandBufferHandle*, before: u32, after: u32, flags: u32,
+    memories: u32, memory: VkMemoryBarrier*, buffers: u32, buffer: VkBufferMemoryBarrier*, images: u32, image: VkImageMemoryBarrier*): void {
+    puts("vkCmdPipelineBarrier");
+    readback_size("cmd", bits(usize, cmd));
+    readback_number("src_stage", before); readback_number("dst_stage", after);
+    readback_number("flags", flags);
+    readback_number("memory_count", memories); readback_size("memory_ptr", bits(usize, memory));
+    readback_number("buffer_count", buffers); readback_size("buffer_ptr", bits(usize, buffer));
+    readback_number("image_count", images); readback_size("image_ptr", bits(usize, image));
+    if buffers == 1 && buffer != null {
+        readback_number("sType", buffer.sType); readback_size("pNext", bits(usize, buffer.pNext));
+        readback_number("src_access", buffer.srcAccessMask); readback_number("dst_access", buffer.dstAccessMask);
+        readback_number("src_family", buffer.srcQueueFamilyIndex); readback_number("dst_family", buffer.dstQueueFamilyIndex);
+        readback_size("buffer", bits(usize, buffer.buffer));
+        readback_label("offset"); readback_decimal(buffer.offset); readback_label("size"); readback_decimal(buffer.size);
+    }
+    var call = bits(function(void, VkCommandBufferHandle*, u32, u32, u32, u32, VkMemoryBarrier*, u32, VkBufferMemoryBarrier*, u32, VkImageMemoryBarrier*),
+        vulkan_entry("vkCmdPipelineBarrier"));
+    call(cmd, before, after, flags, memories, memory, buffers, buffer, images, image);
+}
+
+export fn vkCmdPipelineBarrier2(cmd: VkCommandBufferHandle*, dependency: VkDependencyInfo*): void {
+    puts("vkCmdPipelineBarrier2");
+    readback_size("cmd", bits(usize, cmd)); readback_size("dependency_ptr", bits(usize, dependency));
+    if dependency == null { puts("missing dependency"); exit(3); }
+    readback_number("dependency_sType", dependency.sType); readback_size("dependency_next", bits(usize, dependency.pNext));
+    readback_number("dependency_flags", dependency.dependencyFlags);
+    readback_number("memory_count", dependency.memoryBarrierCount); readback_size("memory_ptr", bits(usize, dependency.pMemoryBarriers));
+    readback_number("buffer_count", dependency.bufferMemoryBarrierCount); readback_size("buffer_ptr", bits(usize, dependency.pBufferMemoryBarriers));
+    readback_number("image_count", dependency.imageMemoryBarrierCount); readback_size("image_ptr", bits(usize, dependency.pImageMemoryBarriers));
+    var m = dependency.pMemoryBarriers;
+    if dependency.sType != 1000314003 || dependency.pNext != null || dependency.dependencyFlags != 0
+        || dependency.memoryBarrierCount != 1 || m == null || dependency.bufferMemoryBarrierCount != 0
+        || dependency.pBufferMemoryBarriers != null || dependency.imageMemoryBarrierCount != 0
+        || dependency.pImageMemoryBarriers != null { puts("invalid upload dependency"); exit(3); }
+    readback_number("memory_sType", m.sType); readback_size("memory_next", bits(usize, m.pNext));
+    readback_label("src_stage"); readback_decimal(m.srcStageMask);
+    readback_label("src_access"); readback_decimal(m.srcAccessMask);
+    readback_label("dst_stage"); readback_decimal(m.dstStageMask);
+    readback_label("dst_access"); readback_decimal(m.dstAccessMask);
+    if m.sType != 1000314000 || m.pNext != null || m.srcStageMask != 4096 || m.srcAccessMask != 4096
+        || m.dstStageMask != 65536 || m.dstAccessMask != 32768 { puts("invalid global memory dependency"); exit(3); }
+    var call = bits(function(void, VkCommandBufferHandle*, VkDependencyInfo*), vulkan_entry("vkCmdPipelineBarrier2"));
+    call(cmd, dependency);
+}

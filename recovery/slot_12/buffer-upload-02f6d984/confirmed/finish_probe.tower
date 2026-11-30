@@ -1,0 +1,60 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_output;
+
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn getenv(name: u8*): u8*;
+extern fn unsetenv(name: u8*): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn atoi(s: u8*): i32;
+extern fn exit(status: i32): void;
+extern fn printf(format: u8*, value: i32): i32;
+
+fn require(ok: bool, label: u8*): void { if !ok { puts(label); exit(3); } }
+fn loader(name: u8*): void* {
+    var entry = dlsym(bits(void*, ~convert(usize, 0)), name);
+    require(entry != null, name); return entry;
+}
+fn injected(tag: u8*): i32 {
+    var fault = getenv("FINISH_FAULT");
+    if fault == null || strcmp(fault, tag) != 0 { return 0; }
+    var text = getenv("FINISH_RESULT"); require(text != null, "missing injected result");
+    var value = atoi(text);
+    require(value != 0 && unsetenv("FINISH_FAULT") == 0, "invalid injection");
+    printf("injected_before_driver=%d\n", value);
+    return value;
+}
+export fn vkGetDeviceQueue(dev: VkDeviceHandle*, family: u32, index: u32, out: VkQueueHandle**): void {
+    var call = bits(function(void, VkDeviceHandle*, u32, u32, VkQueueHandle**), loader("vkGetDeviceQueue"));
+    call(dev, family, index, out);
+    readback_size("queue", bits(usize, *out));
+}
+export fn vkResetCommandBuffer(cmd: VkCommandBufferHandle*, flags: u32): i32 {
+    require(flags == 0, "reset flags mismatch");
+    readback_size("reset", bits(usize, cmd));
+    var call = bits(function(i32, VkCommandBufferHandle*, u32), loader("vkResetCommandBuffer"));
+    return call(cmd, flags);
+}
+export fn vkEndCommandBuffer(cmd: VkCommandBufferHandle*): i32 {
+    readback_size("end", bits(usize, cmd));
+    var value = injected("end"); if value != 0 { return value; }
+    var call = bits(function(i32, VkCommandBufferHandle*), loader("vkEndCommandBuffer"));
+    value = call(cmd); printf("driver_end_result=%d\n", value); return value;
+}
+export fn vkQueueSubmit(q: VkQueueHandle*, n: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    require(n == 1 && info != null && info.sType == 4 && info.pNext == null && info.commandBufferCount == 1
+        && info.pCommandBuffers != null && info.waitSemaphoreCount == 0 && info.pWaitSemaphores == null
+        && info.pWaitDstStageMask == null && info.signalSemaphoreCount == 0 && info.pSignalSemaphores == null
+        && fence == null, "invalid Vulkan submit");
+    readback_size("submit_queue", bits(usize, q));
+    readback_size("submit_primary", bits(usize, *info.pCommandBuffers));
+    var value = injected("submit"); if value != 0 { return value; }
+    var call = bits(function(i32, VkQueueHandle*, u32, VkSubmitInfo*, VkFenceHandle*), loader("vkQueueSubmit"));
+    value = call(q, n, info, fence); printf("driver_submit_result=%d\n", value); return value;
+}
+export fn vkQueueWaitIdle(q: VkQueueHandle*): i32 {
+    readback_size("idle_queue", bits(usize, q));
+    var value = injected("idle"); if value != 0 { return value; }
+    var call = bits(function(i32, VkQueueHandle*), loader("vkQueueWaitIdle"));
+    value = call(q); printf("driver_idle_result=%d\n", value); return value;
+}

@@ -1,0 +1,28 @@
+import tower;
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// Independent byte stream. Fixed boundary regions correspond to the two captured layouts.
+fn bytes(data: u8*, count: usize): bool { return write(1, data, count) == convert(i64, count); }
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var logical: usize = 73; var untouched: usize = 7; var trials: usize = 64;
+    if strcmp(argv[1], "large") == 0 { logical = 67108864; untouched = 8; trials = 2; }
+    else { if strcmp(argv[1], "small") != 0 { return 2; } }
+    var edge: u8[4]; var suffix: u8[8]; var page: u8[4096];
+    fill(&edge[0], 165, sizeof(decltype(edge))); fill(&suffix[0], 60, sizeof(decltype(suffix)));
+    for (var n: usize = 0; n < trials; n++) {
+        var value: u8 = 2;
+        if n % 2 != 0 { value = 151; }
+        for (var i: usize = 0; i < sizeof(decltype(page)); i++) { page[i] = value; value += 3; }
+        if !bytes(&edge[0], sizeof(decltype(edge))) { return 1; }
+        var remaining = logical;
+        while remaining > 0 {
+            var count = sizeof(decltype(page)); if remaining < count { count = remaining; }
+            if !bytes(&page[0], count) { return 1; }
+            remaining -= count;
+        }
+        if !bytes(&suffix[0], untouched) || !bytes(&edge[0], sizeof(decltype(edge))) { return 1; }
+    }
+    return 0;
+}
