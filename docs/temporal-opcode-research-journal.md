@@ -156335,3 +156335,121 @@ archive update now use the same withdrawal as a refused link and then exit
 with status 2. The merged edit driver compiled in library mode and passed
 LLVM verification after this change. Fault injection in the linked process
 belongs with the merged Linux worker trial.
+
+### Retained native edits to the installed temporal history library
+
+Host 2 ran the Ubuntu packet's 2,437-byte `variable_client.tower` unchanged
+on Debian 12 x86-64. At public main `0b2c12bc4fdd06a7b01b3b2dc5ab0ae8d18245cd`
+the opt-in `tower-retained-units products` client built with the checked-in
+Linux x64 compiler. Its executable SHA-256 was
+`d09b228e390ee365d02ca5866231fb08d6c470fba999b6d94fa54f518e50279b`.
+The private resource root was the Ubuntu development install from producer
+`3023d8ec-21b8-4604-8b72-10eb32c04103`. All 66 resources and its
+`e9f6f6d5` driver matched its inventory. Its history and ranges modules
+matched the two library sources at the public commit. The distributed
+`45cf8ad4` compiler with its own older resources rejected the entry at
+`temporal_allow_variable_reads`. Both assigned members and the producer
+archive verified against the coordinator manifest.
+
+The public entry imports `library.temporal_history`, `library.temporal_ranges`
+and `library.testing`. All three project-relative candidates were absent.
+The resolver opened all three files under the private `share/tower/library`.
+The ranges module's own `import temporal_history` reached the same installed
+file. The independent command-line depfile, retained path/status traces
+and per-request Linux file opens identify the inputs, including the failed
+revision whose entry owner had already retired by reply time. The second
+unit was a fixed, independent function. Each retained sequence kept one
+process, both entry paths, the resource root, and the non-edited bytes fixed.
+
+Each row compares one retained request with a new process of the same
+client and with fresh object emission by the packet's Ubuntu-built CLI on
+this host. The CLI and both clients agreed byte for byte on the entry
+object and diagnostic. The two product clients also agreed on both
+Foundation texts, both objects, and the linked executable on success.
+Counts below are for the entry unit. The last column gives native debugger
+breakpoint hits in one separate execution at `tower_main` and
+`tower.fn.interleaved`. The latter includes the initial invocation and
+the nine repairs.
+
+| Installed history source | Linked stdout | Semantic runs | Body kernels | Object emits | Guest / callback entries |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original | 42 | 1 | 176 | 1 | 1 / 10 |
+| Save original bytes again | 42 | 0 | 0 | 0 | 1 / 10 |
+| Add `print(41)` inside the executed `temporal_point` | 41, 42 | 1 | 176 | 1 | 1 / 10 |
+| Change the unused selected-byte helper's span test from 3 to 4 | 41, 42 | 1 | 176 | 0 | 1 / 10 |
+| Use an unknown local in the print | compile error | 1 | 164 | 0 | 0 / 0 |
+| Undo the unknown local | 41, 42 | 1 | 176 | 0 | 1 / 10 |
+| Restore original library bytes | 42 | 1 | 176 | 1 | 1 / 10 |
+
+A no-op matched the resolver's previous byte observations and reused both
+unit revisions. The unused-helper edit and the repair after failure each
+ran the frontend and backend lowering. Both matched the prior raw LLVM
+text before optimization and emission. The invalid request reported
+`temporal_history.tower:242:11: Unknown local 'missing_resource_value'`.
+The driver retained the previous entry product allocation privately.
+All four public output files were absent, and an attempted link from the
+publication paths exited 1. Undo restored the earlier object. The original
+and executed-edit object SHA-256 values were respectively
+`dc0560f9cffa548c1d8e2a510a6e6d34bf97d1a129b5bd2538dd7dc84b1d7100` and
+`ec5cce950f949151487d43573531c4333e4b98b729175fe5d41cd34060b1e432`.
+
+Three matched seven-request sequences per arm ran serially on CPU 2 of
+a Ryzen 5 3600 with LLVM 19.1.7, one compiler worker, and a warm
+filesystem. Median summed service wall time was 3.990 s retained and
+6.660 s process-cold. The corresponding median request CPU totals were
+3.97 and 6.64 s, measured in 10 ms ticks. Median maximum process HWM
+was 158,240 and 147,088 KiB respectively. Warm HWM spans the session,
+cold HWM takes the largest of seven independent processes. Service times
+exclude process startup, links and guest runs. Entry checks/emissions
+totalled 6/3 retained and 7/6 cold. The unchanged second unit added 1/1
+retained and 6/6 cold. These measurements cover this native two-unit test.
+A source fix was unnecessary.
+
+Coordinator evidence `f4638cd6-50c0-4532-9ad9-b38759e4c88f` includes
+the inputs, exact commands, process identities, opens, per-request hashes,
+reply counters, invalid-link receipts, debugger logs, timing and memory
+ledger, and the Tower checker. The shared checkout's initial rebase stopped
+at unrelated test conflicts and was aborted. A private main supplied the
+specified public freeze. The bootstrap and website were outside this run.
+
+### Offline fare download and installed-library edit review
+
+The fare worker ran the live page, a clean playground package, and the saved
+HTML on desktop Chromium and Pixel 7 emulation. The observer read the three
+entry counters directly from the instantiated Tower Wasm guest. Changing
+`63` to `73` ran the car calculation once and skipped both its downstream
+total and the independent price calculation. Replaying `73` entered zero
+callbacks. Pasting `48` over `74` entered all three even though the total
+stayed $8. In the saved file both profiles ran with networking disabled and
+issued just the local file request. Its embedded LLVM 19 Wasm guest and the
+online WASI SDK 34 guest have distinct hashes. These tests exercise editing
+an application input. The worker did not recompile the compiler in the browser.
+
+The public download returned HTTP 404 while the same 70,859-byte HTML was
+retrievable from Pages commit `6bcb0002`. The clean playground build copies
+the examples directory into the distribution. The download was absent from
+that directory. This change packages the exact qualified file, links to it
+from the online meter, and compares the distributed bytes with the source
+asset in the packaging regression. The file SHA-256 is
+`3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1`.
+There is no change to the compiler or either executable guest. The manager ran
+`node --test playground/tests/build-packaging.test.mjs` with a locally built
+Tower asset packager and the checked-in scripts in an isolated fixture. It
+passed with 148 full and 136 reduced-package manifest hashes. The initial
+scratch fixture had a symlink that prevented esbuild from resolving its npm
+dependencies. Repeating with a physical source tree exercised the real build.
+
+Manager review verified the 109 fare and 1,207 compiler packet entries against
+their checksum indexes, the six browser receipts, the object, output and
+diagnostic comparisons across the seven installed-library requests, and the
+nonzero link result after withdrawal of the invalid products. The installed
+helper timing above measures native compiler service work over a two-unit
+workload. The browser guest timing and the complete compiler self-build are
+outside that measurement. The unchanged entry object after the unused-helper
+edit still cost 176 body checks. The next resolver trial exercises appearance
+and removal of a higher-priority import candidate between retained requests.
+
+Evidence packets are `ad12a557-bf09-4c05-8e56-e98f42e30291`
+(`0f1f4c2b19bac29706d49ff077a10bb5a6655e355deacbccdbd86923117d5340`)
+and `f4638cd6-50c0-4532-9ad9-b38759e4c88f`
+(`b70d67a9fa1c1fde2d5f0fbd9c3b2507b22a681f95adb05cfaf3986b10c80028`).
