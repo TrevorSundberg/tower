@@ -157207,3 +157207,69 @@ service to withdraw the selected object, dependency file and package/towerc.
 The public shell command returned 1 in both cases. The builder reduced the
 joined process status to a Boolean. The fix carries the edit process exit
 status through the builder after its normal cleanup.
+
+The clean and self-host generations matched all 69 files. Their ELF SHA-256
+is d84a370f5146dd7faba91aeb9e5fa5dc6b18fedb78cf4aea35de84578c164a99.
+Clean and self-host took 38.25/37.73 s wall, 105.54/106.26 s CPU and peaked
+at 793852/793940 KiB. Both fault injections returned 2 after e416fb7e on
+60ad4083. The descendant fix 0fbe218a also returned 2 through the newer
+fresh shell entry. All three products were absent in each case.
+
+Seven saves in one connection matched the independent cold object, depfile,
+full compiler ELF, version, diagnostics and guest streams in ordinary, fresh
+and retained modes. A separate CLI observer and process wrappers counted
+the actual kernel, emit, archive and ELF entries. In sequence, the merged
+retained body/lower/emit counts were 156/129/1, 156/129/1, 156/129/1,
+0/0/0, 151/0/0, 156/129/1 and 0/0/0. Every successful save still updated
+the archive and linked. Ordinary and fresh entered 156/129/1 on every
+success and 151/0/0 on rejection. Host 2 had 307/253/1 for each changed
+import. The merged expression save kept 120166 input-history bytes against
+12468898 on host 2. Its live world used 40138109 against 40120851 bytes.
+
+The exact-base experiment e2c56932 published ordered input revisions with
+the compact byte images and shared temporal range primitives. The private
+session fixed the full argv, target, sysroot, role and output. It checked
+both tools and their qualified loader closure, each explicit input, the
+incoming archive index and member bytes, and the SDK startup objects and
+DSOs through the ordinary resolver. Hits also checked the public executable's
+device, inode, mode and bytes. Only success advanced the consumer mirror.
+A different lexical source path changed generic names in ELF. The final
+cohorts used the same source paths and byte-identical provider objects.
+
+The first receipt copied libLLVM under both the loader and link path. In
+d610de57 the argument can borrow its earlier publication after both paths
+resolve to the same file on the current save. Held image capacity fell from
+333786016 to 204514344 bytes. Splitting those paths forced the ordinary path
+on two consecutive saves. An unsupported -lm also ran archive and link on
+both saves. Wrapper toolchains and other target recipes lack a qualified
+closure. The measured code remains in the review bundle.
+
+Both receipts skipped archive and link for the comment, unrelated and repeat
+saves. Explicit object edits, a changed SDK crti.o, and two distinct successive
+edits to the runtime-allocate.o archive member each rebuilt once then reused.
+ELF removal, overwrite and identical-byte inode replacement rebuilt. A bad
+object produced the cold link diagnostic, withdrew all three products and
+allowed undo and reuse. On an ordinary Ninja executable, touching only extra.o
+or the packaged runtime-host-linux-x64.ll rebuilt once then stayed clean.
+The object-only output stayed clean across both touches.
+
+On two Xeon E5-2699 v4 sockets with a 10.56-CPU quota, three paired warm
+sessions compared merged versus final experimental retained saves. Median
+unrelated wall time was 122.3/73.4 ms and repeat was 115.7/93.5 ms.
+Comment was 1139.8/1049.2 ms. First build was 1084.4/1255.7 ms. Repeat
+held 144640/344088 KiB RSS and peaked at 143792/470112 KiB in the respective
+getrusage observations. Median total wall for the seven timed replies was
+5.609/5.804 s. Each sample includes the work to compare and publish current
+inputs. The experiment establishes convergence but gives a mixed time result
+and higher retention. The ordinary production recipe keeps its existing
+link behavior.
+
+AddressSanitizer with leak detection and ThreadSanitizer with halt-on-error
+completed all seven saves on the final measured helper, with ordinary
+compiler providers and one compiler worker. The TSan runtime failed several
+starts when personality(ADDR_NO_RANDOMIZE) was denied. The third matrix
+retry of the same helper completed. The standalone builder ran under ASan;
+its TSan startup failure remains separate. General source-level Tower UBSan
+is unavailable. The 678eb5b3 evidence packet carries the exact-base commits,
+comparison manifest, inputs, build provenance, raw measurements, maps,
+diagnostics and cold oracles. Publication belongs to the manager.
