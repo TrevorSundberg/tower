@@ -316,43 +316,54 @@ at the nearest code and four one code lower. All clear pixels and covered
 green, blue and alpha bytes matched. Both new factors passed offline
 WebGPU-profile validation. [Tower fragment entries](literal_factors.tower)
 
-## Display the two configurations on Linux
+<a id="display-the-two-configurations-on-linux"></a>
 
-[Download the two-triangle sample for Linux x86-64 (1.30 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/c69e7aa84274517059c2f3ef67b27a6cf031be97/playground/examples/downloads/tower-vertex-color-19f80510-linux-x64.tar.gz)
+## Run the Linux vertex-color sample
 
-Extract `tower-vertex-color` and run its `open` script. Press **C** in the
-64×32 window to exchange the triangle colors, or resize the window for a
-larger view. The package includes SDL 3.2.24, the executable and both checked
-shaders. Use an X11 or Wayland desktop with glibc 2.34 or newer, libatomic,
-GBM and a Vulkan 1.3 driver with dynamic rendering and presentation support.
-[Package contents and dependencies](linux/README.md)
+[Download the Linux x86-64 vertex-color sample (1.30 MB)](../../../playground/examples/downloads/tower-vertex-color-b4f16158-linux-x64.tar.gz?raw=1)
 
-This archive runs the `19f80510` window executable. To enumerate display
-timings with `--list-display-modes`, build the current window executable
-using the [native window instructions](../tower_vulkan_window.md#build-and-open).
+From the download directory, verify and extract the archive, then launch a scene.
+The default draws two triangles. Press **C** to exchange their colors.
+The perspective modes draw one red triangle. **C** changes its middle vertex
+value from 0.5 to 0.75. Resize the window to inspect the edited frame.
 
-The archive SHA-256 is
-`abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72`.
-Run `sha256sum -c SHA256SUMS` inside the extracted directory to verify the
-payload. To reproduce the archive from the repository root, supply the original
-c532e243 rendering receipt and a new destination. The recipe uses Bash, GNU tar,
-gzip, findutils and coreutils.
+```sh
+echo 'a4224b17192a11e506b2e4c0f48c7162b0006dcde655414e017857937a8384ec  tower-vertex-color-b4f16158-linux-x64.tar.gz' | sha256sum -c -
+tar xzf tower-vertex-color-b4f16158-linux-x64.tar.gz
+(cd tower-vertex-color && sha256sum -c SHA256SUMS)
+./tower-vertex-color/open
+./tower-vertex-color/open --three-quarter
+./tower-vertex-color/open --perspective
+```
+
+The launcher accepts an absolute path from any working directory and supplies
+`--bound-vertex`. Use `--three-quarter` to scale the interpolated red by 3/4,
+or `--perspective` for the unscaled control. Close each window before starting
+the next. [Package contents and dependencies](linux/README.md)
+
+To reproduce the release, use the qualified Linux build of b4f16158 with the
+published bb8ff1d4 compiler (build command below). Pass its output directory
+or the extracted release directory to the packager. It checks the seven build
+files against [the release hashes](linux/window.sha256) and takes SDL and its
+notices from the pinned desktop archive. Supply a new output filename.
 
 ```sh
 scaffolding/examples/shader_vertex_color/linux/package.sh \
-    /path/to/c532e243-evidence.tar.gz \
+    build/vertex-window-factor \
     playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz \
     ./vertex-color.tar.gz
 ```
 
-For a missing-shader control on a Vulkan desktop, use a fresh extraction.
-The launcher reports `fragment.spv` and `Cannot open control SPIR-V` and
-exits 1 before the first frame.
+To check the installed game on X11, point the observer at the extracted
+`open`. The observer links its Tower pixel oracle with the build's `runtime.o`
+and launches the game from the capture directory. Each run needs a new capture
+directory. Omit the last argument to check the two-triangle scene, or use
+`--perspective` for the unscaled control.
 
 ```sh
-mkdir 'sample control'
-tar xzf vertex-color.tar.gz -C 'sample control'
-(cd 'sample control' && mv tower-vertex-color/fragment.spv . && ./tower-vertex-color/open --frames 1)
+PACKAGED_OPEN="/path/to/tower-vertex-color/open" \
+    scaffolding/examples/shader_vertex_color/check_window \
+    build/vertex-window-factor build/packaged-three-quarter --three-quarter
 ```
 
 ### Build the window from editable Tower sources
@@ -360,7 +371,7 @@ tar xzf vertex-color.tar.gz -C 'sample control'
 Build the ordinary SDL3 Vulkan window with the checked bound-vertex modules.
 The window starts at 64×32. Press **C** to exchange the two provoking colors.
 Press it again to restore them. The existing resize, border, fullscreen,
-VSync, adapter and frame-count controls apply. The package launcher with no
+VSync, adapter and frame-count controls apply. The development build’s `run` script with no
 arguments still runs its generated-draw check.
 
 ```sh
@@ -449,7 +460,7 @@ A compositor with a floating-window minimum above 64×32 will enlarge the
 initial window. The test used a private 1× output with a 1×1 minimum.
 The tested RTX 3090 setup failed to provide a usable Wayland surface.
 
-On an RTX 3060 Laptop GPU with driver 615.71.09, the packaged launcher used
+On an RTX 3060 Laptop GPU with driver 615.71.09, the earlier 19f80510 package used
 queue family 0 for graphics and presentation. Sway 1.10.1 used its GLES2
 renderer and NVIDIA GBM on a headless output at 1× scale. The original
 64×32 image, the color swap after **C**, and the swapped 192×96 image
