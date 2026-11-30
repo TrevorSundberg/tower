@@ -1,0 +1,14 @@
+import tower;
+import readback_rows;
+import readback_oracle;
+
+export fn main(): i32 {
+    var source: u8[16] = {17,34,51,255, 17,34,51,255, 17,34,51,255, 17,34,51,255};
+    var bytes: u8[32];
+    var capacity = sizeof(decltype(bytes));
+    fill(&bytes[0], ReadbackGuard, capacity);
+    var dst: ReadbackDestination = { data: &bytes[0], capacity: capacity, offset: 4, pitch: 12, span: 20 };
+    if !readback_two_rows(&dst, &source[0], sizeof(decltype(source)), ReadbackRowBytes)
+        || !readback_compare("CPU RGBA8 2x2, pitch 12", &bytes[0], capacity, readback_gpu_hex()) { return 1; }
+    return 0;
+}

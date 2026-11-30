@@ -1,0 +1,12 @@
+import tower;
+import upload_client;
+import library.graphics.vulkan.image_lifecycle;
+
+// Shape layout from the preserved hardware fixture's control.h.
+struct UploadShape { width: u32; height: u32; raw_layers: u32; mips: u32; channels: u32; }
+
+export fn osd_regions(shape: UploadShape*, bytes: u64, out: VkBufferImageCopy*, capacity: u32): u32 {
+    var layers = shape.raw_layers;
+    if layers == 0 { layers = 1; }
+    return prepare_upload_regions(out, capacity, shape.width, shape.height, layers, shape.mips, shape.channels, bytes);
+}

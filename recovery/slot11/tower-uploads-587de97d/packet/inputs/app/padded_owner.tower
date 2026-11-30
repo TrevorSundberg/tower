@@ -1,0 +1,14 @@
+import tower;
+import fixture;
+import library.graphics.vulkan.image_lifecycle;
+import library.graphics.vulkan.command_submission;
+
+// The padded fixture gives the SDK and Tower owners the same creation descriptor
+// and an initially null destination. The caller handles bind, views and retirement.
+export fn app_create_image(device: VkDeviceHandle*, info: VkImageCreateInfo*, image: VkImageHandle**): i32 {
+    return tower_vk_create_image_v1(device, info, image);
+}
+
+export fn app_begin(cmd: VkCommandBufferHandle*): i32 {
+    return tower_vk_command_begin_v1(cmd);
+}
