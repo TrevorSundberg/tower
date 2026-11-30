@@ -1,0 +1,40 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_output;
+extern fn fixture_sdk_images(first: VkImageCreateInfo**): usize;
+extern fn fixture_preflight(physical: VkPhysicalDeviceHandle*, info: VkImageCreateInfo*,
+    properties: VkImageFormatProperties*, supported: u32*): i32;
+struct Time { sec: i64; ns: i64; }
+extern fn clock_gettime(id: i32, value: Time*): i32;
+struct State { info: VkImageCreateInfo*; public_slot: VkImageFormatProperties*; calls: usize; }
+export fn vkGetPhysicalDeviceImageFormatProperties(physical: VkPhysicalDeviceHandle*, format: u32,
+        kind: u32, tiling: u32, usage: u32, flags: u32, out: VkImageFormatProperties*): i32 {
+    var state = bits(State*, physical);
+    var info = state.info;
+    if format != info.format || kind != info.imageType || tiling != info.tiling || usage != info.usage
+        || flags != info.flags || out == state.public_slot { return -1; }
+    *out = {maxExtent: info.extent, maxMipLevels: info.mipLevels, maxArrayLayers: info.arrayLayers,
+        sampleCounts: info.samples, maxResourceSize: 1234};
+    state.calls++; return 0;
+}
+fn batch(images: VkImageCreateInfo*, count: usize): bool {
+    var first: Time; var last: Time; var s: State = default;
+    var repeats: usize = 500000;
+    if clock_gettime(1, &first) != 0 { return false; }
+    for (var n: usize = 0; n < repeats; n++) {
+        for (var i: usize = 0; i < count; i++) {
+            s.info = &images[i]; var limits: VkImageFormatProperties; s.public_slot = &limits;
+            var decision: u32;
+            if fixture_preflight(bits(VkPhysicalDeviceHandle*, &s), s.info, &limits, &decision) != 0 ||
+                decision != 1 || limits.maxResourceSize != 1234 { return false; }
+        }
+    }
+    if clock_gettime(1, &last) != 0 || s.calls != repeats * count { return false; }
+    readback_size("calls", s.calls); readback_label("batch_ns");
+    readback_decimal(convert(u64, (last.sec - first.sec) * 1000000000 + last.ns - first.ns)); return true;
+}
+export fn main(): i32 {
+    var images: VkImageCreateInfo*; var count = fixture_sdk_images(&images);
+    if count != 4 || !batch(images, count) || !batch(images, count) { return 1; }
+    return 0;
+}

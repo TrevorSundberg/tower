@@ -1,0 +1,15 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+
+extern fn __real_vkAllocateMemory(device: VkDeviceHandle*, info: VkMemoryAllocateInfo*,
+    callbacks: VkAllocationCallbacks*, out: VkDeviceMemoryHandle**): i32;
+extern fn write(fd: i32, buffer: void*, size: usize): i64;
+extern fn exit(status: i32): void;
+
+export fn __wrap_vkAllocateMemory(device: VkDeviceHandle*, info: VkMemoryAllocateInfo*,
+        callbacks: VkAllocationCallbacks*, out: VkDeviceMemoryHandle**): i32 {
+    var size = info.allocationSize;
+    var allocation_fd: i32 = 12;
+    if write(allocation_fd, bits(void*, &size), sizeof(u64)) != convert(i64, sizeof(u64)) { exit(3); }
+    return __real_vkAllocateMemory(device, info, callbacks, out);
+}
