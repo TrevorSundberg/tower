@@ -162582,3 +162582,71 @@ digests. Restoring the original after a required-export refusal took
 zero support fetches. Forced cold took 31.366 seconds with 25 compiles
 and three links. The independent guest printed 4 across all five runs.
 These are single observations on a Ryzen 5 3600 with four workers.
+
+### Universal macOS shader window in Playground desktop downloads
+
+The acceptance check for assignment `a8824a7a-c14c-47db-9ab3-8aa7ec711927`
+was a browser download of the ordinary source-built archive from both desktop
+and mobile. Host 10 received producer packet `3e33d8f8-4065-4b1f-b3aa-4d7c6e6a9f78`
+(6,750,747 bytes, SHA-256 `7b9c91ac17b2847d64fd6002ade2ac04b0e4d3a302a2d9ab7be19426f457c276`).
+The registered manifest had no per-member entries. Listing the tar located
+`./transport/Tower-Shader-Window-macOS-universal.tar.gz`. Streaming that member
+with `tar xOzf` gave the exact 6,373,626-byte download, SHA-256
+`b561ce0cebdbda65f76bc2762782b185afc8523d5d0abf5a08536c9b73dcf837`.
+The producer's transport receipt names app source
+`a4586805f2574d8410c9ad5fda48f6c2287c2f05`. The inner executable matched
+`1af05eb233928fd2579120c6e2d8bd48932caa99e2f74089a8d705a678354b9f`.
+The 154 original tar entries include the signed bundle, its framework links,
+component inventory and licenses. The HTTP path includes the short source
+revision. The link supplies the original transport filename for Terminal.
+
+The initial local candidate used source `e4e7bcb7` and all 202 verified
+assets of Pages `d5670089`. The Tower asset packager reproduced the parent
+asset map. Its output contains hashes, so the candidate separately carried
+forward the parent's provenance and its Jenkins receipt. Desktop Chrome and
+emulated Pixel 7 each followed the sidebar link and downloaded both the Mac
+archive and the existing Linux castle. The Linux download matched
+`811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d`
+(1,295,842 bytes). The Apple silicon CI evidence recorded above used
+another archive hash. Device checks of these exact bytes belong to the
+rendering manager.
+
+The common editor landed during the check. It retired the standalone
+graphics links and their stylesheet. The reconciled change at
+`5e3a55d8d142dc6f3055609ed35f54c9ffb56f81` uses its project sidebar and
+puts both downloads above the launch instructions. Its parent is main
+`19cd9732fac7b563448964ac48211ec694b38d13`. On host 10 the final local site
+started from the 171 verified assets of Pages
+`5d2ea71155e7e5e9e39c8171156d3f4abc3a3c73`. Only the root HTML changed among
+those assets. The new page and versioned archive bring the count to 173.
+The previous Jenkins receipt and existing manifest provenance survived.
+The candidate manifest SHA-256 is
+`3bd57eea258e304d17b49842f1b9dec77e8609745e8fafcdeee8ff2259faae85`.
+
+The host lacked system LLVM 19 and several Chromium libraries. The check
+used unpacked Debian packages, the verified public bootstrap and the
+repository's packager. A direct ld.lld invocation refused compiler-driver
+flags. Direct executable mode then found duplicate main symbols. The
+successful build used the library object, the POSIX host-library runtime,
+Clang 19.1.7 and the Tower executable linker with an explicit libc sysroot.
+After the rebase the rebuilt packager generated the final asset map.
+The packet includes these commands, errors, inputs and outputs.
+
+With Node 24.22.3, Playwright 1.65.1 and Chromium 159.0.8154.6,
+`node --test playground/tests/build-packaging.test.mjs` passed with the
+rebuilt packager. From playground, `npx playwright test desktop-games.spec.mjs`
+used two workers on loopback. At 1440×1000 and emulated Pixel 7 393×851 both
+links were in the viewport, and both downloaded files matched their manifest
+entries. The Mac download had the producer's byte count, digest and original
+filename on both. The full `node playground/scripts/verify-local.mjs`
+check passed with zero desktop and mobile page errors.
+
+On the same AMD EPYC 7302 host (32 logical CPUs), the serial Tower packager
+ran on CPU 2, one warm-up per tree and three alternating measured processes.
+Both trees used the same published assets apart from the reviewed HTML and
+archive. Their output maps matched the respective expected maps. Median
+wall / user / system seconds were 1.32 / 1.15 / 0.17 before and
+1.36 / 1.19 / 0.17 after. Maximum RSS was 45,116 and 45,164 KiB.
+These measurements cover site hashing. The app and runtime were reused as
+data. The return packet contains the Git bundle, tested site delta and
+raw browser evidence for manager publication and hosted verification.
