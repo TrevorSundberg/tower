@@ -66,7 +66,7 @@
     "downloads/f7dfc438-script-import-linux-x64.tar.gz": "5675ac9ef770e361ca857b2302c5e6d7410a98e519de3c445af02511f0f2e0a6",
     "downloads/f7dfc438-source.tar.gz": "ecc2a976e0dce472d7344ceb4471e45728568c983dac97326717087f7d132884",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
-    "downloads/index.html": "7d671d5c2234db616c39eadda8e657f817a11542bfe2ce3ff7abae87a6f9bdec",
+    "downloads/index.html": "d533ed081249b040754fb516916cfd36c77b0e4631663e5cf35df347275bebf9",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
@@ -197,7 +197,8 @@
     "worker.js": "d2ae0c4817397f7a31cfaa93c24395421f9d814aa29fa7352f1e96ae1ef271cb",
     "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd",
     "downloads/tower-linux-x64-013adc5c.tar.gz": "16576854382bb60952c43d9dd0b382b3d7e764db9a775a06a1c72f3d7c86556e",
-    "downloads/tower-paired-watch-013adc5c.tar.gz": "a644b7a0a852701c8ec533becd3c688d7f46c65ca7dc2151a0506bf8e66ebfc3"
+    "downloads/tower-paired-watch-013adc5c.tar.gz": "a644b7a0a852701c8ec533becd3c688d7f46c65ca7dc2151a0506bf8e66ebfc3",
+    "downloads/tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz": "693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -14463,6 +14464,34 @@
       "editableBackendSha256": "de74a115d86407b80a2182f0fb727f7109299ebfa2b97b4146bac05510707b28",
       "quarterSpirvSha256": "94d9646d31f52b1c86936afd4f80cb4dfac07e6f9f447327ff5a34cbe5657b0c",
       "threeQuarterSpirvSha256": "79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c"
+    },
+    "macosPerspectiveTriangleDownload": {
+      "asset": "downloads/tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz",
+      "downloadPage": "downloads/index.html",
+      "pageSha256": "d533ed081249b040754fb516916cfd36c77b0e4631663e5cf35df347275bebf9",
+      "baseDeployment": "0b4481408c69dc5d0fd458f4356a75ac4402b0b8",
+      "packagingCommit": "ed86c4153b8274c55c7c2eca8e3f261491b11e8f",
+      "packagingTree": "f5988f20a4ffedba1332d1913f259c42e5ef0789",
+      "sourceCommit": "7f8d3bbbb133d85d193bd590b24f0c9b05b6e445",
+      "compilerSourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a",
+      "nativeRun": 46464785239,
+      "nativeJob": 142012993647,
+      "packageSuite": 125677501778,
+      "packageArtifact": 15399229358,
+      "packageZipSha256": "5eb694ad68c7bbd4def92122ec72a7c2c024fa1ccb3476e07d0a24d5e6c4e08f",
+      "archiveSha256": "693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035",
+      "archiveBytes": 6380079,
+      "executableSha256": "d3516c78c6f2447ea1398e769166016953175c87e03e56239961c45072bdf9d8",
+      "vertexSpirvSha256": "fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7",
+      "fragmentSpirvSha256": "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094",
+      "targetArchitectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "nativeTestArchitecture": "arm64",
+      "nativeDisplay": "Apple Virtual display",
+      "nativeReportArtifact": 15400206853,
+      "qualification": "c9e33df4-a64d-4800-9792-315f7d8d88b2"
     }
   }
 }
