@@ -159456,3 +159456,62 @@ Job `2c6687aa` covers discovering the exclusive timings available to a
 native window user. Both receipts prompted documentation changes only.
 No executable or shader changed, so no new runtime performance or
 sanitizer measurement applies.
+
+### Shared editor, hosted script effects and Linux directory-replacement receipts
+
+On November 30 the compiler manager reviewed packets a1b9edfd, 8adc44d8 and
+2e9b6fcf against the already accepted common editor packet c0032029. On the
+older editor distribution 6d27f4dd the deployment verifier matched 166
+assets and completed desktop. Its mobile viewport assertion failed before
+it reached the independent Linux default-target check. The nested editor
+interaction archive matched its submitted SHA-256. The later c0032029
+distribution covered the scrollable mobile layout, the shared stdin and GPU
+panels, with 262 browser passes and two explicit skips. These are worker
+distribution checks. The public domain still advertised 1add1bde when
+the manager retrieved the build marker before and after the runtime check.
+
+The 8adc44d8 production Chromium run used desktop and Pixel 7 emulation
+at hosted revision 55e9a685. Graph, Fast and LLVM each printed 42 for the
+variable-read client and 69 for the external guest. In the editable-script
+project the initial host output node survived the script edits. A refused
+recording entered the checked guest once. Missing and incompatible entries
+entered it zero times. In the byte inspector, changing A to Q entered two
+callbacks. The hexadecimal display reused its previous low-nibble result.
+Submitting Q again entered zero callbacks. These observations describe the
+tested effects at their respective boundaries. The manager verified all 55
+indexed evidence files and fetched script_runtime.wasm at revision 1add1bde.
+The served SHA-256 remained
+28436d574fdd483b7878fea057ab09ec42add94f9aeebe9bbe8409b9037b1f8c.
+The earlier editor verifier packet matched all 51 indexed hashes.
+
+On Linux a failed script edit followed by replacement of its parent
+directory exposed a lost change. A later watch could require another poll
+after an earlier row had already observed changed bytes. The per-set
+pending observation in 6ba3ac8d survives until a complete scan reports it.
+The import-driven build also regenerates the eight native guest runtime
+variants from their Tower imports so a packaged stdin program can link
+platform_read. The manager checked all ten installed-app logs. A refused
+edit kept 42 with zero guest entries. Parent replacement produced 48 with
+one entry, an equal save left the consumer quiet, and the next edit produced
+50 with one entry. Cold runs supplied the comparison values. Native, Graph
+and Fast output matched the raw stdin fixtures including embedded NUL,
+split UTF-8 and EOF. The worker supplied 23 watched saves each for Foundation
+and object output and completed the watch harness under AddressSanitizer and
+ThreadSanitizer. Its precompiled dependencies used their ordinary build.
+
+The manager compared the 3,155 source hashes and the complete source tree
+inventory with Git, all ten distribution inputs with the submitted inventory,
+and all 76 SDK and 12 application checksums with their archive members.
+Packet SHA-256 was fea4adb684df351b9d4f577e2ba8899999ad809643bdb822d3ba3ed97b8c8e37.
+Worker build 6ba3ac8d took 48.19 s on four lanes with regenerated native
+runtimes, up from 41.54 s in the previous recipe. The 2,000-call idle poll
+median was 15.143 ms after the watch fix and 15.221 ms before it. These
+figures measure the native build recipe and the watcher respectively.
+
+The native downloads and both editor changes are integrated at 9437fd31
+for assignment 7850d65c. It will run the common editor and browser self-build
+together on the frozen source, compare the native packages, and verify the
+complete distribution against the published Pages base fc1d1f70. The
+current public browser self-build package retains its source identity.
+59837ce3 covers executing the already linked Windows x64 and Linux arm64
+stdin guests. This journal entry changes no program or distribution asset.
