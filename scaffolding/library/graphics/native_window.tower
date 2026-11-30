@@ -242,6 +242,7 @@ fn native_vulkan_window_density(title: u8*, width: i32, height: i32, high_densit
 // Request our own callback on the same buffer commit. SDL dispatches its surface's
 // queue on the video thread. Keep the listener and its owner stable until disposal.
 struct WlProxy {}
+struct WlDisplay {}
 struct WlInterface {}
 struct SdlSharedObject {}
 extern fn SDL_LoadObject(path: u8*): SdlSharedObject*;
@@ -258,8 +259,10 @@ var WlFrameRequest: type = function(WlProxy*, WlProxy*, u32, void**, WlInterface
 var WlFrameDone: type = function(void, WaylandFrames*, WlProxy*, u32);
 var WlListen: type = function(i32, WlProxy*, WlFrameDone*, WaylandFrames*);
 var WlDestroy: type = function(void, WlProxy*);
+var WlDisplayGetError: type = function(i32, WlDisplay*);
 struct WaylandFrames {
     library: SdlSharedObject*; surface: WlProxy*; interface: WlInterface*;
+    display: WlDisplay*; get_error: WlDisplayGetError;
     request: WlFrameRequest; listen: WlListen; destroy: WlDestroy; done: WlFrameDone;
     callback: WlProxy*; last_present: u64;
 }
@@ -274,7 +277,10 @@ fn window_frame_done(frames: WaylandFrames*, callback: WlProxy*, time: u32): voi
 
 fn window_open_frames(window: NativeWindow*, frames: WaylandFrames*): bool {
     if SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") != 0 { return true; }
-    frames.surface = bits(WlProxy*, SDL_GetPointerProperty(SDL_GetWindowProperties(window), "SDL.window.wayland.surface", null));
+    var props = SDL_GetWindowProperties(window);
+    frames.display = bits(WlDisplay*, SDL_GetPointerProperty(props, "SDL.window.wayland.display", null));
+    if frames.display == null { return window_error("get Wayland window display"); }
+    frames.surface = bits(WlProxy*, SDL_GetPointerProperty(props, "SDL.window.wayland.surface", null));
     if frames.surface == null { return window_error("get Wayland window surface"); }
     frames.library = SDL_LoadObject("libwayland-client.so.0");
     if frames.library == null { return window_error("load Wayland client"); }
@@ -283,11 +289,18 @@ fn window_open_frames(window: NativeWindow*, frames: WaylandFrames*): bool {
     frames.request = bits(WlFrameRequest, SDL_LoadFunction(frames.library, "wl_proxy_marshal_array_constructor"));
     frames.listen = bits(WlListen, SDL_LoadFunction(frames.library, "wl_proxy_add_listener"));
     frames.destroy = bits(WlDestroy, SDL_LoadFunction(frames.library, "wl_proxy_destroy"));
+    frames.get_error = bits(WlDisplayGetError, SDL_LoadFunction(frames.library, "wl_display_get_error"));
+    if frames.get_error == null { return window_error("resolve Wayland display error API"); }
     frames.done = window_frame_done;
     if frames.interface == null || frames.request == null || frames.listen == null || frames.destroy == null {
         return window_error("resolve Wayland frame callback API");
     }
     return true;
+}
+
+fn window_display_error(frames: WaylandFrames*): i32 {
+    if frames.get_error == null { return 0; }
+    return frames.get_error(frames.display);
 }
 
 fn window_close_frames(frames: WaylandFrames*): void {
