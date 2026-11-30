@@ -1,0 +1,41 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_output;
+
+extern fn fixture_bound_view(device: VkDeviceHandle*, image: VkImageHandle*, view_type: u32, format: u32,
+    range: VkImageSubresourceRange*, out: VkImageViewHandle**): i32;
+extern fn memcmp(a: void*, b: void*, size: usize): i32;
+struct Time { sec: i64; ns: i64; }
+extern fn clock_gettime(id: i32, value: Time*): i32;
+struct Item { view_type: u32; format: u32; range: VkImageSubresourceRange; }
+struct State { source: Item*; result: u8; calls: usize; }
+export fn vkCreateImageView(device: VkDeviceHandle*, info: VkImageViewCreateInfo*, allocator: VkAllocationCallbacks*, slot: VkImageViewHandle**): i32 {
+    var state = bits(State*, device); var item = state.source;
+    if info.sType != VkImageViewCreateTag || info.pNext != null || info.flags != 0 || info.image != bits(VkImageHandle*, item)
+        || info.viewType != item.view_type || info.format != item.format || allocator != null
+        || (info.components.r | info.components.g | info.components.b | info.components.a) != 0
+        || memcmp(bits(void*, &info.subresourceRange), bits(void*, &item.range), sizeof(VkImageSubresourceRange)) != 0 { return -1; }
+    *slot = bits(VkImageViewHandle*, &state.result); state.calls++; return 0;
+}
+fn batch(items: Item*, count: usize, repetitions: usize): bool {
+    var state: State = default; var start: Time; var end: Time;
+    if clock_gettime(1, &start) != 0 { return false; }
+    for (var n: usize = 0; n < repetitions; n++) {
+        for (var i: usize = 0; i < count; i++) {
+            var item = &items[i]; state.source = item;
+            var slot: VkImageViewHandle* = null;
+            if fixture_bound_view(bits(VkDeviceHandle*, &state), bits(VkImageHandle*, item), item.view_type, item.format, &item.range, &slot) != 0
+                || slot != bits(VkImageViewHandle*, &state.result) { return false; }
+        }
+    }
+    if clock_gettime(1, &end) != 0 || state.calls != count * repetitions { return false; }
+    readback_size("calls", state.calls); readback_label("batch_ns");
+    readback_decimal(convert(u64, (end.sec - start.sec) * 1000000000 + end.ns - start.ns)); return true;
+}
+export fn main(): i32 {
+    var sources: Item[5] = {{5,9,{1,0,1,0,6}}, {1,43,{1,0,2,0,1}}, {1,43,{1,0,2,0,1}},
+        {5,43,{1,0,1,0,4}}, {5,43,{1,0,1,0,2}}};
+    var count = sizeof(decltype(sources)) / sizeof(Item);
+    if !batch(&sources[0], count, 400000) || !batch(&sources[0], count, 400000) { return 3; }
+    return 0;
+}
