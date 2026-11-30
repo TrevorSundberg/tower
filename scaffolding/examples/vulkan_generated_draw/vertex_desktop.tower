@@ -24,7 +24,7 @@ extern fn BitBlt(dest: Dc*, x: i32, y: i32, w: i32, h: i32, source: Dc*, sx: i32
 extern fn GdiFlush(): i32;
 var CopySourceAndLayeredWindows: u32 = 1087111200;
 
-fn capture_vertex_client(path: u8*, sx: i32, sy: i32, w: i32, h: i32, swapped: bool, perspective: bool): i32 {
+fn capture_vertex_client(path: u8*, sx: i32, sy: i32, w: i32, h: i32, swapped: bool, kind: ProbeCase): i32 {
     var dc = GetDC(null); if dc == null { puts("GetDC failed"); return -1; }
     defer ReleaseDC(null, dc);
     var tmp = CreateCompatibleDC(dc); if tmp == null { puts("CreateCompatibleDC failed"); return -1; }
@@ -43,7 +43,8 @@ fn capture_vertex_client(path: u8*, sx: i32, sy: i32, w: i32, h: i32, swapped: b
     var count = convert(usize, w*h);
     var written = fwrite(bits(void*, pixels), sizeof(u32), count, file);
     if fclose(file) != 0 || written != count { puts("short BGRX capture"); return -1; }
-    if perspective {
+    if kind != ProbeCase.VertexColors {
+        var quarters: u64 = kind == ProbeCase.ThreeQuarter ? 3 : 4;
         var counts: WindowPixelCounts = default;
         // The file owns the original BGRX capture. Reuse the DIB for RGB rows.
         for (var y: u32 = 0; y < convert(u32,h); y++) {
@@ -52,7 +53,7 @@ fn capture_vertex_client(path: u8*, sx: i32, sy: i32, w: i32, h: i32, swapped: b
                 var bgrx = row[x];
                 row[x] = ((bgrx & 255) << 16) | (bgrx & 65280) | ((bgrx >> 16) & 255);
             }
-            if !check_window_row(row, y, convert(u32,w), convert(u32,h), swapped, &counts) { return 1; }
+            if !check_window_row_scaled(row, y, convert(u32,w), convert(u32,h), swapped, quarters, &counts) { return 1; }
         }
         return window_pixels_complete(&counts) ? 0 : 1;
     }

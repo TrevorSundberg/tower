@@ -5,7 +5,7 @@ import library.graphics.display_mode;
 
 var CastleTeal: u32 = 12558112; // COLORREF 0x00bf9f20
 var CastleOrange: u32 = 2121951; // COLORREF 0x002060df
-enum ProbeCase: u32 { Window, Exclusive, Focus, VSync, Minimize, VertexColors, PlacementFullscreen, PlacementWindow, Perspective }
+enum ProbeCase: u32 { Window, Exclusive, Focus, VSync, Minimize, VertexColors, PlacementFullscreen, PlacementWindow, Perspective, ThreeQuarter }
 struct ReportFile {}
 struct ProbeExtent { w: u32; h: u32; }
 extern fn fopen(path: u8*, mode: u8*): ReportFile*;

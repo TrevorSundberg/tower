@@ -552,9 +552,9 @@ fn observe_minimize(hwnd: Window*, pid: u32, initial: State): bool {
     return close_game(hwnd, pid);
 }
 fn vertex_probe_case(kind: ProbeCase): bool {
-    return kind == ProbeCase.VertexColors || kind == ProbeCase.Perspective;
+    return kind == ProbeCase.VertexColors || kind == ProbeCase.Perspective || kind == ProbeCase.ThreeQuarter;
 }
-fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State, perspective: bool): bool {
+fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State, kind: ProbeCase): bool {
     var key_c: u16 = 67;
     var w = s.client.right - s.client.left;
     var h = s.client.bottom - s.client.top;
@@ -568,10 +568,9 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State, perspective: bool): 
             }
         }
         if phase == 2 {
-            w += 128; h += 64;
             if SetWindowPos(hwnd, null, s.outer.left, s.outer.top,
-                w + s.outer.right - s.outer.left - (r.right-r.left),
-                h + s.outer.bottom - s.outer.top - (r.bottom-r.top), NoZOrderNoActivate) == 0 {
+                128 + w + s.outer.right - s.outer.left - (r.right-r.left),
+                64 + h + s.outer.bottom - s.outer.top - (r.bottom-r.top), NoZOrderNoActivate) == 0 {
                 puts("vertex client resize failed"); return false;
             }
         }
@@ -581,11 +580,13 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State, perspective: bool): 
                 puts("lost vertex client"); return false;
             }
             r = s.client;
-            if r.right-r.left == w && r.bottom-r.top == h {
-                var path = phase == 0 ? "original.bgrx" : (phase == 1 ? (perspective ? "edited.bgrx" : "swapped.bgrx") : "resized.bgrx");
-                var result = capture_vertex_client(path, r.left, r.top, w, h, phase != 0, perspective);
+            var width = r.right-r.left; var height = r.bottom-r.top;
+            var ready = phase == 2 ? (width != w || height != h) : (width == w && height == h);
+            if ready && width > 0 && height > 0 {
+                var path = phase == 0 ? "original.bgrx" : (phase == 1 ? (kind != ProbeCase.VertexColors ? "edited.bgrx" : "swapped.bgrx") : "resized.bgrx");
+                var result = capture_vertex_client(path, r.left, r.top, width, height, phase != 0, kind);
                 if result < 0 { return false; }
-                if result == 0 { break; }
+                if result == 0 { w = width; h = height; break; }
             }
             if GetTickCount64()-begin >= PhaseMs {
                 rect_line("last_client_ltrb=%d,%d,%d,%d\n", r); puts("vertex desktop mismatch or wrong extent"); return false;
@@ -646,7 +647,7 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
         plan.info.size = convert(u32, sizeof(MonitorInfo));
         return GetMonitorInfoA(s.monitor, &plan.info) != 0 && active_mode(&plan, &plan.original);
     }
-    if vertex_probe_case(kind) { return observe_vertex_colors(hwnd, pid, s, kind == ProbeCase.Perspective); }
+    if vertex_probe_case(kind) { return observe_vertex_colors(hwnd, pid, s, kind); }
     if kind == ProbeCase.Minimize { return observe_minimize(hwnd, pid, s); }
     if kind == ProbeCase.VSync { return observe_vsync(hwnd, pid, s); }
     if kind != ProbeCase.Window { return observe_exclusive(hwnd, pid, monitor, executable, helper); }
@@ -799,6 +800,7 @@ fn run_probe(argc: i32, argv: u8**): bool {
     if argc == 3 && strcmp(argv[1], "--placement-window") == 0 { kind = ProbeCase.PlacementWindow; }
     if argc == 3 && strcmp(argv[1], "--bound-vertex") == 0 { kind = ProbeCase.VertexColors; }
     if argc == 3 && strcmp(argv[1], "--perspective") == 0 { kind = ProbeCase.Perspective; }
+    if argc == 3 && strcmp(argv[1], "--three-quarter") == 0 { kind = ProbeCase.ThreeQuarter; }
     if argc == 3 && strcmp(argv[1], "--minimize") == 0 { kind = ProbeCase.Minimize; }
     if argc == 3 && strcmp(argv[1], "--vsync") == 0 { kind = ProbeCase.VSync; }
     if argc == 3 && strcmp(argv[1], "--exclusive") == 0 { kind = ProbeCase.Exclusive; }
