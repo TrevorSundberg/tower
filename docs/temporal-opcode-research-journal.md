@@ -159826,3 +159826,94 @@ The complete installed package set under /tmp/848f6034/main matched the
 locked esbuild and Playwright versions. Assignment 7fd113ce owns the replay
 scripts, browser observations and local source bundle. Publication belongs
 to the manager.
+
+#### Matched host 2 calls and admission
+
+At 84c3e4b6 the browser inputs outside this change match the published self-build
+source. The restored project.json hashes to d7607789 and contains all 889 files.
+The host was a Ryzen 5 3600, six physical cores/twelve logical CPUs, a quota
+of 11.52 CPUs and 31 GiB RAM. Chromium 159.0.8154.6 used CPUs 0–3. The original
+site baseline, candidate forced-cold and candidate retained arms ran one at a
+time with width four and one fresh browser per arm. Each row is one observation.
+The check intercepted calls to the actual Wasm backend_reactor_link export.
+The 11 accepted selections in each final arm matched on all three reactor
+digests, sizes and observed guest stdout. The three refusals agreed on
+diagnostic, displayed generation and guest output.
+
+| Request | Actual links, retained / forced cold | Wall ms, before / retained / forced cold | Sampled Chromium-tree peak KiB, retained / forced cold | Retained unit / prepare and link / verify ms |
+| --- | ---: | ---: | ---: | ---: |
+| full | 3 / 3 | 33161 / 33436 / 33130 | 3061004 / 3017140 | 27962 / 3332 / 934 |
+| converge | 3 / 3 | 31349 / 31449 / 31274 | 3215192 / 2936016 | 26968 / 3255 / 511 |
+| noop | 0 / 3 | 3879 / 1142 / 28928 | 1616988 / 3254508 | 0 / 4 / 543 |
+| ignored | 0 / 3 | 6553 / 3603 / 28467 | 1944456 / 3106868 | 2118 / 40 / 561 |
+| used | 3 / 3 | 7916 / 7978 / 28590 | 2642884 / 3153408 | 3345 / 2904 / 941 |
+| undo | 3 / 3 | — / 30060 / 29485 | 3138496 / 3204312 | 25059 / 3319 / 932 |
+| stable | 3 / 3 | — / 30502 / 30970 | 3154936 / 3151028 | 25794 / 3313 / 871 |
+| linkarg | 3 / 3 | — / 30510 / 29852 | 3202088 / 3200860 | 26067 / 3168 / 604 |
+| repair | 0 / 3 | — / 24611 / 27368 | 3251708 / 3179008 | 23431 / 163 / 528 |
+| support | 1 / 3 | — / 1207 / 28071 | 1743988 / 3217296 | 0 / 43 / 529 |
+| fixsupport | 0 / 3 | — / 24575 / 27153 | 3270532 / 3201556 | 23277 / 68 / 658 |
+
+The no-op and equal-IR builds read zero support archives. Their candidate
+verification still took 543 and 561 ms. The operation edit changed two objects
+and all three link inputs, performed 814 ms of actual Wasm linker calls and
+printed 7. The old ordinary path took 7,916 ms on this edit and the candidate
+took 7,978 ms. Its single full cold-start sample likewise went from 33,161
+to 33,436 ms. The measurements support a benefit for skipped links. They
+do not establish an improvement for requests that relink everything.
+
+The 96 MiB logical ceiling admitted three selected modules totalling 93,930,943
+encoded bytes. The new per-reactor records serialized to 518 UTF-8 bytes.
+The active selection already held the compiled modules. No linked byte arrays
+or support archives crossed into the retained cache. The pre-existing object
+set consumed 3,500,856 bytes and its read and IR buffers consumed 32,598,513
+bytes. Encoded bytes do not measure V8's internal code storage. The sampled
+process RSS includes shared pages counted in each process. CDP CPU seconds
+and individual export durations are in the raw packet.
+
+Undo under the edited linker produced intermediate LLVM 6a89194e, whose
+successor produced stock 610c7d60. Thus the first argument trial after undo
+changed the selected generator as well as the tower initial-memory argument.
+It required three links. Appending a newline to the tower imports list and
+updating its manifest hash fetched only its two support files and ran only
+the tower linker. Adding an unprovided required export to a cache hit refused
+the generation in 613 ms with zero links. A corrupt support digest refused
+in 603 ms with zero linker calls. The previous guest continued to print 4
+after both failures. Repair returned the cold products. Each repair rebuilt
+the unit objects because the failed worker had taken their transferred buffers.
+Link receipts stayed with the live selection, and neither repair invoked LLD.
+
+At width one, the initial and convergence builds took 77,185 and 75,483 ms.
+The width-one no-op took 1,179 ms, hit all 25 objects and made zero linker
+calls. Starting from this fixed point, increasing the tower initial memory
+by 1 MiB took 1,488 ms and restoring it took 1,179 ms. Each ran just the
+tower linker and hit all 25 objects. The changed result matched the independent
+cold argument trial and the restored result matched the original cold build.
+
+A stale generation ticket forced three links and yielded no link receipts.
+Installing the restamped worker with a test ceiling of 40 MiB forced three
+links even though only the host/budget had changed. Just tower and llvm fit
+at 37,261,679 encoded bytes. On the next build the worker fetched the five
+cross support files and invoked just the cross linker. Cancelling the next
+request retired all build workers and kept generation 9 active. The recovery
+built four-wide, linked only cross, completed verification and printed 4.
+All ten accepted control selections matched the respective cold products.
+Checks also compared the runtime sizes and return streams. The production
+worker and app were restored to their original candidate hashes.
+
+A three-way preview against the c0032029 review source 7bf449aa merged all
+code both with and without this trial. Both previews identified the concurrent
+journal edit. The common editor qualification remains with its owner.
+The browser transport changes execute in JavaScript against the same packaged
+Tower Wasm modules. Native ASan, UBSan and TSan do not instrument that JS path.
+The concurrency evidence here covers actual nested workers, generation tickets,
+cancellation and recovery in Chromium. All elapsed and memory comparisons
+are individual samples on one host.
+
+The desktop compiler-project Playwright regression passed on the restored
+production-budget worker. The checked-in test covers no-op and equal-IR
+link counts alongside its existing shadowing-import refusal. The packet's
+compare.sh independently checks all 14 paired requests, and serial-check.jq
+checks the owner, budget and recovery controls. The raw logs include full
+per-reactor hashes, per-unit timings, API call durations, support requests
+and sampled browser CPU/RSS. No worker publication was requested.
