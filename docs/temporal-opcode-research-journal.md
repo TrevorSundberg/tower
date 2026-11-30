@@ -166344,6 +166344,16 @@ the three modes on the relocated bytes. The packaging fixture verified
 Pages `3fc36ed3` passed all 203 asset hashes. Desktop and mobile Chromium
 followed the download and verified its suggested filename, length and hash.
 
+The manager verified all 254 evidence entries and 21 package members.
+Repackaging the qualified ELF and shaders with the earlier SDL archive
+reproduced the complete 1,300,623-byte download. Independent crops from
+all eight full X11 desktop captures matched the previously accepted Quadro
+frames. For the three-quarter mode, an integer perspective calculation
+at each of 22,528 pixel centers found a maximum red error of 0.55625
+of one 8-bit code. Both selected modules also matched the bytes extracted
+from the previous Vulkan pipeline. The ordinary and unscaled controls
+used the same installed launcher.
+
 ### Perspective editor frames with the compatibility route unavailable
 
 Assignment `a1a6564f-0216-5caf-96fc-d99528c2f8e4` qualified the editor
