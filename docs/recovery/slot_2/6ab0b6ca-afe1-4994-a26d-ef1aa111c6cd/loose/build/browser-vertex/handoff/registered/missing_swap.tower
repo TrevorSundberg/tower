@@ -1,0 +1,171 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_image;
+import library.graphics.vulkan.readback_mapping;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.primary_command;
+import library.graphics.vulkan.bound_buffer;
+import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_pipeline;
+import library.graphics.vulkan.counted_record;
+import library.graphics.vulkan.shader_module;
+import library.graphics.vulkan.validation_instance;
+
+extern fn vkCmdBindVertexBuffers(cmd: VkCommandBufferHandle*, first: u32, count: u32, buffers: VkBufferHandle**, offsets: u64*): void;
+extern fn vkCmdDraw(cmd: VkCommandBufferHandle*, vertices: u32, instances: u32, first_vertex: u32, first_instance: u32): void;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+
+var FrameWidth: u32 = 64;
+var FrameHeight: u32 = 32;
+var FrameBytes: usize = convert(usize, FrameWidth * FrameHeight) * sizeof(u32);
+var VkVertexUsage: u32 = 128;
+var VkAttributeRead: u32 = 4;
+var R16G16Sint: u32 = 82;
+var R32Uint: u32 = 98;
+struct Point { x: i16; y: i16; }
+
+fn color_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, extent: VkExtent2D, pipeline: VkPipelineHandle**): bool {
+    var vertex: VkShaderModuleHandle* = null;
+    var fragment: VkShaderModuleHandle* = null;
+    defer vkDestroyShaderModule(device, vertex, null);
+    defer vkDestroyShaderModule(device, fragment, null);
+    if !checked_shader_file(vk_create_shader_module, device, "vertex.spv", 856,
+        "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7", &vertex)
+        || !checked_shader_file(vk_create_shader_module, device, "fragment.spv", 472,
+        "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", &fragment) { return false; }
+    var bindings: VkVertexInputBindingDescription[2] = {
+        {binding: 0, stride: convert(u32, sizeof(Point)), ..default},
+        {binding: 1, stride: convert(u32, sizeof(u32)), ..default}};
+    var attrs: VkVertexInputAttributeDescription[2] = {
+        {location: 0, binding: 0, format: R16G16Sint, ..default},
+        {location: 1, binding: 1, format: R32Uint, ..default}};
+    var input: VkPipelineVertexInputStateCreateInfo = {sType: VkVertexInputTag,
+        vertexBindingDescriptionCount: convert(u32, sizeof(decltype(bindings)) / sizeof(VkVertexInputBindingDescription)),
+        pVertexBindingDescriptions: &bindings[0],
+        vertexAttributeDescriptionCount: convert(u32, sizeof(decltype(attrs)) / sizeof(VkVertexInputAttributeDescription)),
+        pVertexAttributeDescriptions: &attrs[0], ..default};
+    return triangle_pipeline(device, layout, vertex, fragment, extent, VkRgba8Unorm, &input, false, pipeline);
+}
+
+// dx and dy are twice the signed distance from the right-angle corner in pixels.
+fn inside_triangle(dx: i32, dy: i32, width: i32, height: i32): bool {
+    return dx > 0 && dy > 0 && height * dx + width * dy < 2 * width * height;
+}
+
+// Positive-height viewport. Test the two hypotenuses at doubled pixel centers.
+// The slopes avoid sample centers on either diagonal. Expected words are literal RGBA8.
+fn check_frames(path: u8*, bytes: u8*): bool {
+    var file = fopen(path, "wb");
+    if file == null { return vk_failure("open capture"); }
+    var wrote = fwrite(bytes, FrameBytes, 2, file);
+    if fclose(file) != 0 || wrote != 2 { return vk_failure("write capture"); }
+    var red: u32 = 4281928645; // c5 0b 39 ff
+    var blue: u32 = 4294286097; // 11 9b f5 ff
+    for (var frame: usize = 0; frame < 2; frame++) {
+        var pixels = bits(u32*, bytes + frame * FrameBytes);
+        for (var y: u32 = 0; y < FrameHeight; y++) {
+            for (var x: u32 = 0; x < FrameWidth; x++) {
+                var px = 2 * convert(i32, x) + 1;
+                var py = 2 * convert(i32, y) + 1;
+                var wanted: u32 = 4281541137; // 11 22 33 ff
+                if inside_triangle(px - 2 * 8, py - 2 * 4, 16, 20) {
+                    wanted = frame == 0 ? red : blue;
+                }
+                if inside_triangle(2 * 56 - px, 2 * 28 - py, 24, 16) {
+                    wanted = frame == 0 ? blue : red;
+                }
+                var actual = pixels[y * FrameWidth + x];
+                if actual != wanted {
+                    readback_number("frame", convert(u32, frame)); readback_number("x", x); readback_number("y", y);
+                    readback_number("expected_rgba8_le", wanted); readback_number("observed_rgba8_le", actual);
+                    return false;
+                }
+            }
+        }
+        readback_number("verified_pixels", FrameWidth * FrameHeight);
+    }
+    return true;
+}
+
+fn capture(instance: VkInstanceHandle*, path: u8*): bool {
+    var ctx: ReadbackDevice = default;
+    if !readback_open_device(instance, 0, &ctx) { return false; }
+    var device = ctx.device;
+    defer vkDestroyDevice(device, null);
+    var extent: VkExtent2D = {width: FrameWidth, height: FrameHeight};
+    var target: ReadbackImage = default;
+    if !vk_acquire_color_image(&ctx, extent, &target) { return false; }
+    defer vk_release_readback_image(&target);
+    var layout_info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
+    var layout: VkPipelineLayoutHandle*;
+    if !vk_ok("empty graphics layout", vkCreatePipelineLayout(device, &layout_info, null, &layout)) { return false; }
+    defer vkDestroyPipelineLayout(device, layout, null);
+    var pipeline: VkPipelineHandle*;
+    if !color_pipeline(device, layout, extent, &pipeline) { return false; }
+    defer vkDestroyPipeline(device, pipeline, null);
+
+    var points: Point[6] = {
+        {x: -3, y: -3}, {x: -1, y: -3}, {x: -3, y: 2},
+        {x: 3, y: 3}, {x: 0, y: 3}, {x: 3, y: -1}};
+    var colors: u32[sizeof(decltype(points)) / sizeof(Point)] = {3735928559, 19473, 854991, 1161423475, 33717, 7265};
+    var ops: BufferOperations = {create: "create fixture buffer", bind: "bind fixture memory"};
+    var usage = VkVertexUsage | VkTransferDstUsage;
+    var xy: BoundBuffer = default;
+    if !vk_create_bound_buffer(&ctx, &xy, convert(u64, sizeof(decltype(points))), usage, 0, ops) { return false; }
+    defer vk_release_bound_buffer(device, &xy);
+    var words: BoundBuffer = default;
+    if !vk_create_bound_buffer(&ctx, &words, convert(u64, sizeof(decltype(colors))), usage, 0, ops) { return false; }
+    defer vk_release_bound_buffer(device, &words);
+    var staging: BoundBuffer = default;
+    if !vk_create_bound_buffer(&ctx, &staging, 2 * convert(u64, FrameBytes), VkTransferDstUsage, VkHostVisible, ops) { return false; }
+    defer vk_release_bound_buffer(device, &staging);
+
+    var primary: PrimaryCommand = default;
+    if !vk_acquire_primary(device, ctx.family, 0, {create: "create pool", allocate: "allocate command"}, &primary) { return false; }
+    defer vk_release_primary(&primary);
+    var cmd = primary.command;
+    var begin: VkCommandBufferBeginInfo = {sType: VkCommandBeginTag, ..default};
+    if !vk_ok("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin)) { return false; }
+    vkCmdUpdateBuffer(cmd, xy.handle, 0, convert(u64, sizeof(decltype(points))), bits(void*, &points[0]));
+    counted_buffer_barrier(cmd, xy.handle, VkStageTransfer, VkStageVertexInput, VkTransferWrite, VkAttributeRead);
+    var handles: VkBufferHandle*[2] = {xy.handle, words.handle};
+    var offsets: u64[2] = default;
+    vkCmdBindVertexBuffers(cmd, 0, convert(u32, sizeof(decltype(handles)) / sizeof(VkBufferHandle*)), &handles[0], &offsets[0]);
+    vkCmdBindPipeline(cmd, VkGraphicsBindPoint, pipeline);
+    for (var frame: u32 = 0; frame < 2; frame++) {
+        var prior = ReadbackColorUse.FirstUse;
+        if frame != 0 {
+            prior = ReadbackColorUse.TransferRead;
+            counted_buffer_barrier(cmd, words.handle, VkStageVertexInput, VkStageTransfer, VkAttributeRead, VkTransferWrite);
+            var old = colors[0]; colors[0] = colors[3]; colors[3] = colors[0];
+        }
+        vkCmdUpdateBuffer(cmd, words.handle, 0, convert(u64, sizeof(decltype(colors))), bits(void*, &colors[0]));
+        counted_buffer_barrier(cmd, words.handle, VkStageTransfer, VkStageVertexInput, VkTransferWrite, VkAttributeRead);
+        vk_begin_readback_extent(cmd, target.image, target.view, target.range, prior, extent);
+        vkCmdDraw(cmd, convert(u32, sizeof(decltype(points)) / sizeof(Point)), 1, 0, 0);
+        vkCmdEndRendering(cmd);
+        vk_copy_color_extent(cmd, target.image, target.range, staging.handle, convert(u64, frame) * convert(u64, FrameBytes), extent);
+    }
+    counted_buffer_barrier(cmd, staging.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
+    if !vk_ok("vkEndCommandBuffer", vkEndCommandBuffer(cmd)) { return false; }
+    var fence: VkFenceHandle*;
+    if !vk_create_unsignaled_fence(device, "create fence", &fence) { return false; }
+    defer vkDestroyFence(device, fence, null);
+    var submit: VkSubmitInfo = {sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default};
+    if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
+        {submit:"vkQueueSubmit", submitted:"submitted=1", wait:"vkWaitForFences", signaled:"fence=signaled"}) { return false; }
+    return vk_read_mapped(device, staging.memory, staging.flags, {map:"map captures", invalidate:"invalidate captures",
+        report_visibility:true}, path, check_frames);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { puts("usage: framebuffer CAPTURE.rgba"); return 2; }
+    if !readback_controls() { return 1; }
+    var messages: u32 = 0;
+    var ok = with_validation_instance("Tower bound vertex color", false, &messages, readback_validation_labels(), argv[1], capture);
+    readback_number("validation_warnings_errors", messages);
+    return ok && messages == 0 ? 0 : 1;
+}
