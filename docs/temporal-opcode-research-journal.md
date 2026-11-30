@@ -163896,3 +163896,25 @@ The timings include startup and have three samples per cell. They do not
 isolate rendering, GPU time or allocation traffic. The assignment packet
 contains the command lines, raw timings, traces, captures, source bundle
 and tested overlay for manager review and publication.
+
+The receiver verified all 241 checksums for the common-canvas trial
+`4c385092` (archive SHA-256
+`fa3d3491c9cbb1c330312b5c9553ca29831c094b4ec00dd2af46c5fad2ee594f`).
+Independent PNG decoding reproduced the native Vulkan two-frame hash
+`976b5fecd78ba058b23f521fdda8d7753d147911da14e811bad1775a5b452454`
+on each browser profile. Only 155 red bytes changed. After selecting
+ForEach the canvas crop had one color. The worker recorded four passing
+graphics tests on each profile and both common Input smoke cases on desktop.
+
+From the integrated source the receiver reran the qualified Tower packager
+on the 37 example inputs. All 25 packager dependencies matched the tested
+tree. The catalog for all 19 projects and the two standalone reference
+directories reproduced the candidate bytes. The graphics import kept its
+own vertex data after guest mutation and rejected out-of-bounds streams
+on shared and ordinary memory.
+
+Pages assembly `acdebb5c6b2c984883b1e511ce1d53c65ae9b114` takes the 16
+qualified editor assets from `4bbbf9da` and retains the compiler project
+and Linux package from `e00e2f1f`. The merged inventory contains 189
+assets. The browser pixel runs used the worker's loopback site. At assembly
+time the custom domain served Jenkins revision `e4e7bcb7`.
