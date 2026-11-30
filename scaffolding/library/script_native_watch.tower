@@ -1,0 +1,13 @@
+import script_import;
+
+// Linux x86-64, one coordinator. The session owns the status and source path.
+enum ScriptNativeEvent: u8 { Idle, Published, Rejected, Wake, Failed }
+struct ScriptNativeWatch {
+    source: u8*; generation: u64; value: usize; compilations: usize;
+    entries: usize; repairs: usize; retained: usize;
+}
+extern fn script_native_watch_open(module: ScriptModule*, namespace_id: u64): ScriptNativeWatch*;
+// Service available changes, or poll for up to timeout_ms (-1 waits indefinitely).
+// wake_fd may be -1. Wake leaves the caller's descriptor unread.
+extern fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent;
+extern fn script_native_watch_close(watch: ScriptNativeWatch*): void;

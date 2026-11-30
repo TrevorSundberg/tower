@@ -527,10 +527,17 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         return 1;
     }
     if package.inputs.values.length != 0 {
-        driver_link_input(link, package.inputs.values.data[0]);
-        link.script_service = true;
+        for (var at: usize = 0; at < package.link_count; at++) { driver_link_input(link, package.inputs.values.data[at]); }
+        if package.native_watch {
+            driver_link_export(link, "backend_register_targets");
+            driver_link_export(link, "backend_thread_entry");
+            driver_link_export(link, "temporal_record_load");
+            driver_link_export(link, "temporal_record_store");
+            driver_link_export(link, "temporal_record_move");
+        }
         driver_link_export(link, "script_resolve_worker");
         driver_link_export(link, "work_thread_entry");
+        link.script_export_count = link.exports.values.length;
     }
     link.wasm_link = backend_link_tower_wasm;
     link.native_link = backend_link_tower_native;
