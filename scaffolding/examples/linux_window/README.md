@@ -27,3 +27,31 @@ On this configuration, launch with `SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR=0 ./open`
 to use SDL's direct xdg-shell path without the Cairo title bar. On Mesa
 llvmpipe the same window returned to its maximized 1280×768 drawable and
 then recovered its earlier 511×293 floating size when unmaximized.
+
+To keep Cairo decorations on this Weston desktop, the tested x86-64 pair
+is Ubuntu Jammy's `libdecor-0-0` and `libdecor-0-plugin-1-cairo`, both
+`0.1.0-3build1`. With the pair installed in its normal library and plugin
+directories, run `./open`. Both Alt+Enter and Weston's Super+Shift+F
+restored the 1280×744 client under its 24-pixel title bar. Unmaximizing
+restored the original 511×293 client. The upstream 0.1.0 Cairo plugin
+uses the incoming window state when subtracting the title height.
+[Upstream source](https://gitlab.freedesktop.org/libdecor/libdecor/-/blob/3ec3fadd59a21835079fbb3046d2bec6c649d6fa/src/plugins/cairo/libdecor-cairo.c)
+
+For a process-local trial on a compatible Linux desktop, extract the two
+amd64 packages into the same private directory. From the game directory
+run the following, substituting the absolute path to that extraction.
+
+```sh
+decor=/absolute/path/to/extraction/usr/lib/x86_64-linux-gnu
+LD_LIBRARY_PATH="$decor${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+LIBDECOR_PLUGIN_DIR="$decor/libdecor/plugins-1" ./open
+```
+
+The core requires glibc 2.34 and Wayland client 1.20 or later. The plugin
+also uses Wayland cursor, Cairo, GLib, Pango/PangoCairo and D-Bus.
+The test used SDL 3.2.24 built with shared libdecor support. The published
+dual-backend package has the same SDL version and glibc floor. Its Sway
+test exercised xdg-shell. Checking Cairo support in that specific bundled
+SDL still requires a launch on a client-decorated desktop and confirmation
+that the game maps both `libdecor-0.so.0` and `libdecor-cairo.so`.
+[Ubuntu package files](https://archive.ubuntu.com/ubuntu/pool/main/libd/libdecor-0/)
