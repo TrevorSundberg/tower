@@ -159182,6 +159182,306 @@ exit repair. These software-rendered runs establish window behavior on
 this Weston configuration. This documentation update changes no executable
 and introduces no new performance or sanitizer result. The independent
 floating borderless and Cairo title-bar test is queued as `23fcb465`.
+### Chromium Rebuild of the imported interpreter on host 10
+
+Assignment 921f01ec starts at 1d4a1cba with the browser candidate on Pages
+342b75b6. Both archives and all four manifest members verified. The public
+unit and reactor ledger method follows a9892fc9 and c08476e2. The host 12
+native report at 8ba93e10 found ordinal 194 in the interpreter object. On a
+valid edit its projected frontend exhausted its budget and its fallback
+entered 643 Body and 454 Lower kernels. Its repair reused equal raw LLVM IR
+after a full recheck. Browser Rebuild calls backend_source_compile through
+tw_llvm_compile_options. Each call disposes its SemanticProgram and each
+completed Build closes the unit pool. No native world or node survives in a
+new Chromium worker. The existing browser cache transfers complete objects
+after the generator converges.
+
+On four pinned CPUs in Chromium 159, the candidate's unmodified Rebuild took
+45.615 s from the stock generator, 42.946 s to converge and 5.289 s for the
+subsequent 25-object hit. A same-length local rename and an XOR-to-OR edit in
+compiler/interpreter.tower both dispatched 25 units (39.715 and 39.699 s).
+The latter changed all three reactors. Rejection preserved generation five,
+and undo restored the portable reactor. The generator-sensitive linker
+object is accounted for below. This trial uses the existing worker
+candidate as a sealed site. A source merge with main encountered conflicts in
+unrelated script and release work and was aborted.
+
+The implementation trial retains packaged-generator products under the
+worker and recipe stamp. A single existing imported file may differ. The
+ordinary frontend publishes its completed module names including cached
+clones. A Tower check validates those names against the changed path. The
+affected unit still checks its complete frontend, then compares the verified
+raw LLVM text before optimization or emission. Source edits that change the
+resolver namespace or generator require a new build.
+
+The browser resolver returned two actual consumers. The generated interpreter
+entry imports `compiler.units.interpreter_browser` and the evaluation entry
+imports `compiler.units.evaluation`. Both import `compiler.interpreter`.
+The interpreter defines `ix_binary_scalar` and calls it through
+`ix_binary_values` and `im_binary_scalar`. The same-width comment replacement
+spared the raw IR of both consumers. A local-variable rename in the pilot
+preserved the objects but missed the raw IR comparison. The XOR-to-OR edit
+changed precisely the interpreter and evaluation objects and all three reactors.
+The independent fresh-compile arm matched all 25 named objects and three
+reactors at full, convergence, no-op, ignored, used and undo. Guest output
+was 4, 7 and 4 at ignored, used and undo. Both arms rejected the same missing
+local in the compiler import and retained the active generation.
+
+Undo compiled the restored sources with the edited generator. Against the
+initial generation, only `backend-linker.o` differed. Both cold and retained
+arms produced that same object. Its consumers are the LLVM and cross reactors.
+The portable reactor matched the initial bytes. The object cache is tied to
+the generator as well as the inputs.
+
+**Host 10 qualification of f69f896f.** The plain candidate contains the
+three Tower file changes applied to the sealed 858-file browser recipe,
+with the new exports in the LLVM and cross link plans. The two changed
+provider entries also compiled from the assignment checkout with its
+checked-in public Linux bootstrap. The UI delta was applied to the supplied
+browser source. The two correctness arms launched separate Chromium 159
+processes, used the same warm site, and drove the editor and Rebuild button.
+The control withheld the retained packet on each request while preserving
+the selected generator. Both arms hashed every named linker input object.
+The four requested unit workers were pinned with their browser to EPYC 7302
+cores 0–3 under a 15.36-CPU quota. Each cell is one observation. CPU is the
+CDP browser process-time delta. Peak RSS sums Chromium processes at about
+250 ms intervals, counting shared pages in each process. The guest check
+followed the adoption clock.
+
+| Operation | Retained / cold wall s | Browser CPU s | Sampled peak RSS KiB |
+| --- | ---: | ---: | ---: |
+| Initial full build | 43.665 / 45.725 | 139.26 / 140.20 | 3,511,980 / 3,521,816 |
+| Populate converged objects | 44.310 / 43.313 | 133.82 / 134.94 | 3,416,012 / 3,424,164 |
+| No-op | 5.241 / 39.790 | 13.02 / 120.97 | 2,897,252 / 3,714,180 |
+| Comment edit to adoption | 7.950 / 39.172 | 19.36 / 118.62 | 2,911,584 / 3,570,340 |
+| XOR-to-OR edit to adoption | 10.561 / 39.477 | 22.08 / 118.00 | 3,063,844 / 3,624,800 |
+| Undo with the edited generator | 40.465 / 40.781 | 123.63 / 123.55 | 3,542,252 / 3,534,908 |
+
+The converged packet held 29,936 bytes of resolver names and 32,568,543
+bytes of raw IR in addition to the bounded object set. Missing IR receipts
+fall back to normal emission. On either single-file edit, 23 of the 25
+packaged objects had no dependency on the changed file. The two compiled
+units overlapped by 1.755 s on the comment edit and 3.008 s on the semantic
+edit. No-op had no unit dispatch. All successful builds still linked and
+validated all three reactors. Cancellation drained all build-worker targets
+and left the prior generation selected.
+
+A separate instrumented generator installed the existing GrammarPhase and
+BackendPhase observers around each real library compile. Immediately before
+backend lowering it looked up the checked definition's owning file from its
+source offset. The definition was at interpreter.tower:977:1, local byte
+36133, ordinal 194 in the interpreter unit and 187 in the evaluation unit.
+The interpreter entered 649 Body and 457 Lower kernels. Evaluation entered
+481 Body and 376 Lower. On the comment edit each entered backend IR once,
+compared equal, and entered optimization and emission zero times. On the
+semantic edit each entered IR, optimization and emission once. A cold semantic
+save entered 11,420 Body kernels, 7,912 Lower kernels and 25 IR, optimization
+and emission calls. On the retained semantic save, actual linker calls for
+tower, llvm and cross took 24.5, 708.1 and 676.9 ms in the observed run.
+
+These are whole-unit cache hits and verified IR cutoffs. Cross-edit temporal
+callback replay and selective sibling-body transfer both measured zero.
+Both rechecked units reported semantic disposal. Their workers close before
+link and adoption. Moving a checked function to the next request would
+require a surviving world, valid stage and binding ownership, and receipts
+for reached staged consumers. The two real roots, observer patch, producer
+locations and disposal counts in packet 921f01ec reproduce that boundary.
+Rebuilding once more with the repaired generator restored all 28 baseline
+digests in the observed arms.
+
+The existing desktop regression now checks the two selected reader units and
+both IR cutoffs before testing a new shadowing path. It passed on the local
+candidate. A Tower fixture checked empty and truncated receipts, a missing
+root, both path matches, a disjoint path and a guard byte after a short
+destination. It printed 28 in the public-pin interpreter and with native
+address/leak and thread instrumentation. The instrumented link maps identify
+the host runtime allocator. The thread fixture ran serially. The registered
+address and thread sanitizer routes both reject wasm32. Source-level UBSan
+and a browser race-sanitizer run are outside this coverage.
+
+The evidence includes the refused source merge, failed probe compile and
+fixture setup attempts, the zero-step guest response and native toolchain
+link retries. The live trace launcher exited 127 after the UI process had
+completed every row because its shell script changed while Node ran. A
+frozen launcher completed the entire cold sequence and every corresponding
+row matched, including the first undo and the restored fixed point. The
+manager owns integration and publication.
+
+With one unit worker on the same affinity, initial full, convergence, no-op,
+comment and semantic builds took 109.064, 106.981, 5.318, 9.717 and 12.952 s.
+Their peak Chromium RSS values were 2,785,604, 2,954,372, 2,912,476,
+2,920,688 and 3,139,220 KiB. CPU times were 138.63, 129.39, 13.39, 19.95
+and 21.11 s. All five 28-output ledgers matched the corresponding four-worker
+cold controls. Manual builds recorded the edit clock from editor dispatch
+through active-generation selection, sampled at the polling interval. CPU
+sampling began before selecting the file. Bounds on timing precision and
+shared-page RSS accounting apply to both widths.
+
+### Browser Rebuild integration on the published script and fare sources
+
+Host 10 integrated worker c15458a5 from the verified 921f01ec source bundle
+with published main 79511609, which includes 5a9d6574. Pages cb0bd4e5
+descends from the assigned 98dcddcb baseline and includes the checked script
+reactor. The journal above preserves the incoming worker's earlier observations.
+The acceptance check on this merge requires matching serial and four-worker
+cold and retained objects and reactors through actual browser Rebuild edits,
+including a changed import, failed generation and cancellation. Release inputs
+must come from the merged build and retain the concurrent Pages resources.
+
+### Qualifying the browser Rebuild merge against the published generator
+
+Assignment 2d62401a used the 921f01ec source bundle with SHA-256
+`aa526f192a5beb68a97042e854741d7f76306e98af24ae8cd65d05cc041560d9`.
+Host 10 checked all required sizes and hashes, verified the Git bundle against
+1d4a1cba and reproduced the earlier check4.log directly from the two raw
+runs. All six original pairs had the same 25 named objects and three reactors.
+The 7.950/39.172 s comment and 10.561/39.477 s operator-edit observations
+belong to that earlier source and recipe.
+
+The initial private merge was 7fb794e8, tree af433367. The subsequent
+integration at c0cc1f9c, tree dcf16e06, preserves public 8e032d12 including
+the newer offline fare receipt and native edit work. The current public
+journal precedes the appended worker notes. All 193 asset blobs in Pages
+cb0bd4e5 matched that release's manifest. Its compiler project and starting
+LLVM generator identify f7dfc438. The support archives, download identities,
+checked script reactor and nested publication receipts are preserved in the
+evidence baseline.
+
+With the normal Rebuild button and that generator, Chromium 159 compiled
+the saved project after 18 replacements and 12 additions. Of its 886 VFS
+files, 860 matched the merged checkout byte-for-byte. The other 26 came
+from the production recipe's generated entries. The running LLVM successor
+exported frontend_object_reads, frontend_object_spares and
+tw_llvm_check_library_object. The comment edit ran the XOR guest and printed
+4. Changing XOR to OR printed 7. The next save added an import of
+module_read_status and read ModuleMissing. The following save imported
+execution_profiles and read ExecutionProfile.Canonical. Both guests printed
+7. After each adoption, separate compiles of the interpreter and evaluation
+roots returned the new path in their dependency lists. Each excluded the
+other path. The missing_operand error preserved generation five and
+cancellation retired the build workers with that generation still active.
+
+Against the unchanged published project, the saved files differ at multiple
+paths. Each successful save performed 25 full unit compiles and linked all
+three reactors. The real button trial therefore establishes adoption,
+resolver behavior and original-generation cache bounds. Copying checked
+bodies across a save would require a live owning world. These source changes
+transfer objects, resolver names and verified raw IR only.
+
+build-wasm.sh and build-threads.sh completed with the public Linux pin,
+Ninja, WASI SDK 34, LLVM 19 and one Tower compile lane. Rerunning the builds
+after integrating concurrent main reported clean Ninja targets. The ordinary
+build_linux_x64.sh successor and its resources matched before and after the
+new native builder changes. verify_bootstrap_symbols --compare passed all
+29 object and 29 LLVM text comparisons, the symbol policy and the explicit
+and missing grammar controls. Providing the parser-only check profile first
+selected extra test dependencies and failed. The passing comparison used
+the parser and host_linux_driver imports selected by the actual native
+builder, with the two input files retained in the packet.
+
+Fourteen module-resolution tests and nine shared-Wasm browser ownership
+controls passed. The prior checked script entry passed on desktop and Pixel 7
+with both the published and freshly built script runtime. The new module's
+SHA-256 is b6c8ca7ba320474ba0c8e2d62d3d85c56fb78e99c1c516b9977638ae69092409.
+The fare and script-watch Wasm matched their published bytes. The receipt
+fixture printed 28 using the pin interpreter, native address/leak
+instrumentation and native thread instrumentation. Four TSan startup
+failures preceded a completed serial run. Native link maps and instrumented
+function bodies accompany the logs. The browser ownership controls use
+ordinary Wasm. Source-level UBSan and browser race instrumentation remain open.
+
+Two fresh Node worker runs used the production compiler-unit host and
+buildCompiler. Widths one and four ran consecutively on host 10 CPUs 0–3.
+At full, comment, operator, read-status and read-profile saves, every named
+object and every linked reactor matched Chromium at both widths. The
+diagnostic also matched and each error left zero unit workers. The full
+editable successor's raw Tower, LLVM and cross reactor SHA-256 values are
+`00f085cd853cef6009f12b18f2c153c6ee0e874b5b0d8d357f91f770fd58280a`,
+`b729eccf82886caa28a6e8b1f6815eb734b7d19da60cb5117002b97180941d9c`
+and `dd62b13351f04dee9c6ea2446bf614e1b002bc5eab94a10f09758e34952e42cf`.
+The handoff includes those verified bytes. The operator save changed exactly
+the evaluation and interpreter objects. The subsequent saves using the
+edited generator also changed backend-linker.o relative to the full build.
+
+Public f5f615ef subsequently added a native script-pair check and shared
+consumer. Private integration 1c1510ce preserves it. The packaged browser
+example reads browser_host.tower, scripts/score.tower and scripts/offset.tower.
+Their exact bytes survived. The 860 checked-in editable source rows still
+match their frozen digests. Both normal Wasm builds reported clean targets.
+The regenerated byte inspector has SHA-256
+`8daa26b3fc96eecf20b029ccb73ac46c3d1ff544c75adbf689170ae0cac21b6e`;
+the published byte inspector retains its separately recorded 8cd72ad0 identity.
+
+To exercise admission on a fixed local snapshot, the second loopback site
+froze those same 886 editor rows as the project's initial files. It reused
+the public generator, entry and complete published link plans. Its file
+order preserves the saved editor's 12 appended paths. All 838 explicit
+source inventory rows are present. This is a measurement fixture. The
+normal packager also consumes generated native dependencies and link
+commands and orders source rows after the entry.
+
+Both Chromium arms used CPUs 0–3 on the EPYC 7302 under a 15.36-CPU
+quota. Each arm opened a fresh browser with four requested unit workers
+on a warm filesystem. The cold arm withheld the object packet on every
+request. Wall time spans submission to sampled build reply; generation
+selection was checked immediately afterward. CPU is the CDP process-time
+delta. Peak RSS is the maximum sampled sum over Chromium processes,
+including shared pages per process. Each cell is one observation.
+
+| Operation | Retained / cold wall s | Retained / cold CPU s | Retained / cold peak KiB |
+| --- | ---: | ---: | ---: |
+| Full | 44.878 / 45.477 | 140.43 / 140.01 | 3,520,448 / 3,547,812 |
+| Converge | 44.529 / 43.948 | 134.74 / 133.97 | 3,415,140 / 3,431,884 |
+| No-op | 5.366 / 38.692 | 13.40 / 122.75 | 2,881,352 / 3,444,496 |
+| Comment | 8.464 / 39.268 | 19.87 / 118.50 | 2,921,496 / 3,584,932 |
+| XOR to OR | 10.400 / 39.864 | 21.75 / 117.96 | 3,193,232 / 3,634,708 |
+| Import module_read_status | 43.307 / 42.980 | 132.61 / 132.38 | 3,652,484 / 3,635,452 |
+| Move import to execution_profiles | 39.587 / 39.846 | 119.23 / 119.53 | 3,568,732 / 3,569,248 |
+
+All seven positive snapshot transitions matched all 28 cold Chromium
+digests. The five corresponding editable saves also matched both independent
+cold widths and the published-recipe browser run. No-op reused 25 objects.
+Each single interpreter edit reused 23. The two readers rechecked their
+full units and overlapped for 1.661 s on the comment and 3.062 s on the
+operator. Both comment units returned equal verified raw IR. Both operator
+units emitted new objects. All successful saves relinked the Tower, LLVM
+and cross reactors. The converged packet contained 29,970 read-name bytes
+and 32,568,543 raw IR bytes. The implementation caps object count at 64,
+total object storage at 4 MiB and receipts at 32 MiB. It retains only the
+original generation's products. The operator changed the LLVM generator
+and retired its packet. Both subsequent import edits compiled 25 units.
+No checked-body replay path is present. The earlier Body and Lower observer
+counts belong to the original 921f01ec run.
+
+The release check remains blocked on the missing LLVM/WASI build tree.
+The ordinary package_compiler_project tool returned 1 for the absent
+cross build directory. Host 10 has WASI SDK 34 and the published support
+packs. The llvm-project submodule at 1e57ee22 is uninitialized and no
+matching cross Ninja cache was available. After fetching the Pages
+baseline, the worktree filesystem had 744 MiB free. The documented
+build-llvm.sh snapshot needs at least 967,224,486 bytes for just the
+returned portion of the pinned llvm/ subtree, before builds or packaging.
+The editor snapshot and captured successor binaries do not supply that
+release provenance. A genuine cross build with both LLVM and CPU reactors
+is required to regenerate the project, assemble the release and run the
+deployment verifier on it. Only the manager publishes.
+
+Public main d380abca and Pages eb9510db subsequently carried the WebGPU
+fractional-scale publication. Host 10 checked all 193 asset hashes on that
+newer Pages tree. The manifest and three shader_vertex_color files changed.
+The production compiler, editable recipe, support packs, script examples and
+offline download kept their tested bytes. The private source handoff retains
+the new graphics source and the public journal before the worker entries.
+
+The checked-in desktop compiler-project regression passed on the fixed
+snapshot with the new exports, both equal-IR cutoffs and the failing shadow
+import. It also passed the older packaged interface on the original recipe.
+The final source history retains the worker bundle, initial build freeze and
+subsequent main through 140446f6. The latest Pages resource comparison is
+against eb9510db. The requested evidence archive contains both complete
+manifests, named compiler digests, raw cold controls, the verified Git source
+bundle and the locally generated successor reactors. Release qualification
+awaits the native LLVM/WASI package input.
 
 #### Native host reads across two script publications (host 10)
 
@@ -159460,6 +159760,130 @@ same archive and its provenance to parent `289815c9`. All 197 asset hashes
 in its deployment manifest matched their Git blobs. The example README
 links directly to the immutable download.
 
+### Packaged browser Rebuild and Linux download on host 4
+
+Assignment `a7e28050-103e-41b6-ab0b-bbf469e9a98a` received the two evidence
+archives and verified their three required members against the coordinator's
+sizes and SHA-256 digests. The checked source bundle identifies
+`86ca647233a441b040f3fdb2b5f704949b243449`. The private build on main
+used merge `69a63b2e6233fd8d3d859bac83d4f98a26554e5b`, tree
+`6729107d3f411b86b3b789104ebb267eed09d3fb`. Its other parent is public
+`6e08ecfbf07966cf23fedb42537e615026aa03e1`. The shared checkout retained
+21 unpublished commits after its initial rebase conflicted in an unrelated
+packaging test. The build used a private copy of main.
+
+The executable filesystem initially had 151 MiB available. The pinned vendor
+source and WASI SDK 34 were present. The LLVM 20 TableGen and WASI Ninja
+builds were absent. A single private cache on 31 GiB of RAM-backed storage
+held the build. Native tools used executable storage. The configuration used
+LLVM gitlink `1e57ee22ca274b663eeb279fd86e7010a8441c99`, Debian Clang
+19.1.7, the verified Linux x64 pin `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`,
+Release, 12 outer jobs and one compiler worker. The host was a Ryzen 7 5800H
+with 8 cores, 16 logical CPUs and a quota of 15.36 CPUs. Both host timing
+locks serialized each measurement. The portable build took 25.53 s wall,
+71.31 s CPU and 897,996 KiB GNU time maximum RSS. The threaded build took
+26.40 s, 70.34 s CPU and 895,948 KiB. The portable and threaded compilers,
+script runtime and worker-test reactor matched all four host 10 files.
+
+`TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh` built all
+vendor libraries. At the generated runtime step, the OS declined to execute
+`tower-embed-runtime` on the noexec mount. The cold invocation took 984.14 s
+wall and peaked at 932,564 KiB. After Ninja drained, moving the generated host
+tools to executable storage preserved their bytes. The same command resumed
+the cache, linked both backends and ran `package_compiler_project`. The retry
+took 24.48 s wall and peaked at 540,440 KiB. The release recipe has 889
+editable files, including 26 generated entries. Compared with the 886-file
+editor snapshot, it carries three additions and six changed source texts
+from concurrent main. The ordered unit plan and generated texts match. The
+LLVM and cross link plans make additional exports explicit, and each of the
+three support byte totals differs from the older recipe. The packager wrote
+the release recipe from its real Ninja and compiler inputs.
+
+The custom domain initially selected Jenkins source `141f329f`. During the
+check it advanced to `10c76410eaf91a81ea9279c815c62ed1525a13ea`, archive
+`ae4f801be6c5600e740991ab1784f31f68a68f1b8bb88411f423f1b551ac2b22`.
+The ordinary and cache-busted downloads at both observations returned HTTP 200
+and 1,032,315 bytes. Each archive matched
+`a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30`.
+All eleven member hashes verified. On executable storage the downloaded
+`tower-script-host --native` returned `score=42 compiles=1 consumer_calls=1`
+on input `b`, with empty stderr. The marker bracketing the second run was
+stable and the public manifest included the expected download. The deployment
+of the editable compiler candidate remains manager-owned.
+
+Chromium 159.0.8154.6 drove the packaged Rebuild button. The harness recorded
+the coordinator's progress, worker timings and reactor hashes, and hashed
+the actual per-reactor object maps at the browser transport boundary. The
+published UI, worker and project bytes were served unchanged. A separate
+copy of the retained host module ran the XOR witness on the adopted portable
+reactor. The original test-only probe URL failed to load behind the isolation
+worker. A second attempt lost the probe function on the isolation reload.
+Loading the helper in the settled document, with its module base pointing at
+the site, passed a stock witness before the measured replay. All three failed
+probe observations are preserved. The final retained and forced-cold arms
+ran consecutively on CPUs 0–3, one fresh browser per arm, width four. Each
+value is one observation. RSS is sampled aggregate browser-process RSS,
+and CPU is the Chromium process accounting sampled by CDP.
+
+| Edit | Direct object hits | Units rechecked | Equal IR | Links | Retained / cold wall ms | Retained / cold CPU s | Retained / cold RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Comment in interpreter | 23 | 2 | 2 | 3 | 7110 / 36303 | 18.82 / 119.16 | 2471116 / 3058212 |
+| XOR to OR | 23 | 2 | 0 | 3 | 8343 / 37546 | 19.66 / 122.00 | 2584008 / 3105192 |
+
+The two readers were `units/compiler_interpreter.tower` and
+`units/compiler_evaluation.tower`. The comment preserved every object and
+printed 4. The operator edit replaced the interpreter and evaluation objects
+and printed 7. Both linked tower, llvm and cross. Across the initial build,
+convergence, no-op, comment and operator states, every set of 25 objects
+and three reactors matched the current forced-cold arm. All 125 object
+observations also matched the corresponding host 10 ledgers. The packaged
+links differed from the editor snapshot at all three reactor hashes.
+The no-op hit all 25 objects and took 4106 ms, compared with 38090 ms cold.
+The refused `missing_operand` edit emitted no link event, preserved displayed
+generation 5, and still printed 7. Its 5962 ms retained and 5808 ms cold
+include the refusal. The failed worker request returned no unit counters.
+Fresh candidate HTTP checks verified the Linux archive and all eleven members,
+and ran the native smoke. The checked-script and fare regressions passed on
+desktop and Pixel 7 Chromium, as did the broader loopback deployment verifier.
+
+A separate single-worker Node build used the packaged generator, 25-unit plan
+and fresh support. It produced the same 25 objects and three reactors as
+the first Chromium build in 73.661 s. Holding those objects fixed and
+relinking with the prior plan alone or the prior support alone gave different
+hashes in all three reactors. Restoring both prior inputs reproduced all
+three qualified reactor SHA-256 values exactly. The support inventories
+contain 89, 1,452 and 1,666 objects for portable, LLVM and cross respectively.
+Each multiset has one changed member, the project's `runtime-trap.o`
+(previously 6,725 bytes, now 6,730). The compiler unit plan is identical.
+The fresh support archives and link arguments shipped intact.
+
+Public main advanced to `1add1bde3d665fb81ab7f4c4aa12c5abc4691ce1`
+during testing. Distribution source `1ba4664bf8a80629cba037f960ef89ca942d50bf`
+includes the concurrent Linux window release. Its four changed paths from
+the compiler build source concern the downloadable game, the example's
+documentation and packaging, and this journal. Pages parent
+`6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae` added that same archive and
+its download receipt. The final candidate retains the verified compiler
+products from `69a63b2e`. All browser Rebuild inputs match the measured
+candidate. The only new asset in this reconciliation is the window download.
+
+Pages candidate `fc1d1f70c5ce1dc436cf722e1c18c32cf689d0c3`, tree
+`a4b2d79fef4197cc6747859b8be48925a93871ad`, is a direct child of that
+public Pages parent. Its manifest hashes to
+`df58ac91f096207cfbcfc30486ed063e1a8ae1443f9a66fa4e988a8600e71f28`.
+All 198 indexed files matched over HTTP. The marker reproduced the normalized
+site archive SHA-256 `ecf20011d5ca0f1ab287d6098410e3e8d187d86c0bd4877f70b4d9c2a5bac409`.
+Desktop/mobile script and fare passed 4/4 again. The deployment verifier
+and candidate Linux download smoke also passed on this exact site.
+The standard Git bundle exceeded the 75 MiB evidence limit. The transport
+uses the public parent's five cross archives, zstd reference patches and
+the verified release asset packager. A fresh receiver reconstructed the
+complete Git bundle with SHA-256
+`bedb0009833ba3fe77949c42f3f5f657b669bdae5a141b71dcc040ddbd8da585`,
+imported the candidate and checked its commit, tree, parent and connectivity.
+The transport changes no site bytes. There was no remote push. These
+observations establish local candidate acceptance and public delivery of the
+identified Linux download. Publication of this compiler remains with the manager.
 ### Linux edit rejection and archive publication on host 12
 
 Assignment 541e1a4c starts at 6e08ecfb, a descendant of published
@@ -159564,3 +159988,101 @@ browser compiler recipe contains none of the modified edit or oracle
 modules. The Linux build command compiles the edit helper from source
 when invoked. Job 693baa75 will measure whether the repaired publisher
 can reuse a converged link without scanning all fixed inputs every save.
+
+### Host 4 handoff storage and subsequent Linux delivery
+
+On November 30 the manager's three Linux edit commits reached public main
+`5a980a23732edc06418bf7029f87f51780088eee`. The handoff merge
+`85e42ce079ac78458f11fa558a01be841a1e0ee4` preserves that source and
+the qualified handoff `a2118ac8`. Its production compiler build remains
+`69a63b2e` and the candidate Pages tree remains `a4b2d79f`. The merge
+touched the research journal, Linux edit tools and tests. The candidate's
+198 indexed assets still pass their manifest. The storage check and journal
+entry do not introduce a runtime change or a new performance comparison.
+
+The custom domain selected `55e9a6850b59c6403511b6d7483471366e9815ab`.
+Two HTTP GETs returned the 1,032,315-byte f6229d1e download with SHA-256
+`a805980f999ba6c1675d8324845ebe4d68539b94b19bc49526ed26bc63c03b30`.
+The eleven supplied payload hashes passed and the documented native smoke
+on the retrieved archive printed `score=42 compiles=1 consumer_calls=1`
+with empty stderr. The before and after markers matched. The hosted manifest
+indexed 168 assets and selected a different editable project from the candidate.
+
+The five older LLVM worktrees had clean detached HEADs at the shared pin
+`1e57ee22`. Three name slot 4's 694d6ad3 tree as their origin. Their combined
+allocated size was 5,809,209,344 bytes counting each inode once. The
+b4fa8cd3 Tower checkout has twelve commits beyond the observed public main.
+The 0297f37e Tower checkout holds an untracked browser script. All five
+remain available. The WASI SDK 34, native LLVM 19, pinned Tower bootstrap
+and matched Playwright installation remain usable. The accepted build used
+a private cold TableGen and LLVM/WASI build. The storage inventory, exact
+owner paths and receiver checks accompany assignment a7e28050's evidence.
+
+#### Coordinator verification of the packaged browser compiler edit
+
+The packaged Rebuild ran the same compiler-source edits under retained and
+forced-cold execution. On the interpreter comment edit, two compilation
+units read the edited file and produced equal LLVM IR. The runtime reported
+23 direct object hits and the guest printed 4. Replacing XOR with OR in the
+same file changed the interpreter and evaluation objects and the guest
+printed 7. All 25 object inputs and the three linked reactor hashes agreed
+with the corresponding cold builds. The invalid edit produced the unknown
+local diagnostic, performed zero links, and generation 5 still printed 7.
+
+The comment took 7.110 s retained and 36.303 s cold. The operation edit
+took 8.343 s and 37.546 s. These are single observations on the four-worker
+Chromium setup recorded above. Each successful request still invoked three
+links. The object reuse path covers a single replacement within the
+packaged compiler source namespace, with a matching generator. It falls
+back to full compilation when the namespace changes.
+
+For coordinator receipt a7e28050, all 286 indexed evidence files verified.
+The restored Pages bundle had SHA-256
+bedb0009833ba3fe77949c42f3f5f657b669bdae5a141b71dcc040ddbd8da585.
+The manager independently hashed the 198 manifest assets in the candidate
+Git tree fc1d1f70 and checked the source ancestry of the WASI build
+69a63b2e. That tree descends from the concurrent Linux window publication.
+The common project editor with separate stdin and canvas panes has its own
+qualification on this compiler.
+
+### Public bound-vertex colors on a Wayland browser moved between outputs
+
+Receipt `15107cec-5264-4f80-a89c-c9587dc40c6a` failed visible presentation
+on host 12. The manager verified all 200 indexed files in the evidence
+archive (SHA-256 `5667447b42fe8193af8fd7f94a4823b0b06edb8cc7c8bddef221d0e32022172e`).
+The seven HTTP 200 responses in the native browser matched their source
+blobs at `d380abca`, the Pages files at `eb9510db` and the previous
+two-triangle packet. The HTML and both JavaScript modules also matched
+at launch and completion. [Public sample](https://tower-lang.org/shader_vertex_color/)
+
+One native Ozone window in Chromium 159.0.8154.6 (Sway container 7)
+used a discrete RTX 3090 through Vulkan, driver 565.57.01. Sway used
+Pixman and Chromium reported software compositing. The worker moved the
+window through Sway IPC. The browser reported the output's scale at
+each step and kept the canvas backing at 64×32. The manager checked the
+combined 16,384 mapped bytes at each of the eight button selections
+against the earlier independent Tower CPU frames.
+
+| Window state | Output and browser scale | Viewport (CSS pixels) | Browser canvas origin (device pixels) | Sway canvas origin (device pixels) |
+| --- | ---: | --- | --- | --- |
+| Initial | 1 | 1060×620 | 32, 88 | 192, 368 |
+| Moved | 1.5 | 1060×620 | 48, 132 | 185, 522 |
+| Resized | 1.5 | 920×504 | 48, 132 | 290, 609 |
+| Returned | 1 | 920×504 | 32, 88 | 262, 426 |
+
+Using the heading above the canvas, the manager located a unique matching
+patch in each independently decoded Sway output. All eight browser crops
+and all eight Sway crops were opaque white, including a one-pixel margin.
+All 2,048 pixels differed from the selected reference in every crop.
+The failure was present before the first move. In a separate 1× run,
+the two capture pairs were also white, then both canvas bitmap PNGs
+matched their CPU references. This locates the observed loss after a
+readable canvas and leaves its cause within the display path unresolved.
+
+Sway 1.10.1 and wlroots 0.18.2 initialized NVIDIA GLES2 on renderD129,
+but GBM device creation failed during compositor startup. The separate
+positive GPU-backed Wayland receipt `c12f58fe` used a different shader
+sample and an RTX 3060 Laptop GPU. Job `9cf931e2` requests the two-triangle
+test on a working GPU-backed compositor. This review changes documentation
+only. The source, shader and runtime binaries have no performance change
+to measure.

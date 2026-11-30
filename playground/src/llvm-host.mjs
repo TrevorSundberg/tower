@@ -20,11 +20,38 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     if (!pointer || end < 0) throw new Error('Invalid LLVM compiler response');
     return decodeBytes(decoder, memory.subarray(pointer, end));
   }
+  function withBytes(bytes, action) {
+    const p = e.malloc(bytes.length || 1);
+    if (!p) throw new Error('Unable to allocate compiler input');
+    try { new Uint8Array(e.memory.buffer).set(bytes, p); return action(p); }
+    finally { e.free(p); }
+  }
   return {
     module,
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
     dependencies: modules.dependencies,
+    objectReceipt() {
+      if (!e.frontend_object_reads || !e.tw_llvm_check_library_object) return undefined;
+      const size = e.frontend_object_reads(modules.environment,0,0);
+      if (!size || size > 64 * 1024) return undefined;
+      const p = e.malloc(size);
+      if (!p) throw new Error('Unable to allocate compiler read receipt');
+      try {
+        if (e.frontend_object_reads(modules.environment,p,size) !== size) throw new Error('Compiler read receipt changed');
+        const raw = e.tw_llvm_before();
+        const memory = new Uint8Array(e.memory.buffer);
+        const reads = memory.slice(p,p+size);
+        const end = memory.indexOf(0,raw);
+        if (!raw || end < raw) throw new Error('Missing verified LLVM IR');
+        return {reads,raw:end > raw && end-raw < 8*1024*1024 ? memory.slice(raw,end+1) : undefined};
+      } finally { e.free(p); }
+    },
+    sparesObject(receipt,path) {
+      if (!receipt?.reads || !e.frontend_object_spares) return false;
+      const name = new TextEncoder().encode(path+'\0');
+      return withBytes(name,n => withBytes(receipt.reads,p => !!e.frontend_object_spares(p,receipt.reads.length,n)));
+    },
     // The coordinator and ticket validation are Tower code. This object owns
     // only its host handle; artifacts stay in the transport until acceptance.
     createWork(units, workers, revision, profile) {
@@ -48,12 +75,6 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (!e.backend_reactor_link) throw new Error('This compiler does not support reactor builds');
       const link = e.backend_link_create();
       if (!link) throw new Error('Unable to allocate reactor linker');
-      function withBytes(bytes, action) {
-        const p = e.malloc(bytes.length || 1);
-        if (!p) throw new Error('Unable to allocate reactor input');
-        try { new Uint8Array(e.memory.buffer).set(bytes, p); return action(p); }
-        finally { e.free(p); }
-      }
       const text = value => new TextEncoder().encode(value + '\0');
       try {
         for (const [name, data] of Object.entries(inputs)) withBytes(text(name), n => withBytes(data, p => {
@@ -64,7 +85,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, previousRaw, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);
       if (!triplePointer) throw new Error('Unable to allocate target name');
@@ -88,7 +109,14 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       if (!pointer) throw new Error('Unable to allocate foundation source memory');
       try {
         new Uint8Array(e.memory.buffer).set(text, pointer);
-        const result = JSON.parse(string(e.tw_llvm_compile_options(pointer, text.length, (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8), modules.environment)));
+        const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8);
+        let response;
+        if (previousRaw && e.tw_llvm_check_library_object && flags === 3 && target === 'wasm32-unknown-unknown') {
+          if (!previousRaw.length || previousRaw.at(-1) !== 0) throw new Error('Invalid retained LLVM text');
+          response = withBytes(previousRaw,p => e.tw_llvm_check_library_object(pointer,text.length,modules.environment,p));
+        } else response = e.tw_llvm_compile_options(pointer,text.length,flags,modules.environment);
+        const result = JSON.parse(string(response));
+        if (result.status === 'reuse-object') return result;
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
         return { ...result, sourceMap:modules.sourceMap(), before: string(e.tw_llvm_before()), after: string(e.tw_llvm_after()), disassembly: e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : '',

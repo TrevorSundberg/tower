@@ -23,11 +23,14 @@ export function compilerUnitMessages(send) {
       if (!sources.has(entry)) throw new Error('Missing compiler entry: '+entry);
       compiler.configureModules({entry,files,builtins:grammar,library:'.'});
       const start = performance.timeOrigin + performance.now();
-      const result = compiler.compile(sources.get(entry),{library:true,emit:'object'});
+      const result = compiler.compile(sources.get(entry),{library:true,emit:'object',previousRaw:data.previousRaw});
       const end = performance.timeOrigin + performance.now();
       const error = result.status === 'error' ? (result.errorFile || entry)+': '+result.error : undefined;
       const object = result.object;
-      send({type:'result',unit:data.unit,revision,profile,objectHost,object,error,start,end},object ? [object.buffer] : []);
+      const reused = result.status === 'reuse-object';
+      const receipt = data.collect && object ? compiler.objectReceipt() : undefined;
+      const transfer = [object,receipt?.reads,receipt?.raw].filter(Boolean).map(bytes => bytes.buffer);
+      send({type:'result',unit:data.unit,revision,profile,objectHost,object,reused,receipt,error,start,end},transfer);
     } catch (error) {
       send({type:'fatal',error:error.message || String(error)});
     }

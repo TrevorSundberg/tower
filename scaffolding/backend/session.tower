@@ -29,6 +29,8 @@ struct BackendSession {
     object_only: bool;
     optimization_enabled: bool;
     times: u64[6];
+    // Synchronous borrow during a retained optimized library-object request.
+    previous_raw: u8*;
 }
 
 extern fn semantic_format_type(type: FoundationType*, output: vector(u8)*): void;
@@ -444,6 +446,9 @@ export fn backend_session_compile(s: BackendSession*, root: void*, functions: vo
     var library_flag = flags &2;
     var library = library_flag != 0;
     var ok = backend_lower(s.backend, root, functions, count, width, library);
+    if ok && s.previous_raw != null && s.backend.raw != null && backend_equal(s.backend.raw, s.previous_raw) {
+        return "{\"status\":\"reuse-object\"}";
+    }
     var next = backend_session_clock();
     s.times[1] = next - started;
     started = next;
