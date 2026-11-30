@@ -1,0 +1,87 @@
+import tower;
+struct Frame {}
+extern fn frame(): Frame*;
+extern fn count(f: Frame*): u32;
+extern fn drop(f: Frame*): void;
+extern fn instance(f: Frame*, enable: i32): i32;
+extern fn destroy_instance(f: Frame*): void;
+extern fn messenger(f: Frame*): i32;
+extern fn destroy_messenger(f: Frame*): void;
+extern fn device(f: Frame*): i32;
+extern fn get_queue(f: Frame*): void;
+extern fn destroy_device(f: Frame*): void;
+extern fn buffer(f: Frame*): i32;
+extern fn destroy_buffer(f: Frame*): void;
+extern fn memory(f: Frame*): i32;
+extern fn bind_buffer(f: Frame*): i32;
+extern fn free_memory(f: Frame*): void;
+extern fn pool(f: Frame*): i32;
+extern fn destroy_pool(f: Frame*): void;
+extern fn command(f: Frame*): i32;
+extern fn free_command(f: Frame*): void;
+extern fn reset_pool(f: Frame*): i32;
+extern fn begin_record(f: Frame*): i32;
+extern fn control_fill(f: Frame*, word: u32): void;
+extern fn barrier(f: Frame*): void;
+extern fn end_record(f: Frame*): i32;
+extern fn getenv(key: u8*): u8*;
+extern fn strcmp(s: u8*, t: u8*): i32;
+extern fn puts(s: u8*): i32;
+extern fn exit(code: i32): void;
+fn matches_mode(s: u8*, name: u8*): bool { return s != null && strcmp(s, name) == 0; }
+fn record(f: Frame*, s: u8*): bool {
+    if matches_mode(s,"allocate") { return true; }
+    if begin_record(f) != 0 { return false; }
+    if matches_mode(s,"begin") { return true; }
+    if matches_mode(s,"empty_end") { return end_record(f) == 0; }
+    control_fill(f,1);
+    if matches_mode(s,"fill") { return true; }
+    if matches_mode(s,"fill_end") { return end_record(f) == 0; }
+    if matches_mode(s,"barrier") || matches_mode(s,"dependency") || matches_mode(s,"dependency_end") {
+        barrier(f);
+        if matches_mode(s,"dependency") { return true; }
+        if matches_mode(s,"dependency_end") { return end_record(f) == 0; }
+    } else { if !matches_mode(s,"overlap") && !matches_mode(s,"overlap_open") {
+        puts("unknown stage"); return false; }
+    }
+    control_fill(f,2);
+    return matches_mode(s,"overlap_open") || end_record(f) == 0;
+}
+fn acquire_pool(f: Frame*, s: u8*, release: u8*): bool {
+    if pool(f) != 0 { return false; }
+    defer destroy_pool(f);
+    if matches_mode(s,"pool") { return true; }
+    if command(f) != 0 { return false; }
+    var ok = record(f,s);
+    if matches_mode(release,"free") { free_command(f); }
+    if matches_mode(release,"reset") { if reset_pool(f) != 0 { return false; } }
+    if !matches_mode(release,"pool") && !matches_mode(release,"free") && !matches_mode(release,"reset") { puts("unknown release"); return false; }
+    return ok;
+}
+fn run(f: Frame*, s: u8*, release: u8*, explicit: bool): bool {
+    if instance(f,explicit ? 1 : 0) != 0 { return false; }
+    defer destroy_instance(f);
+    if messenger(f) != 0 { return false; }
+    defer destroy_messenger(f);
+    if matches_mode(s,"instance") { return true; }
+    if device(f) != 0 { return false; }
+    defer destroy_device(f);
+    get_queue(f);
+    if matches_mode(s,"device") { return true; }
+    if matches_mode(s,"pool") || matches_mode(s,"allocate") || matches_mode(s,"begin") || matches_mode(s,"empty_end") { return acquire_pool(f,s,release); }
+    if buffer(f) != 0 { return false; }
+    if memory(f) != 0 { destroy_buffer(f); return false; }
+    defer free_memory(f);
+    defer destroy_buffer(f);
+    if bind_buffer(f) != 0 { return false; }
+    return matches_mode(s,"bound") || acquire_pool(f,s,release);
+}
+fn control(): i32 {
+    var f = frame();
+    if f == null { return 2; }
+    defer drop(f);
+    if !run(f,getenv("CONTROL_STAGE"),getenv("CONTROL_RELEASE"),matches_mode(getenv("CONTROL_LAYER"),"explicit")) { return 2; }
+    if count(f) != 0 { puts("action completed, callback counted"); return 1; }
+    puts("action completed, callback clear"); return 0;
+}
+exit(control());
