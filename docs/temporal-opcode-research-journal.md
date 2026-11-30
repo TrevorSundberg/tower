@@ -163823,3 +163823,76 @@ modules and depfiles. Diagnostics matched after normalizing checkout paths.
 Compiler sanitizer checks, device sanitizer findings and timings above apply
 to this build. Browser execution of the scaled shader is assigned to shared
 pool job `274cf953-f193-4093-aa4c-78ddf3801f65`.
+
+### Editable perspective triangle on the common Playground canvas
+
+Host 4, assignment `4c385092-c25b-4117-9f85-e87f51bea3fb`. The integration
+started on published main `9a185eeb` with the 188 indexed assets of Pages
+`3aca2239`. The opening pull in the shared checkout conflicted with earlier
+unpublished packaging changes. Aborting restored its 21 local commits. A
+private checkout on main and tmpfs staging accommodated low overlay space.
+
+The editor catalogs the qualified WGSL files directly from their source
+directory. Its Tower entry provides both shader paths, the signed (w,y)
+pairs and three f32 red values. The new browser import snapshots both
+streams before guest memory can change. The shared presenter binds location
+1 as float32 and uses the separate fragment module. It retains the existing
+submission, cancellation, presentation and device cleanup path. The
+compatibility page still records both GPU frames for the original oracle.
+
+The regular build used the checked bootstrap (SHA-256
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`)
+copied with its verified resources to executable storage because tmpfs is
+mounted noexec. The Tower collector packaged the catalog. The normal
+`playground/scripts/build.mjs` bundled the UI with the installed Pages
+reactors and compiler project as inputs. The candidate overlays the affected
+JS bundles, maps, catalog and root HTML on the verified parent. The object
+worker stamp comes from the ordinary bundler. The parent marker, downloads,
+two standalone samples, compiler inputs and all six release image hashes
+are identical. In particular, two old download archives in a fresh build
+differ from the published versions. The candidate carries the published
+files. The parent manifest omits the Jenkins marker from its asset map; the
+candidate preserves that convention and the marker bytes. Of 188 indexed
+assets, 16 changed. Excluding the manifest, installed bytes rose by 11,612
+(JS +1,729, source maps +7,560, catalog +2,428, root HTML −105).
+
+Headed Chromium 159.0.8154.6, Playwright desktop 1440×1000 at DPR 1 and
+Pixel 7 emulation 393×851 at DPR 2.625, used the RTX 3060 Laptop GPU
+through Vulkan on Xvnc, driver 615.71.09. In each profile the project
+dropdown opened the Tower entry. Execute produced the original 64×32 image.
+Editing `vertex_one_red` from 0.5 to 0.75 and executing changed 155 red
+samples. The four published controls went from 29/60/34/58 to 39/81/38/68.
+Every RGBA byte in both editor captures matched the corresponding original
+page's readback. Concatenating the two visible crops reproduced the native
+pair SHA-256 `976b5fecd78ba058b23f521fdda8d7753d147911da14e811bad1775a5b452454`.
+Switching to ForEach left a uniform canvas and no configured WebGPU surface.
+The first capture incorrectly required a 64×32 locator PNG. Both profiles
+enclosed the centered fractional CSS rectangle in a 65×33 image. The
+regression crops at the measured snapped origin and keeps the raw screenshot.
+
+The graphics suite passed 4/4 on each profile, including the existing
+indirect and bound-color edits, missing GPU API and explicit null adapter.
+The common Input-pane fare and byte-inspector suites passed once each on
+desktop. The packaging fixture passed its catalog, hashes and negative
+controls. LLVM 19 address instrumentation covered the serial Tower collector
+and host runtime; its changed registration has instrumented memory accesses.
+With leak detection it reproduced the ordinary catalog and rejected a
+missing perspective fragment with exit 1 before writing a manifest.
+The UI and GPU driver ran in ordinary Chromium. No worker or allocator
+concurrency contract changed. Source-level UBSan, race instrumentation,
+physical mobile hardware, scanout and hosted deployment were outside these
+checks.
+
+On the same Ryzen 7 5800H (8 cores/16 threads), one warm-up per version
+and three counterbalanced measured runs used warm files and one timing
+process at a time. The ordinary pre-existing editor draw/edit test on
+CPUs 2–7 with one Playwright worker had median wall/CPU 12.57/4.87 s
+before and 12.20/4.83 s after, maximum GNU time RSS 278,908/278,712 KiB.
+The one-core collector on CPU 4 used the same input tree for both binaries.
+Thirty small collections had median wall/CPU 0.07/0.06 s on both,
+maximum RSS 3,228 KiB each. A full collection had median wall/CPU
+1.06/1.06 s before and 0.98/0.98 s after, maximum RSS 45,212/45,264 KiB.
+The timings include startup and have three samples per cell. They do not
+isolate rendering, GPU time or allocation traffic. The assignment packet
+contains the command lines, raw timings, traces, captures, source bundle
+and tested overlay for manager review and publication.

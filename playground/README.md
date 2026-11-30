@@ -336,10 +336,11 @@ In the bound vertex project, set `swap_colors` to `true` to exchange the two
 triangles' colors. [Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
 and [bound vertex source](../scaffolding/examples/playground_vertex_color/main.tower)
 
-Open **WebGPU perspective triangle** in the Project pane to compare **Original**
-and **Edited** on the same 64×32 canvas. The relative link is
-`./shader_perspective/`. The standalone flat sample with **Original** and
-**Swapped** is available at its previous URL, `./shader_vertex_color/`.
+Choose **WebGPU perspective triangle** in the same selector. In `main.tower`,
+change `vertex_one_red` from `0.5` to `0.75` and press **Execute**. The same
+64×32 triangle shows a brighter red near the second vertex. Both original
+shader stages are editable files in the project. The two-frame reference
+pages remain available at `./shader_perspective/` and `./shader_vertex_color/`.
 [Checked stages, vertex streams and pixel replay](../scaffolding/examples/shader_vertex_color/webgpu/README.md#unequal-clip-w-on-webgpu)
 
 Alternatively upload the **contents of `dist/`** to any ordinary static HTTP(S)

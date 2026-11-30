@@ -105,23 +105,14 @@ async function waitFrame(page, name) {
   }, name);
 }
 
-async function openExample(page, url, link) {
-  await page.goto(url);
-  if (link) {
-    await page.locator(`a[href="${link}"]`).click();
-    await page.waitForURL(new URL(link, url).href);
-    console.log('Followed Playground link', page.url());
-  }
-}
-
-async function checkMobileVertexFrames(browser, url, link, out, frames) {
+async function checkMobileVertexFrames(browser, url, out, frames) {
   const viewport = {width:393, height:851};
   const context = await browser.newContext({viewport, isMobile:true, hasTouch:true, deviceScaleFactor:2.625});
   try {
     const page = await context.newPage();
     await page.addInitScript(observe);
     const session = await context.newCDPSession(page);
-    await openExample(page, url, link);
+    await page.goto(url);
     for (const dpr of [2.625, 1.375]) {
       await session.send('Emulation.setDeviceMetricsOverride',
         {...viewport, mobile:true, deviceScaleFactor:dpr});
@@ -165,8 +156,7 @@ async function checkMobileVertexFrames(browser, url, link, out, frames) {
   }
 }
 
-export async function checkVertexFrames(page, cdp, url, out, inputs, perspectiveReplay, fromPlayground) {
-  const link = fromPlayground && './shader_perspective/';
+export async function checkVertexFrames(page, cdp, url, out, inputs, perspectiveReplay) {
   const frames = new Map();
   const count = perspectiveReplay ? 3 : 6;
   const streamBytes = 4 * count;
@@ -181,7 +171,7 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
     const dir = join(out, incomplete ? 'incomplete' : 'full');
     await mkdir(dir, {recursive:true});
     if (incomplete) await page.goto(new URL('?incomplete-swap', page.url()).href);
-    else await openExample(page, url, link);
+    else await page.goto(url);
     await waitFrame(page, 'original');
     const raw = Buffer.from(await page.evaluate(() => window.readVertexFrames()));
     const trace = await page.evaluate(() => window.vertexTrace);
@@ -300,6 +290,6 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
   if (perspectiveReplay) {
     execFileSync(perspectiveReplay, [join(out,'full','readback.rgba'),'unequal'], {stdio:'inherit'});
   }
-  await checkMobileVertexFrames(page.context().browser(), url, link, out, frames);
+  await checkMobileVertexFrames(page.context().browser(), url, out, frames);
   console.log('Both frames matched the desktop and mobile surfaces.');
 }

@@ -116,6 +116,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var fare: u8*[2] = {"fare_project.tower", "meter.tower"};
     var inspector: u8*[2] = {"byte_project.tower", "browser.tower"};
     var graphics: u8*[2] = {"main.tower", "draw.wgsl"};
+    var perspective: u8*[3] = {"main.tower", "vertex.wgsl", "fragment.wgsl"};
     return playground_asset_text(&json, "[")
         && playground_example(&json, source, root, "foreach", "ForEach")
         && playground_example(&json, source, root, "execution", "Execution")
@@ -135,6 +136,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_project(&json, source, "byte_inspector", "byte_inspector", "Temporal byte inspector", "temporal", "A", &inspector[0], sizeof(decltype(inspector)) / sizeof(u8*))
         && playground_project(&json, source, "playground_indirect", "shader_indirect", "WebGPU indirect draw", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*))
         && playground_project(&json, source, "playground_vertex_color", "shader_vertex_color", "WebGPU bound vertex colors", "graphics", "", &graphics[0], sizeof(decltype(graphics)) / sizeof(u8*))
+        && playground_project(&json, source, "shader_vertex_color/webgpu/perspective", "shader_perspective", "WebGPU perspective triangle", "graphics", "", &perspective[0], sizeof(decltype(perspective)) / sizeof(u8*))
         && playground_asset_text(&json, "]") && playground_asset_write(root, "examples.json", &json);
 }
 

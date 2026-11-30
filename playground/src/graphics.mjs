@@ -70,7 +70,17 @@ async function checked(device, action) {
   }
 }
 
-async function draw(owner, canvas, frame, code) {
+async function shaderModule(device, path, code) {
+  const module = device.createShaderModule({label:path, code});
+  const messages = (await module.getCompilationInfo()).messages.filter(message => message.type === 'error');
+  if (messages.length) throw Error(messages.map(m => path + ':' + m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n'));
+  return module;
+}
+
+async function draw(owner, canvas, frame, files) {
+  const code = shaderSource(frame.shader, files);
+  const perspective = frame.kind === 'perspective';
+  const fragmentCode = perspective && shaderSource(frame.fragment, files);
   const {signal} = owner;
   signal.throwIfAborted();
   const adapter = await navigator.gpu?.requestAdapter();
@@ -102,20 +112,27 @@ async function draw(owner, canvas, frame, code) {
     if (width > device.limits.maxTextureDimension2D || height > device.limits.maxTextureDimension2D)
       throw Error('Canvas extent exceeds the WebGPU device limit');
     const indirect = frame.kind === 'indirect';
-    if (!indirect && frame.kind !== 'vertex-color') throw Error('Unknown graphics submission');
-    const flat = !indirect || frame.flat;
+    if (!indirect && !perspective && frame.kind !== 'vertex-color') throw Error('Unknown graphics submission');
     let readback, packet;
     const {target, commands} = await checked(device, async () => {
-      const module = device.createShaderModule({label:frame.shader, code});
-      const messages = (await module.getCompilationInfo()).messages.filter(message => message.type === 'error');
-      if (messages.length) throw Error(messages.map(m => frame.shader + ':' + m.lineNum + ':' + m.linePos + ' ' + m.message).join('\n'));
+      const module = await shaderModule(device, frame.shader, code);
+      const vertex = {module, entryPoint:'main'};
+      const fragment = {module, entryPoint:'main', targets:[{format}]};
+      if (indirect) {
+        vertex.entryPoint = frame.flat ? 'flat_vertex' : 'uniform_vertex';
+        fragment.entryPoint = frame.flat ? 'flat_fragment' : 'uniform_fragment';
+      } else {
+        vertex.buffers = ['sint16x2', perspective ? 'float32' : 'uint32'].map((format, shaderLocation) => ({
+          arrayStride:word, stepMode:'vertex', attributes:[{format, shaderLocation, offset:0}],
+        }));
+        if (perspective) fragment.module = await shaderModule(device, frame.fragment, fragmentCode);
+        else {
+          vertex.entryPoint = 'bound_vertex';
+          fragment.entryPoint = 'flat_fragment';
+        }
+      }
       current();
-      const vertex = {module, entryPoint:!indirect ? 'bound_vertex' : flat ? 'flat_vertex' : 'uniform_vertex'};
-      if (!indirect) vertex.buffers = ['sint16x2','uint32'].map((format, shaderLocation) => ({
-        arrayStride:word, stepMode:'vertex', attributes:[{format, shaderLocation, offset:0}],
-      }));
-      const raster = await device.createRenderPipelineAsync({layout:'auto', vertex,
-        fragment:{module, entryPoint:flat ? 'flat_fragment' : 'uniform_fragment', targets:[{format}]},
+      const raster = await device.createRenderPipelineAsync({layout:'auto', vertex, fragment,
         primitive:{topology:'triangle-list'}});
       current();
       const target = device.createTexture({label:'Tower frame', size, format,
@@ -150,7 +167,7 @@ async function draw(owner, canvas, frame, code) {
         dispatch.dispatchWorkgroups(1);
         dispatch.end();
         const pass = beginPass();
-        if (!flat) {
+        if (!frame.flat) {
           const rgb = new Uint8Array(word);
           new DataView(rgb.buffer).setUint32(0,frame.uniformRGB,true);
           const uniform = buffer('Fragment color', GPUBufferUsage.UNIFORM, word, rgb);
@@ -164,12 +181,17 @@ async function draw(owner, canvas, frame, code) {
         encoder.copyBufferToBuffer(command, 0, readback, 0, packet.length);
       } else {
         const positions = buffer('Signed XY positions', GPUBufferUsage.VERTEX, frame.positions.byteLength, frame.positions);
-        const source = buffer('Original color words', GPUBufferUsage.COPY_SRC, frame.colors.byteLength, frame.colors);
-        const colors = buffer('Bound colors', GPUBufferUsage.COPY_DST | GPUBufferUsage.VERTEX, frame.colors.byteLength);
-        encoder.copyBufferToBuffer(source, 0, colors, 0, frame.colors.byteLength);
-        if (frame.swapA !== frame.swapB) {
-          encoder.copyBufferToBuffer(source, frame.swapA * word, colors, frame.swapB * word, word);
-          encoder.copyBufferToBuffer(source, frame.swapB * word, colors, frame.swapA * word, word);
+        let colors;
+        if (perspective) {
+          colors = buffer('Vertex red values', GPUBufferUsage.VERTEX, frame.colors.byteLength, frame.colors);
+        } else {
+          const source = buffer('Original color words', GPUBufferUsage.COPY_SRC, frame.colors.byteLength, frame.colors);
+          colors = buffer('Bound colors', GPUBufferUsage.COPY_DST | GPUBufferUsage.VERTEX, frame.colors.byteLength);
+          encoder.copyBufferToBuffer(source, 0, colors, 0, frame.colors.byteLength);
+          if (frame.swapA !== frame.swapB) {
+            encoder.copyBufferToBuffer(source, frame.swapA * word, colors, frame.swapB * word, word);
+            encoder.copyBufferToBuffer(source, frame.swapB * word, colors, frame.swapA * word, word);
+          }
         }
         const pass = beginPass();
         pass.setVertexBuffer(0, positions);
@@ -220,16 +242,16 @@ async function draw(owner, canvas, frame, code) {
   }
 }
 
-function shaderSource(frame, files) {
-  const shader = files.find(file => file.path === frame.shader);
-  if (!shader || typeof shader.text !== 'string') throw Error('Missing project shader ' + frame.shader);
+function shaderSource(path, files) {
+  const shader = files.find(file => file.path === path);
+  if (!shader || typeof shader.text !== 'string') throw Error('Missing project shader ' + path);
   return shader.text;
 }
 
 // For app execution workers that already executed Tower and posted an owned frame.
 export async function presentGraphicsFrame({frame, files, canvas, signal}) {
   const owner = ownCanvas(canvas, signal);
-  try { return await draw(owner, canvas, frame, shaderSource(frame, files)); }
+  try { return await draw(owner, canvas, frame, files); }
   catch (error) { const aborted = owner.signal.aborted; owner.cancel(); throw aborted ? owner.signal.reason : error; }
 }
 
@@ -240,7 +262,7 @@ export async function runGraphicsProject({project, canvas, signal}) {
   try {
     const files = project.files.map(({path,text}) => ({path,text}));
     const {frame, output, outputTruncated} = await compileFrame({...project, files}, owner.signal);
-    return {...await draw(owner, canvas, frame, shaderSource(frame, files)), output, outputTruncated};
+    return {...await draw(owner, canvas, frame, files), output, outputTruncated};
   } catch (error) { const aborted = owner.signal.aborted; owner.cancel(); throw aborted ? owner.signal.reason : error; }
 }
 

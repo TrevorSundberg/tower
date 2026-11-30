@@ -108,6 +108,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       stdin:['stdin/main.tower'],
       fare:['temporal_receipt/fare_project.tower', 'temporal_receipt/meter.tower'],
       byte_inspector:['byte_inspector/byte_project.tower', 'byte_inspector/browser.tower'],
+      shader_perspective:['main.tower','vertex.wgsl','fragment.wgsl'].map(name => 'shader_vertex_color/webgpu/perspective/' + name),
       shader_indirect:['playground_indirect/main.tower', 'playground_indirect/draw.wgsl'],
       shader_vertex_color:['playground_vertex_color/main.tower', 'playground_vertex_color/draw.wgsl'],
     };

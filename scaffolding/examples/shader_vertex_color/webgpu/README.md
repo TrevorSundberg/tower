@@ -29,8 +29,8 @@ to the next canvas texture. Presentation adds no draw or CPU pixel upload.
 ## View the two frames
 
 Open the sample and select **Swapped** to exchange the triangle colors.
-You can also reach it from the Playground's **WebGPU bound vertex colors**
-link. [Open the hosted sample](https://tower-lang.org/shader_vertex_color/)
+In the Playground, select **WebGPU bound vertex colors** and edit `swap_colors`
+to make the same change. [Open the hosted sample](https://tower-lang.org/shader_vertex_color/)
 
 The sample keeps each 64×32 frame at one device pixel per texel at
 visual viewport scale 1. On an RTX 3090 under X11, both visible frames matched
@@ -154,9 +154,12 @@ The downloadable archive above preserves the earlier hardware run.
 
 ## Unequal clip w on WebGPU
 
-Open **WebGPU perspective triangle** in the Playground Project pane, or open
-`./shader_perspective/` under the deployment root. **Original** uses ½ at
-vertex 1. **Edited** shows the same triangle with ¾ at that vertex. The flat
+Select **WebGPU perspective triangle** from the Playground project dropdown.
+**Execute** compiles `main.tower` and presents the triangle on the Graphics
+canvas. Change `vertex_one_red` from `0.5` to `0.75` and execute it again.
+The two stages in the file tree are the WGSL files used by the standalone
+reference at `./shader_perspective/`. Its **Original** and **Edited** buttons
+display those same two vertex values. The flat
 sample keeps its direct URL `./shader_vertex_color/` and its two frame controls.
 
 The perspective check runs the published Tower vertex entry `perspective` and
@@ -274,12 +277,13 @@ for file in index.html page.mjs presentation.mjs vertex.wgsl fragment.wgsl posit
   cmp "$DIST/shader_vertex_color/$file" "$P/site/flat/$file"
 done
 check=scaffolding/examples/shader_fragment/webgpu_check.mjs
-node "$check" "$BASE" "$PWD/build/perspective-captures" "$P/site/perspective" --perspective "$P/replay" --from-playground
+node "$check" "${BASE}shader_perspective/" "$PWD/build/perspective-captures" "$P/site/perspective" --perspective "$P/replay"
 node "$check" "${BASE}shader_vertex_color/" "$PWD/build/flat-captures" "$P/site/flat" --bound-vertex
 ```
 
-The first check clicks the ordinary Playground link on desktop and mobile.
-Both checks record the bytes in the two mapped uploads immediately before
+The editor regression in `playground/tests/browser/graphics-projects.spec.mjs`
+selects the project, edits the Tower value, and compares the visible frames
+with the reference. Both standalone checks above record the bytes in the two mapped uploads immediately before
 unmapping and the WGSL attached to the bound render pipeline. Each mobile
 screenshot uses the full viewport at its reported DPR. The runner crops the
 measured canvas rectangle and compares it with the CPU-checked desktop frame.

@@ -10,7 +10,7 @@ function span(memory, pointer, size, label) {
   return memory.subarray(start, start + size);
 }
 
-function target(memory, shader, width, height, clearRGB) {
+function shaderPath(memory, shader) {
   const start = Number(shader);
   // Project paths are limited to 1024 UTF-16 units. UTF-8 takes at most
   // three bytes per unit plus the terminating NUL.
@@ -18,11 +18,21 @@ function target(memory, shader, width, height, clearRGB) {
   const path = memory.subarray(start, start + 3073);
   const end = path.indexOf(0);
   if (end <= 0) throw Error('Expected a nonempty, NUL-terminated project shader path');
+  return decoder.decode(path.subarray(0,end));
+}
+
+function target(memory, shader, width, height, clearRGB) {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1)
     throw Error('Canvas width and height must be positive integers');
   if (!Number.isInteger(clearRGB) || clearRGB < 0 || clearRGB > 0xffffff)
     throw Error('Clear color must be packed RGB with red in the low byte');
-  return {shader:decoder.decode(path.slice(0,end)), width, height, clearRGB};
+  return {shader:shaderPath(memory, shader), width, height, clearRGB};
+}
+
+function vertexStreams(memory, positions, colors, count) {
+  if (!Number.isSafeInteger(count) || count <= 0 || count > 0xffffffff) throw Error('Invalid vertex count');
+  return {count, positions:span(memory, positions, count * word, 'Position stream').slice(),
+    colors:span(memory, colors, count * word, 'Vertex attribute stream').slice()};
 }
 
 export function graphicsImports(submit) {
@@ -39,12 +49,14 @@ export function graphicsImports(submit) {
       const memory = context.memory();
       const frame = target(memory, shader, width, height, clearRGB);
       count = Number(count); swapA = Number(swapA); swapB = Number(swapB);
-      if (!Number.isSafeInteger(count) || count <= 0 || count > 0xffffffff) throw Error('Invalid vertex count');
       if (![swapA, swapB].every(i => Number.isSafeInteger(i) && i >= 0 && i < count))
         throw Error('Color swap indices must refer to vertices in the supplied streams');
-      submit({...frame, kind:'vertex-color', count, swapA, swapB,
-        positions:span(memory, positions, count * word, 'Position stream').slice(),
-        colors:span(memory, colors, count * word, 'Color stream').slice()});
+      submit({...frame, kind:'vertex-color', swapA, swapB, ...vertexStreams(memory, positions, colors, count)});
+    },
+    webgpu_draw_perspective(context, vertex, fragment, width, height, clearRGB, positions, values, count) {
+      const memory = context.memory();
+      submit({...target(memory, vertex, width, height, clearRGB), kind:'perspective',
+        fragment:shaderPath(memory, fragment), ...vertexStreams(memory, positions, values, Number(count))});
     },
   };
 }
