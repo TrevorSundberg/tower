@@ -164,6 +164,14 @@ boundary.
 
 ## Follow edits on Linux x86-64
 
+The [native watch download](https://raw.githubusercontent.com/TrevorSundberg/tower/758f049e73cc8c05c833614377883a67c2b2042b/downloads/50863cd6-script-watch-linux-x64.tar.gz)
+includes the executable and editable sources from `50863cd6`. Unpack it and
+start `./tower-script-host --native --watch` with LLVM 19's `ld.lld` on PATH.
+Follow the included README to move a load from byte zero to byte one while
+the score stays at 42. Then edit each byte in turn. The first edit shows
+`callbacks=0`. The second shows `callbacks=1` and changes the score to 44.
+The host picks up all three saves automatically.
+
 Run the same executable with `--watch` and leave stdin open. It loads the
 example immediately. A parent-directory inotify event for a subscribed
 basename wakes the host. Save or rename over the entry, a transitive module,

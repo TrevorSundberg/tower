@@ -156747,3 +156747,37 @@ launches and two CLI launches. The successful launches were 36 and three.
 The private guest code used its ordinary temporal frame instrumentation.
 The project has no separate Tower UBSan mode. No download or Pages
 publication belongs to this worker.
+
+#### Distribution and independent Linux watch replay
+
+The manager verified the 1,087 indexed files in packet 9b2abee8,
+SHA-256 `9db48c926ac252ba641bbe86bc5d78aa4162b0df0f44258b8b8026e8bf2ba7f5`.
+Across nine accepted states, each cold executable's output matched the
+retained score, the one- and four-job objects matched, and the freshly
+linked frame library matched the mapped image. The debugger trace of the
+native loads showed offsets 0, 1, 1, each of width one. The attempted
+external write left the guest descriptor empty. Ordinary execution wrote
+one exclamation mark to that descriptor.
+
+The Linux download pairs the worker's executable with its two editable Tower
+sources, input and five language files, checked against implementation
+`50863cd6`. The archive is 1,052,045 bytes with SHA-256
+`321431be2a21fe0ef4d97df883f65d16a461d5d4a24e74408f1a22492e195f3e`.
+Starting with a fresh extraction and system LLVM 19.1, the manager ran the
+worker's Tower client through all ten watch replies. The guest images in
+all ten snapshots matched the worker hashes and the owned image paths were
+gone after exit. From a second extraction the README commands gave scores
+42, 42, 42, 42, 44 and 50 across initial load, data and source edits. Guest
+entries for those operations were 1, 0, 1, 0, 1 and 1. No reload command was
+sent. The fixture uses a single native guest and a scalar host consumer.
+Source replacement records a new guest revision; the byte-selective input
+repairs reuse that revision.
+
+The distribution adds the downloadable archive and its provenance on Pages
+parent `aa6a58b0`. Removing the new asset and its download record from the
+manifest reproduces every parent value. The playground packaging regression
+verified 150 full and 138 reduced fixture asset hashes and the exact archive
+bytes under Node 24.22.1. Existing browser artifacts retain their build
+identities. The ASan/LSan, TSan and latency figures above describe the
+worker's builds. This receiver ran the release executable and the packaging
+regression.
