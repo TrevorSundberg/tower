@@ -20,7 +20,7 @@ function subscribeToLoss(device, handler) {
 }
 
 export function presentCanvas(canvas, device, render, onStatus = () => {}, {
-  format = navigator.gpu.getPreferredCanvasFormat(), usage = GPUTextureUsage.RENDER_ATTACHMENT,
+  format = navigator.gpu.getPreferredCanvasFormat(), usage = GPUTextureUsage.RENDER_ATTACHMENT, onDensityChange,
 } = {}) {
   if (owners.has(canvas)) throw Error('Canvas already has a presenter');
   const context = canvas.getContext('webgpu');
@@ -58,8 +58,11 @@ export function presentCanvas(canvas, device, render, onStatus = () => {}, {
   function tick(time) {
     if (closing) return;
     try {
-      const rect = canvas.getBoundingClientRect();
       const dpr = window.devicePixelRatio;
+      const densityChanged = lastDpr !== dpr;
+      lastDpr = dpr;
+      if (densityChanged) onDensityChange?.(dpr);
+      const rect = canvas.getBoundingClientRect();
       const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
       if (width === 0 || height === 0 || document.hidden ||
           !canvas.checkVisibility({visibilityProperty:true, opacityProperty:true})) {
@@ -75,7 +78,7 @@ export function presentCanvas(canvas, device, render, onStatus = () => {}, {
           context.configure({device, format, usage, alphaMode:'opaque', colorSpace:'srgb'});
           configured = true;
         }
-        if (resized || dirty || playing || step || lastDpr !== dpr) {
+        if (resized || dirty || playing || step || densityChanged) {
           const encoder = device.createCommandEncoder();
           const texture = context.getCurrentTexture();
           const frame = render({encoder, texture, width, height, time, advance:playing || step});
@@ -84,7 +87,6 @@ export function presentCanvas(canvas, device, render, onStatus = () => {}, {
           onStatus({state:'submitted', submitted:++submitted, frame, width, height,
             cssWidth:rect.width, cssHeight:rect.height, dpr, format, playing});
           dirty = step = false;
-          lastDpr = dpr;
         }
         suspended = false;
       }

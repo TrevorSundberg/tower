@@ -157549,3 +157549,51 @@ pending a lower-memory trial that measures the complete edit sequence and
 includes both archives in the current recipe. The builder is compiled from
 checkout source by the Linux self-build entry. It is absent from the Pages
 distribution, whose previously built assets retain their original provenance.
+
+### Fractional DPR presentation of the bound-vertex fixture
+
+Worker assignment 9097c83c, host 12. The registered Tower Git reader
+supplied clean main at 5e1084a74434406eabe985fc3b632e4921a7a7e9.
+The shared checkout refused the initial pull because of a pre-existing
+unstaged edit. An isolated reference clone hit unavailable Git objects.
+A fresh shallow clone and pull succeeded. The seven assets assembled by
+`playground_vertex_color_example` matched receipt b675248a byte for byte.
+The packager copies the example HTML and page module directly, takes
+fragment.wgsl from shader_indirect and presentation.mjs from shader_fragment.
+The receipt archive SHA-256 was
+`778345b9e1c0eb7cacc6d2c038fcc23ac59783acb9a01468faaf5a4097f09c62`.
+Both retained PNGs reproduced 243 unequal pixels on a fresh crop.
+
+On a 1× X11 desktop with Pixel 7 emulation, both mapped 64×32 frames were
+exact. At visual scale one Chromium exposed a 24.375×12.1875 CSS rect at
+(32,88), a 24×12 device-pixel content box before transforms and a
+393×851 native compositor surface. X11 showed the same 24×12 rectangle.
+The device-scale screenshot had 63×31 colored pixels in the intended
+64×32 footprint. Filtering with pixelated left 127 differences including
+all 95 white edge pixels. Promoting the layer with translateZ(0) or adding
+a viewport declaration alone still left 243 differences. On a compositor
+launched with its own scale set to 2.625 the unchanged page had a 64×32
+device box and both scale-one captures matched. The stock page initially
+used a 980 CSS-pixel layout viewport with visual scale about 0.401.
+
+The change keeps the canvas at its intrinsic layout size and applies the
+reciprocal of DPR as a top-left transform. The enclosing figure reserves
+the displayed height. A resolution media query follows density changes
+while the presenter is live. The viewport declaration requests initial
+scale one and leaves pinch zoom available. The source of the discrepancy
+is the size assigned to the canvas for presentation before sampling the
+texture. These measurements do not identify a particular Chromium routine.
+
+The first implementation passed four separately opened densities and a
+same-density viewport resize. Changing DPR on the same live page failed
+with “Unexpected canvas extent”. The presenter's RAF could measure with
+the new DPR before the resolution media-query listener updated the
+transform. The final implementation drops the listener. The presenter
+calls the sample's optional synchronous onDensityChange hook before
+measuring its bounds on the first tick and when DPR changes. Its
+shader_fragment and library copies remain byte-identical. The mobile
+regression keeps both buttons and both densities on the same document.
+During test development, mixing Playwright's screenshot session with
+another session's metrics override returned a PNG at the old density.
+The regression sets metrics and captures the whole viewport through the
+same CDP session and checks its physical dimensions before cropping.

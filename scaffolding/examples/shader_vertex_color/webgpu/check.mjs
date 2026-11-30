@@ -1,5 +1,6 @@
 // Browser API observation and lossless desktop capture for webgpu_check.mjs.
 import assert from 'node:assert/strict';
+import png from '../../../../playground/node_modules/pngjs/lib/png.js';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
@@ -82,6 +83,62 @@ with Image.open(path+'.png') as screenshot:
         with open(path+'.'+name+'.rgba','wb') as out: out.write(crop.tobytes())
 `;
 
+async function waitFrame(page, name) {
+  await page.waitForFunction(name => {
+    const error = document.querySelector('#error')?.textContent;
+    if (error) throw Error(error);
+    return document.querySelector('#frame')?.textContent === name;
+  }, name);
+}
+
+export async function checkMobileVertexFrames(browser, url, out, inputs) {
+  const viewport = {width:393, height:851};
+  const context = await browser.newContext({viewport, isMobile:true, hasTouch:true, deviceScaleFactor:2.625});
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(observe);
+    const session = await context.newCDPSession(page);
+    await page.goto(url);
+    for (const dpr of [2.625, 1.375]) {
+      await session.send('Emulation.setDeviceMetricsOverride',
+        {...viewport, mobile:true, deviceScaleFactor:dpr});
+      const dir = join(out, 'mobile-' + dpr);
+      await mkdir(dir, {recursive:true});
+      for (const name of ['original', 'swapped']) {
+        await page.locator('#' + name).click();
+        await waitFrame(page, name);
+        const g = await page.evaluate(async () => {
+          await vertexDevice.queue.onSubmittedWorkDone();
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const canvas = document.querySelector('canvas'), rect = canvas.getBoundingClientRect();
+          const v = visualViewport;
+          return {dpr:devicePixelRatio, scale:v.scale, backing:[canvas.width, canvas.height],
+            rect:rect.toJSON(), offset:[v.offsetLeft, v.offsetTop]};
+        });
+        const prefix = join(dir, name);
+        await writeFile(prefix + '.geometry.json', JSON.stringify(g));
+        assert.deepEqual([g.dpr, g.scale, ...g.backing], [dpr, 1, 64, 32]);
+        const [x, y, w, h] = [g.rect.x-g.offset[0], g.rect.y-g.offset[1], g.rect.width, g.rect.height]
+          .map(css => Math.round(css * dpr));
+        assert.deepEqual([w, h], g.backing);
+        // Capture through the session that owns the live metrics override.
+        const shot = await session.send('Page.captureScreenshot', {format:'png', fromSurface:true,
+          captureBeyondViewport:false, clip:{x:0, y:0, ...viewport, scale:1}});
+        const bytes = Buffer.from(shot.data, 'base64');
+        await writeFile(prefix + '.png', bytes);
+        const surface = png.PNG.sync.read(bytes);
+        assert.deepEqual([surface.width, surface.height],
+          [Math.round(viewport.width*dpr), Math.round(viewport.height*dpr)]);
+        const frame = new png.PNG({width:w, height:h});
+        png.PNG.bitblt(surface, frame, x, y, w, h, 0, 0);
+        assert.deepEqual(frame.data, await readFile(join(inputs, name + '.rgba')));
+      }
+    }
+  } finally {
+    await context.close();
+  }
+}
+
 export async function checkVertexFrames(page, cdp, url, out, inputs) {
   await page.addInitScript(observe);
   const errors = [];
@@ -90,18 +147,11 @@ export async function checkVertexFrames(page, cdp, url, out, inputs) {
   const {windowId} = await session.send('Browser.getWindowForTarget');
   await session.detach();
   await cdp.send('Browser.setWindowBounds', {windowId, bounds:{windowState:'fullscreen'}});
-  async function waitFrame(name) {
-    await page.waitForFunction(name => {
-      const error = document.querySelector('#error')?.textContent;
-      if (error) throw Error(error);
-      return document.querySelector('#frame')?.textContent === name;
-    }, name);
-  }
   for (const incomplete of [false, true]) {
     const dir = join(out, incomplete ? 'incomplete' : 'full');
     await mkdir(dir, {recursive:true});
     await page.goto(url + (incomplete ? '?incomplete-swap' : ''));
-    await waitFrame('original');
+    await waitFrame(page, 'original');
     const raw = Buffer.from(await page.evaluate(() => window.readVertexFrames()));
     const trace = await page.evaluate(() => window.vertexTrace);
     await writeFile(join(dir,'trace.json'), JSON.stringify(trace, null, 2));
@@ -152,7 +202,7 @@ export async function checkVertexFrames(page, cdp, url, out, inputs) {
     for (const [index, name] of ['original','swapped'].entries()) {
       const prefix = join(dir,name);
       if (index) await page.locator('#swapped').click();
-      await waitFrame(name);
+      await waitFrame(page, name);
       await page.evaluate(() => {
         window.addEventListener('pointermove', e => {
           window.viewportOrigin = [e.screenX-e.clientX, e.screenY-e.clientY];
@@ -209,5 +259,6 @@ export async function checkVertexFrames(page, cdp, url, out, inputs) {
     assert.deepEqual(final.errors,[]);
     assert.deepEqual(errors,[]);
   }
-  console.log('Both complete texture, browser and X11 images verified; incomplete swap reproduced.');
+  await checkMobileVertexFrames(page.context().browser(), url, out, inputs);
+  console.log('Texture, desktop and mobile surfaces verified; incomplete swap reproduced.');
 }
