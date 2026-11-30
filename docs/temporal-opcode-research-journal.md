@@ -163005,3 +163005,25 @@ The tested site overlay is based on Pages `84f650fa`. It preserves the
 prior compiler and download identities. Jenkins writes its delivery receipt
 after packaging, so the release inventory covers the example files and index
 while preserving the existing ownership of that receipt.
+
+### Delivery check for the Linux display-mode download
+
+Worker receipt `c532905a-a9d4-4733-9ab8-b8fcca22f941` contains 60 verified
+file hashes. The manager repeated ordinary GETs of the published main and
+Pages copies of `tower-vulkan-window-b111f81d-linux-x64.tar.gz`. Both
+returned 1,295,842 bytes, SHA-256
+`811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d`.
+All 16 internal hashes passed. The executable and SDL library matched the
+installed files from the earlier X11 and Wayland runs. The package provides
+`./open --list-display-modes`. [Commit-pinned download](https://raw.githubusercontent.com/TrevorSundberg/tower/2da1b593d4ed5d143135afca957589753b2c3250/playground/examples/downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz)
+
+At review, the custom-domain URL returned 404 and the live manifest omitted
+this download. The previous `5824adeb` download returned its published
+1,297,681 bytes. Pages prepare job `141844899111` received Jenkins candidate
+`6cb0f6b1`, found that revision already live and skipped publication. The
+retained desktop and emulated-mobile verifier covered all 171 served assets
+of that older distribution. Its receipt and manifest matched fresh GETs.
+Hosted verification of the listing-enabled game awaits a Jenkins artifact
+that contains it. This receipt adds delivery evidence only. The game and
+its performance measurements remain those of the original qualification.
+[Pages decision](https://github.com/TrevorSundberg/tower/actions/runs/46417815830/job/141844899111)
