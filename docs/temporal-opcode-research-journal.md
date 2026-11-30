@@ -160639,3 +160639,15 @@ ASan/LSan and TSan CPU replay processes passed the unequal-w capture. Device
 TSan, source-level UBSan and shader-side instrumentation remain unverified.
 The registered compiler was reused throughout. Publication, hosted verification
 and Jenkins belong to the rendering manager for this worker handoff.
+
+The worker rebased onto `f80e2c305d10766a548083bf0ed0e34f901ccffc`.
+Implementation `fca39d0d0ba63fd387a31fb564c4c2abd93c36b5` then passed
+the ordinary `check OUTPUT --perspective` on the same RTX 3060. The linked
+framebuffer, all five modules and all three capture pairs compared byte for
+byte with the measured inputs and outputs. The original and edited unequal-w
+frames have SHA-256 `c621b24236234dcfdc2edc82d40b107ad6b60cace7b3491d085113b98788f23d`
+and `bf6569a90ff5f3a7109918f94ef334577addd777664d376c44f741bda84749df`.
+Worker evidence for assignment `f61b8701-861e-4811-ade4-ed69518fa2fc`
+includes the source bundle, modules at both compile widths, disassembly,
+complete pixel captures, raw command trace, CPU replays, measurements,
+sanitizer logs and SHA-256 index.
