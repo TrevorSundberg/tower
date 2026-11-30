@@ -448,8 +448,28 @@ fn temporal_dequeue(h: TemporalHistory*): u32 {
     return root;
 }
 
+fn temporal_observed_change(version: TemporalVersion*): bool {
+    return version.value != version.candidate && version.links.readers != 0;
+}
+
+// A replacement-only edit with no changed subscribed producer can commit
+// through ordinary repair without a callback or allocation. The coordinator
+// keeps the edit open until its peers accept, or cancels it on refusal.
+fn temporal_unobserved_replacements(edit: TemporalEdit): bool {
+    if !temporal_open(edit) { return false; }
+    var h = edit.owner;
+    if h.invalid || h.removals != 0 || h.inputs.length != h.saved_inputs { return false; }
+    var link = h.changes;
+    while link != 0 {
+        var version = temporal_written(h, link - 1);
+        if temporal_observed_change(version) { return false; }
+        link = version.next_change;
+    }
+    return true;
+}
+
 fn temporal_notify(h: TemporalHistory*, version: TemporalVersion*): void {
-    if version.value == version.candidate { return; }
+    if !temporal_observed_change(version) { return; }
     var link = version.links.readers;
     while link != 0 {
         var read = &h.reads.data[link - 1];
