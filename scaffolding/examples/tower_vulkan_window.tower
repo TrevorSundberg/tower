@@ -199,9 +199,23 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
         color.float32[3] = 1.0;
         var drawable = sdl_present_drawable(&state);
         var index: u32;
-        var status = sdl_acquire_frame(&ctx, &swap, drawable, &selected, true, VkColorAttachmentUsage, &frames_ready, &index);
+        var status = present_acquire_frame(&ctx, &swap, drawable, &selected, true, frames_ready.callback != null, &index);
         if status == FrameStatus.Failed { return false; }
-        if status != FrameStatus.Ready { continue; }
+        if status == FrameStatus.Suspended {
+            var wait_ms: i32 = 50;
+            if frames_ready.callback != null && SDL_GetTicks() - frames_ready.last_present < 32 { wait_ms = 2; }
+            SDL_WaitEventTimeout(null, wait_ms); continue;
+        }
+        if status == FrameStatus.Retry {
+            // A fresh chain may submit its first buffer even if the previous
+            // mapping never received feedback (including a resize configure).
+            window_cancel_frame(&frames_ready);
+            SDL_Delay(8); continue;
+        }
+        var paced = frames_ready.surface != null && swap.mode == VkFifoMode;
+        if paced {
+            if !window_request_frame(&frames_ready) { return false; }
+        }
         var draw: WindowDraw = default;
         if options.shader.fragment.path != null {
             if !window_shader_fit(ctx.device, &swap, &shader) { return false; }
@@ -220,7 +234,7 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
             }
             status = present_render_frame_with(u32, &ctx, &swap, index, color, 0, paint_tower);
         }
-        if frames_ready.callback != null && status == FrameStatus.Presented {
+        if paced && status == FrameStatus.Presented {
             frames_ready.last_present = SDL_GetTicks();
         }
         if status == FrameStatus.Failed { return false; }
