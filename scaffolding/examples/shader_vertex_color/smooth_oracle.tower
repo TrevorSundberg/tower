@@ -22,3 +22,26 @@ fn check_smooth_samples(pixels: u32*, stride_pixels: u32, edited: bool): bool {
     if pixels[24 * stride_pixels + 52] != 4281541137 { return vk_failure("smooth background"); }
     return true;
 }
+
+// Screen-space weights (a,b,c)/160. Multiplying the reciprocal clip
+// weights by 12 gives (3a,b,3c). Vertex values in quarters are (0,v,1).
+fn check_perspective_samples(pixels: u32*, stride_pixels: u32, edited: bool): bool {
+    var samples: SmoothSample[4] = {{13,6}, {17,7}, {10,11}, {13,13}};
+    foreach (var &sample in &samples) {
+        var b = 5 * (2 * sample.x - 15);
+        var c = 4 * (2 * sample.y - 7);
+        var a = 160 - b - c;
+        var v: u32 = edited ? 3 : 2;
+        var denominator = 4 * (3 * a + b + 3 * c);
+        var perspective = (255 * (v * b + 3 * c) + denominator / 2) / denominator;
+        var affine = (255 * (v * b + c) + 320) / 640;
+        var observed = pixels[sample.y * stride_pixels + sample.x];
+        readback_number("sample_x", sample.x); readback_number("sample_y", sample.y);
+        readback_number("perspective_red", perspective); readback_number("affine_red", affine);
+        readback_number("observed_red", observed & 255);
+        if affine < perspective + 8 || observed != (4278190080 | perspective) {
+            return vk_failure("unequal-w RGBA sample");
+        }
+    }
+    return true;
+}

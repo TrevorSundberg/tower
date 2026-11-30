@@ -169,8 +169,54 @@ The other 16 were one red code lower. Their ideal values fell within
 
 The measured numeric profile covers finite dyadic inputs, constant w, a
 single-sample linear RGBA8 UNORM target and the listed sample centers.
-Unequal w, edge and rounding ties, exceptional floats, shader float
-arithmetic, other devices and other graphics APIs remain unqualified.
+The following check varies clip w on the RTX 3060. Edge and rounding ties,
+exceptional floats, shader float arithmetic and other graphics APIs remain
+outside these checks.
+
+## Perspective interpolation with unequal clip w
+
+With the verified Linux compiler and Vulkan environment above, run the flat,
+constant-w and unequal-w cases on the same physical device:
+
+```sh
+TOWERC="$PWD/build/smooth-compiler/towerc" \
+  scaffolding/examples/shader_vertex_color/check build/perspective-check --perspective
+```
+
+The checked vertex entry `perspective` takes the first signed lane as clip w
+and the second as clip y. It writes (−3, y, 0, w) and returns the f32 from
+the R32_SFLOAT binding. The three (w,y) pairs are (4,−3), (12,−9), (4,2).
+Perspective division and the 64×32 viewport still put the vertices at
+(8,4), (24,4), (8,24). The smooth fragment module, f32 values (0,½,¼),
+and edit of vertex 1 to ¾ are the same as in the constant-w control.
+[Checked vertex entries](smooth_vertex.tower) · [Readback oracle](smooth_oracle.tower)
+
+At pixel center (x+½,y+½), let B = 5(2x−15), C = 4(2y−7) and
+A = 160−B−C. The screen-space weights are (A,B,C)/160. Dividing
+the three weights by the respective clip w and normalizing gives
+(3A,B,3C)/(3A+B+3C). With v equal to 2 or 3 in the two frames, the
+ideal perspective red code is 255(vB+3C)/[4(3A+B+3C)]. The affine
+prediction is 255(vB+C)/640. All 16 predictions at the four selected
+centers are at least 0.20 code from a rounding boundary.
+
+| Pixel | Original perspective / affine / observed | Edited perspective / affine / observed |
+| --- | --- | --- |
+| (13,6) | 29 / 52 / 29 | 39 / 74 / 39 |
+| (17,7) | 60 / 87 / 60 | 81 / 125 / 81 |
+| (10,11) | 34 / 44 / 34 | 38 / 54 / 38 |
+| (13,13) | 58 / 74 / 58 | 68 / 96 / 68 |
+
+On the RTX 3060 with driver 615.71.09, all 3,776 clear pixels and all
+green, blue and alpha bytes agreed. Across the 160 covered samples per
+frame, 154 original and 156 edited reds matched the nearest perspective
+code. The remaining six and four were one code lower. None of the 320
+matched rounded affine red. These counts describe this capture. The two
+8192-byte frames in `perspective.rgba` have combined SHA-256
+`976b5fecd78ba058b23f521fdda8d7753d147911da14e811bad1775a5b452454`.
+The vertex module is 880 bytes, SHA-256
+`fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`.
+The three queue submissions signaled their fences with zero synchronization
+validation warnings or errors. [Qualification journal](../../../docs/temporal-opcode-research-journal.md#unequal-clip-w-in-the-bound-vulkan-scalar-fixture)
 
 ## Display the two configurations on Linux
 

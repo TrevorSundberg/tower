@@ -53,21 +53,29 @@ fn bind_vertex_colors(cmd: VkCommandBufferHandle*, pipeline: VkPipelineHandle*, 
     vkCmdBindPipeline(cmd, VkGraphicsBindPoint, pipeline);
 }
 
+enum VertexColorMode: u32 { Flat, Smooth, Perspective }
+
 fn color_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, extent: VkExtent2D, format: u32,
     dynamic_views: bool, pipeline: VkPipelineHandle**): bool {
-    return vertex_value_pipeline(device, layout, extent, format, dynamic_views, false, pipeline);
+    return vertex_value_pipeline(device, layout, extent, format, dynamic_views, VertexColorMode.Flat, pipeline);
 }
 
 fn vertex_value_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, extent: VkExtent2D, format: u32,
-    dynamic_views: bool, smooth: bool, pipeline: VkPipelineHandle**): bool {
+    dynamic_views: bool, mode: VertexColorMode, pipeline: VkPipelineHandle**): bool {
     var vertex: VkShaderModuleHandle* = null;
     var fragment: VkShaderModuleHandle* = null;
     defer vkDestroyShaderModule(device, vertex, null);
     defer vkDestroyShaderModule(device, fragment, null);
+    var smooth = mode != VertexColorMode.Flat;
     if smooth {
-        if !checked_shader_file(vk_create_shader_module, device, "smooth_vertex.spv", 844,
-            "071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f", &vertex)
-            || !checked_shader_file(vk_create_shader_module, device, "smooth_fragment.spv", 348,
+        if mode == VertexColorMode.Perspective {
+            if !checked_shader_file(vk_create_shader_module, device, "perspective_vertex.spv", 880,
+                "fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7", &vertex) { return false; }
+        } else {
+            if !checked_shader_file(vk_create_shader_module, device, "smooth_vertex.spv", 844,
+                "071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f", &vertex) { return false; }
+        }
+        if !checked_shader_file(vk_create_shader_module, device, "smooth_fragment.spv", 348,
             "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094", &fragment) { return false; }
     } else {
         if !checked_shader_file(vk_create_shader_module, device, "vertex.spv", 856,
