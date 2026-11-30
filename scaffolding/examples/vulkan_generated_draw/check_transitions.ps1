@@ -1,11 +1,14 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$Report = 'windows-transitions', [switch]$VSyncOnly, [switch]$MinimizeOnly, [switch]$BoundVertexOnly, [switch]$PerspectiveOnly)
+param([string]$Report = 'windows-transitions', [switch]$VSyncOnly, [switch]$MinimizeOnly, [switch]$BoundVertexOnly, [switch]$PerspectiveOnly, [switch]$ThreeQuarterOnly)
 
 $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
 $package = Join-Path $dir package
-$vertexCase = $BoundVertexOnly -or $PerspectiveOnly
+$perspectiveCase = $PerspectiveOnly -or $ThreeQuarterOnly
+$vertexCase = $BoundVertexOnly -or $perspectiveCase
+$perspectiveOption = if ($ThreeQuarterOnly) { '--three-quarter' } else { '--perspective' }
+$fragmentModule = if ($ThreeQuarterOnly) { 'three_quarter_fragment' } else { 'smooth_fragment' }
 
 function Start-WindowProbe([string]$Argument, [string]$Name, [string]$Directory) {
     Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput "$Directory/$Name.stdout" -RedirectStandardError "$Directory/$Name.stderr"
@@ -73,7 +76,7 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
             if ($BoundVertexOnly) { $arg = "--bound-vertex $arg" }
-            if ($PerspectiveOnly) { $arg = "--perspective $arg" }
+            if ($perspectiveCase) { $arg = "$perspectiveOption $arg" }
             if ($Minimize) { $arg = "--minimize $arg" }
             if ($VSync) { $arg = "--vsync $arg" }
             if ($FocusProbe) { Wait-WindowProbe $FocusProbe probe 80 $dir }
@@ -121,7 +124,7 @@ function Confirm-PerspectivePipeline([string]$Directory, [string]$PackagePath) {
     $modules = @($calls -cmatch '(?m)^vkCreateShaderModule\(.*VK_SUCCESS')
     $pipelines = @($calls -cmatch '(?m)^vkCreateGraphicsPipelines\(.*VK_SUCCESS')
     if ($modules.Count -ne 2 -or $pipelines.Count -ne 1) { throw 'Expected two shader modules and one graphics pipeline' }
-    foreach ($name in 'perspective_vertex','smooth_fragment') {
+    $stages = foreach ($name in 'perspective_vertex',$fragmentModule) {
         $bytes = [IO.File]::ReadAllBytes("$PackagePath/$name.spv")
         $words = for ($i = 0; $i -lt $bytes.Length; $i += 4) { '0x{0:x8}' -f [BitConverter]::ToUInt32($bytes,$i) }
         $code = '[ ' + ($words -join ', ') + ' ]'
@@ -132,11 +135,14 @@ function Confirm-PerspectivePipeline([string]$Directory, [string]$PackagePath) {
         $handle = $Matches[1]
         $stage = if ($name -eq 'perspective_vertex') { 'VERTEX' } else { 'FRAGMENT' }
         if ($pipelines[0] -notmatch "VK_SHADER_STAGE_${stage}_BIT\)\s+module:\s+VkShaderModule = $handle\b") { throw "Missing $name pipeline stage" }
+        [pscustomobject]@{ Stage=$stage; Module=$handle; Resource="$name.spv"; Bytes=$bytes.Length
+            SHA256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) }
     }
     if ($pipelines[0] -notmatch 'pPipelines\[0\]:\s+VkPipeline = ([0-9A-Fa-f]+)') { throw 'Missing graphics pipeline handle' }
     $pipeline = $Matches[1]
     $binds = @($calls -cmatch '(?m)^vkCmdBindPipeline\(')
     if (!$binds.Count -or @($binds -notmatch "pipeline:\s+VkPipeline = $pipeline\b").Count) { throw 'Unexpected bound pipeline' }
+    $stages | Select-Object *,@{n='BoundPipeline';e={$pipeline}} | Export-Csv "$Directory/pipeline.csv" -NoTypeInformation
 }
 
 function Invoke-ShaderCase([string]$reportRoot, [switch]$Minimize) {
@@ -185,7 +191,7 @@ try {
         [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Requires native x64 Windows with a visible input desktop' }
     $evidence = "$PSScriptRoot/../../../docs/evidence"
     if ($vertexCase) {
-        if ($VSyncOnly -or $MinimizeOnly -or ($BoundVertexOnly -and $PerspectiveOnly)) { throw 'Select a single focused case' }
+        if ($VSyncOnly -or $MinimizeOnly -or ($BoundVertexOnly -and $perspectiveCase) -or ($PerspectiveOnly -and $ThreeQuarterOnly)) { throw 'Select a single focused case' }
         $archiveName = 'vertex-window-win64.zip'
         $expected = '6b5c32b05b4b53b9ccdbbecf3148911fe47851d14d43db46b6527fdfd9a3960e'
         $sources = 'game_source=f745e88359a37c1ff526e9cf85ca8fe4f01623c3 observer_source=3b62db74125ca1ba270f750dc53f6b2dd9469eec'
@@ -193,6 +199,11 @@ try {
             $archiveName = 'perspective-window-win64.zip'
             $expected = 'f513f68831b5309311c49d8237684a6af568c8f64767ffe8692abf82673e6f4a'
             $sources = 'game_source=043f679295886f8fc350234eea422799186412b5 observer_source=b0235f876166235ad663948236266c0b8a698ced'
+        }
+        if ($ThreeQuarterOnly) {
+            $archiveName = 'three-quarter-window-win64.zip'
+            $expected = 'ce5507feeef775b864c7cac956c66a5146b962a481b94bf745697643e677cf2a'
+            $sources = 'game_and_observer_source=f194aface5dbd2e7ea9f7e6a9a944df69d3085f5 shader_compiler=bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a'
         }
         $archive = Join-Path $evidence $archiveName
         $archiveHash = (Get-FileHash $archive).Hash
@@ -248,9 +259,9 @@ try {
         $environment['SDL_EVENT_LOGGING'] = '1'
         $scene = '--bound-vertex'
         $state = 'presented_swapped_colors'
-        if ($PerspectiveOnly) {
+        if ($perspectiveCase) {
             $environment.VK_APIDUMP_SHOW_SHADER = 'true'
-            $scene += ' --perspective'
+            $scene += " $perspectiveOption"
             $state = 'presented_edited_value'
         }
         Invoke-Game $dir "$scene --undecorated --adapter 0 --frames 12000"
@@ -273,7 +284,7 @@ try {
             if (!(Select-String -LiteralPath "$dir/vulkan.txt" -Pattern $pattern -Quiet)) { throw "Missing Vulkan trace receipt $call" }
         }
         Get-FileHash "$dir/*.bgrx" | Export-Csv "$dir/desktop.csv" -NoTypeInformation
-        if ($PerspectiveOnly) { Confirm-PerspectivePipeline $dir $package }
+        if ($perspectiveCase) { Confirm-PerspectivePipeline $dir $package }
         "$scene and resized Win32 desktop pixels passed on SwiftShader CPU" | Tee-Object "$dir/status.txt" -Append
         return
     }

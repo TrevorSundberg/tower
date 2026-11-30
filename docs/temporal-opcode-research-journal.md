@@ -167346,3 +167346,33 @@ an object. Reordering the options produced the checked text above. Logs,
 raw readbacks, disassemblies, commands, package, maps, timings and a Git
 bundle accompany the assignment. Publication and Jenkins belong to the
 rendering manager.
+
+### Migrated manager review of fragment offsets and the Win64 perspective window
+
+The shader implementation and its RTX 3090 evidence survived the transfer in
+packet 90f75e0a. The manager checked all 184 indexed files and the Git bundle.
+Using the packaged cbc2c6a0 compiler on merged source with the retained LLVM
+19 library and SPIRV-Tools, the ordinary single-job Vulkan driver reproduced
+both offset modules byte for byte. Both passed spirv-val for Vulkan 1.1.
+The independent readback review checked all four 64×32 frames, including
+640 covered pixels against the perspective equation at pixel centers. The
+zero-offset pair also matched the pass-through bytes. The worker recorded
+3,895 bytes per pair at device teardown under LeakSanitizer on both revisions.
+The manager replay reused captures and produced no new driver timing.
+
+The development download includes the worker's executable and resources with
+their checksum list. Its archive SHA-256 is
+c2bcc012bc0128cf85693ea231b3fb64a10c6258aff1d46c5370d942404385ba.
+The executable SHA-256 is 9bdd14cf4f5982172c0f6801c4bfa4ca9c78c193a50deb3084faaa5ae961a34c.
+
+For the Win64 window, source f194afac and the paused f265b0c6 workflow edits
+were checked against 462 indexed files. The manager compared every RGB pixel
+of the original, edited and resized Wine RTX 3060 captures against the Linux
+three-quarter reference. All 22,528 matched. The two shader modules extracted
+from the Win64 ZIP matched the independently checked Vulkan modules. The
+sealed ZIP for the Windows workflow has SHA-256
+ce5507feeef775b864c7cac956c66a5146b962a481b94bf745697643e677cf2a.
+The existing native Windows workflow exercises the original cases and runs
+the three-quarter case on push. It retains the console captures, selected
+shader and pipeline data, and process results. Its native execution is a
+separate qualification from the Wine run.

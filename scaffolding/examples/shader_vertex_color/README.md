@@ -325,8 +325,13 @@ qualification uses finite vertex values from 0 to 0.75, so adding 1/8
 keeps every result within the RGBA8 target range. The WebGPU SPIR-V
 profile continues to accept the scale and diagnose the addition.
 
-Build the current Linux driver, then run the offscreen check with LLVM and
-SPIRV-Tools on PATH and a Vulkan device with the Khronos validation layer.
+The Linux x86-64 development compiler at `cbc2c6a0` supports this operation.
+Extract the package and verify its files with `sha256sum -c SHA256SUMS`.
+[Download the offset-capable compiler](../../../playground/examples/downloads/cbc2c6a0-linux-x64.tar.gz?raw=1)
+
+Set `TOWERC` to the extracted executable, or build the driver as shown below.
+The offscreen check requires LLVM, SPIRV-Tools and a Vulkan device with the
+Khronos validation layer.
 
 ```sh
 bash playground/scripts/build_linux_x64.sh build/offset-driver
