@@ -17,6 +17,7 @@ on:
       - docs/evidence/generated-draw-win64.zip
       - docs/evidence/vertex-window-win64.zip
       - docs/evidence/perspective-window-win64.zip
+      - docs/evidence/three-quarter-window-win64.zip
   workflow_dispatch:
     inputs:
       bound_vertex_only:
@@ -25,6 +26,10 @@ on:
         default: false
       perspective_only:
         description: Check unequal-w shader bytes, C and resize on the Windows console
+        type: boolean
+        default: false
+      three_quarter_only:
+        description: Check the 0.75 fragment, C and resize on the Windows console
         type: boolean
         default: false
       minimize_only:
@@ -52,9 +57,10 @@ jobs:
         env:
           BOUND_VERTEX_ONLY: ${{ inputs.bound_vertex_only }}
           PERSPECTIVE_ONLY: ${{ inputs.perspective_only }}
+          THREE_QUARTER_ONLY: ${{ inputs.three_quarter_only }}
           MINIMIZE_ONLY: ${{ inputs.minimize_only }}
           VSYNC_ONLY: ${{ inputs.vsync_only }}
-        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true') -PerspectiveOnly:($env:PERSPECTIVE_ONLY -eq 'true')
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true') -PerspectiveOnly:($env:PERSPECTIVE_ONLY -eq 'true') -ThreeQuarterOnly:($env:THREE_QUARTER_ONLY -eq 'true')
       - name: Compare both bound-vertex triangles on the Windows desktop
         if: ${{ !cancelled() && github.event_name == 'push' }}
         shell: pwsh
@@ -63,6 +69,10 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'push' }}
         shell: pwsh
         run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -PerspectiveOnly -Report windows-transitions/perspective
+      - name: Verify the three-quarter fragment before and after edit and resize
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        shell: pwsh
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -ThreeQuarterOnly -Report windows-transitions/three-quarter
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -72,4 +82,5 @@ jobs:
             !windows-transitions/package/
             !windows-transitions/bound-vertex/package/
             !windows-transitions/perspective/package/
+            !windows-transitions/three-quarter/package/
           if-no-files-found: error
