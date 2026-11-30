@@ -112,7 +112,7 @@ fn compiler_project_inventory(project: CompilerProjectFiles*, repository: u8*, i
 
 fn compiler_project_sources(project: CompilerProjectFiles*, repository: u8*): bool {
     if !tool_join(&project.source, repository, "scaffolding")
-        || !compiler_project_inventory(project, repository, "scaffolding/builtin_modules.txt", builtin_module_namespace) { return false; }
+        || !compiler_project_inventory(project, repository, "scaffolding/builtin_modules.txt", builtin_inventory_member) { return false; }
     // Only this prefix of the append-only file table can satisfy a builtin dependency.
     project.builtin_count = convert(u32, project.files.length);
     return compiler_project_tree(project, "compiler") && compiler_project_tree(project, "host")

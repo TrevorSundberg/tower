@@ -69,7 +69,7 @@ fn bootstrap_file_add(files: vector(BootstrapFile*)*, name: u8*, path: u8*, tota
         || !tool_read_file(path, BootstrapInputLimit - *total, &file.data) { return false; }
     var prefix = "share/tower/";
     var length = strlen(prefix);
-    if strncmp(file.name.data, prefix, length) == 0 && builtin_module_namespace(file.name.data + length) {
+    if strncmp(file.name.data, prefix, length) == 0 && builtin_inventory_member(file.name.data + length) {
         file.pending_copy = file.name.data + length;
     }
     if !vector_push(files, file) { return false; }
@@ -209,7 +209,7 @@ fn bootstrap_source_hashes(input: BootstrapInputs*, files: vector(BootstrapFile*
     }
     // A reused install can retain a COPYONLY module absent from the Git input list.
     foreach (var file in files) {
-        if file.pending_copy != null {
+        if file.pending_copy != null && builtin_module_namespace(file.pending_copy) {
             puts("Bootstrap copy is outside the builtin inventory:"); puts(file.name.data); return false;
         }
     }
