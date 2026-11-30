@@ -1,0 +1,47 @@
+import tower;
+import readback_oracle;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fgetc(file: void*): i32;
+extern fn feof(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn printf(fmt: u8*, a: i32, b: i32, c: i32, d: i32): i32;
+struct Sample { x: i32; y: i32; }
+fn edge(a: Sample, b: Sample, p: Sample): i32 {
+    return (b.x-a.x)*(p.y-a.y) - (b.y-a.y)*(p.x-a.x);
+}
+fn inside(v: Sample*, p: Sample): bool {
+    // Both source triangles have positive signed area in the top-down viewport.
+    return edge(v[0],v[1],p)>0 && edge(v[1],v[2],p)>0 && edge(v[2],v[0],p)>0;
+}
+fn frame(path: u8*, coords: i16*, w: i32, h: i32, swap: bool): bool {
+    var f = fopen(path,"rb"); if f == null { return false; } defer fclose(f);
+    var corners: Sample[6];
+    for (var i = 0; i < 6; i++) {
+        corners[i] = { x: (convert(i32,coords[2*i])+4)*w/4, y: (convert(i32,coords[2*i+1])+4)*h/4 };
+    }
+    var left = 0; var right = 0; var mismatches = 0;
+    var color_a: u32 = 12913465; var color_b: u32 = 1154037;
+    for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+            var point: Sample = {x: 2*x+1, y: 2*y+1};
+            var value: u32 = 1122867;
+            if inside(&corners[0],point) { left++; value=swap ? color_b : color_a; }
+            if inside(&corners[3],point) { right++; value=swap ? color_a : color_b; }
+            var raw: u32;
+            if fread(bits(void*,&raw),sizeof(u32),1,f)!=1 { puts("short capture"); return false; }
+            if (raw & 16777215) != value { mismatches++; }
+        }
+    }
+    printf("left=%d right=%d clear=%d mismatches=%d\n",left,right,w*h-left-right,mismatches);
+    return fgetc(f)==-1 && feof(f)!=0 && mismatches==0;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 5 || !readback_controls() { return 2; }
+    var coords: i16[12]; var f=fopen(argv[1],"rb"); if f==null { return 2; }
+    var bytes=sizeof(decltype(coords));
+    var ok=fread(bits(void*,&coords[0]),1,bytes,f)==bytes && fgetc(f)==-1 && feof(f)!=0;
+    if fclose(f)!=0 || !ok { return 2; }
+    return frame(argv[2],&coords[0],64,32,false) && frame(argv[3],&coords[0],64,32,true)
+        && frame(argv[4],&coords[0],192,96,true) ? 0 : 1;
+}

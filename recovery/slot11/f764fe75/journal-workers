@@ -1,0 +1,58 @@
+### Win64 bound-vertex desktop qualification on host 11
+
+Assignment f764fe75 starts at public f745e883. The Win64 entry imports the
+ordinary SDL window, including the Linux bound-vertex recorder and C key.
+The sealed generated-draw ZIP predates those inputs. Build a separate
+package and measure desktop RGB from the same foreground HWND across a
+fresh C press and resize. Submit the source and package for manager review.
+
+**Worker evidence.** Game source f745e883 and probe source 22cb040a
+produced a separate six-member Win64 ZIP (bc6a4e1b). The original ZIP
+remains 1066318e. The checked-in bootstrap 7430bdb3 built the PEs using
+LLVM/LLD 19.1.7, one job and deterministic COFF timestamps. The public
+6626191d driver d3298a0a from b4621a9a reproduced vertex 5bcb21a7 and
+fragment cd6708d5. Both passed spirv-val for Vulkan 1.1. See the
+[commands and capture layout](../scaffolding/examples/shader_vertex_color/README.md#win32-console-capture).
+
+On Debian 12 x86-64, Xeon E5-2699 v4, 88 logical CPUs, cgroup quota 10.56,
+the plain cross-build took 2.83 s wall, 2.60 s user, 0.24 s system and
+194824 KiB peak RSS. The same game plus probe and checked shaders took
+6.69 s wall, 6.13 s user, 0.68 s system and 194832 KiB on warm filesystem
+inputs. Both builds produced the identical 79360-byte game, 7e0ecfc5.
+These single samples measure packaging. The production rendering loop is
+unchanged. The serial out-of-process observer uses one 32-bpp DIB per
+snapshot, 8192 or 73728 bytes of pixel storage, drained before release.
+
+Wine 8.0 on the 1440×900 X11 desktop presented the Win64 game using
+NVIDIA Quadro RTX 6000 hardware, driver 615.71.10, UUID
+26f60f6cead65faf0253a959b2e93a2d. HWND 0x5004c had client LTRB
+688,434,752,466 before and after C, then 688,434,880,530. BitBlt of the
+composed client matched all RGB bytes at all three phases. Left, right
+and clear counts were 160/192/1696 and 1440/1728/15264. The resized
+image was rasterized anew. A second CPU checker used oriented edges and
+the checked position stream. It matched both small masks and the larger
+raster. The RGB bytes needed no display transfer adjustment. Desktop
+alpha is unobserved. The two original RGBA CPU frames also matched the
+native Linux offscreen capture be7e22eb with zero validation warnings or
+errors. The v1 readback row/oracle blobs at 3dd5f11f matched 18284e64
+and eafff14f. The pitch/span/source refusal and marker checks passed.
+
+Wine's host GFXReconstruct layer recorded 53 acquires, two-buffer binds,
+six-vertex draws, submits and presents, and 106 successful fence waits.
+One graphics pipeline 41 used modules 39/40. Command buffer 25 bound
+buffers 27/29 at offsets 0/0. Queue 23 submitted and presented. Chains
+31 and 42 each returned three images. The application used Win32 WSI
+and Wine used Xlib WSI on the host. Synchronization validation was active
+with no warning/error diagnostics. SDL delivered C down/up on window 2,
+then resize, close, quit and destruction. The probe and game exited 0.
+
+A second Wine run used the pinned Windows loader and SwiftShader Device
+(Subzero), CPU 1ae0:c0de, driver ID 10, UUID
+53776966745368616465725555494400. The detailed Win32 API dump recorded
+the driver calls. Independent desktop checks gave the same RGB bytes at
+both extents, and both processes exited 0. This run used the API dump
+layer alone. The pinned native Windows desktop qualification awaits
+manager publication and its hosted console receipt. Reconciliation with
+public ecf751c0 preserved the concurrent minimize probe. Both reconciled
+PEs rebuilt, and that separate build passed the Wine hardware desktop test.
+The native job keeps the pinned game and observer identities above.
