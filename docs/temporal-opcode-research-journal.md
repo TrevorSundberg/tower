@@ -162831,3 +162831,19 @@ were 0.34 / 0.05 / 65016 for base, 0.34 / 0.05 / 65904 for automatic
 placement and 0.35 / 0.05 / 65848 for explicit ID 1. On CPUs 2–5 they
 were 0.34 / 0.08 / 65076, 0.34 / 0.07 / 65336 and 0.35 / 0.07 / 64904.
 The observed difference in wall time was one 10 ms reporting interval.
+
+The rendering manager verified all 294 indexed files in the host 2 archive
+(`d9869bf1ea8758a6294159af1676549df875aeef9762cdb4fd7126ecdf851021`).
+Independent decoding of the four Wayland and two X11 captures recovered white
+castle centers and RGB (32, 159, 191) background samples. In each Wayland
+trial the Sway tree placed the fullscreen window on the requested output,
+the other output retained its pixels, and the selected output matched its
+clean capture after exit. The redirected exclusive request reported ID 1
+after requesting ID 2 and exited 1 before its first counted frame.
+
+On the merged sources the checked-in Linux compiler reproduced the host 2
+game object (`88dca7aeeb1239f6962aaf835b68de61a32fd7114410a8652e3af9caf184ad1f`).
+Both Tower display-mode tests passed. The reviewed ELF also passed ten local
+SDL dummy-driver CLI checks for listing, missing IDs and invalid arguments
+after adding the retained GBM dependency to the review library path. The
+existing Playground downloads retain their earlier executable identities.
