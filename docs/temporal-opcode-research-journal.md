@@ -166530,6 +166530,26 @@ pins are reachable through 1cc33631, and earlier manifest provenance and
 the existing Jenkins receipt were preserved. The concurrent a72f142d
 editor test commit merged without changing the candidate download files.
 
+Desktop Chromium 159 and its Pixel 7 profile reached the public Playground
+at 17:59 UTC on 2026-11-30. Neither found the downloads link. The downloads
+page and the two Mac archive URLs returned the same 9,379-byte HTTP 404
+response. At 18:02 UTC the manager independently matched those responses
+and the 173-entry live manifest. The live site receipt named e4e7bcb7
+and archive SHA-256 7c6ee64e2d4df91e1cd6c52588b731da7a5f2782769784058f072d12e226ecfd.
+The pinned GitHub archive still matched all 6,380,079 bytes from the native
+Mac job and both staged browser saves.
+
+The push for 544147ab and a later workflow dispatch on cd475b73 both
+completed preparation and skipped artifact upload and publication. The
+public prepare log returned HTTP 403. The selected Jenkins candidate
+and the precise reason for that decision remain unverified. The next
+hosted download check needs a live receipt for a release that contains
+the archive. This availability check changed no runtime or build input.
+Receipt f6187d9c contains 77 verified files, archive SHA-256
+999869098a99ded14b6cd99e096a9da4ef87dd61d8f024636f391f5f11a94b43.
+[Release workflow](https://github.com/TrevorSundberg/tower/actions/runs/46474532144)
+and [dispatch workflow](https://github.com/TrevorSundberg/tower/actions/runs/46478241096).
+
 ### Retaining the paired Linux resolver's grammar environment on host 12
 
 Assignment e90ff65c starts at published 7f8d3bbb, including 1b8caf7b.
