@@ -158268,3 +158268,21 @@ shared-libdecor-enabled SDL build. The original dual-backend desktop
 archive (`aa2721be…`) was unavailable here. Its prior Sway runs establish
 Wayland support but leave selection of these two Cairo DSOs open.
 [Linux package instructions](../scaffolding/examples/linux_window/README.md#returning-from-fullscreen-on-weston)
+
+Manager review matched the 44 recorded source blobs against main and
+verified the 205 packet checksums. For each run, the game process mapped
+the two ELF files extracted from the Jammy packages. The protocol showed
+one toplevel from creation to destruction. Each run returned to
+(0, −24, 1280, 768) surface geometry and completed all 500 frames.
+Decoding each Weston output PNG, cropping to its reported client bounds
+and reconstructing the seven-by-nine castle from the Tower source matched
+all 9,684,258 RGB pixels across the three runs.
+
+The retained desktop producer 9f88ff3c includes the original Linux
+archive (`aa2721beeec392478223d8fb9fd0b080bfc0365a6598e8c3bda208df36e0c052`).
+Its generated SDL configuration enables the Wayland and X11 drivers and
+names `libdecor-0.so.0` for dynamic loading. Its SDL binary
+(`a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf`)
+contains the matching soname and the libdecor entry names. Its packaged
+game is an earlier build. Job 60aa6996 has both the desktop archive and
+the Weston evidence to test the original launcher with the Jammy pair.
