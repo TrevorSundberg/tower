@@ -1,0 +1,5 @@
+import tower;
+import transition_report;
+extern fn exit(code: i32): void;
+if !transition_report(true, {width: 1024, height: 768, refresh_numerator: 60, refresh_denominator: 1},
+    {width: 800, height: 600, refresh_numerator: 60, refresh_denominator: 1}) { exit(1); }
