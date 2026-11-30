@@ -175,7 +175,7 @@
     "templates.tower": "b17508465dcbf72b5e487eae2f100ca9a2ce273d8d9a7cdf58f36deb7fa8aa75",
     "temporal_receipt/execution-flash.css": "5b49935fa535dff0e4c24b770d07d15a56a21b3573cd0f6cbc5d89e7f9088cb8",
     "temporal_receipt/fare.wasm": "98d5edb9897431870a7b6d61cd48763e3b02d8f86f80316d202f6f68bdcc5b1c",
-    "temporal_receipt/index.html": "3185088274a7b7bffbe30bb1e32573627bce535fe032d0a9627483d00c5734ae",
+    "temporal_receipt/index.html": "11901baa54b9930955243a08249563a7f6e4922d2f3ac01b4f388efe7ddabbfb",
     "temporal_receipt/receipt.css": "d104e74a147c505460988e8d5a8d2b91565a9caab049ae0d8210e89262766d63",
     "temporal_receipt/receipt.mjs": "51ed76c11292b1cc3475f5834a96c2198625c3a54c34f37fb930c66665dd0baa",
     "tokens.tower": "bc640f8bbda23848b098288f3a4525fea01a7ee7ff938c38aff02b538d0ca81d",
@@ -10758,6 +10758,16 @@
         "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1"
       },
       "deployment": "759d32d7f446a9d4095170e764956ff5839f6fc2"
+    },
+    "offlineFareDelivery": {
+      "sourceCommit": "5a9d65743a6398c2854cd78e3608168e4dfead8a",
+      "previousDeployment": "6bcb000205cd47e7c1b9ad39e6dadbed07cb252d",
+      "qualification": "ad12a557-bf09-4c05-8e56-e98f42e30291",
+      "evidenceSha256": "0f1f4c2b19bac29706d49ff077a10bb5a6655e355deacbccdbd86923117d5340",
+      "assets": {
+        "downloads/temporal_fare_meter.html": "3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1",
+        "temporal_receipt/index.html": "11901baa54b9930955243a08249563a7f6e4922d2f3ac01b4f388efe7ddabbfb"
+      }
     }
   }
 }
