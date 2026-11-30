@@ -48,7 +48,10 @@ async function run() {
     const fromPlayground = process.argv.at(-1) === '--from-playground';
     if (fromPlayground && !replay) throw Error('Use --from-playground with --perspective and its Tower replay');
     const sample = fromPlayground ? new URL('shader_perspective/', url).href : url;
-    return checkVertexFrames(page, cdp, sample, out, inputs, replay);
+    const offset = process.argv[7] === '--offset' ? process.argv[8] : undefined;
+    if (process.argv[7] === '--offset' && (!replay || !['brighten','neutral'].includes(offset)))
+      throw Error('Expected --perspective REPLAY --offset brighten|neutral');
+    return checkVertexFrames(page, cdp, sample, out, inputs, replay, offset);
   }
   await page.addInitScript(() => {
     const trace = window.trace = {modules:{}, submissions:0, errors:[], events:[], retire:[], moduleCount:0, pipelines:0, groups:0};

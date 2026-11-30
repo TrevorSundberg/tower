@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 
 function observe() {
-  const state = window.vertexTrace = {events:[], pipelines:[], bound:[], uploads:{}, errors:[]};
+  const state = window.vertexTrace = {events:[], pipelines:[], bound:[], uploads:{}, compilations:[], errors:[]};
   const sources = new WeakMap(), pipelines = new WeakMap(), handles = new WeakMap();
   let next = 0;
   function handle(value) {
@@ -45,6 +45,12 @@ function observe() {
   hook(GPUDevice.prototype, 'createShaderModule', (_, [desc], module) => {
     sources.set(module, desc.code);
     return module;
+  });
+  hook(GPUShaderModule.prototype, 'getCompilationInfo', async (module, _, promise) => {
+    const info = await promise;
+    state.compilations.push({stage:module.label, messages:Array.from(info.messages,
+      ({type,message,lineNum,linePos}) => ({type,message,lineNum,linePos}))});
+    return info;
   });
   hook(GPUDevice.prototype, 'createRenderPipelineAsync', async (_, [desc], promise) => {
     const pipeline = await promise;
@@ -156,10 +162,7 @@ async function checkMobileVertexFrames(browser, url, out, frames) {
   }
 }
 
-export async function checkVertexFrames(page, cdp, url, out, inputs, perspectiveReplay) {
-  const frames = new Map();
-  const count = perspectiveReplay ? 3 : 6;
-  const streamBytes = 4 * count;
+export async function checkVertexFrames(page, cdp, url, out, inputs, perspectiveReplay, offset) {
   await page.addInitScript(observe);
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
@@ -167,6 +170,26 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
   const {windowId} = await session.send('Browser.getWindowForTarget');
   await session.detach();
   await cdp.send('Browser.setWindowBounds', {windowId, bounds:{windowState:'fullscreen'}});
+  const width = 64, height = 32;
+  await checkDocument(page, url, out, inputs, perspectiveReplay, errors, width, height,
+    offset ? [offset,'original'] : ['unequal'], !offset);
+  if (offset) {
+    const before = await page.evaluate(() => [innerWidth, innerHeight]);
+    await cdp.send('Browser.setWindowBounds', {windowId, bounds:{windowState:'normal'}});
+    await cdp.send('Browser.setWindowBounds', {windowId, bounds:{width:900, height:680}});
+    await page.waitForFunction(([w,h]) => innerWidth !== w && innerHeight !== h, before);
+    // The sample allocates streams, staging and saved textures at document startup.
+    // Reload its double-size canvas in the resized window for two fresh draws.
+    await checkDocument(page, new URL('resized.html', url).href, join(out,'resized'), inputs,
+      perspectiveReplay, errors, 2 * width, 2 * height, [offset,'resized'], false);
+  }
+}
+
+async function checkDocument(page, url, out, inputs, perspectiveReplay, errors, width, height, replayArgs, mobile) {
+  const frames = new Map();
+  const count = perspectiveReplay ? 3 : 6;
+  const streamBytes = 4 * count;
+  const pitch = width * 4, frameBytes = pitch * height;
   for (const incomplete of perspectiveReplay ? [false] : [false, true]) {
     const dir = join(out, incomplete ? 'incomplete' : 'full');
     await mkdir(dir, {recursive:true});
@@ -180,6 +203,8 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
     assert.equal(trace.adapter.isFallbackAdapter,false);
     assert.match(trace.adapter.type,/discrete|integrated/i);
     assert.ok(trace.adapter.description && trace.adapter.backend && trace.adapter.driver);
+    assert.deepEqual(trace.compilations.map(c => c.stage), ['vertex','fragment']);
+    assert.ok(trace.compilations.every(c => c.messages.every(m => m.type !== 'error')));
     assert.deepEqual(trace.bound,[0,0]);
     assert.equal(trace.pipelines.length,1);
     const [pipeline] = trace.pipelines;
@@ -212,12 +237,12 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
     const snapshots = events.filter(([op]) => op === 'copy image');
     assert.equal(snapshots.length,3);
     assert.deepEqual(events, [...uploads, bind, ...bindings.slice(0,2), draw,
-      ['readback',texture,buffer,0,256,[64,32]], ['copy image',texture,snapshots[0][2]],
+      ['readback',texture,buffer,0,pitch,[width,height]], ['copy image',texture,snapshots[0][2]],
       ...edits,
-      bind, ...bindings.slice(0,2), draw, ['readback',texture,buffer,8192,256,[64,32]],
+      bind, ...bindings.slice(0,2), draw, ['readback',texture,buffer,frameBytes,pitch,[width,height]],
       ['copy image',texture,snapshots[1][2]], ['copy image',snapshots[0][2],texture],
-      ['submit',1],['completed'],['mapped',buffer,1,16384]]);
-    assert.equal(raw.length,16384);
+      ['submit',1],['completed'],['mapped',buffer,1,2*frameBytes]]);
+    assert.equal(raw.length,2*frameBytes);
     assert.ok(['bgra8unorm','rgba8unorm'].includes(pipeline.target));
     await writeFile(join(dir,'readback.' + pipeline.target),raw);
     const rgba = Buffer.from(raw);
@@ -245,15 +270,15 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
       });
       await writeFile(prefix + '.geometry.json',JSON.stringify(geometry));
       assert.ok(geometry.origin.every(Number.isInteger));
-      assert.deepEqual([geometry.width,geometry.height,geometry.dpr,geometry.format],[64,32,1,pipeline.target]);
+      assert.deepEqual([geometry.width,geometry.height,geometry.dpr,geometry.format],[width,height,1,pipeline.target]);
       assert.ok(Number.isInteger(geometry.x) && Number.isInteger(geometry.y));
       await page.screenshot({path:prefix + '.png'});
-      execFileSync('python3',['-c',extractPixels,prefix,...[geometry.x,geometry.y,64,32,...geometry.viewport,...geometry.screen,...geometry.origin].map(String)]);
-      const frame = rgba.subarray(index * 8192,(index+1) * 8192);
+      execFileSync('python3',['-c',extractPixels,prefix,...[geometry.x,geometry.y,width,height,...geometry.viewport,...geometry.screen,...geometry.origin].map(String)]);
+      const frame = rgba.subarray(index * frameBytes,(index+1) * frameBytes);
       if (!incomplete) frames.set(name, frame);
       if (incomplete && index) {
         const control = await readFile(join(inputs,'native-incomplete.rgba'));
-        assert.deepEqual(frame,control.subarray(8192));
+        assert.deepEqual(frame,control.subarray(frameBytes));
         assert.notDeepEqual(frame,await readFile(join(inputs,name + '.rgba')));
       } else if (!perspectiveReplay) {
         assert.deepEqual(frame,await readFile(join(inputs,name + '.rgba')));
@@ -288,8 +313,8 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
     assert.deepEqual(errors,[]);
   }
   if (perspectiveReplay) {
-    execFileSync(perspectiveReplay, [join(out,'full','readback.rgba'),'unequal'], {stdio:'inherit'});
+    execFileSync(perspectiveReplay, [join(out,'full','readback.rgba'),...replayArgs], {stdio:'inherit'});
   }
-  await checkMobileVertexFrames(page.context().browser(), url, out, frames);
-  console.log('Both frames matched the desktop and mobile surfaces.');
+  if (mobile) await checkMobileVertexFrames(page.context().browser(), url, out, frames);
+  console.log('Both visible frames matched the submitted readback.');
 }
