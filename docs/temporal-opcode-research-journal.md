@@ -167115,3 +167115,108 @@ assembly, runs spirv-as and spirv-val and publishes after validation. The
 offscreen fixture verifies the binary digest before pipeline creation.
 The planned addition uses the same typed operands and literal filter,
 then compares both frames of an unequal-w draw with an integer reference.
+
+Implementation `cbc2c6a0b42d33f5958030ef497e79cdb4f220d1` rebased onto
+`c79d00c96d55c7c80b8328c464ce927307883404`. The public changes touched
+the journal and two native window sources. The original 2×2 v1 oracle
+and row-copy blobs from `3dd5f11f`, child of `a580e70a`, matched their
+published SHA-256 receipts in the [earlier factor check](#checked-binary32-factors-for-the-smooth-fragment).
+
+**Build and dispatch.** Host 12 used the in-tree Linux x64 bootstrap
+`45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`,
+Debian LLVM 19.1.7, SPIRV-Tools 2023.1 and three build lanes.
+`bash playground/scripts/build_linux_x64.sh NEW_DIR` produced the same
+driver before and after reconciliation, SHA-256
+`9bdd14cf4f5982172c0f6801c4bfa4ca9c78c193a50deb3084faaa5ae961a34c`.
+The public base rejected the offset while accepting all prior factors.
+Checked Foundation already contains the input load, optional binding copies
+and a binary add with `bits(f32, 1040187392)` or `bits(f32, 0)`. The
+synchronous emitter copies the right operand's word into its constants
+buffer and uses the original load ID for the left operand. The Vulkan
+fragment profile selects OpFAdd. The worker and ownership contracts are
+the same as for multiply.
+
+Run the [offscreen check](../scaffolding/examples/shader_vertex_color/README.md#offset-the-interpolated-red-in-vulkan)
+with the built towerc and `--offsets`. The direct module check also ran
+`towerc literal_offsets.tower --target vulkan1.1 --shader-stage fragment --entry ENTRY --jobs N -o OUT`
+at N=1 and 4, followed by `spirv-val --target-env vulkan1.1 OUT` and
+`spirv-dis OUT`. Both disassemblies have one scalar OpLoad, a binary32
+OpConstant and one OpFAdd feeding the red component of the output store.
+
+| Entry | Fragment bytes | SPIR-V SHA-256 | Two-frame RGBA8 SHA-256 |
+| --- | ---: | --- | --- |
+| brighten (+0.125) | 384 | `881cb2cfc4e44bb6b685afde279dd95cc429bfa7dbd1c4a3c06310594f98efe5` | `17bd827bb4052c10b84c5cd1c8efad4aeaea10cb237ea6b09fccd0d5a0e0d20f` |
+| neutral (+0.0) | 384 | `ef4f4ec29dd7d853138861a19735f37bf354b33a8b5bb59bb0b75fb2a0cf1729` | `976b5fecd78ba058b23f521fdda8d7753d147911da14e811bad1775a5b452454` |
+
+The unequal-w vertex module was 880 bytes, SHA-256
+`fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`.
+The emitted modules also carried the rounded 0.1 word and a checked -0.125
+word in separate compiler controls. Dynamic RHS, reversed operands,
+repeated or mixed operations, subtraction, subnormal, negative zero,
+infinity and NaN failed. Failed requests preserved the accepted binary
+and depfile. The WebGPU profile refused addition. Historical scaling
+modules and the five existing capture pairs matched the public-base build.
+
+**Device.** Discrete NVIDIA GeForce RTX 3090, 10de:2204, UUID
+`cd3d9791fe794e0b3ec29fc16b74d31c`, proprietary NVIDIA 565.57.01, physical
+index 0, graphics queue 0:0. The run selected the NVIDIA ICD and enabled
+Khronos synchronization validation. All seven fences signaled before
+coherent readback. Warnings/errors were zero. The two 64×32 frames use
+clip w=(4,12,4), vertex reds (0,½,¼) then (0,¾,¼), with one 160-pixel
+triangle and 1,888 clear pixels in each frame. In the +⅛ pair the
+integer perspective-plus-offset reference counted 157 then 156 nearest
+reds. The other three and four were adjacent codes within 5/8 of the
+exact prediction. Zero offset gave 154 and 156 nearest, and the entire
+pair matched pass-through. All covered GBA and clear RGBA matched exactly.
+A separate Tower replay evaluated perspective weights in binary64 at each
+center. It verified the four frames and refused swapped captures and a
+single corrupted covered red. At (13,6), (17,7), (10,11), (13,13), the
++⅛ reds were 61,92,66,90 before the edit and 71,113,70,100 after it.
+The qualification covers finite inputs and in-range colors on this device.
+
+**Measurements.** AMD EPYC 7282, 16 cores/32 threads. Warm files, one
+warm-up then three fresh processes per row. GNU time, medians for wall and
+user+system seconds, maximum sample RSS in KiB. Shader jobs 1 used CPU 0,
+jobs 4 used CPUs 0–3. The framebuffer used CPUs 0–3 and one graphics
+queue. Each measured output was compared. Times include process startup,
+compilation and external validation or full device setup and teardown.
+
+| Work | Jobs | Base wall / CPU / RSS | Candidate wall / CPU / RSS |
+| --- | ---: | --- | --- |
+| Three-quarter fragment | 1 | 0.30 / 0.30 / 72220 | 0.29 / 0.28 / 71960 |
+| Three-quarter fragment | 4 | 0.33 / 0.35 / 77892 | 0.34 / 0.36 / 77288 |
+| Region-selection fragment | 1 | 0.29 / 0.28 / 72240 | 0.29 / 0.29 / 72248 |
+| Region-selection fragment | 4 | 0.35 / 0.37 / 77608 | 0.34 / 0.36 / 77580 |
+| +⅛ fragment | 1 | refused | 0.29 / 0.28 / 72284 |
+| +⅛ fragment | 4 | refused | 0.34 / 0.36 / 77196 |
+| Five historical capture pairs | queue 0:0 | 0.32 / 0.31 / 93052 | 0.32 / 0.32 / 93076 |
+
+Four jobs added overhead on these short shader compilations. One clean
+three-lane build on each source took 51.24 / 51.99 s wall, 106.46 /
+106.56 s CPU and 790752 / 792372 KiB peak. GPU timestamps, worker idle
+time and compiler per-allocation totals were unmeasured.
+
+**Instrumentation and open checks.** ASan and TSan instrumented the emitter
+and native work transport. Link maps resolved runtime-allocate.o and
+tower_work_host.o from host.a. Both compilers emitted the expected modules
+at jobs 1 and 4. Four concurrent jobs-4 ordinary compilations also matched.
+Six TSan launches stopped at the container's ADDR_NO_RANDOMIZE permission
+check before entry. Subsequent launches completed. The ASan-instrumented
+framebuffer reproduced every capture with leak detection disabled.
+Unfiltered LSan reported 19,475 bytes / 45 allocations on five pairs on
+both the base and candidate and 27,265 / 63 on seven. The allocation
+stack reaches external libstdc++. This matches the historical retention
+rate. The allocation owner and source-level Tower UBSan remain open.
+The address-instrumented offline replay passed with leak detection enabled.
+Separate touches of the framebuffer object, selected runtime and copied
+loader each caused one executable relink followed by a clean invocation.
+
+A first fixture compile refused a library-scope aggregate initializer.
+The compiled fixture keeps the mode table local to main. A first
+instrumented launch preceded the final resource copy and failed to read
+Bedrock. The independent replay initially lacked its fopen declaration.
+An initial Foundation inspection placed --library after --emit and produced
+an object. Reordering the options produced the checked text above. Logs,
+raw readbacks, disassemblies, commands, package, maps, timings and a Git
+bundle accompany the assignment. Publication and Jenkins belong to the
+rendering manager.
