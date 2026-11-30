@@ -10,9 +10,13 @@ Both configurations use Vulkan adapter index 0.
 ./scaffolding/examples/windows_window/check_placement.ps1 -Report display-report -Renderer swiftshader
 ```
 
-After publication, the rendering manager can dispatch the existing
-`windows-2022` console workflow. It uploads `windows-display-modes`, including
-partial reports on failure. The archive digests are checked before launch.
+The Windows Server 2022 console reported one Hyper-V display using WDDM 1.3.
+With SwiftShader, the game presented 480 frames in each of the windowed,
+desktop fullscreen and 800×600 exclusive cases, then restored the original
+1024×768 desktop. [Native run and observations](https://github.com/TrevorSundberg/tower/actions/runs/46426576693)
+
+The workflow runs on relevant pushes and accepts the following manual inputs.
+It uploads `windows-display-modes`, including partial reports on failure.
 
 ```sh
 gh workflow run windows_display_modes.yml --repo TrevorSundberg/tower --ref main \

@@ -593,9 +593,12 @@ xcrun clang -arch arm64 -fobjc-arc -F "$fw" "$example/exclusive_quartz.m" \
 The dedicated `macos_display_modes.yml` job pins the ordinary app at
 `b63a32f896a3dd8b9c00e6bf05b3751554fb891a`. Its Linux package job uses
 the existing workflow compiler and SDK. The Apple silicon job links the
-observer against the app's SDL framework. After merging the checks, the
-rendering publisher can replay the dedicated dispatch with no inputs or
-dispatch the reusable build directly.
+observer against the app's SDL framework. On macOS 15.8.2, SDL display 1
+matched CoreGraphics display 1 on an Apple Virtual screen. The game presented
+600 frames in each of three modes and restored the 1024×768 desktop after
+running at the listed 1024×576 exclusive timing. [Native run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46426210984)
+
+Replay the dedicated workflow or specify the application revision directly.
 
 ```bash
 gh workflow run macos_display_modes.yml --repo TrevorSundberg/tower --ref main

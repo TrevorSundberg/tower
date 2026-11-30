@@ -163625,6 +163625,32 @@ The placement check now builds both Vulkan paths with PowerShell
 `Join-Path`, as the successful listing check does. The binary, driver,
 manifest and expected pixels are identical for the retry.
 
+The Windows retry at source `9a185eeb` completed all four cases. The
+Windows Server 2022 console reported Hyper-V Video WDDM 1.3 and one SDL
+display, ID 1. The pinned SwiftShader CPU driver presented 480 frames at
+each of 720x450 windowed, 1024x768 desktop fullscreen and 800x600 exclusive.
+The latter two timings were 64 Hz. The manager matched each HWND and PID
+to its observed HMONITOR, confirmed both colors, the missing-ID exit 1 and
+the restored output settings and complete mode list after all four launches.
+Artifact 15382610549 matched its published SHA-256
+`8964446560ba138a7cd9447e890df827774bebd9006310db5fa594864633e460`.
+[Windows run and observations](https://github.com/TrevorSundberg/tower/actions/runs/46426576693)
+
+On macOS 15.8.2 arm64 at workflow source `d28e9666`, the app built
+from `b63a32f8` presented through MoltenVK 1.4.2 on the Apple Paravirtual
+device. SDL and CoreGraphics both identified the single Apple Virtual
+screen as display 1. The manager checked 90 report hashes and independently
+decoded the blue and alternating orange/green swatches from all six retained
+PNGs. Each mode presented 600 frames: 720x450 windowed, 1024x768 desktop
+fullscreen and 1024x576 exclusive. The screen's original 60 Hz desktop
+returned after each case, including the rejected missing ID. Artifact
+15380947634 contained the exact tested universal tar, SHA-256
+`7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db`.
+All 22 file-backed Mach-O sections across the two executable slices matched
+the worker build. The complete native-run archive has a distinct digest.
+Neither native topology exposed a second display for placement testing.
+[Apple silicon run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46426210984)
+
 Review caught a reversed exit status in the Apple monitor observer. The
 Tower function returns a success boolean, while its caller returns a process
 status. The adapter now maps true to 0 and false to 1, as the existing
