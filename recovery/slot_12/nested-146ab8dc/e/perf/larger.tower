@@ -1,0 +1,11 @@
+import tower;
+import compiler.units.entities;
+
+export fn pixel(x: u32, y: u32): u32 {
+    if x < y {
+        var distance = y - x;
+        return 11542560 + distance;
+    }
+    var distance = x - y;
+    return 2121888 + distance * 256;
+}

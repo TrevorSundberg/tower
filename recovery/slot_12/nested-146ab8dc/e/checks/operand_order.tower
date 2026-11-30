@@ -1,0 +1,8 @@
+import tower;
+export fn pixel(x: u32, y: u32): u32 {
+    if x < y {
+        if (x * 7 + 1) > (y * 13 - 2) { return x + y; }
+        return x ^ y;
+    }
+    return x - y;
+}
