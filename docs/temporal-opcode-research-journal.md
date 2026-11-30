@@ -156597,3 +156597,78 @@ A later failure walks the successful prefix backwards. A previous inode
 stays available for manual recovery if restoring that inode also fails.
 Each script compiler world owns its snapshots until the coordinator takes
 the accepted buffers. No new worker or shared compiler phase is involved.
+
+**Implementation and checks.** The executable source freeze is
+`722cb137034e82aa60b396a09c315a107c75ec28`. Rebasing incorporated the
+public journal entry at 068db27a. The compiler, CMake and scaffolding trees
+matched the pre-rebase implementation. Both build paths used the checked-in
+Linux bootstrap, LLVM/Clang 19.1.7, four build lanes and one worker per
+compiler invocation. The ordinary Tower build used
+`TOWER_SYSROOT=… TOWER_LLVM_ROOT=… bash playground/scripts/build_linux_x64.sh OUTPUT`.
+The CMake Release build used the documented native entry with
+`TOWER_DRIVER_TESTS=ON`. The published seed's CMake host-tool links needed
+the SDK CRT files mounted through PRoot. Rebuilding helpers serially with
+those mounts recovered a failed regeneration. The resulting Tower-built
+compiler's SHA-256 is 9bacdff874ec7b28759b31589d4eaf9b646b873e045512eaa4bfa56265df4166.
+
+The final-rename regression in tower-script-checks restored the old depfile,
+withdrew the new import and its directory, ran the original result and then
+installed the edit. A separate whole-directory comparison preserved every
+name, inode, mode and file hash. A lock held by a second process refused a
+competing install and left the installed application runnable. An initial
+fixture assertion used a process helper that maps nonzero results to 1.
+Using the child's exit status distinguished the 22 and 30 results.
+
+The extracted ordinary applications ran under a PRoot containing only their
+files, glibc, the ELF loader and proc. The interactive session printed score
+42 three times with one compile. The two meters printed 22 and 30. The static
+control printed 22, matched the original static ELF and had no script
+service. The meter retained both homonymous scale files, rejected a missing
+transitive import and recovered when it was restored. Moving the combined SDK
+and rebuilding the meter reproduced its ELF. Touching only the explicit
+object, selected runtime or service archive each caused one executable
+rebuild with a clean next invocation. Touching the imported scale source
+rebuilt both consuming targets once. The object-only output stayed clean on
+the three link-only edits.
+
+Seven focused CTests passed, including the rollback, watch, module path,
+formatting and native/package differential checks. Both check-script-native
+and check-script-import passed. The public --native and --native-once host
+reported 42. In --watch, replacing the leaf changed the score from 42 to 48
+and compile count from one to two. Both replies had one callback in their
+request. The retained, fresh and ordinary Linux build entries each handled a
+host-unit save, linked once and reproduced both compiler and service archive.
+
+LLVM address and thread instrumentation covered driver publication, the session
+archive, the native resolver and the Checked Fast watch bridge. The separate
+rollback run used each instrumented driver with the release service to keep
+the default ELF link. The maps identify the compiler memory archive and its
+Linux worker transport. Address runs completed on the first start. The thread
+suite recorded 33 personality/layout startup failures including the rollback
+driver processes. Its completed trials passed. General source-level UBSan
+is unavailable in the repository's instrumentation driver.
+
+**Matched costs.** Host 12 has an AMD EPYC 7282, 16 cores/32 threads and a
+15.36-CPU quota. Each timed command ran alone under both host timing locks,
+pinned to CPUs 0–3, with a warm filesystem and a fresh process. An unscored
+pair populated the installations. Four alternating pairs rebuilt each input
+at each width. The supplied host 10 SDK and the combined SDK each produced
+22 for all 40 invocations. The larger scale source used the original Tower
+generator with 128 helper definitions and 16 calls. Each cell reports median
+wall seconds, CPU seconds and peak RSS in KiB, original SDK to combined SDK.
+
+| Input | Jobs | Static | Script |
+| --- | ---: | --- | --- |
+| Small | 1 | 0.710 / 0.700 / 98,030 to 0.715 / 0.705 / 98,040 | 1.020 / 1.020 / 103,948 to 1.010 / 1.005 / 103,840 |
+| Small | 4 | 0.770 / 0.780 / 97,556 to 0.760 / 0.785 / 97,900 | 1.090 / 1.130 / 111,570 to 1.090 / 1.125 / 111,180 |
+| Larger | 1 | 0.735 / 0.725 / 97,680 to 0.730 / 0.725 / 97,382 | 1.040 / 1.030 / 105,488 to 1.030 / 1.025 / 105,328 |
+| Larger | 4 | 0.780 / 0.805 / 98,056 to 0.775 / 0.800 / 97,926 | 1.110 / 1.150 / 113,382 to 1.110 / 1.140 / 113,160 |
+
+Four workers took longer on these small builds. These end-to-end observations
+include the two SDKs' compiler and service changes. The retained host 10
+comparison measured a fixed manual copy against automatic packaging. Counts
+of allocation grants, worker idle time and lock contention were unavailable.
+The file rollback applies to reported publication failures on a filesystem
+supporting rename exchange. Readers can observe intermediate names during an
+install. Process termination and power-loss recovery were outside this trial.
+The separate native LLVM watch bridge and publication remain with the manager.
