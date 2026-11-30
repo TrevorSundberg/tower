@@ -157190,3 +157190,20 @@ The packaging fixture verified 153 full and 141 reduced asset hashes and
 its missing-input checks. The deployed browser compiler retains its prior
 build identity. The experiment's full-series worker timing and memory costs
 are reported above. Ordinary watched lexer-to-parser repair remains open.
+
+### Host 11 resident Linux linker trial
+
+Assignment 678eb5b3 measures the exact 60ad4083 merge. Its three required
+2e4be5be members and archive matched the supplied SHA-256 manifest. The
+assigned checkout starts at descendant e4f27978, whose builder also produces
+a script archive. Measurements use a private export of 60ad4083. Four setup
+lanes and one compiler worker run under the host timing lock. The pinned
+compiler and its successor produced identical packages with the private
+Debian LLVM 19.1.7 installation and explicit x86-64 GNU sysroot.
+
+Two independent injections exposed an exit-code loss. Corrupting host.a or
+moving the executable that the fresh child must launch caused the edit
+service to withdraw the selected object, dependency file and package/towerc.
+The public shell command returned 1 in both cases. The builder reduced the
+joined process status to a Boolean. The fix carries the edit process exit
+status through the builder after its normal cleanup.
