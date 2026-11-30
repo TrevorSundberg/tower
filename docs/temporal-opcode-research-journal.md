@@ -164597,3 +164597,73 @@ by a comment line entered zero. The comment receipt retained 620,054 bytes
 for these histories. The earlier invalid-source run retired them on refusal.
 A second trial projects the original input-version reads from each successful
 call into owned ranges to measure the retention cost separately.
+
+The compact form runs the same decoder through temporal_record_load and
+temporal_record_store on a miss. Before disposing the private history it
+verifies each input load's original write ID and every output byte's store
+order. It coalesces adjacent observed offsets. The next call compares the
+body identity, length argument and exact observed bytes. A miss builds a
+new receipt before replacing its predecessor. The byte-transform test
+switches between two equal-valued input lanes, edits the retired lane, then
+edits the newly observed lane. It also submits an unsupported store order.
+The generic library owns its data independently of the compiler. Only the
+native single-lane session installs the adapter. The search key supplied by
+the session is the reached call ordinal. Matching that ordinal alone grants
+no reuse.
+
+The live trace identifies driver_version's 78-byte quoted token at ordinal
+25. The trace fingerprint is diagnostic only. The same-width comment edit
+also preserved raw LLVM. For the inserted line, 19 raw LLVM trap arguments
+moved. The first in IR order belongs to driver_unsigned_limit, at absolute
+source offset 79026 before and 79083 after. Both cold optimized objects
+were identical. The return checker, sem_return_statement, still constructs
+a KReturn and binds the current operand to the current function's return
+type. A successful literal read receipt cannot transfer that node, its type
+or the following functions' locations into the new world.
+
+At the inserted line the compact histories occupied 30,032 bytes. On each
+accepted comment revision all 108 quoted calls reached the current
+checker and zero entered the decoder. The same-width literal edit entered
+one. The full frontend still entered 156 Body and 129 Lower kernels for
+all three edits. The same-width comment edit reached one backend lowering
+and zero emits on equal raw IR. Both the inserted line and the literal
+edit reached one lowering, optimization, emit and link. A second rejected
+input moved the cold diagnostic from line 30 column 12 to line 31 column
+14. Refusal withdrew the object, depfile, host archive, both script archives
+and compiler executable. Repair rebuilt the accepted products and restored
+the linked consumer's three score=42 receipts.
+
+Both generic tests passed. Separate address-instrumented and
+thread-instrumented service links replayed ten requests at one lane. Both
+matched the cold results. The service link maps select runtime-allocate.o
+and tower_work_host.o in host.a. The instrumented decoder and service
+adapter contain checked memory accesses. Those two compiler/service units
+were instrumented. Allocator, transport, LLVM and child processes were
+ordinary builds. The serial history has no shared-worker stress claim.
+There is no Tower source-level UBSan pass on this build. The packet contains
+the full logs, maps and selected instrumented IR lines.
+
+On host 10 (AMD EPYC 7302, Debian LLVM 19.1.7, x86_64-pc-linux-gnu),
+the final matched control changes only the native edit driver's mode
+initializer. Both resident processes compiled the same absolute entry and
+used the same sysroot and 74-file cold oracles. Setup used four lanes and
+edits used CPU 2. Each arm ran five untraced nine-edit cycles under the
+host timing lock. Median wall/CPU milliseconds for direct versus compact
+were 1034.354/1032.293 versus 1022.010/1020.532 for the inserted line,
+782.321/781.015 versus 789.704/788.242 for the same-width comment and
+1018.930/1017.695 versus 1010.100/1008.870 for the true literal change.
+Nine-edit cycle medians were 7154.442/7138.360 and 7120.654/7084.024 ms.
+These small mixed differences do not establish an end-to-end speedup.
+Lifetime service peak RSS was 144332 versus 145680 KiB. Peak child RSS
+was 80024 versus 81108 KiB. After the first insertion, world charge was
+40138135 bytes and product capacity was 514398 bytes in both arms.
+Input and history capacity was 132135 versus 162167 bytes. At the final
+repeat it was 120498 versus 150540 bytes. These are distinct memory scopes.
+
+The proof packet for assignment 0380db03-2656-4810-9928-23162b98ae0f
+includes exact inputs, replay commands, sampled rows, ordinary kernel and
+decoder entries, cold artifacts, linked consumer receipts, failures,
+instrumentation and the candidate bundle. This branch uses the assigned
+524e01b0 freeze. During measurement origin/main advanced to 623194cf,
+including native script/backend edits. Integration and publication belong
+to the manager. Whole-body transfer remains open.

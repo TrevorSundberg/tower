@@ -31,7 +31,6 @@ struct DiskSession {
     retained: bool;
     body: bool;
     import_probe: bool;
-    retain_quoted: bool;
     trace: bool;
     resources: u8*;
     bedrock: ByteBuffer;
@@ -101,9 +100,11 @@ fn refresh(session: DiskSession*, unit: DiskUnit*, library: bool): bool {
             frontend_modules_observe_disk(env, bits(void*, &unit.inputs), observe_input);
         }
         if session.trace { compiler_world_grammar(world).observer = { context: bits(void*, &unit.counts), event: observe }; }
-        if (session.retain_quoted || session.trace) && session.workers == 1 {
+        // The serial coordinator owns the sites through the last joined callback.
+        // The next world can reuse only their copied byte observations.
+        if session.workers == 1 && (unit.quoted.mode == QuotedMode.Retained
+            || unit.quoted.mode == QuotedMode.Direct && session.trace) {
             unit.quoted.trace = session.trace;
-            unit.quoted.replay = session.retain_quoted;
             compiler_world_grammar(world).transform_context = bits(void*, &unit.quoted);
             compiler_world_grammar(world).transform_bytes = quoted_value;
         }
@@ -176,7 +177,7 @@ fn write_library_edge(session: DiskSession*, unit: DiskUnit*, object: u8*, depfi
         assert(unlink(depfile) == 0 || *__errno_location() == 2, "withdraw depfile");
     }
     if session.trace {
-        if session.workers == 1 { printf("quoted_calls=%zu decode_entries=%zu direct_fallbacks=%zu quoted_live=%zu\n",
+        if unit.quoted.mode != QuotedMode.Disabled { printf("quoted_calls=%zu decode_entries=%zu direct_fallbacks=%zu quoted_live=%zu\n",
             unit.quoted.reached, unit.quoted.entered, unit.quoted.refused, quoted_bytes_live(&unit.quoted), 0, 0); }
         printf("content_hits=%zu optimizations=%zu\n", unit.counts.content_hits, unit.counts.optimizations, 0, 0, 0, 0);
         printf("builds=%zu bodies=%zu lowers=%zu backend_lowers=%zu equal_ir=%zu emits=%zu\n",

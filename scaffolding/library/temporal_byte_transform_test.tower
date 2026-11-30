@@ -16,18 +16,36 @@ test() {
     var entries: usize = 0;
     var length = sizeof(decltype(bytes));
     assert(update_transform(&slot, choose, &bytes[0], length, &entries));
-    assert(entries == 1 && slot.history.bytes[length] == 7);
+    assert(entries == 1 && slot.output.data[0] == 7);
     bytes[2] = 9;
     assert(update_transform(&slot, choose, &bytes[0], length, &entries));
-    assert(entries == 1 && slot.history.bytes[length] == 7);
+    assert(entries == 1 && slot.output.data[0] == 7);
     bytes[2] = 7;
     bytes[0] = 1;
     assert(update_transform(&slot, choose, &bytes[0], length, &entries));
-    assert(entries == 2 && slot.history.bytes[length] == 7);
+    assert(entries == 2 && slot.output.data[0] == 7);
     bytes[1] = 12;
     assert(update_transform(&slot, choose, &bytes[0], length, &entries));
-    assert(entries == 2 && slot.history.bytes[length] == 7);
+    assert(entries == 2 && slot.output.data[0] == 7);
     bytes[2] = 13;
     assert(update_transform(&slot, choose, &bytes[0], length, &entries));
-    assert(entries == 3 && slot.history.bytes[length] == 13);
+    assert(entries == 3 && slot.output.data[0] == 13);
+}
+
+fn out_of_order(io: ByteTransform*, input: u8*, length: usize, output: u8*): usize {
+    transform_store(io, output + 1, transform_load(io, input));
+    return 1;
+}
+
+test() {
+    var slot: TemporalByteTransform = default;
+    defer close_transform(&slot);
+    var bytes: u8[4] = {0, 17, 19, 0};
+    var entries: usize = 0;
+    var length = sizeof(decltype(bytes));
+    assert(update_transform(&slot, choose, &bytes[0], length, &entries));
+    assert(!update_transform(&slot, out_of_order, &bytes[0], length, &entries));
+    assert(slot.body == choose && slot.output.length == 1 && slot.output.data[0] == 17);
+    assert(update_transform(&slot, choose, &bytes[0], length - 1, &entries));
+    assert(slot.input.length == length - 1 && entries == 3 && slot.output.data[0] == 17);
 }

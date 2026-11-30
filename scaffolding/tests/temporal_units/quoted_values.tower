@@ -4,12 +4,14 @@ import ..library.byte_transform;
 import ..library.vector;
 import support;
 
+enum QuotedMode: u8 { Disabled, Direct, Retained }
+
 struct QuotedValues {
     sites: vector(TemporalByteTransform);
     reached: usize;
     entered: usize;
     refused: usize;
-    replay: bool;
+    mode: QuotedMode;
     trace: bool;
 }
 
@@ -25,7 +27,7 @@ fn quoted_value(context: void*, body: ByteTransformFunction, text: u8*, length: 
                 ordinal, length, convert(usize, hash), values.entered - before, 0, 0);
         }
     }
-    if !values.replay {
+    if values.mode == QuotedMode.Direct {
         values.entered++;
         *used = body(null, text, length, output);
         return true;
@@ -38,9 +40,9 @@ fn quoted_value(context: void*, body: ByteTransformFunction, text: u8*, length: 
         values.refused++;
         return false;
     }
-    var h = values.sites.data[ordinal].history;
-    *used = h.calls.data[0].result;
-    copy(output, h.bytes + length, *used);
+    var result = &values.sites.data[ordinal].output;
+    *used = result.length;
+    if *used != 0 { copy(output, result.data, *used); }
     return true;
 }
 
@@ -52,12 +54,7 @@ fn trim_quoted_values(values: QuotedValues*, keep: usize): void {
 fn quoted_bytes_live(values: QuotedValues*): usize {
     var bytes = values.sites.capacity * sizeof(TemporalByteTransform);
     foreach (var &site in &values.sites) {
-        var h = site.history;
-        bytes += history_bytes(h);
-        if h == null { continue; }
-        bytes += h.byte_traces.capacity * sizeof(decltype(*h.byte_traces.data))
-            + h.selections.capacity * sizeof(decltype(*h.selections.data));
-        foreach (var &trace in &h.byte_traces) { bytes += (trace.slots.capacity + trace.producers.capacity) * sizeof(u32); }
+        bytes += site.input.capacity + site.output.capacity + site.reads.capacity * sizeof(TransformRead);
     }
     return bytes;
 }
