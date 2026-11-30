@@ -159917,3 +159917,33 @@ compare.sh independently checks all 14 paired requests, and serial-check.jq
 checks the owner, budget and recovery controls. The raw logs include full
 per-reactor hashes, per-unit timings, API call durations, support requests
 and sampled browser CPU/RSS. No worker publication was requested.
+
+### Review of browser compiler link reuse on the published self-build
+
+The worker instrumented the actual Wasm linker export on the ordinary browser
+compiler Rebuild path. I checked its raw browser logs against the comparison
+oracles for the 14 four-worker requests and the 11 serial controls. Each
+accepted generation produced the same three Wasm hashes, module sizes and
+guest output as its forced-cold counterpart. A comment edit still checked two
+compiler units. The converged reactor inputs caused zero linker calls and zero
+support payload fetches. A fixed-generator change to one reactor's memory
+argument reused all 25 objects and invoked that reactor's linker once.
+
+On the worker's four-core allocation the previous ordinary comment edit took
+6.553 seconds, the new path took 3.603 seconds, and a forced-cold rebuild took
+28.467 seconds. A no-op took 3.879, 1.142 and 28.928 seconds respectively.
+These observations include candidate admission. Refusal still discards
+transferred objects. Repair after the required-export refusal took 24.611
+seconds even with zero links. Follow-up 95ccacf0 measures that recovery cost.
+
+I restored the source from the coordinator evidence archive (SHA-256
+`504a3a88a90e36680d622c7464f6ee52ddf11627488294438efc7acd36c8313a`),
+rebuilt the browser transport using the repository esbuild configuration and
+matched the production app and compiler worker bytes from the browser trial.
+Node checks covered compressed and raw support, digest failure, failed HTTP
+reads and selection reset. The Pages candidate is `83b41bb39b618133c3e088310c4cc4fe05d8f454`
+on `fc1d1f70`. Twelve JavaScript files and source maps changed. The other 186
+manifest assets have their original Git blob IDs and hashes, including the
+editable compiler recipe and the packaged Wasm compiler images. The worker's
+focused Chromium run used a loopback server. Delivery on the custom domain
+requires observing the new app and compiler worker there.
