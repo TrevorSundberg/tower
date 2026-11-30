@@ -3,8 +3,8 @@
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "CNAME": "98b2dc87ce088779cec3fd8c72bab57b6a45b4c1df747ded3a55d4205fecc34c",
     "THIRD-PARTY-NOTICES.txt": "0dc16637a51b681795fbde8494596c256b352a933dc1565f735cc58538f2d5b3",
-    "app.js": "fb500d9d7a17022cad2d93f82510a4e07ab866d0d57f08850b89efa3998369c5",
-    "app.js.map": "209a620e3b73186291d3cd5cc936c4d5d560918c4eab574c2c7f82c4e4b707f5",
+    "app.js": "3ea008491895be3f125842bf9bcf811f18d1cba91b11636b90aa6a3f4d40c27f",
+    "app.js.map": "a87f6fb2a7e040efbc94006bc4efa505991d3418163cdf12dc6ff15d484496df",
     "backend/foreign_grammar.tower": "a976b1ed9c0f92b0d29c9fd266001f2bfc3ec647e17eb69aaa769796e5eb3dd1",
     "bedrock.tower": "3a64e4027c45ffe7742a7ff58abab617b5399de5101664b030c0e075d038d259",
     "builtins.json": "50951685048d1ddf4c2e8fc1ee1610ebc8c8dd6839d3e9fcc6600daa3c44cbf6",
@@ -13,8 +13,8 @@
     "byte_inspector/page.mjs": "0357a7edc808d55d0c591608f8de04c6262f1bb784593866853923055cbad4d3",
     "capabilities.json": "beb929d7896b760e4a190875af67a895bc6599978a1566614dc7f39df7277bb2",
     "collections.tower": "3c17187dbdb4b8fe3868576bfd11ea37554098842e76d1e649cfcc3278b9f4d6",
-    "compiler-build-worker.js": "4c4b8ce3df40c4e7a02240b985078ec3d0ec4269cadd022618dda15a1ce21338",
-    "compiler-build-worker.js.map": "bb0dd64d9491c3517bd7b60877a9ecbb27de0732d047d58d566c3f15f513684b",
+    "compiler-build-worker.js": "1f8c83f6c52f255a90f9a1f53d8f9eef71af5e9d30625c3577b810d45dac7da5",
+    "compiler-build-worker.js.map": "de9cad37e1eb6c66df6873b9e371cbee25bf4c1581162f23a947e86ad059ba2b",
     "compiler-isolation-worker.js": "735b5aed5d46be215c7d192205a24bb260151467a38b0ef354817530617456eb",
     "compiler-isolation-worker.js.map": "abfa9b625a5aebf4e502f458196329f01c259433d8234b36f00f2b5539b7021c",
     "compiler-thread-worker.js": "e76ca6bdb4d9b346a635a83cbf447a84452cb29e5b65c2b0c3eaf7b5cc26dea3",
@@ -205,8 +205,8 @@
     "linuxCompilerSource": "841e48e5e4ec1ff6ebf47d52a07efc0cf9a34415",
     "linuxPackageCommit": "fb0f85deaeac4123c2f3d191312d30837c33766a",
     "linuxInstallerCommit": "8a7713ebbbd71930c2512bc375d4c51b7721d0ac",
-    "uiSourceCommit": "f94b39700abd35b45df64f16cb5cdfa0bcddc2f5",
-    "uiBuildSourceCommit": "f94b39700abd35b45df64f16cb5cdfa0bcddc2f5",
+    "uiSourceCommit": "0fc53c971b9deb3863baaa22e8e94de3dbdee7a1",
+    "uiBuildSourceCommit": "0fc53c971b9deb3863baaa22e8e94de3dbdee7a1",
     "uiBuildScriptSha256": "5cf5b982c7c990bd4f9f37e1457787f7c7458d3f6f95b4a4a4d5a310f2659dd8",
     "targetPackSourceCommit": "8bc867b69cc6084b9da09a51475c7c740efd9419",
     "targetPackBuildSourceCommit": "8bc867b69cc6084b9da09a51475c7c740efd9419",
@@ -13742,6 +13742,18 @@
       "vertexSpirvSha256": "071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f",
       "fragmentSpirvSha256": "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094",
       "qualification": "a0c63bda-b3a1-42fc-afe0-3a379602ee0f"
+    },
+    "browserCompilerInputRecovery": {
+      "sourceCommit": "0fc53c971b9deb3863baaa22e8e94de3dbdee7a1",
+      "parentDeployment": "99bc4bce876e95219a97795a596b88f033d60064",
+      "job": "95ccacf0-2ac1-4ebd-9d51-b0c4e4abefd0",
+      "evidenceSha256": "51f347e3981ee6730256f3d56855106e5ff4157d9a427b3e63f98306bf509377",
+      "bundles": {
+        "app.js": "3ea008491895be3f125842bf9bcf811f18d1cba91b11636b90aa6a3f4d40c27f",
+        "app.js.map": "a87f6fb2a7e040efbc94006bc4efa505991d3418163cdf12dc6ff15d484496df",
+        "compiler-build-worker.js": "1f8c83f6c52f255a90f9a1f53d8f9eef71af5e9d30625c3577b810d45dac7da5",
+        "compiler-build-worker.js.map": "de9cad37e1eb6c66df6873b9e371cbee25bf4c1581162f23a947e86ad059ba2b"
+      }
     }
   }
 }
