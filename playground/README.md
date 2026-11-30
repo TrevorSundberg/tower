@@ -931,14 +931,31 @@ The fare meter runs three Tower callbacks in one retained WebAssembly session. E
 
 The standard Wasm and playground builds include the example at `/temporal_receipt/`. To run just this example from the repository root, use `bash playground/scripts/build-temporal-receipt.sh build/fare-site` and serve `build/fare-site` with a static HTTP server. The example uses the Linux bootstrap and the WASI SDK or LLVM 19.
 
-Choose **Editable script** in the project selector. The ordinary host writes
-`Host started` once. **Load script** compiles the marked file and its imports
-with the bundled Checked Fast runtime. The initial `P0` returns 21. Apply
-`P1` to see zero guest entries, then `Q1` to see one entry and a result of 22.
-**Run script fresh** starts an independent history from the current input.
-Changing the offset in `scripts/offset.tower` publishes a new generation from
-the retained input. A reached `print` refuses that generation and leaves the
-previous one available. **Execute** starts the ordinary host again.
+## Editable script
+
+Choose **Editable script** in the project selector. The ordinary host prints
+`Host started`. **Load script** compiles the marked file and its imports with
+Checked Fast. Try these actions in order. The entry count comes from the
+running Tower guest.
+
+| Action | Score | Guest entries this time |
+| --- | ---: | ---: |
+| Load with the initial input `P0` | 21 | 1 |
+| Load the identical script again | 21 | 0 |
+| Apply `P1` | 21 | 0 |
+| Apply `Q1` | 22 | 1 |
+| Run script fresh with `P0` | 21 | 1 |
+| Apply `Q1` to the retained history | 22 | 0 |
+
+The guest reads only the first byte of this two-byte **input**. With `Q1`
+in the retained history, change `+ 5` to `+ 8` in `scripts/offset.tower`.
+The editor records one entry on the new generation and the score becomes 25.
+
+Insert `print(7);` before the return in `scripts/score.tower`. The candidate
+enters once, refuses the print before writing stdout, and leaves the accepted
+generation available. Apply `R1` to see that generation produce 26. The
+ordinary host's original output line survives these script edits. **Execute**
+runs the ordinary host again.
 
 ## Checks
 

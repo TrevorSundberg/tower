@@ -157356,3 +157356,59 @@ lowerings and 10 emissions. The fixture remains opt-in. A next backend
 trial can use profiling to find a costlier immutable computation and measure
 whether skipping it repays the cost of recording, comparing and publishing
 its inputs. Mutable LLVM contexts continue to own their interned objects.
+
+## Editable script callback counts on the merged browser runtime
+
+Worker 984a3e0d built the normal Release script reactor at
+`bf11151b91c1cb80b0a32387980dee918193c4d6` for wasm32 with WASI SDK 34,
+LLVM 19, the checked-in Linux compiler and one Tower compile worker. Its
+1,763,516 bytes hash to
+`ed7a89e89b376b9133b4257865fb506034550b6d1ccac5f2f85cff2d0b29467e`.
+The control host verified the 277 indexed files in coordinator packet
+`19a14b1c0c4cbddf3a22662e5d4b896e69a14c2c79057491cba1d8102b658b45`,
+the Git tree inventory and 359 tracked compiler input hashes. Six generated
+entry files are listed separately in the compiler input inventory. The
+worker supplied the built reactor in its evidence archive.
+
+Using Node 24.22.1, the manager replayed the worker's functional sequence
+on that unchanged Wasm with the resources from Pages `12d2e168`. The
+private observer exposes the owner handle and reads the invocation counter
+on the active image. Recording P0, reusing the source, applying P1, applying
+Q1, running fresh P0 and returning to retained Q1 produced cumulative counts
+of 1, 1, 1, 2, 3 and 3 on the same image. The guest reads the first input
+byte. Source edits follow the resolver and have their own compilation count.
+
+Editing the imported offset to 8 published generation 2 with score 25.
+Candidates that reached print(7) and print(8) each entered once and refused
+recording before writing stdout. Both kept the accepted image counter at 1.
+R1 then entered that image and produced 26. Missing-name and signature
+failures entered zero times. All 13 receipts and the separate VFS replay
+matched the worker. Three duplicate deliveries of a rejected snapshot
+reported zero file and range changes and kept the compile count at two.
+
+In desktop Chromium and Pixel 7 emulation the worker retained the original
+single host output node through both refusals. Editing the ordinary host
+printed 77, then 10. Editing a dependency shared by host and script produced
+host output 11 and guest score 27. This regression now checks both refused
+candidates in the regular browser suite. Native watcher checks and focused
+address/leak and thread sanitizer runs passed. Browser sanitization and
+source-level UBSan were unavailable in this build.
+
+On a Ryzen 5 3600, six alternating warm-file trials pinned to one CPU gave
+median wall times of 459.25 ms for the frozen reactor and 459.69 ms for the
+merged reactor across initialization and the edit sequence. For the next
+8,000 submissions both entered exactly 4,000 callbacks. Medians were 57.06
+and 56.43 ms respectively, with whole-process peak RSS of 91,216 and
+90,204 KiB. These are script measurements. Browser compiler self-edit
+measurements and their separate packaging status are recorded under worker
+921f01ec.
+
+On November 30 the custom host served marker `2b20c284`. Both script Wasm
+URLs returned HTTP 404 and the worker found no Editable script selector on
+either browser profile. Jenkins build 139 failed on both profiles where the
+project-list test expected 14 options and found 15. Build repair 3f232c52
+owns that failure. The fare meter on the same host served its page and three
+assets. Its downloaded Wasm ran 3, 1, 0 and 3 callbacks for initial 63,
+edit 73, replay 73 and fresh 73. Changing 74 to 48 entered all three while
+preserving the total of eight dollars. A hosted editable-script pass still
+requires the newer Jenkins archive and a browser interaction on the domain.
