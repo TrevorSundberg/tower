@@ -66,7 +66,7 @@
     "downloads/f7dfc438-script-import-linux-x64.tar.gz": "5675ac9ef770e361ca857b2302c5e6d7410a98e519de3c445af02511f0f2e0a6",
     "downloads/f7dfc438-source.tar.gz": "ecc2a976e0dce472d7344ceb4471e45728568c983dac97326717087f7d132884",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
-    "downloads/index.html": "c971ae8f1e8599a89ce5c34dc71fc7995e61b10db70b2f58c6d04bb22e11893c",
+    "downloads/index.html": "920a84d7e96c6d51da90a2400c2c57b6361f6a9ac00a2a16ba510704440c07a5",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
@@ -201,7 +201,8 @@
     "downloads/tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz": "693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035",
     "downloads/tower-linux-x64-b1b32edd.tar.gz": "b1c60a5487112d4f0301b73a54457252e0b3dd53fb1ca33fb7ba275066b954b3",
     "downloads/tower-paired-watch-b1b32edd.tar.gz": "7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411",
-    "downloads/tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz": "d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b"
+    "downloads/tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz": "d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b",
+    "downloads/tower-vertex-color-b4f16158-linux-x64.tar.gz": "a4224b17192a11e506b2e4c0f48c7162b0006dcde655414e017857937a8384ec"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -678,6 +679,18 @@
         "archiveSha256": "d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b",
         "executableSha256": "d35a2ba0871e30ba318e4b2d7f7c852587f9ac320d2f71c2dd45fcc058e804cf",
         "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
+      },
+      "downloads/tower-vertex-color-b4f16158-linux-x64.tar.gz": {
+        "sourceCommit": "b4f161586d2125fa63d0b701e6999244a645bd7e",
+        "packagingCommit": "c2bef4ce78994c601ece95dc3926c9dda7453ae2",
+        "compilerSourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a",
+        "target": "x86_64-pc-linux-gnu",
+        "qualification": "59e0a101-ac4c-4b35-84c3-262f198dfe4e",
+        "archiveSha256": "a4224b17192a11e506b2e4c0f48c7162b0006dcde655414e017857937a8384ec",
+        "archiveBytes": 1300623,
+        "evidenceSha256": "a8e4e4cc59b8199c16d84c7595c52ec48f93fc27c39a261d653ca79b26c02241",
+        "executableSha256": "8822c941cd59a40ccd865cfdd7074940620dfe56b87dfe7e707291f9a9b0e89c",
+        "scaledFragmentSha256": "79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c"
       }
     },
     "exampleDelivery": {
