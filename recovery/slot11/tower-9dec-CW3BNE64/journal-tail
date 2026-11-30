@@ -1,0 +1,32 @@
+
+### Fullscreen Wayland output removal on host 11
+
+The signed 8434cb41 packet reproduced the ordinary 1×/1.5× two-output
+shader baseline from kit dfa8a01a and implementation a031354d. On a private
+Sway 1.10.1 headless desktop the 511×293 floating window entered desktop
+fullscreen on HEADLESS-2. Disabling that output migrated the focused
+fullscreen container to HEADLESS-1. Registry removal and SDL display-removed
+event 339 preceded two null mode lookups on removed ID 1. The stock program
+exited 1 with "query display modes" and "Invalid display". No later attached
+buffer committed. The stock windowed control migrated, rendered and closed.
+
+Standalone source commit 81b6f799 preserves drawable geometry while SDL
+continues reporting the removed ID. Strict mode confirmation still checks
+the timings. The canonical GNU link reproduced the original executable.
+PID 834233, wl_surface@3, Vulkan surface 2 and device 4 survived the
+repaired run. Before the next scale event, frame 64 submitted a 2400×1500
+buffer. The full 1600×1000 primary screencopy matched the CPU shader after
+Pixman linear reduction. Frame 65 matched at native resolution. Both
+snapshots had one committed frame since their respective event and one
+populated slot. All 123 submissions and retirement passed validation.
+Sway restored the original floating coordinates beyond the surviving
+output. A resize exposing 82 columns and a separate move plus resize
+allowed clean closes. A wholly offscreen FIFO close missed the timeout.
+
+Assignment 9decab3b carries the verified original archive, first diagnostics,
+successful and failed traces, exact inputs, linked tests, toolchain hashes,
+paired 1/4-CPU profiles and replay commands. The software device was Mesa
+22.3.6 llvmpipe. ASan completed. LSan found 3679 bytes in 11 allocations in
+both matched controls. TSan reported the same lavapipe race on stock code.
+Physical scanout, source-level UBSan and clean leak/thread qualification
+remain open. The rendering manager owns publication.
