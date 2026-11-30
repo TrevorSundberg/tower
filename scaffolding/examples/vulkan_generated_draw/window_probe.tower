@@ -5,7 +5,6 @@ import exclusive_display;
 import vsync_report;
 import minimize_report;
 import vertex_desktop;
-import .shader_vertex_color.pixel_reference;
 
 struct Point { x: i32; y: i32; }
 struct State { style: u32; outer: Rect; client: Rect; monitor: Monitor*; screen: Rect; }
@@ -554,10 +553,10 @@ fn observe_minimize(hwnd: Window*, pid: u32, initial: State): bool {
 }
 fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
     var key_c: u16 = 67;
-    var scale_after_resize = 3;
+    var w = s.client.right - s.client.left;
+    var h = s.client.bottom - s.client.top;
+    if w <= 0 || h <= 0 { puts("empty initial vertex client"); return false; }
     for (var phase = 0; phase < 3; phase++) {
-        var scale = phase == 2 ? scale_after_resize : 1;
-        var w = FrameWidth * scale; var h = FrameHeight * scale;
         var r = s.client;
         if !owned(hwnd, pid) || GetForegroundWindow() != hwnd { puts("vertex window lost foreground"); return false; }
         if phase == 1 {
@@ -565,10 +564,13 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
                 puts("cannot send fresh C to game"); return false;
             }
         }
-        if phase == 2 && SetWindowPos(hwnd, null, s.outer.left, s.outer.top,
-            w + s.outer.right - s.outer.left - (r.right-r.left),
-            h + s.outer.bottom - s.outer.top - (r.bottom-r.top), NoZOrderNoActivate) == 0 {
-            puts("vertex client resize failed"); return false;
+        if phase == 2 {
+            w += 128; h += 64;
+            if SetWindowPos(hwnd, null, s.outer.left, s.outer.top,
+                w + s.outer.right - s.outer.left - (r.right-r.left),
+                h + s.outer.bottom - s.outer.top - (r.bottom-r.top), NoZOrderNoActivate) == 0 {
+                puts("vertex client resize failed"); return false;
+            }
         }
         var begin = GetTickCount64();
         loop {
@@ -578,7 +580,7 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
             r = s.client;
             if r.right-r.left == w && r.bottom-r.top == h {
                 var path = phase == 0 ? "original.bgrx" : (phase == 1 ? "swapped.bgrx" : "resized.bgrx");
-                var result = capture_vertex_client(path, r.left, r.top, scale, phase != 0);
+                var result = capture_vertex_client(path, r.left, r.top, w, h, phase != 0);
                 if result < 0 { return false; }
                 if result == 0 { break; }
             }
@@ -587,7 +589,8 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
             }
             Sleep(80);
         }
-        printf("vertex_phase=%u hwnd=%p pid=%u scale=%u\n", convert(usize, phase), bits(usize, hwnd), convert(usize, pid), convert(usize, scale));
+        printf("vertex_phase=%u hwnd=%p pid=%u\n", convert(usize, phase), bits(usize, hwnd), convert(usize, pid), 0);
+        printf("observed_drawable=%ux%u\n", convert(usize, w), convert(usize, h), 0, 0);
         rect_line("client_ltrb=%d,%d,%d,%d\n", r); fflush(null);
     }
     return close_game(hwnd, pid);

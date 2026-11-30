@@ -1,7 +1,7 @@
 // Read the composed desktop once into a top-down, 32-bit Win32 DIB.
 // The fourth byte is reserved. Preserve it in the capture and compare RGB.
 import tower;
-import .shader_vertex_color.pixel_reference;
+import .shader_vertex_color.raster_oracle;
 import transition_report;
 import exclusive_display;
 
@@ -23,8 +23,7 @@ extern fn BitBlt(dest: Dc*, x: i32, y: i32, w: i32, h: i32, source: Dc*, sx: i32
 extern fn GdiFlush(): i32;
 var CopySourceAndLayeredWindows: u32 = 1087111200;
 
-fn capture_vertex_client(path: u8*, sx: i32, sy: i32, scale: i32, swapped: bool): i32 {
-    var w = FrameWidth * scale; var h = FrameHeight * scale;
+fn capture_vertex_client(path: u8*, sx: i32, sy: i32, w: i32, h: i32, swapped: bool): i32 {
     var dc = GetDC(null); if dc == null { puts("GetDC failed"); return -1; }
     defer ReleaseDC(null, dc);
     var tmp = CreateCompatibleDC(dc); if tmp == null { puts("CreateCompatibleDC failed"); return -1; }
@@ -46,7 +45,7 @@ fn capture_vertex_client(path: u8*, sx: i32, sy: i32, scale: i32, swapped: bool)
     var mismatches = 0;
     for (var y = 0; y < h; y++) {
         for (var x = 0; x < w; x++) {
-            var rgba = reference_pixel(x, y, scale, swapped);
+            var rgba = vertex_reference_pixel(x, y, w, h, swapped);
             var rgb = ((rgba & 255) << 16) | (rgba & 65280) | ((rgba >> 16) & 255);
             var actual = pixels[y*w+x] & 16777215;
             if actual != rgb {
