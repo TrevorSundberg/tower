@@ -1,0 +1,11 @@
+--- scaffolding/examples/vulkan_generated_draw/window_draw.tower	2026-11-29 14:47:23.761029696 +0000
++++ /home/agent/.openhands/worktrees/8a289fb4-cce6-4be2-b245-497c8ae2b562/2eb15084-1c7a-4d8e-ac8c-3b9653b274e8/build/mac-diag/refs/scaffolding/examples/vulkan_generated_draw/window_draw.tower	2026-11-29 14:49:28.534629456 +0000
+@@ -188,7 +188,7 @@
+     vk_copy_color_extent(cmd, swap.images[index], range, staging, PixelsOffset, extent);
+     if state.trace != StagingTrace.Off && state.trace != StagingTrace.HostOnly {
+         // Stamp the unused aligned gap between the packet and the image in this submission.
+-        var tag = state.frame + 1;
++        var tag = state.frame;
+         vkCmdUpdateBuffer(cmd, staging, convert(u64, sizeof(DrawPacket)), convert(u64, sizeof(u32)), bits(void*, &tag));
+     }
+     if log_staging(state.trace) { state.image_index = index; }
