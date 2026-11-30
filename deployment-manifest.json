@@ -17,7 +17,7 @@
     "compiler-thread-worker.js": "e76ca6bdb4d9b346a635a83cbf447a84452cb29e5b65c2b0c3eaf7b5cc26dea3",
     "compiler-thread-worker.js.map": "664e771493d76690b3c107173047794a0a13af8c37f5afc0527315937bdd508d",
     "compiler/imports-tower-13.txt.gz": "b18ec98ce40c786ff2c58916789929f975351b339b2bb5fe222597587be658aa",
-    "compiler/project.json": "57069aed994ef40894b326835f853416284d771ddc9783ff4fede0d462864f0b",
+    "compiler/project.json": "786169e3dda70462565d085c3678fa70923d9aa4de036dc01e6711d6bcfa354d",
     "compiler/support-cross-0.a.gz": "f2af459d22c38e77ea049b7d33be681e46fbab1a76f3546f1a2b1d822f343092",
     "compiler/support-cross-1.a.gz": "118fd126fe457b4fb8a1fdaacd68a5c8aa216b1668df5eae5b354d3fd5d2619d",
     "compiler/support-cross-2.a.gz": "6d2958596056ba0a3d713e0950916ac927a5adda34ad21db5554f5922e0ef9d1",
@@ -49,6 +49,7 @@
     "downloads/722cb137-script-sdk-linux-x64.tar.gz": "0fbaaf46f0f58df64d9b15416f76094df34e2f67fe9fe8456f3dced094f01233",
     "downloads/841e48e5-linux-x64.tar.gz": "383ff14925771d85624979935c8ac3d2a1543194174580f2eca7f41f2f86f556",
     "downloads/8bc867b6-linux-x64.tar.gz": "b6517d0c72adca86ce2255b08efdcf80d2acaa2abfcc5f8622c7ae63d056bbdb",
+    "downloads/bb8ff1d4-linux-x64.tar.gz": "1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07",
     "downloads/be41c755-linux-x64.tar.gz": "4b71926793c03e42c7321c313e7d78e591ddf29544b9925405012ecb72999067",
     "downloads/c589c440-temporal-resources.tar.gz": "240efdc7daa5a33e3f47fb0c5a212ab2f1178026538ff024513a7a68cdea4d42",
     "downloads/cf0eac05-temporal-resources.tar.gz": "c9c3adfeb5e7ff90859b44d6745e5a2caa70bef08985866f941f7e2d3b7caad1",
@@ -251,8 +252,8 @@
       }
     },
     "crossCompilerSourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
-    "distributionSourceCommit": "d0bee7f7c524c9c861c473d120c0f299415ae578",
-    "distributionSourceTree": "f15aad7429bdc4803ce62dc1657a60e579d0b37a",
+    "distributionSourceCommit": "36ea17e8b1ea1f1488af09f42fdf4bf638fff9fd",
+    "distributionSourceTree": "9555ff14ee0391c6e00973f9218427c832d4a75d",
     "downloads": {
       "downloads/be41c755-linux-x64.tar.gz": {
         "compilerSourceCommit": "be41c7556554acdb9eed63f2075a643b64f6e0b9",
@@ -610,6 +611,15 @@
         "evidenceSha256": "22ac5bdbc9f87e7cd7293717f5a6add90d8c3420e6394f3e554938a7ca226941",
         "archiveSha256": "2cbd16c1d1771c673e5e29541e50d8614db60212ec842c5e9e01606fc9ecad01",
         "executableSha256": "6d643fcb6b9dd5cadee49b4fc237bbe030afc487f22729aece5f1119af07157e"
+      },
+      "downloads/bb8ff1d4-linux-x64.tar.gz": {
+        "sourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a",
+        "sourceTree": "0014b039245de91a705f04d931739f41b911c432",
+        "target": "x86_64-pc-linux-gnu",
+        "qualification": "5fb59952-ac83-472a-94d1-d2d5baff0b27",
+        "evidenceSha256": "00e530b3fb60f9cc252a754c80ab046f9f884e842d572c54284cd2d00c382f32",
+        "archiveSha256": "1448e04120b9b3e6918282878556b77f4a6cd9d8d541a1085c56b36079c3fe07",
+        "executableSha256": "19878dc2e406d6f1e963df400f7163c77280d3a6acc421116c3667391f0f0dbb"
       }
     },
     "exampleDelivery": {
@@ -14280,30 +14290,18 @@
     },
     "projectDelivery": {
       "asset": "compiler/project.json",
-      "sha256": "57069aed994ef40894b326835f853416284d771ddc9783ff4fede0d462864f0b",
-      "sourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
-      "sourceTree": "71e627a4bcdde0b7a24d096c4fe17ce88f05de05",
+      "sha256": "786169e3dda70462565d085c3678fa70923d9aa4de036dc01e6711d6bcfa354d",
+      "sourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a",
+      "sourceTree": "0014b039245de91a705f04d931739f41b911c432",
       "rows": 894,
-      "updatedSourceRows": [
-        "compiler/units/script_native_linux_x64.tower",
-        "host/driver_compile.tower",
-        "host/driver_depfile.tower",
-        "host/driver_link.tower",
-        "host/runtime_bind.tower",
-        "host/script_native_watch_pair.tower",
-        "host/script_native_watch_session.tower",
-        "host/script_watch_resolver.tower",
-        "library/script_native_watch.tower",
-        "library/script_watch.tower",
-        "library/temporal_history.tower"
-      ],
-      "baseDeployment": "a367211ef9273c7aecbf190dc681dd3f352bafeb",
-      "priorProjectSourceCommit": "f55396ed4cf8e3c8f16841c8dba674942514d885"
+      "changedRow": "backend/spirv_compute.tower",
+      "baseDeployment": "330e869b88f2a1800386663e7b6f83d538e3a3de",
+      "priorProjectSourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7"
     },
     "projectPackagerBuildSourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
     "projectPackagerSha256": "4b61b647c4cdcaa289489a9e9743c3ce2f5f11ec8884f6ba265b265603991c06",
     "projectPackagerSourceCommit": "526186e7aeefba79327af920bc7b87ac421b9daf",
-    "projectSourceCommit": "e240587f83b24db0ce5a27a7f49e8b49603d3ec7",
+    "projectSourceCommit": "bb8ff1d45efaa8ac37dc4dd78da8fc69dddaf80a",
     "releaseImages": {
       "tower.wasm": {
         "asset": "tower.wasm",
@@ -14434,6 +14432,15 @@
         "target-worker.js": "cd50ab44a23cefb6734c24ef1e6a57a8ab96a112f644b69aadf8696e5d4fd8f8",
         "temporal-project-worker.js.map": "bca62c826b998aced24f94be161fe7012204d959f6093be6894a5edce5f3879f"
       }
+    },
+    "checkedFragmentFactors": {
+      "qualification": "5fb59952-ac83-472a-94d1-d2d5baff0b27",
+      "baseDeployment": "330e869b88f2a1800386663e7b6f83d538e3a3de",
+      "releaseCommit": "36ea17e8b1ea1f1488af09f42fdf4bf638fff9fd",
+      "compilerDownload": "downloads/bb8ff1d4-linux-x64.tar.gz",
+      "editableBackendSha256": "de74a115d86407b80a2182f0fb727f7109299ebfa2b97b4146bac05510707b28",
+      "quarterSpirvSha256": "94d9646d31f52b1c86936afd4f80cb4dfac07e6f9f447327ff5a34cbe5657b0c",
+      "threeQuarterSpirvSha256": "79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c"
     }
   }
 }
