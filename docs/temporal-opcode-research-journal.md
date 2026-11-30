@@ -165703,3 +165703,9 @@ Live maps put both caller PCs in libnvidia-glcore.so.615.71.10. The TSan
 launch stopped at the sandbox's denied ADDR_NO_RANDOMIZE personality call
 before window creation. Tower's IR instrumentation tool offers address
 and thread modes. The run supplies no UBSan or race-clean result.
+
+The source commit 2ade4a83 reconciled with a04d5abb. The intervening upstream
+changes touched the journal and Mac documentation. A fresh ordinary build
+on that revision reproduced the executable (971eb2592535ca759185ac831ad7d3ce1780ace03ab0b34b88428f0f8dd05b2a),
+both selected shader stages, the runtime object and the desktop oracle byte
+for byte. A fresh X11 run again matched the three recorded RGB crops.
