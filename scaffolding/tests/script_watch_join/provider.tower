@@ -1,0 +1,77 @@
+import compiler.units.script_native_linux_x64;
+import .script_host_join.history;
+import library.temporal_history;
+import library.testing;
+import library.script_native_watch;
+import host.script_native_linux;
+import host.script_resolver;
+import host.driver_support;
+import library.bytes_types;
+import library.bytes_interface;
+import library.script_import;
+// The service and the application's host history share the frame-v1 exports.
+
+struct JoinedScore { host: HostTrial; result: HostResults; }
+export fn joined_open(): JoinedScore* {
+    var state = alloc(JoinedScore, 1);
+    assert(state != null);
+    *state = default;
+    var h = temporal_create();
+    assert(h != null && temporal_record_region(h, sizeof(HostRegion)) != null);
+    state.host.history = h;
+    return state;
+}
+export fn joined_close(state: JoinedScore*): void {
+    assert(temporal_destroy(state.host.history));
+    free(state);
+}
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn fflush(file: void*): i32;
+
+export fn joined_report(state: JoinedScore*, pair: ScriptNativePair*, event: ScriptNativeEvent): void {
+    var host = &state.host;
+    var left = &pair.left; var right = &pair.right;
+    host.entries = default;
+    if event == ScriptNativeEvent.Published {
+        state.result = submit_host(host, init(InputWords) {left: left.value, right: right.value, independent: 7},
+            init(Generations) {left: left.generation, right: right.generation});
+    }
+    var result = state.result;
+    assert(printf(event == ScriptNativeEvent.Rejected ? "rejected pair=%zu/%zu values=%zu/%zu" : "pair=%zu/%zu values=%zu/%zu",
+        convert(usize, left.generation), convert(usize, right.generation), left.value, right.value) >= 0);
+    assert(printf(" sum=%zu score=%zu independent=%zu", result.sum, result.score, result.independent, 0) >= 0);
+    assert(printf(" compiles=%zu/%zu guests=%zu/%zu", left.compilations, right.compilations, left.entries, right.entries) >= 0);
+    assert(printf(" host=%zu/%zu/%zu", host.entries.sum, host.entries.score, host.entries.independent, 0) >= 0);
+    assert(printf(" last_join=%zu/%zu\n", convert(usize, host.join_observed.left), convert(usize, host.join_observed.right), 0, 0) >= 0 && fflush(null) == 0);
+}
+
+extern fn join_outputs(left: usize*, right: usize*, sum: usize*): usize;
+extern fn score_total(sum: usize*): usize;
+extern fn independent_score(input: usize*): usize;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn feof(file: void*): i32;
+fn cold_script(module: ScriptModule, id: u64, result: usize*): bool {
+    var r: ScriptResolver = default;
+    if !script_open_with(&r, module, id, script_native_install) { return false; }
+    defer { assert(script_close(&r)); }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var bytes: u8[3];
+    if !driver_text(&path, r.source.data) || !driver_text(&path, ".input") || !host_text_terminate(&path) { return false; }
+    var f = fopen(path.data, "rb");
+    if f == null { return false; }
+    defer fclose(f);
+    return fread(&bytes[0], 1, sizeof(decltype(bytes)), f) == 2 && feof(f) != 0 && script_native_once(&r, &bytes[0], result);
+}
+export fn joined_cold(left: ScriptModule*, right: ScriptModule*): i32 {
+    var l: usize; var r: usize;
+    if !cold_script(*left, 1, &l) || !cold_script(*right, 2, &r) { return 1; }
+    var sum: usize;
+    var independent: usize = 7;
+    assert(join_outputs(&l, &r, &sum) == sum);
+    assert(printf("values=%zu/%zu sum=%zu score=%zu", l, r, sum, score_total(&sum)) >= 0);
+    assert(printf(" independent=%zu\n", independent_score(&independent), 0, 0, 0) >= 0 && fflush(null) == 0);
+    return 0;
+}

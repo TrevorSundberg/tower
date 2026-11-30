@@ -11,3 +11,13 @@ extern fn script_native_watch_open(module: ScriptModule*, namespace_id: u64): Sc
 // wake_fd may be -1. Wake leaves the caller's descriptor unread.
 extern fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent;
 extern fn script_native_watch_close(watch: ScriptNativeWatch*): void;
+
+// Pair members are ordered as the two open arguments. Values and generations
+// change together on Published. Work counts include attempts on Rejected.
+struct ScriptNativeResult {
+    generation: u64; value: usize; compilations: usize; entries: usize;
+}
+struct ScriptNativePair { left: ScriptNativeResult; right: ScriptNativeResult; }
+extern fn script_native_pair_open(left: ScriptModule*, left_id: u64, right: ScriptModule*, right_id: u64, quiet_ms: i32): ScriptNativePair*;
+extern fn script_native_pair_service(pair: ScriptNativePair*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent;
+extern fn script_native_pair_close(pair: ScriptNativePair*): void;

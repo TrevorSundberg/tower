@@ -50,18 +50,16 @@ fn native_watch_tick(c: NativeWatchClient*): ScriptNativeEvent {
     return ScriptNativeEvent.Failed;
 }
 
-export fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent {
-    var c = bits(NativeWatchClient*, watch);
-    watch.entries = 0;
-    watch.repairs = 0;
+// Published here grants the coordinator a collection turn. The tick decides
+// whether there is a publication to expose to the caller.
+fn native_watch_poll(b: ScriptWatchResolver*, fds: vector(WatchPoll)*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent {
     if timeout_ms < -1 || wake_fd < -1 { return ScriptNativeEvent.Failed; }
     // Observe a shutdown requested during the previous join before opening any new inputs.
-    if c.bridge.dirty || c.bridge.revision == 0 { timeout_ms = 0; }
-    var fds = &c.descriptors;
+    if b.dirty || b.revision == 0 { timeout_ms = 0; }
     fds.length = 0;
     if !vector_push(fds, init(WatchPoll) {fd: wake_fd, events: 1, ..default}) { return ScriptNativeEvent.Failed; }
-    for (var i: usize = 0; i < c.bridge.linux.count; i++) {
-        var source = &c.bridge.linux.sources[i].watch;
+    for (var i: usize = 0; i < b.linux.count; i++) {
+        var source = &b.linux.sources[i].watch;
         if source.name == null || source.pending {
             if timeout_ms < 0 || timeout_ms > 100 { timeout_ms = 100; }
         }
@@ -72,6 +70,15 @@ export fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, t
     var n = poll(fds.data, fds.length, timeout_ms);
     if n < 0 { return *__errno_location() == watch_eintr ? ScriptNativeEvent.Idle : ScriptNativeEvent.Failed; }
     if fds.data[0].returned != 0 { return ScriptNativeEvent.Wake; }
+    return ScriptNativeEvent.Published;
+}
+
+export fn script_native_watch_service(watch: ScriptNativeWatch*, wake_fd: i32, timeout_ms: i32): ScriptNativeEvent {
+    var c = bits(NativeWatchClient*, watch);
+    watch.entries = 0;
+    watch.repairs = 0;
+    var poll_event = native_watch_poll(&c.bridge, &c.descriptors, wake_fd, timeout_ms);
+    if poll_event != ScriptNativeEvent.Published { return poll_event; }
     return native_watch_tick(c);
 }
 
