@@ -158987,3 +158987,306 @@ The host 2 evidence packet contains the entry breakpoint counts, raw timings,
 checksums, source bundle, build commands, failed attempts and link maps.
 The public marker still identified 2b20c284 and both script Wasm URLs returned
 404. Local qualification is complete; publication belongs to the manager.
+### Public delivery check for the fractional-scale WebGPU triangles
+
+Receipt ddf037aa followed the Playground’s “WebGPU bound vertex colors”
+link in Chromium 156.0.8078.108 on a Quadro RTX 6000, NVIDIA 615.71.10.
+The root finished all eight grammar revisions. The seven sample requests
+returned HTTP 200. At device pixel ratio 1 the initial Original frame
+appeared on a 64×32 canvas. The sample reported no GPU errors. Its
+release check exited 1 before either repaired fractional-scale frame
+could be qualified.
+
+The manager verified all 200 indexed files in the evidence archive
+(`69dcb9ec15d2b60950504cb5ff5a0c764d95850f8c82f927496ea468e9f1be82`).
+All seven HTTP snapshots, from 06:21:20 through 06:32:30 UTC on November 30,
+served the HTML and two JavaScript modules from build `2b20c284`. Every
+body matched the hosted manifest and the corresponding Git blob. A fresh
+manager request with a unique query returned the same three digests.
+Both public main `10c76410` and the Pages Git tree `289815c9` contain the
+three repaired files from `d380abca`. The archived local device and
+desktop comparisons at ratios 2.625 and 1.375 apply to that repaired
+package. [Live build receipt](https://tower-lang.org/kinmen-build.json)
+
+Across eight push workflows from the fix through `10c76410`, GitHub
+recorded successful preparation and skipped both upload and publication.
+The public job-log request for prepare job 141654336254 returned HTTP 403.
+The exact Jenkins candidate or reason for that skip remains unverified.
+A hosted pixel comparison requires the three repaired response bodies.
+Job 15107cec can exercise the same checked sample on a native Wayland
+browser moving between outputs while delivery is pending. This evidence
+review changes no runtime code. [Delivery workflow at the observed main revision](https://github.com/TrevorSundberg/tower/actions/runs/46360496126)
+
+Delivery advanced during this review. Run 46367976390 uploaded the Jenkins
+artifact and published Pages deployment 8158904519. The custom domain
+then reported build `141f329f2cf365135333ecc542c8e636eae16e90`, which
+contains the fractional-scale fix. Its reported Jenkins archive SHA-256
+is `09ddfd3d36ff7e417ca7853c224ca2e8e8fafdffcd67446e5d4c7ae93f8168a5`.
+The manager fetched all seven sample assets at their ordinary public URLs.
+Every byte matched the corresponding published Git file and hosted
+manifest entry. The directory URL also served the repaired HTML.
+Job f1c22b73 now has the original CPU images and browser harness for
+the production fractional-scale readback, resize and screenshot checks.
+[Public sample](https://tower-lang.org/shader_vertex_color/) · [Successful publication](https://github.com/TrevorSundberg/tower/actions/runs/46367976390/job/141678125239)
+
+### Weston fullscreen restoration with the distributed Linux window package
+
+Vast 11 receipt `60aa6996-3a64-41e8-87f9-ab8d7cb4783a` supplied
+252 indexed files. The manager verified every hash in the evidence archive
+(`e0cf1e423fed75ee4206284b9a3e95519873aa75f432d72e521c87f0118351d9`).
+Its original Linux archive matched the retained distribution byte for byte
+(`aa2721beeec392478223d8fb9fd0b080bfc0365a6598e8c3bda208df36e0c052`).
+All 16 packaged files passed verification. The first run used its
+`2ae5fe08` game. The second used the later `d55aa7e9` game from receipt
+`f262d328` in a separate extraction. In both processes the executable
+mappings identified the packaged X11/Wayland SDL 3.2.24 (`a7bbfbb3`)
+and the privately extracted Jammy libdecor core and Cairo plugin,
+both version 0.1.0-3build1. The launcher was identical in both runs.
+
+The worker launched `./open --adapter 0 --frames 500` on Weston 10.0.1
+desktop shell, nested over a private Xvnc display. The game used the native
+Wayland Vulkan surface and Mesa 22.3.6 llvmpipe. Each process presented
+500 frames, kept a single toplevel through six observations and exited 0.
+The original game's event loop handles quit. Weston handled Super+Shift+F
+twice and the protocol trace has zero client fullscreen requests. The
+later game handled Alt+Enter and issued one set and one unset request.
+
+Both clients went from 720×450 to a floating 511×293, then maximized to
+1280×744. Fullscreen used 1280×800. Leaving fullscreen restored the
+1280×744 client and its 24-pixel title under the 32-pixel panel.
+Unmaximizing restored 511×293 at a compositor-selected position. The
+manager cropped all 12 compositor screenshots at the recorded client
+bounds and compared their complete RGB against the castle in the archived
+Tower source. All 7,104,172 pixels matched. Both initial images also
+matched the archived 720×450 reference.
+
+Three preliminary attempts explain the final capture procedure. The
+pointer covered 73 pixels in one restored image. A missed resize in
+another left the floating size at 720×450. In a third, the compositor
+terminated and the older game exited 0 before its frame count. The
+accepted runs used a confirmed resize and kept the pointer on desktop
+background for capture. Receipt `191ce3a0` covers the later disconnect
+exit repair. These software-rendered runs establish window behavior on
+this Weston configuration. This documentation update changes no executable
+and introduces no new performance or sanitizer result. The independent
+floating borderless and Cairo title-bar test is queued as `23fcb465`.
+
+### Relocatable Linux game archive with the native Wayland exit repair
+
+Host 10 packaged the sealed game from rendering job
+`191ce3a0-08fa-4f20-adc5-8d8142bcf152` with the SDL, ordinary launcher
+and licenses from the historical archive in job
+`9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2`. The two input packet SHA-256s
+were `43436e74049f5eb676529e814c29b0d177f25fe63977c8b81ea4291e1d1c76b9`
+and `9ccea2b3f63e7cf19efd4365d40c479c3c392c4475f4dc0cb224366f5f61a844`.
+All 44 depfile inputs from the sealed build matched Git blobs read at published
+main `5824adebae29e6a03c692e71f21feee9bfba92d5`, which contains
+`4ef73f5673af3bc1e2051b97f231644ee928965e`. The archive assembly
+started at `55e9a685` and was reconciled with `6e08ecfb`, which records
+the historical Jammy restore check. The historical launcher matched the checkout,
+and the notices matched both producers. The readback oracle and row fixture
+at `3dd5f11f` matched the desktop producer's two source hashes. The frame
+comparison below used the game PPM supplied by 191ce3a0.
+
+| File | SHA-256 |
+| --- | --- |
+| Historical archive, preserved | `aa2721beeec392478223d8fb9fd0b080bfc0365a6598e8c3bda208df36e0c052` |
+| New game archive | `b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5` |
+| Inner SHA256SUMS, 16 files | `9a853eb4a9d5f8998b22b646745a8abf0d3547ac4d8762ae9b41eabf7963cf8a` |
+| tower_vulkan_window | `8cd580dd776e2795d74f4693ce4555bea25133b7da9e1d2ff1b375f242a3571e` |
+| lib/libSDL3.so.0 | `a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf` |
+| open | `255f964ecbd2261b1ea834507c61221d9a293e1df62e673386cf8c40bc98a55b` |
+
+GNU readelf 2.40 showed name-only dependencies and no RPATH or RUNPATH.
+The x86-64 PIE requests `/lib64/ld-linux-x86-64.so.2`, SDL3, the Vulkan
+loader and libc. The earlier executable directly imported libatomic. The
+sealed one does not. SDL imports libm, GBM and libc. Both ELFs require
+glibc symbols through 2.34. The bundled dependency list also identifies
+the SDL display libraries and the host Vulkan presentation requirement.
+Both ELFs passed `ldd -r` in the test desktop environment.
+
+From the repository root run the following with paths to the two original
+evidence packets and a fresh destination.
+
+```sh
+scaffolding/examples/linux_window/package_game.sh \
+    "$FIX_EVIDENCE" "$DESKTOP_EVIDENCE" ./tower-vulkan-window-linux-x64.tar.gz
+```
+
+Two builds under different caller umasks produced identical archive bytes.
+A separate attempt to write to the historical filename returned 1 and its
+hash remained intact. A tar/gzip comparison on the same staged files used
+the AMD EPYC 7302 worker, Debian 12, 32 visible CPUs with a 15.36 CPU quota,
+one compression process, one warm-up and three interleaved trials. Historical
+gzip level 6 took 0.18 s wall and 0.18 s user + system median, 3,096 KiB
+maximum RSS. Level 9 took 0.52 s wall and 0.52 s CPU median, 3,104 KiB
+maximum RSS, saving 6,056 bytes. Both decompressed tar streams matched.
+The final recipe retains level 6. These measurements cover packaging only.
+The game, launcher and SDL bytes were reused, so the earlier binary profile
+and sanitizer records remain in 191ce3a0.
+
+In a fresh extraction under `relocated game/`, all 16 manifest entries
+verified. On this minimal image GBM was missing even for X11. For the
+three client runs PRoot exposed the Debian GBM, Wayland server, cursor,
+EGL, xkbcommon and Xss libraries under their distribution sonames. GBM
+loads Wayland server transitively on this distribution. The client entered
+with a clean environment and no inherited library path or SDL driver hint.
+The real launcher located its own SDL. The live ELF/SDL mappings, environment,
+server logs and capture commands accompany job `f96ac55c-431d-4984-8cdb-cf732da172cd`.
+No system packages changed.
+
+| Ordinary invocation | Desktop and adapter | Result |
+| --- | --- | --- |
+| `./open --frames 120` | X11 TigerVNC 1.12.0, default ICD discovery, NVIDIA GeForce RTX 5060 Ti, driver 570.169, xlib surface | Family 0, FIFO, three images, 120 presented, exit 0 |
+| `./open --frames 120` | Weston 10.0.1 native xdg-shell, X11 backend with Pixman, system Mesa lavapipe ICD, llvmpipe 22.3.6 / LLVM 15.0.6, Wayland surface | Family 0, FIFO, five images, 120 presented, exit 0 |
+| `./open` | Same native Wayland software desktop, SIGTERM to Weston after first present | SDL fatal connection close, `wayland_display_error=32` (EPIPE), launcher exit 1 |
+
+The X11 drawable decoded using its XWD pitch, channel masks and byte order.
+The Wayland capture used Weston's output screenshot cropped to the scene
+graph's mapped client. Both complete 720×450 P6 files matched the reference
+byte for byte at SHA-256 `a99548d578bd4ab7184a9297e1edec79f2b18770eba6814bf106fccffa055410`.
+
+Early test setup needed Weston's backend module map. PRoot also expanded
+the first Wayland socket path beyond the Unix socket limit, triggering X11
+fallback. A short private runtime directory restored native selection.
+With default ICD discovery on Pixman, SDL selected Wayland but surface
+creation returned VK_ERROR_OUT_OF_HOST_MEMORY. The completed Wayland runs
+set only the Vulkan ICD selector to the system Mesa JSON for device selection.
+The first live-process observer missed the traced process name. Matching
+the executable command and its mapped SDL verified the final runs.
+Hardware Wayland and physical scanout remain open. Job 191ce3a0 holds
+the raw failure matrix, and job 60aa6996 owns the separate historical
+Jammy Cairo restore test.
+
+#### Linux window download and independent package review
+
+The manager verified all 147 evidence hashes in packet
+`d4a4420a4aa09b5d1aa7f67215bc9295476f1075b6013f3749788a6592785f32`,
+all 16 inner files and the 44 Tower source inputs at `5824adeb`. Building
+from the two producer packets reproduced the complete 1,297,681-byte
+archive. In both the initial capture and the final replay, independent
+decodes of the X11 XWD and the scene-graph crop of the Weston PNG matched
+all 324,000 RGB pixels per image. The two positive launcher exits and the
+disconnect exit matched in both trials.
+
+During review, a dangling output symlink exposed a packaging edge case.
+Resolving the destination with `realpath -m` created the missing target
+through the existing link. The packaging command now preserves the final
+path component for the exclusive hard-link operation. The corrected
+command returned 1 for both an occupied filename and a dangling link,
+preserved the existing archive and left the missing target absent. A fresh
+relative destination produced the same verified bytes. This shell boundary
+change affects filename resolution before compression. The packaging timings
+above apply to the identical tar and gzip workload.
+
+The ordinary Playground build copies the checked archive from
+`playground/examples/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz`.
+Pages commit `6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae` adds the
+same archive and its provenance to parent `289815c9`. All 197 asset hashes
+in its deployment manifest matched their Git blobs. The example README
+links directly to the immutable download.
+
+### Linux edit rejection and archive publication on host 12
+
+Assignment 541e1a4c starts at 6e08ecfb, a descendant of published
+10c76410. All three required e48b4248 evidence members and their containing
+archive matched the supplied SHA-256 manifest. The previous experiment's
+published control withdrew the selected object, depfile and compiler but a
+separate compiler installed and ran a script application from the stale SDK.
+Its candidate reread 197,161,363 bytes of fixed providers per qualified save.
+This repair starts at the ordinary edit driver and retains its unconditional
+archive updates for affected members and its executable link on valid saves.
+
+The builder creates host.a for the linker and installs both script-linux-x64.a
+and script-native-linux-x64.a before entering the edit loop. A selected host
+object belongs to the first two archives. A selected frontend object belongs
+to the script service only. The native extension contains the script native
+session object and two frozen backend objects. The builder excludes its
+generated registry source from selection. The native watch application needs
+both installed archives. A source failure on the first request can therefore
+expose a usable stale SDK even when the session has never published an ELF.
+
+The session owns its output directory. Readers inspect names only after the
+flushed reply or terminal exit. The driver parks the three accepted archives
+by rename, copies just the archives receiving a member update with Linux
+sendfile, and hard-links the frozen ones. The accepted inodes remain private
+until the ordinary linker succeeds. Rejection and link failure withdraw the
+working paths and retain the last complete inputs for the next request.
+An archiver failure still terminates the ordinary entry with status 2. The
+object compiler and its retained history have the same ownership as before.
+
+**Implementation and evidence.** Local implementation 1880629d used the
+ordinary Linux build entry, pinned Linux x64 seed 45cf8ad4 and Debian LLVM
+19.1.7. Four setup lanes built a 72-file package which reproduced itself.
+The full entry and focused link produced the same edit helper, SHA-256
+fa187d52045d81f2a9c81fba3af7a939f33bbaf40161c96336176f0eca701dbf.
+The regression extends linux_edit_oracle to check three archives as well as
+the selected object, depfile, guest streams and driver executable.
+
+On the unmodified entry, a fresh compiler beside the rejected SDK installed
+and ran both the script session and the native-watch application after a
+rejected first save and after rejection following a successful expression edit.
+The repaired entry diagnosed missing script-linux-x64.a or
+script-native-linux-x64.a respectively, with no application or depfile.
+Repeated rejection preserved the private set. Undo restored the cold
+products, including the installed consumer binaries, depfiles and streams.
+Cold archives held four host members, eighteen script service members and
+three native extension members. Each extracted member matched its object.
+
+Injecting a missing member in only the second archiver after the first
+succeeded exited 2. Both accepted mutable archives kept their original
+bytes, device, inode, mode and mtime. Both installed archives, the ELF, host.a,
+object and depfile were absent. In a separate session a malformed explicit
+object reached the linker after the archives were updated. The reply reported
+failure and one link. Restoring that input gave the cold expression products
+and runnable consumer applications on the same connection. Fresh-mode
+frontend and ordinary-mode driver selections also matched cold rejection and
+recovery. The complete raw packets include the initial case-sensitive
+diagnostic assertion and a shell trace that contaminated a cold stderr
+capture. Corrected harness runs passed both checks.
+
+The AMD EPYC 7282 had 16 cores, 32 hardware threads, affinity 0–31 and a
+15.36-CPU quota. One edit worker and one linker lane ran in fresh sessions
+with warm file caches under both host timing locks. The three matched
+seven-save blocks alternated order. Median wall/CPU seconds were
+6.268/6.174 for independent ordinary, 4.863/4.760 for retained before and
+4.899/4.814 for retained after. The three paired wall differences were
++0.036, −0.008 and −0.005 s. Median self peak RSS was 144,164/143,936 KiB
+before/after. Median child peaks were 79,292/79,288 KiB. Each valid host
+update copied 46,360 and 2,268,118 bytes and linked the unchanged 460,352-byte
+native extension by inode. The source object, all archive bytes, ELF and
+diagnostics were compared outside the timed intervals. Separate warm
+filesystem, fresh-output one-shot package builds took 38.410/37.108/38.351 s
+for base/expression/comment. The worker packet has all 63 scored requests,
+cold CLI timings, independent process statuses and exact commands.
+
+ASan with leak detection and TSan with halt-on-error each completed the
+seven saves. Nine TSan starts encountered the host personality restriction
+before one initialized. The instrumented main includes the inlined archive
+transfer. Link maps identify host.a's runtime-allocate.o and tower_work_host.o.
+The other compiler providers used ordinary objects. Source-level UBSan is
+unavailable in this tool. The reply-boundary tests exercise one owner on a
+writable filesystem. Concurrent inspection during a save and power-loss
+recovery are outside this protocol. The local source and evidence bundle
+are for coordinator review and publication.
+
+#### Coordinator review of rejected SDK publication
+
+The manager verified all 1,543 indexed files from receipt 541e1a4c. In
+the before and after transcripts, two independent consumers went from
+successful installation to the expected missing-archive error on both
+an invalid first save and rejection after success. The link failure and
+successful retry shared service PID 1600605. The archive SHA-256 values,
+application binary hashes, depfiles and streams for undo and retry
+matched independent cold products. The second-archiver failure exited 2
+and preserved the privately saved archive inode metadata.
+
+Recomputing the three paired seven-save sessions from 63 requests gave
+median elapsed times of 6.268 s for ordinary compilation, 4.863 s for the
+previous retained publisher and 4.899 s after repair. This is a correctness
+fix for the single-owner edit protocol. The existing release at Pages
+6c6b5e80 includes the concurrent Linux graphics download. Its 874-file
+browser compiler recipe contains none of the modified edit or oracle
+modules. The Linux build command compiles the edit helper from source
+when invoked. Job 693baa75 will measure whether the repaired publisher
+can reuse a converged link without scanning all fixed inputs every save.

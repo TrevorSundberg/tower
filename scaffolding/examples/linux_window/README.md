@@ -1,6 +1,13 @@
 # Tower Vulkan Window for Linux x86-64
 
+[Download the Linux x86-64 game (1.3 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/6c6b5e80bb2d364323cd10c2c24c30c2442ab0ae/downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz)
+
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
+
+Press **Alt+Enter** to toggle fullscreen. In a focused floating window,
+press **B** to toggle its border. The download requires glibc 2.34 or
+later and GBM. The packaged launcher returned exit status 1 when Weston
+disconnected after presentation.
 
 The package includes SDL 3.2.24 with native Wayland and X11 support. It uses the desktop's Vulkan loader, installed graphics driver and display libraries. The device must support Vulkan 1.3, dynamic rendering and presentation on the active display. See `DEPENDENCIES.txt` for the Linux ABI and libraries. Run `sha256sum -c SHA256SUMS` to check the extracted files.
 
@@ -14,6 +21,24 @@ On a Wayland desktop the launcher asks SDL to try Wayland first and then X11. On
 | `./open --present-mode 2` | Request FIFO explicitly |
 
 An unavailable exclusive timing exits with a diagnostic. An unsupported presentation mode also fails. Third-party notices are in `licenses/`.
+
+### Reproduce the Linux game archive
+
+Use the rendering evidence packets from jobs `191ce3a0-08fa-4f20-adc5-8d8142bcf152`
+and `9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2`, in that order. From the Tower
+repository root on Linux, supply their paths and a new output filename.
+
+```sh
+scaffolding/examples/linux_window/package_game.sh \
+    /path/to/191ce3a0-evidence.tar.gz /path/to/9f88ff3c-evidence.tar.gz \
+    ./tower-vulkan-window-linux-x64.tar.gz
+```
+
+The recipe uses Bash, GNU tar, gzip, findutils and coreutils. It checks the
+sealed game and historical archive hashes, retains the launcher, dual-backend
+SDL and notices, and regenerates the extracted file manifest. The archive
+for published game sources at `5824adeb` has SHA-256
+`b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5`.
 
 ### Returning from fullscreen on Weston
 
@@ -32,10 +57,17 @@ then recovered its earlier 511×293 floating size when unmaximized.
 
 To keep Cairo decorations on this Weston desktop, the tested x86-64 pair
 is Ubuntu Jammy's `libdecor-0-0` and `libdecor-0-plugin-1-cairo`, both
-`0.1.0-3build1`. The tested game found both libraries at their normal
-install paths. Both Alt+Enter and Weston's Super+Shift+F restored the
-1280×744 client under its 24-pixel title bar. Unmaximizing
-restored the original 511×293 client. The upstream 0.1.0 Cairo plugin
+`0.1.0-3build1`. With the original Linux archive (SHA-256 starts with
+`aa2721be`), focus the maximized window and press Weston's **Super+Shift+F**
+once to enter fullscreen and again to leave. On a 1280×800 output this
+restored the 1280×744 client and its 24-pixel title bar. Unmaximizing
+restored the earlier 511×293 client size. Weston chose its position.
+
+The original game handles only the quit event. A later executable
+(SHA-256 starts with `d55aa7e9`) also handled **Alt+Enter** for the same
+round trip with the original launcher and packaged Wayland/X11 SDL.
+Both runs used Mesa llvmpipe and loaded the Jammy pair from a private
+directory. The upstream 0.1.0 Cairo plugin
 uses the incoming window state when subtracting the title height.
 [Upstream source](https://gitlab.freedesktop.org/libdecor/libdecor/-/blob/3ec3fadd59a21835079fbb3046d2bec6c649d6fa/src/plugins/cairo/libdecor-cairo.c)
 
@@ -51,11 +83,6 @@ LIBDECOR_PLUGIN_DIR="$decor/libdecor/plugins-1" ./open
 
 The Jammy core package requires glibc 2.34 and Wayland client 1.20 or
 later. The plugin also uses Wayland cursor, Cairo, GLib, Pango/PangoCairo
-and D-Bus. The Weston runs used a Wayland-only SDL 3.2.24 build.
+and D-Bus. An earlier run also verified the pair at their normal install
+paths using a Wayland-only build of SDL 3.2.24.
 [Ubuntu package files](https://archive.ubuntu.com/ubuntu/pool/main/libd/libdecor-0/)
-
-The distributed Linux package contains a separate SDL 3.2.24 build for
-X11 and Wayland. Its build configuration enables dynamic loading of
-`libdecor-0.so.0`. Its verified Wayland run used Sway with xdg-shell.
-Cairo fullscreen restoration with that exact package still awaits a
-Weston run.
