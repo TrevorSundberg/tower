@@ -149755,6 +149755,33 @@ release needs a clean build from the recovered pin with those public inputs
 and a distribution on the newer Pages parent. The frozen worker evidence
 archive is `5a3c2d6e6bad40aaba04222bb636b9d645f0d1064b31711358d3c406029c7887`.
 
+### Packaging the qualified WebGPU sample for the playground
+
+Host 4, job `54a8ecfe-6946-4b4b-b50a-082be15ad877`. Source a265dde3
+includes assigned 6679ab6e. The sample, packager and playground inputs agree
+at those two revisions. The stock deployment verifier ran first against
+https://tower-lang.org/ with the complete expected 510097cc dist (Git tree
+ac5e1871, 131 checked file hashes). It exited 1 on deployment-manifest.json,
+expected 78506be885de8ceb7e1a849704fa9c1720b417357c835c69c529f9bf0c057cf2,
+served 4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256.
+A second GET returned the same bytes. The hosted browser phase did not run.
+
+The existing examples.json seeds editor projects. The indirect draw has its
+own page, canvas, controls and WebGPU device. The Project pane links directly
+to that page with a relative directory URL and the flat query. The normal
+build.mjs invokes package_playground_assets DIST EXAMPLES before serving.
+The Tower packager copies an explicit set from shader_indirect and hashes it
+with the other site files. The local static server resolves directory index
+requests and serves the module with a JavaScript MIME type. The sample also
+links the Tower shader sources beside their generated WGSL.
+
+The assigned Pages release supplies downloads/ebbb0270-linux-x64.tar.gz
+(SHA-256 3f447dd8bd9e3d1f1d23fbbbee22124c8aee105f38c69d7a7e662f877b668c04).
+All compiler package member checks passed. The ordinary rebuild with one job,
+LLVM 19, spirv-tools 2023.1 and the pinned naga-wasi-cli 0.1.0 reproduced
+all five SPIR-V modules, five WGSL modules and eight data files. The first
+attempt had only spirv-val on PATH and failed to find spirv-as. Both now
+come from the same Debian package. See the [sample contract and recorder](../scaffolding/examples/shader_indirect/README.md).
 ### Host 11 native qualification of e57254b6
 
 The acceptance check compared the integrated disk client with a cold CLI on each applicable multiline, trailing-comment, imported-layout and staged edit at one and four workers. The source under test was `e57254b6b65058a2ba50423ee4881370f5e3d04d`, tree `faf0873867e0e7ecda1cc3aefd3777248c146335`. The evidence packet for assignment `1756dc00-4680-42bb-8559-f1452005d53e` contains the individual sources, traces, outputs, checksums and commands.
@@ -149793,108 +149820,3 @@ Retention reduced mean edit time and increased peak memory on both workloads. Th
 The native acceptance check passed. The source bundle remains frozen at e57254b6, and the journal travels in a separate commit. The worker made no production change and left publication to the manager.
 
 The manager verified all 12,601 indexed files in the coordinator packet (SHA-256 `6ad418f81e241210379341bcc875545409fb025c24f4cbf47bf862710d75aefd`) and checked the journal delta against the frozen Git tree. Of the 158 cold disk snapshots, 136 produced matching Foundation text, objects and guest output, including the four snapshots compared on retry. The other 22 produced matching diagnostics after normalizing the input directory. Both explicit cancellations withdrew output and ended with zero live grants. At each width the named Body and Lower traces identify six single-function repairs of `neighbor` and one of `first`. One of those seven requests deliberately failed during output publication. Relinking the four-worker runtime-callee and staged-callee objects independently produced the expected lines (5, 9) and (4, 9). The 36 scored observations reproduce all twelve timing rows, including peak memory. These measurements cover six edits to two-unit programs. The time to rebuild `towerc` after a compiler source edit is a separate experiment.
-
-### Packaging the qualified WebGPU sample for the playground
-
-Host 4, job `54a8ecfe-6946-4b4b-b50a-082be15ad877`. Source a265dde3
-includes assigned 6679ab6e. The sample, packager and playground inputs agree
-at those two revisions. The stock deployment verifier ran first against
-https://tower-lang.org/ with the complete expected 510097cc dist (Git tree
-ac5e1871, 131 checked file hashes). It exited 1 on deployment-manifest.json,
-expected 78506be885de8ceb7e1a849704fa9c1720b417357c835c69c529f9bf0c057cf2,
-served 4fdd7963b57b86a132c630a4c851d95f63d595dac6f11ce0bc87260d4e591256.
-A second GET returned the same bytes. The hosted browser phase did not run.
-
-The existing examples.json seeds editor projects. The indirect draw has its
-own page, canvas, controls and WebGPU device. The Project pane links directly
-to that page with a relative directory URL and the flat query. The normal
-build.mjs invokes package_playground_assets DIST EXAMPLES before serving.
-The Tower packager copies an explicit set from shader_indirect and hashes it
-with the other site files. The local static server resolves directory index
-requests and serves the module with a JavaScript MIME type. The sample also
-links the Tower shader sources beside their generated WGSL.
-
-The assigned Pages release supplies downloads/ebbb0270-linux-x64.tar.gz
-(SHA-256 3f447dd8bd9e3d1f1d23fbbbee22124c8aee105f38c69d7a7e662f877b668c04).
-All compiler package member checks passed. The ordinary rebuild with one job,
-LLVM 19, spirv-tools 2023.1 and the pinned naga-wasi-cli 0.1.0 reproduced
-all five SPIR-V modules, five WGSL modules and eight data files. The first
-attempt had only spirv-val on PATH and failed to find spirv-as. Both now
-come from the same Debian package. See the [sample contract and recorder](../scaffolding/examples/shader_indirect/README.md).
-
-**Local candidate.** Implementation bf5eab732c7fb8ea84a07845d0201b22995d6dd5
-produced Pages candidate fe3460bc13bb5dcc78680ce638feb905961ad761,
-tree 4f38f595b3b6f0bda8d5fa60fee08045be6e0d48, sole parent 510097cc.
-The 20 files under shader_indirect total 15,909 bytes. Index and CSS changed.
-All other 129 parent asset digests agree, including examples.json, the
-editable project, reactors and every native download. The manifest adds
-the sample receipt and keeps the full prior provenance and build receipt.
-Its SHA-256 is 6d5d0529bdad78b1c4e7ab0fb24467cd8132535a889844542b3a9922f000eb7b.
-The normalized pre-receipt site hash is
-53ddf417b7a4d3cbe6b2896dadce99f363dce367d5db46082e2cb52c040a3008.
-The initial archive compression at gzip -1 differed from the assigned
-parent receipt. Sorted GNU tar with normalized mode, ownership, mtime zero
-and gzip -n -6 reproduced that receipt before candidate packaging.
-The 21,910-byte Pages bundle hashes to
-a0ae1484b929592a4dd625e28f548ce4b6d3f88b5f8a6187e1e4bfa340cb8505.
-
-A fresh parser-only npm build reproduced the page, CSS, editor examples
-and all 20 sample files. On the complete retained release,
-`npm --prefix playground run test:deployment` verified 151 HTTP responses,
-including the manifest. Desktop and emulated Pixel 7 returned 42 on the
-three execution paths with zero page errors. The run used 48.75 s wall,
-22.89 s CPU and 365,996 KiB peak process RSS. The stock verifier ran on a
-root mount. Separate headed runs opened the normal homepage under
-`/demos/tower/`, clicked **WebGPU indirect draw**, and observed
-`/demos/tower/shader_indirect/?flat`. The page, browser module, three
-WGSL responses and six binary inputs in that navigation matched their
-source files. Count, first-vertex and resize controls responded to UI
-input. The default browser returned no adapter, fetched only HTML and its
-module, displayed “Error: No WebGPU adapter available” and disabled all
-draw controls. The focused desktop and mobile Playwright tests also passed
-with navigator.gpu absent and followed the link to uniform mode.
-
-**Device and captures.** Xvfb :84 on host 4, Chromium 156.0.8078.108,
-Playwright 1.65.1, Node 24.22.3, Dawn/Vulkan. The selected nonfallback
-discrete device was NVIDIA GeForce RTX 3060 Laptop GPU (10de:2560, Ampere),
-driver 615.71.09. The existing check.mjs consumed the packaged flat and
-uniform URLs. Each mode passed eight complete mapped-image and compositor
-PNG comparisons against the native Tower fixture at 720×450 and 511×293.
-Flat mode covered both counts at both first vertices. Enabled interiors
-were f5 91 36 ff and c1 f6 c6 ff respectively. All disabled frames were
-11 22 33 ff. Every 284-byte packet, guard, queue completion, staging
-map and teardown matched the checked command order. The storage-only
-buffer was refused before submit, and the flat fragment rejected the
-position-only control vertex at location 0. Consumed GPU module strings
-matched all five WGSL references across modes. The site uses local
-offline-generated resources throughout. These checks cover composited
-pixels on a virtual desktop. Physical scanout and other GPUs are open.
-
-**Cost and validation.** Debian 12, Ryzen 7 5800H, 8 cores / 16 threads,
-15.36 CPU quota, native packager compiled by ebbb0270 at one worker.
-Three warm serial process pairs on identical 510097cc inputs gave median
-wall times 0.60/0.58 s (parent/candidate), CPU 0.59/0.58 s, peak RSS
-47,148/47,344 KiB. The candidate adds the sample files before hashing.
-The measurements characterize this packaging run only. The raw recorder
-timings include submission, completion and readback and follow the full
-image checks. No parallel packaging or rendering speedup was claimed.
-The canonical bootstrap also built the packager. LLVM 19 ASan/LSan on
-the Tower packager and guest runtime passed a normal examples build and
-matched the default build output. A missing flat_fragment.wgsl and a
-symlink destination each returned 1. The prior manifest survived the
-missing-input check and the symlink target stayed empty. The packager
-is serial. Source-level UBSan and browser/GPU sanitization were unavailable.
-
-**Handoff.** The packet for job 54a8ecfe contains source and bounded
-Pages bundles, package recipe, failure and success logs, source/asset
-digests, original maps, expected pixels, PNGs, ordered GPU traces and
-the stock verifier's report. Its sample-input checksum list hashes to
-20818dd2a5736059ac42abbebc8453d679b74a582a25a5d5b0064f6c870e9a8d.
-The captured flat device/module trace hashes to
-0c19ab404cf22d645c2c1b55a13b7493c296b3548ed0270e0ecc84b80e232d2e.
-Concurrent main through b55825a5 adds two journal entries after a265dde3.
-The handoff keeps both in full and preserves bf5eab73 as the build source.
-A plain pull/rebase tried to replay that commit and stopped for missing
-committer identity. Aborting restored the local merge before final
-reconciliation. Pages remained 510097cc. The manager owns acceptance,
-publication, Jenkins and subsequent verification of the public route.
