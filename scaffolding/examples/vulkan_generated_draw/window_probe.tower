@@ -596,7 +596,8 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
     return close_game(hwnd, pid);
 }
 fn session_ready(kind: ProbeCase): bool {
-    var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync || kind == ProbeCase.Minimize || kind == ProbeCase.VertexColors;
+    var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync || kind == ProbeCase.Minimize || kind == ProbeCase.VertexColors
+        || kind == ProbeCase.PlacementFullscreen || kind == ProbeCase.PlacementWindow;
     if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
     printf("SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0, 0);
     var protocol: u16* = null; var bytes: u32 = 0;
@@ -635,6 +636,13 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
     var s: State;
     if !sample(hwnd, &s) { puts("cannot sample initial monitor"); return false; }
     var monitor = s.monitor;
+    if kind == ProbeCase.PlacementFullscreen || kind == ProbeCase.PlacementWindow {
+        var phase = kind == ProbeCase.PlacementWindow ? Phase.Initial : Phase.Fullscreen;
+        if !observe(hwnd, pid, monitor, phase, default, &s) { return false; }
+        var plan: DisplayPlan = default;
+        plan.info.size = convert(u32, sizeof(MonitorInfo));
+        return GetMonitorInfoA(s.monitor, &plan.info) != 0 && active_mode(&plan, &plan.original);
+    }
     if kind == ProbeCase.VertexColors { return observe_vertex_colors(hwnd, pid, s); }
     if kind == ProbeCase.Minimize { return observe_minimize(hwnd, pid, s); }
     if kind == ProbeCase.VSync { return observe_vsync(hwnd, pid, s); }
@@ -744,8 +752,17 @@ fn run_probe(argc: i32, argv: u8**): bool {
     if argc == 2 {
         var command = argv[1];
         if strcmp(command, "--focus") == 0 { return focus_launch(argv[0]); }
-        if strcmp(command, "--save-desktop") == 0 { return make_plan(true); }
-        if strcmp(command, "--plan") == 0 { return make_plan(false); }
+        if strcmp(command, "--outputs") == 0 {
+            var hwnd = FindWindowExA(null, null, null, "Tower Vulkan Window");
+            if hwnd == null { puts("game_hwnd=none"); } else {
+                var owner: u32 = 0;
+                if GetWindowThreadProcessId(hwnd, &owner) == 0 { return false; }
+                printf("game_hwnd=%p pid=%u monitor=%p\n", bits(usize, hwnd), convert(usize, owner), bits(usize, MonitorFromWindow(hwnd, 0)), 0);
+            }
+            return snapshot_outputs();
+        }
+        if strcmp(command, "--save-desktop") == 0 { return make_plan(true, 0); }
+        if strcmp(command, "--plan") == 0 { return make_plan(false, 0); }
         if strcmp(command, "--after") == 0 { return restored_mode(false); }
         if strcmp(command, "--cleanup") == 0 { return restored_mode(true); }
         var away = strcmp(command, "--away") == 0;
@@ -770,6 +787,13 @@ fn run_probe(argc: i32, argv: u8**): bool {
         }
     }
     var kind = ProbeCase.Window;
+    if argc == 3 && strcmp(argv[1], "--plan-display") == 0 {
+        var end: u8*;
+        var display = strtoul(argv[2], &end, 10);
+        return display != 0 && *end == 0 && make_plan(false, display);
+    }
+    if argc == 3 && strcmp(argv[1], "--placement-fullscreen") == 0 { kind = ProbeCase.PlacementFullscreen; }
+    if argc == 3 && strcmp(argv[1], "--placement-window") == 0 { kind = ProbeCase.PlacementWindow; }
     if argc == 3 && strcmp(argv[1], "--bound-vertex") == 0 { kind = ProbeCase.VertexColors; }
     if argc == 3 && strcmp(argv[1], "--minimize") == 0 { kind = ProbeCase.Minimize; }
     if argc == 3 && strcmp(argv[1], "--vsync") == 0 { kind = ProbeCase.VSync; }

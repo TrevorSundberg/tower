@@ -163324,3 +163324,41 @@ matched all 22 controller depfile sources to the integrated tree.
 Follow-up `7898c5cb-498a-4c41-b0ba-34b99fb3bbb1` measures per-edit
 latency and retained memory over repeated valid, rejected and restored
 saves through the ordinary import-driven Linux compiler build.
+### Win64 startup display selection on rendering host 2
+
+Job `73fea1a7-faaa-5baa-9fbf-20d5a763f32b` started from `9ad1d03f`,
+a descendant of the published selection implementation at `b63a32f8`.
+Both input archives matched their SHA-256 receipts. All 294 entries in the
+Linux selection manifest and 195 in the previous Windows mode-list manifest
+verified. The former had two Sway outputs. The latter's game was built from
+`a4586805` and its native console run predates the display-ID option. Its
+13 offers, 800×600 exclusive grant, castle pixels and restored 1024×768
+Hyper-V desktop at 64 Hz qualified the earlier binary with SwiftShader.
+[Historical console run](https://github.com/TrevorSundberg/tower/actions/runs/46404290429)
+
+The new manual selection suite retains the sealed SDL DLL, independent
+mode oracle and SwiftShader staging recipe. A second small package supplies
+the ordinary game and updated Tower observer. The observer maps SDL IDs to
+Win32 devices, chooses a listed timing on the requested output, and samples
+the PID-owned foreground HWND, client geometry, native timing and two castle
+colors. The recipe prefers a non-primary output when available. It compares
+native output snapshots and every ordered SDL listing row after each case.
+The native report includes dxdiag's driver model, Vulkan identity and loaded
+module paths and hashes. The old listing suite keeps its original inputs.
+
+Using the checked-in Linux x64 bootstrap, LLVM 19.1.7, MinGW's x64 GNU
+target libraries and one compiler job, the ordinary and observer-enabled
+builds at the starting revision produced the same game PE, SHA-256
+`72a51afbaecbb6dc21013f220a572df7def54c81bd49a862ea7fe60120e5584c`.
+A private TigerVNC/Openbox session on the Ryzen 5 3600 exposed one output.
+Wine 8 identified it as SDL ID 1, Display1, Win32 device `\\.\DISPLAY1`,
+HMONITOR 1, at (0,0), 1440×900, 32 bpp, 60/1 Hz. No second display
+was advertised. Desktop fullscreen used 1440×900 and the selected exclusive
+offer was 1360×768 at 60/1. Automatic decorated placement used a 720×450
+client on the original timing. Each presented 480 frames on adapter 0,
+NVIDIA GeForce RTX 3060, NVIDIA Linux driver 615.71.09. All three HWND
+observations found the expected white tile boundary and alternating teal
+and orange desktop pixels. Missing ID 4294967295 returned 1 before the
+first frame. Native settings, XRandR and SDL listing matched the originals
+after each launch. These observations used Wine's Windows ABI on Linux.
+The matching native Windows/WDDM result awaits manager dispatch.
