@@ -164212,3 +164212,31 @@ output presentation. Physical monitor scanout and frame timing remain
 unmeasured. The manager verified all 139 indexed files in the 377,376-byte
 archive, SHA-256 `2e4f9d1ff6b8da402d2ca5f1a0c17b12eaabd13d51fbb149eed9f3366fe66260`.
 The review changes documentation only.
+### Ordinary Windows x64 castle download
+
+Host 11 prepared the Windows companion to the macOS and Linux desktop links
+for assignment `a93eef5f-fc5d-4285-a93b-01341b7a47ae`. The packaging base
+was published main `e240587f83b24db0ce5a27a7f49e8b49603d3ec7`, a descendant
+of the requested Windows workflow source `d28e9666`. The shared checkout
+had 19 unpublished commits. Its initial pull conflicted. Aborting the rebase
+preserved its original tip, and packaging used a clean main clone.
+
+The placement archive pinned by the Windows check supplies the ordinary
+88,064-byte game from `60c00e53`, SHA-256
+`faa8c583edd404d3a7c5c137ffab319ae9e5e2a99420243c834d294e369eda40`.
+The display-modes archive supplies SDL 3.4.20 x64, SHA-256
+`66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40`,
+and its original license. Both outer ZIP hashes matched
+`windows_window/check_placement.ps1`. The ordinary archive contains the
+PE, DLL, launch instructions and notices. Windows supplies the Vulkan
+loader and installed display driver. The observer stays in a private check
+directory. Two fresh assemblies using sorted files, fixed UTC timestamps
+and Info-ZIP reproduced the 1,247,379-byte ZIP, SHA-256
+`725b291c22177bb4c9a10403ba3079392a7c548171da6de41e2e0bebf8b0fcb8`.
+
+The public API records run 46426210810 as completed with conclusion
+`failure` at `d28e9666`. The native listing passed and selected-desktop
+launch failed resolving the private SwiftShader DLL, as recorded above.
+The manager owns native follow-up. This packaging change reuses both
+qualified binaries byte for byte and introduces no rendering or compiler
+performance change.
