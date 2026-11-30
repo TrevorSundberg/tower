@@ -35,6 +35,8 @@ struct ScriptGeneration {
     entry: usize;
 }
 
+var ScriptInstaller: type = function(bool, TemporalGuestCatalog*, ScriptGeneration*, TemporalGuestRevision*);
+
 struct ScriptRejection { inputs: ScriptInputs; diagnostic: ByteBuffer; }
 struct ScriptLoad {
     path: u8*; resources: u8*; previous: ScriptInputs*;
@@ -48,6 +50,7 @@ struct ScriptLoad {
 struct ScriptResolver {
     source: ByteBuffer; resources: ByteBuffer; catalog: TemporalGuestCatalog;
     active: ScriptGeneration*; owner: TemporalGuestOwner; worker: void*; load: ScriptLoad;
+    install: ScriptInstaller;
     compilations: usize;
     rejected: ScriptRejection;
 }
@@ -67,7 +70,11 @@ fn script_dispose_generation(g: ScriptGeneration*): void {
 }
 
 fn script_open(r: ScriptResolver*, module: ScriptModule, namespace_id: u64): bool {
-    if r.catalog.namespace_id != 0 || namespace_id == 0 || module.path == null || module.path[0] == 0 || module.path[0] == 47 {
+    return script_open_with(r, module, namespace_id, script_checked_install);
+}
+
+fn script_open_with(r: ScriptResolver*, module: ScriptModule, namespace_id: u64, install: ScriptInstaller): bool {
+    if install == null || r.catalog.namespace_id != 0 || namespace_id == 0 || module.path == null || module.path[0] == 0 || module.path[0] == 47 {
         driver_error("Expected a fresh script resolver and an executable-relative path", ""); return false;
     }
     var exe: ByteBuffer = default;
@@ -79,7 +86,16 @@ fn script_open(r: ScriptResolver*, module: ScriptModule, namespace_id: u64): boo
     if !bytes_append(&r.source, exe.data, exe.length) || !driver_text(&r.source, module.path) || !host_text_terminate(&r.source) {
         bytes_dispose(&r.source); bytes_dispose(&r.resources); driver_error("Cannot allocate script path", ""); return false;
     }
+    r.install = install;
     r.catalog.namespace_id = namespace_id;
+    return true;
+}
+
+fn script_checked_install(catalog: TemporalGuestCatalog*, g: ScriptGeneration*, revision: TemporalGuestRevision*): bool {
+    if !execution_guest_install(catalog, &g.image, &g.program) {
+        driver_error("Cannot retain checked script entry: ", g.request.source_path.data); return false;
+    }
+    *revision = temporal_guest_revision(&g.image, g.entry, TemporalGuestProfile.CheckedFastV1, ScriptFuel);
     return true;
 }
 
@@ -217,17 +233,18 @@ fn script_finish(r: ScriptResolver*, seed: u8*, size: usize): TemporalGuestChang
     if r.load.unchanged {
         return seed == null && size == 0 ? TemporalGuestChange.Reused : TemporalGuestChange.Refused;
     }
-    if !execution_guest_install(&r.catalog, &g.image, &g.program) {
-        driver_error("Cannot retain checked script entry: ", r.source.data); return TemporalGuestChange.Refused;
-    }
+    var revision: TemporalGuestRevision;
+    if !r.install(&r.catalog, g, &revision) { return TemporalGuestChange.Refused; }
     execution_session_close(&g.program);
-    var revision = temporal_guest_revision(&g.image, g.entry, TemporalGuestProfile.CheckedFastV1, ScriptFuel);
+    // Native callbacks borrow only the loaded artifact. Checked callbacks
+    // still borrow Foundation entities in this request's compiler world.
+    if g.image.native != null { driver_request_close(&g.request); }
     var result = temporal_guest_publish(&r.owner, &g.image, revision, seed, size);
     if result == TemporalGuestChange.Recorded {
         var old = r.active;
         r.active = g;
         g = old;
-    } else { driver_error("Script recording refused (input, effects or fuel): ", r.source.data); }
+    } else { driver_error("Script recording refused for ", r.source.data); }
     return result;
 }
 
