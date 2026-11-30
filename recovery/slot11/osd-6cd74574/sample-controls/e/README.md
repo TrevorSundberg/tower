@@ -1,0 +1,98 @@
+# Win64 OSD initial-upload control
+
+Host 11's packet for job `6cd74574-f678-4bbe-9de0-701de63065af` contains
+the replay recipe, its checksummed inputs, build commands, ordinary seven-entry
+DLL and import library, recording-only loader, real Wine PE, validation and
+instrumentation logs, and the exact guarded GPU result. Slot 12 owns the
+production recorder. The SDK C control in raw.c has test-only linkage.
+
+Use the packet and sibling Git bundle with a Tower reader that can fetch the
+published seven-entry history. On a Linux x64 worker with the package versions
+and NVIDIA ICD from platform.txt and packages.txt, set PACKET, BUNDLE,
+PREPARED_SDK and D to absolute paths. D is a fresh directory.
+
+```bash
+set -euo pipefail
+(cd "$PACKET" && sha256sum --quiet -c SHA256SUMS)
+mkdir -p "$D/src"
+git -C "$D/src" init -q -b main
+git -C "$D/src" fetch --depth=3 https://github.com/TrevorSundberg/tower \
+    refs/heads/rendering/windows-vulkan-upload-1512cb96:refs/tags/public-seven
+git -C "$D/src" bundle verify "$BUNDLE"
+git -C "$D/src" fetch "$BUNDLE" HEAD
+git -C "$D/src" merge --ff-only FETCH_HEAD
+D="$D" PREPARED_SDK="$PREPARED_SDK" bash "$PACKET/replay.sh"
+gzip -dc "$PACKET/guarded-raw.gz" | sha256sum
+```
+
+The four replay phases build, run Wine tests in a private prefix/display,
+audit linkage/retirement, and run the supported sanitizers. Keep the fixture
+import paths and bootstrap resources from the recipe together. The build
+uses the prior reviewed upload fixture's device, buffer and command helpers.
+The suffixes .log, .err, .exit and .time identify stdout, stderr, process
+exit and wall/user/system seconds plus peak RSS KiB and exit status.
+
+The upload recorder enters and returns with the same primary recording.
+A separate owner finishes, releases staging, records fragment sampling
+and transfer readback, finishes again and releases both views/images.
+The copy region array is caller-owned throughout each recording. The
+separate recording test observes all public fields at the Vulkan ABI.
+Four-by-four samples per subresource exercise the 2D and array views
+and both bitmap mips. The raw hardware control's expected output is
+27,542,768 bytes with SHA-256
+`5b950be5050057096468fe29f087c5a3a5186d8de1910b174f5ba233ba44c811`.
+For each texture in order the stream contains 16 a5 bytes, every encoded
+texel, 16 a5 bytes, the linear RGBA8 sample atlas, and 16 a5 bytes.
+The complete observed/expected shape table, measurements and remaining
+obligations are in the [project journal](../../../../../docs/temporal-opcode-research-journal.md#win64-raw-control-for-initial-osd-texture-uploads).
+
+## Independent capture verification and sampling fault controls
+
+`verify_capture.tower` reads the retired transfer bytes and reconstructs
+each expected atlas pixel from the corresponding mip, row, column and
+layer. Its sRGB channels use the piecewise transfer function and native
+libm. Alpha passes through and an R8 sample expands to (R,0,0,255). The
+verifier checks all three guards for each texture and requires end of file
+after the fifth. Use the raw receipt to verify every transfer byte against
+the generated input.
+
+The job's sibling `-sampling` packet includes a three-case shader fault
+control, the original raw recorder object, and capture-verifier build and
+test recipes. Run its replay script with PACKET set to the extracted raw
+packet, D to a new absolute directory containing the candidate in src,
+and PREPARED_SDK to the same SDK path as the raw replay.
+
+```bash
+D="$D" PACKET="$PACKET" PREPARED_SDK="$PREPARED_SDK" bash "$SUPPLEMENT/replay.sh"
+gzip -dc "$PACKET/guarded-raw.gz" > "$D/b/guarded.raw"
+"$D/e/bin/verify_capture" "$D/b/guarded.raw"
+```
+
+### Supplemental receipt
+
+The `-sampling.bundle` HEAD is c2bafc6fb6f96c5655ef86338452daa4f1eee6fa.
+Import it with the same Tower public-seven prerequisites as the original
+bundle. The original bare-job-ID archive and its manifest are still the
+source of the verified fixture COFF, shader headers and positive PE.
+The archived `replay.sh` here reproduces the supplemental controls.
+For the original control use the identically named script in its packet.
+
+The two new bracket captures compared byte for byte with the frozen digest.
+Only the original packet needs to retain the compressed capture. Three
+shader changes each yielded the exact predicted wrong texel, with exit 3.
+The full transfer and guard checks execute before these errors. The
+negative PEs did not reach the final validation counter. The two positive
+PE invocations reached it with zero warnings/errors. Host instance/device
+layer messages and the failure site of each negative are in its logs.
+The GPU, kernel, Wine, LLVM and CPU quota match platform.txt in the original
+packet. before.time includes Wine prefix initialization. The vertex shader,
+raw recording object, finish object and checked Tower executable entry
+were identical across all runs. The modified shader sources, validated
+SPIR-V, sampling objects and resulting link maps are under variants/.
+
+The separate native file check does not call the Vulkan API. It reads each
+encoded transfer plane, chooses the sampled coordinates and computes
+linear RGBA8 using the sRGB transfer function. It accepted both measured
+captures and rejected damaged guard/atlas/truncated/extra-byte cases.
+The ASan run completed with empty stderr. The verifier build logs retain
+the initial syntax, borrow and missing runtime-helper failures.
