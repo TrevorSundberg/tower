@@ -1,0 +1,50 @@
+import tower;
+import readback_abi;
+import readback_device;
+
+var VkFenceTag: u32 = 8;
+var VkOutOfHostMemory: i32 = -1;
+var VkOutOfDeviceMemory: i32 = -2;
+
+// Publish the handle only on success. The caller owns retirement and destruction.
+fn vk_create_unsignaled_fence(device: VkDeviceHandle*, label: u8*, out: VkFenceHandle**): bool {
+    var info: VkFenceCreateInfo = { sType: VkFenceTag, ..default };
+    var fence: VkFenceHandle*;
+    if !vk_ok(label, vkCreateFence(device, &info, null, &fence)) { return false; }
+    *out = fence;
+    return true;
+}
+
+struct SubmissionMessages {
+    submit: u8*;
+    submitted: u8*;
+    wait: u8*;
+    signaled: u8*;
+}
+
+// The caller has just submitted on this externally synchronized queue. It retains
+// the batch, fresh fence and resources through return. Only true permits mapping.
+fn vk_complete_submission(device: VkDeviceHandle*, queue: VkQueueHandle*, fence: VkFenceHandle*,
+    result: i32, messages: SubmissionMessages): bool {
+    if vk_ok(messages.submit, result) {
+        puts(messages.submitted);
+        var wait = vkWaitForFences(device, 1, &fence, 1, ~convert(u64, 0));
+        if vk_ok(messages.wait, wait) { puts(messages.signaled); return true; }
+        // A lost-device wait retires the resources for lifetime purposes only.
+        if wait == VkDeviceLost { return false; }
+    } else {
+        // Vulkan guarantees an out-of-memory submit leaves referenced resources unaffected.
+        if result == VkOutOfHostMemory || result == VkOutOfDeviceMemory { return false; }
+        // A lost-device submit counts as a submit for pending-state purposes.
+        // An indeterminate submit may also have work on this queue. Avoid its fence.
+    }
+    var idle = vkQueueWaitIdle(queue);
+    if vk_ok("vkQueueWaitIdle after submission failure or failed fence", idle) {
+        puts("recovery=submitted queue idle");
+    } else {
+        if idle != VkDeviceLost {
+            puts("Cannot establish retirement; terminating with resources live"); fflush(null); abort();
+        }
+    }
+    return false;
+}
