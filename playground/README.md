@@ -931,6 +931,15 @@ The fare meter runs three Tower callbacks in one retained WebAssembly session. E
 
 The standard Wasm and playground builds include the example at `/temporal_receipt/`. To run just this example from the repository root, use `bash playground/scripts/build-temporal-receipt.sh build/fare-site` and serve `build/fare-site` with a static HTTP server. The example uses the Linux bootstrap and the WASI SDK or LLVM 19.
 
+Choose **Editable script** in the project selector. The ordinary host writes
+`Host started` once. **Load script** compiles the marked file and its imports
+with the bundled Checked Fast runtime. The initial `P0` returns 21. Apply
+`P1` to see zero guest entries, then `Q1` to see one entry and a result of 22.
+**Run script fresh** starts an independent history from the current input.
+Changing the offset in `scripts/offset.tower` publishes a new generation from
+the retained input. A reached `print` refuses that generation and leaves the
+previous one available. **Execute** starts the ordinary host again.
+
 ## Checks
 
 For compiler body/continuation development, use the existing Linux native build

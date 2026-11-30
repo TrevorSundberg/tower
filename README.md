@@ -30,6 +30,21 @@ graph and fast interpreters, WebAssembly execution, and optional native/backend
 outputs. See the [playground documentation](playground/README.md) for supported
 targets, limitations, build commands and deployment checks.
 
+## Build the compiler from a Linux x64 checkout
+
+On Debian Linux x64 with LLVM and Clang 19, run the following from the repository root.
+
+```sh
+./playground/scripts/build_linux_x64.sh
+./build/linux_x64/towerc --version
+```
+
+The verified, checked-in compiler builds a Tower driver which compiles and links
+the successor. This command requires Bash, GNU coreutils and the native GNU SDK.
+It runs independently of CMake and Ninja. The output directory must be new.
+For the toolchain layout, worker settings and second-generation command, see
+[the development bootstrap instructions](bootstrap/README.md#linux-x64-self-build).
+
 ## Install the Linux x64 development compiler
 
 On Ubuntu 24.04 x86-64, the prerequisites are Bash, curl, CA certificates, GNU

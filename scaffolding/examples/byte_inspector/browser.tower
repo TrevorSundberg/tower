@@ -1,0 +1,67 @@
+import tower;
+import ..library.temporal_file;
+import ..library.temporal_history;
+import ..library.temporal_source_diff;
+
+// One owner per browser history. Captures point to this stable allocation.
+// The host writes a counted UTF-8 image to input, outside the recorded region.
+enum Row: u32 { FirstByte, LowNibble, HexDigit, ByteCount, Count }
+var row_count: usize = convert(usize, Row.Count);
+var input_capacity: usize = 32;
+struct ByteInspector {
+    file: TemporalFile;
+    input: u8[input_capacity];
+    entries: usize[row_count];
+}
+
+fn inspect_byte(frame: TemporalFrame*, args: u8*): usize {
+    var owner = *bits(ByteInspector**, args);
+    var row = convert(Row, frame.region);
+    owner.entries[convert(usize, row)]++;
+    var base = frame.history.bytes;
+    var words = base + input_capacity + sizeof(u32);
+    var value: u64 = 0;
+    if row == Row.FirstByte { value = temporal_record_load(frame, base, 1); }
+    if row == Row.LowNibble {
+        value = temporal_record_load(frame, words + convert(usize, Row.FirstByte) * sizeof(u32), sizeof(u32)) & 15;
+    }
+    if row == Row.HexDigit {
+        value = temporal_record_load(frame, words + convert(usize, Row.LowNibble) * sizeof(u32), sizeof(u32));
+        var hex: u8* = "0123456789ABCDEF";
+        value = convert(u64, hex[convert(usize, value)]);
+    }
+    if row == Row.ByteCount { value = temporal_record_load(frame, base + input_capacity, sizeof(u32)); }
+    temporal_record_store(frame, words + convert(usize, row) * sizeof(u32), value, sizeof(u32));
+    return convert(usize, value);
+}
+
+export fn inspector_create(): ByteInspector* {
+    var owner = alloc(ByteInspector, 1);
+    if owner != null { *owner = default; }
+    return owner;
+}
+export fn inspector_capacity(): usize { return input_capacity; }
+export fn inspector_input(owner: ByteInspector*): u8* { return &owner.input[0]; }
+export fn inspector_apply(owner: ByteInspector*, length: usize): bool {
+    if length > input_capacity { return false; }
+    var image = init(SourceSnapshot) { data: &owner.input[0], size: length };
+    var file = &owner.file;
+    if file.history != null {
+        var repair = temporal_file_update(file, temporal_file_ticket(file), image, ~convert(usize, 0));
+        return repair.status == FileRepairStatus.Ok;
+    }
+    if !temporal_file_open(file, 1, input_capacity, row_count * sizeof(u32), image) { return false; }
+    for (var i: usize = 0; i < row_count; i++) {
+        temporal_run(file.history, inspect_byte, bits(u8*, &owner), sizeof(ByteInspector*));
+        if file.history.status != TemporalStatus.Ok { return false; }
+    }
+    return true;
+}
+export fn inspector_value(owner: ByteInspector*, row: usize): usize {
+    return owner.file.history.calls.data[row].result;
+}
+export fn inspector_entries(owner: ByteInspector*, row: usize): usize { return owner.entries[row]; }
+export fn inspector_destroy(owner: ByteInspector*): void {
+    if owner.file.history != null { temporal_file_close(&owner.file); }
+    free(owner);
+}

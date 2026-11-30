@@ -17,7 +17,4 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 td, th { text-align: left; border-bottom: 1px solid #acb4a6; padding: .65rem .3rem; }
 thead { color: #415747; }
 td:last-child { width: 43%; }
-@keyframes temporal-ping { from { background-color: #d5e7a4; } to { background-color: transparent; } }
-@media (prefers-reduced-motion: no-preference) {
-  .ran { animation: temporal-ping .85s ease-out both; }
-}
+:root { --execution-flash-color: #d5e7a4; }

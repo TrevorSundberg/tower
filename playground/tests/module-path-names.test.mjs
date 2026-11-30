@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
+import {homedir} from 'node:os';
 import {refreshCompilerSources} from '../src/projects.mjs';
 import {selectedCases, moduleText as copyText} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
@@ -27,7 +28,7 @@ const check = selectedCases('module_path_names_cases', {
     const dir = path.posix.dirname(guestString(ctx, importer));
     return copyText(ctx, path.posix.normalize(path.posix.join(dir, guestString(ctx, target))));
   },
-  path_read(ctx, file) { source = readFileSync(new URL(guestString(ctx, file), scaffolding), 'utf8'); },
+  path_read(ctx, file) { source = readFileSync(available.get(guestString(ctx, file)), 'utf8'); },
   // Run the supplied ECMAScript multiline expression on the actual file.
   path_scan(ctx, expression) {
     matches = Array.from(source.matchAll(new RegExp(guestString(ctx, expression), 'gm')));
@@ -52,8 +53,12 @@ const check = selectedCases('module_path_names_cases', {
 
 test('every owned Tower source path has an ordinary dotted import spelling', async () => {
   const files = towerFiles(scaffolding);
-  available = new Set(files);
-  paths = [...files, ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
+  available = new Map(files.map(name => [name, new URL(name, scaffolding)]));
+  // The Linux backend imports this module from the native build's import root.
+  const registry = 'tower_backend_native_targets.tower';
+  const native = process.env.TOWER_NATIVE_BUILD || path.join(homedir(), '.cache', 'tower', 'native');
+  available.set(registry, path.join(native, registry));
+  paths = [...available.keys(), ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
   try { await check('owned_paths', 2000); }
   finally { paths = available = source = matches = undefined; }
 });

@@ -100,6 +100,52 @@ preceding pin, publish a compatible successor with complete resources, and only
 then adopt the syntax in compiler/build-tool sources. Validate the final rebased
 source through the default clean build before publishing.
 
+## Linux x64 self-build
+
+From the repository root, build a fresh distribution with the checked-in seed.
+The optional argument names a new destination directory. The default is
+`build/linux_x64`.
+
+```sh
+./playground/scripts/build_linux_x64.sh
+build/linux_x64/towerc --version
+TOWER_BOOTSTRAP_COMPILER="$PWD/build/linux_x64/towerc" \
+  ./playground/scripts/build_linux_x64.sh build/generation_two
+```
+
+Use a native Linux x64 GNU host with Bash, GNU coreutils, a working
+`x86_64-pc-linux-gnu` SDK (glibc development files, GNU CRT and libraries)
+and a Debian-layout LLVM 19 installation. The defaults are `TOWER_SYSROOT=/`
+and `TOWER_LLVM_ROOT=/usr/lib/llvm-19`. The latter must be an absolute path
+with `bin/clang`, `bin/llvm-ar`, `lib/libLLVM.so.19.1` and the target, assembly
+printer and disassembler definitions under `include/llvm/Config`. The destination filesystem must support
+Linux `renameat2(RENAME_NOREPLACE)`. The seed and
+its host tools must be able to load LLVM and its dependencies. An extracted
+SDK may require its library directories on `LD_LIBRARY_PATH`. Keep source,
+predecessor, toolchain and SDK fixed for the duration of a build.
+
+The launcher checks the complete public pin for every generation. The predecessor
+compiles the builder as an ordinary hosted Tower program. The builder compiles
+the LLVM binder and registry generator first, emits the reserved symbols and
+initialized storage, then compiles 22 library units. The registry importer is
+copied beside the generated module. The Linux driver supplies the libc main.
+Clang lowers the builder's guest runtime and the bound compiler IR, llvm-ar
+packs the four host objects, and Tower's
+hosted ELF linker links the compiler against LLVM and the explicit SDK.
+`TOWER_BUILD_JOBS` defaults to 4 and limits simultaneous library-unit compiler
+processes. Each compiler runs with one worker. Use `TOWER_BUILD_JOBS=1` for a
+serial build.
+
+The package contains the compiler, the checkout's `scaffolding/builtin_modules.txt`
+members and the nine byte-for-byte guest runtime IR files from the pin. CMake's
+`playground/scripts/build-native.sh` remains the reference that regenerates guest
+IR from source. Compiler ELF comparisons require the same source path, predecessor,
+target registry, LLVM runpath and SDK. Each invocation builds in a private
+directory next to the destination. The builder waits for admitted work, checks
+the packaged executable and publishes the complete directory in one rename.
+A failed invocation can be retried with the same destination. For a new build
+alongside a successful one, choose a new directory.
+
 ## Tower build tools
 
 The same environment builds the LLVM script preparer, Roku and bootstrap

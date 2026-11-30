@@ -1,0 +1,221 @@
+import tower;
+import tool_process_linux;
+import tool_files_posix;
+import tool_files_linux;
+import .library.vector;
+import .library.bytes;
+import .library.bytes_types;
+import .host.driver_files;
+
+extern fn getenv(key: u8*): u8*;
+extern fn atoi(text: u8*): i32;
+extern fn exit(status: i32): void;
+extern fn perror(label: u8*): void;
+extern fn strerror(error: i32): u8*;
+
+fn message(text: u8*): void { write(2, text, strlen(text)); }
+fn arguments(out: vector(u8*)*, words: u8**): bool {
+    while *words != null {
+        if !tool_process_argument(out, *words) { return false; }
+        words++;
+    }
+    return true;
+}
+
+fn run(prefix: u8**, suffix: u8**): bool {
+    var args: vector(u8*) = default;
+    defer vector_dispose(&args);
+    if !arguments(&args, prefix) || !arguments(&args, suffix) || !tool_process_argument(&args, null) { return false; }
+    var result = tool_process(*prefix, args.data);
+    if tool_process_status(result) == 0 { return true; }
+    foreach (var word in &args) { if word != null { message(word); message(" "); } }
+    if result.error != 0 { message(strerror(result.error)); }
+    message("\n");
+    return false;
+}
+
+struct Build {
+    tc: u8*; src: u8*; target: u8*; sdk: u8*; llvm: u8*;
+    bedrock: ByteBuffer; foundation: ByteBuffer;
+}
+
+fn compile(b: Build*, source: u8*, output: u8*, emit: u8*, parallel: bool): i32 {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if source[0] != *"." {
+        if !tool_join(&path, b.src, source) { return -1; }
+        source = path.data;
+    }
+    var args: u8*[16] = {b.tc, source, "--jobs", "1", "--library", "--target", b.target,
+        "--bedrock", b.bedrock.data, "--foundation", b.foundation.data, "--emit", emit, "-o", output, null};
+    if parallel {
+        var pid = fork();
+        if pid == 0 { execv(b.tc, &args[0]); perror(b.tc); _exit(127); }
+        if pid < 0 { perror("fork"); }
+        return pid;
+    }
+    var end: u8*[1] = {null};
+    return run(&args[0], &end[0]) ? 0 : -1;
+}
+
+fn link(b: Build*, objects: u8**): bool {
+    var prefix: u8*[9] = {b.tc, "--jobs", "1", "--target", b.target, "--sysroot", b.sdk, "--link-executable", null};
+    return run(&prefix[0], objects);
+}
+
+// Each call completes before the next family reuses the scratch IR names.
+fn bind(b: Build*, source: u8*, object: u8*, bindings: u8**): bool {
+    var binder: u8*[4] = {"./runtime_bind", "unbound.ll", "bound.ll", null};
+    var clang: u8*[9] = {getenv("CLANG"), "-target", b.target, "-O2", "-c", "bound.ll", "-o", object, null};
+    var end: u8*[1] = {null};
+    return compile(b, source, "unbound.ll", "llvm-optimized", false) == 0
+        && run(&binder[0], bindings) && run(&clang[0], &end[0]);
+}
+
+fn prepare(b: Build*): bool {
+    var binder: u8*[5] = {"runtime-bind.o", b.llvm, "-o", "runtime_bind", null};
+    var alloc: u8*[7] = {"compiler_runtime_allocate", "tower_allocate", "compiler_runtime_reallocate",
+        "tower_reallocate", "compiler_runtime_deallocate", "tower_deallocate", null};
+    var trap: u8*[3] = {"compiler_runtime_trap", "tower_trap", null};
+    var storage: u8*[3] = {"--state", "compiler-host", null};
+    var registry: u8*[3] = {"--state", "backend-registry", null};
+    var foreign_tool: u8*[7] = {"foreign.o", "memory.o", "runtime-allocate.o", "runtime-trap.o", "-o", "foreign", null};
+    var targets: u8*[5] = {"./foreign", "--llvm-targets", getenv("LLVM_CONFIG_DIR"), "tower_backend_native_targets.tower", null};
+    var end: u8*[1] = {null};
+    return compile(b, "host/runtime_bind.tower", "runtime-bind.o", "object", false) == 0 && link(b, &binder[0])
+        && bind(b, "host/memory_runtime.tower", "runtime-allocate.o", &alloc[0])
+        && bind(b, "compiler/units/trap_posix.tower", "runtime-trap.o", &trap[0])
+        && bind(b, "host/legacy_storage.tower", "runtime-legacy-storage.o", &storage[0])
+        && bind(b, "backend/target_once_state.tower", "backend_registry_runtime.o", &registry[0])
+        && compile(b, "compiler/units/foreign.tower", "foreign.o", "object", false) == 0
+        && compile(b, "host/memory.tower", "memory.o", "object", false) == 0
+        && link(b, &foreign_tool[0]) && run(&targets[0], &end[0]);
+}
+
+struct Unit { source: u8*; object: u8*; archive: bool; pid: i32; }
+fn compile_units(b: Build*, units: Unit*, count: usize, lanes: i32): bool {
+    var active: i32 = 0;
+    var next: usize = 0;
+    var ok = true;
+    while active > 0 || (ok && next < count) {
+        while ok && next < count && active < lanes {
+            var unit = &units[next];
+            next++;
+            if unit.source == null { continue; }
+            unit.pid = compile(b, unit.source, unit.object, "object", true);
+            if unit.pid < 0 { ok = false; break; }
+            active++;
+        }
+        if active == 0 { break; }
+        var status: i32 = 0;
+        var pid = waitpid(-1, &status, 0);
+        var interrupted: i32 = 4;
+        if pid < 0 {
+            if *__errno_location() == interrupted { continue; }
+            perror("waitpid"); return false;
+        }
+        active--;
+        for (var i: usize = 0; i < next; i++) {
+            if units[i].pid == pid {
+                units[i].pid = 0;
+                if status != 0 { message("Compilation failed for "); message(units[i].source); message("\n"); ok = false; }
+                break;
+            }
+        }
+    }
+    return ok;
+}
+
+fn copy_member(root: u8*, destination: u8*, name: u8*): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    if tool_join(&source, root, name) && tool_join(&output, destination, name)
+        && driver_read_file(source.data, &data) && tool_output_parents(output.data)
+        && driver_write_file(output.data, data.data, data.length) { return true; }
+    message("Failed copying "); message(name); message("\n"); return false;
+}
+
+fn install(b: Build*): bool {
+    var output = "package/share/tower";
+    var manifest: ByteBuffer = default; defer bytes_dispose(&manifest);
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    if !tool_join(&manifest, b.src, "builtin_modules.txt") || !driver_read_file(manifest.data, &list) { return false; }
+    var start: usize = 0;
+    for (var at: usize = 0; at <= list.length; at++) {
+        if at == list.length || list.data[at] == *"\n" {
+            list.data[at] = 0;
+            if start < at && !copy_member(b.src, output, list.data + start) { return false; }
+            start = at + 1;
+        }
+    }
+    var pin: ByteBuffer = default; defer bytes_dispose(&pin);
+    if !tool_join(&pin, getenv("PIN"), "share/tower") { return false; }
+    var runtimes: u8*[9] = {"runtime-wasm32.ll", "runtime-linux-x64.ll", "runtime-linux-arm64.ll",
+        "runtime-host-linux-x64.ll", "runtime-host-linux-arm64.ll", "runtime-windows-x64.ll",
+        "runtime-windows-arm64.ll", "runtime-macos-x64.ll", "runtime-macos-arm64.ll"};
+    foreach (var name in &runtimes) { if !copy_member(pin.data, output, name) { return false; } }
+    return true;
+}
+
+fn build(): bool {
+    var b: Build = {tc: getenv("TC"), src: getenv("SRC"), target: "x86_64-pc-linux-gnu",
+        sdk: getenv("SDK"), llvm: getenv("LLVM_LIBRARY"), ..default};
+    defer bytes_dispose(&b.bedrock); defer bytes_dispose(&b.foundation);
+    if !tool_join(&b.bedrock, b.src, "bedrock.tower") || !tool_join(&b.foundation, b.src, "foundation.tower") || !prepare(&b) { return false; }
+    // The generated registry must be adjacent to its importer.
+    var units_dir: ByteBuffer = default; defer bytes_dispose(&units_dir);
+    if !tool_join(&units_dir, b.src, "compiler/units") || !copy_member(units_dir.data, ".", "backend_linux_registry.tower") { return false; }
+    // Link order follows the hosted ELF target. Null sources were bound in prepare.
+    var units: Unit[26] = {
+        {"compiler/units/driver_linux_x64.tower", "tower-driver.o", false, 0},
+        {"compiler/units/parser.tower", "tower-compiler-parser-nodes.o", false, 0},
+        {"compiler/parser_presentation.tower", "tower-compiler-parser-format.o", false, 0},
+        {"compiler/parser_integration.tower", "tower-compiler-parser-integration.o", false, 0},
+        {"compiler/units/template_build.tower", "tower-compiler-template-build.o", false, 0},
+        {"host/syntax_baseline.tower", "tower-compiler-syntax-host.o", false, 0},
+        {"library/graph_components.tower", "tower-shared-graph-components.o", false, 0},
+        {"compiler/units/semantics.tower", "tower-compiler-semantics.o", false, 0},
+        {"compiler/frontend_units.tower", "tower-compiler-frontend-units.o", false, 0},
+        {"compiler/units/entities.tower", "tower-compiler-entities.o", false, 0},
+        {"host/entity_lifecycle.tower", "tower-shared-lifecycle.o", false, 0},
+        {"host/legacy.tower", "tower-compiler-legacy.o", false, 0},
+        {null, "runtime-legacy-storage.o", false, 0},
+        {"compiler/utf8.tower", "tower-compiler-utf8.o", false, 0},
+        {"library/bytes.tower", "tower-compiler-bytes.o", false, 0},
+        {"compiler/units/interpreter.tower", "tower-compiler-interpreter.o", false, 0},
+        {"./backend_linux_registry.tower", "tower-backend-native.o", false, 0},
+        {null, "backend_registry_runtime.o", false, 0},
+        {"backend/linker_tower_wasm.tower", "tower-backend-linker.o", false, 0},
+        {"backend/linker_tower_macho.tower", "tower-backend-macho.o", false, 0},
+        {"backend/linker_tower_native.tower", "tower-backend-cli-linker.o", false, 0},
+        {"backend/linker_tower_hosted_elf.tower", "tower-backend-hosted-elf.o", false, 0},
+        {null, "runtime-allocate.o", true, 0},
+        {null, "runtime-trap.o", true, 0},
+        {"compiler/units/host_linux_driver.tower", "tower-compiler-host.o", true, 0},
+        {"compiler/units/work_linux.tower", "tower_work_host.o", true, 0}
+    };
+    var count = sizeof(decltype(units)) / sizeof(Unit);
+    if !compile_units(&b, &units[0], count, atoi(getenv("LANES"))) { return false; }
+    var archive: vector(u8*) = default; defer vector_dispose(&archive);
+    var objects: vector(u8*) = default; defer vector_dispose(&objects);
+    foreach (var &unit in &units) {
+        if !tool_process_argument(unit.archive ? &archive : &objects, unit.object) { return false; }
+    }
+    var ar: u8*[4] = {getenv("ARCHIVER"), "rcs", "host.a", null};
+    if !tool_process_argument(&archive, null) || !run(&ar[0], archive.data) { return false; }
+    var flags: u8*[10] = {"host.a", b.llvm, "-ldl", getenv("LLVM_RUNPATH"),
+        "-Wl,--export-dynamic-symbol=work_thread_entry", "-Wl,--export-dynamic-symbol=backend_register_targets",
+        "-Wl,--export-dynamic-symbol=backend_thread_entry", "-o", "package/towerc", null};
+    return arguments(&objects, &flags[0]) && tool_process_argument(&objects, null) && link(&b, objects.data) && install(&b);
+}
+
+fn publish(): bool {
+    var check: u8*[3] = {"./package/towerc", "--version", null};
+    var end: u8*[1] = {null};
+    if !run(&check[0], &end[0]) { return false; }
+    if tool_publish_directory("package", getenv("OUTPUT")) { return true; }
+    perror("publish compiler package"); return false;
+}
+
+if !build() || !publish() { message("Linux x64 compiler build failed\n"); exit(1); }

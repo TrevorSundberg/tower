@@ -143,7 +143,12 @@ function(tower_backend_integrate)
         DEPENDS "${foreign_tool}" "${input}" "${mangle_input}" BYPRODUCTS "${expanded}.wrap.rsp" VERBATIM)
     endif()
     # Only profile selection remains here; Tower imports own member ordering.
-    file(GENERATE OUTPUT "${input}" CONTENT "${source}")
+    if(triple MATCHES "^x86_64-.*linux.*gnu" AND targets AND NOT TOWER_BROWSER
+        AND NOT TOWER_BACKEND_TESTS AND NOT TOWER_EXECUTION_TESTS)
+      file(GENERATE OUTPUT "${input}" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/backend_linux_registry.tower")
+    else()
+      file(GENERATE OUTPUT "${input}" CONTENT "${source}")
+    endif()
     if(TOWER_SANITIZER)
       tower_runtime_object(tower-backend-${flavor} "${expanded}" "${triple}")
       add_custom_command(OUTPUT "${tower-backend-${flavor}_PRIMARY_OUTPUT}" APPEND

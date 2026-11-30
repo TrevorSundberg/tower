@@ -1,0 +1,30 @@
+import tower;
+import .compiler.execution_session;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
+
+var ScriptFuel: usize = 65536;
+
+fn script_find_checked_entry(program: ExecutionSession*, modules: void*, path: u8*, item: usize*): u8* {
+    var root = sem_get(program.program.root);
+    var found = false;
+    var signature = "Expected export fn script_entry(bytes: u8*): usize";
+    for (var i: usize = 0; i < root.items.length; i++) {
+        var f = sem_get(root.items.data[i]);
+        if f.kind == KType { continue; }
+        if f.kind != KFunction { return "Script modules require declaration-only top level"; }
+        if !f.exported || strcmp(f.name.data, "script_entry") != 0 { continue; }
+        var line: usize; var column: usize;
+        if strcmp(frontend_modules_location(modules, f.start, &line, &column), path) != 0 { continue; }
+        if found || f.external || f.body == null || f.type.scalar != SUSize || f.type.pointers != 0 || f.parameters.length != 1 { return signature; }
+        var argument = sem_get(f.parameters.data[0]);
+        if argument.type.scalar != SU8 || argument.type.pointers != 1 { return signature; }
+        *item = i;
+        found = true;
+    }
+    return found ? null : signature;
+}

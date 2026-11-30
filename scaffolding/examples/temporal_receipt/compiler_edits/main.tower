@@ -1,0 +1,4 @@
+import tower;
+import formula;
+extern fn invoice(cars: i32): i32;
+print(invoice(cars_for(7)));
