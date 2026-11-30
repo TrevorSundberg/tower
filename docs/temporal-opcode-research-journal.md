@@ -159327,3 +159327,30 @@ remain available. The WASI SDK 34, native LLVM 19, pinned Tower bootstrap
 and matched Playwright installation remain usable. The accepted build used
 a private cold TableGen and LLVM/WASI build. The storage inventory, exact
 owner paths and receiver checks accompany assignment a7e28050's evidence.
+
+#### Coordinator verification of the packaged browser compiler edit
+
+The packaged Rebuild ran the same compiler-source edits under retained and
+forced-cold execution. On the interpreter comment edit, two compilation
+units read the edited file and produced equal LLVM IR. The runtime reported
+23 direct object hits and the guest printed 4. Replacing XOR with OR in the
+same file changed the interpreter and evaluation objects and the guest
+printed 7. All 25 object inputs and the three linked reactor hashes agreed
+with the corresponding cold builds. The invalid edit produced the unknown
+local diagnostic, performed zero links, and generation 5 still printed 7.
+
+The comment took 7.110 s retained and 36.303 s cold. The operation edit
+took 8.343 s and 37.546 s. These are single observations on the four-worker
+Chromium setup recorded above. Each successful request still invoked three
+links. The object reuse path covers a single replacement within the
+packaged compiler source namespace, with a matching generator. It falls
+back to full compilation when the namespace changes.
+
+For coordinator receipt a7e28050, all 286 indexed evidence files verified.
+The restored Pages bundle had SHA-256
+bedb0009833ba3fe77949c42f3f5f657b669bdae5a141b71dcc040ddbd8da585.
+The manager independently hashed the 198 manifest assets in the candidate
+Git tree fc1d1f70 and checked the source ancestry of the WASI build
+69a63b2e. That tree descends from the concurrent Linux window publication.
+The common project editor with separate stdin and canvas panes has its own
+qualification on this compiler.
