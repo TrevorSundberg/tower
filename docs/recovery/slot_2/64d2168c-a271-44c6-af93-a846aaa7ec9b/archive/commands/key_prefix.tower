@@ -1,0 +1,68 @@
+import tower;
+struct Input { kind: u32; padding: u32; key: u16; scan: u16; flags: u32; time: u32; reserved: u32; extra: usize; tail: u64; }
+var Keyboard: u32 = 1;
+var KeyUp: u32 = 2;
+var KeyB: u16 = 66;
+var KeyAlt: u16 = 18;
+var KeyTab: u16 = 9;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn puts(message: u8*): i32;
+var accepted: u32 = 0;
+var calls: u32 = 0;
+var releases: u16[2];
+var invalid: bool = false;
+fn GetLastError(): u32 { return 0; }
+fn SendInput(count: u32, keys: Input*, size: i32): u32 {
+    calls++;
+    if size != 40 { invalid = true; }
+    if calls == 1 {
+        if count == 4 {
+            if keys[0].key != KeyAlt || keys[0].flags != 0 || keys[1].key != KeyTab || keys[1].flags != 0
+                || keys[2].key != KeyTab || keys[2].flags != KeyUp || keys[3].key != KeyAlt || keys[3].flags != KeyUp { invalid = true; }
+        } else {
+            if count != 2 || keys[0].key != KeyB || keys[0].flags != 0 || keys[1].key != KeyB || keys[1].flags != KeyUp { invalid = true; }
+        }
+        return accepted;
+    }
+    if count != 1 || keys[0].flags != KeyUp || calls > 3 { invalid = true; return 0; }
+    releases[calls-2] = keys[0].key;
+    // Deny the Tab release, exercising the independent Alt cleanup.
+    return convert(u32, keys[0].key != KeyTab);
+}
+fn send_keys(key: u16, alt: bool): bool {
+    var keys: Input[4] = default;
+    var count: u32 = 0;
+    if alt { keys[count++] = {kind: Keyboard, key: KeyAlt, ..default}; }
+    keys[count++] = {kind: Keyboard, key: key, ..default};
+    keys[count++] = {kind: Keyboard, key: key, flags: KeyUp, ..default};
+    if alt { keys[count++] = {kind: Keyboard, key: KeyAlt, flags: KeyUp, ..default}; }
+    var sent = SendInput(count, &keys[0], convert(i32, sizeof(Input)));
+    if sent == count { return true; }
+    printf("short keyboard input inserted=%u expected=%u error=%u\n", convert(usize, sent), convert(usize, count), convert(usize, GetLastError()), 0);
+    // Release only keys pressed by the accepted prefix. Attempt Alt even if
+    // releasing the other key fails. Never retry the shortcut.
+    var downs: u32 = 1 + convert(u32, alt);
+    if sent == downs && SendInput(1, &keys[downs], convert(i32, sizeof(Input))) != 1 { puts("failed to release shortcut key"); }
+    if alt && sent != 0 && SendInput(1, &keys[count-1], convert(i32, sizeof(Input))) != 1 { puts("failed to release Alt"); }
+    return false;
+}
+fn check_keys(): i32 {
+    for (var n: u32 = 0; n <= 4; n++) {
+        calls = 0; accepted = n;
+        if send_keys(KeyTab, true) != (n == 4) { return 1; }
+        if (n == 0 || n == 4) && calls != 1 { return 1; }
+        if (n == 1 || n == 3) && (calls != 2 || releases[0] != KeyAlt) { return 1; }
+        if n == 2 && (calls != 3 || releases[0] != KeyTab || releases[1] != KeyAlt) { return 1; }
+    }
+    for (var n: u32 = 0; n <= 2; n++) {
+        calls = 0; accepted = n;
+        if send_keys(KeyB, false) != (n == 2) { return 1; }
+        if n == 1 && (calls != 2 || releases[0] != KeyB) { return 1; }
+        if n != 1 && calls != 1 { return 1; }
+    }
+    if invalid { return 1; }
+    puts("verified all eight insertion prefixes and independent Alt release after Tab release refusal");
+    return 0;
+}
+extern fn exit(code: i32): void;
+exit(check_keys());

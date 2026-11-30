@@ -1,0 +1,13 @@
+import "../scaffolding/examples/vulkan_generated_draw/transition_report.tower";
+extern fn atoi(text: u8*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var hz = convert(u32, atoi(argv[2]));
+    var desktop: FullscreenDisplayMode = {width: 1024, height: 768, refresh_numerator: hz, refresh_denominator: 1};
+    var request: FullscreenDisplayMode = {width: 800, height: 600, refresh_numerator: hz, refresh_denominator: 1};
+    var kind = ProbeCase.Window;
+    if strcmp(argv[1], "--check-exclusive") == 0 { kind = ProbeCase.Exclusive; }
+    if strcmp(argv[1], "--check-focus") == 0 { kind = ProbeCase.Focus; }
+    return convert(i32, !transition_report(kind, desktop, request));
+}
