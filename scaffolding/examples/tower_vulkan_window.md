@@ -128,6 +128,8 @@ The Linux evidence covers a single graphics/present queue family. Native Windows
 
 ### Native Wayland
 
+Taking screenshots can affect a fullscreen presentation trace. On a headless Sway output using an RTX 3060 Laptop GPU, each of 35 live `grim` captures coincided with a `VK_SUBOPTIMAL_KHR` present and a swapchain replacement at the same extent. After the last capture the game presented 779 consecutive frames on one swapchain. Record the capture schedule when investigating repeated replacements. [Wayland and Vulkan trace comparison](../../docs/temporal-opcode-research-journal.md#same-size-wayland-swapchain-replacements-during-fullscreen-capture)
+
 Use an SDL3 build with the Wayland driver. The original host 12 Linux package bundled an X11-only SDL 3.2.24. On a Wayland session with a 1600×1000, 60 Hz output advertising the 1280×800 emulated mode, run the ordinary executable with each mode.
 
 ```bash

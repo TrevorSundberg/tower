@@ -164631,3 +164631,51 @@ and [editable paired application](../playground/examples/downloads/tower-paired-
 are versioned independently of the browser compiler. Assignment
 7928cb64-33c1-4ac0-9a2d-815163f09d55 covers the clean combined-source
 build and testing whether it pays to stop before optimization.
+
+### Same-size Wayland swapchain replacements during fullscreen capture
+
+In rendering job `f1e252b4-3099-4f48-b0b9-a0f1ce859754`, all 35
+same-size replacements in the sealed `4e8fb7ab` trace followed a
+`VK_SUBOPTIMAL_KHR` present. The other four creations opened the initial
+720×450 window, entered 640×400 desktop fullscreen, changed to 912×517,
+and returned to 640×400. All 1,081 acquisitions succeeded. On the released
+`b111f81d` sample, a suboptimal present counts as a presented frame and sets
+the swapchain's dirty flag. On the next eligible frame the owner drains the
+device, retires the old views, fence and chain, and creates replacements.
+The swapchain, device and SDL presentation modules have identical Git blobs
+on `b111f81d` and the reviewed main revision `a95c6b64`.
+[Presentation and recovery policy](../scaffolding/library/graphics/vulkan/swapchain.tower)
+
+The manager decoded the original GFXReconstruct capture and matched each
+acquired image and swapchain to its presentation and the corresponding
+Wayland buffer attachment and commit. The 39 surface-capability results
+were identical. On Sway 1.10.1 and wlroots 0.18.2, each of the 35 in-game
+`grim` captures locked the headless output for rendering and temporarily
+disabled direct scan-out. On exactly those 35 presents the client received
+updated DMA-BUF feedback between buffer attachment and commit. Their last
+acknowledged configure serials accounted for 12, 11 and 12 events across the
+three fullscreen extents. The timestamps of the two requested output changes
+provided anchors across clocks. Ordering within each trace is exact. The
+last chain served frames 302 through 1080, all successfully. NVIDIA's
+internal reason for the return code and individual SDL events were outside
+the trace. The observed statuses explain the replacements under Tower's
+published policy, so this review keeps that policy.
+
+Median time between client buffer commits was 24.060 ms across the 35
+same-size replacements and 16.043 ms across 1,042 intervals on a reused
+chain. The measurements include screenshot work, scheduling and application
+waits. The manager checked all 3,934,016 RGB pixels in the twelve retained
+captures against the game's castle pattern and both background colors.
+Both games exited 0 and restored the desktop. The traced Sway exited 139
+during subsequent observer cleanup. The ordinary repeat also took live
+screenshots and recorded 39 creations.
+
+The captures came from host 4's RTX 3060 Laptop GPU, NVIDIA 615.71.09,
+using GBM and GLES2 on a private 60 Hz output. Host 11's Quadro was visible
+but the worker account received permission denied opening its DRM render
+node. The fresh fixed-output and resize comparisons with and without live
+screenshots are assigned to the original host as
+`8e9e7cda-cb7c-45c7-83bd-b2cea2537e91`. This review covered the 32
+indexed files in the 400,421-byte packet, SHA-256
+`7a28c263521da1af2691145363c10ceae6ab8cb490fe5ba4c51c22f18ae31b69`,
+and the original sealed trace. It changes documentation only.
