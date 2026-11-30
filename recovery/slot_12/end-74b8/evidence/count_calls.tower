@@ -1,0 +1,26 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_output;
+extern fn __real_vkEndCommandBuffer(command: VkCommandBufferHandle*): i32;
+export fn __wrap_vkEndCommandBuffer(command: VkCommandBufferHandle*): i32 {
+    readback_size("audit_end", bits(usize, command)); return __real_vkEndCommandBuffer(command);
+}
+extern fn __real_vkQueueSubmit(queue: VkQueueHandle*, count: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32;
+extern fn __real_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32;
+extern fn vkGetFenceStatus(device: VkDeviceHandle*, fence: VkFenceHandle*): i32;
+extern fn exit(status: i32): void;
+
+export fn __wrap_vkQueueSubmit(queue: VkQueueHandle*, count: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    if count != 1 || fence == null || info == null || info.commandBufferCount != 1 || info.pCommandBuffers == null { puts("invalid audited submit"); exit(3); }
+    readback_size("audit_submit_command", bits(usize, *info.pCommandBuffers));
+    readback_size("audit_submit_fence", bits(usize, fence));
+    return __real_vkQueueSubmit(queue, count, info, fence);
+}
+export fn __wrap_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32 {
+    var result = __real_vkWaitForFences(device, count, fences, all, timeout);
+    if result == 0 {
+        if count != 1 || vkGetFenceStatus(device, *fences) != 0 { puts("missing signaled fence"); exit(3); }
+        readback_size("audit_signaled_fence", bits(usize, *fences));
+    }
+    return result;
+}
