@@ -1,0 +1,30 @@
+import tower;
+import lifetime_events;
+import .readback_output;
+extern fn strtoull(text: u8*, end: u8**, base: i32): u64;
+extern fn read(fd: i32, data: void*, size: usize): i64;
+extern fn exit(code: i32): void;
+fn next_event(kind: u64): Event {
+    var e: Event;
+    if read(0, bits(void*, &e), sizeof(Event)) != convert(i64, sizeof(Event)) || e.kind != kind {
+        readback_label("unexpected or missing event"); readback_decimal(kind); exit(3);
+    }
+    return e;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 4 { return 2; }
+    var device = strtoull(argv[1], null, 0);
+    var image = strtoull(argv[2], null, 0);
+    var memory = strtoull(argv[3], null, 0);
+    var stage = next_event(BindBuffer);
+    if device == 0 || image == 0 || stage.a == 0 || stage.b == 0 || stage.c != 0
+        || next_event(MapMemory).a != stage.b || next_event(UnmapMemory).a != stage.b
+        || next_event(DestroyBuffer).a != stage.a { return 3; }
+    var freed = next_event(FreeMemory);
+    var destroyed = next_event(DestroyImage);
+    var slot = next_event(FreeMemory);
+    var extra: u8;
+    if freed.a != stage.b || freed.b != device || destroyed.a != image || destroyed.b != device
+        || slot.a != memory || slot.b != device || memory == stage.b || read(0, bits(void*, &extra), 1) != 0 { return 3; }
+    return 0;
+}
