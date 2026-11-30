@@ -1,0 +1,7 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+
+// Linux test interposer. Both ordinary submits still reach the real loader.
+export fn vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32 {
+    return -1;
+}
