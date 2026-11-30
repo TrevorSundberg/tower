@@ -1,6 +1,6 @@
 # Tower Vulkan Window for Linux x86-64
 
-[Download the Linux x86-64 castle with the selected-output startup repair (1.3 MB)](../../../playground/examples/downloads/tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz?raw=1)
+[Download the Linux x86-64 castle with the selected-display desktop fullscreen repair (1.3 MB)](../../../playground/examples/downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz?raw=1)
 
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
 
@@ -44,32 +44,33 @@ original desktop returned after exit.
 ### Reproduce the Linux game archive
 
 Use `./bin/tower_vulkan_window` from rendering job
-`5a81305c-def7-4c09-8ad2-2b1b53acae93` (receipt SHA-256
-`db955f45ae12e78526fb3865f6e5c2b82d1b110905a7eb3764043a630c30c8b1`).
-The producer built the ordinary game at `ad2b4b0f` with the checked-in
+`747b14c9-c6fd-4b3c-9f04-85df8d069f2a` (receipt SHA-256
+`9ea3df7ed22fc3ab22386d0ef561cf21b1f1218f7dbb9bb182a4663d3a2e128c`).
+The producer built the ordinary game at `f1b0892a` with the checked-in
 x86-64 bootstrap, LLVM 19 and SDL 3.2.24. The previous archive supplies the
 launcher, SDL, ABI notes and licenses. From the repository root, use Bash,
 GNU tar, gzip, findutils and coreutils, and supply a fresh output filename.
-[Game build and link commands](https://github.com/TrevorSundberg/tower/blob/ad2b4b0f93eeb95fabbcd442e1fe715f3e643006/scaffolding/examples/tower_vulkan_window.md#build-and-open)
+[Game build and link commands](https://github.com/TrevorSundberg/tower/blob/f1b0892a07d806876cc478d816f89ec5e6181fa5/scaffolding/examples/tower_vulkan_window.md#build-and-open)
 
 ```sh
 scaffolding/examples/linux_window/package_display_modes.sh \
     /path/to/bin/tower_vulkan_window \
     playground/examples/downloads/tower-vulkan-window-b63a32f8-linux-x64.tar.gz \
-    ./tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz
+    ./tower-vulkan-window-f1b0892a-linux-x64.tar.gz
 ```
 
 | File | SHA-256 |
 | --- | --- |
-| `tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz` (1,298,305 bytes) | `d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b` |
-| `tower_vulkan_window` | `d35a2ba0871e30ba318e4b2d7f7c852587f9ac320d2f71c2dd45fcc058e804cf` |
+| `tower-vulkan-window-f1b0892a-linux-x64.tar.gz` (1,297,978 bytes) | `e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4` |
+| `tower_vulkan_window` | `9f3e1f2b5034ad8539f98a23d593b2bae79b3e0f13db30e0b917c93ddad1816c` |
 | `lib/libSDL3.so.0` | `a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf` |
 
-On two virtual Sway outputs, the first exclusive castle in this archive filled
-the selected output. Alt+Enter restored a floating 720×450 client at both
-output scales. [Package tests and compositor captures](../../../docs/temporal-opcode-research-journal.md#selected-output-startup-in-the-relocatable-linux-castle)
+On two virtual Sway outputs, the first visible frame from `./open --display 1
+--desktop` matched the settled 1600×1000 castle on the selected output.
+The focused primary kept its desktop throughout the capture.
+[Extracted-package captures](../../../docs/temporal-opcode-research-journal.md#desktop-fullscreen-from-the-relocated-linux-castle)
 
-[Previous archive and b63a32f8 recipe](https://github.com/TrevorSundberg/tower/blob/1edfd314f519209498e7d86bd0058bc0e8b26f9e/scaffolding/examples/linux_window/README.md#reproduce-the-linux-game-archive)
+[Previous archive and ad2b4b0f recipe](https://github.com/TrevorSundberg/tower/blob/c79d00c96d55c7c80b8328c464ce927307883404/scaffolding/examples/linux_window/README.md#reproduce-the-linux-game-archive)
 
 ### Reproduce the earlier 5824adeb archive
 
