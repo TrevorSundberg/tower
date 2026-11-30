@@ -13,7 +13,7 @@ fn check_capture(path: u8*, sibling_index: u8*): i32 {
         if frame >= 4 { frame += 2; }
         if !compare_frame(file, frame, true) { return 1; }
     } else {
-        return check_capture_stream(file) ? 0 : 1;
+        return check_capture(file) ? 0 : 1;
     }
     return ended(file) ? 0 : 1;
 }
