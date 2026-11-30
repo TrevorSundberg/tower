@@ -929,6 +929,15 @@ the small foundation module.
 
 The [fare meter](https://tower-lang.org/temporal_receipt/) shows which Tower callbacks ran after each input edit. The [source and native example](../scaffolding/examples/temporal_receipt/README.md) include the fresh-run control and the threshold cases.
 
+Choose **Editable script** in the project selector. The ordinary host writes
+`Host started` once. **Load script** compiles the marked file and its imports
+with the bundled Checked Fast runtime. The initial `P0` returns 21. Apply
+`P1` to see zero guest entries, then `Q1` to see one entry and a result of 22.
+**Run script fresh** starts an independent history from the current input.
+Changing the offset in `scripts/offset.tower` publishes a new generation from
+the retained input. A reached `print` refuses that generation and leaves the
+previous one available. **Execute** starts the ordinary host again.
+
 ## Checks
 
 For compiler body/continuation development, use the existing Linux native build

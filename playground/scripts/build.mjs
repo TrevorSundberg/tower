@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { mkdir, copyFile, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, cp, copyFile, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -30,6 +30,10 @@ if (!workerText.includes(objectHostMarker)) throw new Error('Missing compiler ob
 const objectHost = createHash('sha256').update(workerText).digest('hex');
 await writeFile(workerPath, workerText.replaceAll(objectHostMarker, objectHost));
 for (const file of ['index.html', 'style.css', 'CNAME']) await copyFile(path.join(root, file), path.join(dist, file));
+await cp(path.join(root, 'examples'), dist, {recursive:true});
+for (const file of ['script_watch.wasm','script_runtime.wasm'])
+  await copyFile(path.join(root, '../build/browser-wasi', file), path.join(dist, file));
+await copyFile(path.join(root, '../build/browser-wasi/byte_inspector.wasm'), path.join(dist, 'byte_inspector/byte_inspector.wasm'));
 await copyFile(path.join(root, '../build/browser-wasi/tower.wasm'), path.join(dist, 'tower.wasm'));
 let threads = false;
 try {
@@ -102,6 +106,7 @@ for (const name of ['@codemirror/view', '@codemirror/state', '@codemirror/comman
 }
 await writeFile(path.join(dist, 'THIRD-PARTY-NOTICES.txt'), licenses);
 await writeFile(path.join(dist, '.nojekyll'), '');
-tool('bash', [toolPath(path.join(root, 'scripts/build-temporal-receipt.sh')), toolPath(path.join(dist, 'temporal_receipt'))], {stdio:'inherit'});
+await cp(path.join(root, '../scaffolding/examples/temporal_receipt/site'), path.join(dist, 'temporal_receipt'), {recursive:true});
+await copyFile(path.join(root, '../build/browser-wasi/fare.wasm'), path.join(dist, 'temporal_receipt/fare.wasm'));
 tool(packager, [toolPath(dist), toolPath(path.join(root, '../scaffolding/examples'))], {stdio:'inherit'});
 console.log(`Static playground built: ${dist} (LLVM module ${llvm ? 'included' : 'not built'})`);

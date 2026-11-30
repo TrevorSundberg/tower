@@ -1,0 +1,97 @@
+import tower;
+import ide_state;
+import ide_types;
+import ide_text;
+import .library.bytes_interface;
+import script_entry;
+import .compiler.execution_history;
+import .compiler.execution_session;
+import .library.temporal_guest;
+import .library.temporal_history;
+
+// One serialized worker controller owns its catalog and published image. A
+// compiled candidate owns a separate checked root. The IDE module environment
+// outlives both and is borrowed only during the synchronous compiler call.
+struct IdeScriptGuest {
+    catalog: TemporalGuestCatalog; owner: TemporalGuestOwner;
+    active: TemporalGuestImage*; value: usize; entries: usize; compilations: usize;
+}
+export fn ide_script_open(namespace_id: u64): IdeScriptGuest* {
+    if namespace_id == 0 { return null; }
+    var guest = alloc(IdeScriptGuest, 1);
+    if guest != null { *guest = { catalog: { namespace_id: namespace_id, ..default }, ..default }; }
+    return guest;
+}
+fn ide_script_retire(image: TemporalGuestImage*): void {
+    if image != null {
+        if image.resource != null && !temporal_guest_unload(image) { trap("Script image still leased", 0); }
+        free(image);
+    }
+}
+export fn ide_script_close(g: IdeScriptGuest*): void {
+    if g.active != null && !temporal_guest_close(&g.owner) { trap("Script owner busy", 0); }
+    ide_script_retire(g.active);
+    free(g);
+}
+export fn ide_script_publish(g: IdeScriptGuest*, environment: void*, path: u8*, source: u8*, length: usize, seed: u8*, size: usize): bool {
+    g.entries = 0; g.compilations++;
+    if g.active != null { g.value = g.owner.history.calls.data[0].result; }
+    var program: ExecutionSession = default;
+    defer execution_session_close(&program);
+    if !execution_session_compile(&program, source, length, convert(u32, sizeof(usize)), environment) {
+        if program.error.length == 0 { ide_error("Cannot compile script"); }
+        else {
+            var state = ide_state(); state.error_fallback = null;
+            ide_require(bytes_assign_text(&state.error, program.error.data, program.error.length));
+        }
+        return false;
+    }
+    var item: usize;
+    var reason = script_find_checked_entry(&program, environment, path, &item);
+    if reason != null { ide_error(reason); return false; }
+    var image = alloc(TemporalGuestImage, 1);
+    if image == null { ide_error("Cannot allocate script image"); return false; }
+    *image = default;
+    defer ide_script_retire(image);
+    if !execution_guest_install(&g.catalog, image, &program) { ide_error("Cannot retain checked script entry"); return false; }
+    // The serial controller outlives every recording, repair and image lease.
+    var checked = bits(CheckedGuestImage*, image.resource);
+    checked.entered = &g.entries;
+    var revision = temporal_guest_revision(image, item, TemporalGuestProfile.CheckedFastV1, ScriptFuel);
+    if g.active != null { seed = null; size = 0; }
+    var change = temporal_guest_publish(&g.owner, image, revision, seed, size);
+    if change != TemporalGuestChange.Recorded { ide_error("Script recording refused (input, effects or fuel)"); return false; }
+    var old = g.active; g.active = image; image = old;
+    g.value = g.owner.history.calls.data[0].result;
+    return true;
+}
+export fn ide_script_input(g: IdeScriptGuest*, bytes: u8*, size: usize, fresh: bool): bool {
+    g.entries = 0;
+    if g.active == null { ide_error("Load a script before submitting input"); return false; }
+    g.value = g.owner.history.calls.data[0].result;
+    var temporary: TemporalGuestOwner = default;
+    defer { if temporary.history != null && !temporal_guest_close(&temporary) { trap("Fresh script still leased", 0); } }
+    var ok = false;
+    if fresh {
+        ok = temporal_guest_publish(&temporary, g.active, g.owner.revision, bytes, size) == TemporalGuestChange.Recorded;
+    } else {
+        ok = temporal_guest_repair(&g.owner, g.owner.revision, bytes, size);
+    }
+    if !ok { ide_error("Script input refused (width, effects or fuel)"); return false; }
+    g.value = (fresh ? temporary.history : g.owner.history).calls.data[0].result;
+    return true;
+}
+export fn ide_script_entries(g: IdeScriptGuest*): usize { return g.entries; }
+export fn ide_script_value(g: IdeScriptGuest*): usize { return g.value; }
+export fn ide_script_current_value(g: IdeScriptGuest*): usize {
+    return g.active == null ? 0 : g.owner.history.calls.data[0].result;
+}
+export fn ide_script_compilations(g: IdeScriptGuest*): usize { return g.compilations; }
+export fn ide_script_generation(g: IdeScriptGuest*): u64 { return g.owner.revision.generation; }
+export fn ide_script_reuse(g: IdeScriptGuest*): bool {
+    g.entries = 0;
+    if g.active == null { ide_error("No published script"); return false; }
+    var change = temporal_guest_publish(&g.owner, g.active, g.owner.revision, null, 0);
+    g.value = g.owner.history.calls.data[0].result;
+    return change == TemporalGuestChange.Reused;
+}

@@ -1,6 +1,7 @@
 import tower;
 import .library.vector;
 import script_inputs;
+import script_entry;
 import .compiler.module_read_status;
 import driver_request;
 import driver_types;
@@ -10,8 +11,6 @@ import syntax_baseline_api;
 import .compiler.syntax_version_types;
 import .compiler.execution_session;
 import .compiler.execution_history;
-import .compiler.foundation_tags;
-import .compiler.foundation_types;
 import .library.temporal_guest;
 import .library.script_import;
 import .library.bytes_types;
@@ -20,12 +19,9 @@ import .library.work_budget_types;
 
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
 extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
-extern fn sem_get(node: void*): FoundationNode*;
 extern fn work_thread_open_named(argument: void*, posix_entry: u8*, windows_entry: u8*): void*;
 extern fn work_thread_close(thread: void*): void;
-extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 
-var ScriptFuel: usize = 65536;
 struct ScriptGeneration {
     options: DriverOptions;
     request: DriverRequest;
@@ -83,26 +79,6 @@ fn script_open(r: ScriptResolver*, module: ScriptModule, namespace_id: u64): boo
     return true;
 }
 
-fn script_find_entry(g: ScriptGeneration*): u8* {
-    var root = sem_get(g.program.program.root);
-    var found = false;
-    var signature = "Expected export fn script_entry(bytes: u8*): usize";
-    for (var i: usize = 0; i < root.items.length; i++) {
-        var f = sem_get(root.items.data[i]);
-        if f.kind == KType { continue; }
-        if f.kind != KFunction { return "Script modules require declaration-only top level"; }
-        if !f.exported || !driver_same(f.name.data, "script_entry") { continue; }
-        var line: usize; var column: usize;
-        if !driver_same(frontend_modules_location(g.request.modules, f.start, &line, &column), g.request.source_path.data) { continue; }
-        if found || f.external || f.body == null || f.type.scalar != SUSize || f.type.pointers != 0 || f.parameters.length != 1 { return signature; }
-        var argument = sem_get(f.parameters.data[0]);
-        if argument.type.scalar != SU8 || argument.type.pointers != 1 { return signature; }
-        g.entry = i;
-        found = true;
-    }
-    return found ? null : signature;
-}
-
 fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
     g.options = { source: load.path, bedrock: "", foundation: "", jobs: 1, ..default };
     var request = &g.request;
@@ -144,7 +120,7 @@ fn script_compile(load: ScriptLoad*, g: ScriptGeneration*): bool {
         return false;
     }
     if g.inputs.failed { driver_error("Cannot retain a consistent script input snapshot: ", load.path); return false; }
-    var reason = script_find_entry(g);
+    var reason = script_find_checked_entry(&g.program, g.request.modules, g.request.source_path.data, &g.entry);
     if reason != null {
         if !driver_text(&load.diagnostic, load.path) || !driver_text(&load.diagnostic, ": ")
             || !driver_text(&load.diagnostic, reason) || !driver_text(&load.diagnostic, "\n") {
