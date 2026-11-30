@@ -160301,3 +160301,41 @@ The Pages tree adds the archive and its manifest entry to the preceding
 their Git blobs. The ordinary Pages workflow selects its Jenkins build
 independently. The download instructions link to immutable Git content
 so the binary is also available while hosted deployment progresses.
+
+### Host 12 paired native watcher qualification input, November 30
+
+Receiver assignment 933dc41b on public checkout `7e7264a7` verified
+the dc8aa23c packet and all six required members against the supplied
+manifest. On the AMD EPYC 7282 with Debian LLD 19.1.7, its installed
+application and replay reproduced all 21 producer stdout lines after
+normalizing elapsed microseconds. The balanced input edit called both
+guests and the join once and kept score 114. The unread-byte edit entered
+zero guests and zero host callbacks. The final duplicate emitted zero
+receipts. This run used the producer's private provider object. Its
+source bundle advertises `f32dd644` on `7146fd90`.
+
+The release qualification requires manager integration `87b5bab9`
+on `f2eee545`. The manifest supplied only the producer packet. Host 12
+lacked the manager bundle with SHA-256
+`c36cf4b5576bb192bca0b9962d3a11b1f5b9d0aec7393de761a5968a0595b8e0`
+and the integration Git object. Installed SDK linkage, directory recovery,
+depfiles and release qualification remain open at this input gate.
+Raw replay, receipt checks and environment are in the 933dc41b evidence
+archive. This entry records a functional control and makes no runtime
+change or performance comparison.
+
+The manager checked both archive digests, all 18 receiver file checksums,
+and the six specified producer members. Replacing only the elapsed
+microseconds made the receiver's 21 stdout lines identical to the earlier
+run. In the comment case both guest entries ran and the join, score and
+independent callbacks each ran zero times. Both the rejected edit and the
+cold comparison reported the missing local. The earlier debugger trace
+was copied into the packet. The new execution reproduced the application
+counters independently.
+
+Host 12 continuation `28029e1f` has the previous upload's full path and
+the checked reference outputs. Manager-side `git bundle verify` lists
+14 prerequisite commits for `87b5bab9`. All are reachable from published
+`f2eee545`. The installed-library link map, independent executions and
+qualified runtime download still require that build. The existing Pages
+distribution retains its original source and checks.
