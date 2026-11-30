@@ -198,7 +198,9 @@
     "worker.js.map": "36a71813ca94157aca877dd2db2a1fb811de5ba0cd15266dc6ff0668063cc9bd",
     "downloads/tower-linux-x64-013adc5c.tar.gz": "16576854382bb60952c43d9dd0b382b3d7e764db9a775a06a1c72f3d7c86556e",
     "downloads/tower-paired-watch-013adc5c.tar.gz": "a644b7a0a852701c8ec533becd3c688d7f46c65ca7dc2151a0506bf8e66ebfc3",
-    "downloads/tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz": "693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035"
+    "downloads/tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz": "693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035",
+    "downloads/tower-linux-x64-b1b32edd.tar.gz": "b1c60a5487112d4f0301b73a54457252e0b3dd53fb1ca33fb7ba275066b954b3",
+    "downloads/tower-paired-watch-b1b32edd.tar.gz": "7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411"
   },
   "provenance": {
     "bootstrapSha256": "45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e",
@@ -643,6 +645,26 @@
         "evidenceSha256": "0192f5260225848660edf28c891b3ae3ae1761173da45c4607ad5ea50dd731a4",
         "archiveSha256": "a644b7a0a852701c8ec533becd3c688d7f46c65ca7dc2151a0506bf8e66ebfc3",
         "executableSha256": "5321c14f97af3a659563f120506e22d3059c5520c4bd336da32b0f41d3052f58"
+      },
+      "downloads/tower-linux-x64-b1b32edd.tar.gz": {
+        "sourceCommit": "b1b32eddd7d4c3db666f52fa8547a92b5a520fab",
+        "sourceTree": "b254ed8b6fb334676461678b882ba3fceb4fa4e5",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "e90ff65c-dfbd-5ceb-ab49-8755fd4423d7",
+        "evidenceSha256": "134ff8f883f5f1d8b057ee57538e2c5bb06713ccfbaa516e1e443796b1a8125c",
+        "archiveSha256": "b1c60a5487112d4f0301b73a54457252e0b3dd53fb1ca33fb7ba275066b954b3",
+        "compilerSha256": "3c57a59637fbd02fcd62a5a7f995883f399a9b3d7b5f156f04429fd8f30fdbf6"
+      },
+      "downloads/tower-paired-watch-b1b32edd.tar.gz": {
+        "sourceCommit": "b1b32eddd7d4c3db666f52fa8547a92b5a520fab",
+        "sourceTree": "b254ed8b6fb334676461678b882ba3fceb4fa4e5",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "Debian LLVM 19.1.7",
+        "qualification": "e90ff65c-dfbd-5ceb-ab49-8755fd4423d7",
+        "evidenceSha256": "134ff8f883f5f1d8b057ee57538e2c5bb06713ccfbaa516e1e443796b1a8125c",
+        "archiveSha256": "7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411",
+        "executableSha256": "b2e19f84bf76aa0fa39f8a6e1cde7ae539079ae026ae5583a26bc916bcb2e0d9"
       }
     },
     "exampleDelivery": {
