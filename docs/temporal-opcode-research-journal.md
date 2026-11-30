@@ -163310,3 +163310,17 @@ instrumentation. UBSan is unavailable in this Tower instrumenter. The normal
 live-edits controller now accepts `TOWER_SIGNATURE_EDITS=callback` for the
 five-save regression. Direct and retained both passed it at one and four
 lanes. No production binary or browser asset changed.
+
+The receiver verified the 1,834 indexed files in archive
+`50b0f41295c4b22ff467b9cb164e9c4187371b9e2713511419aaf53d8c891e61`.
+The four paired blocks reproduced the production request medians above.
+The raw records cover 15 accepted and three rejected saves at each width.
+The five-save controller's direct and retained Foundation and object bytes
+agreed within each width. Across widths the entry Foundation names include
+the test directories `j1` and `j4`. Replacing only that directory prefix
+made the files identical. Undo restored each original byte stream. The
+receiver ran the linked Linux guests and observed 15, 25 and 35, and
+matched all 22 controller depfile sources to the integrated tree.
+Follow-up `7898c5cb-498a-4c41-b0ba-34b99fb3bbb1` measures per-edit
+latency and retained memory over repeated valid, rejected and restored
+saves through the ordinary import-driven Linux compiler build.
