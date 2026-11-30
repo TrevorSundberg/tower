@@ -165530,3 +165530,38 @@ own transport from that integration commit.
 PATH="$(brew --prefix coreutils)/bin:$PATH" \
   scaffolding/examples/macos_window/check_bound_vertex.sh "$PACKET/transport" "$PWD/report" --perspective
 ```
+
+### Apple silicon window through a perspective edit and resize
+
+The standing macOS workflow built main `7f8d3bbbb133d85d193bd590b24f0c9b05b6e445`
+and ran its arm64 executable on macOS 15. Cocoa presented through
+`VK_EXT_metal_surface`, MoltenVK 1.4.2 and the Apple Paravirtual device
+(UUID `0000106b0f0802050000000000000000`, graphics and present family 0).
+WindowServer reported window 35 on Apple Virtual display 1, 1024×768 at
+scale 1. The observer posted one C press to the game and then dragged the
+window corner. All three captures kept that window ID, display and ICC
+profile. The trace recorded three buffer updates, 57 binds, 57 draw calls
+and 57 presents. The app and observer each exited 0.
+[Apple silicon job and artifacts](https://github.com/TrevorSundberg/tower/actions/runs/46464785239)
+
+Independent replay decoded the three full-desktop PNGs, verified their
+embedded profiles against the accompanying ICC bytes and compared every
+client pixel with the unequal-clip-w reference evaluated at pixel centers.
+The initial 64×32 frame had 1,888 clear pixels and 160 triangle pixels.
+Changing vertex 1 from 0.5 to 0.75 preserved those counts. At 192×96
+there were 16,992 clear pixels and 1,440 triangle pixels. All 22,528
+RGB values across the three observations matched exactly, including all
+1,760 covered reds rounded to nearest. All twelve probe observations
+distinguished perspective from affine interpolation. At (17,7) the
+observed red changed from 60 to 81, while affine interpolation predicts
+87 and 125. The mismatched-profile control was rejected as expected.
+
+The native report ZIP has SHA-256
+`b0244aa3fec7a810211b4ce4faadc270778e177718cdc227fa61c449e088f3e0`.
+All 59 indexed report files and seven package files matched their
+manifests. The universal app archive used by the native job has SHA-256
+`693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035`.
+It includes x86-64 and arm64 executable slices and the 880-byte vertex
+and 348-byte fragment modules identified above. This run qualifies the
+arm64 path on the virtual display. Intel perspective presentation,
+physical-panel scanout and performance remain unmeasured by this run.

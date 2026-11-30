@@ -703,3 +703,15 @@ transitions workflow after publishing the reviewed source.
 ```bash
 gh workflow run macos_window.yml --repo TrevorSundberg/tower --ref main -f bound_vertex=true
 ```
+
+To try the perspective scene on a Mac, extract the app archive inside the
+`bound-vertex-macos-window` artifact and run the command below. Press C
+to change the middle vertex value, then resize the window. The archive
+tested on arm64 has SHA-256
+`693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035`.
+[Download the tested package](https://nightly.link/TrevorSundberg/tower/suites/125677501778/artifacts/15399229358)
+· [Apple silicon captures and pixel comparison](../../../docs/temporal-opcode-research-journal.md#apple-silicon-window-through-a-perspective-edit-and-resize)
+
+```bash
+"Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --bound-vertex --perspective --adapter 0
+```
