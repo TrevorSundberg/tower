@@ -2077,6 +2077,54 @@ export fn frontend_object_reads(environment: ModuleEnvironment*, output: u8*, ca
     return root ? size : 0;
 }
 
+// A nested worker owns this scope for one optimized library object. Registered
+// imports complete in environment.used. A miss before a successful fallback
+// reaches the same ordinary observer used by temporal script revalidation.
+struct ObjectLookupTrace {
+    environment: ModuleEnvironment*;
+    missing: vector(u8);
+    complete: bool;
+}
+
+var ObjectLookupLimit: usize = 65536;
+
+fn object_lookup_observe(context: void*, path: u8*, status: u32, data: u8*, size: usize): void {
+    var trace = bits(ObjectLookupTrace*, context);
+    if !trace.complete { return; }
+    var length = syntax_text_length(path) + 1;
+    trace.complete = status == ModuleMissing && length <= ObjectLookupLimit - trace.missing.length
+        && bytes_append(&trace.missing, path, length);
+}
+
+export fn frontend_object_trace_open(environment: ModuleEnvironment*): ObjectLookupTrace* {
+    if environment == null || environment.observe_disk != null || environment.read_input != null
+        || environment.fixture_parent != null || environment.test_discovery != null { return null; }
+    var trace = alloc(ObjectLookupTrace, 1);
+    if trace != null {
+        *trace = { environment: environment, complete: true, ..default };
+        frontend_modules_observe_disk(environment, bits(void*, trace), object_lookup_observe);
+    }
+    return trace;
+}
+
+export fn frontend_object_trace_reads(trace: ObjectLookupTrace*, output: u8*, capacity: usize): usize {
+    if trace == null || !trace.complete { return 0; }
+    var size = frontend_object_reads(trace.environment, output, capacity);
+    if size == 0 || size > ObjectLookupLimit - trace.missing.length { return 0; }
+    if output != null && trace.missing.length != 0 {
+        if trace.missing.length > capacity - size { return 0; }
+        copy(output + size, trace.missing.data, trace.missing.length);
+    }
+    return size + trace.missing.length;
+}
+
+export fn frontend_object_trace_close(trace: ObjectLookupTrace*): void {
+    if trace == null { return; }
+    frontend_modules_observe_disk(trace.environment, null, null);
+    vector_dispose(&trace.missing);
+    free(trace);
+}
+
 // Both spans are owned by this synchronous host request. Reject malformed
 // receipts as well as an observed path. Paths come from the frozen recipe.
 export fn frontend_object_spares(reads: u8*, size: usize, changed: u8*): bool {

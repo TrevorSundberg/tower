@@ -26,30 +26,33 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
     try { new Uint8Array(e.memory.buffer).set(bytes, p); return action(p); }
     finally { e.free(p); }
   }
+  function objectReceipt(trace) {
+    if (!e.frontend_object_reads || !e.tw_llvm_check_library_object) return undefined;
+    const read = trace ? e.frontend_object_trace_reads : e.frontend_object_reads;
+    const owner = trace || modules.environment;
+    const size = read(owner,0,0);
+    if (!size || size > 64 * 1024) return undefined;
+    const p = e.malloc(size);
+    if (!p) throw new Error('Unable to allocate compiler read receipt');
+    try {
+      if (read(owner,p,size) !== size) throw new Error('Compiler read receipt changed');
+      const raw = e.tw_llvm_before();
+      const memory = new Uint8Array(e.memory.buffer);
+      const reads = memory.slice(p,p+size);
+      const end = memory.indexOf(0,raw);
+      if (!raw || end < raw) throw new Error('Missing verified LLVM IR');
+      return {reads,readSize:size,lookupVersion:trace ? 1 : undefined,raw:end > raw && end-raw < 8*1024*1024 ? memory.slice(raw,end+1) : undefined};
+    } finally { e.free(p); }
+  }
   return {
     module,
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
     dependencies: modules.dependencies,
-    objectReceipt() {
-      if (!e.frontend_object_reads || !e.tw_llvm_check_library_object) return undefined;
-      const size = e.frontend_object_reads(modules.environment,0,0);
-      if (!size || size > 64 * 1024) return undefined;
-      const p = e.malloc(size);
-      if (!p) throw new Error('Unable to allocate compiler read receipt');
-      try {
-        if (e.frontend_object_reads(modules.environment,p,size) !== size) throw new Error('Compiler read receipt changed');
-        const raw = e.tw_llvm_before();
-        const memory = new Uint8Array(e.memory.buffer);
-        const reads = memory.slice(p,p+size);
-        const end = memory.indexOf(0,raw);
-        if (!raw || end < raw) throw new Error('Missing verified LLVM IR');
-        return {reads,readSize:size,raw:end > raw && end-raw < 8*1024*1024 ? memory.slice(raw,end+1) : undefined};
-      } finally { e.free(p); }
-    },
-    sparesObject(receipt,paths) {
+    objectReceipt:() => objectReceipt(),
+    sparesObject(receipt,paths,namespaceChanged = false) {
       // A prefix ending at a name boundary is still a syntactically valid list.
-      if (!receipt?.reads || receipt.reads.byteLength !== receipt.readSize || !e.frontend_object_spares) return false;
+      if ((namespaceChanged && (receipt?.lookupVersion !== 1 || !e.frontend_object_trace_reads)) || !receipt?.reads || receipt.reads.byteLength !== receipt.readSize || !e.frontend_object_spares) return false;
       const encoder = new TextEncoder();
       return withBytes(receipt.reads,p => paths.every(path =>
         withBytes(encoder.encode(path+'\0'),n => !!e.frontend_object_spares(p,receipt.readSize,n))));
@@ -87,7 +90,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         return new Uint8Array(e.memory.buffer, e.backend_reactor_bytes(link), e.backend_reactor_size(link)).slice();
       } finally { e.backend_link_close(link); }
     },
-    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, previousRaw, target = 'wasm32-unknown-unknown' } = {}) {
+    compile(source, { inputs = {}, emit = 'wasm', library = false, optimize = true, previousRaw, collect = false, target = 'wasm32-unknown-unknown' } = {}) {
       if (!['wasm', 'object', 'executable', 'foundation'].includes(emit)) throw new Error('Unknown output format: ' + emit);
       const triple = new TextEncoder().encode(target + '\0'), triplePointer = e.malloc(triple.length);
       if (!triplePointer) throw new Error('Unable to allocate target name');
@@ -109,9 +112,13 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       const text = new TextEncoder().encode(source);
       const pointer = e.malloc(text.length || 1);
       if (!pointer) throw new Error('Unable to allocate foundation source memory');
+      let trace;
       try {
         new Uint8Array(e.memory.buffer).set(text, pointer);
         const flags = (emit === 'object' ? 1 : 0) | (library ? 2 : 0) | (emit === 'foundation' ? 4 : 0) | (optimize ? 0 : 8);
+        const collectObject = collect && flags === 3 && target === 'wasm32-unknown-unknown';
+        if (collectObject && e.frontend_object_trace_reads && e.frontend_object_trace_close)
+          trace = e.frontend_object_trace_open?.(modules.environment);
         let response;
         if (previousRaw && e.tw_llvm_check_library_object && flags === 3 && target === 'wasm32-unknown-unknown') {
           if (!previousRaw.length || previousRaw.at(-1) !== 0) throw new Error('Invalid retained LLVM text');
@@ -121,9 +128,9 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         if (result.status === 'reuse-object') return result;
         if (result.status === 'error') return moduleDiagnostic(result, modules.sourceMap());
         if (emit === 'foundation') return {...result, foundation:string(e.tw_llvm_foundation()), before:string(e.tw_llvm_before()), after:string(e.tw_llvm_after())};
-        return { ...result, sourceMap:modules.sourceMap(), before: string(e.tw_llvm_before()), after: string(e.tw_llvm_after()), disassembly: e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : '',
+        return { ...result, receipt:collectObject ? objectReceipt(trace) : undefined, sourceMap:modules.sourceMap(), before: string(e.tw_llvm_before()), after: string(e.tw_llvm_after()), disassembly: e.tw_llvm_disassembly ? string(e.tw_llvm_disassembly()) : '',
           [result.format === 'object' ? 'object' : result.format === 'wasm' ? 'wasm' : 'binary']: new Uint8Array(e.memory.buffer, e.tw_llvm_bytes(), e.tw_llvm_size()).slice() };
-      } finally { e.free(pointer); }
+      } finally { if (trace) e.frontend_object_trace_close(trace); e.free(pointer); }
     },
   };
 }
