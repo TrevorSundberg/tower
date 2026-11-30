@@ -33,6 +33,11 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
       expect(bytes.length).toBe(6380079);
       expect(sha256).toBe('693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035');
     }
+    if (name.includes('Linux')) {
+      expect(download.suggestedFilename()).toBe('tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz');
+      expect(bytes.length).toBe(1298305);
+      expect(sha256).toBe('d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b');
+    }
     if (name.includes('Windows')) {
       expect(download.suggestedFilename()).toBe('tower-vulkan-window-60c00e53-win64.zip');
       expect(bytes.length).toBe(1247379);
