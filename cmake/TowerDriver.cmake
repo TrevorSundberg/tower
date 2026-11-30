@@ -194,6 +194,7 @@ function(tower_driver_integrate)
     add_executable(tower-script-static EXCLUDE_FROM_ALL "${script-static_OBJECT}" "${static_runtime}")
     set_target_properties(tower-script-static PROPERTIES LINKER_LANGUAGE C)
     add_custom_target(check-script-native
+      COMMAND "$<TARGET_FILE:tower-script-checks>" --pair-native
       COMMAND "$<TARGET_FILE:tower-script-checks>" --native
       COMMAND "$<TARGET_FILE:tower-script-bridge>" --native
       DEPENDS tower-script-checks tower-script-host tower-script-bridge towerc VERBATIM)
