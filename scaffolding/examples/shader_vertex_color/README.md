@@ -291,7 +291,10 @@ The 384-byte fragment SHA-256 is
 `18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286`.
 The two 8192-byte frames in `scaled.rgba` have combined SHA-256
 `5cc5f2b694f5f273e04d72ba9403a4c0b6ae0c6dcb6a2505c2e3c151dd6c723c`.
-WebGPU device execution of the scaled fragment needs separate qualification.
+Chromium WebGPU on a Quadro RTX 6000 produced the same two frames with the
+offline-translated fragment. The canvas and X11 desktop captures matched the
+queue readback before and after the vertex edit. All 320 covered red values
+were within 5/8 code of the rational prediction. [WebGPU qualification](../../../docs/temporal-opcode-research-journal.md#half-scale-perspective-fragment-on-a-visible-webgpu-canvas)
 
 ## Display the two configurations on Linux
 

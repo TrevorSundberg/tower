@@ -164401,3 +164401,43 @@ The evidence packet includes the two ZIPs, GitHub metadata, source,
 per-file checks, command logs, timing samples and Pages delta. Atomic
 publication, Jenkins selection and live delivery verification belong to
 the rendering manager.
+
+### Half-scale perspective fragment on a visible WebGPU canvas
+
+Worker `274cf953-f193-4093-aa4c-78ddf3801f65` used Chromium 156.0.8078.108
+on a Quadro RTX 6000 (Vulkan driver 615.71.10) with a 1440×900 virtual X11
+desktop. The tested browser harness was a clean export of `3e71fe4b`. Its
+five shader inputs matched the implementation at `f55396ed`. The installed
+Linux x64 compiler had SHA-256
+`519ecbb1543681c467ac87f324de7715dfb8feaad9472018a4338d36960f20df`.
+The manager verified all 193 entries in the evidence archive, SHA-256
+`7530bae9d0348e1b961193b1ceea7c5092f2ba820a82b8fd8a974b844a9e8057`.
+
+All five `webgpu-spirv` entries at one and four compiler jobs matched the
+retained Vulkan modules and passed `spirv-val --target-env vulkan1.1`. The
+384-byte fragment loads the interpolated scalar and multiplies it by the
+binary32 constant 0.5 in one `OpFMul`. Independently translating it with
+naga-wasi-cli 0.1.0 reproduced the WGSL bound by the browser, SHA-256
+`21844fe8fe33344fb461bb189c6b90a4d7046c71e389731c7548893500f25003`.
+The staged site used the ordinary perspective sample with this generated
+fragment. Both draws used one pipeline. Between draws a four-byte GPU
+copy changed the second vertex's red input from 0.5 to 0.75.
+
+The manager decoded the browser and X11 screenshots using their respective
+canvas origins and compared each 64×32 image with the completed texture
+readback. Both frames matched byte for byte. Their combined SHA-256 was
+`5cc5f2b694f5f273e04d72ba9403a4c0b6ae0c6dcb6a2505c2e3c151dd6c723c`,
+also the hash of the native RTX 3060 Vulkan pair. The unscaled perspective and
+flat controls each matched their own native pair. Chromium mobile emulation
+at device pixel ratios 1.375 and 2.625 reproduced the scaled readback.
+
+Against exact rational perspective interpolation and halving at pixel
+centers, 156 of 160 covered red values rounded to nearest before the edit
+and 155 of 160 after. The others were one code low. Maximum absolute errors
+were 129/248 and 367/656 of an 8-bit code respectively, within the 5/8-code
+bound. Substituting the unscaled readback exceeded that bound at all 160
+covered pixels in each frame. Every covered green, blue and alpha byte
+matched, as did all 3,776 clear RGBA pixels. The run measured functional
+output on one desktop adapter. It did not measure frame time, physical
+scanout or native mobile execution. This review changes documentation only.
+[Shader source, contract and reproduction](../scaffolding/examples/shader_vertex_color/README.md#halve-the-interpolated-red-in-the-fragment)
