@@ -163528,3 +163528,82 @@ and restoration checks. PowerShell verified these software receipts and
 the secondary-output preference against a two-output fixture. The Windows
 workflow retains the staging procedure previously run on Windows Server
 2022. Its first matching native run remains the acceptance check.
+
+### Explicit SDL monitor selection awaiting native Apple silicon qualification
+
+Host 4 used the ordinary game at `b63a32f896a3dd8b9c00e6bf05b3751554fb891a`
+and the workflow compiler sources at `dcd640ac37b163d1839406129ef1766ec4d32d09`.
+The worker checkout started at `d821b618`. The two supplied archives had
+empty required-member lists. Their receipt hashes and all 294 and 89 inner
+manifest entries verified. The first archive (SHA-256
+`d9869bf1ea8758a6294159af1676549df875aeef9762cdb4fd7126ecdf851021`)
+contains the two-output Wayland and single-output X11 game measurements.
+The second (`7b9c91ac17b2847d64fd6002ade2ac04b0e4d3a302a2d9ab7be19426f457c276`)
+contains the earlier cross-build. The successful Apple Virtual display run
+46405385634 launched `a4586805` with an unselected exclusive timing.
+Neither packet observes an explicit SDL ID in the game on a Mac. The CPU
+row and oracle sources again matched their recorded SHA-256 values at
+`3dd5f11f`, the child of `a580e70a` that added the files. Their bytes and
+hashes are in the handoff's fixture directory.
+
+**Build evidence.** On x86-64 Linux (Ryzen 7 5800H, 16 logical CPUs),
+the checked-in bootstrap built the workflow compiler with two Ninja lanes,
+one Tower worker and LLVM 19.1.7. Its local executable hash is
+`b04994025af8bf2f6be285bc76126edd2e075cd772a5a89ceae0a0f4182e4db6`.
+To fit the available disk, the build took the vendor framework, loader,
+MoltenVK, ICD description and notices from the verified prior transport.
+All 277 entries of its SDK manifest matched, including the downloaded
+libSystem stub and rcodesign 0.29.0. The game and shader resources were
+built from the pinned release. Two separate package directories produced
+identical 6,377,090-byte archives with SHA-256
+`f102aae24b107aae57793d4050875318f516bf819bbcc0565ed36d2b23c59469`.
+The arm64 and x86_64 executable hash is
+`ac63436d9d3525e3ad8fe158186861cfbd80802ed848d527f4cf534fb6fa3939`.
+Both slices, ordinary bundle entry, selected-display CLI and pinned game
+depfile were checked. Packaging ran in 7.18 and 7.19 s wall, 7.27 and
+7.30 s CPU, 211,680 and 211,172 KiB peak RSS. The compiler, SDK and
+release inputs were warm for the second fresh package.
+
+**Observer changes.** The previous exclusive timing check read the main CG
+display. The new opt-in check matches SDL bounds to a unique Cocoa screen,
+captures the full selected display, and verifies the current CG mode and
+backing dimensions on the screen containing the foreground game window.
+The default placement, selected desktop, selected exclusive and absent-ID
+launches each have a separate exit and all-screen restoration check.
+The arm64 observer object reproduced twice with SHA-256
+`398dd06693178fa3bf33c9fd4864eed9bb9b51de0c978d033ca95b37a2b3fd80`.
+The initial observer compile diagnosed an indirect import of the phase
+helper. Importing its declaring module fixed it. The existing game,
+shader and runtime sources are unchanged by these checks.
+
+**Local checks and limits.** A private 1280×800 TigerVNC session ran a
+Linux link of the same bundle entry and the Tower planner with an SDL
+bounds bridge in place of Cocoa. Both independent listings matched. The
+planner chose ID 1 and its advertised 1280×720 at 55296000/921600. The
+game refused absent ID 4294967295 with status 1. SDL dummy's unknown
+refresh produced the planner's explicit rejection. A first rehearsal
+compile lacked the SDL3 include prefix. Subsequent builds used the pinned
+framework headers under both include paths. Five warm launches of the
+inventory and planner at CPU affinity 2, and five at 2–5, verified the
+same output each time. Both paths took 0.01 s wall at timer resolution,
+0.00–0.01 s CPU and about 6–7 MiB RSS. Enumeration runs on the SDL main
+thread with one display array and one selected offer array released on exit.
+The game executes no additional observer code. These are process-startup
+measurements and do not measure rendering speed.
+
+ASan on the reachable Tower planner IR and UBSan on the C field reader
+completed the X11 sizing and offer check. The packet includes symbol and
+link maps. TSan instrumented the planner but exited 139 during startup in
+both PIE and non-PIE attempts. The host denied its personality call to
+disable address randomization. The Apple bridge, vendor driver and native
+game were outside the Linux sanitizer run.
+
+**Native acceptance remains open.** Host 4 has no Darwin arm64
+WindowServer or Xcode. The public dedicated workflow had one successful
+older run and one workflow validation failure. The worker has read-only
+publication access. The manager can run the existing package and arm64
+jobs after publishing the observer and dispatch inputs. The partial or
+completed native artifact must supply Apple's seal check, SDL/Cocoa/CG
+identity, actual adapter/driver, modes, frame counts, display captures and
+restoration. A single virtual screen leaves secondary placement open.
+[Dispatch inputs and replay](../scaffolding/examples/macos_window/README.md#explicit-monitor-selection-on-apple-silicon)

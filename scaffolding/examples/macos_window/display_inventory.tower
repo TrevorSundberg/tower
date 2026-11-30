@@ -2,6 +2,8 @@
 // reads SDL_DisplayMode through the vendor's header, including both Hz fields.
 import tower;
 import exclusive_observer;
+import transition_observer;
+import library.graphics.display_mode;
 import library.graphics.native_window;
 import library.graphics.vulkan.readback_device;
 
@@ -35,4 +37,49 @@ export fn exclusive_inventory(): bool {
         }
     }
     return true;
+}
+
+// SDL instance IDs belong to the video session. Bind each to a unique
+// WindowServer rectangle before choosing an offer from that display only.
+extern fn mac_screen_for_display(display: u32): u32;
+extern fn mac_monitor_timing(request: FullscreenDisplayMode*, wanted: u32, frame: MacFrame*, w: i32, h: i32): bool;
+
+export fn monitor_plan(): bool {
+    if !SDL_InitSubSystem(SdlVideo) { return window_error("initialize monitor observer"); }
+    defer SDL_QuitSubSystem(SdlVideo);
+    var count: i32 = 0;
+    var displays = SDL_GetDisplays(&count);
+    if displays == null { return window_error("enumerate monitors"); }
+    defer SDL_free(bits(void*, displays));
+    var primary = SDL_GetPrimaryDisplay();
+    if count <= 0 || primary == 0 { return window_error("identify primary monitor"); }
+    var selected = primary;
+    for (var i: i32 = 0; i < count; i++) {
+        var id = displays[i];
+        if mac_screen_for_display(id) == 0 { return false; }
+        if selected == primary && id != primary { selected = id; }
+    }
+    var current = SDL_GetCurrentDisplayMode(selected);
+    if current == null { return window_error("read selected current timing"); }
+    var n: i32 = 0;
+    var modes = SDL_GetFullscreenDisplayModes(selected, &n);
+    if modes == null { return window_error("read selected exclusive timings"); }
+    defer SDL_free(bits(void*, modes));
+    var best = OfferRank.None;
+    var index: i32 = 0;
+    for (var i: i32 = 0; i < n; i++) {
+        var rank = rank_offer(window_display_timing(current), window_display_timing(modes[i]));
+        if convert(u32, rank) > convert(u32, best) { best = rank; index = i; }
+    }
+    if best == OfferRank.None { puts("no advertised timing with a known refresh"); return false; }
+    readback_number("primary_sdl", primary);
+    readback_number("selected_sdl", selected);
+    return mac_inventory_mode("selected_offer", selected, modes[index]);
+}
+
+export fn monitor_pixels(request: FullscreenDisplayMode*, expected_screen: u32, mode: i32, capture: bool): bool {
+    var run: Run = { floating: -1, capture: capture, geometry_ok: true, pixels_ok: true, ..default };
+    if !phase(&run, "monitor", mode, 1, true) { return false; }
+    return mac_monitor_timing(request, expected_screen, &run.initial, run.client_w, run.client_h)
+        && run.geometry_ok && run.pixels_ok;
 }

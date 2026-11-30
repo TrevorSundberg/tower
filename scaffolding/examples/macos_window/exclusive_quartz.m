@@ -39,8 +39,7 @@ static double activeHz(CGDirectDisplayID display, CGDisplayModeRef active) {
     return hz;
 }
 
-static NSDictionary *snapshot(void) {
-    CGDirectDisplayID display = CGMainDisplayID();
+static NSDictionary *snapshot(CGDirectDisplayID display) {
     CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
     if (!mode) return nil;
     CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(display);
@@ -81,8 +80,7 @@ bool mac_inventory_mode(const char *label, SDL_DisplayID display, const SDL_Disp
 }
 #endif
 
-bool mac_active_timing(const Timing *t, uint32_t windowDisplay, int32_t pw, int32_t ph) {
-    CGDirectDisplayID display = CGMainDisplayID();
+static bool activeTiming(CGDirectDisplayID display, const Timing *t, uint32_t windowDisplay, int32_t pw, int32_t ph) {
     CGDisplayModeRef active = CGDisplayCopyDisplayMode(display);
     if (!active) return false;
     recordMode("cg_current", display, active);
@@ -94,6 +92,10 @@ bool mac_active_timing(const Timing *t, uint32_t windowDisplay, int32_t pw, int3
     CGDisplayModeRelease(active);
     printf("system_timing_matches=%d window_display=%u\n", ok, windowDisplay);
     return ok;
+}
+
+bool mac_active_timing(const Timing *t, uint32_t windowDisplay, int32_t pw, int32_t ph) {
+    return activeTiming(CGMainDisplayID(), t, windowDisplay, pw, ph);
 }
 
 // Cleanup uses the saved display identity and all recorded mode properties.
@@ -112,22 +114,100 @@ static bool repair(NSDictionary *saved, NSDictionary *now) {
             else CGCancelDisplayConfiguration(config);
         }
         printf("session_repair_result=%d\n", result);
-        if (result == kCGErrorSuccess && [saved isEqual:snapshot()]) return true;
+        if (result == kCGErrorSuccess && [saved isEqual:snapshot(display)]) return true;
     }
     return false;
 }
 
+#ifdef TOWER_DISPLAY_INVENTORY
+extern bool monitor_plan(void);
+extern bool monitor_pixels(const Timing *, uint32_t, int32_t, bool);
+static CGDirectDisplayID expectedScreen;
+static int32_t monitorMode;
+
+uint32_t mac_screen_for_display(SDL_DisplayID id) {
+    SDL_Rect bounds;
+    if (!SDL_GetDisplayBounds(id, &bounds)) {
+        fprintf(stderr, "SDL_GetDisplayBounds(%u): %s\n", id, SDL_GetError());
+        return 0;
+    }
+    CGRect rect = CGRectMake(bounds.x, bounds.y, bounds.w, bounds.h);
+    CGDirectDisplayID found = 0;
+    for (NSScreen *screen in NSScreen.screens) {
+        CGDirectDisplayID number = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+        if (!CGRectEqualToRect(CGDisplayBounds(number), rect)) continue;
+        if (CGDisplayIsInMirrorSet(number)) { fputs("mirrored screen cannot establish independent placement\n", stderr); return 0; }
+        if (found) { fputs("ambiguous mirrored display bounds\n", stderr); return 0; }
+        found = number;
+        printf("screen sdl=%u cg=%u bounds=%s scale=%.3f name=%s\n", id, number,
+               NSStringFromRect(rect).UTF8String, screen.backingScaleFactor, screen.localizedName.UTF8String);
+    }
+    if (!found) fprintf(stderr, "no NSScreen for SDL display %u bounds %s\n", id, NSStringFromRect(rect).UTF8String);
+    return found;
+}
+
+bool mac_monitor_timing(const Timing *t, uint32_t expected, const MacFrame *frame, int32_t w, int32_t h) {
+    if (!expected || frame->display != expected) {
+        fprintf(stderr, "window on CG display %u, expected %u\n", frame->display, expected);
+        return false;
+    }
+    // A decorated window occupies only part of its screen. phase() checks
+    // its drawable against the measured client area and title inset.
+    return activeTiming(expected, t, captureDisplay ? frame->display : 0, w, h);
+}
+
+static NSDictionary *desktopState(void) {
+    NSMutableDictionary *rows = [NSMutableDictionary dictionary];
+    for (NSScreen *screen in NSScreen.screens) {
+        CGDirectDisplayID display = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+        NSDictionary *row = snapshot(display);
+        if (!row) return nil;
+        rows[row[@"uuid"]] = row;
+    }
+    return rows.count ? rows : nil;
+}
+#endif
+
 int32_t observe_sealed_exclusive(int32_t unused, bool input, bool capture) {
+#ifdef TOWER_DISPLAY_INVENTORY
+    if (expectedScreen) return monitor_pixels(&request, expectedScreen, monitorMode, capture);
+#endif
     return exclusive_pixels(&request, capture) ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
     @autoreleasepool {
 #ifdef TOWER_DISPLAY_INVENTORY
+        if (argc == 2 && !strcmp(argv[1], "--monitor-plan")) return monitor_plan() ? 0 : 1;
+        if (argc == 3 && !strcmp(argv[1], "--save-desktop"))
+            return [desktopState() writeToFile:@(argv[2]) atomically:YES] ? 0 : 1;
+        if (argc == 3 && (!strcmp(argv[1], "--check-desktop") || !strcmp(argv[1], "--repair-desktop"))) {
+            NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:@(argv[2])];
+            NSDictionary *now = desktopState();
+            printf("desktop=%s\n", now.description.UTF8String ?: "missing");
+            if (saved && [saved isEqual:now]) { puts("original desktops confirmed"); return 0; }
+            if (!strcmp(argv[1], "--repair-desktop")) {
+                for (NSString *uuid in saved) {
+                    if (![saved[uuid] isEqual:now[uuid]])
+                        printf("display=%s repair_verified=%d\n", uuid.UTF8String, repair(saved[uuid], now[uuid]));
+                }
+            }
+            fputs("desktop configuration differs from the original\n", stderr);
+            return 1;
+        }
+        if (argc == 9 && !strcmp(argv[1], "--monitor-live")) {
+            expectedScreen = (uint32_t)strtoul(argv[3], NULL, 10);
+            monitorMode = atoi(argv[4]);
+            request = (Timing){atoi(argv[5]), atoi(argv[6]), atoi(argv[7]), atoi(argv[8])};
+            captureDisplay = monitorMode != 0; // Fullscreen cases capture the entire display.
+            additionalWindowLayer = kCGMainMenuWindowLevel + 1;
+            char *live[] = {argv[0], argv[2], "0", NULL};
+            return transition_main(3, live);
+        }
         if (argc == 2 && !strcmp(argv[1], "--inventory")) return exclusive_inventory() ? 0 : 1;
 #endif
         if (argc == 3 && !strcmp(argv[1], "--plan")) {
-            NSDictionary *saved = snapshot();
+            NSDictionary *saved = snapshot(CGMainDisplayID());
             if (!saved || ![saved writeToFile:@(argv[2]) atomically:YES]) {
                 fputs("cannot record the original CoreGraphics desktop snapshot\n", stderr); return 1;
             }
@@ -141,7 +221,7 @@ int main(int argc, char **argv) {
         }
         if (argc == 3 && !strcmp(argv[1], "--changed")) {
             NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:@(argv[2])];
-            NSDictionary *now = snapshot();
+            NSDictionary *now = snapshot(CGMainDisplayID());
             printf("exclusive=%s\n", now.description.UTF8String ?: "missing");
             if (!saved || !now || ![saved[@"uuid"] isEqual:now[@"uuid"]] ||
                 ![saved[@"display"] isEqual:now[@"display"]]) return 1;
@@ -153,7 +233,7 @@ int main(int argc, char **argv) {
         }
         if (argc == 3 && (!strcmp(argv[1], "--check") || !strcmp(argv[1], "--repair"))) {
             NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:@(argv[2])];
-            NSDictionary *now = snapshot();
+            NSDictionary *now = snapshot(CGMainDisplayID());
             printf("current=%s\n", now.description.UTF8String ?: "missing");
             if (saved && [saved isEqual:now]) { puts("original desktop confirmed"); return 0; }
             if (!strcmp(argv[1], "--repair")) printf("repair_verified=%d\n", repair(saved, now));
