@@ -41,6 +41,7 @@
     "downloads/31a5faab-source.tar.gz": "d377bcbbd29abc7e07b60f44795fd59b01c3d1fd1765f518665122ee02984d32",
     "downloads/3ae475c2-linux-x64.tar.gz": "ddec8a02b149f80932b2120476422f502b97b3ee587b8de418d221609fc5cc74",
     "downloads/41de9006-linux-x64.tar.gz": "6dd19c7f17e029d758e41c4732235a36fdf424726eaf895a09e80db45853ab27",
+    "downloads/50863cd6-script-watch-linux-x64.tar.gz": "321431be2a21fe0ef4d97df883f65d16a461d5d4a24e74408f1a22492e195f3e",
     "downloads/60448b03-script-import-linux-x64.tar.gz": "0c66e3ce592a8a601e70077cbf37c443c8a30bcb423c9cb66341d1833a37085f",
     "downloads/60448b03-source.tar.gz": "1d279d07ea532eb9140a6c7c0f526ef9f0cb73fe7e42ca62ea0c82ac262750a0",
     "downloads/6626191d-linux-x64.tar.gz": "660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174",
@@ -10366,6 +10367,22 @@
           "ordinary native first use"
         ],
         "qualification": "07b8712b-a43b-42db-9d6a-25916422be0d"
+      },
+      "downloads/50863cd6-script-watch-linux-x64.tar.gz": {
+        "sourceCommit": "50863cd6fc7dcf3bd86678c0de55e66a4aa10b45",
+        "sourceTree": "02afe4e2d50f5589cc2dcbbb3a12adfd43c1bacb",
+        "hostSourceBlob": "402637de1eca36d6f7c0c0af1a67ce97da7b737d",
+        "hostSha256": "221f79f59ea7582110c4fba12783b736978a4b2afa7b989a6d588575d0c9a1e8",
+        "archiveSha256": "321431be2a21fe0ef4d97df883f65d16a461d5d4a24e74408f1a22492e195f3e",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "LLVM 19.1.7",
+        "guestProfiles": [
+          "CheckedFastV1",
+          "NativeFrameV1",
+          "ordinary native first use"
+        ],
+        "qualification": "9b2abee8-a613-4bc0-8c3b-6ca9423f7d69",
+        "evidenceSha256": "9db48c926ac252ba641bbe86bc5d78aa4162b0df0f44258b8b8026e8bf2ba7f5"
       }
     },
     "nativeDriverDelivery": {
