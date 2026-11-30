@@ -524,3 +524,9 @@ the actual PE digests, process exits and Vulkan calls. The post-exit check
 compares the full dumped shader words and follows both module handles to
 the bound graphics pipeline. The ZIP and the Wine results are identified
 in the [qualification journal](../../../docs/temporal-opcode-research-journal.md#win64-perspective-vertex-colors-on-host-11).
+
+On Windows Server 2022, the SwiftShader console run captured 136×39 before
+and after the edit, then 264×103 after resize. All 37,800 desktop RGB
+pixels matched the perspective reference. The game recreated its swapchain
+after an out-of-date presentation and continued on the same window.
+[Native Windows run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)

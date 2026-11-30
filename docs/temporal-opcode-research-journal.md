@@ -166037,3 +166037,29 @@ The six-member archive is f513f68831b5309311c49d8237684a6af568c8f64767ffe8692abf
 Both shader modules, the game, SDL and its license match the original
 worker archive byte for byte. This change concerns desktop observation
 and adds no work to the game or the shaders.
+
+Run 46469070948 checked out e0f2fd12. The interactive castle, flat vertex
+and perspective cases passed. In the perspective case the Hyper-V desktop
+was 1024 by 768. Win32 granted 136 by 39. The game presented on the same
+window after the scalar edit and again at 264 by 103. Both processes
+exited 0. The three retained desktop captures, rechecked independently
+using integer pixel centers, had 34,865 exact clear pixels and 2,935
+covered reds at the nearest expected code. The four interior samples
+also rejected affine interpolation in every capture.
+
+| Native desktop capture | Clear | Covered | Red samples | Raw BGRX SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| Original, 136 by 39 | 4,894 | 410 | 27, 63, 36, 58 | 357ed0ce111d5b39b3fb7721292ad16be85ac00e068768cad1e0797c3d09121d |
+| Edited, 136 by 39 | 4,894 | 410 | 37, 84, 40, 67 | 97ba1b868e4c76df397f9dd9b7e9af38cee6cf94bb0d8fb1233d17f0f15c5dcf |
+| Resized, 264 by 103 | 25,077 | 2,115 | 38, 83, 39, 67 | a604f5393090adbd01e3a2a4f805d3a79d13f8f7dec07d4ccf5e8f09bf0b6d71 |
+
+The trace matched every word of both packaged shader modules and their
+handles in the bound graphics pipeline. There were 29 draws, 29 successful
+submissions and 58 successful fence waits. One of the 29 presentation
+calls reported VK_ERROR_OUT_OF_DATE_KHR during the resize. A second
+swapchain was created and subsequent presentation succeeded. The API
+trace and the three desktop captures are in artifact 15401737908,
+SHA-256 68b366bcdef24f53cd07623a18cd0407c94a6b64b924b787d8b2a8670b31e1a7.
+Native rendering here used SwiftShader on Windows Server 2022. The
+discrete Quadro run used Wine. This documentation adds no runtime work.
+[Native workflow and artifact](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)
