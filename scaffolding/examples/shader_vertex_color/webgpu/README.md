@@ -28,6 +28,17 @@ to the next canvas texture. Presentation adds no draw or CPU pixel upload.
 
 ## View the two frames
 
+Open the sample and select **Swapped** to exchange the triangle colors.
+You can also reach it from the Playground's **WebGPU bound vertex colors**
+link. [Open the hosted sample](https://tower-lang.org/shader_vertex_color/)
+
+On hosted build `2b20c284`, both 64×32 GPU readbacks matched the CPU
+reference in desktop Chromium and Pixel 7 emulation. Both visible frames
+also matched on desktop and in mobile emulation at 2× device scale.
+At the Pixel 7 profile's default 2.625× scale, 243 of 2,048 pixels per
+frame differed in the browser screenshot at visual viewport scale 1.
+All three profiles used the same Linux Quadro RTX 6000.
+
 Download the [tested browser sample](../../../../docs/evidence/shader_vertex_color/webgpu.zip)
 and run these commands in the download directory.
 

@@ -156781,3 +156781,44 @@ bytes under Node 24.22.1. Existing browser artifacts retain their build
 identities. The ASan/LSan, TSan and latency figures above describe the
 worker's builds. This receiver ran the release executable and the packaging
 regression.
+### Hosted bound-vertex sample on desktop and at two mobile device scales
+
+Receipt b675248a-40a9-452b-bb99-8a79a608d899 exercised the root Playground
+link and both frame buttons in headed Chromium 156.0.8078.108 on X11,
+Quadro RTX 6000, NVIDIA 615.71.10. Desktop and both emulated Pixel 7
+contexts recorded the same hosted revision 2b20c284460e355dc07af26faaa1e51f92e5b77a
+before and after the run. All seven sample responses returned HTTP 200 and
+matched Pages subtree 71f3efaa1418f4ecba72ecee53b6e4d3de1f5213.
+Each trace recorded two six-vertex draws, one submission, queue completion
+and a mapped copy. The worker recorded zero sample page exceptions and zero
+uncaptured GPU errors. Mobile coverage used Chromium emulation on this GPU.
+
+The manager retrieved archive 778345b9e1c0eb7cacc6d2c038fcc23ac59783acb9a01468faaf5a4097f09c62
+and verified all 361 indexed files. An independent integer pixel-center
+triangle raster matched each 8,192-byte mapped frame in all three contexts.
+Original and swapped SHA-256 were
+dbd33a51a2f6a24bea0dbbf5c6c1192dd4cb03f94a1a751d38bb8b8aa359272c and
+7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233.
+Decoding the six whole-surface PNGs with libpng and cropping at the
+recorded device coordinates gave exact 64×32 images on desktop at 1×
+and on Pixel 7 at 2×. At the default 2.625×, the visual-scale-one
+crop at (84,231) differed at 243 pixels in each frame. All 95 pixels
+on its right and bottom edges were white. Shifting the crop by up to
+two pixels in either direction gave a minimum of 243 differences.
+The unadjusted mobile page initially reported visual scale 0.4010.
+Job 9097c83c-7fb0-459c-ad81-5c767b081f71 owns the fractional presentation
+investigation. This evidence-only review changes no runtime code.
+
+The stock full deployment verifier exited 1 on its first manifest comparison
+against each of three frozen Pages trees. On the final comparison, aa6a58b0
+indexed 188 assets and the live release indexed 149. All seven sample files
+matched. The manager independently obtained GitHub Pages artifact 15343780416
+from delivery run 46343881941 and verified the ZIP against GitHub's SHA-256
+dd1f8876ffda1e0cd147577f524940d8ac699a7270c3bb516c2d6a8e81a0182c.
+Its distribution manifest matched the live digest
+fb8daac8685527b20b56f72c438d3cff5a35e66ea708986cae82f4c00b01a322.
+Its receipt confirmed the same source and Jenkins archive
+1f9ccbba80c6191345eaf2dc080894c8cb224377e54e4a42a8413593539d8162.
+Job 5beafeaf-bdf6-4c95-8bec-5f326a89b6fe owns the full stock verifier
+against the matching delivery artifact. The sample checks above reached
+both browser profiles independently of the earlier full-site failures.
