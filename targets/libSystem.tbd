@@ -6,5 +6,5 @@ current-version: 1
 compatibility-version: 1
 exports:
   - targets: [ x86_64-macos, arm64-macos ]
-    symbols: [ _malloc, _realloc, _free, _write, _exit, _memcpy, _memmove, _memset, dyld_stub_binder ]
+    symbols: [ _malloc, _realloc, _free, _read, _write, _exit, _memcpy, _memmove, _memset, dyld_stub_binder ]
 ...

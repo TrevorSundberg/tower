@@ -1,5 +1,0 @@
-import tower;
-
-export fn pixel(flat: u32*): u32 {
-    return *flat * 2365747 + 5942056;
-}
