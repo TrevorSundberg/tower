@@ -1,0 +1,55 @@
+import tower;
+import library.graphics.vulkan.counted_draw;
+
+extern fn abort(): void;
+var Canary: u64 = 11936128518282651045;
+
+struct Probe {
+    before: u64;
+    calls: u32;
+    draw: PFN_vkCmdDrawIndexedIndirectCount;
+    primary: VkCommandBufferHandle*;
+    commands: VkBufferHandle*;
+    count: VkBufferHandle*;
+    command_offset: u64;
+    count_offset: u64;
+    maximum: u32;
+    stride: u32;
+    command_word: u64;
+    count_word: u64;
+    after: u64;
+}
+
+fn commands_token(p: Probe*): VkBufferHandle* {
+    return p.commands == null ? null : bits(VkBufferHandle*, &p.command_word);
+}
+fn count_token(p: Probe*): VkBufferHandle* {
+    if p.count == p.commands { return commands_token(p); }
+    return p.count == null ? null : bits(VkBufferHandle*, &p.count_word);
+}
+fn observe(cmd: VkCommandBufferHandle*, commands: VkBufferHandle*, offset: u64, count: VkBufferHandle*,
+    count_offset: u64, maximum: u32, stride: u32): void {
+    var p = bits(Probe*, cmd);
+    if commands != commands_token(p) || count != count_token(p) || offset != p.command_offset
+        || count_offset != p.count_offset || maximum != p.maximum || stride != p.stride { abort(); }
+    p.calls++;
+    p.draw(p.primary, p.commands, offset, p.count, count_offset, maximum, stride);
+}
+
+// Run the unchanged SDK cases with a Tower callback and guarded opaque handles.
+export fn guarded_counted(draw: PFN_vkCmdDrawIndexedIndirectCount, cmd: VkCommandBufferHandle*,
+    commands: VkBufferHandle*, bytes: u64, offset: u64, count: VkBufferHandle*, count_bytes: u64,
+    count_offset: u64, maximum: u32, stride: u32): u32 {
+    var p: Probe = { before: Canary, calls: 0, draw: draw, primary: cmd, commands: commands, count: count,
+        command_offset: offset, count_offset: count_offset, maximum: maximum, stride: stride,
+        command_word: Canary, count_word: Canary, after: Canary };
+    var callback: PFN_vkCmdDrawIndexedIndirectCount = draw == null ? null : observe;
+    var primary = cmd == null ? null : bits(VkCommandBufferHandle*, &p);
+    var status = tower_vk_record_indexed_indirect_count_v1(callback, primary, commands_token(&p), bytes, offset,
+        count_token(&p), count_bytes, count_offset, maximum, stride);
+    if status != p.calls || p.calls > 1 || p.before != Canary || p.after != Canary
+        || p.command_word != Canary || p.count_word != Canary || p.draw != draw || p.primary != cmd
+        || p.commands != commands || p.count != count || p.command_offset != offset || p.count_offset != count_offset
+        || p.maximum != maximum || p.stride != stride { abort(); }
+    return status;
+}

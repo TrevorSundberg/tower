@@ -1,0 +1,14 @@
+import tower;
+import library.graphics.vulkan.image_lifecycle;
+import library.graphics.vulkan.command_submission;
+import library.graphics.vulkan.upload;
+import library.graphics.vulkan.counted_draw;
+import sampled_image;
+import frame_client;
+import upload_client;
+import counted_client;
+
+// Refuse the absent device procedure before dispatch.
+export fn main(): i32 {
+    return record_counted(null, null, null, 0, 0, null, 0, 0, 0, 20) == 0 ? 0 : 1;
+}
