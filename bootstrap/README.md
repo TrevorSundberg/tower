@@ -137,7 +137,8 @@ processes. Each compiler runs with one worker. Use `TOWER_BUILD_JOBS=1` for a
 serial build.
 
 The package contains the compiler, the checkout's `scaffolding/builtin_modules.txt`
-members and the nine byte-for-byte guest runtime IR files from the pin. CMake's
+members, eight native guest runtime IR files built from the checkout and the pinned
+Wasm runtime. CMake's
 `playground/scripts/build-native.sh` remains the reference that regenerates guest
 IR from source. Compiler ELF comparisons require the same source path, predecessor,
 target registry, LLVM runpath and SDK. Each invocation builds in a private

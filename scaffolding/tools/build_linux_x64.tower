@@ -8,6 +8,7 @@ import .library.bytes_types;
 import .host.driver_files;
 
 import linux_build_commands;
+import linux_guest_resources;
 
 fn compile(b: Build*, source: u8*, output: u8*, emit: u8*, parallel: bool): i32 {
     var path: ByteBuffer = default;
@@ -108,11 +109,7 @@ fn install(b: Build*): bool {
     }
     var pin: ByteBuffer = default; defer bytes_dispose(&pin);
     if !tool_join(&pin, getenv("PIN"), "share/tower") { return false; }
-    var runtimes: u8*[9] = {"runtime-wasm32.ll", "runtime-linux-x64.ll", "runtime-linux-arm64.ll",
-        "runtime-host-linux-x64.ll", "runtime-host-linux-arm64.ll", "runtime-windows-x64.ll",
-        "runtime-windows-arm64.ll", "runtime-macos-x64.ll", "runtime-macos-arm64.ll"};
-    foreach (var name in &runtimes) { if !copy_member(pin.data, output, name) { return false; } }
-    return true;
+    return copy_member(pin.data, output, "runtime-wasm32.ll") && build_native_resources(b, output);
 }
 
 fn build(edit_status: i32*): bool {

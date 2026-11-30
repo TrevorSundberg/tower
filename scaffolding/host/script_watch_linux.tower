@@ -33,7 +33,7 @@ fn script_linux_collect(w: ScriptWatch*, ticket: ScriptWatchTicket, key: u64, re
 
 struct ScriptLinuxPath { key: u64; parent: u8*; name: u8*; }
 struct ScriptLinuxBinding { path: ScriptLinuxPath; watch: FileWatch; }
-struct ScriptLinuxSet { controller: ScriptWatch; sources: ScriptLinuxBinding*; count: usize; }
+struct ScriptLinuxSet { controller: ScriptWatch; sources: ScriptLinuxBinding*; count: usize; unreported_change: bool; }
 
 extern fn strcmp(a: u8*, b: u8*): i32;
 
@@ -46,6 +46,7 @@ fn script_linux_dispose_sources(set: ScriptLinuxSet*): bool {
     free(set.sources);
     set.sources = null;
     set.count = 0;
+    set.unreported_change = false;
     return ok;
 }
 
@@ -96,7 +97,6 @@ fn script_linux_pump(set: ScriptLinuxSet*, t: ScriptWatchTicket, revision: u64, 
     var check = script_check(&set.controller, t);
     if check != ScriptWatchStatus.Ok { return check; }
     if scratch == null || room == 0 { return ScriptWatchStatus.Invalid; }
-    var changed = false;
     for (var i: usize = 0; i < set.count; i++) {
         var row = &set.sources[i];
         var status = ScriptWatchStatus.Ok;
@@ -114,8 +114,11 @@ fn script_linux_pump(set: ScriptLinuxSet*, t: ScriptWatchTicket, revision: u64, 
             }
         }
         if status != ScriptWatchStatus.Ok && status != ScriptWatchStatus.Idle { return status; }
-        changed ||= status == ScriptWatchStatus.Ok;
+        // A later row can lose its watch and defer this batch to another pump.
+        set.unreported_change ||= status == ScriptWatchStatus.Ok;
     }
+    var changed = set.unreported_change;
+    set.unreported_change = false;
     return changed ? ScriptWatchStatus.Ok : ScriptWatchStatus.Idle;
 }
 
