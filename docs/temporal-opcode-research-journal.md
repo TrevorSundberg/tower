@@ -160651,3 +160651,13 @@ Worker evidence for assignment `f61b8701-861e-4811-ade4-ed69518fa2fc`
 includes the source bundle, modules at both compile widths, disassembly,
 complete pixel captures, raw command trace, CPU replays, measurements,
 sanitizer logs and SHA-256 index.
+
+Rendering manager review of `c9383c21` verified the 108 indexed evidence
+files in archive `65cf646730fd1e87953085bbf12fd2672164670385b3cdc8fc260d669cf8492a`.
+Projecting the three clip positions and computing edge functions at every pixel
+center independently reproduced the 154 and 156 exact red codes in the two
+frames. Both the traced and ordinary captures contained the same 16,384
+bytes. The five device modules matched the one- and four-job outputs.
+The raw trace contained six draws and three successful submits and waits.
+These native test sources are outside the Playground asset manifest. The
+existing deployment and its compiler build provenance apply to this change.

@@ -169,8 +169,9 @@ The other 16 were one red code lower. Their ideal values fell within
 
 The measured numeric profile covers finite dyadic inputs, constant w, a
 single-sample linear RGBA8 UNORM target and the listed sample centers.
-Unequal w, edge and rounding ties, exceptional floats, shader float
-arithmetic, other devices and other graphics APIs remain unqualified.
+The following check varies clip w on the RTX 3060. Edge and rounding ties,
+exceptional floats, shader float arithmetic and other graphics APIs remain
+outside these checks.
 
 ## Perspective interpolation with unequal clip w
 
