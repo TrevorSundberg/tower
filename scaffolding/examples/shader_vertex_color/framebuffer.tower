@@ -1,5 +1,6 @@
 import tower;
 import vertex_input;
+import smooth_oracle;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.readback_device;
 import library.graphics.vulkan.readback_completion;
@@ -25,8 +26,10 @@ fn inside_triangle(dx: i32, dy: i32, width: i32, height: i32): bool {
 
 // Positive-height viewport. Test the two hypotenuses at doubled pixel centers.
 // The slopes avoid sample centers on either diagonal. Expected words are literal RGBA8.
-fn check_frames(path: u8*, bytes: u8*): bool {
-    var file = fopen(path, "wb");
+struct CaptureRequest { path: u8*; smooth: bool; }
+
+fn check_frames(request: CaptureRequest*, bytes: u8*): bool {
+    var file = fopen(request.path, "wb");
     if file == null { return vk_failure("open capture"); }
     var wrote = fwrite(bytes, FrameBytes, 2, file);
     if fclose(file) != 0 || wrote != 2 { return vk_failure("write capture"); }
@@ -34,6 +37,10 @@ fn check_frames(path: u8*, bytes: u8*): bool {
     var blue: u32 = 4294286097; // 11 9b f5 ff
     for (var frame: usize = 0; frame < 2; frame++) {
         var pixels = bits(u32*, bytes + frame * FrameBytes);
+        if request.smooth {
+            if !check_smooth_samples(pixels, VertexColorWidth, frame != 0) { return false; }
+            continue;
+        }
         for (var y: u32 = 0; y < VertexColorHeight; y++) {
             for (var x: u32 = 0; x < VertexColorWidth; x++) {
                 var px = 2 * convert(i32, x) + 1;
@@ -58,34 +65,34 @@ fn check_frames(path: u8*, bytes: u8*): bool {
     return true;
 }
 
-fn capture(instance: VkInstanceHandle*, path: u8*): bool {
-    var ctx: ReadbackDevice = default;
-    if !readback_open_device(instance, 0, &ctx) { return false; }
+fn capture_frames(ctx: ReadbackDevice*, request: CaptureRequest*): bool {
     var device = ctx.device;
-    defer vkDestroyDevice(device, null);
     var extent: VkExtent2D = {width: VertexColorWidth, height: VertexColorHeight};
     var target: ReadbackImage = default;
-    if !vk_acquire_color_image(&ctx, extent, &target) { return false; }
+    if !vk_acquire_color_image(ctx, extent, &target) { return false; }
     defer vk_release_readback_image(&target);
     var layout_info: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, ..default};
     var layout: VkPipelineLayoutHandle*;
     if !vk_ok("empty graphics layout", vkCreatePipelineLayout(device, &layout_info, null, &layout)) { return false; }
     defer vkDestroyPipelineLayout(device, layout, null);
     var pipeline: VkPipelineHandle*;
-    if !color_pipeline(device, layout, extent, VkRgba8Unorm, false, &pipeline) { return false; }
+    if !vertex_value_pipeline(device, layout, extent, VkRgba8Unorm, false, request.smooth, &pipeline) { return false; }
     defer vkDestroyPipeline(device, pipeline, null);
 
     var data = original_vertex_colors();
+    var values: f32[3] = {0.0, 0.5, 0.25};
+    var value_bytes = request.smooth ? sizeof(decltype(values)) : sizeof(decltype(data.colors));
+    var vertices = request.smooth ? sizeof(decltype(values)) / sizeof(f32) : sizeof(decltype(data.points)) / sizeof(Point);
     var ops: BufferOperations = {create: "create fixture buffer", bind: "bind fixture memory"};
     var usage = VkVertexUsage | VkTransferDstUsage;
     var xy: BoundBuffer = default;
-    if !vk_create_bound_buffer(&ctx, &xy, convert(u64, sizeof(decltype(data.points))), usage, 0, ops) { return false; }
+    if !vk_create_bound_buffer(ctx, &xy, convert(u64, sizeof(decltype(data.points))), usage, 0, ops) { return false; }
     defer vk_release_bound_buffer(device, &xy);
     var words: BoundBuffer = default;
-    if !vk_create_bound_buffer(&ctx, &words, convert(u64, sizeof(decltype(data.colors))), usage, 0, ops) { return false; }
+    if !vk_create_bound_buffer(ctx, &words, convert(u64, value_bytes), usage, 0, ops) { return false; }
     defer vk_release_bound_buffer(device, &words);
     var staging: BoundBuffer = default;
-    if !vk_create_bound_buffer(&ctx, &staging, 2 * convert(u64, FrameBytes), VkTransferDstUsage, VkHostVisible, ops) { return false; }
+    if !vk_create_bound_buffer(ctx, &staging, 2 * convert(u64, FrameBytes), VkTransferDstUsage, VkHostVisible, ops) { return false; }
     defer vk_release_bound_buffer(device, &staging);
 
     var primary: PrimaryCommand = default;
@@ -100,11 +107,13 @@ fn capture(instance: VkInstanceHandle*, path: u8*): bool {
         var prior = ReadbackColorUse.FirstUse;
         if frame != 0 {
             prior = ReadbackColorUse.TransferRead;
-            swap_provoking_colors(&data);
+            if request.smooth { values[1] = 0.75; } else { swap_provoking_colors(&data); }
         }
-        upload_vertex_colors(cmd, words.handle, &data, frame != 0);
+        if request.smooth {
+            upload_vertex_values(cmd, words.handle, bits(void*, &values[0]), convert(u64, value_bytes), frame != 0);
+        } else { upload_vertex_colors(cmd, words.handle, &data, frame != 0); }
         vk_begin_readback_extent(cmd, target.image, target.view, target.range, prior, extent);
-        vkCmdDraw(cmd, convert(u32, sizeof(decltype(data.points)) / sizeof(Point)), 1, 0, 0);
+        vkCmdDraw(cmd, convert(u32, vertices), 1, 0, 0);
         vkCmdEndRendering(cmd);
         vk_copy_color_extent(cmd, target.image, target.range, staging.handle, convert(u64, frame) * convert(u64, FrameBytes), extent);
     }
@@ -117,14 +126,26 @@ fn capture(instance: VkInstanceHandle*, path: u8*): bool {
     if !vk_complete_submission(device, ctx.queue, fence, vkQueueSubmit(ctx.queue, 1, &submit, fence),
         {submit:"vkQueueSubmit", submitted:"submitted=1", wait:"vkWaitForFences", signaled:"fence=signaled"}) { return false; }
     return vk_read_mapped(device, staging.memory, staging.flags, {map:"map captures", invalidate:"invalidate captures",
-        report_visibility:true}, path, check_frames);
+        report_visibility:true}, request, check_frames);
+}
+
+struct CapturePaths { flat: u8*; smooth: u8*; }
+
+fn capture(instance: VkInstanceHandle*, paths: CapturePaths*): bool {
+    var ctx: ReadbackDevice = default;
+    if !readback_open_device(instance, 0, &ctx) { return false; }
+    defer vkDestroyDevice(ctx.device, null);
+    var flat: CaptureRequest = {path: paths.flat, smooth: false};
+    var smooth: CaptureRequest = {path: paths.smooth, smooth: true};
+    return capture_frames(&ctx, &flat) && (paths.smooth == null || capture_frames(&ctx, &smooth));
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc != 2 { puts("usage: framebuffer CAPTURE.rgba"); return 2; }
+    if argc != 2 && argc != 3 { puts("usage: framebuffer FLAT.rgba [SMOOTH.rgba]"); return 2; }
     if !readback_controls() { return 1; }
+    var paths: CapturePaths = {flat: argv[1], smooth: argc == 3 ? argv[2] : null};
     var messages: u32 = 0;
-    var ok = with_validation_instance("Tower bound vertex color", false, &messages, readback_validation_labels(), argv[1], capture);
+    var ok = with_validation_instance("Tower bound vertex color", false, &messages, readback_validation_labels(), &paths, capture);
     readback_number("validation_warnings_errors", messages);
     return ok && messages == 0 ? 0 : 1;
 }

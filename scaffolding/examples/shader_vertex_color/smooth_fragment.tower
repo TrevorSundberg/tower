@@ -1,0 +1,6 @@
+import tower;
+
+export fn pixel(value: f32*): f32 {
+    var input = value;
+    return *input;
+}

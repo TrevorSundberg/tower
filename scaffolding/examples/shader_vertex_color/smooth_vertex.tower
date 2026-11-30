@@ -1,0 +1,11 @@
+import tower;
+
+struct ClipPosition { x: i16; y: i16; z: i16; w: i16; }
+
+export fn vertex(x: i16, y: i16, value: f32, position: ClipPosition*): f32 {
+    position.x = x;
+    position.y = y;
+    position.z = 0;
+    position.w = 4;
+    return value;
+}

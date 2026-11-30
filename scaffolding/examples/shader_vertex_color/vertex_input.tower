@@ -13,6 +13,7 @@ var VkVertexUsage: u32 = 128;
 var VkAttributeRead: u32 = 4;
 var R16G16Sint: u32 = 82;
 var R32Uint: u32 = 98;
+var R32Sfloat: u32 = 100;
 struct Point { x: i16; y: i16; }
 var VertexColorWidth: u32 = 64;
 var VertexColorHeight: u32 = 32;
@@ -35,8 +36,13 @@ fn upload_positions(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, data: 
 }
 
 fn upload_vertex_colors(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, data: VertexColorData*, previously_read: bool): void {
+    upload_vertex_values(cmd, buffer, bits(void*, &data.colors[0]), convert(u64, sizeof(decltype(data.colors))), previously_read);
+}
+
+// vkCmdUpdateBuffer copies these bytes into the command buffer during recording.
+fn upload_vertex_values(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, values: void*, size: u64, previously_read: bool): void {
     if previously_read { counted_buffer_barrier(cmd, buffer, VkStageVertexInput, VkStageTransfer, VkAttributeRead, VkTransferWrite); }
-    vkCmdUpdateBuffer(cmd, buffer, 0, convert(u64, sizeof(decltype(data.colors))), bits(void*, &data.colors[0]));
+    vkCmdUpdateBuffer(cmd, buffer, 0, size, values);
     counted_buffer_barrier(cmd, buffer, VkStageTransfer, VkStageVertexInput, VkTransferWrite, VkAttributeRead);
 }
 
@@ -49,20 +55,32 @@ fn bind_vertex_colors(cmd: VkCommandBufferHandle*, pipeline: VkPipelineHandle*, 
 
 fn color_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, extent: VkExtent2D, format: u32,
     dynamic_views: bool, pipeline: VkPipelineHandle**): bool {
+    return vertex_value_pipeline(device, layout, extent, format, dynamic_views, false, pipeline);
+}
+
+fn vertex_value_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle*, extent: VkExtent2D, format: u32,
+    dynamic_views: bool, smooth: bool, pipeline: VkPipelineHandle**): bool {
     var vertex: VkShaderModuleHandle* = null;
     var fragment: VkShaderModuleHandle* = null;
     defer vkDestroyShaderModule(device, vertex, null);
     defer vkDestroyShaderModule(device, fragment, null);
-    if !checked_shader_file(vk_create_shader_module, device, "vertex.spv", 856,
-        "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7", &vertex)
-        || !checked_shader_file(vk_create_shader_module, device, "fragment.spv", 472,
-        "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", &fragment) { return false; }
+    if smooth {
+        if !checked_shader_file(vk_create_shader_module, device, "smooth_vertex.spv", 844,
+            "071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f", &vertex)
+            || !checked_shader_file(vk_create_shader_module, device, "smooth_fragment.spv", 348,
+            "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094", &fragment) { return false; }
+    } else {
+        if !checked_shader_file(vk_create_shader_module, device, "vertex.spv", 856,
+            "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7", &vertex)
+            || !checked_shader_file(vk_create_shader_module, device, "fragment.spv", 472,
+            "cd6708d5765719ac37ee7e2b838c243b1fc0ac23f5c6f453481e686059b6e447", &fragment) { return false; }
+    }
     var bindings: VkVertexInputBindingDescription[2] = {
         {binding: 0, stride: convert(u32, sizeof(Point)), ..default},
         {binding: 1, stride: convert(u32, sizeof(u32)), ..default}};
     var attrs: VkVertexInputAttributeDescription[2] = {
         {location: 0, binding: 0, format: R16G16Sint, ..default},
-        {location: 1, binding: 1, format: R32Uint, ..default}};
+        {location: 1, binding: 1, format: smooth ? R32Sfloat : R32Uint, ..default}};
     var input: VkPipelineVertexInputStateCreateInfo = {sType: VkVertexInputTag,
         vertexBindingDescriptionCount: convert(u32, sizeof(decltype(bindings)) / sizeof(VkVertexInputBindingDescription)),
         pVertexBindingDescriptions: &bindings[0],

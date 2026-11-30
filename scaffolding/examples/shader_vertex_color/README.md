@@ -98,6 +98,69 @@ at Tower a580e70a and Draw 7be8d020. Tower's checksummed CPU oracle and row
 copy first appear in its child 3dd5f11f. The runner exercises the guard,
 short pitch, short span, short source and row-marker controls before GPU use.
 
+## One interpolated f32 on Vulkan
+
+The vertex entry `vertex(x: i16, y: i16, value: f32, position: ClipPosition*): f32`
+reads XY from location 0 and one `VK_FORMAT_R32_SFLOAT` from location 1
+(stride 4). It writes the same checked clip record and returns the value at
+location 0, component 0. The fragment entry `pixel(value: f32*): f32` loads
+that scalar and returns red. The color attachment receives (red, 0, 0, 1).
+Both SPIR-V variables point to `OpTypeFloat 32` in their respective Output
+and Input storage classes. Vulkan applies default perspective interpolation.
+The f32 subset admits binding copies and reads of the fragment input,
+including through a copy of its pointer. It only admits straight-line returns.
+Each module uses its existing stage selector and validates independently.
+The fixture pins the producer and consumer together before pipeline creation.
+[Vertex](smooth_vertex.tower) · [Fragment](smooth_fragment.tower)
+
+From the repository root, with the Linux build and Vulkan environment above:
+
+```sh
+./playground/scripts/build_linux_x64.sh build/smooth-compiler
+TOWERC="$PWD/build/smooth-compiler/towerc" \
+  scaffolding/examples/shader_vertex_color/check build/smooth-check --smooth
+sha256sum build/smooth-check/{smooth_vertex.spv,smooth_fragment.spv,smooth.rgba,capture.rgba}
+```
+
+The check uses the same Vulkan device for the flat regression and the smooth
+pair. The smooth draw uses the first three XY vertices, one sample per pixel,
+clip z=0 and w=4. Two draws share the modules and pipeline. The second upload
+changes only vertex 1 from 0.5 to 0.75 in the three-f32 stream (0, 0.5, 0.25).
+The two tight 8,192-byte frames in `smooth.rgba` follow draw order. The
+commands, layout transitions, buffer barriers, fence and mapping lifetime
+follow the flat run above.
+
+The Tower CPU oracle evaluates integer barycentric weights for the triangle
+with screen-space corners (8,4), (24,4) and (8,24). At pixel (x,y), the
+second and third weights are (2x−15)/32 and (2y−7)/40. Equal clip w makes
+those the weights of the f32 inputs. Each listed center is inside the
+triangle. Before UNORM rounding, all eight red references are at least
+0.25 of a byte step from a half-integer. The check compares all four RGBA
+channels and also checks the clear pixel at (52,24). [CPU oracle](smooth_oracle.tower)
+
+| Pixel | Expected and observed red | After changing vertex 1 |
+| --- | ---: | ---: |
+| (10,6) | 28 | 38 |
+| (13,8) | 58 | 80 |
+| (11,12) | 55 | 69 |
+| (16,7) | 79 | 113 |
+
+The RTX 3090 (NVIDIA 565.57.01) signaled both submission fences and reported
+zero synchronization-validation warnings or errors. The smooth shader
+SHA-256s are `071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f`
+(vertex, 844 bytes) and `42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094`
+(fragment, 348 bytes). The smooth capture is
+`0fa28da95ad42526c4102b6dc6b0674de7b62fdf8eb2cc6fd3e96382f05138bb`.
+The flat capture matched the digest above. The malformed entries exercise
+a u32 vertex attribute with f32 return, a u32 fragment pointer with f32
+return and unsupported f32 arithmetic. Each rejection preserves the
+accepted module and depfile. [Rejection fixtures](smooth_controls.tower)
+
+The measured numeric profile covers finite dyadic inputs, constant w, a
+single-sample linear RGBA8 UNORM target and the listed sample centers.
+Unequal w, edge and rounding ties, exceptional floats, shader float
+arithmetic, other devices and other graphics APIs remain unqualified.
+
 ## Display the two configurations on Linux
 
 Build the ordinary SDL3 Vulkan window with the checked bound-vertex modules.

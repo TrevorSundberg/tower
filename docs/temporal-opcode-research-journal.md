@@ -159947,3 +159947,110 @@ manifest assets have their original Git blob IDs and hashes, including the
 editable compiler recipe and the packaged Wasm compiler images. The worker's
 focused Chromium run used a loopback server. Delivery on the custom domain
 requires observing the new app and compiler worker there.
+
+### A scalar floating-point Vulkan stage interface on host 12
+
+Proposal at public base `1793810e83a088e1d13fcedc27ef028b1c05d4f5`. The
+bound-vertex fixture supplies two independent streams and a checked position
+record. Extend its four-parameter vertex signature with a scalar f32 attribute
+and return, paired with a fragment f32 pointer and f32 return. Location zero
+uses Vulkan's default smooth interpolation. Use the fragment return as red in
+RGBA8 with opaque alpha. The synchronous emitter borrows existing checked
+Foundation parameter, field and body entities. The pipeline owner pairs the
+separately validated modules. Reuse the two-frame offscreen transfer, fence
+and mapping path. Check a constant-w triangle using integer pixel-center
+weights, then edit one non-provoking vertex through the same input buffer.
+
+**Implementation and hardware verification.** The driver selected the narrow
+Vulkan graphics pair from the checked function and parameter types. Local
+binding and pointer copies use the existing Foundation declaration handles.
+The new varying enum and the fragment text buffer are private to one
+synchronous emission. There are no extra worker views, passes or dispatches.
+The first compile caught unsupported chained `else if` syntax. The first
+oracle compile identified its missing readback-device import. The final
+implementation compiled through the checked-in Linux x64 bootstrap.
+
+The [shader contract, fixture commands, module hashes and sample coordinates](../scaffolding/examples/shader_vertex_color/README.md#one-interpolated-f32-on-vulkan)
+record one process on hardware NVIDIA GeForce RTX 3090, PCI 10de:2204,
+UUID cd3d9791fe794e0b3ec29fc16b74d31c, driver 565.57.01, API 1.3.289,
+graphics family 0 queue 0. The initial compiler used in that device run was
+`0bf6b5836c3d5c97953a4b1c44ed51f302e5b5220c159ac9f2369365117e5968`.
+Khronos validation 1.3.239 enabled synchronization validation. Both submits
+signaled their fences, staging was host coherent (flags 6), and the callback
+count was zero. The smooth draws fetched 3 points and 3 scalar values,
+with a 12-byte scalar update for each pass. The device copied 8,192 bytes
+per pass to disjoint ranges, then the host checked and wrote both frames
+before unmapping. Four RGBA samples and one clear sample matched per frame.
+Only the second vertex's input changed. Smooth frame hashes in draw order:
+
+```
+3d442e25cd714ae70c2bb2114382adfcdf04c28f753407e368bc089f78fcae12
+dc7477aa5710aba07e075cf6717ab91c3cd9103ba237455a7b7aabe87fde03dd
+```
+
+The same device checked all 4,096 pixels of the original two flat frames.
+Their combined capture matched the published `be7e22eb` SHA-256. The
+CPU guard, short-pitch/span/source and row-marker controls also passed.
+The named Tower/Draw base a580e70a precedes the fixture files. The public
+3dd5f11f blobs and this checkout agree on readback_oracle.tower
+`eafff14f025e76b67a99b7f8e79a72fb89691d10034f496390b5e2fe4e456b66`
+and readback_rows.tower
+`18284e64a400afa23f2c8427d3cbdb5223a2a2d073e96960e6ee9d85d2ba763b`.
+The [v1 reference](draw_tower_rgba8_v1.md) identifies Draw 7be8d020.
+
+**Final compiler and controls.** A diagnostic wording and emitter text
+selection cleanup followed the device run. The documented Linux build
+`TOWER_BUILD_JOBS=3 ./playground/scripts/build_linux_x64.sh NEW_DIRECTORY`
+used the published seed `45cf8ad49f7f419825f096068183ea3b49ed9b865b6a8373621264d739926f3e`,
+verified its complete SHA256SUMS and built the final ordinary driver
+`1d688955f5974508c276060e823ab6402343c05b761579a55d990646d1400e89`.
+The final driver rebuilt all four modules and the framebuffer executable
+byte-for-byte identical to the device inputs. It rejected each malformed
+entry while preserving the valid shader and depfile. Both jobs 1 and 4
+validated the smooth modules with SPIRV-Tools 2023.1. Four simultaneous
+jobs-4 processes reproduced the two modules. The base refused both new
+entries. The WebGPU profile refused both smooth entries. All five existing
+shader_indirect entries matched base at both widths on both targets (20
+comparisons). A private executable depfile replay touched the fixture
+object, runtime object and loader separately. Each touch relinked exactly
+once; the following make was clean.
+
+**Host measurements.** AMD EPYC 7282, 16 cores / 32 threads, Debian 12,
+LLVM 19.1.7, Linux x64, native release self-build, one worker per unit.
+GNU time gave base/final clean-build wall 42.21/41.53 s, CPU 96.51/96.85 s
+and peak RSS 791772/792116 KiB. Shader compile measurements used independent
+processes, warm file cache, one warm-up then four measured launches per
+cell, alternating base/final order. Affinity was CPU 0 or CPUs 0–3. Every
+output was compared. Values are median wall and user+system seconds and
+maximum RSS KiB. The four-job processes were slower for these small modules.
+
+| Compile | Jobs | Base wall / CPU / KiB | Final wall / CPU / KiB |
+| --- | ---: | --- | --- |
+| Bound flat vertex | 1 | .290 / .280 / 72236 | .290 / .280 / 71900 |
+| Bound flat vertex | 4 | .335 / .355 / 77916 | .335 / .355 / 77208 |
+| Returning regions fragment with push input | 1 | .290 / .290 / 72480 | .290 / .285 / 71944 |
+| Returning regions fragment with push input | 4 | .330 / .350 / 77092 | .340 / .360 / 77772 |
+| Smooth vertex | 1 | rejected | .290 / .290 / 72408 |
+| Smooth vertex | 4 | rejected | .330 / .350 / 78136 |
+
+This CLI exposes process measurements. Heap attribution and worker idle
+time were unavailable for individual emissions. The sample adds one scalar
+stage interface and uses the same binding and text storage owners. There
+are no device performance measurements.
+
+**Instrumentation and limits.** The repository's Tower LLVM instrumentation
+tool instrumented the final driver translation unit and native worker unit.
+The link maps resolve runtime allocation to runtime-allocate.o and transport
+to tower_work_host.o. Changed emitter functions contain ASan/TSan accesses.
+ASan completed vertex and fragment at both widths. In this container TSan
+often failed before main because personality(ADDR_NO_RANDOMIZE) was denied:
+four PIE launches, three initial non-PIE launches and thirteen non-PIE
+retries had this startup failure. The non-PIE executable completed both
+stages at each width, compared the generated bytes and produced no race
+diagnostic in those completed runs. Other compiler units retained production
+instrumentation settings. An ASan CPU replay accepted the captured smooth
+frames and rejected changing the second frame's (10,6) red byte to 0.
+The supported Tower instrumentation modes are address and thread.
+Source-level UBSan, instrumented GPU execution and portable float
+conformance remain open. Manager review and publication use the worker's
+source bundle and receipts from assignment a0c63bda-b3a1-42fc-afe0-3a379602ee0f.

@@ -62,7 +62,7 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*): i32 
             return 1;
         }
         var detail = stage == WordShaderStage.Vertex ? "Vulkan vertex cannot lower entry: "
-            : stage == WordShaderStage.Fragment ? "Vulkan u32 fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ";
+            : stage == WordShaderStage.Fragment ? "Vulkan fragment cannot lower entry: " : "Vulkan u32 compute cannot lower entry: ";
         driver_error(detail, error); return 1;
     }
 

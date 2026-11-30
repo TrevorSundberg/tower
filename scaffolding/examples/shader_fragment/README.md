@@ -80,6 +80,8 @@ both stages. [WebGPU generated indirect draw and pixel oracle](../shader_indirec
 
 The [bound vertex color framebuffer](../shader_vertex_color/README.md) pairs
 the same flat fragment with independent vertex-buffer position and color inputs.
+Its [Vulkan f32 variant](../shader_vertex_color/README.md#one-interpolated-f32-on-vulkan)
+pairs a scalar vertex return with a smooth fragment input and checks hardware interpolation.
 
 ### Try the two-coordinate fragment
 
