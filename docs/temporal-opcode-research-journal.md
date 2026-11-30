@@ -166802,3 +166802,38 @@ The web compiler recipe includes the modified backend source. Assignment
 of the matching native SDK and browser compiler. Assignment
 `8c3653fa-eb7d-5d63-9596-0c7bb928b521` owns the private pointer lifetime
 case and the next ordinary body-entry measurement.
+
+### Windows x64 perspective triangle in Playground downloads
+
+Host 4, assignment c1fa31cb. The acceptance check follows the Playground home
+link to Desktop game downloads on desktop and Pixel 7 Chromium, saves
+`perspective-window-win64.zip` and compares its bytes to the native Windows
+package. Main `cd475b73196d415257aa1ae5bde2946a13391df2` includes `b4f16158`.
+The Pages parent is `3fc36ed3d3baf4d1589c89ac6c89b7cf34ff78be`.
+
+The ZIP comes from `docs/evidence/perspective-window-win64.zip` at native
+checkout `e0f2fd1205d5137d2288b6740715d36129d943e9`. It contains 1,246,470
+bytes, SHA-256 `f513f68831b5309311c49d8237684a6af568c8f64767ffe8692abf82673e6f4a`.
+The game came from `043f679295886f8fc350234eea422799186412b5` and the
+observer from `b0235f876166235ad663948236266c0b8a698ced`. The launch line
+in the downloads page matches the retained native command, including the
+12,000-frame limit. The page describes the C edit and resizing.
+
+The GitHub artifact API and downloaded report 15401737908 agreed on SHA-256
+`68b366bcdef24f53cd07623a18cd0407c94a6b64b924b787d8b2a8670b31e1a7`.
+All six extracted files passed `sha256sum -c` against the perspective
+case's `inputs.csv`. The two PE digests were `420831ff68b3bab2a4961385655ef459ae28e6d0046ffe8e39f839516aa137b6`
+(game) and `ed9c360084efb69073dbb0adba08739889438c0f6514d8918badecb689f15432`
+(observer). The vertex and fragment modules matched `fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`
+and `42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094`.
+
+The native run selected SwiftShader Device (Subzero), CPU adapter 0, driver
+ID 10 on Windows Server 2022. The observer checked the original and C-edited
+136×39 frames and the edited 264×103 frame after resize. Both processes
+exited 0. Worker 9d6401e7's 1,373,047-byte Wine evidence packet matched
+its receipt `462d795d16e94a8ad4e0e3abd5f26c1ffb72547f83fef91c58c9c9a163cb01f7`.
+The manifest specified no required members. Its shaders match the native
+pair, but its game (`9ca17e17`) and observer (`de6c3fbc`) differ. This
+distribution change reuses the native observations. Runtime performance
+and memory measurements do not apply to the static download.
+[Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)

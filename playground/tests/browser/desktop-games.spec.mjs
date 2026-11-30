@@ -12,7 +12,8 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
   const { assets } = await manifest.json();
 
   await expect(page.getByText('"Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --bound-vertex --perspective --adapter 0', { exact: false })).toBeVisible();
-  for (const name of ['Download the macOS shader window', 'Download the Linux x86-64 castle', 'Download the Windows x64 castle', 'Download the macOS perspective triangle']) {
+  await expect(page.getByText('.\\tower_vulkan_window.exe --bound-vertex --perspective --undecorated --adapter 0 --frames 12000', { exact: true })).toBeVisible();
+  for (const name of ['Download the macOS shader window', 'Download the Linux x86-64 castle', 'Download the Windows x64 castle', 'Download the Windows x64 perspective triangle', 'Download the macOS perspective triangle']) {
     const link = page.getByRole('link', { name });
     await expect(link).toBeInViewport();
     const received = page.waitForEvent('download');
@@ -27,7 +28,7 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
       expect(bytes.length).toBe(6377092);
       expect(sha256).toBe('7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db');
     }
-    if (name.includes('perspective triangle')) {
+    if (name.includes('macOS perspective triangle')) {
       expect(path).toBe('downloads/tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz');
       expect(download.suggestedFilename()).toBe('Tower-Bound-Vertex-macOS-universal.tar.gz');
       expect(bytes.length).toBe(6380079);
@@ -38,10 +39,17 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
       expect(bytes.length).toBe(1298305);
       expect(sha256).toBe('d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b');
     }
-    if (name.includes('Windows')) {
+    if (name.includes('Windows x64 castle')) {
       expect(download.suggestedFilename()).toBe('tower-vulkan-window-60c00e53-win64.zip');
       expect(bytes.length).toBe(1247379);
       expect(sha256).toBe('725b291c22177bb4c9a10403ba3079392a7c548171da6de41e2e0bebf8b0fcb8');
+    }
+    if (name.includes('Windows x64 perspective triangle')) {
+      expect(path).toBe('downloads/tower-perspective-triangle-e0f2fd12-win64.zip');
+      expect(download.suggestedFilename()).toBe('perspective-window-win64.zip');
+      expect(bytes.length).toBe(1246470);
+      expect(sha256).toBe('f513f68831b5309311c49d8237684a6af568c8f64767ffe8692abf82673e6f4a');
+      await download.saveAs(info.outputPath(download.suggestedFilename()));
     }
     await info.attach(download.suggestedFilename() + '.json', {
       body: JSON.stringify({ path, bytes: bytes.length, sha256 }), contentType: 'application/json',
