@@ -1,0 +1,58 @@
+import tower;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fgets(line: u8*, count: i32, file: void*): u8*;
+extern fn fclose(file: void*): i32;
+extern fn strtok(line: u8*, separators: u8*): u8*;
+extern fn strtoul(text: u8*, end: u8**, base: i32): usize;
+extern fn strdup(text: u8*): u8*;
+extern fn strstr(text: u8*, pattern: u8*): u8*;
+extern fn printf(format: u8*, index: u8*, name: u8*, offset: usize): i32;
+extern fn puts(line: u8*): i32;
+
+struct LoadRange { low: usize; high: usize; base: usize; name: u8*; }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var ranges: LoadRange[1024];
+    var count: usize = 0;
+    var line: u8[4096];
+    var table = fopen(argv[1], "r");
+    if table == null { return 2; }
+    while fgets(&line[0], convert(i32,sizeof(decltype(line))), table) != null {
+        if count == sizeof(decltype(ranges))/sizeof(LoadRange) { return 2; }
+        var start = strtok(&line[0], " ");
+        var limit = strtok(null, " ");
+        var base = strtok(null, " ");
+        var name = strtok(null, " \n");
+        if name == null { return 2; }
+        ranges[count] = { low: strtoul(start,null,16), high: strtoul(limit,null,16),
+            base: strtoul(base,null,16), name: strdup(name) };
+        count++;
+    }
+    fclose(table);
+    var report = fopen(argv[2], "r");
+    if report == null { return 2; }
+    defer fclose(report);
+    while fgets(&line[0], convert(i32,sizeof(decltype(line))), report) != null {
+        var text = &line[0];
+        if strstr(text," leak of ") != null || strstr(text,"SUMMARY:") == text {
+            strtok(text,"\n"); puts(text); continue;
+        }
+        if strstr(text,"    #") != text { continue; }
+        var index = strtok(text," ");
+        var address = strtoul(strtok(null," "),null,16);
+        var found = false;
+        for (var i: usize = 0; i < count; i++) {
+            var row = &ranges[i];
+            if row.low <= address && address < row.high {
+                printf("%s %s+0x%lx\n", index, row.name, address-row.base);
+                found = true; break;
+            }
+        }
+        if !found {
+            var desc = strtok(null,"\n");
+            printf("%s %s [no live range]\n",index,desc,0);
+        }
+    }
+    return 0;
+}

@@ -1,0 +1,40 @@
+import tower;
+import .raster_oracle;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn puts(text: u8*): i32;
+
+fn save(path: u8*, data: u8*, size: usize): bool {
+    var file = fopen(path, "wb");
+    if file == null { return false; }
+    var wrote = fwrite(data, 1, size, file);
+    return fclose(file) == 0 && wrote == size;
+}
+
+var FrameWidth: i32 = 192;
+var FrameHeight: i32 = 96;
+
+export fn main(): i32 {
+    var xy: i16[12] = {-3, -3, -1, -3, -3, 2, 3, 3, 0, 3, 3, -1};
+    var colors: u32[6] = {3735928559, 19473, 854991, 1161423475, 33717, 7265};
+    if !save("positions.bin", bits(u8*, &xy[0]), sizeof(decltype(xy)))
+        || !save("colors.bin", bits(u8*, &colors[0]), sizeof(decltype(colors))) { return 1; }
+    var clip_wy: i16[6] = {4, -3, 12, -9, 4, 2};
+    // The last word is the second frame's replacement for vertex 1.
+    var values: f32[4] = {0.0, 0.5, 0.25, 0.75};
+    if !save("perspective_positions.bin", bits(u8*, &clip_wy[0]), sizeof(decltype(clip_wy)))
+        || !save("perspective_values.bin", bits(u8*, &values[0]), sizeof(decltype(values))) { return 1; }
+    var rgba: u32[FrameWidth * FrameHeight];
+    for (var frame = 0; frame < 2; frame++) {
+        for (var y = 0; y < FrameHeight; y++) {
+            for (var x = 0; x < FrameWidth; x++) {
+                rgba[y * FrameWidth + x] = vertex_reference_pixel(x, y, FrameWidth, FrameHeight, frame != 0);
+            }
+        }
+        if !save(frame == 0 ? "original.rgba" : "swapped.rgba", bits(u8*, &rgba[0]), sizeof(decltype(rgba))) { return 1; }
+    }
+    puts("Wrote both vertex streams and both 64x32 CPU images");
+    return 0;
+}

@@ -1,0 +1,15 @@
+import tower;
+import library.graphics.native_window;
+
+// Scope the original SDL_CreateWindow caller without opening an application surface or device.
+export fn main(argc: i32, argv: u8**): i32 {
+    if !SDL_InitSubSystem(SdlVideo) { return 1; }
+    defer SDL_QuitSubSystem(SdlVideo);
+    puts(SDL_GetCurrentVideoDriver());
+    if argc == 1 { return 0; }
+    var window = native_vulkan_window_density("Tower Vulkan Window setup probe",64,32,true);
+    if window == null { return 1; }
+    defer SDL_DestroyWindow(window);
+    puts("SDL Vulkan window opened");
+    return 0;
+}

@@ -1,0 +1,56 @@
+import tower;
+extern fn fflush(file: void*): i32;
+extern fn abort(): void;
+extern fn __real_tower_allocate(count: usize, size: usize): void*;
+extern fn __real_tower_deallocate(address: void*): void;
+extern fn backtrace(stack: void**, slots: i32): i32;
+extern fn printf(format: u8*, kind: u8*, address: void*, size: usize, pc: void*): i32;
+export fn __wrap_tower_allocate(count: usize, size: usize): void* {
+    var result = __real_tower_allocate(count, size);
+    var stack: void*[4];
+    if backtrace(&stack[0],4) < 3 { abort(); }
+    printf("allocation %s %p %zu %p\n","grant",result,count*size,stack[2]);
+    fflush(null);
+    return result;
+}
+export fn __wrap_tower_deallocate(address: void*): void {
+    var stack: void*[4];
+    if backtrace(&stack[0],4) < 3 { abort(); }
+    printf("allocation %s %p %zu %p\n","free",address,0,stack[2]);
+    fflush(null);
+    __real_tower_deallocate(address);
+}
+
+extern fn __real_SDL_CreateWindow(title: u8*, width: i32, height: i32, flags: u64): void*;
+extern fn __real_SDL_DestroyWindow(window: void*): void;
+extern fn __real_SDL_GetDisplays(count: i32*): u32*;
+extern fn __real_SDL_GetFullscreenDisplayModes(display: u32, count: i32*): void**;
+extern fn __real_SDL_free(address: void*): void;
+export fn __wrap_SDL_CreateWindow(title: u8*, width: i32, height: i32, flags: u64): void* {
+    var window = __real_SDL_CreateWindow(title,width,height,flags);
+    printf("SDL %s %p\n","create",window,0,null);
+    fflush(null);
+    return window;
+}
+export fn __wrap_SDL_DestroyWindow(window: void*): void {
+    printf("SDL %s %p\n","destroy",window,0,null);
+    fflush(null);
+    __real_SDL_DestroyWindow(window);
+}
+export fn __wrap_SDL_GetDisplays(count: i32*): u32* {
+    var result = __real_SDL_GetDisplays(count);
+    printf("SDL %s %p\n","displays",bits(void*,result),0,null);
+    fflush(null);
+    return result;
+}
+export fn __wrap_SDL_GetFullscreenDisplayModes(display: u32, count: i32*): void** {
+    var result = __real_SDL_GetFullscreenDisplayModes(display,count);
+    printf("SDL %s %p\n","modes",bits(void*,result),0,null);
+    fflush(null);
+    return result;
+}
+export fn __wrap_SDL_free(address: void*): void {
+    printf("SDL %s %p\n","free",address,0,null);
+    fflush(null);
+    __real_SDL_free(address);
+}
