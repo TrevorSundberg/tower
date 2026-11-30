@@ -22,6 +22,8 @@ On a Wayland desktop the launcher asks SDL to try Wayland first and then X11. On
 
 An unavailable exclusive timing exits with a diagnostic. An unsupported presentation mode also fails. Third-party notices are in `licenses/`.
 
+To discover this desktop's choices, build the current window executable and run `tower_vulkan_window --list-display-modes`. Copy the four numbers from an `--exclusive` line into the launch command. The linked `5824adeb` download predates the listing command. [Build and list display modes](../tower_vulkan_window.md#build-and-open)
+
 ### Reproduce the Linux game archive
 
 Use the rendering evidence packets from jobs `191ce3a0-08fa-4f20-adc5-8d8142bcf152`

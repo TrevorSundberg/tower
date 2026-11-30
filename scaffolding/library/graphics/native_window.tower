@@ -47,6 +47,7 @@ extern fn SDL_InitSubSystem(flags: u32): bool;
 extern fn SDL_QuitSubSystem(flags: u32): void;
 extern fn SDL_GetError(): u8*;
 extern fn SDL_GetCurrentVideoDriver(): u8*;
+extern fn SDL_GetDisplays(count: i32*): u32*;
 extern fn SDL_GetDisplayName(display: u32): u8*;
 extern fn SDL_strcmp(a: u8*, b: u8*): i32;
 extern fn SDL_strncmp(a: u8*, b: u8*, count: usize): i32;
