@@ -1,0 +1,74 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.swapchain;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn __real_vkCreateFence(device: VkDeviceHandle*, info: VkFenceCreateInfo*, alloc: VkAllocationCallbacks*, out: VkFenceHandle**): i32;
+extern fn __real_vkDestroyFence(device: VkDeviceHandle*, fence: VkFenceHandle*, alloc: VkAllocationCallbacks*): void;
+extern fn __real_vkQueueSubmit(queue: VkQueueHandle*, count: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32;
+extern fn __real_vkDeviceWaitIdle(device: VkDeviceHandle*): i32;
+extern fn __real_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32;
+extern fn __real_vkResetFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**): i32;
+
+// Process-local markers for this single-threaded test driver.
+extern fn setenv(name: u8*, value: u8*, overwrite: i32): i32;
+fn first(name: u8*): bool {
+    if getenv(name) != null { return false; }
+    if setenv(name, "1", 1) != 0 { abort(); }
+    return true;
+}
+fn fault(name: u8*): bool {
+    var requested = getenv("FENCE_FAULT");
+    if requested == null || strcmp(requested, name) != 0 || !first("PROBE_INJECTED") { return false; }
+    puts(name); return true;
+}
+export fn __wrap_vkCreateFence(device: VkDeviceHandle*, info: VkFenceCreateInfo*, allocator: VkAllocationCallbacks*, out: VkFenceHandle**): i32 {
+    if fault(first("PROBE_FIRST_CREATE") ? "create-submit" : "create-acquire") {
+        *out = bits(VkFenceHandle*, bits(usize, out));
+        return VkOutOfDeviceMemory;
+    }
+    var result = __real_vkCreateFence(device, info, allocator, out);
+    if result == 0 {
+        trace_handle("created", bits(usize, *out));
+    }
+    return result;
+}
+export fn __wrap_vkDestroyFence(device: VkDeviceHandle*, fence: VkFenceHandle*, allocator: VkAllocationCallbacks*): void {
+    trace_handle("destroyed", bits(usize, fence));
+    __real_vkDestroyFence(device, fence, allocator);
+}
+export fn __wrap_vkResetFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**): i32 {
+    if fault(first("PROBE_FIRST_RESET") ? "reset-submit" : "reset-acquire") { return VkOutOfDeviceMemory; }
+    return __real_vkResetFences(device, count, fences);
+}
+export fn __wrap_vkQueueSubmit(queue: VkQueueHandle*, count: u32, info: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    if fault("reject-submit") { return VkOutOfDeviceMemory; }
+    trace_handle("submitted", bits(usize, fence));
+    return __real_vkQueueSubmit(queue, count, info, fence);
+}
+export fn __wrap_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32 {
+    if fault(first("PROBE_FIRST_WAIT") ? "wait-acquire" : "wait-submit") { return VkOutOfHostMemory; }
+    var result = __real_vkWaitForFences(device, count, fences, all, timeout);
+    trace_status("real_wait", result);
+    return result;
+}
+export fn __wrap_vkDeviceWaitIdle(device: VkDeviceHandle*): i32 {
+    var result = __real_vkDeviceWaitIdle(device);
+    trace_status("retirement", result);
+    return result;
+}
+extern fn __real_vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32;
+export fn __wrap_vkAcquireNextImageKHR(device: VkDeviceHandle*, chain: VkSwapchainHandle*, timeout: u64, ready: VkSemaphoreHandle*, fence: VkFenceHandle*, index: u32*): i32 {
+    if fault("reject-acquire") { return VkOutOfDeviceMemory; }
+    var result = __real_vkAcquireNextImageKHR(device, chain, timeout, ready, fence, index);
+    if result == 0 || result == VkSuboptimal { trace_handle("acquired", bits(usize, fence)); }
+    return result;
+}
+extern fn __real_vkCmdUpdateBuffer(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, size: u64, data: void*): void;
+export fn __wrap_vkCmdUpdateBuffer(cmd: VkCommandBufferHandle*, buffer: VkBufferHandle*, offset: u64, size: u64, data: void*): void {
+    trace_handle("update_offset", convert(usize, offset));
+    __real_vkCmdUpdateBuffer(cmd, buffer, offset, size, data);
+}
