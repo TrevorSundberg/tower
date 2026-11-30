@@ -123500,3 +123500,54 @@ canvas path runs a single guest and synchronous encoder callback per frame.
 The sealed runner additionally records and compares the adapter metadata
 after reconnect, before its recovered screenshot check and cadence samples.
 This catches a change of backend or hardware/software class between devices.
+
+### Reopening a WebGPU presenter after device destruction on host 11
+
+At `5503dce23651b0a6c34a85ca02b72c0543ebc457` the first presenter
+received the loss notification and unsubscribed. The device's shared handler
+set then had no record of the resolved loss for a later presenter. In
+`8eae283191c532470b6f25c6b7441fb80f35ae26` one WeakMap entry per device
+retains the loss info and clears its notified handlers. A late subscription
+gets that info in a microtask before its first animation frame.
+
+Worker assignment `19cfc1b0-ad71-425a-be0e-990f41431ae1` restored the
+checked release from packet `23f3886c-aa3d-4666-8801-b0ff36a54a2b`.
+It exercised extracted old and new served.zip files on loopback ports 8183
+and 8184, respectively, with the same original guest and screenshot oracle.
+Only presentation.mjs changed in the eight served files. From the checkout
+root the matrix ran `timeout 100 node scaffolding/library/graphics/webgpu_canvas/browser_check.mjs MODE URL OUTPUT`
+once per URL and mode on a dedicated 1440 × 900 X11 display.
+The packet includes the ICD selection, package pins, launch arguments,
+screenshots, raw statuses, exit codes and a Git review bundle.
+
+The previous sealed matrix had 21 records in each mode. The updated runner
+against the previous helper exited 1 on both browser paths. It reported
+`render-error`. A separately observed replay counted one call to the
+rejecting render callback and zero submissions. The control host had
+reported `closed` in its event-loop replay. On the fixed release both
+browser runs exited 0. The only additional record was
+`previously-lost-device` between destroy and recovery, with exactly
+`["device-lost"]`. The observed replay measured zero callbacks and zero
+submissions, and reported the original destroyed reason. The old and new
+sealed geometries and eight RGBA landmarks matched at all six sampled
+checkpoints in each browser, including the recovered device. Step advanced
+exactly one frame. DPR 1.5 produced a 1013 × 570 backing texture.
+In regular Chromium, X11 fullscreen expanded the 1000 × 850 window to
+1440 × 900 and Escape restored the window and 898 × 505 backing store.
+
+Host 11 used two Xeon E5-2699 v4 sockets, 88 logical CPUs, cgroup quota
+10.56 CPUs, Chromium 156.0.8078.108 and one headed browser at a time.
+The new device matched the first on both the discrete Quadro RTX 6000
+(Vulkan, 0x1e78, NVIDIA 615.71.10) and CPU SwiftShader (Vulkan, 0xc0de,
+driver 5.0.0, fallback true). After checking recovered pixels, the two
+consecutive paced windows recorded 60 and 60 submissions over 1.086 and
+1.092 seconds on NVIDIA, and 61 and 61 over 1.072 and 1.035 on SwiftShader.
+Prior/current full-check wall seconds, CPU seconds and peak process KiB
+were 7.67/7.55, 5.08/5.21 and 221188/223700 on NVIDIA and 8.22/8.06,
+5.08/4.98 and 220768/223404 on SwiftShader. Each is one sample including
+launch and verification. Browser profiles were fresh, filesystem cache
+state uncontrolled. The old helper stops at the assertion in the new test.
+The shared handler state is owned by a weak key. Driver allocations and
+GC retention were unmeasured. The packaged browser and Wasm have no
+sanitizer coverage for this JS change. This tests explicit device
+destruction. Spontaneous loss and portable native desktop remain open.
