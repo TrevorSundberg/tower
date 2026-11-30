@@ -155134,3 +155134,48 @@ and stderr hashes; its SHA-256 is
 These trials exercise two compiler units. They supply a positive control
 for source-position consumers alongside the still-open test of generic
 convergence on edits inside a comment.
+
+#### Native window results with two bound vertex streams
+
+Windows Server 2022 ran 1d4a1cba on the local input desktop using the pinned
+SwiftShader ICD. Actions 46336135325, artifact 15340221118, ZIP SHA-256
+67dc861a0ec5fc514df6576a5d06d9b464e5741240f3d4c4b808b45cae507039.
+The manager checked the three raw BGRX files against independent oriented
+triangle edge tests, including top-left edge ties. The 136×39 original and
+swapped frames and 264×103 resized frame matched across 37,800 RGB pixels.
+The initial update wrote separate 24-byte position and color buffers. C
+updated only the color buffer. All 20 six-vertex draws used both buffers with
+zero offsets. Acquired image and swapchain matched each presentation call.
+Nineteen presents succeeded. Frame 18 returned out-of-date during resize.
+Frame 19 acquired from the new swapchain and presented successfully. The
+observer and game exited 0. The existing decorated, exclusive, focus,
+VSync and minimize checks passed in the same workflow. Native vendor WDDM
+hardware remains unverified for the bound-vertex scene.
+
+Apple silicon Actions 46335214967 at 3ca06f3a, artifact 15339443471,
+ZIP SHA-256 2048da9d5888764aa3dbfa3c28589effea2da91dbbf053b2c9c5fbdabfc11b8e.
+The manager decoded the three original desktop PNGs, checked the embedded
+ICC data against the saved profiles and read the 64×32, 64×32 and 192×96
+client rectangles from window 29. All 22,528 RGB pixels matched the Linux
+raster reference. A wrong-color reference differed at 352 pixels in the
+first frame. The 1× Apple Virtual display used the Apple Paravirtual Vulkan
+device, graphics/present family 0. The log recorded three buffer updates,
+52 binds, draws and presents, and one C keydown and keyup. The game,
+observer and ordinary generated-draw control exited 0. The separate
+standing diagnostic matrix at 46335214952 remained red on both Mac
+architectures. The focused run covers arm64 desktop composition.
+
+Linux worker 2354795c exercised the window implementation at 19efaf88
+on the Quadro RTX 6000, NVIDIA 615.71.10, SDL 3.2.24, Xvnc and Openbox.
+With a 30-pixel panel on a 1280×800 output, the 511×293 client at (193,175)
+maximized to 1280×751, entered 1280×800 fullscreen, returned maximized, then
+recovered the exact floating rectangle. B while maximized preserved the two
+EWMH maximize atoms. The manager independently checked the pixel mask in
+all 24 PNGs and all 916 successful traced presentations. Evidence SHA-256
+489098dfd8760be49e23cd6d05185c8a1ebba830a6abdcdd2430a4f1e8a5c496.
+
+The hosted WebGPU sample returned HTTP 200. All seven files in
+shader_vertex_color matched gh-pages at 5c9525e2; the root HTML and full
+manifest differed. The public build receipt identified 5e74e407. Worker
+b675248a owns the subsequent hosted desktop/mobile browser verification.
+The native results measure functional presentation and pixel correctness.

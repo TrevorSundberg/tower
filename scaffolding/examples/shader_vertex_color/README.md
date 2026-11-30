@@ -189,3 +189,16 @@ On a push that triggers the Windows transitions workflow, download
 `windows-swiftshader-window-transitions` and open `bound-vertex/` for this
 scene's three captures and Vulkan trace. A focused manual run places them
 at the root of the artifact.
+
+The native Windows Server 2022 run on SwiftShader granted a 136×39 client
+and a 264×103 resized client. All 37,800 desktop RGB pixels matched,
+including both triangles after C and after resize. Frame 18 of 20 returned
+`VK_ERROR_OUT_OF_DATE_KHR` at presentation. The following frame acquired
+and presented an image from the new swapchain.
+[Windows console run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46336135325)
+
+On the native arm64 macOS runner, MoltenVK used the Apple Paravirtual device
+and queue family 0. The same window displayed both 64×32 frames and the
+192×96 resized frame. All 22,528 client RGB pixels matched in the captured
+desktop profile. The trace recorded one C press, 52 draws and 52 presents.
+[Apple silicon run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46335214967)
