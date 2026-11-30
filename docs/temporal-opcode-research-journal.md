@@ -160776,3 +160776,76 @@ fallback frame before joined.o. Move the explicit objects ahead of the
 import-selected service. The executable depfile also lacked the hosted
 linker's Scrt1.o and libc.so.6. Use the linker's system input resolver on
 the executable rule. The cold process alone builds the private provider.
+### Installed paired native watcher, host 4
+
+The build source is f6bfa08a2c575d18ac01dab913d9724fb0852ed3, tree
+ca6152c6603d79e06afaca212dc6be8212437c1b. The four-lane import-driven
+build used the checked-in 45cf8ad4 compiler with no override, Debian LLVM
+19.1.7, and the native x86-64 GNU target. It took 30.89 s wall, 79.07 s CPU,
+and 791552 KiB maximum process RSS. The nine runtime IR files still match
+the pin. Only the native downloads are staged in the assignment overlay.
+
+The executable built with the default installed linker. The external LLD
+map puts pair_open, pair_service and pair_close in script-native-session.o,
+the joined history and frame hooks in the app's joined.o, and the generated
+join and score entries in frame.o. A single watcher without its own history
+pulled temporal-frame.o from the common archive. The static app had neither
+script archive in its depfile or map and no LLVM DSO dependency. Both installed
+API sources and both input files matched their source bytes. Eleven independent
+touch trials covered the three app objects, two service archives, runtime IR,
+private copies of libLLVM, Scrt1 and libc, and both script input files. Each
+rebuilt the app exactly once and kept the entry object clean.
+
+The 19 lines from the input replay matched 107c1f84 after removing only
+elapsed microseconds. GDB matched the ten native guest entries by owner and
+generation, nine publications/refusals, five host join reads, five score reads
+and one independent read in their original order. The unread edits kept 18/25
+at 1/1 with zero callbacks. The later source read produced 39/46 at 2/2.
+Guest entries for one-read and both-read were 1/0 and 1/1. Rejection of
+either sibling preserved the pair. A corrected left input produced 19/26 at
+1/1 after its right sibling had already executed and been discarded. The
+test-only cold process checked all accepted values and rejected inputs. The
+source-edit matrix, retry, undo and duplicate-save silence passed.
+
+Each public watcher rejected an invalid imported file, then resumed after
+replacement of the entire scripts directory at the same path. Single score
+went from 42 to 48. The pair went from 18/25 to 21/28 and entered both guests
+once. Both then stayed silent. Five runs of the Linux collection fixture
+exercised its two Waiting returns, publication after the second rebind, and
+an idle next turn. The coordinator owns both resolvers and publishes after
+recording both candidates. Host history captures borrow the joined state
+until close. Failed candidate histories retire before the next service turn.
+
+Matched runs on this Ryzen 7 5800H used affinity 4,5, one coordinator and
+one job per compilation, warm OS pages, one warm-up and three scored runs
+per arm in alternating order. Both arms used the optimized input logic.
+The original assembled source used its private combined provider. The final
+app used installed services and a separate joined.o. The same cold ELF
+checked both. Whole replay medians (wall/CPU/peak RSS) were
+4.89 s/4.28 s/93636 KiB and 4.89 s/4.28 s/93628 KiB. Both-unread median
+receipts took 10.460 and 10.461 ms including 10 ms quiet time. The result
+measures the packaging change. The retained producer's history allocation
+counts in its own older comparison were 20 before optimization and zero
+after. This qualification did not repeat that older build or measure
+parallel publication or allocation savings.
+
+ASan with leak checking and TSan covered both rejection directions and
+directory replacement using the SDK driver, instrumented service archives,
+work transport, runtime and app calculations. Separate CMake instrumented
+compilers and their service archives also built and ran the input replay.
+The instrumented compilers using ordinary SDK assets reproduced the default
+app ELF. Link maps and disassembly identify the allocation and work paths.
+Four TSan startups in the focused SDK service trials failed the host
+personality check before the first receipt. Subsequent launches completed.
+LLVM, glibc and dynamically produced guest DSOs are outside these passes.
+Tower's instrumentation tool offers no source-level UBSan for this target.
+
+Both versioned archives verified after extraction. The shipped app and the
+rebuild using its shipped sources and relocated SDK had identical bytes.
+Flattening an import path in the first package changed eleven ELF bytes.
+Preserving the original relative import fixed the comparison. The downloaded
+rebuild passed the full two-input trace. The source handoff trims a blank
+line after the fixture's last declaration and reproduces the identical
+joined.o. Evidence includes the source bundle, archive and member hashes,
+failed attempts, maps, raw measurements and replay instructions. Manager
+publication and hosted verification follow acceptance of the overlay.

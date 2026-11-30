@@ -35,4 +35,3 @@ export fn joined_report(state: JoinedScore*, pair: ScriptNativePair*, event: Scr
     assert(printf(" host=%zu/%zu/%zu", host.entries.sum, host.entries.score, host.entries.independent, 0) >= 0);
     assert(printf(" last_join=%zu/%zu\n", convert(usize, host.join_observed.left), convert(usize, host.join_observed.right), 0, 0) >= 0 && fflush(null) == 0);
 }
-
