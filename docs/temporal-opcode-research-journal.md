@@ -166647,3 +166647,16 @@ its index and the earlier castle, including a cache-busting request. The
 live build receipt returned 200 at `e4e7bcb7`. The staged distribution is
 the worker delivery. Publication, hosted verification and the Jenkins receipt
 for the accepted changes belong to the rendering manager.
+
+The reviewed package commit is `50ecf8546bd9a162c3776a686da8cfb2d6746825`, based on `de0ac213`.
+Staged Pages `3fc36ed3d3baf4d1589c89ac6c89b7cf34ff78be` descends from `b09110dac6b78b76ba4aea12f02bd3f12a74f6c6`.
+The three changed paths are the archive, download page and manifest. All
+202 asset hashes passed. HTTP GET returned matching bytes for all 61 paths
+under downloads, including the historical archives and concurrent macOS
+perspective and paired Linux SDK downloads. The previous build receipt
+remained byte-identical. Desktop and mobile Chromium each followed the
+Playground link and downloaded all four desktop games. The Linux filename,
+byte count and SHA-256 passed. The rebased packaging fixture passed with
+161 and 149 asset hashes in its two configurations. All twelve host-12
+per-launch raw-hash lists and presentation sequences also compared equal
+to the corresponding retained host-4 launch.
