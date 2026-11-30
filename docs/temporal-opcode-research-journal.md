@@ -152673,38 +152673,6 @@ This run covers Apple silicon virtual-display geometry. Physical display
 changes and hardware keyboard repeat cadence remain unmeasured. The receipt
 and README edits add no executable code or Playground build inputs.
 
-#### Native Win32 foreground request and hit test on the exclusive console
-
-[Native job 141482991530](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
-ran the sealed game with observer `c0f847a1ac6e` from main `d9903786` in
-Windows Server 2022 build 20348, session 2, console protocol 0. The display
-was Microsoft Hyper-V Video and Vulkan used SwiftShader. The manager verified
-the worker's 346 member hashes, the frozen source and PE, and reran all three
-Tower tests. The Linux ASan checker and Win64 PE agreed on 13 archived report
-cases. The manager downloaded native artifact 15327937586 (16,788 bytes),
-checked SHA-256 `3d2b9a5d98ec998f159a58ac420024d9a6519a2760826b95d4ecf7f3e21b599f`
-and compared the Win32 trace with SDL events, client measurements and exits.
-
-The ordinary window, supported exclusive timing and unsupported-timing
-controls passed. In the focus run, game HWND 0x501ec, PID 7956, covered
-(0,0) through (800,600) and drew both colors at 64 Hz. Its SDL window 2
-had zero losses and regains before the helper was created. Helper HWND
-0x5009a, PID 7944, became visible at (30,30) through (250,130). At tick
-171968 its foreground request returned zero. At tick 172468 the requested
-point (58,77) still hit the game. The actual cursor stayed at (400,300).
-The observer stopped before moving the cursor or injecting a click.
-SDL logged no loss. The observer exited 1, the supervisor closed the game,
-and the game exited 0. Both final reads confirmed the original 1024×768
-at 64 Hz without a repair. The native trial measured the obstruction
-that the older guard could only report as a combined failure.
-
-The worker's Wine trace did enter the helper and return to the game, but
-the regained client was displaced from the output origin. Native regain
-and its geometry still require a real focus transfer. Follow-up
-`64d2168c-a271-44c6-af93-a846aaa7ec9b` exercises the normal task switcher
-with the helper established as the previous foreground window. These
-result entries change no runtime or Playground inputs.
-
 ### Packaging the bound vertex color page in the Playground
 
 Assignment `0f3de630-91f8-44de-b095-b50ee5c7eef1`, host 4. The
@@ -152826,6 +152794,34 @@ change `d9903786`. Rebasing the local review branch rewrote the packaged
 source ID. The final merge preserves the original build commit and
 the public Win32 changes. The packaging inputs still match `fe196221`;
 the Pages parent remained `58153487`.
+#### Native Win32 foreground request and hit test on the exclusive console
 
-Final reconciliation includes the Windows observation at `30d8c465`.
-Its two documentation changes preserve all frozen package inputs.
+[Native job 141482991530](https://github.com/TrevorSundberg/tower/actions/runs/46306517857/job/141482991530)
+ran the sealed game with observer `c0f847a1ac6e` from main `d9903786` in
+Windows Server 2022 build 20348, session 2, console protocol 0. The display
+was Microsoft Hyper-V Video and Vulkan used SwiftShader. The manager verified
+the worker's 346 member hashes, the frozen source and PE, and reran all three
+Tower tests. The Linux ASan checker and Win64 PE agreed on 13 archived report
+cases. The manager downloaded native artifact 15327937586 (16,788 bytes),
+checked SHA-256 `3d2b9a5d98ec998f159a58ac420024d9a6519a2760826b95d4ecf7f3e21b599f`
+and compared the Win32 trace with SDL events, client measurements and exits.
+
+The ordinary window, supported exclusive timing and unsupported-timing
+controls passed. In the focus run, game HWND 0x501ec, PID 7956, covered
+(0,0) through (800,600) and drew both colors at 64 Hz. Its SDL window 2
+had zero losses and regains before the helper was created. Helper HWND
+0x5009a, PID 7944, became visible at (30,30) through (250,130). At tick
+171968 its foreground request returned zero. At tick 172468 the requested
+point (58,77) still hit the game. The actual cursor stayed at (400,300).
+The observer stopped before moving the cursor or injecting a click.
+SDL logged no loss. The observer exited 1, the supervisor closed the game,
+and the game exited 0. Both final reads confirmed the original 1024×768
+at 64 Hz without a repair. The native trial measured the obstruction
+that the older guard could only report as a combined failure.
+
+The worker's Wine trace did enter the helper and return to the game, but
+the regained client was displaced from the output origin. Native regain
+and its geometry still require a real focus transfer. Follow-up
+`64d2168c-a271-44c6-af93-a846aaa7ec9b` exercises the normal task switcher
+with the helper established as the previous foreground window. These
+result entries change no runtime or Playground inputs.
