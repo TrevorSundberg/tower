@@ -25,14 +25,14 @@
 </style>
 <main>
   <header><h1>Three regions</h1><span>Tower graphics / WebGPU</span></header>
-  <nav aria-label="Shader and display controls">
-    <button id="original" aria-pressed="true">Original</button>
-    <button id="edited" aria-pressed="false">Edited</button>
+  <nav aria-label="Color and display controls">
+    <button id="orange" aria-pressed="true">Orange</button>
+    <button id="green" aria-pressed="false">Green</button>
     <label>Canvas <select id="extent"><option value="720x450">720 × 450</option><option value="511x293">511 × 293</option></select></label>
     <button id="full">Fullscreen</button>
   </nav>
   <canvas aria-label="Three-region Tower fragment shader"></canvas>
-  <footer><output id="frame">Opening WebGPU…</output><a id="source" href="shaders/original.tower" download>Shader source ↓</a></footer>
+  <footer><output id="frame">Opening WebGPU…</output><a id="source" href="shaders/draw_color.tower" download>Shader source ↓</a></footer>
   <p role="alert" id="error"></p>
 </main>
 <script type="module" src="page.mjs"></script>
