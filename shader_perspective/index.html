@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perspective vertex value</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 32px; font: 16px system-ui }
+  h1 { margin: 0; line-height: 40px }
+  figure { margin: 1em 0 }
+  canvas { display: block; transform-origin: top left }
+</style>
+<h1>Perspective vertex value</h1>
+<figure><canvas data-varying="perspective" width="64" height="32" aria-label="Perspective-interpolated triangle"></canvas></figure>
+<button id="original">Original</button>
+<button id="edited">Edited</button>
+<output id="frame"></output>
+<p id="error" role="alert"></p>
+<script type="module" src="page.mjs"></script>
