@@ -1,0 +1,39 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_output;
+import library.graphics.vulkan.submit_and_wait;
+
+extern fn getenv(name: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn exit(status: i32): void;
+extern fn __real_vkQueueSubmit(queue: VkQueueHandle*, count: u32, submits: VkSubmitInfo*, fence: VkFenceHandle*): i32;
+extern fn __real_vkQueueWaitIdle(queue: VkQueueHandle*): i32;
+extern fn __real_vkDestroyFence(device: VkDeviceHandle*, fence: VkFenceHandle*, allocator: VkAllocationCallbacks*): void;
+extern fn vkGetFenceStatus(device: VkDeviceHandle*, fence: VkFenceHandle*): i32;
+
+fn mode(name: u8*): bool {
+    var selected = getenv("TOWER_SUBMIT_PROBE");
+    return selected != null && strcmp(selected, name) == 0;
+}
+export fn __wrap_vkQueueSubmit(queue: VkQueueHandle*, count: u32, submits: VkSubmitInfo*, fence: VkFenceHandle*): i32 {
+    puts("trace submit");
+    if mode("oom") { return VkOutOfDeviceMemory; }
+    if mode("terminal") { return 0; } // Exercise the process exit without leaving real commands pending.
+    return __real_vkQueueSubmit(queue, count, submits, fence);
+}
+export fn __wrap_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32 {
+    puts("trace wait"); return VkOutOfHostMemory;
+}
+export fn __wrap_vkQueueWaitIdle(queue: VkQueueHandle*): i32 {
+    puts("trace drain");
+    if mode("terminal") { return VkOutOfDeviceMemory; }
+    return __real_vkQueueWaitIdle(queue);
+}
+export fn __wrap_vkDestroyFence(device: VkDeviceHandle*, fence: VkFenceHandle*, allocator: VkAllocationCallbacks*): void {
+    puts("trace cleanup");
+    if mode("terminal") || (mode("recover") && vkGetFenceStatus(device, fence) != 0) { exit(3); }
+    __real_vkDestroyFence(device, fence, allocator);
+}
+export fn __wrap_vkMapMemory(device: VkDeviceHandle*, memory: VkDeviceMemoryHandle*, offset: u64, size: u64, flags: u32, out: void**): i32 {
+    puts("trace map"); exit(3); return VkOutOfHostMemory;
+}
