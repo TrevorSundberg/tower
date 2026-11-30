@@ -157967,6 +157967,45 @@ domain still served the preceding HTML at the time of review. Job
 ddf037aa-04bd-48ae-b407-634fab4f7052 checks the three corrected assets
 before testing the public frames. These release checks changed no executable.
 
+### Public guest image imports after the watched native entry change
+
+Host 12 received assignment 655d3063 on source f5f615ef and Pages cb0bd4e5.
+The 70,239,092-byte producer packet, its five required members, all 1,087
+indexed files and the Git bundle verified. The producer's GDB load offsets
+were 0, 1 and 1 across two Linux DSOs. Its ASan/LSan, TSan startup failures
+and successful runs, ten watch replies and paired small/large timings remain
+the host 10 evidence recorded under 9b2abee8. The deployed script runtime at
+cb0bd4e5 already has bf11151b's Checked Fast counter. The compiler self-edit
+measurements from 921f01ec concern a separate source freeze.
+
+The checked-in Linux bootstrap (45cf8ad4) built a fresh Release compiler on
+Debian LLVM 19.1.7 with one Tower lane and four Ninja jobs. The registered
+watch setup, checked and native tests passed, then all nine script-watch label
+entries passed with execution tests enabled. The bridge used the ordinary
+exported record hooks and mkdtemp directories. The refusals, previous-image
+repairs and FIFO-held worker drain ran in each bridge process.
+
+An ordinary Tower client imported installed modules from two independently
+extracted releases, the f7dfc438 compiler and the 722cb137 script SDK. Each
+original package diagnosed the missing native_invocations field. Installing
+the seven-module supplement from 50863cd6 let both compile the same source
+with the guest module in the depfile. Each printed 69. The first image read
+byte zero, the replacement read byte one and the invalid candidate entered
+once with an out-of-range load. The owner retained the second image and
+history, rejected the first ticket and refused unload until close. Each
+accepted image entered exactly twice, including repair. The source, producer
+package, installed module and served candidate module have SHA-256
+3a4d9bf3185f0c722cd73860f22d53efe2ba62282fa282f37ca8bd292a5e787e.
+
+In Chromium, the same client on the ordinary execution worker printed 69
+in Graph (26,304 steps) and LLVM-optimized Fast (31,488 steps). Substituting
+only the previous module made each engine diagnose the field at byte 1531
+with zero steps. These executions use Tower function values. The Linux
+watch bridge separately exercises dlopen and its fixed exports. The normal
+desktop and Pixel 7 editor controls passed both refused source edits, stale
+publication checks, input repair and ordinary host effects. This qualification
+adds a consumer and distribution resources. It changes no production execution
+path and adds no new performance or sanitizer comparison.
 ### Checked sibling reuse after an imported edit
 
 Worker `7323a45a-7059-4d96-bf44-9f20f0c67d93` tested whether lexical
@@ -158025,6 +158064,53 @@ the repository as native test inputs. No compiler or playground binary
 uses them. The implementation question remains whether an instrumented
 read of a checked type can drive replay and safely reuse a result in the
 fresh world at a lower cost.
+
+**Distribution receipt.** The import client, reproducible Linux supplement
+and packaging check are in 37e479fc. A concurrent WebGPU release advanced
+Pages to eb9510db. The final candidate 8d5fdc71 has that commit as its sole
+parent and tree 98ec067d57816f6568fcdc1313a789ed33c81cf2. Its manifest
+SHA-256 is 47c4e060ce4425e599d24f923d83f5f6a82e8cf2a17929533c03c700e11e672a.
+It changes the standalone guest module, the matching editable-project row
+and the manifest, and adds downloads/50863cd6-temporal-resources.tar.gz
+(24,030 bytes, SHA-256 07b9e7217cad6155a14af80ebfbeb8822bf9270c9a78400e151b562bf848af8a).
+All parent downloads and the build marker retain their original Git blobs.
+
+The checked-in bootstrap built both Tower packagers. The compiler-project
+collector ran against private snapshots of the host's parser and LLVM build
+manifests, objects and support inputs, with the checkout prefix relocated
+in the copied depfiles. Only its verified guest row entered the parent's
+874-row project. Restoring that row reproduces the parent's parsed recipe,
+including all units and reactor link inputs. The full npm build used the
+locked dependencies, parent reactor bytes, extracted target packs and both
+mandatory backend flags. The release used its three scoped products and
+the original parent blobs for other files. The asset packager hashed the
+assembled directory. The Pages manifest records the previous deployment,
+per-asset reuse and the source of the one editable override. All compiler
+Wasm, the script reactor and the support archives retain their published
+build identities. The checked-in seed also keeps its pinned resource set.
+
+The stock deployment verifier compared 194 loopback HTTP responses, including
+the manifest. Desktop and Pixel 7 emulation completed with zero page errors;
+the real Linux default passed. The served supplement installed on the served
+f7dfc438 package reproduced 69. The new and prior downloads, public source
+and released editor reactor were checked against immutable Git objects.
+The existing watch archive was 1,052,045 bytes with SHA-256
+321431be2a21fe0ef4d97df883f65d16a461d5d4a24e74408f1a22492e195f3e,
+both on loopback and at the immutable cb0bd4e5 GitHub URL. Its executable
+matched the producer member. The custom domain returned HTTP 200 for marker
+2b20c284460e355dc07af26faaa1e51f92e5b77a and the 7,852-byte earlier
+library. Both the watcher download and script_runtime.wasm returned 404
+with 9,379 bytes. The hosted verifier stopped on the manifest mismatch.
+
+An initial packaging command lacked the pinned libc++ notice in the shared
+SDK checkout. A retry gave curl a directory as its output. The final build
+fetched both license files at the pinned LLVM commit and hashed them. The
+first negative native control used an unsupported output-kind spelling;
+the corrected control reached the expected field diagnostic. The first ELF
+inspection could not find GNU readelf; LLVM readelf verified the real exports.
+These logs, the raw passing runs, the frozen input lists and exact commands
+are in assignment 655d3063. The worker created local bundles. Publication
+and post-publication verification of the custom domain remain with the manager.
 
 ### Linux script host delivery on November 30, 2026
 

@@ -40,6 +40,29 @@ printf bbf | build/session-app/host
 The three replies each report score 42 and one compilation.
 [Build the SDK](../script_meter/README.md)
 
+## Importing the guest image library
+
+The [Linux resource supplement](../../../playground/examples/downloads/50863cd6-temporal-resources.tar.gz)
+contains the public Tower sources used to count entries on a particular
+`TemporalGuestImage`. Extract it into a fresh copy of the development
+compiler installation, alongside its `towerc` and `share` directory.
+Recompile clients that use the image structure. A running owner holds a
+lease on its image through repair and visitation.
+
+The [external client](../../tests/temporal_guest_import.tower) switches the
+observed input byte, refuses a third image and checks which callback runs
+on each repair. With `SDK` set to the extracted compiler directory, run
+the following from the checkout root in the Linux development environment.
+
+```sh
+tar xzf playground/examples/downloads/50863cd6-temporal-resources.tar.gz -C "$SDK"
+cp scaffolding/tests/temporal_guest_import.tower "$SDK/consumer.tower"
+"$SDK/towerc" "$SDK/consumer.tower" -o "$SDK/consumer"
+"$SDK/consumer"
+```
+
+The client prints `69` after releasing all three images.
+
 ## Build and edit
 
 The [Linux x86-64 download](https://raw.githubusercontent.com/TrevorSundberg/tower/aa6a58b0b8842bcc74596c9889e5a2c34d1a796d/downloads/f6229d1e-script-import-linux-x64.tar.gz)

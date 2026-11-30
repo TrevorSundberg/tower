@@ -1,0 +1,49 @@
+import tower;
+import library.temporal_history;
+import library.temporal_guest;
+
+fn release_image(resource: void*): bool { return resource != null; }
+fn read_first(bytes: u8*, frame: TemporalFrame*): usize {
+    return convert(usize, temporal_record_load(frame, bytes, 1));
+}
+fn read_second(bytes: u8*, frame: TemporalFrame*): usize {
+    return convert(usize, temporal_record_load(frame, bytes + 1, 1));
+}
+fn invalid_read(bytes: u8*, frame: TemporalFrame*): usize {
+    return convert(usize, temporal_record_load(frame, bytes, 4));
+}
+fn check_images(): usize {
+    var catalog: TemporalGuestCatalog = { namespace_id: 17, ..default };
+    var first: TemporalGuestImage = default;
+    var second: TemporalGuestImage = default;
+    var invalid: TemporalGuestImage = default;
+    var owner: TemporalGuestOwner = default;
+    var resource = bits(void*, &catalog);
+    if !temporal_guest_native(&catalog, &first, resource, read_first, release_image)
+        || !temporal_guest_native(&catalog, &second, resource, read_second, release_image)
+        || !temporal_guest_native(&catalog, &invalid, resource, invalid_read, release_image) { return 1; }
+    var a = temporal_guest_revision(&first, 0, TemporalGuestProfile.NativeFrameV1, 0);
+    var b = temporal_guest_revision(&second, 0, TemporalGuestProfile.NativeFrameV1, 0);
+    var bad = temporal_guest_revision(&invalid, 0, TemporalGuestProfile.NativeFrameV1, 0);
+    var input = "AB";
+    if temporal_guest_publish(&owner, &first, a, input, 2) != TemporalGuestChange.Recorded
+        || first.native_invocations != 1 || owner.history.calls.data[0].result != 65 { return 2; }
+    if !temporal_guest_repair(&owner, a, "AC", 2) || first.native_invocations != 1
+        || !temporal_guest_repair(&owner, a, "BC", 2) || first.native_invocations != 2
+        || owner.history.calls.data[0].result != 66 { return 3; }
+    if temporal_guest_publish(&owner, &second, b, null, 0) != TemporalGuestChange.Recorded
+        || owner.image != &second || !temporal_guest_same(owner.revision, b)
+        || second.native_invocations != 1 || owner.history.calls.data[0].result != 67 { return 4; }
+    var accepted = owner.history;
+    if temporal_guest_publish(&owner, &invalid, bad, null, 0) != TemporalGuestChange.Refused
+        || invalid.native_invocations != 1 || invalid.users != 0 || owner.history != accepted
+        || owner.image != &second || !temporal_guest_same(owner.revision, b)
+        || temporal_guest_unload(&second) || temporal_guest_repair(&owner, a, "ZZ", 2) { return 5; }
+    if !temporal_guest_repair(&owner, b, "DC", 2) || second.native_invocations != 1
+        || !temporal_guest_repair(&owner, b, "DE", 2) || second.native_invocations != 2
+        || first.native_invocations != 2 || owner.history.calls.data[0].result != 69 { return 6; }
+    if !temporal_guest_close(&owner) || !temporal_guest_unload(&first)
+        || !temporal_guest_unload(&second) || !temporal_guest_unload(&invalid) { return 7; }
+    return 69;
+}
+print(check_images());
