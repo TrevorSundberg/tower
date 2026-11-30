@@ -1,0 +1,48 @@
+import tower;
+
+extern fn putchar(byte: i32): i32;
+extern fn exit(status: i32): void;
+
+fn emit_byte(byte: u8): void {
+    if putchar(convert(i32, byte)) < 0 { exit(1); }
+}
+
+fn guarded_pixel(red: u8, green: u8, blue: u8): void {
+    var dst: u8[32];
+    var bytes = sizeof(decltype(dst));
+    var guard: u8 = 165;
+    var offset: usize = 4;
+    var pitch: usize = 12;
+    var pixel: u8[4];
+    pixel[0] = red; pixel[1] = green; pixel[2] = blue; pixel[3] = 255;
+    for (var i: usize = 0; i < bytes; i++) { dst[i] = guard; }
+    for (var y: usize = 0; y < 2; y++) {
+        for (var x: usize = 0; x < 2; x++) {
+            for (var c: usize = 0; c < sizeof(decltype(pixel)); c++) {
+                dst[offset + pitch * y + sizeof(decltype(pixel)) * x + c] = pixel[c];
+            }
+        }
+    }
+    for (var i: usize = 0; i < bytes; i++) { emit_byte(dst[i]); }
+}
+
+fn word(value: u32): void {
+    for (var i: usize = 0; i < sizeof(u32); i++) {
+        emit_byte(convert(u8, value & 255));
+        value = value >> 8;
+    }
+}
+
+fn counted_header(count: u32): void {
+    word(count);
+    // VkDrawIndexedIndirectCommand: index count, instance count, first index,
+    // signed vertex offset and first instance.
+    word(3); word(1); word(0); word(0); word(0);
+}
+
+export fn main(): i32 {
+    guarded_pixel(17, 34, 51);
+    counted_header(0); guarded_pixel(17, 34, 51);
+    counted_header(1); guarded_pixel(64, 128, 191);
+    return 0;
+}

@@ -1,0 +1,18 @@
+import tower;
+
+struct ReadbackStamp { seconds: i64; nanos: i64; }
+extern fn clock_gettime(clock: i32, stamp: ReadbackStamp*): i32;
+extern fn write(fd: i32, data: void*, bytes: usize): i64;
+extern fn abort(): void;
+
+fn readback_stamp(): i64 {
+    var stamp: ReadbackStamp;
+    if clock_gettime(1, &stamp) != 0 { abort(); }
+    return stamp.seconds * 1000000000 + stamp.nanos;
+}
+
+fn record_interval(start: i64): void {
+    var duration = readback_stamp() - start;
+    var size = sizeof(decltype(duration));
+    if write(3, bits(void*, &duration), size) != convert(i64, size) { abort(); }
+}
