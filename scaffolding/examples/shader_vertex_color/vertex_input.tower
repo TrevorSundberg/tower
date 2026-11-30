@@ -18,7 +18,11 @@ struct Point { x: i16; y: i16; }
 var VertexColorWidth: u32 = 64;
 var VertexColorHeight: u32 = 32;
 var ColorVertexCount: u32 = 6;
-enum VertexColorMode: u32 { Flat, Smooth, Perspective }
+enum VertexColorMode: u32 { Flat, Smooth, Perspective, ScaledPerspective }
+
+fn unequal_clip_w(mode: VertexColorMode): bool {
+    return mode == VertexColorMode.Perspective || mode == VertexColorMode.ScaledPerspective;
+}
 
 struct VertexColorData { points: Point[ColorVertexCount]; colors: u32[ColorVertexCount]; values: f32[3]; }
 
@@ -26,7 +30,7 @@ fn vertex_color_data(mode: VertexColorMode): VertexColorData {
     var data: VertexColorData = {points: {{x: -3, y: -3}, {x: -1, y: -3}, {x: -3, y: 2},
         {x: 3, y: 3}, {x: 0, y: 3}, {x: 3, y: -1}},
         colors: {3735928559, 19473, 854991, 1161423475, 33717, 7265}, values: {0.0, 0.5, 0.25}};
-    if mode == VertexColorMode.Perspective {
+    if unequal_clip_w(mode) {
         // The signed input lanes hold clip w and y. The vertex entry fixes x at -3.
         data.points[0] = {x: 4, y: -3};
         data.points[1] = {x: 12, y: -9};
@@ -70,15 +74,20 @@ fn vertex_value_pipeline(device: VkDeviceHandle*, layout: VkPipelineLayoutHandle
     defer vkDestroyShaderModule(device, fragment, null);
     var smooth = mode != VertexColorMode.Flat;
     if smooth {
-        if mode == VertexColorMode.Perspective {
+        if unequal_clip_w(mode) {
             if !checked_shader_file(vk_create_shader_module, device, "perspective_vertex.spv", 880,
                 "fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7", &vertex) { return false; }
         } else {
             if !checked_shader_file(vk_create_shader_module, device, "smooth_vertex.spv", 844,
                 "071cc380331934b29d4eb0b6b2ea0fa6227b2a44a2e9070a2506d1114ad9465f", &vertex) { return false; }
         }
-        if !checked_shader_file(vk_create_shader_module, device, "smooth_fragment.spv", 348,
-            "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094", &fragment) { return false; }
+        if mode == VertexColorMode.ScaledPerspective {
+            if !checked_shader_file(vk_create_shader_module, device, "scaled_fragment.spv", 384,
+                "18f4417fad3cdbed996c24446a2ccfaa09f8b6bc1744e937b2a72a5653f8d286", &fragment) { return false; }
+        } else {
+            if !checked_shader_file(vk_create_shader_module, device, "smooth_fragment.spv", 348,
+                "42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094", &fragment) { return false; }
+        }
     } else {
         if !checked_shader_file(vk_create_shader_module, device, "vertex.spv", 856,
             "5bcb21a74b862fe326274d4e22037deb10767225887ad22cae506354981adef7", &vertex)
