@@ -1328,11 +1328,15 @@ On four physical cores of one Ryzen 9 7900X desktop, four workers cut the
 569-document project's build time by 28% and raised peak Chromium-tree RSS
 by about 500 MiB compared with two. Timing and memory use depend on the device.
 
-When the packaged sources and active compiler match the previous successful
-build, the page can reuse its compiled objects at any worker setting. The
-status shows how many objects were reused. Editing a source file makes the
-next build compile the units again. The page keeps at most one object set,
-up to 4 MiB of backing storage.
+After the packaged generator converges, the page keeps one set of packaged
+objects (up to 4 MiB). Repeating the build can reuse them at any worker
+setting. A compiler with edit support can also retain up to 32 MiB of import
+receipts and raw LLVM text. When exactly one existing source under
+`compiler/` changes, Tower uses its completed import reads to select the
+units that need checking. Each selected unit checks its full import closure.
+If its verified LLVM text matches the saved text, the linker can use the
+saved object. The status counts both forms of object reuse. A changed
+generator, new path or different recipe requires a full build.
 
 The build links fresh parser/interpreter, LLVM/Wasm and native-target reactors.
 It instantiates all candidates and checks imported execution in both interpreters,

@@ -27,7 +27,7 @@ export async function compilerPool({count, createWorker, module, files, grammar,
         if (closed) return;
         if (data.type === 'fatal') { close(new Error(data.error)); return; }
         const expected = lane.unit === 0 ? data.type === 'ready' :
-          data.type === 'result' && data.unit === lane.unit && (data.error || data.object instanceof Uint8Array && data.object.length > 0);
+          data.type === 'result' && data.unit === lane.unit && (data.error || (lane.checking && data.reused) || data.object instanceof Uint8Array && data.object.length > 0);
         if (!expected || data.revision !== revision || data.profile !== profile || !lane.resolve) {
           close(new Error('Unexpected compiler worker completion')); return;
         }
@@ -48,14 +48,15 @@ export async function compilerPool({count, createWorker, module, files, grammar,
     }
     await Promise.all(ready);
     return {
-      run(laneIndex,unit,entry) {
+      run(laneIndex,unit,entry,collect,previousRaw) {
         if (closed) return Promise.reject(new Error('Compiler workers stopped'));
         const lane = lanes[laneIndex];
         if (lane.resolve) return Promise.reject(new Error('Compiler worker is busy'));
         lane.unit = unit;
+        lane.checking = !!previousRaw;
         return new Promise((resolve,reject) => {
           lane.resolve = resolve; lane.reject = reject;
-          lane.worker.postMessage({type:'compile',unit,entry,revision,profile});
+          lane.worker.postMessage({type:'compile',unit,entry,revision,profile,collect,previousRaw});
         });
       },
       close,

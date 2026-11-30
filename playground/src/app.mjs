@@ -15,7 +15,7 @@ import { detectBrowserTarget, defaultTargetSelection } from './browser-target.mj
 import { OutputPane } from './output-pane.mjs';
 import {filePath, newProject, projectStore, validateProject, projectSources, refreshCompilerSources} from './projects.mjs';
 import {exportProject, importProject} from './project-archive.mjs';
-import {compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
+import {compilerObjectTransfers, compilerSelection, selectCompiler, onCompilerSelection} from './compiler-selection.mjs';
 import { LanguageService } from './language-service.mjs';
 import { towerCompletion } from './completion.mjs';
 import { paint, highlighting, towerDecorations } from './tower-highlights.mjs';
@@ -47,7 +47,6 @@ function scheduleCompilerBuild() {
   const snapshot = JSON.stringify(project.files);
   if (snapshot === compilerBuildSnapshot) return;
   compilerBuildSnapshot = snapshot;
-  retainedCompilerObjects = undefined;
   cancelCompilerBuild('Compiler source changed');
   if (!$('auto-rebuild-compiler').checked) return;
   compilerBuildTimer = setTimeout(() => rebuildCompiler(), 1000);
@@ -73,8 +72,9 @@ function rebuildCompiler() {
       if (data.packagedGeneratorHash) packagedGeneratorHash = data.packagedGeneratorHash;
       selectedPackagedGenerator = data.hashes.llvm === packagedGeneratorHash ? packagedGeneratorHash : undefined;
       selectCompiler(data.modules);
-      const buildWork = data.stats.objectHits
-        ? data.stats.objectHits+' objects reused'
+      const reused = (data.stats.objectHits ?? 0) + data.stats.timings.filter(unit => unit.irHit).length;
+      const buildWork = reused
+        ? reused+' objects reused'
         : data.stats.workers+(data.stats.workers === 1 ? ' worker' : ' workers');
       $('compiler-build-status').textContent = 'Compiler generation '+compilerGeneration+' active · '+buildWork+' · import, interpreter and LLVM checks passed';
     }
@@ -83,7 +83,7 @@ function rebuildCompiler() {
   retainedCompilerObjects = undefined;
   worker.postMessage({id,files:project.files,compiler:compilerSelection(),
     buildWorkers:$('compiler-build-workers').value,stockLLVM:selectedPackagedGenerator,retained},
-    retained ? retained.objects.map(object => object.buffer) : []);
+    compilerObjectTransfers(retained));
 }
 
 class Engine {
@@ -1147,7 +1147,6 @@ async function start() {
     EditorView.domEventHandlers({blur: () => { queueMicrotask(() => diagnosticDelay.reveal()); }}),
     EditorView.updateListener.of(update => {
       if (update.docChanged) {
-        if (project?.compilerProject) retainedCompilerObjects = undefined;
         changed();
       }
       else if (update.selectionSet && !update.startState.selection.eq(update.state.selection) && !update.view.composing)
