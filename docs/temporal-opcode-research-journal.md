@@ -164441,3 +164441,44 @@ matched, as did all 3,776 clear RGBA pixels. The run measured functional
 output on one desktop adapter. It did not measure frame time, physical
 scanout or native mobile execution. This review changes documentation only.
 [Shader source, contract and reproduction](../scaffolding/examples/shader_vertex_color/README.md#halve-the-interpolated-red-in-the-fragment)
+
+### Exclusive fullscreen re-entry after moving to an output without the requested timing
+
+On Sway 1.7, the Linux game closed with status 1 when the player moved its
+floating window to a display that lacked the startup timing and pressed
+Alt+Enter. The last line of stdout was
+`requested exclusive resolution and refresh unavailable`. The sealed
+`b63a32f8` download and the live executable had SHA-256
+`354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174` and
+`2c52011b3b58b6be344b7d706440dfb3a4eb7119ca48da462971ee046bfd99fe`.
+Worker `73005796-6265-4156-8060-f6576999e584` ran the package with SDL
+3.2.24, Mesa 22.3.6 llvmpipe, FIFO and two virtual outputs.
+
+Only the 2× secondary, SDL display 1, listed `--exclusive 1600 900 60000 1000`.
+The game started there using `--display 1`. The first Alt+Enter restored a
+720×450 floating client. Sway then moved that same focused window to the
+1× primary, display 2. Its drawable became 720×450. On the next Alt+Enter,
+the Tower mode selector queried the window's current display, found no match
+and returned failure before calling SDL to set a fullscreen mode. The frame
+loop propagated the failure to main. The raw trace from the key-down through
+teardown contains the surface unmap and destruction, with zero fullscreen
+requests, non-null buffer attachments or frame requests. Both desktops and
+the compositor's output state matched their pre-launch captures exactly.
+
+The manager verified all 91 indexed files in the 723,352-byte packet
+(SHA-256 `33f531ed6bbb0cc78c119902afde7e6c23842e2a27f4c360ca7e4fce6d3fc269`),
+the package's 16 hashes, and both prerequisite manifests (119 and 294 files).
+Decoding the captures reproduced the castle at all 63 tile centers during
+settled fullscreen, after leaving fullscreen, and after moving the floating
+window. Both floating client images matched the tile raster throughout.
+The earlier 800×600 at 60 Hz control used the same executable and a timing
+offered on both displays. Its trace showed a fullscreen request to the
+secondary at launch and a successful request to the primary after the move.
+
+During initial mapping the game surface also committed an 800×500 buffer
+while associated with the primary, before settling on the selected secondary.
+The only fullscreen request in that run targeted the secondary. The captures
+begin after the grant and leave the visibility of the initial buffer open.
+These checks cover software Vulkan and virtual outputs. This documentation
+change records existing behavior and introduces no runtime or performance change.
+[Linux game options](../scaffolding/examples/tower_vulkan_window.md)
