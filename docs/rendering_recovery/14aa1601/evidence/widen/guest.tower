@@ -1,0 +1,32 @@
+import tower;
+
+export fn byte_property(source: u8*, mask: u32, out: u32*): u32 {
+    var value = convert(u32, *source) & mask;
+    *out = value;
+    return value;
+}
+
+export fn length_property(length: u32*, out: u32*): u32 {
+    var value = *length;
+    *out = value;
+    return value;
+}
+
+export fn sum_properties(words: u32*, count: usize, out: u32*): u32 {
+    var sum: u32 = 0;
+    for (var i: usize = 0; i < count; i++) { sum += words[i]; }
+    *out = sum;
+    return sum;
+}
+
+export fn scale_total(sum: u32*, out: u32*): u32 {
+    var value = *sum * 3;
+    *out = value;
+    return value;
+}
+
+// The rollback control changes the address of its second read on '#'.
+export fn selected_byte(source: u8*): u8 {
+    var offset: usize = source[0] == 35 ? 1 : 2;
+    return source[offset];
+}

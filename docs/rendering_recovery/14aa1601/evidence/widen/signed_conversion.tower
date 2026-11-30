@@ -1,0 +1,2 @@
+import tower;
+export fn narrowed(source: i32*): u8 { return convert(u8, *source); }

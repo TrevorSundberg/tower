@@ -1,0 +1,21 @@
+import tower;
+import guest;
+import library.temporal_ranges;
+
+var published: TemporalRangeValue = default;
+var value: u8 = 0;
+var sum: u32 = 0;
+for (var expected: u32 = 0; expected <= 255; expected++) {
+    var mirror: u8 = 0;
+    if !temporal_range_publish(&published, &value, sizeof(u8))
+        || !temporal_range_copy(&published, 1, &mirror, sizeof(u8)) {
+        trap("range publication or copy failed", 0);
+    }
+    var stored: u32 = 0;
+    var result = byte_property(&mirror, 255, &stored);
+    if result != expected || stored != expected { trap("unexpected unsigned byte", 0); }
+    print(result);
+    sum += result;
+    value++;
+}
+print(sum);

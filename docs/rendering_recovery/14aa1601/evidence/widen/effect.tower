@@ -1,0 +1,3 @@
+import tower;
+extern fn puts(text: u8*): i32;
+export fn effect(source: u8*): i32 { return puts(source); }
