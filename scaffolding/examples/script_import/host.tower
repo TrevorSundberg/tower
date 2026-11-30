@@ -1,0 +1,103 @@
+import tower;
+import library.script_import;
+import host.script_resolver;
+import host.script_native_linux;
+import host.driver_support;
+import library.bytes_types;
+import library.bytes_interface;
+import library.temporal_guest;
+
+extern fn getchar(): i32;
+extern fn printf(format: u8*, result: usize, generations: usize, reruns: usize): i32;
+extern fn fflush(file: void*): i32;
+
+export fn host_score(value: usize): usize { return value * 2; }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    script import "scripts/score.tower" as score;
+    var service: ScriptResolver = default;
+    var once = argc == 2 && driver_same(argv[1], "--native-once");
+    var native = argc == 2 && driver_same(argv[1], "--native");
+    if argc != 1 && !native && !once { driver_error("Expected --native or --native-once", ""); return 2; }
+    if !script_open_with(&service, score, 1, native ? script_native_install : script_checked_install) { return 1; }
+    defer { if !script_close(&service) { trap("Cannot close script resolver", 0); } }
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    if !driver_text(&path, service.source.data) || !driver_text(&path, ".input") || !host_text_terminate(&path) {
+        driver_error("Cannot allocate script input path", ""); return 1;
+    }
+    if once {
+        var input: ByteBuffer = default;
+        defer bytes_dispose(&input);
+        if !driver_read_file(path.data, &input) || input.length != sizeof(array_type(u8, 2)) {
+            driver_error("Expected two input bytes in ", path.data); return 1;
+        }
+        var result: usize;
+        if !script_native_once(&service, input.data, &result) { return 1; }
+        return printf("score=%zu compiles=%zu recorded=%zu\n", host_score(result), service.compilations, 0) < 0 ? 1 : 0;
+    }
+    var consumer_calls: usize = 0;
+    var guest_result: usize = 0;
+    var score_value: usize = 0;
+    var previous: TemporalGuestRevision = default;
+    var rejected = false;
+    loop {
+        var command = getchar();
+        if command < 0 { return rejected ? 1 : 0; }
+        if command == 10 { continue; }
+        if command == convert(i32, *"a") {
+            if !script_begin(&service) { driver_error("Script load already pending or unavailable", ""); return 1; }
+            continue;
+        }
+        var first = service.active == null;
+        var load = command == convert(i32, *"b");
+        if !load && (command != convert(i32, *"f") || first) {
+            driver_error("Use b to load the script, then b for source edits or f for input edits", ""); return 2;
+        }
+        var input: ByteBuffer = default;
+        defer bytes_dispose(&input);
+        if first || !load {
+            if !driver_read_file(path.data, &input) || input.length != sizeof(array_type(u8, 2)) {
+                driver_error("Expected two input bytes in ", path.data); return 1;
+            }
+        }
+        var source_change = TemporalGuestChange.Refused;
+        if load {
+            if service.worker == null && !script_begin(&service) { return 1; }
+            source_change = script_finish(&service, input.data, input.length);
+            rejected = source_change == TemporalGuestChange.Refused;
+            previous = service.owner.revision;
+        } else {
+            rejected = !temporal_guest_repair(&service.owner, previous, input.data, input.length);
+            if rejected { driver_error("Script input repair refused for ", path.data); }
+        }
+        var h = service.owner.history;
+        if rejected {
+            if printf("rejected compiles=%zu generation=%zu retained_callbacks=%zu\n", service.compilations,
+                convert(usize, service.owner.revision.generation), h == null ? 0 : h.calls.length) < 0 { return 1; }
+        } else {
+            var value = h.calls.data[0].result;
+            if consumer_calls == 0 || value != guest_result {
+                guest_result = value;
+                score_value = host_score(value);
+                consumer_calls++;
+            }
+            var format: u8* = "score=%zu compiles=%zu consumer_calls=%zu\n";
+            var count = consumer_calls;
+            if !native {
+                if load {
+                    format = source_change == TemporalGuestChange.Recorded
+                        ? "recorded score=%zu compiles=%zu generation=%zu\n"
+                        : "reused score=%zu compiles=%zu generation=%zu\n";
+                    count = convert(usize, service.owner.revision.generation);
+                } else {
+                    format = "score=%zu compiles=%zu reruns=%zu\n";
+                    count = h.reruns;
+                }
+            }
+            if printf(format, score_value, service.compilations, count) < 0 { return 1; }
+        }
+        if fflush(null) != 0 { return 1; }
+    }
+    return 0;
+}

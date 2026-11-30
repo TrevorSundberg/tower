@@ -1,0 +1,150 @@
+# An editable Tower module in a native Linux executable
+
+The host declares an executable-relative script in ordinary Tower source.
+
+```tower
+import library.script_import;
+
+script import "scripts/score.tower" as score;
+```
+
+The opt-in grammar expands to a typed `ScriptModule` declaration. The
+descriptor holds a path. Declaring it does no I/O. The published Linux
+bootstrap already supports this grammar replacement. Source formatting keeps
+the declaration, and Foundation formatting emits the descriptor and its
+initialization. Load the module by passing the descriptor to `script_open`,
+then call `script_begin` and `script_finish` on demand. See [the host](host.tower).
+
+The module defines `export fn script_entry(bytes: u8*): usize`. The resolver
+checks the declaration's source file, export, body, parameter and return type
+before invoking it. Its ordinary transitive imports participate in the same
+compile. Top-level executable statements are rejected. The entry sees a
+registered byte region. Checked Fast executes reached guest operations with
+65,536 steps of fuel. Reached foreign calls, printing, allocation and
+out-of-region accesses can refuse a recording. A changed access shape can
+refuse an input repair. The host reports failure and keeps the last
+published call. Ordinary host code, including `host_score`, executes as
+native instructions outside the guest history.
+
+## Build and edit
+
+Use the [documented Linux x64 development environment](../../../bootstrap/README.md).
+From the checkout root, run
+
+```sh
+export TOWER_NATIVE_BUILD="$PWD/build/script-native"
+bash playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=1
+cmake --build "$TOWER_NATIVE_BUILD" --target check-script-import
+cp -R "$TOWER_NATIVE_BUILD/script_import" "/tmp/Tower script example"
+cd /
+"/tmp/Tower script example/tower-script-host"
+```
+
+Use a fresh destination for the copy. It contains the executable, two editable
+Tower sources, a two-byte input file and the five language sources. The host
+uses its own executable path to find them and needs system LLVM 19.1 on Linux.
+The check target also builds a static-import control that runs the same source
+and input as native code. That executable links the ordinary runtime.
+
+Type `b` and Enter to load the guest. The first reply reports score 42 and one
+compilation. A second `b` keeps both values. In the copied package, change
+`+ 5` in `scripts/offset.tower` to `+ 8`, then type `b`. The score becomes
+48. Introduce an unknown name and type `b` twice to see the compiler
+diagnostic, its path, and an unchanged compile count on the second failure.
+Fix the name and type `b` to resume.
+
+Use `f` to reread `scripts/score.tower.input`. It must contain exactly two
+bytes. The sample reads the low five bits of the first byte. Relative to the
+shipped `P0`, saving `P1` schedules zero callbacks. Saving `Q1` schedules
+one. For example, write the latter with `printf Q1 > scripts/score.tower.input`
+from the copied package. End stdin to close the host. Its exit status reports
+an outstanding refusal. This example asks for file snapshots on command.
+
+To see an execution whose result stays equal, start with the shipped `P0`,
+load with `b`, save `p0` and enter `f`. Both first bytes have the same low
+five bits. The repair reports `score=42 compiles=1 reruns=1`. Enter `b`
+again to see `reused score=42 compiles=1 generation=1`. A source request
+reports whether it recorded or reused a generation. An input request reads
+the repair count from its history. After rejection, `retained_callbacks`
+counts callbacks in the surviving generation. Each reply is written by the
+native host after the request finishes.
+
+## Ownership and cache identity
+
+One coordinator serializes operations on a stable resolver. Give each resolver
+lifetime a unique nonzero catalog namespace. Freeze files from begin through
+finish. The Linux worker reads the previous immutable path/status/byte probes
+and builds a candidate in its own one-lane world. The coordinator may still
+visit the old publication while the worker runs. Finish joins before publishing,
+and refuses inside an active visit. Retry finish after the visit returns.
+Close joins and discards pending work. A revision ticket can outlive the
+old world. Passing it to repair or visit checks its namespace and generation.
+
+Each resolver fixes the executable-relative entry, resource path, compiler,
+native pointer width, execution provider, profile, fuel and entry contract. Every
+load rechecks direct inputs and observed resolver probes, including absent
+siblings that could shadow an import. A byte-equal save reuses the publication.
+On changed bytes the source diff reports replacement ranges for the first
+mismatch. The resolver checks the entire candidate module graph and records
+the new entry with the previous committed input. Input-only edits use the
+existing guest read set. Deterministic semantic rejections retain their
+observed inputs and formatted diagnostic. Recording failures may depend on
+the input and can be retried. There is one accepted and at most one failed
+source snapshot per resolver. The cache is process-local.
+
+The package enumerates this example's runtime files in the native build
+target. An application that adds a new transitive source must ship that
+source at its resolver path. This target uses the Linux thread transport and
+the native compiler libraries. The default guest provider is Checked Fast.
+
+## Opt-in GNU/Linux x86-64 machine code
+
+The same executable accepts two native modes. Put LLVM 19's `ld.lld` on
+the host's trusted `PATH` and provide a writable `/tmp` that allows
+executable mappings. Run the focused regression from the build directory
+with `cmake --build . --target check-script-native`.
+
+| Invocation | First use | Later edits and effects |
+| --- | --- | --- |
+| `tower-script-host --native` | `b` compiles and records a frame-v1 entry from the two input bytes. | `b` checks the observed source files. A changed module must compile, link, load and record successfully before replacement. `f` repairs the published input. |
+| `tower-script-host --native-once` | Immediately compiles and calls the ordinary entry with the input buffer, then exits. | One ordinary call can write the buffer or call resolvable foreign functions, including writing to stderr. There is no recording, rollback or replay. |
+
+For recorded mode, try replacing `convert(usize, value) + 5` in the leaf
+with `convert(usize, value ^ 1) + 4`, then request `b` with the shipped
+`P0` input. The new entry still returns 21. The host prints score 42,
+two compilations and one consumer call. Replacing the expression with
+`convert(usize, value) + 8` gives score 48 and two consumer calls.
+The host caches its pure `host_score` result by guest return value.
+This example has one scalar consumer. To start a source check separately,
+enter `a`, then `b` to join it. EOF joins and discards pending work.
+
+The file worker owns the type-checked Foundation root and function list.
+After join, the provider borrows those exact entities to emit optimized,
+strict, position-independent x86-64 code. It writes the object into a
+new private directory and invokes `ld.lld --threads=1 -shared` with that
+single input. The Tower hosted ELF linker builds the host executable.
+The DSO uses the platform object linker in the same role as the earlier
+loaded-module example. The loader opens its own absolute output path
+with immediate symbol resolution and transfers its handle and selected
+export to the temporal image. After lowering, the recorded native
+generation can release its compiler world and keep its input snapshots.
+The active history holds the image through repair and visit callbacks.
+Closing or replacing the last owner permits unload. [Provider](../../host/script_native_linux.tower)
+
+The recorded ABI passes the registered bytes and a borrowed temporal
+frame. The native revision selects item zero, `NativeFrameV1`, the host
+pointer width and zero fuel. Frame lowering checks the module before the
+call. It accepts supported scalar loads, stores, registered range moves
+and private direct calls. It rejects unsupported operations, including
+foreign calls, even in a defined function the entry never reaches.
+Runtime hooks track reached byte accesses and can refuse an invalid range
+or changed access shape. Native instructions have no step limit. Both
+modes run trusted code with native arithmetic and process-level failure
+behavior. Ordinary first use can call available process symbols and
+immediate binding reports missing runtime symbols during load.
+
+The provider and the linker/toolchain environment are fixed for a resolver
+lifetime. Starting a new process constructs a fresh publication. Only the
+Linux host imports the native provider. The browser requires no native
+loader, executable mapping or linker. Watch delivery is a separate input
+boundary.

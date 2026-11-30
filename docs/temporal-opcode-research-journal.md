@@ -154296,6 +154296,305 @@ guest and download routes on tower-lang.org returned HTTP 404. The standalone
 HTML in the newer Pages Git snapshot was downloadable and matched the asset
 manifest's SHA-256 `3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1`.
 [Standalone fare meter](https://raw.githubusercontent.com/TrevorSundberg/tower/24e21614e60a783d3bef2815cdaadc6853f30786/downloads/temporal_fare_meter.html)
+### Executable-relative script imports on Linux x64
+
+Worker 1657c037 started from public cc1c6821 on host 12. The existing
+retained-unit resolver observes successful and failed disk probes. Its
+reader runs synchronously. The checked guest adapter retains a Foundation
+root and prepared Fast entries, while its caller owns the world. The
+native example composes them by running an isolated, single-lane compiler
+request on a Linux worker and publishing the candidate after the join.
+A script declaration expands through the existing Tower grammar replacement
+facility. The checked-in compiler accepted the declaration and emitted the
+typed descriptor in Foundation. No compiler, build tool or runtime module
+depends on the new surface spelling. The example uses it as client code.
+
+Implementation `e154ace0` is based on public `19f80510`. The intervening
+upstream commits changed window samples and documentation. A fresh
+`playground/scripts/build-native.sh` used the checked-in
+`7430bdb39f73b285687fedb2945d370eaf51d2cc2fa289e5e0041cc15ad1b896`
+bootstrap without a private override. The clean `check-script-import`
+target passed. The compiler, scripted host, static control and regression
+ELFs matched the development build byte for byte. The sample host is
+2,307,632 bytes and links system LLVM 19.1, libdl and libc. The 25,216-byte
+static control imports the same guest as ordinary Tower source and depends
+only on libc. Its executable contains the native `script_entry` export.
+The scripted host contains the x86-64 `host_score` instructions and the
+Fast interpreter. Its editable entry runs under the interpreter.
+
+From a different working directory, the relocated package returned 42
+on both the initial request and an unchanged reload with one compilation.
+Changing the unused input byte scheduled zero guest calls. Changing the
+read byte scheduled one and returned 44. Editing the transitive function
+changed the result to 50. Two requests for the same invalid dependency
+returned the same diagnostic with one failed compilation. Repair returned
+40 in the same process. Separate ordinary machine-code builds matched
+all three accepted source revisions. A missing script and empty command
+stream closed successfully with no output. An outstanding source error
+at EOF returned status 1. The ordinary imports diamond printed 41, 42 and
+true at one and four workers on the predecessor and candidate, with both
+interpreters. The candidate's two Foundation outputs matched.
+
+The worker reads previous immutable probes and writes its own candidate
+world. The executable trace recorded different Linux thread IDs for the
+coordinator and the disk reads. The test starts a request during an old
+history visit. Both publication and close are refused during that visit.
+After the join, replacement rejects the retired ticket. The fixture also
+checks an independent namespace, missing imports, a new grammar shadow,
+invalid signature, executable top level, reached print and recovery.
+Eight further ordinary regression processes passed. Source and canonical
+Foundation formatting of two descriptors, including a path containing a
+space, preserved both paths through execution.
+
+Five sequential pairs per arm used host 12, AMD EPYC 7282, Debian 12,
+Linux 6.8, LLVM/Clang 19.1.7, release x86-64, CPUs 0–3 and warm filesystem
+cache. A shared host timing lock serialized comparisons. The larger
+synthetic module contained 128 identity functions with 16 on the reached
+call path. Each row performed the same three guest loads with equal
+checked output. CPU is user plus system time. RSS is the largest process
+peak among the five samples.
+
+| Guest | Process reuse | Mean wall s | Mean CPU s | Max RSS KiB |
+| --- | --- | ---: | ---: | ---: |
+| Example | Three fresh | 0.908 | 0.900 | 72,168 |
+| Example | One retained | 0.316 | 0.306 | 72,116 |
+| Larger | Three fresh | 0.942 | 0.936 | 72,196 |
+| Larger | One retained | 0.330 | 0.322 | 72,180 |
+
+Separate command/reply measurements gave 292.48, 7.88 and 7.41 ms for the
+first, second and third loads of the example. The larger module took
+304.61, 7.72 and 7.49 ms. These include thread creation, file probes, pipe
+transport and the external clock. The world has one compiler lane. No
+parallel compile speedup is claimed. In the image fixture, ten probes
+retained 22,585 bytes of vector and snapshot capacity and the direct input
+buffers retained 7,854 bytes. World, history, interpreter, allocator and
+process memory have different scopes.
+
+Ordinary optimized object compilation gave mean wall seconds on cc1c6821
+and the candidate of 0.298/0.302 at one worker and 0.340/0.352 at four
+on the small source. The larger source gave 0.312/0.322 and 0.356/0.358.
+Each pair produced identical objects. Four workers cost more on these
+small units. The packet includes individual wall/CPU/RSS measurements.
+
+The first SDK invocation could not find Scrt1.o. Supplying the development
+SDK's startup objects to the published hosted linker fixed the build.
+An instrumented fixture also exposed a defect in its new retention
+measurement. Standalone compiler worlds can return a null optional
+WorkBudget. Reading its used-byte counter crashed in main at offset 0x30.
+The corrected fixture measures owned input capacity directly. Final
+address/leak and thread-instrumented runs passed for the full fixture and
+sample host. The link maps identify tower-compiler-host.o allocation and
+tower_work_host.o Linux pthread transport. The worker IR contains the
+corresponding sanitizer operations. Two TSan sample launches failed
+during startup at the container personality restriction before the third
+ran successfully. The initial 128-deep synthetic call chain refused its
+recording. Its source and failure streams are preserved separately from
+the accepted workload. Source-language UBSan, foreign LLVM internals,
+arbitrary concurrent coordinator calls, watcher delivery, browser hosts
+and native guest JIT execution have no coverage in this trial.
+
+The [example](../scaffolding/examples/script_import/README.md) documents the
+source boundary, shipped assets, commands and cache lifetime. The raw
+evidence for assignment `1657c037-3d4d-4af0-be72-0b10ba6131c2` includes
+the complete source archive, runnable Linux package, clean controls,
+disassembly, resolver trace, individual timings, object comparisons and
+sanitizer receipts. Publication belongs to the manager.
+
+The ordinary executable depfile trial changed only the explicit object,
+then only the selected Linux host runtime. Each change rebuilt the
+executable once. The object-only output stayed clean and the next
+invocation had no work. For the two example CMake targets, 25 individual
+project linker-input touches and one private bind of byte-identical LLVM
+each caused one link followed by a clean invocation. Ninja also regenerated
+generated objects whose touched mtimes invalidated their stored depfile
+metadata. That behavior invalidated the first probe's assumption that
+every touch would run only the linker.
+
+### Linux x86-64 script provider on host 11
+
+Assignment c356ac59 started at 5e74e407. Both required source bundles and
+their outer archives matched the manifest digests. The local merge includes
+the reviewed script resolver at 4c9f4f92. The watch contract at 934a8eb2
+supplies the subscription and submission boundary for later integration.
+The parent transcript ran the editable entry under Checked Fast. The older
+native_reload fixture built all its shared objects before running the loader.
+
+The acceptance trial uses a single interactive host, actual replacements
+of the imported offset.tower, independent ordinary compilation, and
+observation of the loaded guest instruction pointer. The candidate worker
+owns the observed inputs and checked Foundation graph until join. The
+coordinator lends that graph to the existing LLVM library-object backend
+and transfers the loaded module to the temporal image before recording.
+Only successful recording changes the publication. The one-shot ordinary
+call has neither a history nor automatic retries after side effects.
+
+The first full-SDK proot build stopped while generating tower-compiler-host.o.
+A direct configure found LLVM 19 but the hosted bootstrap linker required
+Scrt1.o. Binding the SDK's three startup objects in proot and clearing an
+extraneous -fuse-ld=lld flag completed the parent build. The baseline
+measurement used the unchanged parent host and the example's P0 input.
+
+Implementation `204d7c7b` keeps the provider in
+`scaffolding/host/script_native_linux.tower`. Each resolver fixes its
+installer at open. The native provider borrows the joined program root and
+function list for library-object lowering, selects frame-v1 before the
+optimization passes, then emits through LLVM. The hosted Tower object
+linker built the executable. Its supported output is a PIE. The
+provider uses the host DSO linker (`ld.lld --threads=1 -shared`) for the
+one privately owned PIC object. It resolves the frame export on that
+library handle. Once installed, the image owns the handle and the private
+artifact directory. The generation releases its compiler request before
+recording. The regression replaced the entry on disk with a valid function
+returning 99 between worker join and provider installation. Recording still
+produced the previously checked return and store. In the native fixture,
+ten input probes retained 22,525 bytes of vector and byte capacity on the
+ordinary build. Retained direct request text was zero bytes, compared with
+7,854 for Checked Fast. Those counts exclude the history and OS mappings.
+
+The relocated release host compiled 1/1/2/3 times across startup, unchanged
+load, an atomic equal-output replacement, and a behavior-changing
+replacement. The host consumer ran 1/1/1/2 times and printed 42/42/42/48.
+GDB stopped in the frame-v1 entry on startup and on both real leaf edits.
+A semantic error and its repeated diagnostic preserved generation three.
+A repair using Q0 then entered that generation again and produced 50. A
+foreign write edit failed with the profile diagnostic naming write. Another
+repair returned 48. In all, five entry breakpoints and five one-byte load
+hooks fired. The return address at each hook belonged to the generated
+entry. Each recording used a different private library. A freed mapping
+address was reused for the third revision. EOF after a pending changed
+request drained the worker. All three captured artifact paths disappeared.
+Twelve further alternating edits in one process repaired the old guest's
+input while a source request was outstanding, finished the request and
+checked the new result. The last close discarded a thirteenth pending edit.
+
+Independent llvm-objdump output from the live mappings shows a framed load
+and mask followed by add 5, xor 1 and add 4, or add 8 respectively. Fresh
+ordinary objects were byte-identical at one and four compiler jobs for
+each accepted source. Their linked executables printed 42, 42 and 48
+with P0, and the third printed 50 with Q0. Fresh CLI frame objects linked
+to byte-identical copies of all three captured DSOs. The ordinary first-use
+mode hit a separate GDB breakpoint in script_entry and produced 42 with no
+history. The foreign-write source in that mode returned 50 and wrote one
+exclamation mark to stderr. The recorded refusal emitted the compiler
+diagnostic. Record-time out-of-range access after a provisional store
+also refused publication in the Tower regression.
+
+A clean build from the checkout's verified bootstrap (override unset) built
+the driver. Running the asset-copy commands inside proot then failed with
+signal 11. Running Ninja's asset and object edges directly and binding the
+three SDK files just for executable linking completed the build. Both
+check-script-native and check-script-import passed. The first provider
+compile required an explicit pointer-width conversion. The initial linker
+invocation included an unsupported double dash. Removing it left only fixed
+flags and absolute owned paths. An initial debugger command lost the native
+option when replacing the run arguments with redirections. Its stack showed
+the Checked Fast handler. The corrected command explicitly selected --native.
+
+The address-instrumented host completed the edit sequence, pending close
+and ordinary one-shot with leak detection; the fixture passed as well.
+Thread-instrumented fixture attempt 10 and host attempt 8 passed. The other
+16 processes failed during sanitizer startup at the container personality
+restriction. The linker maps identify tower-compiler-host.o for the
+production allocator and tower_work_host.o for the pthread transport.
+IR for the worker and provider functions contains the requested access
+instrumentation. The compilers' foreign LLVM internals, ld.lld and the
+dynamically generated guest instructions were outside the sanitizer passes.
+The Tower instrumentation target supports address and thread modes. There
+was no source-level Tower UBSan run. Native code has no execution fuel.
+The live watch bridge, browser execution and persistent binary caching
+are outside this provider trial.
+
+Five matched samples per case used an Intel Xeon E5-2699 v4, LLVM and LLD
+19.1.7, x86-64 GNU/Linux, CPUs 0–3, one compiler lane and one LLD thread.
+The cgroup quota was 10.56 CPUs. The parent Checked Fast executable and
+the candidate ran one at a time under the host 11 timing lock with warm
+filesystem caches. Provider and fresh/retained order alternated. Each
+retained process handled startup at +5, unchanged reuse, then an atomic
++8 leaf edit. The fresh process started directly at +8. The larger module
+had 128 identity functions, with 16 on the reached path. The original
+checked-in bootstrap SHA-256 starts 45cf8ad4. The small and large result
+pairs were 42 and 48 for both providers.
+
+| Module and provider | Startup ms | Unchanged ms | Retained edit ms | Fresh edited ms | Edit CPU ms | Post-edit RSS KiB | Peak through edit KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Example, Checked Fast | 373.32 | 4.91 | 362.99 | 419.32 | 360 | 79,779 | 81,220 |
+| Example, native | 418.04 | 4.90 | 406.48 | 422.90 | 402 | 85,027 | 91,928 |
+| Larger, Checked Fast | 400.39 | 5.05 | 352.06 | 431.14 | 354 | 83,635 | 84,768 |
+| Larger, native | 471.84 | 5.14 | 418.42 | 456.64 | 414 | 85,426 | 91,952 |
+
+Times and live RSS are means. Peak is the largest host VmHWM at the edit
+reply. The wall timer brackets process launch for startup and brackets
+the command and flushed reply for retained requests. CPU deltas include
+waited children at 10 ms clock resolution. The raw GNU time rows include
+startup and shutdown CPU for each entire process. RSS includes allocator
+retention and touched shared libraries. The one-lane provider adds native
+lowering and linking on each changed source. Unchanged reuse avoids both.
+These are load and edit costs for the example, with no measurement of
+steady-state guest throughput or multi-lane scaling.
+
+The ordinary executable depfile contained its explicit extra.o and the
+selected runtime-host-linux-x64.ll. Touching either one in isolation built
+the executable once and left the object target clean. The subsequent Ninja
+invocation in each case had no work. The DSO object is an ephemeral input
+to one synchronous link. For watch integration the caller can open the
+resolver with script_native_install once, then begin and finish accepted
+source requests on its existing coordinator. Publishing the local bundle
+and integrating the watch bridge are manager-owned follow-up work.
+
+### Receiver check of native script read selection and revision lifetime
+
+The Linux worker supplied the opt-in LLVM provider and two editable Tower
+modules in assignment `c356ac59-4240-4775-b177-7d8439a19f47`. The receiver
+verified all 540 indexed evidence files against the worker packet, SHA-256
+`623da84c0e7fcffe64b02a1dc64bb3c387078222f90e28d1294deed0966466cd`.
+The relocated x86-64 host had SHA-256
+`4491c7256b9853fe91fe7286c03db1b503af5606019aeb7f3c2d0f7c43ff85e5`.
+
+In one host process, `--native` recorded an input of `Pp`. Changing the
+entry from `bytes[0]` to `bytes[1]` compiled a second generation and kept
+the score at 42. Changing the first byte to `Q` then kept 42. Changing the
+second byte to `q` produced 44. A source edit with an unresolved name
+failed. Changing the second byte to `r` after that failure still produced
+46 from the surviving revision. The worker's debugger stopped in emitted
+machine code three times from recording and twice from repair. Each stop
+reached a one-byte load hook. The sample's consumer count measures its own
+equality check on the guest's returned scalar. The breakpoint stacks and
+change of read address are the separate evidence of guest execution.
+
+On the submitted default Checked Fast host, a change from `P0` to `p0`
+produced one input rerun and the same score. Asking for the unchanged source
+then repeated that previous rerun count. Both providers printed a constant
+zero in their rejection replies. The integrated sample reports the source
+request outcome, reads the input repair count only for the corresponding
+Checked Fast request, and reports the surviving callback count on refusal.
+The local Tower driver diagnosed a missing opening brace in the first edit
+at `host.tower:87`. The corrected source at `f6229d1e` passed
+`towerc host.tower --emit source` twice with byte-identical formatted output
+using the frozen language and imported resources. Repackaging and executing
+that exact host is worker assignment `07b8712b-a43b-42db-9d6a-25916422be0d`.
+Queued package `c4bafc95` targets the invalid intermediate `095107b3`;
+use the later source for release. The timing table above covers the provider
+worker's executable. The receiver measured correctness only.
+
+The separate Linux inotify worker `ed9347bd` ran Checked Fast through real
+file notifications and submitted snapshots. Its 306 indexed files verified
+against packet SHA-256 `49d459b7fe2bb5ffdee94c8ea89bb52630442a24a7139c39d099253f452cd4bf`.
+The watched guest returned 48 from the observed +8 source even after the file
+changed again, then 50 from the queued +9. The automatic watcher with the
+native provider still requires a joined run. The queued integration
+`9b2abee8` should use the corrected public host when joining these sources.
+Browser compiler self-edits have a separate assignment, `921f01ec`.
+
+The [source excerpts and native execution trace](https://raw.githubusercontent.com/TrevorSundberg/tower/91a2eaef0d233ae8d57b0cf702c9ea73073c66a9/downloads/f6229d1e-native-script-example.tar.gz)
+contain the debugger commands, stack frames, three editable expressions,
+disassemblies and fresh outputs. The 21,631-byte archive has SHA-256
+`2856b362ca8a154b5b3821b9d5429cd68781acf629259a07d6716adb342e18dc`.
+Its README identifies the traced host and the subsequent example source.
+Verification against the parent Pages manifest covered all 167 assets,
+including the prior compiler and fare meter. The public domain returned
+the Jenkins revision `31fcb5c0` during review. The fare meter page and
+Wasm URL returned HTTP 404. Downloading the standalone meter from the
+previous Pages commit reproduced its recorded SHA-256.
 
 ### Win64 bound-vertex desktop qualification on host 11
 
@@ -154355,3 +154654,25 @@ manager publication and its hosted console receipt. Reconciliation with
 public ecf751c0 preserved the concurrent minimize probe. Both reconciled
 PEs rebuilt, and that separate build passed the Wine hardware desktop test.
 The native job keeps the pinned game and observer identities above.
+
+**Review checks.** The later 08645479 public tip changed no game, observer,
+bootstrap or Windows workflow inputs. The integrated bundle preserves the
+exact 22cb040a package source in its history. The hardware trace joins
+each successful present to its acquire chain and index, submitted command
+buffer and graphics queue. The software API dump contains 48 successful
+acquires, submits and presents, 48 two-buffer binds and 48 six-vertex
+draws. PowerShell 7.4.13 parsed the supervisor and replayed its post-exit
+checks on those logs. The CPU replay with LLVM 19 AddressSanitizer
+passed the three hardware captures and rejected a changed blue byte at
+(191,95). Win64 sanitizer coverage and source-level Tower UBSan remain
+open. The preserved minimize and V suites passed 6 and 5 tests.
+
+The first Wine prefix lacked the MinGW zlib1 DLL. Provisioning a fresh
+private prefix before Wine initialization fixed the dependency. An early
+bounded game retired before the manually launched probe. The final Wine
+supervisor launches the probe as soon as it identifies the live game.
+The prototype probe hit unsupported hex literals and incompatible foreign
+declarations. Decimal constants and shared Win32/stdio declarations
+resolved both builds. The worker's shared checkout had unrelated local
+commits. Its required pull conflicted and was restored to its original
+main. All review and integration commits reside in separate main checkouts.
