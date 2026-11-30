@@ -149,7 +149,7 @@ function(tower_driver_integrate)
       set(client_object "${script-${client}_OBJECT}")
       if(client STREQUAL "bridge")
         set(client_object "${CMAKE_CURRENT_BINARY_DIR}/script-bridge-fault.o")
-        add_custom_command(OUTPUT "${client_object}" COMMAND "${CMAKE_LINKER}" -r --wrap=tower_reallocate
+        add_custom_command(OUTPUT "${client_object}" COMMAND "${CMAKE_LINKER}" -r --wrap=tower_reallocate --wrap=inotify_add_watch
           "${script-bridge_OBJECT}" -o "${client_object}" DEPENDS "${script-bridge_OBJECT}" VERBATIM)
       endif()
       add_executable(tower-script-${client} EXCLUDE_FROM_ALL "${client_object}")

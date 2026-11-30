@@ -1,4 +1,5 @@
 import tower;
+import stdin_windows;
 
 extern fn GetProcessHeap(): void*;
 
@@ -7,8 +8,6 @@ extern fn HeapAlloc(heap: void*, flags: u32, bytes: usize): void*;
 extern fn HeapReAlloc(heap: void*, flags: u32, pointer: void*, bytes: usize): void*;
 
 extern fn HeapFree(heap: void*, flags: u32, pointer: void*): i32;
-
-extern fn GetStdHandle(stream: u32): void*;
 
 extern fn WriteFile(file: void*, bytes: u8*, count: u32, written: u32*, overlapped: void*): i32;
 
@@ -40,6 +39,10 @@ export fn guest_host_reallocate(pointer: void*, bytes: usize): void* {
         return null;
     }
     return HeapReAlloc(GetProcessHeap(), 0, pointer, bytes);
+}
+
+export fn platform_read(stream: u32, bytes: u8*, count: usize): i64 {
+    return stream == 0 ? windows_read_stdin(bytes, count) : -1;
 }
 
 export fn platform_write(stream: u32, bytes: u8*, count: usize): i64 {

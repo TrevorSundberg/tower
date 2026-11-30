@@ -73,7 +73,9 @@ async function runPlatformChecks(entry, programs, {expected, independent, canoni
   }
   const imports = {
     platform_open(context, name, width, fast) {
-      openExecution(tower, program(context, name).source, width, fast);
+      const fixture = program(context, name);
+      openExecution(tower, fixture.source, width, fast);
+      if (fixture.stdin !== undefined) owner.setStdin(handle, fixture.stdin);
     },
     platform_reopen(context, text, width, fast) {
       openExecution(independent, guestString(context, text), width, fast);
@@ -135,6 +137,17 @@ test('platform abort preserves its exact foreign signature and terminates on inv
 
 test('platform writes share byte ordering and UTF-8 decoding across interpreter and Wasm', async () =>
   checkPlatform('platform_writes_test', ['platform_writes'], await read('scaffolding/tests/platform_writes.expected')));
+
+test('platform reads UTF-8 stdin independently for each execution', async () => {
+  const text = await source('scaffolding/tests/platform_reads');
+  const compiled = llvm.compile(text);
+  if (compiled.status !== 'compiled') throw new Error(compiled.error);
+  const programs = new Map();
+  for (const [name, stdin] of [['bytes', 'λ\0'], ['unread', 'abcdefgh'], ['omitted', undefined]]) {
+    programs.set(name, {source:text, stdin, llvm:await executeWasm(compiled, undefined, {stdin})});
+  }
+  await runPlatformChecks('platform_reads_test', programs);
+});
 test('pure Wasm exports bind directly as external imports, and tables can supply the function', async () => {
   const programs = new Map();
   async function compileFixture(name, fixture) {

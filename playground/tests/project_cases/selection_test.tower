@@ -1,0 +1,47 @@
+import session;
+import backend.text;
+
+extern fn project_select(path: u8*, suffix: u8*): usize;
+extern fn project_rename(from: u8*, to: u8*): void;
+extern fn project_edit(path: u8*, from: u8*, to: u8*): void;
+
+fn selected(path: u8*, suffix: u8*, count: usize): void {
+    assert(project_select(path, suffix) == count, path);
+    check_field("status", "done");
+}
+
+test() {
+    var main = "main.tower";
+    var owner = "score.tower";
+    var companion = "score_test.tower";
+    var renamed = "score_spec.tower";
+    var suffix = "_spec.tower";
+
+    selected(main, "", 2);
+    selected(owner, "", 2);
+    selected(companion, "", 1);
+    project_edit(companion, "per_player == 21", "per_player == 22");
+    project_select(main, "");
+    check_diagnostic(companion, 206); // score_test.tower, line 10, column 5
+    var failure = project_field("error");
+    defer free(failure);
+    assert(backend_contains(failure, "Expected 21 points per player"), "Edited assertion message");
+    project_edit(companion, "per_player == 22", "per_player == 21");
+    selected(companion, "", 1);
+
+    project_rename(companion, renamed);
+    selected(owner, "", 1);
+    selected(owner, suffix, 2);
+    selected(renamed, suffix, 1);
+    project_rename("test_points.tower", "missing.tower");
+    project_run();
+    check_field("status", "done");
+    check_field("output", "42\n");
+    project_select(main, suffix);
+    check_field("status", "error");
+    var message = project_field("error");
+    defer free(message);
+    assert(backend_contains(message, "test_points"), "Missing test-only import");
+    project_rename("missing.tower", "test_points.tower");
+    selected(main, suffix, 2);
+}

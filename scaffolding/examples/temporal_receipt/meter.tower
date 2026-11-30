@@ -1,7 +1,7 @@
 import tower;
-import ..library.temporal_file;
-import ..library.temporal_history;
-import ..library.temporal_source_diff;
+import library.temporal_file;
+import library.temporal_history;
+import library.temporal_source_diff;
 
 enum FareRow: u8 { Cars, Price, Total }
 var fare_rows: usize = convert(usize, FareRow.Total) + 1;

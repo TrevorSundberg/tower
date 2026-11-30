@@ -1,0 +1,70 @@
+import tower;
+import library.testing;
+import library.temporal_history;
+import library.temporal_ranges;
+
+extern fn tower_history_v1_join_outputs(left: usize*, right: usize*, sum: usize*, frame: TemporalFrame*): usize;
+extern fn tower_history_v1_score_total(sum: usize*, frame: TemporalFrame*): usize;
+extern fn tower_history_v1_independent_score(input: usize*, frame: TemporalFrame*): usize;
+
+struct InputWords { left: usize; right: usize; independent: usize; }
+struct HostRegion { inputs: InputWords; sum: usize; }
+struct HostResults { sum: usize; score: usize; independent: usize; }
+struct Generations { left: u64; right: u64; }
+struct HostTrial {
+    history: TemporalHistory*;
+    input: TemporalWrite;
+    submission: Generations;
+    join_observed: Generations;
+    entries: HostResults;
+}
+
+// Audit fields live outside replayed memory. The capture borrows the trial
+// until its synchronous history is destroyed. The resolver images are never
+// borrowed by the host history.
+fn host_join(f: TemporalFrame*, capture: u8*): usize {
+    var host = *bits(HostTrial**, capture);
+    var region = bits(HostRegion*, f.history.bytes);
+    host.join_observed = host.submission;
+    host.entries.sum++;
+    return tower_history_v1_join_outputs(&region.inputs.left, &region.inputs.right, &region.sum, f);
+}
+fn host_score_total(f: TemporalFrame*, capture: u8*): usize {
+    (*bits(HostTrial**, capture)).entries.score++;
+    return tower_history_v1_score_total(&bits(HostRegion*, f.history.bytes).sum, f);
+}
+fn host_independent(f: TemporalFrame*, capture: u8*): usize {
+    (*bits(HostTrial**, capture)).entries.independent++;
+    return tower_history_v1_independent_score(&bits(HostRegion*, f.history.bytes).inputs.independent, f);
+}
+
+fn submit_host(host: HostTrial*, input: InputWords, pair: Generations): HostResults {
+    // Publish three scalar ranges by value into one contiguous input write.
+    var values: TemporalRangeValue[3];
+    var frozen: InputWords;
+    assert(temporal_range_publish(&values[0], bits(u8*, &input.left), sizeof(usize))
+        && temporal_range_publish(&values[1], bits(u8*, &input.right), sizeof(usize))
+        && temporal_range_publish(&values[2], bits(u8*, &input.independent), sizeof(usize))
+        && temporal_range_copy(&values[0], sizeof(decltype(values)) / sizeof(TemporalRangeValue),
+            bits(u8*, &frozen), sizeof(InputWords)));
+    host.entries = default;
+    host.submission = pair;
+    var h = host.history;
+    var point = temporal_point(h);
+    var edit = temporal_edit(h);
+    assert(edit.owner == h);
+    if host.input.owner == null {
+        host.input = temporal_store_at(edit, point, h.bytes, bits(u8*, &frozen), sizeof(InputWords));
+        assert(host.input.owner == h && temporal_repair(edit) == TemporalStatus.Ok);
+        temporal_run(h, host_join, bits(u8*, &host), sizeof(HostTrial*));
+        assert(h.status == TemporalStatus.Ok);
+        temporal_run(h, host_score_total, bits(u8*, &host), sizeof(HostTrial*));
+        assert(h.status == TemporalStatus.Ok);
+        temporal_run(h, host_independent, bits(u8*, &host), sizeof(HostTrial*));
+        assert(h.status == TemporalStatus.Ok);
+    } else {
+        assert(temporal_replace(edit, host.input, bits(u8*, &frozen)) && temporal_repair(edit) == TemporalStatus.Ok);
+        assert(h.reruns == host.entries.sum + host.entries.score + host.entries.independent);
+    }
+    return {sum: h.calls.data[0].result, score: h.calls.data[1].result, independent: h.calls.data[2].result};
+}

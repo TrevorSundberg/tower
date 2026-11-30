@@ -5,6 +5,7 @@ import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.presentation_device;
 import library.graphics.vulkan.shader_module;
 import library.graphics.display_mode;
+import library.graphics.draw_arguments;
 import library.graphics.native_window;
 import library.graphics.vulkan.sdl3_presentation;
 import library.graphics.vulkan.swapchain;
@@ -35,7 +36,6 @@ var LargeHeight: u32 = 450;
 var SmallWidth: u32 = 511;
 var SmallHeight: u32 = 293;
 
-struct DrawArguments { vertices: u32; instances: u32; first_vertex: u32; first_instance: u32; }
 struct DrawPacket { prefix: u8[256]; draw: DrawArguments; suffix: u8[12]; }
 var FramesPerExtent: u32 = 6;
 enum StagingTrace: u32 { Off, Reused, Fresh, QuietTag, HostOnly, FenceCalls }

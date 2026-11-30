@@ -1,0 +1,14 @@
+import session;
+
+extern fn project_select(path: u8*, suffix: u8*): usize;
+
+test() {
+    var owner = ".tower/compiler/generic_body_types.tower";
+    var companion = ".tower/compiler/generic_body_types_test.tower";
+    assert(project_select(owner, "") == 1, "Compiler owner test");
+    check_field("status", "done");
+    assert(project_select(companion, "") == 1, "Compiler companion test");
+    check_field("status", "done");
+    assert(project_select(owner, "_spec.tower") == 0, "No alternate compiler companion");
+    check_field("status", "done");
+}

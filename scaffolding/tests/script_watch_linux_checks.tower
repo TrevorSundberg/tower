@@ -70,13 +70,47 @@ fn check_script_linux_set(): void {
     assert(script_linux_pump(&set, t, 3, 2, &scratch[0], room) == ScriptWatchStatus.Waiting);
     assert(script_linux_pump(&set, t, 4, 3, &scratch[0], room) == ScriptWatchStatus.Ok);
     assert(script_publish(&set.controller, t, &m) == ScriptWatchStatus.Ok && m.rows[1].state == ScriptPresence.Missing);
+    // Bind an empty parent, delete it and immediately populate a new inode
+    // at the same path. The retired watch must wake its owner for a rebind.
+    assert(mkdir("imports", 448) == 0);
+    assert(script_linux_pump(&set, t, 5, 4, &scratch[0], room) == ScriptWatchStatus.Idle);
+    assert(rmdir("imports") == 0 && mkdir("imports", 448) == 0 && driver_write_file("imports/leaf", "new", 3));
+    assert(script_linux_pump(&set, t, 6, 5, &scratch[0], room) == ScriptWatchStatus.Waiting);
+    assert(script_linux_pump(&set, t, 7, 6, &scratch[0], room) == ScriptWatchStatus.Ok);
+    assert(script_publish(&set.controller, t, &m) == ScriptWatchStatus.Ok && m.rows[1].bytes.length == 3);
     paths[1].name = "other";
     assert(script_linux_dependencies(&set, 2, &paths[0], total) == ScriptWatchStatus.Invalid && set.count == 2);
     assert(script_linux_dependencies(&set, 2, &paths[2], 1) == ScriptWatchStatus.Ok && set.count == 1);
-    assert(script_linux_pump(&set, t, 5, 4, &scratch[0], room) == ScriptWatchStatus.Stale);
+    assert(script_linux_pump(&set, t, 8, 7, &scratch[0], room) == ScriptWatchStatus.Stale);
     t = script_ticket(&set.controller);
-    assert(script_linux_pump(&set, t, 5, 4, &scratch[0], room) == ScriptWatchStatus.Idle);
+    assert(script_linux_pump(&set, t, 8, 7, &scratch[0], room) == ScriptWatchStatus.Idle);
     assert(script_linux_cancel(&set, t) == ScriptWatchStatus.Ok && set.sources == null);
     assert(unlink("old/leaf") == 0 && rmdir("old") == 0 && unlink("entry") == 0);
+    assert(unlink("imports/leaf") == 0 && rmdir("imports") == 0);
 }
 watch_fixture(check_script_linux_set);
+
+// Both watches lose their parent. On the second pump the first row observes
+// the repair before the second row reports its lost watch.
+fn check_rebind_batch(): void {
+    assert(mkdir("rates", 448) == 0 && driver_write_file("rates/leaf", "bad", 3));
+    var set: ScriptLinuxSet = default;
+    var paths: ScriptLinuxPath[2] = {{key: 1, parent: "rates", name: "leaf"}, {key: 2, parent: "rates", name: "missing"}};
+    assert(script_linux_dependencies(&set, 1, &paths[0], sizeof(decltype(paths)) / sizeof(ScriptLinuxPath)) == ScriptWatchStatus.Ok);
+    var t = script_ticket(&set.controller);
+    var scratch: u8[8];
+    var room = sizeof(decltype(scratch));
+    assert(script_linux_pump(&set, t, 1, 1, &scratch[0], room) == ScriptWatchStatus.Ok);
+    var m: ScriptMirror = default;
+    defer script_mirror_close(&m);
+    assert(script_publish(&set.controller, t, &m) == ScriptWatchStatus.Ok);
+    assert(rename("rates", "displaced") == 0 && mkdir("rates", 448) == 0 && driver_write_file("rates/leaf", "good", 4));
+    assert(script_linux_pump(&set, t, 2, 2, &scratch[0], room) == ScriptWatchStatus.Waiting);
+    assert(script_linux_pump(&set, t, 3, 3, &scratch[0], room) == ScriptWatchStatus.Waiting);
+    assert(script_linux_pump(&set, t, 4, 4, &scratch[0], room) == ScriptWatchStatus.Ok, "report earlier changed leaf after final parent rebind");
+    assert(script_publish(&set.controller, t, &m) == ScriptWatchStatus.Ok && m.rows[1].bytes.length == 4);
+    assert(script_linux_pump(&set, t, 5, 5, &scratch[0], room) == ScriptWatchStatus.Idle);
+    assert(script_linux_cancel(&set, t) == ScriptWatchStatus.Ok);
+    assert(unlink("rates/leaf") == 0 && rmdir("rates") == 0 && unlink("displaced/leaf") == 0 && rmdir("displaced") == 0);
+}
+watch_fixture(check_rebind_batch);

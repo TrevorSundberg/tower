@@ -2,8 +2,8 @@ import tower;
 import driver_stat_linux_x64;
 import driver_stat_libc;
 
-// Linux x86-64 libc ABI. One controller owns both descriptors. The parent
-// directory stays at its path and the caller lends an immutable basename.
+// Linux x86-64 libc ABI. A subscription borrows the lexical parent and
+// basename. Fixed-parent consumers use a directory descriptor after setup.
 extern fn inotify_init1(flags: i32): i32;
 extern fn inotify_add_watch(fd: i32, path: u8*, mask: u32): i32;
 extern fn open(path: u8*, flags: i32): i32;
@@ -31,26 +31,42 @@ var watch_eagain: i32 = 11;
 var watch_eintr: i32 = 4;
 
 struct FileWatch {
-    fd: i32; directory: i32; wd: i32; name: u8*; name_size: usize;
+    fd: i32; directory: i32; wd: i32; parent: u8*; name: u8*; name_size: usize;
     pending: bool; overflows: usize;
 }
 enum WatchStatus: u8 { Idle, Ready, Unavailable, TooLarge, Lost, Error, Again, Missing }
 struct WatchEvent { wd: i32; mask: u32; cookie: u32; length: u32; }
 
-fn watch_open_presence(w: FileWatch*, parent: u8*, name: u8*): WatchStatus {
+fn watch_subscribe(w: FileWatch*, parent: u8*, name: u8*): WatchStatus {
     if w.name != null || parent == null || name == null { return WatchStatus.Error; }
     var n = strlen(name);
     var max_name: usize = 255;
     if n == 0 || n > max_name || (name[0] == 46 && (n == 1 || (n == 2 && name[1] == 46))) { return WatchStatus.Error; }
     for (var i: usize = 0; i < n; i++) { if name[i] == 47 { return WatchStatus.Error; } }
-    var dir = open(parent, watch_directory | watch_cloexec);
-    if dir < 0 { return *__errno_location() == watch_no_entry ? WatchStatus.Missing : WatchStatus.Error; }
+    // A missing parent is polled. Avoid creating an inotify instance on each miss.
+    var stat: u64[32];
+    if driver_stat(parent, bits(void*, &stat[0])) != 0 {
+        return *__errno_location() == watch_no_entry ? WatchStatus.Missing : WatchStatus.Error;
+    }
     var fd = inotify_init1(watch_nonblock | watch_cloexec);
-    if fd < 0 { close(dir); return WatchStatus.Error; }
+    if fd < 0 { return WatchStatus.Error; }
     var wd = inotify_add_watch(fd, parent, watch_onlydir | watch_child_events | watch_parent_events);
-    if wd < 0 { close(fd); close(dir); return WatchStatus.Error; }
-    *w = { fd: fd, directory: dir, wd: wd, name: name, name_size: n, pending: true, ..default };
+    if wd < 0 {
+        var missing = *__errno_location() == watch_no_entry;
+        return close(fd) == 0 && missing ? WatchStatus.Missing : WatchStatus.Error;
+    }
+    *w = { fd: fd, directory: -1, wd: wd, parent: parent, name: name, name_size: n, pending: true, ..default };
     return WatchStatus.Ready;
+}
+
+// Fixed-parent consumers retain a descriptor for their own openat calls.
+fn watch_open_presence(w: FileWatch*, parent: u8*, name: u8*): WatchStatus {
+    var status = watch_subscribe(w, parent, name);
+    if status != WatchStatus.Ready { return status; }
+    w.directory = open(parent, watch_directory | watch_cloexec);
+    if w.directory >= 0 { w.parent = null; return WatchStatus.Ready; }
+    var missing = *__errno_location() == watch_no_entry;
+    return watch_close(w) && missing ? WatchStatus.Missing : WatchStatus.Error;
 }
 
 fn watch_open(w: FileWatch*, parent: u8*, name: u8*): bool {
@@ -62,7 +78,7 @@ fn watch_open(w: FileWatch*, parent: u8*, name: u8*): bool {
 fn watch_close(w: FileWatch*): bool {
     if w.name == null { return false; }
     var a = close(w.fd);
-    var b = close(w.directory);
+    var b = w.directory >= 0 ? close(w.directory) : 0;
     *w = default;
     return a == 0 && b == 0;
 }
@@ -155,4 +171,14 @@ fn watch_snapshot_presence(directory: i32, name: u8*, data: u8*, room: usize, si
 fn watch_snapshot(directory: i32, name: u8*, data: u8*, room: usize, size: usize*): WatchStatus {
     var status = watch_snapshot_presence(directory, name, data, room, size);
     return status == WatchStatus.Missing ? WatchStatus.Unavailable : status;
+}
+
+fn watch_sample_presence(w: FileWatch*, data: u8*, room: usize, size: usize*): WatchStatus {
+    if w.directory >= 0 { return watch_snapshot_presence(w.directory, w.name, data, room, size); }
+    // Resolve after arming and pin only for this read. An open directory
+    // can postpone IN_DELETE_SELF across rmdir and recreation.
+    var dir = open(w.parent, watch_directory | watch_cloexec);
+    if dir < 0 { return *__errno_location() == watch_no_entry ? WatchStatus.Missing : watch_source_error(); }
+    var status = watch_snapshot_presence(dir, w.name, data, room, size);
+    return close(dir) == 0 ? status : WatchStatus.Error;
 }

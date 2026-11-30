@@ -1,5 +1,5 @@
 import { outputText } from './output-text.mjs';
-import {selectDocument} from './project-helpers.mjs';
+import {expectWorkspaceViewport, selectDocument} from './project-helpers.mjs';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 test.beforeEach(async({page})=>{
@@ -26,7 +26,7 @@ test('target selection controls compilation and equal columns without stopping t
  const widths=await page.locator('.execution-column:visible').evaluateAll(items=>items.map(x=>x.getBoundingClientRect().width));
  expect(Math.max(...widths)-Math.min(...widths)).toBeLessThan(2);
  await page.screenshot({path:`../build/targets-${info.project.name}.png`,fullPage:true});
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&document.documentElement.scrollHeight<=innerHeight)).toBe(true);
+ await expectWorkspaceViewport(page);
  await choose(page,'wasm',false);
  await expect(page.locator('#execution-output')).toHaveText('5\n84\n42\n');
  await expect(page.locator('.execution-column:visible')).toHaveCount(6);

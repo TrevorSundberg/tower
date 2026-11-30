@@ -1,0 +1,5 @@
+import tower;
+
+// Non-indexed indirect command. Vulkan vkCmdDrawIndirect and WebGPU
+// drawIndirect both read four consecutive little-endian u32 words.
+struct DrawArguments { vertices: u32; instances: u32; first_vertex: u32; first_instance: u32; }

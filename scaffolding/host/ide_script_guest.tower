@@ -3,6 +3,7 @@ import ide_state;
 import ide_types;
 import ide_text;
 import .library.bytes_interface;
+import .library.work_vector;
 import script_entry;
 import .compiler.execution_history;
 import .compiler.execution_session;
@@ -49,12 +50,27 @@ export fn ide_script_publish(g: IdeScriptGuest*, environment: void*, path: u8*, 
     var item: usize;
     var reason = script_find_checked_entry(&program, environment, path, &item);
     if reason != null { ide_error(reason); return false; }
+    var product: CheckedGuestProduct = default;
+    defer { if product.fast != null { fast_interpreter_dispose(bits(void*, product.fast)); } }
+    if g.active != null {
+        var root = sem_get(program.program.root);
+        var failure: FMPreparationError = default;
+        product.root_frame = root.frame_size;
+        product.fast = fast_interpreter_prepare(root.items.data[item], convert(usize, program.program.pointer_bytes), program.machine.budget, &failure);
+        if product.fast == null { ide_error(failure.message); return false; }
+        if temporal_guest_observes_same(&g.owner, TemporalGuestProfile.CheckedFastV1, ScriptFuel,
+            program.program.pointer_bytes, &product, execution_guest_result_same) { return true; }
+    }
     var image = alloc(TemporalGuestImage, 1);
     if image == null { ide_error("Cannot allocate script image"); return false; }
     *image = default;
     defer ide_script_retire(image);
     if !execution_guest_install(&g.catalog, image, &program) { ide_error("Cannot retain checked script entry"); return false; }
     var checked = bits(CheckedGuestImage*, image.resource);
+    if product.fast != null {
+        if !work_vector_push(&checked.prepared, program.machine.budget, product.fast) { ide_error("Cannot retain prepared script"); return false; }
+        product.fast = null;
+    }
     var revision = temporal_guest_revision(image, item, TemporalGuestProfile.CheckedFastV1, ScriptFuel);
     if g.active != null { seed = null; size = 0; }
     var change = temporal_guest_publish(&g.owner, image, revision, seed, size);

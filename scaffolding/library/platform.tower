@@ -1,5 +1,9 @@
 import tower;
 
+// Read up to length bytes into data. Stream 0 is stdin. A positive result is
+// the byte count, 0 is EOF or a zero-length read, and -1 is an I/O/stream error.
+extern fn platform_read(stream: u32, data: u8*, length: usize): i64;
+
 // Shared synchronous host ABI. 1 = stdout, 2 = stderr.
 // Returns bytes written, or -1 for an unsupported stream / I/O failure.
 // The implementation borrows data only for this call; length is in bytes.

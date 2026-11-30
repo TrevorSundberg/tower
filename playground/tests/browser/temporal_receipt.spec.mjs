@@ -1,37 +1,49 @@
-import { expect, test } from '@playwright/test';
+import {expect, test} from '@playwright/test';
+import {expectRows} from './temporal-rows.mjs';
+import {outputText} from './output-text.mjs';
+import {revealDiagnostics} from './project-helpers.mjs';
 
-test('a whole trip edit runs only the Tower callbacks that read changed bytes', async ({ page }, info) => {
-  await page.goto('/temporal_receipt/');
-  const input = page.getByRole('textbox', { name: 'Trip input' });
-  const entries = page.locator('tbody tr td:last-child');
-  const values = page.locator('tbody tr td:first-of-type');
-  const repeat = page.getByRole('button', { name: 'Replay same input' });
-  const fresh = page.getByRole('button', { name: 'Run from scratch' });
-  await expect(entries).toHaveText(['Ran · 1', 'Ran · 1', 'Ran · 1']);
+test('whole trip edits run only the Tower callbacks that read changed bytes', async ({page}, info) => {
+  test.setTimeout(180000);
+  await page.goto('/');
+  await page.locator('#project-kind').selectOption('example:fare');
+  const input = page.locator('#program-input');
+  const output = page.locator('#project-output');
+  const fare = (mode, cars, price, total, [a,b,c]) => expectRows(page, mode, [
+    ['Cars needed', cars, a], ['Price per car', price, b], ['Total fare', total, c],
+  ]);
+  await expect(input).toHaveValue('63');
+  await fare('Initial', 2, 3, 6, [1,1,1]);
   await input.fill('73');
-  await expect(entries).toHaveText(['Ran · 1 · same value', 'Reused · 0', 'Reused · 0']);
-  await expect(page.getByRole('status')).toContainText('1 callback entry.');
-  await page.screenshot({path:info.outputPath('fare-cutoff.png'),fullPage:true});
+  await fare('Retained', 2, 3, 6, [1,0,0]);
+  await page.screenshot({path:info.outputPath('fare-cutoff.png'), fullPage:true});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.emulateMedia({reducedMotion:'reduce'});
-  expect(await entries.first().evaluate(cell => getComputedStyle(cell.parentElement).animationName)).toBe('none');
-  await repeat.click();
-  await expect(entries).toHaveText(['Reused · 0', 'Reused · 0', 'Reused · 0']);
-
+  await page.locator('#execute').click();
+  await fare('Retained', 2, 3, 6, [0,0,0]);
   await input.fill('74');
-  await expect(entries).toHaveText(['Reused · 0', 'Ran · 1 · changed', 'Ran · 1 · changed']);
-  await expect(values).toHaveText(['2', '$4', '$8']);
+  await fare('Retained', 2, 4, 8, [0,1,1]);
   await input.fill('4');
-  await expect(repeat).toBeDisabled();
-  await expect(fresh).toBeDisabled();
-  await expect(values).toHaveText(['2', '$4', '$8']);
+  await expect(output).toContainText('Enter two digits');
+  await input.fill('74');
+  await fare('Retained', 2, 4, 8, [0,0,0]);
   await input.fill('48');
-  await expect(entries).toHaveText(['Ran · 1 · changed', 'Ran · 1 · changed', 'Ran · 1 · same value']);
-  await expect(values).toHaveText(['1', '$8', '$8']);
+  await fare('Retained', 1, 8, 8, [1,1,1]);
+  expect(await output.locator('[data-temporal-row]').first().evaluate(row => getComputedStyle(row).animationName)).toBe('none');
 
-  await fresh.click();
-  await expect(page.getByRole('status')).toContainText('Fresh run');
-  await expect(entries).toHaveText(Array(3).fill('Ran · 1 · same value'));
-  await repeat.click();
-  await expect(entries).toHaveText(['Reused · 0', 'Reused · 0', 'Reused · 0']);
+  // Reopening the document keeps the input and creates a new Tower history.
+  await page.reload();
+  await expect(input).toHaveValue('48');
+  await fare('Initial', 1, 8, 8, [1,1,1]);
+  await page.locator('#execute').click();
+  await fare('Retained', 1, 8, 8, [0,0,0]);
+
+  await page.locator('#file-tree button[data-path="meter.tower"]').click();
+  const text = await outputText(page, 'editor');
+  expect(text).toContain('seats_per_car: u64 = 4');
+  await page.locator('#editor').click({position:{x:50,y:15}});
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText(text.replace('seats_per_car: u64 = 4', 'seats_per_car: u64 = 2'));
+  await revealDiagnostics(page);
+  await fare('Initial', 2, 8, 16, [1,1,1]);
 });

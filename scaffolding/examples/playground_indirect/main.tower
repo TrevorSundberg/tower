@@ -1,0 +1,24 @@
+import tower;
+import library.graphics.webgpu;
+import library.graphics.draw_arguments;
+
+// The compute shader turns a seed of one into a three-vertex draw.
+// A seed of zero leaves only the clear color. Try first vertex 0 or 4.
+var draw_triangle = true;
+var first_vertex: u32 = 0;
+var flat_color = true;
+var canvas_width: u32 = 720;
+var canvas_height: u32 = 450;
+// Set true to ask WebGPU to validate a draw buffer missing its INDIRECT usage.
+var test_missing_indirect = false;
+
+// Packed RGB stores red in the low byte.
+var uniform_rgb: u32 = 2643169;
+var clear_rgb: u32 = 3351057;
+
+// The browser copies these four u32 words during the call. The compute pass
+// updates the vertex count in GPU storage before the render pass reads the command.
+var command: DrawArguments = {vertices: draw_triangle ? 1 : 0, instances: 1,
+    first_vertex: first_vertex, first_instance: 0};
+webgpu_draw_indirect("draw.wgsl", canvas_width, canvas_height, clear_rgb,
+    &command, flat_color, uniform_rgb, test_missing_indirect);

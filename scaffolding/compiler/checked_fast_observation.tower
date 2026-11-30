@@ -1,0 +1,55 @@
+import tower;
+import fast_interpreter_types;
+import foundation_types;
+import foundation_tags;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
+
+// This consumer receives only a result or a generic recording refusal. The
+// frontend still owns and checks current locations. A debugger, reflection
+// client or diagnostic consumer which observes the Fast source map must use
+// the newly compiled image. Only straight-line scalar code is admitted here.
+fn checked_scalar_type_same(a: FoundationType*, b: FoundationType*): bool {
+    return a.record == null && b.record == null && a.scalar == b.scalar
+        && a.pointers == b.pointers && a.pointer_bytes == b.pointer_bytes;
+}
+
+// Both operands are initialized packed arrays of words, constants or FMParameter
+// (three usize fields). Never compare structs containing padding or graph pointers.
+fn checked_table_same(T: type, a: work_vector(T)*, b: work_vector(T)*): bool {
+    return a.length == b.length && (a.length == 0 || memcmp(bits(u8*, a.data), bits(u8*, b.data), a.length * sizeof(T)) == 0);
+}
+
+fn checked_fast_result_same(a: FMState*, b: FMState*): bool {
+    if a.pointer_bytes != b.pointer_bytes || a.types.length != 0 || b.types.length != 0
+        || a.strings.length != 0 || b.strings.length != 0
+        || a.type_values.values.length != 0 || b.type_values.values.length != 0
+        || a.functions.length != b.functions.length || a.conversions.length != b.conversions.length
+        || !checked_table_same(&a.words, &b.words) || !checked_table_same(&a.constants, &b.constants)
+        || !checked_table_same(&a.parameters, &b.parameters) { return false; }
+
+    // Reject wide and branch headers before interpreting any extension word.
+    // Every accepted instruction is exactly one word. Anything with a foreign,
+    // type, allocation, output or other unmodelled effect falls back to record.
+    foreach (var word in &a.words) {
+        var op = convert(usize, word & 255);
+        if op != FMConstant && op != FMMove && op != FMLocalAddress && op != FMLoad
+            && op != FMStore && op != FMConvert && op != FMDirectCall && op != FMReturn && op != FMLocalLoad
+            && op != FMSignExtend && !(op >= FMIntegerBinaryBase
+                && op < FMIntegerBinaryBase + (convert(usize, OGe) + 1) * FMIntegerTypeCount) { return false; }
+    }
+    for (var i: usize = 0; i < a.functions.length; i++) {
+        var x = &a.functions.data[i]; var y = &b.functions.data[i];
+        if x.external || y.external || x.entry != y.entry || x.frame_size != y.frame_size
+            || x.pinned != y.pinned || x.registers != y.registers || x.parameters != y.parameters
+            || x.parameter_count != y.parameter_count { return false; }
+    }
+    for (var i: usize = 0; i < a.conversions.length; i++) {
+        var x = &a.conversions.data[i]; var y = &b.conversions.data[i];
+        if !checked_scalar_type_same(x.from, y.from) || !checked_scalar_type_same(x.to, y.to) { return false; }
+    }
+    // Graph entry setup precedes the Fast VM and uses the unoptimized frame.
+    return sem_get(a.functions.data[0].node).frame_size == sem_get(b.functions.data[0].node).frame_size;
+}
