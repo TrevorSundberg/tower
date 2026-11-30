@@ -167396,3 +167396,52 @@ the three-quarter perspective equation within 5/8 of one red code and the
 clear RGBs matched exactly. The earlier Wine RTX 3060 captures used different
 window dimensions. Physical Windows GPU qualification remains open.
 This entry records an existing run and changes no runtime inputs.
+
+### Browser self-build after adding an import candidate or editing a comment
+
+The worker on slot 2 tested which file lookups justify retaining a browser
+compiler unit. While resolving `import compiler.units.parser`, the parser
+unit first tried `units/compiler/units/parser.tower`, then loaded
+`compiler/units/parser.tower`. Adding the previously missing file changed
+the parser object. Tracking the successful path alone would have missed that
+change. Candidate `5aa770a1` records both outcomes during the real lookup.
+
+I verified all 124 indexed files from assignment `73704386` and compared
+its one- and four-lane ledgers with forced cold output for each of 14 saves.
+The per-unit object and IR hashes, reactor hashes, guest, diagnostics and
+active generations agreed. On the four-lane run, inserting an unrelated
+source took 1.165 s, entered zero object generators and linked zero reactors.
+The previous implementation took 25.305 s for that insertion and generated
+25 objects. These are single observations on the same host. Adding the
+higher-priority parser file generated one object and linked three reactors.
+Removing it after the compiler generation changed generated all 25 objects.
+The invalid batch preserved the active generation, and restoring its inputs
+required zero object generations and zero links.
+
+An independent trial on slot 4 measured an ordinary comment rebuild on
+Pages `0b448140` with the 894-file compiler recipe. I verified its 110
+indexed files and checked 29 accepted retained results against the worker's
+cold comparison records. The median unit phase took 2.425 s at one requested
+worker and 1.707 s at four. Only the interpreter and evaluation units entered
+the check. Their work overlapped for 1.257 s. The interval before LLVM
+lowering accounted for 86% and 87% of the respective checks. All three
+reactor links were skipped. Verifying the candidate generation took another
+0.522 s at four requested workers. This locates a cost that persists after
+object and link reuse. The assignment changed no compiler code.
+
+The manager compared the resolver source against main `fde8fbb6`. It
+merges cleanly, but this base adds mark and rewind callbacks that use the
+module environment's observer context. Assignment `cba357b9` owns the
+lifetime check and matched browser and native distribution. Assignment
+`987377c8` tests whether preserving parsed or checked frontend work helps
+across edits while preserving diagnostics, source positions and cancellation.
+The separate native body trial still needs the lifetime proof for
+`context.program = &program` under `8c3653fa`. Its prior 4.725 s and
+4.714 s nine-save medians showed no self-build speedup.
+
+The source evidence archive SHA-256 is
+`b8a371272f572f3b918d62db710a5126735b1816bdd08c2da384cf4cfb247186`.
+The profile archive SHA-256 is
+`98b30111f4fcb89e2168ed9c223082e28108560d2e78f7e266e0ff92005dcc33`.
+This journal entry records those runs. It changes no runtime inputs and
+introduces no new timing or memory measurement.
