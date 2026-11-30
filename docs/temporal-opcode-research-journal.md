@@ -164907,3 +164907,23 @@ are both reached through compiler rebuilds. The 893-file performance trial
 used Pages 0648bde9. The integrated site keeps the qualified 894-file
 project from 5e213ef8 and all concurrent downloads. The integrated browser
 run and a generator without read-receipt exports require separate checks.
+### Checked binary32 factors for the smooth fragment
+
+Host 11, assignment `5fb59952-ac83-472a-94d1-d2d5baff0b27`. The acceptance
+check compares the checked literal word and multiply in both shader profiles
+at jobs 1 and 4, then compares a native three-quarter draw before and after
+the vertex edit against the exact scaled perspective ratio. The fetched base
+was `a01a7d2a81202b13fe0640ad47485f66f40ba751`, a descendant of
+`264246fc`. Replaying earlier local commits conflicted at `bebb7951`.
+Aborting restored that checkout. Implementation used a separate main checkout.
+
+All 193 indexed files in the retained WebGPU packet verified (outer SHA-256
+`7530bae9d0348e1b961193b1ceea7c5092f2ba820a82b8fd8a974b844a9e8057`).
+Its half-scale SPIR-V, WGSL, queue readback, and desktop and canvas comparisons
+belong to worker `274cf953`. The shader driver already receives the typed
+right operand from checked Foundation. The old guard required `0x3f000000`
+and emitted decimal 0.5. SPIRV-Tools accepts an immediate word after `!` in
+assembly. This lets the synchronous emitter transfer the f32 payload directly
+without recovering a decimal literal or evaluating guest arithmetic. The
+left operand must resolve to the sole varying load. Ownership and worker
+admission are unchanged.
