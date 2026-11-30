@@ -64,7 +64,7 @@
     "downloads/f7dfc438-script-import-linux-x64.tar.gz": "5675ac9ef770e361ca857b2302c5e6d7410a98e519de3c445af02511f0f2e0a6",
     "downloads/f7dfc438-source.tar.gz": "ecc2a976e0dce472d7344ceb4471e45728568c983dac97326717087f7d132884",
     "downloads/fafc398a-linux-x64.tar.gz": "3ec9444eb483a32792052a9a4f28c8636b45c6aa76c424ca1c2cc966a762e57b",
-    "downloads/index.html": "36910a9bae3cee850cc83cd01d8498cb841f8b6c690a2a714ae0eed111db9316",
+    "downloads/index.html": "03e2bae33ad8fd88e524a1a71fd333fd789af036ab5408d5163be79cc332587e",
     "downloads/install.sh": "18c41af8838eeafe2abaf8310fd3f98d296b063124a0cdc5fc2bdae9edd4fd88",
     "downloads/llvm_integer_replay.tsv": "ab638d05187a5792ee8001958558cfb34503321b225751d4c2396aa305e97d11",
     "downloads/native-watch-app-c04b594e.tar.gz": "8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f",
@@ -74,6 +74,7 @@
     "downloads/tower-vertex-color-19f80510-linux-x64.tar.gz": "abf48bbb0f7b37f6490b92a5742206e5b49cb0d154dd2773ce8f493c2919ed72",
     "downloads/tower-vulkan-window-5824adeb-linux-x64.tar.gz": "b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5",
     "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d",
+    "downloads/tower-vulkan-window-b63a32f8-linux-x64.tar.gz": "354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174",
     "examples.json": "0010e4e1d1f6cb2931a119535ea6084c5782690fb117dff513559e6420a7194f",
     "execution-worker.js": "3da9ac383627add345a675330af99ef8827c25f59e576d5c9e675aa7a6e07b00",
     "execution-worker.js.map": "be11c07df8c8981aa5ca85c4809fba967fe023527cd370ca06d166463aa25f22",
@@ -572,6 +573,18 @@
         "evidenceSha256": "60a2911e13617cbb74e8504796a722fe38b979142b3bf28857163768850ad1c4",
         "archiveSha256": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d",
         "executableSha256": "260958436e72cd134dfe1b92147870cab855ea1d6a375d270286f2f548dbe664",
+        "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
+      },
+      "downloads/tower-vulkan-window-b63a32f8-linux-x64.tar.gz": {
+        "sourceCommit": "b63a32f896a3dd8b9c00e6bf05b3751554fb891a",
+        "sourceTree": "cf837c94818ffa497a9cad92af9066bf4af4f0e5",
+        "packagingCommit": "8b1414a090f573a2336778212fb6b5a43042e9a4",
+        "target": "x86_64-linux-gnu",
+        "qualification": "58df794a-ee0d-5b6c-bdbc-b1776039cae8",
+        "sourceQualification": "5cf8148a-0d56-4410-9fdb-32880480fe39",
+        "sourceEvidenceSha256": "d9869bf1ea8758a6294159af1676549df875aeef9762cdb4fd7126ecdf851021",
+        "archiveSha256": "354c643e1d54e42ab975ca7714516b5ae345701dff1c3ab9bd70a8326769d174",
+        "executableSha256": "2c52011b3b58b6be344b7d706440dfb3a4eb7119ca48da462971ee046bfd99fe",
         "sdlSha256": "a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf"
       }
     },
