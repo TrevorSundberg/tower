@@ -159309,3 +159309,38 @@ In the packet, `entries.gdb` observes the frozen LLD binary, `profile.tower`
 reads the real output corpus, and `measure.sh` records each matched sample.
 Worker assignment `e49bb254-ed52-478a-af55-2b8041eb7f42` returns the source
 bundle, manifests, raw traces and binaries for coordinator review.
+
+### November 30 — native join and checked parameter review
+
+The manager verified the 294 indexed files in the native join packet
+`e49bb254` and the 1,850 in the operand packet `362d61f1`. The four
+fixture files under `scaffolding/tests/script_host_join` match the worker
+source in `65728882`. Its 15 retained submissions match the fresh oracle,
+including refusal, undo and staggered publication. The manager recounted
+10 join entries, nine score entries and three independent entries in both
+the dispatch transcript and the debugger stops. At the balanced edit,
+23/27 became 27/23. The join ran once, left the sum at 50 and stopped
+propagation to the score. Both guests ran on the shared comment edit;
+all three host entry counts were zero. The fixture emits stdout after
+publication. The measured complete trial took a median 3.955 s in both
+modes. The warm host-only trial of 600,000 tiny calculations took
+236.25 ms with history and 3.85 ms with eager arithmetic.
+
+For the compiler trial, the manager fetched `2066ca51` from the verified
+source bundle and reviewed the production hook and opt-in test provider at
+`381af152`. With one or four workers, changing the parameter from u8 to
+u16, editing its spelling, and undoing the width change entered the operand
+check 1, 0 and 1 times. The four guest outputs were 0, 256, 256 and 0.
+Each of those three saves still entered six body and seven lowering kernels.
+The six long-edit operand histories used an extra 21,086 bytes. The provider
+owns copies of the scalar type fields and explicitly describes the move
+and reads used by this check. The ordinary compiler path already performs
+the lookup again in the fresh world. We kept this candidate in the research
+bundle given its inconsistent build times and the cost of maintaining that
+second description of the type check.
+
+Job `7913c044` follows the executed lookup for a missing value, including
+what happens when a nearer binding appears or disappears. Job `dc8aa23c`
+takes the native join through actual saves in a packaged application. The
+fixture joins the publisher history at `60213c51`. It adds no shipping
+compiler, runtime or playground input to the frozen editor release.
