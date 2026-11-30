@@ -22,7 +22,9 @@ On a Wayland desktop the launcher asks SDL to try Wayland first and then X11. On
 
 An unavailable exclusive timing exits with a diagnostic. An unsupported presentation mode also fails. Third-party notices are in `licenses/`.
 
-Run `./open --list-display-modes` on its own. Copy an entire `--exclusive` line for the display where the game will open and put `./open` before it. For example, **if your listing includes this timing**, run:
+The linked `b111f81d` download uses SDL's default display placement. To select an output by ID, build the current game and use `--display ID` with `--desktop` or `--exclusive`. [Build and display-selection commands](../tower_vulkan_window.md#build-and-open)
+
+In the download, run `./open --list-display-modes` on its own. Copy a timing offered on the default output and put `./open` before it. For example, **if your listing includes this timing**, run:
 
 ```sh
 ./open --exclusive 800 600 60000 1000 --frames 120

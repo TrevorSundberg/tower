@@ -3,6 +3,7 @@ import library.graphics.display_mode;
 
 // SDL 3.2+, main thread. Keep the video subsystem live for all its windows.
 struct NativeWindow {}
+struct NativeDisplayBounds { x: i32; y: i32; w: i32; h: i32; }
 struct NativeDisplayMode {
     display: u32; format: u32; width: i32; height: i32; density: f32; refresh: f32;
     numerator: i32; denominator: i32; internal: void*;
@@ -24,12 +25,14 @@ var SdlHighPixelDensity: u64 = 8192;
 var SdlVulkan: u64 = 268435456;
 var SdlQuitEvent: u32 = 256;
 var SdlDisplayRemoved: u32 = 339;
+var SdlWindowDisplayChanged: u32 = 531;
 var SdlKeyDown: u32 = 768;
 var SdlReturn: u32 = 13;
 var SdlKeypadEnter: u32 = 1073741912;
 var SdlAlt: u16 = 768;
 // SDL_Event is a 128-byte union, aligned for its largest pointer on 64-bit hosts.
 struct NativeEvent { kind: u32; reserved: u32; payload: u64[15]; }
+struct NativeWindowEvent { kind: u32; reserved: u32; timestamp: u64; window_id: u32; data1: i32; data2: i32; }
 struct NativeDisplayEvent { kind: u32; reserved: u32; timestamp: u64; display: u32; data1: i32; data2: i32; }
 // SDL_KeyboardEvent member of SDL_Event on Linux x64 and Win64.
 struct NativeKeyboardEvent {
@@ -48,6 +51,7 @@ extern fn SDL_QuitSubSystem(flags: u32): void;
 extern fn SDL_GetError(): u8*;
 extern fn SDL_GetCurrentVideoDriver(): u8*;
 extern fn SDL_GetDisplays(count: i32*): u32*;
+extern fn SDL_GetDisplayBounds(display: u32, bounds: NativeDisplayBounds*): bool;
 extern fn SDL_GetDisplayName(display: u32): u8*;
 extern fn SDL_strcmp(a: u8*, b: u8*): i32;
 extern fn SDL_strncmp(a: u8*, b: u8*, count: usize): i32;
@@ -135,15 +139,25 @@ fn window_can_switch_timing(display: u32): bool {
     return SDL_strcmp(SDL_GetCurrentVideoDriver(), "x11") != 0 || SDL_strncmp(name, "VNC-", 4) != 0;
 }
 
-// Retain only values across the mapping frame. SDL owns its mode list.
+// Retain only values across the mapping frame. A zero display keeps SDL placement.
 struct RequestedWindowMode { mode: WindowMode; display: u32; timing: FullscreenDisplayMode; }
 
-fn window_prepare_mode(window: NativeWindow*, target: WindowMode, request: FullscreenDisplayMode,
-    requested: RequestedWindowMode*): bool {
-    var display: u32 = 0;
+fn window_has_display(id: u32): bool {
+    var count: i32 = 0;
+    var displays = SDL_GetDisplays(&count);
+    if displays == null { return window_error("enumerate displays"); }
+    defer SDL_free(bits(void*, displays));
+    for (var i: i32 = 0; i < count; i++) {
+        if displays[i] == id { return true; }
+    }
+    puts("requested display ID unavailable"); return false;
+}
+
+fn window_prepare_display_mode(window: NativeWindow*, target: WindowMode, request: FullscreenDisplayMode,
+    display: u32, requested: RequestedWindowMode*): bool {
     var selected_timing: FullscreenDisplayMode = default;
     if target == WindowMode.Exclusive {
-        display = SDL_GetDisplayForWindow(window);
+        if display == 0 { display = SDL_GetDisplayForWindow(window); }
         if display == 0 { return window_error("get target display"); }
         var count: i32 = 0;
         var modes = SDL_GetFullscreenDisplayModes(display, &count);
@@ -181,6 +195,11 @@ fn window_prepare_mode(window: NativeWindow*, target: WindowMode, request: Fulls
     return true;
 }
 
+fn window_prepare_mode(window: NativeWindow*, target: WindowMode, request: FullscreenDisplayMode,
+    requested: RequestedWindowMode*): bool {
+    return window_prepare_display_mode(window, target, request, 0, requested);
+}
+
 fn window_exclusive_timing(state: WindowState*): FullscreenDisplayMode {
     var timing = window_display_timing(&state.current);
     if SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0 {
@@ -193,16 +212,39 @@ fn window_exclusive_timing(state: WindowState*): FullscreenDisplayMode {
     return timing;
 }
 
-fn window_finish_mode(window: NativeWindow*, requested: RequestedWindowMode): bool {
+fn window_request_desktop_placement(window: NativeWindow*, display: u32): bool {
+    var bounds: NativeDisplayBounds;
+    var w: i32; var h: i32;
+    if !SDL_GetDisplayBounds(display, &bounds) || !SDL_GetWindowSize(window, &w, &h) {
+        return window_error("query fullscreen placement");
+    }
+    if SDL_SetWindowPosition(window, bounds.x + (bounds.w - w) / 2, bounds.y + (bounds.h - h) / 2) { return true; }
+    if SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0 {
+        // SDL retains the pending position for the immediately following
+        // fullscreen request even when Wayland refuses floating placement.
+        puts("requesting fullscreen after Wayland floating placement refusal");
+        puts(SDL_GetError()); return true;
+    }
+    return window_error("position fullscreen window on requested display");
+}
+
+fn window_commit_mode(window: NativeWindow*, requested: RequestedWindowMode): bool {
+    if requested.mode == WindowMode.Desktop && requested.display != 0
+        && !window_request_desktop_placement(window, requested.display) { return false; }
     if (requested.mode == WindowMode.Desktop || requested.mode == WindowMode.Exclusive) && !SDL_SetWindowFullscreen(window, true) {
         if requested.mode == WindowMode.Desktop { return window_error("enter desktop fullscreen"); }
         return window_error("enter exclusive fullscreen");
     }
     if !SDL_SyncWindow(window) { return window_error("synchronize mode change"); }
-    var state: WindowState;
-    if !window_state(window, &state) { return false; }
-    if state.mode != requested.mode || (requested.mode == WindowMode.Exclusive && (state.display != requested.display
-        || !fullscreen_mode_matches(requested.timing, window_exclusive_timing(&state)))) {
+    return true;
+}
+
+fn window_check_mode(state: WindowState*, requested: RequestedWindowMode): bool {
+    if requested.display != 0 && state.display != requested.display {
+        puts("window manager did not grant requested display"); return false;
+    }
+    if state.mode != requested.mode || (requested.mode == WindowMode.Exclusive
+        && !fullscreen_mode_matches(requested.timing, window_exclusive_timing(state))) {
         puts("window manager did not grant requested mode"); return false;
     }
     if requested.mode == WindowMode.Desktop && !window_matches(&state.current, state.desktop.width, state.desktop.height,
@@ -210,6 +252,11 @@ fn window_finish_mode(window: NativeWindow*, requested: RequestedWindowMode): bo
         puts("desktop display mode could not be confirmed"); return false;
     }
     return true;
+}
+
+fn window_finish_mode(window: NativeWindow*, requested: RequestedWindowMode): bool {
+    var state: WindowState;
+    return window_commit_mode(window, requested) && window_state(window, &state) && window_check_mode(&state, requested);
 }
 
 fn window_apply_mode(window: NativeWindow*, target: WindowMode, request: FullscreenDisplayMode): bool {
