@@ -32,10 +32,17 @@ then recovered its earlier 511×293 floating size when unmaximized.
 
 To keep Cairo decorations on this Weston desktop, the tested x86-64 pair
 is Ubuntu Jammy's `libdecor-0-0` and `libdecor-0-plugin-1-cairo`, both
-`0.1.0-3build1`. The tested game found both libraries at their normal
-install paths. Both Alt+Enter and Weston's Super+Shift+F restored the
-1280×744 client under its 24-pixel title bar. Unmaximizing
-restored the original 511×293 client. The upstream 0.1.0 Cairo plugin
+`0.1.0-3build1`. With the original Linux archive (SHA-256 starts with
+`aa2721be`), focus the maximized window and press Weston's **Super+Shift+F**
+once to enter fullscreen and again to leave. On a 1280×800 output this
+restored the 1280×744 client and its 24-pixel title bar. Unmaximizing
+restored the earlier 511×293 client size. Weston chose its position.
+
+The original game handles only the quit event. A later executable
+(SHA-256 starts with `d55aa7e9`) also handled **Alt+Enter** for the same
+round trip with the original launcher and packaged Wayland/X11 SDL.
+Both runs used Mesa llvmpipe and loaded the Jammy pair from a private
+directory. The upstream 0.1.0 Cairo plugin
 uses the incoming window state when subtracting the title height.
 [Upstream source](https://gitlab.freedesktop.org/libdecor/libdecor/-/blob/3ec3fadd59a21835079fbb3046d2bec6c649d6fa/src/plugins/cairo/libdecor-cairo.c)
 
@@ -51,11 +58,6 @@ LIBDECOR_PLUGIN_DIR="$decor/libdecor/plugins-1" ./open
 
 The Jammy core package requires glibc 2.34 and Wayland client 1.20 or
 later. The plugin also uses Wayland cursor, Cairo, GLib, Pango/PangoCairo
-and D-Bus. The Weston runs used a Wayland-only SDL 3.2.24 build.
+and D-Bus. An earlier run also verified the pair at their normal install
+paths using a Wayland-only build of SDL 3.2.24.
 [Ubuntu package files](https://archive.ubuntu.com/ubuntu/pool/main/libd/libdecor-0/)
-
-The distributed Linux package contains a separate SDL 3.2.24 build for
-X11 and Wayland. Its build configuration enables dynamic loading of
-`libdecor-0.so.0`. Its verified Wayland run used Sway with xdg-shell.
-Cairo fullscreen restoration with that exact package still awaits a
-Weston run.
