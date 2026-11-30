@@ -154121,3 +154121,37 @@ host edge when switching graphs. Its strict transport rejected that request;
 the completed control primed each graph before removing only the interpreter
 object and final ELF. The input packet, full commands, failed attempts,
 instrumentation, exact comparisons and source diff accompany the handoff.
+
+**Independent linked-compiler cross-check.** The additional host 12 source
+bundle verifies as merge 8ba93e10, tree f0990644, with c93ea5e1 as its
+second parent. The retained driver, resolver input tracking and import
+projection sources match that parent. Its generation-two linked compiler
+used the 44-byte longer rename and then XOR-to-OR. The host 10/11 comparison
+keeps its original equal-length rename and build pair. All used the same
+268,435,456-byte frontend limit. No new projection or timing run was needed.
+
+Host 12 independently selected ordinal 194 and 91 disjoint siblings. On a
+valid edit the old frontend and failed probe simultaneously charged
+157,435,651 + 110,999,798 = 268,435,449 bytes, leaving seven bytes. The
+probe reached float_text.tower:159:53 after 532 Body and 256 Lower entries.
+Host 11 recorded the same entries and location. Both then performed all
+643 Body and 454 Lower entries for the published unit. Host 10's candidate
+peaked at 171,616,474 bytes on its serial valid edit.
+
+| Request | Old projection work eliminated, Body / Lower | Candidate full check, Body / Lower | Candidate backend lower / opt / emit / link | Useful work saved against ordinary |
+| --- | ---: | ---: | ---: | --- |
+| Valid interpreter rename, operator edit or either undo | 532 / 256 | 643 / 454 | 1 / 1 / 1 / 1 | Zero sibling checks or backend calls |
+| Invalid local | 524 / 0 | 635 / 0 | 0 / 0 / 0 / 0 | Zero checks; ordinary also rejects before the backend |
+| Repair to last valid bytes | 0 / 0 | 643 / 454 | 1 / 0 / 0 / 1 | One optimization and one emission through existing equal-IR reuse; zero sibling checks |
+
+For rejection, the 524 / 0 split comes from host 11's raw reject reply:
+1,159 / 0 total minus the 635 / 0 ordinary check. The projected diagnostic
+was internal; the full compiler reported the invalid local at
+interpreter.tower:990:8. Host 12 records exit 1, exact cold diagnostics,
+withdrawal and no link, but gives no rejected-probe kernel count. On repair
+both predecessors and the candidate reuse the prior object only after full
+frontend and backend lowering. Host 12 measured 2.04 s retained versus
+3.52 s ordinary on repair, and 4.91 s versus 3.52 s on the valid semantic
+edit. Host 10 measured 2.09 s versus 3.74 s on repair and 3.87–3.88 s versus
+3.74–3.77 s on the valid semantic edit. Each comparison uses its own host's
+ordinary arm. The repair gain predates early rejection.
