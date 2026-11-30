@@ -167396,3 +167396,13 @@ the three-quarter perspective equation within 5/8 of one red code and the
 clear RGBs matched exactly. The earlier Wine RTX 3060 captures used different
 window dimensions. Physical Windows GPU qualification remains open.
 This entry records an existing run and changes no runtime inputs.
+
+### Rendering slot 4 source recovery, 30 November 2026
+
+Assignment `871f4ed2-ec36-5282-b7e6-f493346b8dc8` identified the old disk by the rendering checkout, prior worktree and rental label matching 62409808. Previous assignment `5fc810c7-392c-4b96-8c49-0ae5a7f97abd` had base and HEAD `c79d00c96d55c7c80b8328c464ce927307883404`. Its Git status was clean, and its retained archive had SHA-256 `7784b30d62fde0276c285003ed471b2fba39dad48e96fb2bf8e5b6ff2e29aef4`.
+
+The recovery started at published main `fde8fbb6cbdc2c7af6d5164cf03f27e6a7c9b4d1`. Origin advertised Pages `516c43358e47c1e2d14cad8054bfa032ea175066`. A separate commit-only fetch followed all 75 heads and both tags through their complete histories. `git worktree list --porcelain` and `git --no-optional-locks status --porcelain=v1 --untracked-files=all` identified 37 registered worktrees and one independent Pages checkout, all clean at intake. The detached combined source `d168a04a236902e29f200ce604a739c03ba6e424` was already on main. Nine registered worktree HEADs had SHAs outside the published histories. Some source postimages match published versions exactly.
+
+The object census, refs, reflogs and retained rendering packets yielded 65 source-repository commits outside the advertised histories. The evidence maps 22 independent tips and one additional checked-out ancestor. It retains original commits for 18 versions and gives five versions source-only snapshot commits with published parents. Separate entries preserve unparented source, unresolved merge intermediates, and historical job notes and fixtures. Unparented object locations and inferred paths are identified in the evidence. The duplicate loose Mac source patch has stable patch ID `e61e27e9997481c267dcb00c91247654d99046b6`, matching `64c32b31`.
+
+Verification used `git bundle verify` and `git index-pack --strict --fix-thin --stdin`. Physical pack members were compared with the selected objects and external delta bases with published prerequisite histories. The manager can use the manifest to select among conflicting versions. This source recovery produced no new runtime, GPU, Windows or performance measurements. Integration and publication belong to the rendering manager.
