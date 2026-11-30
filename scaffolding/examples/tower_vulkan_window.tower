@@ -259,6 +259,15 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
     var cocoa = SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") == 0;
     var borderless: WindowState = default;
     var remap_restore = false;
+    var request_before_map = startup == WindowStartup.Mapping && requested.mode == WindowMode.Exclusive && options.display != 0;
+    var initial_width: i32;
+    var initial_height: i32;
+    if request_before_map {
+        // The compositor can use this request to place the first buffer.
+        // It has no previously mapped floating client size to restore.
+        if !SDL_GetWindowSize(window, &initial_width, &initial_height) { return window_error("get initial client size"); }
+        if !SDL_SetWindowFullscreen(window, true) { return window_error("enter exclusive fullscreen"); }
+    }
     loop {
         var event: NativeEvent;
         var quit = false;
@@ -308,6 +317,10 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
                 }
                 if !window_apply_mode(window, target, requested.timing) { return false; }
                 if target == windowed {
+                    if request_before_map {
+                        if !SDL_SetWindowSize(window, initial_width, initial_height) { return window_error("restore initial client size"); }
+                        request_before_map = false;
+                    }
                     if borderless.display != 0 && SDL_GetDisplayForWindow(window) == borderless.display {
                         // The synchronized exit has restored the style. Cocoa's
                         // size setter builds a frame, so set the origin last.
@@ -398,15 +411,15 @@ fn run_window_frames(window: NativeWindow*, options: WindowOptions*, requested: 
         }
         if status == FrameStatus.Failed { return false; }
         if status == FrameStatus.Presented {
-            // The initial buffer maps the Wayland toplevel. Request fullscreen
-            // on the mapped window before counting any frames in that mode.
+            // The initial buffer maps the Wayland toplevel. An explicit grant
+            // still needs presentation feedback and the observed output.
             if startup == WindowStartup.Mapping {
                 saved_display = SDL_GetDisplayForWindow(window);
                 if options.display == 0 {
                     if !window_finish_mode(window, requested) { return false; }
                     startup = WindowStartup.Running;
                 } else {
-                    if !window_commit_mode(window, requested) { return false; }
+                    if !request_before_map && !window_commit_mode(window, requested) { return false; }
                     grant_start = SDL_GetTicks();
                     startup = WindowStartup.PresentOnDisplay;
                 }
