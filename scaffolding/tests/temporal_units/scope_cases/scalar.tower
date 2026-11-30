@@ -1,0 +1,3 @@
+import tower;
+var Choice: type = i32;
+fn supply(): Choice { return 7; }

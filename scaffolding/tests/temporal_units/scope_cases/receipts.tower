@@ -1,0 +1,72 @@
+import tower;
+import host.driver_files;
+import library.bytes;
+import library.testing;
+
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn sscanf(text: u8*, format: u8*, depth: usize*, capacity: usize*, handle: usize*, entries: usize*): i32;
+
+fn occurrences(text: u8*, needle: u8*): usize {
+    var count: usize = 0;
+    while text != null {
+        text = strstr(text, needle);
+        if text == null { break; }
+        count++;
+        text += strlen(needle);
+    }
+    return count;
+}
+
+// Every reported recording/replay must have entered the framed production
+// definition. An unchanged call still reports its most recent read trace.
+fn check_scope_entries(text: u8*): void {
+    var count: usize = 0;
+    var row = strstr(text, "scope=");
+    while row != null {
+        var depth: usize; var capacity: usize; var handle: usize; var entries: usize;
+        var fields = strstr(row, " depth=");
+        assert(fields != null && sscanf(fields, " depth=%zu capacity=%zu handle=%zu entries=%zu",
+            &depth, &capacity, &handle, &entries) == 4);
+        assert(entries <= 1 && handle <= capacity);
+        count += entries;
+        row = strstr(fields, "\nscope=");
+    }
+    assert(count == occurrences(text, "entered=sem_find "));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var bytes: ByteBuffer = default;
+    defer bytes_dispose(&bytes);
+    assert(driver_read_file(argv[2], &bytes) && bytes_push(&bytes, 0));
+    var text = bytes.data;
+    var state = argv[1];
+    check_scope_entries(text);
+    assert(occurrences(text, "entered=Body function=independent ") == 1);
+    if strcmp(state, "scalar") == 0 {
+        assert(occurrences(text, "entered=Lower ") == 0 && strstr(text, " ok=0 ") != null);
+    } else {
+        assert(occurrences(text, "entered=Lower function=independent ") == 1 && strstr(text, " ok=1 ") != null);
+    }
+    if strcmp(state, "base") == 0 {
+        assert(occurrences(text, "entered=sem_find ") == 4);
+        assert(strstr(text, "scope=print depth=0 capacity=0 handle=0 entries=1") != null);
+        assert(strstr(text, "read=8 offset=8 ") != null);
+    }
+    if strcmp(state, "long") == 0 {
+        assert(occurrences(text, "entered=Body ") == 7 && occurrences(text, "entered=Lower ") == 8);
+        assert(occurrences(text, "scope=print ") == 4 && occurrences(text, "entered=sem_find ") == 0);
+        assert(strstr(text, "closed_generation=1") != null);
+    }
+    if strcmp(state, "scalar") == 0 || strcmp(state, "unrelated_name") == 0 || strcmp(state, "second_scalar") == 0 {
+        assert(occurrences(text, "entered=sem_find ") == 0);
+    }
+    if strcmp(state, "global") == 0 {
+        assert(strstr(text, "scope=print depth=4 capacity=16") != null);
+        assert(occurrences(text, "entered=sem_find ") == 1);
+        assert(strstr(text, " global=1 world=") != null);
+    }
+    return 0;
+}
