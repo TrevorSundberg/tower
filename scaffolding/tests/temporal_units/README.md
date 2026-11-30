@@ -451,6 +451,7 @@ llvm-objcopy-19 --redefine-sym main=tower_host_unused_main "$w/host.o" "$w/host-
 clang-19 -Wl,--gc-sections "$w/edits.o" "$w/host-library.o" -o "$w/shadow-edits"
 "$w/shadow-edits" list
 ```
+
 ## Fresh-world lexical bindings
 
 The experimental `binding-probe RESOURCE_ROOT ENTRY OBJECT.o` mode takes

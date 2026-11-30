@@ -157842,3 +157842,114 @@ answer before skipping sem_find. A current locals slot validates the
 historical declaration index before skipping the fresh index search. Neither
 path returns an entity from the previous batch. The address returned to the
 checker always comes from the current storage.
+
+**Admission result.** Source d2837a16 is based on public 8e032d12. The
+documentation conflict was resolved with both trial descriptions retained.
+The candidate's compiler, driver and fixture sources are identical to the
+pre-rebase commit 73a2d863. The changed public sources appeared in none
+of the configured native depfiles. A separate empty build at the new base
+reproduced the compiler, retained client and work-test executable byte for
+byte. The repeat Ninja build was clean.
+
+The five-function long edit entered seven Body and eight Lower kernels at
+both widths. The earlier specialized transfer entered five and eight.
+At sem_lookup, twelve reached scope tables produced six lexical answers.
+All six current-key slot validations and historical selection cutoffs
+succeeded. The original operand observer found both independent reads
+bound to the new parameter, at 19972 and 19983 after the prior world closed.
+The actual declaration query was 41 for both. The untracked value lookup
+at sem_call_uses_value returned no binding for print in independent.
+The ordinary executable-function read at ix_call reached price from reached.
+The literal-false arm in cold had no such read even when both arms named
+the same provider. The lexical history cannot authorize skipping either
+whole Body. The actual change in whole-body executions versus main is zero.
+
+Two independent counterexamples qualify that boundary. A longer earlier
+function changed the immediate produced at sem_operand_impl from 20519
+to 20521 with all four lexical results retained. A same-width edit to the
+Amount alias preserved successor's code, function and parameter ordinals,
+the parameter's entity number 111723, declaration producer 39 and source
+site 19921. The fresh Foundation type at the sem_location binding read
+changed from u8 to u16. The linked return changed from 0 to 256, while all
+four lexical callbacks stayed clean. Validating the checked type and the
+position-producing read, plus namespace misses and staged inputs, belongs
+before admitting a whole checked-body output in a fresh world.
+
+The real utf8 module's changed decoder and its unchanged encoder and
+validator all executed their Body kernels. The ordinary lookups reached
+219 scope tables, validated 104 table slots and selected 104 declarations
+with zero historical reruns. Thirty-five selections were in the encoder.
+The experiment retained an estimated 200896 bytes for lexical records on
+this module and 11302 bytes for the five-function fixture. Joined frontend
+peak charge was 19186100 bytes at one worker and 23169513 bytes at four on
+the long edit. Each scope row can be reached through the world owning the
+current worker stage. The history retains indices and owned byte versions.
+The shared gate serializes table hint/history servicing between workers.
+
+At each width the 26-save named matrix compared all successful Foundation,
+objects, depfiles, linked executables and guest output with a fresh current
+CLI at the same paths. Both invalid saves matched the cold diagnostic
+bytes and withdrew the object and depfile. The four original reference
+objects, Foundation and output matched at each width. Reversing two
+parameter declarations reran precisely two selections. The matrix also
+covers renames, comments, repeated reads, locals, arithmetic, branches,
+loops, lexical shadowing, address-taking and repair. A separate write-handle
+generation fault at temporal_replace refused publication, withdrew output
+and permitted a clean rebuild on the next request. Joined lexical histories
+are disposed after failure. The source-offset, type-alias and stale-handle
+observations come from the current build.
+
+The Debian SDK supplied LLVM/LLD 19.1.7 and the checked-in Linux x64
+bootstrap 45cf8ad4. The shell used the SDK directly for individual objects
+and proot for the documented Ninja/native build and its native link inputs.
+Two early parallel proot builds reported a failed generated-file command
+without a diagnostic. Serial Ninja completed. A first observer build used
+the checkout's resource root and missed the named compiler entry probes.
+The final observed providers used their own source tree for both language
+resources. The reference object/linked comparisons and actual entry logs
+were collected on that corrected build. The rebased query-smoke and the
+candidate type-smoke cover serial/threaded checking at both guest widths.
+
+**Matched costs.** The observer-off clients used the same Xeon E5-2699 v4
+host, Linux x64 target, Release compiler, warm filesystem and cores 0–3.
+One or four lanes were available to the compiler. Each process received
+base, stable, long, original UTF-8 and edited UTF-8 in that order. Each
+arm had one excluded warm-up and two scored processes in reversed arm
+order. Each object and depfile matched the checked run at its width. Below
+are means for the individual warm requests. CPU deltas are process ticks
+at 100 Hz. RSS is the highest sampled /proc VmHWM at that reply.
+
+| Workers | Save | Reference / binding request ms | Reference / binding external wall ms | Reference / binding CPU ms | Reference / binding sampled RSS KiB |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | long | 318.39 / 388.99 | 323.88 / 395.65 | 320 / 385 | 90996 / 91020 |
+| 4 | long | 441.56 / 463.15 | 447.95 / 469.23 | 485 / 510 | 97880 / 95868 |
+| 1 | UTF-8 sibling edit | 358.70 / 362.54 | 364.95 / 368.85 | 355 / 360 | 92988 / 93384 |
+| 4 | UTF-8 sibling edit | 443.33 / 464.36 | 449.81 / 470.71 | 495 / 510 | 99348 / 98784 |
+
+There is no measured checking speedup. The new work validates live scope
+producers, manages per-use histories and takes the shared gate at width
+four. It still runs the checker and joins and lowers all demanded bodies.
+The individual four-worker paired timings reverse order between blocks.
+These data cover a unit edit service and cannot establish a compiler-wide
+throughput or parallel scaling result.
+
+Address and thread instrumentation covered the retained driver, semantic
+provider and entity/world provider. Function-level load/store hooks and
+the link maps are in the packet. The allocator and pthread worker were
+the Release runtime-allocate.o and tower_work_host.o members of
+libtower-compiler-memory.a. Each sanitizer completed normal and stale-write
+refusal/repair at both widths without a reported finding. Four additional
+TSan launches failed the Linux personality check before running the test.
+One four-lane ASan session completed 25 requests with leak detection,
+including invalid edits, repair and swapped parameters. Tower's native
+instrumentation supports address and thread modes. UBSan, browser execution
+and sanitizer coverage of LLVM and the worker/allocator archive remain open.
+
+A separate GNU time run checked the same five object/depfile pairs at each
+width with the byte-identical rebased client. Whole-process peak RSS was
+92476 / 93124 KiB at one worker and 99032 / 99468 KiB at four
+(reference / binding). No callback work is attributed to a full-body hit.
+Further admission requires a relocatable checked output and versions for
+each producer actually read, including negative resolutions, type results,
+source positions and executable inputs. The binder and evidence are a
+local research handoff. The manager owns publication.
