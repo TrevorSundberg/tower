@@ -1,0 +1,17 @@
+import tower;
+import debug_submit_probe;
+import library.graphics.vulkan.readback_oracle;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.validation_instance;
+import library.graphics.vulkan.readback_device;
+extern fn exit(code: i32): void;
+
+fn run(instance: VkInstanceHandle*, control: bool): bool {
+    if control { return true; }
+    return debug_submit_probe(instance);
+}
+var messages: u32 = 0;
+var ok = with_validation_instance(bool, "tower-validation-probe", false, &messages, readback_validation_labels(),
+    strcmp(getenv("TOWER_DEBUG_SUBMIT"), "control") == 0, run);
+readback_number("validation_warnings_errors", messages);
+exit(ok && messages == 0 ? 0 : 1);

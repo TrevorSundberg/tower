@@ -1,0 +1,32 @@
+import tower;
+import library.graphics.vulkan.validation_instance;
+
+extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
+extern fn pthread_join(thread: usize, result: void**): i32;
+
+var MessagesPerThread: u32 = 64;
+
+fn send_callbacks(counter: void*): void* {
+    var data: VkMessagePrefix = { message: "threaded recorder", ..default };
+    for (var i: u32 = 0; i < MessagesPerThread; i++) {
+        if readback_message(256, 2, &data, counter) != 0 { return counter; }
+    }
+    return null;
+}
+
+export fn main(): i32 {
+    var threads: usize[4];
+    var count = sizeof(decltype(threads)) / sizeof(usize);
+    var messages: u32 = 0;
+    var opened: usize = 0;
+    while opened < count {
+        if pthread_create(&threads[opened], null, send_callbacks, bits(void*, &messages)) != 0 { break; }
+        opened++;
+    }
+    var ok = opened == count;
+    for (var i: usize = 0; i < opened; i++) {
+        var result: void*;
+        if pthread_join(threads[i], &result) != 0 || result != null { ok = false; }
+    }
+    return ok && messages == convert(u32, count) * MessagesPerThread ? 0 : 1;
+}
