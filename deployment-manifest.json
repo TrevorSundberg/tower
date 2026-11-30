@@ -40,12 +40,14 @@
     "downloads/317f03fa-temporal-resources.tar.gz": "9d8363fa5d2ed6197747554cfa8b4368547966b2c0c2d2997fef69c95f5c4275",
     "downloads/31a5faab-source.tar.gz": "d377bcbbd29abc7e07b60f44795fd59b01c3d1fd1765f518665122ee02984d32",
     "downloads/3ae475c2-linux-x64.tar.gz": "ddec8a02b149f80932b2120476422f502b97b3ee587b8de418d221609fc5cc74",
+    "downloads/3eb2381f-script-apps-linux-x64.tar.gz": "80579b40c0502886d4cdd776646d3ae95d71c490f674b8cd13ea38e108a2955e",
     "downloads/41de9006-linux-x64.tar.gz": "6dd19c7f17e029d758e41c4732235a36fdf424726eaf895a09e80db45853ab27",
     "downloads/50863cd6-script-watch-linux-x64.tar.gz": "321431be2a21fe0ef4d97df883f65d16a461d5d4a24e74408f1a22492e195f3e",
     "downloads/60448b03-script-import-linux-x64.tar.gz": "0c66e3ce592a8a601e70077cbf37c443c8a30bcb423c9cb66341d1833a37085f",
     "downloads/60448b03-source.tar.gz": "1d279d07ea532eb9140a6c7c0f526ef9f0cb73fe7e42ca62ea0c82ac262750a0",
     "downloads/6626191d-linux-x64.tar.gz": "660e6f254df4efa597c2e73d774a27bf2e24b54c2f23ede376fdf6a92c681174",
     "downloads/6f86e0b5-temporal-resources.tar.gz": "5086ecc167ca746c6c492791bb9594d023b4223814bbc94529533bbd1fdb1783",
+    "downloads/722cb137-script-sdk-linux-x64.tar.gz": "0fbaaf46f0f58df64d9b15416f76094df34e2f67fe9fe8456f3dced094f01233",
     "downloads/841e48e5-linux-x64.tar.gz": "383ff14925771d85624979935c8ac3d2a1543194174580f2eca7f41f2f86f556",
     "downloads/8bc867b6-linux-x64.tar.gz": "b6517d0c72adca86ce2255b08efdcf80d2acaa2abfcc5f8622c7ae63d056bbdb",
     "downloads/be41c755-linux-x64.tar.gz": "4b71926793c03e42c7321c313e7d78e591ddf29544b9925405012ecb72999067",
@@ -10383,6 +10385,28 @@
         ],
         "qualification": "9b2abee8-a613-4bc0-8c3b-6ca9423f7d69",
         "evidenceSha256": "9db48c926ac252ba641bbe86bc5d78aa4162b0df0f44258b8b8026e8bf2ba7f5"
+      },
+      "downloads/722cb137-script-sdk-linux-x64.tar.gz": {
+        "sourceCommit": "722cb137034e82aa60b396a09c315a107c75ec28",
+        "sourceTree": "9730fc60b0259cb2e54c1d41c7d2b99e9cab3426",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "LLVM 19.1.7",
+        "qualification": "43440a63-d9cb-4778-88d6-0d96f826f086",
+        "evidenceSha256": "317394c8e7b6c523bfdcefe81dfd4c6b218e7c4195e1b0ae37d93d830a6e1fd9",
+        "archiveSha256": "0fbaaf46f0f58df64d9b15416f76094df34e2f67fe9fe8456f3dced094f01233",
+        "compilerSha256": "9bacdff874ec7b28759b31589d4eaf9b646b873e045512eaa4bfa56265df4166"
+      },
+      "downloads/3eb2381f-script-apps-linux-x64.tar.gz": {
+        "sourceCommit": "3eb2381f6ec7fc67a5dec252f0cc058dc073b122",
+        "sourceTree": "512e75323773f2413e7310c7a798228ede7dde33",
+        "target": "x86_64-pc-linux-gnu",
+        "toolchain": "LLVM 19.1.7",
+        "qualification": "43440a63-d9cb-4778-88d6-0d96f826f086",
+        "evidenceSha256": "317394c8e7b6c523bfdcefe81dfd4c6b218e7c4195e1b0ae37d93d830a6e1fd9",
+        "compilerSourceCommit": "722cb137034e82aa60b396a09c315a107c75ec28",
+        "sourceOfMeterAndStaticBinaries": "722cb137034e82aa60b396a09c315a107c75ec28",
+        "sessionHostSha256": "8d4866de9a7eae7413184b278fc3b54a8a7a10ddd080cc089cfed36b5402096d",
+        "archiveSha256": "80579b40c0502886d4cdd776646d3ae95d71c490f674b8cd13ea38e108a2955e"
       }
     },
     "nativeDriverDelivery": {
