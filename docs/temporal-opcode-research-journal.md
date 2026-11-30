@@ -159543,3 +159543,24 @@ unavailable in this tool. The reply-boundary tests exercise one owner on a
 writable filesystem. Concurrent inspection during a save and power-loss
 recovery are outside this protocol. The local source and evidence bundle
 are for coordinator review and publication.
+
+#### Coordinator review of rejected SDK publication
+
+The manager verified all 1,543 indexed files from receipt 541e1a4c. In
+the before and after transcripts, two independent consumers went from
+successful installation to the expected missing-archive error on both
+an invalid first save and rejection after success. The link failure and
+successful retry shared service PID 1600605. The archive SHA-256 values,
+application binary hashes, depfiles and streams for undo and retry
+matched independent cold products. The second-archiver failure exited 2
+and preserved the privately saved archive inode metadata.
+
+Recomputing the three paired seven-save sessions from 63 requests gave
+median elapsed times of 6.268 s for ordinary compilation, 4.863 s for the
+previous retained publisher and 4.899 s after repair. This is a correctness
+fix for the single-owner edit protocol. The existing release at Pages
+6c6b5e80 includes the concurrent Linux graphics download. Its 874-file
+browser compiler recipe contains none of the modified edit or oracle
+modules. The Linux build command compiles the edit helper from source
+when invoked. Job 693baa75 will measure whether the repaired publisher
+can reuse a converged link without scanning all fixed inputs every save.
