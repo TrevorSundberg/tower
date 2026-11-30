@@ -167376,3 +167376,23 @@ The existing native Windows workflow exercises the original cases and runs
 the three-quarter case on push. It retains the console captures, selected
 shader and pipeline data, and process results. Its native execution is a
 separate qualification from the Wine run.
+
+### Native Windows result for the three-quarter fragment
+
+[Windows run 46521456802](https://github.com/TrevorSundberg/tower/actions/runs/46521456802)
+tested published main `4d0bca3b72d0ab4fa0d8621eb540e1bfa0fa1fa8`.
+The default transitions, flat bound-vertex scene, unscaled perspective scene,
+and three-quarter case each passed. The 135,794-byte report ZIP matched the
+GitHub artifact digest
+`796e2cdb8db2a1b1f26540f0c6cbb3f773913180662ea5a850fec8281073ec5e`.
+The console session loaded the app-local SwiftShader DLL. Its pipeline trace
+bound the expected 880-byte vertex and 384-byte three-quarter fragment.
+The game and observer both returned zero.
+
+Independent review decoded all 37,800 BGRX pixels from three desktop captures
+of the same HWND. At 136×39, each of the two frames had 410 covered samples.
+After resizing to 264×103, the edited frame had 2,115. The covered RGBs passed
+the three-quarter perspective equation within 5/8 of one red code and the
+clear RGBs matched exactly. The earlier Wine RTX 3060 captures used different
+window dimensions. Physical Windows GPU qualification remains open.
+This entry records an existing run and changes no runtime inputs.

@@ -589,3 +589,19 @@ and after the edit, then 264×103 after resize. All 37,800 desktop RGB
 pixels matched the perspective reference. The game recreated its swapchain
 after an out-of-date presentation and continued on the same window.
 [Native Windows run and captures](https://github.com/TrevorSundberg/tower/actions/runs/46469070948)
+
+### Three-quarter fragment on Windows
+
+Extract the Win64 package and run the following command from its directory.
+Press **C** to edit the middle vertex, then resize the window. The fragment
+multiplies the perspective-interpolated red value by 0.75.
+[Download the Win64 sample](../../../docs/evidence/three-quarter-window-win64.zip?raw=1)
+
+```powershell
+.\tower_vulkan_window.exe --bound-vertex --three-quarter --undecorated --adapter 0
+```
+
+The Windows CI runner used SwiftShader on the native Win32 desktop. Its
+original and edited captures were 136×39 and the resized capture was 264×103.
+All 37,800 pixels passed the perspective reference.
+[Native Windows run](https://github.com/TrevorSundberg/tower/actions/runs/46521456802)
