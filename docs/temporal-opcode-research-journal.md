@@ -158006,3 +158006,61 @@ desktop and Pixel 7 editor controls passed both refused source edits, stale
 publication checks, input repair and ordinary host effects. This qualification
 adds a consumer and distribution resources. It changes no production execution
 path and adds no new performance or sanitizer comparison.
+### Checked sibling reuse after an imported edit
+
+Worker `7323a45a-7059-4d96-bf44-9f20f0c67d93` tested whether lexical
+lookup histories could preserve a checked function body across disposal
+of the compiler world that owned its parameters. The candidate at
+`ed97e1ba528d82b9cb0c278c9b5bcb9b9b64609d` validates each historical
+local index against the newly reached scope table and the current function.
+All six lexical selections survived the variable-length edit. Both reads
+inside `independent` bound to its new parameter. The reference and candidate
+each entered seven Body kernels and eight Lower kernels at one and four
+workers. In the compiler's UTF-8 unit, the unchanged encoder reused 35
+declaration selections and entered its Body kernel. The compiler hooks and
+per-lookup history store remain in the research bundle. This publication
+includes the [two counterexamples and their native caller](../scaffolding/tests/temporal_units/README.md#two-edits-that-preserve-parameter-lookup).
+
+The equal-length change from unsigned eight-bit to sixteen-bit arithmetic
+kept all four observed selections and changed the second stdout line from
+0 to 256. The parameter's current type is read in `sem_location`. In the
+second case a two-byte insertion in an earlier function moved the source
+position read by `sem_operand_impl` from 20519 to 20521. The unchanged
+consumer returned that new position. Reusing a checked operand across
+worlds requires both its input values and valid bindings in the new owner.
+Lexical selection alone misses these two inputs. Negative namespace
+lookups and reached staged calls are further open inputs for whole bodies.
+
+On the worker's Linux x64 Xeon E5-2699 v4 with LLVM 19.1.7, the long edit
+averaged 318.39 ms on the retained baseline and 388.99 ms on the candidate
+at one worker. At four workers the means were 441.56 and 463.15 ms.
+These are request clocks from two counterbalanced, warm measurements per
+arm. Peak RSS on the separate five-save process rose from 92,476 to
+93,124 KiB at one worker and from 99,032 to 99,468 KiB at four.
+The worker's ASan and TSan reports include completed normal and stale-handle
+recovery at both widths. Four additional TSan launches failed at startup.
+The allocator, worker transport and LLVM were outside sanitizer coverage.
+
+The publisher verified the coordinator archive SHA-256
+`5d3cc32871c7d69a86e445e4fb507a94013afabcefa284be97f99541c7cd6090`,
+all 2,178 member hashes, and the source bundle. At each width, the 24 valid
+matrix saves matched archived cold Foundation and stdout. Both invalid
+saves matched cold diagnostics and left no retained products. Objects,
+depfiles, guest ELFs, Foundation and stdout matched across widths for all
+24 valid saves. The worker compared the cold object, depfile and linked ELF
+before the next save overwrote those paths. The publisher also ran the
+independent Tower receipt checker for both widths and executed the archived
+ELFs for both sides of each counterexample.
+
+In a separate six-save replay the publisher ran the reference retained
+client in `import-probe` mode on the four published fixture files with the
+checkout's language resources. After each reply the ordinary cold Tower
+compiler wrote to the same object and depfile paths. All six byte
+comparisons of each product passed at one worker. Linking each object with
+the ordinary compiler reproduced the changed values and both undos. This
+control host could not grant four frontend lanes and explicitly refused
+that run. Four-worker evidence comes from the worker. The fixtures enter
+the repository as native test inputs. No compiler or playground binary
+uses them. The implementation question remains whether an instrumented
+read of a checked type can drive replay and safely reuse a result in the
+fresh world at a lower cost.
