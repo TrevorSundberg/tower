@@ -3,13 +3,16 @@ import { compilerThreads } from './compiler-threads.mjs';
 import { TowerWASI } from './wasi-host.mjs';
 import { configureFoundation, configureBedrock } from './bootstrap.mjs';
 import { foreignArgument, foreignResult, invokeForeign } from './foreign.mjs';
-import { platformImports } from './platform.mjs';
+import {graphicsImports} from './graphics-imports.mjs';
+import { platformImports, stdinReader } from './platform.mjs';
 import { moduleInputs, moduleDiagnostic } from './module-inputs.mjs';
 
 /** The only module which knows about Wasm pointers and the C ABI. */
 export async function loadTower(bytes, log = () => {}, bootstrap, foundation, bedrock, { imports = {}, tower, builtins = {}, project, threads = {} } = {}) {
   const available = {...platformImports((_stream, data, context) => context.output(data)),...imports};
   const wasi = new TowerWASI({ log });
+  const stdinReaders = new Map();
+  const executionImports = new Map();
   const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
   const foreignCall = (handle, request) => {
       try {
@@ -17,6 +20,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
         const context = {
           pointerBytes,
           returnType,
+          stdin: stdinReaders.get(handle),
           memory: () => new Uint8Array(exports.memory.buffer, exports.tw_exec_memory(handle), exports.tw_exec_memory_size(handle)),
           allocate: size => exports.tw_exec_allocate(handle, size),
           free: pointer => exports.tw_exec_deallocate(handle, Number(pointer)),
@@ -26,7 +30,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
             try{new Uint8Array(exports.memory.buffer).set(copy,pointer);exports.tw_exec_output(handle,pointer,copy.length);}finally{exports.tw_free(pointer);}
           },
         };
-        return foreignResult(invokeForeign(available, name, context, args.map((a, i) => foreignArgument(a, types[i], pointerBytes))), returnType);
+        return foreignResult(invokeForeign(executionImports.get(handle) ?? available, name, context, args.map((a, i) => foreignArgument(a, types[i], pointerBytes))), returnType);
       } catch (error) {
         withSource(error.message, (pointer, length) => { exports.tw_exec_fail(handle, pointer, length); return 1; }); return 0n;
       }
@@ -79,7 +83,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     if (closed) return;
     closed = true;
     transport?.close();
-    outputDecoders.clear(); sourceMaps.clear();
+    outputDecoders.clear(); sourceMaps.clear(); stdinReaders.clear(); executionImports.clear();
   };
   const host = {
     exports,
@@ -162,6 +166,16 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       return remember(handle);
     },
     testCount: handle => exports.tw_exec_test_count(handle),
+    setGraphicsSink(handle, submit) {
+      if (!sourceMaps.has(handle)) throw new Error('Invalid execution handle');
+      executionImports.set(handle, {...available, ...graphicsImports(submit)});
+    },
+    setStdin(handle, stdin) {
+      if (!sourceMaps.has(handle)) throw new Error('Invalid execution handle');
+      const read = stdinReader(stdin);
+      if (read) stdinReaders.set(handle, read);
+      else stdinReaders.delete(handle);
+    },
     compileFiles(files, {pointerBytes = 4} = {}) {
       if (!files.length || files.length > 1024) throw new Error('Project needs 1?1,024 source files.');
       modules.configure({entry:files[0].path, files});
@@ -246,7 +260,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       if (!pointer) throw new Error(string(exports.tw_last_error()));
       return string(pointer);
     },
-    destroyExecution: handle => {sourceMaps.delete(handle);outputDecoders.delete(handle);exports.tw_exec_destroy(handle);},
+    destroyExecution: handle => {sourceMaps.delete(handle);outputDecoders.delete(handle);stdinReaders.delete(handle);executionImports.delete(handle);exports.tw_exec_destroy(handle);},
   };
   for (const [name, method] of Object.entries(host)) {
     if (name === 'close' || typeof method !== 'function') continue;

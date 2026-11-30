@@ -1,0 +1,22 @@
+import platform_observations;
+
+fn check_reads(name: u8*, wanted: u8*): void {
+    for (var engine: u32 = 0; engine < 2; engine++) {
+        platform_open(name, 8, engine != 0);
+        defer platform_close();
+        platform_step(10000);
+        assert(field_is("status", "done"), name);
+        assert(field_is("output", wanted), name);
+    }
+    platform_llvm(name);
+    assert(field_is("status", "done"), name);
+    assert(field_is("output", wanted), name);
+}
+
+test() {
+    // Read the two UTF-8 bytes of λ in separate calls, then the embedded NUL.
+    check_reads("bytes", "-1\n0\n1\n206\n2\n7\n187\n0\n7\n7\n0\n");
+    // Leave the last byte unread when closing the execution.
+    check_reads("unread", "-1\n0\n1\n97\n3\n7\n98\n99\n100\n7\n3\n");
+    check_reads("omitted", "-1\n0\n0\n7\n0\n7\n7\n7\n7\n7\n0\n");
+}

@@ -158570,3 +158570,55 @@ manifest's data. The release links in the native watch example pin the
 Pages commit. Before the push, tower-lang.org served Jenkins revision
 `2b20c284460e355dc07af26faaa1e51f92e5b77a` and a 149-asset manifest.
 GETs for both new download paths returned HTTP 404.
+
+### Packaging the four editable temporal and graphics projects
+
+The Linux Wasm build acquired the fare and byte inspector guests through
+two CMake `ALL` targets. The site build also copied their standalone pages
+and required both compiled guest files. The new catalog supplies editable
+Tower and WGSL sources. The publisher removed those two CMake registrations,
+bundled the temporal and graphics module workers, and copied the historical
+downloads directly. Editable script still uses the watch and runtime reactors.
+
+On the Linux publisher, Node 24.22.1 ran
+`node --test playground/tests/build-packaging.test.mjs` with the manager's
+`TOWER_PLAYGROUND_ASSET_PACKAGER` (SHA-256
+`be7534cdc017e2f2d8f7d7b36eedf06ab60ef21ca59fb608ca123c010f93bb49`).
+An earlier direct executable build of the tool reported duplicate ELF
+symbol `main`. The synthetic test used the manager's linked executable.
+The full and reduced fixtures verified 125 and 113 asset hashes. After
+the addition of two graphics library modules they verified 127 and 115.
+Both runs included the new workers and checked the catalog sources and
+download bytes, including the d12 SDK and application. Seeding the retired
+routes before a reduced build left all six obsolete page/guest paths absent.
+The required-component and incomplete-target controls continued to fail as
+expected. The static deployment verifier now checks all four menu entries.
+
+Playwright collection registered 18 desktop/mobile tests across the graphics,
+retained execution, fare and stdin specs. This was collection only. At review,
+queue assignment `c0032029-0b68-4368-bbeb-9b88c1d485ef` was waiting for
+admission with slot 0 and had no supplied source bundle or worker workspace.
+Actual browser execution, graphics readback and release asset construction
+belong to that assignment after the manager freezes the integration.
+
+The subsequent catalog adds Standard input as an ordinary program with
+`main.tower`. Its default stdin is `Hello, Tower!` followed by a newline.
+The packager (SHA-256 `c7eb47614c2df1d055234efb6301a39c663084732c96ce10af85dd2e1400129a`)
+produced catalog `c0dfc1f258ff70a342e8a476aa45f3c91a45ff8be967cfa22bfe1407d9b811fc`.
+This snapshot has 18 distinct examples, giving 19 bundled choices with the
+compiler recipe. The deployment check derives the expected IDs from the
+catalog and includes the compiler separately. The clean-picker regression
+compares the complete option list. The synthetic test checked the stdin
+entry path, source bytes, runtime and initial text along with 127 full and
+115 reduced asset hashes. Concurrent test edits briefly duplicated the stdin
+declaration. The consolidated test passed. Browser execution remains pending.
+
+## Shared editor projects for stdin, temporal receipts and GPU drawing
+
+The playground catalog now packages the fare meter, byte inspector and both WebGPU draws as editable, multi-file projects. Their Tower entries use the same project selector, source editor, storage and ZIP mechanism as ForEach. The former Tests picker seed and sidebar controls have been retired. The migration compares the original file snapshot and preserves edited copies.
+
+Input supplies a complete UTF-8 stdin image. Ordinary executions get independent cursors. An editable temporal project keeps its Wasm instance and invokes the Tower input routine again on the next admitted image. The Tower program diffs those bytes and reports the number of entries into each callback. Changing ordinary editable project code creates a candidate program and history. Editable script imports continue to use the script publication service. Source and stdin edits thus have different execution receipts. A terminal print already delivered to its destination cannot be retracted. The fare project writes the entered rows after Tower accepts the input.
+
+The graphics surface receives owned frame data from guest calls and resolves the named shader against the open project. The examples expose command words, vertex data and former demo controls as Tower values. The project also contains editable WGSL. Desktop and mobile regressions request a real WebGPU adapter, inspect canvas pixels, edit a Tower constant and exercise a rejected draw. The Input and Graphics panes share the main workspace.
+
+The verified Linux bootstrap compiled the catalog tool in library mode. An initial executable-mode attempt encountered two definitions of main, from the tool and the standalone guest runtime. Linking the library object with the host runtime using function sections and discarding its unused executable entry produced the catalog. It contained 18 examples, including Standard input. The synthetic packaging regression checked emitted asset digests and missing required inputs. It uses fixture compiler bytes, so it exercises the package layout. Worker c0032029-0b68-4368-bbeb-9b88c1d485ef owns desktop/mobile execution, actual GPU readback and release validation. The published c04b594e Linux archives predate this editor change.

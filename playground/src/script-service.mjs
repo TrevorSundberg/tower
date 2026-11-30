@@ -75,7 +75,9 @@ export async function openScriptService() {
         }
         if (command && command.action !== 'load' && owner && !(needsPublish && rejected)) {
           const fresh = command.action === 'fresh';
-          report(fresh ? 'Fresh' : 'Input repair',owner.input(command.input,fresh));
+          const applied = owner.input(command.input,fresh);
+          if (!applied.error) seed = command.input;
+          report(fresh ? 'Fresh' : 'Input repair',applied);
         }
       } catch (error) {
         rejected = true; attempted = true;

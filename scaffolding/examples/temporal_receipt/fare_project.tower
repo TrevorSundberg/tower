@@ -1,0 +1,46 @@
+import tower;
+import meter;
+import library.platform;
+import library.temporal_file;
+import library.temporal_source_diff;
+
+struct FareProject { meter: FareMeter; receipt: FareReceipt; }
+export fn project_open(): FareProject* {
+    var owner = alloc(FareProject, 1);
+    if owner != null { *owner = default; }
+    return owner;
+}
+export fn project_close(owner: FareProject*): void {
+    if owner.meter.file.history != null { temporal_file_close(&owner.meter.file); }
+    free(owner);
+}
+
+export fn project_rows(): usize { return fare_rows; }
+export fn project_label(row: usize): u8* {
+    var labels: u8*[fare_rows] = {"Cars needed", "Price per car", "Total fare"};
+    return labels[row];
+}
+export fn project_value(owner: FareProject*, row: usize): usize { return owner.receipt.values[row]; }
+export fn project_entries(owner: FareProject*, row: usize): usize { return owner.receipt.entries[row]; }
+
+export fn project_apply(owner: FareProject*, length: usize): u8* {
+    var input: u8[input_digits];
+    var invalid = "Enter two digits: passengers then price per car.";
+    if length != input_digits { return invalid; }
+    if platform_read(0, &input[0], length) != convert(i64, length) { trap("Incomplete trip input", 0); }
+    var image = init(SourceSnapshot) { data: &input[0], size: length };
+    if !fare_valid(image) { return invalid; }
+    if !fare_submit(&owner.meter, image, &owner.receipt) { trap("Could not apply fare input", 0); }
+    // Publish stdout after repair. An equal answer can still have one entry.
+    for (var row: usize = 0; row < fare_rows; row++) {
+        if project_entries(owner, row) != 0 {
+            var label = project_label(row);
+            var n: usize = 0;
+            while label[n] != 0 { n++; }
+            platform_write(1, label, n);
+            platform_write(1, " = ", 3);
+            print(project_value(owner, row));
+        }
+    }
+    return null;
+}

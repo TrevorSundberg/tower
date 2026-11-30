@@ -1,5 +1,5 @@
 // The same synchronous platform ABI as library/platform.tower. Browser hosts
-// supply byte sinks; no filesystem or network access is implied.
+// supply byte streams; no filesystem or network access is implied.
 // MVP Wasm import/export descriptor for exactly () -> void, with no code body.
 // A typed Wasm function lets the engine reject incompatible result types too;
 // the older compiler's JSON signatures describe only the parameters.
@@ -16,16 +16,40 @@ const abort = {
       throw new Error("Unsupported signature for external function 'abort': expected fn(): void");
   },
 };
+// One UTF-8 cursor per execution. Reads can split a character across calls.
+export function stdinReader(stdin = '') {
+  if (typeof stdin !== 'string') throw new TypeError('stdin must be a string');
+  if (!stdin.length) return undefined;
+  const input = new TextEncoder().encode(stdin);
+  let offset = 0;
+  return destination => {
+    const count = Math.min(destination.length, input.length - offset);
+    destination.set(input.subarray(offset, offset + count));
+    offset += count;
+    return count;
+  };
+}
+
+function guestBuffer(name, context, pointer, length) {
+  const p = Number(pointer), n = Number(length), memory = context.memory();
+  if (!Number.isSafeInteger(p) || !Number.isSafeInteger(n) || p < 0 || n < 0 || p > memory.length || n > memory.length-p)
+    throw new Error(name + ' buffer is outside execution memory');
+  return memory.subarray(p, p+n);
+}
+
 export function platformImports(write) {
   return {
     abort,
+    platform_read(context, stream, pointer, length) {
+      if (stream !== 0) return -1n;
+      const destination = guestBuffer('platform_read', context, pointer, length);
+      return BigInt(context.stdin?.(destination) ?? 0);
+    },
     platform_write(context, stream, pointer, length) {
       if (stream !== 1 && stream !== 2) return -1n;
-      const p = Number(pointer), n = Number(length), memory = context.memory();
-      if (!Number.isSafeInteger(p) || !Number.isSafeInteger(n) || p < 0 || n < 0 || p > memory.length || n > memory.length-p)
-        throw new Error('platform_write buffer is outside execution memory');
-      const accepted = write(stream,memory.subarray(p,p+n),context);
-      return accepted === undefined ? BigInt(n) : BigInt(accepted);
+      const bytes = guestBuffer('platform_write', context, pointer, length);
+      const accepted = write(stream, bytes, context);
+      return BigInt(accepted === undefined ? length : accepted);
     },
   };
 }

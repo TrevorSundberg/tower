@@ -135,8 +135,8 @@ with edits isolated per project. **New project** starts with `main.tower`; **New
 such as `src/math.tower`. Rename, Delete and Earlier manage files and their
 compilation order. Each file has its own undo history while the project is open.
 
-Whole project snapshots (files, built-in overrides, order, selected file and link
-inputs) save atomically to **IndexedDB** after edits. The storage indicator reports
+Whole project snapshots (files, built-in overrides, order, selected file, standard
+input and link inputs) save atomically to **IndexedDB** after edits. The storage indicator reports
 completion or failure; it never silently claims a quota failure was saved. This
 avoids localStorage's small document limit. Browser quotas and eviction still
 apply. **Save** downloads the entire project as a standard `.zip`; **Open** restores
@@ -172,9 +172,12 @@ the complete project source capabilities, including removed library files; cache
 validation still checks exact transitive source inputs. Active workers are terminated
 on project changes, explicit cancellation and compiler-generation changes.
 The frontend's WASI drive is replaced with the project's virtual files on each
-compile; old paths and open file descriptors cannot survive replacement. Tower's
-current browser platform API still exposes output only: mounting does not itself
-introduce language file-I/O operations. Filesystem capabilities/imports and direct
+compile; old paths and open file descriptors cannot survive replacement. The
+**Input** panel supplies UTF-8 bytes to the running program. Choose **Standard
+input** in the project selector and execute `main.tower` to echo the input
+to stdout. Try `Hello, 世界 👋` to read a character across two buffers. Each
+ordinary execution starts at the first byte and reads zero bytes at end of input.
+Filesystem capabilities/imports and direct
 OS directory synchronization remain future work. Browser directory pickers are
 not required. Source compilation accepts up to 8 MiB total UTF-8, with the existing
 1,024-construct and built-in 64 KiB limits; storage/import can hold larger assets.
@@ -324,15 +327,14 @@ $env:HOST = '0.0.0.0'
 npm run serve
 ```
 
-Open **WebGPU indirect draw** in the Project pane to run the flat-color shader
-example. Its relative link, `./shader_indirect/?flat`, also works when the
-playground lives under a URL prefix. The sample's **Uniform color** link opens
-its original mode. Both use the packaged WGSL and data on the same origin.
-Use HTTPS or loopback for WebGPU. [Shader sources, CPU oracle and hardware checks](../scaffolding/examples/shader_indirect/README.md)
-
-Open **WebGPU bound vertex colors** in the same pane for the two-triangle
-sample at `./shader_vertex_color/`. Select **Original** or **Swapped** to
-see the colors exchanged between the left and right triangles. [Sample and pixel checks](../scaffolding/examples/shader_vertex_color/webgpu/README.md)
+Choose **WebGPU indirect draw** or **WebGPU bound vertex colors** in the project
+selector. Each project opens its editable `main.tower` and `draw.wgsl` in the
+file tree. **Execute** compiles the Tower entry and displays the frame in the
+**Graphics** panel. Use a browser with a WebGPU adapter over HTTPS or loopback.
+In the indirect project, set `draw_triangle` to `false` to see the clear color.
+In the bound vertex project, set `swap_colors` to `true` to exchange the two
+triangles' colors. [Indirect draw source](../scaffolding/examples/playground_indirect/main.tower)
+and [bound vertex source](../scaffolding/examples/playground_vertex_color/main.tower)
 
 Alternatively upload the **contents of `dist/`** to any ordinary static HTTP(S)
 host. All dependencies are bundled; there are no CDN scripts, API servers,
@@ -691,13 +693,15 @@ Use BigInt for i64/u64. A native library cannot execute through this callback AP
 it must be compiled/linked for the execution target. The C fixture tests cover
 both directions, including a C function calling an exported Tower function.
 
-`scaffolding/library/platform.tower` defines a first portable binding:
-`platform_write(stream: u32, data: u8*, length: usize): i64`. Stream 1 is stdout,
-2 is stderr; the result is bytes accepted or -1. Buffers are borrowed during the
-call. Native runtime packs and browser hosts implement it; the playground combines
-both output streams and decodes UTF-8 across writes. This is runtime I/O, not an
-implicit deterministic compile-time effect. Files, clocks, networking and a
-general import/module system remain future work.
+`library.platform` supplies `platform_read` and `platform_write`. Each takes a
+stream number, a borrowed byte buffer and its length, and returns an `i64`
+byte count or −1 on error. Use stream 0 to read standard input, 1 to write
+standard output and 2 to write standard error. The playground combines the
+two output streams and decodes UTF-8 across writes.
+
+To try the [stdin echo example](../scaffolding/examples/stdin/main.tower), enter
+`Hello, 世界 👋` in **Input** and select **Execute**. The program copies bytes until
+EOF, preserving spaces and line breaks.
 
 `executeWasm` also accepts `imports: {name: {wasm: instance.exports.function}}`:
 the exported Wasm function is bound directly without a JS function body. It may
@@ -925,11 +929,22 @@ The parser module is approximately 3.9 MiB before HTTP compression. LLVM is a
 separate larger download. Opening the editor only loads the parser module and
 the small foundation module.
 
-## Temporal fare meter
+## Temporal fare meter and byte inspector
 
-The fare meter runs three Tower callbacks in one retained WebAssembly session. Enter `63`, then `73`. Both trips need two cars. Only the car-count callback runs on the second input. Change `74` to `48` in one edit and the total stays $8, even though all three callbacks run. **Replay same input** and **Run from scratch** let you compare the execution counts on identical input. The Tower callback increments its counter on entry. [Callback source](../scaffolding/examples/temporal_receipt/meter.tower)
+Choose **Temporal fare meter** in the project selector. With `63` in **Input**,
+the initial run enters all three Tower callbacks. Replace it with `73` and
+let the automatic run finish, or choose **Execute** if automatic execution
+is off. Both trips need two cars, so only the car-count callback runs.
+Choose **Execute** again with the same input to see zero entries. Replacing `74` with
+`48` in a single edit keeps the total at $8 and enters all three callbacks.
+The entries in the output come from the edited Tower program. [Fare callbacks](../scaffolding/examples/temporal_receipt/meter.tower)
 
-The standard Wasm and playground builds include the example at `/temporal_receipt/`. To run just this example from the repository root, use `bash playground/scripts/build-temporal-receipt.sh build/fare-site` and serve `build/fare-site` with a static HTTP server. The example uses the Linux bootstrap and the WASI SDK or LLVM 19.
+Choose **Temporal byte inspector** and replace the initial `A` with `Q`.
+The first byte changes from 65 to 81. Both have a low nibble of 1, so the
+hex-digit callback can reuse its previous value. Try `Zé` to see a byte
+count of three. Each project compiles its entry and imports with the browser
+LLVM compiler and retains its execution history across input edits.
+Reloading starts a fresh history with the project's saved input. [Inspector callbacks](../scaffolding/examples/byte_inspector/browser.tower)
 
 ## Editable script
 
@@ -947,7 +962,7 @@ running Tower guest.
 | Run script fresh with `P0` | 21 | 1 |
 | Apply `Q1` to the retained history | 22 | 0 |
 
-The guest reads only the first byte of this two-byte **input**. With `Q1`
+The guest reads only the first of the two bytes in the **Input** panel. With `Q1`
 in the retained history, change `+ 5` to `+ 8` in `scripts/offset.tower`.
 The editor records one entry on the new generation and the score becomes 25.
 
@@ -1026,6 +1041,12 @@ execution, exports and editor interactions. Build release bundles with
 `TOWER_REQUIRE_BACKENDS=1 npm run build` to reject missing LLVM/cross backends.
 Bundling clears generated `dist/` contents so stale optional backends cannot
 silently survive a rebuild. A present cross compiler requires all target packs.
+
+For a packaging-only check, run `node --test tests/build-packaging.test.mjs`
+from `playground/` after installing its npm dependencies. The test runs the
+asset packager and esbuild with synthetic compiler inputs, checks the two
+project worker bundles and editable sources in the catalog, and compares the
+historical downloads byte for byte. Browser execution uses the built reactors.
 
 The Linux/Docker build uses Tower's `package_playground_assets` tool for gzip
 compression and the SHA-256 asset manifest. `build.mjs` bootstraps it through
@@ -1337,19 +1358,13 @@ never concatenated. Ordinary projects likewise compile their first Tower file's
 import closure, including an entry containing only imports, and recompile when
 an imported file changes.
 
-To run a compiler test, select an owner such as `compiler/utf8.tower` and choose
-**Run tests**. Tower discovers companions across the owner's imports. Selecting
-`compiler/utf8_test.tower` runs just that companion. **Test settings** controls
-the companion suffix. A failure links to the assertion in the editable source.
-
 The project packager reads test inputs from
 `scaffolding/compiler_project_test_sources.txt`. When a companion gains an
 import under `scaffolding/tests/`, run
 `towerc --list-test-files COMPANION -o selected.txt --depfile selected.d` and
 include the required test source paths from the depfile, relative to
 `scaffolding/`. The compiler's build units keep their own import closures.
-The native harness calls some helper modules explicitly. Selecting one of
-those files in the browser can report **No tests found**.
+The native harness calls some helper modules explicitly.
 
 **Build workers** applies to the next manual or automatic compiler rebuild.
 Automatic uses up to two workers. Choose 1 for serial compilation, or request

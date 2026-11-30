@@ -34,8 +34,6 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['llvm', 'libcxx'])
       await put(`third_party/llvm-project/${name}/LICENSE.TXT`, `synthetic ${name} notice\n`);
     await put('build/browser-wasi/tower.wasm');
-    await put('build/browser-wasi/byte_inspector.wasm');
-    await put('build/browser-wasi/fare.wasm');
     await put('build/browser-wasi/script_watch.wasm');
     await put('build/browser-wasi/script_runtime.wasm');
     await put('build/browser-wasi-threads/tower.wasm');
@@ -63,6 +61,8 @@ test('deployment bundles remove stale backends, require complete packs and check
     const checkManifest = async () => {
       assert.equal(await readFile(path.join(dist, 'CNAME'), 'utf8'), cname);
       const manifest = JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json')));
+      for (const worker of ['temporal-project-worker.js', 'graphics-worker.js'])
+        assert.ok(manifest.assets[worker], 'missing project worker: ' + worker);
       const files = (await readdir(dist, {recursive:true, withFileTypes:true})).filter(entry => entry.isFile());
       assert.equal(Object.keys(manifest.assets).length, files.length - 1);
       for (const [name, hash] of Object.entries(manifest.assets))
@@ -82,7 +82,38 @@ test('deployment bundles remove stale backends, require complete packs and check
     for (const name of ['tower-llvm.wasm', 'tower-cross.wasm'])
       await assert.rejects(readFile(path.join(dist,name)), {code:'ENOENT'});
     await checkManifest();
-    assert.equal(await readFile(path.join(dist, 'temporal_receipt/fare.wasm'), 'utf8'), 'fixture');
+    const catalog = JSON.parse(await readFile(path.join(dist, 'examples.json')));
+    const ids = catalog.map(project => project.id);
+    assert.equal(new Set(ids).size, ids.length, 'every project has a unique dropdown value');
+    assert.ok(!ids.includes('example:tests'));
+    const stdin = catalog.find(project => project.id === 'example:stdin');
+    assert.equal(stdin?.name, 'Standard input');
+    assert.equal(stdin?.runtime, 'program');
+    assert.equal(stdin?.stdin, 'Hello, Tower!\n');
+    assert.deepEqual(stdin.files.map(file => file.path), ['main.tower']);
+    const projectSources = {
+      stdin:['stdin/main.tower'],
+      fare:['temporal_receipt/fare_project.tower', 'temporal_receipt/meter.tower'],
+      byte_inspector:['byte_inspector/byte_project.tower', 'byte_inspector/browser.tower'],
+      shader_indirect:['playground_indirect/main.tower', 'playground_indirect/draw.wgsl'],
+      shader_vertex_color:['playground_vertex_color/main.tower', 'playground_vertex_color/draw.wgsl'],
+    };
+    for (const [name, sources] of Object.entries(projectSources)) {
+      const project = catalog.find(entry => entry.id === 'example:' + name);
+      assert.ok(project, name + ' missing from catalog');
+      for (const [i, source] of sources.entries()) {
+        const expected = await readFile(path.join(fixture, 'scaffolding/examples', source), 'utf8');
+        const file = i === 0 ? project.files[0] : project.files.find(file => file.path === path.basename(source));
+        assert.equal(file?.path, path.basename(source), name + ' project path');
+        assert.equal(file?.text, expected, name + ' source ' + source);
+      }
+    }
+    assert.ok(!ids.includes('tower:compiler'), 'the compiler project comes from its own recipe');
+    t.diagnostic(`Verified ${ids.length} catalog examples`);
+    const retired = ['temporal_receipt/index.html', 'byte_inspector/index.html',
+      'shader_indirect/index.html', 'shader_vertex_color/index.html', 'temporal_receipt/fare.wasm',
+      'byte_inspector/byte_inspector.wasm'];
+    for (const name of retired) await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
     for (const download of [
       'temporal_fare_meter.html',
       'f6229d1e-script-import-linux-x64.tar.gz',
@@ -92,15 +123,12 @@ test('deployment bundles remove stale backends, require complete packs and check
       '01b6555f-lexer-replay-linux-x64.tar.gz',
       'llvm_integer_replay.tsv',
       '722cb137-script-sdk-linux-x64.tar.gz',
+      'native-watch-app-c04b594e.tar.gz',
+      'tower-linux-x64-c04b594e.tar.gz',
     ]) {
       assert.deepEqual(await readFile(path.join(dist, 'downloads', download)),
         await readFile(path.join(repository, 'playground/examples/downloads', download)));
     }
-    await rm(path.join(fixture, 'build/browser-wasi/fare.wasm'));
-    result = build();
-    assert.notEqual(result.status, 0, 'the fare meter requires its prepared Tower guest');
-    assert.match(result.stderr, /fare\.wasm/);
-    await put('build/browser-wasi/fare.wasm');
     await rm(path.join(fixture, 'build/browser-wasi/script_runtime.wasm'));
     result = build(true, true);
     assert.notEqual(result.status, 0, 'script controls require the checked script runtime');
@@ -131,12 +159,13 @@ test('deployment bundles remove stale backends, require complete packs and check
     await rm(path.join(fixture, 'build/browser-wasi-llvm'), {recursive:true});
     await rm(path.join(fixture, 'build/browser-wasi-threads'), {recursive:true});
     await put('playground/dist/obsolete-worker.js');
+    for (const name of retired) await put('playground/dist/' + name, 'stale');
     for (const name of ['tower-llvm.wasm', 'tower-llvm.wasm.gz', 'tower-cross.wasm.gz', 'tower-threads.wasm', 'targets/stale.o', 'compiler/project.json'])
       await put('playground/dist/' + name, 'stale');
     result = build();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(await readFile(path.join(dist, 'capabilities.json'))), {llvm:false, cross:false, threads:false});
-    for (const name of ['obsolete-worker.js', 'tower-llvm.wasm', 'tower-llvm.wasm.gz', 'tower-cross.wasm.gz', 'tower-threads.wasm', 'targets', 'compiler/project.json'])
+    for (const name of [...retired, 'obsolete-worker.js', 'tower-llvm.wasm', 'tower-llvm.wasm.gz', 'tower-cross.wasm.gz', 'tower-threads.wasm', 'targets', 'compiler/project.json'])
       await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
     await checkManifest();
     t.diagnostic('Optional capabilities absent; stale assets removed');

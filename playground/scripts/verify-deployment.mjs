@@ -32,6 +32,8 @@ for (const name of assets) {
   report.assets.push({name,bytes:remote.length,sha256:digest(remote)});
 }
 console.log(`All ${assets.length} deployed assets match the local build.`);
+const catalog = JSON.parse(await readFile(new URL('../dist/examples.json', import.meta.url), 'utf8'));
+const bundledIds = [...catalog.map(project => project.id), 'tower:compiler'].sort();
 const builtinNames = JSON.parse(await readFile(new URL('../dist/builtins.json', import.meta.url), 'utf8'));
 const builtins = Object.fromEntries(await Promise.all(builtinNames.map(async name =>
   [name, await readFile(new URL('../dist/' + name + '.tower', import.meta.url), 'utf8')])));
@@ -59,6 +61,10 @@ try {
     await page.goto(base.href);
     await expect(page.locator('#execution-status')).toHaveText('Finished \u00b7 backends match',{timeout:60000});
     await expect(page.locator('#execution-output')).toHaveText('42\n');
+    // This context also contains the user's migrated workspace.
+    const bundledOptions = page.locator('#project-kind option:is([value^="example:"], [value="tower:compiler"])');
+    await expect.poll(() => bundledOptions.evaluateAll(options => options.map(option => option.value).sort()))
+      .toEqual(bundledIds);
     await expect(page.locator('#llvm-output')).toHaveText('42\n');
     await expect(page.locator('#fast-output')).toHaveText('42\n');
     await expect.poll(()=>outputText(page,'core-instructions')).toContain('fn answer');

@@ -8,6 +8,8 @@ export function filePath(path) {
 export function validateProject(project) {
   if (!project || project.version !== 1 || typeof project.name !== 'string' || !project.name.trim() || !Array.isArray(project.files) || !project.files.length)
     throw new Error('Invalid Tower project.');
+  if (project.stdin !== undefined && typeof project.stdin !== 'string') throw new Error('Invalid project stdin.');
+  if (project.runtime !== undefined && !['program', 'temporal', 'graphics'].includes(project.runtime)) throw new Error('Unknown project runtime.');
   const paths = new Set();
   if (project.library !== undefined && !['.', '.tower'].includes(project.library)) throw new Error('Invalid project library root.');
   if (project.compilerProject !== undefined && typeof project.compilerProject !== 'boolean') throw new Error('Invalid compiler project flag.');
@@ -27,6 +29,18 @@ export function validateProject(project) {
       throw new Error('Invalid link input: ' + name);
   if (Object.keys(project.links).length > 60) throw new Error('At most 60 link inputs');
   return project;
+}
+// Omit the retired stock Tests project from the picker while leaving its
+// stored snapshot intact. Keep edits to sources, imports, link files or grammar.
+export async function isRetiredExample(project) {
+  if (project.id !== 'example:tests' || project.name !== 'Tests' || project.files.length !== 4 ||
+      Object.keys(project.links ?? {}).length || project.stdin ||
+      Object.entries(project.builtins).some(([key,text]) => text !== project.baseline?.[key])) return false;
+  if (!globalThis.crypto?.subtle) return false;
+  const original = 'ec6095670a35f751a1f209c9018b629d562825f8475953079074f7500f484285';
+  const bytes = new TextEncoder().encode(JSON.stringify(project.files.map(({path,text}) => [path,text])));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  return Array.from(hash,byte => byte.toString(16).padStart(2,'0')).join('') === original;
 }
 export function newProject(name, builtins, files = [{path:'main.tower', text:'import tower;\n\nprint(42);\n'}]) {
   return validateProject({version:1, id:crypto.randomUUID(), name, files, active:files[0].path, builtins:{...builtins}, baseline:{...builtins}, links:{}});

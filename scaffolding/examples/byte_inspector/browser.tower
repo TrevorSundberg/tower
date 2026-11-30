@@ -1,7 +1,7 @@
 import tower;
-import ..library.temporal_file;
-import ..library.temporal_history;
-import ..library.temporal_source_diff;
+import library.temporal_file;
+import library.temporal_history;
+import library.temporal_source_diff;
 
 // One owner per browser history. Captures point to this stable allocation.
 // The host writes a counted UTF-8 image to input, outside the recorded region.

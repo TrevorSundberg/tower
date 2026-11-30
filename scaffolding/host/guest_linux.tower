@@ -5,6 +5,7 @@ import tower;
 extern fn system_call(number: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64): i64;
 
 extern fn guest_linux_write_number(): i64;
+extern fn guest_linux_read_number(): i64;
 
 extern fn guest_linux_exit_number(): i64;
 
@@ -69,6 +70,13 @@ export fn guest_host_reallocate(pointer: void*, bytes: usize): void* {
         guest_host_free(pointer);
     }
     return result;
+}
+
+export fn platform_read(stream: u32, bytes: u8*, count: usize): i64 {
+    if stream != 0 { return -1; }
+    if count == 0 { return 0; }
+    var result = system_call(guest_linux_read_number(), 0, bits(i64, bytes), bits(i64, count), 0, 0, 0);
+    return result < 0 ? -1 : result;
 }
 
 export fn platform_write(stream: u32, bytes: u8*, count: usize): i64 {

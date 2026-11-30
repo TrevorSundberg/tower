@@ -1,8 +1,8 @@
 import tower;
 import meter;
 import ..library.testing;
-import ..library.temporal_file;
-import ..library.temporal_source_diff;
+import library.temporal_file;
+import library.temporal_source_diff;
 
 fn check_sequence(): void {
     var kept: FareMeter = default;
