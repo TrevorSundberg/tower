@@ -1,0 +1,14 @@
+import tower;
+struct ProbeWindow { unused: u8; }
+extern fn __real_SDL_GetWindowPosition(w: ProbeWindow*, x: i32*, y: i32*): bool;
+extern fn __real_SDL_SetWindowPosition(w: ProbeWindow*, x: i32, y: i32): bool;
+extern fn printf(format: u8*, x: i32, y: i32): i32;
+export fn __wrap_SDL_GetWindowPosition(w: ProbeWindow*, x: i32*, y: i32*): bool {
+    var ok = __real_SDL_GetWindowPosition(w, x, y);
+    if ok && x != null && y != null { printf("sdl_position %d %d\n", *x, *y); }
+    return ok;
+}
+export fn __wrap_SDL_SetWindowPosition(w: ProbeWindow*, x: i32, y: i32): bool {
+    printf("sdl_set %d %d\n", x, y);
+    return __real_SDL_SetWindowPosition(w, x, y);
+}

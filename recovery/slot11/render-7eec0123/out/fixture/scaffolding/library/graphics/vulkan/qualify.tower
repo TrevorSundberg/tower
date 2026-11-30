@@ -1,0 +1,15 @@
+import readback_oracle;
+import readback_rows;
+import tower;
+
+if !readback_controls() { trap("readback controls", 1); }
+var source_pixels: u8[16] = {17, 34, 51, 255, 17, 34, 51, 255, 17, 34, 51, 255, 17, 34, 51, 255};
+var guarded: u8[32];
+fill(&guarded[0], ReadbackGuard, sizeof(decltype(guarded)));
+var dst: ReadbackDestination = {
+    data: &guarded[0], capacity: sizeof(decltype(guarded)), offset: 4, pitch: 12, span: 20
+};
+if !readback_two_rows(&dst, &source_pixels[0], sizeof(decltype(source_pixels)), ReadbackRowBytes)
+    || !readback_compare("CPU RGBA8", dst.data, dst.capacity, readback_gpu_hex()) {
+    trap("readback pixels", 2);
+}
