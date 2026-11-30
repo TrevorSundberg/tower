@@ -164152,3 +164152,21 @@ Manager review, publication and hosted verification are pending.
 The publisher verified the 218 indexed evidence files and all 77 SDK and 21 application files against their package inventories. Running the original refusal check from a separate extraction reproduced the single missing-import diagnostic, the retained 18/25 values and 2/1 compile counts. The debugger logs reproduced all 30 input-replay records and all 39 source-replay records. Eleven independent linker-input touches each rebuilt the executable once, with the entry object and following build clean.
 
 The [Linux SDK](../playground/examples/downloads/tower-linux-x64-2ea7baa9.tar.gz) and [editable paired application](../playground/examples/downloads/tower-paired-watch-2ea7baa9.tar.gz) carry their tested build identity, `2ea7baa9d`. This package contains input-dependent guest repair and the missing-import watcher fix. The later trial retaining native guest calls across identical compiled images is recorded separately under `e57886aa`.
+
+### Browser compiler self-build in the shared editor and on the live domain
+
+The browser worker rebuilt the compiler from the 893-file recipe on Pages commit `5d2ea711`. The receiver compared all 867 source rows with their Git blobs at `19cd9732` and all 26 generated rows with the released recipe and the worker's row ledger. On desktop and Pixel 7 emulation, changing fare input from `63` to `73` entered only the cars callback. Both inputs require two cars, so the price and total callbacks stayed idle and the total stayed at six. Submitting `73` again entered zero callbacks and emitted no stdout. The released byte-inspector and fare entries also passed with stdin reads limited to one byte. The shared canvas tests observed the expected clear and vertex pixels and their changes after source edits.
+
+A fresh custom-domain build marker and catalog checksum matched deployed revision `e4e7bcb7`. Both live viewports had 15 picker options and zero shared Input panes. The live compiler Rebuild used its own 889-file recipe. The worker timed four workers pinned to four cores on a Xeon E5-2699 v4. Counts come from the compiler object entry and reactor linker on the individual requests.
+
+| Rebuild on the live domain | Wall time | Object compilations | Reactor links |
+| --- | ---: | ---: | ---: |
+| First full build | 52.136 s | 25 | 3 |
+| Next generation with equal output | 48.530 s | 25 | 3 |
+| Reject a missing export | 0.875 s | 0 | 0 |
+| Restore the admitted inputs | 1.717 s | 0 | 0 |
+| Force a cold build | 45.722 s | 25 | 3 |
+
+The restored generation reused all 25 objects. Its three reactor images matched the cold build byte for byte and an independent XOR guest printed `4` after every step. The equal-output generation still invoked every compiler and linker entry. Each timing is one observation. The local 893-file release took 50.421 s for its first rebuild and 1.699 s for restoration, with the same entry counts. Its reactor hashes differ from the hosted generation.
+
+The receiver streamed all 416 indexed members of worker evidence `d8dfb4da-ac24-4d5e-bb13-5952688ad9a3` (SHA-256 `0f6b06da0cd16b5a54a5ae93a6aa0cdd5dc449ba890bd98dd8b3e9ae5394c07f`), recounted both compiler traces and checked both short-read projects against the published catalog. Jenkins #155 tested a revision containing the editor and withheld its artifact after desktop and mobile shared-canvas pixel checks failed. The existing CI repair owns that failure. Checking the common Input pane on the public site still needs a containing deployment. The browser package qualification continues separately. Worker `e6e6a98b` will test extending the current single-edited-path object reuse to batches of existing compiler sources. This review updates the research record and reuses the published site assets.
