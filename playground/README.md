@@ -1039,6 +1039,16 @@ that Chromium accepts for WebGPU. The `presented-adapter` test annotations
 record the adapter of the configured canvas device on desktop and Pixel 7
 emulation. A software fallback fails the hardware check.
 
+If the editor reports `WebGPU adapter unavailable` on a headless Linux runner,
+run `VK_LOADER_DEBUG=error,warn,driver vulkaninfo --summary` as the build
+user in the same environment. Check the listed device names as well as the
+exit status. A software Vulkan driver can enumerate successfully while the
+NVIDIA driver fails to load. If the loader finds the NVIDIA manifest but
+cannot obtain `vkCreateInstance` from `libGLX_nvidia.so.0`, check that the
+build user's loader can resolve `libEGL.so.1` (`libegl1` on Debian and
+Ubuntu). After restoring the driver libraries, rerun the graphics spec on
+both profiles to verify the configured device and the rendered pixels.
+
 The desktop rebuild test compares the paths and text sent to the worker with
 the local release recipe in `dist/compiler/project.json`, including the edit
 made in the test. To check a served site against a particular compiler source

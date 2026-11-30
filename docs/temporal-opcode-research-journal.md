@@ -167147,3 +167147,83 @@ test code. At review start the public site served revision `e4e7bcb7`,
 archive SHA-256 `7c6ee64e2d4df91e1cd6c52588b731da7a5f2782769784058f072d12e226ecfd`.
 Live verification of a changed digest requires a successful Jenkins rebuild
 and a matching deployment receipt.
+
+### Jenkins #165 and headless NVIDIA adapter discovery
+
+The supplied linux-1 console at `94399fcc6f5e421dfc17993b77e10fbe1f666018`
+has SHA-256 `a3658f7bd72080921d0ad2906eb4a1412f50a39e8e841e277b640d1cd8cb6cb1`.
+It records 2/2 formatting checks, 90/90 native core checks, 515 Node
+passes with two skips, and successful browser-exported executable checks.
+Of 270 browser cases at two workers, 264 passed, two skipped and four
+failed. Both editor runs finished with “WebGPU adapter unavailable” on
+the first indirect draw, before the pixel read. In `graphics.mjs` this
+is the missing-adapter check immediately before `requestDevice()`.
+Both perspective runs timed out after 10 s waiting for the standalone
+page to set its first frame. Jenkins skipped archiving. Its console
+contains neither that page's error text nor the Vulkan loader output.
+The spec at this revision is byte-identical to the three-flag Vulkan
+repair in `3c0f9959`.
+
+Host 10 replayed the assigned spec on an RTX 5060 Ti (570.169), AMD
+EPYC 7302, 32 logical CPUs and 15.36 CPUs of quota. Node 24.22.3,
+Playwright 1.65.1 and pinned Chromium Headless Shell 159.0.8154.6 ran
+with no display. The production bundler built the app and its workers
+from the assigned revision. Pages `acdebb5c` supplied the packaged
+compilers, examples and standalone perspective page. All 131 selected
+manifest assets matched before bundling. Downloads and compiler rebuild
+support archives were outside this graphics selection.
+
+The following pair used the same NVIDIA ICD manifest, Chromium runtime
+libraries, site and spec. Adding a directory containing only
+`libEGL.so.1` made that library available to the driver. Its bytes
+matched Debian bookworm's `libegl1` 1.6.0-1. Each row is one
+`npm run test:browser -- graphics-projects.spec.mjs --workers=2` run
+with fresh browsers, warm files and both host timing locks held.
+
+| Headless NVIDIA search path | Graphics result | Wall s | User / system s | Peak RSS KiB |
+| --- | --- | ---: | ---: | ---: |
+| Without EGL | Four passed, same four failures as #165 | 30.79 | 30.12 / 13.23 | 339272 |
+| With EGL | Eight passed | 38.41 | 38.48 / 22.30 | 411728 |
+
+Without EGL, the native Vulkan loader found the NVIDIA manifest but
+could not obtain `vkCreateInstance` from `libGLX_nvidia.so.0`.
+`vulkaninfo --summary` exited 1 with `ERROR_INCOMPATIBLE_DRIVER` when
+limited to that manifest. Both failed editor snapshots recorded missing
+adapters, and both reference-page snapshots read “Error: No WebGPU
+adapter”. With EGL, the same loader enumerated the RTX and exited 0.
+All 20 presented-device annotations in the passing run recorded
+nonfallback NVIDIA Blackwell. Both profiles passed the complete original,
+edited and restored frame comparisons.
+
+With normal ICD discovery, the missing-EGL inventory still exited 0
+because it found llvmpipe. Both perspective cases reproduced the empty
+frame timeout and both passed with EGL. The full selection with EGL and
+normal discovery also passed 8/8. An earlier verbose run without EGL
+stalled while clicking the first checkbox. It was interrupted after
+104.35 s to bound compositor logging and counts as incomplete.
+The timings include setup, assertion waits and different amounts of
+completed rendering. This documentation change has no runtime or
+allocation performance delta.
+
+The [browser checks](../playground/README.md#checks) now describe the
+loader diagnostic. Confirming the cause on linux-1 requires its
+build-user Vulkan inventory and a graphics rerun against the generated
+site. The host 10 pair establishes one sufficient cause on that host.
+Assignment `d0c39d67-9f2b-4450-83bc-4b0f50a5c21e` retains the Jenkins
+console, input hashes, commands, loader logs, browser reports and traces.
+
+The manager matched all 136 indexed evidence files to the coordinator archive
+and recounted the two Playwright reports and 20 presented-device observations.
+The executor operator subsequently reported that linux-1 could enumerate its
+physical Vulkan GPU but its Jenkins build user could not load `libEGL.so.1`.
+The reported missing package was `libegl1`. This is consistent with the
+worker experiment. Confirmation requires the graphics cases to pass under the
+linux-1 build account after EGL is available to Chromium.
+
+Build #167 was reported failed at `cd475b73196d415257aa1ae5bde2946a13391df2`.
+That commit only adds compiler measurements to the journal. Between the two
+builds the graphics runtime and Playwright launch configuration matched, while
+the perspective test changed to use a pinned offscreen reference. At review
+time the #167 console and API returned HTTP 401 to the manager. The console
+attached to the assigned repair identifies build #165. Its output establishes
+the failure stage for #165 only.
