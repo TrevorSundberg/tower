@@ -19,17 +19,20 @@ fn arguments(out: vector(u8*)*, words: u8**): bool {
     return true;
 }
 
-fn run(prefix: u8**, suffix: u8**): bool {
+fn run_status(prefix: u8**, suffix: u8**): i32 {
     var args: vector(u8*) = default;
     defer vector_dispose(&args);
-    if !arguments(&args, prefix) || !arguments(&args, suffix) || !tool_process_argument(&args, null) { return false; }
+    if !arguments(&args, prefix) || !arguments(&args, suffix) || !tool_process_argument(&args, null) { return 1; }
     var result = tool_process(*prefix, args.data);
-    if tool_process_status(result) == 0 { return true; }
+    var status = tool_process_status(result);
+    if status == 0 { return 0; }
     foreach (var word in &args) { if word != null { message(word); message(" "); } }
     if result.error != 0 { message(strerror(result.error)); }
     message("\n");
-    return false;
+    return status;
 }
+
+fn run(prefix: u8**, suffix: u8**): bool { return run_status(prefix, suffix) == 0; }
 
 struct Build {
     tc: u8*; src: u8*; target: u8*; sdk: u8*; llvm: u8*;

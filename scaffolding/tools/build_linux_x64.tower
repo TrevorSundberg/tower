@@ -115,7 +115,7 @@ fn install(b: Build*): bool {
     return true;
 }
 
-fn build(): bool {
+fn build(edit_status: i32*): bool {
     var b: Build = {tc: getenv("TC"), src: getenv("SRC"), target: "x86_64-pc-linux-gnu",
         sdk: getenv("SDK"), llvm: getenv("LLVM_LIBRARY"), ..default};
     defer bytes_dispose(&b.bedrock); defer bytes_dispose(&b.foundation);
@@ -191,7 +191,8 @@ fn build(): bool {
     helper.data[helper.length - 1] = "edit-driver";
     if !tool_process_argument(&helper, null) || !link(&b, helper.data) { return false; }
     var command: u8*[6] = {"./edit-driver", mode, source.data, selected.object, selected.role == CompilerUnitRole.Host ? "host" : selected.role == CompilerUnitRole.Frontend ? "frontend" : "object", null};
-    return run(&command[0], objects.data);
+    *edit_status = run_status(&command[0], objects.data);
+    return *edit_status == 0;
 }
 
 fn publish(): bool {
@@ -202,4 +203,5 @@ fn publish(): bool {
     perror("publish compiler package"); return false;
 }
 
-if !build() || (getenv("LINUX_EDIT_MODE") == null && !publish()) { message("Linux x64 compiler build failed\n"); exit(1); }
+var edit_status: i32 = 1;
+if !build(&edit_status) || (getenv("LINUX_EDIT_MODE") == null && !publish()) { message("Linux x64 compiler build failed\n"); exit(edit_status); }

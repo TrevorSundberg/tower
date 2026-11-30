@@ -157413,6 +157413,261 @@ edit 73, replay 73 and fresh 73. Changing 74 to 48 entered all three while
 preserving the total of eight dollars. A hosted editable-script pass still
 requires the newer Jenkins archive and a browser interaction on the domain.
 
+### Hosted fare page and offline download on November 30
+
+At 04:00 UTC worker 41519640 opened the live fare page in Chromium. Changing
+63 to 73 held the fare at six dollars and changed the observed Tower entries
+from [1, 1, 1] to [1, 0, 0] in cars, price, total order. The page had zero
+anchors. Its expected download URL returned HTTP 404 with a 9,379-byte
+error document. The public marker identified Jenkins archive source
+`2b20c284460e355dc07af26faaa1e51f92e5b77a`. The manager reproduced all
+three HTTP results. Run 46349917862 on main `79511609` received that same
+already-live candidate and skipped upload. The build-139 console identifies
+checkout `068db27a571e2d654e0af2a63f10f8c570bfe981`. Both browser profiles
+failed the project picker assertion at line 39 with 15 options against an
+expectation of 14. Repair 3f232c52 owns the build failure.
+[Pages workflow run](https://github.com/TrevorSundberg/tower/actions/runs/46349917862)
+
+The GitHub download, source asset and previously tested offline file matched
+at 70,859 bytes with SHA-256
+`3d798a9b35bc0f655c694438815ba3fe462df87a92e857cbb018f3668bc74df1`.
+The manager verified the 80 indexed files in evidence packet
+`b958d682ae54681474e9c6eff7be3dbf3704f8314b3f42cd9fe8fa799788ecb0`.
+The six predecessor traces agreed on both input receipts. Both offline browser
+profiles recorded one local file request. On the manager, Node ran the
+downloaded HTML's embedded guest and the Wasm fetched from the live page.
+Each gave [1, 0, 0] for 63 to 73 and [1, 1, 1] for 74 to 48, whose total
+remained eight dollars. The example README now links to the verified GitHub
+file. A completed download from the custom domain and its offline reopen
+remain outstanding. This documentation update reuses the published packages
+and changes no executable path.
+
+### Host 11 resident Linux linker trial
+
+Assignment 678eb5b3 measures the exact 60ad4083 merge. Its three required
+2e4be5be members and archive matched the supplied SHA-256 manifest. The
+assigned checkout starts at descendant e4f27978, whose builder also produces
+a script archive. Measurements use a private export of 60ad4083. Four setup
+lanes and one compiler worker run under the host timing lock. The pinned
+compiler and its successor produced identical packages with the private
+Debian LLVM 19.1.7 installation and explicit x86-64 GNU sysroot.
+
+Two independent injections exposed an exit-code loss. Corrupting host.a or
+moving the executable that the fresh child must launch caused the edit
+service to withdraw the selected object, dependency file and package/towerc.
+The public shell command returned 1 in both cases. The builder reduced the
+joined process status to a Boolean. The fix carries the edit process exit
+status through the builder after its normal cleanup.
+
+The clean and self-host generations matched all 69 files. Their ELF SHA-256
+is d84a370f5146dd7faba91aeb9e5fa5dc6b18fedb78cf4aea35de84578c164a99.
+Clean and self-host took 38.25/37.73 s wall, 105.54/106.26 s CPU and peaked
+at 793852/793940 KiB. Both fault injections returned 2 after e416fb7e on
+60ad4083. The descendant fix 0fbe218a also returned 2 through the newer
+fresh shell entry. All three products were absent in each case.
+
+Seven saves in one connection matched the independent cold object, depfile,
+full compiler ELF, version, diagnostics and guest streams in ordinary, fresh
+and retained modes. A separate CLI observer and process wrappers counted
+the actual kernel, emit, archive and ELF entries. In sequence, the merged
+retained body/lower/emit counts were 156/129/1, 156/129/1, 156/129/1,
+0/0/0, 151/0/0, 156/129/1 and 0/0/0. Every successful save still updated
+the archive and linked. Ordinary and fresh entered 156/129/1 on every
+success and 151/0/0 on rejection. Host 2 had 307/253/1 for each changed
+import. The merged expression save kept 120166 input-history bytes against
+12468898 on host 2. Its live world used 40138109 against 40120851 bytes.
+
+The exact-base experiment e2c56932 published ordered input revisions with
+the compact byte images and shared temporal range primitives. The private
+session fixed the full argv, target, sysroot, role and output. It checked
+both tools and their qualified loader closure, each explicit input, the
+incoming archive index and member bytes, and the SDK startup objects and
+DSOs through the ordinary resolver. Hits also checked the public executable's
+device, inode, mode and bytes. Only success advanced the consumer mirror.
+A different lexical source path changed generic names in ELF. The final
+cohorts used the same source paths and byte-identical provider objects.
+
+The first receipt copied libLLVM under both the loader and link path. In
+d610de57 the argument can borrow its earlier publication after both paths
+resolve to the same file on the current save. Held image capacity fell from
+333786016 to 204514344 bytes. Splitting those paths forced the ordinary path
+on two consecutive saves. An unsupported -lm also ran archive and link on
+both saves. Wrapper toolchains and other target recipes lack a qualified
+closure. The measured code remains in the review bundle.
+
+Both receipts skipped archive and link for the comment, unrelated and repeat
+saves. Explicit object edits, a changed SDK crti.o, and two distinct successive
+edits to the runtime-allocate.o archive member each rebuilt once then reused.
+ELF removal, overwrite and identical-byte inode replacement rebuilt. A bad
+object produced the cold link diagnostic, withdrew all three products and
+allowed undo and reuse. On an ordinary Ninja executable, touching only extra.o
+or the packaged runtime-host-linux-x64.ll rebuilt once then stayed clean.
+The object-only output stayed clean across both touches.
+
+On two Xeon E5-2699 v4 sockets with a 10.56-CPU quota, three paired warm
+sessions compared merged versus final experimental retained saves. Median
+unrelated wall time was 122.3/73.4 ms and repeat was 115.7/93.5 ms.
+Comment was 1139.8/1049.2 ms. First build was 1084.4/1255.7 ms. Repeat
+held 144640/344088 KiB RSS and peaked at 143792/470112 KiB in the respective
+getrusage observations. Median total wall for the seven timed replies was
+5.609/5.804 s. Each sample includes the work to compare and publish current
+inputs. The experiment establishes convergence but gives a mixed time result
+and higher retention. The ordinary production recipe keeps its existing
+link behavior.
+
+AddressSanitizer with leak detection and ThreadSanitizer with halt-on-error
+completed all seven saves on the final measured helper, with ordinary
+compiler providers and one compiler worker. The TSan runtime failed several
+starts when personality(ADDR_NO_RANDOMIZE) was denied. The third matrix
+retry of the same helper completed. The standalone builder ran under ASan;
+its TSan startup failure remains separate. General source-level Tower UBSan
+is unavailable. The 678eb5b3 evidence packet carries the exact-base commits,
+comparison manifest, inputs, build provenance, raw measurements, maps,
+diagnostics and cold oracles. Publication belongs to the manager.
+
+Review of 678eb5b3 on the publisher at 7e8fabf4 verified the coordinator
+archive SHA-256 4683fab36286aa618e684a3febcf595fc0b43847314062a5d078995377e55e7e,
+its 2,831 member checks and the 69-file clean package. For the ordinary,
+fresh, retained, experimental retained and two completed instrumented traces,
+the six valid saves per trace matched the cold object, depfile and ELF hashes,
+version and both guests' streams. Each invalid save matched the cold
+diagnostic. The expression changed the ELF. The following comment preserved
+the expression ELF while entering 156 body checks and 129 lowerings. The
+24 output identities in the mutation, alias and archive-member trials agreed
+with the recorded archive and linker entries. Three warm runs per control
+gave 110.8 ms retained against 1026.5 ms ordinary on the outside-import
+save. The frozen recipe predates the second script-service archive.
+
+The merged builder compiled with the checked-in Linux x64 pin, Debian
+Clang 19, the host sysroot and one job. A Tower child exiting with 0, 1, 2
+and 37 returned those exact statuses through the compiled builder. This
+dispatch test used successful stand-ins for the upstream build tools.
+An early compile failure and a failed one-shot version check each returned 1.
+The worker fault injections exercised the real toolchain. The publisher
+accepted exit-status propagation. Link-result retention stays experimental
+pending a lower-memory trial that measures the complete edit sequence and
+includes both archives in the current recipe. The builder is compiled from
+checkout source by the Linux self-build entry. It is absent from the Pages
+distribution, whose previously built assets retain their original provenance.
+
+### Host 12 ordinary import shadowing across retained native requests
+
+Assignment `3af700ab` uses public `e4abf000`, a descendant of `5a9d6574`.
+The f4638cd6 archive and its required report, Tower checker and case list
+matched the coordinator manifest. That run changed the installed
+`temporal_history.tower` in place. Here the entry says `import rates;`.
+In `module_resolve`, an unaliased unquoted name first probes the importer's
+directory. Missing or case-mismatched candidates permit the configured
+library and then fallback directory. A selected source with invalid bytes
+returns its error. The plan is to change a previously missing sibling,
+also change the hidden library, and compare the two-unit products and
+executed guests with a fresh compiler process at each save.
+
+**Evidence.** One Linux x64 `tower-retained-units products` process handled
+11 consecutive saves. For each save a fresh instance of the same binary
+compiled the same absolute paths and bytes. The 97-byte entry and the
+independent `import fixed;` stayed constant. Both units read `fixed.tower`.
+The second unit exported `neighbor()`, which the linked guest called.
+
+| Save | First line of guest stdout | What the retained compiler did |
+| --- | ---: | --- |
+| Missing sibling, library value 10 | 13 | Recorded missing project path and ready library path |
+| Sibling with value 20 appeared | 23 | Checked the entry and dropped the library observation |
+| Hidden library changed to 11 | 23 | Skipped both units' semantic checks |
+| Selected sibling changed to 21 | 24 | Rechecked the entry |
+| Atomic replacement with identical bytes | 24 | Kept the entry generation |
+| Atomic undo to 20 | 23 | Reproduced the appearance products |
+| Unknown name in the sibling | Error | Reported `missing_rate` at sibling line 2, column 25 |
+| Single invalid UTF-8 byte in the sibling | Error | Reported invalid source at the import |
+| Repaired sibling to 20 | 23 | Rechecked the entry and reused the object after comparing LLVM text |
+| Removed sibling | 14 | Reached the edited library for the first time |
+| Restored library to 10 | 13 | Reproduced the initial products |
+
+Every successful guest also printed a second line of 3 from the independent
+unit. Each invalid save withdrew both objects and both Foundation files
+and a fresh link from the publication paths exited 1. Across a traced
+pair and three timing pairs, all 88 request records matched the cold
+diagnostics, and all 72 valid records matched both cold Foundation files,
+both objects, the linked executable and its actual stdout. A separate
+`openat` log for each traced request shows the missing sibling probe before
+the library open on fallback. The compiler opened the sibling and made
+zero library-rate opens on both errors. Repair and undo returned the
+exact earlier artifacts.
+
+`disk_matches` revalidates each observed path's status and, for a ready
+file, compares its length and complete contents. Success prunes unobserved
+rows through `finish_inputs`. The entry's rate history had identity 9 across
+the first atomic edits, including the identical save and undo, despite
+different inodes. Failure released the entry's whole batch and input set.
+Repair allocated rate identity 19 and a fresh `fixed.tower` identity 22.
+The second unit kept its own fixed-file identity 5 and built once. Across
+all requests the entry ran 8 semantic checks and 6 emissions with retention,
+10 checks and 9 emissions process-cold. Invalid UTF-8 stopped before the
+semantic kernel. The generic disk snapshot test passed for byte copies and
+temporal histories. In the separate range-recorder test, a one-byte change
+outside its recorded loads reran zero of six regions. The joined compiler
+has whole-file observations for this import. These results support its
+existing invalidation rule for the listed cases.
+
+**Measurements.** Host 12 used Debian Linux, an AMD EPYC 7282 with 16 cores
+and SMT, LLVM 19.1.7, the optimized Linux x64 target, one compiler worker,
+and CPU 2. The three timed pairs ran one process at a time under the host
+timing locks with warm filesystem caches and tracing disabled. Cold ran
+first in pairs one and three. Median summed request service time was
+2.466 s retained and 5.276 s cold. CPU totals were 2.47 s and 5.32 s in
+10 ms process ticks. Median sequence peak RSS was 100,552 and 98,256 KiB
+respectively, comparing the long-lived process with the highest HWM among
+eleven fresh processes. The first request charged 9,024,400 frontend bytes
+and reported 5,109,216 bytes of input-history capacity. There is no
+allocation-event census. Process startup, saves, links, guest execution
+and trace collection are outside service time. A hidden edit took 4.20 ms
+retained and 545.61 ms cold at the median. The first visible sibling edit
+after appearance took 265.45 ms and 544.97 ms.
+
+The coordinator packet carries the runnable Tower fixture, the matched client
+and runtime, the source images, build commands, host details, compiler
+traces, raw products, per-request timing and an isolated replay. The
+verified public bootstrap built the client from source. Its link commands
+specified the host's relocated Linux SDK sysroot. The initial fixture
+compile caught match syntax, aggregate borrowing and library-initialization
+errors, corrected before qualification. ASan covered the final serial Tower
+fixture's 17 LLVM definitions through save and verification. This trial
+did not instrument the compiler process or measure threaded scaling. The
+two ordered paths, invalid source and semantic error above are the tested
+native cases. Other import spellings, directory permutations, concurrent
+writes and browser behavior remain outside the experiment.
+
+#### Publisher review of the two-path import trial
+
+The coordinator archive for `3af700ab` has SHA-256
+`132ebdddcdc51ecf727f56359c38fa07a85d65e70695b6a5c30d2ff1f288ca92`.
+The publisher verified all 1,228 indexed files and the Git bundle, then
+compared 88 warm and cold records directly. All 72 successful records
+matched their cold diagnostic, Foundation, object, executable and stdout
+bytes. The other 16 records matched the cold diagnostic and failed link.
+Relinking the worker's two cold objects with its runtime using LLVM 19
+and executing the result reproduced both lines on each of the nine valid
+saves. The locally compiled fixture reproduced all 11 input snapshots.
+
+The probe checker now requires zero actual checks, body entries, lowerings
+and emissions for the importing unit on its two reported content hits. A
+copy of the hidden-edit reply claiming one emission kept the same output
+and hit flag. The new assertion rejected that copy. On the real receipts
+both units reported zero entries. The checkout's pinned compiler built
+the checker as a library object with its exported main. Linking it as an
+ordinary program or directly with the full hosted runtime failed on a
+duplicate main. The documented host library link passed. LLVM 19 address
+instrumentation of all 17 final fixture definitions and leak detection
+passed all 11 save operations and 22 warm/cold trace checks. The added
+assertion runs after a request has replied and is outside the timing interval.
+The compiler and its shipped assets have no changes in this publication.
+
+Recomputing the three paired medians gave 2.466 s retained and 5.276 s
+process-cold for the sequence. The hidden edit took 4.20 ms and 545.61 ms.
+One process served all eleven retained requests in each pair. Each cold
+request had its own process. The next watch trial concerns a candidate
+whose parent directory itself appears or disappears while the script runs.
+
 ### Chromium Rebuild of the imported interpreter on host 10
 
 Assignment 921f01ec starts at 1d4a1cba with the browser candidate on Pages
