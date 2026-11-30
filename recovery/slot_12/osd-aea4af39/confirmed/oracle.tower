@@ -1,0 +1,42 @@
+import tower;
+extern fn write(fd: i32, data: u8*, count: usize): i64;
+extern fn getenv(name: u8*): u8*;
+extern fn exit(status: i32): void;
+fn send(data: u8*, n: usize): void { if write(1, data, n) != convert(i64, n) { exit(3); } }
+
+fn stream(width: usize, height: usize, layers: usize, trials: usize, red_only: bool): void {
+    var row = alloc(u8, (width + 2) * 4);
+    if row == null { exit(3); }
+    defer free(row);
+    var guard: u8[4] = {165,165,165,165};
+    for (var trial: usize = 0; trial < trials; trial++) {
+        for (var layer: usize = 0; layer < layers; layer++) {
+            for (var mip: usize = 0; mip < 2; mip++) {
+                send(&guard[0], sizeof(decltype(guard)));
+                var w = width >> mip;
+                var h = height >> mip;
+                var seed = convert(u8, (17 * trial + 53 * layer + 83 * mip) & 255);
+                for (var y: usize = 0; y < h; y++) {
+                    var value = seed;
+                    var r: u8 = 0; if trial % 2 == 1 { r = 55; }
+                    var g: u8 = 13; if (layer + y) % 2 == 1 { g = 255; }
+                    var b: u8 = 0; if (y + mip) % 2 == 1 { b = 255; }
+                    for (var x: usize = 0; x < w; x++) {
+                        var p = row + 4*x;
+                        if red_only { p[0] = value; p[1] = 0; p[2] = 0; p[3] = 255; }
+                        else { p[0] = r; p[1] = g; p[2] = b; p[3] = value; }
+                        r = 55 - r; b = 255 - b; value += 7;
+                    }
+                    fill(row + w*4, 165, 8);
+                    send(row, (w + 2)*4); seed += 19;
+                }
+                send(&guard[0], sizeof(decltype(guard)));
+            }
+        }
+    }
+}
+export fn main(): i32 {
+    if getenv("LARGE_OSD") != null { stream(256,352,1,2,false); }
+    else { stream(7,5,2,8,true); stream(7,5,2,8,false); }
+    return 0;
+}
