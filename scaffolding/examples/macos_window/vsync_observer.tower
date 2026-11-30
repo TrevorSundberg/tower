@@ -1,0 +1,144 @@
+// Observe the original game from a second process. Stdout belongs to the
+// sealed renderer. SDL logs actual delivery on that process's stderr.
+import tower;
+import transition_observer;
+import library.graphics.native_window;
+
+extern fn strcmp(left: u8*, right: u8*): i32;
+var MacV: u32 = 9;
+
+// Each decision closes exactly one live surface enumeration. The initial
+// decision selects FIFO. Both V decisions must agree with the fresh offer.
+struct ModeLog { decisions: i32; immediate: bool; }
+
+fn mode_log(out: ModeLog*): bool {
+    var file = fopen("app.stdout", "r");
+    if file == null { return false; }
+    defer fclose(file);
+    var modes: ModeLog = default;
+    var offers = false; var fifo = false; var immediate = false; var refused = false;
+    var line: u8[512];
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        var p = &line[0];
+        if prefix(p, "available_present_mode=") {
+            var value = p + strlen("available_present_mode=");
+            var end: u8*;
+            var number = strtoul(value, &end, 10);
+            if *value < *"0" || *value > *"9" || strcmp(end, "\n") != 0 || refused { return false; }
+            offers = true;
+            if number == 2 { fifo = true; }
+            if number == 0 { immediate = true; }
+            continue;
+        }
+        var selected = prefix(p, "present_mode=");
+        var refusal = prefix(p, "refused_present_mode=");
+        var retained = prefix(p, "retained_present_mode=");
+        if !selected && !refusal && !retained { continue; }
+        if !fifo || modes.decisions >= 3 { return false; }
+        if modes.decisions == 0 { modes.immediate = immediate; }
+        if modes.immediate != immediate { puts("live surface offer changed between queries"); return false; }
+        if modes.decisions == 0 || immediate {
+            var wanted = modes.decisions == 1 ? "present_mode=0\n" : "present_mode=2\n";
+            if !selected || strcmp(p, wanted) != 0 { return false; }
+        } else {
+            if refusal && !refused && strcmp(p, "refused_present_mode=0\n") == 0 {
+                refused = true; continue;
+            }
+            if !refused || strcmp(p, "retained_present_mode=2\n") != 0 { return false; }
+        }
+        modes.decisions++;
+        offers = false; fifo = false; immediate = false; refused = false;
+    }
+    *out = modes;
+    return feof(file) != 0 && !offers;
+}
+
+enum VEvent: i32 { Before, Down, Repeat, Up, FreshDown, FreshUp }
+
+// Match the order in SDL's stream, independently of CGEventPostToPid.
+// SDL may classify more than one down during the first hold as a repeat.
+fn v_events(path: u8*, wanted: VEvent): bool {
+    var file = fopen(path, "r");
+    if file == null { return false; }
+    defer fclose(file);
+    var line: u8[1024]; var window: usize = 0; var device: usize = 0; var focus: usize = 0;
+    var state = VEvent.Before;
+    while fgets(&line[0], convert(i32, sizeof(decltype(line))), file) != null {
+        if strstr(&line[0], "SDL EVENT: SDL_EVENT_WINDOW_FOCUS_GAINED ") != null {
+            var focused = strstr(&line[0], " windowid=");
+            if focused == null { return false; }
+            focus = strtoul(focused + strlen(" windowid="), null, 10);
+        }
+        if strstr(&line[0], "SDL EVENT: SDL_EVENT_WINDOW_FOCUS_LOST ") != null { focus = 0; }
+        var key = strstr(&line[0], "SDL EVENT: SDL_EVENT_KEY_DOWN ");
+        var down = key != null;
+        if !down { key = strstr(&line[0], "SDL EVENT: SDL_EVENT_KEY_UP "); }
+        if key == null { continue; }
+        if strstr(key, " scancode=25 keycode=118 mod=0x0)") == null { return false; }
+        var id = strstr(key, " windowid="); var source = strstr(key, " which=");
+        if id == null || source == null { return false; }
+        var current = strtoul(id + strlen(" windowid="), null, 10);
+        var keyboard = strtoul(source + strlen(" which="), null, 10);
+        if state == VEvent.Before { window = current; device = keyboard; }
+        if window == 0 || device == 0 || window != current || current != focus || device != keyboard { return false; }
+        puts(key);
+        if down && strstr(key, " state=pressed repeat=true ") != null {
+            if state != VEvent.Down && state != VEvent.Repeat { return false; }
+            state = VEvent.Repeat; continue;
+        }
+        if down {
+            if strstr(key, " state=pressed repeat=false ") == null || (state != VEvent.Before && state != VEvent.Up) { return false; }
+            state = state == VEvent.Before ? VEvent.Down : VEvent.FreshDown;
+        } else {
+            if strstr(key, " state=released repeat=false ") == null || (state != VEvent.Repeat && state != VEvent.FreshDown) { return false; }
+            state = state == VEvent.Repeat ? VEvent.Up : VEvent.FreshUp;
+        }
+    }
+    return feof(file) != 0 && state == wanted;
+}
+
+fn wait_receipt(event: VEvent, decisions: i32, modes: ModeLog*): bool {
+    for (var i: i32 = 0; i < 50; i++) {
+        if v_events("app.stderr", event) && mode_log(modes) && modes.decisions == decisions { return true; }
+        usleep(100000);
+    }
+    puts("timed out waiting for the expected SDL event and swapchain decision"); return false;
+}
+
+fn vsync_phase(run: Run*, name: u8*, event: VEvent, decisions: i32): bool {
+    var modes: ModeLog;
+    var at_receipt: GameFrame;
+    puts(name);
+    if !wait_receipt(event, decisions, &modes) || !game_frame(&at_receipt) { return false; }
+    // Start the color clock after BOTH the SDL receipt and the Vulkan decision.
+    run.pulses = at_receipt.pulses;
+    var ok = phase(run, name, run.floating, 1, event == VEvent.Before)
+        && run.geometry_ok && run.pixels_ok && v_events("app.stderr", event)
+        && mode_log(&modes) && modes.decisions == decisions;
+    mac_result(name, "V-event-mode-and-presentations", ok);
+    if ok { puts(decisions == 2 && modes.immediate ? "observed IMMEDIATE (0)" : "observed FIFO (2)"); }
+    return ok;
+}
+
+// Bound to the shared bridge's post-exit receipt command by the V-only link.
+export fn vsync_drained(path: u8*, held: bool): bool {
+    var modes: ModeLog;
+    if held || !v_events(path, VEvent.FreshUp) || !mode_log(&modes) || modes.decisions != 3 {
+        puts("invalid final V event sequence or swapchain history"); return false;
+    }
+    puts(modes.immediate ? "mode history: FIFO -> IMMEDIATE -> FIFO"
+        : "mode history: two IMMEDIATE refusals on retained FIFO; positive IMMEDIATE path unavailable");
+    return true;
+}
+
+export fn observe_vsync(floating: i32, input: bool, capture: bool): i32 {
+    var run: Run = { floating: floating, capture: capture, geometry_ok: true, pixels_ok: true, ..default };
+    if floating != 0 || !input || !capture { puts("V check requires decorated input and capture"); return 1; }
+    if !vsync_phase(&run, "initial", VEvent.Before, 1) { return 1; }
+    if !mac_key(MacV, true, false) || !vsync_phase(&run, "first-v", VEvent.Down, 2) { return 1; }
+    if !mac_key(MacV, true, false) || !vsync_phase(&run, "held-v", VEvent.Repeat, 2) { return 1; }
+    if !mac_key(MacV, false, false) || !vsync_phase(&run, "released-v", VEvent.Up, 2) { return 1; }
+    if !mac_key(MacV, true, false) || !vsync_phase(&run, "second-v", VEvent.FreshDown, 3) { return 1; }
+    var modes: ModeLog;
+    return mac_key(MacV, false, false) && wait_receipt(VEvent.FreshUp, 3, &modes) ? 0 : 1;
+}

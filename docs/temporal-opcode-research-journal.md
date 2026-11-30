@@ -152582,3 +152582,103 @@ Intel's default generated draw exited 134 and its comparison also failed.
 This run covers Apple silicon virtual-display geometry. Physical display
 changes and hardware keyboard repeat cadence remain unmeasured. The receipt
 and README edits add no executable code or Playground build inputs.
+
+### Sealed Apple silicon live VSync observer
+
+Assignment `1e04e6c7`, host 10. The V test starts from observer `09fc4421`
+on integration base `87878cdf`. Sealed app `0690ca24` queries the active
+surface before accepting a live V request. Its swapchain builder emits
+`present_mode` after image views and the fence are ready. A refused request
+prints `refused_present_mode` and `retained_present_mode`. Its push-color
+log is flushed after presentation. [Sealed swapchain source](https://github.com/TrevorSundberg/tower/blob/0690ca24/scaffolding/library/graphics/vulkan/swapchain.tower)
+
+The worker verified the manifest of archived native artifact 15325315236
+(ZIP SHA-256 `71670c88722cb99e6355ae7b31b37caa8e5b60261a9f7e976a51673b5f8eb9f5`).
+The original decorated 720×450 drawable on Apple Paravirtual device,
+UUID `0000106b0f0802050000000000000000`, MoltenVK 1.4.2, offered
+2 and 0 and selected 2. The return-key tests, including later run
+46304799094, do not exercise V. The separate V trial must read its own
+offers, attribute every creation or refusal to a fresh press and observe
+new color phases on the same decorated window after the decision and repeat.
+
+**Implemented trial.** `macos_vsync.yml` downloads `universal-macos-window`
+from run 46290105970. It checks both provenance files, the original archive
+SHA-256 `f32d9067c7a933774af57c9c144527280e04ecc82e0889aa8bf21f8f472d3b33`,
+the universal slices and the app seal. The shared runner checks both shader
+hashes on disk and in the game log, the Cocoa surface, driver ID 14 and adapter
+0. The V-only link uses the shared Quartz bridge's live entry for
+`observe_vsync` and its post-exit receipt command for `vsync_drained`.
+
+On one decorated foreground game window the observer posts macOS keycode 9
+down, down again while held, up, fresh down and up. It checks SDL's focused
+window, keyboard, scancode 25, keycode 118, modifiers, states and repeat flags.
+The five capture phases are initial, first down, held repeat, released and
+second down. At each checkpoint it waits for the expected SDL and Vulkan
+records, reads the presentation counter, then requires a subsequent pulse,
+both ICC-checked shader colors, and the initial WindowServer ID, display and
+client geometry. It checks the decision count again after the captures.
+The second down only follows the release checkpoint. The final SDL and mode
+histories are read again after the game exits.
+
+When each enumeration offers FIFO and IMMEDIATE the only accepted creations
+are 2, 0 and 2. The hold and release add no decisions. When each enumeration
+offers FIFO without IMMEDIATE, each fresh V must instead log refusal of 0
+followed by retention of 2. An extra creation, a change in availability of
+IMMEDIATE or a failed capture fails the trial. The refusal result identifies
+the missing positive path. The 120-second observer deadline, game teardown
+and partial-report convention come from the original runner.
+
+**Worker checks.** On Debian 12 x86-64, AMD EPYC 7302, 32 visible logical
+CPUs, one Tower job per compiler process and warm filesystem inputs,
+the checked bootstrap and its resources passed their manifest. Two builds
+of the existing observer reproduced its 10,744-byte published object.
+Two builds of the V observer produced 17,936 identical bytes, SHA-256
+`21e906ea5eb0bf141f102dfaeb183033b9a617edefa59103f82ab0f49b1be367`.
+Wall/user/system seconds and peak RSS in KiB were 0.45/0.38/0.07/101580
+and 0.46/0.38/0.06/101300 for the existing entry, and
+0.55/0.47/0.07/105992 and 0.52/0.46/0.06/105176 for the new entry.
+These measure observer compilation with LLVM 19.1.7. The sealed game
+has identical executable, shader and allocation paths.
+
+Clang 19 compiled the AppKit bridge against macOS SDK 11.3 with
+`-Wall -Werror`; ld64.lld linked it to the new arm64 object. Actionlint
+1.7.9 checked both workflows. Early compiler checks caught unsupported
+chained else-if syntax and a missing direct import of the module declaring
+`puts`. The Linux scripted Tower fixture passed both offer cases and
+rejected all 33 applicable faulty streams or observations. They include a
+wrong selected mode, a repeated toggle, wrong SDL focus/window/device, a
+different WindowServer ID, missing/wrong refusal, missing presentation,
+stale pixels and extra post-checkpoint records. All 35 expected exits also
+matched with LLVM AddressSanitizer and leak detection. Normal/ASan suite
+wall times were 0.26/0.74 s, user 0.02/0.19 s, system 0.23/0.55 s, and
+peak RSS 3116/9240 KiB. The fixture is serial with simulated OS calls.
+Native input, AppKit instrumentation and source-level UBSan remain open.
+These runs provide no GPU timings, scanout, display-tearing or VRR evidence.
+
+To reproduce the distributed object from the repository root with
+libLLVM19 available, use a fresh output path.
+
+```bash
+(cd bootstrap/linux-x64 && sha256sum --quiet -c SHA256SUMS)
+bootstrap/linux-x64/towerc scaffolding/examples/macos_window/vsync_observer.tower \
+  --foundation scaffolding/foundation.tower --library --emit object \
+  --target arm64-apple-macos11 --jobs 1 -o /tmp/macos_vsync_arm64.o
+cmp /tmp/macos_vsync_arm64.o docs/evidence/macos_vsync_arm64.o
+```
+
+**Pending native evidence.** Host 10 runs Linux and has no WindowServer.
+The manager's accepted main push triggers the independent workflow. For a
+manual repeat on that revision use the following command.
+
+```bash
+gh workflow run macos_vsync.yml --repo TrevorSundberg/tower --ref main
+```
+
+Download `arm64-sealed-vsync` for that revision and run
+`shasum -a 256 -c SHA256SUMS` inside it. Check the seal, adapter/driver
+and every surface offer and decision in `decorated/app.stdout`, both
+process exits, five geometry/color verdicts, ten retained PNGs and the
+SDL history in `decorated/app.stderr` and `decorated/returns-after-exit.log`.
+The latter filename comes from the shared launcher. In this link its
+contents report V. The worker packet includes the rehearsal source,
+scripts, raw streams, compiler/link evidence and bundle for review.
