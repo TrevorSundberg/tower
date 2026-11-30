@@ -153979,3 +153979,34 @@ With the same verifier, ordinary generation one as predecessor and direct genera
 **Browser inputs and remaining handoff.** Headless Chromium checked each receipt in a desktop and an emulated Pixel 7 viewport on the locally built fare site. The replay, fresh evaluation, subsequent retained edit, invalid input and recovery all matched. The coordinator manifest supplied the self-build and import-probe packets only. Neither contained the qualified fare Pages candidate and its publication receipt. Public Pages `b4621a9a` has no fare directory and includes later unrelated shader and playground work. The release handoff still needs the manager's prior fare Pages ref, bundle and receipt to create and verify a child that preserves its asset identities.
 
 The normal merged `package_compiler_project` tool produced the new editable payload, SHA-256 `d6465d0ad37898a4340fab88cf9cb5ed4c4cf3c73e918c965605ec668dc3c9d2`, from retained browser build metadata and hash-checked reactor images. A first attempt diagnosed a missing absolute `/usr/bin/ninja` during its read-only graph query. The retry bound the SDK's Ninja at that path. All eleven compressed support/import files matched their published bytes. The 25-unit recipe and 26 generated sources match public pre-fare Pages `fe3460bc`. All 835 physical source members matched the frozen checkout byte for byte. The initial delta check expected three additions against this older public package and found four. The fourth, `compiler/units/driver_linux_x64.tower`, already existed at the fare source. The integration adds `backend_linux_registry.tower`, `trap_posix.tower` and `work_linux.tower` under `compiler/units`. The collector walks that directory even for Linux-only entries. No other member changed against the pre-fare package. The job packet includes the complete new project payload, fare assets, measurements, frozen integration bundle and generation-two distribution. Its Pages parent and qualified browser receipt must come from the manager. No publication was attempted.
+
+### Moving a script read while its output stays equal
+
+The November 30 receiver exercised the Linux x86-64 script-import candidate from worker
+`2bf35067`. The download SHA-256 was `0c66e3ce592a8a601e70077cbf37c443c8a30bcb423c9cb66341d1833a37085f`.
+The package checksums passed. One `tower-script-host` process kept its Checked Fast
+guest and input alive across the sequence below. The shipped score uses the low five
+bits of one byte. Uppercase and lowercase letters therefore give matching scores.
+For both source edits the receiver atomically replaced `scripts/score.tower` and
+issued `b` on stdin. Each input edit saved the two bytes to
+`scripts/score.tower.input` and issued `f`.
+
+| Request | Input | Byte read | Score | Observed work |
+| --- | --- | ---: | ---: | --- |
+| Load the shipped entry | Pp | 0 | 42 | Recorded generation 1 |
+| Change `bytes[0]` to `bytes[1]` | Pp | 1 | 42 | Recorded generation 2 |
+| Change the formerly read byte | Qp | 1 | 42 | 0 callback entries |
+| Change the newly read byte | Qq | 1 | 44 | 1 callback entry |
+| Repeat the input | Qq | 1 | 44 | 0 callback entries |
+| Restore `bytes[0]` | Qq | 0 | 44 | Recorded generation 3 |
+| Change byte 1 | Qr | 0 | 44 | 0 callback entries |
+| Change byte 0 | Rr | 0 | 46 | 1 callback entry |
+
+All eight scores matched independent fresh processes using the corresponding source
+and input. Each fresh process reported one compilation. The retained host reported
+three compilations in total and empty stderr. Its input-repair count increments
+immediately before the history runtime invokes the callback. Changing which byte
+the script read changed which later edits entered the guest, even though the score
+stayed equal at both code replacements. These were explicit reload requests.
+Automatic watcher delivery, browser execution and LLVM guest execution have separate
+checks. This correctness run used the existing binary and collected no timing samples.
