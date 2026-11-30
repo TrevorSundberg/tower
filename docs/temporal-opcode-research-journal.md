@@ -164567,6 +164567,64 @@ Continuation `4fd43eae-79c6-446e-bbc9-61f4faf273ff` has the verified
 hardware and software evidence to qualify a CI launch with a real GPU,
 the existing pixel assertions and an immediate adapter diagnostic.
 
+### Jenkins #161 shared-canvas failure on linux-1
+
+Build #161 ran `a01a7d2a81202b13fe0640ad47485f66f40ba751`. Its console
+(SHA-256 `9c8dd7e020a84ca1643b21745ca14ab49ca261acb71a33cad48e1b622d12f70b`)
+records 264 browser passes, two skips and four failures with two Playwright
+workers. On desktop and emulated Pixel 7, the first indirect draw sampled
+`121a1eff` twice while waiting for `f59136ff` and `112233ff`. The
+perspective reference page timed out waiting for its first frame on both
+profiles, before the test opened the editor. Jenkins skipped archiving.
+
+Host 2 reproduced all four failures with the original spec. Its Playwright
+snapshots captured the editor's “WebGPU adapter unavailable” and the
+reference page's “No WebGPU adapter”. Both paths return before device
+creation or drawing. The #161 console includes the downstream assertions
+but omits these page diagnostics.
+
+The paired loopback runs used the pinned Chromium 159.0.8154.6 Headless
+Shell, Playwright 1.65.1 and Node 24.22.3 on an RTX 3060 (615.71.09)
+and Ryzen 5 3600. Host 2 verified all 189 manifest assets in the frozen
+Pages tree at `acdebb5c`, then bundled the app and workers from the #161
+checkout with its production esbuild settings. All served manifest entries
+matched except the app source map's dependency paths. The original and
+repaired specs exercised identical site bytes.
+
+The Linux spec from `3c0f9959` (merged in `2ae39f00`) selects ANGLE
+Vulkan, enables Vulkan and disables the window surface. Two controls on
+host 2 isolated an additional displayless driver dependency. With the
+container's existing libraries, Chromium found the NVIDIA ICD manifest
+but its loader could not obtain `vkCreateInstance` from that driver. With
+the same spec and a working X display, the desktop edited-draw test passed.
+For the headless pair, the only library added to the search path was
+`libEGL.so.1` from Debian bookworm's `libegl1` 1.6.0-1, unpacked privately.
+Neither headless run selected an ICD explicitly.
+
+| Linux headless graphics spec, two workers | Passed / failed | Wall s | User / system s | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 4 / 4 | 70.94 | 30.18 / 11.08 | 323924 |
+| Merged | 4 / 4 | 27.42 | 25.86 / 9.65 | 309388 |
+| Original with EGL | 4 / 4 | 71.56 | 29.85 / 11.28 | 359936 |
+| Merged with EGL | 8 / 0 | 32.31 | 32.28 / 16.29 | 383872 |
+
+Each row is one sequential invocation of `playwright test
+graphics-projects.spec.mjs --workers=2` under both host timing locks,
+with fresh browser processes and warm file caches. The failed rows include
+assertion timeouts. All 20 configured-canvas observations in the passing
+row identified a nonfallback NVIDIA Ampere adapter. Both profiles matched
+the complete original, edited and restored perspective frames. All six
+reference attachments also matched the retained hardware frame bytes.
+
+No additional browser or compiler change is warranted from this replay.
+To qualify linux-1, run the graphics spec in the Jenkins build-user
+environment at a revision containing `2ae39f00`. If it still fails to acquire
+an adapter, capture Chromium stderr with `DEBUG=pw:browser` and
+`VK_LOADER_DEBUG=error,warn,driver` there. The verified #161 console does
+not identify a missing library on that node. Assignment
+`fee21b8e-553a-41f9-873c-030176bf3a3d` retains the console, reproduction
+commands, driver diagnostics, device annotations and frame evidence.
+
 ### Reusing a native script object at the LLVM emitter input
 
 The Linux x64 two-script watcher retains the object for an eligible optimized
