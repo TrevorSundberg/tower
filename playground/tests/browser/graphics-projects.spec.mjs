@@ -3,6 +3,14 @@ import png from 'pngjs';
 import {outputText} from './output-text.mjs';
 import {revealDiagnostics} from './project-helpers.mjs';
 
+// Use native Vulkan for WebGPU and canvas presentation in Headless Shell.
+// The offscreen compositor does not need an X display or a window surface.
+if (process.platform === 'linux') {
+  test.use({launchOptions: async ({launchOptions}, use) => {
+    await use({args:['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'], ...launchOptions});
+  }});
+}
+
 async function select(page, id) {
   await page.locator('#project-kind').selectOption('example:' + id);
   await expect(page.locator('#filename')).toHaveText('main.tower');
@@ -20,7 +28,21 @@ async function changeSource(page, before, after) {
   await revealDiagnostics(page);
 }
 
+async function checkPresentedDevice(canvas) {
+  const page = canvas.page();
+  await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false', {timeout:45000});
+  expect(await page.locator('#project-output').innerText()).toMatch(/^\d+ vertices · /);
+  const adapter = await canvas.evaluate(c => {
+    const {adapterInfo} = c.getContext('webgpu').getConfiguration().device;
+    const {vendor, architecture, device, description, isFallbackAdapter} = adapterInfo;
+    return {vendor, architecture, device, description, isFallbackAdapter};
+  });
+  test.info().annotations.push({type:'presented-adapter', description:JSON.stringify(adapter)});
+  expect(adapter).toMatchObject({isFallbackAdapter:false});
+}
+
 async function checkPixels(canvas, points, colors) {
+  await checkPresentedDevice(canvas);
   await expect.poll(async () => {
     const {width, height, data} = png.PNG.sync.read(await canvas.screenshot({scale:'css'}));
     return points.map(([x,y]) => {
@@ -129,18 +151,22 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await select(page, 'shader_perspective');
   const canvas = page.locator('#graphics-canvas');
   const controls = [[13,6],[17,7],[10,11],[13,13]];
-  for (const [index, name] of ['original', 'edited'].entries()) {
-    if (index) await changeSource(page, 'vertex_one_red: f32 = 0.5', 'vertex_one_red: f32 = 0.75');
+  const originalRed = 'vertex_one_red: f32 = 0.5', editedRed = 'vertex_one_red: f32 = 0.75';
+  for (const name of ['original', 'edited', 'restored']) {
+    const edited = name === 'edited';
+    if (edited) await changeSource(page, originalRed, editedRed);
+    if (name === 'restored') await changeSource(page, editedRed, originalRed);
     await page.locator('#execute').click();
+    await checkPresentedDevice(canvas);
     await expect(page.locator('#project-output')).toHaveText('3 vertices · 64 × 32', {timeout:45000});
     await expect(page.locator('#execution-status')).toHaveText('Finished');
     const size = frames.length / 2;
-    const expected = Buffer.from(frames.slice(index * size, (index + 1) * size));
+    const expected = Buffer.from(edited ? frames.slice(size) : frames.slice(0, size));
     await info.attach(name + '-reference.rgba', {body:expected, contentType:'application/octet-stream'});
     const shot = await captureFrame(canvas, info.outputPath(name + '.png'));
     expect([shot.width, shot.height]).toEqual([64,32]);
     expect(controls.map(([x,y]) => shot.data[4*(y * shot.width + x)]))
-      .toEqual(index ? [39,81,38,68] : [29,60,34,58]);
+      .toEqual(edited ? [39,81,38,68] : [29,60,34,58]);
     expect(Buffer.compare(shot.data, expected), name + ' editor frame vs reference').toBe(0);
     await canvas.screenshot({scale:'device', path:info.outputPath(name + '-device.png')});
   }

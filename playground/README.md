@@ -1032,6 +1032,13 @@ npm run test:browser
 npm run test:deployment
 ```
 
+Run the shared-canvas hardware checks with `npm run test:browser -- graphics-projects.spec.mjs`
+from `playground/`. On Linux the pinned Chromium Headless Shell uses native Vulkan
+and offscreen presentation. The build account needs a Vulkan driver and GPU
+that Chromium accepts for WebGPU. The `presented-adapter` test annotations
+record the adapter of the configured canvas device on desktop and Pixel 7
+emulation. A software fallback fails the hardware check.
+
 The desktop rebuild test compares the paths and text sent to the worker with
 the local release recipe in `dist/compiler/project.json`, including the edit
 made in the test. To check a served site against a particular compiler source

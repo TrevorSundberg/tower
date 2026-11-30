@@ -165198,3 +165198,75 @@ and counted the successful ELF linker executions within the traced requests.
 Follow-up `11e3107e-dcaf-56da-99d5-794f91789b2f` uses this corpus to
 trace the ordinary compiler reads needed to reuse an enclosing body across
 the import edit.
+### Native Vulkan in the Jenkins graphics-project tests
+
+Host 11 tested `36ea17e8b1ea1f1488af09f42fdf4bf638fff9fd` with Node
+24.22.3, Playwright 1.65.1 and its pinned Chromium 159.0.8154.6.
+The worker verified both input archives and all nine requested member hashes
+and sizes. The earlier headed Chromium/X/Vulkan receipt selected a discrete
+RTX 3060. The previous repair `2f7bc3dd` used Google SwiftShader. Both
+original receipts are retained.
+
+With Jenkins's default Headless Shell launch, the first indirect draw on
+host 11 called `navigator.gpu.requestAdapter()` and got null. The editor
+reported “WebGPU adapter unavailable”. Both screenshot samples were
+`121a1eff`, matching the #155 console. The browser GPU inventory under
+`--use-angle=vulkan` alone identified the Quadro, yet the application's
+adapter request still returned null. Headed Chromium under Xvfb with the
+regular hardware worker's flags produced the orange draw and clear pixels.
+
+The Linux graphics spec now passes `--use-angle=vulkan`,
+`--enable-features=Vulkan` and `--disable-vulkan-surface`. Headless
+Shell presented `f59136ff` and `112233ff` on the first draw without
+an X display, an ICD override or a change to the browser blocklist. All
+six single-flag and pairwise subsets returned null on this host. The
+spec reads the adapter from the **device configured on the shared canvas**
+after execution finishes. A test annotation retains its identity and the
+assertion requires a false fallback bit. With the stock launch the repaired
+desktop test failed with the actual adapter diagnostic in 6.50 s. With the
+previous software configuration the same test failed on the true fallback
+bit in 6.87 s. Both measurements include startup.
+
+The current app and all ten browser worker/app entry points were bundled
+from source with the production esbuild settings. Frozen Pages
+`acdebb5c6b2c984883b1e511ce1d53c65ae9b114` supplied the compiler assets,
+examples and the perspective reference page. The original indirect and
+vertex-color checks retained their positive, edited, clear and invalid-usage
+expectations. After editing the perspective example, the test now restores
+the Tower value and compares the whole canvas with the original reference
+again. All 12 perspective frame references across the two profiles and
+two runs matched the independently retained 8,192-byte frame inputs.
+Each profile recorded ten presented-device checks per run, all NVIDIA
+Turing and nonfallback.
+
+| Graphics-project selection | Workers | Result | Wall s | User / system s | Max RSS KiB |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Original desktop edited draws | 1 | First draw timed out | 54.36 | 17.46 / 3.72 | 270340 |
+| Candidate, same selection | 1 | Passed | 24.28 | 16.19 / 5.95 | 305176 |
+| Candidate, desktop and Pixel 7 emulation | 1 | 8 passed | 101.20 | 70.50 / 25.78 | 390740 |
+| Candidate, same selection | 2 | 8 passed | 54.50 | 69.20 / 26.12 | 401668 |
+
+The command was `npm run test:browser --prefix playground -- graphics-projects.spec.mjs`
+with `--workers=1` or `--workers=2`. GNU time measured one invocation per
+row, with fresh browser processes, warm file caches and both host timing
+locks held. The loopback server ran separately. Host 11 has dual Xeon
+E5-2699 v4 CPUs, 88 logical CPUs and a 10.56-CPU quota. The original
+timeout accounts for much of the first row. These measurements cover the
+browser test harness. No native compiler, allocator or threaded runtime
+code changed.
+
+A replay of the hardware worker's shader edits in Headless Shell enabled
+Chromium's developer adapter information for this observation. The actual
+canvas device on desktop and emulated mobile reported Quadro RTX 6000,
+device `0x1e78`, NVIDIA 615.71.10, discrete Vulkan and
+`isFallbackAdapter: false`. Every original, vertex-edited, fragment-edited,
+recovered and restored frame matched its reference. The failed shader
+reported the WGSL diagnostic, and the held draw retired without replacing
+the cleared ForEach canvas.
+
+For Jenkins #156 the operator reported an RTX 5060 Ti, NVIDIA 595.99.02
+and build-user read/write access to renderD128. The reported trace digest is
+`95d9fc263c1c28f26ce9a1da8ac280428a1f8cef8bd444259991600ad3a3cdcd`.
+Host 11 could not resolve linux-1 or access its incident directory. Testing
+these flags in that Jenkins build-user environment remains open. No physical
+mobile device, public deployment or Jenkins trigger was used for this check.
