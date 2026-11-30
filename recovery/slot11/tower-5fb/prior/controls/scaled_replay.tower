@@ -1,0 +1,66 @@
+import tower;
+import examples.shader_vertex_color.smooth_oracle;
+import library.graphics.vulkan.readback_device;
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+extern fn fgetc(file: void*): i32;
+
+struct XY { x: i32; y: i32; }
+fn edge(a: XY, b: XY, p: XY): i32 {
+    return (b.x-a.x)*(p.y-a.y) - (b.y-a.y)*(p.x-a.x);
+}
+fn compare_frame(pixels: u32*, edited: bool, unequal: bool): bool {
+    // Double pixel coordinates. Compute three edge functions independently.
+    var a: XY = {16,8}; var b: XY = {48,8}; var c: XY = {16,48};
+    var wb: i32 = unequal ? 12 : 4;
+    var vb: i32 = edited ? 3 : 2;
+    var clear: u32 = 0; var inside: u32 = 0; var matches: u32 = 0;
+    var low: u32 = 0; var high: u32 = 0; var other: u32 = 0; var affine: u32 = 0;
+    for (var y: i32 = 0; y < 32; y++) {
+        for (var x: i32 = 0; x < 64; x++) {
+            var p: XY = {2*x+1, 2*y+1};
+            var ea = edge(b,c,p); var eb = edge(c,a,p); var ec = edge(a,b,p);
+            var word = pixels[64*y+x];
+            if ea < 0 || eb < 0 || ec < 0 {
+                if word != 4281541137 { return vk_failure("clear RGBA"); }
+                clear++; continue;
+            }
+            if ea == 0 || eb == 0 || ec == 0 { return vk_failure("coverage tie"); }
+            if (word >> 8) != 16711680 { return vk_failure("covered GBA"); }
+            var red = convert(i32, word & 255);
+            var n = 255 * (eb * vb * 4 + ec * wb);
+            var d = 8 * (ea * wb + eb * 4 + ec * wb);
+            var correct = (2*n + d) / (2*d);
+            var ad = 8 * edge(a,b,c);
+            if red == (2*255*(eb*vb+ec) + ad)/(2*ad) { affine++; }
+            inside++;
+            if red == correct { matches++; continue; }
+            var delta = red * d - n;
+            if delta < 0 { delta = -delta; }
+            if 8 * delta > 5 * d { return vk_failure("scaled red beyond rounding tolerance"); }
+            if red == correct-1 { low++; }
+            if red == correct+1 { high++; }
+            if red < correct-1 || red > correct+1 { other++; }
+            readback_number("mismatch_x", convert(u32,x)); readback_number("mismatch_y", convert(u32,y));
+            readback_number("ideal_numerator", convert(u32,n)); readback_number("ideal_denominator", convert(u32,d));
+            readback_number("captured_code", convert(u32,red));
+        }
+    }
+    readback_number("clear",clear); readback_number("inside",inside);
+    readback_number("nearest_matches",matches); readback_number("one_low",low); readback_number("one_high",high);
+    readback_number("further",other); readback_number("affine_matches",affine);
+    return unequal && other == 0;
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { return 2; }
+    var file = fopen(argv[1], "rb"); if file == null { return 2; }
+    defer fclose(file);
+    var pixels: u32[2048];
+    for (var frame: u32 = 0; frame < 2; frame++) {
+        if fread(bits(u8*, &pixels[0]), sizeof(decltype(pixels)), 1, file) != 1 { return 2; }
+        if !compare_frame(&pixels[0], frame != 0, *argv[2] == *"u") { return 1; }
+    }
+    return fgetc(file) == -1 ? 0 : 2;
+}

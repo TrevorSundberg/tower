@@ -1,0 +1,9 @@
+import tower;
+export fn zero(v: f32*): f32 { return *v * 0.0; }
+export fn non_dyadic(v: f32*): f32 { return *v * 0.1; }
+export fn negative(v: f32*): f32 { return *v * bits(f32, 3208642560); }
+export fn min_normal(v: f32*): f32 { return *v * bits(f32, 8388608); }
+export fn max_normal(v: f32*): f32 { return *v * bits(f32, 2139095039); }
+export fn negative_zero(v: f32*): f32 { return *v * bits(f32, 2147483648); }
+export fn infinity(v: f32*): f32 { return *v * bits(f32, 2139095040); }
+export fn nan_value(v: f32*): f32 { return *v * bits(f32, 2143289345); }
