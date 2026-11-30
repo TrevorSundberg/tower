@@ -164313,3 +164313,25 @@ The relocated ZIP itself was exercised on Wine 8 with the Quadro RTX
 driver remains open. The manager compared the two changed download
 assets with the source and checked the Pages delta against its published
 parent. [Native Windows retry](https://github.com/TrevorSundberg/tower/actions/runs/46426576693)
+
+### A long editing session building the Linux compiler from its imports
+
+One retained `towerc` process on an AMD EPYC 7302 completed 211 saves to the imported `host/driver_options.tower` at `eedfe542`. The ordinary entry was `playground/scripts/build_linux_x64.sh --edit retained` with `compiler/units/host_linux_driver.tower`, Debian LLVM 19.1.7 and the Linux x64 target. Four compiler processes overlapped during setup. Each edit ran on one pinned worker. A complete cold import-driven self-build took 48.652 s wall and 112.184 s CPU on four lanes, or 112.440 s wall and 112.400 s CPU on one. Opening the retained session took 52.813 s wall. The edit comparisons below time the request through receipt of its published result. Output validation and execution of the independent consumer followed the timed interval.
+
+| Save to the imported compiler source | Retained median | Fresh selected unit plus publication | Body checks / object emits / links in retained run |
+| --- | ---: | ---: | ---: |
+| Change the version string | 1.013 s | 1.001 s | 156 / 1 / 1 |
+| Insert a comment above the edited return | 1.018 s | 0.997 s | 156 / 1 / 1 |
+| Repeat invalid input | 0.575 s | 0.587 s | 151 / 0 / 0 |
+| Correct to the previous valid comment | 0.750 s | 0.992 s | 156 / 0 / 1 |
+| Submit the identical valid input | 0.151 s | 1.001 s | 0 / 0 / 1 |
+
+Each retained median covers 30 saves and each fresh median covers five. Two separate traced cycles reproduced the entry counts. Both archive updates and the ELF link ran on every accepted save. On the comment insertion the full frontend logged `fallback=unverified-import-consumers`, ran 129 semantic lowerings, and produced exactly the same 74 SDK files as the previous accepted source. This is the outstanding convergence case in worker `0380db03`. The repeat of an identical valid input did skip checking, lowering and object emission. Overall seven-save median wall times were 5.181 s retained and 6.180 s with a fresh selected-unit compile for each save.
+
+All 151 accepted saves matched their cold SDK manifests. All 60 rejections reproduced the cold diagnostic and withdrew all six public products. Undo restored the original executable bytes, and each distinct accepted source state built and ran the independent `session_host` consumer. At every one of the 30 cycle endpoints the compiler reported 40,129,603 world bytes, 120,778 history bytes and 514,411 product bytes. Process RSS and its high-water mark reached 144,576 KiB at save 16 and stayed there through save 211. Median wall time per seven saves was 5.168 s, 5.167 s and 5.227 s across consecutive ten-cycle windows. The same four inputs recurred throughout the trial. Growth across many distinct states remains unmeasured.
+
+The receiver verified all 192 indexed files in worker packet `7898c5cb-498a-4c41-b0ba-34b99fb3bbb1`, SHA-256 `e53ae86e8f80e781e205da3f9139b41b1d59ff36f5380735cb58bacdb6a64fbd`. Independent review recomputed the medians and memory endpoints from the raw rows, counted successful archiver and linker process entries within each traced request, and compared the retained, serial and cold manifests and consumer receipts. Against the earlier `541e1a4c` checksum index, the original file and changed version string matched exactly. The reconstructed comment and invalid source files had different digests. Both literal corpora retain their own identities. This publication adds measurements only.
+
+### Jenkins adapter evidence for the existing shared-canvas repair
+
+Build #155 failed its first indirect draw before any edit on both desktop and mobile. Its two sampled pixels were both `121a1eff`. The expected values were `f59136ff` and `112233ff`. On build #156 the fleet operator reports that the preserved desktop context says “WebGPU adapter unavailable” before device creation. The operator identified an RTX 5060 Ti with driver 595.99.02 and read/write access to renderD128 for the build account. This narrows investigation to the browser launch and adapter request. Repair `1b470cb0-361b-43c5-8675-552abc664fde` owns that check and the existing hardware pixel assertions. On linux-1 the evidence directory is `/home/build/agent/.kinmen-ci-incidents/tower-155/build-156/desktop`, with reported trace SHA-256 `95d9fc263c1c28f26ce9a1da8ac280428a1f8cef8bd444259991600ad3a3cdcd`.
