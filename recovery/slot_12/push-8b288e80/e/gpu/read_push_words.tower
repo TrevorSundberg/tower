@@ -1,0 +1,46 @@
+import tower;
+import host.driver_files;
+import library.bytes;
+import library.bytes_types;
+
+// GFXReconstruct 0.9.18, Vulkan v0.0 function blocks after gfxrecon-compress NONE.
+// Print block index and the inline four bytes. gfxrecon-convert reports only pValues' address.
+extern fn printf(format: u8*, index: usize, command: u64, layout: u64, flags: u32, offset: u32, size: u32, word: u32): i32;
+var GfxrMagic: u32 = 1381516871;
+var FunctionBlock: u32 = 4;
+var PushConstantsCall: u32 = 69764;
+var InlineArrayWithAddress: u32 = 196;
+
+fn le32(p: u8*): u32 {
+    return convert(u32, p[0]) | (convert(u32, p[1]) << 8) | (convert(u32, p[2]) << 16) | (convert(u32, p[3]) << 24);
+}
+fn le64(p: u8*): u64 {
+    return convert(u64, le32(p)) | (convert(u64, le32(&p[4])) << 32);
+}
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 2 { return 2; }
+    var input: ByteBuffer = default;
+    defer bytes_dispose(&input);
+    if !driver_read_file(argv[1], &input) || input.length < 24 { return 1; }
+    var p = input.data;
+    if le32(p) != GfxrMagic || le64(&p[4]) != 0 || le32(&p[12]) != 1 || le32(&p[16]) != 1 || le32(&p[20]) != 0 { return 1; }
+    var pos: usize = 24; var index: usize = 0;
+    while pos < input.length {
+        if input.length - pos < 12 { return 1; }
+        var size = le64(&p[pos]); var kind = le32(&p[pos+8]); pos += 12;
+        if size > convert(u64, input.length - pos) { return 1; }
+        if kind == FunctionBlock {
+            if size < 12 { return 1; }
+            var call = &p[pos];
+            if le32(call) == PushConstantsCall {
+                // 12-byte function header, then command buffer, layout, flags, offset, size,
+                // pointer attributes, captured address, array count and actual pointed-to bytes.
+                if size != 64 || le32(&call[40]) != InlineArrayWithAddress || le64(&call[52]) != 4 { return 1; }
+                printf("%lu %lu %lu %u %u %u %u\n", index, le64(&call[12]), le64(&call[20]), le32(&call[28]),
+                    le32(&call[32]), le32(&call[36]), le32(&call[60]));
+            }
+        }
+        pos += convert(usize, size); index++;
+    }
+    return 0;
+}
