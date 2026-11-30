@@ -23,7 +23,7 @@ tar -xzf "$desktop"
 cd tower-vulkan-window
 sha256sum -c SHA256SUMS
 install -m 755 -- "$game" tower_vulkan_window
-check d35a2ba0871e30ba318e4b2d7f7c852587f9ac320d2f71c2dd45fcc058e804cf tower_vulkan_window
+check 9f3e1f2b5034ad8539f98a23d593b2bae79b3e0f13db30e0b917c93ddad1816c tower_vulkan_window
 check a7bbfbb34f3218004388f3a70b8e8c4b6132e55d8debc064ccf44512a9618cbf lib/libSDL3.so.0
 
 cat > README.md <<'README'
@@ -50,7 +50,7 @@ with dynamic rendering and presentation support. See DEPENDENCIES.txt for
 the system libraries and licenses/ for notices. Run `sha256sum -c SHA256SUMS`
 to verify the extracted files.
 
-[Game source and build instructions](https://github.com/TrevorSundberg/tower/blob/ad2b4b0f93eeb95fabbcd442e1fe715f3e643006/scaffolding/examples/tower_vulkan_window.md)
+[Game source and build instructions](https://github.com/TrevorSundberg/tower/blob/f1b0892a07d806876cc478d816f89ec5e6181fa5/scaffolding/examples/tower_vulkan_window.md)
 README
 find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
 cd ..

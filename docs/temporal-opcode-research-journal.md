@@ -167445,3 +167445,170 @@ The profile archive SHA-256 is
 `98b30111f4fcb89e2168ed9c223082e28108560d2e78f7e266e0ff92005dcc33`.
 This journal entry records those runs. It changes no runtime inputs and
 introduces no new timing or memory measurement.
+### Desktop fullscreen from the relocated Linux castle
+
+Host 10, assignment `45ea5de6-c2f6-42b6-a1d2-ac5617485f0b`.
+The `747b14c9` producer receipt covers 1,622,175 bytes, SHA-256
+`9ea3df7ed22fc3ab22386d0ef561cf21b1f1218f7dbb9bb182a4663d3a2e128c`.
+The assignment manifest listed zero required members. All 984 files in
+the producer's SHA256SUMS verified. The game was built at `f1b0892a`.
+At public integration `c79d00c9` the verified Linux x64 bootstrap and
+producer's one-job LLVM 19.1.7 recipe reproduced its game object, runtime
+object and complete ELF byte for byte. The package uses the supplied ELF.
+[Recipe and full archive and member digests](../scaffolding/examples/linux_window/README.md#reproduce-the-linux-game-archive)
+
+The recipe still obtains its launcher, SDL 3.2.24 and notices from
+the pinned `b63a32f8` archive. The extracted archive passed all 16
+checksums. Against `ad2b4b0f`, the ELF, source link in README and
+SHA256SUMS changed. All other files compared equal. On Debian 12,
+EPYC 7302, 32 logical CPUs and a quota of 15.36 CPUs, we ran one
+warmup and three alternating measured assemblies per recipe under
+umask 077, one recipe at a time. Every archive compared equal to its
+checked-in version. Old/new warm wall times were 0.31/0.32 s, CPU
+0.32–0.33/0.33–0.34 s and peak RSS 3,364/3,112 KiB.
+
+From an unrelated empty directory the producer's capture driver ran the
+extracted `open --list-display-modes`, then `open --display 1 --desktop
+--adapter 0 --frames 36`. The offers matched the packet. The live process
+matched the packaged ELF and mapped the relocated SDL. Both the observer
+shared object and Sway configuration matched the producer's bytes. Sway 1.7,
+wlroots 0.15.1, headless Pixman with direct scanout disabled, used a focused
+1280×800 primary. The secondary was 1600×1000 at scale 2 and 60 Hz.
+The game selected Mesa 22.3.6 llvmpipe (LLVM 15.0.6, software adapter 0),
+FIFO with one llvmpipe worker. Game and compositor exited 0.
+
+The observer matched every buffer commit to a successful presentation and
+a complete XRGB8888 capture on the same output and sequence. All three
+primary buffers matched the reviewed desktop (`19cea8d6…55b6`).
+Secondary sequences 2 and 3 matched the reviewed secondary desktop
+(`83484b8b…f475`). From sequence 4, each of the remaining 37 buffers
+matched all 6,400,000 bytes of the accepted settled castle (`82801ba2…a4ec`).
+The bounded run counted 36 frames in 0.84 s wall, 0.22 s CPU and 72,988
+KiB peak RSS. The observer sampled startup on virtual outputs. Earlier
+transition, refusal, exit and sanitizer controls apply to the identical
+ELF and packaged SDL. Physical Wayland scanout remains unverified.
+[Producer runs and coverage](#first-desktop-fullscreen-castle-frame-on-the-selected-wayland-output)
+
+The migrated manager verified all 67 evidence file hashes, the 16 packaged member hashes and the archive SHA-256
+`e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4`.
+The worker's staged Pages parent predates the Vulkan offset compiler download.
+The desktop and mobile Chromium download checks must cover the combined site before publication.
+
+### Desktop and mobile download of the selected-output Linux castle
+
+Slot 11 exercised the staged distribution at `dd6fcc56` using the ordinary
+`desktop-games.spec.mjs` from `a4b930b6`. The stage includes the offset
+compiler archive and editable project from Pages parent `516c4335`. The
+worker verified all 206 asset digests. Chromium 159.0.8154.6 initially
+lacked `libnspr4.so` on this host. After the Debian runtime libraries were
+available, Desktop Chrome and emulated Pixel 7 each saved the linked
+Linux archive. Playwright recorded two passes in 6.42 seconds with one
+worker, zero retries and zero skips. The rendering manager verified all
+30 files listed in the evidence manifest and compared both saved
+1,297,978-byte downloads byte-for-byte with the package in the source
+commit. The package digest is
+`e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4`.
+The receipt is job `21b9b8e9-5165-404c-9fb1-0a62c4e10fcb`, evidence SHA-256
+`278b1b3f9720f18a6bb5b4d4663bf936e475dbb2d23997c812abf8c4b62533e0`.
+This qualification records browser file delivery. The Wayland presentation
+and software device are documented in the preceding entry.
+
+### An indirect call reuses its argument type check after a sibling edit
+
+Host 10, assignment `b46c2a89`, November 30. A function-valued argument gave
+the ordinary indirect-call checker a complete structural comparison to reuse.
+With one and four frontend lanes, the sibling edit reduced actual entries
+to recursive `semantic_type_equal` from three to zero. The enclosing
+`sem_call_check` still entered twice in the selected body, for the initializer
+and the indirect call. Keep the comparator private. Copying the signature
+and repairing a 512-byte input cost more than repeating this check at one
+lane.
+
+The public compiler sources are `1793810e` and the Linux x64 bootstrap hash
+begins `45cf8ad4`. All nine required members, the fc255fd7 archive and its
+1,532 indexed files verified. Private comparator `dd7cf248` extends its
+`07610098` provider. The client opens a fresh frontend world on a sibling
+edit. In that world it resolves the local call target, reads the imported
+signature, compares arity and resolves the callback argument. The frame runs
+the compiler's equality body on owned copies of the actual and expected
+function records, their results and ordered primitive parameter types. The
+region's internal pointers stay valid until the session destroys it. The
+producer preserves the two records' same-entity relation within the current
+world. No name, prior-world address or recurring slot selects a reusable
+binding. The history consumes generated loads. A session gate protects the
+history while the workers are live.
+
+The matching callback executed 240 byte reads, including repeated reads.
+Changing its imported parameter from i32 to u32 caused one rerun, three
+definition entries, 176 reads and rejection. Changing its return type to
+i32 caused one rerun, two entries and 76 reads. A repeated mismatch with a
+source edit reused the false result and placed the diagnostic at 8:11
+instead of 7:11. A nested callback fell back to ordinary checking on both
+rejection and successful recovery. The packet retains the original actual
+record and arity anchors, the recompiled framed LLVM, definition counts and
+the observed byte offsets.
+
+The next missing borrow for a whole checked call is the operand's declaration
+binding. Both `echoing` and `another` were in scope with identical types.
+Changing just the argument left its span and the type result unchanged.
+The replacement world's Foundation referred to `another` and the linked
+guest printed 101, 25, 102, 6, 4, 7, where it previously printed 15
+between the markers. In a separate edit, exposing a second unaliased
+`echoing` failed at 9:11 before equality ran. Hiding the first module then
+selected the second and reused the comparison. A native probe checked the
+world owning the call, target, argument, bindings and function records.
+Relocation moved the call span from [20345, 20359) to [20362, 20376) and
+the argument from [20351, 20358) to [20368, 20375).
+
+Each width ran 54 saves across three sessions. All 42 successful rows matched
+fresh Foundation, object, depfile, diagnostics and linked stdout. All 12
+failures matched the fresh diagnostics and withdrew the object, depfile and
+observed Foundation. The original 32 rows matched the fc255fd7 products
+after translating the old worktree prefix in diagnostics and depfiles.
+The 141-byte provider edit changed the actual loaded arity from one to two.
+The retained scope control again reached module slot 3 only after the alias
+byte changed from 111 to zero.
+
+On the AMD EPYC 7302 with CPUs 0–3 and a 15.36-CPU quota, 280 timed requests
+covered four arms, one warm-up and four counterbalanced blocks at each width.
+The first and fifth requests used identical sibling bytes. The inline observer
+held 488 bytes. Adding the signature history brought that to 31,233 bytes.
+The mixed correctness run also held the earlier lexical observations and
+reached 38,916 bytes. Each warm one-lane pair took longer inside the indirect
+call with the cache enabled. The candidate won two of four paired full-request
+wall samples at each width. There is no repeatable end-to-end speedup here.
+
+| Build of the sibling input | Lanes | Wall ms, ordinary / retained | Process CPU ms | Peak KiB | Indirect call µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First in process | 1 | 319.64 / 308.88 | 285 / 290 | 83,508 / 84,076 | 11.06 / 29.07 |
+| Edited | 1 | 294.40 / 289.75 | 270 / 270 | 86,340 / 86,806 | 10.83 / 20.96 |
+| First in process | 4 | 458.35 / 443.14 | 500 / 495 | 88,762 / 89,132 | 25.41 / 70.01 |
+| Edited | 4 | 425.15 / 417.01 | 485 / 480 | 92,414 / 93,676 | 32.97 / 34.17 |
+
+The public source rebuild matched 27 of the 28 native objects byte for byte.
+The remaining entity object has three local symbols qualified by the lexical
+source root. Its source dependency blobs, machine text and path-normalized
+optimized IR matched. The independently linked public compiler reproduced
+the seven selected cold controls at both widths. ASan with leak detection
+and TSan completed the 44-save primary replay at each width, plus 26 saves
+each at four lanes covering binding changes, nested refusal and recovery.
+Three four-lane TSan starts failed the host personality check before the first
+reply. The successful subsequent processes have separate logs. Maps identify
+the ordinary uninstrumented allocator and worker transport. The generated-IR
+instrumenter has no UBSan mode. These checks did not measure actual worker
+overlap.
+
+The assignment archive separates the private candidate Git bundle, probe
+source, report, commands, raw replies, cold products, sanitizer maps and
+individual timing rows. From the assignment checkout,
+`bash PACKET/commands/reproduce PACKET` describes the host-10 replay.
+Only this research record is proposed for integration. A future whole-call
+trial needs an owned binding and executed visibility dependencies before
+it can bypass the target and operand checkers.
+
+The manager verified all 1,995 indexed files in evidence archive
+`ce2bbb4cc32946bab70dfcc0a069aaf5d95911bbfba5ac2dc2e15ad2b0a1723d`
+and recomputed the edited-call time, retained bytes and wall medians from
+the four measured blocks at each width. The subsequent experiment and
+published rebinding regression are recorded in [Rebinding an indirect call
+from a live predecessor](#rebinding-an-indirect-call-from-a-live-predecessor).

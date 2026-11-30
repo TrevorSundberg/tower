@@ -35,9 +35,11 @@ test('desktop game links deliver the packaged archives', async ({ page, request 
       expect(sha256).toBe('693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035');
     }
     if (name.includes('Linux x86-64 castle')) {
-      expect(download.suggestedFilename()).toBe('tower-vulkan-window-ad2b4b0f-linux-x64.tar.gz');
-      expect(bytes.length).toBe(1298305);
-      expect(sha256).toBe('d8f6b937095c1863dcd9948394d6e15b3f85f3140a14c9ca11e32d98978cd51b');
+      expect(path).toBe('downloads/tower-vulkan-window-f1b0892a-linux-x64.tar.gz');
+      expect(download.suggestedFilename()).toBe('tower-vulkan-window-f1b0892a-linux-x64.tar.gz');
+      expect(bytes.length).toBe(1297978);
+      expect(sha256).toBe('e4e4a86d2802a367eb1537ec57c003a2f54d01f2bff499cb38abfe0e182ca3a4');
+      await download.saveAs(info.outputPath(download.suggestedFilename()));
     }
     if (name.includes('vertex-color sample')) {
       expect(path).toBe('downloads/tower-vertex-color-b4f16158-linux-x64.tar.gz');
