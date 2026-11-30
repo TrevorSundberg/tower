@@ -163952,3 +163952,54 @@ qualified editor assets from `4bbbf9da` and retains the compiler project
 and Linux package from `e00e2f1f`. The merged inventory contains 189
 assets. The browser pixel runs used the worker's loopback site. At assembly
 time the custom domain served Jenkins revision `e4e7bcb7`.
+### X11 process-exit allocations after resizing the native triangle window
+
+Rendering job `2eadff77-b34e-4d4e-ac11-df611562e079` compared the flat
+triangle at `dfa6f2fd` with the flat and perspective triangles at
+`d821b618`. All 32 instrumented processes presented 300 frames on an
+RTX 3060 (NVIDIA 615.71.09, X11/Openbox). All 96 desktop captures passed
+their pixel checks. Every process then exited 1 under unsuppressed
+LeakSanitizer. Replacing instruction addresses with offsets from each
+process's own module maps gave identical allocation stacks in all 16
+repeat pairs.
+
+| Validation setting | Fixed extent, including a color edit | One resize, with or without an edit |
+| --- | --- | --- |
+| Synchronization validation enabled | 9,319 bytes in 14 allocations (12 runs) | 14,903 bytes in 17 allocations (12 runs) |
+| Default layer settings or layer disabled | 5,584 bytes in 3 allocations (4 runs, fixed) | 11,168 bytes in 6 allocations (4 runs, edit and resize) |
+
+Each destroyed swapchain had two 1,392-byte allocations and one
+2,800-byte allocation with their first allocator callers in
+`libnvidia-glcore`. The Tower frame at executable offset `0x10cd04`
+falls inside its call to `vkDestroySwapchainKHR`. The other 3,735 bytes
+in 11 allocations appeared with synchronization validation enabled.
+These observations locate allocation paths. The driver's internal
+ownership of those allocations remains undetermined.
+
+In a separately observed edit/resize run the manager paired all 13 Tower
+grants and frees by address (76,152 cumulative bytes, 74,620 peak live),
+and matched the SDL window's creation and destruction. In a Vulkan trace
+the manager followed the acquired index and fence through 300 submissions,
+600 successful waits and 300 presentations. Device idle succeeded before
+each swapchain and its views were destroyed. Both buffers and their
+memory, the pipeline and its layout, command pool, device, surface and
+instance all retired. These results give no application cleanup change
+to apply for this case.
+
+On the earlier RTX 5060 Ti (570.169), each of the two retained fixed-size
+process maps resolves 5,520 bytes to the glcore group and 448 bytes to
+the NVIDIA GLX path during SDL window creation. With the 3,735-byte
+group this accounts for 9,703 bytes in 15 allocations. The earlier
+15,223-byte resize report lacks a map from that process. The extra
+5,520 bytes agree with a second swapchain group, but its anonymous
+addresses cannot establish attribution.
+
+Khronos validation 1.3.239 reported an unknown FIFO latest-ready feature
+structure during successful device creation. GFXReconstruct 0.9.18
+also omitted it from the decoded feature chain. The application presented
+using ordinary FIFO. Job `c63003d2-89dc-4d26-a2c8-312431426d39` covers
+device creation and presentation with tools that recognize that feature.
+The manager checked all 808 indexed files in the 3,563,675-byte evidence
+archive, SHA-256 `9c363af6bf574f6fbb4a2f5e9bd74d7406b94527a1c97e2ed49f3c2df1db7fc1`.
+This records the behavior of existing binaries. No production or
+performance change was made.
