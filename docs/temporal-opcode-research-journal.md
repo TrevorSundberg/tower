@@ -165880,3 +165880,140 @@ custom domain served revision `e4e7bcb7`, an 889-file recipe, and a
 different build worker. Namespace edits such as import additions and
 deletions still need evidence for which failed and successful lookups
 a retained unit observed.
+
+### Browser Rebuild transfer ownership on host 10
+
+Assignment f206f2e5 started from 9caf0585. The comparison uses the
+b04077a9 Pages tree built from e240587f, including its original single-file
+admission rule. All eight required producer members, their enclosing archive
+and the 191 release assets passed digest checks. The worker's object-host
+stamp is independent of the three generated reactor hashes.
+
+The question is whether reducing preparation improves a retained comment
+Rebuild at the editor button with the same objects, reactors, diagnostics
+and guest result as a forced-cold request. Compiler unit workers already
+upload the full source namespace before checking a unit. The trial defers
+the coordinator's duplicate upload when at least one such worker will run.
+It keeps the coordinator upload when the edit spares every unit. The
+release's Tower read classifier takes only receipt bytes and the changed
+path. The trial changes the location of host input preparation, leaving
+the classifier, raw IR comparison and linker on the release binaries.
+
+The page trace identified 25 object buffers (3,501,013 bytes), 25
+read lists (29,970 bytes) and 21 raw LLVM texts (32,572,294 bytes).
+Every listed ArrayBuffer detached from the page after posting. On a
+comment hit the coordinator returned the same three groups to the page;
+the two unit workers returned reuse decisions with empty transfer lists.
+The interpreter and evaluation workers received 4,692,238 and 3,389,702
+bytes of prior IR by structured clone. To isolate the cost of moving
+irrelevant raw texts, a separate frozen-input trial used the preceding
+normal comment's two Tower results as an oracle. The observer held the
+other 19 raw buffers on the page for one request, then restored them
+only to the matching returned selection. This trial uses the original
+release worker and excludes the cost of discovering those units in
+advance.
+
+Host 10 used an AMD EPYC 7302 with Chromium 159.0.8154.6, Playwright
+1.65.1 and Node 24.22.3. The browser family ran on CPUs 0,2,4,6 under
+the host timing lock. Each experiment used one live editor page with
+four interleaved samples per arm at each width. Rebuild terminates its
+coordinator on publication, so the page and its selected compiler survive
+between samples while the JavaScript workers are fresh. Four requested
+workers yielded two lanes for the two affected units.
+
+| Experiment and requested workers | Median click to result, normal / trial | Coordinator, normal / trial | Sampled CPU seconds, normal / trial | Median of peak Chrome RSS, normal / trial (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Keep unused raw IR on page, 1 | 4.998 / 4.984 s | 4.768 / 4.749 s | 11.21 / 11.39 | 2,063,526 / 2,064,174 |
+| Keep unused raw IR on page, 4 | 3.851 / 3.877 s | 3.625 / 3.652 s | 12.01 / 12.06 | 2,163,526 / 2,192,474 |
+| Defer coordinator source upload, 1 | 5.033 / 5.009 s | 4.802 / 4.770 s | 11.42 / 11.21 | 2,032,386 / 2,049,420 |
+| Defer coordinator source upload, 4 | 3.839 / 3.879 s | 3.608 / 3.654 s | 11.99 / 12.02 | 2,113,386 / 2,121,070 |
+
+The transfer trial reduced each direction to 11,612,923 bytes in 52
+buffers. Both lanes still copied their prior IR into Wasm linear memory.
+The observer matched each typed-array copy's offset and size to the raw
+pointer passed to the checking export. The coordinator separately copied
+29,970 bytes of read lists to Wasm. With four workers selected, the
+normal page spent a median 15.4 ms inside the request post, including
+serialization of the 894-file VFS. The median interval from coordinator
+result send to page receipt was 0.62 ms. The unit phase took 2.390 s,
+link preparation 9.3 ms and candidate verification 712 ms. The 93,930,290
+encoded bytes of eligible reactor modules are a receipt limit. The page
+and worker exchanged compiled module handles on these hits.
+
+The upload trial removed 894 coordinator source calls and 5,059,828
+source bytes per comment. The unit workers continued to validate the
+source namespace. Both experiments had positive and negative paired
+time differences at each width. The four-worker click medians increased
+with either intervention. The measurements support keeping the release
+transport. A production selective-transfer protocol would incur the
+additional cost of discovering the needed raw rows.
+
+For the exact-release transfer experiment at four requested workers,
+the highest sampled summed Chrome RSS across the normal comment runs
+was 2,235,204 KiB. The highest sampled proportional set size was
+1,858,827 KiB. RSS includes shared pages in each process. PSS was
+sampled about once per second. Both include the rest of the browser,
+the observer and the resident compiler. The transfer list establishes
+logical ownership and detachment. The separate clone and Wasm copy
+observations establish where the selected inputs are materialized.
+Allocator internals and instantaneous physical memory peaks were
+outside the trace.
+
+The unchanged packaged source reused all 25 objects with zero compiler
+entries and zero links. The comment spared 23 objects by read receipt
+and reused two by raw IR. The XOR-to-OR edit emitted the interpreter
+and evaluation objects, linked all three reactors and changed the
+independent mask guest from 4 to 7. The unknown operand kept the
+selected generation and its guest result. A separate refusal while
+the pristine selection still held the 71 buffers returned the complete
+selection with identical row digests. Repair by the OR generation
+differed from pristine in backend-linker.o and two reactors; the
+unchanged repeat by the repaired generation restored the pristine
+products. Cancellation while the coordinator held the stock selection
+retired every build worker, kept the active generation and produced no
+stale result. The next click compiled 25 units, then reused the three
+reactor receipts. On the exact release, the observer fingerprinted all
+25 emitted objects on that recovery.
+
+At one worker the raw uploads occurred sequentially. At four requested
+workers the two unit intervals overlapped for 1.55–1.65 s in the four
+normal comment samples. The interpreter worker's sampled linear-memory
+capacity was 146,472,960 bytes and the separate evaluation worker's was
+116,457,472 bytes. The same single worker reused its 146,472,960-byte
+capacity for both units in the serial samples. These capacities include
+the compiler's other allocations. The exact input copy sizes come
+from the host boundary and the matching Wasm pointers.
+
+On a separate unmodified-release comment Rebuild, the coordinator's
+actual result post took 0.295 ms and all 71 sender buffers had zero
+length immediately afterward. The forced-cold comment emitted all
+25 objects and linked three reactors at both widths. Edit-to-observed
+result took 106.537 s at one worker and 40.709 s at four. The first
+four-worker cold observer completed six controls, then rejected a
+seventh unsupported step label. The extended observer ran the
+post-repair cold repeat separately. The packet preserves the original
+error and the completed requests.
+
+The five host-10 traces contain 69 button requests. All 61 accepted
+results matched the corresponding cold products and independent guest,
+with six refusals and two cancellations. For one post-cancel preparation
+trial, all three ordered reactor keys matched an inventory with 25
+individually observed cold digests. The separate exact-release recovery
+observed the emitted object bytes directly. The original producer's
+warm, cold and convergence traces also matched. The final four-worker
+cold repeat entered 25 units, performed three links, returned guest 4
+and restored the pristine hashes. The release's 191 asset digests
+matched again after the last run. The source change is this journal
+entry. The replay commands, allocation boundaries, paired samples,
+process samples, object ledgers and experimental browser observers are
+in the assignment evidence archive.
+
+The receiver verified the archive SHA-256
+`dc117ca01f21498acc60f31206cb40d185c51a00e258aa4109f4318ed5b5a650`
+and its 62 indexed files. Replaying the five original browser logs against
+the recipe in Pages commit `b04077a9` reproduced all 69 decisions and the
+paired timing summaries. With four workers requested, the same observer
+measured 4.226 s from edit to observed result for retained comment rebuilds
+(median of four) and 40.709 s for the forced-cold comment (one sample).
+The retained compiler entered two unit checks and skipped all three links.
+The cold compiler entered 25 units and linked all three reactors.
