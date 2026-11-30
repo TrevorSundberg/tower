@@ -240,17 +240,22 @@ export fn attenuate(value: f32*): f32 {
 
 The `vulkan1.1` and `webgpu-spirv` fragment profiles accept one smooth scalar
 f32 at location 0. Its pointer and loaded value may pass through local copies.
-The scale must be the checked f32 constant with bits `0x3f000000` on the right
-of the multiply. The left operand must resolve to the original input load.
-The result becomes `(red, 0, 0, 1)` at location 0. Addition, a different or
-dynamic factor, a second multiply of the product, and compute-stage f32
+The published `f55396ed` driver accepts the checked f32 constant 0.5 on
+the right of the multiply. The current source also accepts other normal
+binary32 constants and positive zero in that operand. The left operand must resolve to the original input load.
+The result becomes `(red, 0, 0, 1)` at location 0. Addition, a dynamic
+factor, a second multiply of the product, and compute-stage f32
 entries produce diagnostics.
 
 This shader uses device interpolation followed by one `OpFMul`. The supported
 domain is nonnegative finite input in [0, 1] with an interpolated value and
-half-product that are positive normal f32 or zero. Halving a normal value
+product that are positive normal f32 or zero. Halving a normal value
 in this domain is exact when the result remains normal. Subnormal handling,
 signed-zero preservation and exceptional values have no shader guarantee here.
+The emitter refuses subnormal, negative-zero, infinity and NaN constant
+payloads because the profiles request no floating-point preservation modes.
+A Tower unary minus is a separate operation. This lowering accepts a checked
+constant operand. `OpFMul` uses the device profile’s rounding behavior.
 CPU and staged arithmetic follow Tower's [strict binary32 contract](../../../docs/floating-point.md).
 
 ```bash
@@ -295,6 +300,17 @@ Chromium WebGPU on a Quadro RTX 6000 produced the same two frames with the
 offline-translated fragment. The canvas and X11 desktop captures matched the
 queue readback before and after the vertex edit. All 320 covered red values
 were within 5/8 code of the rational prediction. [WebGPU qualification](../../../docs/temporal-opcode-research-journal.md#half-scale-perspective-fragment-on-a-visible-webgpu-canvas)
+
+With the current source build, run the additional literal and native pixel checks:
+
+```sh
+TOWERC="$PWD/build/native/towerc" scaffolding/examples/shader_vertex_color/check build/factor-check --factors
+```
+
+The quarter and three-quarter fragments use the same input and result layout.
+The fifth capture, `three_quarter.rgba`, contains the original and edited
+frames. The CPU check multiplies the rational numerator by three and the
+denominator by four before applying the same 5/8-code red tolerance.
 
 ## Display the two configurations on Linux
 
