@@ -165768,3 +165768,58 @@ lossless views, compositor and client logs, replay commands, timings, failure
 logs and transition controls. Publication of the source belongs to the rendering
 manager. The distributed Linux download used for the baseline retains its
 published identity.
+
+### Three-quarter fragment in the visible WebGPU canvas
+
+Rendering job `b1ab7616-a5b2-43ba-91ba-ad1f688beb84` exercised the
+checked `three_quarters` entry from `bb8ff1d4`. The base canvas used
+unchanged JavaScript and the two compiled stages from the registered
+fixture. One and four compiler jobs emitted the same 384-byte SPIR-V
+fragment (`79d06d1dc93a4795f6d5832af1a864aad3f8874228284072a07027416b8c452c`).
+SPIRV-Tools accepted it for Vulkan 1.1. Naga's 317-byte WGSL matched
+the source passed to the browser pipeline. In Chromium 156.0.8078.114,
+the Vulkan backend selected the RTX 3060, driver 615.71.09. One pipeline
+produced both 64×32 draws. Between them, a four-byte copy changed the
+middle vertex from 0.5 to 0.75. Queue completion preceded readback.
+
+The manager verified all 65 indexed files in archive
+`4c77a39828398f166d1b5e0160f274f169e7b4de6a2272e00304b575a7b66cec`.
+Decoding the Chromium and X11 PNGs at their recorded canvas origins
+reproduced every RGB triplet in the fenced readback before and after the
+edit. Both Chromium emulation captures at DPR 1.375 and 2.625 also
+matched. The 16,384 readback bytes were identical to the earlier
+`5fb59952` Quadro Vulkan pair. In each image all 1,888 clear pixels
+matched exactly. Of 160 covered reds, 156 rounded to nearest and four
+were one code lower. The largest red errors were 357/656 and 319/608
+of a code, within the 5/8-code bound. The retained half-scale pair
+failed the three-quarter oracle. This was a staged browser fixture on
+a virtual desktop. It adds no browser-runtime or hosted sample change.
+
+### Win64 and Wayland presentation integration
+
+For Win64 `8afc933d`, the worker's pinned game and observer source
+`043f6792` remains reachable with the sealed six-member ZIP. Independent
+replay of the 42 Wine hardware frames joined acquisition, command buffer,
+pipeline 41, queue submit and successful presentation. All 84 fence waits
+succeeded. The three raw desktop crops exactly matched the earlier Linux
+RGBs. Wine SwiftShader also matched all 22,528 reference pixels at
+nearest. Integration retained the newer Linux and Cocoa row checker.
+The editable Win32 observer now saves the raw BGRX capture and converts
+its DIB rows in place before calling that checker. The merged observer
+compiled to x86-64 COFF with the checked-in compiler. The Windows workflow
+uses the sealed PEs from the worker source and retains a separate
+perspective report on pushes that exercise the transitions workflow.
+
+For Wayland `5a81305c`, all 945 indexed files verified. Independent
+replay matched each captured buffer to its compositor commit and present
+sequence, then decompressed all five distinct buffers and matched them
+with the sealed baseline. In six paired launches, the baseline showed a
+castle on the primary for 18.809–20.141 ms. The candidate kept the entire
+primary desktop unchanged and first showed the settled castle on the
+selected secondary. Launch-marker to first secondary castle had medians
+of 272.919 and 71.222 ms on Sway with llvmpipe. All twelve processes
+confirmed display 1, a 1600×900 drawable and 36 counted frames. The
+restoration checks retained the initial 720×450 and later 507×266 client
+on the same container. The public Linux archive still represents its
+original source. A package built with the repaired source needs its own
+release qualification.
