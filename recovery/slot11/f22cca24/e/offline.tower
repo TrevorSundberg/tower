@@ -1,0 +1,39 @@
+import tower;
+
+// Linux process boundary used only to qualify the exported build.
+struct SeccompFilter {}
+extern fn seccomp_init(action: u32): SeccompFilter*;
+extern fn seccomp_release(filter: SeccompFilter*): void;
+extern fn seccomp_syscall_resolve_name(name: u8*): i32;
+extern fn seccomp_rule_add_array(filter: SeccompFilter*, action: u32, syscall_number: i32, count: u32, args: void*): i32;
+extern fn seccomp_load(filter: SeccompFilter*): i32;
+extern fn socket(family: i32, kind: i32, protocol: i32): i32;
+extern fn execvp(file: u8*, argv: u8**): i32;
+extern fn puts(message: u8*): i32;
+extern fn __errno_location(): i32*;
+var Allow: u32 = 2147418112;
+var ErrnoAction: u32 = 327680;
+var PermissionDenied: i32 = 1;
+var Internet: i32 = 2;
+var Stream: i32 = 1;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 2 { puts("expected program and arguments"); return 2; }
+    var filter = seccomp_init(Allow);
+    if filter == null { puts("seccomp_init failed"); return 1; }
+    defer seccomp_release(filter);
+    var deny = ErrnoAction | convert(u32, PermissionDenied);
+    var calls: u8*[2]; calls[0] = "socket"; calls[1] = "connect";
+    for (var i: usize = 0; i < sizeof(decltype(calls)) / sizeof(u8*); i++) {
+        var number = seccomp_syscall_resolve_name(calls[i]);
+        if number < 0 || seccomp_rule_add_array(filter, deny, number, 0, null) != 0 {
+            puts("cannot add seccomp rule"); return 1;
+        }
+    }
+    if seccomp_load(filter) != 0 { puts("seccomp_load failed"); return 1; }
+    if socket(Internet, Stream, 0) != -1 || *__errno_location() != PermissionDenied {
+        puts("socket denial control failed"); return 1;
+    }
+    execvp(argv[1], argv + 1);
+    puts("execvp failed"); return 1;
+}

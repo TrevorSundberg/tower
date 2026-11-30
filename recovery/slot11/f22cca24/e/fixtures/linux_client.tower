@@ -1,0 +1,5 @@
+import tower;
+import library.graphics.vulkan.osd_checks.tower_client.shader_client;
+import library.graphics.vulkan.osd_checks.tower_client.sampled_image;
+import library.graphics.vulkan.osd_checks.tower_client.frame_client;
+export fn app_entry(): i32 { return 0; }
