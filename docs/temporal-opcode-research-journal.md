@@ -165577,3 +165577,82 @@ on a miss. Successful hits retain their reads and fresh parsing records the
 current edges. Read consistency and allocation errors remain sticky. Other
 disk observers keep their existing contract. The retired-import replay
 checks the next save through the actual stdout pipe.
+
+The final SDK was built from b1b32eddd7d4c3db666f52fa8547a92b5a520fab
+(tree b254ed8b6fb334676461678b882ba3fceb4fa4e5) by build-native.sh
+with an empty build cache and the verified checked-in Linux x64 bootstrap.
+On this Debian host three glibc start objects came from the LLVM 19.1.7
+sysroot via proot for hosted links. The first trial's unrestricted native
+link could not find Scrt1.o, and running all object builds under proot
+failed without a compiler diagnostic. The final clean recipe builds the
+object prerequisites outside proot. Both package inventories passed.
+The extracted SDK reproduced the shipped 1,923,192-byte paired application
+byte for byte. The frozen SDK and app archives have SHA-256
+b1c60a5487112d4f0301b73a54457252e0b3dd53fb1ca33fb7ba275066b954b3
+and 7c631382a91e026a81213cc18b97698fd86bc1260e036960f2ddb15370b0b411.
+
+On the production shared-comment save, baseline installation entries fell
+from four to zero and completed-import entries (module_cache_store) from
+17 to five. The remaining parses were shared and adjust on both sides,
+plus bonus on the left. Recursive module_clone entries fell from 32 to 12.
+Both ordinary frontend calls ran. Both link children and both dlopen calls
+ran, with zero optimizer, emitter, guest, join or score entries and one
+printing observer. The accepted score was 92. Changing the expression ran
+both guests and published 104. The invalid right sibling preserved 106
+and repair published 114. An equal save stayed silent. Startup traced
+missing scripts/foundation_syntax.tower and scripts/types.tower plus the
+selected resource files. Their bytes and statuses supplement the explicit
+3,637-byte Bedrock and 163-byte Foundation spans.
+
+Editing Foundation to add a 'deliver' return form allowed a shared body
+using it to publish 98. The invalid higher-priority Foundation syntax file
+then refused both installations before ordinary compilation. Restoring
+it re-exposed 98 and the next expression published 102. A later imported
+body failure reported shared.tower:4:12 and restored 102. A separate
+grammar-bearing wrapper dropped a transitive import and published 94.
+Saving the retired file produced zero stdout bytes, matching the predecessor.
+Across source, input, grammar and retired-import controllers, all 16 stream
+files (application and independent cold stdout and stderr per controller)
+matched their published controls at common paths. The cold executable
+used the pre-change provider. A first deliberately invalid grammar fixture
+used a legal empty production; the final test uses an unterminated terminal.
+A two-save repair could publish a valid restoration before the next save.
+The test now observes restoration before submitting the new expression.
+
+The benchmark used an AMD EPYC 7282 (16 cores/32 hardware threads,
+15.36 CPU quota), CPU 4 affinity, one resolver worker at a time and
+one-thread LLD. Warm OS caches, one warm-up process pair per size, then
+four alternating-order process pairs, seven A/B shared-comment edits per
+process. Each complete stdout line and independent cold run was checked.
+The stock/large adjust sources were 104/2,566 bytes. A high-bit control
+published 264/25 and score 578 with the 96 dependent updates. Median
+save-to-stdout fell from 546.546 to 107.830 ms and 559.275 to 123.363 ms.
+Every process pair improved. App CPU fell from 495.571 to 56.564 ms and
+507.930 to 71.905 ms. Median process-family wall/CPU seconds were
+10.090/9.960 to 6.810/6.680 (stock), 11.045/10.915 to 7.785/7.660
+(large). Family peak RSS was 92,464 to 101,026 KiB and 93,648 to
+101,848 KiB. Median additional glibc in-use bytes at the seven matched
+post-publication reports were 18,379,296 and 18,429,664. After pair close
+the candidate totals were 784,064 and 790,448 bytes for the whole process.
+
+Separate phase links measured grammar at 130.995 to zero ms (stock) and
+130.462 to zero (large). The ordinary frontend fell from 346.160 to
+44.795 ms and 356.796 to 53.796 ms. The remaining frontend work includes
+local import clones, the pure-code parses, checking and construction of
+the current Foundation. The two actual linker waits still cost 34.364 and
+34.770 ms. These measurements cover the serial installed coordinator.
+No cross-resolver sharing of world-local entities or parallel speedup was
+measured. The initial generation still enters both installs on each side.
+
+The native module-cache regression passed. Four installed controllers
+also passed under scoped ASan/leak and initialized TSan builds of the
+resolver services and parser unit. The map selects tower_work_host.o,
+pthread_join and the malloc allocator. Ten TSan startups refused the
+personality call before the affected tests ran successfully. The other
+SDK objects, LLVM and dynamically generated guests have separate coverage.
+The Tower instrumenter supports address and thread passes on this target;
+source-level UBSan is unavailable. Six real linker failures on comment
+edits, each followed by a successful alternate-expression publication,
+passed on each ordinary app. Assignment e90ff65c carries the source bundle,
+packages, rejected first trial, command recipes, actual entry traces,
+cold streams, process pairs, heap scopes and checks for manager pickup.
