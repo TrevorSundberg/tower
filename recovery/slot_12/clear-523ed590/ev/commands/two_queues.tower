@@ -1,0 +1,112 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.readback_clear;
+import library.graphics.vulkan.readback_validation;
+import library.graphics.vulkan.readback_completion;
+import library.graphics.vulkan.command_submission;
+
+// Linux x64 test ABI, vulkan_core.h 239.
+struct TimelineFeatures { sType: u32; pNext: void*; timelineSemaphore: u32; }
+struct SemaphoreTypeInfo { sType: u32; pNext: void*; semaphoreType: u32; initialValue: u64; }
+struct SemaphoreInfo { sType: u32; pNext: void*; flags: u32; }
+struct TimelineSubmit { sType: u32; pNext: void*; waitCount: u32; waits: u64*; signalCount: u32; signals: u64*; }
+struct HostSignal { sType: u32; pNext: void*; semaphore: VkSemaphoreHandle*; value: u64; }
+var TimelineFeatureTag: u32 = 1000207000;
+var SemaphoreTypeTag: u32 = 1000207002;
+var TimelineSubmitTag: u32 = 1000207003;
+var HostSignalTag: u32 = 1000207005;
+var SemaphoreTag: u32 = 9;
+var TimelineType: u32 = 1;
+var NotReady: i32 = 1;
+extern fn vkSignalSemaphore(device: VkDeviceHandle*, info: HostSignal*): i32;
+extern fn vkGetFenceStatus(device: VkDeviceHandle*, fence: VkFenceHandle*): i32;
+extern fn vkCreateSemaphore(device: VkDeviceHandle*, info: SemaphoreInfo*, allocator: VkAllocationCallbacks*, out: VkSemaphoreHandle**): i32;
+extern fn vkDestroySemaphore(device: VkDeviceHandle*, semaphore: VkSemaphoreHandle*, allocator: VkAllocationCallbacks*): void;
+extern fn exit(status: i32): void;
+
+fn check(name: u8*, result: i32): void { if !vk_ok(name, result) { exit(3); } }
+fn insist(ok: bool, message: u8*): void { if !ok { puts(message); exit(3); } }
+
+// GNU ld wraps just this call. All submits, status checks, drains and signals go to the driver.
+export fn __wrap_vkWaitForFences(device: VkDeviceHandle*, count: u32, fences: VkFenceHandle**, all: u32, timeout: u64): i32 {
+    puts("injected fence-wait failure"); return VkOutOfHostMemory;
+}
+
+fn exercise(): void {
+    var layer = "VK_LAYER_KHRONOS_validation";
+    var app: VkApplicationInfo = { sType: VkApplicationTag, apiVersion: VkApi13, ..default };
+    var info: VkInstanceCreateInfo = { sType: VkInstanceTag, pApplicationInfo: &app,
+        enabledLayerCount: 1, ppEnabledLayerNames: &layer, ..default };
+    var instance: VkInstanceHandle*;
+    check("vkCreateInstance", vkCreateInstance(&info, null, &instance));
+    defer vkDestroyInstance(instance, null);
+    var physical: VkPhysicalDeviceHandle*;
+    var count: u32 = 1;
+    check("vkEnumeratePhysicalDevices", vkEnumeratePhysicalDevices(instance, &count, &physical));
+    insist(count == 1, "Pin a single-device ICD");
+    var props: VkPhysicalDeviceProperties;
+    vkGetPhysicalDeviceProperties(physical, &props); puts(&props.deviceName[0]);
+    readback_number("driver_version", props.driverVersion);
+    var families: u32 = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(physical, &families, null);
+    insist(families > 0, "missing family 0");
+    var family: VkQueueFamilyProperties;
+    families = 1; vkGetPhysicalDeviceQueueFamilyProperties(physical, &families, &family);
+    var priorities: f32[2]; priorities[0] = 1.0; priorities[1] = 1.0;
+    var queues = convert(u32, sizeof(decltype(priorities)) / sizeof(f32));
+    insist(family.queueCount >= queues && (family.queueFlags & VkGraphicsQueue) != 0, "need two graphics queues in family 0");
+    var timeline: TimelineFeatures = { sType: TimelineFeatureTag, ..default };
+    var features: VkPhysicalDeviceFeatures2 = { sType: VkFeatures2Tag, pNext: bits(void*, &timeline), ..default };
+    vkGetPhysicalDeviceFeatures2(physical, &features);
+    insist(timeline.timelineSemaphore != 0, "need timelineSemaphore");
+    var qinfo: VkDeviceQueueCreateInfo = { sType: VkQueueCreateTag, queueFamilyIndex: 0, queueCount: queues, pQueuePriorities: &priorities[0], ..default };
+    var dinfo: VkDeviceCreateInfo = { sType: VkDeviceCreateTag, pNext: bits(void*, &timeline), pQueueCreateInfos: &qinfo, queueCreateInfoCount: 1, ..default };
+    var device: VkDeviceHandle*;
+    check("vkCreateDevice", vkCreateDevice(physical, &dinfo, null, &device));
+    defer vkDestroyDevice(device, null);
+    var primary: VkQueueHandle*; var other: VkQueueHandle*;
+    vkGetDeviceQueue(device, 0, 0, &primary); vkGetDeviceQueue(device, 0, 1, &other);
+    insist(primary != other && primary != null && other != null, "missing distinct queues");
+    var stype: SemaphoreTypeInfo = { sType: SemaphoreTypeTag, semaphoreType: TimelineType, ..default };
+    var sinfo: SemaphoreInfo = { sType: SemaphoreTag, pNext: bits(void*, &stype), ..default };
+    var semaphore: VkSemaphoreHandle*;
+    check("vkCreateSemaphore", vkCreateSemaphore(device, &sinfo, null, &semaphore));
+    defer vkDestroySemaphore(device, semaphore, null);
+    var finfo: VkFenceCreateInfo = { sType: VkFenceTag, ..default };
+    var marker: VkFenceHandle*; var fence: VkFenceHandle*;
+    check("vkCreateFence(other)", vkCreateFence(device, &finfo, null, &marker));
+    defer vkDestroyFence(device, marker, null);
+    check("vkCreateFence(primary)", vkCreateFence(device, &finfo, null, &fence));
+    defer vkDestroyFence(device, fence, null);
+    var pool_info: VkCommandPoolCreateInfo = { sType: VkCommandPoolTag, ..default };
+    var pool: VkCommandPoolHandle*;
+    check("vkCreateCommandPool", vkCreateCommandPool(device, &pool_info, null, &pool));
+    defer vkDestroyCommandPool(device, pool, null);
+    var alloc_info: VkCommandBufferAllocateInfo = { sType: VkCommandAllocateTag, commandPool: pool, commandBufferCount: 1, ..default };
+    var cmd: VkCommandBufferHandle*;
+    check("vkAllocateCommandBuffers", vkAllocateCommandBuffers(device, &alloc_info, &cmd));
+    var begin: VkCommandBufferBeginInfo = { sType: VkCommandBeginTag, ..default };
+    check("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &begin)); check("vkEndCommandBuffer", vkEndCommandBuffer(cmd));
+    var target: u64 = 1;
+    var gate: TimelineSubmit = { sType: TimelineSubmitTag, waitCount: 1, waits: &target, ..default };
+    var stage = VkStageTop;
+    var submit: VkSubmitInfo = { sType: VkSubmitTag, pNext: bits(void*, &gate), waitSemaphoreCount: 1,
+        pWaitSemaphores: &semaphore, pWaitDstStageMask: &stage, ..default };
+    check("vkQueueSubmit(other)", vkQueueSubmit(other, 1, &submit, marker));
+    insist(vkGetFenceStatus(device, marker) == NotReady, "other submission must wait");
+    puts("queue 1 submitted and pending on host signal");
+    var commands: VkSubmitInfo = { sType: VkSubmitTag, commandBufferCount: 1, pCommandBuffers: &cmd, ..default };
+    var result = tower_vk_queue_submit_one_v1(primary, &commands, fence);
+    check("queue 0 real SDK submit", result);
+    insist(!vk_complete_submission(device, primary, fence, result, { submit: "vkQueueSubmit", submitted: "queue 0 submitted", wait: "vkWaitForFences", signaled: "fence=signaled" }), "failed fence authorized consumption");
+    check("primary fence after recovery", vkGetFenceStatus(device, fence));
+    insist(vkGetFenceStatus(device, marker) == NotReady, "queue 1 unexpectedly completed");
+    puts("after recovery queue 0 fence signaled and queue 1 fence pending");
+    var signal: HostSignal = { sType: HostSignalTag, semaphore: semaphore, value: target, ..default };
+    check("vkSignalSemaphore", vkSignalSemaphore(device, &signal));
+    check("vkQueueWaitIdle(other)", vkQueueWaitIdle(other));
+    check("other fence after signal", vkGetFenceStatus(device, marker));
+    puts("queue 1 fence signaled after host release");
+}
+export fn main(): i32 { exercise(); return 0; }
