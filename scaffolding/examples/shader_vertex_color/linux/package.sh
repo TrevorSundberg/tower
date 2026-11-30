@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Assemble the two qualified shader stages with the published dual-backend SDL.
+# Assemble the qualified vertex-color window and shader stages with the published dual-backend SDL.
 set -euo pipefail
 if [[ $# != 3 ]]; then
-    echo "Usage: $0 c532e243-evidence.tar.gz tower-vulkan-window-5824adeb-linux-x64.tar.gz NEW-OUTPUT.tar.gz" >&2
+    echo "Usage: $0 THREE-QUARTER-BUILD-DIRECTORY tower-vulkan-window-5824adeb-linux-x64.tar.gz NEW-OUTPUT.tar.gz" >&2
     exit 2
 fi
 recipe=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -14,13 +14,13 @@ stage=$(mktemp -d -- "$(dirname -- "$out")/.vertex-color.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 cd "$stage"
 printf '%s  %s\n' \
-    bddfd1bcb9da51ed08f64729e992bda4bf09205c3646dbe090e82539b3b98102 "$sample" \
     b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5 "$desktop" | sha256sum -c -
-tar -xzf "$sample" ./build/{tower_vulkan_window,vertex.spv,fragment.spv,run}
 tar -xzf "$desktop" tower-vulkan-window/{lib,licenses}
 pkg=tower-vertex-color
 mkdir "$pkg"
-mv build/{tower_vulkan_window,vertex.spv,fragment.spv,run} tower-vulkan-window/{lib,licenses} "$pkg/"
+cp -- "$sample"/{tower_vulkan_window,run,vertex.spv,fragment.spv,perspective_vertex.spv,smooth_fragment.spv,three_quarter_fragment.spv} "$pkg/"
+(cd "$pkg" && sha256sum -c "$recipe/window.sha256")
+mv tower-vulkan-window/{lib,licenses} "$pkg/"
 install -m 755 "$recipe/open" "$pkg/open"
 install -m 644 "$recipe/README.md" "$pkg/README.md"
 (
