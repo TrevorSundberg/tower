@@ -158654,3 +158654,87 @@ exit repair. These software-rendered runs establish window behavior on
 this Weston configuration. This documentation update changes no executable
 and introduces no new performance or sanitizer result. The independent
 floating borderless and Cairo title-bar test is queued as `23fcb465`.
+
+### Linux edit rejection and archive publication on host 12
+
+Assignment 541e1a4c starts at 6e08ecfb, a descendant of published
+10c76410. All three required e48b4248 evidence members and their containing
+archive matched the supplied SHA-256 manifest. The previous experiment's
+published control withdrew the selected object, depfile and compiler but a
+separate compiler installed and ran a script application from the stale SDK.
+Its candidate reread 197,161,363 bytes of fixed providers per qualified save.
+This repair starts at the ordinary edit driver and retains its unconditional
+archive updates for affected members and its executable link on valid saves.
+
+The builder creates host.a for the linker and installs both script-linux-x64.a
+and script-native-linux-x64.a before entering the edit loop. A selected host
+object belongs to the first two archives. A selected frontend object belongs
+to the script service only. The native extension contains the script native
+session object and two frozen backend objects. The builder excludes its
+generated registry source from selection. The native watch application needs
+both installed archives. A source failure on the first request can therefore
+expose a usable stale SDK even when the session has never published an ELF.
+
+The session owns its output directory. Readers inspect names only after the
+flushed reply or terminal exit. The driver parks the three accepted archives
+by rename, copies just the archives receiving a member update with Linux
+sendfile, and hard-links the frozen ones. The accepted inodes remain private
+until the ordinary linker succeeds. Rejection and link failure withdraw the
+working paths and retain the last complete inputs for the next request.
+An archiver failure still terminates the ordinary entry with status 2. The
+object compiler and its retained history have the same ownership as before.
+
+**Implementation and evidence.** Local implementation 1880629d used the
+ordinary Linux build entry, pinned Linux x64 seed 45cf8ad4 and Debian LLVM
+19.1.7. Four setup lanes built a 72-file package which reproduced itself.
+The full entry and focused link produced the same edit helper, SHA-256
+fa187d52045d81f2a9c81fba3af7a939f33bbaf40161c96336176f0eca701dbf.
+The regression extends linux_edit_oracle to check three archives as well as
+the selected object, depfile, guest streams and driver executable.
+
+On the unmodified entry, a fresh compiler beside the rejected SDK installed
+and ran both the script session and the native-watch application after a
+rejected first save and after rejection following a successful expression edit.
+The repaired entry diagnosed missing script-linux-x64.a or
+script-native-linux-x64.a respectively, with no application or depfile.
+Repeated rejection preserved the private set. Undo restored the cold
+products, including the installed consumer binaries, depfiles and streams.
+Cold archives held four host members, eighteen script service members and
+three native extension members. Each extracted member matched its object.
+
+Injecting a missing member in only the second archiver after the first
+succeeded exited 2. Both accepted mutable archives kept their original
+bytes, device, inode, mode and mtime. Both installed archives, the ELF, host.a,
+object and depfile were absent. In a separate session a malformed explicit
+object reached the linker after the archives were updated. The reply reported
+failure and one link. Restoring that input gave the cold expression products
+and runnable consumer applications on the same connection. Fresh-mode
+frontend and ordinary-mode driver selections also matched cold rejection and
+recovery. The complete raw packets include the initial case-sensitive
+diagnostic assertion and a shell trace that contaminated a cold stderr
+capture. Corrected harness runs passed both checks.
+
+The AMD EPYC 7282 had 16 cores, 32 hardware threads, affinity 0–31 and a
+15.36-CPU quota. One edit worker and one linker lane ran in fresh sessions
+with warm file caches under both host timing locks. The three matched
+seven-save blocks alternated order. Median wall/CPU seconds were
+6.268/6.174 for independent ordinary, 4.863/4.760 for retained before and
+4.899/4.814 for retained after. The three paired wall differences were
++0.036, −0.008 and −0.005 s. Median self peak RSS was 144,164/143,936 KiB
+before/after. Median child peaks were 79,292/79,288 KiB. Each valid host
+update copied 46,360 and 2,268,118 bytes and linked the unchanged 460,352-byte
+native extension by inode. The source object, all archive bytes, ELF and
+diagnostics were compared outside the timed intervals. Separate warm
+filesystem, fresh-output one-shot package builds took 38.410/37.108/38.351 s
+for base/expression/comment. The worker packet has all 63 scored requests,
+cold CLI timings, independent process statuses and exact commands.
+
+ASan with leak detection and TSan with halt-on-error each completed the
+seven saves. Nine TSan starts encountered the host personality restriction
+before one initialized. The instrumented main includes the inlined archive
+transfer. Link maps identify host.a's runtime-allocate.o and tower_work_host.o.
+The other compiler providers used ordinary objects. Source-level UBSan is
+unavailable in this tool. The reply-boundary tests exercise one owner on a
+writable filesystem. Concurrent inspection during a save and power-loss
+recovery are outside this protocol. The local source and evidence bundle
+are for coordinator review and publication.
