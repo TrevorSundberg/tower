@@ -123427,3 +123427,38 @@ The deployment manifest SHA-256 is
 `2240f2880f0231e5a72b7fc9c9802c2eb6eaf94d2b4252979a922f68dca711d7`.
 The prepublication HTTPS endpoint returned an older 109-asset manifest.
 Hosted verification uses the candidate digest to distinguish the rollout.
+
+### Native float driver sanitizer replay at 1094e8cb
+
+Vast 2 restored the CMake cache recorded in receipt b421e0f5 and rebuilt
+the release driver from the public 1094e8cb tree with LLVM 19.1.7 and the
+checked-in bootstrap. All seven focused CTests ran and passed in 2.09 s.
+The executable and all 59 resources matched the Linux development package
+at 81dd9e5c. The compiler and its numeric fixtures required no repair.
+
+Receipt a693469e covers 24 runs of the scalar and width fixtures through
+the ordinary driver. Each of the release, AddressSanitizer and
+ThreadSanitizer compilers ran both fixtures at one and four jobs with
+default strict and opt-in hardware lowering. All 48 compile or link
+invocations and 24 guest executions passed on the first attempt.
+The manager verified all 714 packet hashes, compared raw and optimized
+LLVM across profiles and job counts within each mode, compared the objects,
+executables and stdout against the prior release packet, and checked each
+guest's stdout against its numeric oracle and its stderr for emptiness.
+
+Emitter disassembly showed sanitizer hooks on the comparison and conversion
+paths. Both link maps included the production allocator and pthread
+transport. Neither sanitizer reported a finding. System LLVM and generated
+guests ran without instrumentation. Tower has no source-level UBSan profile.
+An initial inspection missed TSan's LLVM invoke instructions. Checking both
+call forms on the same saved IR resolved the inspection failure. The nine
+instrumented runtime files differed from the release files only in the
+first ModuleID comment, which contains the build path.
+
+Each profile made 16 driver invocations on the Ryzen 5 3600. Total wall
+times were 8.81 s for release, 41.84 s for ASan and 118.27 s for TSan.
+Maximum process RSS was 118828, 610876 and 269088 KiB respectively. These
+are single qualification samples. The evidence archive SHA-256 is
+`f223cebd5e095a7b1e35f979f9c6f5797ead2d6b9113d784e33eda57a23da240`.
+This journal update reuses the Pages assets from 4290907e. When checked,
+the public HTTPS build receipt still identified a580e70a.
