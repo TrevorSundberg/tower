@@ -28,7 +28,7 @@ set -eu
 export PATH="$(llvm-config-19 --bindir):$PATH"
 c="$SDK/towerc"
 resources="$SDK/share/tower"
-llvm="$(llvm-config-19 --libdir)/libLLVM.so.19.1"
+llvm=${LLVM_LIBRARY:-$(llvm-config-19 --link-shared --libfiles)}
 src="$PWD/scaffolding"
 trial="$src/tests/script_host_join"
 out=$(mktemp -d)
