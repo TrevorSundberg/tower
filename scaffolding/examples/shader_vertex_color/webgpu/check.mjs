@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 
 function observe() {
-  const state = window.vertexTrace = {events:[], pipelines:[], bound:[], errors:[]};
+  const state = window.vertexTrace = {events:[], pipelines:[], bound:[], uploads:{}, errors:[]};
   const sources = new WeakMap(), pipelines = new WeakMap(), handles = new WeakMap();
   let next = 0;
   function handle(value) {
@@ -28,6 +28,20 @@ function observe() {
     window.vertexDevice = device;
     return device;
   });
+  const mappedUploads = new WeakMap();
+  hook(GPUBuffer.prototype, 'getMappedRange', (buffer, _, bytes) => {
+    if (buffer.usage & GPUBufferUsage.COPY_SRC) mappedUploads.set(buffer, bytes);
+    return bytes;
+  });
+  const unmap = GPUBuffer.prototype.unmap;
+  GPUBuffer.prototype.unmap = function() {
+    const bytes = mappedUploads.get(this);
+    if (bytes) {
+      state.uploads[this.label] = Array.from(new Uint8Array(bytes));
+      mappedUploads.delete(this);
+    }
+    return unmap.call(this);
+  };
   hook(GPUDevice.prototype, 'createShaderModule', (_, [desc], module) => {
     sources.set(module, desc.code);
     return module;
@@ -91,20 +105,29 @@ async function waitFrame(page, name) {
   }, name);
 }
 
-export async function checkMobileVertexFrames(browser, url, out, inputs) {
+async function openExample(page, url, link) {
+  await page.goto(url);
+  if (link) {
+    await page.locator(`a[href="${link}"]`).click();
+    await page.waitForURL(new URL(link, url).href);
+    console.log('Followed Playground link', page.url());
+  }
+}
+
+async function checkMobileVertexFrames(browser, url, link, out, frames) {
   const viewport = {width:393, height:851};
   const context = await browser.newContext({viewport, isMobile:true, hasTouch:true, deviceScaleFactor:2.625});
   try {
     const page = await context.newPage();
     await page.addInitScript(observe);
     const session = await context.newCDPSession(page);
-    await page.goto(url);
+    await openExample(page, url, link);
     for (const dpr of [2.625, 1.375]) {
       await session.send('Emulation.setDeviceMetricsOverride',
         {...viewport, mobile:true, deviceScaleFactor:dpr});
       const dir = join(out, 'mobile-' + dpr);
       await mkdir(dir, {recursive:true});
-      for (const name of ['original', 'swapped']) {
+      for (const [name, expected] of frames) {
         await page.locator('#' + name).click();
         await waitFrame(page, name);
         const g = await page.evaluate(async () => {
@@ -113,11 +136,13 @@ export async function checkMobileVertexFrames(browser, url, out, inputs) {
           const canvas = document.querySelector('canvas'), rect = canvas.getBoundingClientRect();
           const v = visualViewport;
           return {dpr:devicePixelRatio, scale:v.scale, backing:[canvas.width, canvas.height],
-            rect:rect.toJSON(), offset:[v.offsetLeft, v.offsetTop]};
+            rect:rect.toJSON(), offset:[v.offsetLeft, v.offsetTop], adapter:vertexTrace.adapter};
         });
         const prefix = join(dir, name);
         await writeFile(prefix + '.geometry.json', JSON.stringify(g));
         assert.deepEqual([g.dpr, g.scale, ...g.backing], [dpr, 1, 64, 32]);
+        assert.equal(g.adapter.isFallbackAdapter, false);
+        assert.match(g.adapter.type, /discrete|integrated/i);
         const [x, y, w, h] = [g.rect.x-g.offset[0], g.rect.y-g.offset[1], g.rect.width, g.rect.height]
           .map(css => Math.round(css * dpr));
         assert.deepEqual([w, h], g.backing);
@@ -131,7 +156,8 @@ export async function checkMobileVertexFrames(browser, url, out, inputs) {
           [Math.round(viewport.width*dpr), Math.round(viewport.height*dpr)]);
         const frame = new png.PNG({width:w, height:h});
         png.PNG.bitblt(surface, frame, x, y, w, h, 0, 0);
-        assert.deepEqual(frame.data, await readFile(join(inputs, name + '.rgba')));
+        await writeFile(prefix + '.canvas.rgba', frame.data);
+        assert.deepEqual(frame.data, expected);
       }
     }
   } finally {
@@ -139,7 +165,9 @@ export async function checkMobileVertexFrames(browser, url, out, inputs) {
   }
 }
 
-export async function checkVertexFrames(page, cdp, url, out, inputs, perspectiveReplay) {
+export async function checkVertexFrames(page, cdp, url, out, inputs, perspectiveReplay, fromPlayground) {
+  const link = fromPlayground && './shader_perspective/';
+  const frames = new Map();
   const count = perspectiveReplay ? 3 : 6;
   const streamBytes = 4 * count;
   await page.addInitScript(observe);
@@ -152,7 +180,8 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
   for (const incomplete of perspectiveReplay ? [false] : [false, true]) {
     const dir = join(out, incomplete ? 'incomplete' : 'full');
     await mkdir(dir, {recursive:true});
-    await page.goto(url + (incomplete ? '?incomplete-swap' : ''));
+    if (incomplete) await page.goto(new URL('?incomplete-swap', page.url()).href);
+    else await openExample(page, url, link);
     await waitFrame(page, 'original');
     const raw = Buffer.from(await page.evaluate(() => window.readVertexFrames()));
     const trace = await page.evaluate(() => window.vertexTrace);
@@ -172,6 +201,9 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
       const bytes = Buffer.from(pipeline[stage],'utf8');
       await writeFile(join(dir,stage + '.bound.wgsl'),bytes);
       assert.deepEqual(bytes,await readFile(join(inputs,stage + '.wgsl')));
+    }
+    for (const stream of ['positions', 'colors']) {
+      assert.deepEqual(Buffer.from(trace.uploads[stream + ' upload']), await readFile(join(inputs, stream + '.bin')));
     }
     const events = trace.events;
     const bindings = events.filter(([op]) => op === 'vertex');
@@ -228,6 +260,7 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
       await page.screenshot({path:prefix + '.png'});
       execFileSync('python3',['-c',extractPixels,prefix,...[geometry.x,geometry.y,64,32,...geometry.viewport,...geometry.screen,...geometry.origin].map(String)]);
       const frame = rgba.subarray(index * 8192,(index+1) * 8192);
+      if (!incomplete) frames.set(name, frame);
       if (incomplete && index) {
         const control = await readFile(join(inputs,'native-incomplete.rgba'));
         assert.deepEqual(frame,control.subarray(8192));
@@ -266,8 +299,7 @@ export async function checkVertexFrames(page, cdp, url, out, inputs, perspective
   }
   if (perspectiveReplay) {
     execFileSync(perspectiveReplay, [join(out,'full','readback.rgba'),'unequal'], {stdio:'inherit'});
-    return;
   }
-  await checkMobileVertexFrames(page.context().browser(), url, out, inputs);
-  console.log('Texture, desktop and mobile surfaces verified; incomplete swap reproduced.');
+  await checkMobileVertexFrames(page.context().browser(), url, link, out, frames);
+  console.log('Both frames matched the desktop and mobile surfaces.');
 }

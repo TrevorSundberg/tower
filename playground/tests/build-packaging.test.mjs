@@ -63,6 +63,19 @@ test('deployment bundles remove stale backends, require complete packs and check
       const manifest = JSON.parse(await readFile(path.join(dist, 'deployment-manifest.json')));
       for (const worker of ['temporal-project-worker.js', 'graphics-worker.js'])
         assert.ok(manifest.assets[worker], 'missing project worker: ' + worker);
+      for (const scene of ['shader_vertex_color', 'shader_perspective']) {
+        for (const file of ['index.html','page.mjs','presentation.mjs','vertex.wgsl','fragment.wgsl','positions.bin','colors.bin'])
+          assert.ok(manifest.assets[scene + '/' + file], scene + '/' + file);
+      }
+      // e21eb196 Tower stages translated by Naga and the checked Tower vertex fixture.
+      const perspective = {
+        'vertex.wgsl':'bb1498c8ee8c8c8830f8db700a30a456328074b53ab57a1f1b4fb1287d93706e',
+        'fragment.wgsl':'8d0b8d8464be94e4197a6179ae73330c6d5900fd808b3b52effa9805b271363c',
+        'positions.bin':'8844b781327e7e8e50af8b4ced2ff4b11e398e55a4fad14189e251d0b7d7c7c5',
+        'colors.bin':'c215755794210e90d92868eb5012e9d07820ff8605477a9de6e9744d7ba3cbe9',
+      };
+      for (const [file, hash] of Object.entries(perspective))
+        assert.equal(manifest.assets['shader_perspective/' + file], hash, file);
       const files = (await readdir(dist, {recursive:true, withFileTypes:true})).filter(entry => entry.isFile());
       assert.equal(Object.keys(manifest.assets).length, files.length - 1);
       for (const [name, hash] of Object.entries(manifest.assets))
@@ -111,7 +124,7 @@ test('deployment bundles remove stale backends, require complete packs and check
     assert.ok(!ids.includes('tower:compiler'), 'the compiler project comes from its own recipe');
     t.diagnostic(`Verified ${ids.length} catalog examples`);
     const retired = ['temporal_receipt/index.html', 'byte_inspector/index.html',
-      'shader_indirect/index.html', 'shader_vertex_color/index.html', 'temporal_receipt/fare.wasm',
+      'shader_indirect/index.html', 'temporal_receipt/fare.wasm',
       'byte_inspector/byte_inspector.wasm'];
     for (const name of retired) await assert.rejects(readFile(path.join(dist, name)), {code:'ENOENT'});
     for (const download of [
