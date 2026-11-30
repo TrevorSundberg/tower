@@ -21,6 +21,14 @@
     <li><a href="./tower-vulkan-window-b63a32f8-linux-x64.tar.gz" download>Download the Linux x86-64 castle (1.3 MB)</a></li>
     <li><a href="./tower-vulkan-window-60c00e53-win64.zip" download>Download the Windows x64 castle (1.2 MB)</a></li>
   </ul>
+  <h2>macOS perspective triangle</h2>
+  <p><a href="./tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz" download="Tower-Bound-Vertex-macOS-universal.tar.gz">Download the macOS perspective triangle (6.4 MB)</a></p>
+  <p>Press <kbd>C</kbd> to change the red value of one vertex from 0.5 to 0.75, then resize the window. The original, edited and resized frames matched the perspective reference on an arm64 Mac with an Apple Virtual display.</p>
+  <p>Save the archive in its own folder. In Terminal, check its SHA-256 against <code>693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035</code>, then extract and launch the sample from that folder.</p>
+  <pre><code>shasum -a 256 Tower-Bound-Vertex-macOS-universal.tar.gz
+tar -xzf Tower-Bound-Vertex-macOS-universal.tar.gz
+codesign --verify --deep --strict "Tower Vulkan Window.app"
+"Tower Vulkan Window.app/Contents/MacOS/TowerVulkanWindow" --bound-vertex --perspective --adapter 0</code></pre>
   <h2>Run the macOS shader window</h2>
   <p>This universal app draws color bands on Apple silicon and Intel Macs running macOS 12 or later. It requires a Metal device that supports Vulkan 1.3 dynamic rendering through the bundled MoltenVK.</p>
   <p>In Terminal, run <code>shasum -a 256 Tower-Shader-Window-macOS-universal.tar.gz</code> in the download directory. Check that the digest is <code>7d57af55c403265ee60944223a398dc684fd36805cca7a3ec596f49cbd6e15db</code>, then extract the app and check its ad-hoc development signature. Gatekeeper may ask for local approval.</p>

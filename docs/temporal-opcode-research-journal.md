@@ -166268,3 +166268,33 @@ of 357/656, 319/608 and 89/160 of one UNORM code, respectively. Both
 64×32 images matched the previously fenced offscreen RGB byte for byte.
 The live GPU run used worker 825de0e4. The integrated executable and
 checker were built and exercised locally with the retained desktop data.
+
+### Playground download for the macOS perspective triangle
+
+Host 10 started at main `3e59a792d9a3cdf869675794612b2df8817cb79a`,
+a descendant of `d3e04897`. The acceptance check is a distinct download
+with its launch command and the same bytes on desktop and mobile Chromium
+as the archive used by [Apple silicon job 142012993647](https://github.com/TrevorSundberg/tower/actions/runs/46464785239/job/142012993647).
+
+The verified input packet from worker 5240f055 had no required member
+selectors. Its cross-built tar hashed to
+`ca34ffa681df933ad219ee0247eddfd22a15d8d70e54296d048b6e3c94bfadfc`.
+The download comes from CI artifact 15399229358, suite 125677501778.
+The public ZIP (6,446,334 bytes) matched the GitHub artifact digest
+`5eb694ad68c7bbd4def92122ec72a7c2c024fa1ccb3476e07d0a24d5e6c4e08f`.
+Its inner tar (6,380,079 bytes) matched the native transport receipt,
+`693e47adf8fbc480812487f4459791e931c6cc065476712fe98940da2db09035`.
+The transport recorded app source `7f8d3bbb` and compiler `bb8ff1d4`.
+The page gives this tar its original suggested filename and a separate
+extraction folder because both Mac downloads contain the same app name.
+
+The seven transport checks and all 59 report checks passed with
+`sha256sum -c SHA256SUMS`. The extracted app, SDL, loader, MoltenVK and
+eight shader source/module files matched all twelve digests in the Mac
+guest log. The packager's `llvm-lipo` / `llvm-otool` checks found a code
+signature load command in both slices of all four binaries. The retained
+Darwin log records deep, strict signature verification. Both perspective
+modules matched the earlier worker packet byte for byte and passed
+`spirv-val --target-env vulkan1.1`. The recorded native comparison covers
+arm64 on the Apple Virtual display, including the single vertex edit and
+resize. See the [native pixel measurements](#apple-silicon-window-through-a-perspective-edit-and-resize).

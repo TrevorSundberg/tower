@@ -132,6 +132,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       'index.html',
       'tower-shader-window-a4586805-macos-universal.tar.gz',
       'tower-shader-window-b63a32f8-macos-universal.tar.gz',
+      'tower-perspective-triangle-7f8d3bbb-macos-universal.tar.gz',
       'tower-vulkan-window-b111f81d-linux-x64.tar.gz',
       'tower-vulkan-window-b63a32f8-linux-x64.tar.gz',
       'tower-vulkan-window-60c00e53-win64.zip',
