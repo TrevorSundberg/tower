@@ -16,6 +16,7 @@ extern fn backend_frame_region_value(backend: void*): bool;
 extern fn backend_frame_bitcode(backend: void*): void*;
 extern fn LLVMGetBufferStart(buffer: void*): u8*;
 extern fn LLVMGetBufferSize(buffer: void*): usize;
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes: u8*, count: usize, name: u8*): void*;
 extern fn LLVMDisposeMemoryBuffer(buffer: void*): void;
 extern fn mkdtemp(template: u8*): u8*;
 extern fn unlink(path: u8*): i32;
@@ -34,6 +35,7 @@ struct ScriptNativeModule {
     artifact: ByteBuffer;
     bitcode: void*; // Owned LLVM memory buffer, frozen before emission.
     object: ByteBuffer;
+    lowered: void*; // Input to this provider's fixed optimization pipeline.
 }
 
 fn script_native_path(out: ByteBuffer*, base: u8*, suffix: u8*): bool {
@@ -61,10 +63,34 @@ fn script_native_release(resource: void*): bool {
         driver_error("Cannot close script module: ", dlerror()); return false;
     }
     if m.bitcode != null { LLVMDisposeMemoryBuffer(m.bitcode); }
+    if m.lowered != null { LLVMDisposeMemoryBuffer(m.lowered); }
     bytes_dispose(&m.object);
     bytes_dispose(&m.artifact);
     free(m);
     return true;
+}
+
+fn script_bitcode_equal(a: void*, b: void*): bool {
+    return a != null && b != null && LLVMGetBufferSize(a) == LLVMGetBufferSize(b)
+        && memcmp(LLVMGetBufferStart(a), LLVMGetBufferStart(b), LLVMGetBufferSize(a)) == 0;
+}
+
+fn script_copy_object(m: ScriptNativeModule*, previous: ScriptNativeModule*, path: u8*): bool {
+    if !bytes_append(&m.object, previous.object.data, previous.object.length) {
+        driver_error("Cannot copy retained script object: ", path); return false;
+    }
+    if !driver_write_file(path, m.object.data, m.object.length) {
+        driver_error("Cannot write retained script object: ", path); return false;
+    }
+    return true;
+}
+
+fn script_lowering_error(b: void*, g: ScriptGeneration*): bool {
+    var source = &g.request.text[DriverSourceText];
+    var reason = backend_error(b);
+    if reason[0] == 0 { reason = "Cannot lower the checked script for x86-64 GNU/Linux"; }
+    driver_report(reason, backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
+    return false;
 }
 
 fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: bool, m: ScriptNativeModule*, previous: ScriptNativeModule*): bool {
@@ -75,33 +101,33 @@ fn script_native_object(g: ScriptGeneration*, path: u8*, framed: bool, compare: 
     if backend_error(b)[0] != 0 || backend_pointer_bytes(b) != convert(u32, sizeof(usize))
         || (framed && !backend_enable_temporal_profile(b, BackendExecutionProfile.TemporalFrameV1))
         || !backend_retain_ir(b, false)
-        || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true)
-        || !backend_optimize(b, true) {
-        var source = &g.request.text[DriverSourceText];
-        var reason = backend_error(b);
-        if reason[0] == 0 { reason = "Cannot lower the checked script for x86-64 GNU/Linux"; }
-        driver_report(reason, backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
-        return false;
+        || !backend_lower(b, program.root, program.functions.data, program.functions.length, backend_pointer_bytes(b), true) {
+        return script_lowering_error(b, g);
     }
     // Only this provider constructs these entries. Every machine uses the same
     // process LLVM, x86_64-pc-linux-gnu, generic CPU, no features, default
     // codegen/model and PIC. The frame-v1 export and lowering are fixed above.
-    if compare && framed && backend_frame_region_value(b) {
-        m.bitcode = backend_frame_bitcode(b);
-        if m.bitcode == null { driver_error("Cannot serialize frame module: ", path); return false; }
-        if previous != null && previous.bitcode != null
-            && LLVMGetBufferSize(m.bitcode) == LLVMGetBufferSize(previous.bitcode)
-            && memcmp(LLVMGetBufferStart(m.bitcode), LLVMGetBufferStart(previous.bitcode), LLVMGetBufferSize(m.bitcode)) == 0 {
-            // The candidate may outlive its incumbent after a mixed edit.
-            if !bytes_append(&m.object, previous.object.data, previous.object.length) {
-                driver_error("Cannot copy retained script object: ", path); return false;
-            }
-            if !driver_write_file(path, m.object.data, m.object.length) {
-                driver_error("Cannot write retained script object: ", path); return false;
-            }
-            return true;
+    if compare && framed {
+        m.lowered = backend_frame_bitcode(b);
+        if m.lowered == null { driver_error("Cannot serialize lowered frame module: ", path); return false; }
+        // Only a successfully optimized, verified and region-eligible incumbent
+        // owns an optimized key. Its object and witness outlive this borrow.
+        if previous != null && previous.bitcode != null && script_bitcode_equal(m.lowered, previous.lowered) {
+            m.bitcode = LLVMCreateMemoryBufferWithMemoryRangeCopy(LLVMGetBufferStart(previous.bitcode),
+                LLVMGetBufferSize(previous.bitcode), "frame");
+            if m.bitcode == null { driver_error("Cannot copy optimized frame module: ", path); return false; }
+            return script_copy_object(m, previous, path);
         }
     }
+    if !backend_optimize(b, true) { return script_lowering_error(b, g); }
+    if m.lowered != null && backend_frame_region_value(b) {
+        m.bitcode = backend_frame_bitcode(b);
+        if m.bitcode == null { driver_error("Cannot serialize frame module: ", path); return false; }
+        if previous != null && script_bitcode_equal(m.bitcode, previous.bitcode) { return script_copy_object(m, previous, path); }
+    } else { if m.lowered != null {
+        LLVMDisposeMemoryBuffer(m.lowered);
+        m.lowered = null;
+    } }
     if !backend_emit(b) {
         var source = &g.request.text[DriverSourceText];
         driver_report(backend_error(b), backend_error_offset(b), source.data, source.length, g.request.source_path.data, g.request.modules);
