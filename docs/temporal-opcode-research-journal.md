@@ -123815,3 +123815,50 @@ Git revision 3dd5f11f. The retained Quadro transcript includes the 12-byte
 CPU pitch, guards and short-pitch/span rejections. Its device results are
 historical. Assignment 146ab8dc carries the reproducible inputs, raw checks,
 bound modules and captures. The rendering coordinator owns publication.
+
+### Browser presentation of the reviewed three-region shader on rendering host 11
+
+Assignment 20bbfa00 starts from fe36feb7. Receipt 146ab8dc supplied the
+device modules, fragment sources and CPU RGB captures. Receipt 19cfc1b0
+supplied the public canvas presenter. This experiment serves an isolated
+main on loopback. Its acceptance condition is an exhaustive composited RGB
+match to both coordinate regions and retained CPU captures after a live
+resize, on a headed hardware adapter.
+
+The direct converter was naga-wasi-cli 0.1.0 on Node 24.22.3. The pinned
+npm tarball hashes to ecbdc446ba96dea8a26b8d89abb2969e3aa6f671f47386734f492e28a1ad1a5c.
+The three exact SPIR-V inputs converted offline and reproduced the same WGSL
+bytes on a second invocation. The generated vertex applies Naga's coordinate
+conversion. Both fragments retain nested unsigned comparisons and unpack4x8unorm.
+The page uses the browser's preferred normalized texture format. The public
+presenter from 19cfc1b0 matched both the supplied source and its served ZIP.
+
+Chromium 156.0.8078.108 selected discrete NVIDIA Quadro RTX 6000 0x1e78,
+Vulkan driver 615.71.10, fallback false. The test observed the shader strings
+at createShaderModule, pipeline selection at setPipeline, and queue submission
+on the real device. After queue completion the complete composited canvas
+crop at DPR 1 matched the pinned native Tower RGB byte-for-byte for both
+variants at 720×450 and 511×293. At the smaller size 42,778 blue pixels and
+293 ivory diagonal pixels survived the edit. All 106,652 orange pixels became
+green. The existing independent check_region_rgb.tower checked every channel
+at both sizes and at the 1440×844 fullscreen viewport. The headed X11 window
+itself occupied 1440×900. Trusted native Return entered fullscreen, and Escape
+restored both the 1100×850 window and the original 511×293 canvas. A trusted
+click under a denying iframe policy reported TypeError and left fullscreen off.
+
+The first runner expected the fullscreen viewport to equal the physical
+display height and timed out. A second runner lost a test-only event probe
+on CDP reconnect before the policy test. Reading the real viewport and
+installing the input observer in the new policy frame fixed those probes.
+Both failed runs and the successful checks are retained. The native checker
+first linked against an SDK missing libc.so.6. A private sysroot combining
+the development CRT and system glibc linked and ran the unmodified checker.
+
+Host 11 ran one headed browser at a time on dual Xeon E5-2699 v4, 88 logical
+CPUs, 10.56 CPU quota. A complete successful fresh-profile check took 5.02 s
+wall, 3.76 s user, 1.29 s system, 229016 KiB maximum RSS. This new sample
+adds browser transport and uses existing compiled shaders and presenter.
+The measurement covers launch, screenshots, oracle processes and teardown.
+GPU timestamps, driver allocations, browser/driver sanitizers, other devices
+and physical scanout were outside this run. Package and replay instructions,
+screenshots, raw RGB and process logs are in rendering packet 20bbfa00.
