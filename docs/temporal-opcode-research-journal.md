@@ -156648,6 +156648,7 @@ checks. These counts refer to the synthetic packaging fixtures. The worker
 verified the 188 actual release assets separately. The integration changes
 distribution inputs, documentation and the packaging assertion. Runtime
 measurements for the delivered binary are recorded above.
+
 ### Joined Linux watch and LLVM script provider on host 10
 
 Assignment 9b2abee8 started on 60ad4083. Both source bundles passed SHA-256
@@ -156666,3 +156667,83 @@ host compares the published return to its previous return before calling
 the scalar consumer. Counts from that comparison and from guest repair
 describe different work. A pending FIFO import in the native fixture holds
 the worker across shutdown while the accepted image is still loaded.
+
+Implementation `50863cd6` is based on public `26bea5b3`. Both rebases
+preserved the Tower and build inputs. Recompiling and relinking the host,
+bridge and checks after the final rebase reproduced all three binaries.
+The relocated CLI and bridge passed again. The canonical
+`playground/scripts/build_linux_x64.sh` built cleanly from the verified pin
+with Debian LLVM 19.1.7 and the host's x86-64 GNU/Linux SDK inputs. The
+retained build from the same Tower recipe linked the script client and
+fixture. Relinking its compiler objects with the canonical build's LLVM
+search path reproduced the clean ELF byte for byte. The CMake registrations
+were added for the bridge. Validation here ran the executables directly.
+The ordinary source and Foundation round trips and static executable all
+printed 42. All four previous host modes passed. Rejections on both
+on-demand providers reported one retained callback, including on a second
+request for the same invalid source. The original and current checked
+watcher gave the same submission counts.
+
+The relocated host ran from `/` with stdin open through the entire edit
+sequence. The syscall trace records inotify subscriptions and atomic renames.
+GDB observed the first image load one byte at offset zero. An atomic save
+of the imported leaf loaded a different DSO and entered its frame-v1
+export with the same input. It loaded byte one. Both returned 21, giving
+score 42 and one cumulative host consumer call. Changing Pp to Qp entered
+zero callbacks. Qp to Qq entered the second image again and produced 44.
+The three load-hook stacks had return addresses inside the corresponding
+guest exports. A foreign write edit refused before entry, leaving the
+second image loaded. A dedicated guest output descriptor stayed empty.
+Ordinary first use of that rejected source wrote one exclamation mark
+to the same descriptor. Restoring the accepted bytes ran zero callbacks.
+
+Two bursts of eight atomic renames each, a mixed source and two-byte
+input batch, and a later undo each recorded once. Across nine accepted
+snapshots the ordinary cold executables matched the host scores. Fresh
+ordinary and frame objects agreed at one and four compiler jobs. Each
+fresh frame DSO matched the captured mapping byte for byte. The Tower
+bridge fixture also forced snapshot allocation refusal and submitted +8
+while disk contained +9. The two publications gave 48 and 50. A provisional
+store followed by an out-of-range read entered once, rolled back and left
+the old image repairable. The old image produced 52 then 51 before host
+doubling. A FIFO held one resolver worker while the coordinator collected
+a later rename, verified both byte buffers, and refused concurrent flush.
+After close drained the worker, a stale ticket could not repair, and the
+loader's no-load lookup could no longer find the image. Production
+collection runs on the owner with one scratch buffer, and each resolver
+uses one compiler lane. The one/four-job comparison applies to the cold
+compiler controls. Eight additional bridge processes passed with affinity
+alternating between CPUs 0 and 0–3 in groups of four.
+
+Host 10 exposed 32 AMD EPYC 7302 vCPUs. Timing processes ran one at a
+time on CPUs 0–3 with one resolver worker and one LLD thread. The Tower
+probe timed from the start of the atomic save through the validated reply.
+The explicit arm also sent its reload command inside that interval. One warm-up
+preceded four measured processes per arm and shape, alternating arm order.
+Within a process the two successive leaf edits changed +5 to +8 to +9.
+The larger input contained 128 helper functions. CPU covers the whole
+session including startup, both leaf edits, two input edits and waited
+children. Peak is the largest process high-water mark over the four runs.
+
+| Leaf and delivery | First edit ms | Second edit ms | Session wall ms | Session CPU ms | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Example, predecessor explicit | 287.79 | 285.38 | 954.10 | 919.33 | 91832 |
+| Example, explicit | 285.35 | 286.94 | 985.91 | 928.55 | 91800 |
+| Example, watched | 299.85 | 293.20 | 987.42 | 943.98 | 91696 |
+| Larger, predecessor explicit | 302.85 | 299.26 | 1027.08 | 963.72 | 91660 |
+| Larger, explicit | 299.67 | 306.09 | 1050.84 | 968.22 | 91512 |
+| Larger, watched | 294.02 | 291.80 | 1015.77 | 941.20 | 91520 |
+
+These samples show no consistent timing advantage. The native fixture
+retained ten probes with 22,525 bytes of capacity and zero bytes of direct
+request text. Checked Fast retained 7,854 bytes of direct text.
+The LLVM 19 address and thread passes covered all linked Tower host units.
+The maps identify the ordinary compiler allocator and the pthread worker
+transport. Retained IR includes instrumentation in the native trampoline,
+watch submission and resolver finish. Both the native bridge and the
+relocated CLI sequence passed ASan with leak detection and TSan. Before
+test entry the container denied TSan's personality request on 35 bridge
+launches and two CLI launches. The successful launches were 36 and three.
+The private guest code used its ordinary temporal frame instrumentation.
+The project has no separate Tower UBSan mode. No download or Pages
+publication belongs to this worker.
