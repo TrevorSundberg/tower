@@ -158542,3 +158542,31 @@ returned HTTP 404 at tower-lang.org. All three commit-pinned raw GitHub
 downloads returned 200 with the expected hashes. The live build receipt
 identified 2b20c284. The packet contains the HTTP results, both manifests,
 qualified archives, frozen inputs and raw per-run observations.
+
+#### Linux native watch SDK and application distribution
+
+The publisher received Host 11 packet `d12ca236-d12f-40ea-a646-81462e45d2d8`
+with SHA-256 `f319eec2c2bc517724036902696596165724aef865fac7396fa87498b3002627`.
+Both compressed downloads match the worker's archive ledger. The inner
+manifests verified 74 SDK files and 12 application files. The manager's
+native replay started at 42. An unread byte edit entered the guest zero
+times. A read byte edit entered once and returned 44. A comment entered
+once and held the consumer count. Invalid source preserved the publication.
+The build source for both downloads is `c04b594edba8108466f16e4a83bdb4864334401b`,
+tree `9a1e40f0fc7228371b6055ffb4dcb5511d0d60c7`. The producer measurements
+above apply to those same binaries.
+
+| Download | Bytes | Archive SHA-256 |
+| --- | ---: | --- |
+| `native-watch-app-c04b594e.tar.gz` | 838385 | `8bfc38a37f9dc4a23ae7e8b8a200b596aada045ca850086af539e63d6e059a7f` |
+| `tower-linux-x64-c04b594e.tar.gz` | 3119295 | `af0f47bab78a4c32229a30a79af5742352b57c87592487534c320cfbd9eb43f6` |
+
+Pages commit `289815c94d02764491eac0702a83fdd1818dc49e` adds the
+two archives under `downloads/` to parent `8d5fdc71641c22e900916d20740f09addc9ff2ee`.
+The publisher hashed all 196 indexed Git blobs against the manifest
+(SHA-256 `ac5a9b69c8d73e8d9ef22d1e48a5cbece2646f4f2f911bbcd3ee63c35829b31f`).
+Removing the two new asset and provenance records reproduced the parent
+manifest's data. The release links in the native watch example pin the
+Pages commit. Before the push, tower-lang.org served Jenkins revision
+`2b20c284460e355dc07af26faaa1e51f92e5b77a` and a 149-asset manifest.
+GETs for both new download paths returned HTTP 404.

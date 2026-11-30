@@ -252,8 +252,17 @@ close with the worker blocked inside an import read.
 
 ## Watch one script from an ordinary Linux application
 
-Build the [native watch application](native_watch.tower) with the Linux x86-64
-development SDK built from this revision. Its resource tree supplies
+Download the [runnable Linux x86-64 application](https://raw.githubusercontent.com/TrevorSundberg/tower/289815c94d02764491eac0702a83fdd1818dc49e/downloads/native-watch-app-c04b594e.tar.gz).
+Extract it, enter `native-watch-app`, run `sha256sum -c SHA256SUMS`, then
+run `PATH=/usr/lib/llvm-19/bin:$PATH ./app`. The archive includes the
+editable scripts and their two-byte input.
+
+To rebuild it, extract the [matching Linux x86-64 development SDK](https://raw.githubusercontent.com/TrevorSundberg/tower/289815c94d02764491eac0702a83fdd1818dc49e/downloads/tower-linux-x64-c04b594e.tar.gz).
+Run `sha256sum -c SHA256SUMS` in `tower-linux-x64` and add that directory
+and `/usr/lib/llvm-19/bin` to `PATH`. From `native-watch-app`, run
+`mkdir -p installed && towerc program.tower -o installed/app`. To build
+the repository's [native watch application](native_watch.tower), use the
+command below from the repository root. The SDK's resource tree supplies
 `library.script_native_watch`, `script-native-linux-x64.a` and
 `script-linux-x64.a`. The build host needs Clang and the Linux GNU target SDK
 with glibc startup objects and the Debian LLVM 19.1 shared library. The target
