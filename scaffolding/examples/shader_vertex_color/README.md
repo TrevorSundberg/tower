@@ -297,7 +297,8 @@ The window and offscreen draw share the Tower stream definitions, module
 hash checks, input descriptions, upload barriers and binding code. The scene
 borrows the existing device, graphics command buffer and acquired image. It
 owns two buffers and an empty pipeline layout. The first frame uploads both
-streams. A color change updates the same 24-byte color buffer. The viewport
+streams. Pressing **C** updates the flat scene's 24-byte color buffer or the
+perspective scene's 12-byte scalar buffer in place. The viewport
 and scissor follow the drawable. The window's submission fence signals before
 presentation, and swapchain retirement precedes scene destruction.
 

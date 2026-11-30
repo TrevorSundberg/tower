@@ -161980,6 +161980,19 @@ The checker and presenter both record their explicit object and selected
 runtime on the executable depfile. Loader warnings about explicit layer
 selection are preserved in the trace logs.
 
+The release review verified all 191 indexed files in archive
+`c507a48135ee68743b8472069004a0a3c11f7bb03826348acd9e64cc3a0edcf6`.
+Decoding the DirectColor palette and cropping each root XWD at the client
+coordinates reproduced the three final PPMs. The original and edited 64×32
+RGBA references together also matched the retained unequal-w offscreen
+capture from the browser comparison. In the recorded trace each presentation
+used the acquired image, including all 31 presentations on the new swapchain.
+The two buffers, two device memory allocations, six views, two fences, both
+swapchains, graphics pipeline and surface each had a matching release.
+The host leak report calls for a flat control with the same edit and resize
+sequence. This change updates Linux native sources and their observer.
+The existing Playground distribution supplies the shader compiler.
+
 ### Desktop and mobile delivery check for the smooth Vulkan compiler
 
 Rendering job `642afdf6` ran the ordinary deployment verifier against the
