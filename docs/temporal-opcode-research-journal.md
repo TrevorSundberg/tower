@@ -123496,3 +123496,7 @@ and 1.28 / 2.05 / 203,696 on headless SwiftShader. Raw GNU time and
 per-run statuses are in the packet. Different workloads, browser modes
 and launch overhead preclude a rendering-speed comparison. The production
 canvas path runs a single guest and synchronous encoder callback per frame.
+
+The sealed runner additionally records and compares the adapter metadata
+after reconnect, before its recovered screenshot check and cadence samples.
+This catches a change of backend or hardware/software class between devices.

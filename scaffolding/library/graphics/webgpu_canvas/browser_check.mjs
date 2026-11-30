@@ -153,6 +153,9 @@ try {
   await page.waitForFunction(() => demo.latest.state === 'submitted');
   await page.locator('#play').click();
   await page.waitForFunction(() => demo.latest.playing === false);
+  const recoveredIdentity = await page.evaluate(() => demo.session.identity);
+  record('recovered-adapter', recoveredIdentity);
+  assert.deepEqual(recoveredIdentity, identity, 'Reconnect selected a different adapter identity');
   await capture('recovered');
   // Measure the live page only after its recovered device passes the pixel check.
   const cadence = await page.evaluate(async () => {
