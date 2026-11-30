@@ -1,0 +1,58 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.osd_upload_checks.pack;
+import library.graphics.vulkan.readback_output;
+
+extern fn tower_vk_build_tight_color_regions_v1(out: VkBufferImageCopy*, capacity: u32, width: u32,
+    height: u32, layers: u32, mips: u32, texel_bytes: u32, available_bytes: u64): u32;
+extern fn memcmp(left: void*, right: void*, bytes: usize): i32;
+extern fn getenv(name: u8*): u8*;
+struct Time { sec: i64; ns: i64; }
+extern fn clock_gettime(id: i32, t: Time*): i32;
+fn elapsed(a: Time, b: Time): u64 { return convert(u64, (b.sec - a.sec) * 1000000000 + b.ns - a.ns); }
+struct Case { shape: Shape; capacity: u32; size: u64; src: VkBufferImageCopy*; dst: VkBufferImageCopy*; }
+fn batch(cases: Case*, n: usize, reps: u32): bool {
+    var a: Time; var b: Time; var written: u64 = 0; var wanted_count: u64 = 0;
+    if clock_gettime(1, &a) != 0 { return false; }
+    for (var j: u32 = 0; j < reps; j++) {
+        for (var i: usize = 0; i < n; i++) {
+            var c = &cases[i]; var s = c.shape;
+            written += convert(u64, tower_vk_build_tight_color_regions_v1(c.dst, c.capacity, s.width, s.height,
+                s.layers, s.mips, s.texel_bytes, c.size));
+        }
+    }
+    if clock_gettime(1, &b) != 0 { return false; }
+    for (var i: usize = 0; i < n; i++) {
+        var c = &cases[i];
+        if memcmp(bits(void*, c.dst), bits(void*, c.src), convert(usize, c.capacity) * sizeof(VkBufferImageCopy)) != 0 { return false; }
+        wanted_count += convert(u64, c.shape.layers) * convert(u64, c.shape.mips);
+    }
+    if written != wanted_count * convert(u64, reps) { return false; }
+    readback_label("batch_ns"); readback_decimal(elapsed(a, b)); return true;
+}
+export fn main(): i32 {
+    var shapes: Shape[5] = {
+        {width: 2048, height: 2048, layers: 6, mips: 1, texel_bytes: 1},
+        {width: 256, height: 352, layers: 1, mips: 2, texel_bytes: 4},
+        {width: 256, height: 352, layers: 1, mips: 2, texel_bytes: 4},
+        {width: 256, height: 352, layers: 4, mips: 1, texel_bytes: 4},
+        {width: 64, height: 64, layers: 2, mips: 1, texel_bytes: 4}
+    };
+    var cases: Case[5]; var n = sizeof(decltype(shapes)) / sizeof(Shape);
+    var reps: u32 = 200000; var capacity: u32 = 8;
+    if getenv("LARGE_REGIONS") != null {
+        shapes[0] = {width: 256, height: 256, layers: 128, mips: 8, texel_bytes: 4};
+        n = 1; reps = 25000; capacity = shapes[0].layers * shapes[0].mips;
+    }
+    var slots = n * convert(usize, capacity);
+    var src = alloc(VkBufferImageCopy, slots); if src == null { return 1; } defer free(src);
+    var dst = alloc(VkBufferImageCopy, slots); if dst == null { return 1; } defer free(dst);
+    fill(bits(u8*, src), 165, slots * sizeof(VkBufferImageCopy));
+    fill(bits(u8*, dst), 165, slots * sizeof(VkBufferImageCopy));
+    for (var i: usize = 0; i < n; i++) {
+        var start = i * convert(usize, capacity); var s = shapes[i];
+        cases[i] = {shape: s, capacity: capacity, size: pack_regions(s, &src[start]), src: &src[start], dst: &dst[start]};
+    }
+    if !batch(&cases[0], n, reps) || !batch(&cases[0], n, reps) { return 3; }
+    return 0;
+}

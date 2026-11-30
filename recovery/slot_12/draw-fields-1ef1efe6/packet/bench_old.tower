@@ -1,0 +1,10 @@
+import tower;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.osd_upload_checks.pack;
+
+// Timing adapter for the retained unchecked packer on valid inputs only.
+export fn tower_vk_build_tight_color_regions_v1(out: VkBufferImageCopy*, capacity: u32, width: u32,
+    height: u32, layers: u32, mips: u32, texel_bytes: u32, available_bytes: u64): u32 {
+    pack_regions({width: width, height: height, layers: layers, mips: mips, texel_bytes: texel_bytes}, out);
+    return layers * mips;
+}
