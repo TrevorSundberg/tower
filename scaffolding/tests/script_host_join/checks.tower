@@ -1,0 +1,216 @@
+import tower;
+import history;
+import library.testing;
+import library.script_import;
+import library.temporal_guest;
+import library.temporal_history;
+import library.bytes;
+import library.bytes_types;
+import compiler.utf8;
+import compiler.module_read_status;
+import host.driver_execution;
+import host.driver_linux;
+import host.driver_paths_posix;
+import host.driver_stat_linux_x64;
+import host.script_inputs;
+import host.script_resolver;
+import host.script_native_linux;
+import host.driver_support;
+
+extern fn join_outputs(left: usize*, right: usize*, sum: usize*): usize;
+extern fn score_total(sum: usize*): usize;
+extern fn independent_score(input: usize*): usize;
+extern fn printf(format: u8*, a: usize, b: usize, c: usize, d: usize): i32;
+extern fn puts(s: u8*): i32;
+extern fn fflush(stream: void*): i32;
+
+struct Sources { entry: u8*; shared: u8*; extra: u8*; }
+struct Revision { sources: Sources; input: u8[2]; }
+struct Side {
+    resolver: ScriptResolver;
+    module: ScriptModule;
+    accepted: Revision;
+    entries: usize;
+}
+
+fn observe_source(offered: ScriptInputs*, path: u8*, source: u8*): void {
+    script_observe(bits(void*, offered), path, ModuleReady, source, strlen(source));
+}
+
+// The installed grammar resources are immutable. Both root modules and all
+// editable imports come from the submission, including during a cold check.
+fn sibling(offered: ScriptInputs*, root: u8*, file: u8*, source: u8*): void {
+    var path: ByteBuffer = default;
+    defer bytes_dispose(&path);
+    var end = strlen(root);
+    while end != 0 && root[end-1] != *"/" { end--; }
+    assert(bytes_append(&path, root, end) && driver_text(&path, file) && host_text_terminate(&path));
+    observe_source(offered, path.data, source);
+}
+
+fn load_revision(r: ScriptResolver*, rev: Revision): TemporalGuestChange {
+    var files: ScriptInputs = default;
+    defer script_inputs_close(&files);
+    var root = r.source.data;
+    observe_source(&files, root, rev.sources.entry);
+    sibling(&files, root, "shared.tower", rev.sources.shared);
+    if rev.sources.extra != null { sibling(&files, root, "extra.tower", rev.sources.extra); }
+    assert(script_begin_owned(r, &files));
+    var change = script_finish_input(r, &rev.input[0], sizeof(decltype(rev.input)), true);
+    assert(r.worker == null);
+    return change;
+}
+
+fn submit_side(side: Side*, rev: Revision, want: TemporalGuestChange): void {
+    var old = side.resolver.owner.revision;
+    var status = load_revision(&side.resolver, rev);
+    assert(status == want);
+    if status != TemporalGuestChange.Recorded { assert(temporal_guest_same(old, side.resolver.owner.revision)); }
+    if status != TemporalGuestChange.Refused { side.accepted = rev; }
+    side.entries += side.resolver.load.calls;
+}
+
+fn input_on_survivor(side: Side*, first: u8, second: u8): void {
+    var next = side.accepted;
+    next.input[0] = first; next.input[1] = second;
+    var r = &side.resolver;
+    assert(r.worker == null && r.rejected.diagnostic.length != 0);
+    var image = r.owner.image;
+    var before = image.native_invocations;
+    assert(temporal_guest_repair(&r.owner, r.owner.revision, &next.input[0], sizeof(decltype(next.input))));
+    side.entries += image.native_invocations - before;
+    side.accepted = next;
+}
+
+fn fresh_value(side: Side*): usize {
+    var cold: ScriptResolver = default;
+    assert(script_open(&cold, side.module, side.resolver.catalog.namespace_id));
+    defer { assert(script_close(&cold)); }
+    assert(load_revision(&cold, side.accepted) == TemporalGuestChange.Recorded);
+    return cold.owner.history.calls.data[0].result;
+}
+
+fn plain(inputs: InputWords): HostResults {
+    var sum: usize = 0;
+    var value = join_outputs(&inputs.left, &inputs.right, &sum);
+    assert(value == sum);
+    return {sum: sum, score: score_total(&sum), independent: independent_score(&inputs.independent)};
+}
+
+enum Mode: u8 { Retained, Oracle, FreshHost }
+struct Trial { left: Side; right: Side; host: HostTrial; mode: Mode; independent: usize; }
+struct ExpectedSide { value: usize; generation: u64; compiles: usize; guests: usize; }
+
+fn check_side(side: Side*, want: ExpectedSide): void {
+    var r = &side.resolver;
+    assert(r.owner.history.calls.data[0].result == want.value && r.owner.revision.generation == want.generation
+        && r.compilations == want.compiles && side.entries == want.guests);
+}
+
+fn row(t: Trial*, label: u8*, left: ExpectedSide, right: ExpectedSide, calls: HostResults): void {
+    check_side(&t.left, left); check_side(&t.right, right);
+    var l = &t.left.resolver.owner; var r = &t.right.resolver.owner;
+    var inputs = init(InputWords) {left: l.history.calls.data[0].result, right: r.history.calls.data[0].result, independent: t.independent};
+    var pair = init(Generations) {left: l.revision.generation, right: r.revision.generation};
+    var results: HostResults;
+    if t.mode == Mode.FreshHost {
+        results = plain(inputs);
+        t.host.entries = {1, 1, 1};
+        t.host.join_observed = pair;
+    } else {
+        results = submit_host(&t.host, inputs, pair);
+        var hits = t.host.entries;
+        assert(hits.sum == calls.sum && hits.score == calls.score && hits.independent == calls.independent, label);
+        if hits.sum != 0 { assert(t.host.join_observed.left == pair.left && t.host.join_observed.right == pair.right); }
+        assert(bits(HostRegion*, t.host.history.bytes).sum == results.sum);
+    }
+    if t.mode == Mode.Oracle {
+        var fresh = init(InputWords) {left: fresh_value(&t.left), right: fresh_value(&t.right), independent: t.independent};
+        var result = plain(fresh);
+        assert(inputs.left == fresh.left && inputs.right == fresh.right && results.sum == result.sum
+            && results.score == result.score && results.independent == result.independent, label);
+    }
+    assert(results.sum == left.value + right.value && results.score == results.sum * 2
+        && results.independent == t.independent * 2);
+    // All stdout is emitted after publication by the test observer.
+    puts(label);
+    printf("pair=%zu/%zu values=%zu/%zu ", convert(usize, pair.left), convert(usize, pair.right), inputs.left, inputs.right);
+    printf("compiles=%zu/%zu guests=%zu/%zu ", t.left.resolver.compilations, t.right.resolver.compilations, t.left.entries, t.right.entries);
+    printf("sum=%zu score=%zu independent=%zu\n", results.sum, results.score, results.independent, 0);
+    printf("host=%zu/%zu/%zu ", t.host.entries.sum, t.host.entries.score, t.host.entries.independent, 0);
+    printf("last_join=%zu/%zu\n", convert(usize, t.host.join_observed.left), convert(usize, t.host.join_observed.right), 0, 0);
+    assert(fflush(null) == 0);
+}
+
+fn trial(mode: Mode): void {
+    script import "left.tower" as left;
+    script import "right.tower" as right;
+    var t = init(Trial) {mode: mode, independent: 7, ..default};
+    var l = &t.left; var r = &t.right;
+    l.module = left; r.module = right;
+    assert(script_open_with(&l.resolver, left, 1, script_native_install));
+    defer { assert(script_close(&l.resolver)); }
+    assert(script_open_with(&r.resolver, right, 2, script_native_install));
+    defer { assert(script_close(&r.resolver)); }
+    if mode != Mode.FreshHost {
+        t.host.history = temporal_create();
+        assert(t.host.history != null && temporal_record_region(t.host.history, sizeof(HostRegion)) != null);
+    }
+    defer { if t.host.history != null { assert(temporal_destroy(t.host.history)); } }
+    var shared = "import tower; fn add(v:u8):usize {return convert(usize,v)+5;}\n";
+    var extra = "import tower; fn bonus():usize {return 3;}\n";
+    var a = init(Revision) {sources: {"import tower; import shared; import extra; export fn script_entry(p:u8*):usize {return add(p[0])+bonus();}\n", shared, extra}, input: {10, 20}};
+    var b = init(Revision) {sources: {"import tower; import shared; export fn script_entry(p:u8*):usize {return add(p[1]);}\n", shared, null}, input: {10, 20}};
+    var record = TemporalGuestChange.Recorded; var reuse = TemporalGuestChange.Reused; var refuse = TemporalGuestChange.Refused;
+    submit_side(l, a, record); submit_side(r, b, record);
+    row(&t, "initial", {18, 1, 1, 1}, {25, 1, 1, 1}, {1, 1, 1});
+    a.sources.extra = "import tower; fn bonus():usize {return 6;}\n";
+    submit_side(l, a, record); submit_side(r, b, reuse);
+    row(&t, "left private", {21, 2, 2, 2}, {25, 1, 1, 1}, {1, 1, 0});
+    a.sources.shared = "import tower; fn add(v:u8):usize {return convert(usize,v)+8;}\n";
+    b.sources.shared = a.sources.shared;
+    submit_side(l, a, record);
+    row(&t, "shared left only", {24, 3, 3, 3}, {25, 1, 1, 1}, {1, 1, 0});
+    submit_side(r, b, record);
+    row(&t, "shared right", {24, 3, 3, 3}, {28, 2, 2, 2}, {1, 1, 0});
+    a.sources.shared = "import tower; fn add(v:u8):usize {return convert(usize,v ^ 1)+7;}\n";
+    b.sources.shared = a.sources.shared;
+    submit_side(l, a, record); submit_side(r, b, record);
+    row(&t, "same result", {24, 4, 4, 4}, {28, 3, 3, 3}, default);
+    var commented = "import tower; fn add(v:u8):usize {return convert(usize,v ^ 1)+7;} // equal\n";
+    a.sources.shared = commented; b.sources.shared = commented;
+    submit_side(l, a, record); submit_side(r, b, record);
+    row(&t, "comment", {24, 5, 5, 5}, {28, 4, 4, 4}, default);
+    a.sources.shared = "import tower; fn add(v:u8):usize {return missing;}\n";
+    b.sources.shared = a.sources.shared;
+    submit_side(l, a, refuse); submit_side(r, b, refuse);
+    row(&t, "invalid", {24, 5, 6, 5}, {28, 4, 5, 4}, default);
+    input_on_survivor(l, 11, 21); input_on_survivor(r, 11, 21);
+    row(&t, "surviving code", {23, 5, 6, 6}, {27, 4, 5, 5}, {1, 1, 0});
+    input_on_survivor(l, 15, 17); input_on_survivor(r, 15, 17);
+    row(&t, "balanced", {27, 5, 6, 7}, {23, 4, 5, 6}, {1, 0, 0});
+    input_on_survivor(l, 15, 19); input_on_survivor(r, 15, 19);
+    row(&t, "right diverges", {27, 5, 6, 7}, {25, 4, 5, 7}, {1, 1, 0});
+    t.independent++;
+    row(&t, "independent", {27, 5, 6, 7}, {25, 4, 5, 7}, {0, 0, 1});
+    a = l.accepted; b = r.accepted;
+    submit_side(l, a, reuse); submit_side(r, b, reuse);
+    row(&t, "undo invalid", {27, 5, 6, 7}, {25, 4, 5, 7}, default);
+    a.sources.shared = shared; b.sources.shared = shared;
+    submit_side(l, a, record); submit_side(r, b, record);
+    row(&t, "undo shared", {26, 6, 7, 8}, {24, 5, 6, 8}, {1, 1, 0});
+    a.sources.extra = extra;
+    submit_side(l, a, record); submit_side(r, b, reuse);
+    row(&t, "undo private", {23, 7, 8, 9}, {24, 5, 6, 8}, {1, 1, 0});
+    a.input[0] = 10; a.input[1] = 20; b.input[0] = 10; b.input[1] = 20; t.independent = 7;
+    submit_side(l, a, reuse); submit_side(r, b, reuse);
+    row(&t, "undo inputs", {18, 7, 8, 10}, {25, 5, 6, 9}, {1, 1, 1});
+}
+
+var selection = getenv("TOWER_JOIN_CONTROL");
+var mode = Mode.Retained;
+if selection != null {
+    if driver_same(selection, "oracle") { mode = Mode.Oracle; }
+    else { assert(driver_same(selection, "fresh-host"), "Unknown TOWER_JOIN_CONTROL"); mode = Mode.FreshHost; }
+}
+trial(mode);
