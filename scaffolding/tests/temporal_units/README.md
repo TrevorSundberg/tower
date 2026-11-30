@@ -418,3 +418,36 @@ The comment edit produced the same compiler executable as the preceding
 expression edit. The entry counts show where work still ran. The worker
 also compared the depfile, diagnostics and guest output with independent
 cold runs. [Measurements and link experiment](../../../docs/temporal-opcode-research-journal.md#host-11-resident-linux-linker-trial)
+
+## An ordinary import shadowed between native requests
+
+`shadow_edits.tower` supplies eleven ordered saves for `import rates;`.
+Its `list` command prints the case names. In a private directory containing
+`project/` and a writable `resources/` with the five grammar/type files,
+`apply CASE` writes the next save. Start with no project or library
+`rates.tower`. Send a build byte to the products client after each save
+and wait for its reply. In the request's capture directory, `check CASE`
+checks the diagnostic or the two expected lines from the linked guest.
+`warm-probes CASE` and `cold-probes CASE` check the corresponding driver
+reply and Linux open trace. For a hidden edit or an identical atomic save,
+the warm check also requires zero body checks, lowerings and emissions for
+both units. The coordinator packet for `3af700ab` includes
+the compiled fixture, driver, inputs and a complete `replay.sh NEW_DIRECTORY`
+invocation for both arms. See the [case results and measurements](../../../docs/temporal-opcode-research-journal.md#host-12-ordinary-import-shadowing-across-retained-native-requests).
+
+To build the fixture from the checkout root on Linux x64 with LLVM 19,
+compile its exported C `main` in library mode. The host runtime supplies
+allocation and traps. Renaming the runtime's own entry lets the linker use
+the fixture's entry and discard the unused runtime startup code.
+
+```sh
+w=$(mktemp -d)
+pin="$PWD/bootstrap/linux-x64"
+"$pin/towerc" scaffolding/tests/temporal_units/shadow_edits.tower \
+  --foundation "$PWD/scaffolding/foundation.tower" --jobs 1 --library -o "$w/edits.o"
+clang-19 -O2 -ffunction-sections -fdata-sections -c \
+  "$pin/share/tower/runtime-host-linux-x64.ll" -o "$w/host.o"
+llvm-objcopy-19 --redefine-sym main=tower_host_unused_main "$w/host.o" "$w/host-library.o"
+clang-19 -Wl,--gc-sections "$w/edits.o" "$w/host-library.o" -o "$w/shadow-edits"
+"$w/shadow-edits" list
+```

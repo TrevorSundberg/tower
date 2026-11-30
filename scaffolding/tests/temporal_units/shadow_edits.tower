@@ -1,0 +1,138 @@
+import tower;
+import ..host.driver_files;
+import ..library.bytes;
+import ..library.testing;
+
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn rename(old: u8*, next: u8*): i32;
+extern fn unlink(path: u8*): i32;
+extern fn puts(text: u8*): i32;
+
+enum Save: u8 { Start, Near, Hidden, Change, InvalidName, InvalidBytes, Delete, RestoreLibrary }
+struct Case { label: u8*; save: Save; output: u8*; error: u8*; hit: bool; }
+
+fn save_file(path: u8*, source: u8*, size: usize): void {
+    var temp: ByteBuffer = default;
+    defer bytes_dispose(&temp);
+    var suffix = ".tmp";
+    assert(bytes_append(&temp, path, strlen(path)) && bytes_append(&temp, suffix, strlen(suffix) + 1));
+    assert(driver_write_file(temp.data, source, size) && rename(temp.data, path) == 0, path);
+}
+
+fn save_text(path: u8*, source: u8*): void { save_file(path, source, strlen(source)); }
+
+// The caller owns the private project and resource directories. The build
+// byte is sent only after this process has finished the rename or unlink.
+fn apply(save: Save): void {
+    var near_path = "project/rates.tower";
+    var library_path = "resources/rates.tower";
+    var base = "import tower;\nfn rate(): i32 { return 10; }\n";
+    match save {
+        Save.Start => {
+            save_text("project/entry.tower", "import rates;\nimport fixed;\nextern fn neighbor(): i32;\nprint(rate() + fee());\nprint(neighbor());\n");
+            save_text("project/fixed.tower", "import tower;\nfn fee(): i32 { return 3; }\n");
+            save_text("project/neighbor.tower", "import fixed;\nexport fn neighbor(): i32 { return fee(); }\n");
+            save_text(library_path, base);
+        }
+        Save.Near => { save_text(near_path, "import tower;\nfn rate(): i32 { return 20; }\n"); }
+        Save.Hidden => { save_text(library_path, "import tower;\nfn rate(): i32 { return 11; }\n"); }
+        Save.Change => { save_text(near_path, "import tower;\nfn rate(): i32 { return 21; }\n"); }
+        Save.InvalidName => { save_text(near_path, "import tower;\nfn rate(): i32 { return missing_rate; }\n"); }
+        Save.InvalidBytes => {
+            var invalid: u8 = 255;
+            save_file(near_path, &invalid, sizeof(u8));
+        }
+        Save.Delete => { assert(unlink(near_path) == 0, near_path); }
+        Save.RestoreLibrary => { save_text(library_path, base); }
+        _ => { assert(false, "unknown save"); }
+    }
+}
+
+fn check_text(edit: Case): void {
+    var diagnostic: ByteBuffer = default;
+    defer bytes_dispose(&diagnostic);
+    assert(driver_read_file("diagnostic", &diagnostic));
+    if edit.error != null {
+        assert(strstr(diagnostic.data, edit.error) != null, edit.label);
+        return;
+    }
+    var output: ByteBuffer = default;
+    defer bytes_dispose(&output);
+    assert(diagnostic.length == 0 && driver_read_file("stdout", &output), edit.label);
+    assert(output.length == strlen(edit.output) && strcmp(output.data, edit.output) == 0, edit.label);
+}
+
+// Run in the request's evidence directory. Failed builds have already
+// released the entry's observed rows. The OS log still shows its reads.
+fn check_probes(edit: Case, warm: bool): void {
+    var opens: ByteBuffer = default;
+    defer bytes_dispose(&opens);
+    assert(driver_read_file("opens", &opens));
+    var near = strstr(opens.data, "/project/rates.tower\"");
+    var library = strstr(opens.data, "/resources/rates.tower\"");
+    var fallback = edit.save == Save.Start || edit.save == Save.Delete || edit.save == Save.RestoreLibrary;
+    assert(near != null && (library != null) == fallback, edit.label);
+    if fallback { assert(bits(usize, near) < bits(usize, library), "candidate order"); }
+
+    var reply: ByteBuffer = default;
+    defer bytes_dispose(&reply);
+    assert(driver_read_file("reply", &reply));
+    var neighbor = strstr(reply.data, "unit=1 path=");
+    assert(neighbor != null);
+    var valid = edit.error == null;
+    assert((strstr(neighbor, "/project/fixed.tower status=1 ") != null) == (warm || valid));
+    assert(strstr(neighbor, "/rates.tower status=") == null);
+    if warm && edit.save != Save.Start {
+        assert(strstr(neighbor, "unit=1 checks=0 bodies=0 lowers=0 emits=0 builds=1\n") != null);
+    }
+    // The two traces share one owned buffer. Terminate the entry portion
+    // after consuming the neighbor portion so each assertion is unit-local.
+    *neighbor = 0;
+    var entry = reply.data;
+    assert((strstr(entry, "/project/fixed.tower status=1 ") != null) == valid);
+    assert((strstr(entry, "/project/rates.tower status=0 ") != null) == fallback);
+    assert((strstr(entry, "/resources/rates.tower status=1 ") != null) == fallback);
+    assert((strstr(entry, "/project/rates.tower status=1 ") != null) == (valid && !fallback));
+    if !valid { assert(strstr(entry, "unit=0 probe=") == null); }
+    assert((strstr(entry, " content_hits=1 ") != null) == (warm && edit.hit));
+    if warm && edit.hit {
+        assert(strstr(entry, "unit=0 checks=0 bodies=0 lowers=0 emits=0 ") != null, edit.label);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var edits: Case[11] = {
+        {"fallback", Save.Start, "13\n3\n", null, false},
+        {"appear", Save.Near, "23\n3\n", null, false},
+        {"hidden", Save.Hidden, "23\n3\n", null, true},
+        {"change", Save.Change, "24\n3\n", null, false},
+        {"identical", Save.Change, "24\n3\n", null, true},
+        {"undo", Save.Near, "23\n3\n", null, false},
+        {"invalid_name", Save.InvalidName, null, "Unknown local 'missing_rate'", false},
+        {"invalid_utf8", Save.InvalidBytes, null, "Imported source must be UTF-8 without NUL bytes: rates", false},
+        {"repair", Save.Near, "23\n3\n", null, false},
+        {"remove", Save.Delete, "14\n3\n", null, false},
+        {"restore", Save.RestoreLibrary, "13\n3\n", null, false}
+    };
+    if argc == 2 && strcmp(argv[1], "list") == 0 {
+        foreach (var &edit in &edits) { puts(edit.label); }
+        return 0;
+    }
+    if argc == 3 {
+        foreach (var &edit in &edits) {
+            if strcmp(edit.label, argv[2]) != 0 { continue; }
+            if strcmp(argv[1], "apply") == 0 { apply(edit.save); return 0; }
+            if strcmp(argv[1], "check") == 0 { check_text(*edit); return 0; }
+            if strcmp(argv[1], "warm-probes") == 0 { check_probes(*edit, true); return 0; }
+            if strcmp(argv[1], "cold-probes") == 0 { check_probes(*edit, false); return 0; }
+            if strcmp(argv[1], "expected") == 0 {
+                puts(edit.error != null ? "invalid" : (edit.hit ? "hit" : "build"));
+                return 0;
+            }
+        }
+    }
+    puts("usage: shadow_edits list | apply|check|expected|warm-probes|cold-probes CASE");
+    return 2;
+}
