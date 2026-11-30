@@ -5,7 +5,6 @@ import exclusive_display;
 import vsync_report;
 import minimize_report;
 import vertex_desktop;
-import .shader_vertex_color.raster_oracle;
 
 struct Point { x: i32; y: i32; }
 struct State { style: u32; outer: Rect; client: Rect; monitor: Monitor*; screen: Rect; }
@@ -568,11 +567,8 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State, perspective: bool): 
                 puts("cannot send fresh C to game"); return false;
             }
         }
-        if phase == 0 && perspective {
-            w = convert(i32, VertexReferenceWidth); h = convert(i32, VertexReferenceHeight);
-        }
-        if phase == 2 { w += 128; h += 64; }
-        if r.right-r.left != w || r.bottom-r.top != h {
+        if phase == 2 {
+            w += 128; h += 64;
             if SetWindowPos(hwnd, null, s.outer.left, s.outer.top,
                 w + s.outer.right - s.outer.left - (r.right-r.left),
                 h + s.outer.bottom - s.outer.top - (r.bottom-r.top), NoZOrderNoActivate) == 0 {

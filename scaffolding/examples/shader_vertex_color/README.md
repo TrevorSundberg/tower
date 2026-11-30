@@ -512,12 +512,14 @@ the single `perspective_only` input on **Native Windows live window transitions*
 ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -PerspectiveOnly -Report windows-perspective
 ```
 
-The observer targets a 64×32 client for the first two captures and a 192×96
-client for the third. It records one HWND across all phases and checks each
-desktop RGB triplet against the shared rational verifier. In sample order
-(13,6), (17,7), (10,11), (13,13) the original reds must be 29,60,34,58.
-After C they must be 39,81,38,68 at the same normalized centers, including
-after resize. The report retains original.bgrx, edited.bgrx, resized.bgrx,
+The observer measures the client Windows grants at startup, presses C and
+then enlarges the client by 128×64 pixels. It traces one HWND and checks
+every desktop RGB triplet at the measured width and height. On a 64×32
+client the original reds at (13,6), (17,7), (10,11) and (13,13) are
+29,60,34,58. After C they are 39,81,38,68. For other extents the checker
+maps the four probe centers into the drawable and calculates their
+perspective and affine reference values there.
+The report retains original.bgrx, edited.bgrx, resized.bgrx,
 the actual PE digests, process exits and Vulkan calls. The post-exit check
 compares the full dumped shader words and follows both module handles to
 the bound graphics pipeline. The ZIP and the Wine results are identified
