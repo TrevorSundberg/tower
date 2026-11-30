@@ -1,0 +1,35 @@
+import library.testing;
+import library.graphics.vulkan.presentation_types;
+import vsync_report;
+
+// SDL can deliver the key before the game publishes the new surface decision,
+// and swapchain creation itself precedes the first successful presentation.
+test() {
+    var s: VHistory = {decisions: 1, decorated: true, first_frame: true, pulses: 1, presses: 1, window: 2, ..default};
+    assert(!v_presenting(&s, 1));
+    s.decisions++;
+    s.pulses = 0;
+    assert(!v_presenting(&s, 1));
+    s.pulses++;
+    assert(v_presenting(&s, 1));
+    s.down = true;
+    assert(!v_presenting(&s, 1));
+}
+
+test() {
+    var s: VHistory = {effective: QueuePresentMode.Fifo, first_frame: true, decisions: 1,
+        pulses: 2, extent: {w: 720, h: 450}, ..default};
+    s.offers = true; s.fifo = true;
+    assert(!v_decision(&s, ModeReply.Retained, 2, false));
+    assert(!v_decision(&s, ModeReply.Selected, 0, false));
+    assert(v_decision(&s, ModeReply.Refused, 0, false));
+    assert(!v_decision(&s, ModeReply.Retained, 1, false));
+    assert(v_decision(&s, ModeReply.Retained, 2, false));
+    assert(s.effective == QueuePresentMode.Fifo && s.decisions == 2 && s.pulses == 0);
+    s.pulses++; s.fifo = true; s.immediate = true; s.offers = true;
+    assert(!v_decision(&s, ModeReply.Refused, 0, false));
+    assert(!v_decision(&s, ModeReply.Selected, 0, false));
+    s.building = s.extent;
+    assert(v_decision(&s, ModeReply.Selected, 0, false));
+    assert(s.effective == QueuePresentMode.Immediate && s.pulses == 0);
+}

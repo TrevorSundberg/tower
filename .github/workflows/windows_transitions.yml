@@ -7,12 +7,18 @@ on:
       - .github/workflows/windows_transitions.yml
       - scaffolding/examples/vulkan_generated_draw/check_transitions.ps1
       - scaffolding/examples/vulkan_generated_draw/stage_swiftshader.ps1
+      - scaffolding/examples/vulkan_generated_draw/vsync_report.tower
       - scaffolding/examples/vulkan_generated_draw/transition_report.tower
       - scaffolding/examples/vulkan_generated_draw/exclusive_display.tower
       - scaffolding/examples/vulkan_generated_draw/window_probe.tower
       - docs/evidence/win64_window_probe.exe
       - docs/evidence/generated-draw-win64.zip
   workflow_dispatch:
+    inputs:
+      vsync_only:
+        description: Run only the focused V qualification
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,7 +33,9 @@ jobs:
           persist-credentials: false
       - name: Exercise the sealed interactive game on SwiftShader
         shell: pwsh
-        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1
+        env:
+          VSYNC_ONLY: ${{ inputs.vsync_only }}
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true')
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

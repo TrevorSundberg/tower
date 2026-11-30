@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$Report = 'windows-transitions')
+param([string]$Report = 'windows-transitions', [switch]$VSyncOnly)
 
 $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
@@ -55,7 +55,7 @@ function Confirm-Runtime($app) {
     }
 }
 
-function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diagnostics.Process]$FocusProbe, [switch]$Negative) {
+function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diagnostics.Process]$FocusProbe, [switch]$Negative, [switch]$VSync) {
     "tower_vulkan_window.exe $Arguments" | Set-Content "$dir/command.txt"
     $app = Start-Process "$package/tower_vulkan_window.exe" -ArgumentList $Arguments -NoNewWindow -PassThru -WorkingDirectory $package -Environment $environment -RedirectStandardOutput "$dir/app.stdout" -RedirectStandardError "$dir/app.stderr"
     try {
@@ -69,8 +69,9 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
             Confirm-Runtime $app
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
+            if ($VSync) { $arg = "--vsync $arg" }
             if ($FocusProbe) { Wait-WindowProbe $FocusProbe probe 80 $dir }
-            else { Invoke-WindowProbe $arg probe 80 }
+            else { Invoke-WindowProbe $arg probe 80 -Directory $dir }
             if (!$app.WaitForExit(8000)) { throw 'WM_CLOSE did not retire the game in 8 seconds' }
         }
     } finally {
@@ -96,6 +97,23 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
     } elseif ($gameExit -ne 0) { throw "Game exit $gameExit" }
 }
 
+function Invoke-VSyncCase([string]$reportRoot) {
+    $vsync = (New-Item -ItemType Directory -Path "$reportRoot/vsync").FullName
+    $sources = @("$PSScriptRoot/window_probe.tower", "$PSScriptRoot/vsync_report.tower",
+        "$PSScriptRoot/transition_report.tower", "$PSScriptRoot/exclusive_display.tower",
+        "$PSScriptRoot/check_transitions.ps1", "$PSScriptRoot/stage_swiftshader.ps1",
+        "$PSScriptRoot/../../../.github/workflows/windows_transitions.yml")
+    Get-FileHash -LiteralPath ($sources + @($archive, $observer, "$package/tower_vulkan_window.exe",
+        "$package/triangle.spv", "$package/draw_color.spv")) | Export-Csv "$vsync/inputs.csv" -NoTypeInformation
+    $gameHash = (Get-FileHash -LiteralPath "$package/tower_vulkan_window.exe").Hash
+    if ($gameHash -ne '994c599dccf1fa3910b2f70a6c78a024574adc9eb4fb705d0cc45e34eddd813c') { throw 'Unexpected game PE' }
+    $environment['SDL_EVENT_LOGGING'] = '1'
+    $shaders = '--shaders triangle.spv 820 5a694b3ee348be8f3a2957845acf0976c7564601f500e7c934a2fb9766f030d1 draw_color.spv 876 419e5fbe9b1d0b6c1a9ba05efd5fadc231d6667d0e762133beaa3707dd8bad70'
+    Invoke-Game $vsync "--adapter 0 --frames 12000 $shaders --push-colors 2643169 5941784" -VSync
+    Invoke-WindowProbe '--check-vsync' decisions 5 -Directory $vsync
+    'Native Win32 SwiftShader V decisions and close passed' | Tee-Object "$vsync/status.txt" -Append
+}
+
 try {
     if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64' -or
         [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Requires native x64 Windows with a visible input desktop' }
@@ -107,6 +125,7 @@ try {
     @(
         "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
         "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
+        "game_source=9a370c5a546fd163319a29d7677a70f8e557eb00 baseline_run=46309030167"
         "logical_processors=$([Environment]::ProcessorCount) compiler=sealed app renderer=SwiftShader"
         "tower_vulkan_window.exe --adapter 0 --frames 12000"
         "$archiveHash  generated-draw-win64.zip"
@@ -115,7 +134,7 @@ try {
         Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
     ) | Set-Content "$dir/host.txt"
     if ($archiveHash -ne '1066318e84bd22f7ed93372cd7e6b132bfee524fddb8555088fa92e8b2a87734' -or
-        $probeHash -ne 'dd5676a4514e22dcd96335c21210568f3ce3c47b78afdf162963ae24b715dcd7') { throw 'Unexpected game archive or window probe digest' }
+        $probeHash -ne '3ec130f64f6dc383f24d77d8835c45557e43c94fc91b7d608f87f7bd614f59f2') { throw 'Unexpected game archive or window probe digest' }
     Expand-Archive -LiteralPath $archive -DestinationPath $package
     Copy-Item -LiteralPath $observer -Destination $package
     $observer = Join-Path $package win64_window_probe.exe
@@ -131,6 +150,8 @@ try {
         VK_LOADER_DRIVERS_DISABLE = $null
     }
     $environment | Out-File "$dir/swiftshader.txt" -Append -Width 512
+    if ($VSyncOnly) { Invoke-VSyncCase $dir; return }
+    $reportRoot = $dir
     Invoke-Game $dir '--adapter 0 --frames 12000'
     Invoke-WindowProbe '--check-report' drawables 5
     'Native Win32 SwiftShader window transitions passed' | Tee-Object "$dir/status.txt" -Append
@@ -172,6 +193,8 @@ try {
         finally { Invoke-WindowProbe '--after' cleanup-verification 5 }
     }
     'Native Win32 SDL exclusive timing and restoration checks passed' | Tee-Object "$dir/status.txt" -Append
+    $dir = $reportRoot
+    Invoke-VSyncCase $dir
 } catch {
     $_ | Out-File "$dir/failure.txt"
     throw
