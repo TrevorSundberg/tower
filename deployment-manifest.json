@@ -81,7 +81,7 @@
     "graphics-worker.js": "2be91566cc30e675be0394a20fdfe074682392d668ae2db38a28fa5d7616cd72",
     "graphics-worker.js.map": "54e7dfd8cc181a2105ef24ff2edccb7af18cb94d86aec9ee577bc575d3209339",
     "increment.tower": "172a6029b1ea26dcded2851eb8b2f30f9a0beefcd53b3a6a6a2b1722b0b91850",
-    "index.html": "8316d9f9235ecb4750f30ef7304730174178cf3f4ac4a22bc6c730a8c5f442af",
+    "index.html": "e1e15df0a86d313c677fe64f3aaa960d4814c19b832b22a93785f33dfaa16c8a",
     "inference.tower": "aa16ac0458c1520e110aae32067357f767b3026e62f6fa7645b9186fc655e914",
     "language-worker.js": "59b52f5dc5d1521cf26e1097327a5309700fd57b17860fb79f8f11f2b3c47c2f",
     "language-worker.js.map": "c84e9c66418b9297257bf89b1412e1d8b31dd414afed4c8f27987f1a8a76c868",
@@ -170,7 +170,9 @@
     "worker.js": "3829becf7f255e1a4cc5ecd40731ecc5feee314719bc8c4b09d0c41ec30b10b5",
     "worker.js.map": "3bd5d98019efa552c241bd9442f846b8013d325a25c8caca0eeb390a111e5b3f",
     "downloads/e21eb196-linux-x64.tar.gz": "138bdc4ebdb74e1240ca2a1c8fa1a6c1cb0882bb0a1f278f37426f0bd6adb895",
-    "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d"
+    "downloads/tower-vulkan-window-b111f81d-linux-x64.tar.gz": "811fca8f1d3d118c1fd9646460ae22fcb64358e4298e7297cff8aa1a99b4114d",
+    "downloads/index.html": "36910a9bae3cee850cc83cd01d8498cb841f8b6c690a2a714ae0eed111db9316",
+    "downloads/tower-shader-window-a4586805-macos-universal.tar.gz": "4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007"
   },
   "provenance": {
     "sourceCommit": "8279c1da77d48eb4a192c3c144d9fec6f049d4b4",
@@ -14223,6 +14225,24 @@
         "ea046c967a460437ae1e81d0bdc1c82f16ddf2bb7947f6820fecdbd443828e72",
         "12591bdf99119b5fbf412b5f6d2fc475d338ee306fda5d3d4d3d3d1c36063df2"
       ]
+    },
+    "macosShaderWindowDownload": {
+      "asset": "downloads/tower-shader-window-a4586805-macos-universal.tar.gz",
+      "sourceCommit": "a4586805f2574d8410c9ad5fda48f6c2287c2f05",
+      "integrationCommit": "4bc80f06088b984ac2f77c403877916cae8b838d",
+      "targetArchitectures": [
+        "arm64",
+        "x86_64"
+      ],
+      "nativeTestArchitecture": "arm64",
+      "nativeRun": 46405385634,
+      "packageArtifact": 15371284022,
+      "nativeReportArtifact": 15371429091,
+      "archiveSha256": "4d73c6cc925b6eac7f2c67152b33be5200f3fabf563e6e3a4d7ca3ba3b4a9007",
+      "executableSha256": "ae1a23481be3b5b7bb02e23402e4f01889285442479da76ced279fd6629d3784",
+      "browserQualification": "a8824a7a-c14c-47db-9ab3-8aa7ec711927",
+      "browserEvidenceSha256": "e23703532ea9a6bd0384ef6a6fff3de8ae65301bf1c372f3fc5adbeb15ea6a98",
+      "browserQualificationArchiveSha256": "b561ce0cebdbda65f76bc2762782b185afc8523d5d0abf5a08536c9b73dcf837"
     }
   }
 }
