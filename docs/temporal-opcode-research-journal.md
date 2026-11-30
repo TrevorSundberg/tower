@@ -162731,3 +162731,103 @@ On explicit Wayland launches it commits a fullscreen buffer and checks frame
 feedback, the latest SDL display-change event, the SDL window state and the
 timing before counting player frames. SDL's fullscreen getter alone can echo
 an exclusive mode's requested ID. [SDL 3.2.24 fullscreen display selection](https://github.com/libsdl-org/SDL/blob/release-3.2.24/src/video/SDL_video.c#L1703-L1736)
+
+Source `6f2ef812c0a4e2cd593a7fe3220e585f2368aee8` incorporates
+`e4e7bcb77b4383548c32d2c591e1b630b31ef531`. The intervening upstream
+commit changed the journal. The documented Linux x64 build used the public
+bootstrap, one compile job, LLVM 19.1.7 and SDL 3.2.24 from the verified
+`b111f81d` Linux download. The base build reproduced that download's
+executable. The candidate executable SHA-256 was
+`297d16b8e07872bf4edec60076b02c4aa0ae7384eb65d16af91f440fb54f6aa9`.
+
+Sway 1.7 on wlroots' headless backend exposed two simultaneous outputs.
+Each launch started with focus on the other output. The ordinary game used
+Mesa 22.3.6 llvmpipe and FIFO. The compositor tree showed fullscreen on the
+selected output in all four runs. Each completed 120 frames. Screencopy on
+the selected output contained RGB 255/255/255 at the castle center and
+32/159/191 at the background sample. The other output retained its desktop
+capture. Both output modes and scales remained constant, and the target's
+desktop pixels returned after exit. The compositor tree can remove the
+window before a screencopy reflects the repainted desktop, so restoration
+compares captured pixels after repaint.
+
+| Listed ID / compositor output | Startup request | Logical window | Drawable | Compositor output at 60 Hz |
+| --- | --- | --- | --- | --- |
+| 1 / HEADLESS-2, 2× | desktop | 800×500 | 1600×1000 | 1600×1000 |
+| 1 / HEADLESS-2, 2× | exclusive 800×600 | 800×600 | 800×600 | 1600×1000 |
+| 2 / HEADLESS-1, 1× | desktop | 1280×800 | 1280×800 | 1280×800 |
+| 2 / HEADLESS-1, 1× | exclusive 800×600 | 800×600 | 800×600 | 1280×800 |
+
+The listed 1600×900 timing succeeded on ID 1 and exited 1 on ID 2.
+A Tower link probe substituted a matching 800×600 offer on the other live
+display. The game reported requested ID 2, observed ID 1, and exited 1
+before counting a frame. Invalid ID 4294967295 also exited 1. Sway's
+headless backend refused a live disable and kept both outputs advertised.
+Restarting the private compositor with one output removed ID 2 from a
+fresh listing. Both fullscreen requests for that previous ID then exited 1
+before window creation. Recreating the second output restored the measured
+layout and permitted another exclusive grant. The recreated descriptive
+names had changed. Windowed, undecorated and both unselected fullscreen
+controls presented normally. Eight malformed or incompatible requests
+returned usage status 2. Twelve more two-frame launches alternated IDs,
+desktop/exclusive modes and FIFO/mailbox presentation.
+
+On X11, TigerVNC 1.12 and Openbox offered a single 1280×800 output.
+Two runs selected the same display ID 1 and its exact listed
+61440000/1024000 Hz timing. Adapter 0 was an NVIDIA GeForce RTX 3060,
+driver 615.71.09. Adapter 1 was Mesa llvmpipe. Both presented 120 frames
+and passed the two castle/background pixel checks in X server root captures.
+XRandR matched before and after both runs. An unavailable adapter and the
+VNC alternate-timing restoration guard each returned 1 and preserved that
+desktop. A private Xorg dummy-server attempt stopped at config discovery.
+Wayland used a software compositor. Physical scanout and native Windows
+and macOS placement remain open. The ordinary Win64 entry and the bundled
+Apple arm64 and x86-64 entries cross-compiled to objects.
+
+The comparison used the same Ryzen 5 3600, Sway session, 800×600 exclusive
+input, llvmpipe and 12 completed frames on ID 1. Each arm ran once to warm
+the host, then five times in alternating order. The table gives median
+wall seconds / CPU seconds / peak RSS KiB. Affinity was CPU 2 with one Mesa
+worker or CPUs 2–5 with four. The extra selected-display grant includes
+uncounted mapping/feedback work. Explicit startup enumerates one transient
+SDL display array and retains only scalar selection state. No rendering
+workers were added.
+
+| CPU affinity | Base, automatic | Candidate, automatic | Candidate, explicit ID 1 |
+| --- | --- | --- | --- |
+| 2 | 0.34 / 0.05 / 65896 | 0.34 / 0.06 / 65872 | 0.35 / 0.06 / 65852 |
+| 2–5 | 0.34 / 0.08 / 65608 | 0.34 / 0.07 / 65560 | 0.35 / 0.08 / 65732 |
+
+The two integrated display-mode policy tests passed. LLVM ASan with
+leak checking and a separate TSan build ran explicit desktop, exclusive
+and missing-ID launches through the game. Both completed the positive
+runs and returned the expected refusal without sanitizer diagnostics.
+The packet includes instrumented access sites and executable link maps.
+The allocator is the public host runtime's allocator, with SDL/Wayland
+video on the main thread and Mesa's own driver threads. SDL, Mesa and the
+host runtime were outside Tower IR instrumentation. Mesa was kept resident
+for process-exit leak checking. The project instrumenter has no source-level
+UBSan mode. The packet also records the two CPU fixture source hashes at
+`3dd5f11f`, the child of `a580e70a` that added them.
+
+Assignment `5cf8148a-0d56-4410-9fdb-32880480fe39` carries the Git bundle,
+Linux executable, build and check commands, raw captures, timings, failure
+experiments and SHA-256 manifest for rendering-manager publication.
+
+The final fetch brought in `19cd9732fac7b563448964ac48211ec694b38d13`.
+It moved the generated draw's `DrawArguments` definition into a shared
+library imported by the game. The documented clean build at rebased source
+`85204df43a267f8609d2e33e3adaf286e945704d` produced a different object
+and executable, so host 2 repeated the two-output captures, wrong-output
+injection, usage/refusal checks, missing-ID topology restart, 12 startup
+stress runs, both adapter captures, cross-object builds and both sanitizer
+passes. They returned the same grants, pixels and expected exit statuses.
+The handoff Linux game is SHA-256
+`2c52011b3b58b6be344b7d706440dfb3a4eb7119ca48da462971ee046bfd99fe`.
+
+With the identical measurement commands and the base rebuilt from the
+`19cd9732` scaffolding tree, the CPU-2 medians (wall s / CPU s / RSS KiB)
+were 0.34 / 0.05 / 65016 for base, 0.34 / 0.05 / 65904 for automatic
+placement and 0.35 / 0.05 / 65848 for explicit ID 1. On CPUs 2–5 they
+were 0.34 / 0.08 / 65076, 0.34 / 0.07 / 65336 and 0.35 / 0.07 / 64904.
+The observed difference in wall time was one 10 ms reporting interval.
