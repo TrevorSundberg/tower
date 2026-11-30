@@ -158570,3 +158570,20 @@ manifest's data. The release links in the native watch example pin the
 Pages commit. Before the push, tower-lang.org served Jenkins revision
 `2b20c284460e355dc07af26faaa1e51f92e5b77a` and a 149-asset manifest.
 GETs for both new download paths returned HTTP 404.
+
+#### Native host reads across two script publications (host 10)
+
+The retained 75831e06 source bundle, oracle and owner trace matched the
+assignment manifest. On the assigned 10c76410 base, f5f615ef is an ancestor
+and the pair fixture is unchanged. Its original native ELF reproduced
+native.stdout on this worker, including the guarded score counts. The
+trial below tests a copied host input and records each host function with
+the frame-v1 profile. A single coordinator submits all accepted values
+after the resolver joins. The prior pair fixture remains the control.
+
+The first native trial changed 23/27 to 25/25 and kept sum 50 with one
+join and zero score entries. The following right edit produced 104. The
+final fixture strengthens this control by exchanging two *distinct* words
+at the balanced submission. It checks the same calculation against a
+fresh Checked Fast resolution of each side's full accepted source and input,
+including the mixed-generation row and the surviving code after refusal.
