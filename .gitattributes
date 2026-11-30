@@ -1,5 +1,6 @@
 *.sh text eol=lf
 *.tower text eol=lf
+scaffolding/examples/shader_vertex_color/webgpu/perspective/*.wgsl text eol=lf
 scaffolding/tests/*.expected text eol=lf
 scaffolding/tests/allocator_abi/*.expected text eol=lf
 scaffolding/tests/bedrock_cases/inputs/*.expected text eol=lf

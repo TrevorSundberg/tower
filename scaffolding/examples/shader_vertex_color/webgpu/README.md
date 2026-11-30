@@ -282,8 +282,15 @@ node "$check" "${BASE}shader_vertex_color/" "$PWD/build/flat-captures" "$P/site/
 ```
 
 The editor regression in `playground/tests/browser/graphics-projects.spec.mjs`
-selects the project, edits the Tower value, and compares the visible frames
-with the reference. Both standalone checks above record the bytes in the two mapped uploads immediately before
+opens the project dropdown, edits and undoes the Tower value, then breaks
+and repairs the fragment shader. Its test-only reference reads the qualified
+WGSL and both vertex streams from this checkout and verifies their SHA-256
+digests. It draws into a private texture on the device configured on the
+editor canvas. Each visible 64×32 crop must match all 8,192 reference bytes
+and the four rational red probes. The test blocks the standalone routes
+and switches to ForEach with a submitted draw pending.
+
+Both standalone checks above record the two mapped uploads immediately before
 unmapping and the WGSL attached to the bound render pipeline. Each mobile
 screenshot uses the full viewport at its reported DPR. The runner crops the
 measured canvas rectangle and compares it with the CPU-checked desktop frame.
