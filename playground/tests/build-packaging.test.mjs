@@ -84,6 +84,9 @@ test('deployment bundles remove stale backends, require complete packs and check
     await checkManifest();
     assert.equal(await readFile(path.join(dist, 'temporal_receipt/fare.wasm'), 'utf8'), 'fixture');
     for (const download of [
+      'index.html',
+      'tower-shader-window-a4586805-macos-universal.tar.gz',
+      'tower-vulkan-window-b111f81d-linux-x64.tar.gz',
       'temporal_fare_meter.html',
       'f6229d1e-script-import-linux-x64.tar.gz',
       '50863cd6-script-watch-linux-x64.tar.gz',

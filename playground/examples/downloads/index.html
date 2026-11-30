@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desktop game downloads · Tower</title>
+  <link rel="stylesheet" href="../execution-example.css">
+  <style>pre { overflow-x: auto; } code { overflow-wrap: anywhere; }</style>
+</head>
+<body><main>
+  <a href="../">Tower playground</a>
+  <h1>Desktop game downloads</h1>
+  <ul>
+    <li><a href="./tower-shader-window-a4586805-macos-universal.tar.gz" download="Tower-Shader-Window-macOS-universal.tar.gz">Download the macOS shader window (6.4 MB)</a></li>
+    <li><a href="./tower-vulkan-window-b111f81d-linux-x64.tar.gz" download>Download the Linux x86-64 castle (1.3 MB)</a></li>
+  </ul>
+  <h2>Run the macOS shader window</h2>
+  <p>This universal app draws color bands on Apple silicon and Intel Macs running macOS 12 or later. It requires a Metal device that supports Vulkan 1.3 dynamic rendering through the bundled MoltenVK.</p>
+  <p>In Terminal, start in the download directory. Verify the archive with <code>shasum -a 256</code> against <code>b561ce0cebdbda65f76bc2762782b185afc8523d5d0abf5a08536c9b73dcf837</code>, then extract the app and check its ad-hoc development signature. Gatekeeper may ask for local approval.</p>
+  <pre><code>tar -xzf Tower-Shader-Window-macOS-universal.tar.gz
+app="$PWD/Tower Vulkan Window.app"
+codesign --verify --deep --strict "$app"
+bin="$app/Contents/MacOS/TowerVulkanWindow"
+"$bin" --list-display-modes</code></pre>
+  <p>To run at a listed timing, type <code>"$bin"</code> followed by a space and copy the entire <code>--exclusive</code> row for the display where the window will open. Keep the width, height and both refresh-rate numbers. For example, if your display lists <code>--exclusive 1024 576 60 1</code>, run</p>
+  <pre><code>"$bin" --exclusive 1024 576 60 1 --frames 120</code></pre>
+  <p>Omit <code>--frames 120</code> to run until you close the window. For the default window, open the extracted app in Finder. Its component list and licenses are in <code>Contents/Resources/Notices/</code>.</p>
+  <h2>Run the Linux castle</h2>
+  <p>Extract the archive, enter <code>tower-vulkan-window</code> and run <code>./open</code>. To list display timings, run <code>./open --list-display-modes</code>. The game requires a Vulkan 1.3 display driver with dynamic rendering.</p>
+</main></body>
+</html>

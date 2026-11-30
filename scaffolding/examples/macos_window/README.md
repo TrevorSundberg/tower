@@ -10,6 +10,13 @@ search `@executable_path/../Frameworks`. The app-local ICD manifest under
 
 ## Launch
 
+Download the universal macOS shader window from the Playground's
+[desktop game downloads](https://tower-lang.org/downloads/). The archive
+from app source `a4586805f2574d8410c9ad5fda48f6c2287c2f05` is
+6,373,626 bytes with SHA-256
+`b561ce0cebdbda65f76bc2762782b185afc8523d5d0abf5a08536c9b73dcf837`.
+Its third-party notices are in `Contents/Resources/Notices/`.
+
 Extract `Tower-Shader-Window-macOS-universal.tar.gz` and double-click
 **Tower Vulkan Window** in Finder. Close the window to quit. Option+Return
 (Alt+Enter) toggles fullscreen and restores the previous window size. For a
