@@ -1,10 +1,11 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$Report = 'windows-transitions', [switch]$VSyncOnly, [switch]$MinimizeOnly, [switch]$BoundVertexOnly)
+param([string]$Report = 'windows-transitions', [switch]$VSyncOnly, [switch]$MinimizeOnly, [switch]$BoundVertexOnly, [switch]$PerspectiveOnly)
 
 $ErrorActionPreference = 'Stop'
 $dir = (New-Item -ItemType Directory -Path $Report).FullName
 $package = Join-Path $dir package
+$vertexCase = $BoundVertexOnly -or $PerspectiveOnly
 
 function Start-WindowProbe([string]$Argument, [string]$Name, [string]$Directory) {
     Start-Process $observer -ArgumentList $Argument -Environment $environment -WorkingDirectory $Directory -NoNewWindow -PassThru -RedirectStandardOutput "$Directory/$Name.stdout" -RedirectStandardError "$Directory/$Name.stderr"
@@ -34,7 +35,7 @@ function Invoke-WindowProbe([string]$Argument, [string]$Name, [int]$Seconds, [st
 function Confirm-Runtime($app) {
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     $names = 'SDL3.dll','vulkan-1.dll','vk_swiftshader.dll'
-    if ($Minimize -or $BoundVertexOnly) { $names += 'VkLayer_api_dump.dll' }
+    if ($Minimize -or $vertexCase) { $names += 'VkLayer_api_dump.dll' }
     do {
         if ($app.HasExited) { throw "Game exited during startup ($($app.ExitCode))" }
         $app.Refresh()
@@ -72,6 +73,7 @@ function Invoke-Game([string]$dir, [string]$Arguments, [switch]$Exclusive, [Diag
             $arg = [string]$app.Id
             if ($Exclusive) { $arg = "--exclusive $arg" }
             if ($BoundVertexOnly) { $arg = "--bound-vertex $arg" }
+            if ($PerspectiveOnly) { $arg = "--perspective $arg" }
             if ($Minimize) { $arg = "--minimize $arg" }
             if ($VSync) { $arg = "--vsync $arg" }
             if ($FocusProbe) { Wait-WindowProbe $FocusProbe probe 80 $dir }
@@ -111,6 +113,30 @@ function Enable-ApiDump([string]$case, [bool]$Detailed) {
     if (!$Detailed) { $environment.VK_APIDUMP_OUTPUT_RANGE = '0-0' }
     $environment.VK_APIDUMP_OUTPUT_FORMAT = 'text'
     $environment | Out-File "$case/api_dump.txt" -Append -Width 512
+}
+
+# Compare the Windows layer's complete shader-word dumps and follow its returned handles.
+function Confirm-PerspectivePipeline([string]$Directory, [string]$PackagePath) {
+    $calls = (Get-Content -Raw -LiteralPath "$Directory/vulkan.txt") -split '\r?\n\r?\n'
+    $modules = @($calls -cmatch '(?m)^vkCreateShaderModule\(.*VK_SUCCESS')
+    $pipelines = @($calls -cmatch '(?m)^vkCreateGraphicsPipelines\(.*VK_SUCCESS')
+    if ($modules.Count -ne 2 -or $pipelines.Count -ne 1) { throw 'Expected two shader modules and one graphics pipeline' }
+    foreach ($name in 'perspective_vertex','smooth_fragment') {
+        $bytes = [IO.File]::ReadAllBytes("$PackagePath/$name.spv")
+        $words = for ($i = 0; $i -lt $bytes.Length; $i += 4) { '0x{0:x8}' -f [BitConverter]::ToUInt32($bytes,$i) }
+        $code = '[ ' + ($words -join ', ') + ' ]'
+        $created = @($modules | Where-Object { $_.Contains($code) })
+        if ($created.Count -ne 1 -or $created[0] -notmatch 'pShaderModule:\s+VkShaderModule\* = ([0-9A-Fa-f]+)') {
+            throw "Missing exact $name bytes or module handle in vkCreateShaderModule"
+        }
+        $handle = $Matches[1]
+        $stage = if ($name -eq 'perspective_vertex') { 'VERTEX' } else { 'FRAGMENT' }
+        if ($pipelines[0] -notmatch "VK_SHADER_STAGE_${stage}_BIT\)\s+module:\s+VkShaderModule = $handle\b") { throw "Missing $name pipeline stage" }
+    }
+    if ($pipelines[0] -notmatch 'pPipelines\[0\]:\s+VkPipeline = ([0-9A-Fa-f]+)') { throw 'Missing graphics pipeline handle' }
+    $pipeline = $Matches[1]
+    $binds = @($calls -cmatch '(?m)^vkCmdBindPipeline\(')
+    if (!$binds.Count -or @($binds -notmatch "pipeline:\s+VkPipeline = $pipeline\b").Count) { throw 'Unexpected bound pipeline' }
 }
 
 function Invoke-ShaderCase([string]$reportRoot, [switch]$Minimize) {
@@ -158,18 +184,26 @@ try {
     if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64' -or
         [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') { throw 'Requires native x64 Windows with a visible input desktop' }
     $evidence = "$PSScriptRoot/../../../docs/evidence"
-    if ($BoundVertexOnly) {
-        if ($VSyncOnly -or $MinimizeOnly) { throw 'Select a single focused case' }
-        $archive = "$evidence/vertex-window-win64.zip"
+    if ($vertexCase) {
+        if ($VSyncOnly -or $MinimizeOnly -or ($BoundVertexOnly -and $PerspectiveOnly)) { throw 'Select a single focused case' }
+        $archiveName = 'vertex-window-win64.zip'
+        $expected = '6b5c32b05b4b53b9ccdbbecf3148911fe47851d14d43db46b6527fdfd9a3960e'
+        $sources = 'game_source=f745e88359a37c1ff526e9cf85ca8fe4f01623c3 observer_source=3b62db74125ca1ba270f750dc53f6b2dd9469eec'
+        if ($PerspectiveOnly) {
+            $archiveName = 'perspective-window-win64.zip'
+            $expected = 'fe9b2dee47770bc37be97e2070d0f373c4c4e21eedd8cf4767da9da23afdcf66'
+            $sources = 'game_and_observer_source=043f679295886f8fc350234eea422799186412b5'
+        }
+        $archive = Join-Path $evidence $archiveName
         $archiveHash = (Get-FileHash $archive).Hash
-        if ($archiveHash -ne '6b5c32b05b4b53b9ccdbbecf3148911fe47851d14d43db46b6527fdfd9a3960e') { throw 'Unexpected bound-vertex archive' }
+        if ($archiveHash -ne $expected) { throw "Unexpected digest for $archiveName" }
         Expand-Archive -LiteralPath $archive -DestinationPath $package
         $observer = Join-Path $package vertex_window_probe.exe
         @(
             "checkout=$env:GITHUB_SHA image=$env:ImageOS $env:ImageVersion"
             "os=$([Environment]::OSVersion.Version) session=$((Get-Process -Id $PID).SessionId) session_name=$env:SESSIONNAME"
-            "game_source=f745e88359a37c1ff526e9cf85ca8fe4f01623c3 observer_source=3b62db74125ca1ba270f750dc53f6b2dd9469eec"
-            "$archiveHash  vertex-window-win64.zip"
+            $sources
+            "$archiveHash  $archiveName"
             Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Out-String
             Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution | Out-String
         ) | Set-Content "$dir/host.txt"
@@ -209,14 +243,21 @@ try {
         VK_LOADER_DRIVERS_DISABLE = $null
     }
     $environment | Out-File "$dir/swiftshader.txt" -Append -Width 512
-    if ($BoundVertexOnly) {
+    if ($vertexCase) {
         Enable-ApiDump $dir $true
         $environment['SDL_EVENT_LOGGING'] = '1'
-        Invoke-Game $dir '--bound-vertex --undecorated --adapter 0 --frames 12000'
+        $scene = '--bound-vertex'
+        $state = 'presented_swapped_colors'
+        if ($PerspectiveOnly) {
+            $environment.VK_APIDUMP_SHOW_SHADER = 'true'
+            $scene += ' --perspective'
+            $state = 'presented_edited_value'
+        }
+        Invoke-Game $dir "$scene --undecorated --adapter 0 --frames 12000"
         $lines = Get-Content "$dir/app.stdout"
         foreach ($receipt in 'windows','VK_KHR_win32_surface','SwiftShader Device (Subzero)','CPU (software)','driver_id=10',
             'physical_device_index=0',
-            'presented_swapped_colors=0','presented_swapped_colors=1') {
+            "$state=0","$state=1") {
             if ($lines -cnotcontains $receipt) { throw "Missing game receipt $receipt" }
         }
         $observed = @(Select-String -LiteralPath "$dir/probe.stdout" -Pattern '^observed_drawable=(\d+x\d+)$' |
@@ -232,7 +273,8 @@ try {
             if (!(Select-String -LiteralPath "$dir/vulkan.txt" -Pattern $pattern -Quiet)) { throw "Missing Vulkan trace receipt $call" }
         }
         Get-FileHash "$dir/*.bgrx" | Export-Csv "$dir/desktop.csv" -NoTypeInformation
-        'Bound vertex colors and resized Win32 desktop pixels passed on SwiftShader CPU' | Tee-Object "$dir/status.txt" -Append
+        if ($PerspectiveOnly) { Confirm-PerspectivePipeline $dir $package }
+        "$scene and resized Win32 desktop pixels passed on SwiftShader CPU" | Tee-Object "$dir/status.txt" -Append
         return
     }
     if ($VSyncOnly -and $MinimizeOnly) { throw 'Select a single focused case' }

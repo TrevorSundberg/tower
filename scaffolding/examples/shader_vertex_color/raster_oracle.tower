@@ -1,5 +1,8 @@
 import tower;
 
+var VertexReferenceWidth: u32 = 64;
+var VertexReferenceHeight: u32 = 32;
+
 // Pixel centers and all six vertices in eighths of a pixel. Positive viewport
 // height puts clip y=-1 at the top. Top and left edges own a tied sample.
 fn vertex_reference_pixel(x: i32, y: i32, width: i32, height: i32, swapped: bool): u32 {

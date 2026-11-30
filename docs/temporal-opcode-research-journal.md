@@ -165565,3 +165565,110 @@ It includes x86-64 and arm64 executable slices and the 880-byte vertex
 and 348-byte fragment modules identified above. This run qualifies the
 arm64 path on the virtual display. Intel perspective presentation,
 physical-panel scanout and performance remain unmeasured by this run.
+
+### Win64 perspective vertex colors on host 11
+
+Assignment `8afc933d` required the two shaders from `93740ad6`, C and
+resize on one foreground Win32 client, the exact rational RGB checks and a
+flat or affine refusal. At `9caf0585` the Win64 entry already imported the
+production perspective scene. The builder and Windows desktop observer only
+packaged and checked the flat scene. Windows console run 46336135325 in the
+scene README covered flat triangles at different extents.
+
+Both input receipts had empty member selections. The Linux archive
+`c507a48135ee68743b8472069004a0a3c11f7bb03826348acd9e64cc3a0edcf6`
+verified all 191 indexed files. The Win64 archive
+`a72230556b68a49366060ab180e7bad0b9dcf1b0e0795a5d48cb5faa51fb97cf`
+verified all 90. The guarded CPU contract remains Tower a580e70a and Draw
+7be8d020. The retained oracle and rows matched Tower Git 3dd5f11f and
+the current source, SHA-256 eafff14f… and 18284e64… respectively.
+[CPU fixture and layout](draw_tower_rgba8_v1.md)
+
+**Implementation.** Source `043f679295886f8fc350234eea422799186412b5`
+builds the existing Win64 game and a probe with the shared Linux pixel
+checker. Windows supplies RGB from its top-down desktop BGRX DIB. The
+observer requests the reference client size if Windows initially grants a
+different extent and retains the last capture on a pixel mismatch. The game
+reads the checked position and scalar streams and owns its normal swapchain
+and pipeline. The probe keeps its GDI objects live until the synchronous
+capture and comparison finish. It creates no worker jobs. The first build
+of the checker encountered incompatible foreign fopen declarations through
+the vertex-pipeline imports. The reference dimensions now live beside the
+raster oracle. The renderer keeps its existing public dimension names.
+[Build and native test commands](../scaffolding/examples/shader_vertex_color/README.md#win64-unequal-w-capture)
+
+On Linux x64, the checked-in bootstrap (`45cf8ad4…`) with LLVM/LLD 19.1.7,
+MinGW amd64 and SDL 3.4.20 produced game PE
+`420831ff68b3bab2a4961385655ef459ae28e6d0046ffe8e39f839516aa137b6`
+and observer `5d71eb358dd201c3657ae9c16ab39715d88166b542ad0acdf59b3762187fbe41`.
+The published f623ce4d shader driver (archive `0e807309…`) produced both
+reference binaries exactly. Both passed spirv-val for Vulkan 1.1.
+The six-member review ZIP has SHA-256
+`fe9b2dee47770bc37be97e2070d0f373c4c4e21eedd8cf4767da9da23afdcf66`.
+The shared checkout's initial rebase hit earlier fragment push-word work.
+It was restored to local main a26bba27. A separate main checkout integrated
+the changes with public 3e17e1da. Rebuilding there reproduced all six members
+and rerunning on the GPU reproduced all three captures.
+
+| Host 11, Wine 8 on X11 | 64×32 original | 64×32 after C | 192×96 after resize | Game / probe |
+| --- | --- | --- | --- | --- |
+| NVIDIA Quadro RTX 6000, driver 615.71.10 | 154 nearest, 6 adjacent | 156 nearest, 4 adjacent | 1404 nearest, 36 adjacent | 0 / 0 |
+| Windows SwiftShader Device (Subzero), CPU, driver 10 / 20971520 | 160 nearest | 160 nearest | 1440 nearest | 0 / 0 |
+
+The integers count covered reds. The 1888, 1888 and 16992 clear pixels
+matched RGB(17,34,51), with zero green and blue inside. Both renderers
+matched all four exact red centers. The originals were 29,60,34,58 versus
+affine 52,87,44,74. Edited and resized centers were 39,81,38,68 versus
+74,125,54,96. GPU HWND 0x70036, PID 456, retained screen origin (688,434)
+across all three BitBlts. The reconstructed tight RGB matched each retained
+Linux desktop frame byte-for-byte and both original and edited offscreen
+references after dropping alpha. The unmodified 93740ad6 verifier also
+accepted all three SwiftShader captures. The f764fe75 flat image failed at
+(8,4) and the affine substitution failed at (13,6), both exit 1.
+The flat game with the updated observer reproduced all three f764fe75 GPU
+captures. Desktop alpha and physical scanout were unobserved.
+
+**Bindings and completion.** The game selected adapter 0, NVIDIA 10de:1e78,
+UUID 26f60f6cead65faf0253a959b2e93a2d, graphics and present family 0.
+GFXReconstruct extracted module 39, 880 bytes,
+`fc6e7255aec78c1d23dd93e13ae3cacd6e9cb5eac28a314650df3fee690f8ad7`,
+and module 40, 348 bytes,
+`42b2c8e137924f509b020c2133fcd9133a2542c00d205c6ad6179aee269f4094`.
+They matched the checked vertex and smooth fragment bytes. Pipeline 41
+selected both modules at their proper stages. All 42 three-vertex draws
+bound it with buffers 27/29 at zero offsets. Queue 23 submitted command
+buffer 25 and presented the acquired image and index each time. All 84
+fence waits returned success. Both FIFO swapchains had three BGRA8 UNORM
+images. Khronos synchronization validation reported no warning/error.
+SwiftShader used the pinned Windows loader and CPU ICD 1ae0:c0de, UUID
+53776966745368616465725555494400. Its detailed Windows API dump recorded
+55 successful presents and 110 successful fence waits. PowerShell 7.4.13
+replayed the native post-exit checks on that log, matched the complete
+pCode arrays to the two pipeline stages and every bind, and rejected a
+changed shader word or bound handle.
+
+**Cost and coverage.** One Xeon E5-2699 v4 host, 88 logical CPUs visible,
+10.56 CPU quota, one compiler job, warm filesystem. One baseline flat build
+took 6.81 s wall, 6.25 s user, 0.68 s system, peak 203940 KiB. The
+reconciled perspective build took 7.15 / 6.56 / 0.71 s, peak 203960 KiB.
+These are package builds of different shader pairs. For an equivalent
+input comparison the original and updated host checkers also consumed
+identical raw captures with identical stdout. Median of three batches of
+150 serial invocations at base size took 0.28 s before and 0.30 s after.
+At resized extent the medians were 0.35 and 0.34 s. Peak batch RSS was
+2832 and 2840 KiB across sizes. These samples include repeated process
+startup. The verifier uses a fixed 8192-byte center array and three counters.
+Capture uses one DIB of 8192 or 73728 bytes. GPU time, parallel scaling
+and system allocator grant counts were not measured.
+
+Linux ASan and LLVM bounds-checking builds of the shared checker consumed
+all three GPU RGB captures and rejected the one-code center change, affine
+sample, changed clear and green channels, and short stream. The initial
+native replay link lacked GCC runtime/start files in the partial host
+sysroot. The explicit LLVM linker inputs and the retained host runtime
+resolved the failure. Instrumentation covered the serial verifier. Win64
+game/GDI instrumentation, source-level Tower UBSan and native Windows
+execution remain open. Host 11 has Linux and Wine. A real visible x64
+Windows console must run the focused test and retain its workflow ID,
+checkout, raw captures, detailed Vulkan dump and exits. The rendering
+manager owns review and publication.

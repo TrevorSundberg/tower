@@ -1,4 +1,5 @@
 import tower;
+import raster_oracle;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.counted_record;
@@ -15,8 +16,8 @@ var R16G16Sint: u32 = 82;
 var R32Uint: u32 = 98;
 var R32Sfloat: u32 = 100;
 struct Point { x: i16; y: i16; }
-var VertexColorWidth: u32 = 64;
-var VertexColorHeight: u32 = 32;
+var VertexColorWidth: u32 = VertexReferenceWidth;
+var VertexColorHeight: u32 = VertexReferenceHeight;
 var ColorVertexCount: u32 = 6;
 enum VertexColorMode: u32 { Flat, Smooth, Perspective, ScaledPerspective, ThreeQuarterPerspective }
 

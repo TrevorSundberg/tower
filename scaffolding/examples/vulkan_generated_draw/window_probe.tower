@@ -5,6 +5,7 @@ import exclusive_display;
 import vsync_report;
 import minimize_report;
 import vertex_desktop;
+import .shader_vertex_color.raster_oracle;
 
 struct Point { x: i32; y: i32; }
 struct State { style: u32; outer: Rect; client: Rect; monitor: Monitor*; screen: Rect; }
@@ -551,7 +552,10 @@ fn observe_minimize(hwnd: Window*, pid: u32, initial: State): bool {
     // Close normally even when the hidden counts advanced, preserving restoration evidence.
     return close_game(hwnd, pid);
 }
-fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
+fn vertex_probe_case(kind: ProbeCase): bool {
+    return kind == ProbeCase.VertexColors || kind == ProbeCase.Perspective;
+}
+fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State, perspective: bool): bool {
     var key_c: u16 = 67;
     var w = s.client.right - s.client.left;
     var h = s.client.bottom - s.client.top;
@@ -564,8 +568,11 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
                 puts("cannot send fresh C to game"); return false;
             }
         }
-        if phase == 2 {
-            w += 128; h += 64;
+        if phase == 0 && perspective {
+            w = convert(i32, VertexReferenceWidth); h = convert(i32, VertexReferenceHeight);
+        }
+        if phase == 2 { w += 128; h += 64; }
+        if r.right-r.left != w || r.bottom-r.top != h {
             if SetWindowPos(hwnd, null, s.outer.left, s.outer.top,
                 w + s.outer.right - s.outer.left - (r.right-r.left),
                 h + s.outer.bottom - s.outer.top - (r.bottom-r.top), NoZOrderNoActivate) == 0 {
@@ -579,8 +586,8 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
             }
             r = s.client;
             if r.right-r.left == w && r.bottom-r.top == h {
-                var path = phase == 0 ? "original.bgrx" : (phase == 1 ? "swapped.bgrx" : "resized.bgrx");
-                var result = capture_vertex_client(path, r.left, r.top, w, h, phase != 0);
+                var path = phase == 0 ? "original.bgrx" : (phase == 1 ? (perspective ? "edited.bgrx" : "swapped.bgrx") : "resized.bgrx");
+                var result = capture_vertex_client(path, r.left, r.top, w, h, phase != 0, perspective);
                 if result < 0 { return false; }
                 if result == 0 { break; }
             }
@@ -596,7 +603,7 @@ fn observe_vertex_colors(hwnd: Window*, pid: u32, s: State): bool {
     return close_game(hwnd, pid);
 }
 fn session_ready(kind: ProbeCase): bool {
-    var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync || kind == ProbeCase.Minimize || kind == ProbeCase.VertexColors
+    var console = kind == ProbeCase.Focus || kind == ProbeCase.VSync || kind == ProbeCase.Minimize || vertex_probe_case(kind)
         || kind == ProbeCase.PlacementFullscreen || kind == ProbeCase.PlacementWindow;
     if SetThreadDpiAwarenessContext(PerMonitorAware) == null { puts("physical pixel context unavailable"); return false; }
     printf("SM_REMOTESESSION=%u INPUT_bytes=%u\n", convert(usize, GetSystemMetrics(RemoteSessionMetric)), sizeof(Input), 0, 0);
@@ -613,7 +620,7 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
     printf("game_pid=%u\n", convert(usize, pid), 0, 0, 0);
     var hwnd: Window* = null;
     var start = GetTickCount64();
-    var need_visible = helper != null || kind == ProbeCase.VSync || kind == ProbeCase.Minimize || kind == ProbeCase.VertexColors;
+    var need_visible = helper != null || kind == ProbeCase.VSync || kind == ProbeCase.Minimize || vertex_probe_case(kind);
     while GetTickCount64() - start < PhaseMs {
         if helper != null {
             pump_helper();
@@ -643,7 +650,7 @@ fn probe(pid: u32, kind: ProbeCase, executable: u8*, helper: Window*): bool {
         plan.info.size = convert(u32, sizeof(MonitorInfo));
         return GetMonitorInfoA(s.monitor, &plan.info) != 0 && active_mode(&plan, &plan.original);
     }
-    if kind == ProbeCase.VertexColors { return observe_vertex_colors(hwnd, pid, s); }
+    if vertex_probe_case(kind) { return observe_vertex_colors(hwnd, pid, s, kind == ProbeCase.Perspective); }
     if kind == ProbeCase.Minimize { return observe_minimize(hwnd, pid, s); }
     if kind == ProbeCase.VSync { return observe_vsync(hwnd, pid, s); }
     if kind != ProbeCase.Window { return observe_exclusive(hwnd, pid, monitor, executable, helper); }
@@ -795,6 +802,7 @@ fn run_probe(argc: i32, argv: u8**): bool {
     if argc == 3 && strcmp(argv[1], "--placement-fullscreen") == 0 { kind = ProbeCase.PlacementFullscreen; }
     if argc == 3 && strcmp(argv[1], "--placement-window") == 0 { kind = ProbeCase.PlacementWindow; }
     if argc == 3 && strcmp(argv[1], "--bound-vertex") == 0 { kind = ProbeCase.VertexColors; }
+    if argc == 3 && strcmp(argv[1], "--perspective") == 0 { kind = ProbeCase.Perspective; }
     if argc == 3 && strcmp(argv[1], "--minimize") == 0 { kind = ProbeCase.Minimize; }
     if argc == 3 && strcmp(argv[1], "--vsync") == 0 { kind = ProbeCase.VSync; }
     if argc == 3 && strcmp(argv[1], "--exclusive") == 0 { kind = ProbeCase.Exclusive; }

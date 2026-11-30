@@ -16,10 +16,15 @@ on:
       - docs/evidence/win64_window_probe.exe
       - docs/evidence/generated-draw-win64.zip
       - docs/evidence/vertex-window-win64.zip
+      - docs/evidence/perspective-window-win64.zip
   workflow_dispatch:
     inputs:
       bound_vertex_only:
         description: Check bound vertex buffers, C and resize on the Windows console
+        type: boolean
+        default: false
+      perspective_only:
+        description: Check unequal-w shader bytes, C and resize on the Windows console
         type: boolean
         default: false
       minimize_only:
@@ -46,13 +51,18 @@ jobs:
         shell: pwsh
         env:
           BOUND_VERTEX_ONLY: ${{ inputs.bound_vertex_only }}
+          PERSPECTIVE_ONLY: ${{ inputs.perspective_only }}
           MINIMIZE_ONLY: ${{ inputs.minimize_only }}
           VSYNC_ONLY: ${{ inputs.vsync_only }}
-        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true')
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -VSyncOnly:($env:VSYNC_ONLY -eq 'true') -MinimizeOnly:($env:MINIMIZE_ONLY -eq 'true') -BoundVertexOnly:($env:BOUND_VERTEX_ONLY -eq 'true') -PerspectiveOnly:($env:PERSPECTIVE_ONLY -eq 'true')
       - name: Compare both bound-vertex triangles on the Windows desktop
         if: ${{ !cancelled() && github.event_name == 'push' }}
         shell: pwsh
         run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -BoundVertexOnly -Report windows-transitions/bound-vertex
+      - name: Compare the perspective triangle before and after edit and resize
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        shell: pwsh
+        run: ./scaffolding/examples/vulkan_generated_draw/check_transitions.ps1 -PerspectiveOnly -Report windows-transitions/perspective
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -61,4 +71,5 @@ jobs:
             windows-transitions/
             !windows-transitions/package/
             !windows-transitions/bound-vertex/package/
+            !windows-transitions/perspective/package/
           if-no-files-found: error
