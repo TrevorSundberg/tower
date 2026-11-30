@@ -15,6 +15,24 @@ On a Wayland desktop the launcher asks SDL to try Wayland first and then X11. On
 
 An unavailable exclusive timing exits with a diagnostic. An unsupported presentation mode also fails. Third-party notices are in `licenses/`.
 
+### Reproduce the Linux game archive
+
+Use the rendering evidence packets from jobs `191ce3a0-08fa-4f20-adc5-8d8142bcf152`
+and `9f88ff3c-82fe-4393-bf9d-2b31ef6ca3f2`, in that order. From the Tower
+repository root on Linux, supply their paths and a new output filename.
+
+```sh
+scaffolding/examples/linux_window/package_game.sh \
+    /path/to/191ce3a0-evidence.tar.gz /path/to/9f88ff3c-evidence.tar.gz \
+    ./tower-vulkan-window-linux-x64.tar.gz
+```
+
+The recipe uses Bash, GNU tar, gzip, findutils and coreutils. It checks the
+sealed game and historical archive hashes, retains the launcher, dual-backend
+SDL and notices, and regenerates the extracted file manifest. The archive
+for published game sources at `5824adeb` has SHA-256
+`b6ea92cce51b12a91f20e74f3f84d36283c25564ac6009deb7c943945b03b5f5`.
+
 ### Returning from fullscreen on Weston
 
 On Weston 10.0.1 with the libdecor 0.1.1 Cairo plugin, leaving fullscreen
