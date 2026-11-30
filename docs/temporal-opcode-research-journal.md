@@ -163607,3 +163607,20 @@ completed native artifact must supply Apple's seal check, SDL/Cocoa/CG
 identity, actual adapter/driver, modes, frame counts, display captures and
 restoration. A single virtual screen leaves secondary placement open.
 [Dispatch inputs and replay](../scaffolding/examples/macos_window/README.md#explicit-monitor-selection-on-apple-silicon)
+
+The release manager verified the 97 Apple and 616 Windows packet entries.
+The universal Mach-O contained arm64 and x86_64 slices. The two Windows PEs
+in the Git archive matched the files used in the Wine runs. Both drivers
+completed 480 frames each at 1440x900 desktop, 1360x768 exclusive and
+720x450 windowed. The HWND observer saw both expected colors in every run.
+The absent ID failed and the complete display listing matched after each
+case. These are Wine results on one enumerated display.
+
+Review caught a reversed exit status in the Apple monitor observer. The
+Tower function returns a success boolean, while its caller returns a process
+status. The adapter now maps true to 0 and false to 1, as the existing
+exclusive observer does. The Windows push check runs the established listing
+and the new placement suite in separate output directories. The Mac push
+check builds the pinned app and runs the updated observer on Apple silicon.
+The game, compiled shaders and current Playground distribution did not change
+in this integration. Native runner receipts qualify the observer changes.

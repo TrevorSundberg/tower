@@ -18,6 +18,8 @@ on:
     paths:
       - .github/workflows/windows_display_modes.yml
       - docs/evidence/windows-display-modes.zip
+      - docs/evidence/windows-display-placement.zip
+      - scaffolding/examples/windows_window/check_placement.ps1
 
 permissions:
   contents: read
@@ -41,12 +43,12 @@ jobs:
           Expand-Archive $archive -DestinationPath display-test
           ./display-test/recipe/run_windows.ps1 -Renderer swiftshader -Report display-report
       - name: Check explicit monitor placement on the Windows console
-        if: inputs.suite == 'monitor-selection'
+        if: github.event_name == 'push' || inputs.suite == 'monitor-selection'
         shell: pwsh
         env:
-          PLACEMENT_RENDERER: ${{ inputs.renderer }}
+          PLACEMENT_RENDERER: ${{ inputs.renderer || 'swiftshader' }}
         run: |
-          ./scaffolding/examples/windows_window/check_placement.ps1 -Report display-report -Renderer $env:PLACEMENT_RENDERER
+          ./scaffolding/examples/windows_window/check_placement.ps1 -Report placement-report -Renderer $env:PLACEMENT_RENDERER
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -54,4 +56,6 @@ jobs:
           path: |
             display-report/
             !display-report/package/
+            placement-report/
+            !placement-report/package/
           if-no-files-found: error

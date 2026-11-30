@@ -170,7 +170,7 @@ static NSDictionary *desktopState(void) {
 
 int32_t observe_sealed_exclusive(int32_t unused, bool input, bool capture) {
 #ifdef TOWER_DISPLAY_INVENTORY
-    if (expectedScreen) return monitor_pixels(&request, expectedScreen, monitorMode, capture);
+    if (expectedScreen) return monitor_pixels(&request, expectedScreen, monitorMode, capture) ? 0 : 1;
 #endif
     return exclusive_pixels(&request, capture) ? 0 : 1;
 }
