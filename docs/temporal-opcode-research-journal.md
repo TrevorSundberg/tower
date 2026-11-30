@@ -164907,3 +164907,47 @@ are both reached through compiler rebuilds. The 893-file performance trial
 used Pages 0648bde9. The integrated site keeps the qualified 894-file
 project from 5e213ef8 and all concurrent downloads. The integrated browser
 run and a generator without read-receipt exports require separate checks.
+
+### One visible castle frame on the primary before secondary fullscreen
+
+Rendering receipt `154284b7-d0d2-43eb-a140-ae38874142bf` answers the
+startup question left by `73005796`. On Sway 1.7 with Pixman, Mesa 22.3.6
+llvmpipe and two virtual outputs, the released Linux castle appeared on the
+focused primary for one presentation. The visible frame included both the
+title bar and the complete 720×450 client. The grant and subsequent
+fullscreen frames used the requested secondary. [Primary sequence 6](evidence/wayland_fullscreen/primary_startup.png)
+
+The package at `b63a32f8` contained the executable built from `85204df4`.
+Its SHA-256, `2c52011b3b58b6be344b7d706440dfb3a4eb7119ca48da462971ee046bfd99fe`,
+matched the live process. The worker ran
+`./open --display 1 --exclusive 1600 900 60000 1000 --adapter 0 --frames 36`.
+Only the secondary (SDL display 1, scale 2) offered that timing. The initial
+focus was on the 1280×800 primary (SDL display 2, scale 1). In this source,
+the game paints and presents the mapping frame before committing the requested
+fullscreen mode. The compositor trace shows one fullscreen request, directed
+to the secondary.
+
+| Output | Consecutive compositions in the clean run |
+| --- | --- |
+| Primary, sequences 5–7 | Clean desktop, decorated castle, then the original desktop. Sequence 7 replaced sequence 6 after 20.410 ms. |
+| Secondary, sequences 4–6 | Clean desktop, full-output castle from the 800×500 buffer, then the settled image matching the earlier capture at the granted timing. |
+
+The compositor presented primary sequence 6 before the client committed the
+800×500 buffer identified in the earlier investigation. After that commit,
+the surface left the primary and entered the secondary. The manager matched
+each buffered output commit with its successful presentation and capture
+(7 on the primary, 40 on the secondary), rehashed all five distinct raw
+buffers and compared their pixels with the retained PNGs. The primary
+client matched the Tower mask throughout, with 30,780 white pixels and
+293,220 teal. The initial desktops and settled secondary matched the prior
+receipt pixel for pixel. The worker's first run reproduced the same frame
+hashes with a 24.679 ms flash, then its compositor exited 139 during teardown.
+Both game and compositor exited zero in the second run.
+
+The complete packet is 847,318 bytes, SHA-256
+`b318b1c9bc5af7ffeba0d4e236cf878209124fd7bbf98c4a88eeae76b9c8bdf8`.
+All 78 indexed members and all 91 entries in the nested prior receipt
+verified. The measured intervals apply to the instrumented virtual
+compositor. Physical display timing and uninstrumented launch frequency
+remain unmeasured. This review publishes the observation and capture.
+Follow-up `5a81305c` covers preventing the wrong-output frame at startup.
