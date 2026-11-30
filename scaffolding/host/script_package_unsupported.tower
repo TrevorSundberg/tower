@@ -1,0 +1,13 @@
+import tower;
+import driver_request;
+import script_package;
+import driver_support;
+import .library.vector;
+
+export fn driver_platform_package_scripts(request: DriverRequest*, entries: vector(u8*)*, output: u8*, package: ScriptPackage*): bool {
+    driver_error("Script packaging requires a Linux build host: ", output); return false;
+}
+
+export fn driver_platform_publish_scripts(package: ScriptPackage*): bool {
+    driver_error("Script publication requires a Linux build host", ""); return false;
+}

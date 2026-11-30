@@ -281,3 +281,9 @@ entry on demand while ordinary Tower imports in the same program compile
 normally. The [native example](../scaffolding/examples/script_import/README.md)
 describes the guest signature, executable-relative package, reload and
 lifetime rules.
+
+A Linux x64 application can use the normal executable build to install its
+script imports. The build resolves each typed declaration against the script
+library, packages the transitive files at their resolver paths and links the
+session service for the selected target. Static applications retain their
+ordinary runtime. [Build both versions of the meter](../scaffolding/examples/script_meter/README.md)

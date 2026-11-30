@@ -1,0 +1,45 @@
+import tower;
+import script_resolver;
+import .library.script_import;
+import .library.temporal_guest;
+
+// The public status is the first field of a stable, session-owned allocation.
+struct ScriptClient { status: ScriptSession; resolver: ScriptResolver; }
+export fn script_session_open(module: ScriptModule*, namespace_id: u64): ScriptSession* {
+    var client = alloc(ScriptClient, 1);
+    if client == null { return null; }
+    *client = default;
+    if !script_open(&client.resolver, *module, namespace_id) { free(client); return null; }
+    client.status.source = client.resolver.source.data;
+    return &client.status;
+}
+fn script_status(client: ScriptClient*): void {
+    var r = &client.resolver;
+    client.status.ready = r.active != null;
+    client.status.compilations = r.compilations;
+    client.status.generation = r.owner.revision.generation;
+    if client.status.ready {
+        client.status.value = r.owner.history.calls.data[0].result;
+        client.status.reruns = r.owner.history.reruns;
+    }
+}
+export fn script_session_load(session: ScriptSession*, seed: u8*, size: usize): bool {
+    var client = bits(ScriptClient*, session);
+    if !script_begin(&client.resolver) { return false; }
+    var change = script_finish(&client.resolver, seed, size);
+    script_status(client);
+    return change != TemporalGuestChange.Refused;
+}
+export fn script_session_repair(session: ScriptSession*, bytes: u8*, size: usize): bool {
+    var client = bits(ScriptClient*, session);
+    if !client.status.ready { return false; }
+    var owner = &client.resolver.owner;
+    var ok = temporal_guest_repair(owner, owner.revision, bytes, size);
+    script_status(client);
+    return ok;
+}
+export fn script_session_close(session: ScriptSession*): void {
+    var client = bits(ScriptClient*, session);
+    if !script_close(&client.resolver) { trap("Cannot close script session", 0); }
+    free(client);
+}

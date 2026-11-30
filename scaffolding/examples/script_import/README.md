@@ -26,6 +26,20 @@ refuse an input repair. The host reports failure and keeps the last
 published call. Ordinary host code, including `host_score`, executes as
 native instructions outside the guest history.
 
+For an application using the installed Linux SDK, build the session example
+with the ordinary executable driver. The driver installs the script and its
+imports. The host reads the two-byte input file separately.
+
+```sh
+mkdir -p build/session-app
+build/script-sdk/towerc scaffolding/examples/script_import/session_host.tower -o build/session-app/host
+cp scaffolding/examples/script_import/scripts/score.tower.input build/session-app/scripts/
+printf bbf | build/session-app/host
+```
+
+The three replies each report score 42 and one compilation.
+[Build the SDK](../script_meter/README.md)
+
 ## Build and edit
 
 The [Linux x86-64 download](https://raw.githubusercontent.com/TrevorSundberg/tower/aa6a58b0b8842bcc74596c9889e5a2c34d1a796d/downloads/f6229d1e-script-import-linux-x64.tar.gz)

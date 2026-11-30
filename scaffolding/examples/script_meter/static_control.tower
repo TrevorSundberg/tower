@@ -1,0 +1,4 @@
+import tower;
+import meter;
+var input: u8 = 5;
+print(script_entry(&input));

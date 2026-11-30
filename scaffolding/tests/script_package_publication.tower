@@ -1,0 +1,65 @@
+import tower;
+import library.testing;
+import library.bytes_types;
+import library.bytes_interface;
+import host.driver_platform;
+import host.driver_support;
+
+extern fn driver_platform_run_status(args: u8**): i32;
+extern fn mkdtemp(path: u8*): u8*;
+extern fn chdir(path: u8*): i32;
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn symlink(target: u8*, path: u8*): i32;
+extern fn unlink(path: u8*): i32;
+extern fn strrchr(text: u8*, ch: i32): u8*;
+extern fn strncmp(a: u8*, b: u8*, size: usize): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
+
+// Only the private test linker's name selects this fault. Removing the staged
+// executable forces the last rename to fail after the real depfile was replaced.
+fn package_test_linker(argc: i32, argv: u8**): bool {
+    var name = strrchr(argv[0], 47);
+    if name == null || !driver_same(name, "/discard-staged-executable") { return false; }
+    for (var i: i32 = 1; i + 1 < argc; i++) {
+        if driver_same(argv[i], "-o") {
+            var stage = strrchr(argv[i + 1], 47);
+            assert(stage != null && strncmp(stage, "/app.", 5) == 0 && strlen(stage) == 11);
+            assert(unlink(argv[i + 1]) == 0);
+            assert(driver_write_file("fault-reached", "", 0));
+            return true;
+        }
+    }
+    trap("Missing staged executable argument", 0);
+    return false;
+}
+
+fn package_publication_check(compiler: u8*, cc: u8*, sysroot: u8*): void {
+    var dir: ByteBuffer = default; defer bytes_dispose(&dir);
+    assert(driver_text(&dir, "package_trial_XXXXXX") && host_text_terminate(&dir) && mkdtemp(dir.data) != null);
+    var self: ByteBuffer = default; defer bytes_dispose(&self);
+    assert(driver_platform_executable(&self));
+    assert(chdir(dir.data) == 0);
+    assert(mkdir("install", 448) == 0 && symlink(self.data, "discard-staged-executable") == 0);
+    var host = "import tower; import library.script_import; script import \"score.tower\" as score; extern fn exit(code:i32):void; var session=script_session_open(&score,1); var seed:u8=0; if session==null || !script_session_load(session,&seed,1) { exit(1); } var value=session.value; script_session_close(session); exit(convert(i32,value));";
+    var old = "import tower; export fn script_entry(bytes:u8*):usize { return 22; }";
+    var edit = "import tower; import nested.bonus; export fn script_entry(bytes:u8*):usize { return extra(); }";
+    var bonus = "import tower; fn extra():usize { return 30; }";
+    assert(driver_write_file("main.tower", host, strlen(host)) && driver_write_file("score.tower", old, strlen(old)));
+    var args: u8*[16] = {compiler,"main.tower","--cc",cc,"--sysroot",sysroot,"--jobs","1","--depfile","install/app.d","-o","install/app",null,null,null,null};
+    var app: u8*[2] = {"./install/app",null};
+    assert(driver_platform_run(&args[0]) == 0 && driver_platform_run_status(&app[0]) == 22);
+    var dep: ByteBuffer = default; var restored: ByteBuffer = default;
+    defer bytes_dispose(&dep); defer bytes_dispose(&restored);
+    assert(driver_read_file("install/app.d", &dep));
+    assert(driver_write_file("score.tower", edit, strlen(edit)) && mkdir("nested", 448) == 0 && driver_write_file("nested/bonus.tower", bonus, strlen(bonus)));
+    args[12] = "--linker"; args[13] = "./discard-staged-executable";
+    assert(driver_platform_run_status(&args[0]) == 1 && driver_platform_exists("fault-reached"));
+    assert(driver_read_file("install/app.d", &restored) && dep.length == restored.length
+        && memcmp(dep.data, restored.data, dep.length) == 0);
+    assert(!driver_platform_exists("install/nested") && driver_platform_run_status(&app[0]) == 22);
+    args[12] = null;
+    assert(driver_platform_run(&args[0]) == 0 && driver_platform_run_status(&app[0]) == 30);
+    assert(chdir("..") == 0);
+    var clean: u8*[5] = {"/bin/rm","-r","--",dir.data,null};
+    assert(driver_platform_run(&clean[0]) == 0);
+}

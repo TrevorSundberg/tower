@@ -87,10 +87,15 @@ export fn main(argc: i32, argv: u8**): i32 {
             ok = !service_failed && result.exit_code == 0;
         } else { ok = resident_save(&session, &unit, object, depfile.data); } }
         var links: usize = 0;
-        if ok && strcmp(argv[4], "archive") == 0 {
+        if ok && strcmp(argv[4], "host") == 0 {
             var ar: u8*[5] = {getenv("ARCHIVER"), "rcs", "host.a", object, null};
             ok = tool_process_status(tool_process(ar[0], &ar[0])) == 0;
             if !ok { driver_error("Cannot update host.a", ""); service_failed = true; }
+        }
+        if ok && (strcmp(argv[4], "host") == 0 || strcmp(argv[4], "frontend") == 0) {
+            var ar: u8*[5] = {getenv("ARCHIVER"), "rcs", "package/share/tower/script-linux-x64.a", object, null};
+            ok = tool_process_status(tool_process(ar[0], &ar[0])) == 0;
+            if !ok { driver_error("Cannot update script service archive", ""); service_failed = true; }
         }
         if ok {
             links++;

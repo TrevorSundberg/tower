@@ -1,0 +1,49 @@
+import tower;
+import driver_api;
+import driver_support;
+import .compiler.semantic_program_types;
+import .compiler.foundation_tags;
+import .compiler.syntax_types;
+import .library.vector;
+import .library.bytes_types;
+
+extern fn syntax_get_origin(node: void*): SyntaxOrigin*;
+extern fn entity_child_count(node: void*): usize;
+extern fn entity_child_at(node: void*, index: usize): void*;
+
+// The caller holds the checked world and module environment through this scan.
+// Follow the generated nominal declaration's syntax children. Only a string
+// spliced by that same expansion is an editable asset. Borrow its decoded value.
+fn script_descriptor_paths(node: void*, expansion: SyntaxExpansion*, paths: vector(u8*)*): bool {
+    var value = sem_get(node);
+    if value != null && value.kind == KString {
+        var origin = syntax_get_origin(node);
+        if origin == null || origin.generated || origin.expansion != expansion { return true; }
+        foreach (var path in paths) { if driver_same(path, value.name.data) { return true; } }
+        return vector_push(paths, value.name.data);
+    }
+    for (var i: usize = 0; i < entity_child_count(node); i++) {
+        if !script_descriptor_paths(entity_child_at(node, i), expansion, paths) { return false; }
+    }
+    return true;
+}
+fn script_descriptors(program: SemanticProgram*, modules: void*, library: u8*, fallback: u8*, paths: vector(u8*)*): bool {
+    var nominal: void* = null;
+    foreach (var node in &program.types) {
+        var t = sem_get(node);
+        if t.name.data == null || !driver_same(t.name.data, "ScriptModule") { continue; }
+        var line: usize; var column: usize;
+        var file = frontend_modules_location(modules, t.start, &line, &column);
+        if file != null && (driver_same(file, library) || driver_same(file, fallback)) { nominal = node; break; }
+    }
+    if nominal == null { return true; }
+    foreach (var function_node in &program.functions) {
+        foreach (var node in &sem_get(function_node).locals) {
+            var v = sem_get(node);
+            if v.kind != KDeclare || v.type.record != nominal || v.type.pointers != 0 { continue; }
+            var origin = syntax_get_origin(node);
+            if origin != null && origin.generated && !script_descriptor_paths(node, origin.expansion, paths) { return false; }
+        }
+    }
+    return true;
+}

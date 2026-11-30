@@ -1,0 +1,10 @@
+import tower;
+import library.script_import;
+import entries;
+
+var session = script_session_open(&meter, 1);
+if session == null { trap("Cannot open meter", 0); }
+var input: u8 = 5;
+if !script_session_load(session, &input, sizeof(u8)) { script_session_close(session); trap("Cannot read meter", 0); }
+print(session.value);
+script_session_close(session);

@@ -8,17 +8,21 @@ enum DriverDepfileRule: u8 { Source, Executable, AdditionalUnit }
 
 // Only the entry unit records the executable's persistent linker inputs.
 fn driver_depfile(request: DriverRequest*, modules: void*, output: u8*, rule: DriverDepfileRule): bool {
+    return driver_depfile_extra(request, modules, output, rule, request.options.depfile, null);
+}
+fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, rule: DriverDepfileRule, path: u8*, extra: DriverArguments*): bool {
     var options = request.options;
-    if options.depfile[0] == 0 { return true; }
+    if path[0] == 0 { return true; }
     var inputs: DriverArguments = default;
     driver_arguments_init(&inputs);
     defer driver_arguments_dispose(&inputs);
     if options.execution_profile != null { driver_argument(&inputs, "", options.execution_profile); }
     if rule == DriverDepfileRule.Executable {
         for (var i: usize = 0; i < options.link_count; i++) { driver_argument(&inputs, "", options.links[i]); }
+        if extra != null { foreach (var input in &extra.values) { driver_argument(&inputs, "", input); } }
         driver_runtime_argument(&inputs, request.root, options.target);
     }
-    if inputs.ok && frontend_modules_depfile_inputs(modules, output, options.depfile, rule == DriverDepfileRule.AdditionalUnit,
+    if inputs.ok && frontend_modules_depfile_inputs(modules, output, path, rule == DriverDepfileRule.AdditionalUnit,
         inputs.values.data, inputs.values.length) {
         return true;
     }
