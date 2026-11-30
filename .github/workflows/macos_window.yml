@@ -11,6 +11,9 @@ on:
       - scaffolding/examples/macos_window/quartz_resize.m
   workflow_call:
     inputs:
+      monitor_selection:
+        type: boolean
+        default: false
       display_modes_revision:
         type: string
         required: false
@@ -19,6 +22,10 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      monitor_selection:
+        description: Check explicit display selection in the pinned ordinary app
+        type: boolean
+        default: false
       display_modes_revision:
         description: Optional released application commit for an Apple silicon display-only check
         type: string
@@ -51,7 +58,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Check display qualification inputs
-        if: inputs.display_modes_revision
+        if: inputs.display_modes_revision || inputs.monitor_selection
         env:
           APP_COMMIT: ${{ inputs.display_modes_revision }}
           BOUND_VERTEX: ${{ inputs.bound_vertex }}
@@ -194,9 +201,12 @@ jobs:
         if: ${{ inputs.display_modes_revision && !cancelled() && steps.extract.outcome == 'success' && steps.timeout.outcome == 'success' }}
         env:
           APP_COMMIT: ${{ inputs.display_modes_revision || github.sha }}
+          MONITORS: ${{ inputs.monitor_selection }}
         run: |
           grep -Fx "$APP_COMMIT" transport/app-source.txt
-          scaffolding/examples/macos_window/check_display_modes.sh transport display-report
+          args=()
+          if [[ $MONITORS == true ]]; then args+=(--monitor-selection); fi
+          scaffolding/examples/macos_window/check_display_modes.sh transport display-report "${args[@]}"
       - name: Rebuild the Apple silicon app and check floating geometry
         if: ${{ !cancelled() && matrix.arch == 'arm64' && steps.direct.outcome != 'skipped' }}
         run: scaffolding/examples/macos_window/check_geometry.sh transport geometry-report 2>&1 | tee geometry-build.log
@@ -238,6 +248,13 @@ jobs:
           if [[ -d report ]]; then
             (cd report && find . -type f -exec shasum -a 256 {} +) >"$RUNNER_TEMP/report-sums"
             mv "$RUNNER_TEMP/report-sums" report/SHA256SUMS
+          fi
+      - name: Hash partial or complete display measurements
+        if: ${{ !cancelled() && inputs.display_modes_revision }}
+        run: |
+          if [[ -d display-report ]]; then
+            (cd display-report && find . -type f -exec shasum -a 256 {} +) >"$RUNNER_TEMP/display-sums"
+            mv "$RUNNER_TEMP/display-sums" display-report/SHA256SUMS
           fi
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

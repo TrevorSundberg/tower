@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Qualify the same-run universal app from a normal directory on the Mac.
 set -Eeuo pipefail
-if [[ $# != 2 || $(uname -sm) != 'Darwin arm64' ]]; then
-    echo "Usage on Apple silicon: $0 EXTRACTED_TRANSPORT NEW_REPORT" >&2; exit 2
+if [[ ( $# != 2 && ( $# != 3 || $3 != --monitor-selection ) ) || $(uname -sm) != 'Darwin arm64' ]]; then
+    echo "Usage on Apple silicon: $0 EXTRACTED_TRANSPORT NEW_REPORT [--monitor-selection]" >&2; exit 2
 fi
 example=$(cd "$(dirname "$0")" && pwd)
 transport=$(cd "$1" && pwd)
@@ -62,4 +62,7 @@ grep -Fx 'breakpoint_hits=[1, 0, 0, 0, 0, 0]' ../lldb.log
 grep -E '^Process [0-9]+ exited with status = 0( |$)' ../lldb.log
 cmp ../replay.stdout ../app.stdout
 cd "$report"
+if [[ ${3:-} == --monitor-selection ]]; then
+    "$example/check_monitor_selection.sh" "$bin" "$PWD/observe" "$PWD/app.stdout" monitors
+fi
 "$example/check_exclusive.sh" "$app" "$PWD/observe" exclusive "$PWD/app.stdout" >exclusive.log 2>&1
